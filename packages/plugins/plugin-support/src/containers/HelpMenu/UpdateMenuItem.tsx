@@ -3,6 +3,7 @@
 //
 
 import { useAtomSet, useAtomValue } from '@effect/atom-react/Hooks';
+import * as Atom from 'effect/reactivity/Atom';
 import React, { useState } from 'react';
 
 import type * as AppUpdate from '@dxos/app-toolkit/AppUpdate';
@@ -10,7 +11,8 @@ import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Menu from '@dxos/react-ui/Menu';
 
-import { meta } from '#meta';
+import { SupportNamespace } from '../../namespace.ts';
+import { menuCaptionClasses } from './styles.ts';
 
 export type UpdateMenuItemProps = {
   manager: AppUpdate.Manager;
@@ -26,7 +28,7 @@ const percent = (progress?: AppUpdate.Progress) =>
  * then restart once the update is staged.
  */
 export const UpdateMenuItem = ({ manager }: UpdateMenuItemProps) => {
-  const { t } = UiHooks.useTranslation(meta.profile.key);
+  const { t } = UiHooks.useTranslation(SupportNamespace.key);
   const status = useAtomValue(manager.status);
   const setStatus = useAtomSet(manager.status);
 
@@ -104,9 +106,20 @@ export const UpdateMenuItem = ({ manager }: UpdateMenuItemProps) => {
         closeOnSelect={status.kind === 'ready'}
         onClick={onClick ? () => void onClick() : undefined}
       />
-      {caption && <Layout.Flex classNames='ps-8 pe-2 pb-2 text-xs text-fg-muted'>{caption}</Layout.Flex>}
+      {caption && <Layout.Flex classNames={menuCaptionClasses}>{caption}</Layout.Flex>}
     </>
   );
 };
 
 UpdateMenuItem.displayName = 'UpdateMenuItem';
+
+// Every state with an update to act on; the web skips `available` and goes straight to `ready`.
+const PENDING_UPDATE: ReadonlySet<AppUpdate.Status['kind']> = new Set(['available', 'downloading', 'ready']);
+
+const NO_UPDATES = Atom.make<AppUpdate.Status>({ kind: 'unsupported' });
+
+/**
+ * True while the platform has an update waiting to be downloaded or applied.
+ */
+export const useUpdatePending = (manager?: AppUpdate.Manager): boolean =>
+  PENDING_UPDATE.has(useAtomValue(manager?.status ?? NO_UPDATES).kind);

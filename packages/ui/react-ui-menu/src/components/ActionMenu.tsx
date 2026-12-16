@@ -3,6 +3,8 @@
 //
 
 import React, {
+  type CSSProperties,
+  Fragment,
   type MouseEvent,
   type ReactNode,
   type RefObject,
@@ -24,6 +26,7 @@ import { resolveKeyBinding } from '@dxos/util';
 
 import { translationKey } from '#translations';
 
+import { TOOLBAR_OVERFLOW_ID } from '../builder.ts';
 import { useMenuActions, useMenuItems } from '../hooks/index.ts';
 import {
   type MenuAction,
@@ -93,12 +96,17 @@ const ItemIcon = ({ menu, action }: { menu: MenuActions; action: MenuAction | Me
     <Menu.ItemIcon spin={action.properties.spin} size={menu.iconSize} classNames={action.properties.iconClassNames} />
   ) : null;
 
+/** A row's indent within a menu listing a tree, added to the row's own inset. */
+const indentStyle = ({ indent }: MenuAction['properties']): CSSProperties | undefined =>
+  indent ? { paddingInlineStart: `calc(var(--dx-gap-size) * 1.5 + ${indent}rem)` } : undefined;
+
 const ActionMenuItem = ({ menu, action, group }: ActionItemProps) => {
   const item = useItemData(action.id, action.properties);
   const handleClick = useInvoke(menu, action, group);
   return (
     <Menu.Item
       item={item}
+      style={indentStyle(action.properties)}
       onClick={handleClick}
       // Picking several values from a multi-select group should not close the menu after the first.
       closeOnSelect={!isMultiSelect(group)}
@@ -117,6 +125,7 @@ const ActionCheckboxItem = ({ menu, action, group }: ActionItemProps) => {
   return (
     <Menu.CheckboxItem
       item={item}
+      style={indentStyle(action.properties)}
       // The graph owns the state: the action flips it and the item re-renders from `checked`.
       checked={!!action.properties.checked}
       onClick={handleClick}
@@ -136,6 +145,7 @@ const ActionRadioItem = ({ menu, action, group }: ActionItemProps) => {
   return (
     <Menu.RadioItem
       item={item}
+      style={indentStyle(action.properties)}
       onClick={handleClick}
       {...(action.properties?.testId && { 'data-testid': action.properties.testId })}
     >
@@ -168,16 +178,36 @@ const ActionSubMenu = ({ menu, group }: { menu: MenuActions; group: MenuItemGrou
   );
 };
 
+/** A toolbar's named group may be declared for others to extend and left empty; a menu then omits it. */
+const NamedGroupSubMenu = ({ menu, group }: { menu: MenuActions; group: MenuItemGroup<MenuItemChrome> }) => {
+  const items = useMenuItems(menu, group);
+  return items?.some(isMenuRow) ? <ActionSubMenu menu={menu} group={group} /> : null;
+};
+
+/**
+ * Whether an item renders as a menu row: a label belongs to a toolbar row (a menu has its own title), and a menu cannot
+ * host a control its contributor renders itself.
+ */
+const isMenuRow = (item: MenuItem): boolean =>
+  isMenuGroup(item) ||
+  (!isSeparator(item) &&
+    !item.properties?.hidden &&
+    item.properties?.variant !== 'text' &&
+    item.properties?.variant !== 'custom');
+
+/** A toggle group is a set of options, which a menu lists in place, ruled off from its neighbours. */
+const isOptionSet = (item: MenuItem): boolean => isMenuGroup(item) && item.properties.variant === 'toggleGroup';
+
 type Segment = { kind: 'item'; item: MenuItem } | { kind: 'radio'; id: string; actions: MenuAction[] };
 
 /**
  * Runs of checkable items in a single-select group become one radio group (Ark's radio items need one), whose value is
- * the member marked `checked`.
+ * the member marked `checked`; a `toggle` is pressed on its own (a toolbar's, collapsed into ⋮), so it stays a checkbox.
  */
 const segment = (items: MenuItem[], multiple: boolean): Segment[] =>
   items.reduce<Segment[]>((segments, item) => {
     const last = segments.at(-1);
-    if (multiple || !isCheckable(item)) {
+    if (multiple || !isCheckable(item) || item.properties.variant === 'toggle') {
       segments.push({ kind: 'item', item });
     } else if (last?.kind === 'radio') {
       last.actions.push(item);
@@ -187,22 +217,48 @@ const segment = (items: MenuItem[], multiple: boolean): Segment[] =>
     return segments;
   }, []);
 
+const isOptionSetSegment = (segment: Segment): boolean => segment.kind === 'item' && isOptionSet(segment.item);
+
 const ActionMenuEntry = ({ menu, item, group }: { menu: MenuActions; item: MenuItem; group?: MenuGroupContext }) => {
   if (isSeparator(item)) {
     return <Menu.Separator />;
   }
   if (isMenuGroup(item)) {
+    // A toolbar's overflow items are already "more" in a menu, so they follow the other items rather than nest.
+    if (item.id === TOOLBAR_OVERFLOW_ID) {
+      return <OverflowSection menu={menu} group={item} />;
+    }
+    if (isOptionSet(item)) {
+      return <ActionMenuItems menu={menu} group={item} />;
+    }
     // A graph group's properties are an open record, validated by the plugin that contributed them.
-    return <ActionSubMenu menu={menu} group={item as MenuItemGroup<MenuItemChrome>} />;
+    return item.properties.variant ? (
+      <ActionSubMenu menu={menu} group={item as MenuItemGroup<MenuItemChrome>} />
+    ) : (
+      <NamedGroupSubMenu menu={menu} group={item as MenuItemGroup<MenuItemChrome>} />
+    );
   }
   const action = item as MenuAction;
-  if (action.properties?.hidden) {
+  if (!isMenuRow(action)) {
     return null;
   }
   return isCheckable(action) ? (
     <ActionCheckboxItem menu={menu} action={action} group={group} />
   ) : (
     <ActionMenuItem menu={menu} action={action} group={group} />
+  );
+};
+
+const OverflowSection = ({ menu, group }: { menu: MenuActions; group: MenuItemGroup }) => {
+  const items = useMenuItems(menu, group);
+  if (!items?.some(isMenuRow)) {
+    return null;
+  }
+  return (
+    <>
+      <Menu.Separator />
+      <ActionMenuItems menu={menu} group={group} />
+    </>
   );
 };
 
@@ -219,7 +275,7 @@ const ActionMenuItems = ({
   const segments = useMemo(() => segment(items ?? [], isMultiSelect(group)), [items, group]);
   return (
     <>
-      {segments.map((entry) =>
+      {segments.map((entry, index) =>
         entry.kind === 'radio' ? (
           <Menu.RadioItemGroup
             key={entry.id}
@@ -232,7 +288,10 @@ const ActionMenuItems = ({
               ))}
           </Menu.RadioItemGroup>
         ) : (
-          <ActionMenuEntry key={entry.item.id} menu={menu} item={entry.item} group={group} />
+          <Fragment key={entry.item.id}>
+            {index > 0 && (isOptionSet(entry.item) || isOptionSetSegment(segments[index - 1])) && <Menu.Separator />}
+            <ActionMenuEntry menu={menu} item={entry.item} group={group} />
+          </Fragment>
         ),
       )}
     </>
@@ -359,7 +418,8 @@ const ActionMenuRoot = ({
           {children}
         </Menu.Trigger>
       )}
-      <Menu.Content container={containerRef}>
+      {/* A menu opened at a point (a right-click) has no trigger for an arrow to point at. */}
+      <Menu.Content container={containerRef} arrow={virtualRef ? false : undefined}>
         <ActionMenuItems menu={menu} group={group} actions={typeof actions === 'function' ? actions() : actions} />
       </Menu.Content>
     </Menu.Root>

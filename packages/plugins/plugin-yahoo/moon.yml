@@ -1,0 +1,16 @@
+layer: library
+language: typescript
+tags:
+  - composer-plugin
+  - ts-vite-build
+  - ts-test
+tasks:
+  # Ingest Yahoo Finance daily bars of every known listing into the finance research `prices` feed under FINANCE_DIR
+  # (default ~/.local/share/dxos/finance/echo), deduped on each item's foreign key; `plugin-finance:run` extracts them.
+  ingest:
+    command: 'pnpm exec vitest run --project node src/testing/ingest.test.ts'
+    env:
+      FINANCE_INGEST: '1'
+    options:
+      runInCI: false
+      cache: false

@@ -5,7 +5,7 @@
 import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import { describe, expect, expectTypeOf, test } from 'vitest';
 
-import { EID } from '@dxos/keys';
+import { DXN, EID } from '@dxos/keys';
 
 import type * as Change from './Change.ts';
 import * as Entity from './Entity.ts';
@@ -321,6 +321,19 @@ describe('Obj', () => {
       expect(person.employer?.target?.name).toBe('Updated DXOS');
     });
 
+    test('deep clone keeps a ref by URI alone, which nothing here resolves', ({ expect }) => {
+      const person = Obj.make(TestSchema.Person, {
+        name: 'Alice',
+        email: 'alice@example.com',
+        username: 'alice',
+        employer: Ref.fromURI(DXN.make('com.example.organization.dxos')),
+      });
+
+      const cloned = Obj.clone(person, { deep: 'all' });
+
+      expect(cloned.employer?.uri).toEqual(person.employer?.uri);
+    });
+
     test('deep clone recursively clones referenced objects', ({ expect }) => {
       const employer = Obj.make(TestSchema.Organization, {
         name: 'DXOS',
@@ -558,6 +571,46 @@ describe('Obj', () => {
     });
   });
 
+  describe('setParent', () => {
+    test("notifies the child when set inside another object's update", ({ expect }) => {
+      const child = Obj.make(TestSchema.Task, { title: 'Child' });
+      const person = Obj.make(TestSchema.Person, {
+        name: 'Alice',
+        email: 'alice@example.com',
+        username: 'alice',
+        tasks: [Ref.make(child)],
+      });
+      let notified = 0;
+      const unsubscribe = Obj.subscribe(child, () => notified++);
+      Obj.update(person, (person) => {
+        person.name = 'Alice B';
+        Obj.setParent(child, person);
+      });
+      unsubscribe();
+      expect(Obj.getParent(child)?.id).toBe(person.id);
+      expect(notified).toBe(1);
+    });
+
+    test('notifies the child once when set inside its own update', ({ expect }) => {
+      const child = Obj.make(TestSchema.Task, { title: 'Child' });
+      const person = Obj.make(TestSchema.Person, {
+        name: 'Alice',
+        email: 'alice@example.com',
+        username: 'alice',
+        tasks: [Ref.make(child)],
+      });
+      let notified = 0;
+      const unsubscribe = Obj.subscribe(child, () => notified++);
+      Obj.update(child, (child) => {
+        child.title = 'Renamed';
+        Obj.setParent(child, person);
+      });
+      unsubscribe();
+      expect(Obj.getParent(child)?.id).toBe(person.id);
+      expect(notified).toBe(1);
+    });
+  });
+
   describe('type-level tests', () => {
     test('Obj.Unknown does not allow arbitrary property access', () => {
       // Obj.Unknown only exposes `id` - no arbitrary properties.
@@ -741,18 +794,18 @@ describe('Obj', () => {
       expect(fires).toBe(baseline);
 
       Obj.update(obj, (obj) => {
-        Obj.getMeta(obj).tags.push(Ref.make(urgent));
+        Obj.getMeta(obj).tags.push(urgent);
       });
       expect(fires).toBe(baseline + 1);
-      expect(registry.get(tagsAtom).map((ref) => ref.uri.toString())).toEqual([Ref.make(urgent).uri.toString()]);
+      expect(registry.get(tagsAtom)).toEqual([urgent]);
 
       Obj.update(obj, (obj) => {
-        Obj.getMeta(obj).tags.splice(0, 1, Ref.make(urgent));
+        Obj.getMeta(obj).tags.splice(0, 1, urgent);
       });
       expect(fires).toBe(baseline + 1);
 
       Obj.update(obj, (obj) => {
-        Obj.getMeta(obj).tags.push(Ref.make(later));
+        Obj.getMeta(obj).tags.push(later);
       });
       expect(fires).toBe(baseline + 2);
       expect(registry.get(tagsAtom)).toHaveLength(2);

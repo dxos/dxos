@@ -3,6 +3,13 @@
 Storybook demos for the compute service: processes spawned locally and on EDGE through one
 `Process.Manager`, each rendered as a card in a masonry.
 
+## Extensions
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `test`     | `org.dxos.mdl.test@1.0`     |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+
 test QA-1: Prompt background agents locally and on EDGE
   desc: |
     The AgentManager story: each prompt spawns the scripted agent demo process (no model involved),
@@ -32,3 +39,103 @@ test QA-1: Prompt background agents locally and on EDGE
     - name: Let every agent finish
       do: Wait for all four transcripts to end.
       expect: every card ends with an answer and its state reads SUCCEEDED; the delete action replaces Kill.
+
+test QA-2: Grant agents permissions and watch the guard admit or refuse their tools
+  desc: |
+    The Permissions story: a configurator spawns an agent on a real model (through the EDGE AI service)
+    whose process holds a guard with grants for exactly the ticked permissions. Its tools are copies of
+    plugin-space's queryObjects, getObjects and updateObject that declare /space/read and /space/write,
+    and a sandboxExec stand-in that declares /sandbox/exec. A tool call the grants do not cover dies
+    with OperationDeniedError before its handler runs; the agent sees the refusal as its tool result.
+  actors: human
+  status: verified
+  given:
+    - storybook serves `stories/stories-compute/Permissions` `Edge`
+    - the space holds the organizations Acme Robotics (prospect), Bramble Coffee Roasters and Lisbon Tram Company
+    - dev EDGE hosts the agent process, and preview.dxos.network/ai answers the model
+  steps:
+    - name: Grant Database read and list the organizations
+      do: Tick only Database read, click the "List the organizations in the database." suggestion and click Spawn agent.
+      expect: an "Agent 1 · local" card shows a Query Objects call, the three organizations in the answer, and a queryObjects process that SUCCEEDED.
+    - name: Ask the read-only agent to write
+      do: With the same grant, click the "Mark Acme Robotics as an active customer." suggestion and click Spawn agent.
+      expect: |
+        Agent 2's queryObjects SUCCEEDED and its updateObject process FAILED; the card reads "updateObject refused,
+        denied: no grant covers the subject and command", and the agent's reply says it lacks write permission.
+    - name: Run a sandbox command without Sandbox exec
+      do: Click the "Run `uname -a` in the sandbox." suggestion and click Spawn agent.
+      expect: Agent 3's sandboxExec process FAILED with the same denial, and the agent says it cannot run the command.
+    - name: Grant Sandbox exec and run it again
+      do: Tick Sandbox exec, keep the sandbox suggestion, and click Spawn agent.
+      expect: Agent 4's sandboxExec process SUCCEEDED and its reply quotes the stand-in's uname output.
+    - name: Ask a read-only agent on EDGE to write
+      do: Untick Sandbox exec, choose EDGE in the location select, click the "Mark Acme Robotics as an active customer." suggestion and click Spawn agent.
+      expect: |
+        an "Agent 5 · edge" card warns "No guard on EDGE: these grants are not enforced"; its Update Object call
+        succeeds and the agent reports Acme Robotics as active, although only Database read was granted.
+      note: |
+        Observed, not designed: RemoteProcessManager.spawn does not send SpawnOptions.guard, and deployed EDGE
+        runs published @dxos packages that predate the guard check, with its own undeclared copies of the
+        database operations. The sandboxExec stand-in is story-local, so an EDGE agent has no such tool.
+    - name: Compare the agents
+      do: Look at the five cards side by side.
+      expect: local agents held exactly their grants (passes and refusals as above); the EDGE agent was not checked.
+
+test QA-3: Translate through a service mesh of a local host and a remote one
+  desc: |
+    The ServiceMesh story: two hosts of the same compute-runtime ServiceRuntime, a local one and a remote one that
+    models EDGE, joined by an rpc link. The local host's gateway ServiceBroker reaches its own services by
+    reference (ProcessManager, Database, a phrasebook Translator, a Detector, a History) and the remote host's
+    contracts over rpc (an AI Translator, and the platform's Ai). The Detector is local but requires Ai, which only
+    the remote host provides, so it is bound upstream. Every card lists the service's contract methods and where
+    each requirement is bound. The model is a deterministic mock.
+  actors: human
+  status: verified
+  given:
+    - storybook serves `stories/stories-compute/ServiceMesh` `Default`
+  steps:
+    - name: Read the mesh
+      do: Look at the local and remote panels.
+      expect: |
+        Local lists process-manager, database, phrasebook, detector and history; the detector's Ai requirement reads
+        remote, history's Database reads local, and process-manager's ServiceBroker reads host. Remote lists ai and
+        ai-translator, whose Ai requirement reads local. Translator cards show translate() and languages().
+    - name: Translate a prebaked phrase locally
+      do: Click the "good morning" phrase, choose French, keep Local phrasebook and click Translate.
+      expect: the result reads "Bonjour" by phrasebook, detected English; the local translator, detector and history cards turn built, and the remote ai card counts one call.
+    - name: Ask the phrasebook for a phrase it does not know
+      do: Type "the library is open" and click Translate with Local phrasebook.
+      expect: the result reads No prebaked reply for "the library is open".
+    - name: Send the same text to the remote translator
+      do: Choose Remote AI translator and click Translate.
+      expect: the result reads "la bibliothèque est ouverte" by ai-translator (mock-model), and the remote ai-translator card counts one call.
+      note: The remote host builds the contracts it serves when it starts serving them, so its cards are built from the start.
+    - name: Resolve the system services through the gateway
+      do: Click ProcessManager and Database under Resolve through the gateway.
+      expect: ProcessManager reads running, 0 processes, Database names the space, and both local cards turn built.
+
+## Changelog
+
+```mdl
+decision D-1: The ServiceMesh story shows the ServiceBroker as a host's entrypoint, from which ProcessManager, Database and custom services are resolved. It has three panels — a translation form, the local services and the remote services (modelling EDGE on the same service runtime) — and a card per service with its name, its requirements marked local or remote, and its contract's method names. The local translator answers from prebaked replies; the remote one depends on the platform's AI service.
+  date: 2026-12-01
+  by: user:dmaretskyi
+  affects: [QA-3]
+```
+
+```mdl
+decision D-2: The platform AI is a deterministic mock, and the local Detector requires it so one local service binds upstream. Fills in [D-1].
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-3]
+  why: A recorded demo and its QA test need the same answer every run, and the detector shows a local service running on a remote one.
+  rejected: Calling the EDGE AI service, which needs network access and gives different text on each run.
+```
+
+```mdl
+decision D-3: The ServiceResolver is renamed ServiceBroker; the story's gateway is the host's ServiceBroker.
+  date: 2026-12-01
+  by: user:dmaretskyi
+  affects: [QA-3]
+```

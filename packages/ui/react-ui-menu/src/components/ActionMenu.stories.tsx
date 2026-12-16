@@ -43,7 +43,11 @@ const createBaseActionsAtom = (count = 3) => {
 const openDropdown = async (canvasElement: HTMLElement) => {
   const canvas = within(canvasElement);
   await userEvent.click(canvas.getByRole('button', { name: /options/i }));
-  return within(document.body);
+  const body = within(document.body);
+  // zag focuses the menu a frame after it opens; a key pressed before then (Escape) goes to the page instead.
+  const menu = await body.findByRole('menu');
+  await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
+  return body;
 };
 
 /** A contributor: registers items with a menu it does not own, for as long as it is mounted. */
@@ -195,6 +199,39 @@ export const PriorityOrdering: Story = {
     await expect(items).toHaveLength(2);
     await expect(items[0].textContent).toBe('High Priority (50)');
     await expect(items[1].textContent).toBe('Low Priority (150)');
+  },
+};
+
+/** Toggles are checkboxes, each pressed on its own; other checked actions in a run are one radio group. */
+export const Toggles: Story = {
+  render: () => {
+    const menu = useMenuActions();
+    const items = useMemo(
+      () => [
+        createMenuAction('snap', () => {}, { label: 'Snap', variant: 'toggle', checked: true }),
+        createMenuAction('axes', () => {}, { label: 'Axes', variant: 'toggle', checked: false }),
+        createMenuAction('dots', () => {}, { label: 'Dots', checked: true }),
+        createMenuAction('lines', () => {}, { label: 'Lines', checked: false }),
+      ],
+      [],
+    );
+    return (
+      <>
+        <Contributor menu={menu} id='toggles' items={items} />
+        <ActionMenu {...menu}>
+          <Button.Root icon='ph--list-checks--regular' label='Options' iconOnly />
+        </ActionMenu>
+      </>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const body = await openDropdown(canvasElement);
+    const checkboxes = await body.findAllByRole('menuitemcheckbox');
+    await expect(checkboxes.map((el) => [el.textContent, el.getAttribute('aria-checked')])).toEqual([
+      ['Snap', 'true'],
+      ['Axes', 'false'],
+    ]);
+    await expect((await body.findAllByRole('menuitemradio')).map((el) => el.textContent)).toEqual(['Dots', 'Lines']);
   },
 };
 

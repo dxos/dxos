@@ -3,71 +3,36 @@
 //
 
 import { type Diagnostic, linter } from '@codemirror/lint';
+import { type Extension, Facet } from '@codemirror/state';
 import { type EditorView } from '@codemirror/view';
 
-import { BLOCK_TYPES } from './constants.ts';
+import { type SpecIndex } from '../spec-index/spec-index.ts';
+import { lintMdl } from './check.ts';
 
-const KNOWN_BLOCK_TYPES = new Set(BLOCK_TYPES);
-
-/**
- * Regex matching the opening fence of a Spec mdl block.
- * All Spec blocks use ```mdl; the block type lives on the first body line.
- */
-export const FENCE_REGEX = /^```mdl\s*$/gm;
-
-/**
- * Extracts block headers from the raw document text.
- * Returns { type, id, from, to } for each fenced block opening,
- * reading the block type from the first line of the block body.
- */
-const parseBlockHeaders = (text: string): { type: string; id: string; from: number; to: number }[] => {
-  const results: { type: string; id: string; from: number; to: number }[] = [];
-  const fenceRe = new RegExp(FENCE_REGEX.source, FENCE_REGEX.flags);
-  let match: RegExpExecArray | null;
-  while ((match = fenceRe.exec(text)) !== null) {
-    const fenceEnd = match.index + match[0].length;
-    const bodyStart = text.indexOf('\n', fenceEnd);
-    if (bodyStart === -1) {
-      continue;
-    }
-    const firstBodyLineStart = bodyStart + 1;
-    const firstBodyLineEnd = text.indexOf('\n', firstBodyLineStart);
-    const firstBodyLine = (
-      firstBodyLineEnd === -1 ? text.slice(firstBodyLineStart) : text.slice(firstBodyLineStart, firstBodyLineEnd)
-    ).trim();
-
-    // First body line: "<blockType> [name][: label]"
-    const lineMatch = firstBodyLine.match(/^(\w+)(?:\s+([^\s:][^\n:]*?))?(?::\s*[^\n]*)?\s*$/);
-    const blockType = lineMatch?.[1] ?? '';
-    const id = lineMatch?.[2]?.trim() ?? '';
-    results.push({ type: blockType, id, from: match.index, to: match.index + match[0].length });
-  }
-  return results;
+/** What the editor knows of the spec from elsewhere than its text. */
+export type MdlSpec = {
+  /** The spec's id; unset, the lint reads its frontmatter `id`. */
+  id?: string;
+  /** The block types of the dialects the spec is read with; unset, only the core ones. */
+  types?: readonly string[];
 };
 
+const NO_SPEC: MdlSpec = {};
+
+/** The spec the editor holds, from elsewhere than its text; reconfiguring it lints again. */
+export const mdlSpec = Facet.define<MdlSpec, MdlSpec>({ combine: (values) => values.at(-1) ?? NO_SPEC });
+
 /**
- * Lint extension for Spec .mdl documents.
- *
- * Checks:
- *   - Unknown block types (first body line of ```mdl blocks) → error
- *   - (future) Missing required fields → error
- *   - (future) Unresolved cross-references → error
+ * Lint extension for Spec .mdl documents; with an index (or a getter for one that loads late) it also
+ * checks spec references and dependencies.
  */
-export const mdlLint = linter((view: EditorView): Diagnostic[] => {
-  const diagnostics: Diagnostic[] = [];
-  const text = view.state.doc.toString();
-  const headers = parseBlockHeaders(text);
-
-  for (const { type, from, to } of headers) {
-    if (type && !KNOWN_BLOCK_TYPES.has(type as (typeof BLOCK_TYPES)[number])) {
-      diagnostics.push({
-        from,
-        to,
-        severity: 'error',
-        message: `Unknown block type "${type}". Declare it in the Extensions table or define it with an \`ext\` block.`,
-      });
-    }
-  }
-
-  return diagnostics;
-});
+export const mdlLint = (index?: SpecIndex | (() => SpecIndex | undefined)): Extension =>
+  linter(
+    (view: EditorView): Diagnostic[] =>
+      lintMdl(view.state.doc.toString(), {
+        index: typeof index === 'function' ? index() : index,
+        selfId: view.state.facet(mdlSpec).id,
+        types: view.state.facet(mdlSpec).types,
+      }),
+    { needsRefresh: (update) => update.state.facet(mdlSpec) !== update.startState.facet(mdlSpec) },
+  );

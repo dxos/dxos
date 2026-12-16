@@ -88,7 +88,9 @@ const tagFamily = Atom.family((key: TagKey) =>
 const taggedIdsFamily = Atom.family((key: TaggedIdsKey) =>
   Atom.make<readonly EntityId[]>((get) => {
     const [tagIndex, tagId] = key;
-    const read = (): readonly EntityId[] => bind(tagIndex).objects(tagId);
+    // A copy: `objects` hands back the live list, which a later tag write extends in place, so the
+    // previous value would always equal the next one and the atom would stop updating.
+    const read = (): readonly EntityId[] => [...bind(tagIndex).objects(tagId)];
     let previous = read();
     const unsubscribe = Obj.subscribe(tagIndex, () => {
       const next = read();
@@ -234,18 +236,19 @@ export const bind = (tagIndex: TagIndex): Accessor => {
     },
     unsetTag: (tagId, objectId) =>
       write((index) => {
-        if (!has(index, tagId)) {
-          return;
-        }
-        const at = index[tagId].indexOf(objectId);
-        if (at === -1) {
-          return;
-        }
-        // splice() removes in place → O(1) Automerge op (list delete).
-        // filter-replace would emit O(n) ops per call → quadratic history (DX-984).
-        index[tagId].splice(at, 1);
-        if (index[tagId].length === 0) {
-          delete index[tagId];
+        // Every key for the same tag, as `objects` matches them, or a relative key outlives an absolute unset.
+        const target = canonicalTagId(tagId);
+        for (const key of Object.keys(index).filter((key) => canonicalTagId(key) === target)) {
+          const at = index[key].indexOf(objectId);
+          if (at === -1) {
+            continue;
+          }
+          // splice() removes in place → O(1) Automerge op (list delete).
+          // filter-replace would emit O(n) ops per call → quadratic history (DX-984).
+          index[key].splice(at, 1);
+          if (index[key].length === 0) {
+            delete index[key];
+          }
         }
       }),
   };

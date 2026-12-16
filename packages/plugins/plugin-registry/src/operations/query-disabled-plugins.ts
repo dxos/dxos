@@ -23,6 +23,7 @@ const handler: Operation.WithHandler<typeof RegistryOperation.QueryDisabledPlugi
             id: plugin.meta.profile.key,
             name: plugin.meta.profile.name,
             description: plugin.meta.profile.description,
+            tags: plugin.meta.profile.tags,
             core: core.has(plugin.meta.profile.key),
             enabled: false,
             active: false,

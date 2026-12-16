@@ -1,7 +1,7 @@
 {
   // Cloudflare Workers (Static Assets) config for Composer. Migrated from Pages advanced mode: `_worker.js`
   // is the Worker entry (main), static assets are served via the ASSETS binding, and the `run_worker_first`
-  // paths run the Worker first (feedback-logs, RSS proxy, OTel -> SigNoz, the domain-verification
+  // paths run the Worker first (feedback-logs, RSS proxy, OTel -> PostHog, the domain-verification
   // documents) while every other route is asset-first with SPA fallback.
   // Deployed by .github/workflows/scripts/deploy-env.mjs via `wrangler deploy --config <this> --env <env>`.
   // `_worker.js` lives in the asset dir (the PR preview deploy — a `versions upload` against `env.dev` —
@@ -22,7 +22,7 @@
   "vars": {
     "APPLE_TEAM_ID": "9428WC5MR8",
     "ENVIRONMENT": "local",
-    "SIGNOZ_INGEST_URL": "https://ingest.eu.signoz.cloud",
+    "POSTHOG_OTLP_URL": "https://eu.i.posthog.com/i",
   },
   "r2_buckets": [
     { "binding": "FEEDBACK_LOGS", "bucket_name": "composer-feedback-logs-dev" },
@@ -35,22 +35,29 @@
     // missing chunk with index.html before the Worker could 404 it or serve it from ASSET_ARCHIVE.
     "not_found_handling": "none",
     // These must reach the Worker even where an asset would match.
-    "run_worker_first": ["/api/*", "/.well-known/*"],
+    "run_worker_first": ["/", "/api/*", "/.well-known/*"],
   },
-  // Per-env Workers (name = the deployed Worker; production = the bare name that carries the custom domain,
-  // others suffixed). Bindings are NOT inherited, so each env repeats them. Cloudflare-side: each Worker
-  // needs its R2 bucket + the SIGNOZ_INGESTION_KEY secret (`wrangler secret put --env <env>`).
+  // Per-env Workers (name = the deployed Worker; production = the bare name, others suffixed). Bindings and
+  // routes are NOT inherited, so each env repeats them. Each env serves its own host plus `view.<host>` (the
+  // published-space viewer, see `isViewerHost`). Cloudflare-side: each Worker
+  // needs its R2 bucket + the POSTHOG_PROJECT_TOKEN secret (see ENV.md), which `secrets.required` makes
+  // `wrangler deploy` and `versions upload` refuse to ship without.
   "env": {
     "production": {
       "name": "composer",
       "vars": {
         "APPLE_TEAM_ID": "9428WC5MR8",
         "ENVIRONMENT": "production",
-        "SIGNOZ_INGEST_URL": "https://ingest.eu.signoz.cloud",
+        "POSTHOG_OTLP_URL": "https://eu.i.posthog.com/i",
       },
+      "secrets": { "required": ["POSTHOG_PROJECT_TOKEN"] },
       "r2_buckets": [
         { "binding": "FEEDBACK_LOGS", "bucket_name": "composer-feedback-logs" },
         { "binding": "ASSET_ARCHIVE", "bucket_name": "composer-assets" },
+      ],
+      "routes": [
+        { "pattern": "composer.space", "custom_domain": true },
+        { "pattern": "view.composer.space", "custom_domain": true },
       ],
     },
     "staging": {
@@ -58,11 +65,16 @@
       "vars": {
         "APPLE_TEAM_ID": "9428WC5MR8",
         "ENVIRONMENT": "staging",
-        "SIGNOZ_INGEST_URL": "https://ingest.eu.signoz.cloud",
+        "POSTHOG_OTLP_URL": "https://eu.i.posthog.com/i",
       },
+      "secrets": { "required": ["POSTHOG_PROJECT_TOKEN"] },
       "r2_buckets": [
         { "binding": "FEEDBACK_LOGS", "bucket_name": "composer-feedback-logs-preview" },
         { "binding": "ASSET_ARCHIVE", "bucket_name": "composer-assets-staging" },
+      ],
+      "routes": [
+        { "pattern": "staging.composer.space", "custom_domain": true },
+        { "pattern": "view.staging.composer.space", "custom_domain": true },
       ],
     },
     // The daily dogfood build (preview.composer.space) — deployed from `main` on a schedule, talking to
@@ -72,11 +84,16 @@
       "vars": {
         "APPLE_TEAM_ID": "9428WC5MR8",
         "ENVIRONMENT": "preview",
-        "SIGNOZ_INGEST_URL": "https://ingest.eu.signoz.cloud",
+        "POSTHOG_OTLP_URL": "https://eu.i.posthog.com/i",
       },
+      "secrets": { "required": ["POSTHOG_PROJECT_TOKEN"] },
       "r2_buckets": [
         { "binding": "FEEDBACK_LOGS", "bucket_name": "composer-feedback-logs-dev" },
         { "binding": "ASSET_ARCHIVE", "bucket_name": "composer-assets-preview" },
+      ],
+      "routes": [
+        { "pattern": "preview.composer.space", "custom_domain": true },
+        { "pattern": "view.preview.composer.space", "custom_domain": true },
       ],
     },
     // Deployed on demand, talking to EDGE preview; also the Worker PR previews upload versions to.
@@ -85,11 +102,16 @@
       "vars": {
         "APPLE_TEAM_ID": "9428WC5MR8",
         "ENVIRONMENT": "dev",
-        "SIGNOZ_INGEST_URL": "https://ingest.eu.signoz.cloud",
+        "POSTHOG_OTLP_URL": "https://eu.i.posthog.com/i",
       },
+      "secrets": { "required": ["POSTHOG_PROJECT_TOKEN"] },
       "r2_buckets": [
         { "binding": "FEEDBACK_LOGS", "bucket_name": "composer-feedback-logs-dev" },
         { "binding": "ASSET_ARCHIVE", "bucket_name": "composer-assets-dev" },
+      ],
+      "routes": [
+        { "pattern": "dev.composer.space", "custom_domain": true },
+        { "pattern": "view.dev.composer.space", "custom_domain": true },
       ],
     },
   },

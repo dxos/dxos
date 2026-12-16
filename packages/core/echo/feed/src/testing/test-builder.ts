@@ -276,19 +276,23 @@ export class TestPeer extends Resource {
     return this.#feedStore.append(req).pipe(RuntimeProvider.runPromise(this.#runtime.contextEffect));
   }
 
+  setFeedOptions(req: Parameters<FeedStore['setFeedOptions']>[0]) {
+    return this.#feedStore.setFeedOptions(req).pipe(RuntimeProvider.runPromise(this.#runtime.contextEffect));
+  }
+
   appendLocal(req: Parameters<FeedStore['appendLocal']>[0]) {
     return this.#feedStore.appendLocal(req).pipe(RuntimeProvider.runPromise(this.#runtime.contextEffect));
   }
 
   pull({ spaceId, feedNamespace, limit = 10 }: { spaceId: SpaceId; feedNamespace: string; limit?: number }) {
-    return this.#client!
-      .pull(Context.default(), { spaceId, feedNamespace, limit })
-      .pipe(RuntimeProvider.runPromise(this.#runtime.contextEffect));
+    return this.#client!.pull(Context.default(), { spaceId, feedNamespace, limit }).pipe(
+      RuntimeProvider.runPromise(this.#runtime.contextEffect),
+    );
   }
 
   push({ spaceId, feedNamespace, limit = 10 }: { spaceId: SpaceId; feedNamespace: string; limit?: number }) {
-    return this.#client!
-      .push(Context.default(), { spaceId, feedNamespace, limit })
-      .pipe(RuntimeProvider.runPromise(this.#runtime.contextEffect));
+    return this.#client!.push(Context.default(), { spaceId, feedNamespace, limit }).pipe(
+      RuntimeProvider.runPromise(this.#runtime.contextEffect),
+    );
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "@dxos/assistant-toolkit",
-  "version": "0.14.0",
+  "version": "0.17.0",
   "description": "Assistant toolkit, definitions, and utilities.",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
@@ -63,20 +63,15 @@
       "types": "./dist/types/src/DelegationStrategy.d.ts",
       "import": "./dist/lib/ns/DelegationStrategy.mjs"
     },
-    "./Memory": {
-      "source": "./src/types/Memory.ts",
-      "types": "./dist/types/src/types/Memory.d.ts",
-      "import": "./dist/lib/Memory.mjs"
-    },
-    "./MemorySkill": {
-      "source": "./src/skills/memory/MemorySkill.ts",
-      "types": "./dist/types/src/skills/memory/MemorySkill.d.ts",
-      "import": "./dist/lib/ns/MemorySkill.mjs"
-    },
     "./PlanningSkill": {
       "source": "./src/skills/planning/PlanningSkill.ts",
       "types": "./dist/types/src/skills/planning/PlanningSkill.d.ts",
       "import": "./dist/lib/ns/PlanningSkill.mjs"
+    },
+    "./Documentation": {
+      "source": "./src/skills/skill-manager/Documentation.ts",
+      "types": "./dist/types/src/skills/skill-manager/Documentation.d.ts",
+      "import": "./dist/lib/ns/Documentation.mjs"
     },
     "./SkillManagerSkill": {
       "source": "./src/skills/skill-manager/SkillManagerSkill.ts",
@@ -117,7 +112,9 @@
     "@dxos/errors": "workspace:*",
     "@dxos/invariant": "workspace:*",
     "@dxos/keys": "workspace:*",
+    "@dxos/link": "workspace:*",
     "@dxos/log": "workspace:*",
+    "@dxos/mcp-client": "workspace:*",
     "@dxos/protocols": "workspace:*",
     "@dxos/react-ui": "workspace:*",
     "@dxos/schema": "workspace:*",

@@ -13,7 +13,7 @@ import { Annotation } from '@dxos/echo';
 import { EntityId, URI } from '@dxos/keys';
 import { LogLevel } from '@dxos/log';
 
-import { type Commit, renderTimelineAscii } from '../components/Timeline/index.ts';
+import { type Commit, REMOTE_RUNTIME_TAG, renderTimelineAscii } from '../components/Timeline/index.ts';
 import { CommitSelector, buildExecutionGraph } from './execution-graph.ts';
 import { collectTraceEvents, withMeta } from './testing/index.ts';
 
@@ -230,6 +230,45 @@ describe('buildExecutionGraph (span-tree based)', () => {
     `);
   });
 
+  test('an operation traced with only its key takes its name and icon from resolveOperation', ({ expect }) => {
+    const messages = collectTraceEvents(
+      withMeta(
+        { pid: 'op-1' },
+        Effect.gen(function* () {
+          yield* Trace.write(Trace.OperationStart, { key: 'dxn:org.example.crawl' });
+          yield* Trace.write(Trace.OperationEnd, { key: 'dxn:org.example.crawl', outcome: 'success' });
+        }),
+      ),
+    );
+    const { commits } = buildExecutionGraph({
+      traceMessages: messages,
+      resolveOperation: (key) =>
+        key === 'dxn:org.example.crawl' ? { name: 'Crawl', icon: 'ph--robot--regular' } : undefined,
+    });
+    expect(commits).toHaveLength(1);
+    expect(commits[0].message).toBe('Crawl');
+    expect(commits[0].icon).toBe('ph--robot--regular');
+  });
+
+  test('resolveOperation sees the trace meta, so a run is resolved by where it came from', ({ expect }) => {
+    const run = (pid: string) =>
+      withMeta(
+        { pid },
+        Effect.gen(function* () {
+          yield* Trace.write(Trace.OperationStart, { key: 'com.example.extract', name: 'Extract' });
+          yield* Trace.write(Trace.OperationEnd, { key: 'com.example.extract', name: 'Extract', outcome: 'success' });
+        }),
+      );
+    const { commits } = buildExecutionGraph({
+      traceMessages: [...collectTraceEvents(run('script-run')), ...collectTraceEvents(run('other-run'))],
+      resolveOperation: (_key, meta) => (meta.pid === 'script-run' ? { icon: 'ph--code--regular' } : undefined),
+    });
+    expect(commits.map(({ message, icon }) => [message, icon])).toEqual([
+      ['Extract', 'ph--code--regular'],
+      ['Extract', 'ph--function--regular'],
+    ]);
+  });
+
   test('nested operation under an agent → collapsed to a single end commit', ({ expect }) => {
     const messages = collectTraceEvents(
       Effect.gen(function* () {
@@ -288,6 +327,54 @@ describe('buildExecutionGraph (span-tree based)', () => {
     expect(commits[1].branch).toBe('op-1');
     expect(commits[2].branch).toBe('main');
     expect(commits[2].parents?.length).toBe(2);
+  });
+
+  test('light threads of one agent fork lanes of their own and merge back as each ends', ({ expect }) => {
+    const write = <T>(thread: string, eventType: Trace.EventType<T>, payload: T) =>
+      withMeta(
+        { pid: 'agent-1' },
+        Trace.write(eventType, payload).pipe(Effect.provideService(Trace.CurrentThread, thread)),
+      );
+    const text = (thread: string, role: 'user' | 'assistant', value: string) =>
+      write(thread, Trace.CompleteBlock, {
+        messageId: MESSAGE_ID,
+        role,
+        block: { _tag: 'text', text: value, pending: false },
+      });
+    const messages = collectTraceEvents(
+      Effect.gen(function* () {
+        yield* write('A', Trace.AgentRequestBegin, {});
+        yield* text('A', 'user', 'Research the sea');
+        yield* write('B', Trace.AgentRequestBegin, {});
+        yield* text('B', 'user', 'What is 17 × 23?');
+        yield* withMeta(
+          { pid: 'op-1', parentPid: 'agent-1', parentThread: 'A' },
+          Effect.gen(function* () {
+            yield* Trace.write(Trace.OperationStart, { key: 'research', name: 'Research' });
+            yield* Trace.write(Trace.OperationEnd, { key: 'research', name: 'Research', outcome: 'success' });
+          }),
+        );
+        yield* text('B', 'assistant', '391');
+        yield* write('B', Trace.AgentRequestEnd, { status: 'success' });
+        yield* text('A', 'assistant', 'The sea is wide');
+        yield* write('A', Trace.AgentRequestEnd, { status: 'success' });
+      }),
+    );
+    const { commits, branches } = buildExecutionGraph({ traceMessages: messages });
+    expect(branches).toEqual(['main', 'agent-1/A', 'agent-1/B']);
+    // Finished threads stay expanded when completed spans collapse, so the lanes remain visible.
+    expect(buildExecutionGraph({ traceMessages: messages, collapseCompletedSpans: true }).branches).toEqual(branches);
+    expect(`\n${renderTimelineAscii(commits, branches)}\n`).toMatchInlineSnapshot(`
+      "
+      ●        [atom] Agent processing request...
+      ├──●     [user] Research the sea
+      ●  │     [atom] Agent processing request...
+      ├──┼──●  [user] What is 17 × 23?
+      │  ●  │  [function] Research
+      ◆──┼──╯  [atom] Agent completed request
+      ◆──╯     [atom] Agent completed request
+      "
+    `);
   });
 
   test('child process (sub-agent) forks onto its own branch from its first event', ({ expect }) => {
@@ -607,6 +694,75 @@ describe('buildExecutionGraph scenarios', () => {
       ◆──╯  [atom] Agent completed request
       "
     `);
+  });
+
+  /**
+   * A run that calls `Operation.runAgain()` continues in a new process; each continuation carries the
+   * first invocation's pid as `runId`. While the run continues it is a branch off main with a commit per
+   * invocation; once it is over it is one commit.
+   */
+  describe('a run-again chain', () => {
+    const yielded = {
+      key: 'sync',
+      name: 'Sync',
+      outcome: 'failure',
+      errorCode: Process.RUN_AGAIN_ERROR_CODE,
+    } as const;
+    const invocation = (meta: Trace.Meta, batch: string, outcome?: Trace.PayloadType<typeof Trace.OperationEnd>) =>
+      withMeta(
+        meta,
+        Effect.gen(function* () {
+          yield* Trace.write(Trace.OperationStart, { key: 'sync', name: 'Sync' });
+          yield* Trace.write(Trace.CompleteBlock, {
+            messageId: MESSAGE_ID,
+            role: 'assistant',
+            block: { _tag: 'status', statusText: batch, pending: false },
+          });
+          if (outcome) {
+            yield* Trace.write(Trace.OperationEnd, outcome);
+          }
+        }),
+      );
+
+    test('is a branch with a commit per invocation while it continues', ({ expect }) => {
+      const messages = collectTraceEvents(
+        Effect.gen(function* () {
+          yield* invocation({ pid: 'sync-1' }, 'batch 1', yielded);
+          yield* invocation({ pid: 'sync-2', runId: 'sync-1' }, 'batch 2', yielded);
+          yield* invocation({ pid: 'sync-3', runId: 'sync-1' }, 'batch 3');
+        }),
+      );
+
+      expect(`\n${renderGraph(messages)}\n`).toMatchInlineSnapshot(`
+        "
+        ●        [function] Sync
+        ├──●     [arrows-clockwise] Sync - Incomplete
+           ●     [arrows-clockwise] Sync - Incomplete
+           ●     [function] Sync
+           ├──●  [info] batch 3
+        "
+      `);
+    });
+
+    test('collapses to one commit once it is over', ({ expect }) => {
+      const messages = collectTraceEvents(
+        Effect.gen(function* () {
+          yield* invocation({ pid: 'sync-1' }, 'batch 1', yielded);
+          yield* invocation({ pid: 'sync-2', runId: 'sync-1' }, 'batch 2', yielded);
+          yield* invocation({ pid: 'sync-3', runId: 'sync-1' }, 'batch 3', {
+            key: 'sync',
+            name: 'Sync',
+            outcome: 'success',
+          });
+        }),
+      );
+
+      expect(`\n${renderGraph(messages)}\n`).toMatchInlineSnapshot(`
+        "
+        ●  [function] Sync
+        "
+      `);
+    });
   });
 
   /**
@@ -1075,6 +1231,29 @@ describe('buildExecutionGraph collapseCompletedSpans', () => {
     expect(commits).toHaveLength(2);
     expect(commits[0].message).toBe('Agent processing request...');
     expect(commits[1].message).toBe('hello');
+  });
+});
+
+describe('buildExecutionGraph runtime origin', () => {
+  test('marks commits from an EDGE runtime, and only those', ({ expect }) => {
+    const run = (pid: string, runtimeName?: Trace.RuntimeName) =>
+      withMeta(
+        { pid, ...(runtimeName && { runtimeName }) },
+        Effect.gen(function* () {
+          yield* Trace.write(Trace.OperationStart, { key: pid, name: pid });
+          yield* Trace.write(Trace.OperationEnd, { key: pid, name: pid, outcome: 'success' });
+        }),
+      );
+    const messages = [
+      ...collectTraceEvents(run('edge', Trace.CommonRuntimeName.edgeWorkerLoader)),
+      ...collectTraceEvents(run('local')),
+    ];
+
+    const { commits } = buildExecutionGraph({ traceMessages: messages });
+    expect(commits.map(({ message, tags }) => [message, tags?.includes(REMOTE_RUNTIME_TAG) ?? false])).toEqual([
+      ['edge', true],
+      ['local', false],
+    ]);
   });
 });
 

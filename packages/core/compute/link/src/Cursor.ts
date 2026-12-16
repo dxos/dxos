@@ -41,7 +41,7 @@ export const ExternalSpec = Schema.Struct({
   /** Provider-specific options; opaque here — providers validate their shape. */
   options: Schema.Record(Schema.String, Schema.Any).pipe(Schema.optional),
   /** Last-seen remote fields keyed by foreign id (matches `Obj.Meta.keys`); drives 3-way merge. */
-  snapshots: Schema.Record(Schema.String, Schema.Any).pipe(Schema.optional),
+  snapshots: Schema.Record(Schema.String, Schema.Any).pipe(Annotation.RawStringAnnotation.set(true), Schema.optional),
   /**
    * Opaque provider delta-resume token (Gmail `historyId`, JMAP `Email/get` `state`). An optional
    * fast-path alongside `max`/`min`: when valid the provider fetches an exact delta, else it falls back
@@ -58,6 +58,24 @@ export const ExternalSpec = Schema.Struct({
    * concurrent local edits), whereas a token ahead of the heads diffs a fresh delta against a stale base.
    */
   tagHeads: Schema.Array(Schema.String).pipe(Schema.optional),
+  /**
+   * Foreign ids the delta past {@link token} has already handled (committed, or left to the backfill).
+   * A run that cannot advance the token reads the same delta again next run; these ids make that replay
+   * a no-op without a feed lookup. Cleared whenever the token advances (see {@link writeSyncState}).
+   */
+  deltaIds: Schema.Array(Schema.String).pipe(Schema.optional),
+  /**
+   * Messages left in the backward window, as a provider counted them and less those committed since, for the
+   * `syncBackDays` and filter the window was resolved with (unset for the defaults). A provider that can only
+   * estimate a window's size counts it once; later runs read the count back. See {@link readBacklog}.
+   * The count may overstate what is left, never understate it: it drives a progress total, and an exact count
+   * would repeat every skip rule the fetch pipeline applies. It is cleared when backfill completes.
+   */
+  backlog: Schema.Struct({
+    count: Schema.Number,
+    syncBackDays: Schema.Number.pipe(Schema.optional),
+    filter: Schema.String.pipe(Schema.optional),
+  }).pipe(Schema.optional),
 });
 export type ExternalSpec = Schema.Schema.Type<typeof ExternalSpec>;
 
@@ -65,7 +83,7 @@ export const FeedSpec = Schema.Struct({
   kind: Schema.Literal('feed'),
   /** Source feed being consumed. */
   source: Ref.Ref(Feed.Feed),
-  /** Local consumer of the processed output (e.g. a fact store). */
+  /** Local consumer of the processed output (e.g. a fact store), or the pipeline routine whose position this is. */
   target: Ref.Ref(Obj.Unknown),
 });
 export type FeedSpec = Schema.Schema.Type<typeof FeedSpec>;
@@ -189,17 +207,46 @@ export const readSnapshot = <T extends object>(cursor: ExternalCursor, foreignId
 };
 
 /**
- * Writes `cursor.spec.snapshots[foreignId] = snapshot`. Allocates a fresh map so the assignment is
- * safe under ECHO's structural-sharing semantics.
+ * Writes `cursor.spec.snapshots[foreignId] = snapshot`, skipping the write when the stored snapshot is
+ * already equal. Every assignment is permanent Automerge history on the cursor, and syncs call this for
+ * every item on every run, so the write must cost O(changed entry), never O(map) or O(unchanged).
  */
 export const writeSnapshot = (cursor: ExternalCursor, foreignId: string, snapshot: object): void => {
+  if (cursor.spec.kind === 'external' && snapshotEquals(readSnapshot(cursor, foreignId), snapshot)) {
+    return;
+  }
   Obj.update(cursor, (cursor) => {
     if (cursor.spec.kind !== 'external') {
       return;
     }
-    const existing = (cursor.spec.snapshots ?? {}) as Record<string, unknown>;
-    cursor.spec.snapshots = { ...existing, [foreignId]: snapshot };
+    if (cursor.spec.snapshots === undefined) {
+      cursor.spec.snapshots = { [foreignId]: snapshot };
+    } else {
+      cursor.spec.snapshots[foreignId] = snapshot;
+    }
   });
+};
+
+/** Structural equality over snapshot values, treating an `undefined` field as absent (ECHO drops them). */
+const snapshotEquals = (left: unknown, right: unknown): boolean => {
+  if (left === right) {
+    return true;
+  }
+  if (typeof left !== 'object' || typeof right !== 'object' || left === null || right === null) {
+    return false;
+  }
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return (
+      Array.isArray(left) &&
+      Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((value, index) => snapshotEquals(value, right[index]))
+    );
+  }
+  const leftRecord = left as Record<string, unknown>;
+  const rightRecord = right as Record<string, unknown>;
+  const keys = new Set([...Object.keys(leftRecord), ...Object.keys(rightRecord)]);
+  return [...keys].every((key) => snapshotEquals(leftRecord[key], rightRecord[key]));
 };
 
 /**
@@ -234,6 +281,52 @@ export const writeToken = (cursor: ExternalCursor, token: string): void => {
 /** Reads the tag-reconciliation base heads, or undefined before the first tag-aware sync completed. */
 export const readTagHeads = (cursor: ExternalCursor): readonly string[] | undefined => cursor.spec.tagHeads;
 
+/** Reads the foreign ids the delta past the current token has already handled (see {@link ExternalSpec}). */
+export const readDeltaIds = (cursor: ExternalCursor): readonly string[] => cursor.spec.deltaIds ?? [];
+
+/** The window settings a backlog count holds for. */
+export type BacklogScope = { syncBackDays?: number; filter?: string };
+
+/**
+ * The backward window's remaining size as recorded by {@link writeBacklog}, or undefined when none was
+ * recorded or it was counted under another `syncBackDays` (which moves the horizon) or filter.
+ */
+export const readBacklog = (cursor: ExternalCursor, { syncBackDays, filter }: BacklogScope): number | undefined => {
+  const backlog = cursor.spec.backlog;
+  return backlog && backlog.syncBackDays === syncBackDays && backlog.filter === filter ? backlog.count : undefined;
+};
+
+/**
+ * Records the backward window's remaining size, or clears it (`undefined`) once backfill completes. Returns false
+ * when the cursor's stored type predates the field (on EDGE, a plugin bundle published before it), which rejects
+ * the write: the count is only progress bookkeeping, so the caller carries on and the next run counts again.
+ */
+export const writeBacklog = (
+  cursor: ExternalCursor,
+  backlog: ({ count: number } & BacklogScope) | undefined,
+): boolean => {
+  try {
+    Obj.update(cursor, (cursor) => {
+      if (cursor.spec.kind !== 'external') {
+        return;
+      }
+      cursor.spec.backlog = backlog
+        ? {
+            count: Math.max(0, backlog.count),
+            ...(backlog.syncBackDays !== undefined ? { syncBackDays: backlog.syncBackDays } : {}),
+            ...(backlog.filter !== undefined ? { filter: backlog.filter } : {}),
+          }
+        : undefined;
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof TypeError) {
+      return false;
+    }
+    throw error;
+  }
+};
+
 /**
  * Advances the delta token and the tag-reconciliation base **together**, in one `Obj.update`.
  *
@@ -244,11 +337,12 @@ export const readTagHeads = (cursor: ExternalCursor): readonly string[] | undefi
  * remote moved in between it re-applies a tag the provider deliberately removed — and the diff sees no
  * conflict, so nothing catches it. One update makes the pair advance or neither.
  *
- * Omitted fields are left untouched, so a provider with no delta token can still record heads.
+ * Omitted fields are left untouched, so a provider with no delta token can still record heads. A new
+ * token clears `deltaIds` unless the same call sets them, since they name ids past the old token.
  */
 export const writeSyncState = (
   cursor: ExternalCursor,
-  { token, tagHeads }: { token?: string; tagHeads?: readonly string[] },
+  { token, tagHeads, deltaIds }: { token?: string; tagHeads?: readonly string[]; deltaIds?: readonly string[] },
 ): void => {
   Obj.update(cursor, (cursor) => {
     if (cursor.spec.kind !== 'external') {
@@ -256,9 +350,13 @@ export const writeSyncState = (
     }
     if (token !== undefined) {
       cursor.spec.token = token;
+      cursor.spec.deltaIds = undefined;
     }
     if (tagHeads !== undefined) {
       cursor.spec.tagHeads = [...tagHeads];
+    }
+    if (deltaIds !== undefined) {
+      cursor.spec.deltaIds = deltaIds.length > 0 ? [...deltaIds] : undefined;
     }
   });
 };
@@ -270,6 +368,7 @@ export const clearToken = (cursor: ExternalCursor): void => {
       return;
     }
     cursor.spec.token = undefined;
+    cursor.spec.deltaIds = undefined;
   });
 };
 
@@ -466,6 +565,12 @@ export type State = {
   readonly stats: Stats;
   /** Mutable run-observed key extent — see {@link Extent}. */
   readonly extent: Extent;
+  /**
+   * Foreign ids of delta items handled so far under the run's starting token, seeded from
+   * {@link ExternalSpec.deltaIds}. {@link dedupStage} drops a delta item already in it and adds the ones it
+   * drops; the caller adds the ones it keeps and persists the set when the token does not advance.
+   */
+  readonly deltaHandled?: Set<string>;
 };
 
 /** Terminal unit produced by the pipeline for one source item: everything the commit needs to write. */
@@ -714,21 +819,45 @@ export const skipCommitted = <In>(
  * drop decision, so a capped range-tracking run shrinks its window even when a whole page drops (see
  * {@link Extent}). Reads {@link Service}; provider-agnostic via `getForeignId`/`getKey`. Pair with
  * {@link skipCommitted} to avoid fetching already-committed items.
+ *
+ * An item `isDelta` marks came from a provider change feed (arrival order), not a key window, so its key is a
+ * provider date that says nothing about what was synced: it skips the range shortcut. A range run splits ownership
+ * at the backward window's low mark instead (`minKey`, or `maxKey` while `min` is unset; a never-synced cursor
+ * leaves everything to the backward window) — the delta keeps keys at or above it, and leaves keys below it to the
+ * backward window, which lists that range by key. A delta item never lowers `extent.minKey`, so it cannot mark
+ * unscanned history as synced, and every one it drops is recorded in {@link State.deltaHandled}.
  */
 export const dedupStage = <In>(
   id: string,
   getForeignId: (item: In) => string,
   getKey: (item: In) => number,
+  isDelta: (item: In) => boolean = () => false,
 ): Stage.Stage<In, In, never, Service> =>
   Stage.map(id, (item: In) =>
     Effect.gen(function* () {
-      const { maxKey, minKey, trackRange, dedupSet, extent } = yield* Service;
+      const { maxKey, minKey, trackRange, dedupSet, extent, deltaHandled } = yield* Service;
+      const foreignId = getForeignId(item);
       const key = getKey(item);
+      if (isDelta(item)) {
+        if (key > 0) {
+          extent.maxKey = Math.max(extent.maxKey, key);
+        }
+        const handled = deltaHandled?.has(foreignId) || dedupSet.has(foreignId);
+        // The backward window's own low mark (see `resolveWindows`): a never-synced cursor walks the whole
+        // range, so the delta owns nothing yet, and an unset `min` falls back to `max`.
+        const lowKey = maxKey === 0 ? Number.POSITIVE_INFINITY : minKey > 0 ? minKey : maxKey;
+        const belowMin = trackRange && key > 0 && key < lowKey;
+        if (handled || belowMin) {
+          deltaHandled?.add(foreignId);
+          return undefined;
+        }
+        return item;
+      }
       if (key > 0) {
         extent.maxKey = Math.max(extent.maxKey, key);
         extent.minKey = extent.minKey === 0 ? key : Math.min(extent.minKey, key);
       }
-      if (dedupSet.has(getForeignId(item))) {
+      if (dedupSet.has(foreignId)) {
         return undefined;
       }
       // A range run drops only the strict interior `(min, max)` so the region below `min` still

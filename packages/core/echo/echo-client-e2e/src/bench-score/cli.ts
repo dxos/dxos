@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-// Scores a `vitest bench --outputJson` run against the committed budgets, or proposes budgets from one.
+// Scores a `vitest bench --reporter=json` run against the committed budgets, or proposes budgets from one.
 //
 //   node src/bench-score/cli.ts score --results <json> [--publish] [--summary <file>]
 //   node src/bench-score/cli.ts calibrate --results <json> [--headroom 1.1] [--band 1.5] [--write]

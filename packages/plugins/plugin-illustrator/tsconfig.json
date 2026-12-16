@@ -37,6 +37,9 @@
       "path": "../../common/log"
     },
     {
+      "path": "../../common/scene"
+    },
+    {
       "path": "../../common/util"
     },
     {
@@ -55,6 +58,9 @@
       "path": "../../core/echo/echo-react"
     },
     {
+      "path": "../../devtools/cli-util"
+    },
+    {
       "path": "../../sdk/app-framework"
     },
     {
@@ -65,6 +71,9 @@
     },
     {
       "path": "../../sdk/schema"
+    },
+    {
+      "path": "../../sdk/types"
     },
     {
       "path": "../../ui/react-ui"

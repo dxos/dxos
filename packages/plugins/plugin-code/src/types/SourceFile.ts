@@ -9,7 +9,7 @@ import * as Schema from 'effect/Schema';
 import { Annotation, DXN, Obj, Ref, Type } from '@dxos/echo';
 import { Text } from '@dxos/schema';
 
-import { meta } from '#meta';
+import { CODE_HUE } from '../namespace.ts';
 
 export class SourceFile extends Type.makeObject<SourceFile>(DXN.make('org.dxos.type.sourceFile', '0.1.0'))(
   Schema.Struct({
@@ -19,13 +19,10 @@ export class SourceFile extends Type.makeObject<SourceFile>(DXN.make('org.dxos.t
     mode: Schema.optional(Schema.Number),
   }).pipe(
     Annotation.LabelAnnotation.set(['path']),
-    Annotation.IconAnnotation.set({ icon: 'ph--file-code--regular', hue: meta.profile.icon?.hue }),
+    Annotation.IconAnnotation.set({ icon: 'ph--file-code--regular', hue: CODE_HUE }),
     Annotation.UserType.set(),
   ),
 ) {}
-
-export const isSourceFile = (object: unknown): object is SourceFile =>
-  Schema.is(Type.getSchema(SourceFile) as Schema.Schema<SourceFile>)(object);
 
 export const make = ({ path, content = '', mode }: { path: string; content?: string; mode?: number }) => {
   return Obj.make(SourceFile, {

@@ -37,16 +37,19 @@
       "path": "../../common/log"
     },
     {
-      "path": "../../common/sql-sqlite"
+      "path": "../../common/util"
     },
     {
-      "path": "../../common/util"
+      "path": "../../core/compute/agent-runtime"
     },
     {
       "path": "../../core/compute/ai"
     },
     {
       "path": "../../core/compute/assistant"
+    },
+    {
+      "path": "../../core/compute/assistant-toolkit"
     },
     {
       "path": "../../core/compute/compute"
@@ -67,10 +70,19 @@
       "path": "../../core/compute/pipeline-rdf"
     },
     {
+      "path": "../../core/echo/blob"
+    },
+    {
       "path": "../../core/echo/echo"
     },
     {
       "path": "../../core/echo/echo-client"
+    },
+    {
+      "path": "../../core/echo/echo-memory"
+    },
+    {
+      "path": "../../core/echo/echo-memory-sqlite"
     },
     {
       "path": "../../core/echo/echo-react"
@@ -85,7 +97,13 @@
       "path": "../../sdk/app-framework"
     },
     {
+      "path": "../../sdk/app-graph"
+    },
+    {
       "path": "../../sdk/app-toolkit"
+    },
+    {
+      "path": "../../sdk/config"
     },
     {
       "path": "../../sdk/react-client"
@@ -98,9 +116,6 @@
     },
     {
       "path": "../../ui/react-ui"
-    },
-    {
-      "path": "../../ui/react-ui-components"
     },
     {
       "path": "../../ui/react-ui-form"

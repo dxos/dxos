@@ -3,6 +3,7 @@
 //
 
 import * as Cause from 'effect/Cause';
+import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
@@ -10,14 +11,19 @@ import * as Layer from 'effect/Layer';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
-import { Client, ClientService, fromClient } from '@dxos/client';
+import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
+import { Event, timeoutUnlessProgress } from '@dxos/async';
+import { Client, ClientService } from '@dxos/client';
 import { INITIALIZE_TIMEOUT } from '@dxos/client-protocol';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { BaseError } from '@dxos/errors';
 import { makeIdentityService, makeSpaceService } from '@dxos/halo-adapter-client';
 import { log } from '@dxos/log';
+import { markMilestone } from '@dxos/util';
 
 import { ClientCapabilities, ClientEvents, ClientOptions } from '#types';
+
+import { guardUnload, hasUnsavedChanges, saveUnsavedChanges } from './unsaved-changes.ts';
 
 type ClientCapabilityOptions = Omit<
   ClientOptions.ClientPluginOptions,
@@ -34,7 +40,7 @@ export default Capability.makeModule(
     onClientInitializationError,
     onSpacesAvailable,
     initializeTimeout = INITIALIZE_TIMEOUT,
-    awaitInitialization = false,
+    initializeOnUse = false,
     ...options
   }: ClientCapabilityOptions) {
     const capabilityManager = yield* Capability.Service;
@@ -48,7 +54,17 @@ export default Capability.makeModule(
     }
     log('initializing client (forked)...');
 
+    // Settled by the forked initialization below, so a consumer that awaits the client sees the
+    // failure that stopped it rather than waiting out a timeout of its own.
+    const initialized = yield* Deferred.make<void, ClientInitError>();
+    // Completed by the first `ClientService.client` when initialization waits for a use.
+    const used = yield* Deferred.make<void>();
+    if (!initializeOnUse) {
+      yield* Deferred.succeed(used, undefined);
+    }
+
     let subscription: { unsubscribe: () => void } | undefined;
+    let removeUnloadGuard: (() => void) | undefined;
 
     // Registered BEFORE the fork so it runs AFTER the fiber's interrupt — scope finalizers run in
     // reverse order of addition, so the in-flight initialization stops before the client it is
@@ -57,6 +73,7 @@ export default Capability.makeModule(
       Effect.gen(function* () {
         log.info('client capability: destroying client');
         subscription?.unsubscribe();
+        removeUnloadGuard?.();
         yield* Effect.tryPromise(() => client.destroy()).pipe(
           // A finalizer must not fail, and a teardown error must not mask the reason for teardown.
           Effect.catch((error) => Effect.sync(() => log.warn('client destroy failed', { error: String(error) }))),
@@ -70,9 +87,14 @@ export default Capability.makeModule(
     // `client.waitUntilInitialized()`. Everything touching `client.halo`/`client.services`/
     // `client.spaces` (initialized-only getters) lives in this continuation.
     yield* Effect.gen(function* () {
+      yield* Deferred.await(used);
       // Bounded so a handshake that never completes becomes a failure the app can surface,
       // rather than leaving every suspended consumer waiting on a promise that never settles.
-      yield* Effect.tryPromise(() => client.initialize()).pipe(Effect.timeout(initializeTimeout));
+      yield* Effect.tryPromise({
+        try: () => untilStalled(client, client.initialize(), initializeTimeout),
+        catch: (error) => new ClientInitError({ context: { initializeTimeout }, cause: error }),
+      });
+      yield* Deferred.succeed(initialized, undefined);
       performance.mark('milestone:client-initialize:end');
       log('client.initialize() returned successfully');
       if (onClientInitialized) {
@@ -104,14 +126,32 @@ export default Capability.makeModule(
       // to `origin` instead drops the path and boots the app fresh — which is also what the app's own
       // post-reset flow targets. The two branches differ only when the path isn't already `/`; a
       // normal reconnect keeps the user where they were, a reset returns them to the root.
-      client.services.reconnected?.on(() => {
-        log.info('client reconnected, reloading to re-establish session');
+      //
+      // A reload drops every change only this page holds. The reconnect hands those to the new worker,
+      // so the reload waits until it has them, and is skipped while it does not: a broken session the
+      // user can still save from beats a clean one without their changes. A reset discards them anyway.
+      //
+      // A tab that reconnected to a worker it now owns does not reload: its reload releases the leader
+      // lock and kills that worker, so the other tab reconnects and reloads in turn, forever.
+      client.services.reconnected?.on(async ({ isOwner }) => {
         if (client.resetting) {
+          log.info('client reset, reloading to the app root');
           window.location.href = window.location.origin;
-        } else {
-          window.location.reload();
+          return;
         }
+        if (isOwner) {
+          log.info('client reconnected to a worker this tab now leads, not reloading');
+          return;
+        }
+        if (!(await saveUnsavedChanges(client))) {
+          log.warn('client reconnected with unsaved changes, not reloading');
+          return;
+        }
+        log.info('client reconnected, reloading to re-establish session');
+        window.location.reload();
       });
+
+      removeUnloadGuard = guardUnload(client);
 
       let spacesAvailableFired = false;
       subscription = client.spaces.subscribe(async () => {
@@ -119,6 +159,7 @@ export default Capability.makeModule(
           spacesAvailableFired = true;
           // Boot-waterfall milestone: ECHO spaces observable from here (both entry paths).
           performance.mark('milestone:spaces-ready');
+          markMilestone('spaces.ready');
           const exit = await Effect.gen(function* () {
             yield* Plugin.activate(ClientEvents.SpacesAvailable);
             if (onSpacesAvailable) {
@@ -142,12 +183,19 @@ export default Capability.makeModule(
       // The fork is outside the render tree, so the app has to be told — React never sees it.
       Effect.catch((error) =>
         Effect.gen(function* () {
-          log.error('client initialization failed', { error: String(error) });
+          // A no-op once initialization succeeded: a later callback failure is not an init failure.
+          yield* Deferred.fail(
+            initialized,
+            error instanceof ClientInitError ? error : new ClientInitError({ cause: error }),
+          );
+          log.error('client initialization failed', { error });
           if (onClientInitializationError) {
             yield* onClientInitializationError({ error });
           }
         }),
       ),
+      // Interrupted before it settled, the client never initializes; waiting consumers must not hang on it.
+      Effect.onInterrupt(() => Deferred.interrupt(initialized)),
       Effect.provideService(Capability.Service, capabilityManager),
       Effect.provideService(Plugin.Service, pluginManager),
       // Scoped, not daemon: the module's scope closes on deactivation (and on manager shutdown),
@@ -158,17 +206,15 @@ export default Capability.makeModule(
 
     log('client capability ready (initialization in flight)');
 
-    // `waitUntilInitialized` is the completion signal only — a failed `initialize()` rejects at its
-    // own call site and leaves this pending forever, so the wait is bounded by the same budget.
-    const clientServiceLayer = awaitInitialization
-      ? Layer.effect(
-          ClientService,
-          Effect.tryPromise({
-            try: () => client.waitUntilInitialized({ timeout: initializeTimeout }),
-            catch: (error) => new ClientInitError({ context: { initializeTimeout }, cause: error }),
-          }).pipe(Effect.as(client)),
-        )
-      : fromClient(client);
+    // Waiting happens where the client is used, not where the layer is built, so a host's startup never
+    // blocks on (or fails with) a client that the work it runs may never touch.
+    const clientServiceLayer = Layer.succeed(ClientService, {
+      client: Deferred.succeed(used, undefined).pipe(
+        Effect.andThen(Deferred.await(initialized)),
+        Effect.orDie,
+        Effect.as(client),
+      ),
+    });
 
     return [
       // TODO(wittjosiah): Try to remove and prefer layer?
@@ -180,6 +226,20 @@ export default Capability.makeModule(
       // through @dxos/halo instead of the client directly).
       Capability.contribute(ClientCapabilities.IdentityService, makeIdentityService(client)),
       Capability.contribute(ClientCapabilities.SpaceService, makeSpaceService(client)),
+      Capability.contribute(AppCapabilities.UnsavedChanges, {
+        has: () => client.initialized && hasUnsavedChanges(client),
+        save: async () => !client.initialized || saveUnsavedChanges(client),
+      }),
     ];
   }),
 );
+
+const untilStalled = async <T>(client: Client, promise: Promise<T>, timeout: number): Promise<T> => {
+  const progress = new Event();
+  const subscription = client.indexStatus.subscribe(() => progress.emit());
+  try {
+    return await timeoutUnlessProgress(promise, timeout, progress);
+  } finally {
+    subscription.unsubscribe();
+  }
+};

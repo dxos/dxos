@@ -7,12 +7,23 @@ import { type MessageRenderer, isPrompt } from '@dxos/react-ui-feed';
 import { type ContentBlock, type Message } from '@dxos/types';
 import { safeParseJson } from '@dxos/util';
 
-import { type ChatView } from './types.ts';
+import { countPayloadLines } from './payload.ts';
+import { estimateBlockTokens, estimateTokens } from './tokens.ts';
+import { type BlockInfo, type ChatView, type GetBlockInfo, isLaneRow } from './types.ts';
 
 export type CreateRendererOptions = {
   /** Resolves a reference's display label; the tag carries the DXN either way. */
   getObjectLabel?: (uri: URI.URI) => string;
+  /** Resolves the icon a reference's chip leads with; none while the object is not loaded. */
+  getObjectIcon?: (uri: URI.URI) => string | undefined;
+  /** Precedes each answer block with a `<tokens>` tag carrying its estimated token count. */
+  showTokens?: boolean;
+  /** When and for how long each block was produced, for the verbose view; the message's time alone without it. */
+  getBlockInfo?: GetBlockInfo;
 };
+
+/** A block of a `<toolkit>` run, with its info in the verbose view. */
+export type ToolkitBlock = ContentBlock.Any & { readonly info?: BlockInfo };
 
 /**
  * The assistant's projection of a message: each block flattened to markdown, everything that is not
@@ -30,19 +41,35 @@ export type CreateRendererOptions = {
  */
 export const createRenderer = (
   viewType: ChatView | undefined,
-  { getObjectLabel = () => 'Object' }: CreateRendererOptions = {},
+  { getObjectLabel = () => 'Object', getObjectIcon, showTokens = false, getBlockInfo }: CreateRendererOptions = {},
 ): MessageRenderer => {
+  const verbose = viewType === 'verbose';
   return (message) => {
-    const blocks = message.blocks.filter((block) => isBlockVisible(viewType, block));
+    const infos = verbose && !isPrompt(message) && !isLaneRow(message) ? getBlockInfo?.(message) : undefined;
+    const infoOf = (index: number): BlockInfo => infos?.[index] ?? { created: message.created };
+    // Indexed before filtering, since the info lines up with every block of the message.
+    const blocks = message.blocks.flatMap((block, index) =>
+      isBlockVisible(viewType, block) ? [{ block, index }] : [],
+    );
     const segments: string[] = [];
-    let run: ContentBlock.Any[] = [];
+    let run: ToolkitBlock[] = [];
+
+    // Debug shows the raw tags, verbose a line of its own above each block, and a prompt's count is the
+    // chrome's: its document sits inside the bubble, away from the gutter.
+    const labelTokens = showTokens && viewType !== 'debug' && !verbose && !isPrompt(message);
+    const pushTokens = (count: number) => {
+      if (labelTokens && count > 0) {
+        segments.push(`<tokens>${count}</tokens>`);
+      }
+    };
 
     // Emitted after the run they interleave with, so the panel stays whole.
     let deferred: string[] = [];
 
     const flushRun = () => {
       if (run.length) {
-        segments.push(toolkitTag(run, viewType === 'debug'));
+        pushTokens(estimateTokens(run));
+        segments.push(toolkitTag(run, { pretty: viewType === 'debug', expanded: verbose }));
         run = [];
       }
       if (deferred.length) {
@@ -51,9 +78,13 @@ export const createRenderer = (
       }
     };
 
-    for (const block of blocks) {
+    // A block still streaming carries no info: its count and time change with every chunk, and a run reads as one.
+    const pushRun = (block: ContentBlock.Any, index: number) =>
+      run.push(verbose && !block.pending ? { ...block, info: infoOf(index) } : block);
+
+    for (const { block, index } of blocks) {
       if (block._tag === 'toolCall' || block._tag === 'toolResult') {
-        run.push(block);
+        pushRun(block, index);
         continue;
       }
 
@@ -61,7 +92,7 @@ export const createRenderer = (
       // joins the tool panel rather than reading as a prompt nobody typed.
       const recovered = isPrompt(message) ? undefined : recoveredToolResult(block);
       if (recovered) {
-        run.push(recovered);
+        pushRun(recovered, index);
         continue;
       }
 
@@ -72,7 +103,7 @@ export const createRenderer = (
         // A block with no prose renders no row, and opening a run on one would reserve a panel with
         // nothing in it.
         if (narrationText(block).length) {
-          run.push(block);
+          pushRun(block, index);
         }
         continue;
       }
@@ -80,7 +111,7 @@ export const createRenderer = (
       // Stats belong to their own widget, not the tool panel — but they arrive mid-run, so they
       // must not flush it either, or a run becomes one panel per call again.
       if (block._tag === 'stats') {
-        const rendered = blockToMarkdown(message, block, getObjectLabel);
+        const rendered = blockToMarkdown(message, block, getObjectLabel, getObjectIcon);
         if (rendered) {
           deferred.push(rendered);
         }
@@ -90,12 +121,19 @@ export const createRenderer = (
       // Rendered BEFORE the flush: a block that renders to nothing must not end the run. The
       // runtime interleaves empty text blocks with tool calls, and flushing on one split a single
       // run into a panel per call with nothing visible between them.
-      const rendered = blockToMarkdown(message, block, getObjectLabel);
+      const rendered = blockToMarkdown(message, block, getObjectLabel, getObjectIcon, verbose);
       if (!rendered) {
         continue;
       }
 
       flushRun();
+      // Chips flow on one line, so a label between them would break the row.
+      if (block._tag !== 'suggestion') {
+        pushTokens(estimateBlockTokens(block));
+        if (verbose && !isPrompt(message) && !isLaneRow(message)) {
+          segments.push(blockInfoTag(block, infoOf(index)));
+        }
+      }
       segments.push(rendered);
     }
     flushRun();
@@ -138,6 +176,8 @@ const blockToMarkdown = (
   message: Message.Message,
   block: ContentBlock.Any,
   getObjectLabel: (uri: URI.URI) => string,
+  getObjectIcon?: (uri: URI.URI) => string | undefined,
+  expanded = false,
 ): string | undefined => {
   switch (block._tag) {
     case 'text': {
@@ -151,16 +191,16 @@ const blockToMarkdown = (
         // is not the reader speaking at all (a trigger, a continuation nudge), so it renders as its
         // own panel row — emitted here, since a message the renderer maps to nothing is dropped as
         // an empty row, which left the answer to it reading as unprompted.
-        return isPrompt(message) ? undefined : tag('synthetic', block.text, block);
+        return isPrompt(message) ? undefined : tag('synthetic', block.text, block, { expanded });
       }
       if (message.sender.role === 'user') {
-        return tag('prompt', block.text, block);
+        return tag('prompt', block.text, block, { escape: mentionNames });
       }
       return linkBareObjectUris(block.text, getObjectLabel).trim() || undefined;
     }
 
     case 'summary':
-      return tag('summary', block.content, block);
+      return tag('summary', block.content, block, { expanded });
 
     case 'suggestion':
       return block.pending ? undefined : tag('suggestion', block.text, block);
@@ -175,7 +215,9 @@ const blockToMarkdown = (
         return undefined;
       }
       const uri = block.reference.uri;
-      return `<reference ref="${escapeAttribute(uri.toString())}">${escapeXml(getObjectLabel(uri))}</reference>`;
+      const icon = getObjectIcon?.(uri);
+      const iconAttribute = icon ? ` icon="${escapeAttribute(icon)}"` : '';
+      return `<reference ref="${escapeAttribute(uri.toString())}"${iconAttribute}>${escapeXml(getObjectLabel(uri))}</reference>`;
     }
 
     case 'stats':
@@ -193,7 +235,7 @@ const blockToMarkdown = (
 
     default:
       // Nothing renders blank: an unknown block is shown as what it is.
-      return tag('json', JSON.stringify(block), block);
+      return tag('json', JSON.stringify(block), block, { expanded });
   }
 };
 
@@ -233,14 +275,34 @@ const narrationText = (block: ContentBlock.Any): string => {
   }
 };
 
+/** Tells a collapsible widget to open by default. */
+const EXPANDED = ' expanded="true"';
+
+/**
+ * The line above an answer block. A block still streaming gets an empty one that stays the same until it ends: a tag
+ * rewritten per chunk is an edit above the text, which would land each chunk at once instead of typing it.
+ */
+const blockInfoTag = (block: ContentBlock.Any, { created, duration }: BlockInfo): string => {
+  if (block.pending) {
+    return '<blockinfo/>';
+  }
+  const attributes = Object.entries({ tokens: estimateBlockTokens(block), duration, created }).flatMap(
+    ([name, value]) => (value === undefined ? [] : [`${name}="${escapeAttribute(String(value))}"`]),
+  );
+  return `<blockinfo ${attributes.join(' ')}/>`;
+};
+
 /** A run of tool blocks as one tag; the widget parses the payload back out. */
 /**
  * Debug shows the tag as text, so its JSON is indented, with JSON-string payloads expanded in place;
  * the widget parses either form.
  */
-const toolkitTag = (blocks: ContentBlock.Any[], pretty = false): string => {
+const toolkitTag = (
+  blocks: ToolkitBlock[],
+  { pretty = false, expanded = false }: { pretty?: boolean; expanded?: boolean } = {},
+): string => {
   const pending = blocks.some((block) => block.pending);
-  const open = `<toolkit${pending ? ' pending="true"' : ''}>`;
+  const open = `<toolkit${pending ? ' pending="true"' : ''}${expanded ? EXPANDED : ''}>`;
   if (pretty) {
     // One fenced block holding the tags and the run, so the markdown parser renders it as code.
     const json = JSON.stringify(blocks, expandJsonStrings, 2);
@@ -264,18 +326,34 @@ const expandJsonStrings = (key: string, value: unknown): unknown => {
  * Paragraph breaks inside tag content are collapsed, since a blank line would end the enclosing
  * markdown block and leave the rest of the tag parsing as prose.
  */
-const tag = (name: string, content: string, block: ContentBlock.Any): string => {
-  const text = escapeXml(content.replace(/\n\n+/g, ' ').trim());
+const tag = (
+  name: string,
+  content: string,
+  block: ContentBlock.Any,
+  { escape = escapeXml, expanded = false }: { escape?: (raw: string) => string; expanded?: boolean } = {},
+): string => {
+  const text = escape(content.replace(/\n\n+/g, ' ').trim());
   if (!text.length && !block.pending) {
     return '';
   }
 
-  const open = `<${name}>`;
+  const open = `<${name}${expanded ? EXPANDED : ''}>`;
   return block.pending ? `${open}${text}` : `${open}${text}</${name}>`;
 };
 
 const escapeXml = (raw: string): string => raw.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const escapeAttribute = (raw: string): string => escapeXml(raw).replace(/"/g, '&quot;');
+
+const MENTION = /\[((?:\\.|[^\]\\\n])*)\]\(((?:echo|dxn):[^)\s]+)\)/g;
+
+const unescapeLabel = (label: string): string => label.replace(/\\(.)/g, '$1');
+
+/** The objects a prompt mentions, in order; what sending it adds to the conversation's context. */
+export const parseMentions = (text: string): { label: string; uri: string }[] =>
+  [...text.matchAll(MENTION)].map(([, label, uri]) => ({ label: unescapeLabel(label), uri }));
+
+const mentionNames = (raw: string): string =>
+  escapeXml(raw.replace(MENTION, (_whole, label: string) => unescapeLabel(label)));
 
 //
 // Estimates
@@ -288,6 +366,9 @@ const LINE_HEIGHT = 24;
 const LINE_CHARS = 90;
 /** A collapsed panel: reasoning, a tool run, a summary. */
 const PANEL_HEIGHT = 50;
+/** A collapsed thread card with the gap below it, and how many fit across a typical thread. */
+const LANE_CARD_HEIGHT = 190;
+const LANE_CARDS_PER_LINE = 2;
 
 /**
  * What a row will measure, from the message alone. Rough on purpose — its only job is to be close
@@ -301,6 +382,12 @@ export const estimateRow = (message: Message.Message): number => {
         if (block.disposition === 'synthetic') {
           // Rendered by the chrome as a collapsed context panel, not as text.
           height += PANEL_HEIGHT;
+          break;
+        }
+        if (block.text.startsWith('<lane>')) {
+          // A card collapses to its tail, so the payload's length says nothing about its height.
+          const cards = block.text.match(/\{"lane":/g)?.length ?? 1;
+          height += Math.ceil(cards / LANE_CARDS_PER_LINE) * LANE_CARD_HEIGHT;
           break;
         }
         for (const paragraph of block.text.split('\n\n')) {
@@ -323,6 +410,52 @@ export const estimateRow = (message: Message.Message): number => {
     }
   }
 
+  return height;
+};
+
+/** The line above a block in the verbose view, and the separator where a turn begins. */
+const INFO_HEIGHT = 24;
+const TURN_HEIGHT = 32;
+/** A row of an open tool run, the caption of a payload in it, and a line of the payload. */
+const TOOL_ROW_HEIGHT = 34;
+const TOOL_CAPTION_HEIGHT = 28;
+const TOOL_LINE_HEIGHT = 16;
+
+const textHeight = (text: string): number =>
+  text.split('\n').reduce((height, line) => height + Math.max(1, Math.ceil(line.length / LINE_CHARS)) * LINE_HEIGHT, 0);
+
+const payloadHeight = (payload: unknown): number =>
+  TOOL_CAPTION_HEIGHT +
+  countPayloadLines(typeof payload === 'string' ? (safeParseJson(payload) ?? payload) : payload) * TOOL_LINE_HEIGHT;
+
+/** What {@link estimateRow} leaves out: in the verbose view every panel is open and blocks and turns carry a line. */
+export const estimateVerboseRow = (message: Message.Message): number => {
+  const prompt = isPrompt(message);
+  let height = estimateRow(message) + (prompt ? INFO_HEIGHT + TURN_HEIGHT : 0);
+  if (isLaneRow(message)) {
+    return height;
+  }
+  for (const block of message.blocks) {
+    switch (block._tag) {
+      case 'text':
+        height += (block.disposition === 'synthetic' ? textHeight(block.text) : 0) + (prompt ? 0 : INFO_HEIGHT);
+        break;
+      case 'toolCall':
+        height += TOOL_ROW_HEIGHT + payloadHeight(block.input);
+        break;
+      case 'toolResult':
+        height += payloadHeight(block.error ?? block.result);
+        break;
+      case 'reasoning':
+        height += TOOL_ROW_HEIGHT + textHeight(narrationText(block));
+        break;
+      case 'summary':
+        height += INFO_HEIGHT + textHeight(block.content);
+        break;
+      default:
+        break;
+    }
+  }
   return height;
 };
 

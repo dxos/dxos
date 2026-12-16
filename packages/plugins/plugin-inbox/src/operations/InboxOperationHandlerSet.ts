@@ -14,6 +14,7 @@ import { InboxOperation } from '#types';
 
 export const handlers = OperationHandlerSet.lazy([
   InboxOperation.AddMailbox.pipe(Operation.lazyHandler(() => import('./add-mailbox.ts'))),
+  InboxOperation.AddSummary.pipe(Operation.lazyHandler(() => import('./add-summary.ts'))),
   InboxOperation.CreateProjectFromMessage.pipe(Operation.lazyHandler(() => import('./create-project-from-message.ts'))),
   InboxOperation.ClassifyEmail.pipe(Operation.lazyHandler(() => import('./classify-email.ts'))),
   InboxOperation.ResetFeedCursor.pipe(Operation.lazyHandler(() => import('./reset-feed-cursor.ts'))),
@@ -36,8 +37,10 @@ export const handlers = OperationHandlerSet.lazy([
   InboxOperation.ExtractSummaryFromMessage.pipe(
     Operation.lazyHandler(() => import('./extractor/summarize-extractor.ts')),
   ),
+  InboxOperation.TriageMailbox.pipe(Operation.lazyHandler(() => import('./triage/triage-mailbox.ts'))),
   InboxOperation.SummarizeMailbox.pipe(Operation.lazyHandler(() => import('./summarize/summarize-mailbox.ts'))),
   InboxOperation.ReadEmail.pipe(Operation.lazyHandler(() => import('./read-email.ts'))),
+  InboxOperation.SendReply.pipe(Operation.lazyHandler(() => import('./send-reply.ts'))),
   InboxOperation.RenameFilter.pipe(Operation.lazyHandler(() => import('./rename-filter.ts'))),
   InboxOperation.UnsubscribeSender.pipe(Operation.lazyHandler(() => import('./unsubscribe-sender.ts'))),
 ]);

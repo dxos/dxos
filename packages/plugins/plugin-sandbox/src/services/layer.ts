@@ -8,28 +8,22 @@ import * as Layer from 'effect/Layer';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import type * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
+import * as MachineService from '@dxos/compute/MachineService';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 
 import { getLocalSandboxBackend } from '#local-backend';
 
 import * as RepositoryService from '../types/RepositoryService.ts';
+import type * as SandboxBackend from '../types/SandboxBackend.ts';
 import * as SandboxCapabilities from '../types/SandboxCapabilities.ts';
-import * as SandboxService from '../types/SandboxService.ts';
 import * as Settings from '../types/Settings.ts';
 import { makeEdgeBackend } from './edge-backend.ts';
 import { makeEdgeRepositoryBackend } from './repository-backend.ts';
+import { makeSandboxProvider } from './sandbox-provider.ts';
 import { type EdgeContext } from './sandbox-url.ts';
 
 /** Environment variable selecting the backend under Node or Bun; it overrides the plugin setting. */
 export const SANDBOX_BACKEND_ENV = 'DX_SANDBOX_BACKEND';
-
-/** Sandboxes on EDGE, authenticated as the client's identity. */
-export const layerEdge: Layer.Layer<SandboxService.Service, never, Capability.Service> = Layer.effect(
-  SandboxService.Service,
-  Effect.gen(function* () {
-    return makeEdgeBackend(edgeContext(yield* Capability.Service));
-  }),
-);
 
 /** Repositories live on EDGE whichever backend runs the sandboxes: they are what outlives them. */
 export const layerRepository: Layer.Layer<RepositoryService.Service, never, Capability.Service> = Layer.effect(
@@ -39,56 +33,68 @@ export const layerRepository: Layer.Layer<RepositoryService.Service, never, Capa
   }),
 );
 
-/**
- * Sandboxes on this machine. Only Node and Bun can spawn processes; elsewhere every call fails,
- * rather than the layer, so a runtime that never uses a sandbox is not broken by asking for one.
- */
-export const layerLocal: Layer.Layer<SandboxService.Service> = Layer.sync(
-  SandboxService.Service,
-  () => getLocalSandboxBackend() ?? unavailable(NO_LOCAL_RUNTIME),
-);
-
-/** EDGE unless `DX_SANDBOX_BACKEND=local`: for embedders and tests without a plugin runtime. */
-export const layer: Layer.Layer<SandboxService.Service, never, Capability.Service> = Layer.effect(
-  SandboxService.Service,
-  Effect.gen(function* () {
-    return selecting({
-      edge: makeEdgeBackend(edgeContext(yield* Capability.Service)),
-      preference: () => envPreference() ?? 'edge',
-      launcher: () => undefined,
-    });
-  }),
-);
+/** The `sandbox` provider over EDGE alone. */
+export const providerEdge = (capabilities: CapabilityManager.CapabilityManager): MachineService.Provider =>
+  makeSandboxProvider({
+    remote: makeEdgeBackend(edgeContext(capabilities)),
+    local: Effect.fail(new MachineService.MachineError({ message: 'Local sandboxes are not enabled here.' })),
+    preference: () => 'remote',
+  });
 
 /**
- * The layer the plugin contributes: EDGE or local per the plugin setting (`DX_SANDBOX_BACKEND`
- * overrides it under Node or Bun), read on every call so a change applies without a restart. Where
- * this runtime cannot spawn processes, local sandboxes come from a contributed
- * {@link SandboxCapabilities.LocalLauncher} — the desktop app's helper process.
+ * The `sandbox` provider over this machine alone. Only Node and Bun can spawn processes; elsewhere every
+ * call fails, rather than the provider, so a runtime that never uses a sandbox is not broken by asking for one.
  */
-export const layerFromCapabilities: Layer.Layer<SandboxService.Service, never, Capability.Service> = Layer.effect(
-  SandboxService.Service,
-  Effect.gen(function* () {
-    const capabilities = yield* Capability.Service;
-    const edge = makeEdgeBackend(edgeContext(capabilities));
-    const setting = (): Settings.Backend | undefined => {
-      const [settings] = capabilities.getAll(SandboxCapabilities.Settings);
-      const [registry] = capabilities.getAll(Capabilities.AtomRegistry);
-      return settings && registry ? registry.get(settings).backend : undefined;
-    };
-    return selecting({
-      edge,
-      preference: () => envPreference() ?? setting() ?? Settings.defaultBackend(),
-      launcher: () => capabilities.getAll(SandboxCapabilities.LocalLauncher)[0],
-    });
-  }),
-);
+export const providerLocal = (): MachineService.Provider =>
+  makeSandboxProvider({
+    remote: unavailable('edge', 'EDGE sandboxes are not enabled here.'),
+    local: localBackend(() => undefined),
+    preference: () => 'local',
+  });
+
+/** EDGE unless `DX_SANDBOX_BACKEND=local`, for embedders and tests without the plugin's settings. */
+export const provider = (capabilities: CapabilityManager.CapabilityManager): MachineService.Provider =>
+  makeSandboxProvider({
+    remote: makeEdgeBackend(edgeContext(capabilities)),
+    local: localBackend(() => undefined),
+    preference: () => envPreference() ?? 'remote',
+  });
+
+/**
+ * The provider the plugin contributes: EDGE or local per the plugin setting (`DX_SANDBOX_BACKEND`
+ * overrides it under Node or Bun), read on every call so a change applies without a restart; a caller
+ * may name the location instead. Where this runtime cannot spawn processes, local sandboxes come from a
+ * contributed {@link SandboxCapabilities.LocalLauncher} — the desktop app's helper process.
+ */
+export const providerFromCapabilities = (
+  capabilities: CapabilityManager.CapabilityManager,
+): MachineService.Provider => {
+  const setting = (): Settings.Backend | undefined => {
+    const [settings] = capabilities.getAll(SandboxCapabilities.Settings);
+    const [registry] = capabilities.getAll(Capabilities.AtomRegistry);
+    return settings && registry ? registry.get(settings).backend : undefined;
+  };
+  return makeSandboxProvider({
+    remote: makeEdgeBackend(edgeContext(capabilities)),
+    local: localBackend(() => capabilities.getAll(SandboxCapabilities.LocalLauncher)[0]),
+    preference: () => envPreference() ?? toLocation(setting() ?? Settings.defaultBackend()),
+  });
+};
+
+/** {@link MachineService.MachineService} with sandboxes alone, for tests and embedders. */
+export const layer = (
+  make: (capabilities: CapabilityManager.CapabilityManager) => MachineService.Provider,
+): Layer.Layer<MachineService.MachineService, never, Capability.Service> =>
+  Layer.unwrap(
+    Effect.map(Capability.Service, (capabilities) => MachineService.layer([Effect.sync(() => make(capabilities))])),
+  );
+
+/** {@link MachineService.MachineService} with local sandboxes alone. */
+export const layerLocal: Layer.Layer<MachineService.MachineService> = MachineService.layer([
+  Effect.sync(providerLocal),
+]);
 
 const NO_LOCAL_RUNTIME = 'Local sandboxes need the desktop app, or Node or Bun.';
-
-const NO_PUBLISH = 'Publishing files needs a local sandbox in the desktop app.';
-
-const NO_REPOSITORIES = 'Repositories can be attached only to EDGE sandboxes.';
 
 /** Reads the client's config and identity per call: both arrive once the client has initialized. */
 const edgeContext = (capabilities: CapabilityManager.CapabilityManager) => (): EdgeContext => {
@@ -101,23 +107,14 @@ const edgeContext = (capabilities: CapabilityManager.CapabilityManager) => (): E
 };
 
 /**
- * A backend that picks EDGE or local per call. Asking for local where nothing can run it is an
- * error rather than a silent fall back to EDGE, since the caller chose local to keep work off the network.
+ * The local backend: a contributed launcher is the host's own way to run sandboxes, so it wins;
+ * otherwise they run in-process. Asking for local where nothing can run it is an error rather than a
+ * silent fall back to EDGE, since the caller chose local to keep work off the network.
  */
-const selecting = ({
-  edge,
-  preference,
-  launcher,
-}: {
-  edge: SandboxService.Backend;
-  preference: () => Settings.Backend;
-  launcher: () => SandboxCapabilities.LocalLauncher | undefined;
-}): SandboxService.Backend => {
-  const select: Effect.Effect<SandboxService.Backend, SandboxService.SandboxError> = Effect.suspend(() => {
-    if (preference() !== 'local') {
-      return Effect.succeed(edge);
-    }
-    // A contributed launcher is the host's own way to run them, so it wins; otherwise run in-process.
+const localBackend = (
+  launcher: () => SandboxCapabilities.LocalLauncher | undefined,
+): Effect.Effect<SandboxBackend.Backend, MachineService.MachineError> =>
+  Effect.suspend(() => {
     const contributed = launcher();
     if (contributed) {
       return contributed.backend;
@@ -125,43 +122,20 @@ const selecting = ({
     const direct = getLocalSandboxBackend();
     return direct
       ? Effect.succeed(direct)
-      : Effect.fail(new SandboxService.SandboxError({ message: NO_LOCAL_RUNTIME }));
+      : Effect.fail(new MachineService.MachineError({ message: NO_LOCAL_RUNTIME }));
   });
 
-  return {
-    get kind() {
-      return preference() === 'local' ? 'local' : 'edge';
-    },
-    create: (...args) => Effect.flatMap(select, (backend) => backend.create(...args)),
-    exec: (...args) => Effect.flatMap(select, (backend) => backend.exec(...args)),
-    readFileBytes: (...args) => Effect.flatMap(select, (backend) => backend.readFileBytes(...args)),
-    writeFile: (...args) => Effect.flatMap(select, (backend) => backend.writeFile(...args)),
-    listFiles: (...args) => Effect.flatMap(select, (backend) => backend.listFiles(...args)),
-    exposePort: (...args) => Effect.flatMap(select, (backend) => backend.exposePort(...args)),
-    setRepositories: (...args) =>
-      Effect.flatMap(select, (backend) =>
-        backend.setRepositories
-          ? backend.setRepositories(...args)
-          : Effect.fail(new SandboxService.SandboxError({ message: NO_REPOSITORIES })),
-      ),
-    publish: (...args) =>
-      Effect.flatMap(select, (backend) =>
-        backend.publish
-          ? backend.publish(...args)
-          : Effect.fail(new SandboxService.SandboxError({ message: NO_PUBLISH })),
-      ),
-  };
-};
+const toLocation = (backend: Settings.Backend): MachineService.Location => (backend === 'local' ? 'local' : 'remote');
 
-const envPreference = (): Settings.Backend | undefined => {
+const envPreference = (): MachineService.Location | undefined => {
   const value = typeof process === 'undefined' ? undefined : process.env?.[SANDBOX_BACKEND_ENV];
-  return value === 'local' || value === 'edge' ? value : undefined;
+  return value === 'local' || value === 'edge' ? toLocation(value) : undefined;
 };
 
-const unavailable = (message: string): SandboxService.Backend => {
-  const fail = () => Effect.fail(new SandboxService.SandboxError({ message }));
+const unavailable = (kind: SandboxBackend.Backend['kind'], message: string): SandboxBackend.Backend => {
+  const fail = () => Effect.fail(new MachineService.MachineError({ message }));
   return {
-    kind: 'local',
+    kind,
     create: fail,
     exec: fail,
     readFileBytes: fail,

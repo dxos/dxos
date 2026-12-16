@@ -42,8 +42,8 @@ const FLOW = 'assistant-chat';
  * 20-turn calculator loop over a scripted model; the label is the row's `scale`, the trend's join key.
  */
 const FIXTURES = [
-  { scale: 'blank', storyId: 'stories-stories-assistant-chat--perf-scripted' },
-  { scale: 'busy', storyId: 'stories-stories-assistant-chat--perf-scripted-busy' },
+  { scale: 'blank', storyId: 'stories-stories-assistant-chat-chat--perf-scripted' },
+  { scale: 'busy', storyId: 'stories-stories-assistant-chat-chat--perf-scripted-busy' },
 ] as const;
 
 type Fixture = (typeof FIXTURES)[number];
@@ -132,10 +132,7 @@ const readQueuedProbe = async (page: Page): Promise<number | undefined> => {
     : undefined;
 };
 
-const chatPrompt = (page: Page): Locator =>
-  page
-    .getByText(/enter question or command/i)
-    .locator('xpath=ancestor::*[contains(@class,"cm-editor")]//*[contains(@class,"cm-content")]');
+const chatPrompt = (page: Page): Locator => page.getByTestId('assistant.prompt').locator('.cm-content');
 
 /**
  * Seeds the space, then reopens it and measures the returning profile: a busy space is one somebody

@@ -3,22 +3,23 @@
 //
 
 import * as Schema from 'effect/Schema';
-import React, { type PropsWithChildren, type RefObject, useCallback, useMemo, useRef } from 'react';
+import React, { type PropsWithChildren, type ReactNode, type RefObject, useCallback, useMemo } from 'react';
 
 import * as Operation from '@dxos/compute/Operation';
 import * as Routine from '@dxos/compute/Routine';
+import * as Script from '@dxos/compute/Script';
 import * as Trigger from '@dxos/compute/Trigger';
 import { type Database, DXN, Entity, Filter, Obj, Query, Ref, Scope, Type } from '@dxos/echo';
-import { useObject, useQuery } from '@dxos/echo-react';
+import { useObject, useQuery, useResolveRef } from '@dxos/echo-react';
 import * as SchemaAST from '@dxos/effect/SchemaAST';
 import { Form, type FormFieldMap, type FormUpdateMeta, RefField, useFormValues } from '@dxos/react-ui-form';
 import * as Banner from '@dxos/react-ui/Banner';
+import * as Fieldset from '@dxos/react-ui/Fieldset';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
 import * as Util from '@dxos/react-ui/Util';
 
-import { meta } from '#meta';
-
+import { RoutineNamespace } from '../../namespace.ts';
 import { type ActionStash, switchActionKind, wireTriggers } from '../../util/index.ts';
 import { InstructionsEditor } from '../InstructionsEditor/index.ts';
 import {
@@ -46,7 +47,7 @@ const GeneralForm = Schema.make<Schema.Codec<GeneralForm, any>>(GeneralFields);
 
 const RunnableActionForm = Schema.Struct({
   kind: Schema.Literal('runnable'),
-  operation: Ref.Ref(Operation.PersistentOperation).pipe(Schema.annotate({ title: 'Operation' }), Schema.optional),
+  operation: Ref.Ref(Operation.Operation).pipe(Schema.annotate({ title: 'Operation' }), Schema.optional),
 });
 
 const InstructionsActionForm = Schema.Struct({
@@ -76,7 +77,7 @@ const RoutineFormSchema = Schema.make<Schema.Codec<RoutineFormValues, any>>(
 /** Flat view of the action union (`Partial` collapses a discriminated union to its common keys). */
 type ActionFormInput = {
   readonly kind?: Routine.Kind;
-  readonly operation?: Ref.Ref<Operation.PersistentOperation>;
+  readonly operation?: Schema.Schema.Type<typeof RunnableActionForm>['operation'];
 };
 
 export type RoutineFormProps = {
@@ -84,6 +85,8 @@ export type RoutineFormProps = {
   routine: Routine.Routine;
   /** Render the form for display only (e.g. an enabled routine, locked until disabled). */
   readonly?: boolean;
+  /** Scroll in a pane of its own (the article); a host that scrolls it (a dialog body) passes `false` to keep its surface. */
+  scroll?: boolean;
   /**
    * Commit the edit session; when set, the form renders a Save/Cancel action row (the companion's create
    * flow). A returned promise keeps the Save button disabled until it settles (double-click guard).
@@ -91,6 +94,8 @@ export type RoutineFormProps = {
   onSave?: () => void | Promise<void>;
   /** Discard the edit session. */
   onCancel?: () => void;
+  /** Sections after Triggers that are not form values, such as a pipeline's state; see {@link RoutineFormSection}. */
+  children?: ReactNode;
 };
 
 /**
@@ -116,8 +121,7 @@ export const RoutineForm = Util.composable<HTMLDivElement, RoutineFormProps>((pr
   const [auto] = useObject(routine);
   const trigger = usePrimaryTrigger(routine);
   const [triggerSnapshot] = useObject(trigger);
-  // Held here, above the kind-keyed remount, so switching the action kind and back restores the action.
-  const actionStash = useRef<ActionStash>({});
+  const actionStash = getActionStash(routine);
 
   const formKey = [
     routine.id,
@@ -133,6 +137,19 @@ export const RoutineForm = Util.composable<HTMLDivElement, RoutineFormProps>((pr
 
 RoutineForm.displayName = 'RoutineForm';
 
+// Per routine rather than per form, so a remount (a kind switch, Enable, leaving the Overview tab) keeps the action
+// the editor switched away from.
+const actionStashes = new WeakMap<Routine.Routine, RefObject<ActionStash>>();
+
+const getActionStash = (routine: Routine.Routine): RefObject<ActionStash> => {
+  let stash = actionStashes.get(routine);
+  if (!stash) {
+    stash = { current: {} };
+    actionStashes.set(routine, stash);
+  }
+  return stash;
+};
+
 type RoutineFormImplProps = RoutineFormProps & {
   trigger?: Trigger.Trigger;
   actionStash: RefObject<ActionStash>;
@@ -144,13 +161,15 @@ const RoutineFormImpl = ({
   routine,
   trigger,
   readonly = false,
+  scroll = true,
   onSave,
   onCancel,
   actionStash,
   forwardedRef,
+  children,
   ...props
 }: RoutineFormImplProps) => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(RoutineNamespace.key);
   const [auto, updateAuto] = useObject(routine);
   const operations = useOperations(db);
 
@@ -237,18 +256,20 @@ const RoutineFormImpl = ({
       onCancel={onCancel}
       testId='routine-form'
     >
-      <Form.Viewport scroll {...Util.composableProps(props)} ref={forwardedRef}>
+      <Form.Viewport scroll={scroll} {...Util.composableProps(props)} ref={forwardedRef}>
         <Form.Content>
           <Form.Fields schema={GeneralForm} />
 
-          <Section title={t('actions.title')}>
+          <RoutineFormSection title={t('actions.title')}>
             <ActionSection db={db} routine={routine} readonly={readonly} />
-          </Section>
+          </RoutineFormSection>
 
           {/* TODO(burdon): Support multiple triggers. */}
-          <Section title={t('triggers.title')}>
+          <RoutineFormSection title={t('triggers.title')}>
             <TriggerSection readonly={readonly} onClear={handleClearTrigger} />
-          </Section>
+          </RoutineFormSection>
+
+          {children}
 
           {/* Save/Cancel for the edit session (value changes autosave to the in-memory graph as they occur). */}
           {onSave && <Form.Actions />}
@@ -258,9 +279,12 @@ const RoutineFormImpl = ({
   );
 };
 
-/** Lightweight labelled grouping for a section (no `Settings` chrome). */
-const Section = ({ title, children }: PropsWithChildren<{ title: string }>) => (
-  <Form.FieldSet label={title}>{children}</Form.FieldSet>
+/** A group headed by a field-style label, not `Form.FieldSet`'s section heading, so it reads as one of the form's fields. */
+export const RoutineFormSection = ({ title, children }: PropsWithChildren<{ title: string }>) => (
+  <Fieldset.Root gutter='inherit'>
+    <Fieldset.Legend>{title}</Fieldset.Legend>
+    {children}
+  </Fieldset.Root>
 );
 
 //
@@ -284,7 +308,7 @@ const ActionSection = ({
   routine: Routine.Routine;
   readonly?: boolean;
 }) => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(RoutineNamespace.key);
   const action = useFormValues<ActionFormInput>('RoutineForm.ActionSection', ACTION_PATH);
   const trigger = useFormValues<TriggerFormInput>('RoutineForm.ActionSection', TRIGGER_PATH);
   const kind = action?.kind ?? 'runnable';
@@ -308,7 +332,7 @@ const ActionSection = ({
 };
 
 const ActionKindToggle = ({ value, onChange }: { value: Routine.Kind; onChange: (kind: Routine.Kind) => void }) => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(RoutineNamespace.key);
   return (
     // `type='single'` emits `''` when the selected item is clicked again (toggled off); ignore that and any
     // other non-kind value so it can't fall through and overwrite the current action.
@@ -328,10 +352,7 @@ const ActionKindToggle = ({ value, onChange }: { value: Routine.Kind; onChange: 
 };
 
 /** Bind the routine's action to an operation (or clear it). */
-const applyActionOperation = (
-  routine: Routine.Routine,
-  operation: Ref.Ref<Operation.PersistentOperation> | undefined,
-): void => {
+const applyActionOperation = (routine: Routine.Routine, operation: ActionFormInput['operation']): void => {
   Obj.update(routine, (routine) => {
     routine.spec = operation ? { kind: 'runnable', runnable: operation } : undefined;
   });
@@ -358,26 +379,21 @@ const getOperationOptions = (results: Entity.Any[]): { id: string; label: string
 // Hooks
 //
 
-/** Operations available to bind as an action (space-resident plus registry / plugin-provided). */
+/** Operations available to bind as an action: registry records (space-resident and plugin-provided) and Scripts. */
 const useOperations = (db: Database.Database) =>
   useQuery(
     db,
-    Query.select(Filter.type(DXN.make(Type.getTypename(Operation.PersistentOperation)))).from(
-      Scope.space(),
-      Scope.registry(),
-    ),
+    Query.select(
+      Filter.or(
+        Filter.type(DXN.make(Type.getTypename(Operation.PersistentOperation))),
+        Filter.type(DXN.make(Type.getTypename(Script.Script))),
+      ),
+    ).from(Scope.space(), Scope.registry()),
   );
 
 /** Subscribe to the routine and derive its primary (first) trigger. */
 const usePrimaryTrigger = (routine: Routine.Routine): Trigger.Trigger | undefined => {
   const [snapshot] = useObject(routine);
-  return useMemo(() => {
-    for (const ref of snapshot.triggers) {
-      const target = ref.target;
-      if (Obj.instanceOf(Trigger.Trigger, target)) {
-        return target;
-      }
-    }
-    return undefined;
-  }, [snapshot.triggers]);
+  const target = useResolveRef(snapshot.triggers.at(0));
+  return Obj.instanceOf(Trigger.Trigger, target) ? target : undefined;
 };

@@ -2,45 +2,85 @@
 // Copyright 2025 DXOS.org
 //
 
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import { Obj } from '@dxos/echo';
-import { useResolveRef } from '@dxos/echo-react';
+import { Filter, Obj, Query, Ref } from '@dxos/echo';
+import { useQuery, useResolveRef } from '@dxos/echo-react';
+import { invariant } from '@dxos/invariant';
 import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
+import { useViewState, useViewStateActions } from '@dxos/react-ui-attention';
 import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
 
-import { meta } from '#meta';
-import { Meeting, MeetingOperation } from '#types';
+import { Meeting, MeetingCapabilities, MeetingOperation, MeetingView } from '#types';
 
-type MeetingTab = 'notes' | 'transcript' | 'summary' | 'call';
+import { MeetingNamespace } from '../../namespace.ts';
 
-const TAB_ORDER: MeetingTab[] = ['notes', 'transcript', 'summary', 'call'];
+type BuiltInTab = 'notes' | 'transcript' | 'summary' | 'call';
 
-const TAB_ICONS: Record<MeetingTab, string> = {
+const TAB_ORDER: BuiltInTab[] = ['notes', 'summary', 'call', 'transcript'];
+
+const TAB_ICONS: Record<BuiltInTab, string> = {
   notes: 'ph--note--regular',
   transcript: 'ph--subtitles--regular',
   summary: 'ph--list-bullets--regular',
   call: 'ph--phone-call--regular',
 };
 
-export type MeetingArticleProps = AppSurface.ObjectArticleProps<Meeting.Meeting>;
+export type MeetingArticleProps = AppSurface.ObjectArticleProps<Meeting.Meeting> & {
+  /** The object a companion meeting sits beside; its selected tab is kept apart from the article's, under this EID. */
+  companionTo?: Obj.Unknown;
+};
 
 /**
- * Hub view for a meeting: a toolbar of tabs (notes / transcript / summary) over a single content
- * area that renders the selected component as an article surface.
+ * Hub view for a meeting: a toolbar of tabs (notes / transcript / summary, then those other plugins contribute
+ * as `MeetingCapabilities.Tab`) over a single content area that renders the selected tab.
  */
-export const MeetingArticle = ({ role, subject: meeting, attendableId }: MeetingArticleProps) => {
-  const { t } = UiHooks.useTranslation(meta.profile.key);
+export const MeetingArticle = ({ role, subject: meeting, attendableId, companionTo }: MeetingArticleProps) => {
+  const { t } = UiHooks.useTranslation(MeetingNamespace.key);
   const { invokePromise } = Hooks.useOperationInvoker();
-  const [tab, setTab] = useState<MeetingTab>('notes');
+  // The tab is view state, so a follower shows the leader's tab. A companion's is keyed by the object it sits beside,
+  // which is on the leader's plank and so among the contexts a follower receives.
+  const viewKey = Obj.getURI(companionTo ?? meeting);
+  const aspect = companionTo ? MeetingView.companionAspect : MeetingView.aspect;
+  const { tab: selectedTab } = useViewState(aspect, viewKey);
+  const { update: updateView } = useViewStateActions(aspect, viewKey);
+  const setTab = useCallback((tab: string) => updateView((prev) => ({ ...prev, tab })), [updateView]);
   // The Call tab is offered only when the calls plugin contributes a transport provider.
   const callAvailable = Hooks.useCapabilities(CallsCapabilities.CallTransportProvider).length > 0;
-  const tabs = useMemo(() => (callAvailable ? TAB_ORDER : TAB_ORDER.filter((key) => key !== 'call')), [callAvailable]);
+  const builtInTabs = useMemo(
+    () => (callAvailable ? TAB_ORDER : TAB_ORDER.filter((key) => key !== 'call')),
+    [callAvailable],
+  );
+  const objectTabs = Hooks.useCapabilities(MeetingCapabilities.Tab);
+  // Falls back to notes when the selected tab's plugin is gone.
+  const tab =
+    builtInTabs.includes(selectedTab as BuiltInTab) || objectTabs.some(({ id }) => id === selectedTab)
+      ? selectedTab
+      : 'notes';
+  const objectTab = objectTabs.find(({ id }) => id === tab);
+
+  // A query, not the raw array, so deleted attachments drop out.
+  const db = Obj.getDatabase(meeting);
+  const attachments = useQuery(db, Query.select(Filter.id(meeting.id)).reference('attachments'));
+  const handleAttach = useCallback(
+    (object: Obj.Unknown) => {
+      invariant(db, 'meeting is not in a database');
+      db.add(object);
+      Obj.update(meeting, (meeting) => {
+        if (meeting.attachments) {
+          meeting.attachments.push(Ref.make(object));
+        } else {
+          meeting.attachments = [Ref.make(object)];
+        }
+      });
+    },
+    [db, meeting],
+  );
 
   // Subscribed to their own refs (not a plain `useObject(meeting)` snapshot) because these values are
   // handed to child surfaces (e.g. MarkdownArticle) which call `useObject` themselves and need the
@@ -59,28 +99,32 @@ export const MeetingArticle = ({ role, subject: meeting, attendableId }: Meeting
   const menuActions = useMenuBuilder(
     () =>
       MenuBuilder.make()
-        .root({ label: ['meeting-toolbar.menu', { ns: meta.profile.key }] })
+        .root({ label: ['meeting-toolbar.menu', { ns: MeetingNamespace.key }] })
         .subgraph((builder) =>
           builder.group(
             'tab',
             {
-              label: ['meeting-tabs.menu', { ns: meta.profile.key }],
+              label: ['meeting-tabs.menu', { ns: MeetingNamespace.key }],
               iconOnly: true,
               variant: 'toggleGroup',
               selectCardinality: 'single',
               value: tab,
             },
             (group) => {
-              for (const key of tabs) {
+              for (const key of builtInTabs) {
                 group.action(
                   key,
                   {
-                    label: [`${key}.label`, { ns: meta.profile.key }],
+                    label: [`${key}.label`, { ns: MeetingNamespace.key }],
                     icon: TAB_ICONS[key],
                     checked: tab === key,
+                    testId: `meeting.tab.${key}`,
                   },
                   () => setTab(key),
                 );
+              }
+              for (const { id, label, icon } of objectTabs) {
+                group.action(id, { label, icon, checked: tab === id }, () => setTab(id));
               }
             },
           ),
@@ -90,14 +134,14 @@ export const MeetingArticle = ({ role, subject: meeting, attendableId }: Meeting
           group.action(
             'generate-summary',
             {
-              label: [hasSummary ? 'regenerate-summary.label' : 'generate-summary.label', { ns: meta.profile.key }],
+              label: [hasSummary ? 'regenerate-summary.label' : 'generate-summary.label', { ns: MeetingNamespace.key }],
               icon: 'ph--book-open-text--regular',
             },
             handleGenerateSummary,
           ),
         ])
         .build(),
-    [tab, tabs, hasSummary, handleGenerateSummary],
+    [tab, setTab, builtInTabs, objectTabs, hasSummary, handleGenerateSummary],
   );
 
   const callData = useMemo(
@@ -129,9 +173,28 @@ export const MeetingArticle = ({ role, subject: meeting, attendableId }: Meeting
           <Surface.Surface type={AppSurface.Article} data={callData} limit={1} />
         </Panel.Body>
       )}
+      {objectTab && (
+        <Panel.Body>
+          {/* A contributed component may be lazy; suspending here keeps the meeting's toolbar up while it loads. */}
+          <Suspense>
+            <objectTab.component
+              role={role}
+              attendableId={attendableId}
+              subject={meeting}
+              attachment={attachments.filter(Obj.isObject).find(objectTab.match)}
+              attach={handleAttach}
+            />
+          </Suspense>
+        </Panel.Body>
+      )}
       {tab !== 'call' && articleData && (
         <Panel.Body>
-          <Surface.Surface type={AppSurface.Article} data={articleData} limit={1} />
+          {/* The transcript as a section, so it brings no recording toolbar: the meeting's own toolbar controls transcription. */}
+          <Surface.Surface
+            type={tab === 'transcript' ? AppSurface.Section : AppSurface.Article}
+            data={articleData}
+            limit={1}
+          />
         </Panel.Body>
       )}
     </Panel.Root>

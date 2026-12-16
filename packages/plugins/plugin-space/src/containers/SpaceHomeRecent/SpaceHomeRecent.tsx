@@ -23,7 +23,7 @@ import * as Status from '@dxos/react-ui/Status';
 import * as Theme from '@dxos/react-ui/Theme';
 import { getStyles } from '@dxos/ui-theme';
 
-import { meta } from '#meta';
+import { SpaceNamespace } from '../../namespace.ts';
 
 /** Number of recently-modified objects to surface as cards. */
 const RECENT_LIMIT = 10;
@@ -34,7 +34,7 @@ type SpaceScopedProps = {
 };
 
 export const SpaceHomeRecent = ({ space, onClose }: SpaceScopedProps) => {
-  const { t } = UiHooks.useTranslation(meta.profile.key);
+  const { t } = UiHooks.useTranslation(SpaceNamespace.key);
 
   const { recent, placeholderCount } = useRecentObjects(space);
   const items = useMemo<RecentItem[]>(
@@ -49,7 +49,7 @@ export const SpaceHomeRecent = ({ space, onClose }: SpaceScopedProps) => {
   }
 
   return (
-    <HomeSection.Root>
+    <HomeSection.Root anchor='recent'>
       <HomeSection.Header title={t('space-home.recent.heading')} onClose={onClose} />
       <Masonry.Root Tile={RecentTile}>
         <Masonry.Content padding={false} scrollbars={false}>
@@ -105,7 +105,7 @@ const RecentTile = ({ data, index }: { data: RecentItem; index: number }) =>
 RecentTile.displayName = 'RecentTile';
 
 const PlaceholderTile = () => (
-  <Card.Root>
+  <Card.Root classNames='rounded-sm'>
     <Card.Header>
       <Layout.Block>
         <Status.Skeleton variant='circle' />
@@ -121,7 +121,7 @@ PlaceholderTile.displayName = 'PlaceholderTile';
 
 const RecentObjectTile = ({ data }: { data: Obj.Unknown; index: number }) => {
   const { invokePromise } = Hooks.useOperationInvoker();
-  const { t } = UiHooks.useTranslation(meta.profile.key);
+  const { t } = UiHooks.useTranslation(SpaceNamespace.key);
   const typename = Obj.getTypename(data);
   const objectLabel = useLabel(data);
   const label = Theme.toLocalizedString(
@@ -137,7 +137,7 @@ const RecentObjectTile = ({ data }: { data: Obj.Unknown; index: number }) => {
   }, [invokePromise, data]);
 
   return (
-    <Card.Root role='button' classNames='cursor-pointer' onClick={handleClick}>
+    <Card.Root role='button' classNames='cursor-pointer rounded-sm' onClick={handleClick}>
       <Card.Header>
         <Layout.Block>
           <Icon.Icon icon={icon} classNames={iconStyles?.text} />

@@ -7,13 +7,12 @@ import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 
 import { type Delegation, type DelegationStrategy } from '@dxos/agent-runtime';
-import { AiContext } from '@dxos/assistant';
-import * as Agent from '@dxos/assistant/Agent';
-import * as Chat from '@dxos/assistant/Chat';
+import { AiContext, TrajectoryStore } from '@dxos/assistant';
 import { OperationProcess } from '@dxos/compute-runtime';
+import * as Agent from '@dxos/compute/Agent';
 import * as Instructions from '@dxos/compute/Instructions';
 import * as Process from '@dxos/compute/Process';
-import { Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
+import { Database, Filter, Obj, Query, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { EID, EntityId } from '@dxos/keys';
 import { log } from '@dxos/log';
@@ -63,28 +62,15 @@ const extractArtifactIds = (value: unknown): string[] => {
   return ids.filter((id): id is string => typeof id === 'string');
 };
 
-/**
- * A task handed to a sub-agent by the delegation verbs, which assign `{ role: 'assistant' }` and
- * nothing else. An assistant assignee carrying a `subject` names a concrete session that owns the
- * task — the conversation's own agent starting it from the planning tool, or a remote session —
- * so it is that session's work, not a spawn request for the supervisor.
- */
-export const isSubAgentTask = (task: Task.Task): boolean =>
-  task.assignee?.role === 'assistant' && task.assignee.subject === undefined;
+/** A task handed to a sub-agent by the delegation verbs (see `Task.isSubAgentRequest`). */
+export const isSubAgentTask = (task: Task.Task): boolean => Task.isSubAgentRequest(Task.worker(task));
 
-/**
- * The durable agent tasks awaiting a sub-agent for this conversation: queued (`todo`) tasks of
- * the chat's checklist whose assignee is an agent, all of whose dependencies are done. Ordinary
- * (unassigned) tasks are never spawned — delegation happens only through the delegation verbs.
- * `started` always means a live process (set at spawn), so a started agent task with no process
- * is an orphan — {@link sweepOrphanedTasks}.
- */
 const findPendingTasks = (
-  chat: Chat.Chat,
+  chat: Agent.Session,
   activeIds: ReadonlySet<string>,
 ): Effect.Effect<Task.Task[], never, Database.Service> =>
   Effect.gen(function* () {
-    const tasks = yield* Chat.loadTasks(chat);
+    const tasks = yield* Agent.loadTasks(chat);
     // The chat's `tasks` array is flat, so a delegated sub-task is found without descending.
     return tasks.filter(
       (task) =>
@@ -100,11 +86,11 @@ const findPendingTasks = (
  * sub-agent (e.g. the host reloaded mid-run) must not wedge the task or the delegation loop.
  */
 const sweepOrphanedTasks = (
-  chat: Chat.Chat,
+  chat: Agent.Session,
   activeIds: ReadonlySet<string>,
 ): Effect.Effect<void, never, Database.Service> =>
   Effect.gen(function* () {
-    const tasks = yield* Chat.loadTasks(chat);
+    const tasks = yield* Agent.loadTasks(chat);
     const orphans = tasks.filter(
       (task) => isSubAgentTask(task) && task.status === 'started' && !activeIds.has(task.id),
     );
@@ -120,14 +106,17 @@ const sweepOrphanedTasks = (
     yield* Database.flush();
   });
 
-/**
- * Fails the tasks the conversation's own agent holds when its turn fails — a model error ends the
- * process before any reconcile, so a task left `started` would read as underway indefinitely.
- * Sub-agent tasks are left to their own process's exit, which may still succeed.
- */
-const failHeldTasks = (chat: Chat.Chat, cause: Cause.Cause<unknown>): Effect.Effect<void, never, Database.Service> =>
+const failHeldTasks = (
+  chat: Agent.Session,
+  cause: Cause.Cause<unknown>,
+): Effect.Effect<void, never, Database.Service> =>
   Effect.gen(function* () {
-    const held = (yield* Chat.loadTasks(chat)).filter((task) => Task.isAgentWorking(task) && !isSubAgentTask(task));
+    const agent = yield* Agent.loadForSession(chat);
+    const selves = new Set(agent ? [chat.id, agent.id] : [chat.id]);
+    const held = (yield* Agent.loadTasks(chat)).filter((task) => {
+      const worker = Task.refEntityId(Task.worker(task)?.subject);
+      return Task.isAgentWorking(task) && worker !== undefined && selves.has(worker);
+    });
     if (held.length === 0) {
       return;
     }
@@ -148,7 +137,7 @@ const failHeldTasks = (chat: Chat.Chat, cause: Cause.Cause<unknown>): Effect.Eff
 
 /**
  * Supervisor behaviour for the conversational agent: after each turn, every queued agent task
- * whose dependencies are done is run by a sub-agent (a synthesized minimal `Routine` executed via
+ * whose dependencies are finished is run by a sub-agent (a synthesized minimal `Routine` executed via
  * `RunInstructions`), marked started at spawn; on exit the task is marked done/failed and a
  * templated message is posted back to the conversation, whose turn re-runs this reconcile — so a
  * batch of delegated tasks drains in dependency order without further prompting.
@@ -221,7 +210,7 @@ export const makeDelegationStrategy = (): DelegationStrategy => ({
 
   onComplete: (chat, id, exit) =>
     Effect.gen(function* () {
-      const agent = yield* Agent.loadForChat(chat);
+      const agent = yield* Agent.loadForSession(chat);
 
       // Resolve the durable task by its id and record the outcome directly on it — the task set
       // is the working surface, so there is no separate mirror to reconcile.
@@ -229,9 +218,7 @@ export const makeDelegationStrategy = (): DelegationStrategy => ({
       const tasks = yield* Database.query(Query.select(Filter.id(id))).run.pipe(Effect.orElseSucceed(() => []));
       const task = tasks.find((candidate): candidate is Task.Task => Obj.instanceOf(Task.Task, candidate));
       if (task) {
-        Obj.update(task, (task) => {
-          task.status = Exit.isSuccess(exit) ? 'done' : 'failed';
-        });
+        Task.setStatus(task, Exit.isSuccess(exit) ? 'done' : 'failed');
         title = task.title;
       }
 
@@ -271,6 +258,6 @@ export const makeDelegationStrategy = (): DelegationStrategy => ({
       ];
 
       const feed = yield* Database.load(chat.feed).pipe(Effect.orDie);
-      yield* Feed.append(feed, [Message.make({ sender: 'assistant', blocks })]);
+      yield* TrajectoryStore.appendMessages(feed, [Message.make({ sender: 'assistant', blocks })]);
     }),
 });

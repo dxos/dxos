@@ -10,6 +10,7 @@ import type { Entity } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
 import { type PublicKey, type SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
+import { RpcClosedError, type WorkingSetService, subscribeStream } from '@dxos/protocols';
 import { type DataService, type FeedService, type QueryService } from '@dxos/protocols/rpc';
 
 import { type BranchStore, type DocumentRetention } from '../core-db/index.ts';
@@ -37,6 +38,9 @@ export type ConstructDatabaseProps = {
   /** @deprecated Use spaceId */
   spaceKey: PublicKey;
 
+  /** Starts a new space epoch whose root is the given document; enables `beginMigration`. */
+  createEpoch?: (rootUrl: string) => Promise<void>;
+
   /**
    * Run a reactive query for a set of dynamic schema.
    * @default true
@@ -60,6 +64,9 @@ export type ConstructDatabaseProps = {
 
   /** Which loaded object documents the database keeps in memory. */
   documentRetention?: DocumentRetention;
+
+  /** A working set the database opens from and keeps current; see `EchoDatabaseProps.workingSet`. */
+  workingSet?: WorkingSetService;
 };
 
 /**
@@ -83,6 +90,14 @@ export class EchoClient extends Resource {
   /** Aggregated local object-update signal across all databases, consumed by index query sources. */
   private readonly _objectsUpdated = new Event<ObjectUpdate>();
   private readonly _dbUpdateSubscriptions = new Map<SpaceId, CleanupFn>();
+
+  /** Each index status the host reports; see `DataService.IndexStatus`. */
+  readonly indexStatusUpdated = new Event<DataService.IndexStatus>();
+
+  /** Each index activity the host reports; see `DataService.IndexActivity`. */
+  readonly indexActivityUpdated = new Event<DataService.IndexActivity>();
+
+  #indexStatusCleanup: (() => void) | undefined;
 
   constructor(_: EchoClientProps = {}) {
     super();
@@ -121,6 +136,29 @@ export class EchoClient extends Resource {
 
     this._indexQuerySourceProvider = this.#createIndexQuerySourceProvider(this._queryService);
     this._graph.registerQuerySourceProvider(this._indexQuerySourceProvider);
+    this.#subscribeIndexStatus();
+  }
+
+  #subscribeIndexStatus(): void {
+    invariant(this._dataService);
+    this.#indexStatusCleanup?.();
+    const onError = (err: Error) => {
+      if (!(err instanceof RpcClosedError)) {
+        log.warn('index status stream failed', { err });
+      }
+    };
+    const status = subscribeStream(this._runtime, this._dataService['DataService.subscribeIndexStatus'](), {
+      onData: (status) => this.indexStatusUpdated.emit(status),
+      onError,
+    });
+    const activity = subscribeStream(this._runtime, this._dataService['DataService.subscribeIndexActivity'](), {
+      onData: (activity) => this.indexActivityUpdated.emit(activity),
+      onError,
+    });
+    this.#indexStatusCleanup = () => {
+      status();
+      activity();
+    };
   }
 
   #createIndexQuerySourceProvider(service: QueryService.Client): IndexQuerySourceProvider {
@@ -133,10 +171,13 @@ export class EchoClient extends Resource {
         subscriptionIds: this._subscriptionIds.bind(this),
       },
       graph: this._graph,
+      indexProgress: this.indexStatusUpdated,
     });
   }
 
   protected override async _close(ctx: Context): Promise<void> {
+    this.#indexStatusCleanup?.();
+    this.#indexStatusCleanup = undefined;
     if (this._indexQuerySourceProvider) {
       this._graph.unregisterQuerySourceProvider(this._indexQuerySourceProvider);
     }
@@ -146,7 +187,7 @@ export class EchoClient extends Resource {
     this._dbUpdateSubscriptions.clear();
     for (const db of this._databases.values()) {
       this._graph._unregisterDatabase(db.spaceId);
-      await db.close();
+      await db.close(ctx);
     }
     this._databases.clear();
   }
@@ -160,6 +201,8 @@ export class EchoClient extends Resource {
     spaceKey,
     branchStore,
     documentRetention,
+    createEpoch,
+    workingSet,
   }: ConstructDatabaseProps): DatabaseImpl {
     invariant(this._lifecycleState === LifecycleState.OPEN);
     invariant(!this._databases.has(spaceId), 'Database already exists.');
@@ -175,6 +218,8 @@ export class EchoClient extends Resource {
       spaceKey,
       branchStore,
       documentRetention,
+      createEpoch,
+      workingSet,
     });
     this._graph._registerDatabase(spaceId, db, owningObject);
     this._databases.set(spaceId, db);
@@ -249,6 +294,9 @@ export class EchoClient extends Resource {
    */
   async _notifyReconnect(): Promise<void> {
     log('notifying databases of reconnection');
+    if (this._lifecycleState === LifecycleState.OPEN) {
+      this.#subscribeIndexStatus();
+    }
     for (const db of this._databases.values()) {
       await db._onReconnect();
     }
@@ -283,7 +331,17 @@ export class EchoClient extends Resource {
       throw err;
     }
 
+    if (db.isClosing) {
+      return undefined;
+    }
+
     const objectDocId = db.getObjectDocumentId(objectId) ?? (await this._waitForObjectLink(db, objectId));
+    // A close settles the wait with `undefined`, which an undefined `documentId` would match,
+    // carrying a closing database into the load below.
+    if (db.isClosing) {
+      return undefined;
+    }
+
     if (objectDocId !== documentId) {
       // Dropping the hit makes the result short, which reads to a caller as "no such object".
       log.warn('index hit dropped: the space root does not route the object to the indexed document', {
@@ -308,20 +366,28 @@ export class EchoClient extends Resource {
    */
   private _waitForObjectLink(db: DatabaseImpl, objectId: string): Promise<string | undefined> {
     return new Promise((resolve) => {
-      const settle = () => {
+      const stop = () => {
         clearTimeout(timer);
-        unsubscribe();
-        resolve(db.getObjectDocumentId(objectId));
+        unsubscribeFromLinks();
+        unsubscribeFromClose();
       };
-      const rootHandle = db._entityManager.getSpaceRootDocHandle();
-      const onChange = () => {
-        if (db.getObjectDocumentId(objectId) !== undefined) {
+      const settle = () => {
+        stop();
+        // A close releases the space root handle, which `getObjectDocumentId` asserts on.
+        resolve(db.isClosing ? undefined : db.getObjectDocumentId(objectId));
+      };
+      // Links reach a loaded root by its change events and a passive one by its JSON; both report here.
+      const unsubscribeFromLinks = db.linksAdded.on((added) => {
+        if (added.includes(objectId)) {
           settle();
         }
-      };
-      const unsubscribe = () => rootHandle.off('change', onChange);
+      });
+      // Without this the timer outlives the database and settles against a released root handle.
+      const unsubscribeFromClose = db.lifetimeEnded.on(() => {
+        stop();
+        resolve(undefined);
+      });
       const timer = setTimeout(settle, ROOT_LINK_WAIT_TIMEOUT);
-      rootHandle.on('change', onChange);
     });
   }
 }

@@ -6,8 +6,8 @@ import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
-import * as Agent from '@dxos/assistant/Agent';
-import * as Chat from '@dxos/assistant/Chat';
+import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
+import * as Agent from '@dxos/compute/Agent';
 import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
@@ -15,6 +15,7 @@ import * as Template from '@dxos/compute/Template';
 import { Database, Feed, Obj, Ref } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 import { EntityId } from '@dxos/keys';
+import * as DatabaseSkill from '@dxos/plugin-space/DatabaseSkill';
 import { Text } from '@dxos/schema';
 import { Channel } from '@dxos/types';
 
@@ -39,7 +40,7 @@ const TestLayer = AssistantTestLayer({
   operationHandlers: AgentOperationHandlerSet,
   types: [
     Agent.Agent,
-    Chat.Chat,
+    Agent.Session,
     Skill.Skill,
     Feed.Feed,
     Text.Text,
@@ -59,7 +60,7 @@ const TestLayer = AssistantTestLayer({
 });
 
 /** The instructions a turn in the chat would render for the skill, read through a fresh binder as a session does. */
-const resolveInstructions = (chat: Chat.Chat, key: string) =>
+const resolveInstructions = (chat: Agent.Session, key: string) =>
   Effect.gen(function* () {
     const binder = yield* openBinder(chat);
     const skill = findBound(binder, key);
@@ -73,7 +74,7 @@ describe('CustomizeSkill', () => {
       function* ({ expect }) {
         const { agent: agentRef } = yield* Operation.invoke(AgentOperation.CreateAgent, { name: 'Kai' });
         const agent = yield* Database.load(agentRef);
-        const primary = yield* Agent.loadChat(agent);
+        const primary = yield* Agent.loadSession(agent);
         expect(primary).toBeDefined();
         if (!primary) {
           return;
@@ -145,6 +146,8 @@ describe('CustomizeSkill', () => {
           Skill.registryURI(RelaySkill.key),
           Skill.registryURI(GoalsSkill.key),
           Skill.registryURI(BrainSkill.key),
+          Skill.registryURI(SkillManagerSkill.key),
+          Skill.registryURI(DatabaseSkill.key),
         ]);
         expect(yield* Database.load(Ref.make(copy)).pipe(Effect.option)).toMatchObject({ _tag: 'None' });
       },

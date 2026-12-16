@@ -29,6 +29,8 @@ declare global {
   /** A space, narrowed to the database members the perf specs use. */
   type DebugSpace = {
     id: string;
+    /** `SpaceState`; `3` is `SPACE_READY`. */
+    state: { get: () => number };
     db: {
       /**
        * A HYDRATED reference to an object by URI (`echo:///<objectId>`).
@@ -93,6 +95,8 @@ declare global {
         recovery?: {
           /** Opens a file picker and writes the chosen `.dxprofile` into OPFS. */
           importSqlite?: () => Promise<{ byteLength: number; opfsFilename: string }>;
+          /** Downloads the profile as a `.dxprofile`. */
+          exportProfile?: () => Promise<{ byteLength: number; saved: boolean }>;
         };
       }
     | undefined;

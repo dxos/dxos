@@ -12,11 +12,24 @@ import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 
 import { DisableDependentsAlert } from '#components';
-import { LoadPluginDialog, PluginArticle, PublicRegistryArticle, RegistrySettingsContainer } from '#containers';
-import { meta } from '#meta';
+import {
+  LoadPluginDialog,
+  PluginArticle,
+  PublicRegistryArticle,
+  RegistrySettingsContainer,
+  SpacePluginsSettings,
+  SpaceServicesRegistries,
+  SpaceServicesSettings,
+} from '#containers';
 import { LOAD_PLUGIN_DIALOG, type RegistryPluginOptions } from '#types';
 
-import { DISABLE_DEPENDENTS_DIALOG } from '../constants.ts';
+import {
+  DISABLE_DEPENDENTS_DIALOG,
+  SPACE_SERVICES_REGISTRIES_DATA,
+  SPACE_SERVICES_TYPE,
+  SPACE_SETTINGS_TYPE,
+} from '../constants.ts';
+import { RegistryNamespace } from '../namespace.ts';
 import { RegistryCategoryArticle } from './RegistryCategoryArticle.tsx';
 
 export default Capability.makeModule(({ externalPlugins = true }: RegistryPluginOptions = {}) => {
@@ -35,7 +48,7 @@ export default Capability.makeModule(({ externalPlugins = true }: RegistryPlugin
         }),
         Surface.create({
           id: 'pluginSettings',
-          filter: AppSurface.settings(AppSurface.Article, meta.profile.key),
+          filter: AppSurface.settings(AppSurface.Article, RegistryNamespace.key),
           component: RegistrySettingsContainer,
           props: ({ data: { subject } }) => ({ subject }),
         }),
@@ -44,6 +57,27 @@ export default Capability.makeModule(({ externalPlugins = true }: RegistryPlugin
 
   return Effect.succeed(
     Capability.contribute(Capabilities.ReactSurface, [
+      // The plugins panel in a space's settings section: which plugins the space runs, for everyone.
+      Surface.create({
+        id: 'spaceSettings',
+        filter: AppSurface.literal(AppSurface.Article, SPACE_SETTINGS_TYPE),
+        component: SpacePluginsSettings,
+      }),
+      // The services panel in a space's settings section: the registries its agents reach, searched as the space.
+      Surface.create({
+        id: 'spaceServices',
+        filter: AppSurface.literal(AppSurface.Article, SPACE_SERVICES_TYPE),
+        component: SpaceServicesSettings,
+      }),
+      // Its companion: the registries the search reaches.
+      Surface.create({
+        id: 'spaceServicesRegistries',
+        filter: AppSurface.allOf(
+          AppSurface.literal(AppSurface.Article, SPACE_SERVICES_REGISTRIES_DATA),
+          AppSurface.companion(AppSurface.Article, SPACE_SERVICES_TYPE),
+        ),
+        component: SpaceServicesRegistries,
+      }),
       Surface.create({
         id: 'bundled',
         filter: AppSurface.literal(AppSurface.Article, 'bundled'),

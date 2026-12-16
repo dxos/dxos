@@ -6,6 +6,7 @@ import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import { describe, test } from 'vitest';
 
+import * as Process from '@dxos/compute/Process';
 import * as Trace from '@dxos/compute/Trace';
 
 import {
@@ -103,6 +104,41 @@ describe('buildSpanTree', () => {
     expect(tree.children.every((child) => child.meta.pid === 'agent-1')).toBe(true);
     // Span ids are distinct even though pids are shared.
     expect(tree.children[0].id).not.toBe(tree.children[1].id);
+  });
+
+  test('light threads of one process are concurrent sibling spans, each with its own tools', ({ expect }) => {
+    const inThread = <A, E, R>(thread: string, effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(Effect.provideService(Trace.CurrentThread, thread));
+    const messages = collectTraceEvents(
+      Effect.gen(function* () {
+        yield* withMeta({ pid: 'agent-1' }, inThread('A', Trace.write(Trace.AgentRequestBegin, {})));
+        yield* withMeta({ pid: 'agent-1' }, inThread('B', Trace.write(Trace.AgentRequestBegin, {})));
+        // A tool the first thread called after the second began still nests under the first.
+        yield* withMeta(
+          { pid: 'op-1', parentPid: 'agent-1', parentThread: 'A' },
+          Effect.gen(function* () {
+            yield* Trace.write(Trace.OperationStart, { key: 'research', name: 'Research' });
+            yield* Trace.write(Trace.OperationEnd, { key: 'research', name: 'Research', outcome: 'success' });
+          }),
+        );
+        yield* withMeta({ pid: 'agent-1' }, inThread('B', Trace.write(NoteEvent, { text: 'quick answer' })));
+        yield* withMeta({ pid: 'agent-1' }, inThread('B', Trace.write(Trace.AgentRequestEnd, { status: 'success' })));
+        yield* withMeta({ pid: 'agent-1' }, inThread('A', Trace.write(Trace.AgentRequestEnd, { status: 'success' })));
+      }),
+    );
+    const tree = buildSpanTree(messages);
+    expect(tree.children.map((span) => span.meta.thread)).toEqual(['A', 'B']);
+    const [first, second] = tree.children;
+    expect(first.children.map((span) => span.meta.pid)).toEqual(['op-1']);
+    expect(second.children).toEqual([]);
+    // Each end closed its own thread's span rather than the newest one.
+    expect(first.events.map((event) => event.type)).toEqual([Trace.AgentRequestBegin.key, Trace.AgentRequestEnd.key]);
+    expect(second.events.map((event) => event.type)).toEqual([
+      Trace.AgentRequestBegin.key,
+      'note',
+      Trace.AgentRequestEnd.key,
+    ]);
+    expect(tree.events).toEqual([]);
   });
 
   test('non-boundary events attach to the currently-open span', ({ expect }) => {
@@ -232,6 +268,72 @@ describe('buildSpanTree', () => {
       Trace.OperationStart.key,
       Trace.OperationEnd.key,
     ]);
+  });
+
+  describe('a run-again chain', () => {
+    const yielded = { key: 'sync', outcome: 'failure', errorCode: Process.RUN_AGAIN_ERROR_CODE } as const;
+    const invocation = (meta: Trace.Meta, end?: Trace.PayloadType<typeof Trace.OperationEnd>) =>
+      withMeta(
+        meta,
+        Effect.gen(function* () {
+          yield* Trace.write(Trace.OperationStart, { key: 'sync' });
+          if (end) {
+            yield* Trace.write(Trace.OperationEnd, end);
+          }
+        }),
+      );
+
+    test('groups the invocations of a run under one span that ends with the last one', ({ expect }) => {
+      const messages = collectTraceEvents(
+        Effect.gen(function* () {
+          yield* invocation({ pid: 'sync-1' }, yielded);
+          yield* invocation({ pid: 'sync-2', runId: 'sync-1' }, { key: 'sync', outcome: 'success' });
+          yield* invocation({ pid: 'other' }, { key: 'sync', outcome: 'success' });
+        }),
+      );
+      const tree = buildSpanTree(messages);
+      expect(tree.children.map((span) => span.id)).toEqual(['run:sync-1', expect.stringMatching(/^other#/)]);
+      const [run] = tree.children;
+      expect(run.meta.run).toBe(true);
+      expect(run.children.map((span) => span.meta.pid)).toEqual(['sync-1', 'sync-2']);
+      expect(run.events.map((event) => event.type)).toEqual([Trace.OperationStart.key, Trace.OperationEnd.key]);
+    });
+
+    test('a run whose latest invocation yielded stays open', ({ expect }) => {
+      const messages = collectTraceEvents(
+        Effect.gen(function* () {
+          yield* invocation({ pid: 'sync-1' }, yielded);
+          yield* invocation({ pid: 'sync-2', runId: 'sync-1' }, yielded);
+        }),
+      );
+      const [run] = buildSpanTree(messages).children;
+      expect(run.children).toHaveLength(2);
+      expect(run.events.map((event) => event.type)).toEqual([Trace.OperationStart.key]);
+    });
+
+    // The continuation can never come (the dispatcher stopped, the retry was dropped): past the span
+    // timeout the run is closed like any abandoned span instead of showing as running forever.
+    test('a run whose continuation never came is closed after the span timeout', ({ expect }) => {
+      const messages = collectTraceEvents(
+        Effect.gen(function* () {
+          yield* invocation({ pid: 'sync-1' }, yielded);
+          yield* invocation({ pid: 'sync-2', runId: 'sync-1' }, yielded);
+        }),
+      );
+      // The last yield lands at timestamp 4.
+      const [open] = buildSpanTree(messages, { now: 4 + DEFAULT_SPAN_TIMEOUT_MS - 1 }).children;
+      expect(open.events.map((event) => event.type)).toEqual([Trace.OperationStart.key]);
+
+      const [closed] = buildSpanTree(messages, { now: 4 + DEFAULT_SPAN_TIMEOUT_MS }).children;
+      expect(closed.events.map((event) => event.type)).toEqual([Trace.OperationStart.key, Trace.OperationEnd.key]);
+      expect(closed.events[1].data).toMatchObject({ outcome: 'failure' });
+    });
+
+    test('an invocation that yielded is a run before its continuation starts', ({ expect }) => {
+      const [run] = buildSpanTree(collectTraceEvents(invocation({ pid: 'sync-1' }, yielded))).children;
+      expect(run.meta.run).toBe(true);
+      expect(run.children.map((span) => span.meta.pid)).toEqual(['sync-1']);
+    });
   });
 
   test('flattenSpanTree returns root + all descendants in depth-first order', ({ expect }) => {

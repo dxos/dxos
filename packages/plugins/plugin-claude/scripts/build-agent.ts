@@ -48,6 +48,7 @@ try {
         id: AGENT_ID,
         entry: ENTRY,
         executable: { name: 'claude', versionArgs: ['--version'], env: 'CLAUDE_CODE_EXECUTABLE' },
+        credential: { env: 'CLAUDE_CODE_OAUTH_TOKEN' },
       },
       null,
       2,

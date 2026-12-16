@@ -9,8 +9,8 @@ import * as Struct from 'effect/Struct';
 
 /** What the plugin keeps on this device: persisted locally and never synced, unlike its settings. */
 export const State = Schema.Struct({
-  /** The repository folder of each project, by project id; a path means nothing on another device. */
-  repositories: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  /** Folded spec sections, by feature id; a fold is one reader's view, not an edit. */
+  collapsed: Schema.optional(Schema.Record(Schema.String, Schema.Boolean)),
 }).mapFields(Struct.map(Schema.mutableKey));
 
 export interface State extends Schema.Schema.Type<typeof State> {}

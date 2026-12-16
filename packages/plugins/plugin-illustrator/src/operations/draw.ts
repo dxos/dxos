@@ -5,11 +5,12 @@
 import * as Effect from 'effect/Effect';
 
 import * as Operation from '@dxos/compute/Operation';
-import { Diagnostics, Dsl } from '@dxos/diagram';
+import { Diagnostics, DSL } from '@dxos/diagram';
 
 import { DrawingOperation } from '#types';
 
 import { resolveVariant } from '../util/load-drawing.ts';
+import { requestRefit } from '../util/refit.ts';
 
 /** 1-based line/column for an offset, so a problem names a place the agent can find in its own source. */
 const locate = (text: string, offset: number): { line: number; column: number } => {
@@ -23,12 +24,15 @@ const handler: Operation.WithHandler<typeof DrawingOperation.Draw> = DrawingOper
     Effect.fn(function* ({ drawing, source }) {
       const { canvas, variant } = yield* resolveVariant(drawing);
       // Semantic statements (`node`, `edge`, `group`) are laid out here; scene statements pass through.
-      const { commands, problems } = yield* Dsl.compile(source);
+      const { commands, problems } = yield* DSL.compile(source);
       // Nothing is applied while an error stands. A partial apply would still replace the objects
       // the bad statements name — an element dropped for an invalid attribute would silently lose
       // that attribute on the canvas — while the result told the agent the statement was skipped.
       const failed = problems.some(({ severity }) => severity === 'error');
       const { upserted, removed } = failed ? { upserted: [], removed: 0 } : variant.builder.apply(canvas, commands);
+      if (!failed) {
+        yield* requestRefit(canvas);
+      }
       const { scene, unmanaged } = variant.builder.read(canvas);
       const { diagnostics } = Diagnostics.analyze(scene.objects);
       return {

@@ -9,8 +9,9 @@ import { translations as queryTranslations } from '@dxos/react-ui-query/translat
 import type * as Theme from '@dxos/react-ui/Theme';
 import { Message } from '@dxos/types';
 
-import { meta } from '#meta';
 import { Calendar, Mailbox } from '#types';
+
+import { InboxNamespace } from './namespace.ts';
 
 export const translations = [
   {
@@ -48,7 +49,7 @@ export const translations = [
         'delete-object.label': 'Delete calendar',
         'object-deleted.label': 'Calendar deleted',
       },
-      [meta.profile.key]: {
+      [InboxNamespace.key]: {
         'plugin.name': 'Inbox',
 
         'no-message.message': 'Select a message to view it',
@@ -105,6 +106,7 @@ export const translations = [
 
         'calendar-toolbar.menu': 'Calendar toolbar',
         'calendar-toolbar-create-event.menu': 'Create event',
+        'calendar-toolbar-filter.menu': 'Filter events',
         'calendar-toolbar-sync.menu': 'Save events to calendar',
 
         'conversation-toolbar.label': 'Conversation toolbar',
@@ -132,8 +134,24 @@ export const translations = [
         'mailbox-toolbar-sort.menu': 'Sort messages',
         'mailbox-toolbar-extract.menu': 'Extract',
         'mailbox-toolbar-filter.menu': 'Filter messages',
-        'mailbox-toolbar-save-button.label': 'Save',
-        'mailbox-toolbar-clear-button.label': 'Clear',
+        'mailbox-toolbar-layout-board.menu': 'Show topic columns',
+        'mailbox-toolbar-layout-list.menu': 'Show list',
+        'message-mark-read.label': 'Mark as read',
+        'message-mark-unread.label': 'Mark as unread',
+
+        'topic-board-unsorted-column.label': 'Unsorted',
+        'topic-board-new-column.label': 'New topic',
+        'topic-board-new-column.description': 'Drop a conversation here to start a topic.',
+        'topic-board-delete-column.label': 'Remove topic',
+        'topic-board-column-menu.label': 'Topic actions',
+        'topic-board-load-more.label': 'Load more messages',
+        'topic-board-jump-to-head.label': 'Back to the first page',
+        'document-edit.label': 'Edit',
+        'document-save.label': 'Save',
+        'document-cancel.label': 'Cancel',
+
+        'query-filter-save-button.label': 'Save',
+        'query-filter-clear-button.label': 'Clear',
 
         'save-filter.placeholder': 'Filter name',
         'save-filter.button': 'Save',

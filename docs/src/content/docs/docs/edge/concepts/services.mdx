@@ -1,0 +1,93 @@
+---
+title: Services
+description: 'What an operation relies on: a contract, a provider that builds it, and the host that binds what the provider requires.'
+---
+
+import Diagram from '../../../../../components/Diagram.astro';
+
+A service is a dependency that code holds, such as the space's database or a model to call. An operation's handler
+names the services it requires, and the host the operation runs in supplies them.
+
+## Model
+
+An Effect program asks for a dependency by its tag, and a layer at the edge of the program builds it. A service works
+the same way, with one addition: the dependency can live in another host, and the code that holds it can't tell.
+
+### Contracts and providers
+
+A **contract** names a service. It has a key, a version, and its members: methods, properties and events. Each member
+carries a schema, so a call to it can cross from one host to another.
+
+A **provider** builds one service from the services it requires. A provider can build a contract, which its host then
+serves to other hosts, or a plain Effect tag, which never leaves its host. A plugin contributes providers through the
+`ServiceProvider` capability.
+
+A provider's **lifecycle** says when the host builds it and when it disposes of it:
+
+| Lifecycle     | One instance for                 |
+| ------------- | -------------------------------- |
+| `application` | The whole app or host            |
+| `space`       | Each space                       |
+| `process`     | Each process                     |
+| `call`        | Each call, disposed when it returns |
+
+### Hosts and requirements
+
+A **host** is a runtime that runs processes and builds providers, such as the app or EDGE. What a provider requires,
+other services and features of its host alike, is its **requirement**.
+
+<Diagram name="edge-services" alt="A trigger invokes an operation, which requires a contract. A provider implements the contract. A plugin contributes many providers, and each provider has many requirements, which a host satisfies." />
+
+Read the diagram from left to right. An operation requires a contract, a provider implements the contract, and the
+host satisfies what the provider requires. The crow's feet mark that one plugin contributes many providers, and one
+provider has many requirements.
+
+Each host has a **service broker**, which binds every requirement. It tries three places, in order:
+
+1. A provider in the same host.
+2. Something the host supplies itself, such as the process manager or the database.
+3. A contract that another host serves, reached over RPC.
+
+A requirement that none of them can bind is missing, and the broker does not build the provider that needs it. A host
+that lacks a service can bind it to a host further away, so hosts form a mesh.
+
+### Operations and services
+
+An operation and a service are two different things, and each relies on the other in one direction only:
+
+|                    | Operation                                     | Service                              |
+| ------------------ | --------------------------------------------- | ------------------------------------ |
+| What it is         | An act                                        | A dependency                         |
+| Who uses it        | A person, an agent or a trigger, by its key   | Code that requires it                |
+| What one call is   | A process, with a state and a trace           | A call to a member, with no process  |
+| How long it lives  | One call                                      | Its lifecycle                        |
+
+An operation's handler requires services, and an operation is not a service. Use an operation for something a person,
+an agent or a trigger asks for by name. Use a service for what that work relies on.
+
+A service method is also planned as a kind of operation handler, beside a function, a script and an agent. The method
+would then do an operation's work with no handler code of its own. It is not built yet, so today a function calls the
+method. See [Operations](/docs/edge/concepts/operations/).
+
+### Between plugins on EDGE
+
+On EDGE, each plugin runs alone, in an isolate of its own. A plugin reaches another plugin's service through a path of
+its own, apart from operations, so no operation key names a service. EDGE serves another plugin only the providers
+whose lifecycle is `call`.
+
+## Behavior
+
+- A consumer holds the same contract whether its provider is in the same host or another one. Only the broker knows
+  which.
+- A consumer in the same host as its provider calls it directly, with no RPC.
+- A host builds a provider when something first requires it. A provider marked eager is built when its lifecycle
+  starts instead, which is how a provider whose only work is a side effect gets built at all.
+- The app and EDGE use the same contract definitions, from `@dxos/compute`.
+
+## Limits
+
+- A host does not have to support every lifecycle.
+- Between plugins on EDGE, a streaming method returns its items as one array, a property is read once, and an event
+  does not cross.
+- A value that crosses hosts must encode with its schema, so a contract cannot carry live objects or functions.
+- A service method cannot handle an operation yet.

@@ -9,18 +9,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect } from 'vitest';
 
-import { type AgentProcessDefinition } from '@dxos/agent-runtime';
+import { AgentService, type SessionProcessDefinition } from '@dxos/agent-runtime';
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
-import * as Chat from '@dxos/assistant/Chat';
-import * as NodeShell from '@dxos/compute-runtime/node-shell';
-import * as AgentService from '@dxos/compute/AgentService';
+import * as NodeMachine from '@dxos/compute-runtime/node-machine';
+import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import * as Project from '@dxos/compute/Project';
 import { Database, Feed, Filter, Obj, Ref, Registry } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 import { AccessToken } from '@dxos/link';
-import * as AcpAgent from '@dxos/plugin-code/AcpAgent';
-import * as ComposerMcp from '@dxos/plugin-code/ComposerMcp';
 import * as ProjectOperationHandlerSet from '@dxos/plugin-projects/ProjectOperationHandlerSet';
 import * as ProjectSkill from '@dxos/plugin-projects/ProjectSkill';
 import * as SpaceOperationHandlerSet from '@dxos/plugin-space/SpaceOperationHandlerSet';
@@ -29,6 +26,8 @@ import * as TasksOperationHandlerSet from '@dxos/plugin-tasks/TasksOperationHand
 import { Text } from '@dxos/schema';
 import { Message, Milestone, Outline, RemoteSession, Task, TaskSet } from '@dxos/types';
 
+import * as AcpAgent from '../agents/AcpAgent.ts';
+import * as ComposerMcp from '../agents/ComposerMcp.ts';
 import { CLAUDE_CODE_AGENT, CLAUDE_CODE_TOKEN_SOURCE } from '../constants.ts';
 import * as ClaudeCodeProcess from '../process/ClaudeCodeProcess.ts';
 import {
@@ -49,7 +48,7 @@ import {
 
 /**
  * End to end: a chat that names the Claude Code process runs through `AgentService` as a durable
- * process, which starts the real ACP adapter through `ShellService` and drives the real Claude Code on
+ * process, which starts the real ACP adapter on the host through `MachineService` and drives the real Claude Code on
  * the Anthropic API, with Composer's own MCP surface served over the chat's space. Every claim is read
  * back out of the database, the workspace or the process table, never taken from what the agent says it did.
  *
@@ -82,7 +81,7 @@ const TYPES = [
 let adapter: { dir: string; entry: string };
 
 /** Set per test, since the process needs the sessions and tools that test made. */
-let definition: AgentProcessDefinition | undefined;
+let definition: SessionProcessDefinition | undefined;
 
 const TestLayer = AssistantTestLayer({
   types: TYPES,
@@ -94,7 +93,7 @@ const TestLayer = AssistantTestLayer({
   skills: [ProjectSkill.make()],
   // As plugin-claude contributes the process a chat names.
   agent: { processes: () => (definition ? [definition] : []) },
-  extraServices: NodeShell.layer,
+  extraServices: NodeMachine.layer,
 });
 
 type SetupOptions = {
@@ -140,9 +139,11 @@ const setup = Effect.fnUntraced(function* ({ composer = false, decide = () => 'a
   });
 
   const feed = yield* Database.add(Feed.make());
-  const chat = yield* Database.add(Chat.make({ feed: Ref.make(feed), session: { process: ClaudeCodeProcess.KEY } }));
+  const chat = yield* Database.add(
+    Agent.makeSession({ feed: Ref.make(feed), session: { process: ClaudeCodeProcess.KEY } }),
+  );
   const asked = yield* answerPermissions({ chat, feed, sessions, decide });
-  const session = yield* AgentService.getSession(chat);
+  const session = yield* AgentService.bindSession(chat);
   return { workspace, sessions, host, chat, feed, asked, session };
 });
 
@@ -310,7 +311,7 @@ describe.skipIf(!HAS_CREDENTIAL)('Claude Code, end to end', { tags: ['manual'] }
             () => 'the killed agent is still running',
           );
 
-          const next = yield* AgentService.getSession(chat);
+          const next = yield* AgentService.bindSession(chat);
           const reply = yield* turn(next, 'What code word did I ask you to remember? Answer with the word only.');
           expect(reply.toUpperCase()).toContain('ORCHID');
           expect(processesUnder(adapter.dir).length).toBeGreaterThan(0);
@@ -442,7 +443,9 @@ describe.skipIf(!HAS_CREDENTIAL)('Claude Code, end to end', { tags: ['manual'] }
     it.todo('remote: permission requests from the sandboxed agent reach the chat, and a person answers them');
     it.todo('remote: Composer MCP reaches the sandboxed agent with the credentials provisioned for it');
     it.todo('registry: a chat names its process by a dxn: reference, resolved through the operation registry');
-    it.todo('shell: ShellService runs, streams and kills bash commands, through Tauri and the vite dev server');
-    it.todo("shell: plugin-computer's Bash and ApplyEdits run through ShellService");
+    it.todo(
+      "shell: MachineService's host runs, streams and kills bash commands, through Tauri and the vite dev server",
+    );
+    it.todo("shell: plugin-dev-shell's Bash and ApplyEdits run through MachineService");
   });
 });

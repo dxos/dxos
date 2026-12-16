@@ -31,17 +31,18 @@ import { RequestImpl } from './core-db/ref-resolver-request.ts';
 import { getObjectCore, isEchoObject } from './echo-handler/index.ts';
 import { type DatabaseImpl } from './proxy-db/index.ts';
 import {
-  GraphQueryContext,
+  LocalQueryEngine,
   type QueryContext,
   QueryResultCache,
   QueryResultImpl,
-  type QuerySource,
-  RegistryQuerySource,
-  SpaceQuerySource,
+  type RemoteQuerySource,
 } from './query/index.ts';
-import { makeRegistry } from './registry/index.ts';
+import { RegistryImpl, type RegistrySource } from './registry/index.ts';
 
 const TRACE_REF_RESOLUTION = false;
+
+/** Milliseconds an entity waits for a registry source to supply its type before it is surfaced without one. */
+const REGISTRY_LOAD_TIMEOUT = 5_000;
 
 /**
  * A space database's answer for one id: the live entity, and whether its index holds the id at all — a
@@ -57,10 +58,10 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
 
   // TODO(burdon): Space dependency?
   private readonly _owningObjects = new Map<SpaceId, unknown>();
-  private readonly _registry: Registry.Registry;
+  private readonly _registry: RegistryImpl;
   private readonly _updateEvent = new Event<ItemsUpdatedEvent>();
   private readonly _resolveEvents = new Map<SpaceId, Map<string, Event<Entity.Any>>>();
-  private readonly _queryContexts = new Set<GraphQueryContext>();
+  private readonly _queryContexts = new Set<LocalQueryEngine>();
   private readonly _querySourceProviders: QuerySourceProvider[] = [];
 
   // Shares one QueryResult instance (and its subscription) across repeated calls with the same
@@ -68,8 +69,8 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
   // normalizes scope and delegates here.
   //
   // Replaced (not mutated) on every database registration change: each `QueryResultImpl` embeds
-  // a `GraphQueryContext` snapshot of the database set at creation time. Active (subscribed)
-  // results stay valid because `_registerDatabase` pushes new sources into `_queryContexts`.
+  // a `LocalQueryEngine` snapshot of the database set at creation time. Active (subscribed)
+  // results stay valid because `_registerDatabase` adds the new database to `_queryContexts`.
   // Idle (unsubscribed) cached results would not receive those updates and would miss newly
   // registered databases, so we discard them on every topology change.
   #queryResultCache = new QueryResultCache();
@@ -80,8 +81,11 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
   readonly #spaceBackends = new Map<SpaceId, LoadBackend>();
   readonly #blobManager = new BlobManager();
 
+  /** Malformed `echo:` URIs already warned about; a ref is read on every render, so one warning each. */
+  readonly #reportedMalformedUris = new Set<string>();
+
   constructor() {
-    this._registry = makeRegistry();
+    this._registry = new RegistryImpl({});
     this._registry.add([Type.Type]);
   }
 
@@ -119,7 +123,7 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
     }
 
     for (const context of this._queryContexts.values()) {
-      context.addQuerySource(new SpaceQuerySource(database));
+      context.addDatabase(database);
     }
     this.#queryResultCache = new QueryResultCache();
   }
@@ -235,9 +239,19 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
 
       // TODO(dmaretskyi): Respect `load` flag.
       resolveSync: (uri: URI.URI, load: boolean, onLoad?: () => void) => {
-        if (EID.isEID(uri)) {
-          const res = this._resolveSync(uri, context, onLoad);
+        // Parsed rather than prefix-checked: a malformed `echo:` URI in stored data resolves to nothing
+        // instead of throwing out of every caller that walks an object's refs.
+        const eid = EID.tryParse(uri);
+        if (eid) {
+          const res = this._resolveSync(eid, context, onLoad);
           return res ? materializeStoredSchema(res) : undefined;
+        }
+        if (EID.isEID(uri)) {
+          if (!this.#reportedMalformedUris.has(uri)) {
+            this.#reportedMalformedUris.add(uri);
+            log.warn('malformed echo reference', { uri, space: context.space });
+          }
+          return undefined;
         }
 
         // Registry refs (DXNs) resolve to the entity held in the registry — a type entity by
@@ -261,7 +275,10 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
         try {
           // Static/runtime types are held in the registry (DXN-form, typename-based).
           // Persisted (db-backed) types are resolved from the owning space db (echo-form URIs).
-          const typeEntity = this.#resolveRegistryType(uri) ?? (await this._resolveTypeFromDatabase(uri, context));
+          const typeEntity =
+            this.#resolveRegistryType(uri) ??
+            (await this._resolveTypeFromDatabase(uri, context)) ??
+            (await this.#resolveTypeFromSources(uri));
           if (typeEntity != null) {
             status = 'resolved';
             return Type.getSchema(typeEntity);
@@ -284,7 +301,11 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
       // and serializer paths) so deserialized objects stamp a TypeEntityId
       // back-reference resolvable via `Obj.getType` / `Entity.getType`.
       resolveType: async (uri) => {
-        return this.#resolveRegistryType(uri) ?? (await this._resolveTypeFromDatabase(uri, context));
+        return (
+          this.#resolveRegistryType(uri) ??
+          (await this._resolveTypeFromDatabase(uri, context)) ??
+          (await this.#resolveTypeFromSources(uri))
+        );
       },
     } satisfies Ref.Resolver;
   }
@@ -331,10 +352,34 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
       const entity = this._registry.getByURI(uri.toString());
       return entity ? { result: entity as AnyProperties, strongDeps: [] } : undefined;
     },
-    load: (_uri, _source, set) => {
-      // Registry entities never load asynchronously; a probe miss is permanent.
-      set('unavailable', undefined);
-      return () => {};
+    load: (uri, source, set) => {
+      // A registry source is remote, so only a network-ceiling load reaches it; otherwise a probe miss is permanent.
+      // Settled synchronously, so without a source an entity of an unknown type surfaces at once.
+      if (source !== 'network' || !this._registry.hasSources) {
+        set('unavailable', undefined);
+        return () => {};
+      }
+      let cancelled = false;
+      // A stalled source must not withhold the entities waiting on it.
+      const timer = setTimeout(() => {
+        log.warn('registry source did not answer in time', { uri });
+        set('unavailable', undefined);
+      }, REGISTRY_LOAD_TIMEOUT);
+      void this._registry.resolve(uri).then((entity) => {
+        clearTimeout(timer);
+        if (cancelled) {
+          return;
+        }
+        if (entity === undefined) {
+          set('unavailable', undefined);
+        } else {
+          set('ready', { result: entity as AnyProperties, strongDeps: [] });
+        }
+      });
+      return () => {
+        cancelled = true;
+        clearTimeout(timer);
+      };
     },
   };
 
@@ -435,12 +480,14 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
       }
     };
 
+    const done = () => settled || cancelled;
     const diskOnly = source !== 'network';
     for (const candidateSpaceId of candidateSpaceIds) {
       const db = this._databases.get(candidateSpaceId);
+      let dbAttempt: Promise<unknown> = Promise.resolve();
       if (db) {
         pendingDb++;
-        void db
+        dbAttempt = db
           .loadObjectCoreById(entityId, { diskOnly, returnWithUnsatisfiedDeps: true })
           .then((core) => {
             pendingDb--;
@@ -463,10 +510,16 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
         const handles = [...db._knownFeedHandles()];
         if (handles.length > 0) {
           pendingQueue++;
-          void this.#searchFeedHandles(candidateSpaceId, entityId, handles)
+          // A disk load misses definitively, and most ids name document objects, so the feeds (each
+          // read whole on a miss) are searched only once the database has not answered.
+          void this.#searchFeedHandles(candidateSpaceId, entityId, handles, {
+            before: diskOnly ? dbAttempt : undefined,
+            done,
+          })
             .then((item) => {
               pendingQueue--;
-              if (cancelled) {
+              // Settled by the database: polling now would outlive the cleanup that already ran.
+              if (done()) {
                 return;
               }
               if (item != null) {
@@ -510,6 +563,7 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
     spaceId: SpaceId,
     entityId: EntityId,
     handles: ReturnType<DatabaseImpl['_knownFeedHandles']>,
+    { before, done }: { before?: Promise<unknown>; done?: () => boolean } = {},
   ): Promise<Entity.Unknown | undefined> {
     for (const handle of handles) {
       const cached = handle.getCachedObjectById(entityId);
@@ -517,13 +571,35 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
         return cached;
       }
     }
+    await before;
     for (const handle of handles) {
+      if (done?.()) {
+        return undefined;
+      }
       const [item] = await handle.getObjectsById([entityId]);
       if (item != null) {
         return item;
       }
     }
+    if (done?.()) {
+      return undefined;
+    }
     return this._resolveObjectInSpaceFeeds(spaceId, entityId);
+  }
+
+  /**
+   * Registers a source that the registry's queries and registry-URI resolution consult for what the registry does not
+   * hold, e.g. EDGE's registry of published plugins; what it returns is added to the registry, so it is fetched once.
+   * @returns A cleanup function that unregisters the source.
+   */
+  registerRegistrySource(source: RegistrySource): CleanupFn {
+    return this._registry.addSource(source);
+  }
+
+  /** A type from the registry, or else from its sources ({@link registerRegistrySource}), which register what they return. */
+  async #resolveTypeFromSources(uri: URI.URI): Promise<Type.AnyEntity | undefined> {
+    const entity = await this._registry.resolve(uri);
+    return entity !== undefined && Type.isType(entity) ? entity : undefined;
   }
 
   /**
@@ -578,7 +654,6 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
       loadedStack: new StackTrace().getStack(),
     }));
 
-    log('trap', { spaceId, objectId });
     if (onResolve) {
       entry(this._resolveEvents, spaceId)
         .orInsert(new Map())
@@ -674,10 +749,10 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
         return undefined;
       } else if (DXN.isDXN(uri)) {
         // Registry refs (DXNs) resolve to the entity held in the registry — a type entity by
-        // typename DXN, or a keyed entity (operation, skill, etc.) by its key DXN.
-        const entity = this._registry.getByURI(uri.toString());
+        // typename DXN, or a keyed entity (operation, skill, etc.) by its key DXN — or else from its sources.
+        const entity = await this._registry.resolve(uri);
         status = entity ? 'resolved' : 'missing';
-        return entity ?? undefined;
+        return entity;
       } else {
         status = 'error';
         throw new Error(`Unsupported URI kind: ${uri}`);
@@ -834,7 +909,7 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
   registerQuerySourceProvider(provider: QuerySourceProvider): void {
     this._querySourceProviders.push(provider);
     for (const context of this._queryContexts.values()) {
-      context.addQuerySource(provider.create());
+      context.addRemoteSource(provider.create());
     }
     this.#queryResultCache = new QueryResultCache();
   }
@@ -898,7 +973,9 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
   }
 
   private _createLiveObjectQueryContext(): QueryContext {
-    const context = new GraphQueryContext({
+    const context = new LocalQueryEngine({
+      registry: this._registry,
+      resolveRegistry: (query) => this._registry.fetch(Query.fromAst(query)),
       onStart: () => {
         this._queryContexts.add(context);
       },
@@ -908,11 +985,10 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
     });
 
     for (const database of this._databases.values()) {
-      context.addQuerySource(new SpaceQuerySource(database));
+      context.addDatabase(database);
     }
-    context.addQuerySource(new RegistryQuerySource(this._registry));
     for (const provider of this._querySourceProviders) {
-      context.addQuerySource(provider.create());
+      context.addRemoteSource(provider.create());
     }
 
     return context;
@@ -920,7 +996,7 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
 }
 
 export interface QuerySourceProvider {
-  create(): QuerySource;
+  create(): RemoteQuerySource;
 }
 
 type ObjectDiagnostic = {

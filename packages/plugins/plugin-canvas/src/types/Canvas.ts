@@ -4,5 +4,64 @@
 
 // @import-as-namespace
 
-/** Discriminates the base `Drawing.Canvas` as scene-engine content (see `model/content.ts`). */
-export const SCENE_SCHEMA = 'dxos.org/scene/1';
+import * as Schema from 'effect/Schema';
+
+import { Annotation, DXN, Obj, Ref, Type } from '@dxos/echo';
+import { CanvasSettings } from '@dxos/react-ui-canvas/headless';
+
+/** The scene revision this plugin reads and writes; a canvas at a later one was written by a newer plugin. */
+export const SCENE_REVISION = 2;
+
+/** Discriminates the base `Drawing.Canvas` as scene-engine content (see `ContentRecord`); new canvases are written at it. */
+export const SCENE_SCHEMA = `dxos.org/scene/${SCENE_REVISION}`;
+
+/** The revision every canvas was stored at before content migrations; `model/migrations.ts` upgrades it. */
+export const SCENE_SCHEMA_V1 = 'dxos.org/scene/1';
+
+/** The revision of a scene `schema`, or undefined for another dialect. */
+export const sceneRevision = (schema: string | undefined): number | undefined => {
+  const match = schema?.match(/^dxos\.org\/scene\/(\d+)$/);
+  return match ? Number(match[1]) : undefined;
+};
+
+/** Whether a canvas `schema` is scene content at any revision, since a canvas may sync in before it is migrated. */
+export const isSceneSchema = (schema: string | undefined): boolean => sceneRevision(schema) !== undefined;
+
+/**
+ * Whether a canvas was written by a newer plugin: its format may hold fields this one does not know, so writing it
+ * here could drop them, and it is shown read-only until the plugin updates.
+ */
+export const isNewerScene = (schema: string | undefined): boolean => (sceneRevision(schema) ?? 0) > SCENE_REVISION;
+
+/**
+ * plugin-tldraw's `Tldraw.TLDRAW_SCHEMA`: the dialect of a drawing that the tldraw converter reads. Named here so the plugin
+ * takes no dependency on the tldraw packages; a test holds the two equal.
+ */
+export const TLDRAW_SCHEMA = 'tldraw.com/2';
+
+export { CanvasSettings };
+
+export type CanvasProjection = NonNullable<CanvasSettings['projection']>;
+
+/** The mode a canvas's settings name, which `adoptLayoutMode` moves onto its layouts. */
+export const projectionOf = (settings: CanvasSettings): CanvasProjection =>
+  settings.projection ?? (settings.lattice ? 'lattice' : 'freehand');
+
+/**
+ * This plugin's canvas: the drawing's settings, and its content as `@dxos/scene` objects — a
+ * model of reusable objects, the layouts that place them, and the scenes that view a layout through a camera. The
+ * first scene is the one a drawing opens at. A `Drawing.canvas` names it; it is never listed on its own.
+ */
+export class Canvas extends Type.makeObject<Canvas>(DXN.make('org.dxos.type.canvas.canvas', '0.1.0'))(
+  Schema.Struct({
+    settings: CanvasSettings,
+    /** A `Model2D` or `Model3D`. */
+    model: Schema.optional(Ref.Ref(Obj.Unknown)),
+    /** `Layout2D` or `Layout3D` objects. */
+    layouts: Schema.Array(Ref.Ref(Obj.Unknown)),
+    /** `Scene2D` or `Scene3D` objects; the first is the one the drawing opens at. */
+    scenes: Schema.Array(Ref.Ref(Obj.Unknown)),
+  }).pipe(Annotation.IconAnnotation.set({ icon: 'ph--graph--regular', hue: 'sky' })),
+) {}
+
+export const isCanvas = (object: unknown): object is Canvas => Obj.instanceOf(Canvas, object);

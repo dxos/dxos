@@ -13,6 +13,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { flushSync } from 'react-dom';
 
 import type * as Util from '@dxos/react-ui/Util';
 import { mx } from '@dxos/ui-theme';
@@ -223,8 +224,15 @@ export const useWindow = ({
         // A glide only over rows that are already there. Beyond them the offset is a sum of
         // estimates, so the travel would cross content that does not exist and land somewhere the
         // measurement then corrects — a step the reader watched go to the wrong place.
-        if (behavior === 'smooth' && scroller && index >= first && index <= last) {
-          const target = placement.offsetOf(index, align);
+        const target = placement.offsetOf(index, align);
+        // Nor where the start is out of reach: repaying it on the way writes the scroll, which cancels the glide.
+        if (
+          behavior === 'smooth' &&
+          scroller &&
+          index >= first &&
+          index <= last &&
+          !placement.startOutOfReach(target)
+        ) {
           // Reported, not applied: the element animates and its scroll events drive the placement,
           // one frame at a time, so the mounted window stays under the reader for the whole journey.
           scroller.scrollTo(axis === 'block' ? { top: target, behavior } : { left: target, behavior });
@@ -312,12 +320,70 @@ export const useWindow = ({
     };
   }, [placement, axis, invalidate]);
 
+  // A row can resize with no commit of the list's own (a surface filling in late); the observer runs
+  // before paint, so re-measuring there lands the correction in the frame the row changed.
+  const rowObserver = useRef<{ observer: ResizeObserver; rows: Set<Element> }>(null);
+  useLayoutEffect(() => {
+    if (extents.exact) {
+      return;
+    }
+
+    const observer = new ResizeObserver((entries) => {
+      const resized = entries.some(({ target, borderBoxSize: [box] }) => {
+        if (!target.isConnected || !box) {
+          return false;
+        }
+        const actual = Math.round(axis === 'block' ? box.blockSize : box.inlineSize);
+        return actual !== placement.extentOf(Number(target.getAttribute('data-index')));
+      });
+      if (resized) {
+        flushSync(invalidate);
+      }
+    });
+    rowObserver.current = { observer, rows: new Set() };
+    return () => {
+      observer.disconnect();
+      rowObserver.current = null;
+    };
+  }, [placement, axis, invalidate, extents.exact]);
+
+  // Whether the placement's scroll moved with a rebase and the element's has yet to follow.
+  const rebased = useRef(false);
+
   // Measured after every commit, so a row that grows later — a font, a portaled widget, an image —
   // is not a special case but the same case arriving again (§8).
   useLayoutEffect(() => {
     const parent = windowRef.current;
     if (!parent) {
       return;
+    }
+
+    if (rowObserver.current) {
+      const { observer, rows } = rowObserver.current;
+      const mounted = new Set<Element>(parent.children);
+      for (const row of rows) {
+        if (!mounted.has(row)) {
+          observer.unobserve(row);
+          rows.delete(row);
+        }
+      }
+      for (const row of mounted) {
+        if (!rows.has(row)) {
+          observer.observe(row, { box: 'border-box' });
+          rows.add(row);
+        }
+      }
+    }
+
+    // Written one commit after the rebase, once the sizer has the room: a scroll past the old extent would be clamped.
+    const scroller = scrollerRef.current;
+    if (rebased.current && scroller) {
+      rebased.current = false;
+      if (axis === 'block') {
+        scroller.scrollTop = placement.scroll;
+      } else {
+        scroller.scrollLeft = placement.scroll;
+      }
     }
 
     let changed = false;
@@ -351,21 +417,14 @@ export const useWindow = ({
     // The start edge's drift is repaid, not merely reported: row 0 at a negative position is a top
     // of the document no scroll can reach. Content and offset move by the same delta in the same
     // commit, so the mounted rows hold their place on screen while the coordinate system comes
-    // true. Only while row 0 is mounted — everywhere else the incoherence is invisible, and the
-    // write is not: a scrollTop write cancels any native smooth travel in flight, which read as the
-    // toolbar's step dying two stops short. §7 holds mid-list; the top is the one place it cannot.
-    const shift = placement.layout().first === 0 ? placement.rebaseStart() : 0;
-    if (shift !== 0) {
-      const scroller = scrollerRef.current;
-      if (scroller) {
-        if (axis === 'block') {
-          scroller.scrollTop = placement.scroll;
-        } else {
-          scroller.scrollLeft = placement.scroll;
-        }
+    // true. Only where the reader would notice — row 0 is mounted, or the scroll runs out before
+    // it — because the write cancels any native smooth travel in flight, which read as the
+    // toolbar's step dying two stops short.
+    if (placement.layout().first === 0 || placement.startOutOfReach(placement.scroll)) {
+      if (placement.rebaseStart() !== 0) {
+        rebased.current = true;
+        changed = true;
       }
-
-      changed = true;
     }
 
     // Deduped for the same reason as a mismatch: an edge is news the first time it is reached, and
@@ -400,13 +459,15 @@ export const useWindow = ({
   });
 
   const announced = useRef<string>('');
-  const state = `${visible.first}:${visible.last}:${first}:${last}:${count}`;
+  const extent = windowExtentOf(placement, first, last);
+  // The viewport and the geometry are part of the key, so a measurement that lands, or a row that resizes, with the
+  // same rows mounted is still announced.
+  const state = `${visible.first}:${visible.last}:${first}:${last}:${count}:${placement.viewport}:${sizerExtent}:${offset}:${extent}`;
   if (onChange && announced.current !== state) {
     announced.current = state;
-    // In render rather than an effect, so a readout never lags the frame it describes by one.
-    const scroller = scrollerRef.current;
-    const viewport = (axis === 'block' ? scroller?.clientHeight : scroller?.clientWidth) ?? 0;
-    const extent = windowExtentOf(placement, first, last);
+    // In render rather than an effect, so a readout never lags the frame it describes by one. The viewport is the
+    // ResizeObserver's last reading: a DOM read here would force a layout mid-commit.
+    const viewport = placement.viewport;
     queueMicrotask(() =>
       onChange({
         index: visible.first,

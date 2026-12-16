@@ -9,10 +9,11 @@ import { Form } from '@dxos/react-ui-form';
 import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
 import * as Banner from '@dxos/react-ui/Banner';
 import * as UiHooks from '@dxos/react-ui/Hooks';
-import * as Layout from '@dxos/react-ui/Layout';
+import * as Panel from '@dxos/react-ui/Panel';
 
-import { meta } from '#meta';
 import { AgentEmail } from '#types';
+
+import { AgentNamespace } from '../../namespace.ts';
 
 export type EmailChannelSettingsProps = {
   /** Scopes the toolbar to the host plank's attention; without one it is always enabled. */
@@ -39,56 +40,57 @@ export const EmailChannelSettings = ({
   onConnect,
   onDisconnect,
 }: EmailChannelSettingsProps) => {
-  const { t } = UiHooks.useTranslation(meta.profile.key);
+  const { t } = UiHooks.useTranslation(AgentNamespace.key);
   const running = status?.running ?? false;
   const menuActions = useMenuBuilder(
     () =>
       MenuBuilder.make()
-        .root({ label: ['email-mailbox-actions.label', { ns: meta.profile.key }] })
+        .root({ label: ['email-mailbox-actions.label', { ns: AgentNamespace.key }] })
+        // The panel's name leads and takes the free space, which keeps the actions at the end.
+        .text('title', { label: ['email-mailbox.title', { ns: AgentNamespace.key }] })
+        // One toggle, as Activity's: connect while stopped, disconnect while running; reconnecting applies edits.
         .action(
-          'connect',
+          running ? 'disconnect' : 'connect',
           {
-            // Reconnecting pushes edited settings to EDGE, so the label follows the state.
-            label: [running ? 'email-mailbox-update.label' : 'email-mailbox-connect.label', { ns: meta.profile.key }],
-            icon: running ? 'ph--arrow-clockwise--regular' : 'ph--play--regular',
+            label: [
+              running ? 'email-mailbox-disconnect.label' : 'email-mailbox-connect.label',
+              { ns: AgentNamespace.key },
+            ],
+            icon: running ? 'ph--plugs-connected--regular' : 'ph--plugs--regular',
             disabled: busy,
           },
-          () => onConnect?.(),
-        )
-        .action(
-          'disconnect',
-          {
-            label: ['email-mailbox-disconnect.label', { ns: meta.profile.key }],
-            icon: 'ph--stop--regular',
-            disabled: busy || !running,
-          },
-          () => onDisconnect?.(),
+          () => (running ? onDisconnect : onConnect)?.(),
         )
         .build(),
     [running, busy, onConnect, onDisconnect],
   );
 
+  // A panel of its own, its toolbar the header, so a host without a header shows it as the other panels' top bar.
   return (
-    <Layout.Flex column>
-      <ActionToolbar {...menuActions} attendableId={attendableId} alwaysActive={attendableId === undefined} />
+    <Panel.Root data-testid='email-channel'>
+      <Panel.Header>
+        <ActionToolbar {...menuActions} attendableId={attendableId} alwaysActive={attendableId === undefined} />
+      </Panel.Header>
       <Form.Root<AgentEmail.Properties> schema={AgentEmail.Properties} values={values} autoSave onSave={onSave}>
-        <Form.Viewport>
-          <Form.Content>
-            <Form.FieldSet label={t('email-channel.label')} description={t('email-channel.description')}>
-              <Form.Fields />
-            </Form.FieldSet>
-            <MailboxBanner status={status} error={error} />
-          </Form.Content>
-        </Form.Viewport>
+        <Panel.Body asChild>
+          <Form.Viewport scroll>
+            <Form.Content>
+              <Form.FieldSet label={t('email-channel.label')} description={t('email-channel.description')}>
+                <Form.Fields />
+              </Form.FieldSet>
+              <MailboxBanner status={status} error={error} />
+            </Form.Content>
+          </Form.Viewport>
+        </Panel.Body>
       </Form.Root>
-    </Layout.Flex>
+    </Panel.Root>
   );
 };
 
 EmailChannelSettings.displayName = 'EmailChannelSettings';
 
 const MailboxBanner = ({ status, error }: Pick<EmailChannelSettingsProps, 'status' | 'error'>) => {
-  const { t } = UiHooks.useTranslation(meta.profile.key);
+  const { t } = UiHooks.useTranslation(AgentNamespace.key);
   const message = error ?? status?.error;
   if (message) {
     return (
@@ -110,3 +112,27 @@ const MailboxBanner = ({ status, error }: Pick<EmailChannelSettingsProps, 'statu
     </Banner.Root>
   );
 };
+
+export type EmailChannelCreateProps = {
+  values?: Partial<AgentEmail.Properties>;
+  onCreate?: (values: AgentEmail.Properties) => void;
+};
+
+/** The form that gives an agent its address; saving creates the email channel, which is then connected separately. */
+export const EmailChannelCreate = ({ values, onCreate }: EmailChannelCreateProps) => {
+  const { t } = UiHooks.useTranslation(AgentNamespace.key);
+  return (
+    <Form.Root<AgentEmail.Properties> schema={AgentEmail.Properties} values={values} onSave={onCreate}>
+      <Form.Viewport>
+        <Form.Content>
+          <Form.FieldSet label={t('email-channel.label')} description={t('email-channel-create.description')}>
+            <Form.Fields />
+          </Form.FieldSet>
+          <Form.Actions />
+        </Form.Content>
+      </Form.Viewport>
+    </Form.Root>
+  );
+};
+
+EmailChannelCreate.displayName = 'EmailChannelCreate';

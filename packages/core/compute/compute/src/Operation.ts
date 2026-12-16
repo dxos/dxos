@@ -21,15 +21,18 @@ import * as Struct from 'effect/Struct';
 import type * as Types from 'effect/Types';
 
 import { Annotation, DXN, JsonSchema, type Key, Migration, Obj, Ref, Type } from '@dxos/echo';
-import { assertArgument, invariant } from '@dxos/invariant';
+import * as SchemaAST from '@dxos/effect/SchemaAST';
+import { BaseError } from '@dxos/errors';
+import { assertArgument } from '@dxos/invariant';
 import type { URI } from '@dxos/keys';
 import { log } from '@dxos/log';
+import { Requirement } from '@dxos/permission';
 
 import { type NoHandlerError, RunAgainError } from './errors.ts';
-import type { Operation } from './index.ts';
 import type * as Process from './Process.ts';
 import type * as StorageService from './StorageService.ts';
 import type * as Trace from './Trace.ts';
+import * as Script from './types/Script.ts';
 
 /**
  * Schema type that accepts any Encoded form but requires no Context.
@@ -161,10 +164,6 @@ export interface LazyHandler<Def extends Definition.Any = Definition.Any> {
   readonly definition: Def;
   readonly load: () => Promise<{ default: WithHandler<Def> }>;
 }
-
-/** Whether a value is a {@link LazyHandler}. */
-export const isLazyHandler = (value: unknown): value is LazyHandler =>
-  typeof value === 'object' && value !== null && LazyHandlerTypeId in value;
 
 /**
  * Pairs a definition with a lazily-imported handler module, keeping the handler body out of the
@@ -329,9 +328,8 @@ export const withHandler: {
  * );
  * ```
  */
-export const opaqueHandler = <T extends Operation.Definition.Any>(
-  handler: Operation.WithHandler<T>,
-): Operation.WithHandler<Operation.Definition.Any> => handler;
+export const opaqueHandler = <T extends Definition.Any>(handler: WithHandler<T>): WithHandler<Definition.Any> =>
+  handler;
 
 //
 // Durable operations.
@@ -468,6 +466,9 @@ export interface DurableDefinition<_Input, _Output, _Requirements = never, _Rpcs
 
   readonly services: readonly Context.Key<any, any>[];
 
+  /** See {@link DurableProps.optionalServices}. */
+  readonly optionalServices?: readonly Context.Key<any, any>[];
+
   /**
    * Codecs for the process's inputs and outputs, from {@link DurableProps}. Exposed on the
    * interface so a caller that moves a value across a boundary (a remote runtime) can encode it
@@ -550,9 +551,6 @@ export interface Durable<_Input, _Output, _Requirements = never, _Rpcs extends R
   >;
 }
 
-export const isDurableDefinition = (value: unknown): value is DurableDefinition.Any =>
-  typeof value === 'object' && value !== null && DurableDefinitionTypeId in value;
-
 export const isDurable = (executable: unknown): executable is Durable.Any =>
   typeof executable === 'object' && executable !== null && DurableTypeId in executable;
 
@@ -583,6 +581,12 @@ export interface DurableProps {
   readonly input: Schema.Codec<any, any>;
   readonly output: Schema.Codec<any, any>;
   readonly services: readonly Context.Key<any, any>[];
+
+  /**
+   * Services the process uses when the runtime has them: it gets each one that resolves and runs without the rest,
+   * so the handler reads them with `Effect.serviceOption`.
+   */
+  readonly optionalServices?: readonly Context.Key<any, any>[];
   readonly rpcs?: RpcGroup.RpcGroup<any>;
 
   /**
@@ -684,77 +688,195 @@ const sanitizeRpcs = <Rpcs extends Rpc.Any>(
 };
 
 //
-// Tool projection
+// Script operations.
 //
 
 /**
- * Constant namespace prefix elided from tool names; keys outside it (examples, third-party) keep every segment.
- */
-const TOOL_NAME_KEY_PREFIX = 'org.dxos.operation.';
-
-/**
- * Derives the model-facing tool name for an operation from its DXN key — never from `meta.name`,
- * which is display copy and must stay freely editable without renaming the tool the model calls.
- * The key's namespace segment prefixes the name, which is what removes the cross-skill collisions
- * that a bare verb produced (three skills each claimed `create`).
+ * Language an inline script snippet is written in.
  *
- * The mapping is not injective: kebab-casing makes a camelCase segment and an already-hyphenated one
- * converge, so `webSearch` and `web-search` both yield `web-search`, and hyphenated segments are in
- * live keys (`plugin-crm`, `web-search`). Registry-key uniqueness therefore does not by itself
- * guarantee tool-name uniqueness. Two such keys are an authoring error, caught in the two places both
- * keys are visible at once: {@link findToolNameCollisions} over a whole set, and the tool resolver.
+ * Carried by the snippet rather than by the runtime, because one runtime serves several: a code-mode
+ * turn writes `plain` or `effect` against the same host that runs a `typescript` module.
+ */
+export const ScriptDialect = Schema$.Literals(['plain', 'effect', 'javascript', 'typescript']);
+export type ScriptDialect = Schema$.Schema.Type<typeof ScriptDialect>;
+
+/** Named {@link ScriptDialect} values, so a caller names one without spelling the literal. */
+export const ScriptDialects = {
+  /** Code-mode's plain dialect: `await`-style bindings over the workspace. */
+  Plain: 'plain',
+  /** Code-mode's Effect dialect: the body of an `Effect.gen` generator. */
+  Effect: 'effect',
+  JavaScript: 'javascript',
+  TypeScript: 'typescript',
+} as const satisfies Record<string, ScriptDialect>;
+
+/**
+ * A snippet carried by the operation itself, in the dialect it is written in.
  *
- * @example `org.dxos.operation.markdown.create` → `markdown-create`
- * @example `org.dxos.operation.assistantToolkit.addArtifact` → `assistant-toolkit-add-artifact`
+ * Declared as a type here and as a schema in `@dxos/compute-runtime/script-runner`, because the schema of a {@link ScriptRef}
+ * needs the `Script` object type, whose module reaches the whole `@dxos/schema` barrel: the kind is on
+ * every app's boot path through this module, and the schema is not.
  */
-export const toolName = (op: Definition.Any): string => toolNameFromKey(op.meta.key);
-
-/**
- * {@link toolName} for a raw registry key (a DXN or bare NSID), e.g. a persisted record's meta key.
- */
-export const toolNameFromKey = (key: string): string => {
-  const name = deriveToolName(key);
-  invariant(TOOL_NAME_REGEXP.test(name), `Invalid tool name: ${name}`);
-  return name;
-};
-
-/** Shape every derived tool name must have — the model-facing identifier contract. */
-const TOOL_NAME_REGEXP = /^[a-z][a-z0-9-_]*$/;
-
-const deriveToolName = (key: string): string => {
-  const nsid = DXN.isDXN(key) ? DXN.getName(key) : key;
-  const stripped = nsid.startsWith(TOOL_NAME_KEY_PREFIX) ? nsid.slice(TOOL_NAME_KEY_PREFIX.length) : nsid;
-  return stripped.split('.').map(kebabCase).join('-');
-};
-
-const kebabCase = (segment: string): string => segment.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
-
-/**
- * {@link toolNameFromKey} for a key that is not known to be well-formed — a record off the wire, whose
- * `@meta.key` is untrusted JSON. Returns undefined instead of failing, so one malformed entry costs its
- * own tool rather than every tool in the projection.
- */
-export const tryToolNameFromKey = (key: string): string | undefined => {
-  const name = deriveToolName(key);
-  return TOOL_NAME_REGEXP.test(name) ? name : undefined;
+export type InlineScript = {
+  readonly _tag: 'inline';
+  readonly code: string;
+  readonly dialect: ScriptDialect;
 };
 
 /**
- * Groups a set of operations by derived tool name, returning only the names claimed more than once.
+ * A script stored in ECHO as a `Script` object.
  *
- * {@link toolName} is not injective (see its note), so a set of registry-unique keys can still
- * collide. Call this wherever a complete operation set is assembled — the resolver sees keys one at a
- * time and can only catch a collision once a colliding name is actually requested.
+ * The dialect is the object's own (its editor compiles TypeScript), so unlike {@link InlineScript} it
+ * is not restated here — a snippet has no object to ask.
  */
-export const findToolNameCollisions = (operations: readonly Definition.Any[]): Map<string, readonly DXN.DXN[]> => {
-  // Keyed by key, not by occurrence: one operation bound by two skills is the same tool, not a clash.
-  const byName = new Map<string, Set<DXN.DXN>>();
-  for (const op of operations) {
-    const name = toolName(op);
-    byName.set(name, (byName.get(name) ?? new Set()).add(op.meta.key));
-  }
-  return new Map([...byName].filter(([, keys]) => keys.size > 1).map(([name, keys]) => [name, [...keys]]));
+export type ScriptRef = {
+  readonly _tag: 'object';
+  readonly script: Ref.Ref<Script.Script>;
 };
+
+/** Where a script operation's code comes from: a snippet it carries, or an ECHO object it points at. */
+export type ScriptSource = InlineScript | ScriptRef;
+
+/** Options {@link inlineScript} takes. */
+export type InlineScriptOptions = {
+  /** The language the snippet is written in; TypeScript when unsaid. */
+  readonly dialect?: ScriptDialect;
+};
+
+/** A snippet source. */
+export const inlineScript = (code: string, options?: InlineScriptOptions): InlineScript => ({
+  _tag: 'inline',
+  code,
+  dialect: options?.dialect ?? ScriptDialects.TypeScript,
+});
+
+/** A source pointing at a `Script` object. */
+export const scriptRef = (script: Ref.Ref<Script.Script>): ScriptRef => ({ _tag: 'object', script });
+
+export const isInlineScript = (source: ScriptSource): source is InlineScript => source._tag === 'inline';
+export const isScriptRef = (source: ScriptSource): source is ScriptRef => source._tag === 'object';
+
+/**
+ * A script that could not be run: an unsupported dialect, a source that would not resolve, or a
+ * runtime with no way to run scripts at all.
+ *
+ * A failure the SCRIPT raised is not one of these — that is a {@link ScriptFailure}, since its reader
+ * (a model writing code, a person at `dx eval`) is meant to write different code rather than fix a
+ * deployment.
+ */
+export class ScriptError extends BaseError.extend('ScriptError', 'Script could not be run') {}
+
+/**
+ * A script that ran and failed: it threw, it failed its effect, or it ran out of time.
+ *
+ * The message is the script's own, so a caller shows it beside what the script printed first, which
+ * reaches it as `Trace.ScriptPrint` events.
+ */
+export class ScriptFailure extends BaseError.extend('ScriptFailure', 'Script failed') {}
+
+/**
+ * The dialect a source is written in. A {@link ScriptRef} is TypeScript: a `Script` object is what the
+ * script editor writes, and it compiles TypeScript.
+ */
+export const scriptDialectOf = (source: ScriptSource): ScriptDialect =>
+  isInlineScript(source) ? source.dialect : ScriptDialects.TypeScript;
+
+export const ScriptDefinitionTypeId = '~@dxos/operation/ScriptDefinition' as const;
+export type ScriptDefinitionTypeId = typeof ScriptDefinitionTypeId;
+
+/**
+ * The third kind of operation, beside a non-durable {@link Definition} with a handler and a
+ * {@link Durable} one: an operation whose body is a script.
+ *
+ * It IS a {@link Definition} — `Operation.invoke(script, input, { on })` is the whole client API —
+ * and carries no handler at all. The code is data, so the definition crosses a boundary whole and the
+ * runtime that runs it is picked at call time; a runtime that cannot run scripts says so when asked,
+ * rather than the caller needing a different verb.
+ */
+export interface ScriptDefinition<I, O> extends Definition<I, O> {
+  readonly [ScriptDefinitionTypeId]: {
+    readonly _Script: Types.Covariant<ScriptSource>;
+  };
+
+  readonly source: ScriptSource;
+
+  /** Wall-clock bound on one run, in milliseconds; absent leaves the bound to the runtime. */
+  readonly timeout?: number;
+}
+
+export declare namespace ScriptDefinition {
+  export type Any = ScriptDefinition<any, any>;
+
+  export type Input<T extends Any> = Definition.Input<T>;
+  export type Output<T extends Any> = Definition.Output<T>;
+}
+
+/**
+ * Props {@link makeScript} takes. `input` and `output` default to `Unknown`: a script answers with its
+ * value, and one that declares an `output` answers with that value decoded against it.
+ */
+export type ScriptProps = {
+  readonly meta: Definition<any, any>['meta'];
+  readonly source: ScriptSource;
+  readonly timeout?: number;
+  readonly input?: Schema$.Codec<any, any, never, never>;
+  readonly output?: Schema$.Codec<any, any, never, never>;
+};
+
+/**
+ * Creates a script operation, which is invoked like any other operation.
+ *
+ * @example
+ * ```ts
+ * const sum = yield* Operation.invoke(
+ *   Operation.makeScript({
+ *     meta: { key: DXN.make('example.sum') },
+ *     source: Operation.inlineScript('return 1 + 2', { dialect: Operation.ScriptDialects.Effect }),
+ *     output: Schema.Number,
+ *   }),
+ *   undefined,
+ *   { on: 'local' },
+ * );
+ * ```
+ */
+export const makeScript = <const P extends Types.NoExcessProperties<ScriptProps, P>>(
+  props: P,
+): ScriptDefinition<
+  P['input'] extends Schema$.Codec<any, any, any, any> ? Schema$.Schema.Type<P['input']> : unknown,
+  P['output'] extends Schema$.Codec<any, any, any, any> ? Schema$.Schema.Type<P['output']> : unknown
+> =>
+  ({
+    [DefinitionTypeId]: {},
+    [ScriptDefinitionTypeId]: {},
+    ...props,
+    input: props.input ?? Schema$.Unknown,
+    output: props.output ?? Schema$.Unknown,
+    executionMode: 'async',
+    types: [],
+    services: [],
+    pipe() {
+      // eslint-disable-next-line prefer-rest-params
+      return Pipeable.pipeArguments(this, arguments);
+    },
+  }) as any;
+
+/**
+ * Whether an operation is the script kind, which a runtime runs rather than looking up a handler for.
+ *
+ * Narrows a typed definition to the script kind WITH its own input and output types, so a runtime
+ * that branches on it keeps the operation's codecs — without them the branch could only be reconciled
+ * with a cast.
+ */
+export const isScript: {
+  <I, O>(op: Definition<I, O>): op is ScriptDefinition<I, O>;
+  <I, O, R, Rpcs extends Rpc.Any>(op: Durable<I, O, R, Rpcs> | ScriptDefinition<I, O>): op is ScriptDefinition<I, O>;
+  (value: unknown): value is ScriptDefinition.Any;
+} = (value: unknown): value is ScriptDefinition.Any =>
+  typeof value === 'object' && value !== null && ScriptDefinitionTypeId in value;
+
+/** Whether `value` names a known {@link ScriptDialect}. */
+export const isScriptDialect = (value: unknown): value is ScriptDialect =>
+  typeof value === 'string' && (ScriptDialect.literals as readonly string[]).includes(value);
 
 //
 // Invocation Interfaces
@@ -764,15 +886,6 @@ export const findToolNameCollisions = (operations: readonly Definition.Any[]): M
  * Local invocation of an operation.
  */
 export type Invoke = <I, O, E>(op: Definition<I, O>, input: I) => Effect.Effect<O, E>;
-
-/**
- * Remote invocation of an operation.
- */
-export type InvokeRemote = <I, O, E>(
-  op: Definition<I, O>,
-  input: I,
-  options?: { timeout?: number },
-) => Effect.Effect<O, E>;
 
 /**
  * Database record of an operation.
@@ -925,6 +1038,72 @@ export const setFrom = (target: PersistentOperation, source: PersistentOperation
     }
     targetMeta.annotations = sourceMeta.annotations ?? targetMeta.annotations;
   });
+};
+
+//
+// Operation: any of the things `invoke` runs.
+//
+
+/**
+ * Anything {@link invoke} runs: an in-memory definition (with or without a handler, a script
+ * definition included), or an ECHO object that stands for one — a registry record or a `Script`.
+ */
+export type Operation = Definition.Any | PersistentOperation | Script.Script;
+
+/**
+ * The ECHO-storable operations: what a trigger or a routine points at.
+ *
+ * A `Script` is its own operation, so a trigger can fire it without a registry record in between.
+ */
+export const Operation = Schema$.Union([Type.getSchema(PersistentOperation), Type.getSchema(Script.Script)]);
+
+/**
+ * Key every `Script` object runs under: the object, not the key, identifies which script runs.
+ */
+export const SCRIPT_OBJECT_KEY = DXN.make('org.dxos.operation.script.run');
+
+/**
+ * Wall-clock bound on one run of a `Script` object, in milliseconds. A trigger or routine runs it unattended over
+ * whatever arrived since the last run (a page of mail can take a model call per message), and a pipeline saves its
+ * progress per page, so the runtime's default bound for a quick run would end the run before its first page saved.
+ */
+export const SCRIPT_OBJECT_TIMEOUT = 10 * 60_000;
+
+/**
+ * The input a positional call stands for, such as a sheet formula's `FX("USD", "EUR")`: each argument bound to the
+ * property of the `input` struct at its position, in declaration order. An `undefined` argument leaves its property
+ * absent. Answers `undefined` when `input` is not a struct, which has no order to bind by.
+ */
+export const positionalInput = (input: Schema$.Top, args: readonly unknown[]): Record<string, unknown> | undefined => {
+  const properties = SchemaAST.getPropertySignatures(input.ast);
+  if (properties.length === 0) {
+    return undefined;
+  }
+  return Object.fromEntries(
+    properties.flatMap(({ name }, index) => (args[index] === undefined ? [] : [[String(name), args[index]]])),
+  );
+};
+
+/** Whether `value` is an ECHO-storable operation, as {@link Operation} decodes it. */
+export const isStored = (value: unknown): value is PersistentOperation | Script.Script =>
+  Obj.instanceOf(PersistentOperation, value) || Obj.instanceOf(Script.Script, value);
+
+/**
+ * The definition an {@link Operation} stands for: a definition as is, a registry record deserialized,
+ * and a `Script` object as a script operation over that object.
+ */
+export const toDefinition = (operation: Operation): Definition.Any => {
+  if (Obj.instanceOf(Script.Script, operation)) {
+    return makeScript({
+      meta: { key: SCRIPT_OBJECT_KEY, name: operation.name },
+      source: scriptRef(Ref.make(operation)),
+      timeout: SCRIPT_OBJECT_TIMEOUT,
+    });
+  }
+  if (Obj.instanceOf(PersistentOperation, operation)) {
+    return deserialize(operation);
+  }
+  return operation;
 };
 
 /**
@@ -1117,6 +1296,87 @@ export const isVisible = (op: PersistentOperation): boolean =>
 export const idempotent = annotate(IdempotentAnnotation, true);
 
 /**
+ * What an operation requires of the process that invokes it. Present ⇒ the runtime refuses the call unless the
+ * invoking process's authority admits it; absent ⇒ the operation is never checked, which is what keeps permissions
+ * opt-in.
+ *
+ * @experimental
+ */
+export const RequiresAnnotation = Annotation.make({
+  id: 'org.dxos.operation.requires',
+  schema: Schema$.Array(Requirement.Requirement),
+});
+
+/**
+ * The operation's declared requirements; empty when it declares none.
+ *
+ * @experimental
+ */
+export const getRequirements = (op: Definition.Any): readonly Requirement.Requirement[] =>
+  op.meta.annotations
+    ? Option.getOrElse(
+        Annotation.getDictionary(op.meta.annotations, RequiresAnnotation),
+        (): readonly Requirement.Requirement[] => [],
+      )
+    : [];
+
+/**
+ * Pipeable combinator that declares what the operation requires of the process that invokes it — see
+ * {@link RequiresAnnotation}: `Operation.make({ ... }).pipe(Operation.requires(Requirement.make(SendEmail)))`.
+ *
+ * @experimental
+ */
+export const requires = (...requirements: readonly Requirement.Requirement[]) =>
+  annotate(RequiresAnnotation, requirements);
+
+/**
+ * The input field a consent prompt shows before the person allows the call (the body of an email it
+ * would send), so they approve what is sent and not only that something is.
+ *
+ * @experimental
+ */
+export const ConsentPreviewAnnotation = Annotation.make({
+  id: 'org.dxos.operation.consentPreview',
+  schema: Schema$.Struct({ field: Schema$.String, label: Schema$.String }),
+});
+
+/**
+ * The text a consent prompt previews for this call, when the operation names a string field to show.
+ *
+ * @experimental
+ */
+export const getConsentPreview = (
+  op: Definition.Any,
+  input: unknown,
+): { readonly label: string; readonly text: string } | undefined => {
+  const preview = op.meta.annotations
+    ? Annotation.getDictionary(op.meta.annotations, ConsentPreviewAnnotation)
+    : Option.none();
+  if (Option.isNone(preview) || input === null || typeof input !== 'object') {
+    return undefined;
+  }
+  const text: unknown = Reflect.get(input, preview.value.field);
+  return typeof text === 'string' && text.trim().length > 0 ? { label: preview.value.label, text } : undefined;
+};
+
+/**
+ * Marks an operation the database API does entirely, so code that holds the database (the Effect dialect, MCP scripts)
+ * is not offered it; the plain dialect and tool callers still are.
+ */
+export const HiddenInCodeModeAnnotation = Annotation.make({
+  id: 'org.dxos.operation.hidden-in-code-mode',
+  schema: Schema$.Literal(true),
+});
+
+/** Hides an operation from code mode: `Operation.make({ ... }).pipe(Operation.hiddenInCodeMode)`. */
+export const hiddenInCodeMode = annotate(HiddenInCodeModeAnnotation, true);
+
+/** Whether the operation carries {@link HiddenInCodeModeAnnotation}. */
+export const isHiddenInCodeMode = (op: Definition.Any): boolean =>
+  op.meta.annotations !== undefined &&
+  Option.isSome(Annotation.getDictionary(op.meta.annotations, HiddenInCodeModeAnnotation));
+
+/**
  * Operation service interface - provides unified access to operation invocation and scheduling.
  * This service is automatically provided to operation handlers.
  */
@@ -1126,7 +1386,7 @@ export interface OperationService {
    * Returns an Effect that resolves to the operation output.
    */
   invoke: <I, O>(
-    op: Operation.Definition<I, O>,
+    op: Definition<I, O>,
     ...args: void extends I ? [input?: I, options?: InvokeOptions] : [input: I, options?: InvokeOptions]
   ) => Effect.Effect<O, NoHandlerError>;
 
@@ -1136,7 +1396,7 @@ export interface OperationService {
    * Returns an Effect that completes immediately after scheduling.
    */
   schedule: <I, O>(
-    op: Operation.Definition<I, O>,
+    op: Definition<I, O>,
     ...args: void extends I ? [input?: I, options?: InvokeOptions] : [input: I, options?: InvokeOptions]
   ) => Effect.Effect<void>;
 
@@ -1145,7 +1405,7 @@ export interface OperationService {
    * Useful for async contexts where Effect is not available.
    */
   invokePromise: <I, O>(
-    op: Operation.Definition<I, O>,
+    op: Definition<I, O>,
     ...args: void extends I ? [input?: I, options?: InvokeOptions] : [input: I, options?: InvokeOptions]
   ) => Promise<{ data?: O; error?: Error }>;
 }
@@ -1176,16 +1436,27 @@ export class Service extends Context.Service<Service, OperationService>()('@dxos
  * Invoke an operation as an Effect.
  * Yields the Operation.Service internally.
  *
+ * Takes any {@link Operation}: a stored record or a `Script` object is resolved to the definition it
+ * stands for ({@link toDefinition}), and answers untyped since its schema is only known at run time.
+ *
  * @example
  * ```ts
  * yield* Operation.invoke(MyOperation, { data: 'test' });
+ * yield* Operation.invoke(scriptObject);
  * ```
  */
-export const invoke = <I, O>(
-  op: Operation.Definition<I, O>,
-  ...args: void extends I ? [input?: I, options?: InvokeOptions] : [input: I, options?: InvokeOptions]
-): Effect.Effect<O, NoHandlerError, Service> =>
-  Effect.flatMap(Service, (ops) => ops.invoke(op, ...(args as [I, InvokeOptions?]))).pipe(
+export const invoke: {
+  <I, O>(
+    op: Definition<I, O>,
+    ...args: void extends I ? [input?: I, options?: InvokeOptions] : [input: I, options?: InvokeOptions]
+  ): Effect.Effect<O, NoHandlerError, Service>;
+  (
+    op: PersistentOperation | Script.Script,
+    input?: unknown,
+    options?: InvokeOptions,
+  ): Effect.Effect<unknown, NoHandlerError, Service>;
+} = (op: Operation, input?: unknown, options?: InvokeOptions): Effect.Effect<any, NoHandlerError, Service> =>
+  Effect.flatMap(Service, (ops) => ops.invoke(toDefinition(op), input, options)).pipe(
     Effect.withSpan('Operation.invoke'),
   );
 
@@ -1200,7 +1471,7 @@ export const invoke = <I, O>(
  * ```
  */
 export const schedule = <I, O>(
-  op: Operation.Definition<I, O>,
+  op: Definition<I, O>,
   ...args: void extends I ? [input?: I, options?: InvokeOptions] : [input: I, options?: InvokeOptions]
 ): Effect.Effect<void, never, Service> =>
   Effect.flatMap(Service, (ops) => ops.schedule(op, ...(args as [I, InvokeOptions?]))).pipe(
@@ -1224,11 +1495,11 @@ export const withInvocationOptions = (options: InvokeOptions): Layer.Layer<Servi
     Effect.gen(function* () {
       const service = yield* Service;
       return Service.of({
-        invoke: ((op: Operation.Definition.Any, input: any, invocationOptions: InvokeOptions) =>
+        invoke: ((op: Definition.Any, input: any, invocationOptions: InvokeOptions) =>
           service.invoke(op, input, { ...options, ...invocationOptions })) as any,
-        invokePromise: ((op: Operation.Definition.Any, input: any, invocationOptions: InvokeOptions) =>
+        invokePromise: ((op: Definition.Any, input: any, invocationOptions: InvokeOptions) =>
           service.invokePromise(op, input, { ...options, ...invocationOptions })) as any,
-        schedule: ((op: Operation.Definition.Any, input: any, invocationOptions: InvokeOptions) =>
+        schedule: ((op: Definition.Any, input: any, invocationOptions: InvokeOptions) =>
           service.schedule(op, input, { ...options, ...invocationOptions })) as any,
       });
     }),
@@ -1292,4 +1563,5 @@ export {
   InvalidOperationOutputError,
   InvokerNotInitializedError,
   NoHandlerError,
+  OperationDeniedError,
 } from './errors.ts';

@@ -760,7 +760,7 @@ export type Meta = internal.Meta;
  * // Mutable access inside change callback
  * Obj.update(person, (obj) => {
  *   const meta = Obj.getMeta(obj);     // EntityMeta (mutable)
- *   meta.tags.push(Ref.make(tag));     // tags are refs to Tag objects
+ *   meta.tags.push(tag);               // tags are Tag objects
  * });
  * ```
  *
@@ -802,9 +802,9 @@ export const deleteKeys = (entity: Mutable<Unknown>, source: string): void => in
  * NOTE: TypeScript's structural typing allows readonly objects to be passed to `Mutable<T>`
  * parameters, so there is no compile-time error. Enforcement is runtime-only.
  *
- * @performance O(t) in the tag count; dedupes by ref URI before appending.
+ * @performance O(t) in the tag count; dedupes by tag id before appending.
  */
-export const addTag = (entity: Mutable<Unknown>, tag: Ref.Ref<Tag.Tag>): void => internal.addTag(entity, tag);
+export const addTag = (entity: Mutable<Unknown>, tag: Tag.Tag): void => internal.addTag(entity, tag);
 
 /**
  * Remove a tag from the object.
@@ -815,7 +815,7 @@ export const addTag = (entity: Mutable<Unknown>, tag: Ref.Ref<Tag.Tag>): void =>
  *
  * @performance O(t) in the tag count.
  */
-export const removeTag = (entity: Mutable<Unknown>, tag: Ref.Ref<Tag.Tag>): void => internal.removeTag(entity, tag);
+export const removeTag = (entity: Mutable<Unknown>, tag: Tag.Tag): void => internal.removeTag(entity, tag);
 
 /**
  * Check if the object is deleted.
@@ -945,7 +945,7 @@ const parentRefsChild = (parent: Any, childId: EntityId): boolean => {
  * Only objects are allowed to have a parent.
  *
  * The parent must hold a ref to the child (in its data, or in an object annotation — e.g.
- * `Chat.CompanionChatAnnotation`); a ref-less edge currently only warns while call sites are swept.
+ * `Agent.CompanionSessionAnnotation`); a ref-less edge currently only warns while call sites are swept.
  *
  * @performance O(n) in parent size: scans the parent data and annotations for a ref to the child before the O(1) write.
  */
@@ -961,7 +961,21 @@ export const setParent = (entity: Unknown, parent: Any | undefined) => {
   }
   assumeType<internal.InternalObjectProps>(entity);
   assumeType<internal.InternalObjectProps | undefined>(parent);
-  entity[internal.ParentId] = parent;
+  // The parent is part of the object's state, so setting it notifies subscribers like any edit, in a change
+  // of its own; inside any `Obj.update` it is set directly, since a nested change would end the caller's.
+  if (internal.isAnyChangeContextActive()) {
+    entity[internal.ParentId] = parent;
+    // The context's exit notifies only its own object, so another object's update must queue this one.
+    const changeKey: object | undefined = Reflect.get(entity, internal.ChangeKeyId);
+    if (changeKey === undefined || !internal.isInChangeContext(changeKey)) {
+      internal.queueOwnerNotification(entity);
+    }
+  } else {
+    internal.change(entity, (mutable) => {
+      assumeType<internal.InternalObjectProps>(mutable);
+      mutable[internal.ParentId] = parent;
+    });
+  }
   return entity;
 };
 

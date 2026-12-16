@@ -14,7 +14,7 @@ import { Chess, ChessOperation } from '#types';
 const handler: Operation.WithHandler<typeof ChessOperation.Play> = ChessOperation.Play.pipe(
   Operation.withHandler(
     Effect.fn(function* ({ game, side = 'any' }) {
-      const { variant } = yield* GameUtil.loadGame(game, Chess.State);
+      const { game: loaded, variant } = yield* GameUtil.loadGame(game, Chess.State);
       const chess = new ChessJS();
       if (variant.pgn) {
         chess.loadPgn(variant.pgn);
@@ -22,9 +22,11 @@ const handler: Operation.WithHandler<typeof ChessOperation.Play> = ChessOperatio
         chess.load(variant.fen);
       }
 
-      if (
-        !(side === 'any' || (chess.turn() === 'w' && side === 'white') || (chess.turn() === 'b' && side === 'black'))
-      ) {
+      if (!(
+        side === 'any' ||
+        (chess.turn() === 'w' && side === 'white') ||
+        (chess.turn() === 'b' && side === 'black')
+      )) {
         return { move: undefined, pgn: variant.pgn ?? '' };
       }
 
@@ -35,6 +37,10 @@ const handler: Operation.WithHandler<typeof ChessOperation.Play> = ChessOperatio
       const pgn = chess.pgn();
       Obj.update(variant, (variant) => {
         variant.pgn = pgn;
+      });
+      // The game's description is its current position, so tables and cards can show it.
+      Obj.update(loaded, (loaded) => {
+        loaded.description = chess.fen();
       });
       return { move, pgn };
     }),

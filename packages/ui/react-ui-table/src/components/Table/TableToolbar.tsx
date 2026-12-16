@@ -9,7 +9,6 @@ import React, { useContext, useEffect, useMemo } from 'react';
 import {
   type ActionGraphEdges,
   type ActionGraphNodes,
-  type ActionGraphProps,
   ActionToolbar,
   type ActionToolbarProps,
   type MenuAction,
@@ -30,20 +29,22 @@ export type TableToolbarActionType = 'add-row' | 'comment' | 'save-view' | 'expo
 
 export type TableExportFormat = 'csv' | 'json' | 'xml';
 
-type TableToolbarState = Partial<{ viewDirty: boolean }>;
+type TableToolbarState = Partial<{
+  viewDirty: boolean;
+  /** Disables adding rows; exporting still works. */
+  readonly: boolean;
+}>;
 
 const createTableToolbarActions = ({
   stateAtom,
   onAdd,
   onSave,
   onExport,
-  customActions,
 }: {
   stateAtom: Atom.Atom<TableToolbarState>;
   onAdd?: () => void;
   onSave?: () => void;
   onExport?: (format: TableExportFormat) => void;
-  customActions?: Atom.Atom<ActionGraphProps>;
 }) =>
   Atom.make((get) => {
     const nodes: ActionGraphNodes = [];
@@ -51,6 +52,7 @@ const createTableToolbarActions = ({
     if (onAdd) {
       const add = createMenuAction<TableToolbarActionProperties>('add-row', onAdd, {
         type: 'add-row' as const,
+        disabled: get(stateAtom).readonly,
         icon: 'ph--plus--regular',
         label: ['add-row.label', { ns: translationKey }],
         testId: 'table.toolbar.add-row',
@@ -98,11 +100,6 @@ const createTableToolbarActions = ({
     const gap = createGapSeparator();
     nodes.push(...gap.nodes);
     edges.push(...gap.edges);
-    if (customActions) {
-      const custom = get(customActions);
-      nodes.push(...custom.nodes);
-      edges.push(...custom.edges);
-    }
 
     return {
       nodes,
@@ -110,32 +107,36 @@ const createTableToolbarActions = ({
     };
   });
 
-export type TableToolbarProps = Pick<ActionToolbarProps, 'attendableId'> &
+export type TableToolbarProps = Pick<ActionToolbarProps, 'attendableId' | 'customActions'> &
   TableToolbarState & {
     onAdd?: () => void;
     onSave?: () => void;
     onExport?: (format: TableExportFormat) => void;
-    customActions?: Atom.Atom<ActionGraphProps>;
   };
 
 export const TableToolbar = Util.composable<HTMLDivElement, TableToolbarProps>(
-  ({ attendableId, viewDirty, onAdd, onSave, onExport, customActions, ...props }, forwardedRef) => {
+  ({ attendableId, viewDirty, readonly, onAdd, onSave, onExport, customActions, ...props }, forwardedRef) => {
     const registry = useContext(RegistryContext);
-    const stateAtom = useMemo(() => Atom.make<TableToolbarState>({ viewDirty }), []);
+    const stateAtom = useMemo(() => Atom.make<TableToolbarState>({ viewDirty, readonly }), []);
 
-    // Update state.viewDirty when the prop changes.
     useEffect(() => {
-      registry.set(stateAtom, { viewDirty });
-    }, [registry, stateAtom, viewDirty]);
+      registry.set(stateAtom, { viewDirty, readonly });
+    }, [registry, stateAtom, viewDirty, readonly]);
 
     const actionsCreator = useMemo(
-      () => createTableToolbarActions({ stateAtom, onAdd, onSave, onExport, customActions }),
-      [stateAtom, onAdd, onSave, onExport, customActions],
+      () => createTableToolbarActions({ stateAtom, onAdd, onSave, onExport }),
+      [stateAtom, onAdd, onSave, onExport],
     );
     const menuActions = useMenuActions(actionsCreator);
 
     return (
-      <ActionToolbar {...menuActions} attendableId={attendableId} {...Util.composableProps(props)} ref={forwardedRef} />
+      <ActionToolbar
+        {...menuActions}
+        attendableId={attendableId}
+        customActions={customActions}
+        {...Util.composableProps(props)}
+        ref={forwardedRef}
+      />
     );
   },
 );

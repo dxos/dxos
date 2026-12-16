@@ -8,6 +8,7 @@ import React, { type PropsWithChildren, createContext, useContext } from 'react'
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Util from '@dxos/react-ui/Util';
+import { hoverableControls, hoverableFocusedWithinControls, mx } from '@dxos/ui-theme';
 
 import { useDebugMode } from '#hooks';
 import { CallsCapabilities } from '#types';
@@ -61,7 +62,14 @@ const CALL_VIEWPORT_NAME = 'Call.Viewport';
 
 /** Composable container for the call surface (participant grid + overlays). */
 const CallViewport = Util.composable<HTMLDivElement>(({ children, ...props }, forwardedRef) => (
-  <Layout.Flex column {...Util.composableProps(props, { classNames: 'relative dx-expand' })} ref={forwardedRef}>
+  // A controls container: the call and lobby toolbars show while the call is hovered or focused, and always on touch.
+  <Layout.Flex
+    column
+    {...Util.composableProps(props, {
+      classNames: mx('relative dx-expand', hoverableControls, hoverableFocusedWithinControls),
+    })}
+    ref={forwardedRef}
+  >
     {children}
   </Layout.Flex>
 ));
@@ -110,7 +118,7 @@ CallGrid.displayName = 'Call.Grid';
 // Toolbar
 //
 
-type CallToolbarProps = Pick<ToolbarProps, 'channel' | 'onJoin' | 'onLeave'>;
+type CallToolbarProps = Pick<ToolbarProps, 'channel' | 'menu' | 'onJoin' | 'onLeave'>;
 
 const CallToolbar = (props: CallToolbarProps) => (
   <Layout.Flex justify='center' classNames='absolute bottom-0 left-0 right-0'>

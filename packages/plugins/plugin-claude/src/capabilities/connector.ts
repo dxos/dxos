@@ -9,6 +9,8 @@ import { Obj, Ref } from '@dxos/echo';
 import { AccessToken, Connection } from '@dxos/link';
 import * as ConnectorSpec from '@dxos/plugin-connector/ConnectorSpec';
 
+import { ClaudeCodeOperation } from '#types';
+
 import {
   API_KEY_PREFIX,
   CLAUDE_CODE_CONNECTOR_ID,
@@ -52,9 +54,16 @@ export const ClaudeCodeConnector: ConnectorSpec.ConnectorEntry = {
   id: CLAUDE_CODE_CONNECTOR_ID,
   source: CLAUDE_CODE_TOKEN_SOURCE,
   label: LABEL,
+  kind: 'user',
   credentialForm: {
     schema: TokenForm,
     defaultValues: { token: '' },
+    fill: {
+      label: 'Get token from Claude Code',
+      pendingLabel: 'Sign in to Claude in your browser…',
+      icon: 'ph--terminal-window--regular',
+      operation: ClaudeCodeOperation.CreateSetupToken,
+    },
     onValidate: ({ values }) => validate(values.token.trim()),
     onSubmit: ({ values, connector }) =>
       Effect.sync(() => {

@@ -79,7 +79,7 @@ export const Default: Story = {};
 
 /**
  * `#123` resolves to an issue or pull request in the repository the host names — the decoration
- * plugin-github contributes, which the project article wires up from `Project.repo`.
+ * plugin-github contributes, which resolves it against the project's first repository.
  */
 export const WithReferences: Story = {
   args: {
@@ -104,13 +104,17 @@ export const TestLinkActivation: Story = {
   play: async ({ canvasElement, args }) => {
     const { page } = await import('@vitest/browser/context');
     const canvas = within(canvasElement);
-    const anchor = await waitFor(() => {
-      const element = canvasElement.querySelector<HTMLElement>(`dx-anchor[eid="${LINK_DXN}"]`);
-      if (!element) {
-        throw new Error('No anchor chip');
-      }
-      return element;
-    });
+    // The chip renders once the editor has mounted and decorated the document.
+    const anchor = await waitFor(
+      () => {
+        const element = canvasElement.querySelector<HTMLElement>(`dx-anchor[eid="${LINK_DXN}"]`);
+        if (!element) {
+          throw new Error('No anchor chip');
+        }
+        return element;
+      },
+      { timeout: 10_000 },
+    );
 
     // The chip's own activation still reaches the window, where the app's preview popover listens.
     const activations: string[] = [];
@@ -118,9 +122,8 @@ export const TestLinkActivation: Story = {
     window.addEventListener('dx-anchor-activate', listen, { capture: true });
 
     await page.getByText(LINK_LABEL).hover();
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await waitFor(() => expect(activations).toContain('open'));
     await expect(args.onSelectLink).not.toHaveBeenCalled();
-    await expect(activations).toContain('open');
     await expect(canvas.getByText('Another item')).toBeVisible();
 
     await userEvent.click(anchor);

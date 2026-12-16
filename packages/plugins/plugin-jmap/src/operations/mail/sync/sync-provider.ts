@@ -21,13 +21,13 @@ import { TagIndex } from '@dxos/schema';
 import { Person } from '@dxos/types';
 
 import { Jmap, JmapMail } from '#apis';
-import { JmapMailApi } from '#services';
+import { JmapMailApi, type JmapMailApiService } from '#services';
 
 import { JMAP_DOMAIN } from '../../../constants.ts';
 import { type JmapApiError } from '../../../errors.ts';
 import { type AttachmentMetadata, decodeBody, mapToMessage } from '../mapper.ts';
 import { findOrCreateJmapTag } from '../tags.ts';
-import { JMAP_KEYWORD_TAGS, JMAP_ROLE_TAGS } from './system-tags.ts';
+import { JMAP_ABSENT_KEYWORD_TAGS, JMAP_KEYWORD_TAGS, JMAP_ROLE_TAGS } from './system-tags.ts';
 
 /** The resolved delta for one run — either a fresh capture (no delta) or a fetched `Email/changes` chunk. */
 type DeltaPlan = {
@@ -69,6 +69,7 @@ export const jmapMailSyncProvider = (): Layer.Layer<MailSync.MailSyncProvider, n
         name: 'jmap',
         config: JMAP_SYNC_CONFIG,
         foreignKeySource: JMAP_DOMAIN,
+        pushTags: (ops) => pushJmapKeywords(providerApi, ops),
         prepare: ({ db, binding, now, token, maxMessages }) =>
           Effect.gen(function* () {
             const api = yield* JmapMailApi;
@@ -112,6 +113,16 @@ export const jmapMailSyncProvider = (): Layer.Layer<MailSync.MailSyncProvider, n
               keywordTagMap.set(keyword, Mailbox.tagUri(tag));
             }
 
+            // Keyword → tag uri the email carries while the keyword is absent (`$seen` → unread).
+            const absentKeywordTagMap = new Map<string, string>();
+            for (const [keyword, canonical] of Object.entries(JMAP_ABSENT_KEYWORD_TAGS)) {
+              if (!canonical) {
+                continue;
+              }
+              const tag = yield* Effect.promise(() => SystemTags.findOrCreateSystemTag(db, canonical));
+              absentKeywordTagMap.set(keyword, Mailbox.tagUri(tag));
+            }
+
             // Mail from someone the space already knows is worth surfacing, so it lands under the
             // `important` folder on arrival. Resolved once per sync rather than per message, and
             // reusing the shared canonical tag rather than a parallel one — the Gmail provider marks
@@ -144,7 +155,13 @@ export const jmapMailSyncProvider = (): Layer.Layer<MailSync.MailSyncProvider, n
                   const uri = keywordTagMap.get(keyword);
                   return uri ? [uri] : [];
                 });
-                const tagUris = [...folderUris, ...keywordUris];
+                const absentKeywordUris = [...absentKeywordTagMap].flatMap(([keyword, uri]) =>
+                  mapped.keywords.includes(keyword) ? [] : [uri],
+                );
+                // The server's own state, kept apart from tags added locally below: tag sync uses the split
+                // to decide what pushes back (see `Insert.remoteTagUris`).
+                const remoteTagUris = [...folderUris, ...keywordUris, ...absentKeywordUris];
+                const tagUris = [...remoteTagUris];
                 // `contact` is the Person the space already holds for this sender (resolved above to
                 // link `message.sender.contact`), so knowing they are known costs no extra lookup.
                 if (contact && !tagUris.includes(knownSenderTagUri)) {
@@ -157,6 +174,7 @@ export const jmapMailSyncProvider = (): Layer.Layer<MailSync.MailSyncProvider, n
                   foreignId: decoded.raw.id,
                   key: new Date(decoded.raw.receivedAt).getTime(),
                   tagUris,
+                  remoteTagUris,
                   attachments,
                 } satisfies EmailStage.Change;
               });
@@ -217,31 +235,44 @@ export const jmapMailSyncProvider = (): Layer.Layer<MailSync.MailSyncProvider, n
             const { token: capturedToken, createdIds, updatedIds, hasMoreDelta } = yield* resolveDelta;
 
             const source: MailSync.MailSyncSource = {
-              buildSource: ({ windows, filter, tagIndex, onEnumerated, onRetrieved }) => {
+              buildSource: ({ windows, filter, tagIndex, onEnumerated, onEstimate, backwardSized, onRetrieved }) => {
                 // Incremental replaces the forward window with the delta's created ids but keeps the
                 // backward backfill window, so each tick still makes backfill progress. When a user filter
                 // is set, the delta's account-wide created ids would bypass it — so fall back to the
                 // filtered forward window scan for additions (the delta still drives reconcile).
                 const forwardIds = filter ? undefined : createdIds;
                 if (forwardIds) {
-                  onEnumerated(forwardIds.length);
+                  onEnumerated(forwardIds.length, 'forward');
                 }
-                return {
-                  additions: jmapEmails(target, folders, {
-                    windows,
+                const fetchItems = (fetchWindows: Cursor.Windows, ids: readonly string[] | undefined) =>
+                  jmapEmails(target, folders, {
+                    windows: fetchWindows,
                     filter,
                     now,
                     onEnumerated,
+                    onEstimate,
+                    backwardSized,
                     onRetrieved,
-                    forwardIds,
+                    forwardIds: ids,
                   }).pipe(
                     Stream.map(toItem),
                     Stream.provideService(JmapMailApi, providerApi),
                     Stream.mapError(MailSync.MailSyncError.wrap()),
-                  ),
+                  );
+                // The delta's ids and the backward window are fetched apart, so the harness reads the delta first.
+                return {
+                  deltaAdditions: forwardIds ? fetchItems({}, forwardIds) : undefined,
+                  windowAdditions: fetchItems(forwardIds ? { backward: windows.backward } : windows, undefined),
                   // Empty on non-incremental runs; `jmapReconcile` re-fetches + diffs each `updated` id
                   // and resolves it to a `Change` itself (it needs the entityId to read local tags).
-                  reconciles: jmapReconcile(updatedIds, target, folderTagMap, keywordTagMap, tagIndex).pipe(
+                  reconciles: jmapReconcile(
+                    updatedIds,
+                    target,
+                    folderTagMap,
+                    keywordTagMap,
+                    absentKeywordTagMap,
+                    tagIndex,
+                  ).pipe(
                     Stream.provideService(JmapMailApi, providerApi),
                     Stream.mapError(MailSync.MailSyncError.wrap()),
                   ),
@@ -250,6 +281,9 @@ export const jmapMailSyncProvider = (): Layer.Layer<MailSync.MailSyncProvider, n
               nextToken: () => capturedToken,
               reconcileForeignIds: updatedIds,
               hasMoreDelta: () => hasMoreDelta,
+              // Tag uri → keyword for the tags the push writes back; only read state today, so a star or a
+              // folder (still pull-only) is never pushed.
+              tagBindings: new Map([...absentKeywordTagMap].map(([keyword, uri]) => [uri, keyword])),
             };
             return source;
           }).pipe(Effect.provide(context), Effect.mapError(MailSync.MailSyncError.wrap())),
@@ -268,12 +302,17 @@ export const jmapMailSyncProvider = (): Layer.Layer<MailSync.MailSyncProvider, n
  * membership is server-authoritative), while **keyword** tags (starred) are **add-only** — the remote can
  * add a star but we never auto-remove one, which would clobber a locally-toggled star until we write
  * local flags back to the provider.
+ *
+ * Read state only moves toward read here: a remote `$seen` removes `unread`, but a missing one never adds
+ * it, because without a base a snapshot cannot tell "marked unread elsewhere" from "read here, not yet
+ * pushed", and re-adding would undo the local read. Unread state reaches an existing message only at insert.
  */
 const jmapReconcile = (
   updatedIds: readonly string[],
   target: JmapMail.Target,
   folderTagMap: ReadonlyMap<string, string>,
   keywordTagMap: ReadonlyMap<string, string>,
+  absentKeywordTagMap: ReadonlyMap<string, string>,
   tagIndex: TagIndex.TagIndex,
 ): Stream.Stream<EmailStage.Change, JmapApiError, JmapMailApi | Cursor.Service> => {
   const folderProviderUris = new Set(folderTagMap.values());
@@ -295,13 +334,12 @@ const jmapReconcile = (
           const uri = folderTagMap.get(folderId);
           return uri ? [uri] : [];
         });
-        const remoteKeywordUris = (
-          email.keywords
-            ? Object.entries(email.keywords)
-                .filter(([, set]) => set)
-                .map(([keyword]) => keyword)
-            : []
-        ).flatMap((keyword) => {
+        const remoteKeywords = email.keywords
+          ? Object.entries(email.keywords)
+              .filter(([, set]) => set)
+              .map(([keyword]) => keyword)
+          : [];
+        const remoteKeywordUris = remoteKeywords.flatMap((keyword) => {
           const uri = keywordTagMap.get(keyword);
           return uri ? [uri] : [];
         });
@@ -309,8 +347,15 @@ const jmapReconcile = (
         const remoteFolders = new Set(remoteFolderUris);
         // Add any remote folder/keyword tag the message lacks.
         const addTagIds = [...remoteFolderUris, ...remoteKeywordUris].filter((tagUri) => !localTags.includes(tagUri));
-        // Remove only folder tags the remote no longer has; user tags and starred are never auto-removed.
-        const removeTagIds = localTags.filter((tagUri) => folderProviderUris.has(tagUri) && !remoteFolders.has(tagUri));
+        // Absent-keyword tags whose keyword the remote now has (`unread` once `$seen` is set).
+        const clearedUris = new Set(
+          [...absentKeywordTagMap].flatMap(([keyword, uri]) => (remoteKeywords.includes(keyword) ? [uri] : [])),
+        );
+        // Remove only folder tags the remote no longer has, and cleared read state; user tags and starred are
+        // never auto-removed.
+        const removeTagIds = localTags.filter(
+          (tagUri) => (folderProviderUris.has(tagUri) && !remoteFolders.has(tagUri)) || clearedUris.has(tagUri),
+        );
         if (addTagIds.length === 0 && removeTagIds.length === 0) {
           return undefined;
         }
@@ -319,6 +364,67 @@ const jmapReconcile = (
     ),
   );
 };
+
+/** `Email/set` rejections a later run can succeed at; any other rejection is permanent. */
+const TRANSIENT_SET_ERRORS: ReadonlySet<string> = new Set(['serverFail', 'serverUnavailable']);
+
+/** A request that failed for good: a client error other than rate limiting, or a method-level error. */
+const isPermanent = (error: JmapApiError): boolean =>
+  error.status === undefined
+    ? error.type !== undefined
+    : error.status >= 400 && error.status < 500 && error.status !== 429;
+
+/**
+ * The `Email/set` patch for one op. A tag bound to an absent keyword (`unread` → `$seen`) inverts: adding
+ * the tag clears the keyword, removing it sets the keyword.
+ */
+const toKeywordPatch = (op: MailSync.TagPushOp): Record<string, true | null> => {
+  const absent = (keyword: string) => JMAP_ABSENT_KEYWORD_TAGS[keyword] !== undefined;
+  return Object.fromEntries([
+    ...op.addLabelIds.map((keyword) => [`keywords/${keyword}`, absent(keyword) ? null : true] as const),
+    ...op.removeLabelIds.map((keyword) => [`keywords/${keyword}`, absent(keyword) ? true : null] as const),
+  ]);
+};
+
+/**
+ * Applies local tag changes as JMAP keyword patches in one `Email/set`, settling each email on its own
+ * outcome: applied or permanently rejected → `settled`; a transient rejection or a failed request →
+ * `pending`, which holds the base back so the next run re-derives the same ops. Never fails the run.
+ */
+const pushJmapKeywords = (
+  api: JmapMailApiService,
+  ops: readonly MailSync.TagPushOp[],
+): Effect.Effect<MailSync.TagPushResult, MailSync.MailSyncError, never> =>
+  Effect.gen(function* () {
+    if (ops.length === 0) {
+      return { settled: [], pending: [] };
+    }
+    const session = yield* api.getSession;
+    const accountId = session.primaryAccounts[MAIL_ACCOUNT_CAPABILITY];
+    if (!accountId) {
+      log.warn('jmap sync: session has no mail account; dropping tag push', { ops: ops.length });
+      return { settled: [...ops], pending: [] };
+    }
+    const target: JmapMail.Target = { apiUrl: session.apiUrl, accountId, downloadUrl: session.downloadUrl };
+    const updates = Object.fromEntries(ops.map((op) => [op.foreignId, toKeywordPatch(op)]));
+    const result = yield* api.emailSetUpdates(target, updates);
+    const settled: MailSync.TagPushOp[] = [];
+    const pending: MailSync.TagPushOp[] = [];
+    for (const op of ops) {
+      const rejection = result.notUpdated?.[op.foreignId];
+      if (rejection) {
+        log.warn('jmap sync: tag push rejected', { foreignId: op.foreignId, type: rejection.type });
+      }
+      (rejection && TRANSIENT_SET_ERRORS.has(rejection.type) ? pending : settled).push(op);
+    }
+    return { settled, pending };
+  }).pipe(
+    Effect.catch((error: JmapApiError) => {
+      const permanent = isPermanent(error);
+      log.warn('jmap sync: tag push failed', { ops: ops.length, permanent, detail: error.detail });
+      return Effect.succeed(permanent ? { settled: [...ops], pending: [] } : { settled: [], pending: [...ops] });
+    }),
+  );
 
 /**
  * Downloads each attachment's bytes via `JmapMailApi.downloadBlob`. One failed download (including a
@@ -369,6 +475,14 @@ const jmapIds = (
     now: Date;
     /** Called with each query page's enumerated id count, to accumulate the retrieval total. */
     onEnumerated?: (count: number) => void;
+    /**
+     * Called once with the window's exact size (`calculateTotal`), which then reports no page counts: the
+     * size covers the whole window, where pages stop at the run's cap. Servers may omit `total`, in
+     * which case page counts are reported as before.
+     */
+    onEstimate?: (count: number) => void;
+    /** Whether an earlier run committed the id; the size leaves those out. */
+    isCommitted?: (id: string) => boolean;
   },
 ): Stream.Stream<string, JmapApiError, JmapMailApi> =>
   Stream.unwrap(
@@ -408,17 +522,27 @@ const jmapIds = (
         conditions: conditions.length,
       });
 
+      // Set once the first page reports the window's size, which then stands in for page counts.
+      let sized = false;
       return Stream.paginate(0, (position: number) =>
         Effect.gen(function* () {
-          const { ids } = yield* api.emailQuery(target, {
+          const { ids, total } = yield* api.emailQuery(target, {
             filter,
             sort: [{ property: 'receivedAt', isAscending: window.direction === 'forward' }],
             position,
             limit: JMAP_SYNC_CONFIG.listPageSize,
+            calculateTotal: position === 0 && options.onEstimate !== undefined ? true : undefined,
           });
-          log('jmap sync: queried page', { position, total: ids.length });
-          // Report each page's count as it arrives so the meter's retrieval total leads the fetch.
-          options.onEnumerated?.(ids.length);
+          log('jmap sync: queried page', { position, count: ids.length, total });
+          if (position === 0 && total !== undefined && options.onEstimate) {
+            sized = true;
+            // Committed mail the window lists again sits at its inclusive boundary, which this first page leads with.
+            options.onEstimate(total - ids.filter((id) => options.isCommitted?.(id)).length);
+          }
+          // Otherwise report each page's count as it arrives so the meter's retrieval total leads the fetch.
+          if (!sized) {
+            options.onEnumerated?.(ids.length);
+          }
           const next =
             ids.length < JMAP_SYNC_CONFIG.listPageSize ? Option.none<number>() : Option.some(position + ids.length);
           return [ids, next] as const;
@@ -474,16 +598,37 @@ const jmapEmails = (
     windows: Cursor.Windows;
     filter?: string;
     now: Date;
-    onEnumerated?: (count: number) => void;
+    onEnumerated?: (count: number, direction: Cursor.Direction) => void;
+    onEstimate?: (count: number, direction: Cursor.Direction) => void;
+    /** The backward window's size is already known, so it reports neither page counts nor a size. */
+    backwardSized?: boolean;
     onRetrieved?: () => void;
     /** Incremental delta's created ids; when set, replaces the forward window (backward still runs). */
     forwardIds?: readonly string[];
   },
+): Stream.Stream<JmapMail.Email, JmapApiError, JmapMailApi | Cursor.Service> =>
+  Stream.unwrap(Effect.map(Cursor.Service, ({ dedupSet }) => jmapUncommitted(target, folders, config, dedupSet)));
+
+const jmapUncommitted = (
+  target: JmapMail.Target,
+  folders: readonly JmapMail.Mailbox[],
+  config: Parameters<typeof jmapEmails>[2],
+  dedupSet: ReadonlySet<string>,
 ): Stream.Stream<JmapMail.Email, JmapApiError, JmapMailApi | Cursor.Service> => {
-  const idsFor = (window: Cursor.Window | undefined) =>
-    window
-      ? jmapIds(target, folders, window, { filter: config.filter, now: config.now, onEnumerated: config.onEnumerated })
-      : Stream.empty;
+  const idsFor = (window: Cursor.Window | undefined) => {
+    if (!window) {
+      return Stream.empty;
+    }
+    const sized = window.direction === 'backward' && config.backwardSized === true;
+    const { onEnumerated, onEstimate } = config;
+    return jmapIds(target, folders, window, {
+      filter: config.filter,
+      now: config.now,
+      onEnumerated: sized || !onEnumerated ? undefined : (count) => onEnumerated(count, window.direction),
+      onEstimate: sized || !onEstimate ? undefined : (count) => onEstimate(count, window.direction),
+      isCommitted: (id) => dedupSet.has(id),
+    });
+  };
   const forward = config.forwardIds ? Stream.fromIterable(config.forwardIds) : idsFor(config.windows.forward);
 
   return jmapEmailsForIds(

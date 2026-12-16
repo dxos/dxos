@@ -2,7 +2,8 @@
 name: autocue
 description: >-
   Record a demo of the running app that the agent drives itself — a `.mdl` QA test or an ad-hoc
-  walkthrough — as a captioned `.webm` (or a screenshot), trimmed of dead air and ready to attach.
+  walkthrough — trimmed of dead air and shipped as an autocue bundle on dx.pub (`pack.mjs --upload`):
+  a player page with chapters, the spec, where it was recorded and a prompt to record it again.
   Use when asked to demo a feature, show a flow working in the real app, produce a video or
   screenshots of the UI, or execute a flow whose steps have no operation behind them. Also covers
   manual mode, where the user records their own screen while the agent drives a visible browser
@@ -51,6 +52,13 @@ with the same `screenshot` op, so this is a choice about what to send, not a dif
 When in doubt, record the session anyway (it costs nothing extra while you are driving) and send only
 the stills if the video adds nothing.
 
+**A video always ships as an autocue bundle on dx.pub, never as a loose file.** Record from a committed flow,
+trim, then `pack.mjs --upload` (§5) and share the `https://dx.pub/demo/<date>-<slug>/` link it prints, in chat, in
+a PR body or anywhere else. The bundle carries what a bare `.webm` cannot: the chapters, the `.mdl` steps, the
+branch, commit and environments it was recorded on, and the prompt that records it again. Do not send the `.webm`
+with `SendUserFile`, attach it to a PR, or upload it on its own; a take that cannot be packed (a flow that is not
+committed) is a rehearsal, not a deliverable.
+
 ## Manual mode: the user records
 
 The user asks for this; never pick it yourself. The user is recording their own screen and is in the
@@ -96,7 +104,9 @@ run, edit the script when the user steers, and read the result.
 
 Check for a committed flow first: one that has already run end to end lives in an `autocue/` folder at the
 root of the package it exercises (`packages/apps/composer-app/autocue/`, or a plugin's own), and running it
-in place beats rewriting it.
+in place beats rewriting it. [DEMOS.md](DEMOS.md) lists every committed flow, its latest video and every
+bundle on dx.pub. It is generated: after you commit a flow, run `node .agents/skills/autocue/scripts/index.mjs` and
+commit DEMOS.md with it. Never add a row by hand; to change a row's Shows text, edit it and run the script again.
 
 **Otherwise the `.mdl` test comes first, and the script second.** A flow binds a spec; it is not one. The
 test carries the intent a reviewer checks — `given`, each step's `do:`/`expect:`, and every product fact the
@@ -144,8 +154,8 @@ first step after the setup ones it plays a countdown in the page: a closed ring 
 3-2-1 inside the ring as it unwinds. In manual mode the ring waits for a click, so the user starts their
 recorder, clicks it, and the take begins on cue. `"countdown": false` on `run` skips it, `"wait": false` plays
 it without the click, and the `countdown` op plays one on demand. It is react-ui-experimental's `Countdown`
-(story `ui/react-ui-experimental/Countdown`): its DOM half, `play-countdown.ts`, has no imports, and the overlay
-transpiles and injects that same file rather than keeping a copy, so change the look there.
+(story `ui/react-ui-experimental/Countdown`): `scripts/inject.mjs` bundles its DOM half, `play-countdown.ts`, and
+injects that same file rather than keeping a copy, so change the look there.
 
 ### Browser logs
 
@@ -224,8 +234,10 @@ reader can tell whether it is still in step with its spec:
 /**
  * Start a chess game and play the opening.
  *
+ * @title Play the opening
  * @mdl packages/plugins/plugin-chess/PLUGIN.mdl test QA-1
  * @app composer-app via `moon run composer-app:serve` on :5173
+ * @template Chess Club
  */
 ```
 
@@ -234,6 +246,10 @@ reader can tell whether it is still in step with its spec:
 - **`@app`** says how to serve the app the flow runs against, including any build flags and
   environment it depends on.
 - Name each step after its `do:` text, so the flow and the spec can be read side by side.
+- **`@title`**, **`@template`** and **`@prompt`** are optional and feed the autocue bundle (§5): the demo's
+  name (default: the file name), the space template the take starts from, and the prompt a viewer copies to their
+  agent (default: generated from the other tags and the recording). The prose before the tags is the demo's
+  description, so write it for a viewer.
 
 ## 1. Get the app running
 
@@ -420,7 +436,7 @@ C '{"op":"stop"}'          # closes the context — this is what writes the vide
 ```
 
 Ops: `goto` `cut` `click` `fill` `type` `press` `keys` `hover` `drag` `waitFor` `text` `count` `eval` `invoke`
-`caption` `clearCaption` `sleep` `screenshot` `run` `steps` `status` `abort` `stop`. In manual mode `stop` leaves the browser open, and `run` executes a flow script (see "Drive it from a flow script"). `invoke` takes `key`, `input` and an optional
+`caption` `clearCaption` `title` `speed` `sleep` `screenshot` `run` `steps` `status` `abort` `stop`. In manual mode `stop` leaves the browser open, and `run` executes a flow script (see "Drive it from a flow script"). `invoke` takes `key`, `input` and an optional
 `spaceId`, and runs the operation through `composer.invoke`. `selector` takes any Playwright selector; `text` selects
 by visible text instead. Every op answers `{ok:true,...}` or `{ok:false,error}` and never kills the
 driver.
@@ -461,12 +477,29 @@ encoder is a fixed 1 Mbit realtime VP8, so asking it for a bigger frame only sme
 | `--width`          | `1728`          | CSS viewport (with `--height 1080`); sets the layout, not sharpness — `1280`/`800` for a small-laptop look                        |
 | `--crf`            | `28`            | VP9 quality, lower is better and larger                                                                                           |
 | `--fps`            | `25`            | cap on frames kept during motion; still stretches cost one frame whatever this is                                                 |
+| `--capture`        | `screencast`    | `x11` runs Chromium headed on its own Xvfb screen and grabs it with ffmpeg at a steady `--fps` (Linux; see below)                 |
 | `--quality`        | `92`            | JPEG quality of the screencast frames                                                                                             |
 | `--theme`          | `dark`          | emulated `prefers-color-scheme`; `light` for a light recording                                                                    |
 | `--action-timeout` | `5000`          | ms a gesture (or a flow script's raw locator) waits for its target; a wrong selector fails fast                                   |
 | `--cadence`        | `600`           | least ms between two on-camera gestures, the pause a person takes to find the next control; `cadence` on one command overrides it |
 | `--log`            | `<out>/app.log` | NDJSON of the app's `@dxos/log` output (page and dedicated workers); `off` to skip                                                |
 | `--chromium-args`  | none            | extra Chromium flags, comma-separated — e.g. a fake microphone playing a voice file (see `plugin-meeting-recorder/autocue`)       |
+| `--persist`        | `off`           | `on` records from `--profile`, signed in during a manual session, instead of a fresh browser                                      |
+| `--headed`         | `off`           | `on` shows a recording's window, so a person can watch the take as it is recorded                                                 |
+| `--idle-timeout`   | `300000`        | ms with no op in flight before the recorder holds its last frame; `0` never holds                                                 |
+
+**For smooth motion, capture the screen, not the screencast.** Chromium's screencast sends a frame only after the
+previous one is acknowledged, and each is a JPEG encoded on the browser's own threads, so its rate falls as the frame
+grows: on a 4-core cloud sandbox it measured 34 fps at 1x and 8 fps at 2x, whatever `--fps` asks for. `--capture x11`
+runs Chromium headed on an Xvfb screen, finds the page's rectangle below the window's chrome, and has ffmpeg grab it at
+`--fps` into a fast H.264 file that `stop` transcodes to VP9. Rendering is in software there too, so the frame size
+still sets the rate: `--capture x11 --scale 1 --fps 60` measured 50–60 distinct frames a second through a Composer take
+at 1920x1080, where 2x managed about 3. Trim it with the same `--fps 60`, since `trim-static.mjs` resamples to its own
+`--fps` (15 by default), and check the result with
+`ffprobe -v error -select_streams v -show_entries stream=avg_frame_rate <video>`. That reports the encoded rate,
+repeated frames included; count distinct frames (`ffmpeg -i <video> -vf mpdecimate -f null -`) to judge smoothness.
+It needs Xvfb (`apt-get install -y xvfb`) and an ffmpeg with `x11grab` and `libx264`; the driver refuses
+`--capture x11` without them. Without `libvpx-vp9` it warns and records at 1x through Playwright instead.
 
 **`deviceScaleFactor` alone does not make the video 2x.** The page renders at 2x (`devicePixelRatio`
 reads 2, screenshots are sharp), but Chromium's screencast still captures at CSS size, so the frames
@@ -477,6 +510,11 @@ recording by cropping a frame at 1:1 next to a `screenshot` of the same screen; 
 The recording is variable-frame-rate — Chromium only emits a frame when something paints — so `stop`
 encodes in time proportional to the motion, not the session length. The trimmer resamples on decode and
 re-encodes with the same VP9 settings (`--crf`, default 30), so the resolution survives trimming.
+
+**An idle driver holds still.** With no op in flight for `--idle-timeout` (5 minutes; a backgrounded `run` is in
+flight until its take ends), the recorder keeps replacing one frame, so a driver left open between takes keeps one
+frame on disk and the gap trims away as a still. A frame that cannot be written (a full disk) stops the recording
+until the next `cut`, with a `recorder:` log line and a `lost` reason on `stop`; the driver keeps serving.
 
 ### The action overlay
 
@@ -497,14 +535,31 @@ shadow root, so neither Playwright's actionability checks nor the app's hit test
 
 ## 3. Caption every step
 
-`caption` pins a banner to the bottom of the page, so the video explains itself with no editing:
+`caption` pins a banner to the bottom of the page, so the video explains itself with no editing. The banner is the
+caption band of `tools/autocue`'s `Frame` (story `tools/autocue/Frame`), injected in overlay mode, so change its look
+there. `--caption-position top` (or `middle`) moves it off a subject that lives at the bottom of the plank, and
+`--caption-background 0.85` makes its translucent black panel (0.6 by default, blurred behind) more opaque. `--caption-colors black-on-white` (or `white-on-black`) fixes the title's and captions' colours:
 
 ```bash
 C '{"op":"caption","value":"Step 2 — Play 1. e4: drag the e2 pawn to e4","subtitle":"from plugin-chess/PLUGIN.mdl"}'
 ```
 
+`"position"` (`top`, `middle` or `bottom`) on a caption moves it, and the captions after it, off whatever the
+step shows: `--caption-position` is only where they start. `"quiet": true` paints nothing and clears the banner,
+but still records the line, with its `hold`, in the timeline: the subtitles and the trimmer's reading windows keep it,
+so a spoken line can pace a take without being shown.
+
 When running a `.mdl` test, the caption is the step's `do:` text verbatim and the subtitle is where it
 came from. A viewer then sees the spec and the app agreeing, which is the whole point of the artifact.
+
+`title` puts the take's name on screen. By default it opens alone as a large panel centred on the page for 3s, then
+fades out as the caption fades in. `"band": true` keeps it as a translucent band over the top for the rest of the
+take, `"open": 0` skips the open title, and `"hold": 3600` waits out the open title before the next op. A `cut` clears
+the title and caption, like any caption shown before it, so issue `title` after the last `cut`:
+
+```bash
+C '{"op":"title","value":"Projects","subtitle":"Track work across spaces","hold":3600}'
+```
 
 ## 4. Trim the dead air
 
@@ -541,6 +596,14 @@ Two caps, because the hold budget should be spent where information appears: `--
 pause that begins just after a step caption went up (the one the viewer has to read), `--max-static`
 for every other pause. Uniform capping buys length without readability.
 
+Motion with no content in it, such as an agent's spinner and scrolling tool calls, is not still, so
+the cap cannot remove it. Wrap it in `await demo.speed({ factor: 10 })` … `await demo.speed({ factor: 1 })`:
+the trimmer keeps every tenth frame of that stretch, and a `⏩ 10×` badge is shown while it plays, so
+the viewer knows time was skipped.
+`demo.speed({ factor: 0 })` drops what follows from the cut entirely, with no badge, until the next
+`speed`: use it for a retry that is not part of the story, such as sending a broken build back to the
+agent, so the take carries on instead of being recorded again from the start.
+
 ### Tuning the motion metric
 
 Frames are compared on a strided sample of the Y plane, counting samples that changed by more than
@@ -560,22 +623,26 @@ decoder, none of `select`/`concat`/`mpdecimate` — so frames cannot be fed back
 `apt-get update && apt-get install -y ffmpeg`, or point `FFMPEG_PATH` at a real one. (In the cloud
 sandbox `apt-get update` first: the preinstalled index is stale and the install 404s without it.)
 
-### Intro and outro: `--ident`
+### Open and close: `--ident`
 
-`--ident` opens the trimmed demo with the DXOS opening title and closes it with the end card, both from
-`tools/ident` (Remotion). They are rendered into `tools/ident/out/` on first use, which needs `pnpm install`
-and the licensed Sharp Sans font in `tools/ident/public/fonts/` (without it they render in a fallback face).
-`--ident composer` opens on the Composer logo instead. `--intro <video>` / `--outro <video>` bookend with any
-other clip. Clips are letterboxed to the recording's
-frame, their audio is dropped, and chapters and captions are shifted past the intro.
+`--ident` opens the trimmed demo with the DXOS open title and closes it with the close card, both from
+`tools/autocue` (Remotion, `src/components/Ident/`). They are rendered into `tools/autocue/out/` on first use, which needs `pnpm install`
+and the licensed Sharp Sans font in `tools/autocue/public/fonts/` (without it they render in a fallback face).
+The ident is rendered in the format nearest the recording's aspect ratio (`16x10` for the default 1280×800 viewport,
+`16x9` for 1920×1080), so it fills the frame. `--theme light` renders it off-black on off-white to match a light
+recording, and `--logo-color <hue>` colours the logo and the end card's rule with a Tailwind hue (`sky`, `rose`, …),
+shaded `-500` in dark and `-600` in light; preview both in storybook `tools/autocue/Ident`. `--ident composer` opens
+on the Composer logo instead.
+`--open <video>` / `--close <video>` bookend with any other clip, letterboxed to the recording's frame. Their
+audio is dropped, and chapters and captions are shifted past the open clip.
 
 ### Voice-over: `--voiceover`
 
 `--voiceover steps` on the trimmer narrates each chapter as it starts: every on-camera flow step lands in the
 timeline, spoken as its `narration` field if it has one, else its name. `--voiceover <cues.json>` speaks
-hand-written lines instead; `--voice <name>` picks the voice. With an intro, the narration opens on "This is
-Composer … by DXOS." (a pause after "Composer") as the intro starts (`--intro-line <text>` to change it,
-`--intro-line off` to drop it). One run gives the bookended, narrated, uploaded demo:
+hand-written lines instead; `--voice <name>` picks the voice. With an open clip, the narration opens on "This is
+Composer … by DXOS." (a pause after "Composer") as the open clip starts (`--open-line <text>` to change it,
+`--open-line off` to drop it). One run gives the bookended, narrated, uploaded demo:
 
 ```bash
 node .agents/skills/autocue/scripts/trim-static.mjs --in /tmp/demo/session.webm --out demo.webm \
@@ -598,9 +665,10 @@ node .agents/skills/autocue/scripts/trim-static.mjs --in /tmp/demo/session.webm 
 - **No action feed.** Recordings leave the top-right feed of gestures off (`--pills on` restores it); the cursor
   and click ripple still show what is clicked.
 
-### Upload: on by default
+### Upload to the media bucket: for the plugin registry and the blog only
 
-The finished video (the narrated MP4 when there is one) is uploaded to the Composer media bucket as
+This upload is not how a demo is shared; that is the bundle (§5). It exists so a plugin's registry entry or a blog
+post can embed one video file. The finished video (the narrated MP4 when there is one) is uploaded to the Composer media bucket as
 `demos/<yyyy-mm-dd>-<name>.<ext>` and served from `https://assets.composer.space` (the bucket's dev URL is
 `https://pub-343732155ecd4a85bba38961213b0515.r2.dev`). `<name>` is the package the flow lives in, e.g.
 `plugin-markdown`, taken from the flow path the driver writes to `timeline.json`; `--name` overrides it,
@@ -625,6 +693,10 @@ private voice on the DXOS HeyGen account; `--voices` lists the account's own voi
 catalog. It needs `HEYGEN_API_KEY`, from the environment or `.secrets/heygen.env` / `.secrets/heygen.txt` (in
 the worktree or the primary checkout). A cue that runs into the next one
 is reported, so shorten its text rather than letting the voices overlap.
+
+A demo whose subject is a video call casts its participants as HeyGen avatars (`heygen.mjs`) and cuts them into
+call tracks (`conversation.mjs`, `align.py`); the runbook is
+[`plugin-meeting/autocue/README.md`](../../../packages/plugins/plugin-meeting/autocue/README.md).
 
 ### For a phone: `--mp4`
 
@@ -657,29 +729,69 @@ same output frame, which becomes a zero-length chapter that players discard sile
 collapses those (keeping the later one, per `--min-chapter`), but the step title is then lost from the
 list. Caption the step, perform it, verify it, then caption the next.
 
-## 5. Send it
+## 5. Ship it: pack an autocue bundle and share the dx.pub link
 
-`SendUserFile` with the `.webm` and any stills worth calling out. Say what was driven, which steps
-passed, and what the trim did — a video with no claim attached is not evidence of anything.
+Every recorded demo ships as an autocue bundle. `scripts/pack.mjs` turns one or more trimmed takes into a player
+page (built from Composer's own components) with each demo's chapters on the timeline and a side panel whose tabs are
+the chapter list, the `.mdl` test with the current step highlighted (click a step to jump to it), where it was
+recorded (branch, commit, Composer and EDGE environments, template), the agent prompt that records it again, and
+the flow's source. It has keyboard navigation (`←`/`→`, `[`/`]` for demos, `V` for the next tab, `?` for the rest),
+sound and speed controls, and Video and Bundle downloads. The spec is [FORMAT.md](FORMAT.md).
 
-`SendUserFile` reaches the human in this conversation and nobody else. When a reviewer on GitHub has to
-see it too, publish it as well — see [[hosting-artifacts]] and §5b.
+```bash
+node .agents/skills/autocue/scripts/pack.mjs --out /tmp/bundle --title "Sheets" \
+  --demo /tmp/demo --demo /tmp/demo-2 --upload sheets
+```
 
-The trimmer also writes a self-contained `<name>.html` viewer: the video plus a clickable step list
-that seeks. That is for local review — browsers implement neither half of what is muxed into the file
-(no browser has a chapter UI for Matroska, and `<video>` populates `textTracks` only from `<track>`
-elements in the page, never from an in-container WebVTT track), so a page is the only way to click
-through steps in a browser. It is **not** a route into a PR.
+- **Share the dx.pub link it prints**, `https://dx.pub/demo/<date>-<slug>/`. `pack.mjs` checks that the page
+  answers before printing it, and prints the bucket's r2.dev URL instead only when dx.pub does not.
+- **Update the index after every upload.** Run `node .agents/skills/autocue/scripts/index.mjs`: it lists the bucket
+  with the same R2 keys, reads each bundle's `autocue.json`, and links the new take from its flow's row in
+  [DEMOS.md](DEMOS.md). Commit the change with the flow's PR, or in a follow-up when the upload came after the merge.
+  After a flow commit in a session without R2 keys, `--offline` skips the bucket and keeps the links DEMOS.md has.
+- **Only committed flows are packed.** Record the take with `run` on the flow's own path
+  (`packages/<package>/autocue/<name>.mjs`), committed and unchanged; a take of `/tmp/demo/flow.mjs` is a rehearsal
+  and `pack.mjs` refuses it, since no one else can check it out. Push the branch before you share the link: the
+  prompt the page offers opens with `git checkout` of the recorded commit.
+- **The driver records the metadata on `stop`** (`recording` in `timeline.json`), reading the EDGE URL from the
+  live app, so `stop` must run before the browser closes. The trimmer carries it into `<name>.autocue.json`, which
+  is what `--demo` takes.
+- **Trim with `--mp4`.** The page offers the H.264 copy first, the one format every browser plays (Safari and iOS
+  play no WebM); a take without it still packs, but only Chrome and Firefox play it.
+- **Say what the link shows.** Name what was driven, which steps passed, and what the trim did. A demo with no
+  claim attached is not evidence of anything.
+- **A Claude Artifact or an archive are the same bundle.** For an Artifact, publish the `artifact.file_path` it
+  prints with `artifact.files` as `files` (each video under 15 MB, since an Artifact cannot load media from another
+  host). `--zip` makes an archive that plays from disk. Both are in addition to the dx.pub link, not instead of it.
+- **The player is code in `tools/autocue`** (`player/` and `src/player/`, storybook `tools/autocue/Player`).
+  `pack.mjs` rebuilds it only when its sources are newer than the build, in a few seconds; change it there, never in
+  a bundle.
+
+The trimmer's `<name>.html` viewer is for reviewing a take locally before you pack it, not for sharing.
+
+### Takes the website shows
+
+dxos.org plays a take in a dialog under its title, with a seek bar cut into its chapters and the summary below
+(`docs/src/videos/catalog.ts` picks them; `docs/SPEC.mdl` F-23 is the contract). The page already says what the take
+is, so an intro or outro only takes up seconds and chapters. A take the site links meets all of these:
+
+- **Recorded in Composer**, never in Storybook (§1). The site sells the app.
+- **Dark.** Keep the driver's default `--theme dark` and the default caption colours.
+- **No countdown.** Run the flow with `"countdown": false`.
+- **No intro.** The flow issues no `title` op, so the take opens on the app with the first step's caption.
+- **No outro.** Trim with no `--ident`, `--open` or `--close`. The last chapter is the flow's closing step: the
+  finished result on screen.
+
+A take that misses one of these stays on dx.pub, but the site does not link it until it is recorded again.
 
 ## 5b. Attaching a demo to a PR
 
-**Attach the artifact; do not commit it.** With `gh` ≥ 2.99, `gh pr create`/`gh pr edit --attach` uploads
-the `.webm` and stills to GitHub itself, so the stills render inline and the video renders as an inline
-player when it stands alone in its paragraph — see [[hosting-artifacts]] for the flags and limits. Where
-`--attach` is unavailable (older `gh`, no usable token, MCP-only session, a file over the limits),
-[[hosting-artifacts]] puts it in the shared `agent-artifacts` R2 bucket instead and prints a verified
-link. Prefer either over the git-based tricks below, which remain documented because the pinned-URL one
-is still the only way to get an image that lives in the repo's own history.
+**Link the bundle; inline only stills.** The video goes in the PR as the dx.pub link `pack.mjs` printed (§5), with
+the demo's duration in the link text. Stills that show the result at a glance (a contact sheet, a before/after
+pair) go inline: `gh pr create`/`gh pr edit --attach` (gh ≥ 2.99) uploads them so they render, and where that is
+unavailable [[hosting-artifacts]] puts them in the `agent-artifacts` R2 bucket. Do not attach or upload the video
+file itself. The git-based tricks below remain documented because the pinned-URL one is still the only way to get
+an image that lives in the repo's own history.
 
 **Without `--attach`, a still can be embedded but a video cannot.** Use the SHA-pinned hosting technique from
 [[composer-ui]] ("Hosting"): commit the PNG, take
@@ -716,9 +828,8 @@ What survives this session's API proxy, measured rather than assumed:
 comes from a GitHub attachment, which `gh --attach` mints; do not hand-roll the web-UI upload endpoint
 (`POST /upload/policies/assets` wants a browser CSRF token and answers `422`/`403` to a PAT).
 
-So the convention is: attach the video and stills with `gh --attach`, the video's reference alone in its
-paragraph. Only where that is unavailable, fall back to a labelled R2 link for the video (with its
-**duration and size** in the link text) and an R2 image embed for the stills, per [[hosting-artifacts]].
+So the convention is: the dx.pub bundle link for the video, with its duration in the link text, and the stills
+inline via `gh --attach` (or an R2 image embed where that is unavailable), per [[hosting-artifacts]].
 
 ### Before/after, when the demo is a fix
 
@@ -730,7 +841,7 @@ fix mostly proves the app still runs.
 
 ## 6. Watch the demo before shipping it
 
-Play it back, or step the frames, before attaching. Two different classes of problem only show up here:
+Play it back, or step the frames, before packing it. Two different classes of problem only show up here:
 
 - **The recording is wrong.** Gestures clipped by an over-aggressive motion threshold, a caption that
   covers the thing it describes, a step whose outcome never appears. Fix the recording.

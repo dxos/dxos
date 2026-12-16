@@ -10,10 +10,12 @@ import * as Capability from '@dxos/app-framework/Capability';
 import { ClientService, fromClient } from '@dxos/client';
 import { accessTokenResolverFromEdge, credentialsLayerFromDatabase } from '@dxos/compute-runtime';
 import * as Credential from '@dxos/compute/Credential';
-import * as LayerSpec from '@dxos/compute/LayerSpec';
+import * as Service from '@dxos/compute/Service';
 import * as ComputeSqlService from '@dxos/compute/SqlService';
 import { ConfigService } from '@dxos/config';
 import { Database, Hypergraph } from '@dxos/echo';
+import * as MemoryService from '@dxos/echo-memory/MemoryService';
+import * as RdfStore from '@dxos/echo-memory/RdfStore';
 import { EdgeHttpClientService } from '@dxos/edge-client';
 import { Identity, Space } from '@dxos/halo';
 import { layerIdentity, layerSpace } from '@dxos/halo-adapter-client';
@@ -40,13 +42,10 @@ import { ClientCapabilities } from '#types';
  * {@link ClientCapabilities.Client} capability contributed by the plugin
  * runtime.
  */
-const ClientLayerSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [Capability.Service],
-    provides: [ClientService],
-  },
-  () =>
+const ClientLayerSpec = Service.provide(ClientService, {
+  lifecycle: 'application',
+  requires: [Capability.Service],
+  make: () =>
     Layer.unwrap(
       Effect.gen(function* () {
         const client = yield* Capability.get(ClientCapabilities.Client);
@@ -60,22 +59,19 @@ const ClientLayerSpec = LayerSpec.make(
         return fromClient(client);
       }).pipe(Effect.orDie),
     ),
-);
+});
 
 /**
  * {@link ComputeSqlService.SqlService} served by the client services host, which sanitizes every statement.
  */
-const SqlLayerSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [ClientService],
-    provides: [ComputeSqlService.SqlService],
-  },
-  () =>
+const SqlLayerSpec = Service.provide(ComputeSqlService.SqlService, {
+  lifecycle: 'application',
+  requires: [ClientService],
+  make: () =>
     Layer.effect(
       ComputeSqlService.SqlService,
       Effect.gen(function* () {
-        const client = yield* ClientService;
+        const client = yield* ClientService.client;
         const rpc = client.services.rpc;
         return ComputeSqlService.SqlService.of({
           execute: ({ params, ...request }) =>
@@ -88,45 +84,39 @@ const SqlLayerSpec = LayerSpec.make(
         });
       }),
     ),
-);
+});
 
 /**
  * The client's runtime config as {@link ConfigService}, so operations read config values without
  * depending on the client.
  */
-const ConfigLayerSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [ClientService],
-    provides: [ConfigService],
-  },
-  () =>
+const ConfigLayerSpec = Service.provide(ConfigService, {
+  lifecycle: 'application',
+  requires: [ClientService],
+  make: () =>
     Layer.unwrap(
       Effect.gen(function* () {
-        const client = yield* ClientService;
+        const client = yield* ClientService.client;
         return Layer.succeed(ConfigService, client.config);
       }),
     ),
-);
+});
 
 /**
  * The client's EDGE HTTP client as {@link EdgeHttpClientService}, so operations call EDGE without
  * depending on the client. Dies when the config names no EDGE URL.
  */
-const EdgeHttpClientLayerSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [ClientService],
-    provides: [EdgeHttpClientService],
-  },
-  () =>
+const EdgeHttpClientLayerSpec = Service.provide(EdgeHttpClientService, {
+  lifecycle: 'application',
+  requires: [ClientService],
+  make: () =>
     Layer.unwrap(
       Effect.gen(function* () {
-        const client = yield* ClientService;
+        const client = yield* ClientService.client;
         return Layer.succeed(EdgeHttpClientService, client.edge.http);
       }),
     ),
-);
+});
 
 /**
  * Space-scoped database/feed services resolved from the `Client`'s space
@@ -135,24 +125,52 @@ const EdgeHttpClientLayerSpec = LayerSpec.make(
  * missing a `space` id or the client cannot resolve it — both indicate a
  * configuration bug in the layer graph.
  */
-const DatabaseLayerSpec = LayerSpec.make(
-  {
-    affinity: 'space',
-    requires: [ClientService],
-    provides: [Database.Service],
-  },
-  (context) =>
+const DatabaseLayerSpec = Service.provide(Database.Service, {
+  lifecycle: 'space',
+  requires: [ClientService],
+  make: (context) =>
     Layer.unwrap(
       Effect.gen(function* () {
         invariant(context.space, 'space context required for Database layer');
-        const client = yield* ClientService;
+        const client = yield* ClientService.client;
         const space = client.spaces.get(context.space);
         invariant(space, `space not found on client: ${context.space}`);
         yield* Effect.promise(() => space.waitUntilReady());
         return Database.layer(space.db);
       }),
     ),
-);
+});
+
+/** The space's RDF store, kept by the client services host in its own database and replicated through its fact feed. */
+const RdfStoreLayerSpec = Service.provide(RdfStore.RdfStore, {
+  lifecycle: 'space',
+  requires: [ClientService],
+  make: (context) =>
+    Layer.unwrap(
+      Effect.gen(function* () {
+        invariant(context.space, 'space context required for RdfStore layer');
+        const client = yield* ClientService.client;
+        return Layer.succeed(RdfStore.RdfStore, client.rdf(context.space));
+      }),
+    ),
+});
+
+/**
+ * The space's {@link MemoryService.MemoryService}, run by the client services host beside the space's store, so every
+ * page and operation shares one rule evaluator per space.
+ */
+const MemoryLayerSpec = Service.provide(MemoryService.MemoryService, {
+  lifecycle: 'space',
+  requires: [ClientService],
+  make: (context) =>
+    Layer.unwrap(
+      Effect.gen(function* () {
+        invariant(context.space, 'space context required for MemoryService layer');
+        const client = yield* ClientService.client;
+        return Layer.succeed(MemoryService.MemoryService, client.memory(context.space));
+      }),
+    ),
+});
 
 /**
  * The cross-space graph, application-scoped because it is not about any one space: it is the handle
@@ -160,95 +178,82 @@ const DatabaseLayerSpec = LayerSpec.make(
  * space-affinity {@link Database.Service} cannot serve, since asking for it already presumes an
  * answer.
  */
-const HypergraphLayerSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [ClientService],
-    provides: [Hypergraph.Service],
-  },
-  () =>
+const HypergraphLayerSpec = Service.provide(Hypergraph.Service, {
+  lifecycle: 'application',
+  requires: [ClientService],
+  make: () =>
     Layer.unwrap(
       Effect.gen(function* () {
-        const client = yield* ClientService;
+        const client = yield* ClientService.client;
         return Hypergraph.layer(client.graph);
       }),
     ),
-);
+});
 
 /**
  * Resolves server-custodied access tokens through EDGE. Application-scoped: the resolver's cache is
  * keyed by token id and is worth sharing across spaces.
  */
-const AccessTokenResolverLayerSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [Capability.Service],
-    provides: [Credential.AccessTokenResolver],
-  },
-  () =>
+const AccessTokenResolverLayerSpec = Service.provide(Credential.AccessTokenResolver, {
+  lifecycle: 'application',
+  requires: [Capability.Service],
+  make: () =>
     Layer.unwrap(
       Effect.gen(function* () {
         const client = yield* Capability.get(ClientCapabilities.Client);
         return accessTokenResolverFromEdge(() => client.edge.http);
       }).pipe(Effect.orDie),
     ),
-);
+});
 
-const CredentialsLayerSpec = LayerSpec.make(
-  {
-    affinity: 'space',
-    requires: [Database.Service, Credential.AccessTokenResolver],
-    provides: [Credential.CredentialsService],
-  },
-  () => credentialsLayerFromDatabase(),
-);
+const CredentialsLayerSpec = Service.provide(Credential.CredentialsService, {
+  lifecycle: 'space',
+  requires: [Database.Service, Credential.AccessTokenResolver],
+  make: () => credentialsLayerFromDatabase(),
+});
 
 /**
  * The HALO {@link Identity.Service} backed by the client adapter. Application-scoped: it manages
  * the local identity and its devices for the whole client.
  */
-const IdentityLayerSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [ClientService],
-    provides: [Identity.Service],
-  },
-  () =>
+const IdentityLayerSpec = Service.provide(Identity.Service, {
+  lifecycle: 'application',
+  requires: [ClientService],
+  make: () =>
     Layer.unwrap(
       Effect.gen(function* () {
-        const client = yield* ClientService;
+        const client = yield* ClientService.client;
         return layerIdentity(client);
       }),
     ),
-);
+});
 
 /**
  * The HALO {@link Space.Service} backed by the client adapter. Application-scoped: its verbs are
  * keyed by {@link SpaceId} and cover every space on the client, not a single space slice.
  */
-const SpaceLayerSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [ClientService],
-    provides: [Space.Service],
-  },
-  () =>
+const SpaceLayerSpec = Service.provide(Space.Service, {
+  lifecycle: 'application',
+  requires: [ClientService],
+  make: () =>
     Layer.unwrap(
       Effect.gen(function* () {
-        const client = yield* ClientService;
+        const client = yield* ClientService.client;
         return layerSpace(client);
       }),
     ),
-);
+});
 
 export default Capability.makeModule(() =>
   Effect.succeed([
-    Capability.contributeAll(Capabilities.LayerSpec, [
+    Capability.contributeAll(Capabilities.ServiceProvider, [
       ClientLayerSpec,
       ConfigLayerSpec,
       SqlLayerSpec,
       EdgeHttpClientLayerSpec,
       DatabaseLayerSpec,
+      RdfStoreLayerSpec,
+      MemoryLayerSpec,
       HypergraphLayerSpec,
       AccessTokenResolverLayerSpec,
       CredentialsLayerSpec,

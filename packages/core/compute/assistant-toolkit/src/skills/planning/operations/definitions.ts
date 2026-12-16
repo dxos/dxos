@@ -5,8 +5,10 @@
 import * as Schema from 'effect/Schema';
 
 import { AiService } from '@dxos/ai';
-import { Harness } from '@dxos/assistant';
+import * as Agent from '@dxos/compute/Agent';
+import * as Hook from '@dxos/compute/Hook';
 import * as Operation from '@dxos/compute/Operation';
+import * as Process from '@dxos/compute/Process';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, Ref } from '@dxos/echo';
 import { DXN } from '@dxos/keys';
@@ -30,16 +32,16 @@ const TaskChange = Schema.Struct({
     description: 'Create a new task on this checklist, assigned to you. Requires `title`; omit `task`.',
   }).pipe(Schema.optional),
   assign: Schema.Boolean.annotate({
-    description: 'Put the task on this checklist and make you its assignee.',
+    description: 'Put the task on this checklist with you working it. A person who answers for it stays its assignee.',
   }).pipe(Schema.optional),
   unassign: Schema.Boolean.annotate({
-    description: 'Take the task off this checklist and clear its assignee. Never deletes the task.',
+    description: 'Take the task off this checklist and stop working it. Never deletes the task.',
   }).pipe(Schema.optional),
   title: Schema.String.annotate({ description: 'The new task title, or a rename of an existing task.' }).pipe(
     Schema.optional,
   ),
   status: Schema.Literals(['todo', 'started', 'done'])
-    .annotate({ description: '`started` also assigns the task to you.' })
+    .annotate({ description: '`started` also makes you the agent working it.' })
     .pipe(Schema.optional),
 });
 
@@ -56,7 +58,7 @@ export const UpdateTasks = Operation.make({
     changes: Schema.Array(TaskChange),
   }),
   output: Schema.Any,
-  services: [Harness.HarnessService, Database.Service, Trace.TraceService],
+  services: [Agent.Service, Process.ManagerService, Database.Service, Trace.TraceService],
 });
 
 export const AskQuestion = Operation.make({
@@ -96,7 +98,7 @@ export const AskQuestion = Operation.make({
     ),
   }),
   output: Schema.Any,
-  services: [Harness.HarnessService, Database.Service, Trace.TraceService],
+  services: [Agent.Service, Process.ManagerService, Database.Service, Trace.TraceService],
 });
 
 export const PlanReminder = Operation.make({
@@ -106,6 +108,6 @@ export const PlanReminder = Operation.make({
     description: 'Reminds the agent to continue when its plan still has incomplete tasks.',
   },
   input: Schema.Struct({}),
-  output: Schema.Void,
-  services: [Harness.HarnessService, Database.Service, AiService.AiService],
+  output: Hook.Output,
+  services: [Agent.Service, Process.ManagerService, Database.Service, AiService.AiService],
 });

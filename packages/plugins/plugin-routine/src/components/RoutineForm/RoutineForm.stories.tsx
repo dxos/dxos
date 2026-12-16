@@ -141,10 +141,20 @@ export const OperationRoundTrip: Story = {
   ],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByText('Instructions', {}, { timeout: 10_000 }));
+    const instructionsToggle = await canvas.findByText('Instructions', {}, { timeout: 10_000 });
+    await userEvent.click(instructionsToggle);
     await waitFor(() => expect(isRunInstructions(primaryTrigger()?.runnable)).toBe(true));
-    await userEvent.click(await canvas.findByText('Operation'));
-    await waitFor(() => expect(primaryTrigger()?.runnable?.uri).toBe(syncOperation.uri));
+    // The kind switch remounts the form after the data changes; a click on the outgoing tree's toggle is lost.
+    await waitFor(() => expect(instructionsToggle.isConnected).toBe(false));
+    // A second remount can still replace the tree the click landed on, so click until the switch is saved; a
+    // click on the already selected kind is ignored.
+    await waitFor(
+      async () => {
+        await userEvent.click(canvas.getByText('Operation'));
+        await expect(primaryTrigger()?.runnable?.uri).toBe(syncOperation.uri);
+      },
+      { timeout: 10_000, interval: 250 },
+    );
     await expect(liveAutomation && Routine.runnableRef(liveAutomation)?.uri).toBe(syncOperation.uri);
     await expect(canvas.queryByTestId('routine-form.action-unset')).toBeNull();
   },

@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Scope from 'effect/Scope';
@@ -9,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { AiService } from '@dxos/ai';
+import { AiService, type AiUsage } from '@dxos/ai';
 import { AiServiceTestingPreset } from '@dxos/ai/testing';
 import * as ActivationEvents from '@dxos/app-framework/ActivationEvents';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
@@ -21,7 +22,8 @@ import { type Space } from '@dxos/client/echo';
 import { createEdgeIdentity } from '@dxos/client/edge';
 import { FeedTraceSink } from '@dxos/compute-runtime';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as Process from '@dxos/compute/Process';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import type * as Skill from '@dxos/compute/Skill';
 import { createDidFromIdentityKey } from '@dxos/credentials';
 import { Database, Tag, type Type } from '@dxos/echo';
@@ -350,8 +352,11 @@ const bindTestAccount = async (edgeUrl: string, identity: Identity): Promise<voi
   }
 };
 
-/** Puts the harness's space on EDGE, where the deployed worker reads it. */
-const replicateToEdge = async (
+/**
+ * Puts the harness's space on EDGE, where the deployed worker reads it. Exported because every test that
+ * drives a deployed EDGE needs the same four steps, and EDGE refuses a space that skipped any of them.
+ */
+export const replicateToEdge = async (
   client: Client,
   edgeUrl: string,
   identity: Identity,
@@ -386,9 +391,9 @@ const count = (value: unknown): number => (typeof value === 'number' ? value : 0
  * The turn's model calls: one per `assistant` event, each fed the transcript before it. The CLI
  * reports no per-message timing, so every call spans the turn.
  */
-const turnCalls = (prompt: string, turn: Turn): Usage.Call[] => {
+export const turnCalls = (prompt: string, turn: Turn): AiUsage.Call[] => {
   const transcript: unknown[] = [{ role: 'user', content: prompt }];
-  const calls: Usage.Call[] = [];
+  const calls: AiUsage.Call[] = [];
   for (const event of turn.events) {
     if (event.type === 'assistant') {
       const { message } = event;
@@ -514,7 +519,7 @@ export const runClaudeEval = async <T>(
       if (edgeSpace != null) {
         await waitForEdge(edgeSpace);
       }
-      return app.runPromise(effect.pipe(Effect.provide(ServiceResolver.provide({ space: spaceId }, Database.Service))));
+      return app.runPromise(effect.pipe(Effect.provide(ServiceBroker.provide({ space: spaceId }, Database.Service))));
     };
 
     // The turns only, summed: the scaffold before them, the queries between them and the scoring
@@ -523,7 +528,7 @@ export const runClaudeEval = async <T>(
     const score = (scorers: readonly Scorer.Any[]): Promise<Scorer.Scores> =>
       app.runPromise(
         Scorer.sessionServices({ durationMillis })(Scorer.runAll(scorers)).pipe(
-          Effect.provide(ServiceResolver.provide({ space: spaceId }, Database.Service, FeedTraceSink.FeedTraceSink)),
+          Effect.provide(ServiceBroker.provide({ space: spaceId }, Database.Service, FeedTraceSink.FeedTraceSink)),
         ),
       );
 
@@ -534,9 +539,15 @@ export const runClaudeEval = async <T>(
     // `Ref` decoded with no database in context carries no resolver, and the handler then dies on
     // its first `Ref` load.
     const context = await app.runPromise(
-      Effect.context<Capabilities.ProcessManagerRuntimeServices>().pipe(
-        Effect.provide(ServiceResolver.provide({ space: spaceId }, Database.Service)),
-      ),
+      Effect.gen(function* () {
+        // `runScript` spawns its script through the app's process manager, under the tag a script process reads.
+        const processes = yield* Capability.get(Capabilities.ProcessManager);
+        return Context.add(
+          yield* Effect.context<Capabilities.ProcessManagerRuntimeServices | Database.Service>(),
+          Process.ManagerService,
+          processes,
+        );
+      }).pipe(Effect.provide(ServiceBroker.provide({ space: spaceId }, Database.Service))),
     );
 
     // Scoped to this function rather than to a fiber: the listener has to outlive every turn and go

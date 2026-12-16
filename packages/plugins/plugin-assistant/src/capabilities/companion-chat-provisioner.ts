@@ -13,7 +13,8 @@ import * as AppGraph from '@dxos/app-graph/AppGraph';
 import * as AppGraphNode from '@dxos/app-graph/AppGraphNode';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppNode from '@dxos/app-toolkit/AppNode';
-import * as Chat from '@dxos/assistant/Chat';
+import * as ReadOnly from '@dxos/app-toolkit/ReadOnly';
+import * as Agent from '@dxos/compute/Agent';
 import { Obj } from '@dxos/echo';
 import { log } from '@dxos/log';
 import * as AttentionCapabilities from '@dxos/plugin-attention/AttentionCapabilities';
@@ -23,8 +24,9 @@ import * as DeckSchema from '@dxos/plugin-deck/DeckSchema';
 import { Attention } from '@dxos/react-ui-attention/types';
 import * as Position from '@dxos/util/Position';
 
-import { ASSISTANT_COMPANION_VARIANT } from '#meta';
 import { AssistantCapabilities, AssistantOperation } from '#types';
+
+import { ASSISTANT_COMPANION_VARIANT } from '../constants.ts';
 
 /**
  * Non-React capability that watches deck companion state and provisions transient chats
@@ -32,6 +34,7 @@ import { AssistantCapabilities, AssistantOperation } from '#types';
  */
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
+    const manager = yield* Capability.Service;
     const operationInvoker = yield* Capabilities.OperationInvoker;
     const { graph } = yield* AppCapabilities.AppGraph;
     const registry: Registry.AtomRegistry = yield* Capabilities.AtomRegistry;
@@ -92,8 +95,12 @@ export default Capability.makeModule(
      * so the caller can tear down the connection subscription.
      */
     const provisionForPlank = (plankId: string, companionVariant: string | undefined): boolean => {
+      if (ReadOnly.isActive(manager)) {
+        return false;
+      }
+
       const node: AppGraphNode.Node | null = AppGraph.getNode(graph, plankId).pipe(Option.getOrNull);
-      if (!node || !Obj.isObject(node.data) || Obj.instanceOf(Chat.Chat, node.data)) {
+      if (!node || !Obj.isObject(node.data) || Obj.instanceOf(Agent.Session, node.data)) {
         return false;
       }
 

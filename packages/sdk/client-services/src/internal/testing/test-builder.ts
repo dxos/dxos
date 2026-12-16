@@ -15,7 +15,7 @@ import type * as SqlClient from 'effect/sql/SqlClient';
 import { type Trigger } from '@dxos/async';
 import { type ClientServicesRpc, makeClientServicesRpcFromRouter } from '@dxos/client-protocol';
 import { LayerStack } from '@dxos/compute-runtime';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Config, ConfigService } from '@dxos/config';
 import { Context } from '@dxos/context';
 import { CredentialGenerator, createCredentialSignerWithChain } from '@dxos/credentials';
@@ -254,7 +254,7 @@ export class ServiceContext {
       );
       this.#stack = EffectContext.get(stackContext, LayerStack.Service);
       this.#services = await EffectEx.runPromise(
-        ServiceResolver.resolveAll(EXPOSED_TAGS, {}).pipe(
+        ServiceBroker.resolveAll(EXPOSED_TAGS, {}).pipe(
           Effect.provide(stackContext),
           Effect.orDie,
           Scope.provide(scope),

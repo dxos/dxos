@@ -1,5 +1,51 @@
 # @dxos/halo
 
+## 0.17.0
+
+### Minor Changes
+
+- 22f759a: A successful invitation now reports the space or identity it joined. Breaking: `Invitation.Type` no longer includes `'multiuse'` (keep an invitation open with the `multiUse` option instead), `Identity.personalSpaceId` is removed, `CreateIdentity` no longer returns `spaceId`, and `Grid.Content` no longer accepts `mode` and `gridId`.
+
+### Patch Changes
+
+- Updated dependencies [a458aef]
+- Updated dependencies [66304b6]
+- Updated dependencies [500360c]
+- Updated dependencies [908c301]
+- Updated dependencies [d95ffc3]
+- Updated dependencies [78e96da]
+- Updated dependencies [5b4830e]
+- Updated dependencies [3aef671]
+- Updated dependencies [ece15ab]
+- Updated dependencies [2f4eb26]
+- Updated dependencies [768db81]
+  - @dxos/protocols@0.17.0
+  - @dxos/keys@0.17.0
+  - @dxos/link@0.17.0
+  - @dxos/errors@0.17.0
+
+## 0.16.0
+
+### Patch Changes
+
+- @dxos/link@0.16.0
+  - @dxos/errors@0.16.0
+  - @dxos/keys@0.16.0
+  - @dxos/protocols@0.16.0
+
+## 0.15.0
+
+### Patch Changes
+
+- Updated dependencies [0420f87]
+- Updated dependencies [45ab961]
+- Updated dependencies [ef9aea9]
+- Updated dependencies [37edd53]
+  - @dxos/protocols@0.15.0
+  - @dxos/link@0.15.0
+  - @dxos/errors@0.15.0
+  - @dxos/keys@0.15.0
+
 ## 0.14.0
 
 ### Patch Changes

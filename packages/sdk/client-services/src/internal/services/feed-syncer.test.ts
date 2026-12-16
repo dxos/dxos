@@ -5,12 +5,15 @@
 import { create } from '@bufbuild/protobuf';
 import { Encoder, decode as cborDecode } from 'cbor-x';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
+import * as Scope from 'effect/Scope';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 
 import { Event } from '@dxos/async';
 import { Context } from '@dxos/context';
+import * as FactFeed from '@dxos/echo-memory/FactFeed';
 import { type EdgeConnection, MessageSchema, type ReconnectListener } from '@dxos/edge-client';
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
 import { FeedStore, SyncServer } from '@dxos/feed';
@@ -21,9 +24,11 @@ import { createBuf } from '@dxos/protocols/buf';
 import { EdgeStatus_ConnectionState } from '@dxos/protocols/buf/dxos/client/services_pb';
 import { EdgeStatusSchema } from '@dxos/protocols/buf/dxos/client/services_pb';
 import { type Message as RouterMessage } from '@dxos/protocols/buf/dxos/edge/messenger_pb';
+import { QuadStore } from '@dxos/sparql-sqlite/async';
 import { layerMemory } from '@dxos/sql-sqlite/Platform';
 import { bufferToArray } from '@dxos/util';
 
+import { factFeedLog } from '../rdf/index.ts';
 import { FeedSyncer } from './feed-syncer.ts';
 
 type ProtocolMessage = FeedProtocol.ProtocolMessage;
@@ -43,12 +48,20 @@ const createRuntime = () => {
 const createFeedStore = (localActorId: string, assignPositions: boolean) =>
   new FeedStore({ localActorId, assignPositions });
 
+type SubscribeRequest = Extract<ProtocolMessage, { _tag: 'SubscribeRequest' }>;
+
+/** Time to live in milliseconds the server grants a subscribe, or undefined to leave it unanswered. */
+type AnswerSubscribe = (message: SubscribeRequest) => number | undefined;
+
+const SUBSCRIPTION_TTL_MS = 60 * 60_000;
+
 const createEdgeConnection = ({
   syncServer,
   serverRuntime,
   messageListeners,
   sentMessages,
   interceptRequest,
+  answerSubscribe,
 }: {
   syncServer: SyncServer;
   serverRuntime: ReturnType<typeof createRuntime>;
@@ -56,8 +69,10 @@ const createEdgeConnection = ({
   sentMessages: ProtocolMessage[];
   /** Answers a request in place of the server when it returns a message. */
   interceptRequest?: (message: ProtocolMessage) => ProtocolMessage | undefined;
-}): EdgeConnection & { reconnect: () => void } => {
+  answerSubscribe?: AnswerSubscribe;
+}): EdgeConnection & { reconnect: () => void; disconnect: () => void } => {
   const reconnectListeners = new Set<ReconnectListener>();
+  let state = EdgeStatus_ConnectionState.CONNECTED;
   const deliver = (message: ProtocolMessage) => {
     const routerMessage = createBuf(MessageSchema, {
       source: { identityKey: 'server-identity', peerKey: 'server-peer' },
@@ -75,15 +90,17 @@ const createEdgeConnection = ({
     identityDid: 'did:halo:client-identity',
     peerKey: 'client-peer',
     isOpen: true,
-    status: create(EdgeStatusSchema, {
-      state: EdgeStatus_ConnectionState.CONNECTED,
-      rtt: 0,
-      uptime: 0,
-      rateBytesUp: 0,
-      rateBytesDown: 0,
-      messagesSent: 0,
-      messagesReceived: 0,
-    }),
+    get status() {
+      return create(EdgeStatusSchema, {
+        state,
+        rtt: 0,
+        uptime: 0,
+        rateBytesUp: 0,
+        rateBytesDown: 0,
+        messagesSent: 0,
+        messagesReceived: 0,
+      });
+    },
     setIdentity: () => {},
     // Reports CONNECTED above, so the syncer's initial round runs without waiting for a dial.
     startNetworking: () => {},
@@ -94,6 +111,17 @@ const createEdgeConnection = ({
       sentMessages.push(decoded);
       // `SyncServer` knows only the request/response RPCs; a subscribe would fall through it.
       if (decoded._tag === 'SubscribeRequest') {
+        const ttl = answerSubscribe?.(decoded);
+        if (ttl !== undefined) {
+          deliver({
+            _tag: 'SubscribeResponse',
+            requestId: decoded.requestId,
+            subscriptionId: 'client-peer',
+            expiresAt: Date.now() + ttl,
+            senderPeerId: `space:${decoded.spaceId}:namespace:${decoded.feedNamespace}`,
+            recipientPeerId: decoded.senderPeerId,
+          });
+        }
         return;
       }
       const intercepted = interceptRequest?.(decoded);
@@ -107,15 +135,22 @@ const createEdgeConnection = ({
       messageListeners.add(listener);
       return () => messageListeners.delete(listener);
     },
-    onReconnected: (listener: ReconnectListener) => {
+    onReconnected: (listener: ReconnectListener, opts?: { emitCurrentState?: boolean }) => {
       reconnectListeners.add(listener);
+      if (opts?.emitCurrentState ?? true) {
+        queueMicrotask(() => listener());
+      }
       return () => reconnectListeners.delete(listener);
     },
     /** Fires the reconnect listeners as a new socket would. */
     reconnect: () => {
+      state = EdgeStatus_ConnectionState.CONNECTED;
       for (const listener of reconnectListeners) {
         void listener();
       }
+    },
+    disconnect: () => {
+      state = EdgeStatus_ConnectionState.NOT_CONNECTED;
     },
   };
 };
@@ -127,6 +162,7 @@ const createFeedSyncHarness = async ({
   syncNamespaces: namespaces = [syncNamespace],
   reconcilePollingInterval,
   interceptRequest,
+  answerSubscribe,
 }: {
   spaceId: SpaceId;
   /** Every space the syncer tracks; defaults to `spaceId` alone. */
@@ -135,7 +171,10 @@ const createFeedSyncHarness = async ({
   syncNamespaces?: string[];
   reconcilePollingInterval?: number;
   interceptRequest?: (message: ProtocolMessage) => ProtocolMessage | undefined;
+  answerSubscribe?: AnswerSubscribe;
 }) => {
+  const trackedSpaceIds = new Set(spaceIds);
+  const spaceAdded = new Event<SpaceId>();
   const serverRuntime = createRuntime();
   const clientRuntime = createRuntime();
   const serverFeedStore = createFeedStore('server', true);
@@ -172,6 +211,7 @@ const createFeedSyncHarness = async ({
     messageListeners,
     sentMessages,
     interceptRequest,
+    answerSubscribe,
   });
 
   /** Deliver a server-initiated frame the client did not ask for. */
@@ -191,7 +231,8 @@ const createFeedSyncHarness = async ({
     feedStore: clientFeedStore,
     edgeClient: edgeClient as any,
     peerId: 'client',
-    getSpaceIds: () => spaceIds,
+    getSpaceIds: () => [...trackedSpaceIds],
+    spaceAdded,
     syncNamespaces: namespaces,
     pollingInterval,
     reconcilePollingInterval,
@@ -215,6 +256,20 @@ const createFeedSyncHarness = async ({
     sentMessages,
     pushToClient,
     reconnect: edgeClient.reconnect,
+    disconnect: edgeClient.disconnect,
+    addSpace: (added: SpaceId) => {
+      trackedSpaceIds.add(added);
+      spaceAdded.emit(added);
+    },
+    removeSpace: (removed: SpaceId) => {
+      trackedSpaceIds.delete(removed);
+    },
+    subscribesOf: (subscribed: SpaceId) =>
+      sentMessages.filter(
+        (message): message is SubscribeRequest => message._tag === 'SubscribeRequest' && message.spaceId === subscribed,
+      ),
+    pullsOf: (pulled: SpaceId) =>
+      sentMessages.filter((message) => message._tag === 'QueryRequest' && message.spaceId === pulled),
   };
 };
 
@@ -448,6 +503,59 @@ describe('FeedSyncer', () => {
     });
   });
 
+  test('replicates a fact feed, and a store over it applies what arrives', async () => {
+    const spaceId = SpaceId.random();
+    const feedId = EntityId.random();
+    const { serverRuntime, clientRuntime, serverFeedStore, clientFeedStore, syncer } = await createFeedSyncHarness({
+      spaceId,
+      syncNamespaces: [...syncNamespaces, FeedProtocol.WellKnownNamespaces.facts],
+    });
+
+    // A store on this device, over its own fact feed, before anything has replicated.
+    const scope = Scope.makeUnsafe();
+    onTestFinished(() => clientRuntime.runPromise(Scope.close(scope, Exit.void)));
+    const store = await clientRuntime.runPromise(
+      Effect.gen(function* () {
+        const log = yield* factFeedLog({ feeds: clientFeedStore, spaceId, feedId });
+        return yield* QuadStore.make({ prefix: 'rdf_test_', log });
+      }).pipe(Scope.provide(scope)),
+    );
+
+    // Another device's write, as it reaches the server.
+    const name = { termType: 'NamedNode', value: 'https://example.com/name' } as const;
+    await serverFeedStore
+      .appendLocal([
+        {
+          spaceId,
+          feedId,
+          feedNamespace: FactFeed.NAMESPACE,
+          data: FactFeed.encodeBlock({
+            id: 'b1',
+            writes: [
+              {
+                _tag: 'insert',
+                quads: [
+                  {
+                    s: { termType: 'NamedNode', value: 'https://example.com/dima' },
+                    p: name,
+                    o: { termType: 'Literal', value: 'Dima' },
+                  },
+                ],
+              },
+            ],
+          }),
+        },
+      ])
+      .pipe(RuntimeProvider.runPromise(serverRuntime.contextEffect));
+
+    await syncer.open(new Context());
+
+    await vi.waitFor(async () => {
+      const rows = await clientRuntime.runPromise(store.query('SELECT ?n WHERE { ?s <https://example.com/name> ?n }'));
+      expect(rows.map(({ n }) => n?.value)).toEqual(['Dima']);
+    });
+  });
+
   test('announces a namespace-wide subscription for every synced namespace on open', async () => {
     const spaceId = SpaceId.random();
     const { syncer, sentMessages } = await createFeedSyncHarness({
@@ -509,6 +617,71 @@ describe('FeedSyncer', () => {
       expect(blocks).toHaveLength(2);
       expect(blocks[1].data).toEqual(new Uint8Array([7, 8, 9]));
     });
+  });
+
+  test('a server hint pulls only the named space, not every space the client syncs', async () => {
+    const hintedSpaceId = SpaceId.random();
+    const quietSpaceId = SpaceId.random();
+    const { syncer, sentMessages, pushToClient } = await createFeedSyncHarness({
+      spaceId: hintedSpaceId,
+      spaceIds: [hintedSpaceId, quietSpaceId],
+      pollingInterval: 60_000,
+    });
+    const pullsOf = (spaceId: SpaceId, since = 0) =>
+      sentMessages.slice(since).filter((message) => message._tag === 'QueryRequest' && message.spaceId === spaceId);
+
+    await syncer.open(new Context());
+    await vi.waitFor(() => {
+      expect(pullsOf(hintedSpaceId)).toHaveLength(1);
+      expect(pullsOf(quietSpaceId)).toHaveLength(1);
+    });
+    // Lets the initial round finish deciding what to poll next.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    for (let hint = 0; hint < 3; hint++) {
+      const since = sentMessages.length;
+      pushToClient({
+        _tag: 'FeedAdvanced',
+        spaceId: hintedSpaceId,
+        feedNamespace: syncNamespace,
+        position: hint,
+        senderPeerId: 'server',
+        recipientPeerId: 'client',
+      });
+      await vi.waitFor(() => expect(pullsOf(hintedSpaceId, since)).toHaveLength(1));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+
+    expect(pullsOf(quietSpaceId)).toHaveLength(1);
+  });
+
+  test('every space is polled again once the interval elapses, without a hint', async () => {
+    const spaceId = SpaceId.random();
+    const otherSpaceId = SpaceId.random();
+    const feedId = EntityId.random();
+    const { serverRuntime, clientRuntime, serverFeedStore, clientFeedStore, syncer, sentMessages } =
+      await createFeedSyncHarness({ spaceId, spaceIds: [spaceId, otherSpaceId], pollingInterval: 200 });
+
+    await syncer.open(new Context());
+    await vi.waitFor(() =>
+      expect(sentMessages.some((message) => message._tag === 'QueryRequest' && message.spaceId === otherSpaceId)).toBe(
+        true,
+      ),
+    );
+
+    await serverFeedStore
+      .appendLocal([{ spaceId: otherSpaceId, feedId, feedNamespace: syncNamespace, data: new Uint8Array([1]) }])
+      .pipe(RuntimeProvider.runPromise(serverRuntime.contextEffect));
+
+    await vi.waitFor(
+      async () => {
+        const { blocks } = await clientFeedStore
+          .query({ spaceId: otherSpaceId, feedNamespace: syncNamespace, position: -1, query: { feedIds: [feedId] } })
+          .pipe(RuntimeProvider.runPromise(clientRuntime.contextEffect));
+        expect(blocks).toHaveLength(1);
+      },
+      { timeout: 5_000 },
+    );
   });
 
   test('a hint for a space this client does not sync is ignored', async () => {
@@ -733,7 +906,257 @@ describe('FeedSyncer', () => {
       }),
     ).not.toThrow();
   });
+
+  describe('subscriptions', () => {
+    test('a space added while connected is subscribed in every namespace and its hints are followed', async () => {
+      const lateSpaceId = SpaceId.random();
+      const { syncer, addSpace, subscribesOf, pullsOf, pushToClient } = await createFeedSyncHarness({
+        spaceId: SpaceId.random(),
+        pollingInterval: 60_000,
+        syncNamespaces,
+        answerSubscribe: () => SUBSCRIPTION_TTL_MS,
+      });
+      await syncer.open(new Context());
+
+      addSpace(lateSpaceId);
+      await vi.waitFor(() => {
+        expect(
+          subscribesOf(lateSpaceId)
+            .map((message) => message.feedNamespace)
+            .sort(),
+        ).toEqual([...syncNamespaces].sort());
+        // The initial pull, one request per namespace, long before the poll interval.
+        expect(pullsOf(lateSpaceId)).toHaveLength(syncNamespaces.length);
+      });
+
+      pushToClient({
+        _tag: 'FeedAdvanced',
+        spaceId: lateSpaceId,
+        feedNamespace: syncNamespace,
+        position: 1,
+        senderPeerId: 'server',
+        recipientPeerId: 'client',
+      });
+      await vi.waitFor(() => expect(pullsOf(lateSpaceId)).toHaveLength(2 * syncNamespaces.length));
+    });
+
+    test('the interval relaxes only while every space is confirmed', async () => {
+      const spaceId = SpaceId.random();
+      const lateSpaceId = SpaceId.random();
+      let answerLate = false;
+      const { syncer, addSpace, pullsOf } = await createFeedSyncHarness({
+        spaceId,
+        pollingInterval: 50,
+        reconcilePollingInterval: 60_000,
+        syncNamespaces,
+        answerSubscribe: (message) => {
+          // One namespace left unanswered is enough to leave the space unconfirmed.
+          const answered = answerLate || message.spaceId === spaceId || message.feedNamespace === syncNamespace;
+          return answered ? SUBSCRIPTION_TTL_MS : undefined;
+        },
+      });
+      await syncer.open(new Context());
+      await expectPollingRelaxed(() => pullsOf(spaceId).length);
+
+      addSpace(lateSpaceId);
+      await expectPollingTight(() => pullsOf(lateSpaceId).length);
+
+      answerLate = true;
+      await expectPollingRelaxed(() => pullsOf(lateSpaceId).length);
+    });
+
+    test('a lost subscribe is retried for the unconfirmed namespace only', async () => {
+      const spaceId = SpaceId.random();
+      const lateSpaceId = SpaceId.random();
+      let lost = 0;
+      const { syncer, addSpace, subscribesOf } = await createFeedSyncHarness({
+        spaceId,
+        pollingInterval: 50,
+        reconcilePollingInterval: 60_000,
+        syncNamespaces,
+        answerSubscribe: (message) => {
+          if (message.spaceId === lateSpaceId && message.feedNamespace !== syncNamespace && lost < 2) {
+            lost++;
+            return undefined;
+          }
+          return SUBSCRIPTION_TTL_MS;
+        },
+      });
+      await syncer.open(new Context());
+      await vi.waitFor(() => expect(subscribesOf(spaceId).length).toBeGreaterThanOrEqual(syncNamespaces.length));
+
+      addSpace(lateSpaceId);
+      await vi.waitFor(() => expect(subscribesOf(lateSpaceId)).toHaveLength(4));
+      await sleep(200);
+      expect(subscribesOf(lateSpaceId).filter((message) => message.feedNamespace === syncNamespace)).toHaveLength(1);
+      expect(subscribesOf(lateSpaceId)).toHaveLength(4);
+      expect(subscribesOf(spaceId)).toHaveLength(syncNamespaces.length);
+    });
+
+    test('a server that never answers is asked once per space and namespace', async () => {
+      const spaceId = SpaceId.random();
+      const lateSpaceId = SpaceId.random();
+      const { syncer, addSpace, subscribesOf, pullsOf } = await createFeedSyncHarness({
+        spaceId,
+        pollingInterval: 50,
+        reconcilePollingInterval: 60_000,
+        syncNamespaces,
+      });
+      await syncer.open(new Context());
+      addSpace(lateSpaceId);
+
+      await expectPollingTight(() => pullsOf(lateSpaceId).length);
+      expect(subscribesOf(spaceId)).toHaveLength(syncNamespaces.length);
+      expect(subscribesOf(lateSpaceId)).toHaveLength(syncNamespaces.length);
+    });
+
+    test('a reconnect subscribes every space again and drops earlier confirmations', async () => {
+      const spaceId = SpaceId.random();
+      const lateSpaceId = SpaceId.random();
+      let answering = true;
+      const { syncer, addSpace, subscribesOf, pullsOf, reconnect } = await createFeedSyncHarness({
+        spaceId,
+        pollingInterval: 50,
+        reconcilePollingInterval: 60_000,
+        syncNamespaces,
+        answerSubscribe: () => (answering ? SUBSCRIPTION_TTL_MS : undefined),
+      });
+      await syncer.open(new Context());
+      addSpace(lateSpaceId);
+      await expectPollingRelaxed(() => pullsOf(lateSpaceId).length);
+
+      answering = false;
+      reconnect();
+      await expectPollingTight(() => pullsOf(lateSpaceId).length);
+      expect(subscribesOf(spaceId)).toHaveLength(2 * syncNamespaces.length);
+      expect(subscribesOf(lateSpaceId)).toHaveLength(2 * syncNamespaces.length);
+    });
+
+    test('a space added while disconnected is subscribed by the reconnect', async () => {
+      const lateSpaceId = SpaceId.random();
+      const { syncer, addSpace, subscribesOf, pullsOf, disconnect, reconnect } = await createFeedSyncHarness({
+        spaceId: SpaceId.random(),
+        pollingInterval: 60_000,
+        syncNamespaces,
+        answerSubscribe: () => SUBSCRIPTION_TTL_MS,
+      });
+      // Added before open: the syncer is not listening yet, and open covers every known space.
+      const earlySpaceId = SpaceId.random();
+      addSpace(earlySpaceId);
+      await syncer.open(new Context());
+      await vi.waitFor(() => expect(subscribesOf(earlySpaceId)).toHaveLength(syncNamespaces.length));
+
+      disconnect();
+      addSpace(lateSpaceId);
+      await sleep(100);
+      expect(subscribesOf(lateSpaceId)).toHaveLength(0);
+
+      reconnect();
+      await vi.waitFor(() => expect(pullsOf(lateSpaceId)).toHaveLength(syncNamespaces.length));
+      expect(subscribesOf(lateSpaceId)).toHaveLength(syncNamespaces.length);
+    });
+
+    test('a removed space does not hold the interval tight, and subscribes again when re-added', async () => {
+      const spaceId = SpaceId.random();
+      const removedSpaceId = SpaceId.random();
+      let answering = false;
+      const { syncer, addSpace, removeSpace, subscribesOf, pullsOf } = await createFeedSyncHarness({
+        spaceId,
+        spaceIds: [spaceId, removedSpaceId],
+        pollingInterval: 50,
+        reconcilePollingInterval: 60_000,
+        answerSubscribe: (message) =>
+          answering || message.spaceId !== removedSpaceId ? SUBSCRIPTION_TTL_MS : undefined,
+      });
+      await syncer.open(new Context());
+      await expectPollingTight(() => pullsOf(spaceId).length);
+
+      removeSpace(removedSpaceId);
+      await expectPollingRelaxed(() => pullsOf(spaceId).length);
+
+      answering = true;
+      for (let round = 0; round < 2; round++) {
+        const before = subscribesOf(removedSpaceId).length;
+        removeSpace(removedSpaceId);
+        addSpace(removedSpaceId);
+        await vi.waitFor(() => expect(subscribesOf(removedSpaceId)).toHaveLength(before + 1));
+        await expectPollingRelaxed(() => pullsOf(removedSpaceId).length);
+      }
+    });
+
+    test('a space the server reports deleted is neither subscribed again nor counted', async () => {
+      const spaceId = SpaceId.random();
+      const deletedSpaceId = SpaceId.random();
+      const { syncer, subscribesOf, pullsOf } = await createFeedSyncHarness({
+        spaceId,
+        spaceIds: [spaceId, deletedSpaceId],
+        pollingInterval: 50,
+        reconcilePollingInterval: 60_000,
+        answerSubscribe: (message) => (message.spaceId === spaceId ? SUBSCRIPTION_TTL_MS : undefined),
+        interceptRequest: (message) =>
+          (message._tag === 'QueryRequest' || message._tag === 'AppendRequest') && message.spaceId === deletedSpaceId
+            ? {
+                _tag: 'Error',
+                requestId: message.requestId,
+                message: 'space deleted',
+                code: FeedProtocol.ErrorCode.SPACE_DELETED,
+                senderPeerId: 'server',
+                recipientPeerId: 'client',
+              }
+            : undefined,
+      });
+      await syncer.open(new Context());
+
+      await vi.waitFor(() => expect(pullsOf(spaceId).length).toBeGreaterThanOrEqual(1));
+      await expectPollingRelaxed(() => pullsOf(spaceId).length);
+      expect(subscribesOf(deletedSpaceId)).toHaveLength(1);
+    });
+
+    test('one refresh at a time renews every space, including one whose subscription expires sooner', async () => {
+      const spaceId = SpaceId.random();
+      const lateSpaceId = SpaceId.random();
+      const sentAt = new Map<string | undefined, number[]>();
+      const { syncer, addSpace, subscribesOf } = await createFeedSyncHarness({
+        spaceId,
+        pollingInterval: 60_000,
+        answerSubscribe: (message) => {
+          sentAt.set(message.spaceId, [...(sentAt.get(message.spaceId) ?? []), Date.now()]);
+          return message.spaceId === lateSpaceId ? 600 : 1_000;
+        },
+      });
+      await syncer.open(new Context());
+      await vi.waitFor(() => expect(subscribesOf(spaceId).length).toBeGreaterThanOrEqual(1));
+      addSpace(lateSpaceId);
+      await vi.waitFor(() => expect(subscribesOf(lateSpaceId).length).toBeGreaterThanOrEqual(5), { timeout: 5_000 });
+
+      // Half of the shortest lifetime; a second timer left running would subscribe in between.
+      for (const times of [sentAt.get(spaceId) ?? [], sentAt.get(lateSpaceId) ?? []]) {
+        expect(times.length).toBeGreaterThanOrEqual(5);
+        const gaps = times.slice(1).map((time, index) => time - times[index]);
+        expect(Math.min(...gaps)).toBeGreaterThanOrEqual(300 - TIMER_SLACK_MS);
+      }
+    });
+  });
 });
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Several more polls arrive: the 50ms interval is in force rather than the 60s one. */
+const expectPollingTight = async (pulls: () => number) => {
+  const before = pulls();
+  await vi.waitFor(() => expect(pulls()).toBeGreaterThanOrEqual(before + 8), { timeout: 5_000 });
+};
+
+/** Polling goes quiet for many times the 50ms interval. */
+const expectPollingRelaxed = (pulls: () => number) =>
+  vi.waitFor(
+    async () => {
+      const before = pulls();
+      await sleep(300);
+      expect(pulls()).toBe(before);
+    },
+    { timeout: 5_000 },
+  );
 
 /** Appends `count` local blocks to one feed of a space. */
 const seedBlocks = (

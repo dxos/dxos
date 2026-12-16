@@ -1,5 +1,193 @@
 # @dxos/assistant
 
+## 0.17.0
+
+### Minor Changes
+
+- 2ffc301: Leaner agent turn prompts. A turn keeps the system prompt it started with: a skill, operation or object bound or unbound mid-turn is announced in a notice instead, in `AiSession` and in code mode, so the prompt cache holds across the turn. Skill definitions are named (`<skill name="…">`). Turns before the last five are compacted: their tool results, reasoning and stats are dropped, and each tool call is kept as a note of its input. The stats block records prompt-cache reads and writes (`cacheReadTokens`, `cacheWriteTokens`). `Dialect` gains `operations`. `queryObjects` names every result by `dxn`, `typename` and `label`, and `includeContent` adds the object's fields beside them.
+- cb058b9: `AttentionGlyph` draws activity in four slots (fill, mark, edge, corner) from a `treatments` prop; each treatment names its slot, hue, mark, priority and whether it animates, and at most one slot animates. The navtree glyph shows the progress monitors keyed `<uri>#<suffix>` to an object (new `useObjectProgressMonitors` hook): a pulsing star while one runs, a red edge when one fails. Agent turns report themselves as trace status updates (`withTurnStatus` in `@dxos/agent-runtime`), on the chat and on a companion chat's subject (`Chat.getCompanionSubject`), so a turn shows wherever it runs; `@dxos/compute` exports the terminal status messages (`Trace.StatusComplete`, `StatusFailed`, `StatusError`, `StatusCancelled`), and `StatusError` (`Failed`) ends a run that is not a sync without calling it one. Breaking: the glyph's `presence` and `syncing` props are removed; pass `treatments`. `@dxos/ui-types` exports `Hue`, which `IconHue` aliases; `Icon` accepts the `primary` hue.
+- d105c19: Code-mode `print` renders an ECHO object as a compact card — schema fields, refs as `→ type id "label"`, long values cut with a marker — followed by counts of its relations, children and referrers with the exact query that fetches each, and the skills its type declares that the chat has not enabled; Effect `Result`/`Exit`/`Option` values and errors print by their real fields. A request now shows history calls to tools it no longer offers as text rather than as callable tool calls, `query-skills` takes a `query` that finds the skill providing a tool by name or description, and a chat attached to a feature binds the project skill.
+
+### Patch Changes
+
+- 5d280a1: `AiContext.noteExternalBindingWrite()` tells a realm's binders that a conversation's bindings may have been written in another process, so the next `Binder.sync()` re-reads them. An EDGE-hosted agent calls it after a tool that binds (e.g. `enable-skills`) runs in operation-service, so the skill's tools appear on the agent's next model call instead of never.
+- 3f250b7: `Binder.sync()` after `AiContext.noteExternalBindingWrite()` now waits (up to 5s) for the bindings query to return the new binding, so on EDGE, where a feed append is indexed asynchronously, a skill the agent enables shows its tools on the agent's next model call.
+- fc5e071: `Binder.sync()` after an external binding write no longer stops waiting when a local binding is read first, and a failed re-read leaves the write for the next sync. `illustrator.draw` no longer fails on a host with no views (EDGE), where it skipped nothing but threw on the missing atom registry.
+- f10c1dc: **Features belong to projects.** `Feature` gains `project` and `position`, and the `FeatureMap` type and its map operations are removed: `FeatureOperation.GetFeatures { project }` replaces `GetMap`, and `Update { project }` moves a feature (`null` takes it off). Existing feature maps are not migrated; move their features onto a project. A project's Features tab shows its features as cards, on a canvas, or on a Kanban board, where dragging a card to another column sets its status. A feature's article files a task into its project's task set. A spec path naming a plugin's bundled `PLUGIN.mdl` opens that spec rendered in Composer rather than on GitHub, and plugin-projects bundles its own; plugin-registry exports its graph paths as `@dxos/plugin-registry/RegistryPaths`.
+
+  **Claude Code under `vite dev`.** The local coding-agent runtime (the agent entry, the `AgentHelper` host interface, the agent server, worktrees and the project's code folder) moves from plugin-code to plugin-claude, whose Tauri-only module runs it as the `dx-agent` sidecar. `@dxos/plugin-computer` is renamed `@dxos/plugin-dev-shell` and is a core plugin under `vite dev`: it hosts the same agent server in its own process, started before the dev server holds too many files to spawn, and contributes an `AgentHelper` over it. Its exec route likewise runs scripts in a runner process. The agent host takes a `runtime` option for the command that runs agent entries (default `bun`), and the page's `HelperClient` forgets an agent server that no longer answers, so the next request starts a new one. plugin-code is the plugin-authoring workbench only; its coding-agent permission setting is now plugin-claude's.
+
+  **Assistant.** A turn no longer ends silently when the model calls a tool the toolkit lacks or with parameters it rejects: tool calls are decoded with deferred validation, so the model gets a tool error to recover from. A code-mode turn is no longer capped at 16 model/tool turns unless the host passes `maxTurns`. A form list field keeps every item it adds; before, adding a second item brought back the first one blank. `Board.Column.Body` in react-ui-mosaic is generic over its item.
+
+- Updated dependencies [c9a38c1]
+- Updated dependencies [9314c91]
+- Updated dependencies [90a7f6e]
+- Updated dependencies [2ffc301]
+- Updated dependencies [c1f845f]
+- Updated dependencies [cb058b9]
+- Updated dependencies [2fb32b9]
+- Updated dependencies [d8b13ad]
+- Updated dependencies [1924a44]
+- Updated dependencies [7a8b279]
+- Updated dependencies [034e231]
+- Updated dependencies [498840b]
+- Updated dependencies [0590c11]
+- Updated dependencies [9fe0e5c]
+- Updated dependencies [b2d8572]
+- Updated dependencies [c80b89d]
+- Updated dependencies [6a41aa7]
+- Updated dependencies [f3dde57]
+- Updated dependencies [68d1c38]
+- Updated dependencies [aec19dd]
+- Updated dependencies [a70fb5a]
+- Updated dependencies [f7e965a]
+- Updated dependencies [2f78880]
+- Updated dependencies [9bcc167]
+- Updated dependencies [b3a41d3]
+- Updated dependencies [66304b6]
+- Updated dependencies [908c301]
+- Updated dependencies [d95ffc3]
+- Updated dependencies [1054c31]
+- Updated dependencies [3aef671]
+- Updated dependencies [59b9d5a]
+- Updated dependencies [7751052]
+- Updated dependencies [545ee73]
+- Updated dependencies [853af68]
+- Updated dependencies [2bba392]
+- Updated dependencies [592fdad]
+- Updated dependencies [a18cb35]
+- Updated dependencies [6ba7a88]
+- Updated dependencies [074e3e6]
+- Updated dependencies [3eefd80]
+- Updated dependencies [b46d89b]
+- Updated dependencies [853663c]
+- Updated dependencies [1f73ed2]
+- Updated dependencies [691fe84]
+- Updated dependencies [a843e27]
+- Updated dependencies [392bed0]
+- Updated dependencies [c9c3867]
+- Updated dependencies [80818bc]
+- Updated dependencies [aedf119]
+- Updated dependencies [b8cc7e7]
+- Updated dependencies [e99e717]
+- Updated dependencies [bc5cea7]
+- Updated dependencies [aa1cde1]
+- Updated dependencies [f175a2d]
+- Updated dependencies [de25be8]
+- Updated dependencies [ed0d367]
+- Updated dependencies [2cebedc]
+- Updated dependencies [8d7d5e1]
+- Updated dependencies [d159a7d]
+- Updated dependencies [f299590]
+- Updated dependencies [bf1dc0c]
+- Updated dependencies [b159f41]
+- Updated dependencies [101f620]
+- Updated dependencies [8a66e4e]
+- Updated dependencies [8e2f718]
+- Updated dependencies [ad3d5e0]
+- Updated dependencies [768db81]
+- Updated dependencies [841c4f7]
+- Updated dependencies [901c1e4]
+- Updated dependencies [df65316]
+  - @dxos/types@0.17.0
+  - @dxos/echo@0.17.0
+  - @dxos/ai@0.17.0
+  - @dxos/compute@0.17.0
+  - @dxos/context@0.17.0
+  - @dxos/echo-client@0.17.0
+  - @dxos/compute-runtime@0.17.0
+  - @dxos/keys@0.17.0
+  - @dxos/util@0.17.0
+  - @dxos/sql-sqlite@0.17.0
+  - @dxos/echo-doc@0.17.0
+  - @dxos/schema@0.17.0
+  - @dxos/mcp-client@0.17.0
+  - @dxos/echo-protocol@0.17.0
+  - @dxos/effect@0.17.0
+  - @dxos/log@0.17.0
+  - @dxos/debug@0.17.0
+  - @dxos/errors@0.17.0
+  - @dxos/invariant@0.17.0
+  - @dxos/node-std@0.17.0
+
+## 0.16.0
+
+### Patch Changes
+
+- Updated dependencies [4007fa2]
+  - @dxos/echo-protocol@0.16.0
+  - @dxos/echo-client@0.16.0
+  - @dxos/echo@0.16.0
+  - @dxos/compute@0.16.0
+  - @dxos/compute-runtime@0.16.0
+  - @dxos/echo-doc@0.16.0
+  - @dxos/schema@0.16.0
+  - @dxos/types@0.16.0
+  - @dxos/ai@0.16.0
+  - @dxos/mcp-client@0.16.0
+  - @dxos/context@0.16.0
+  - @dxos/debug@0.16.0
+  - @dxos/effect@0.16.0
+  - @dxos/errors@0.16.0
+  - @dxos/invariant@0.16.0
+  - @dxos/keys@0.16.0
+  - @dxos/log@0.16.0
+  - @dxos/node-std@0.16.0
+  - @dxos/util@0.16.0
+  - @dxos/protocols@0.16.0
+
+## 0.15.0
+
+### Minor Changes
+
+- 6488905: Agents are managed under space settings (Settings → Agents), where they are added and deleted, and each agent has Discord and Email companions for connecting it to a Discord server or giving it an email address. Discord uses DXOS's Kai app of the EDGE Composer talks to, whose token EDGE holds, so a space no longer records a bot or its token. Breaking: `Agent` is no longer a user type, so agents no longer appear in the content tree, the create dialog or search, and an agent's channels belong to it and are deleted with it.
+
+### Patch Changes
+
+- Updated dependencies [5490cbc]
+- Updated dependencies [9b2a2c0]
+- Updated dependencies [94ec06d]
+- Updated dependencies [419bf9a]
+- Updated dependencies [3aed53a]
+- Updated dependencies [b7d83c9]
+- Updated dependencies [ed8df23]
+- Updated dependencies [0f6457d]
+- Updated dependencies [94d4f85]
+- Updated dependencies [b6ae19d]
+- Updated dependencies [d0728d8]
+- Updated dependencies [460bbc3]
+- Updated dependencies [b82150a]
+- Updated dependencies [0420f87]
+- Updated dependencies [cd70a43]
+- Updated dependencies [16bde33]
+- Updated dependencies [5e3e00c]
+- Updated dependencies [ef9aea9]
+- Updated dependencies [ce8f092]
+- Updated dependencies [37edd53]
+- Updated dependencies [7b47951]
+- Updated dependencies [e398906]
+- Updated dependencies [2b6a93a]
+  - @dxos/compute-runtime@0.15.0
+  - @dxos/echo@0.15.0
+  - @dxos/compute@0.15.0
+  - @dxos/echo-client@0.15.0
+  - @dxos/echo-protocol@0.15.0
+  - @dxos/protocols@0.15.0
+  - @dxos/ai@0.15.0
+  - @dxos/echo-doc@0.15.0
+  - @dxos/schema@0.15.0
+  - @dxos/types@0.15.0
+  - @dxos/mcp-client@0.15.0
+  - @dxos/effect@0.15.0
+  - @dxos/util@0.15.0
+  - @dxos/context@0.15.0
+  - @dxos/debug@0.15.0
+  - @dxos/errors@0.15.0
+  - @dxos/invariant@0.15.0
+  - @dxos/keys@0.15.0
+  - @dxos/log@0.15.0
+  - @dxos/node-std@0.15.0
+
 ## 0.14.0
 
 ### Minor Changes

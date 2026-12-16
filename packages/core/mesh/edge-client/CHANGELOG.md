@@ -1,5 +1,114 @@
 # @dxos/edge-client
 
+## 0.17.0
+
+### Minor Changes
+
+- d65fd2a: An agent's admins keep their rights once EDGE checks them against the `IdentityAdmin` credentials the agent issues: an admin's Composer asks EDGE to make each member who can edit the agent's space one of its admins. Admins are only added; a member made a reader or removed stays an admin. `EdgeHttpClient` gains `getBrain` and `addBrainAdmin` for these calls.
+- 6f6547f: DevTools has an Agent › HALO page: pick one of the agents you administer to see its identity, its admins, the spaces it is in and every credential in its HALO, read from EDGE with the new `EdgeHttpClient.getAgentHalo`. EDGE answers the agent's admins only. `@dxos/devtools` exports the page as `AgentHaloArticle` and the credentials table it shares with HALO › Credentials as `CredentialsTable`, which now leads with the credential's type and shows its id and issuer as hex rather than `[object Object]`. `JsonView` renders buf public keys and bigint timestamps, so a selected credential's details no longer fail with "Do not know how to serialize a BigInt".
+- a245692: `EdgeHttpClient` gains named methods for the agent routes plugin-agent called by path: `provisionBrain`, `addBrainSpace`, `claimMailbox`, `releaseMailbox`, `getMailbox` and `sendMailboxEmail`. plugin-agent now calls those methods instead of building the paths and response schemas itself.
+
+### Patch Changes
+
+- 768db81: A connection sync that starts on EDGE before the client's new connection or binding has replicated there now waits for it, instead of finishing with nothing synced until the next scheduled run. `Binding.loadReplicated` loads such an object with a short retry in the run, then runs the operation again; it gives up once the object is several minutes old. A force-run of a remote trigger now carries the fire event's `data` to EDGE, so the pressed binding is synced first there too.
+- Updated dependencies [a458aef]
+- Updated dependencies [034e231]
+- Updated dependencies [66304b6]
+- Updated dependencies [500360c]
+- Updated dependencies [908c301]
+- Updated dependencies [d95ffc3]
+- Updated dependencies [78e96da]
+- Updated dependencies [5b4830e]
+- Updated dependencies [3aef671]
+- Updated dependencies [ece15ab]
+- Updated dependencies [c9c3867]
+- Updated dependencies [768db81]
+- Updated dependencies [e50d1e5]
+  - @dxos/protocols@0.17.0
+  - @dxos/context@0.17.0
+  - @dxos/keys@0.17.0
+  - @dxos/util@0.17.0
+  - @dxos/async@0.17.0
+  - @dxos/credentials@0.17.0
+  - @dxos/keyring@0.17.0
+  - @dxos/effect@0.17.0
+  - @dxos/tracing@0.17.0
+  - @dxos/crypto@0.17.0
+  - @dxos/log@0.17.0
+  - @dxos/errors@0.17.0
+  - @dxos/invariant@0.17.0
+  - @dxos/node-std@0.17.0
+
+## 0.16.0
+
+### Patch Changes
+
+- @dxos/async@0.16.0
+  - @dxos/context@0.16.0
+  - @dxos/crypto@0.16.0
+  - @dxos/effect@0.16.0
+  - @dxos/errors@0.16.0
+  - @dxos/invariant@0.16.0
+  - @dxos/keys@0.16.0
+  - @dxos/log@0.16.0
+  - @dxos/node-std@0.16.0
+  - @dxos/tracing@0.16.0
+  - @dxos/util@0.16.0
+  - @dxos/credentials@0.16.0
+  - @dxos/keyring@0.16.0
+  - @dxos/protocols@0.16.0
+
+## 0.15.0
+
+### Minor Changes
+
+- 0420f87: The EDGE websocket supports credit-based flow control, negotiated as the `edge-ws-v2` subprotocol.
+  A client no longer runs arbitrarily far ahead of a router that cannot keep up, which previously
+  drove the router into resets that silently dropped in-flight messages while the socket stayed open.
+  Credit is per service channel, so a stalled replication sync no longer blocks presence or
+  invitations on the same connection.
+
+  `EdgeClient.createStream({ serviceId })` returns a `WritableStream<Message>` whose writes resolve
+  only once their bytes reach the socket, so `writer.ready` reports whether EDGE is keeping up and
+  `pipeTo` slows its source instead of buffering without bound. `EdgeClient.send` is unchanged and
+  still returns without waiting.
+
+  Credit is counted in bytes and in messages. `EDGE_FLOW_CONTROL_MAX_MESSAGES` bounds the messages one
+  channel may have unacknowledged, since a byte window alone admits thousands of small replication
+  frames and each is its own request downstream. `EDGE_FLOW_CONTROL_MAX_CONNECTION_MESSAGES` bounds the
+  whole connection, since a channel is one space and a reconnect's feed burst across many spaces would
+  otherwise put thousands of messages in flight to one router. A receiver rebuilt mid-connection asks
+  for the sender's totals and rebases onto them, so a channel never stalls on grants counted from zero.
+
+  EDGE can pause one channel whose replicator is overloaded: the client starts no new message on it
+  until the pause ends, while its other channels keep flowing and the connection stays up.
+  `EdgeClient.pausedUntil(serviceId)` reports a pause in effect.
+
+  `WebSocketMuxer.receiveFrame` and `consumed` expose the credit loop to a muxer's owner, and `pause`
+  lets it pause a peer's channel; `receiveData` keeps its signature for callers without flow control.
+
+### Patch Changes
+
+- d84f9b8: EDGE HTTP calls read each response body once instead of through a clone. WebKit never frees a cloned response whose other branch goes unread, so in Safari and the desktop app every EDGE response stayed in memory for the life of the page.
+- Updated dependencies [0420f87]
+- Updated dependencies [1e9c017]
+- Updated dependencies [ef9aea9]
+- Updated dependencies [37edd53]
+  - @dxos/protocols@0.15.0
+  - @dxos/async@0.15.0
+  - @dxos/credentials@0.15.0
+  - @dxos/keyring@0.15.0
+  - @dxos/crypto@0.15.0
+  - @dxos/effect@0.15.0
+  - @dxos/tracing@0.15.0
+  - @dxos/util@0.15.0
+  - @dxos/context@0.15.0
+  - @dxos/errors@0.15.0
+  - @dxos/invariant@0.15.0
+  - @dxos/keys@0.15.0
+  - @dxos/log@0.15.0
+  - @dxos/node-std@0.15.0
+
 ## 0.14.0
 
 ### Patch Changes

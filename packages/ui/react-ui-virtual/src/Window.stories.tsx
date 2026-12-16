@@ -443,6 +443,33 @@ export const Grow: Story = {
   },
 };
 
+/**
+ * A row that resizes with no commit of the list's own — a surface or widget inside it filling in late —
+ * is measured before the next frame paints.
+ *
+ * `Grow` changes a row through the model, which commits; this one changes only the DOM, the way a
+ * nested surface does. A list that measures only after its own commits never sees it, so a list
+ * pinned to its end sits a row short until something unrelated re-renders it.
+ */
+export const Resize: Story = {
+  args: { count: 200, exact: false },
+  play: async ({ canvasElement }) => {
+    await settle();
+    const { sizer } = probe(canvasElement);
+    const before = sizer.offsetHeight;
+    const content = canvasElement.querySelector<HTMLElement>(`[data-index="${GROWN}"] > div`);
+    if (!content) {
+      throw new Error(`row ${GROWN} should be mounted at the top`);
+    }
+
+    content.style.height = `${content.offsetHeight + 100}px`;
+    // Two frames: the first lays out the resize, so the second reads what that frame painted.
+    await settle(2);
+
+    await expect(sizer.offsetHeight - before).toEqual(100);
+  },
+};
+
 /** A jump lands, and both edge invariants still hold once it has. */
 export const Jump: Story = {
   play: async ({ canvasElement }) => {
@@ -495,6 +522,35 @@ export const Drift: Story = {
 
     const report = canvasElement.querySelector('[data-testid="placement.report"]')!.textContent ?? '';
     await expect({ reported: /mismatch \d+:/.test(report) }).toEqual({ reported: true });
+  },
+};
+
+/** Rows that render much taller than estimated still leave the reader able to scroll from the end to row 0. */
+export const ShortEstimates: Story = {
+  args: { count: 100, exact: false, extent: () => 130, declared: () => 30 },
+  play: async ({ canvasElement }) => {
+    await settle();
+    const { scroller } = probe(canvasElement);
+    scroller.scrollTop = scroller.scrollHeight;
+    await settle();
+
+    let worst = 0;
+    for (let frame = 0; frame < 200 && scroller.scrollTop > 0; frame++) {
+      const before = probe(canvasElement);
+      const from = scroller.scrollTop;
+      scroller.scrollTop = from - 100;
+      const travelled = from - scroller.scrollTop;
+      await settle(2);
+      for (const [index, at] of probe(canvasElement).rows) {
+        const previous = before.rows.get(index);
+        if (previous !== undefined) {
+          worst = Math.max(worst, Math.abs(at - previous - travelled));
+        }
+      }
+    }
+
+    await expect(probe(canvasElement).rows.get(0)).toEqual(0);
+    await expect(worst).toBeLessThanOrEqual(1);
   },
 };
 

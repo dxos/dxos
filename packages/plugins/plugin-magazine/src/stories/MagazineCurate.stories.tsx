@@ -20,7 +20,7 @@ import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as AgentOperationHandlerSet from '@dxos/assistant-toolkit/AgentOperationHandlerSet';
 import { type Client } from '@dxos/client';
 import { type Space } from '@dxos/client/echo';
-import * as LayerSpec from '@dxos/compute/LayerSpec';
+import * as Service from '@dxos/compute/Service';
 import { DXN, Feed, Filter, Ref } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
@@ -33,7 +33,7 @@ import * as Panel from '@dxos/react-ui/Panel';
 import { Loading, withLayout } from '@dxos/react-ui/testing';
 import { Text } from '@dxos/schema';
 
-import { MagazinePlugin } from '#plugin';
+import * as MagazinePlugin from '#meta';
 import { MagazineSkill } from '#skills';
 import { translations } from '#translations';
 import { Magazine, Subscription } from '#types';
@@ -41,13 +41,14 @@ import { Magazine, Subscription } from '#types';
 import { MagazineArticle } from '../containers/MagazineArticle/MagazineArticle.tsx';
 
 // Curation runs the agent (CurateMagazine → RunInstructions). The process-manager runtime therefore needs
-// the full agent stack: RoutinePlugin supplies the OpaqueToolkit / Registry / Trace LayerSpecs and
+// the full agent stack: RoutinePlugin supplies the OpaqueToolkit / Registry / Trace providers and
 // MagazinePlugin the curation handlers; this story-local plugin adds the RunInstructions handler and a
 // live edge AiService (the 'edge-remote' testing preset — no client edge-config or credentials needed).
 // Excluded from CI (the `Test` story is `!test`); intended for manual, signed-in, online use.
-const aiServiceSpec = LayerSpec.make({ affinity: 'space', requires: [], provides: [AiService.AiService] }, () =>
-  AiServiceTestingPreset('edge-remote').pipe(Layer.orDie),
-);
+const aiServiceSpec = Service.provide(AiService.AiService, {
+  lifecycle: 'space',
+  make: () => AiServiceTestingPreset('edge-remote').pipe(Layer.orDie),
+});
 
 const AgentRuntimePlugin = Plugin.define(
   Plugin.makeMeta({ key: DXN.make('org.dxos.plugin.magazineStoryAgent'), name: 'Magazine Story Agent Runtime' }),
@@ -59,10 +60,10 @@ const AgentRuntimePlugin = Plugin.define(
   ),
   Plugin.addModule({
     id: 'ai-service',
-    // Restart-scoped: the process manager snapshots LayerSpecs once at boot (see AppCapability.layerSpec).
+    // Restart-scoped: the process manager snapshots providers once at boot (see AppCapability.serviceProvider).
     activatesOn: ActivationEvents.Startup,
-    provides: [Capabilities.LayerSpec],
-    activate: () => Effect.succeed([Capability.contribute(Capabilities.LayerSpec, aiServiceSpec)]),
+    provides: [Capabilities.ServiceProvider],
+    activate: () => Effect.succeed([Capability.contribute(Capabilities.ServiceProvider, aiServiceSpec)]),
   }),
   Plugin.make,
 );
@@ -160,10 +161,10 @@ const meta: Meta<typeof DefaultStory> = {
           types: [Feed.Feed, Subscription.Subscription, Subscription.Post, Magazine.Magazine, Text.Text],
           onClientInitialized: seedRegisterMagazine,
         }),
-        SpacePlugin({}),
+        SpacePlugin.make({}),
         StorybookPlugin.make({}),
         RoutinePlugin.make(),
-        MagazinePlugin(),
+        MagazinePlugin.make(),
         AgentRuntimePlugin(),
       ],
     }),

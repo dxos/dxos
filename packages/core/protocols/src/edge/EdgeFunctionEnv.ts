@@ -62,9 +62,9 @@ On Error returns `EdgeEnvelope` with error:
 export interface Env {
   QUEUE_SERVICE: QueueService;
   DATA_SERVICE: DataService;
-  FUNCTIONS_AI_SERVICE: FunctionsAiService;
+  AI_SERVICE: FunctionsAiService;
   /** Absent when the function is not invoked in the context of a space. */
-  ACCESS_TOKEN_SERVICE?: AccessTokenService;
+  CREDENTIALS_SERVICE?: AccessTokenService;
 }
 
 /**
@@ -105,10 +105,11 @@ export interface QueueService {
     ctx: TraceContext,
     request: FeedProtocol.QueryFeedRequest,
   ) => Promise<RpcResult<FeedProtocol.QueryResult>>;
+  /** Resolves to the written blocks and their predecessors, or to nothing from a service that reports neither. */
   insertIntoQueue: (
     ctx: TraceContext,
     request: FeedProtocol.InsertIntoFeedRequest,
-  ) => Promise<RpcResult<RpcDisposable>>;
+  ) => Promise<RpcResult<FeedProtocol.InsertIntoFeedResponse | RpcDisposable>>;
   deleteFromQueue: (
     ctx: TraceContext,
     request: FeedProtocol.DeleteFromFeedRequest,
@@ -128,6 +129,13 @@ export interface AccessTokenService {
 export type GetAccessTokenRequest = {
   /** Id of the `AccessToken` object the grant was registered against. */
   accessTokenId: string;
+  /**
+   * The space the grant is stored in. Required by a binding that serves every space (a plugin isolate's); a function's
+   * binding is bound to its space and ignores it.
+   */
+  spaceId?: string;
+  /** Exchange the grant now even if the stored token looks fresh, since the provider just refused it. */
+  refresh?: boolean;
 };
 
 export type GetAccessTokenResult =

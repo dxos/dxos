@@ -26,6 +26,7 @@
   "devDependencies": {
     "@dxos/agent-claude": "workspace:*",
     "@dxos/log": "workspace:*",
+    "@dxos/plugin-dev-shell": "workspace:*",
     "@dxos/react-ui": "workspace:*",
     "@dxos/storybook-addon-logger": "workspace:*",
     "@dxos/ui-theme": "workspace:*",
@@ -37,6 +38,7 @@
     "@storybook/addon-links": "catalog:",
     "@storybook/addon-themes": "catalog:",
     "@storybook/addon-vitest": "catalog:",
+    "@storybook/react-dom-shim": "catalog:",
     "@storybook/react-vite": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",

@@ -4,6 +4,7 @@
 
 import { describe, it } from '@effect/vitest';
 import * as Cause from 'effect/Cause';
+import * as Context from 'effect/Context';
 import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
@@ -27,7 +28,7 @@ import * as Cancellation from '@dxos/compute/Cancellation';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as StorageService from '@dxos/compute/StorageService';
 import * as Trace from '@dxos/compute/Trace';
 import { Annotation, Database, DXN, Key } from '@dxos/echo';
@@ -35,6 +36,7 @@ import * as SpanAttributes from '@dxos/effect/SpanAttributes';
 import { makeRecordingTracer } from '@dxos/effect/testing';
 import { invariant } from '@dxos/invariant';
 import { type LogEntry, LogLevel, type LogProcessor, log } from '@dxos/log';
+import { Grant, Permission, Principal, Requirement, Subject } from '@dxos/permission';
 import { Organization } from '@dxos/types';
 
 import * as OperationProcess from './OperationProcess.ts';
@@ -46,6 +48,7 @@ import * as RemoteProcessManager from './RemoteProcessManager.ts';
 import * as RemoteTraceMonitor from './RemoteTraceMonitor.ts';
 import { TestDatabaseLayer } from './testing/index.ts';
 import * as UnifiedProcessManager from './UnifiedProcessManager.ts';
+import * as Verifier from './Verifier.ts';
 
 //
 // Test services (for unit tests without full ECHO stack).
@@ -72,6 +75,12 @@ const Traced = Operation.make({
   meta: { key: DXN.make('com.example.operation.test.traced'), name: 'Traced' },
   input: Schema.Void,
   output: Schema.Void,
+});
+
+const WhoAmI = Operation.make({
+  meta: { key: DXN.make('com.example.operation.test.whoAmI'), name: 'WhoAmI' },
+  input: Schema.Void,
+  output: Schema.Struct({ pid: Schema.optional(Schema.String), space: Schema.optional(Schema.String) }),
 });
 
 const Failing = Operation.make({
@@ -161,6 +170,17 @@ const handlers = OperationHandlerSet.make(
     Operation.withHandler(
       Effect.fn(function* () {
         yield* Effect.void.pipe(Effect.withSpan('Handler.span'));
+      }),
+    ),
+  ),
+  WhoAmI.pipe(
+    Operation.withHandler(
+      Effect.fn(function* () {
+        const current = yield* Process.CurrentProcess;
+        return Option.match(current, {
+          onNone: () => ({}),
+          onSome: ({ pid, environment }) => ({ pid, space: environment.space }),
+        });
       }),
     ),
   ),
@@ -279,6 +299,34 @@ const makeSumAggregator = () =>
     ),
   );
 
+/** A service no test resolver provides. */
+class Unavailable extends Context.Service<Unavailable, {}>()('@dxos/compute-runtime/test/Unavailable') {}
+
+/** Outputs which of its optional services it was given. */
+const makeOptionalServicesExecutable = () =>
+  Operation.makeDurable({
+    key: 'test.optional-services',
+    input: Schema.Void,
+    output: Schema.Array(Schema.Boolean),
+    services: [],
+    optionalServices: [Database.Service, Unavailable],
+  }).pipe(
+    Operation.withDurableHandler((ctx) =>
+      Effect.succeed({
+        onSpawn: () => Effect.void,
+        onInput: () =>
+          Effect.gen(function* () {
+            const database = yield* Effect.serviceOption(Database.Service);
+            const unavailable = yield* Effect.serviceOption(Unavailable);
+            ctx.submitOutput([Option.isSome(database), Option.isSome(unavailable)]);
+            ctx.succeed();
+          }),
+        onAlarm: () => Effect.void,
+        onChildEvent: () => Effect.void,
+      }),
+    ),
+  );
+
 /** Succeeds on its first input without producing an output. */
 const makeSucceedingExecutable = () =>
   Operation.makeDurable({ key: 'test.succeeding', input: Schema.Void, output: Schema.Void, services: [] }).pipe(
@@ -381,10 +429,12 @@ const ProcessWithRpcs = Operation.makeDurable({
 );
 
 const TestLayer = ProcessOperationInvoker.layer.pipe(Layer.provideMerge(UnifiedProcessManager.layer)).pipe(
-  Layer.provideMerge(ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator })),
+  Layer.provideMerge(
+    ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator }).pipe(Layer.provide(Verifier.layer())),
+  ),
   Layer.provideMerge(RemoteProcessManager.layerNoop),
   Layer.provideMerge(RemoteTraceMonitor.layerNoop),
-  Layer.provide(ServiceResolver.layerRequirements(Database.Service)),
+  Layer.provide(ServiceBroker.layerRequirements(Database.Service)),
   Layer.provide(
     TestDatabaseLayer({
       types: [Organization.Organization],
@@ -403,10 +453,12 @@ const capturedTraceMessages: Trace.Message[] = [];
 // Variant of {@link TestLayer} whose {@link Trace.TraceSink} records every message for assertions.
 const CapturingTraceTestLayer = ProcessOperationInvoker.layer.pipe(
   Layer.provideMerge(UnifiedProcessManager.layer),
-  Layer.provideMerge(ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator })),
+  Layer.provideMerge(
+    ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator }).pipe(Layer.provide(Verifier.layer())),
+  ),
   Layer.provideMerge(RemoteProcessManager.layerNoop),
   Layer.provideMerge(RemoteTraceMonitor.layerNoop),
-  Layer.provide(ServiceResolver.layerRequirements(Database.Service)),
+  Layer.provide(ServiceBroker.layerRequirements(Database.Service)),
   Layer.provide(TestDatabaseLayer({ types: [Organization.Organization] })),
   Layer.provide(KeyValueStore.layerMemory),
   Layer.provideMerge(OperationHandlerSet.provide(handlers)),
@@ -440,6 +492,9 @@ const runtimeSpans: Tracer.Span[] = [];
 const callerSpans: Tracer.Span[] = [];
 const unusedRuntimeSpans: Tracer.Span[] = [];
 
+/** Running a command in the sandbox. */
+const SandboxExec = Permission.define({ command: '/sandbox/exec', name: 'Run sandbox commands' });
+
 describe('ManagerImpl', () => {
   it.effect(
     'spawns a process and produces output',
@@ -457,6 +512,20 @@ describe('ManagerImpl', () => {
 
       const outputs = yield* Fiber.join(outputFiber);
       expect(outputs).toEqual([10]);
+    }, Effect.provide(TestLayer)),
+  );
+
+  it.effect(
+    'a process reads itself from Process.CurrentProcess',
+    Effect.fn(function* ({ expect }) {
+      const manager = yield* ProcessManager.Service;
+      const space = Key.SpaceId.random();
+      const handle = yield* manager.spawn(OperationProcess.make(WhoAmI), { environment: { space } });
+      const outputs = yield* handle.runAndExit({ inputs: [undefined] }).pipe(Stream.runCollect);
+      expect(outputs).toEqual([{ pid: handle.pid, space }]);
+
+      // Outside a process the reference reads as none.
+      expect(Option.isNone(yield* Process.CurrentProcess)).toBe(true);
     }, Effect.provide(TestLayer)),
   );
 
@@ -643,6 +712,16 @@ describe('ManagerImpl', () => {
       const outputs = yield* handle.runAndExit({ inputs: [{ value: 7 }] }).pipe(Stream.runCollect);
       expect(outputs).toEqual([14]);
       expect(handle.status.state).toEqual(Process.State.SUCCEEDED);
+    }, Effect.provide(TestLayer)),
+  );
+
+  it.effect(
+    'a process gets the optional services that resolve and runs without the rest',
+    Effect.fn(function* ({ expect }) {
+      const manager = yield* ProcessManager.Service;
+      const handle = yield* manager.spawn(makeOptionalServicesExecutable());
+      const outputs = yield* handle.runAndExit({ inputs: [undefined] }).pipe(Stream.runCollect);
+      expect(outputs).toEqual([[true, false]]);
     }, Effect.provide(TestLayer)),
   );
 
@@ -1104,6 +1183,26 @@ describe('ManagerImpl', () => {
         expect(reports).toHaveLength(1);
         expect(reports[0].level).toEqual(LogLevel.INFO);
         expect(reports[0].computedError).toContain('No passkey was presented');
+      }, Effect.provide(TestLayer)),
+    );
+
+    it.effect(
+      'a script that ran and failed reports below error level, one that could not run does not',
+      Effect.fn(function* ({ expect }) {
+        const manager = yield* ProcessManager.Service;
+        const entries = yield* captureLogEntries(() =>
+          Effect.gen(function* () {
+            yield* manager.spawn(failWith('test.script-failure', new Operation.ScriptFailure({ message: 'boom' })));
+            yield* manager.spawn(failWith('test.script-error', new Operation.ScriptError({ message: 'no backend' })));
+          }),
+        );
+        const reports = entries.filter(
+          (entry) => entry.message?.startsWith('lifecycle: ') && entry.level >= LogLevel.INFO,
+        );
+        expect(reports.map((entry) => [entry.message, entry.level])).toEqual([
+          ['lifecycle: script failed', LogLevel.INFO],
+          ['lifecycle: failed', LogLevel.ERROR],
+        ]);
       }, Effect.provide(TestLayer)),
     );
 
@@ -1578,25 +1677,25 @@ describe('ProcessOperationInvoker environment inheritance', () => {
   );
 
   /**
-   * Build a `ServiceResolver` that mirrors the production `LayerStack`:
+   * Build a `ServiceBroker` that mirrors the production `LayerStack`:
    * `Database.Service` materialises only when the caller supplies a `space`
-   * in the {@link ServiceResolver.ResolutionContext}. Spawns without a space
+   * in the {@link ServiceBroker.ResolutionContext}. Spawns without a space
    * fail with the exact `ServiceNotAvailable` shape the live runtime emits.
    *
    * Closed over the live test database so the resolved service is the same
    * one the outer test fiber already holds.
    */
   const SpaceAwareResolverLayer = Layer.effect(
-    ServiceResolver.ServiceResolver,
+    ServiceBroker.ServiceBroker,
     Effect.gen(function* () {
       const dbService = yield* Database.Service;
       // `succeed` ties the tag to `getService`'s return type, so `dbService` (already typed as
       // `Database.Service`'s shape) needs no cast to satisfy it.
-      return ServiceResolver.succeed(Database.Service, (context) =>
+      return ServiceBroker.succeed(Database.Service, (context) =>
         Effect.gen(function* () {
           if (context.space !== dbService.db.spaceId) {
             return yield* Effect.fail(
-              new ServiceResolver.ServiceNotAvailableError(
+              new ServiceBroker.ServiceNotAvailableError(
                 `Database.Service requires space context (got ${context.space ?? 'none'}, want ${dbService.db.spaceId})`,
               ),
             );
@@ -1610,7 +1709,11 @@ describe('ProcessOperationInvoker environment inheritance', () => {
   const makeInheritanceTestLayer = (invokerLayer: typeof ProcessOperationInvoker.layer) =>
     invokerLayer.pipe(
       Layer.provideMerge(UnifiedProcessManager.layer),
-      Layer.provideMerge(ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator })),
+      Layer.provideMerge(
+        ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator }).pipe(
+          Layer.provide(Verifier.layer()),
+        ),
+      ),
       Layer.provideMerge(RemoteProcessManager.layerNoop),
       Layer.provideMerge(RemoteTraceMonitor.layerNoop),
       Layer.provideMerge(SpaceAwareResolverLayer),
@@ -1779,6 +1882,24 @@ describe('ProcessOperationInvoker invocations', () => {
   );
 
   it.effect(
+    'stamps the tool call the invoking fiber runs code for on the process it spawns',
+    Effect.fn(function* ({ expect }) {
+      capturedTraceMessages.length = 0;
+      const invoker = yield* ProcessOperationInvoker.Service;
+      expect(
+        yield* invoker.invoke(Double, { value: 2 }).pipe(Effect.provideService(Trace.CurrentToolCall, 'tc-1')),
+      ).toBe(4);
+      const stamped = capturedTraceMessages.filter((message) => message.meta.toolCallId === 'tc-1');
+      expect(stamped.length).toBeGreaterThan(0);
+      // An explicit `tracing` names the call itself.
+      yield* invoker
+        .invoke(Double, { value: 1 }, { tracing: { toolCallId: 'tc-2' } })
+        .pipe(Effect.provideService(Trace.CurrentToolCall, 'tc-1'));
+      expect(capturedTraceMessages.some((message) => message.meta.toolCallId === 'tc-2')).toBe(true);
+    }, Effect.provide(CapturingTraceTestLayer)),
+  );
+
+  it.effect(
     'forwards notify options onto the spawned process params',
     Effect.fn(function* ({ expect }) {
       // Notifications ride the process monitor: `notify` is forwarded onto the spawned process's params
@@ -1814,8 +1935,25 @@ describe('annotations', () => {
 });
 
 // Minimal layer for durability tests: no auto-created ProcessManager; supplies raw deps.
+/** A resumable process that does nothing until terminated. */
+const IdleParent = Operation.makeDurable({
+  key: 'test.idle-parent',
+  input: Schema.Void,
+  output: Schema.Void,
+  services: [],
+}).pipe(
+  Operation.withDurableHandler(() =>
+    Effect.succeed({
+      onSpawn: () => Effect.void,
+      onInput: () => Effect.void,
+      onAlarm: () => Effect.void,
+      onChildEvent: () => Effect.void,
+    }),
+  ),
+);
+
 const DurabilityTestLayer = Layer.mergeAll(
-  Layer.succeed(ServiceResolver.ServiceResolver, ServiceResolver.empty),
+  Layer.succeed(ServiceBroker.ServiceBroker, ServiceBroker.empty),
   KeyValueStore.layerMemory,
   OperationHandlerSet.provide(handlers),
   Registry.layer,
@@ -2021,21 +2159,78 @@ describe('reentrancy', () => {
       expect(seen).toEqual(['user', 'user']);
     }, Effect.provide(TestLayer)),
   );
+
+  it.effect(
+    'a rehydrated process is held to the authority it was spawned with',
+    Effect.fn(function* ({ expect }) {
+      const manager = yield* ProcessManager.Service;
+      const Exec = Operation.make({
+        meta: { key: DXN.make('com.example.operation.test.authorityRehydrate.exec'), name: 'Exec' },
+        input: Schema.Void,
+        output: Schema.Void,
+      }).pipe(Operation.requires(Requirement.make(SandboxExec)));
+      const seen: string[] = [];
+      const executable = Operation.makeDurable({
+        key: 'test.authority-rehydrate',
+        input: Schema.Number,
+        output: Schema.Void,
+        services: [],
+      }).pipe(
+        Operation.withDurableHandler(() =>
+          Effect.succeed({
+            onSpawn: () => Effect.void,
+            onInput: () =>
+              Effect.gen(function* () {
+                const admission = yield* Effect.serviceOption(Verifier.Admission);
+                if (Option.isNone(admission)) {
+                  seen.push('no admission');
+                  return;
+                }
+                const exit = yield* admission.value.admit(Exec, undefined).pipe(Effect.exit);
+                seen.push(Exit.isSuccess(exit) ? 'admitted' : 'refused');
+              }),
+            onAlarm: () => Effect.void,
+            onChildEvent: () => Effect.void,
+          }),
+        ),
+      );
+
+      const principal = Principal.process('process://local/agent');
+      const grant = yield* Grant.make({
+        issuer: Principal.identity('did:halo:ALICE'),
+        audience: principal,
+        permissions: [Permission.make({ subject: Subject.any(), command: SandboxExec.command })],
+      });
+      const handle = yield* manager.spawn(executable, { authority: { principal, grants: [grant] } });
+      yield* handle.submitInput(1);
+      yield* handle.runToCompletion();
+
+      yield* manager.shutdown();
+      yield* manager.startup();
+      const dormant = yield* manager.list({ key: executable.key });
+      const restored = yield* dormant[0].hydrate(executable);
+      yield* restored.submitInput(2);
+      yield* restored.runToCompletion();
+
+      expect(seen).toEqual(['admitted', 'admitted']);
+    }, Effect.provide(TestLayer)),
+  );
 });
 
 describe('durability', () => {
   const mkManager = (deps: {
     kv: KeyValueStore.KeyValueStore;
     registry: Registry.AtomRegistry;
-    resolver: ServiceResolver.ServiceResolver;
+    resolver: ServiceBroker.ServiceBroker;
     handlerSet: OperationHandlerSet.OperationHandlerSet;
     traceSink: Trace.Sink;
   }) =>
     new ProcessManager.Impl({
+      verifier: Verifier.make(),
       registry: deps.registry,
       kvStore: deps.kv,
       traceSink: deps.traceSink,
-      serviceResolver: deps.resolver,
+      serviceBroker: deps.resolver,
       handlerSet: deps.handlerSet,
       idGenerator: ProcessManager.UUIDProcessIdGenerator,
     });
@@ -2045,7 +2240,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2072,7 +2267,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2107,7 +2302,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2171,7 +2366,7 @@ describe('durability', () => {
       function* ({ expect }) {
         const kv = yield* KeyValueStore.KeyValueStore;
         const registry = yield* Registry.AtomRegistry;
-        const resolver = yield* ServiceResolver.ServiceResolver;
+        const resolver = yield* ServiceBroker.ServiceBroker;
         const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
         const traceSink = yield* Trace.TraceSink;
 
@@ -2198,7 +2393,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2240,7 +2435,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2296,7 +2491,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2353,7 +2548,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2402,12 +2597,37 @@ describe('durability', () => {
   );
 
   it.effect(
-    'fails a non-idempotent operation whose handler was interrupted before hydrate',
+    'keeps a non-idempotent operation and its children out of the store',
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
-      const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
+      const resolver = yield* ServiceBroker.ServiceBroker;
+      const traceSink = yield* Trace.TraceSink;
+
+      const Blocked = Operation.make({
+        meta: { key: DXN.make('com.example.operation.test.blockedNonIdempotent'), name: 'BlockedNonIdempotent' },
+        input: Schema.Void,
+        output: Schema.Void,
+      });
+      const opHandlers = OperationHandlerSet.make(Blocked.pipe(Operation.withHandler(() => Effect.never)));
+      const manager = mkManager({ kv, registry, resolver, handlerSet: opHandlers, traceSink });
+      const handle = yield* manager.spawn(OperationProcess.make(Blocked));
+      yield* handle.submitInput(undefined);
+      // Resumable on its own, but its parent cannot resume to hear from it.
+      const child = yield* manager.spawn(IdleParent, { parentProcessId: handle.pid });
+
+      expect(yield* new ProcessStore(kv).listProcessIds()).toEqual([]);
+      yield* handle.terminate();
+      expect(child.status.state).toEqual(Process.State.TERMINATED);
+    }, Effect.provide(DurabilityTestLayer)),
+  );
+
+  it.effect(
+    'fails a non-idempotent child of a persisted parent whose handler was interrupted before hydrate',
+    Effect.fn(function* ({ expect }) {
+      const kv = yield* KeyValueStore.KeyValueStore;
+      const registry = yield* Registry.AtomRegistry;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const traceSink = yield* Trace.TraceSink;
 
       let gate = true;
@@ -2430,7 +2650,9 @@ describe('durability', () => {
       );
       const opProcess = OperationProcess.make(SlowOp);
       const managerA = mkManager({ kv, registry, resolver, handlerSet: opHandlers, traceSink });
-      const handle = yield* managerA.spawn(opProcess);
+      // The persisted parent is what keeps the operation in the store.
+      const parent = yield* managerA.spawn(IdleParent);
+      const handle = yield* managerA.spawn(opProcess, { parentProcessId: parent.pid });
       // `submitInput` returns once the input and the operation's durable "started" marker are
       // persisted, without waiting on the handler, so awaiting it already captures both before shutdown.
       yield* handle.submitInput({ value: 1 });
@@ -2454,7 +2676,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2511,7 +2733,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2552,7 +2774,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2582,7 +2804,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2612,7 +2834,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 
@@ -2643,7 +2865,7 @@ describe('durability', () => {
     Effect.fn(function* ({ expect }) {
       const kv = yield* KeyValueStore.KeyValueStore;
       const registry = yield* Registry.AtomRegistry;
-      const resolver = yield* ServiceResolver.ServiceResolver;
+      const resolver = yield* ServiceBroker.ServiceBroker;
       const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
       const traceSink = yield* Trace.TraceSink;
 

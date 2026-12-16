@@ -65,6 +65,11 @@
           "args": [],
           "cmd": "$RESOURCE/dx-sandbox",
           "name": "dx-sandbox"
+        },
+        {
+          "args": ["-c", { "validator": "^[\\s\\S]+$" }],
+          "cmd": "/bin/bash",
+          "name": "bash"
         }
       ]
     },
@@ -87,6 +92,9 @@
     "allow-remove-xattr",
     "allow-hide-spotlight",
     "allow-take-web-process-terminations",
+    "allow-defer-exit",
+    "allow-confirm-exit",
+    "allow-cancel-exit",
     {
       "identifier": "http:default",
       "allow": [

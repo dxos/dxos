@@ -4,12 +4,12 @@
 
 import type * as Theme from '@dxos/react-ui/Theme';
 
-import { meta } from '#meta';
+import { RegistryNamespace } from './namespace.ts';
 
 export const translations = [
   {
     'en-US': {
-      [meta.profile.key]: {
+      [RegistryNamespace.key]: {
         'plugin.name': 'Registry',
         'details.label': 'Details',
         'description.label': 'Description',
@@ -28,6 +28,54 @@ export const translations = [
           "This device's plugin choices will be replaced by the ones shared across your devices.",
         'plugin-scope.rejoin-dialog.cancel.label': 'Cancel',
         'plugin-scope.rejoin-dialog.confirm.label': 'Replace',
+        'space-plugins.label': 'Plugins',
+        'space-plugins.description':
+          'Plugins this space runs. Every member sees the same set, and Composer’s EDGE services use it when they run an operation in this space.',
+        'space-plugins.unscoped.description':
+          'This space names no plugins of its own, so each member runs the plugins they have enabled. Turn one on to make it part of the space for everyone.',
+        'space-plugins.empty.message': 'There are no optional plugins to choose from.',
+        'reset-space-plugins.label': 'Reset plugins',
+        'reset-space-plugins.description':
+          'Stop naming plugins for this space, so each member runs the set they have enabled themselves.',
+        'reset-space-plugins.button.label': 'Reset',
+        'space-services.label': 'Services',
+        'services.search.label': 'Search services',
+        'services.search.placeholder': 'Search every registry…',
+        'services.registries.label': 'Registries',
+        'services.registry.plugin': 'Added by {{plugin}}',
+        'services.registry.error.message': 'Did not answer: {{error}}',
+        'services.registry.unanswered.label': 'Did not answer',
+        'services.registry.count.label_one': '{{size}} service',
+        'services.registry.count.label_other': '{{size}} services',
+        'services.registry.credential.checking.label': 'Checking token',
+        'services.registry.credential.present.label': 'BYOK',
+        'services.registry.credential.missing.label': 'Needs token',
+        'services.recommended.tag': 'Recommended',
+        'services.price.label': 'Cost',
+        'services.cost.free.label': 'Free',
+        'services.cost.paid.label': 'Paid',
+        'services.details.label': 'Details',
+        'services.methods.count.label': '{{count}} methods',
+        'services.recommended.empty.message': 'No recommended service is listed yet. Search to reach every registry.',
+        'services.composer.name': 'Composer Plugin Registry',
+        'services.composer.site': 'Enabled plugins',
+        'services.results.empty.message': 'No registry lists a service that matches.',
+        'services.loading.message': 'Looking up services…',
+        'services.searching.message': 'Searching…',
+        'services.error.title': '{{registry}} could not answer',
+        'services.methods.label': 'Methods',
+        'services.methods.empty.message': 'The listing names no methods.',
+        'services.pricing.label': 'Pricing',
+        'services.pricing.empty.message': 'The listing states no price.',
+        'services.access.label': 'Access',
+        'services.auth.label': 'Authentication',
+        'services.auth.api-key.label': 'API key',
+        'services.auth.none.label': 'No credential needed',
+        'services.credential.checking.message': 'Looking for a {{source}} access token in this space…',
+        'services.credential.present.message': 'This space holds a {{source}} access token.',
+        'services.credential.missing.message': 'Add a {{source}} access token to this space to call it.',
+        'services.source.label': 'Listing',
+        'close.label': 'Close',
         'plugin-registry.label': 'Plugins',
         'plugin-settings.label': 'Plugin Settings',
         'bundled-plugins.label': 'Bundled',

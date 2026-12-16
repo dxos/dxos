@@ -14,7 +14,7 @@ import * as Schema from 'effect/Schema';
 import { type Context } from '@dxos/context';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
-import { type SpaceId } from '@dxos/keys';
+import { IdentityDid, SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { type ProcessProtocol } from '@dxos/protocols';
 import {
@@ -80,7 +80,47 @@ export type UploadPluginBundleRequest = {
   slug: string;
   version: string;
   files: { path: string; content: string }[];
+  /** A channel EDGE moves to this version besides `latest`, like an npm dist-tag. */
+  channel?: string;
 };
+
+/** A built plugin bundle as bytes, one entry per file by its path in the bundle (`manifest.json`, `vendor/...`). */
+export type PluginBundleUpload = {
+  slug: string;
+  version: string;
+  files: readonly { path: string; content: Uint8Array<ArrayBuffer> }[];
+  /** A channel EDGE moves to this version besides `latest`, like an npm dist-tag. */
+  channel?: string;
+};
+
+/** What loading a plugin bundle on EDGE cost when the registry described it. */
+export type PluginBundleLoad = {
+  /** Milliseconds from EDGE asking Worker Loader for the isolate to the catalog arriving: compilation and activation. */
+  describeMs: number;
+  /** UTF-8 bytes of the JavaScript modules EDGE loads, after pruning what the bundle's EDGE modules never import. */
+  jsBytes: number;
+  /** Bytes of the WebAssembly modules EDGE loads. */
+  wasmBytes: number;
+};
+
+/** The registry's answer to a plugin bundle upload. */
+export type PluginBundleUploadResult = {
+  moduleUrl: string;
+  /** What the EDGE index made of the bundle; absent for a bundle EDGE does not run, or a registry with no index. */
+  edge?: {
+    hash: string;
+    channels: string[];
+    operations: number;
+    /** Absent when the registry did not describe the bundle again: the same files were already uploaded. */
+    load?: PluginBundleLoad;
+  };
+};
+
+const MB = 1024 * 1024;
+
+/** One line for a CLI: `describe 3200 ms, js 11.5 MB, wasm 0.0 MB`. */
+export const formatPluginBundleLoad = ({ describeMs, jsBytes, wasmBytes }: PluginBundleLoad): string =>
+  `describe ${describeMs} ms, js ${(jsBytes / MB).toFixed(1)} MB, wasm ${(wasmBytes / MB).toFixed(1)} MB`;
 
 export type CreateApiTokenRequest = {
   label: string;
@@ -153,6 +193,58 @@ export type EdgeHttpClientOptions = BaseHttpClientOptions;
 /** What `finalize` reports back: the content-addressed key the bytes landed under, and their size. */
 export type FinalizedUpload = { key: string; size: number; contentType?: string };
 
+/** What EDGE answers `GET /compute/brain/:agent` with, as far as clients read it. */
+export const BrainInfo = Schema.Struct({
+  identity: Schema.Struct({ identityDid: Schema.String, label: Schema.String, defaultSpaceId: Schema.String }),
+  role: Schema.String,
+});
+export type BrainInfo = Schema.Schema.Type<typeof BrainInfo>;
+
+/** What EDGE answers an added admin with: the identity keys of every admin of the agent. */
+export const BrainAdmins = Schema.Struct({ adminKeys: Schema.Array(Schema.String) });
+export type BrainAdmins = Schema.Schema.Type<typeof BrainAdmins>;
+
+/** What EDGE answers `GET /compute/brain/:agent/halo` with: what an admin inspects of an agent's identity. */
+export const AgentHalo = Schema.Struct({
+  identity: Schema.Struct({
+    identityDid: Schema.String,
+    identityKey: Schema.String,
+    agentKey: Schema.String,
+    defaultSpaceId: Schema.String,
+    homeSpaceId: Schema.String,
+    agent: Schema.String,
+    label: Schema.String,
+  }),
+  haloSpaceId: Schema.optional(Schema.String),
+  /** `null` for an agent provisioned before EDGE kept its admins. */
+  adminKeys: Schema.NullOr(Schema.Array(Schema.String)),
+  /** The spaces the agent's admins put it in. */
+  joinedSpaceIds: Schema.Array(Schema.String),
+  /** The spaces the agent holds a feed in, its HALO and default space included. */
+  memberSpaceIds: Schema.Array(Schema.String),
+  /** Every credential in the agent's HALO, each a base64 `Credential`. */
+  credentials: Schema.Array(Schema.String),
+});
+export type AgentHalo = Schema.Schema.Type<typeof AgentHalo>;
+
+/** What a client asks `POST /compute/brain` for: an identity for the agent with this entity id. */
+export type ProvisionBrainRequest = { agent: string; homeSpaceId: SpaceId; label: string };
+
+/** What EDGE answers `POST /compute/brain` with: the brain's identity and the caller's membership of its space. */
+export const ProvisionedBrain = Schema.Struct({
+  identity: Schema.Struct({
+    identityDid: IdentityDid,
+    identityKey: Schema.String,
+    defaultSpaceId: Schema.optional(SpaceId),
+  }),
+  /** The caller's `SpaceMember` credential for the agent's default space, base64 protobuf. */
+  membership: Schema.String,
+});
+export type ProvisionedBrain = Schema.Schema.Type<typeof ProvisionedBrain>;
+
+/** EDGE route of an agent's mailbox. */
+const mailboxPath = (handle: string): string => `/compute/email/mailboxes/${encodeURIComponent(handle)}`;
+
 /**
  * Validates the finalize response rather than asserting its shape.
  *
@@ -191,11 +283,17 @@ export class EdgeHttpClientService extends EffectContext.Service<EdgeHttpClientS
  */
 /** Upstream service the EDGE AI proxy forwards to; selects the `/ai/generate/<service>` route. */
 export type EdgeAiService =
+  /** The provider-neutral AI protocol (`/ai/v1/*`): EDGE maps each request onto the provider serving the model. */
+  | 'protocol'
   | 'anthropic'
   | 'deepseek'
+  /** Gemini on Vertex AI, over the OpenAI-compatible chat-completions wire. */
+  | 'vertex'
   | 'typesafe'
   /** TypeSafe's System One wire, answered by Workers AI's `typesafe/jev` on EDGE's Cloudflare account. */
-  | 'workers-ai/typesafe';
+  | 'workers-ai/typesafe'
+  /** Cloudflare's Clairic extraction model on Workers AI, on EDGE's Cloudflare account. */
+  | 'workers-ai/clairic';
 
 export class EdgeHttpClient extends BaseHttpClient {
   constructor(baseUrl: string, options?: EdgeHttpClientOptions) {
@@ -223,6 +321,37 @@ export class EdgeHttpClient extends BaseHttpClient {
   public async request(ctx: Context, path: string, args: EdgeRequestArgs): Promise<unknown> {
     const { method, body, ...rest } = args;
     return this._call<unknown>(ctx, new URL(path, this.baseUrl), { auth: true, ...rest, method, body });
+  }
+
+  //
+  // Agent mailboxes
+  //
+  // The mailbox answers are plugin-agent's to decode (`AgentMailbox.MailboxStatus`, `AgentMailbox.SendResult`).
+  //
+
+  /** Claims the agent's mailbox `handle`, or updates the claim; answers its status. */
+  public async claimMailbox(ctx: Context, handle: string, body: unknown, args?: EdgeHttpCallArgs): Promise<unknown> {
+    return this.request(ctx, mailboxPath(handle), { ...args, method: 'PUT', body });
+  }
+
+  /** Releases the mailbox `handle`; answers its status. */
+  public async releaseMailbox(ctx: Context, handle: string, args?: EdgeHttpCallArgs): Promise<unknown> {
+    return this.request(ctx, mailboxPath(handle), { ...args, method: 'DELETE' });
+  }
+
+  /** The status of the mailbox `handle`. */
+  public async getMailbox(ctx: Context, handle: string, args?: EdgeHttpCallArgs): Promise<unknown> {
+    return this.request(ctx, mailboxPath(handle), { ...args, method: 'GET' });
+  }
+
+  /** Sends an email from the mailbox `handle`; answers what EDGE sent. */
+  public async sendMailboxEmail(
+    ctx: Context,
+    handle: string,
+    body: unknown,
+    args?: EdgeHttpCallArgs,
+  ): Promise<unknown> {
+    return this.request(ctx, `${mailboxPath(handle)}/send`, { ...args, method: 'POST', body });
   }
 
   //
@@ -310,6 +439,36 @@ export class EdgeHttpClient extends BaseHttpClient {
       ...args,
       body,
       method: 'POST',
+      auth: true,
+    });
+  }
+
+  /**
+   * Asks edge to migrate a legacy space: edge mints the space root and credentials documents from the
+   * chain it already holds and returns the root in force. Idempotent and write-once, so every member
+   * that asks is handed the same root.
+   */
+  public async migrateSpaceRoot(
+    ctx: Context,
+    spaceId: SpaceId,
+    args?: EdgeHttpCallArgs,
+  ): Promise<{ rootDocumentUrl: string }> {
+    return this._call(ctx, new URL(`/db/spaces/${spaceId}/root`, this.baseUrl), {
+      ...args,
+      method: 'POST',
+      auth: true,
+    });
+  }
+
+  /** The space root edge has in force, or null while the space is still on its control feed. */
+  public async getSpaceRoot(
+    ctx: Context,
+    spaceId: SpaceId,
+    args?: EdgeHttpCallArgs,
+  ): Promise<{ rootDocumentUrl: string | null }> {
+    return this._call(ctx, new URL(`/db/spaces/${spaceId}/root`, this.baseUrl), {
+      ...args,
+      method: 'GET',
       auth: true,
     });
   }
@@ -668,10 +827,20 @@ export class EdgeHttpClient extends BaseHttpClient {
     });
   }
 
-  public async forceRunCronTrigger(ctx: Context, spaceId: SpaceId, triggerId: ObjectId) {
+  /**
+   * Runs a cron trigger now. `data` becomes the fire event's `data`, which the trigger's
+   * `{{event.data.*}}` input templates read, and is kept across the run's `runAgain` continuations.
+   */
+  public async forceRunCronTrigger(
+    ctx: Context,
+    spaceId: SpaceId,
+    triggerId: ObjectId,
+    { data }: { data?: Record<string, unknown> } = {},
+  ) {
     return this._call(ctx, new URL(`/compute/functions/${spaceId}/triggers/crons/${triggerId}/run`, this.baseUrl), {
       method: 'POST',
       auth: true,
+      ...(data ? { body: { data } } : {}),
     });
   }
 
@@ -684,6 +853,18 @@ export class EdgeHttpClient extends BaseHttpClient {
       method: 'POST',
       auth: true,
     });
+  }
+
+  /**
+   * Rewinds a feed trigger on the EDGE dispatcher to the start of its feed, so every item is delivered
+   * again. EDGE answers 409 for a trigger that is not a feed trigger.
+   */
+  public async resetTrigger(ctx: Context, spaceId: SpaceId, triggerId: ObjectId) {
+    return this._call<{ reset: boolean }>(
+      ctx,
+      new URL(`/compute/functions/${spaceId}/triggers/${triggerId}/reset`, this.baseUrl),
+      { method: 'POST', auth: true },
+    );
   }
 
   /**
@@ -702,6 +883,58 @@ export class EdgeHttpClient extends BaseHttpClient {
       method: 'GET',
       auth: true,
     });
+  }
+
+  //
+  // Brains
+  //
+
+  /**
+   * The identity EDGE minted for an agent's brain, and the caller's role on it. `agent` is the agent's DID; EDGE answers
+   * 404 to a caller with no role, as for a brain that does not exist.
+   */
+  public async getBrain(ctx: Context, agent: string, args?: EdgeHttpCallArgs): Promise<BrainInfo> {
+    const url = new URL(`/compute/brain/${encodeURIComponent(agent)}`, this.baseUrl);
+    const response = await this._call(ctx, url, { ...args, method: 'GET', auth: true });
+    return Schema.decodeUnknownSync(BrainInfo)(response);
+  }
+
+  /** Gives the agent's brain an identity, for a caller who may write to its space; its creator asking again gets the same answer. */
+  public async provisionBrain(
+    ctx: Context,
+    body: ProvisionBrainRequest,
+    args?: EdgeHttpCallArgs,
+  ): Promise<ProvisionedBrain> {
+    const response = await this.request(ctx, '/compute/brain', { ...args, method: 'POST', body });
+    return Schema.decodeUnknownSync(ProvisionedBrain)(response);
+  }
+
+  /** Puts the agent's brain in a space, which only its admins may do. `agent` is the agent's DID. */
+  public async addBrainSpace(ctx: Context, agent: string, spaceId: SpaceId, args?: EdgeHttpCallArgs): Promise<void> {
+    await this.request(ctx, `/compute/brain/${encodeURIComponent(agent)}/spaces`, {
+      ...args,
+      method: 'POST',
+      body: { spaceId },
+    });
+  }
+
+  /** Makes an identity an admin of an agent, which only an admin may do; nothing takes it away. Answers every admin. */
+  public async addBrainAdmin(
+    ctx: Context,
+    agent: string,
+    identityKey: string,
+    args?: EdgeHttpCallArgs,
+  ): Promise<BrainAdmins> {
+    const url = new URL(`/compute/brain/${encodeURIComponent(agent)}/admins`, this.baseUrl);
+    const response = await this._call(ctx, url, { ...args, method: 'POST', body: { identityKey }, auth: true });
+    return Schema.decodeUnknownSync(BrainAdmins)(response);
+  }
+
+  /** The agent's HALO, its admins and its spaces, which only its admins may read; EDGE answers anyone else 404. */
+  public async getAgentHalo(ctx: Context, agent: string, args?: EdgeHttpCallArgs): Promise<AgentHalo> {
+    const url = new URL(`/compute/brain/${encodeURIComponent(agent)}/halo`, this.baseUrl);
+    const response = await this._call(ctx, url, { ...args, method: 'GET', auth: true });
+    return Schema.decodeUnknownSync(AgentHalo)(response);
   }
 
   //
@@ -740,21 +973,27 @@ export class EdgeHttpClient extends BaseHttpClient {
   }
 
   /**
-   * Uploads a built plugin bundle to the registry's R2-backed hosting. Authenticated
-   * with the caller's hub identity (verifiable presentation) — `setIdentity` must
-   * have been called. Returns the canonical `moduleUrl` (the hosted `manifest.json`).
+   * Uploads a built plugin bundle to the registry's R2-backed hosting as `multipart/form-data`, one part per file named
+   * by its path; EDGE streams the parts into storage, so the bundle never has to fit in a worker's memory. Authenticated
+   * with the caller's hub identity (verifiable presentation) — `setIdentity` must have been called. Returns the
+   * canonical `moduleUrl` (the hosted `manifest.json`).
    */
   public async uploadPluginBundle(
     ctx: Context,
-    request: UploadPluginBundleRequest,
+    { slug, version, channel, files }: PluginBundleUpload,
     args?: EdgeHttpCallArgs,
-  ): Promise<{ moduleUrl: string }> {
-    return this._call(ctx, new URL('/registry/upload', this.baseUrl), {
-      body: request,
-      method: 'POST',
-      auth: true,
-      ...args,
-    });
+  ): Promise<PluginBundleUploadResult> {
+    const url = new URL('/registry/upload/multipart', this.baseUrl);
+    url.searchParams.set('slug', slug);
+    url.searchParams.set('version', version);
+    if (channel) {
+      url.searchParams.set('channel', channel);
+    }
+    const form = new FormData();
+    for (const { path, content } of files) {
+      form.append(path, new Blob([content]), path);
+    }
+    return this._call(ctx, url, { body: form, method: 'POST', json: false, auth: true, ...args });
   }
 
   /**
@@ -832,7 +1071,8 @@ export class EdgeHttpClient extends BaseHttpClient {
   public async aiRequest(service: EdgeAiService, request: Request): Promise<Response> {
     const incoming = new URL(request.url);
     const base = this.baseUrl.replace(/\/$/, '');
-    const target = new URL(`${base}/ai/generate/${service}${incoming.pathname}${incoming.search}`);
+    const route = service === 'protocol' ? '/ai' : `/ai/generate/${service}`;
+    const target = new URL(`${base}${route}${incoming.pathname}${incoming.search}`);
 
     const method = request.method;
     const body = method === 'GET' || method === 'HEAD' ? undefined : await request.arrayBuffer();

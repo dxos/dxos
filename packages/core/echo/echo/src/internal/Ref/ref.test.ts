@@ -2,15 +2,25 @@
 // Copyright 2025 DXOS.org
 //
 
+import * as Equal from 'effect/Equal';
+import * as Hash from 'effect/Hash';
 import * as Schema from 'effect/Schema';
 import { describe, expect, test } from 'vitest';
 
-import { DXN, EID, EntityId } from '@dxos/keys';
+import { DXN, EID, EntityId, SpaceId } from '@dxos/keys';
 
 import * as Type from '../../Type.ts';
 import { EchoObjectSchema, getObjectEchoUri } from '../Entity/index.ts';
+import { toEffectSchema, toJsonSchema } from '../JsonSchema/index.ts';
 import { createObject } from '../Obj/index.ts';
-import { Ref, getReferenceAst } from './ref.ts';
+import {
+  Ref,
+  StaticRefResolver,
+  getReferenceAst,
+  getReferenceTargetsAst,
+  getSchemaReferenceTargets,
+  setRefResolver,
+} from './ref.ts';
 
 const Task = Schema.Struct({
   title: Schema.optional(Schema.String),
@@ -27,6 +37,22 @@ const Contact = Schema.Struct({
 type Contact = Type.InstanceType<typeof Contact>;
 
 describe('Ref', () => {
+  test('refs to one object are equal only within one resolver', ({ expect }) => {
+    const { uri } = Ref.make(createObject(Task, { title: 'Shared' }));
+    const [first, second] = [new StaticRefResolver(), new StaticRefResolver()];
+    const make = (resolver: StaticRefResolver) => {
+      const ref = Ref.fromURI(uri);
+      setRefResolver(ref, resolver);
+      return ref;
+    };
+
+    // One database mints a fresh ref per change; those must share a cache entry.
+    expect(Equal.equals(make(first), make(first))).toBe(true);
+    // Two clients in one page hold the same object; each must resolve through its own database.
+    expect(Equal.equals(make(first), make(second))).toBe(false);
+    expect(Hash.hash(make(first))).toBe(Hash.hash(make(second)));
+  });
+
   test('Schema is', () => {
     Ref(Contact).pipe(Schema.is)(Ref.fromURI(EID.make({ entityId: EntityId.random() })));
   });
@@ -36,6 +62,43 @@ describe('Ref', () => {
     expect(ref.ast._tag).toEqual('Declaration');
     const refAst = getReferenceAst(ref.ast);
     expect(refAst).toEqual({ typename: Type.getTypename(Task), version: Type.getVersion(Task) });
+  });
+
+  describe('union', () => {
+    const Note = Type.makeObject(DXN.make('com.example.type.note', '0.1.0'))(Schema.Struct({ text: Schema.String }));
+    const Label = Type.makeObject(DXN.make('com.example.type.label', '0.2.0'))(Schema.Struct({ name: Schema.String }));
+    const NoteOrLabel = Ref(Schema.Union([Type.getSchema(Note), Type.getSchema(Label)]));
+    const targets = [
+      { typename: 'com.example.type.note', version: '0.1.0' },
+      { typename: 'com.example.type.label', version: '0.2.0' },
+    ];
+
+    test('names every member and reads as a reference to any object', ({ expect }) => {
+      expect(getReferenceTargetsAst(NoteOrLabel.ast)).toEqual(targets);
+      expect(getReferenceAst(NoteOrLabel.ast)?.typename).toBe('org.dxos.schema.anyObject');
+    });
+
+    test('decodes a ref to an instance of either member', ({ expect }) => {
+      for (const target of [createObject(Note, { text: 'T' }), createObject(Label, { name: 'L' })]) {
+        const decoded = Schema.decodeUnknownSync(NoteOrLabel)({ '/': Ref.make(target).uri });
+        expect(decoded.uri).toBe(Ref.make(target).uri);
+      }
+    });
+
+    test('survives a JSON schema round trip', ({ expect }) => {
+      const json = toJsonSchema(Schema.Struct({ target: NoteOrLabel }));
+      const property = json.properties?.target;
+      expect(property && getSchemaReferenceTargets(property)?.map(String)).toEqual(
+        targets.map(({ typename, version }) => DXN.make(typename, version)),
+      );
+      const rebuilt = toEffectSchema(json);
+      const field = rebuilt.ast._tag === 'Objects' ? rebuilt.ast.propertySignatures[0].type : undefined;
+      expect(field && getReferenceTargetsAst(field)).toEqual(targets);
+    });
+
+    test('rejects a member that is not an ECHO type', ({ expect }) => {
+      expect(() => Ref(Schema.Union([Type.getSchema(Note), Schema.String]))).toThrow();
+    });
   });
 
   // TODO(dmaretskyi): Figure out how to expose this in the API.
@@ -87,6 +150,13 @@ describe('Ref', () => {
     const contact = Schema.decodeUnknownSync(Type.getSchema(Contact))(contactData);
     expect(Ref.isRef(contact.tasks[0])).toEqual(true);
     expect(contact.tasks[0].uri.toString()).toEqual(`echo:/${id}`);
+  });
+
+  test('decode rejects a malformed echo URI', ({ expect }) => {
+    const uri = `echo:///${EID.make({ spaceId: SpaceId.random(), entityId: EntityId.random() })}`;
+    const decode = Schema.decodeUnknownSync(Schema.Struct({ task: Ref(Task) }));
+
+    expect(() => decode({ task: { '/': uri } })).toThrow(`Invalid echo URI: ${uri}`);
   });
 
   // A rejection message is what a remote caller gets back: `InvalidOperationInput` interpolates it

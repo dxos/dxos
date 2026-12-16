@@ -21,8 +21,34 @@ import * as Trigger from './types/Trigger.ts';
  * Exposed to processes and operations to record events to the trace.
  */
 export interface Writer {
-  write<T>(eventType: EventType<T>, payload: NoInfer<T>): void;
+  /** `meta` carries what only the writing fiber knows, such as its {@link CurrentThread}. */
+  write<T>(eventType: EventType<T>, payload: NoInfer<T>, meta?: FiberMeta): void;
 }
+
+/**
+ * Meta a {@link Writer} cannot know from its process alone.
+ */
+export type FiberMeta = Pick<Meta, 'thread'>;
+
+/**
+ * Lane of the agent turn the current fiber runs (its light thread, or the prompt a turn on main answers), stamped
+ * on its events as {@link Meta.thread}
+ * and on the processes it spawns as {@link Meta.parentThread}: one process runs several turns at once,
+ * and the pid alone cannot tell their events apart.
+ */
+export const CurrentThread: Context.Reference<string | undefined> = Context.Reference<string | undefined>(
+  '@dxos/compute/Trace/CurrentThread',
+  { defaultValue: () => undefined },
+);
+
+/**
+ * The tool call the current fiber runs code for, stamped as {@link Meta.toolCallId} on the processes it spawns: an
+ * operation that code invokes runs as a process of the turn, and is attributed to the call only through this.
+ */
+export const CurrentToolCall: Context.Reference<string | undefined> = Context.Reference<string | undefined>(
+  '@dxos/compute/Trace/CurrentToolCall',
+  { defaultValue: () => undefined },
+);
 
 /**
  * Service that writes events to the trace.
@@ -37,7 +63,8 @@ export function write<T>(eventType: EventType<T>, payload: NoInfer<T>): Effect.E
   return Effect.gen(function* () {
     log('trace write', { key: eventType.key, isEphemeral: eventType.isEphemeral });
     const writer = yield* TraceService;
-    writer.write(eventType, payload);
+    const thread = yield* CurrentThread;
+    writer.write(eventType, payload, thread === undefined ? undefined : { thread });
   });
 }
 
@@ -106,6 +133,22 @@ export const CommonRuntimeName = {
 export const Meta = Schema.Struct({
   pid: Schema.optional(Schema.String), // NOTE: Not Process.ID to avoid circular dependency.
   parentPid: Schema.optional(Schema.String),
+
+  /**
+   * Pid of the first invocation of the run this message belongs to.
+   * A run that calls `Operation.runAgain()` continues in a new invocation with its own `pid`; each
+   * continuation carries the first invocation's `pid` here so consumers can show the run as one unit.
+   * Absent on the first invocation, whose own `pid` is the run's id.
+   */
+  runId: Schema.optional(Schema.String),
+
+  /**
+   * Another invocation carries on this one's run after it ends in success: set by a dispatcher that has more of the
+   * run to deliver, such as the next batch of a feed trigger's catch-up. A run-again request says the same by its
+   * `operation.end`'s error code.
+   */
+  continues: Schema.optional(Schema.Boolean),
+
   processName: Schema.optional(Schema.String),
 
   /**
@@ -133,6 +176,16 @@ export const Meta = Schema.Struct({
    * Extensible name informing which runtime executed the code that produced the event.
    */
   runtimeName: Schema.optional(RuntimeName),
+
+  /**
+   * Lane of the process's turn that produced the event (see {@link CurrentThread}).
+   */
+  thread: Schema.optional(Schema.String),
+
+  /**
+   * Light thread of the parent process's turn that spawned this process.
+   */
+  parentThread: Schema.optional(Schema.String),
 });
 export type Meta = Schema.Schema.Type<typeof Meta>;
 
@@ -308,10 +361,14 @@ export const matchesFilter = (message: Pick<MessageData, 'meta' | 'events'>, fil
 const encodeMetaForWire = (meta: Meta): Meta => ({
   pid: meta.pid,
   parentPid: meta.parentPid,
+  runId: meta.runId,
+  continues: meta.continues,
   processName: meta.processName,
   space: meta.space,
   toolCallId: meta.toolCallId,
   runtimeName: meta.runtimeName,
+  thread: meta.thread,
+  parentThread: meta.parentThread,
 });
 
 /**
@@ -437,10 +494,10 @@ export const testTraceService = (
       const sink = yield* TraceSink;
       const clock = opts.clock ?? Date.now;
       return {
-        write: (event, data) => {
+        write: (event, data, fiberMeta) => {
           sink.write(
             Obj.make(Message, {
-              meta: opts.meta ?? {},
+              meta: { ...opts.meta, ...fiberMeta },
               isEphemeral: event.isEphemeral,
               events: [{ type: event.key, timestamp: clock(), data }],
             }),
@@ -449,15 +506,6 @@ export const testTraceService = (
       };
     }),
   );
-
-//
-// Operation Trace Events
-//
-
-/**
- * Outcome of an operation invocation.
- */
-export type OperationOutcome = 'success' | 'failure';
 
 /**
  * Operation invocation started.
@@ -499,6 +547,62 @@ export const OperationEnd = EventType('operation.end', {
 });
 
 /**
+ * What one stage of a pipeline did over a run: the items that reached it and the items it passed on. Written by the
+ * stage as it ends, so any code that runs a pipeline inside a process reports its stages with no host support.
+ */
+export const PipelineStage = EventType('pipeline.stage', {
+  schema: Schema.Struct({
+    /** The stage's id, as its pipeline names it. */
+    id: Schema.String,
+    /** The constructor that built the stage: map, filter, batch or window. */
+    kind: Schema.String,
+    in: Schema.Number,
+    out: Schema.Number,
+    /** How many stages follow this one, the sink being 0; absent on events written before stages said so. */
+    downstream: Schema.optional(Schema.Number),
+    /** The artifacts the stage said it created. */
+    created: Schema.optional(Schema.Number),
+  }),
+  isEphemeral: false,
+});
+
+/**
+ * How far a script's run moved the Cursor its routine binds: where it stood as the run began and as it ended. Written
+ * by the script's host as the run ends, failed or not. A run that began at `Feed.START` (the first run, or the first
+ * after a reset) begins a pass over the whole feed.
+ */
+export const PipelineSource = EventType('pipeline.source', {
+  schema: Schema.Struct({
+    /** The id of the Cursor. */
+    cursor: Schema.String,
+    /** Where the Cursor stood as the run began; the empty string is the start of the feed. */
+    from: Schema.String,
+    /** Where it stood as the run ended. */
+    to: Schema.String,
+  }),
+  isEphemeral: false,
+});
+
+/**
+ * What one stage of a pipeline did with one item: written as the item enters the stage and again as it leaves, so
+ * a reader shows each item's progress through the stages.
+ */
+export const PipelineItem = EventType('pipeline.item', {
+  schema: Schema.Struct({
+    /** The stage's id, as its pipeline names it. */
+    stage: Schema.String,
+    /** The item's id, the same in every stage it passes through. */
+    item: Schema.String,
+    /** What a person knows the item as, such as a message's subject. */
+    title: Schema.optional(Schema.String),
+    status: Schema.Literals(['working', 'success', 'failed']),
+    /** What the stage did, or why it failed. */
+    detail: Schema.optional(Schema.String),
+  }),
+  isEphemeral: false,
+});
+
+/**
  * Operation input. Emitted as an ephemeral event alongside {@link OperationStart}
  * so subscribers (such as the undo/redo history tracker) can observe the raw
  * input payload without persisting it to long-lived sinks.
@@ -532,6 +636,20 @@ export const OperationOutput = EventType('operation.output', {
   }),
   isEphemeral: true,
 });
+
+/**
+ * One thing a script printed during a run: a line of text, or an image or file shown as content.
+ *
+ * Ephemeral because what a script prints is for whoever asked for the run: the caller collects these
+ * from the script's process while it runs, and a run with no caller (a trigger's) keeps none.
+ */
+export const ScriptPrint = EventType('script.print', {
+  schema: Schema.Union([ContentBlock.Text, ContentBlock.Image, ContentBlock.File]),
+  isEphemeral: true,
+});
+
+/** What one {@link ScriptPrint} event carries. */
+export type ScriptPrint = PayloadType<typeof ScriptPrint>;
 
 /**
  * Emitted when a task's status changes — a new task counts as a change from nothing.
@@ -616,6 +734,18 @@ export const StatusUpdate = EventType('status.update', {
   isEphemeral: true,
 });
 
+/** {@link StatusUpdate} message that ends a run's progress: the meter completes and is removed. */
+export const StatusComplete = 'progress.complete';
+
+/** {@link StatusUpdate} message that ends a sync's progress as failed; the meter stays visible. */
+export const StatusFailed = 'Sync failed';
+
+/** {@link StatusUpdate} message that ends any other run's progress as failed; the meter stays visible. */
+export const StatusError = 'Failed';
+
+/** {@link StatusUpdate} message that ends a run's progress as cancelled: the meter is removed. */
+export const StatusCancelled = 'Cancelled';
+
 /**
  * Emit the current human-readable execution status to the trace.
  */
@@ -667,6 +797,23 @@ export const AgentRequestEnd = EventType('assistant.agentRequestEnd', {
 });
 
 /**
+ * The hooks of one event a request runs, resolved when it begins (see `Hook.resolve`): which ran by their plugin's
+ * default, which a setting turned on but whose skill is unbound, and which plugins a setting turned on that this
+ * host lacks. Written only when one of those is non-empty.
+ */
+export const AgentHooksResolved = EventType('assistant.agentHooksResolved', {
+  schema: Schema.Struct({
+    /** Absent on records written before `failed-request` hooks existed, which were all `end-request`. */
+    event: Schema.optional(Schema.Literals(['end-request', 'failed-request'])),
+    run: Schema.Array(Schema.String),
+    byDefault: Schema.Array(Schema.String),
+    inactive: Schema.Array(Schema.String),
+    missing: Schema.Array(Schema.String),
+  }),
+  isEphemeral: false,
+});
+
+/**
  * Emitted by the supervisor when a delegated task is handed to a sub-agent process; the only durable
  * record of the task ↔ pid pairing, since nothing is stamped on the task itself.
  */
@@ -692,6 +839,54 @@ export const DelegationCompleted = EventType('assistant.delegationCompleted', {
     status: Schema.Literals(['success', 'failure']),
     /** The result, rendered for a reader; the payload itself lives on the task and in the feed. */
     result: Schema.optional(Schema.String),
+  }),
+  isEphemeral: false,
+});
+
+/**
+ * One language-model call's token usage, written by the metered `AiService` (see `AiMetering`).
+ * Durable so a run's cost can be read back from its trace; dollars are applied at read time from the
+ * model catalog's prices, which change.
+ */
+export const ModelCall = EventType('ai.modelCall', {
+  schema: Schema.Struct({
+    /** Catalog id of the model (a DXN string). */
+    modelId: Schema.optional(Schema.String),
+    /** The provider's name for the model. */
+    model: Schema.String,
+    provider: Schema.optional(Schema.String),
+    /** The pipeline or agent stage that made the call. */
+    stage: Schema.optional(Schema.String),
+    spanName: Schema.optional(Schema.String),
+    inputTokens: Schema.Number,
+    outputTokens: Schema.Number,
+    cacheReadTokens: Schema.Number,
+    cacheWriteTokens: Schema.Number,
+    /** Epoch milliseconds. */
+    start: Schema.Number,
+    end: Schema.Number,
+  }),
+  isEphemeral: false,
+});
+
+/**
+ * One call a script or agent made to a paid service through the broker, priced at the listing's rate. Durable so a
+ * run's spend can be read back from its trace, as {@link ModelCall} is for tokens.
+ */
+export const ServiceCall = EventType('service.call', {
+  schema: Schema.Struct({
+    /** The listing key the broker resolved (e.g. `cloudflare-ai/video`). */
+    service: Schema.String,
+    method: Schema.String,
+    /** The tool call whose code made the call, so the cost lands on that row. */
+    toolCallId: Schema.optional(Schema.String),
+    /** URI of the session the call's run works for, so the cost counts against that session's budget. */
+    subject: Schema.optional(Schema.String),
+    /** USD the call reported, else at the listing's price; zero for a free call. */
+    costUsd: Schema.Number,
+    /** Epoch milliseconds. */
+    start: Schema.Number,
+    end: Schema.Number,
   }),
   isEphemeral: false,
 });

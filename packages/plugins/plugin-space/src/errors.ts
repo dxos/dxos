@@ -29,7 +29,21 @@ export class TemplateNotFoundError extends BaseError.extend(
 ) {}
 
 /** The space was created and initialized, but the template failed to write its content into it. */
+export class InvalidSpaceIdError extends BaseError.extend('InvalidSpaceIdError', 'Invalid space ID.') {}
+
 export class TemplateApplyError extends BaseError.extend('TemplateApplyError', 'Failed to apply the space template.') {}
 
 /** A `?spaceKey=` deep link timed out or was rejected while joining, distinct from an invitation-code failure. */
 export class JoinByKeyError extends BaseError.extend('JoinByKeyError', 'Failed to join the space by key.') {}
+
+export class PublishingDisabledError extends BaseError.extend(
+  'PublishingDisabledError',
+  'Publishing is not enabled on this host.',
+) {}
+
+export class NotPublishedError extends BaseError.extend('NotPublishedError', 'The space is not published.') {}
+
+export class PublicationNotFoundError extends BaseError.extend(
+  'PublicationNotFoundError',
+  'The publication could not be found.',
+) {}

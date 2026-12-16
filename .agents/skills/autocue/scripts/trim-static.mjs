@@ -20,9 +20,9 @@
  * spinner moves a few pixels every frame), while a mean over the frame is dominated by frame area and
  * reads a small moving object — a dragged chess piece — as stillness.
  *
- * `--intro <video>` / `--outro <video>` bookend the trimmed demo with another clip (scaled and letterboxed
+ * `--open <video>` / `--close <video>` bookend the trimmed demo with another clip (scaled and letterboxed
  * to the demo's frame); `--voiceover steps|<cues.json>` narrates the result with HeyGen (`voiceover.mjs`);
- * `--ident` uses the DXOS ident from `tools/ident`, rendering it on first use.
+ * `--ident` uses the DXOS ident from `tools/autocue`, rendering it on first use.
  *
  * Needs a full ffmpeg — the one bundled with Playwright is a stripped build with no `rawvideo` and no
  * PNG decoder, so frames cannot be fed back into it (`apt-get install ffmpeg`, or set `FFMPEG_PATH`).
@@ -32,6 +32,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const FFMPEG = process.env.FFMPEG_PATH ?? 'ffmpeg';
 
@@ -39,6 +40,8 @@ const parseArgs = () => {
   const args = process.argv.slice(2);
   const options = {
     'fps': 15,
+    // The recording's theme, which the ident is rendered in; `--logo-color <tailwind name>` recolours its logo.
+    'theme': 'dark',
     'max-static': 1.5,
     // Fraction of sampled pixels that must change materially. A mean-difference metric fails here: a
     // chess piece crossing two squares is ~0.7% of the frame, which averages down to noise, and the
@@ -86,29 +89,41 @@ const escapeHtml = (value) =>
 const options = parseArgs();
 if (!options.in || !existsSync(options.in)) {
   console.error(
-    'usage: node trim-static.mjs --in <video> [--out <video>] [--max-static 1.5] [--fps 15] [--mp4] [--ident | --intro <video> --outro <video>] [--voiceover steps|<cues.json>] [--voice <name>] [--intro-line <text>|off] [--upload off] [--name <name>] [--folder <folder>] [--screenshot]',
+    'usage: node trim-static.mjs --in <video> [--out <video>] [--max-static 1.5] [--fps 15] [--mp4] [--ident | --open <video> --close <video>] [--theme dark|light] [--logo-color <tailwind>] [--voiceover steps|<cues.json>] [--voice <name>] [--open-line <text>|off] [--upload off] [--name <name>] [--folder <folder>] [--screenshot]',
   );
   process.exit(1);
 }
 const output = options.out ?? options.in.replace(/\.webm$/, '-trimmed.webm');
 
+/** The ident's formats (`tools/autocue/src/components/Ident/brand.ts` `FORMATS`) by aspect ratio. */
+const IDENT_FORMATS = { '16x9': 16 / 9, '16x10': 16 / 10, '9x16': 9 / 16, '1x1': 1, '4x5': 4 / 5 };
+
+/** The ident format nearest the recording's aspect ratio, so the bookends fill the frame instead of being padded. */
+const identFormat = (width, height) =>
+  Object.entries(IDENT_FORMATS).reduce((best, entry) =>
+    Math.abs(Math.log(entry[1] / (width / height))) < Math.abs(Math.log(best[1] / (width / height))) ? entry : best,
+  )[0];
+
 /**
- * The DXOS ident's opening title and end card, rendered by `tools/ident` into its `out/` on first use.
+ * The DXOS ident's opening title and end card in `format`, rendered by `tools/autocue` into its `out/` on first use.
  */
-const ident = (id) => {
-  const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../../../tools/ident');
+const ident = (id, format) => {
+  const variant = `${options.theme === 'light' ? '_light' : ''}${options['logo-color'] ? `_${options['logo-color']}` : ''}`;
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../tools/autocue');
   const dir = path.join(root, 'out', id);
-  // The clip's length is part of its name (`DXOS_SI_COMPOSER_3.5s_16x9_v01.mp4`), so find it rather than spell it.
+  // The clip's length is part of its name (`DXOS_SI_COMPOSER_3.5s_16x10_v01.mp4`), so find it rather than spell it;
+  // the newest wins, since a changed duration leaves the old clip beside the new one.
   const find = () =>
     existsSync(dir)
       ? readdirSync(dir)
-          .filter((name) => name.startsWith(`DXOS_SI_${id}_`) && name.endsWith('_16x9_v01.mp4'))
-          .map((name) => path.join(dir, name))[0]
+          .filter((name) => name.startsWith(`DXOS_SI_${id}_`) && name.endsWith(`_${format}${variant}_v01.mp4`))
+          .map((name) => path.join(dir, name))
+          .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0]
       : undefined;
   // A clip older than the ident's sources is stale: re-render it rather than bookend with an old animation.
   // Sources and the assets they render with (an installed or replaced font changes the clip too).
   const newest = Math.max(
-    ...['src', 'public'].flatMap((dir) =>
+    ...['src/components/Ident', 'public'].flatMap((dir) =>
       readdirSync(path.join(root, dir), { recursive: true }).map(
         (name) => statSync(path.join(root, dir, String(name))).mtimeMs,
       ),
@@ -116,31 +131,24 @@ const ident = (id) => {
   );
   let file = find();
   if (!file || statSync(file).mtimeMs < newest) {
-    console.error(`rendering ${id} ident…`);
-    const render = spawnSync('node', ['scripts/render.mjs', '--id', id, '--format', '16x9'], {
+    console.error(`rendering ${id} ident (${format})…`);
+    const palette = [
+      '--theme',
+      options.theme,
+      ...(options['logo-color'] ? ['--logo-color', options['logo-color']] : []),
+    ];
+    const render = spawnSync('node', ['scripts/render.mjs', '--id', id, '--format', format, ...palette], {
       cwd: root,
       stdio: ['ignore', 'ignore', 'inherit'],
     });
     file = find();
     if (render.status !== 0 || !file) {
-      console.error(`could not render the ${id} ident (run \`pnpm install\` and see tools/ident/README.md)`);
+      console.error(`could not render the ${id} ident (run \`pnpm install\` and see tools/autocue/IDENT.md)`);
       process.exit(1);
     }
   }
   return file;
 };
-if (options.ident) {
-  // `--ident composer` opens on the Composer logo instead of the DXOS title.
-  options.intro ??= ident(typeof options.ident === 'string' ? options.ident.toUpperCase() : 'OPEN');
-  options.outro ??= ident('END');
-}
-for (const clip of [options.intro, options.outro]) {
-  if (clip !== undefined && (typeof clip !== 'string' || !existsSync(clip))) {
-    console.error(`no such clip: ${clip}`);
-    process.exit(1);
-  }
-}
-
 /** Geometry and duration come off ffmpeg's stderr, so the script needs no ffprobe. */
 const probe = async (file) => {
   const proc = spawn(FFMPEG, ['-hide_banner', '-i', file]);
@@ -164,6 +172,19 @@ const { width, height, seconds } = await probe(options.in).catch((error) => {
   process.exit(1);
 });
 
+if (options.ident) {
+  // `--ident composer` opens on the Composer logo instead of the DXOS title.
+  const format = identFormat(width, height);
+  options.open ??= ident(typeof options.ident === 'string' ? options.ident.toUpperCase() : 'OPEN', format);
+  options.close ??= ident('CLOSE', format);
+}
+for (const clip of [options.open, options.close]) {
+  if (clip !== undefined && (typeof clip !== 'string' || !existsSync(clip))) {
+    console.error(`no such clip: ${clip}`);
+    process.exit(1);
+  }
+}
+
 /**
  * `--duration <min>-<max>` (default 45-60 seconds, bookends included) picks the still-frame cap instead of a
  * fixed `--max-static`: the longest cap whose result fits under the maximum, from one `--report` pass. A take
@@ -175,13 +196,13 @@ const fitDuration = async () => {
     .map(Number);
   const bookends = (
     await Promise.all(
-      [options.intro, options.outro].filter(Boolean).map((clip) => probe(clip).then((info) => info.seconds ?? 0)),
+      [options.open, options.close].filter(Boolean).map((clip) => probe(clip).then((info) => info.seconds ?? 0)),
     )
   ).reduce((total, value) => total + value, 0);
   const report = spawnSync(
     process.execPath,
     [
-      new URL(import.meta.url).pathname,
+      fileURLToPath(import.meta.url),
       ...process.argv.slice(2).filter((arg, index, all) => arg !== '--duration' && all[index - 1] !== '--duration'),
       '--report',
     ],
@@ -217,10 +238,27 @@ const timeline = (() => {
   const file = options.timeline ?? path.join(path.dirname(options.in), 'timeline.json');
   return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
 })();
-const captions = (timeline.steps ?? []).map((step) => ({
-  ...step,
-  frame: Math.round((step.ms / 1000) * options.fps),
-}));
+// The driver commits a step's chapter after the step's own captions, so the entries arrive out of time order.
+const captions = (timeline.steps ?? [])
+  .toSorted((a, b) => a.ms - b.ms)
+  .map((step) => ({
+    ...step,
+    // Step names mark code with backticks, which a chapter title would show as they are.
+    text: step.text.replace(/`([^`]*)`/g, '$1'),
+    frame: Math.round((step.ms / 1000) * options.fps),
+  }));
+
+/**
+ * Frames from a caption onwards during which a pause is worth holding, keyed by source frame, valued in frames to hold.
+ * A caption sent with `hold` (ms) asks the viewer to linger that long, so its window outlasts `--caption-hold`.
+ */
+const readingWindow = new Map();
+for (const caption of captions) {
+  const hold = Math.max(1, Math.round(Math.max(options['caption-hold'], (caption.hold ?? 0) / 1000) * options.fps));
+  for (let offset = 0; offset <= hold; offset++) {
+    readingWindow.set(caption.frame + offset, Math.max(readingWindow.get(caption.frame + offset) ?? 0, hold));
+  }
+}
 const frameBytes = (width * height * 3) / 2; // yuv420p
 const holdFrames = Math.max(1, Math.round(options['max-static'] * options.fps));
 
@@ -263,42 +301,81 @@ const decodeArgs = [
   '-',
 ];
 
+/**
+ * The whole frames of a raw video stream. Each chunk is copied once into the frame it fills: joining chunks onto the
+ * unread bytes copied a whole frame per pipe chunk, hundreds of times a frame at 2x side-by-side sizes. Every frame is
+ * a buffer of its own, so one kept as the previous frame or queued for the encoder stays intact.
+ */
+async function* framesOf(stream) {
+  let frame = Buffer.allocUnsafe(frameBytes);
+  let filled = 0;
+  for await (const chunk of stream) {
+    let offset = 0;
+    while (offset < chunk.length) {
+      const length = Math.min(frameBytes - filled, chunk.length - offset);
+      chunk.copy(frame, filled, offset, offset + length);
+      filled += length;
+      offset += length;
+      if (filled === frameBytes) {
+        yield frame;
+        frame = Buffer.allocUnsafe(frameBytes);
+        filled = 0;
+      }
+    }
+  }
+}
+
 // `--report` answers "where did the time go" without spending an encode: still runs long enough to be
 // capped are what a lower `--max-static` buys, and motion is the floor the trim can never go below.
+// The driver's `speed` ops, as source frame ranges: inside one only every `factor`-th frame survives, and none at 0.
+const speedRanges = (timeline.speed ?? []).map((change, index, all) => ({
+  from: Math.round((change.ms / 1000) * options.fps),
+  to: all[index + 1] ? Math.round((all[index + 1].ms / 1000) * options.fps) : Infinity,
+  factor: change.factor,
+}));
+const speedAt = (frame) => speedRanges.find(({ from, to }) => frame >= from && frame < to);
+
 if (options.report) {
   const decoder = spawn(FFMPEG, decodeArgs);
   // Registered at spawn, not after the loop: `once` on a process that has already closed never
   // resolves, so a late listener turns an ffmpeg crash into a hang.
   const decoderClosed = once(decoder, 'close');
   decoder.stderr.pipe(process.stderr);
-  let pending = Buffer.alloc(0);
   let previous;
   let run = 0;
   let frames = 0;
   let motion = 0;
-  // Each run carries where it began, because a run that starts inside a caption's reading window is
-  // priced at `--caption-hold`, not at the cap being swept. Ignoring that made the estimate read ~10s
-  // under the truth on a 9-caption demo.
   const runs = [];
   let runStart = 0;
-  for await (const chunk of decoder.stdout) {
-    pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
-    while (pending.length >= frameBytes) {
-      const frame = pending.subarray(0, frameBytes);
-      pending = pending.subarray(frameBytes);
+  // Every still frame with its place in its run, so a cap is priced the way the encode loop applies it: frame by frame
+  // against that frame's caption reading window. Pricing a whole run by where it began read ~10s under the truth on a
+  // 9-caption demo, and over it on a run that resumes after a cut.
+  const stills = [];
+  let inCut = false;
+  for await (const frame of framesOf(decoder.stdout)) {
+    // A cut's frames never reach the output, so they are neither motion nor stillness; the screen after a cut starts a
+    // new still run, as in the encode loop.
+    const cut = speedAt(frames)?.factor === 0;
+    const leftCut = inCut && !cut;
+    inCut = cut;
+    if (cut) {
       frames++;
-      if (!previous || moved(frame, previous)) {
-        if (run) {
-          runs.push({ length: run, start: runStart });
-        }
-        run = 0;
-        runStart = frames;
-        motion++;
-      } else {
-        run++;
-      }
-      previous = Buffer.from(frame);
+      previous = frame;
+      continue;
     }
+    frames++;
+    if (!previous || leftCut || moved(frame, previous)) {
+      if (run) {
+        runs.push({ length: run, start: runStart });
+      }
+      run = 0;
+      runStart = frames;
+      motion++;
+    } else {
+      run++;
+      stills.push({ index: frames - 1, run });
+    }
+    previous = frame;
   }
   if (run) {
     runs.push({ length: run, start: runStart });
@@ -310,20 +387,9 @@ if (options.report) {
   }
 
   const seconds = (count) => +(count / options.fps).toFixed(1);
-  const captionHold = Math.max(1, Math.round(options['caption-hold'] * options.fps));
-  const captionFrames = new Set();
-  for (const caption of captions) {
-    for (let offset = 0; offset <= captionHold; offset++) {
-      captionFrames.add(caption.frame + offset);
-    }
-  }
   const capped = (cap) =>
-    runs.reduce(
-      (total, { length, start }) =>
-        total +
-        Math.min(length, captionFrames.has(start) ? Math.max(captionHold, cap * options.fps) : cap * options.fps),
-      0,
-    );
+    stills.filter(({ index, run }) => run <= Math.max(readingWindow.get(index) ?? 0, Math.round(cap * options.fps)))
+      .length;
   console.log(
     JSON.stringify(
       {
@@ -331,7 +397,7 @@ if (options.report) {
         motionFrames: motion,
         motionSeconds: seconds(motion),
         stillRuns: runs.length,
-        stillSeconds: seconds(frames - motion),
+        stillSeconds: seconds(runs.reduce((total, { length }) => total + length, 0)),
         longestStillRun: seconds(Math.max(0, ...runs.map((entry) => entry.length))),
         captions: captions.length,
         captionHold: `${options['caption-hold']}s`,
@@ -395,8 +461,9 @@ decoder.stderr.pipe(process.stderr);
 encoder.stderr.pipe(process.stderr);
 
 /**
- * Pipes a whole clip into the encoder at the demo's size and rate. Letterboxed rather than cropped, so a
- * 16:9 ident inside a 16:10 recording keeps its edges; video only, since the recording has no audio.
+ * Pipes a whole clip into the encoder at the demo's size and rate. The ident is rendered at the recording's aspect
+ * ratio; any other clip (`--open` / `--close`) is letterboxed rather than cropped. Video only, since the recording
+ * has no audio.
  */
 const bookend = async (clip) => {
   const proc = spawn(FFMPEG, [
@@ -406,7 +473,9 @@ const bookend = async (clip) => {
     '-i',
     clip,
     '-vf',
-    `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1`,
+    `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:${
+      options.theme === 'light' ? 'white' : 'black'
+    },setsar=1`,
     '-r',
     String(options.fps),
     '-pix_fmt',
@@ -433,54 +502,52 @@ const bookend = async (clip) => {
   return frames / frameBytes;
 };
 
-const introFrames = options.intro ? await bookend(options.intro) : 0;
+const openFrames = options.open ? await bookend(options.open) : 0;
 
-let pending = Buffer.alloc(0);
 let previous;
 let staticRun = 0;
+let inCut = false;
 let read = 0;
 let kept = 0;
 let longestRun = 0;
 
-const captionHoldFrames = Math.max(1, Math.round(options['caption-hold'] * options.fps));
-/** Frames from a caption onwards during which a pause is worth holding, keyed by source frame. */
-const readingWindow = new Set();
-for (const caption of captions) {
-  for (let offset = 0; offset <= captionHoldFrames; offset++) {
-    readingWindow.add(caption.frame + offset);
-  }
-}
-
 // Source frame -> output frame, so the caption times can be remapped onto the trimmed timeline.
 const outputFrameOf = new Map();
 
-for await (const chunk of decoder.stdout) {
-  pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
-  while (pending.length >= frameBytes) {
-    const frame = pending.subarray(0, frameBytes);
-    pending = pending.subarray(frameBytes);
-    const index = read++;
+for await (const frame of framesOf(decoder.stdout)) {
+  const index = read++;
 
-    staticRun = !previous || moved(frame, previous) ? 0 : staticRun + 1;
-    longestRun = Math.max(longestRun, staticRun);
+  const range = speedAt(index);
+  const cut = range?.factor === 0;
+  // A screen that settled inside a cut is new to the viewer: its still run starts where the cut ends, so the hold
+  // after the cut is kept rather than spent on frames nobody saw.
+  staticRun = !previous || moved(frame, previous) || (inCut && !cut) ? 0 : staticRun + 1;
+  inCut = cut;
+  longestRun = Math.max(longestRun, staticRun);
 
-    // A caption's reading pause is never held for less than any other pause.
-    const cap = readingWindow.has(index) ? Math.max(captionHoldFrames, holdFrames) : holdFrames;
-    // Inclusive: `--report` prices a run at `min(length, cap)`, and an exclusive test would keep one
-    // frame fewer than it promised, so the estimate could never be trusted for tuning.
-    if (staticRun <= cap) {
-      if (!encoder.stdin.write(frame)) {
-        await once(encoder.stdin, 'drain');
+  // A caption's reading pause is never held for less than any other pause.
+  const cap = Math.max(readingWindow.get(index) ?? 0, holdFrames);
+  // Inclusive: `--report` prices a run at `min(length, cap)`, and an exclusive test would keep one
+  // frame fewer than it promised, so the estimate could never be trusted for tuning.
+  const skipped = range !== undefined && (cut || (range.factor > 1 && (index - range.from) % range.factor !== 0));
+  if (staticRun <= cap && !skipped) {
+    // An encoder that exits never drains, so its exit ends the wait too.
+    if (!encoder.stdin.write(frame)) {
+      const drained = await Promise.race([
+        once(encoder.stdin, 'drain').then(() => true),
+        encoderClosed.then(() => false),
+      ]);
+      if (!drained) {
+        break;
       }
-      outputFrameOf.set(index, kept);
-      kept++;
     }
-    // Copied because `frame` is a view into `pending`, which the next chunk replaces.
-    previous = Buffer.from(frame);
+    outputFrameOf.set(index, kept);
+    kept++;
   }
+  previous = frame;
 }
 
-const outroFrames = options.outro ? await bookend(options.outro) : 0;
+const closeFrames = options.close ? await bookend(options.close) : 0;
 encoder.stdin.end();
 const [encoderStatus] = await encoderClosed;
 const [decodeStatus] = await decoderClosed;
@@ -497,16 +564,18 @@ if (decodeStatus !== 0 || encoderStatus !== 0) {
  */
 /** One spoken line per chapter, for `--voiceover steps`. */
 let stepCues = [];
+/** The chapters on the output's clock, for the autocue sidecar. */
+let chapterMarks = [];
 
 const annotate = async () => {
   const at = (sourceFrame) => {
     for (let frame = sourceFrame; frame < read; frame++) {
       const output = outputFrameOf.get(frame);
       if (output !== undefined) {
-        return (introFrames + output) / options.fps;
+        return (openFrames + output) / options.fps;
       }
     }
-    return (introFrames + kept) / options.fps;
+    return (openFrames + kept) / options.fps;
   };
 
   // Two captions issued back to back describe the same instant — the earlier one was never really on
@@ -520,6 +589,13 @@ const annotate = async () => {
     });
   // A beat after the chapter starts, so the line lands on the step rather than on the cut into it.
   stepCues = marks.map((mark) => ({ at: +(mark.start + 0.3).toFixed(2), text: mark.narration ?? mark.text }));
+  chapterMarks = marks.map((mark, index) => ({
+    at: +mark.start.toFixed(3),
+    end: +(index + 1 < marks.length ? marks[index + 1].start : (openFrames + kept) / options.fps).toFixed(3),
+    title: mark.text,
+    ...(mark.subtitle ? { subtitle: mark.subtitle } : {}),
+    ...(mark.narration && mark.narration !== mark.text ? { narration: mark.narration } : {}),
+  }));
   if (!marks.length) {
     return undefined;
   }
@@ -531,7 +607,7 @@ const annotate = async () => {
     return `${hours}:${minutes}:${secs}`;
   };
 
-  const end = (introFrames + kept) / options.fps;
+  const end = (openFrames + kept) / options.fps;
   const metadata = [';FFMETADATA1'];
   const vtt = ['WEBVTT', ''];
   marks.forEach((mark, index) => {
@@ -673,12 +749,12 @@ const toMp4 = async () => {
 
 const mp4 = options.mp4 ? await toMp4() : undefined;
 
-/** Spoken as the intro opens; `--intro-line <text>` replaces it and `--intro-line off` drops it. */
-const INTRO_LINE = 'This is Composer <break time="0.7s"/> by DXOS.';
+/** Spoken as the open clip starts; `--open-line <text>` replaces it and `--open-line off` drops it. */
+const OPEN_LINE = 'This is Composer <break time="0.7s"/> by DXOS.';
 
 /**
  * `--voiceover steps` narrates each chapter with its step's `narration` (or name); `--voiceover <cues.json>`
- * takes hand-written lines timed against the final video. With an intro, the intro line opens either. Both
+ * takes hand-written lines timed against the final video. With an open clip, the open line starts either. Both
  * run `voiceover.mjs` once over every output.
  */
 const voiceover = async () => {
@@ -688,10 +764,10 @@ const voiceover = async () => {
     console.error('--voiceover steps: the recording has no steps (no timeline.json, or no captions or flow steps)');
     return undefined;
   }
-  const introLine = typeof options['intro-line'] === 'string' ? options['intro-line'] : INTRO_LINE;
-  const introSeconds = introFrames / options.fps;
-  if (introFrames && options['intro-line'] !== 'off' && !cues.some((cue) => cue.at < introSeconds)) {
-    cues.unshift({ at: 0.3, text: introLine });
+  const openLine = typeof options['open-line'] === 'string' ? options['open-line'] : OPEN_LINE;
+  const openSeconds = openFrames / options.fps;
+  if (openFrames && options['open-line'] !== 'off' && !cues.some((cue) => cue.at < openSeconds)) {
+    cues.unshift({ at: 0.3, text: openLine });
   }
   const cuesFile = `${output.replace(/\.webm$/, '')}.cues.json`;
   writeFileSync(cuesFile, JSON.stringify(cues, null, 2));
@@ -699,7 +775,7 @@ const voiceover = async () => {
   const narrate = spawn(
     process.execPath,
     [
-      path.join(path.dirname(new URL(import.meta.url).pathname), 'voiceover.mjs'),
+      path.join(path.dirname(fileURLToPath(import.meta.url)), 'voiceover.mjs'),
       '--in',
       inputs.join(','),
       '--cues',
@@ -758,7 +834,7 @@ const upload = async () => {
   }
   const key = `${MEDIA.folder}/${new Date().toLocaleDateString('en-CA')}-${uploadName}${path.extname(video)}`;
   const script = path.resolve(
-    path.dirname(new URL(import.meta.url).pathname),
+    path.dirname(fileURLToPath(import.meta.url)),
     '../../hosting-artifacts/scripts/upload-artifact.mjs',
   );
   const proc = spawn(process.execPath, [script, video, '--key', key], {
@@ -813,6 +889,39 @@ const addScreenshot = (url) => {
 
 const screenshot = options.screenshot && uploaded ? addScreenshot(uploaded) : undefined;
 
+/**
+ * `<name>.autocue.json` beside the video: one demo of an autocue bundle (FORMAT.md) — the finished videos, the
+ * chapters on their clock, and where the take was recorded. `pack.mjs` turns one or more of these into a player.
+ */
+const writeSidecar = () => {
+  const file = `${output.replace(/\.webm$/, '')}.autocue.json`;
+  const videos = [
+    voiced?.outputs?.find((video) => video.endsWith('.mp4')) ?? mp4,
+    voiced?.outputs?.find((video) => video.endsWith('.webm')) ?? annotated?.video ?? output,
+  ].filter((video) => video && existsSync(video));
+  writeFileSync(
+    file,
+    JSON.stringify(
+      {
+        format: 'autocue/demo@1',
+        name: uploadName,
+        duration: +((openFrames + kept + closeFrames) / options.fps).toFixed(3),
+        narrated: !!voiced,
+        videos: videos.map((video) => path.resolve(video)),
+        uploaded,
+        chapters: chapterMarks,
+        flow: timeline.flow,
+        recording: timeline.recording,
+      },
+      null,
+      2,
+    ),
+  );
+  return file;
+};
+
+const sidecar = writeSidecar();
+
 const before = seconds ?? read / options.fps;
 const after = kept / options.fps;
 console.log(
@@ -824,7 +933,8 @@ console.log(
       voiced,
       uploaded,
       screenshot,
-      frames: { read, kept, dropped: read - kept, intro: introFrames, outro: outroFrames },
+      sidecar,
+      frames: { read, kept, dropped: read - kept, open: openFrames, close: closeFrames },
       seconds: { before: +before.toFixed(1), after: +after.toFixed(1) },
       reduction: `${Math.round((1 - after / before) * 100)}%`,
       longestStillRun: `${(longestRun / options.fps).toFixed(1)}s`,

@@ -5,28 +5,29 @@
 import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Effect from 'effect/Effect';
 import * as Atom from 'effect/reactivity/Atom';
-import React, { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
+import React, { type ReactNode, useCallback, useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
+import * as AppGraphNode from '@dxos/app-graph/AppGraphNode';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
-import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { Aggregate, Database, Ref as EchoRef, Filter, Obj, Order, Query, Scope, Tag } from '@dxos/echo';
-import { QueryBuilder, formatTag } from '@dxos/echo-query';
+import { formatTag } from '@dxos/echo-query';
 import { usePagination, useQuery, useResolveRef } from '@dxos/echo-react';
+import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
 import { type EntityId } from '@dxos/keys';
 import { log } from '@dxos/log';
 import * as GraphHooks from '@dxos/plugin-graph/Hooks';
 import { AtomState, useAtomState } from '@dxos/react-hooks';
-import { Attention, useArticleKeyboardNavigation, useSelection } from '@dxos/react-ui-attention';
+import { Attention, useArticleKeyboardNavigation, useManager, useSelection } from '@dxos/react-ui-attention';
 import { ProgressMeter } from '@dxos/react-ui-components';
-import { type EditorController } from '@dxos/react-ui-editor';
 import {
   ActionToolbar,
   MenuBuilder,
   TOOLBAR_DISPOSITION,
+  TOOLBAR_OVERFLOW_ID,
   graphActions,
   isToolbarAction,
   useMenuBuilder,
@@ -40,26 +41,28 @@ import {
   InboxStack,
   type InboxStackActionHandler,
   type InboxStackItem,
+  type InboxStackSection,
   type MessageTagsFamily,
+  TopicBoard,
   isMessageGroup,
 } from '#components';
-import { useDebouncedValue, useInjectedMailboxActions, useMailboxExtractorActions } from '#hooks';
-import { meta } from '#meta';
+import {
+  useFilterTagIds,
+  useInjectedMailboxActions,
+  useMailboxExtractorActions,
+  useQueryFilter,
+  useTagMap,
+} from '#hooks';
 import { createSyncProgressKey } from '#sync';
 import { InboxCapabilities, InboxOperation, Mailbox, SystemTags } from '#types';
 
-import { POPOVER_SAVE_FILTER } from '../../constants.ts';
+import { MAILBOX_MENU_DISPOSITION } from '../../constants.ts';
+import { InboxNamespace } from '../../namespace.ts';
 import { getFeedObjectPath, getMailboxPath } from '../../paths.ts';
-import { messageMatchesQuery } from '../../util/index.ts';
+import { buildSearchSelection, getSearchText, messageMatchesQuery } from '../../util/index.ts';
 import { InitializeMailbox } from './InitializeMailbox.tsx';
-import {
-  buildMailboxSelection,
-  buildSystemTagSelection,
-  buildThreadSemiJoin,
-  getFilterTagUris,
-  getSearchText,
-} from './mailbox-search.ts';
-import { MailboxFilter } from './MailboxFilter.tsx';
+import { buildSystemTagSelection, buildThreadSemiJoin } from './mailbox-search.ts';
+import { type MailboxLayout, mailboxLayoutAspect, useTopicBoard } from './useTopicBoard.ts';
 
 /** Messages per page for the lazily-loaded message window. */
 const MAILBOX_PAGE_SIZE = 10;
@@ -95,23 +98,26 @@ export const MailboxArticle = ({
   const showItem = ToolkitHooks.useShowItem();
   const runAction = GraphHooks.useActionRunner();
 
-  // Mail sync (`#sync`), the process pipeline (`#process`) and the analyze cascade (`#analyze`)
+  // Mail sync (`#sync`), the analyze cascade (`#analyze`), Triage inbox (`#triage`) and a message's extraction (`#extract`)
   // register monitors keyed by the mailbox URI; the statusbar shows whichever run is active, sync
   // first — it is the one that changes what the list contains rather than what is known about it.
   const syncProgress = ToolkitHooks.useProgressMonitor(createSyncProgressKey(mailbox));
   const scanProgress = ToolkitHooks.useProgressMonitor(InboxOperation.createAnalyzeProgressKey(mailbox));
+  const triageProgress = ToolkitHooks.useProgressMonitor(InboxOperation.createTriageProgressKey(mailbox));
+  const extractProgress = ToolkitHooks.useProgressMonitor(InboxOperation.createExtractProgressKey(mailbox));
   const isActive = (state: typeof syncProgress) => state?.status === 'running' || state?.status === 'error';
-  const progress = [syncProgress, scanProgress].find(isActive);
+  const progress = [syncProgress, scanProgress, triageProgress, extractProgress].find(isActive);
   // Registry (present when plugin-progress is loaded) lets the meter cancel a cancellable run.
   const progressRegistry = Hooks.useOptionalCapability(AppCapabilities.ProgressRegistry);
 
-  const filterEditorRef = useRef<EditorController>(null);
-  const filterSaveButtonRef = useRef<HTMLButtonElement>(null);
-
   // Menu state.
   const sortDescending = useAtomState(true);
+  const viewState = useManager();
+  const layoutAtom = useMemo(() => viewState.atom(mailboxLayoutAspect, id), [viewState, id]);
+  const layout = useAtomValue(layoutAtom);
+  const setLayout = useCallback((next: MailboxLayout) => viewState.set(mailboxLayoutAspect, id, next), [viewState, id]);
 
-  const tagMap = useTags(db);
+  const tagMap = useTagMap(db);
   const feed = useResolveRef(mailbox.feed);
   const tagIndex = useResolveRef(mailbox.tags);
   // Per-message tag chips, as an atom family so each tile subscribes to only its own message's tags.
@@ -125,56 +131,36 @@ export const MailboxArticle = ({
   const inboxUri = useSystemTagUri(db, 'inbox');
   const inboxAtom = useMemo(() => SystemTags.tagAtom(tagIndex, inboxUri), [tagIndex, inboxUri]);
 
+  // Read state: a message is unread while it carries the `unread` tag, which opening it removes.
+  const unreadUri = useSystemTagUri(db, 'unread');
+  const unreadAtom = useMemo(() => SystemTags.tagAtom(tagIndex, unreadUri), [tagIndex, unreadUri]);
+
   // This view's canonical system tag, resolved by id (`undefined` until sync/first draft creates it).
   const systemTagUri = useSystemTagUri(db, systemTag);
   const systemTagIds = useTaggedIds(tagIndex, systemTagUri);
 
   // Filter.
-  const builder = useMemo(() => new QueryBuilder(tagMap), [tagMap]);
-  const [filterText, setFilterText] = useState<string>(filterProp ?? '');
-  // Supplied by the query editor, which already parses the DSL to decorate it — deriving the filter
-  // here as well parsed every keystroke twice. `builder` remains for the seeds below, which are set
-  // programmatically and so produce no editor event.
-  const [filter, setFilter] = useState<Filter.Any | undefined>(() => builder.build(filterProp ?? '').filter);
+  const {
+    textRef: filterTextRef,
+    debouncedText: debouncedFilterText,
+    debouncedFilter,
+    applyText: applyFilterText,
+    editorRef: filterEditorRef,
+    element: filterElement,
+  } = useQueryFilter({ owner: mailbox, tags: tagMap, initialText: filterProp });
 
   // Whether messages are grouped into conversations (threads). On by default.
   const conversations = settings.conversations ?? true;
   const direction = sortDescending.value ? 'desc' : 'asc';
-
-  // The ECHO query (and the `searchQuery` that drives highlighting) is driven by a DEBOUNCED value so
-  // typing in the filter editor doesn't rebuild the paginated store and flash the list empty on every
-  // keystroke — the query's AST only changes once typing pauses. The editor itself, and the
-  // save-filter gating below, stay bound to the immediate `filterText`/`filter`. (`useDeferredValue`
-  // is insufficient here: it still commits every intermediate keystroke, just at a lower priority, so
-  // the query AST — and thus `usePagination`'s store — still changes on each keypress.)
-  const debouncedFilterText = useDebouncedValue(filterText, 300);
-  const debouncedFilter = useMemo(() => builder.build(debouncedFilterText).filter, [debouncedFilterText, builder]);
 
   // Order by message `created` (not feed insertion order): a backward/backfill sync appends out of
   // date order. The mailbox reads and sorts/groups the whole feed client-side; `usePagination` and
   // the virtualizer bound only what's rendered, not what's fetched. Bounded-memory windowing isn't
   // possible here — ordering threads by a `max(created)` aggregate needs the full set to rank them.
 
-  // Read reactively so a text search scoped to a tag's members (see `buildMailboxSelection`)
+  // Read reactively so a text search scoped to a tag's members (see `buildSearchSelection`)
   // re-runs when that tag's membership changes.
-  const filterTagUris = useMemo(() => getFilterTagUris(debouncedFilter), [debouncedFilter]);
-  const filterTagUrisKey = filterTagUris.join(',');
-  const filterTagIdsAtom = useMemo(
-    () =>
-      tagIndex && filterTagUris.length > 0
-        ? Atom.make((get) =>
-            filterTagUris.map((tagUri) => [tagUri, get(TagIndex.taggedIdsAtom(tagIndex, tagUri))] as const),
-          )
-        : EMPTY_TAG_IDS_ATOM,
-    // filterTagUris is a fresh array each render; key on its membership (filterTagUrisKey) instead.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tagIndex, filterTagUrisKey],
-  );
-  const filterTagIds = useAtomValue(filterTagIdsAtom);
-  const resolveTagIds = useCallback(
-    (tagUri: string) => filterTagIds.find(([uri]) => uri === tagUri)?.[1],
-    [filterTagIds],
-  );
+  const resolveTagIds = useFilterTagIds(tagIndex, debouncedFilter);
 
   // True while the filter box still shows its seeded text (`'#inbox'` etc.) unedited, so the tag-id
   // selection applies; editing away falls back to normal text/tag parsing (Drafts hides the box).
@@ -184,7 +170,7 @@ export const MailboxArticle = ({
     () =>
       isUnmodifiedSystemTagView
         ? buildSystemTagSelection(systemTagIds)
-        : buildMailboxSelection(debouncedFilterText, debouncedFilter, { resolveTagIds }),
+        : buildSearchSelection(Filter.type(Message.Message), debouncedFilterText, debouncedFilter, { resolveTagIds }),
     // systemTagIds is a fresh array each render; key on its membership (systemTagIdsKey) instead.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [isUnmodifiedSystemTagView, systemTagIdsKey, debouncedFilterText, debouncedFilter, resolveTagIds],
@@ -250,8 +236,32 @@ export const MailboxArticle = ({
     return applyPostFilters(result, mailbox, searchQuery);
   }, [pagination.items, mailbox, mailbox.messageFilters, searchQuery]);
 
-  // Flat message list backing keyboard navigation and message-id lookups in action handlers.
-  const messages = useMemo(() => items.flatMap((item) => (isMessageGroup(item) ? item.messages : [item])), [items]);
+  // Triage's priority bands regroup the list once any message carries one; until then it stays in date order.
+  const priorityRanks = usePriorityRanks(db, tagIndex);
+  const { items: rankedItems, getSection } = useMemo(
+    () => groupByPriority(items, priorityRanks),
+    [items, priorityRanks],
+  );
+
+  // Flat message list backing message-id lookups in action handlers.
+  const messages = useMemo(
+    () => rankedItems.flatMap((item) => (isMessageGroup(item) ? item.messages : [item])),
+    [rankedItems],
+  );
+
+  // The board lays out the same entries by topic rather than by priority band.
+  const topicBoard = useTopicBoard({ mailbox, db, tagIndex, tagMap, items, scopes });
+
+  // j/k walk the messages in the order the current layout shows them: column by column on the board.
+  const navigationMessages = useMemo(
+    () =>
+      layout === 'board'
+        ? topicBoard.columns.flatMap((column) =>
+            column.items.flatMap((item) => (isMessageGroup(item) ? item.messages : [item])),
+          )
+        : messages,
+    [layout, topicBoard.columns, messages],
+  );
 
   // Drives an in-flow spinner in the list, never a full-panel fallback — a page fetch or a
   // background refresh must not blank the list. `source` is undefined until a free-text feed resolves.
@@ -261,28 +271,21 @@ export const MailboxArticle = ({
   // a live profile: 0 messages space-only vs 432 feed-scoped) — but spinning through that window
   // just trades a flash of the empty panel for a flash of the spinner. The `Deferred` below holds
   // the panel back instead, which costs no visible state at all.
-  const loading = !source || pagination.isLoading;
+  // A sync that has not delivered a message yet holds the spinner on: each synced page re-runs the query, and
+  // following `isLoading` alone would swap the spinner for the empty panel and back on every page. Read from the
+  // whole feed, not this view, so a search or tag view with no hits still settles to its empty state.
+  const [anyMessage] = useQuery(
+    db,
+    feedUri
+      ? Query.select(Filter.type(Message.Message))
+          .from([Scope.feed(feedUri)])
+          .limit(1)
+      : Query.select(Filter.nothing()),
+  );
+  const syncing = syncProgress?.status === 'running';
+  const loading = !source || pagination.isLoading || (syncing && !anyMessage);
   // Show the empty-mailbox panel only once the query has settled with nothing, never mid-load.
   const showEmptyState = !loading && messages.length === 0;
-
-  // Text set from here rather than typed reaches the editor imperatively — a controlled `value` would
-  // race fast typing — and raises no editor event, so the parse the editor normally hands back has to
-  // be done here too, or `filter` (which gates Save) keeps describing the previous text.
-  const applyFilterText = useCallback(
-    (text: string) => {
-      setFilterText(text);
-      setFilter(builder.build(text).filter);
-      filterEditorRef.current?.setText(text);
-    },
-    [builder],
-  );
-
-  // Read by `select-tag`, which appends to the current text from a handler that must not be rebuilt
-  // on every keystroke.
-  const filterTextRef = useRef(filterText);
-  filterTextRef.current = filterText;
-
-  const handleClear = useCallback(() => applyFilterText(filterProp ?? ''), [filterProp, applyFilterText]);
 
   const openDetail = ToolkitHooks.useDetailNavigation({
     contextId: id,
@@ -290,16 +293,20 @@ export const MailboxArticle = ({
   });
   const handleNavigate = useCallback(
     (messageId: string, newPlank = false) => {
-      if (!db || !messages.some((message) => message.id === messageId)) {
+      const message = messages.find((message) => message.id === messageId);
+      if (!db || !message) {
         return;
       }
 
       openDetail(messageId, { modified: newPlank });
+      EffectEx.runPromise(
+        SystemTags.removeTag(mailbox, [message], 'unread').pipe(Effect.provide(Database.layer(db))),
+      ).catch((error) => log.catch(error));
     },
-    [db, messages, openDetail],
+    [db, mailbox, messages, openDetail],
   );
 
-  useArticleKeyboardNavigation({ articleId: id, items: messages, currentId, onSelect: handleNavigate });
+  useArticleKeyboardNavigation({ articleId: id, items: navigationMessages, currentId, onSelect: handleNavigate });
 
   const handleAction = useCallback<InboxStackActionHandler>(
     (action) => {
@@ -318,6 +325,16 @@ export const MailboxArticle = ({
           if (message && db) {
             void Effect.runFork(
               SystemTags.toggleTag(mailbox, message, 'starred').pipe(Effect.provide(Database.layer(db))),
+            );
+          }
+          break;
+        }
+
+        case 'toggle-read': {
+          const message = messages.find((message) => message.id === action.messageId);
+          if (message && db) {
+            void Effect.runFork(
+              SystemTags.toggleTag(mailbox, message, 'unread').pipe(Effect.provide(Database.layer(db))),
             );
           }
           break;
@@ -378,50 +395,26 @@ export const MailboxArticle = ({
           filterEditorRef.current?.focus();
           break;
         }
-
-        case 'save': {
-          void invokePromise(LayoutOperation.UpdatePopover, {
-            subject: POPOVER_SAVE_FILTER,
-            state: true,
-            variant: 'virtual',
-            anchor: filterSaveButtonRef.current,
-            props: { mailbox, filter: action.filter },
-          });
-          break;
-        }
       }
     },
-    [db, id, mailbox, messages, invokePromise, showItem, handleNavigate, applyFilterText],
-  );
-
-  const handleSaveFilter = useCallback(() => {
-    if (filter) {
-      handleAction({ type: 'save', filter: filterText });
-    }
-  }, [filter, filterText, handleAction]);
-
-  // The search box is a toolbar item (custom-rendered) so the connect group can sit to its right.
-  // Memoized so its reference (a menu-builder dep) only changes when the filter props do.
-  const filterElement = useMemo(
-    () => (
-      <MailboxFilter
-        db={db}
-        tags={tagMap}
-        value={filterText}
-        filter={filter}
-        onChange={setFilterText}
-        onFilterChange={setFilter}
-        onSave={handleSaveFilter}
-        onClear={handleClear}
-        editorRef={filterEditorRef}
-        saveButtonRef={filterSaveButtonRef}
-      />
-    ),
-    [db, tagMap, filterText, filter, setFilterText, handleSaveFilter, handleClear],
+    [
+      db,
+      id,
+      mailbox,
+      messages,
+      invokePromise,
+      showItem,
+      handleNavigate,
+      applyFilterText,
+      filterTextRef,
+      filterEditorRef,
+    ],
   );
 
   const menuActions = useMailboxActions(mailbox, {
     sortDescending,
+    layout,
+    setLayout,
     nodeId: id,
     filterElement,
     hideFilterEditor: systemTag === 'draft',
@@ -434,21 +427,48 @@ export const MailboxArticle = ({
       </Panel.Header>
       <Panel.Body>
         <Status.Deferred pending={showEmptyState} fallback={() => <InitializeMailbox mailbox={mailbox} />}>
-          <InboxStack
-            id={id}
-            items={items}
-            currentId={currentId}
-            tagsAtom={tagsAtom}
-            starredAtom={starredAtom}
-            inboxAtom={inboxAtom}
-            pagination={pagination}
-            loading={loading}
-            enableArchive
-            enableIgnoreSender
-            enableCreateTopic
-            searchQuery={searchQuery}
-            onAction={handleAction}
-          />
+          {layout === 'board' ? (
+            <TopicBoard
+              id={id}
+              columns={topicBoard.columns}
+              db={db}
+              tagsAtom={tagsAtom}
+              starredAtom={starredAtom}
+              unreadAtom={unreadAtom}
+              inboxAtom={inboxAtom}
+              enableArchive
+              enableIgnoreSender
+              enableCreateTopic
+              searchQuery={searchQuery}
+              hasMore={pagination.hasMore}
+              onLoadMore={pagination.getNext}
+              atHead={pagination.atHead}
+              onJumpToHead={pagination.jumpToHead}
+              onAction={handleAction}
+              onMove={topicBoard.onMove}
+              onColumnMove={topicBoard.onColumnMove}
+              onColumnDelete={topicBoard.onColumnDelete}
+            />
+          ) : (
+            <InboxStack
+              id={id}
+              items={rankedItems}
+              getSection={getSection}
+              animateReorder
+              currentId={currentId}
+              tagsAtom={tagsAtom}
+              starredAtom={starredAtom}
+              unreadAtom={unreadAtom}
+              inboxAtom={inboxAtom}
+              pagination={pagination}
+              loading={loading}
+              enableArchive
+              enableIgnoreSender
+              enableCreateTopic
+              searchQuery={searchQuery}
+              onAction={handleAction}
+            />
+          )}
         </Status.Deferred>
       </Panel.Body>
       <Panel.Footer>
@@ -463,6 +483,69 @@ export const MailboxArticle = ({
 };
 
 MailboxArticle.displayName = 'MailboxArticle';
+
+/** Each message's priority band, as its index in {@link SystemTags.PRIORITY_TAGS}. */
+const usePriorityRanks = (
+  db: Database.Database | undefined,
+  tagIndex: TagIndex.TagIndex | undefined,
+): ReadonlyMap<string, number> => {
+  // One hook pair per band, in band order; `PRIORITY_TAGS` is a fixed tuple, so the call order is stable.
+  const urgent = useTaggedIds(tagIndex, useSystemTagUri(db, 'priorityUrgent'));
+  const high = useTaggedIds(tagIndex, useSystemTagUri(db, 'priorityHigh'));
+  const normal = useTaggedIds(tagIndex, useSystemTagUri(db, 'priorityNormal'));
+  const low = useTaggedIds(tagIndex, useSystemTagUri(db, 'priorityLow'));
+  return useMemo(() => {
+    const ranks = new Map<string, number>();
+    [urgent, high, normal, low].forEach((ids, rank) => {
+      for (const id of ids) {
+        // A message somehow in two bands sits in the more pressing one.
+        if (!ranks.has(id)) {
+          ranks.set(id, rank);
+        }
+      }
+    });
+    return ranks;
+  }, [urgent, high, normal, low]);
+};
+
+/** The heading for messages no triage has reached yet. */
+const UNTRIAGED_SECTION = { id: 'untriaged', label: 'Not triaged', hue: 'neutral' } as const;
+
+/**
+ * Orders entries by priority band (a conversation by its most pressing message), keeping each band
+ * in query order, and names the band each entry sits under. With no message in any band the list is
+ * returned as-is, ungrouped.
+ */
+const groupByPriority = (
+  items: InboxStackItem[],
+  ranks: ReadonlyMap<string, number>,
+): { items: InboxStackItem[]; getSection?: (item: InboxStackItem) => InboxStackSection | undefined } => {
+  if (ranks.size === 0) {
+    return { items };
+  }
+  const untriaged = SystemTags.PRIORITY_TAGS.length;
+  const rankOf = (item: InboxStackItem): number =>
+    Math.min(
+      untriaged,
+      ...(isMessageGroup(item) ? item.messages : [item]).map((message) => ranks.get(message.id) ?? untriaged),
+    );
+  const ranked = items.map((item) => ({ item, rank: rankOf(item) }));
+  // `Array.prototype.sort` is stable, so each band keeps the query's date order.
+  ranked.sort((left, right) => left.rank - right.rank);
+  const counts = new Map<number, number>();
+  for (const { rank } of ranked) {
+    counts.set(rank, (counts.get(rank) ?? 0) + 1);
+  }
+  const sections = new Map<number, InboxStackSection>(
+    [...counts].map(([rank, count]) => {
+      const id = SystemTags.PRIORITY_TAGS[rank];
+      const band = id ? SystemTags.SystemTag[id] : UNTRIAGED_SECTION;
+      return [rank, { id: band.id, label: band.label, hue: band.hue, count }];
+    }),
+  );
+  const sectionOf = new Map(ranked.map(({ item, rank }) => [item, sections.get(rank)]));
+  return { items: ranked.map(({ item }) => item), getSection: (item) => sectionOf.get(item) };
+};
 
 /** One thread's worth of results from the conversation-aggregated message query (see the query above). */
 type ThreadGroup = {
@@ -561,7 +644,6 @@ const useSystemTagUri = (
 };
 
 const EMPTY_IDS_ATOM = Atom.make((): readonly EntityId[] => []);
-const EMPTY_TAG_IDS_ATOM = Atom.make((): readonly (readonly [string, readonly EntityId[]])[] => []);
 
 /**
  * Reactive ids carrying `tagUri` in `tagIndex`. Feed/space messages have no `meta.tags` of their own —
@@ -577,6 +659,8 @@ const useTaggedIds = (tagIndex: TagIndex.TagIndex | undefined, tagUri: string | 
 
 type MailboxActionsOptions = {
   sortDescending: AtomState<boolean>;
+  layout: MailboxLayout;
+  setLayout: (layout: MailboxLayout) => void;
   /** The mailbox's graph node id (the article's `attendableId`); contributed actions hang off it. */
   nodeId: string;
   /** Search box, custom-rendered as a toolbar item so the connect group can sit to its right. */
@@ -587,7 +671,7 @@ type MailboxActionsOptions = {
 
 const useMailboxActions = (
   mailbox: Mailbox.Mailbox,
-  { sortDescending, nodeId, filterElement, hideFilterEditor }: MailboxActionsOptions,
+  { sortDescending, layout, setLayout, nodeId, filterElement, hideFilterEditor }: MailboxActionsOptions,
 ) => {
   const { graph } = ToolkitHooks.useAppGraph();
   const invoker = Hooks.useOperationInvoker();
@@ -598,7 +682,11 @@ const useMailboxActions = (
     const db = Obj.getDatabase(mailbox);
     invariant(db);
     // `nodeId` is this view's node, so the draft opens as a plank beside it rather than beside Drafts.
-    void invoker.invokePromise(InboxOperation.DraftEmailAndOpen, { db, mailbox, contextId: nodeId });
+    void invoker.invokePromise(
+      InboxOperation.DraftEmailAndOpen,
+      { mailbox, contextId: nodeId },
+      { spaceId: db.spaceId },
+    );
   }, [invoker, mailbox, nodeId]);
 
   // Resolve capabilities here (in the container) and thread them into the presentation-only mailbox
@@ -607,58 +695,43 @@ const useMailboxActions = (
   const injectedActions = Hooks.useCapabilities(InboxCapabilities.MailboxAction);
   const mailboxExtractorActions = useMailboxExtractorActions(mailbox, extractors, invoker);
   const mailboxActions = useInjectedMailboxActions(mailbox, injectedActions, invoker);
-  const extractActions = [...mailboxExtractorActions, ...mailboxActions];
 
   return useMenuBuilder(
     (get) => {
       // `MenuBuilder` mutates in place, so conditional actions can be added without reassignment.
       const builder = MenuBuilder.make()
-        .root({ label: ['mailbox-toolbar.title', { ns: meta.profile.key }] })
+        .root({ label: ['mailbox-toolbar.title', { ns: InboxNamespace.key }] })
         .action(
           'sortAscending',
           {
             type: 'sortDescending',
             icon: sortDescending.value ? 'ph--sort-descending--regular' : 'ph--sort-ascending--regular',
-            label: ['mailbox-toolbar-sort.menu', { ns: meta.profile.key }],
+            label: ['mailbox-toolbar-sort.menu', { ns: InboxNamespace.key }],
           },
           () => sortDescending.set((value) => !value),
+        )
+        .action(
+          'layout',
+          {
+            type: 'layout',
+            icon: layout === 'board' ? 'ph--rows--regular' : 'ph--kanban--regular',
+            label: [
+              layout === 'board' ? 'mailbox-toolbar-layout-list.menu' : 'mailbox-toolbar-layout-board.menu',
+              { ns: InboxNamespace.key },
+            ],
+            testId: 'inbox.mailbox.layout',
+          },
+          () => setLayout(layout === 'board' ? 'list' : 'board'),
         )
         .action(
           'loadRemoteImages',
           {
             type: 'loadRemoteImages',
             icon: loadRemoteImages ? 'ph--image--regular' : 'ph--image-broken--regular',
-            label: ['message-toolbar-load-images.menu', { ns: meta.profile.key }],
+            label: ['message-toolbar-load-images.menu', { ns: InboxNamespace.key }],
             checked: loadRemoteImages,
           },
           () => setSettings((settings) => ({ ...settings, loadRemoteImages: !loadRemoteImages })),
-        )
-        .subgraph((builder) => {
-          if (extractActions.length > 0) {
-            return builder.group(
-              'extract',
-              {
-                label: ['mailbox-toolbar-extract.menu', { ns: meta.profile.key }],
-                icon: 'ph--magic-wand--regular',
-                iconOnly: true,
-                variant: 'dropdownMenu',
-              },
-              (group) => {
-                for (const item of extractActions) {
-                  group.action(`extract-${item.id}`, { label: item.label }, item.onSelect);
-                }
-              },
-            );
-          }
-        })
-        .action(
-          'composeEmail',
-          {
-            type: 'composeEmail',
-            icon: 'ph--pen--regular',
-            label: ['compose-email.label', { ns: meta.profile.key }],
-          },
-          handleCompose,
         );
 
       // The search box, custom-rendered as a toolbar item so the connect group can sit to its right.
@@ -669,16 +742,61 @@ const useMailboxActions = (
           'filter',
           {
             variant: 'custom',
-            label: ['mailbox-toolbar.title', { ns: meta.profile.key }],
+            label: ['mailbox-toolbar.title', { ns: InboxNamespace.key }],
             render: () => filterElement,
           },
           () => {},
         );
       }
 
+      // Mailbox-wide jobs (sync, analyze, extract) share the trailing ⋮ menu so the toolbar row stays
+      // with the per-view controls; other contributed toolbar actions (Connect) keep their place in the row.
       return builder
         .separator('gap')
         .subgraph(graphActions(graph, get, nodeId, { filter: isToolbarAction, surface: TOOLBAR_DISPOSITION }))
+        .action(
+          'composeEmail',
+          {
+            type: 'composeEmail',
+            icon: 'ph--pen--regular',
+            label: ['compose-email.label', { ns: InboxNamespace.key }],
+          },
+          handleCompose,
+        )
+        .menu(
+          TOOLBAR_OVERFLOW_ID,
+          (menu) => {
+            const jobs = graphActions(graph, get, nodeId, {
+              filter: (action) => AppGraphNode.hasDisposition(action, MAILBOX_MENU_DISPOSITION),
+              rootId: TOOLBAR_OVERFLOW_ID,
+            });
+            menu.subgraph(jobs);
+            // Contributed actions (triage, plugin-crm's image search) are mailbox-wide
+            // jobs like sync and analyze, not extractors, so they sit beside them.
+            for (const item of mailboxActions) {
+              menu.action(`mailbox-${item.id}`, { label: item.label, icon: item.icon }, item.onSelect);
+            }
+            if (mailboxExtractorActions.length > 0) {
+              if (jobs.nodes.length > 0 || mailboxActions.length > 0) {
+                menu.separator('line');
+              }
+              menu.group(
+                'extract',
+                {
+                  label: ['mailbox-toolbar-extract.menu', { ns: InboxNamespace.key }],
+                  icon: 'ph--magic-wand--regular',
+                  testId: 'inbox.mailbox.extract',
+                },
+                (group) => {
+                  for (const item of mailboxExtractorActions) {
+                    group.action(`extract-${item.id}`, { label: item.label }, item.onSelect);
+                  }
+                },
+              );
+            }
+          },
+          'inbox.mailbox.more',
+        )
         .build();
     },
     [
@@ -687,29 +805,13 @@ const useMailboxActions = (
       filterElement,
       hideFilterEditor,
       sortDescending,
+      layout,
+      setLayout,
       loadRemoteImages,
       setSettings,
       handleCompose,
       mailboxExtractorActions,
       mailboxActions,
     ],
-  );
-};
-
-/**
- * Return map of tags;
- */
-// TODO(burdon): Factor out.
-// Tag registry keyed by the Tag object's URI — the id space used by meta.tags, the Mailbox tag
-// index, and the QueryBuilder's `tag:` filter.
-const useTags = (db: Database.Database | undefined): Tag.Map => {
-  const tags = useQuery(db, Filter.type(Tag.Tag));
-  return useMemo(
-    () =>
-      tags.reduce<Tag.Map>((acc, tag) => {
-        acc[Obj.getURI(tag).toString()] = tag;
-        return acc;
-      }, {}),
-    [tags],
   );
 };

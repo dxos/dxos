@@ -225,7 +225,7 @@ export const tag = (tag: string): Any => {
 };
 
 /**
- * Filter by an annotation set on the entity with `Annotation.set`.
+ * Filter by an annotation set on the entity with `Annotation.set`. Keyed annotations are not queryable.
  *
  * @performance O(1); builds a filter AST node without matching anything.
  */
@@ -235,6 +235,7 @@ export const annotation: {
   /** Matches entities whose value equals `value`; only scalar values can be compared. */
   <T extends string | number | boolean>(annotation: Annotation.Annotation<T>, value: T): Any;
 } = (annotation: Annotation.Annotation<unknown>, value?: string | number | boolean): Any => {
+  assertArgument(!annotation.keyed, 'annotation', `Keyed annotation ${annotation.key} is not queryable.`);
   return new FilterClass({
     type: 'annotation',
     key: annotation.key,
@@ -505,9 +506,15 @@ export const created = (range: TimeRange): Any => _timeRangeFilter('createdAt', 
  */
 export type FeedCursorRange = {
   /** Read after this cursor. Defaults to the start of the feed ({@link Feed.START}). */
-  begin?: Feed.Cursor;
+  begin?: Feed.Cursor | Feed.LocalCursor;
   /** Read up to but not including this cursor. Defaults to the end of the feed. */
   end?: Feed.Cursor;
+  /**
+   * The order the cursors are positions in: `edge`, the position the authority assigned
+   * ({@link Feed.getCursor}), or `local`, a walk's local cursor ({@link Feed.getLocalCursor}).
+   * Defaults to `local` in a walk scope and `edge` elsewhere.
+   */
+  positions?: 'local' | 'edge';
 };
 
 /**
@@ -537,6 +544,7 @@ export const feedCursor = (range: FeedCursorRange = {}): Any =>
     type: 'feed-cursor',
     ...(range.begin !== undefined ? { begin: range.begin } : {}),
     ...(range.end !== undefined ? { end: range.end } : {}),
+    ...(range.positions !== undefined ? { positions: range.positions } : {}),
   });
 
 export type ChildOfOptions = {

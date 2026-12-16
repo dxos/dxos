@@ -23,6 +23,12 @@
       "path": "../../common/async"
     },
     {
+      "path": "../../common/context"
+    },
+    {
+      "path": "../../common/diagram"
+    },
+    {
       "path": "../../common/effect"
     },
     {
@@ -45,6 +51,9 @@
     },
     {
       "path": "../../common/random"
+    },
+    {
+      "path": "../../common/scene"
     },
     {
       "path": "../../common/tracing"
@@ -116,10 +125,16 @@
       "path": "../../sdk/types"
     },
     {
+      "path": "../../stories/storybook-testing"
+    },
+    {
       "path": "../../ui/react-ui"
     },
     {
       "path": "../../ui/react-ui-attention"
+    },
+    {
+      "path": "../../ui/react-ui-canvas"
     },
     {
       "path": "../../ui/react-ui-canvas-compute"
@@ -134,13 +149,25 @@
       "path": "../../ui/react-ui-form"
     },
     {
+      "path": "../../ui/react-ui-geo"
+    },
+    {
+      "path": "../../ui/react-ui-grid-layout"
+    },
+    {
       "path": "../../ui/react-ui-list"
     },
     {
       "path": "../../ui/react-ui-menu"
     },
     {
+      "path": "../../ui/react-ui-slides"
+    },
+    {
       "path": "../../ui/react-ui-syntax-highlighter"
+    },
+    {
+      "path": "../../ui/react-ui-table"
     },
     {
       "path": "../../ui/react-ui-terminal"
@@ -155,10 +182,16 @@
       "path": "../plugin-attention"
     },
     {
+      "path": "../plugin-canvas"
+    },
+    {
       "path": "../plugin-chess"
     },
     {
       "path": "../plugin-client"
+    },
+    {
+      "path": "../plugin-code"
     },
     {
       "path": "../plugin-connector"
@@ -179,7 +212,16 @@
       "path": "../plugin-inbox"
     },
     {
+      "path": "../plugin-kanban"
+    },
+    {
+      "path": "../plugin-map"
+    },
+    {
       "path": "../plugin-markdown"
+    },
+    {
+      "path": "../plugin-presenter"
     },
     {
       "path": "../plugin-progress"
@@ -207,6 +249,9 @@
     },
     {
       "path": "../plugin-tldraw"
+    },
+    {
+      "path": "../plugin-voxel"
     }
   ]
 }

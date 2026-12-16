@@ -1,7 +1,7 @@
 # Agent Brain — design
 
 Status: draft 2 (2026-10-07). The design is settled except private threads (M0, see
-[THREADS.md](./THREADS.md)); the M1 spike is done and `@dxos/datalog` and `@dxos/brain` are built.
+[private-threads.md](../../../core/echo/echo/docs/feeds/private-threads.md)); the M1 spike is done and `@dxos/datalog` and `@dxos/brain` are built.
 Builds on [ONTOLOGY.md](./ONTOLOGY.md) (draft 3) and [DESIGN.md](./DESIGN.md), which describe the agent
 as built in PR #13590.
 
@@ -19,6 +19,12 @@ asked.
   feed item per fact (so a fact can be forgotten on its own), each extraction pass closed by a marker;
   append-only apart from forgetting, with no second fact shape; the feeds are the record and the
   brain's index (pipeline-rdf's SQLite schema) is derived and rebuildable.
+- **Back-indexing is a trigger-run operation outside the brain:** a remote timer trigger runs
+  plugin-discord's `CrawlDiscordChannels`, which reads a channel's history live with `@dxos/crawler`
+  (reading as the bot installed in the server through plugin-discord's `DiscordService`, whose host on EDGE
+  holds the bot's token, so the space holds none for Kai), keeps its
+  progress in a `CrawlState` ECHO object and puts the facts it extracts into the space's memory
+  (`MemoryService`), whose replicated `facts` feed every replica, EDGE's included, follows.
 - **Goals are directives, not tasks:** plain-text outcomes or conditions, owned by an `Actor` (user,
   group or agent), hierarchical (steps are sub-goals), carrying priority, a budget and optional
   instructions; a goal creates a concrete `Task` only for substantive, assignable work.
@@ -33,7 +39,7 @@ asked.
   action) are the only part hardcoded, and a goal-pattern document teaches the judgment.
 - **State on the goal, history in its feed:** status and a one-line situation on the object; actions
   and judgments recorded as tuples that other goals can match.
-- **Judgment runs in private threads** — recommended as a child feed per thread (THREADS.md, M0):
+- **Judgment runs in private threads** — recommended as a child feed per thread (private-threads.md, M0):
   session goals under the session, durable goals under a background session per owning actor.
 
 ## The brain stack
@@ -49,18 +55,18 @@ Source: [diagrams/brain-flows.dx](./diagrams/brain-flows.dx), rendered with plug
 | -------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 1. Facts       | `@dxos/pipeline-rdf`           | `RDF.Fact` = `Assertion` (subject/object `Term`, predicate, validity, quote) + `Factuality` + `Illocution` + `Attribution`; `RDF.Entity`                                                         |
 | 2. RDF form    | `@dxos/pipeline-rdf`           | The vocabulary (`sx:` = `https://dxos.org/semantic#`, `prov:`, entity and fact IRIs) and the `Fact` ↔ triples mapping; `FactStore` (SQLite: `triples`, `entities`, per-source `cursors`; SPARQL) |
-| 3. Brain store | plugin-agent                   | `BrainService`: the agent's `RDF.Fact`s in pipeline-rdf's `FactStore`, with a read cursor per source moved by the same push; nothing is written to ECHO                                          |
+| 3. Brain store | plugin-agent                   | `BrainService`: the agent's `RDF.Fact`s in pipeline-rdf's `FactStore`, including those read from the fact feeds registered with it                                                               |
 | 4. Rules       | `@dxos/datalog`, `@dxos/brain` | Relations `fact(F, S, P, O)` + metadata keyed by `F`; canonical `Vocabulary`; built-ins `about`, `concerns`, `elapsed`, …; compiled programs                                                     |
 | 5. Goals       | `@dxos/brain`, plugin-agent    | `Goal` directive (text, owner `Actor`, status, priority, budget, situation, drivers, compiled rules) with its own fact feed; sub-goals; `Task`s for concrete work                                |
 
 **Facts flow (ingest).**
 
-1. A source — a chat turn, a document, a web page — is read by pipeline-rdf's extraction stages into
-   `RDF.Fact`s, attributed to the speaker, message and time; predicates are normalized
-   (`RDF.Predicate.normalize`).
-2. The `Fact`s are pushed to the agent's brain (`BrainService.push`) as they are — the only copy;
-   corrections are new facts. A chat's push also moves that chat's read cursor (`PushOptions.read`) to
-   the last message read, in the same call, so the cursor is kept exactly as long as the facts are.
+1. A source is read by an extractor — a chat turn or a document by `ReadSource`, a channel's history by
+   a back-index operation (see "Back-indexing a channel"): pipeline-rdf's extraction stages turn it into
+   `RDF.Fact`s, attributed to the speaker, message and time, with predicates normalized
+   (`RDF.Predicate.normalize`) in the same step.
+2. The `Fact`s are stored in the brain; a back-index appends its facts to a fact feed — the record —
+   and the brain reads the fact feeds registered with it into its index; corrections are new facts.
 3. The brain writes the facts to its index (pipeline-rdf's SQLite schema: triples, entities for
    `concerns`, full-text for `about`) and encodes them as Datalog relations (`Encoding`), mapping
    surface predicates onto the canonical `Vocabulary`.
@@ -87,7 +93,7 @@ Source: [diagrams/brain-flows.dx](./diagrams/brain-flows.dx), rendered with plug
 4. The judgment, the action and the new status are appended to the goal's own feed as `RDF.Fact`s
    and the situation is rewritten — so they are facts other goals can match, and the loop continues.
 
-**Threads.** A private thread is a child feed of a session ([THREADS.md](./THREADS.md)): the session's
+**Threads.** A private thread is a child feed of a session ([private-threads.md](../../../core/echo/echo/docs/feeds/private-threads.md)): the session's
 history merged by feed position with the thread's own, hidden from every reader of the chat by
 construction. A session goal's thread lives under the session; a durable goal's thread lives under the
 background session of its owning actor, which the EDGE Durable Object maintains. Promoting a goal
@@ -118,22 +124,52 @@ runtime `eval`, or a bundle beyond Workers' script size limit — which is what 
 
 ### Feeds are the record; the index is derived
 
-ECHO feeds are the record of what the agent believes. The Durable Object follows them and keeps a
-derived index it can rebuild from scratch at any time. People can read, correct and delete facts in
-Composer, and any runtime can append them, including offline. The cost is that evaluation lags an
-append by roughly one sync round.
+> Superseded 2026-11-18 (echo-memory D-59, plugin-agent D-14): a space has one feed of facts, the replicated `facts`
+> feed its memory is logged to. `FactFeed.FactItem` feeds, `AddFactFeed`/`RemoveFactFeed` and the brain's fact-feed
+> indexer are gone; producers write with `MemoryService.put` or import TriG. The history below is kept for context.
 
-Facts live only in the agent's brain (2026-10-09). The earlier per-source annotation feeds in ECHO
-(`FactEntry` items closed by an `ExtractionPass` marker) are no longer written or read; feeds already
-in a space stay there unread, with no migration.
+ECHO fact feeds are the durable, exportable record of what the agent believes; the brain's index is
+derived from what the brain extracted. People can read, correct and export facts in Composer, and a
+fact feed travels with a space export.
 
-- **The read cursor lives with the facts.** `FactStore` already keeps an ingest cursor per source; a
-  chat's push sets it (`PushOptions.read`) and `readSource` resumes from `BrainService.readThrough`.
-  A brain that loses its facts loses the cursor with them — the in-memory brain on reload, or a cleared
-  store — so the chat is read again from the start and the facts come back, rather than a cursor kept
-  elsewhere marking messages read whose facts are gone.
-- **Every source wakes watches.** A document or web page read with `ReadSource` is pushed like a chat
-  turn and its wakes are delivered; only the agent's own words are quiet.
+Decided 2026-10-16, reversing 2026-10-09 ("facts live only in the agent's brain"). That decision kept
+the read cursor in the fact store so that losing the facts lost the cursor too. With the feeds as the
+record, each cursor sits with what it tracks instead.
+
+- **Cursors sit with what they track.** The crawl cursor (source → messages) is per channel and thread
+  in the back-index's `CrawlState`, with the content hash of every message already extracted, so a
+  message read again unchanged costs no model call. The brain keeps one read cursor per registered
+  fact feed, in its `FactStore`, so a feed registered again is not read twice.
+- **Any fact feed can be indexed.** The brain reads every fact feed registered with it the same way,
+  whoever wrote it: a back-index, another agent, an import, a person's corrections.
+- **Every source wakes watches.** Facts read from a fact feed are evaluated as a push's are; only the
+  agent's own words are quiet.
+
+### Back-indexing a channel
+
+Decided 2026-10-16, replacing the crawl in the brain Durable Object decided earlier the same day.
+Crawling is configured and scheduled entirely outside the brain: a back-index is a remote timer
+trigger that runs plugin-discord's `CrawlDiscordChannels` operation on EDGE, a bounded slice per
+invocation; its output is a fact feed. The brain consumes fact feeds and knows nothing of Discord.
+
+| Concern    | Where it lives                                                                                                                                                              |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Schedule   | A remote `Trigger` with a timer spec (every 2 minutes by default) and `CrawlDiscordChannels` as its runnable; pause and resume switch `trigger.enabled`                     |
+| Config     | The trigger's input: the Discord `Connection`, the channels, `descendThreads`, `maxDays`, `maxDepth`, `maxSteps`, and a ref to the `CrawlState`                             |
+| Setup      | `DiscordOperation.ConfigureBackIndex` creates or updates the `CrawlState` and the trigger together                                                                          |
+| Token      | The space's: the Discord OAuth sign-in stores an `AccessToken` on a `Connection`, which EDGE resolves through `CredentialsService` (a user token travels as `Bearer`)       |
+| Runner     | `Crawler.stream(config, { maxSteps })` drained by `Pipeline.run({ sink: Crawler.commit })`; two steps (a page of 25 messages each) per invocation by default                |
+| Cursors    | `StateStore.layerEcho` over the `CrawlState`; moved only by `Crawler.commit`, once an event cleared every stage. Reset rewinds targets there; each run reopens the channels |
+| Identities | `AgentRegistry.layerMemory` per invocation: an author's canonical id is their Discord user id, so it is stable across runs without a store                                  |
+| Extraction | `extractFactsStage`: a page of messages per model request; a fact's `source` is `discord:<message id>`                                                                      |
+| Record     | A `FactStore` over the space's `MemoryService` (`spaceMemoryFactStoreLayer`): each fact is put into the space's memory; its content hashes live in the `CrawlState`         |
+
+Why not the crawl in the brain Durable Object: the brain then owned scheduling, the Discord source
+(over discord-service's bot), the crawl state (in its SQLite, invisible to the space) and controls
+(pause, resume, reset routes). As an operation the crawl is configured, observed and controlled in
+ECHO like any other trigger, its state travels with the space, and the brain has one input — fact
+feeds — whoever produces them. The cost is one hop: facts reach the brain on its next poll of the feed
+rather than in the same step.
 
 ### pipeline-rdf is the common type
 
@@ -185,17 +221,21 @@ Decided 2026-10-13 (formerly QUESTIONS.md 1 and 2):
   another graph). A `Fact` is one statement: its `id` is derived from the graph and the triple, so a
   fact read twice is stored once. Facts stored before this were reified; pipeline-rdf's migration
   `0002_named_graphs` made each a one-statement graph that keeps its id.
-- **Predicates are IRIs from an extensible ontology** (`RDF.Ontology`): `dx:hasRole`, `dx:memberOf`,
-  `dx:knowsAbout`, … plus the goal vocabulary (`dx:worksOn`, …), each with its label, synonyms,
-  description, domain, range and inverse. A surface form the ontology knows maps onto its predicate;
-  one it does not know mints a `dx:` IRI from its relation key, so the same phrasing in two documents
-  still meets. The brain's `Vocabulary` is built from the same ontology.
+- **Predicates are IRIs from an extensible ontology** (`RDF.Ontology`), seeded from shared
+  vocabularies under their own IRIs (`schema:jobTitle`, `schema:memberOf`, `foaf:knows`,
+  `dcterms:creator`), with `dx:` only for what none of them names (`dx:claim`, `dx:worksOn`, …). Each
+  has a label, synonyms, description, domain, range and inverse. A surface form the ontology knows maps
+  onto its predicate; one it does not know mints an IRI in the brain's namespace from its relation key,
+  so the same phrasing in two documents still meets. The brain's `Vocabulary` is built from the same
+  ontology. Wordings, labels and the vocabularies: pipeline-rdf's
+  [docs/ONTOLOGY.md](../../../core/compute/pipeline-rdf/docs/ONTOLOGY.md).
 - **Entities are IRIs where one is known**: a member by DID, a person or organization in the space by
   its object URI (`echo://<spaceId>/<objectId>`), an email by `mailto:`, a page by its URL; otherwise
   a slug under `entity:`. Labels and kinds are stated inside the graph that mentions them.
-- **Memories are facts.** A memory is a graph of `<subject> dx:claim "content"` statements whose
-  provenance carries its kind and origin (`Knowledge` in this package); a correction is a graph that
-  `supersedes` it and a mistake one that `retracts` it. Facts stay in the brain store, not ECHO feeds.
+- **Agents record facts too.** `recordFacts` writes the same structured facts extraction does, as the
+  agent's own words; a correction is a graph that `supersedes` it. The seed vocabulary keeps the prose
+  predicates `claim` and `has_note` only so older graphs parse. Recorded facts stay in the brain store
+  for now; only a back-index writes a fact feed.
 - Not yet built: linking an entity read before its object existed to that object (`owl:sameAs`), and
   predicates proposed by the extractor with their own descriptions (they are minted from the surface
   form).
@@ -216,12 +256,13 @@ non-canonical or misspelled predicate is a compile error rather than a silent mi
 | Index                                  | Where                                                                 |
 | -------------------------------------- | --------------------------------------------------------------------- |
 | Rule joins (hash per bound-column set) | In memory, `@dxos/datalog`                                            |
-| Facts, with a cursor per source        | SQLite (pipeline-rdf's schema), in the Durable Object and the browser |
+| Facts, with a content hash per source  | SQLite (pipeline-rdf's schema), in the Durable Object and the browser |
 | Entities and aliases (`concerns`)      | SQLite `entities`                                                     |
 | Fact text (`about`)                    | SQLite FTS5; vectors later for meaning                                |
 
 On start the Durable Object loads base facts from SQLite into the engine, then evaluates incrementally
-as facts are pushed. Clearing a store clears its cursors too, so the agent's sources are read again.
+as facts arrive. Clearing the index clears its read cursors too, so the registered fact feeds are read
+into it again from the start.
 
 ## Goals
 
@@ -422,7 +463,7 @@ depends on how long it lives:
 - **A session goal can be promoted to a durable one** ("keep watching this after we're done"); its
   thread moves with it.
 
-How a private thread is represented is analysed in [THREADS.md](./THREADS.md). ECHO Feeds' existing
+How a private thread is represented is analysed in [private-threads.md](../../../core/echo/echo/docs/feeds/private-threads.md). ECHO Feeds' existing
 soft fork (per-item lineage) cannot carry threads as is; the recommendation is a **child feed per
 thread**, whose history is the session feed merged with the thread feed by feed position. It hides
 threads by construction, isolates their queue, alarms and rewind, is found through existing indexes
@@ -451,7 +492,7 @@ plugin-agent owns the brain's interface (`src/types/BrainService.ts`): `readSour
 
 | #   | Milestone                   | Status | Delivers                                                                                                                                                                                         | Demo                                                                                                                        |
 | --- | --------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| M0  | Private threads             | Design | A child feed per thread; a position-ordered merge with the session's history; `getSession(chat, { thread })` under its own process key (THREADS.md)                                              | A chat with a hidden thread the agent reasons in; the thread shows only in a debug view                                     |
+| M0  | Private threads             | Design | A child feed per thread; a position-ordered merge with the session's history; `getSession(chat, { thread })` under its own process key (private-threads.md)                                      | A chat with a hidden thread the agent reasons in; the thread shows only in a debug view                                     |
 | M1  | Goal compilation spike      | Done   | Compiled the eight goals to Datalog, SPARQL and N3; measured validity, correctness, replay vs read-back, portability ("M1 findings")                                                             | The results tables below                                                                                                    |
 | —   | Engine and brain packages   | Built  | `@dxos/datalog`, `@dxos/brain` with the eight scenarios as tests; pipeline-rdf `RDF.Vocab` / `RDF.Mapping` / `RDF.Predicate` exported and illocution preserved; GoalCompiler story (in progress) | GoalCompiler story: goal text → rules → replay                                                                              |
 | M2  | Facts and goals, in-process | Next   | `readSource` writes one `RDF.Fact` per feed item with pass markers (done); `Goal` directives with feeds; the in-process brain on `@dxos/brain`; judgment in the session's private thread         | AgentPlayground: "keep me informed" and "get Dima to help" (refusal, then commitment); goals and sub-goals in the Goals tab |
@@ -492,7 +533,7 @@ spike code was throwaway, its scenarios now live in `@dxos/brain/testing`).
 
 ## Open questions
 
-1. **Private threads** ([THREADS.md](./THREADS.md)): approve the child-feed design for M0, or extend
+1. **Private threads** ([private-threads.md](../../../core/echo/echo/docs/feeds/private-threads.md)): approve the child-feed design for M0, or extend
    Feeds' soft fork into real branches.
 2. **plugin-brain:** whether its per-space fact store and the agent's brain merge, or the brain stays
    per agent and reads the same feeds (settle in M2).

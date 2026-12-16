@@ -10,12 +10,12 @@ import { Type } from '@dxos/echo';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import * as TasksPlugin from '@dxos/plugin-tasks/TasksPlugin';
 
+import * as ProjectsPlugin from '#meta';
 import { ProjectOperation } from '#types';
 
-import * as ProjectsPlugin from './ProjectsPlugin.ts';
-
 describe('ProjectsPlugin in workerd', () => {
-  test('activates headless and contributes its operations and types', async ({ expect }) => {
+  // Activation imports each plugin's modules lazily, which a cold transform in CI makes slow.
+  test('activates headless and contributes its operations and types', { timeout: 60_000 }, async ({ expect }) => {
     const { failures, operationKeys, typenames } = await activateHeadlessPlugins([
       ProjectsPlugin.make(),
       // Declared plugin dependencies; the manager refuses to load the plugin without them.

@@ -5,30 +5,38 @@
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 
+import type * as Credential from '@dxos/compute/Credential';
 import { Database, Filter, Obj, type Ref } from '@dxos/echo';
-import { Connection } from '@dxos/link';
+import { type EntityNotFoundError } from '@dxos/echo/Error';
+import { type AccessToken, Connection } from '@dxos/link';
+import { log } from '@dxos/log';
 import { type PullRequest } from '@dxos/types';
 
 import { type GitHubOperation } from '#types';
 
-import { GITHUB_PROVIDER_ID } from '../constants.ts';
-import { GitHubPullRequestUnstoredError } from '../errors.ts';
+import { GITHUB_CONNECTOR_IDS } from '../constants.ts';
+import { GitHubPullRequestUnstoredError, GitHubRepoInaccessibleError } from '../errors.ts';
+import { type PullRequestReference } from '../github-link.ts';
 import { GitHubApi } from '../services/index.ts';
 
 /**
  * The GitHub connection whose token requests are sent with: the first one holding a token. Shared by
  * the handlers and by the UI that sends the user to reconnect, so both name the same connection.
  */
-export const githubConnection = () =>
+export const githubConnection = (): Effect.Effect<
+  { connection: Connection.Connection; accessToken: AccessToken.AccessToken } | undefined,
+  EntityNotFoundError,
+  Database.Service
+> =>
   Effect.gen(function* () {
     const connections = yield* Database.query(Filter.type(Connection.Connection)).run;
     for (const connection of connections) {
-      if (connection.connectorId !== GITHUB_PROVIDER_ID) {
+      if (!connection.connectorId || !GITHUB_CONNECTOR_IDS.includes(connection.connectorId)) {
         continue;
       }
-      const accessToken = yield* Database.load(connection.accessToken);
+      const accessToken = yield* Database.load(Connection.getAccessToken(connection));
       if (accessToken.token) {
-        return { connection, token: accessToken.token };
+        return { connection, accessToken };
       }
     }
 
@@ -36,26 +44,144 @@ export const githubConnection = () =>
   });
 
 /**
- * The token of {@link githubConnection}, or empty for anonymous — which reaches any public pull
- * request, and is the only option in a space that has not connected GitHub.
+ * How a read reaches GitHub for the space: the token of {@link githubConnection}, empty for anonymous
+ * (which reaches any public pull request), and whether the space has a connection at all, since one
+ * whose token cannot be resolved is fixed by reconnecting, not connecting.
  */
-export const githubToken = () => githubConnection().pipe(Effect.map((selected) => selected?.token ?? ''));
+export type GitHubAccess = { token: string; connected: boolean };
+
+export const githubAccess = (): Effect.Effect<
+  GitHubAccess,
+  EntityNotFoundError,
+  Database.Service | Credential.CredentialsService
+> =>
+  Effect.flatMap(githubConnection(), (selected) =>
+    selected
+      ? GitHubApi.resolveToken(selected.accessToken).pipe(
+          Effect.map((token): GitHubAccess => ({ token, connected: true })),
+          Effect.catchTag('GitHubConnectionUnavailableError', (error) =>
+            Effect.sync((): GitHubAccess => {
+              log.info('github connection token unavailable; reading anonymously', { error });
+              return { token: '', connected: true };
+            }),
+          ),
+        )
+      : Effect.succeed<GitHubAccess>({ token: '', connected: false }),
+  );
 
 /**
- * The stored pull request behind an operation's input and credentials for its space.
+ * Statuses that may report the token's reach rather than the repository's absence, and so are worth
+ * a second, anonymous attempt.
  *
- * The invoker carries no database resolver, so handlers derive one from the pull request itself; a
- * preview card's in-memory pull request has none and cannot be acted on.
+ * 404 is the load-bearing one. GitHub answers 404 rather than 403 wherever a credential lacks access,
+ * so as not to confirm what it cannot show, and a GitHub App user-to-server token — what this
+ * connector holds — reaches only the repositories the App is installed on. A public repository the
+ * App was never installed on therefore reads as absent. (A fine-grained PAT would not behave this
+ * way: those carry read access to every public repository regardless of their selection.)
+ *
+ * Whatever produced it, the rule is the same: a status that a credential could have caused says
+ * nothing about what an anonymous reader can see, and only the anonymous request settles it.
+ */
+const MAY_REFLECT_TOKEN_SCOPE = new Set([401, 403, 404]);
+
+/**
+ * The pull request as the space's GitHub connection, falling back to an anonymous read whenever the
+ * stored token is what stood in the way.
+ *
+ * A public pull request must never fail because of a credential. Three separate conditions make one
+ * look unreachable — a revoked token (401), a suspended or SSO-blocked one (403), and a repository
+ * outside the App installation the token belongs to (404) — and the anonymous retry, which is the
+ * same request a space with no connection would make, resolves all three. The cost is one extra
+ * request on a pull request that genuinely does not exist.
+ *
+ * `fetch` is injected so the fallback can be exercised without an HTTP client.
+ */
+export const fetchPullRequestWithFallback = (
+  { owner, repo, number }: PullRequestReference,
+  { token, connected }: GitHubAccess,
+  fetch: (
+    owner: string,
+    repo: string,
+    number: number,
+  ) => GitHubApi.GitHubEffect<GitHubApi.GitHubPull> = GitHubApi.fetchPullRequest,
+) =>
+  // Suspended so each run starts with its own `tokenStatus`, which the fallback sets as it runs.
+  Effect.suspend(() => {
+    const fetchAs = (token: string) =>
+      fetch(owner, repo, number).pipe(Effect.provide(Layer.succeed(GitHubApi.GitHubCredentials, { token })));
+
+    // What the authenticated attempt answered, kept so a rejected credential (401) can be told from a
+    // repository the credential simply does not reach (403/404) once the retry has also failed.
+    let tokenStatus: number | undefined;
+
+    return fetchAs(token).pipe(
+      Effect.catchIf(
+        (error) => {
+          const status = GitHubApi.responseStatus(error);
+          return token !== '' && status !== undefined && MAY_REFLECT_TOKEN_SCOPE.has(status);
+        },
+        (error) => {
+          tokenStatus = GitHubApi.responseStatus(error);
+          return fetchAs('');
+        },
+      ),
+      // Out of reach anonymously too (GitHub answers 404 for a private repository seen without
+      // credentials): a typed failure lets the dialog name the connection rather than the reference.
+      Effect.catchIf(
+        (error) => {
+          const status = GitHubApi.responseStatus(error);
+          return status !== undefined && MAY_REFLECT_TOKEN_SCOPE.has(status);
+        },
+        (error) =>
+          Effect.die(
+            new GitHubRepoInaccessibleError({
+              context: {
+                owner,
+                repo,
+                number,
+                status: GitHubApi.responseStatus(error),
+                connected,
+                // A connection with no token to try, which reconnecting fixes like a rejected one.
+                tokenUnavailable: connected && token === '',
+                tokenStatus,
+              },
+            }),
+          ),
+      ),
+      Effect.orDie,
+    );
+  });
+
+/** {@link githubAccess} as credentials for a read, which goes anonymous when the token cannot be resolved. */
+export const githubReadCredentials = () =>
+  Effect.map(githubAccess(), ({ token }) => Layer.succeed(GitHubApi.GitHubCredentials, { token }));
+
+/**
+ * The token of {@link githubConnection} as credentials for a write, which has no anonymous fallback:
+ * one that cannot be resolved fails it, in a way the UI names as the connection to fix.
+ */
+export const githubWriteCredentials = () =>
+  Effect.flatMap(githubConnection(), (selected) =>
+    (selected ? GitHubApi.resolveToken(selected.accessToken) : Effect.succeed('')).pipe(
+      Effect.map((token) => Layer.succeed(GitHubApi.GitHubCredentials, { token })),
+    ),
+  );
+
+/**
+ * The stored pull request behind an operation's input, and its database.
+ *
+ * The invoker carries no database resolver, so handlers derive one from the pull request itself, loading
+ * it when the ref arrived unloaded; a preview card's in-memory pull request has none and cannot be acted on.
  */
 export const resolvePullRequest = (ref: Ref.Ref<PullRequest.PullRequest>) =>
   Effect.gen(function* () {
-    const pullRequest = ref.target;
+    // A ref decoded from an operation's input is bound but not loaded; `load` resolves at once when it is.
+    const pullRequest = yield* Database.load(ref).pipe(Effect.orElseSucceed(() => undefined));
     const db = pullRequest ? Obj.getDatabase(pullRequest) : undefined;
     if (!pullRequest || !db) {
       return yield* Effect.die(new GitHubPullRequestUnstoredError());
     }
-    const token = yield* githubToken().pipe(Effect.provide(Database.layer(db)));
-    return { pullRequest, db, credentials: Layer.succeed(GitHubApi.GitHubCredentials, { token }) };
+    return { pullRequest, db };
   });
 
 // `stale` is a completed run GitHub never re-ran, which branch protection does not count as passing.

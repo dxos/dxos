@@ -2,69 +2,145 @@
 // Copyright 2025 DXOS.org
 //
 
-import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 
-import { Client, type Config } from '@dxos/client';
+import * as Capabilities from '@dxos/app-framework/Capabilities';
+import { Client } from '@dxos/client';
 import { createEdgeIdentity } from '@dxos/client/edge';
+import * as Operation from '@dxos/compute/Operation';
+import * as Script from '@dxos/compute/Script';
 import { configPreset } from '@dxos/config';
 import { Context } from '@dxos/context';
+import { Obj, Query, Ref } from '@dxos/echo';
+import { HubHttpClient } from '@dxos/edge-client';
 import { FunctionsServiceClient } from '@dxos/edge-compute';
-import { bundleFunction } from '@dxos/edge-compute/bundler';
+import { getScriptRuntimeUrl } from '@dxos/edge-compute/bundler';
+import { bundleFunction } from '@dxos/edge-compute/native';
+import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
 import { log } from '@dxos/log';
+import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
+import { ClientPlugin, bindTestAccount, initializeIdentity } from '@dxos/plugin-client/testing';
+import * as RoutinePlugin from '@dxos/plugin-routine/RoutinePlugin';
+import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
+import { SpacePlugin } from '@dxos/plugin-space/testing';
+import * as Harness from '@dxos/plugin-testing/Harness';
+import { FunctionRuntimeKind } from '@dxos/protocols';
 
-// TODO(wittjosiah): Re-enable once @dxos/compute.js is available at the R2 dev bucket
-// (https://pub-5745ae82e450484aa28f75fc6a175935.r2.dev/dev/@dxos/compute.js currently 404s).
-describe.skip('Functions deployment', { tags: ['functions-e2e'] }, () => {
-  test('deploys FOREX (effect) function and invokes it via EDGE (preview)', { timeout: 120_000 }, async () => {
-    const config = configPreset({ edge: 'preview' });
-    await testDeploy(config);
-  });
+import * as ScriptPlugin from '#meta';
+import { ScriptOperation } from '#types';
 
-  test('deploys FOREX (effect) function and invokes it via EDGE (production)', { timeout: 120_000 }, async () => {
-    const config = configPreset({ edge: 'production' });
-    await testDeploy(config);
-  });
+import { deployScript } from '../util/index.ts';
 
-  const testDeploy = async (config: Config) => {
-    await using client = await new Client({ config }).initialize();
-    await client.halo.createIdentity();
+// Production is absent: its Hub refuses the `test+*@dxos.org` hatch that function upload needs.
+const EDGE_ENVIRONMENTS = ['dev', 'preview'] as const;
 
-    const space = await client.spaces.create();
-    await space.waitUntilReady();
+/** Whether an EDGE environment serves the script runtime the browser deploy bundles against. */
+const servesScriptRuntime = async (environment: (typeof EDGE_ENVIRONMENTS)[number]): Promise<boolean> => {
+  const edgeUrl = configPreset({ edge: environment }).values.runtime?.services?.edge?.url;
+  invariant(edgeUrl);
+  const response = await fetch(`${getScriptRuntimeUrl(edgeUrl)}@dxos/keys.js`, { method: 'HEAD' });
+  return response.ok;
+};
 
-    // Inline echo function source.
-    const source = await readFile(new URL('../templates/forex-effect.ts', import.meta.url), 'utf-8');
+/**
+ * The EDGE environment to deploy to: `DX_EDGE_ENV`, else `dev`, or `preview` while `dev` does not serve the script
+ * runtime, since every bundle the browser deploys is built against it.
+ */
+const edge =
+  EDGE_ENVIRONMENTS.find((environment) => environment === process.env.DX_EDGE_ENV) ??
+  ((await servesScriptRuntime('dev')) ? 'dev' : 'preview');
+if (edge === 'preview' && process.env.DX_EDGE_ENV === undefined) {
+  log.warn('dev EDGE does not serve the script runtime; deploying to preview');
+}
 
-    // Bundle and upload.
-    const buildResult = await bundleFunction({ source });
-    if ('error' in buildResult) {
-      throw buildResult.error ?? new Error('Bundle creation failed');
-    }
-    const functionsServiceClient = FunctionsServiceClient.fromClient(client);
+const FOREX_TEMPLATE_ID = 'com.example.operation.script.forex';
+const FOREX_SOURCE = fileURLToPath(new URL('../templates/forex.ts', import.meta.url));
+const FOREX_INPUT = { from: 'usd', to: 'eur' };
 
-    const identity = client.halo.identity.get();
-    if (!identity) {
-      throw new Error('Identity not available.');
-    }
-    const func = await functionsServiceClient.deploy(Context.default(), {
+/**
+ * Binds the client's identity to a throwaway Hub account, which function upload needs.
+ * Disposing deletes the account, and EDGE then deletes everything the identity owns, the uploaded function included.
+ */
+const bindDisposableAccount = async (client: Client): Promise<AsyncDisposable> => {
+  const edgeUrl = client.config.values.runtime?.services?.edge?.url;
+  invariant(edgeUrl);
+  const hubUrl = new URL('hub/', edgeUrl.replace(/\/*$/, '/')).href;
+  await EffectEx.runPromise(bindTestAccount(client, { hubUrl }));
+  const hub = new HubHttpClient(hubUrl);
+  hub.setIdentity(createEdgeIdentity(client));
+  return {
+    [Symbol.asyncDispose]: async () => {
+      const { deleted } = await hub.deleteAccount(new Context());
+      invariant(deleted, 'Hub did not delete the test account.');
+    },
+  };
+};
+
+// RoutinePlugin registers the `Operation.PersistentOperation` schema that a deploy stores, as it does in Composer.
+const plugins = () => [
+  ClientPlugin.make({ config: configPreset({ edge }) }),
+  SpacePlugin.make({}),
+  RoutinePlugin.make(),
+  ScriptPlugin.make(),
+];
+
+await Harness.preload({ plugins: plugins() });
+
+describe('Forex deployment', { tags: ['functions-e2e'] }, () => {
+  test(`CLI: bundles every import in place and deploys to EDGE (${edge})`, { timeout: 60_000 }, async () => {
+    await using client = await new Client({ config: configPreset({ edge }) }).initialize();
+    const identity = await client.halo.createIdentity();
+    await using _account = await bindDisposableAccount(client);
+
+    // The same calls as `dx function deploy --runtime worker-loader`.
+    const bundle = await bundleFunction({ entryPoint: FOREX_SOURCE });
+    const functions = FunctionsServiceClient.fromClient(client);
+    const fn = await functions.deploy(Context.default(), {
       ownerUri: identity.did,
+      name: 'forex',
       version: '0.0.1',
-      entryPoint: buildResult.entryPoint,
-      assets: buildResult.assets,
+      entryPoint: bundle.entryPoint,
+      assets: bundle.assets,
+      runtime: FunctionRuntimeKind.enums.WORKER_LOADER,
     });
 
-    // Invoke deployed function via EDGE directly.
-    const edgeClient = client.edge.http;
-    invariant(edgeClient, 'edgeClient is required');
-    edgeClient.setIdentity(createEdgeIdentity(client));
+    const rate = await functions.invoke(Context.default(), fn, FOREX_INPUT);
+    expect(Number(rate)).toBeGreaterThan(0);
+  });
 
-    const input = { from: 'USD', to: 'EUR' };
-    const result = await functionsServiceClient.invoke(Context.default(), func, input);
-    log.info('>>> result', { result, func });
-    const resultNumber = Number(result);
-    expect(resultNumber).toBeGreaterThan(0);
-    expect(resultNumber).toBeLessThan(100);
-  };
+  test(
+    `Browser: bundles against EDGE's script runtime and deploys to EDGE (${edge})`,
+    { timeout: 60_000 },
+    async () => {
+      await using harness = await Harness.createComposerTestApp({ plugins: plugins() });
+      const client = harness.get(ClientCapabilities.Client);
+      const { identity, defaultSpace } = await EffectEx.runPromise(initializeIdentity(client));
+      await using _account = await bindDisposableAccount(client);
+
+      // The same calls as Composer's create-and-deploy flow (`useCreateAndDeployScriptTemplates`).
+      const { invokePromise } = harness.get(Capabilities.OperationInvoker);
+      const created = await invokePromise(ScriptOperation.CreateScript, { initialTemplateId: FOREX_TEMPLATE_ID });
+      const script = created.data?.object;
+      invariant(Obj.instanceOf(Script.Script, script));
+      await invokePromise(SpaceOperation.AddObject, { object: script }, { spaceId: defaultSpace.id });
+      const deployed = await deployScript({
+        db: defaultSpace.db,
+        getEdgeHttpClient: () => client.edge.http,
+        ownerDid: identity.did,
+        script,
+      });
+      if (!deployed.success) {
+        throw deployed.error ?? new Error('Deploy failed.');
+      }
+
+      const [fn] = await defaultSpace.db
+        .query(Query.type(Operation.PersistentOperation, { source: Ref.make(script) }))
+        .run();
+      invariant(fn);
+      const rate = await FunctionsServiceClient.fromClient(client).invoke(Context.default(), fn, FOREX_INPUT);
+      expect(Number(rate)).toBeGreaterThan(0);
+    },
+  );
 });

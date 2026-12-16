@@ -116,6 +116,10 @@ export class Placement {
     return this.#count;
   }
 
+  get viewport(): number {
+    return this.#viewport;
+  }
+
   /** The viewport is the binding's to know: it is the one thing here that comes from the DOM. */
   setViewport(viewport: number): void {
     this.#viewport = viewport;
@@ -347,6 +351,14 @@ export class Placement {
     this.#anchor = { ...this.#anchor, start: this.#anchor.start + shift };
     this.#scroll = Math.max(0, this.#scroll + shift);
     return shift;
+  }
+
+  /**
+   * Whether a reader at `offset` is about to run out of scroll below row 0, which sits at a negative position because the
+   * rows above measured taller than estimated. The scroll is checked first: it is cheap, and row 0's position is a sum.
+   */
+  startOutOfReach(offset: number): boolean {
+    return this.#count > 0 && offset < this.#viewport && this.positionOf(0) < 0;
   }
 
   /**

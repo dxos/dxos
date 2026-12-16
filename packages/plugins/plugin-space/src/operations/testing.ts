@@ -9,16 +9,18 @@ import * as Schema from 'effect/Schema';
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
+import * as AppAnnotation from '@dxos/app-toolkit/AppAnnotation';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import { SpaceProperties } from '@dxos/client-protocol/types';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Skill from '@dxos/compute/Skill';
 import { Annotation, Collection, DXN, Feed, Obj, Ref, Tag, Type } from '@dxos/echo';
-import { EID } from '@dxos/keys';
 import { ArchivableAnnotation } from '@dxos/schema';
 
 import { rootCollectionRule } from '../capabilities/default-parent.ts';
+import { makeCreateInvitationUrl, makeCreateJoinUrl, makeCreateObjectUrl } from '../capabilities/helpers.ts';
+import { SpaceOperationConfig } from './helpers.ts';
 
 export class TestObject extends Type.makeObject<TestObject>(DXN.make('com.example.type.testObject', '0.1.0'))(
   Schema.Struct({
@@ -38,6 +40,13 @@ export class TestContainer extends Type.makeObject<TestContainer>(DXN.make('com.
   }).pipe(Annotation.UserType.set()),
 ) {}
 
+/** Lists its `items` in the navtree and owns them, as a presentation owns its slides. */
+export class TestDeck extends Type.makeObject<TestDeck>(DXN.make('com.example.type.testDeck', '0.1.0'))(
+  Schema.Struct({
+    items: Schema.Array(Ref.Ref(TestObject)),
+  }).pipe(Annotation.UserType.set(), AppAnnotation.ContainerAnnotation.set({ property: 'items', deleteOwned: true })),
+) {}
+
 export const TestRelation = Type.makeRelation(DXN.make('com.example.relation.testRelation', '0.1.0'))({
   source: Obj.Unknown,
   target: Obj.Unknown,
@@ -54,17 +63,26 @@ export const decodeTypeRow = Schema.decodeUnknownSync(
   Schema.Struct({ typename: Schema.String, jsonSchema: Schema.optional(Schema.Unknown) }),
 );
 
-/**
- * Compare by entity id: a same-space ref stores a local EID (`echo:/<id>`) while `Obj.getURI`
- * returns the fully-qualified form.
- */
-export const taggedIds = (object: Obj.Any): (string | undefined)[] =>
-  Obj.getMeta(object).tags.map((ref) => EID.getEntityId(EID.parse(ref.uri)));
+/** The ids of the tags an object carries. */
+export const taggedIds = (object: Obj.Any): (string | undefined)[] => Obj.getMeta(object).tags.map((tag) => tag.id);
 
 /** The host's capability manager, carrying the default-parent rule plugin-space contributes. */
+/** The origin the test config builds links with. */
+export const TEST_ORIGIN = 'https://composer.space';
+
 const makeCapabilities = () => {
   const manager = CapabilityManager.make({ registry: Registry.make() });
   manager.contribute({ module: 'test', interface: AppCapabilities.DefaultParent, implementation: rootCollectionRule });
+  const options = { shareableLinkOrigin: TEST_ORIGIN };
+  manager.contribute({
+    module: 'test',
+    interface: SpaceOperationConfig,
+    implementation: {
+      createInvitationUrl: makeCreateInvitationUrl(options),
+      createJoinUrl: makeCreateJoinUrl(options),
+      createObjectUrl: makeCreateObjectUrl(options),
+    },
+  });
   return manager;
 };
 
@@ -82,6 +100,7 @@ export const makeTestLayer = (...handlers: Operation.WithHandler<Operation.Defin
       TestObject,
       TestArchivable,
       TestContainer,
+      TestDeck,
       TestRelation,
     ],
     disableLlmMemoization: true,

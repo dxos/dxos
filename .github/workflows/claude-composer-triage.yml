@@ -1,7 +1,7 @@
 # Triage step for issues filed from the Composer in-app feedback form
 # (see packages/plugins/plugin-support/src/containers/FeedbackPanel/). The
 # implementation step lives in `claude-composer-implement.yml`; see also
-# `agents/prompts/claude-triage-and-implement-workflows.md` for design notes.
+# `.agents/prompts/claude-triage-and-implement-workflows.md` for design notes.
 name: Claude Composer triage
 
 on:
@@ -39,7 +39,7 @@ jobs:
       !contains(github.event.issue.labels.*.name, 'needs-info') &&
       !contains(github.event.issue.labels.*.name, 'claude-implementing') &&
       github.event.sender.type != 'Bot'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Checkout repository

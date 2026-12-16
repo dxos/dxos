@@ -4,9 +4,9 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
-import * as Atom from 'effect/reactivity/Atom';
 import * as Schema from 'effect/Schema';
 import React from 'react';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
@@ -14,9 +14,9 @@ import * as Hooks from '@dxos/app-framework/Hooks';
 import { withPluginManager } from '@dxos/app-framework/testing';
 import * as AppAnnotation from '@dxos/app-toolkit/AppAnnotation';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
-import { Annotation, Collection, DXN, Obj, Ref, Type } from '@dxos/echo';
+import { Annotation, Collection, DXN, Filter, Obj, Ref, Type } from '@dxos/echo';
+import { useObject, useQuery } from '@dxos/echo-react';
 import { organizationIdentitySpec, personIdentitySpec } from '@dxos/extractor-lib';
-import { PublicKey } from '@dxos/keys';
 import { ClientPlugin } from '@dxos/plugin-client/testing';
 import { PreviewPlugin } from '@dxos/plugin-preview/testing';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
@@ -25,7 +25,6 @@ import { type Space, useSpaces } from '@dxos/react-client/echo';
 import { Loading, withLayout } from '@dxos/react-ui/testing';
 import { CardAnnotation } from '@dxos/schema';
 import { Organization, Person } from '@dxos/types';
-import { ComplexMap } from '@dxos/util';
 
 import { SpaceOperationHandlerSet } from '#operations';
 import { translations } from '#translations';
@@ -45,6 +44,7 @@ class CardType extends Type.makeObject<CardType>(DXN.make('org.dxos.type.test.ca
   }).pipe(
     Annotation.LabelAnnotation.set(['name']),
     Annotation.IconAnnotation.set({ icon: 'ph--cards--regular', hue: 'emerald' }),
+    Annotation.UserType.set(),
     CardAnnotation.set(true),
   ),
 ) {}
@@ -147,16 +147,33 @@ const StoryCompanion = ({ space, type }: { space: Space; type: Type.AnyObj }) =>
   return <ObjectCardStack objectId={Type.getURI(type)} db={space.db} type={type} />;
 };
 
-/** Ephemeral state the toolbar and the merge preview read; normally contributed by `state.ts`. */
-const ephemeralState = () =>
-  Atom.make<SpaceCapabilities.SpaceEphemeralState>({
-    sdkMigrationRunning: {},
-    navigableCollections: false,
-    viewersByObject: {},
-    viewersByIdentity: new ComplexMap<PublicKey, Set<string>>(PublicKey.hash),
-    mergePreview: undefined,
-    lastMergeAt: undefined,
-  }).pipe(Atom.keepAlive);
+const FILED = 'Filed';
+
+/** Readout for the play test: how many refs the nested collection the cards are filed in still lists. */
+const FiledCount = ({ space }: { space: Space }) => {
+  const [filed] = useQuery(space.db, Filter.type(Collection.Collection, { name: FILED }));
+  return filed ? <FiledCountValue filed={filed} /> : null;
+};
+
+const FiledCountValue = ({ filed }: { filed: Collection.Collection }) => {
+  const [live] = useObject(filed);
+  return (
+    <div className='sr-only' data-testid='filed-count'>
+      {live.objects.length}
+    </div>
+  );
+};
+
+const DeleteStory = (args: StoryArgs) => {
+  const spaces = useSpaces();
+  const space = spaces[spaces.length - 1];
+  return (
+    <>
+      {space && <FiledCount space={space} />}
+      <DefaultStory {...args} />
+    </>
+  );
+};
 
 const meta = {
   title: 'plugins/plugin-space/containers/TypeArticle',
@@ -169,7 +186,7 @@ const meta = {
         // The Duplicates tab is driven by real operations, so the story registers the handler set
         // and the state atom the space plugin would normally contribute.
         Capability.contribute(Capabilities.OperationHandler, SpaceOperationHandlerSet.handlers),
-        Capability.contribute(SpaceCapabilities.EphemeralState, ephemeralState()),
+        Capability.contribute(SpaceCapabilities.EphemeralState, SpaceCapabilities.makeEphemeralState('local-session')),
         // plugin-inbox contributes these in the app (it owns the types this materialises); the story
         // runs no plugins that would.
         Capability.contributeAll(SpaceCapabilities.IdentitySpec, [personIdentitySpec, organizationIdentitySpec]),
@@ -187,10 +204,15 @@ const meta = {
               yield* Effect.promise(() => space.waitUntilReady());
 
               seedPeople(space);
+              const filed = space.db.add(Collection.make({ name: FILED }));
               for (let i = 0; i < count; i++) {
-                space.db.add(
+                const card = space.db.add(
                   Obj.make(CardType, { name: `Card ${i + 1}`, description: `Preview body for card ${i + 1}.` }),
                 );
+                // Filed as the app files a created object, which makes the collection the card's parent.
+                Obj.update(filed, (filed) => {
+                  filed.objects.push(Ref.make(card));
+                });
               }
 
               // The scan queries the space, so the seed must be indexed before the tab is opened.
@@ -247,5 +269,38 @@ export const Default: Story = {
 export const Duplicates: Story = {
   args: {
     type: Person.Person,
+  },
+};
+
+/**
+ * A card filed in a collection is deleted from its tile's menu: the object goes, and so does the
+ * collection's ref to it.
+ */
+export const Delete: Story = {
+  render: DeleteStory,
+  args: {
+    type: CardType,
+    count: 3,
+  },
+  tags: ['test'],
+  play: async () => {
+    const body = within(document.body);
+    await waitFor(async () => expect(await body.findByTestId('filed-count')).toHaveTextContent('3'), {
+      timeout: 15_000,
+    });
+
+    const title = await body.findByRole('heading', { name: 'Card 2' }, { timeout: 15_000 });
+    const tile = title.closest<HTMLElement>('[role="listitem"]');
+    await expect(tile).not.toBeNull();
+    await userEvent.click(within(tile ?? title).getByRole('button', { name: /menu/i }));
+    await expect(await body.findByTestId('spacePlugin.openObject')).toBeVisible();
+    await expect(await body.findByTestId('spacePlugin.addToCollection')).toBeVisible();
+    await userEvent.click(await body.findByTestId('spacePlugin.deleteObject'));
+
+    await waitFor(() => expect(body.queryByRole('heading', { name: 'Card 2' })).toBeNull(), { timeout: 5_000 });
+    await expect(body.getByRole('heading', { name: 'Card 1' })).toBeVisible();
+    await waitFor(async () => expect(await body.findByTestId('filed-count')).toHaveTextContent('2'), {
+      timeout: 5_000,
+    });
   },
 };

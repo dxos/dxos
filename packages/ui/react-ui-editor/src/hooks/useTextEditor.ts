@@ -2,7 +2,7 @@
 // Copyright 2024 DXOS.org
 //
 
-import { EditorState, type EditorStateConfig, type Text } from '@codemirror/state';
+import { EditorState, type EditorStateConfig, StateEffect, type Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import {
   type ComponentPropsWithoutRef,
@@ -20,6 +20,8 @@ import {
 import { log } from '@dxos/log';
 import {
   type EditorSelection,
+  type EditorSelectionState,
+  INITIAL_SELECTION_EVENT,
   debugDispatcher,
   documentId,
   modalStateField,
@@ -54,6 +56,19 @@ export type UseTextEditorProps = Pick<EditorStateConfig, 'extensions'> & {
   selection?: EditorSelection;
   selectionEnd?: boolean;
   debug?: boolean;
+};
+
+/** The parts of a saved state that fit the document: one that shrank while closed keeps its scroll or its selection. */
+const fitting = ({ scrollTo, scrollOffset, selection }: EditorSelectionState, length: number) => {
+  const scrolls = scrollTo != null && scrollTo <= length;
+  const selects = selection !== undefined && selection.anchor <= length && (selection.head ?? 0) <= length;
+  return scrolls || selects
+    ? {
+        scrollTo: scrolls ? scrollTo : undefined,
+        scrollOffset: scrolls ? scrollOffset : undefined,
+        selection: selects ? selection : undefined,
+      }
+    : undefined;
 };
 
 /**
@@ -109,15 +124,13 @@ export const useTextEditor = (
       view = new EditorView({
         parent: parentRef.current,
         state,
-        // `scrollTo` is the position recorded at the top of the viewport, so restore it there.
-        scrollTo: scrollTo != null ? EditorView.scrollIntoView(scrollTo, { y: 'start', yMargin: 0 }) : undefined,
         dispatchTransactions: debug ? debugDispatcher : undefined,
       });
 
       // Move to end of line after document loaded (unless selection is specified).
       if (selectionEnd && !initialSelection) {
         const { to } = view.state.doc.lineAt(0);
-        view.dispatch({ selection: { anchor: to } });
+        view.dispatch({ selection: { anchor: to }, userEvent: INITIAL_SELECTION_EVENT });
       }
 
       setView(view);
@@ -129,17 +142,54 @@ export const useTextEditor = (
     };
   }, deps);
 
-  useEffect(() => {
-    if (view) {
-      if (scrollTo != null || selection) {
-        if (selection && selection.anchor > view.state.doc.length) {
-          log.warn('invalid selection', { length: view.state.doc.length, scrollTo, selection });
-          return;
-        }
-
-        restoreEditorState(view, { scrollTo, scrollOffset, selection });
-      }
+  useLayoutEffect(() => {
+    if (!view || (scrollTo == null && !selection)) {
+      return;
     }
+
+    // Restored part by part as the document grows to hold it: a bound editor is created before its content arrives (the
+    // automerge binding fills the document on attach, possibly over several updates), and a restore against a document
+    // too short for it would be dropped.
+    let remaining: EditorSelectionState | undefined = { scrollTo, scrollOffset, selection };
+    const restore = (target: EditorView, length: number) => {
+      const restorable = remaining && fitting(remaining, length);
+      if (!remaining || !restorable) {
+        return;
+      }
+      restoreEditorState(target, restorable);
+      const scrolled = restorable.scrollTo !== undefined;
+      const rest = {
+        scrollTo: scrolled ? undefined : remaining.scrollTo,
+        scrollOffset: scrolled ? undefined : remaining.scrollOffset,
+        selection: restorable.selection ? undefined : remaining.selection,
+      };
+      remaining = rest.scrollTo != null || rest.selection ? rest : undefined;
+    };
+
+    restore(view, view.state.doc.length);
+    if (!remaining) {
+      return;
+    }
+
+    let active = true;
+    view.dispatch({
+      effects: StateEffect.appendConfig.of(
+        EditorView.updateListener.of((update) => {
+          if (remaining && update.docChanged) {
+            // A view cannot be dispatched to from within its own update.
+            queueMicrotask(() => {
+              if (active) {
+                restore(update.view, update.view.state.doc.length);
+              }
+            });
+          }
+        }),
+      ),
+    });
+
+    return () => {
+      active = false;
+    };
   }, [view, scrollTo, scrollOffset, selection]);
 
   useEffect(() => {
@@ -157,7 +207,8 @@ export const useTextEditor = (
         case 'Escape': {
           // Check if popover is open.
           const modal = view?.state.field(modalStateField, false);
-          if (modal) {
+          // A key CodeMirror already acted on (closing its completion list, cancelling dictation) stays in the editor.
+          if (modal || event.defaultPrevented) {
             return;
           }
 

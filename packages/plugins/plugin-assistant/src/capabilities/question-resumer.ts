@@ -8,7 +8,8 @@ import * as Stream from 'effect/Stream';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
-import * as Chat from '@dxos/assistant/Chat';
+import * as ReadOnly from '@dxos/app-toolkit/ReadOnly';
+import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import { Obj } from '@dxos/echo';
 import { log } from '@dxos/log';
@@ -39,11 +40,12 @@ const isAnswer = <E extends { operation: Operation.Definition.Any }>(event: E): 
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
     const invoker = yield* Capabilities.OperationInvoker;
+    const manager = yield* Capability.Service;
 
     yield* Effect.forkScoped(
       Stream.fromPubSub(invoker.invocations).pipe(
         Stream.filter(isAnswer),
-        Stream.filter((event) => event.output.accepted),
+        Stream.filter((event) => event.output.accepted && !ReadOnly.isActive(manager)),
         Stream.runForEach((event) =>
           Effect.gen(function* () {
             const { task: taskRef, question: questionId } = event.input;
@@ -54,7 +56,7 @@ export default Capability.makeModule(
             const thread = Task.getQuestions(task.history).find(({ question }) => question.id === questionId);
             const chat = yield* Effect.promise(async () => thread?.question.conversation?.load());
             const spaceId = chat && Obj.getDatabase(chat)?.spaceId;
-            if (!chat || !Obj.instanceOf(Chat.Chat, chat) || !spaceId) {
+            if (!chat || !Obj.instanceOf(Agent.Session, chat) || !spaceId) {
               return;
             }
             yield* invoker.invoke(

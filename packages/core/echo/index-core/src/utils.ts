@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Array from 'effect/Array';
 import * as Context from 'effect/Context';
 import type * as Effect from 'effect/Effect';
 import type * as SqlClient from 'effect/sql/SqlClient';
@@ -66,16 +67,20 @@ export const SQL_CHUNK_SIZE: number = chunkSizeForBoundVariables(1);
  * Split rows for a multi-row `sql.insert`, sizing the batch by the columns the rows actually
  * carry — so adding a column narrows the batch instead of silently overrunning the limit.
  */
-export const chunkRows = <T extends Record<string, unknown>>(rows: readonly T[]): T[][] =>
+export const chunkRows = <T extends Record<string, unknown>>(rows: readonly T[]): Array.NonEmptyArray<T>[] =>
   rows.length === 0 ? [] : chunkArray(rows, chunkSizeForBoundVariables(Object.keys(rows[0]).length));
 
 /** Split an array into chunks of at most `size` for batched SQL `IN (...)` clauses. */
-export const chunkArray = <T>(items: readonly T[], size: number = SQL_CHUNK_SIZE): T[][] => {
+export const chunkArray = <T>(items: readonly T[], size: number = SQL_CHUNK_SIZE): Array.NonEmptyArray<T>[] => {
   // A non-positive or fractional size would fail to advance the loop and spin forever.
   invariant(Number.isInteger(size) && size > 0, 'chunk size must be a positive integer');
-  const chunks: T[][] = [];
+  // Sliced batch by batch: `Array.chunksOf` copies the remaining suffix per chunk, which is quadratic.
+  const chunks: Array.NonEmptyArray<T>[] = [];
   for (let index = 0; index < items.length; index += size) {
-    chunks.push(items.slice(index, index + size));
+    const chunk = items.slice(index, index + size);
+    if (Array.isArrayNonEmpty(chunk)) {
+      chunks.push(chunk);
+    }
   }
   return chunks;
 };
@@ -229,11 +234,11 @@ export const planChunkPairs = <A, B>(
 /**
  * Merges the rows of a read issued as several statements: the first row per `recordId`, since
  * chunks of overlapping conditions can match a row twice; then ordered by `compare` and cut to
- * `limit`, which each statement could only apply to its own chunk.
+ * `limit` rows after `skip`, which each statement could only apply to its own chunk.
  */
 export const mergeChunkedRows = <T extends { readonly recordId: number }>(
   results: readonly (readonly T[])[],
-  { compare, limit }: { compare?: (left: T, right: T) => number; limit?: number } = {},
+  { compare, skip = 0, limit }: { compare?: (left: T, right: T) => number; skip?: number; limit?: number } = {},
 ): T[] => {
   const byRecordId = new Map<number, T>();
   for (const rows of results) {
@@ -247,5 +252,5 @@ export const mergeChunkedRows = <T extends { readonly recordId: number }>(
   if (compare) {
     merged.sort(compare);
   }
-  return limit === undefined ? merged : merged.slice(0, limit);
+  return merged.slice(skip, limit === undefined ? undefined : skip + limit);
 };

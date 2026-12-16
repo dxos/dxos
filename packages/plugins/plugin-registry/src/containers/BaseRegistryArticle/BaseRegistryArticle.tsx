@@ -2,9 +2,9 @@
 // Copyright 2026 DXOS.org
 //
 
-import { useAtomValue } from '@effect/atom-react/Hooks';
+import { useAtom, useAtomValue } from '@effect/atom-react/Hooks';
 import * as Effect from 'effect/Effect';
-import React, { type ReactNode, useCallback, useMemo, useState } from 'react';
+import React, { type ReactNode, useCallback, useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 // Loaded only through the lazy registry containers, so Next's CSS stays out of the boot graph.
@@ -17,23 +17,17 @@ import * as SettingsOperation from '@dxos/app-toolkit/SettingsOperation';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as ObservabilityOperation from '@dxos/plugin-observability/ObservabilityOperation';
 import * as UiHooks from '@dxos/react-ui/Hooks';
-import * as Input from '@dxos/react-ui/Input';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
-import * as Toolbar from '@dxos/react-ui/Toolbar';
 import * as Util from '@dxos/react-ui/Util';
 
-import { PluginList, type PluginListProps } from '#components';
-import { meta } from '#meta';
+import { PluginList, type PluginListProps, SearchBar } from '#components';
 
+import { matchesFilter, registryFilterAtom } from '../../filter.ts';
 import { useDisableConfirmation } from '../../hooks/index.ts';
+import { RegistryNamespace } from '../../namespace.ts';
 import { getPluginPath } from '../../paths.ts';
-
-const matchesFilter = (plugin: Plugin.Plugin, query: string) => {
-  const haystack = `${plugin.meta.profile.name ?? ''} ${plugin.meta.profile.key}`.toLowerCase();
-  return haystack.includes(query);
-};
 
 export type BaseRegistryArticleProps = {
   contextId: string;
@@ -79,13 +73,13 @@ export const BaseRegistryArticle = Util.composable<HTMLDivElement, BaseRegistryA
     },
     forwardedRef,
   ) => {
-    const { t } = UiHooks.useTranslation(meta.profile.key);
+    const { t } = UiHooks.useTranslation(RegistryNamespace.key);
     const manager = PluginManagerProvider.usePluginManager();
     const { invoke, invokePromise } = Hooks.useOperationInvoker();
     const allSettings = Hooks.useCapabilities(AppCapabilities.Settings);
     const enabled = useAtomValue(manager.enabled);
     const settingsSync = Hooks.useOptionalCapability(AppCapabilities.SettingsSync);
-    const [filter, setFilter] = useState('');
+    const [filter, setFilter] = useAtom(registryFilterAtom);
 
     const filtered = useMemo(() => {
       const query = filter.trim().toLowerCase();
@@ -138,14 +132,12 @@ export const BaseRegistryArticle = Util.composable<HTMLDivElement, BaseRegistryA
     return (
       <Panel.Root {...Util.composableProps(props)} ref={forwardedRef}>
         <Panel.Header>
-          <Toolbar.Root>
-            <Input.Root
-              aria-label={t('filter.label')}
-              placeholder={t('filter.placeholder')}
-              value={filter}
-              onChange={(event) => setFilter(event.target.value)}
-            />
-          </Toolbar.Root>
+          <SearchBar
+            label={t('filter.label')}
+            placeholder={t('filter.placeholder')}
+            value={filter}
+            onChange={setFilter}
+          />
         </Panel.Header>
         <Panel.Body asChild>
           <ScrollArea.Root>

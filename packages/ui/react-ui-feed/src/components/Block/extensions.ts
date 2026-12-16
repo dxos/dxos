@@ -7,6 +7,7 @@ import { EditorView } from '@codemirror/view';
 
 import {
   type ObjectLinkProps,
+  type ObjectLinkResolver,
   type WidgetDef,
   WidgetHostOptions,
   type XmlWidgetRegistry,
@@ -28,6 +29,8 @@ export type ItemExtensionOptions = {
   registry?: XmlWidgetRegistry;
   /** The block widget for `![label](echo://…)` — an object embedded as a card; none by default. */
   objectImage?: WidgetDef<ObjectLinkProps>;
+  /** Loads a linked object (`[label](echo://…)`) so its chip leads with the object's icon. */
+  resolveObjectLink?: ObjectLinkResolver;
   editable?: boolean;
   themeMode?: 'light' | 'dark';
   setWidgets?: WidgetHostOptions['setWidgets'];
@@ -49,6 +52,7 @@ export type ItemExtensionOptions = {
 export const createBlockExtensions = ({
   registry,
   objectImage,
+  resolveObjectLink,
   editable = false,
   themeMode = 'light',
   setWidgets,
@@ -56,7 +60,11 @@ export const createBlockExtensions = ({
   ...sharedExtensions(registry, editable, themeMode),
   // The one part that cannot be shared: the callback that hands this item's widgets back to it.
   ...(registry
-    ? [widgetHost({ setWidgets, bookmarks: ['prompt'] }), xmlTags({ registry }), objectLinks({ image: objectImage })]
+    ? [
+        widgetHost({ setWidgets, bookmarks: ['prompt'] }),
+        xmlTags({ registry }),
+        objectLinks({ image: objectImage, resolve: resolveObjectLink }),
+      ]
     : []),
 ];
 

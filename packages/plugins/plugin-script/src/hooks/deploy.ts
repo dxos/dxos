@@ -2,6 +2,7 @@
 // Copyright 2025 DXOS.org
 //
 
+import wasmUrl from 'esbuild-wasm/esbuild.wasm?url';
 import { useEffect, useMemo } from 'react';
 
 import { getUserFunctionIdInMetadata } from '@dxos/compute-runtime';
@@ -9,13 +10,12 @@ import * as Operation from '@dxos/compute/Operation';
 import * as Script from '@dxos/compute/Script';
 import { type Database, Obj, Query, Ref } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
+import { initializeBundler } from '@dxos/edge-compute/bundler';
 import { log } from '@dxos/log';
 import { type Client, useClient } from '@dxos/react-client';
 import { type ActionGraphProps, createMenuAction } from '@dxos/react-ui-menu';
 import type * as Theme from '@dxos/react-ui/Theme';
 import { messageValence } from '@dxos/ui-theme';
-
-import { meta } from '#meta';
 
 import { deployScript, getFunctionUrl, isScriptDeployed } from '../util/index.ts';
 
@@ -28,6 +28,7 @@ export type DeployState = {
   error: string;
 };
 
+import { ScriptNamespace } from '../namespace.ts';
 import { type ScriptToolbarStateStore } from './useToolbarState.ts';
 
 export type CreateDeployOptions = {
@@ -53,7 +54,7 @@ export const createDeploy = ({
 
   // TODO(wittjosiah): Should this be an action?
   const errorItem = createMenuAction('error', () => {}, {
-    label: value.error ?? ['no-error.label', { ns: meta.profile.key }],
+    label: value.error ?? ['no-error.label', { ns: ScriptNamespace.key }],
     icon: 'ph--warning-circle--regular',
     hidden: !value.error,
     classNames: value.error && messageValence('error'),
@@ -69,6 +70,8 @@ export const createDeploy = ({
       state.set('error', undefined);
       state.set('deploying', true);
 
+      // The editor no longer starts the bundler, so a deploy starts it before it bundles.
+      await initializeBundler({ wasmUrl });
       const result = await deployScript({
         script,
         getEdgeHttpClient: () => client.edge.http,
@@ -87,7 +90,7 @@ export const createDeploy = ({
     },
     {
       type: 'deploy',
-      label: [value.deploying ? 'publishing.label' : 'deploy.label', { ns: meta.profile.key }],
+      label: [value.deploying ? 'publishing.label' : 'deploy.label', { ns: ScriptNamespace.key }],
       icon: value.deploying ? 'ph--spinner-gap--regular' : 'ph--cloud-arrow-up--regular',
       disabled: value.deploying,
       classNames: value.deploying ? '[&_svg]:animate-spin' : '',
@@ -103,7 +106,7 @@ export const createDeploy = ({
     },
     {
       type: 'copy',
-      label: ['copy-link.label', { ns: meta.profile.key }],
+      label: ['copy-link.label', { ns: ScriptNamespace.key }],
       icon: 'ph--link--regular',
       disabled: !value.functionUrl,
     },

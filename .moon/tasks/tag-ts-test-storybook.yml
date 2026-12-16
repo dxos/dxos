@@ -1,7 +1,7 @@
 $schema: https://moonrepo.dev/schemas/tasks.json
 tasks:
   test-storybook:
-    command: pnpm exec dx-killorphans vitest run --passWithNoTests --project=storybook
+    command: dx-killorphans vitest run --passWithNoTests --project=storybook
     deps:
       - esbuild-plugins:build
       - node-std:build
@@ -22,7 +22,6 @@ tasks:
       - /tools/storybook-react/.storybook/vitest.setup.ts
       - /vite.base.config.ts
       - /vitest.base.config.ts
-      - /pnpm-lock.yaml # Ensure cache is invalidated when dependencies change.
       - .storybook/*
       - vite.config.ts # Combined build + test config; most packages use this rather than `vitest.config.ts`.
       - vitest.config.ts
@@ -35,17 +34,12 @@ tasks:
       - $DX_RUN_MANUAL_TESTS
       - $DX_RUN_MODEL_FIXTURE_TESTS
       - $DX_UPDATE_MODEL_FIXTURES
+      # Set per run on the nightly, so its tests execute instead of replaying a cache hit.
+      - $DX_TEST_RUN_ID
     outputs:
       - /coverage/$project/storybook/**
       - /test-results/$project/storybook/**
     options:
-      # Storybook test sessions occasionally die mid-run with "Browser
-      # connection was closed", which fails entire suites at the file-collection
-      # phase (vitest's project-level `retry` only retries individual tests).
-      # A whole-task retry reruns vitest from scratch with a fresh chromium.
-      # 2 retries (3 total attempts) — the chromium issue has been observed to
-      # persist across an immediate single retry in CI.
-      retryCount: 2
       timeout: 600
 
 inheritedBy:

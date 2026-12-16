@@ -1,5 +1,35 @@
 # @dxos/crypto
 
+## 0.17.0
+
+### Patch Changes
+
+- Updated dependencies [3aef671]
+- Updated dependencies [768db81]
+  - @dxos/keys@0.17.0
+  - @dxos/invariant@0.17.0
+  - @dxos/node-std@0.17.0
+  - @dxos/vendor-hypercore@0.17.0
+
+## 0.16.0
+
+### Patch Changes
+
+- @dxos/invariant@0.16.0
+  - @dxos/keys@0.16.0
+  - @dxos/node-std@0.16.0
+  - @dxos/vendor-hypercore@0.16.0
+
+## 0.15.0
+
+### Patch Changes
+
+- Updated dependencies [c5def76]
+  - @dxos/vendor-hypercore@0.15.0
+  - @dxos/invariant@0.15.0
+  - @dxos/keys@0.15.0
+  - @dxos/node-std@0.15.0
+
 ## 0.14.0
 
 ### Patch Changes

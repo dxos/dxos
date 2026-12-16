@@ -3,15 +3,15 @@
 //
 
 import { AiService } from '@dxos/ai';
-import { Harness } from '@dxos/assistant';
+import * as Agent from '@dxos/compute/Agent';
 import * as Credential from '@dxos/compute/Credential';
 import * as Operation from '@dxos/compute/Operation';
+import * as Process from '@dxos/compute/Process';
 import * as StorageService from '@dxos/compute/StorageService';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, Filter, Obj, Registry } from '@dxos/echo';
 
-import { meta } from '#meta';
-
+import { DoctorNamespace } from '../../namespace.ts';
 import { getReadyDatabases } from '../helpers.ts';
 import { type DiagnosticIssue, type DiagnosticProvider } from '../types.ts';
 
@@ -23,7 +23,8 @@ import { type DiagnosticIssue, type DiagnosticProvider } from '../types.ts';
  */
 export const KNOWN_SERVICES: ReadonlySet<string> = new Set(
   [
-    Harness.HarnessService,
+    Agent.Service,
+    Process.ManagerService,
     AiService.AiService,
     Registry.Service,
     Credential.CredentialsService,
@@ -39,8 +40,8 @@ export const KNOWN_SERVICES: ReadonlySet<string> = new Set(
  */
 export const operationsServicesDiagnostic: DiagnosticProvider = {
   id: 'operations-services',
-  label: ['diagnostic.operations-services.label', { ns: meta.profile.key }],
-  description: ['diagnostic.operations-services.description', { ns: meta.profile.key }],
+  label: ['diagnostic.operations-services.label', { ns: DoctorNamespace.key }],
+  description: ['diagnostic.operations-services.description', { ns: DoctorNamespace.key }],
   run: async ({ spaces, graph, reportProgress, signal }) => {
     const issues: DiagnosticIssue[] = [];
     const databases = await getReadyDatabases({ spaces, graph });

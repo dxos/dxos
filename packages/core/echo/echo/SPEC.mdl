@@ -32,6 +32,7 @@ The following extension dialects are used in this document.
 | `module` | `org.dxos.mdl.module@1.0` |
 | `feat`   | `org.dxos.mdl.feat@1.0`   |
 | `scenario` | `org.dxos.mdl.scenario@1.0` |
+| `decision` | `org.dxos.mdl.decision@1.0` |
 
 ## Modules
 
@@ -287,7 +288,7 @@ module Format
 module Annotation
   desc: Attach metadata (icons, colors, formats) to schema.
   api:
-    make: (props) => Annotation        # define an annotation.
+    make: (props) => Annotation        # define an annotation; `keyed` stores a record per entry.
     get / set / update: (...) => ...   # read / write an annotation on schema.
     getFromAst: (ast) => value         # read from a schema AST.
     atom / atomProperty: ...           # atom-level annotation helpers.
@@ -332,15 +333,18 @@ module Collection
 
 ```mdl
 module Feed
-  desc: An append-only feed object with cursors, sync, and retention.
+  desc: An append-only feed object with cursors, sync, indexing and retention options.
   api:
-    Feed: objectType                   # org.dxos.type.feed.
+    Feed: objectType                   # org.dxos.type.feed; carries `indexing` and `retention`.
     make: (props) => Feed              # create a feed.
     append / remove: (feed, item) => Effect  # mutate the feed.
     query: (feed, ...) => ...          # read entries.
     sync / getSyncState: (...) => ...  # replication control and state.
     cursor / next / nextOption: ...    # cursor navigation.
-    setRetention: (feed, opts) => void # retention policy.
+    IndexingOptions: schema            # { enabled: boolean }.
+    RetentionOptions: schema           # { maxLength?: number; maxAge?: number (ms) }; setRetention takes a Duration.
+    setIndexing: (feed, opts) => Effect   # write `indexing` on the feed object.
+    setRetention: (feed, opts) => Effect  # write `retention` on the feed object.
     getFeedUri: (feed) => URI          # feed URI.
 ```
 
@@ -380,6 +384,7 @@ module Dataset
 
 ```mdl
 feat F-1: Namespace-module API surface
+  uses: [Filter, Obj]
 
   req F-1.1:
     when: a caller imports @dxos/echo
@@ -395,6 +400,7 @@ feat F-1: Namespace-module API surface
 
 ```mdl
 feat F-2: Type declaration
+  uses: [Type]
 
   req F-2.1:
     when: a named, reusable type is declared
@@ -415,6 +421,7 @@ feat F-2: Type declaration
 
 ```mdl
 feat F-3: Object data model
+  uses: [Obj, Type]
 
   req F-3.1:
     when: Obj.make(Type, props) is called
@@ -435,6 +442,7 @@ feat F-3: Object data model
 
 ```mdl
 feat F-4: References
+  uses: [Database, Ref]
 
   req F-4.1:
     when: a ref field is declared with Ref.Ref(Schema)
@@ -448,6 +456,7 @@ feat F-4: References
 
 ```mdl
 feat F-5: Query and filter
+  uses: [Aggregate, Filter, Order, Query, QueryResult]
 
   req F-5.1:
     when: db.query(filterOrQuery) is called
@@ -466,6 +475,7 @@ feat F-5: Query and filter
 
 ```mdl
 feat F-6: Effect Database service
+  uses: [Database]
 
   req F-6.1:
     when: Effect code declares Database.Service
@@ -476,6 +486,78 @@ feat F-6: Effect Database service
     when: an imperative db is bridged into Effect code
     then: Database.layer(db) provides the service, and Database.notAvailable stubs
           it for contexts without a db
+```
+
+```mdl
+feat F-7: Feed options
+  uses: [Feed]
+
+  desc: |
+    A feed's indexing and retention options are fields of its `Feed` object, so they replicate,
+    version and merge like any other property. The feed store never reads the object; the indexer
+    carries the options down to it (`org.dxos.feed`, `org.dxos.index-core`).
+
+  req F-7.1:
+    when: a Feed object is read
+    then: it has optional `indexing: IndexingOptions` and `retention: RetentionOptions` fields; an
+          absent field means the default — indexing enabled, nothing trimmed
+
+  req F-7.2:
+    when: `indexing.enabled` is false
+    then: indexing of the feed's items is fully disabled; there is no partial mode
+          (for example full-text only)
+
+  req F-7.3:
+    when: `retention` is set
+    then: it holds `maxLength` (a count of items, an integer of at least 1) and/or `maxAge` (a
+          positive number of milliseconds measured from an item's append timestamp; setRetention
+          takes a Duration and converts it); with both set, an item is dropped when it breaks
+          either limit; `retention: {}` means nothing is trimmed
+
+  req F-7.4:
+    when: Feed.setIndexing or Feed.setRetention is called
+    then: it writes the field on the feed object in one change and returns once the change is
+          applied locally; it does not wait for the feed store to apply it
+
+  req F-7.5:
+    when: Feed.setRetention is called with an invalid value (maxLength < 1, a negative maxAge)
+    then: it fails with a schema error and the object is unchanged
+```
+
+```mdl
+feat F-8: Keyed annotations
+  uses: [Annotation, Filter]
+
+  desc: |
+    Automerge cannot merge two maps that two peers each create at the same key: one is kept and the
+    other is lost. A record-valued annotation stored as one map loses an entry whenever two peers write
+    its first entries before syncing. A keyed annotation stores each entry under its own key in the
+    entity's `meta.annotations` map, which the entity's creator makes, so no write creates a container.
+
+  req F-8.1:
+    when: two peers write different entries of a keyed annotation before syncing, the first entries
+          included
+    then: both entries survive the merge
+
+  req F-8.2:
+    when: `Annotation.make` is called with `keyed: true`
+    then: the schema must be a record with string keys (`Schema.Record(Schema.String, ...)`); any other
+          schema is a type error, and `make` throws at runtime
+
+  req F-8.3:
+    when: a keyed annotation is read with `Annotation.get` or its atoms
+    then: entries stored under `<id>/<key>` are combined with a record stored under the bare `<id>`;
+          a keyed entry wins over the bare-key record's, and no entries reads as `None`
+
+  req F-8.4:
+    when: a keyed annotation is written with `Annotation.set` or `Annotation.update`
+    then: each added or replaced entry is written under its own key and each removed entry is deleted,
+          from the bare-key record too; the bare-key record itself is never deleted, and `update`
+          runs the mutator on an empty record when there are no entries
+
+  req F-8.5:
+    when: `Filter.annotation` is called with a keyed annotation
+    then: it throws; keyed annotations are not queryable
 ```
 
 ## Acceptance
@@ -521,6 +603,155 @@ scenario T-5: Missing ref target is catchable
   then: it fails with EntityNotFoundError, catchable via Effect.catchTag('EntityNotFoundError', ...)
 ```
 
+```mdl
+scenario T-6: Feed options are object fields
+  given: a feed created with Obj.make(Feed.Feed, { name: 'log' })
+  when: Feed.setRetention(feed, { maxLength: 100, maxAge: Duration.days(7) }) and
+        Feed.setIndexing(feed, { enabled: false }) run
+  then:
+    - feed.retention equals { maxLength: 100, maxAge: 7 days } and feed.indexing.enabled is false
+    - Obj.toJSON(feed) carries both fields, and a second peer sees them after replication
+    - Feed.setRetention(feed, { maxLength: 0 }) fails and leaves feed.retention unchanged
+```
+
+## Changelog
+
+```mdl
+decision D-1: A feed has indexing options and retention options.
+  date: 2026-10-25
+  by: user:dmaretskyi
+  affects: [Feed, F-7]
+```
+
+```mdl
+decision D-2: Indexing of a feed can be fully disabled.
+  date: 2026-10-25
+  by: user:dmaretskyi
+  affects: [F-7.2]
+```
+
+```mdl
+decision D-3: Retention is a maximum length and/or a maximum age.
+  date: 2026-10-25
+  by: user:dmaretskyi
+  affects: [F-7.3]
+```
+
+```mdl
+decision D-4: Indexing and retention options are set on the Feed ECHO object and flow down to the feed in the feed store.
+  date: 2026-10-25
+  by: user:dmaretskyi
+  affects: [Feed, F-7]
+```
+
+```mdl
+decision D-5: Indexing options are a struct `{ enabled: boolean }`, not a bare boolean. Fills in [D-2].
+  date: 2026-10-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.1, F-7.2]
+  why: A struct lets later options (which indexes to build) be added without a schema migration of the field.
+  rejected:
+    - "`indexed: boolean` on the feed: simplest, but a second option would need a new top-level field."
+```
+
+```mdl
+decision D-6: `maxLength` counts items and `maxAge` is measured from the item's append timestamp; with both set, an item that breaks either limit is dropped. Fills in [D-3].
+  date: 2026-10-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.3]
+  why: The feed store already keeps a per-block timestamp and counts blocks, so both limits are cheap to enforce; "either" is the only reading under which each limit is a guarantee.
+  rejected:
+    - "Drop only when both limits are broken: a feed with maxAge would then grow without bound until maxLength is also reached."
+```
+
+```mdl
+decision D-7: The retention stub `RetentionOptions { cursor }` is replaced by `{ maxLength, maxAge }`, and `setRetention` writes the object instead of being a no-op. Fills in [D-3] and [D-4].
+  date: 2026-10-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Feed, F-7.4]
+  why: The stub has no callers, and a cursor-based policy is neither a length nor an age.
+```
+
+```mdl
+decision D-8: Setting an option returns once the object change is applied locally, not once the store has trimmed or stopped indexing. Fills in [D-4].
+  date: 2026-10-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.4]
+  why: The store applies options on its own index pass, possibly on another device (EDGE); waiting would make a property write depend on the network.
+```
+
+```mdl
+decision D-9: `maxAge` is stored as milliseconds; Feed.setRetention takes a Duration and converts it. Fills in [D-6].
+  date: 2026-10-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.3]
+  why: ECHO stores plain JSON in the object, and an Effect Duration is a class instance that does not survive that.
+```
+
+```mdl
+decision D-10: The Feed module's api lists maxAge as milliseconds, matching F-7.3. Fills in [D-9].
+  date: 2026-10-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Feed]
+  why: The api still listed maxAge as a Duration after D-9 stored it as milliseconds, so the spec contradicted itself.
+```
+
+```mdl
+decision D-11: A record-valued annotation can be keyed: each entry is stored under its own meta key, so peers that write different entries concurrently merge, the first entries included. Keyed storage is for annotations only.
+  date: 2026-11-19
+  by: user:wittjosiah
+  affects: [Annotation, F-8]
+```
+
+```mdl
+decision D-12: A keyed annotation still reads a record stored under its bare key. A keyed entry wins over the stored record's, removing an entry also removes it from the stored record, and the stored record is never deleted, because clients that have not upgraded may still write it. Removing the stored records is left to a later migration.
+  date: 2026-11-19
+  by: user:wittjosiah
+  affects: [F-8.3, F-8.4]
+```
+
+```mdl
+decision D-13: A record field in object data that peers write concurrently is created empty when the object is created or migrated, rather than by its first writer.
+  date: 2026-11-19
+  by: user:wittjosiah
+  affects: [F-3]
+```
+
+```mdl
+decision D-14: Keyed storage is a `keyed` flag on `Annotation.make`; `get`, `set`, `update`, `atom` and `atomProperty` keep their signatures. `set` replaces the entries, and `update` with no entries runs on an empty record. Fills in [D-11].
+  date: 2026-11-19
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [Annotation, F-8.4]
+  why: Callers such as `Subscription` keep their code, and the old "update is a no-op when absent" rule is what made the first write a whole-record assignment.
+  rejected:
+    - A separate `makeKeyed` returning a `KeyedAnnotation` type: callers would need new functions for the same reads and writes.
+```
+
+```mdl
+decision D-15: Only a record with open string keys can be keyed: a type error (`string extends keyof T`) and a runtime check in `make` reject structs, scalars, arrays, and literal-key records. Entries are stored at `<id>/<key>`; annotation ids cannot contain `/`. Fills in [D-11].
+  date: 2026-11-19
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-8.2, F-8.3]
+  why: Keyed storage splits a value by its keys, so it needs a value with keys; a struct's fields already merge once the struct exists, and no annotation needs per-field first writes.
+```
+
+```mdl
+decision D-16: Keyed annotations are not queryable in v1; `Filter.annotation` throws for one. Fills in [D-11].
+  date: 2026-11-19
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-8.5]
+  why: A filter matches one exact meta key, so it would silently miss keyed entries; nothing queries a keyed annotation yet.
+```
+
 ---
 
 ## Appendix: Extension Definitions
@@ -547,6 +778,25 @@ ext feat
     desc?: Prose
     req: RequirementList
   nesting: self
+```
+
+```mdl
+ext decision
+  uri: org.dxos.mdl.decision@1.0
+  desc: |
+    One decision about the spec, attributed to exactly one actor. The inline prose is the decision
+    itself, stated as what is now true ("Bounds are derived, never stored."), not as the edit
+    that was made.
+  fields:
+    date: Date                  # YYYY-MM-DD, the day the decision was made
+    by: ActorRef                # user:<handle> | agent:<name> — the decider
+    for?: UserRef               # agent entries only: the person the agent acted for
+    affects?: RefList           # block ids the decision constrains, e.g. [Scene, F-2.1]
+    supersedes?: Identifier     # an earlier decision this one replaces
+    why?: Prose                 # the reason; on a user entry, only a reason the person gave
+    rejected?: ProseList        # alternatives considered and why they lost
+    source?: URI                # PR, review comment, issue, or session where it was made
+  inline-prose: true
 ```
 
 ```mdl

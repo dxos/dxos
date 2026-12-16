@@ -1,6 +1,6 @@
 {
   "name": "@dxos/app-framework",
-  "version": "0.14.0",
+  "version": "0.17.0",
   "description": "A framework for building applications from composible plugins.",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
@@ -12,6 +12,32 @@
   "author": "DXOS.org",
   "sideEffects": false,
   "type": "module",
+  "imports": {
+    "#environment": {
+      "source": {
+        "workerd": "./src/core/environment/workerd.ts",
+        "node": "./src/core/environment/node.ts",
+        "tauri": "./src/core/environment/tauri.ts",
+        "browser": "./src/core/environment/browser.ts"
+      },
+      "types": "./dist/types/src/core/environment/browser.d.ts",
+      "workerd": "./dist/lib/core/environment/workerd.mjs",
+      "node": "./dist/lib/core/environment/node.mjs",
+      "tauri": "./dist/lib/core/environment/tauri.mjs",
+      "browser": "./dist/lib/core/environment/browser.mjs"
+    },
+    "#host-machine": {
+      "source": {
+        "node": "./src/plugin-process-manager/host-machine/node.ts",
+        "tauri": "./src/plugin-process-manager/host-machine/tauri.ts",
+        "default": "./src/plugin-process-manager/host-machine/none.ts"
+      },
+      "types": "./dist/types/src/plugin-process-manager/host-machine/none.d.ts",
+      "node": "./dist/lib/plugin-process-manager/host-machine/node.mjs",
+      "tauri": "./dist/lib/plugin-process-manager/host-machine/tauri.mjs",
+      "default": "./dist/lib/plugin-process-manager/host-machine/none.mjs"
+    }
+  },
   "exports": {
     ".": {
       "source": "./src/index.ts",
@@ -72,6 +98,11 @@
       "source": "./src/Hooks.ts",
       "types": "./dist/types/src/Hooks.d.ts",
       "import": "./dist/lib/ns/Hooks.mjs"
+    },
+    "./ModuleImport": {
+      "source": "./src/core/module-import.ts",
+      "types": "./dist/types/src/core/module-import.d.ts",
+      "import": "./dist/lib/core/module-import.mjs"
     },
     "./package.json": "./package.json",
     "./Plugin": {
@@ -157,12 +188,13 @@
     "./vite-plugin": {
       "types": "./dist/types/src/vite-plugin/index.d.ts",
       "import": "./dist/lib/vite-plugin.mjs"
+    },
+    "./vite-plugin/config": {
+      "types": "./dist/types/src/vite-plugin/config.d.ts",
+      "import": "./dist/lib/vite-plugin/config.mjs"
     }
   },
   "types": "dist/types/src/index.d.ts",
-  "bin": {
-    "dx-plugin": "./bin/dx-plugin.mjs"
-  },
   "scripts": {
     "typedoc": "typedoc --out typedoc"
   },
@@ -208,6 +240,7 @@
     "@types/react": "catalog:",
     "@typescript/typescript6": "catalog:",
     "effect": "catalog:",
+    "playwright": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "storybook-solidjs-vite": "catalog:",

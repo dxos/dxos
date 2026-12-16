@@ -1,0 +1,30 @@
+# Op signatures
+
+```mdl
+service SandboxHost
+  desc: What only a code-mode script's sandbox needs, over its channel to `McpServer`.
+  ops:
+    print(values: string[]) → void
+    attach(attachment: Attachment) → void
+    invokeDefinition(key: string, input: unknown, heads: DocumentHeads) → SandboxResult   # an inline definition
+    complete(value?: string, failure?: string, heads: DocumentHeads) → void
+    info → MachineInfo
+    attach?(id: string, from?: OutputOffsets) → Process                       # EDGE sandboxes [F-1.5]
+    findMeeting(roomId: RoomId) → MeetingId?
+    transcript(meetingId: MeetingId) → Stream<SpeakerSegment | TranscriptGap>
+    run(query: QueryAST.Query) -> Promise<SourceEntry[]>
+    verify(spec: Spec) → { ok: bool, messages: string[] }
+    getCredential(query: { service: string }) → ServiceCredential
+  note: |
+    `invokeOperation(key, input)` is `Compute.invoke`.
+```
+
+```mdl
+op listAgents
+  key: org.dxos.operation.agent.list
+  desc: Lists every Agent in the space -> with the number of chats.
+  input:
+    name: string
+    mint?: boolean                  # default false
+  output: { agents: { agent: Ref<Agent>, name?: string, chats: number }[] }
+```

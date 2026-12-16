@@ -28,6 +28,7 @@ export const translations = [
         'boolean-input-true.value': 'Yes',
         'boolean-input-false.value': 'No',
         'indeterminate.placeholder': 'Mixed',
+        'select-none.label': 'None',
         'show-field.label': 'Show field',
         'hide-field.label': 'Hide field',
         'delete-field.label': 'Delete field',
@@ -36,9 +37,11 @@ export const translations = [
         'add-tag-query.label': 'Add tag “{{text}}”',
 
         'ref-field-combobox-input.placeholder': 'Search…',
+        'ref-field-navigate.label': 'Open object',
         'ref-field.placeholder': 'Select…',
         'ref-field.placeholder_one': 'Select…',
         'ref-field.placeholder_other': 'Select items…',
+        'untitled.label': 'Untitled',
 
         'example.placeholder': 'Example',
         'select.placeholder': 'Select…',

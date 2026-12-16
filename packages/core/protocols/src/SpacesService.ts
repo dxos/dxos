@@ -182,6 +182,10 @@ export const ExportSpaceRequest = Schema.Struct({
    * Archive format to produce. Defaults to BINARY.
    */
   format: Schema.optional(SpaceArchiveFormat),
+  /**
+   * Export only these feeds (`Feed` object ids) with their messages, as a JSON archive.
+   */
+  feedIds: Schema.optional(mutableArray(Schema.String)),
 });
 export interface ExportSpaceRequest extends Schema.Schema.Type<typeof ExportSpaceRequest> {}
 
@@ -196,16 +200,32 @@ export const ImportSpaceRequest = Schema.Struct({
    * Immutable tags to set on the imported space at creation time.
    */
   tags: Schema.optional(mutableArray(Schema.String)),
+  /**
+   * Import a JSON archive into this existing space instead of creating one: objects it lacks are added and feed
+   * messages it already holds (by object id) are skipped, so importing the same archive twice changes nothing.
+   */
+  targetSpaceId: Schema.optional(Schema.String),
 });
 export interface ImportSpaceRequest extends Schema.Schema.Type<typeof ImportSpaceRequest> {}
 
 export const ImportSpaceResponse = Schema.Struct({
   /**
-   * The ID of the new space.
+   * The ID of the new space, or of the target space when importing into an existing one.
    */
   newSpaceId: Schema.String,
 });
 export interface ImportSpaceResponse extends Schema.Schema.Type<typeof ImportSpaceResponse> {}
+
+export const MigrateSpaceRootRequest = Schema.Struct({
+  spaceKey: publicKey,
+});
+export interface MigrateSpaceRootRequest extends Schema.Schema.Type<typeof MigrateSpaceRootRequest> {}
+
+export const MigrateSpaceRootResponse = Schema.Struct({
+  /** The root EDGE holds in force, which every member adopts. */
+  spaceRootUrl: Schema.String,
+});
+export interface MigrateSpaceRootResponse extends Schema.Schema.Type<typeof MigrateSpaceRootResponse> {}
 
 /**
  * Effect RPC definitions for `dxos.client.services.SpacesService`.
@@ -274,6 +294,15 @@ export class Rpcs extends RpcGroup.make(
   Rpc.make('createEpoch', {
     payload: CreateEpochRequest,
     success: bufMessage(CreateEpochResponseSchema),
+    error: serviceError,
+  }),
+  /**
+   * Move a space's credentials off its hypercore control feed onto a space root document minted by
+   * EDGE, then adopt that root locally. Idempotent: a space already migrated returns its root.
+   */
+  Rpc.make('migrateSpaceRoot', {
+    payload: MigrateSpaceRootRequest,
+    success: MigrateSpaceRootResponse,
     error: serviceError,
   }),
   Rpc.make('exportSpace', {

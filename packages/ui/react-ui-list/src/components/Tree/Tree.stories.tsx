@@ -2,25 +2,117 @@
 // Copyright 2026 DXOS.org
 //
 
+import { type Instruction } from '@atlaskit/pragmatic-drag-and-drop-hitbox/tree-item';
 import { RegistryContext } from '@effect/atom-react/RegistryContext';
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useCallback, useContext, useMemo, useRef } from 'react';
 import { type Mock, expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import '@dxos/react-ui/theme.css';
+import { log } from '@dxos/log';
 import { random } from '@dxos/random';
 import * as Button from '@dxos/react-ui/Button';
 import * as Icon from '@dxos/react-ui/Icon';
+import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import { SIZE_ARG_TYPES, type SizeArgs, withLayout, withRegistry, withSizes, withTheme } from '@dxos/react-ui/testing';
 import { translations } from '@dxos/react-ui/translations';
 
+import { filterTreeModel } from './filter-tree-model.ts';
 import { createStaticTreeModel } from './static-tree-model.ts';
-import { type TestItem, createTree, updateState } from './testing.ts';
 import { type TreeNode } from './tree-collection.ts';
-import { Tree, type TreeDropEvent, type TreeSelectEvent } from './Tree.tsx';
+import { type TreeData } from './tree-data.ts';
+import { Tree, type TreeDropEvent, type TreeRootHandle, type TreeSelectEvent } from './Tree.tsx';
 import { type TreeVirtual } from './TreeContext.ts';
 
 random.seed(1234);
+
+type TestItem = {
+  id: string;
+  name: string;
+  icon?: string;
+  disposition?: string;
+  items: TestItem[];
+};
+
+const createTree = (n = 4, d = 4, { groups = false }: { groups?: boolean } = {}): TestItem => {
+  const children = d > 0 ? random.helpers.multiple(() => createTree(n, d - 1), { count: n }) : [];
+  return {
+    id: random.string.uuid(),
+    name: random.commerce.productName(),
+    icon:
+      d === 3
+        ? undefined
+        : random.helpers.arrayElement([
+            'ph--planet--regular',
+            'ph--sailboat--regular',
+            'ph--house--regular',
+            'ph--gear--regular',
+          ]),
+    // When groups is true, mark every direct child as a group section header (no icon).
+    items: groups ? children.map((child) => ({ ...child, disposition: 'group', icon: undefined })) : children,
+  };
+};
+
+const removeItem = (tree: TestItem, source: TreeData) => {
+  const parent = getTestItem(tree, source.path.slice(1, -1));
+  const index = parent.items!.findIndex(({ id }) => id === source.id);
+  const item = parent.items[index];
+  parent.items!.splice(index, 1);
+  return item;
+};
+
+const getTestItem = (tree: TestItem, path: string[]) => {
+  let item = tree;
+  for (const part of path) {
+    item = item.items!.find(({ id }) => id === part)!;
+  }
+  return item;
+};
+
+// TODO(wittjosiah): Reconcile with plugin-navtree/testing/vistor.
+const updateState = ({
+  state,
+  instruction,
+  source,
+  target,
+}: {
+  state: TestItem;
+  instruction: Instruction;
+  source: TreeData;
+  target: TreeData;
+}) => {
+  switch (instruction.type) {
+    case 'reorder-above': {
+      const item = removeItem(state, source);
+      const parent = getTestItem(state, target.path.slice(1, -1));
+      const index = parent.items!.findIndex(({ id }) => id === target.id);
+      parent.items!.splice(index, 0, item);
+      break;
+    }
+
+    case 'reorder-below': {
+      const item = removeItem(state, source);
+      const parent = getTestItem(state, target.path.slice(1, -1));
+      const index = parent.items!.findIndex(({ id }) => id === target.id);
+      parent.items!.splice(index + 1, 0, item);
+      break;
+    }
+
+    case 'make-child': {
+      const item = removeItem(state, source);
+      const parent = getTestItem(state, target.path.slice(1));
+      parent.items!.push(item);
+      break;
+    }
+
+    case 'instruction-blocked':
+      break;
+
+    default:
+      log.warn('Unsupported instruction', instruction);
+      break;
+  }
+};
 
 const ICONS = ['ph--folder--regular', 'ph--file--regular', 'ph--planet--regular', 'ph--gear--regular'];
 
@@ -112,6 +204,7 @@ type StoryArgs = SizeArgs & {
   /** Ids of rows that cannot be selected; activating such a branch toggles it. */
   unselectable?: string[];
   selectionFollowsFocus?: boolean;
+  selectionMode?: 'single' | 'multiple';
   dropAtEnd?: boolean;
   dropBelowExpanded?: boolean;
   onSelect?: Mock<(event: TreeSelectEvent<TestItem>) => void>;
@@ -119,6 +212,10 @@ type StoryArgs = SizeArgs & {
   testId?: string;
   /** Ancestors the rows' paths start from, ahead of the tree's id. */
   path?: string[];
+  /** Shows only the rows whose name contains this (any case), with their ancestors (`filterTreeModel`). */
+  filter?: string;
+  /** A Reveal button above the tree that reveals the row at this path (`Tree.Root` `ref`). */
+  reveal?: string[];
 };
 
 /** A static model wired the way a consumer wires one: open/current state written back through the registry. */
@@ -231,14 +328,22 @@ const DefaultStory = ({
   multiline,
   unselectable,
   selectionFollowsFocus,
+  selectionMode,
   dropAtEnd,
   dropBelowExpanded,
   onSelect: onSelectSpy,
   height = '24rem',
   testId,
   path,
+  filter,
+  reveal,
 }: StoryArgs) => {
   const { model, onOpenChange, onSelect, onDrop } = useStaticTree(tree, open);
+  const shown = useMemo(
+    () => (filter ? filterTreeModel(model, (item) => item.name.toLowerCase().includes(filter.toLowerCase())) : model),
+    [model, filter],
+  );
+  const treeRef = useRef<TreeRootHandle>(null);
   const canSelect = useCallback(({ item }: { item: TestItem }) => !unselectable?.includes(item.id), [unselectable]);
   const handleSelect = useCallback(
     (event: TreeSelectEvent<TestItem>) => {
@@ -249,8 +354,10 @@ const DefaultStory = ({
   );
   return (
     <div data-place='full' style={{ height, display: 'flex', flexDirection: 'column' }} data-testid={testId}>
+      {reveal && <Button.Root label='Reveal' data-testid='reveal' onClick={() => treeRef.current?.reveal(reveal)} />}
       <Tree.Root
-        model={model}
+        ref={treeRef}
+        model={shown}
         rootId={model.rootId}
         id={`tree-${size}`}
         path={path}
@@ -260,6 +367,7 @@ const DefaultStory = ({
         indentGuides={indentGuides}
         animate={animate}
         selectionFollowsFocus={selectionFollowsFocus}
+        selectionMode={selectionMode}
         dropAtEnd={dropAtEnd}
         dropBelowExpanded={dropBelowExpanded}
         columns={columns ? COLUMNS : undefined}
@@ -566,6 +674,112 @@ export const StaticTest: Story = {
     await expect(recorder.events('Banana')).toEqual(['mounted', 'removed']);
     await expect(recorder.phases()).toEqual([]);
     recorder.stop();
+  },
+};
+
+/** `selectionMode='multiple'`: a click on a branch's disclosure opens and closes it, rather than selecting the row. */
+export const MultipleTest: Story = {
+  args: { tree: createFixedTree, animate: false, selectionMode: 'multiple' },
+  play: async ({ canvasElement }) => {
+    const tree = within(canvasElement).getByRole('tree');
+    const fruit = () => within(tree).getByRole('treeitem', { name: /Fruit/ });
+    const disclosure = () => fruit().querySelector<HTMLElement>('[data-part="branch-trigger"]');
+    // 1. The disclosure opens the branch.
+    await userEvent.click(disclosure() ?? tree);
+    await waitFor(() => expect(fruit()).toHaveAttribute('aria-expanded', 'true'));
+    await expect(rows(tree)).toHaveLength(5);
+    // 2. And closes it again.
+    await userEvent.click(disclosure() ?? tree);
+    await waitFor(() => expect(fruit()).toHaveAttribute('aria-expanded', 'false'));
+    await expect(rows(tree)).toHaveLength(3);
+  },
+};
+
+/** `filterTreeModel`: the rows matching the filter, under their ancestors, which open to show them. */
+export const FilterTest: Story = {
+  args: { tree: createFixedTree, animate: false, filter: 'e' },
+  play: async ({ canvasElement }) => {
+    const tree = within(canvasElement).getByRole('tree');
+    // Apple under its branch; Vegetables matches itself and keeps no children; Banana, Carrot and Grain go.
+    await waitFor(() => expect(names(tree)).toEqual(['Fruit', 'Apple', 'Vegetables']));
+    await expect(within(tree).getByRole('treeitem', { name: /Fruit/ })).toHaveAttribute('aria-expanded', 'true');
+  },
+};
+
+/** `ref.reveal(path)`: the row's ancestors open, and the row takes focus even from outside the tree. */
+export const RevealTest: Story = {
+  args: { tree: () => createWideTree(40, 20), animate: false, virtual: 'fixed', reveal: ['tree-md', 'b30', 'b30-l12'] },
+  play: async ({ canvasElement }) => {
+    const tree = within(canvasElement).getByRole('tree');
+    await expect(within(tree).queryByRole('treeitem', { name: /Leaf 31\.13/ })).toBeNull();
+    await userEvent.click(within(canvasElement).getByTestId('reveal'));
+    await waitFor(() => expect(focusedName()).toMatch(/Leaf 31\.13/));
+    await expect(within(tree).getByRole('treeitem', { name: /Branch 31/ })).toHaveAttribute('aria-expanded', 'true');
+  },
+};
+
+/** ⌘↑ moves focus to the parent row; ⌘↓ to the parent's next sibling (or, at the top level, past the row's subtree). */
+export const ParentKeysTest: Story = {
+  args: { tree: createFixedTree, animate: false, open: true },
+  play: async ({ canvasElement }) => {
+    const tree = within(canvasElement).getByRole('tree');
+    const focus = (name: RegExp) => {
+      const item = within(tree).getByRole('treeitem', { name });
+      // A branch's treeitem holds its children too, so focus goes to its own row.
+      (item.querySelector<HTMLElement>('[data-tree-row]') ?? item).focus();
+    };
+    focus(/Banana/);
+    await userEvent.keyboard('{Meta>}{ArrowUp}{/Meta}');
+    await waitFor(() => expect(focusedName()).toMatch(/^Fruit/));
+    focus(/Apple/);
+    await userEvent.keyboard('{Meta>}{ArrowDown}{/Meta}');
+    await waitFor(() => expect(focusedName()).toMatch(/^Vegetables/));
+    focus(/Carrot/);
+    await userEvent.keyboard('{Meta>}{ArrowDown}{/Meta}');
+    await waitFor(() => expect(focusedName()).toMatch(/^Grain/));
+    // Nothing further: focus stays.
+    await userEvent.keyboard('{Meta>}{ArrowDown}{/Meta}');
+    await expect(focusedName()).toMatch(/^Grain/);
+    await userEvent.keyboard('{Meta>}{ArrowUp}{/Meta}');
+    await expect(focusedName()).toMatch(/^Grain/);
+  },
+};
+
+/** `selectionMode='multiple'`: a shift-click reports the rows from the anchor (the last plain click) to the row. */
+export const RangeTest: Story = {
+  args: { tree: createFixedTree, animate: false, open: true, selectionMode: 'multiple', onSelect: fn() },
+  play: async ({ args, canvasElement }) => {
+    const tree = within(canvasElement).getByRole('tree');
+    const row = (name: RegExp) => within(tree).getByRole('treeitem', { name });
+    const spy = args.onSelect;
+    // 1. A plain click sets the anchor and reports no range.
+    await userEvent.click(row(/Apple/));
+    await waitFor(() => expect(spy).toHaveBeenLastCalledWith(expect.objectContaining({ shift: false })));
+    await expect(spy?.mock.lastCall?.[0].range).toBeUndefined();
+    // 2. A shift-click reports every row down to Carrot, branches included.
+    const user = userEvent.setup();
+    await user.keyboard('{Shift>}');
+    await user.click(row(/Carrot/));
+    await user.keyboard('{/Shift}');
+    await waitFor(() =>
+      expect(spy?.mock.lastCall?.[0].range?.map(({ item }: { item: TestItem }) => item.name)).toEqual([
+        'Apple',
+        'Banana',
+        'Vegetables',
+        'Carrot',
+      ]),
+    );
+    // 3. Upwards from the same anchor, in row order.
+    await user.keyboard('{Shift>}');
+    // A branch's treeitem holds its children too, so the click goes to its own row.
+    await user.click(row(/Fruit/).querySelector<HTMLElement>('[data-tree-row]') ?? tree);
+    await user.keyboard('{/Shift}');
+    await waitFor(() =>
+      expect(spy?.mock.lastCall?.[0].range?.map(({ item }: { item: TestItem }) => item.name)).toEqual([
+        'Fruit',
+        'Apple',
+      ]),
+    );
   },
 };
 
@@ -886,5 +1100,64 @@ export const DropBelowExpandedTest: Story = {
     } finally {
       dispatchDrag(grain, 'dragend', dataTransfer);
     }
+  },
+};
+
+/** A few open rows between two fillers in a page that scrolls, so the tree is as tall as its rows and never scrolls. */
+const EmbeddedStory = ({ size = 'md' }: StoryArgs) => {
+  const { model, onOpenChange, onSelect, onDrop } = useStaticTree(createFixedTree, true);
+  return (
+    <ScrollArea.Root style={{ height: '16rem' }} data-testid='page'>
+      <ScrollArea.Viewport>
+        <div style={{ height: '12rem' }} />
+        <Tree.Root
+          model={model}
+          rootId={model.rootId}
+          id={`tree-embedded-${size}`}
+          size={size}
+          onOpenChange={onOpenChange}
+          onSelect={onSelect}
+          onDrop={onDrop}
+        >
+          <Tree.Label srOnly>Tree</Tree.Label>
+          <Tree.Content />
+        </Tree.Root>
+        <div style={{ height: '24rem' }} />
+      </ScrollArea.Viewport>
+    </ScrollArea.Root>
+  );
+};
+
+/**
+ * A tree that is not height-bound lets the wheel through to the page that scrolls it; a tree that overflows its own
+ * viewport still contains overscroll.
+ *
+ * 1. Wheel with a real pointer over the embedded tree's rows: the page scrolls.
+ * 2. A bound tree that overflows (`Large`) keeps `overscroll-behavior-y: contain`.
+ */
+export const EmbeddedTest: Story = {
+  render: EmbeddedStory,
+  play: async ({ canvasElement }) => {
+    const { userEvent: pointer } = await import('vitest/browser');
+    const page = within(canvasElement).getByTestId('page').querySelector<HTMLElement>(':scope > .dx-scroll-viewport');
+    const tree = within(canvasElement).getByRole('tree');
+    if (!page) {
+      throw new Error('missing page viewport');
+    }
+    await expect(tree.scrollHeight).toBeLessThanOrEqual(tree.clientHeight);
+    await expect(getComputedStyle(tree).overscrollBehaviorY).toBe('auto');
+    await expect(page.scrollTop).toBe(0);
+    await pointer.wheel(within(tree).getByText('Apple'), { delta: { y: 100 } });
+    await waitFor(() => expect(page.scrollTop).toBeGreaterThan(0));
+  },
+};
+
+/** A tree that fills its pane and overflows it keeps containing overscroll, so the wheel stops at its ends. */
+export const BoundTest: Story = {
+  args: Large.args,
+  play: async ({ canvasElement }) => {
+    const tree = within(canvasElement).getByRole('tree');
+    await waitFor(() => expect(tree.closest('.dx-scroll-root')).toHaveAttribute('data-overflow-y'));
+    await expect(getComputedStyle(tree).overscrollBehaviorY).toBe('contain');
   },
 };

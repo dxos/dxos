@@ -10,6 +10,7 @@ import * as EffectStream from 'effect/Stream';
 
 import { Context, Resource } from '@dxos/context';
 import { createCredential, signPresentation } from '@dxos/credentials';
+import { EchoHostService } from '@dxos/echo-host';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as Hook from '@dxos/effect/Hook';
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
@@ -40,7 +41,7 @@ import { type CreateIdentityOptions } from './identity-manager.ts';
 import { type EdgeIdentityRecoveryManager, EdgeIdentityRecoveryManagerService } from './identity-recovery-manager.ts';
 
 export class IdentityServiceImpl extends Resource implements IdentityService.Handlers {
-  'constructor'(
+  constructor(
     private readonly _identityManager: IdentityContract.Manager,
     private readonly _recoveryManager: EdgeIdentityRecoveryManager,
     private readonly _keyring: KeyringApi,
@@ -216,7 +217,16 @@ export class IdentityServiceImpl extends Resource implements IdentityService.Han
     });
   }
 
-  private '_getIdentity'(): IdentityProto | undefined {
+  ['IdentityService.migrateHaloRoot'](): Effect.Effect<IdentityService.MigrateHaloRootResponse, BaseError> {
+    return Effect.tryPromise({
+      try: async () => ({
+        haloSpaceRootUrl: await this._identityManager.migrateHaloRootOnEdge(Context.default()),
+      }),
+      catch: toServiceError,
+    });
+  }
+
+  private _getIdentity(): IdentityProto | undefined {
     if (!this._identityManager.identity) {
       return undefined;
     }
@@ -226,6 +236,7 @@ export class IdentityServiceImpl extends Resource implements IdentityService.Han
       identityKey: fromPublicKey(this._identityManager.identity.identityKey),
       spaceKey: fromPublicKey(this._identityManager.identity.space.key),
       profile: this._identityManager.identity.profileDocument,
+      haloSpaceRootUrl: this._identityManager.identity.haloSpaceRootUrl,
     });
   }
 }
@@ -243,12 +254,16 @@ export const IdentityServiceLayer = Layer.effect(
     // The stack's own SQLite runtime: the wipe runs under the live stack rather than the reset
     // chain, which tears it down.
     const sqlRuntime = yield* RuntimeProvider.currentRuntime<SqlClient.SqlClient>();
+    const echoHost = yield* EchoHostService;
     const service = new IdentityServiceImpl(
       identityManager,
       recoveryManager,
       keyring,
       dataSpaceManager,
-      () => RuntimeProvider.runPromise(sqlRuntime)(SqliteStorage.wipeSqliteStorage.pipe(Effect.orDie)),
+      () =>
+        echoHost.wipeStorage(() =>
+          RuntimeProvider.runPromise(sqlRuntime)(SqliteStorage.wipeSqliteStorage.pipe(Effect.orDie)),
+        ),
       (params, ctx) => identityLifecycle.createIdentity(params, ctx),
       (profile) =>
         profile

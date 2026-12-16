@@ -8,19 +8,21 @@ import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as FetchHttpClient from 'effect/http/FetchHttpClient';
 import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
 import * as KeyValueStore from 'effect/persistence/KeyValueStore';
 import * as Atom from 'effect/reactivity/Atom';
 import * as Registry from 'effect/reactivity/AtomRegistry';
+import * as Schema from 'effect/Schema';
 
 import { AiService } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { ExampleHandlers, Reply } from '@dxos/compute/testing';
 import * as Trace from '@dxos/compute/Trace';
 import * as Trigger from '@dxos/compute/Trigger';
 import type * as TriggerEvent from '@dxos/compute/TriggerEvent';
-import { Database, Ref } from '@dxos/echo';
+import { Annotation, Database, DXN, Feed, Filter, Obj, Ref } from '@dxos/echo';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import { invariant } from '@dxos/invariant';
 import { Person } from '@dxos/types';
@@ -31,6 +33,7 @@ import { credentialsLayerConfig } from './services/credentials.ts';
 import * as TriggerManager from './TriggerManager.ts';
 import { TriggerDispatcher } from './triggers/trigger-dispatcher.ts';
 import { TriggerStateStore } from './triggers/trigger-state-store.ts';
+import * as Verifier from './Verifier.ts';
 
 /**
  * Environment providing the {@link TriggerManagerLayer}'s dependencies
@@ -58,39 +61,69 @@ const TestLayer = (
     Layer.provideMerge(AiService.notAvailable),
     Layer.provideMerge(credentialsLayerConfig([])),
     Layer.provideMerge(FetchHttpClient.layer),
-    Layer.provideMerge(ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator })),
-    Layer.provideMerge(ServiceResolver.layerRequirements(Database.Service)),
+    Layer.provideMerge(
+      ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator }).pipe(Layer.provide(Verifier.layer())),
+    ),
+    Layer.provideMerge(ServiceBroker.layerRequirements(Database.Service)),
     Layer.provideMerge(
       TestDatabaseLayer({
         types: [Operation.PersistentOperation, Trigger.Trigger, Person.Person],
       }),
     ),
     Layer.provideMerge(KeyValueStore.layerMemory),
-    Layer.provideMerge(OperationHandlerSet.provide(ExampleHandlers)),
+    Layer.provideMerge(OperationHandlerSet.provide(OperationHandlerSet.merge(ExampleHandlers, TestHandlers))),
     Layer.provideMerge(Registry.layer),
     Layer.provideMerge(Trace.layerNoop),
   );
 
-/** Trigger ids the remote manager was handed — reset per test that uses {@link recordingRemoteManager}. */
-const remoteInvocations: string[] = [];
+const RUN_TWICE_MARKER = 'Run twice';
+
+/** Asks to run again until it has left its marker in the space, then succeeds. */
+const RunTwice = Operation.make({
+  meta: { key: DXN.make('com.example.operation.triggerManager.runTwice'), name: 'Run twice' },
+  input: Schema.Any,
+  output: Schema.Void,
+  services: [Database.Service],
+});
+
+const TestHandlers = OperationHandlerSet.make(
+  RunTwice.pipe(
+    Operation.withHandler(
+      Effect.fn(function* () {
+        const people = yield* Database.query(Filter.type(Person.Person)).run;
+        if (people.some((person) => person.fullName === RUN_TWICE_MARKER)) {
+          return;
+        }
+        yield* Database.add(Obj.make(Person.Person, { fullName: RUN_TWICE_MARKER }));
+        return yield* Operation.runAgain();
+      }),
+    ),
+  ),
+);
 
 /**
  * Stands in for `EdgeTriggerManager` (in `@dxos/edge-compute`, which cannot be imported here without a
- * dependency cycle), recording what the monitor routes to EDGE instead of POSTing it.
+ * dependency cycle), recording what the monitor routes to EDGE instead of POSTing it. Made per test, so each
+ * test reads only its own records.
  */
-const recordingRemoteManager: Layer.Layer<RemoteTriggerManager.Service, never, Registry.AtomRegistry> = Layer.effect(
-  RemoteTriggerManager.Service,
-  Effect.gen(function* () {
-    const registry = yield* Registry.AtomRegistry;
-    const triggers = Atom.make<readonly Trigger.State[]>([]);
-    registry.mount(triggers);
-    remoteInvocations.length = 0;
-    return {
-      triggers,
-      invokeTrigger: ({ trigger }) => Effect.sync(() => void remoteInvocations.push(trigger.id)),
-    } satisfies RemoteTriggerManager.Manager;
-  }),
-);
+const recordingRemoteManager = () => {
+  const invocations: string[] = [];
+  const resets: string[] = [];
+  const layer: Layer.Layer<RemoteTriggerManager.Service, never, Registry.AtomRegistry> = Layer.effect(
+    RemoteTriggerManager.Service,
+    Effect.gen(function* () {
+      const registry = yield* Registry.AtomRegistry;
+      const triggers = Atom.make<readonly Trigger.State[]>([]);
+      registry.mount(triggers);
+      return {
+        triggers,
+        invokeTrigger: ({ trigger }) => Effect.sync(() => void invocations.push(trigger.id)),
+        resetTrigger: ({ trigger }) => Effect.sync(() => void resets.push(trigger.id)),
+      } satisfies RemoteTriggerManager.Manager;
+    }),
+  );
+  return { invocations, resets, layer };
+};
 
 /**
  * Store an operation definition in the in-process registry so a trigger's runnable ref resolves.
@@ -260,70 +293,209 @@ describe('TriggerManager', () => {
     }, Effect.provide(TestLayer())),
   );
 
-  it.effect(
-    'invokeTrigger sends a remote trigger to the remote manager, not the local dispatcher',
-    Effect.fnUntraced(
-      function* ({ expect }) {
-        const functionObj = yield* registerOperation(Reply);
-        const trigger = Trigger.make({
-          runnable: Ref.make(functionObj),
-          enabled: true,
-          remote: true,
-          spec: Trigger.specDirect(),
-        });
-        yield* Database.add(trigger);
+  it.effect('invokeTrigger sends a remote trigger to the remote manager, not the local dispatcher', ({ expect }) => {
+    const recorder = recordingRemoteManager();
+    return Effect.gen(function* () {
+      const functionObj = yield* registerOperation(Reply);
+      const trigger = Trigger.make({
+        runnable: Ref.make(functionObj),
+        enabled: true,
+        remote: true,
+        spec: Trigger.specDirect(),
+      });
+      yield* Database.add(trigger);
 
-        const dispatcher = yield* TriggerDispatcher;
-        const registry = yield* Registry.AtomRegistry;
-        yield* withMonitor((monitor) =>
-          Effect.gen(function* () {
-            yield* monitor.invokeTrigger({
-              trigger,
-              event: { data: { tick: 7 } } satisfies TriggerEvent.DirectEvent,
-            });
+      const dispatcher = yield* TriggerDispatcher;
+      const registry = yield* Registry.AtomRegistry;
+      yield* withMonitor((monitor) =>
+        Effect.gen(function* () {
+          yield* monitor.invokeTrigger({
+            trigger,
+            event: { data: { tick: 7 } } satisfies TriggerEvent.DirectEvent,
+          });
 
-            // `EdgeTriggerManager` implements this seam as a `forceRunCronTrigger` POST, so reaching it
-            // is what sends the run to EDGE; the local dispatcher must not have run the operation.
-            expect(remoteInvocations).toEqual([trigger.id]);
-            expect(registry.get(dispatcher.state).invocations).toEqual([]);
-          }),
-        );
-      },
-      Effect.provide(TestLayer({ remote: recordingRemoteManager })),
-    ),
+          // `EdgeTriggerManager` implements this seam as a `forceRunCronTrigger` POST, so reaching it
+          // is what sends the run to EDGE; the local dispatcher must not have run the operation.
+          expect(recorder.invocations).toEqual([trigger.id]);
+          expect(registry.get(dispatcher.state).invocations).toEqual([]);
+        }),
+      );
+    }).pipe(Effect.provide(TestLayer({ remote: recorder.layer })));
+  });
+
+  it.effect('invokeTrigger refuses a disabled trigger without dispatching it', ({ expect }) => {
+    const recorder = recordingRemoteManager();
+    return Effect.gen(function* () {
+      const functionObj = yield* registerOperation(Reply);
+      const local = Trigger.make({ runnable: Ref.make(functionObj), enabled: false, spec: Trigger.specDirect() });
+      const remote = Trigger.make({
+        runnable: Ref.make(functionObj),
+        enabled: false,
+        remote: true,
+        spec: Trigger.specDirect(),
+      });
+      yield* Database.add(local);
+      yield* Database.add(remote);
+
+      const dispatcher = yield* TriggerDispatcher;
+      const registry = yield* Registry.AtomRegistry;
+      yield* withMonitor((monitor) =>
+        Effect.gen(function* () {
+          for (const trigger of [local, remote]) {
+            const error = yield* Effect.flip(monitor.invokeTrigger({ trigger, event: { data: {} } }));
+            expect(error).toBeInstanceOf(Trigger.TriggerDisabledError);
+          }
+
+          expect(recorder.invocations).toEqual([]);
+          expect(registry.get(dispatcher.state).invocations).toEqual([]);
+        }),
+      );
+    }).pipe(Effect.provide(TestLayer({ remote: recorder.layer })));
+  });
+
+  it.effect('resetTrigger rewinds a local feed trigger to the start of its feed', ({ expect }) => {
+    const recorder = recordingRemoteManager();
+    return Effect.gen(function* () {
+      const functionObj = yield* registerOperation(Reply);
+      const feed = yield* Database.add(Feed.make({ name: 'source' }));
+      const trigger = Trigger.make({
+        runnable: Ref.make(functionObj),
+        enabled: true,
+        spec: Trigger.specFeed(feed),
+      });
+      yield* Database.add(trigger);
+      Obj.update(trigger, (trigger) => {
+        Annotation.set(trigger, Feed.CursorAnnotation, Feed.Cursor.make('7'));
+      });
+
+      yield* withMonitor((monitor) =>
+        Effect.gen(function* () {
+          yield* monitor.resetTrigger({ trigger });
+          expect(Annotation.get(trigger, Feed.CursorAnnotation).pipe(Option.getOrUndefined)).toBe(Feed.START);
+          expect(recorder.resets).toEqual([]);
+        }),
+      );
+    }).pipe(Effect.provide(TestLayer({ remote: recorder.layer })));
+  });
+
+  it.effect('runPending runs a switched-off feed trigger on its next batch and moves its cursor', ({ expect }) => {
+    const recorder = recordingRemoteManager();
+    return Effect.gen(function* () {
+      const functionObj = yield* registerOperation(Reply);
+      const feed = yield* Database.add(Feed.make({ name: 'source' }));
+      const trigger = Trigger.make({
+        runnable: Ref.make(functionObj),
+        enabled: false,
+        spec: Trigger.specFeed(feed),
+      });
+      yield* Database.add(trigger);
+      yield* Feed.append(feed, [Obj.make(Person.Person, { fullName: 'John Doe' })]);
+
+      const dispatcher = yield* TriggerDispatcher;
+      const registry = yield* Registry.AtomRegistry;
+      yield* withMonitor((monitor) =>
+        Effect.gen(function* () {
+          yield* monitor.runPending({ trigger });
+          expect(registry.get(dispatcher.state).invocations).toHaveLength(1);
+          expect(Option.isSome(Annotation.get(trigger, Feed.CursorAnnotation))).toBe(true);
+
+          // The cursor is past the only item, so a second run finds nothing to hand over.
+          yield* monitor.runPending({ trigger });
+          expect(registry.get(dispatcher.state).invocations).toHaveLength(1);
+          expect(recorder.invocations).toEqual([]);
+        }),
+      );
+    }).pipe(Effect.provide(TestLayer({ remote: recorder.layer })));
+  });
+
+  it.effect('runPending succeeds when a batch asks to run again and the continuation completes', ({ expect }) =>
+    Effect.gen(function* () {
+      const functionObj = yield* registerOperation(RunTwice);
+      const feed = yield* Database.add(Feed.make({ name: 'source' }));
+      const trigger = Trigger.make({
+        runnable: Ref.make(functionObj),
+        enabled: false,
+        remote: true,
+        spec: Trigger.specFeed(feed),
+      });
+      yield* Database.add(trigger);
+      yield* Feed.append(feed, [Obj.make(Person.Person, { fullName: 'John Doe' })]);
+
+      const dispatcher = yield* TriggerDispatcher;
+      const registry = yield* Registry.AtomRegistry;
+      yield* withMonitor((monitor) => monitor.runPending({ trigger }));
+      expect(registry.get(dispatcher.state).invocations).toHaveLength(2);
+    }).pipe(Effect.provide(TestLayer())),
   );
 
   it.effect(
-    'invokeTrigger refuses a disabled trigger without dispatching it',
-    Effect.fnUntraced(
-      function* ({ expect }) {
+    'runPending runs a switched-off remote feed trigger here, and leaves an enabled one to EDGE',
+    ({ expect }) => {
+      const recorder = recordingRemoteManager();
+      return Effect.gen(function* () {
         const functionObj = yield* registerOperation(Reply);
-        const local = Trigger.make({ runnable: Ref.make(functionObj), enabled: false, spec: Trigger.specDirect() });
-        const remote = Trigger.make({
+        const feed = yield* Database.add(Feed.make({ name: 'source' }));
+        const trigger = Trigger.make({
           runnable: Ref.make(functionObj),
           enabled: false,
           remote: true,
-          spec: Trigger.specDirect(),
+          spec: Trigger.specFeed(feed),
         });
-        yield* Database.add(local);
-        yield* Database.add(remote);
+        yield* Database.add(trigger);
+        yield* Feed.append(feed, [Obj.make(Person.Person, { fullName: 'John Doe' })]);
 
         const dispatcher = yield* TriggerDispatcher;
         const registry = yield* Registry.AtomRegistry;
         yield* withMonitor((monitor) =>
           Effect.gen(function* () {
-            for (const trigger of [local, remote]) {
-              const error = yield* Effect.flip(monitor.invokeTrigger({ trigger, event: { data: {} } }));
-              expect(error).toBeInstanceOf(Trigger.TriggerDisabledError);
-            }
+            yield* monitor.runPending({ trigger });
+            expect(registry.get(dispatcher.state).invocations).toHaveLength(1);
 
-            expect(remoteInvocations).toEqual([]);
-            expect(registry.get(dispatcher.state).invocations).toEqual([]);
+            yield* Feed.append(feed, [Obj.make(Person.Person, { fullName: 'Jane Doe' })]);
+            Obj.update(trigger, (trigger) => {
+              trigger.enabled = true;
+            });
+            yield* monitor.runPending({ trigger });
+            expect(registry.get(dispatcher.state).invocations).toHaveLength(1);
+            expect(recorder.invocations).toEqual([]);
           }),
         );
-      },
-      Effect.provide(TestLayer({ remote: recordingRemoteManager })),
-    ),
+      }).pipe(Effect.provide(TestLayer({ remote: recorder.layer })));
+    },
+  );
+
+  it.effect(
+    'resetTrigger sends a remote feed trigger to the remote manager and refuses a non-feed trigger',
+    ({ expect }) => {
+      const recorder = recordingRemoteManager();
+      return Effect.gen(function* () {
+        const functionObj = yield* registerOperation(Reply);
+        const feed = yield* Database.add(Feed.make({ name: 'source' }));
+        const remote = Trigger.make({
+          runnable: Ref.make(functionObj),
+          enabled: true,
+          remote: true,
+          spec: Trigger.specFeed(feed),
+        });
+        const timer = Trigger.make({
+          runnable: Ref.make(functionObj),
+          enabled: true,
+          remote: true,
+          spec: Trigger.specTimer('*/5 * * * *'),
+        });
+        yield* Database.add(remote);
+        yield* Database.add(timer);
+
+        yield* withMonitor((monitor) =>
+          Effect.gen(function* () {
+            yield* monitor.resetTrigger({ trigger: remote });
+            const error = yield* Effect.flip(monitor.resetTrigger({ trigger: timer }));
+            expect(error).toBeInstanceOf(Trigger.TriggerNotResettableError);
+            expect(recorder.resets).toEqual([remote.id]);
+          }),
+        );
+      }).pipe(Effect.provide(TestLayer({ remote: recorder.layer })));
+    },
   );
 
   it.effect(

@@ -6,13 +6,16 @@
 // Fast PR review: Jev (TypeSafe System One) alone, no subagents. Runs prepare (`--fast`, a
 // merge-aware diff of the whole PR from its merge-base with main), fills every group with System
 // One, and finalizes, leaving a single REVIEW.md in `.agents/reviews/<short-sha>/` to commit. The
-// PR's earlier review stores are then superseded: their `ignored` statuses carry onto matching
+// PR's earlier review stores are then superseded: their `ignored` statuses (reason included) carry onto matching
 // rows of the new index and the old stores are deleted, so a PR keeps one review. Pairs
 // System One is unsure of, and `system-one: off` rules, are counted in its appendix and not
 // reviewed — that is the trade for the speed.
 //
 // Usage:
-//   bun fast.ts [--main=origin/main] [--base=<ref>] [--dry-run]
+//   bun fast.ts [--main=origin/main] [--base=<ref>] [--max-cost=5] [--dry-run]
+//
+// `--max-cost` (USD) is System One's spend ceiling: a review predicted to cost more is refused
+// before any call, so a diff that large goes to subagents instead.
 //
 // `--base` reviews only the diff from that ref, which does not cover the whole PR, so earlier
 // stores are kept.
@@ -26,6 +29,7 @@ import { parseArgs } from 'node:util';
 
 import { headCommit, mainMergeBase, repoRoot, shortSha } from '../lib/git.ts';
 import { findPrReviews } from '../lib/pr-check.ts';
+import { IGNORE_REASONS } from '../lib/resolution.ts';
 import { readIndexEntries } from '../lib/review-doc.ts';
 import { GROUPS_MANIFEST, REVIEWS_DIR, readReview } from '../lib/store.ts';
 import { applyStatuses, carryStatuses } from '../lib/supersede.ts';
@@ -34,6 +38,7 @@ const { values } = parseArgs({
   options: {
     'main': { type: 'string' },
     'base': { type: 'string' },
+    'max-cost': { type: 'string' },
     'dry-run': { type: 'boolean', default: false },
   },
 });
@@ -86,7 +91,11 @@ run('prepare.ts', [
 
 const groups = Object.keys(JSON.parse(readFileSync(join(store, GROUPS_MANIFEST), 'utf8')));
 if (groups.length > 0) {
-  run('system-one.ts', [`--slug=${slug}`, ...(dryRun ? ['--dry-run'] : [])]);
+  run('system-one.ts', [
+    `--slug=${slug}`,
+    ...(values['max-cost'] ? [`--max-cost=${values['max-cost']}`] : []),
+    ...(dryRun ? ['--dry-run'] : []),
+  ]);
 }
 if (dryRun) {
   // A dry run prices the pass without judging anything, so there is nothing to finalize.
@@ -95,7 +104,7 @@ if (dryRun) {
   process.exit(0);
 }
 run('finalize.ts', [`--slug=${slug}`]);
-// Per-verdict dump for tuning the checker; too large to commit on every PR.
+// Per-verdict dump for tuning the checker; gitignored, so only the local copy is dropped.
 rmSync(join(store, 'system-one.json'), { force: true });
 
 if (priors.length > 0) {
@@ -117,7 +126,8 @@ if (priors.length > 0) {
 console.log(`
 Next:
   1. Fix each issue in ${REVIEWS_DIR}/${slug}/REVIEW.md, or dismiss it.
-  2. Set its row in that file's \`## Index\` to \`resolved\` or \`ignored\`.
+  2. Set its row in that file's \`## Index\` to \`resolved\`, or to \`ignored:<reason>\` with one of
+     ${Object.keys(IGNORE_REASONS).join(', ')} (\`other\` needs an appendix note naming the id).
   3. Commit the store, and the deletion of any store it superseded, with your fixes. CI (Agentic
      Review) accepts the PR while less than 20% of it has changed since this review; past that,
      run this script again — it replaces this store rather than adding another.

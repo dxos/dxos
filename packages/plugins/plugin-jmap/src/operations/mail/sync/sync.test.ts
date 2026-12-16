@@ -29,7 +29,7 @@ import { JmapOperation } from '#types';
 import { JMAP_DOMAIN, JMAP_MAIL_CONNECTOR_ID } from '../../../constants.ts';
 import { generateJmapDataset } from '../../../testing/jmap-fixtures.ts';
 import { jmapSyncTestServices, runJmapSync } from '../../../testing/sync-fixture.ts';
-import { JMAP_KEYWORD_TAGS, JMAP_ROLE_TAGS } from './system-tags.ts';
+import { JMAP_ABSENT_KEYWORD_TAGS, JMAP_KEYWORD_TAGS, JMAP_ROLE_TAGS } from './system-tags.ts';
 
 /** Reads all synced messages from a seeded mailbox's feed. */
 const queryFeedMessages = (db: Database.Database, mailbox: Mailbox.Mailbox) =>
@@ -167,6 +167,7 @@ describe('runJmapSync against a mock JMAP API', () => {
         return id ? [id] : [];
       }),
       ...Object.values(JMAP_KEYWORD_TAGS).flatMap((id) => (id ? [id] : [])),
+      ...Object.values(JMAP_ABSENT_KEYWORD_TAGS).flatMap((id) => (id ? [id] : [])),
       'important' as const,
     ]);
     const customCount = dataset.folders.filter((folder) => !folder.role).length;
@@ -254,6 +255,48 @@ describe('runJmapSync against a mock JMAP API', () => {
     // Names the phase as well as the mailbox: two meters run over one mailbox (sync, then analyze),
     // so the bare name left the user unable to tell which was moving.
     expect(statusUpdates.some((update) => update.message === `Syncing ${mailbox.name}`)).toBe(true);
+  });
+
+  // One meter for the whole chain: each run's total sizes the window it has left (`calculateTotal`), not
+  // just its own capped share, and its count is the messages it keeps.
+  test('each run of a capped sync reports a total covering the rest of the backfill', async ({ expect }) => {
+    const now = new Date();
+    const dataset = generateJmapDataset({ count: 25, seed: 31, start: subDays(now, 5), end: subDays(now, 1) });
+    const { db, connection } = await seed();
+
+    const runOnce = async () => {
+      const progress: { current?: number; total?: number }[] = [];
+      const traceLayer = Trace.testTraceService().pipe(
+        Layer.provide(
+          Layer.succeed(Trace.TraceSink, {
+            write: (message) => {
+              for (const event of Trace.flatten(message)) {
+                if (Trace.isOfType(Trace.StatusUpdate, event) && event.data.progress) {
+                  progress.push(event.data.progress);
+                }
+              }
+            },
+          }),
+        ),
+      );
+      const exit = await EffectEx.runPromise(
+        Effect.exit(runJmapSync({ connection: Ref.make(connection), now, maxMessages: 10 })).pipe(
+          Effect.provide(jmapSyncTestServices(db, dataset, { traceLayer })),
+        ),
+      );
+      const totals = progress.flatMap((update) => (update.total === undefined ? [] : [update.total]));
+      return { exit, total: Math.max(...totals), current: progress.at(-1)?.current };
+    };
+
+    const runs = [await runOnce()];
+    while (Exit.isFailure(runs.at(-1)!.exit)) {
+      runs.push(await runOnce());
+    }
+    expect(runs).toHaveLength(3);
+    // The first run sizes the whole backfill; the later ones size what is left, without the committed boundary
+    // message the backward window lists again.
+    expect(runs.map((run) => run.current)).toEqual([10, 10, 5]);
+    expect(runs.map((run) => run.total)).toEqual([25, 15, 5]);
   });
 
   test('initial backward, incremental forward, and widening syncBackDays reopens backfill', async ({ expect }) => {
@@ -394,6 +437,39 @@ describe('runJmapSync against a mock JMAP API', () => {
         expect(Process.RunAgainError.is(Cause.squash(exit.cause))).toBe(true);
       }
     } while (Exit.isFailure(exit) && runs < 10);
+
+    expect(Exit.isSuccess(exit)).toBe(true);
+    const finalIds = await syncedIdsOf(db, mailbox);
+    expect(new Set(finalIds).size).toBe(finalIds.length);
+    expect(finalIds).toHaveLength(dataset.emails.length);
+  });
+
+  test('a run out of time requests Operation.runAgain(), and repeated runs sync the whole mailbox', async ({
+    expect,
+  }) => {
+    const now = new Date();
+    const dataset = generateJmapDataset({ count: 5, seed: 31, start: subDays(now, 5), end: subDays(now, 1) });
+    const { db, mailbox, connection } = await seed();
+
+    // A zero budget is spent as soon as one message is taken, so every run stops after exactly one.
+    const runOnce = () =>
+      EffectEx.runPromise(
+        Effect.exit(runJmapSync({ connection: Ref.make(connection), timeBudgetMs: 0 })).pipe(
+          Effect.provide(jmapSyncTestServices(db, dataset)),
+        ),
+      );
+
+    const first = await runOnce();
+    expect(Exit.isFailure(first) && Process.RunAgainError.is(Cause.squash(first.cause))).toBe(true);
+    expect(await syncedIdsOf(db, mailbox)).toHaveLength(1);
+
+    let runs = 1;
+    let exit: Exit.Exit<unknown, unknown> = first;
+    while (Exit.isFailure(exit) && runs < 20) {
+      expect(Process.RunAgainError.is(Cause.squash(exit.cause))).toBe(true);
+      exit = await runOnce();
+      runs += 1;
+    }
 
     expect(Exit.isSuccess(exit)).toBe(true);
     const finalIds = await syncedIdsOf(db, mailbox);
@@ -557,6 +633,68 @@ describe('runJmapSync against a mock JMAP API', () => {
     const ids = await syncedIdsOf(db, mailbox);
     expect(ids).toContain(arrival.id);
     expect(ids.length).toBe(base.emails.length + 1);
+  });
+
+  test('a delta during a reopened backfill advances the token on capped runs and lands every message once', async ({
+    expect,
+  }) => {
+    const now = new Date('2026-07-16T12:00:00.000Z');
+    const base = generateJmapDataset({ count: 5, seed: 91, start: subDays(now, 6), end: subDays(now, 2) });
+    const { db, mailbox, connection, binding } = await seed({ options: { syncBackDays: 14 } });
+    await EffectEx.runPromise(
+      runJmapSync({ connection: Ref.make(connection), now }).pipe(
+        Effect.provide(jmapSyncTestServices(db, { ...base, state: 'state-0' })),
+      ),
+    );
+    expect(tokenOf(binding)).toBe('state-0');
+
+    // Widening the window reopens the backfill below the old horizon while the delta carries an import
+    // dated in that unwalked range, one inside the synced range, and a normal arrival.
+    Obj.update(binding, (binding) => {
+      if (binding.spec.kind === 'external') {
+        binding.spec.options = { ...(binding.spec.options ?? {}), syncBackDays: 30 };
+      }
+    });
+    const older = generateJmapDataset({
+      count: 25,
+      seed: 92,
+      start: subDays(now, 28),
+      end: subDays(now, 16),
+      idPrefix: 'old',
+    });
+    const single = (seed: number, startDays: number, endDays: number, idPrefix: string) =>
+      generateJmapDataset({ count: 1, seed, start: subDays(now, startDays), end: subDays(now, endDays), idPrefix })
+        .emails[0];
+    const importedOld = single(93, 20, 19, 'imported-old');
+    const importedMid = single(94, 5, 3, 'imported-mid');
+    const arrival = single(95, 1, 0, 'arrival');
+    const dataset = {
+      ...base,
+      emails: [...base.emails, ...older.emails, importedOld, importedMid, arrival],
+      state: 'state-1',
+      changeLog: [
+        { sinceState: 'state-0', newState: 'state-1', created: [importedOld.id, importedMid.id, arrival.id] },
+      ],
+    };
+
+    let runs = 0;
+    let exit: Exit.Exit<unknown, unknown>;
+    do {
+      exit = await EffectEx.runPromise(
+        Effect.exit(runJmapSync({ connection: Ref.make(connection), maxMessages: 10, now })).pipe(
+          Effect.provide(jmapSyncTestServices(db, dataset)),
+        ),
+      );
+      runs += 1;
+      // The first run is capped by the backfill, yet the delta it consumed is not read again.
+      expect(tokenOf(binding)).toBe('state-1');
+    } while (Exit.isFailure(exit) && runs < 10);
+
+    expect(Exit.isSuccess(exit)).toBe(true);
+    expect(runs).toBeGreaterThan(1);
+    const ids = await syncedIdsOf(db, mailbox);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.length).toBe(base.emails.length + older.emails.length + 3);
   });
 
   test('marks mail from an already-known sender as important', async ({ expect }) => {
@@ -755,6 +893,114 @@ describe('runJmapSync against a mock JMAP API', () => {
       )!,
     ).toString();
     expect(TagIndex.bind(tagIndex).tags(target.id)).toContain(starredUri);
+  });
+
+  test('$seen is read state both ways: unseen mail arrives unread, a remote $seen and a local read clear it', async ({
+    expect,
+  }) => {
+    const now = new Date('2026-07-16T12:00:00.000Z');
+    const base = generateJmapDataset({ count: 3, seed: 95, start: subDays(now, 6), end: subDays(now, 2) });
+    const [seenEmail, readLocally, readRemotely] = base.emails;
+    const emails = base.emails.map((email) =>
+      email.id === seenEmail.id ? { ...email, keywords: { $seen: true } } : email,
+    );
+    const { db, mailbox, connection } = await seed({ options: { syncBackDays: 14 } });
+    await EffectEx.runPromise(
+      runJmapSync({ connection: Ref.make(connection), now }).pipe(
+        Effect.provide(jmapSyncTestServices(db, { ...base, emails, state: 'state-0' })),
+      ),
+    );
+
+    const tagIndex = await EffectEx.runPromise(Database.load(mailbox.tags).pipe(Effect.provide(Database.layer(db))));
+    const feedMessages = await queryFeedMessages(db, mailbox);
+    const messageFor = (emailId: string) => {
+      const message = feedMessages.find((message) => jmapKeyIds(message).includes(emailId));
+      expect(message).toBeDefined();
+      return message as Message.Message;
+    };
+    const tags = await db.query(Filter.type(Tag.Tag)).run();
+    const unreadTag = tags.find((tag) =>
+      Obj.getMeta(tag).keys.some((key) => key.source === SystemTags.SYSTEM_TAG_SOURCE && key.id === 'unread'),
+    );
+    expect(unreadTag).toBeDefined();
+    const unreadUri = Obj.getURI(unreadTag as Tag.Tag).toString();
+    const isUnread = (emailId: string) => TagIndex.bind(tagIndex).tags(messageFor(emailId).id).includes(unreadUri);
+    expect(isUnread(seenEmail.id)).toBe(false);
+    expect(isUnread(readLocally.id)).toBe(true);
+    expect(isUnread(readRemotely.id)).toBe(true);
+
+    // One message is opened here; another is read in a different client, which the delta reports.
+    await EffectEx.runPromise(
+      SystemTags.removeTag(mailbox, [messageFor(readLocally.id)], 'unread').pipe(Effect.provide(Database.layer(db))),
+    );
+    const run2: JmapDataset = {
+      ...base,
+      emails: emails.map((email) => (email.id === readRemotely.id ? { ...email, keywords: { $seen: true } } : email)),
+      state: 'state-1',
+      changeLog: [{ sinceState: 'state-0', newState: 'state-1', updated: [readRemotely.id] }],
+    };
+    const pushed: Record<string, Record<string, unknown>>[] = [];
+    const recordingApi = Layer.effect(
+      JmapMailApi,
+      Effect.gen(function* () {
+        const inner = yield* JmapMailApi;
+        return JmapMailApi.of({
+          ...inner,
+          emailSetUpdates: (target, updates) => {
+            pushed.push(updates);
+            return inner.emailSetUpdates(target, updates);
+          },
+        });
+      }),
+    ).pipe(Layer.provide(JmapMailApi.mock(run2)));
+    await EffectEx.runPromise(
+      runJmapSync({ connection: Ref.make(connection), now }).pipe(
+        Effect.provide(Layer.mergeAll(recordingApi, ambientSyncServices(db))),
+      ),
+    );
+
+    expect(isUnread(readRemotely.id)).toBe(false);
+    expect(pushed).toEqual([{ [readLocally.id]: { 'keywords/$seen': true } }]);
+  });
+
+  test('the time budget never cuts a delta short, so a spent budget still applies every reconcile in one run', async ({
+    expect,
+  }) => {
+    const now = new Date('2026-07-16T12:00:00.000Z');
+    const base = generateJmapDataset({ count: 3, seed: 94, start: subDays(now, 6), end: subDays(now, 2) });
+    const { db, mailbox, connection, binding } = await seed({ options: { syncBackDays: 14 } });
+    await EffectEx.runPromise(
+      runJmapSync({ connection: Ref.make(connection), now }).pipe(
+        Effect.provide(jmapSyncTestServices(db, { ...base, state: 'state-0' })),
+      ),
+    );
+
+    // Every message was flagged on the server: three reconciles in one delta.
+    const run2 = {
+      ...base,
+      emails: base.emails.map((email) => ({ ...email, keywords: { $flagged: true } })),
+      state: 'state-1',
+      changeLog: [{ sinceState: 'state-0', newState: 'state-1', updated: base.emails.map((email) => email.id) }],
+    };
+    // A replayed delta has no position inside it, so cutting reconciles on time could starve its tail;
+    // even with the budget spent at once, all three apply and the token advances in a single run.
+    await EffectEx.runPromise(
+      runJmapSync({ connection: Ref.make(connection), now, timeBudgetMs: 0 }).pipe(
+        Effect.provide(jmapSyncTestServices(db, run2)),
+      ),
+    );
+    expect(tokenOf(binding)).toBe('state-1');
+
+    const tagIndex = await EffectEx.runPromise(Database.load(mailbox.tags).pipe(Effect.provide(Database.layer(db))));
+    const tags = await db.query(Filter.type(Tag.Tag)).run();
+    const starredUri = Obj.getURI(
+      tags.find((tag) =>
+        Obj.getMeta(tag).keys.some((key) => key.source === SystemTags.SYSTEM_TAG_SOURCE && key.id === 'starred'),
+      )!,
+    ).toString();
+    for (const message of await queryFeedMessages(db, mailbox)) {
+      expect(TagIndex.bind(tagIndex).tags(message.id)).toContain(starredUri);
+    }
   });
 
   test('a created delta larger than the per-run budget syncs across bounded runs (maxChanges)', async ({ expect }) => {

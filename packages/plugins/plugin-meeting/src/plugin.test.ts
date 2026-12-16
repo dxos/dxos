@@ -4,18 +4,33 @@
 
 import { describe, test } from 'vitest';
 
+import * as CallsPlugin from '@dxos/plugin-calls/CallsPlugin';
 import * as ClientPlugin from '@dxos/plugin-client/ClientPlugin';
+import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
 import * as Harness from '@dxos/plugin-testing/Harness';
+import * as TranscriptionPlugin from '@dxos/plugin-transcription/TranscriptionPlugin';
 
-import { meta } from '#meta';
-import { MeetingPlugin } from '#plugin';
+import * as MeetingPlugin from '#meta';
 
-const moduleId = (name: string) => `${meta.profile.key}.module.${name}`;
+import { MeetingNamespace } from './namespace.ts';
+
+// Meetings declares these in `dependsOn`, and a plugin activates only with its dependencies present.
+const plugins = () => [
+  ClientPlugin.make({}),
+  CallsPlugin.make(),
+  TranscriptionPlugin.make(),
+  MarkdownPlugin.make(),
+  MeetingPlugin.make(),
+];
+
+await Harness.preload({ plugins: plugins() });
+
+const moduleId = (name: string) => `${MeetingNamespace.key}.module.${name}`;
 
 describe('MeetingPlugin', () => {
   test('modules activate on the expected events', async ({ expect }) => {
     await using harness = await Harness.createComposerTestApp({
-      plugins: [ClientPlugin.make({}), MeetingPlugin()],
+      plugins: plugins(),
     });
 
     // AppGraphBuilder requires CallsCapabilities.Manager, which the headless (node) variant of

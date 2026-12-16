@@ -4,5 +4,6 @@
 
 export * from './Gantt/index.ts';
 export * from './ProcessTree/index.ts';
+export * from './ServiceList/index.ts';
 export * from './Timeline/index.ts';
 export * from './TracePanel/index.ts';

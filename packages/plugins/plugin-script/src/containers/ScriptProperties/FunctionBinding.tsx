@@ -8,7 +8,7 @@ import { getInvocationUrl, getUserFunctionIdInMetadata } from '@dxos/compute-run
 import * as Operation from '@dxos/compute/Operation';
 import type * as Script from '@dxos/compute/Script';
 import { Filter, Obj, Ref } from '@dxos/echo';
-import { useQuery } from '@dxos/echo-react';
+import { useObject, useQuery } from '@dxos/echo-react';
 import { useClient } from '@dxos/react-client';
 import { Form } from '@dxos/react-ui-form';
 import * as Field from '@dxos/react-ui/Field';
@@ -16,12 +16,12 @@ import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Input from '@dxos/react-ui/Input';
 import * as SystemButton from '@dxos/react-ui/SystemButton';
 
-import { meta } from '#meta';
+import { ScriptNamespace } from '../../namespace.ts';
 
 export type FunctionBindingProps = { object: Script.Script };
 
 export const FunctionBinding = ({ object }: FunctionBindingProps) => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(ScriptNamespace.key);
   const client = useClient();
   const db = Obj.getDatabase(object);
 
@@ -33,38 +33,24 @@ export const FunctionBinding = ({ object }: FunctionBindingProps) => {
       spaceId: db?.spaceId,
     });
 
-  const [binding, setBinding] = Hooks.useControlledState(fn?.binding ?? '');
+  // The name is the script's own: a sheet calls the script by it, deployed or not.
+  const [storedBinding, updateBinding] = useObject(object, 'binding');
+  const [binding, setBinding] = Hooks.useControlledState(storedBinding ?? '');
   const handleBindingChange = useCallback(
     (event: ChangeEvent<HTMLInputElement>) => setBinding(event.target.value),
     [setBinding],
   );
 
   const handleBindingBlur = useCallback(() => {
-    if (fn) {
-      Obj.update(fn, (fn) => {
-        fn.binding = binding;
-      });
-    }
-  }, [fn, binding]);
-
-  if (!fn) {
-    return null;
-  }
+    updateBinding(binding.trim());
+  }, [updateBinding, binding]);
 
   return (
     <Form.FieldSet label={t('remote-function-settings.heading')}>
       {functionUrl && (
         <Field.Root>
           <Field.Label>{t('function-url.label')}</Field.Label>
-          <Input.Root
-            disabled
-            value={functionUrl}
-            onChange={(event) => {
-              Obj.update(fn, (fn) => {
-                fn.name = event.target.value;
-              });
-            }}
-          />
+          <Input.Root disabled value={functionUrl} />
           <SystemButton.Clipboard iconOnly value={functionUrl} />
         </Field.Root>
       )}

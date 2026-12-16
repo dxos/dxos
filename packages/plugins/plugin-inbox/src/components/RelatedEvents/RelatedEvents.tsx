@@ -9,7 +9,7 @@ import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
 import { type Event } from '@dxos/types';
 
-import { meta } from '#meta';
+import { InboxNamespace } from '../../namespace.ts';
 
 export type RelatedEventsProps = {
   recent: Event.Event[];
@@ -18,7 +18,7 @@ export type RelatedEventsProps = {
 };
 
 export const RelatedEvents = ({ recent, upcoming, onEventClick }: RelatedEventsProps) => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(InboxNamespace.key);
 
   return (
     <>
@@ -33,7 +33,7 @@ export const RelatedEvents = ({ recent, upcoming, onEventClick }: RelatedEventsP
                 trailing={<Icon.Icon icon='ph--arrow-right--regular' />}
                 onClick={() => onEventClick?.(event)}
               >
-                <Card.Text>{event.title ?? event.description ?? ''}</Card.Text>
+                <Card.Text truncate>{event.title ?? event.description ?? ''}</Card.Text>
               </Card.Row>
             ))}
         </Card.Section>
@@ -49,7 +49,7 @@ export const RelatedEvents = ({ recent, upcoming, onEventClick }: RelatedEventsP
                 trailing={<Icon.Icon icon='ph--arrow-right--regular' />}
                 onClick={() => onEventClick?.(event)}
               >
-                <Card.Text>{event.title ?? event.description ?? ''}</Card.Text>
+                <Card.Text truncate>{event.title ?? event.description ?? ''}</Card.Text>
               </Card.Row>
             ))}
         </Card.Section>

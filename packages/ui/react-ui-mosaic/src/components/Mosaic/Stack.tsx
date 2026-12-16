@@ -19,11 +19,16 @@ import React, {
 import { invariant } from '@dxos/invariant';
 import { useComposedRefs } from '@dxos/react-hooks';
 import { type GetId } from '@dxos/react-ui-dnd';
+import type * as Focus from '@dxos/react-ui/Focus';
 import * as Util from '@dxos/react-ui/Util';
 import { mx } from '@dxos/ui-theme';
 import { type Axis } from '@dxos/ui-types';
 
-import { type VirtualizerPaginationController, useVirtualizerPagination, useVisibleItems } from '../../hooks/index.ts';
+import {
+  type VirtualizerPaginationController,
+  useVirtualizerPagination,
+} from '../../hooks/useVirtualizerPagination.ts';
+import { useVisibleItems } from '../../hooks/useVisibleItems.ts';
 import { useMosaicContainerContext } from './MosaicContainerContext.ts';
 import { MosaicPlaceholder, type MosaicPlaceholderProps } from './Placeholder.tsx';
 import { styles } from './styles.ts';
@@ -51,6 +56,17 @@ import { type MosaicTileProps } from './Tile.tsx';
 
 const MOSAIC_STACK_NAME = 'MosaicStack';
 
+/** Whether any item carries `aria-selected`: a stack with a selection is a listbox of options, the roles that carry it. */
+const useSelectable = <TData,>(
+  items: readonly TData[] | undefined,
+  getId: GetId<TData>,
+  itemProps: ((id: string) => Focus.ItemBinding | undefined) | undefined,
+) =>
+  useMemo(
+    () => !!itemProps && !!items?.some((item) => itemProps(getId(item))?.['aria-selected'] !== undefined),
+    [items, getId, itemProps],
+  );
+
 type MosaicStackTileComponent<TData = any> = FC<MosaicTileProps<TData>>;
 
 type MosaicStackProps<TData = any> = Util.ThemedClassName<
@@ -65,6 +81,12 @@ type MosaicStackProps<TData = any> = Util.ThemedClassName<
     getKey?: GetId<TData>;
     items?: readonly TData[];
     scrollIntoView?: boolean;
+    /**
+     * Keeps the dragged item's tile mounted rather than removing it, for a tile that holds state a drag must not lose
+     * (a running session, a draft). The tile must take itself out of the flow with `data-[mosaic-tile-state=dragging]:*`,
+     * since the stack reserves its slot with a placeholder.
+     */
+    keepDragged?: boolean;
     Tile: MosaicStackTileComponent<TData>;
   } & Pick<MosaicTileProps<TData>, 'draggable' | 'debug'>
 >;
@@ -81,6 +103,7 @@ const MosaicStackInner = Util.composable<HTMLDivElement, MosaicStackProps>(
       getKey = getId,
       items,
       scrollIntoView = true,
+      keepDragged = false,
       Tile,
       draggable = true,
       debug,
@@ -93,10 +116,11 @@ const MosaicStackInner = Util.composable<HTMLDivElement, MosaicStackProps>(
       orientation = orientationProp,
       dragging,
       currentId,
-      selectedIds,
+      itemProps,
       registerScrollTo,
       setActiveLocation,
     } = useMosaicContainerContext(MOSAIC_STACK_NAME);
+    const selectable = useSelectable(items, getId, itemProps);
     const visibleItems = useVisibleItems({ id, items, dragging: dragging?.source.data, getId });
     invariant(orientation === 'vertical' || orientation === 'horizontal', `Invalid orientation: ${orientation}`);
 
@@ -115,6 +139,8 @@ const MosaicStackInner = Util.composable<HTMLDivElement, MosaicStackProps>(
     useLayoutEffect(() => {
       if (sourceIndex >= 0) {
         setActiveLocation(sourceIndex + 0.5);
+        // A drop on the container itself reaches no tile or placeholder, and those are what close the gap.
+        return () => setActiveLocation(undefined);
       }
     }, [sourceIndex, setActiveLocation]);
 
@@ -137,10 +163,13 @@ const MosaicStackInner = Util.composable<HTMLDivElement, MosaicStackProps>(
     }, [registerScrollTo, scrollToId]);
 
     const composedRef = useComposedRefs(rootRef, forwardedRef);
+
+    // A kept source takes no location, since drop locations count the list without it.
+    let location = 0;
     return (
       <div
         {...Util.composableProps(props, {
-          role: 'list',
+          role: selectable ? 'listbox' : 'list',
           classNames: [
             'flex',
             orientation === 'horizontal' && 'h-full [&>*]:shrink-0',
@@ -150,20 +179,27 @@ const MosaicStackInner = Util.composable<HTMLDivElement, MosaicStackProps>(
         ref={composedRef}
       >
         {draggable && <InternalPlaceholder orientation={orientation} location={0.5} />}
-        {visibleItems?.map((item, index) => (
-          <Fragment key={getKey(item)}>
-            <Tile
-              id={getId(item)}
-              data={item}
-              location={index + 1}
-              draggable={draggable}
-              current={getId(item) === currentId}
-              selected={selectedIds?.has(getId(item))}
-              debug={debug}
-            />
-            {draggable && <InternalPlaceholder orientation={orientation} location={index + 1.5} />}
-          </Fragment>
-        ))}
+        {(keepDragged ? (items ?? []) : visibleItems).map((item, index) => {
+          const kept = keepDragged && index === sourceIndex;
+          if (!kept) {
+            location++;
+          }
+
+          return (
+            <Fragment key={getKey(item)}>
+              <Tile
+                id={getId(item)}
+                data={item}
+                location={kept ? index + 1 : location}
+                draggable={draggable}
+                current={getId(item) === currentId}
+                binding={itemProps?.(getId(item))}
+                debug={debug}
+              />
+              {draggable && !kept && <InternalPlaceholder orientation={orientation} location={location + 0.5} />}
+            </Fragment>
+          );
+        })}
       </div>
     );
   },
@@ -190,7 +226,17 @@ type MosaicVirtualStackProps<TData = any> = MosaicStackProps<TData> &
     pagination?: VirtualizerPaginationController;
     /** Rows from either loaded edge at which the adjacent page is requested. @default 12. */
     paginationThreshold?: number;
+    /** Pads the first and last item by `gap`; `false` when the scroll viewport already pads its content. @default true. */
+    inset?: boolean;
+    /**
+     * Slides rows to their new place when the order changes rather than jumping (rows are keyed by item
+     * id, so a reorder is a change of offset). Off under `prefers-reduced-motion`.
+     */
+    animateReorder?: boolean;
   };
+
+/** How long a reordered row takes to reach its new place. */
+const REORDER_TRANSITION = 'transform 480ms cubic-bezier(0.2, 0.8, 0.2, 1)';
 
 const MosaicVirtualStackInner = forwardRef<HTMLDivElement, MosaicVirtualStackProps>(
   (
@@ -206,6 +252,8 @@ const MosaicVirtualStackInner = forwardRef<HTMLDivElement, MosaicVirtualStackPro
       gap,
       pagination,
       paginationThreshold,
+      inset = true,
+      animateReorder = false,
       onChange,
       draggable = true,
       debug,
@@ -215,8 +263,11 @@ const MosaicVirtualStackInner = forwardRef<HTMLDivElement, MosaicVirtualStackPro
   ) => {
     invariant(Tile);
     invariant(!pagination || !draggable, 'pagination requires draggable={false}');
-    const { id, dragging, currentId, selectedIds, registerScrollTo } =
+    const reducedMotion = Util.useReducedMotion();
+    const transition = animateReorder && !reducedMotion ? REORDER_TRANSITION : undefined;
+    const { id, dragging, currentId, itemProps, registerScrollTo } =
       useMosaicContainerContext(MOSAIC_VIRTUAL_STACK_NAME);
+    const selectable = useSelectable(items, getId, itemProps);
     const visibleItems = useVisibleItems({ id, items, dragging: dragging?.source.data, getId });
     // In draggable mode virtual indices alternate: even=placeholder, odd=tile.
     // Wrap estimateSize so placeholders get 0 (their actual negligible height) and
@@ -232,12 +283,19 @@ const MosaicVirtualStackInner = forwardRef<HTMLDivElement, MosaicVirtualStackPro
       pagination,
       threshold: paginationThreshold,
     });
+    const wasScrollingRef = useRef(false);
     const handleChange = useCallback(
-      (nextVirtualizer: Virtualizer<any, any>, sync: boolean) => {
+      (nextVirtualizer: Virtualizer<HTMLElement, HTMLDivElement>, sync: boolean) => {
+        const settled = wasScrollingRef.current && !nextVirtualizer.isScrolling;
+        wasScrollingRef.current = nextVirtualizer.isScrolling;
+        if (settled) {
+          remeasureMounted(nextVirtualizer, orientation);
+        }
+
         handlePaginationChange(nextVirtualizer);
         onChange?.(nextVirtualizer, sync);
       },
-      [handlePaginationChange, onChange],
+      [handlePaginationChange, onChange, orientation],
     );
 
     const virtualizer = useVirtualizer({
@@ -246,8 +304,8 @@ const MosaicVirtualStackInner = forwardRef<HTMLDivElement, MosaicVirtualStackPro
       estimateSize: wrappedEstimateSize,
       gap,
       // Inset by `gap` (inter-item spacing) plus any pagination spacer; see `useVirtualizerPagination`.
-      paddingStart: (gap ?? 0) + leadingSpace,
-      paddingEnd: gap,
+      paddingStart: (inset ? (gap ?? 0) : 0) + leadingSpace,
+      paddingEnd: inset ? gap : 0,
       // Key measurements by stable item ID so the size cache survives scrolling;
       // without this, measurements are indexed by position and are lost when items reorder.
       getItemKey: draggable
@@ -268,16 +326,19 @@ const MosaicVirtualStackInner = forwardRef<HTMLDivElement, MosaicVirtualStackPro
           }
 
           const virtualIndex = draggable ? itemIndex * 2 + 1 : itemIndex;
-          // Align to the item's start, but offset by the inter-item `gap` so the tile lands
-          // one gap below the viewport edge rather than flush against it (a plain
-          // `scrollToIndex({ align: 'start' })` scrolls the preceding gap out of view).
+          // Align to the item's start, but back off by the inter-item `gap` so the tile lands one gap below
+          // the viewport edge rather than flush against it (a plain `scrollToIndex({ align: 'start' })`
+          // scrolls the preceding gap out of view). When `inset` is false the viewport pads its own content:
+          // that padding lies outside the virtualizer's offsets, so it already holds the tile clear of the
+          // edge, and backing off as well would scroll the tail of the preceding row into view.
+          const leading = inset ? (gap ?? 0) : 0;
           const [offset] = virtualizer.getOffsetForIndex(virtualIndex, 'start') ?? [];
           if (offset != null) {
-            virtualizer.scrollToOffset(Math.max(0, offset - (gap ?? 0)), { behavior: 'smooth' });
+            virtualizer.scrollToOffset(Math.max(0, offset - leading), { behavior: 'smooth' });
           }
         }
       },
-      [visibleItems, getId, draggable, virtualizer, scrollIntoView, gap],
+      [visibleItems, getId, draggable, virtualizer, scrollIntoView, gap, inset],
     );
 
     useEffect(() => {
@@ -301,7 +362,7 @@ const MosaicVirtualStackInner = forwardRef<HTMLDivElement, MosaicVirtualStackPro
     return (
       <div
         {...Util.composableProps(props, {
-          role: 'list',
+          role: selectable ? 'listbox' : 'list',
           classNames: [
             // shrink-0 is required: this div sets an explicit height via inline style (getTotalSize).
             // Without it, a parent flex container (e.g. ScrollArea.Viewport) would shrink this div
@@ -335,6 +396,7 @@ const MosaicVirtualStackInner = forwardRef<HTMLDivElement, MosaicVirtualStackPro
                 position: 'absolute',
                 top: 0,
                 left: 0,
+                transition,
                 ...(orientation === 'vertical'
                   ? {
                       width: '100%',
@@ -354,7 +416,7 @@ const MosaicVirtualStackInner = forwardRef<HTMLDivElement, MosaicVirtualStackPro
                   location={location}
                   draggable={draggable}
                   current={getId(data) === currentId}
-                  selected={selectedIds?.has(getId(data))}
+                  binding={itemProps?.(getId(data))}
                   debug={debug}
                 />
               ) : (
@@ -375,6 +437,24 @@ const MosaicVirtualStack = MosaicVirtualStackInner as <TData = any>(
 ) => ReactElement;
 
 (MosaicVirtualStack as any)[Symbol.for('dxos.composable')] = true;
+
+/**
+ * Re-measures every mounted item from the DOM.
+ * During a smooth scroll virtual-core discards ResizeObserver measurements of items outside a window
+ * around the scroll target and never replays them, so a tile that mounted or resized mid-scroll keeps
+ * its estimated size (overlapping or gapping its neighbours) until it next changes size.
+ */
+const remeasureMounted = (virtualizer: Virtualizer<HTMLElement, HTMLDivElement>, orientation: Axis) => {
+  virtualizer.elementsCache.forEach((element) => {
+    if (element.isConnected) {
+      const rect = element.getBoundingClientRect();
+      virtualizer.resizeItem(
+        virtualizer.indexFromElement(element),
+        Math.round(orientation === 'horizontal' ? rect.width : rect.height),
+      );
+    }
+  });
+};
 
 //
 // InternalPlaceholder

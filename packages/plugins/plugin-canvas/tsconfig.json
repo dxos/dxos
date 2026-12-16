@@ -19,6 +19,9 @@
   ],
   "references": [
     {
+      "path": "../../common/animation"
+    },
+    {
       "path": "../../common/diagram"
     },
     {
@@ -31,10 +34,22 @@
       "path": "../../common/keys"
     },
     {
+      "path": "../../common/log"
+    },
+    {
       "path": "../../common/random"
     },
     {
+      "path": "../../common/scene"
+    },
+    {
       "path": "../../common/util"
+    },
+    {
+      "path": "../../core/compute/agent-runtime"
+    },
+    {
+      "path": "../../core/compute/compute"
     },
     {
       "path": "../../core/echo/echo"
@@ -55,7 +70,19 @@
       "path": "../../sdk/app-toolkit"
     },
     {
+      "path": "../../sdk/react-client"
+    },
+    {
+      "path": "../../sdk/schema"
+    },
+    {
+      "path": "../../sdk/types"
+    },
+    {
       "path": "../../stories/storybook-testing"
+    },
+    {
+      "path": "../../ui/brand"
     },
     {
       "path": "../../ui/react-ui"
@@ -67,13 +94,28 @@
       "path": "../../ui/react-ui-canvas"
     },
     {
+      "path": "../../ui/react-ui-canvas-editor"
+    },
+    {
+      "path": "../../ui/react-ui-editor"
+    },
+    {
       "path": "../../ui/react-ui-form"
     },
     {
       "path": "../../ui/react-ui-list"
     },
     {
+      "path": "../../ui/react-ui-menu"
+    },
+    {
+      "path": "../../ui/ui-editor"
+    },
+    {
       "path": "../../ui/ui-theme"
+    },
+    {
+      "path": "../plugin-animator"
     },
     {
       "path": "../plugin-attention"
@@ -88,10 +130,19 @@
       "path": "../plugin-markdown"
     },
     {
+      "path": "../plugin-meeting"
+    },
+    {
       "path": "../plugin-mermaid"
     },
     {
+      "path": "../plugin-sheet"
+    },
+    {
       "path": "../plugin-testing"
+    },
+    {
+      "path": "../plugin-tldraw"
     }
   ]
 }

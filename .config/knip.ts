@@ -88,7 +88,7 @@ const AUXILIARY_ENTRY = [
   // Alias targets wired up in the storybook config, never imported by name.
   '.storybook/mocks/**',
   // Stand-in package trees the introspection tests read from disk.
-  'src/__fixtures__/**',
+  'src/**/__fixtures__/**',
   'scripts/**/*.{ts,mts,js,mjs}',
 ];
 
@@ -299,10 +299,26 @@ const typeOnlyDependencies = (dir: string, names: string[]): string[] => {
     .map((file) => readFileSync(file, 'utf8'));
   return names.filter((name) => {
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const typeOnly = new RegExp(`import type [^;]*? from '${escaped}(?:/[^']*)?'`);
-    const value = new RegExp(`import (?!type )[^;]*? from '${escaped}(?:/[^']*)?'`);
-    return sources.some((source) => typeOnly.test(source)) && !sources.some((source) => value.test(source));
+    const clauses = sources.flatMap((source) =>
+      [...source.matchAll(new RegExp(`import ([^;]*?) from '${escaped}(?:/[^']*)?'`, 'g'))].map(([, clause]) => clause),
+    );
+    return clauses.length > 0 && clauses.every(isTypeOnlyClause);
   });
+};
+
+/** `type X`, `type { X }`, or `{ type X, type Y }`: an import that names only types, in either form. */
+const isTypeOnlyClause = (clause: string): boolean => {
+  const trimmed = clause.trim();
+  if (trimmed.startsWith('type ')) {
+    return true;
+  }
+  const named = /^\{([^}]*)\}$/.exec(trimmed);
+  const specifiers =
+    named?.[1]
+      .split(',')
+      .map((specifier) => specifier.trim())
+      .filter(Boolean) ?? [];
+  return specifiers.length > 0 && specifiers.every((specifier) => specifier.startsWith('type '));
 };
 
 /**
@@ -384,6 +400,9 @@ const TRAVERSAL_MISSED: Record<string, string[]> = {
   // `debug/plugin.ts` reaches `Debug.tsx` only via `Capability.lazyModule(..., () => import('./Debug.tsx'))` —
   // an extensioned dynamic import, which knip's traversal does not follow.
   'packages/sdk/app-toolkit': ['@dxos/react-ui-syntax-highlighter'],
+  // `src/open.ts` is reached only from the `drawing` bin (`src/bin/cli.ts`), which the production pass
+  // does not count as an entry, and keeping it out of `src/index.ts` keeps `node:child_process` out of browsers.
+  'packages/devtools/drawing': ['@dxos/errors'],
 };
 
 /**
@@ -421,24 +440,42 @@ const TESTING_ENTRY_ONLY: Record<string, string[]> = {
   // `src/testing/decorators/withRegistry.tsx` builds the storybook atom registry with
   // `AtomEx.makeRegistry` and provides it through `@effect/atom-react`'s context.
   'packages/ui/react-ui': ['@dxos/effect', '@effect/atom-react'],
+  // `src/testing/preview.tsx` fills its preview cards with `random` text.
+  'packages/ui/react-ui-editor': ['@dxos/random'],
+  // `src/testing/sample-graph.ts` builds `createSampleGraph` from `random` data.
+  'packages/ui/react-ui-explorer': ['@dxos/random'],
+};
+
+/**
+ * Dependencies a package imports only from a worker file (`*-worker.ts`), which knip reaches as a
+ * non-production entry, so the production pass reads them as unused although the bundled worker ships.
+ */
+const WORKER_ONLY: Record<string, string[]> = {
+  // `src/client/opfs-worker.ts` runs the OPFS SQLite worker the app opens its database through.
+  'packages/apps/echo-sqlite-demo': ['@dxos/sql-sqlite'],
 };
 
 const BUNDLER_RESOLVED: Record<string, string[]> = {
-  'packages/plugins/plugin-presenter': ['marked'],
   // The app's import map is built from its direct dependencies, and plugins loaded by URL import
   // these bare; nothing in the app imports them, but without the declaration they have no entry.
   'packages/apps/composer-app': [
     '@dxos/app-graph',
     '@dxos/echo',
+    '@dxos/echo-doc',
     '@dxos/echo-react',
     '@dxos/graph',
     '@dxos/react-ui-attention',
     '@dxos/react-ui-geo',
+    'decode-named-character-reference',
   ],
   // edge-compute generates a function entrypoint containing
   // `await import('@dxos/functions-runtime-cloudflare')` and gives esbuild a `resolveDir` of its
   // own source directory, so the import resolves from here rather than from any importing file.
   'packages/core/compute/edge-compute': ['@dxos/functions-runtime-cloudflare'],
+  // The builder vendors the host by its installed path (`node_modules/@dxos/plugin-host-cloudflare`), never importing it.
+  'packages/core/compute/plugin-builder': ['@dxos/plugin-host-cloudflare'],
+  // The fixture plugin `build-remote-plugin` builds lives under `__fixtures__`, which knip does not scan.
+  'packages/e2e/composer-e2e': ['@dxos/compute'],
   // `index.html` links these by path rather than importing them, so no module graph reaches them —
   // and unstyled, `#spaces` becomes a full-flow block over the todo list that swallows every click.
   'packages/apps/todomvc': ['todomvc-app-css', 'todomvc-common'],
@@ -449,6 +486,32 @@ const BUNDLER_RESOLVED: Record<string, string[]> = {
     'sharp',
     // Declared so `docs:typedoc`'s `^:typedoc` builds the API reference `collect-typedoc.sh` copies.
     '@dxos/app-framework',
+    '@dxos/halo-react',
+    // Read through `node_modules/@dxos/brand` paths for its fonts and logos, never imported.
+    '@dxos/brand',
+    // A peer of `expressive-code-twoslash`, which `ec.config.mjs` loads outside knip's graph.
+    'twoslash',
+    // Shared packages in the inspector page's import map, found by path in `docs/node_modules`, never imported.
+    '@dxos/client-protocol',
+    '@dxos/crypto',
+    '@dxos/debug',
+    '@dxos/display-name',
+    '@dxos/echo-protocol',
+    '@dxos/echo-query',
+    '@dxos/errors',
+    '@dxos/invariant',
+    '@dxos/operation',
+    '@dxos/random',
+    '@dxos/react-hooks',
+    '@dxos/react-ui-menu',
+    '@dxos/timeframe',
+    '@dxos/tracing',
+    '@dxos/ui',
+    '@dxos/ui-types',
+    '@dxos/util',
+    '@dxos/web-context',
+    '@dxos/web-context-react',
+    'decode-named-character-reference',
   ],
   // `@opentui/core` reaches its native library through a dynamic import interpolating
   // `process.platform`/`process.arch`, which bun folds into a constant per `--compile` target, so
@@ -460,6 +523,10 @@ const BUNDLER_RESOLVED: Record<string, string[]> = {
     '@opentui/core-linux-arm64',
     '@opentui/core-linux-x64',
     '@opentui/core-win32-x64',
+    // `dx registry publish` runs the builder's `check-bundle` in a subprocess and points a plugin's build at the host's
+    // entry, both by path.
+    '@dxos/plugin-builder',
+    '@dxos/plugin-host-cloudflare',
   ],
 };
 
@@ -483,6 +550,7 @@ for (const manifest of globSync(
     browser = {},
     dependencies = {},
     devDependencies = {},
+    peerDependencies = {},
   } = JSON.parse(readFileSync(manifest, 'utf8'));
 
   // Self-referencing subpath imports (`#meta`, `#plugin`) are otherwise unresolvable: knip follows
@@ -534,6 +602,9 @@ for (const manifest of globSync(
       ),
       ...supplemental.map((p) => `${p}!`),
       ...AUXILIARY_ENTRY,
+      // Run by path with `vitest bench`, imported by nothing. Only where entries are declared: without
+      // them the whole-source glob above already reaches benches as production code.
+      ...(entry.length && !isApp ? ['src/**/*.bench.{ts,tsx}'] : []),
     ],
     project: PROJECT.map((path) => `${path}!`),
     paths: { ...WORKSPACE_PATHS, ...paths },
@@ -541,10 +612,11 @@ for (const manifest of globSync(
       ...configuredDependencies(dir, Object.keys({ ...dependencies, ...devDependencies })),
       ...moonInvokedDependencies(dir, Object.keys({ ...dependencies, ...devDependencies })),
       ...peerSatisfyingDependencies(dir, Object.keys({ ...dependencies, ...devDependencies })),
-      ...typeOnlyDependencies(dir, Object.keys(dependencies)),
+      ...typeOnlyDependencies(dir, Object.keys({ ...dependencies, ...peerDependencies })),
       ...bundledDependencies(dir),
       ...(DECLARED_IN_TYPES[dir] ?? []),
       ...(TESTING_ENTRY_ONLY[dir] ?? []),
+      ...(WORKER_ONLY[dir] ?? []),
       ...(BUNDLER_RESOLVED[dir] ?? []),
       ...(TRAVERSAL_MISSED[dir] ?? []),
       ...(SCRIPT_STORE_RESOLVED[dir] ?? []),
@@ -554,6 +626,19 @@ for (const manifest of globSync(
 
 const config: KnipConfig = {
   workspaces,
+  // A project's `parked/` holds spike files kept for reference outside any package — they import
+  // paths that exist only where they came from. Only those: `.agents/` also holds a real workspace
+  // (`skills/composer-forensics/scripts`), which stays covered.
+  // Knip 6 always follows workspace imports into their built `dist/types`, which only re-exports what
+  // the checked-in sources already declare.
+  // `typings` holds ambient `declare module` files for untyped packages; the modules they name are the
+  // declarations' subjects, not imports. The eslint-rule fixtures are inputs, not workspace code.
+  ignore: [
+    '.agents/projects/*/parked/**',
+    '**/dist/**',
+    'packages/common/typings/src/**',
+    'packages/common/eslint-plugin-rules/src/__fixtures__/**',
+  ],
   // The issue types this repo gates on. Unused exports and types are deliberately excluded: barrel
   // files re-export far more than any one consumer uses, so they are noise here.
   include: ['files', 'dependencies', 'devDependencies', 'unlisted', 'binaries', 'unresolved'],
@@ -591,6 +676,22 @@ const config: KnipConfig = {
     // Shipped by @dxos/app-framework, a dependency of every plugin the `composer-plugin` tag
     // applies to; the tag file that invokes it lives at the root, which declares no such dep.
     'dx-plugin',
+    // moon's built-in no-op command (`.moon/tasks/source-hash.yml`), not a binary.
+    'noop',
+    // Host tools that dev and diagnostic scripts spawn directly; none is an npm package.
+    'age',
+    'age-keygen',
+    'ffmpeg',
+    'footprint',
+    'java',
+    'lsappinfo',
+    'notifyutil',
+    'openssl',
+    'rg',
+    'sample',
+    'sqlite3',
+    'vmmap',
+    'xsel',
   ],
   ignoreDependencies: [
     //
@@ -607,6 +708,9 @@ const config: KnipConfig = {
     // `dxos:` is a virtual scheme the function runtime resolves for user scripts; the script
     // templates that import it are shipped as text, not compiled.
     'dxos',
+    // `dxn:` specifiers in script examples name an operation or type the script runtime binds via
+    // `with { type: 'dx-operation' | 'dx-type' }`; they are not packages.
+    'dxn',
     // Stand-in packages the introspection fixtures resolve among themselves.
     /^@fixture\//,
     // Required as a peer by a transitive `@effect/cluster`, so pnpm demands the workspace declare
@@ -621,6 +725,10 @@ const config: KnipConfig = {
     /^watch$/,
     // Bundler resource queries (`?raw`, `?url`, `?worker`) are not part of the module path.
     /\?[a-z]+$/,
+    // The model's program in a `WorkerdSandbox` isolate, which the sandbox writes beside `workerd/main.mjs` at runtime.
+    /^\.\/program\.mjs$/,
+    // Run by `bun` with `cwd` set to plugin-sandbox, so the path is relative to that package.
+    /^\.\/scripts\/build-sidecar\.ts$/,
   ],
   // These plugins execute the config files they discover, and those import workspace packages
   // through `exports` conditions that only resolve after a build. The config files are covered

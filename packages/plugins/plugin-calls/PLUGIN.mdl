@@ -10,9 +10,9 @@ WebRTC video / audio conferencing for `DXOS` Composer, plus a slim, persistent
 `plugin-calls` is **meeting-agnostic**: it owns everything required to join,
 render, and leave a multi-party real-time call, and a slim persistent `Call`
 ECHO type that holds only a transport descriptor (`{ name?, created, transport }`).
-The live transport (Cloudflare Calls / WebRTC) is one pluggable
+The live transport (Cloudflare RealtimeKit / WebRTC) is one pluggable
 `CallTransportProvider`; the `Call` persists which transport it uses and that
-provider's reconnection config (e.g. SFU room id) so a call is **resumable**.
+provider's reconnection config (e.g. meeting id) so a call is **resumable**.
 This mirrors the `Channel.backend` pluggable-backend pattern in `plugin-thread`.
 
 A `Call` carries **no** notes / summary / transcript / participants — those live
@@ -47,6 +47,7 @@ Each extension is defined in the Appendix or resolved via its URI.
 | `service`   | `org.dxos.mdl.service@1.0`     |
 | `capability`| `org.dxos.mdl.capability@1.0`  |
 | `test`      | `org.dxos.mdl.test@1.0`        |
+| `decision`  | `org.dxos.mdl.decision@1.0` |
 
 ## Types
 
@@ -68,8 +69,8 @@ type Call
 type CallTransport
   desc: |
     Selects a CallTransportProvider and holds that provider's persistent config.
-    Mirrors `Channel.backend`. `config` is provider-owned (e.g. the Cloudflare
-    SFU room id) and is what makes a Call resumable.
+    Mirrors `Channel.backend`. `config` is provider-owned (e.g. the RealtimeKit
+    meeting id) and is what makes a Call resumable.
   fields:
     kind: string                     # provider id, e.g. org.dxos.call.transport.cloudflare
     config: Ref<Obj.Unknown>         # provider-owned reconnection state
@@ -148,21 +149,21 @@ type TrackInfo
 
 ```mdl
 type SessionId
-  desc: Opaque identifier for a Cloudflare Calls SFU session.
+  desc: Opaque identifier for the room's RealtimeKit meeting, the oldest active meeting calls-service finds titled after the room.
   fields:
     value: string
 ```
 
 ```mdl
 type TrackId
-  desc: Identifier for a media track within the SFU.
+  desc: Identifier for a media track within the meeting.
   fields:
     value: string
 ```
 
 ```mdl
 type LocalTrack
-  desc: A media track produced by the local device and pushed to the SFU.
+  desc: A media track produced by the local device and published to the meeting.
   fields:
     id: TrackId
     kind: "audio" | "video" | "screenshare"
@@ -171,7 +172,7 @@ type LocalTrack
 
 ```mdl
 type RemoteTrack
-  desc: A media track received from a remote participant via the SFU.
+  desc: A media track received from a remote participant via the meeting.
   fields:
     id: TrackId
     kind: "audio" | "video" | "screenshare"
@@ -189,7 +190,7 @@ type CallTransportProvider
   desc: |
     Contract implemented per live-transport, contributed via
     CallsCapabilities.CallTransportProvider. The built-in Cloudflare provider
-    wraps CallManager + CallsService. Methods (declared on the capability
+    wraps CallManager + MediaTransport (RealtimeKit). Methods (declared on the capability
     interface, not as schema fields):
       makeConfig(roomId: string) -> Obj.Unknown   # persisted into Call.transport.config
       join(call: Call)                            # establish live session
@@ -206,26 +207,43 @@ capability CallsCapabilities.Manager
   desc: |
     Singleton service that owns the WebRTC session: joining a room, exposing
     self/users/track state as atoms, and toggling local media. Survives for
-    the lifetime of the Client.
+    the lifetime of the Client. Plugins that react to a call subscribe to its
+    events, `roomJoined`, `left` and `transcript` (this device's own final
+    transcript segments, in spoken order), or to its atoms for its state.
   type: CallManager
   events: [client-ready]
+```
 
-capability CallsCapabilities.EventHandler
-  desc: |
-    Pluggable per-call lifecycle callback. Contributors (e.g. the in-plugin
-    transcription orchestrator, plugin-transcription) react to join / leave /
-    state changes without being coupled to the host object.
-  type: CallProperties
-  multi: true
-
+```mdl
 capability CallsCapabilities.CallTransportProvider
   desc: |
     Pluggable live-transport for a Call, keyed by `kind`. Mirrors
     plugin-thread's `ChannelBackendProvider`. The Cloudflare/WebRTC stack
-    (CallManager + CallsService) is the built-in provider
+    (CallManager + MediaTransport over RealtimeKit) is the built-in provider
     `org.dxos.call.transport.cloudflare`. A `Call.transport.kind` selects the
     provider; `makeConfig` produces the persisted reconnection config.
   type: CallTransportProvider
+  multi: true
+```
+
+```mdl
+capability CallsCapabilities.CallMenu
+  desc: |
+    Items another plugin adds to the call's floating toolbar (e.g. plugin-meeting's Start/Stop transcription), so the
+    calls plugin knows nothing about them. `items(roomId)` is an atom of `CallMenuItem`s (`id`, menu action properties,
+    `run`), empty for a room an item does not apply to.
+  type: CallMenu
+  multi: true
+```
+
+```mdl
+capability CallsCapabilities.ParticipantStatus
+  desc: |
+    A status another plugin shows on a participant's tile (e.g. plugin-meeting's Listening or Working on the agent's),
+    so the calls plugin knows nothing about what it means. `status(participantId)` is an atom of a status (`id`, a
+    label, `active`), undefined for a participant the contributor says nothing about. It is this device's own reading:
+    nothing is written to the call.
+  type: ParticipantStatus
   multi: true
 ```
 
@@ -236,6 +254,7 @@ component CallArticle
   desc: The in-call surface — participant grid plus floating toolbar.
   props:
     roomId: RoomId
+    attendableId?: string        # the plank's attention id
     fullscreen?: boolean
   state:
     self: Participant
@@ -243,6 +262,7 @@ component CallArticle
     audioTracksToPlay: MediaStreamTrack[]
   slots:
     toolbar?: ReactNode          # optional override; defaults to built-in Toolbar
+    menu: capability:CallsCapabilities.CallMenu   # floating toolbar: every contribution's items for roomId, drawn as menu toolbar items
   actions:
     leave()
     pin(participant: Participant)
@@ -279,7 +299,7 @@ component ParticipantGrid
 
 ```mdl
 component ParticipantTile
-  desc: Single participant — video, name, mute/hand indicators.
+  desc: Single participant — video, name, mute/hand indicators. The meeting agent's tile shows its ink avatar instead of video, moving with the call's audio.
   props:
     participant: Participant
     debug?: boolean
@@ -325,34 +345,35 @@ component CallDebugPanel
 ## Services
 
 ```mdl
-service CallsService
+service MediaTransport
   desc: |
-    HTTP client for the Cloudflare Calls SFU. Provisions tracks for a session,
-    pulls remote tracks, and tears them down on leave.
+    The call's media backend (RealtimeKit; `FakeTransport` in tests), built per room by the
+    `CreateTransport` the CallManager is given. The RealtimeKit transport joins through EDGE's
+    RealtimeKit proxy (`<edge>/calls/realtimekit/*`, signed by the identity): the client finds or
+    creates the room's meeting and adds itself, labelled with its device key, and calls-service adds
+    the API token, our preset and a short token lifetime. Publishes local tracks, exposes the roster and its remote
+    tracks keyed by device key and kind, names the active speaker by device, and delivers this peer's own transcription.
+    The meeting's session store (`dxos-call`) carries each device's presence (name, raised hand) and the call-wide
+    activities, last write wins, and RealtimeKit keeps it for late joiners. After joining, a device asks calls-service
+    for the room's meeting once and moves to it if it is in a newer one, so peers that raced into an empty room converge.
+    The lobby counts the live participants of the meeting's active session through calls-service.
   ops:
-    createSession() → SessionId
-    pushTracks(session: SessionId, tracks: LocalTrack[]) → RemoteTrack[]
-    pullTracks(session: SessionId, ids: TrackId[]) → MediaStreamTrack[]
-    closeSession(session: SessionId)
-  errors:
-    SessionUnavailable: SFU rejected the session
-  effects: [http]
-```
-
-```mdl
-service CallSwarmSynchronizer
-  desc: |
-    Discovers peers in a room via DXOS swarm signalling and shares each
-    peer's TrackBundle so remote tracks can be pulled from the SFU.
-  ops:
-    join(roomId: RoomId) → Participant[]
-    leave(roomId: RoomId)
-    publish(state: TrackBundle)
+    open()
+    close()
+    setAudio(track?: MediaStreamTrack)
+    setVideo(track?: MediaStreamTrack)
+    setScreenShare(enabled: boolean) → MediaStreamTrack?
+    setPresence(presence: { name?: string, raisedHand?: boolean })
+    setActivity(key: string, payload: object)
+    getRemoteTracks() → { deviceKey, kind, track }[]
+    getStats() → MediaStats
   events:
-    onPeerJoin(peer: Participant)
-    onPeerLeave(peer: Participant)
-    onPeerStateChanged(peer: Participant)
-  effects: [network]
+    mediaChanged()
+    transcript(text, started, pending)
+    closed(reason: ended | lost)
+  errors:
+    SessionUnavailable: EDGE or RealtimeKit refused the join
+  effects: [network, device]
 ```
 
 ```mdl
@@ -385,8 +406,8 @@ service SpeakingMonitor
 ```mdl
 op startCall
   desc: |
-    Joins the call for `roomId`, invoking `EventHandler.onJoin` for every
-    registered EventHandler after the local session is established.
+    Joins the call for `roomId`; `CallManager.roomJoined` fires once the local
+    session is established.
   input:
     roomId: RoomId
     channel?: Channel             # passed through to extensions
@@ -395,14 +416,14 @@ op startCall
   errors:
     DisplayNameMissing: identity has no display name set
     PermissionDenied: media permission denied
-    SessionUnavailable: SFU unreachable
+    SessionUnavailable: RealtimeKit unreachable
 ```
 
 ```mdl
 op leaveCall
   desc: |
     Tears down the local session, turns off audio/video/screenshare,
-    and invokes `EventHandler.onLeave` for every registered EventHandler.
+    and fires `CallManager.left`.
   input:
     roomId?: RoomId
   effects: [device, network]
@@ -462,10 +483,29 @@ op provisionCall
   effects: [echo:write]
 ```
 
+```mdl
+op SetSimulatedParticipants
+  key: org.dxos.operation.calls.setSimulatedParticipants
+  desc: |
+    Test seam for stories, tests and demo recordings. Fills the call with participants whose
+    camera and microphone are played from video files, with no RealtimeKit meeting behind them. While
+    set, joining stays local (no EDGE needed): the participants appear once the local user joins,
+    their files play from the top, and their speaking state follows their audio. An empty list
+    removes them. A participant's `screenshare` starts sharing a screen recording `start` seconds
+    in; `transcript` lines are emitted as `CallManager.simulatedUtterance` when their `start` is
+    reached, timed by the participants' files.
+  input:
+    participants: { name: string, src: string, identityKey?: string, screenshare?: { src: string, start: number }, avatar?: boolean | { visualization: string, config?: Record<string, number | string> } }[]   # src is a video URL (WebM in Chromium); with avatar, an agent visualization driven by src's sound replaces its picture, so src may be audio only, where the caller of CallManager.simulate supplies an avatar renderer
+    transcript?: { speaker: string, start: number, text: string }[]   # speaker is a display name; start in seconds
+  requires: [CallsCapabilities.Manager]
+  effects: [device]
+```
+
 ## Features
 
 ```mdl
 feat F-1: Start Call from a Channel
+  uses: [Call, CallArticle, Lobby, startCall]
 
   req F-1.1: Channel article surface shows a "Start video call" action
              in its toolbar (contributed via a graph type-extension on
@@ -485,6 +525,7 @@ feat F-1: Start Call from a Channel
 
 ```mdl
 feat F-2: Active Call Companion
+  uses: [Call, CallArticle, CallState]
 
   req F-2.1:
     when: CallState.joined === true
@@ -500,6 +541,7 @@ feat F-2: Active Call Companion
 
 ```mdl
 feat F-3: Participant Grid
+  uses: [CallState, Participant, ParticipantGrid, ParticipantTile, SpeakingMonitor]
 
   req F-3.1: ParticipantGrid lays out self + remote users responsively, up
              to fullscreen.
@@ -509,17 +551,43 @@ feat F-3: Participant Grid
     when: user clicks Pin on a tile
     then: that participant is promoted to the focus region; state is local
           to the current peer only
+  req F-3.4:
+    when: user hovers a remote participant's tile in a call for an object (a meeting, a channel)
+    then: an icon-only toolbar at the tile's top left offers Go to and Follow, which invoke
+          op:SpaceOperation.NavigateToPeer and op:SpaceOperation.StartFollowingPeer with the call's space and the
+          participant's identity key; self, screenshare and the agent's tiles have none
+  req F-3.5: A simulated participant (`SetSimulatedParticipants`) may name the identity key of a real peer it stands in
+             for, and its tile then carries that key, with the toolbar of [F-3.4].
+  req F-3.6:
+    when: user clicks "Mute for me" on a remote participant's tile
+    then: this device stops playing that participant's sound until the user
+          clicks "Unmute for me"; the participant and the others hear no
+          change
+  req F-3.7: The local user's own tile shows their name followed by
+             " (You)".
+  req F-3.8: A participant that shares no presence name is named from its
+             RealtimeKit name: `<identityDid>/<label>` shows the label, a
+             plain identity DID a name generated from it.
+  req F-3.9:
+    when: a plugin contributes a status for a participant through
+          capability:CallsCapabilities.ParticipantStatus
+    then: that participant's camera tile shows the status as a tag before
+          the name, in the row that starts clear of the speaking indicator;
+          the tag keeps its width and the name truncates; an active status
+          pulses unless motion is reduced or animations are disabled; the
+          tag carries the status id for a test to read
 ```
 
 ```mdl
 feat F-4: Media Controls
+  uses: [Call, CallArticle, leaveCall, MediaManager, MediaTransport, Toolbar]
 
   req F-4.1: Toolbar exposes toggles for microphone, camera, screenshare,
              raise-hand, and a Leave button.
   req F-4.2:
     when: user toggles a media control
     then: corresponding op:toggleX runs; MediaManager updates the local
-          track; track changes propagate to peers via CallSwarmSynchronizer
+          track; track changes reach peers through the RealtimeKit roster
 
   req F-4.3:
     when: user clicks Leave
@@ -528,33 +596,38 @@ feat F-4: Media Controls
 ```
 
 ```mdl
-feat F-5: Extension Lifecycle
+feat F-5: Call Events
+  uses: [CallsCapabilities.EventHandler, CallState, leaveCall, MediaState, startCall]
 
-  req F-5.1: Plugins may register CallsCapabilities.EventHandler with optional
-             onJoin / onLeave / onCallStateUpdated / onMediaStateUpdated
-             callbacks.
+  req F-5.1: Plugins react to a call by subscribing to CallManager's events;
+             there is no contributed callback capability.
   req F-5.2:
     when: op:startCall completes
-    then: every registered EventHandler.onJoin is invoked once with
-          { channel, roomId }
+    then: `roomJoined` fires once with { roomId }
 
   req F-5.3:
     when: CallState changes
-    then: every registered EventHandler.onCallStateUpdated is invoked with the
-          new state
+    then: the manager's atoms (`stateAtom`, `usersAtom`, `activityAtom(key)`, …) hold the new state;
+          no event repeats it
 
   req F-5.4:
-    when: local MediaState changes (e.g. mic toggled, speech detected)
-    then: every registered EventHandler.onMediaStateUpdated is invoked with
-          [mediaState, isSpeaking]
+    when: the transport transcribes this device's speech
+    then: `transcript` fires with each final segment, in spoken order; revisions
+          and other participants' segments are not emitted
 
   req F-5.5:
     when: op:leaveCall runs
-    then: every registered EventHandler.onLeave is invoked with the prior roomId
+    then: `left` fires with the prior roomId
+
+  req F-5.6:
+    when: RealtimeKit ends the session (kicked, ended)
+    then: the call is left; when the connection is lost (disconnected, failed),
+          the call rejoins the same meeting
 ```
 
 ```mdl
 feat F-6: Lobby / Display Name Gate
+  uses: [CallArticle, Lobby, startCall]
 
   req F-6.1: Users without a profile.displayName cannot join a call.
   req F-6.2:
@@ -569,15 +642,17 @@ feat F-6: Lobby / Display Name Gate
 
 ```mdl
 feat F-7: Devtools Surface
+  uses: [CallState, MediaState]
 
   req F-7.1: A `devtools-overview` surface is contributed showing CallState
              (joined, users, audio tracks) and the most recent MediaState.
-  req F-7.2: WebRTC stats from `@peermetrics/webrtc-stats` are surfaced for
+  req F-7.2: The media transport's send-side WebRTC stats are surfaced for
              diagnostic use.
 ```
 
 ```mdl
 feat F-8: Independence from plugin-thread
+  uses: [CallsCapabilities.EventHandler, CallsCapabilities.Manager]
 
   req F-8.1: plugin-calls MUST NOT depend on plugin-thread at runtime.
              It depends only on `@dxos/types` for the Channel type.
@@ -593,13 +668,13 @@ feat F-8: Independence from plugin-thread
           error; no missing-capability warnings appear
 
   req F-8.4: Existing consumers of `ThreadCapabilities.CallManager` /
-             `CallExtension` migrate to `CallsCapabilities.Manager` /
-             `CallsCapabilities.EventHandler`. The thread capability names
-             are removed.
+             `CallExtension` migrate to `CallsCapabilities.Manager` and its
+             events. The thread capability names are removed.
 ```
 
 ```mdl
 feat F-9: Slim Persistent Call
+  uses: [Call, CallArticle, provisionCall]
 
   req F-9.1: The `Call` ECHO type persists ONLY `name?`, `created`, and
              `transport`. It carries no notes / summary / transcript /
@@ -622,6 +697,7 @@ feat F-9: Slim Persistent Call
 
 ```mdl
 feat F-10: Pluggable Call Transport
+  uses: [Call, CallsCapabilities.CallTransportProvider, provisionCall]
 
   req F-10.1: The live Cloudflare/WebRTC stack is registered as the built-in
               CallsCapabilities.CallTransportProvider
@@ -643,6 +719,7 @@ feat F-10: Pluggable Call Transport
 
 ```mdl
 feat F-11: Event / Meeting linkage (out of scope — see plugin-meeting)
+  uses: [Call]
 
   req F-11.1: `Call` has no knowledge of `Event` or `Meeting`. The hub `Meeting`
               references a `Call` via `Meeting.call?: Ref<Call>`, and
@@ -663,7 +740,7 @@ scenario T-1: Join a call from a Channel
     - CallState.joined === true
     - CallState.roomId === DXN(channel)
     - "Active Call" deck companion appears
-    - local audio + video tracks are published to the SFU
+    - local audio + video tracks are published to the RealtimeKit meeting
 ```
 
 ```mdl
@@ -685,7 +762,7 @@ scenario T-3: Leave a call
     - MediaManager.stop is called for audio / video / screenshare
     - CallState.joined === false
     - "Active Call" companion disappears
-    - every registered EventHandler.onLeave(R) is invoked
+    - CallManager.left fires with R
 ```
 
 ```mdl
@@ -700,13 +777,12 @@ scenario T-4: Display-name gate
 ```
 
 ```mdl
-scenario T-5: Extension receives lifecycle callbacks
-  given: a contributor has registered CallsCapabilities.EventHandler with
-         onJoin / onLeave callbacks
+scenario T-5: A subscriber receives the call's events
+  given: a plugin subscribes to CallManager.roomJoined and CallManager.left
   when: a call is started then ended
   then:
-    - onJoin called exactly once with { channel, roomId }
-    - onLeave called exactly once with roomId
+    - roomJoined fires exactly once with { roomId }
+    - left fires exactly once with roomId
 ```
 
 ```mdl
@@ -726,7 +802,7 @@ scenario T-7: Media toggle
   then:
     - op:toggleAudio({ enabled: false }) runs
     - local audio track is muted within 100ms
-    - remote peers observe the muted track via swarm-synchronised state
+    - remote peers observe the muted track through the RealtimeKit roster
 ```
 
 ```mdl
@@ -735,7 +811,6 @@ scenario T-8: SpeakingMonitor signal
   when: the user speaks above the threshold for 300ms
   then:
     - CallState.self.isSpeaking === true
-    - EventHandler.onMediaStateUpdated is invoked with isSpeaking === true
 ```
 
 ```mdl
@@ -745,7 +820,7 @@ scenario T-9: Devtools surface displays call diagnostics
   then:
     - CallState is displayed (joined, users, audio tracks)
     - MediaState is displayed (audio, video, screenshare info)
-    - WebRTC stats from @peermetrics/webrtc-stats are visible
+    - the media transport's send-side WebRTC stats are visible
 ```
 
 ```mdl
@@ -775,12 +850,12 @@ scenario T-13: Resume a Call after the live session ends
 Executable tests. Each step carries a human instruction (`do`) and, where the step maps to an
 invocable operation, an agent binding (`invoke`). Report failures by test and step number.
 
-None of the `op` blocks above have a runtime `Operation.make` counterpart — `startCall`,
+Apart from `SetSimulatedParticipants`, none of the `op` blocks above have a runtime `Operation.make` counterpart — `startCall`,
 `leaveCall`, `toggleAudio`/`toggleVideo`/`toggleScreenshare`, `raiseHand`, `pinParticipant`, and
 `provisionCall` are all plain async methods on `CallManager` (`packages/plugins/plugin-calls/src/calls/call-manager.ts`),
 called directly from UI handlers — there is no invoker key for any of them. Every test below is
 therefore `actors: human`. Joining a live call additionally needs a camera/microphone and a
-reachable Cloudflare Calls SFU, which the debug port cannot substitute for — this is a real device
+reachable EDGE that serves the RealtimeKit proxy `/calls/realtimekit/*`, which the debug port cannot substitute for — this is a real device
 and network dependency, not a design gap, so it is declared in `given` rather than `blocked`.
 
 ```mdl
@@ -796,8 +871,8 @@ test QA-1: Start a video call from a Channel, toggle media, leave
     - channel: a Channel (chat) exists in that space, with plugin-thread active
     - plugin-calls is enabled — it defaults ON only in dev environments (isDev); elsewhere it must
       be enabled via the plugin registry
-    - camera and microphone permissions are available to the browser, and the Cloudflare Calls SFU
-      is reachable — this test cannot run headless or in an environment without real media devices
+    - camera and microphone permissions are available to the browser, and EDGE's RealtimeKit proxy (`/calls/realtimekit/*`)
+      and RealtimeKit are reachable — this test cannot run headless or in an environment without real media devices
   steps:
     - name: Start the call
       do: Open the Channel article and click "Start video call" in its toolbar.
@@ -855,6 +930,306 @@ test QA-2: Provision a resumable Call without joining
 ```
 
 ---
+
+## Changelog
+
+```mdl
+decision D-1: A call can be filled with simulated participants played from video files, so a four-person meeting can be recorded as a demo with no live participants.
+  date: 2026-10-17
+  by: user:richburdon
+  affects: [op:SetSimulatedParticipants]
+  source: https://github.com/dxos/dxos/pull/14040
+```
+
+```mdl
+decision D-2: One simulated participant shares a screen: a recording of Composer, starting a few seconds into the conversation.
+  date: 2026-10-18
+  by: user:richburdon
+  affects: [op:SetSimulatedParticipants]
+  source: https://github.com/dxos/dxos/pull/14040
+```
+
+```mdl
+decision D-3: An agent can take a participant's seat in the call, shown as an abstract avatar that moves with, and speaks, that participant's voice.
+  date: 2026-10-19
+  by: user:richburdon
+  affects: [op:SetSimulatedParticipants]
+  source: https://github.com/dxos/dxos/pull/14040
+```
+
+```mdl
+decision D-4: `SetSimulatedParticipants` takes timed `transcript` lines and a per-participant `screenshare` (`src`, `start`), both timed by the participants' files. Fills in [D-1] and [D-2].
+  date: 2026-10-18
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [op:SetSimulatedParticipants]
+  why: The files are the conversation's clock, so lines and the shared screen stay on the audio however the page stalls.
+  source: https://github.com/dxos/dxos/pull/14040
+```
+
+```mdl
+decision D-5: A participant with `avatar` shows an abstract shape driven by its file's sound instead of its picture, so `src` may be audio only. Fills in [D-3].
+  date: 2026-10-19
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [op:SetSimulatedParticipants]
+  why: An agent's voice has no camera; analysing the track the call plays keeps picture and sound in step.
+  source: https://github.com/dxos/dxos/pull/14040
+```
+
+```mdl
+decision D-6: A simulated participant's `avatar` names a visualization from `@dxos/agent-visualization` and overrides of its config; `true` keeps the default look. Fills in [D-5].
+  date: 2026-10-20
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [op:SetSimulatedParticipants]
+  why: The visualizations moved into their own package, each with its own config, so a QA step or demo picks the look by id and preset.
+  source: https://github.com/dxos/dxos/pull/14040
+```
+
+```mdl
+decision D-7: plugin-calls draws an avatar only through a renderer its caller passes to `CallManager.simulate`; without one, an avatar participant shows its file's picture. Fills in [D-6].
+  date: 2026-10-20
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [op:SetSimulatedParticipants]
+  why: plugin-calls is published and `@dxos/agent-visualization` is private, and a published package may not depend on a private one; stories pass a renderer built on it.
+  rejected:
+    - Publishing `@dxos/agent-visualization` now: new packages stay private until they have a trusted publisher.
+  source: https://github.com/dxos/dxos/pull/14040
+```
+
+```mdl
+decision D-8: The agent visualizations live in `@dxos/react-ui-experimental` (as its `AgentVisualization` namespace), not in a package of their own. Supersedes [D-6].
+  date: 2026-10-20
+  by: user:richburdon
+  supersedes: D-6
+  affects: [op:SetSimulatedParticipants]
+  source: https://github.com/dxos/dxos/pull/14040
+```
+
+```mdl
+decision D-9: plugin-calls still draws avatars only through a renderer its caller passes to `CallManager.simulate`, now so that it does not depend on the experimental visualizations and their 3D libraries; the default look is the orb. Fills in [D-8]; supersedes [D-7].
+  date: 2026-10-20
+  by: agent:claude-code
+  for: user:richburdon
+  supersedes: D-7
+  affects: [op:SetSimulatedParticipants]
+  why: With the visualizations in a published package the private-dependency rule no longer applies, but plugin-calls ships to every Composer user and needs none of three.js or React Three Fiber.
+  source: https://github.com/dxos/dxos/pull/14040
+```
+
+```mdl
+decision D-10: react-ui-experimental exports the agent visualizations as its `Avatar` namespace, from `components/Avatar/`. Fills in [D-8].
+  date: 2026-10-20
+  by: user:richburdon
+  affects: [op:SetSimulatedParticipants]
+  source: https://github.com/dxos/dxos/pull/14040
+```
+
+```mdl
+decision D-11: Calls move to Cloudflare RealtimeKit for their media and native transcription, behind a `MediaTransport` of RealtimeKit's shape (`setAudio`, `setVideo`, `setScreenShare`, remote tracks by device and kind, and `mediaChanged`, `transcript` and `closed` events). The swarm's `Tracks` carries only enabled flags; CallManager is built from one `CreateTransport`, emits only the local speaker's final segments and keeps no transcript feed; the `EventHandler` capability is gone. The SDK seam (`connectRealtimeKit`) lives in `@dxos/av`, shared with standalone transcription.
+  date: 2026-11-10
+  by: user:mykola-vrmchk
+  affects: [service:MediaTransport, service:CallSwarmSynchronizer, capability:CallsCapabilities.Manager, F-5, F-7.2, T-5, QA-1]
+  why: EDGE minting the participant token keeps the RealtimeKit API token off clients, RealtimeKit has no pull-by-track-name model for the SFU client's reconciliation, and transcript persistence belongs to the meeting.
+  source: https://github.com/dxos/dxos/pull/14186
+```
+
+```mdl
+decision D-12: The room's meeting id stays agreed over the swarm, not owned by a server object: a joiner reuses an advertised id, EDGE reuses the oldest meeting titled after the room when none is, and a peer in a different meeting than the one the swarm settles on moves to it. Fills in [D-11].
+  date: 2026-11-10
+  by: user:mykola-vrmchk
+  affects: [service:CallSwarmSynchronizer, type:SessionId, F-5.6]
+  why: Everything about a room already happens through the router; a first-joiner poll did not converge when two peers joined an empty room together.
+  source: https://github.com/dxos/dxos/pull/14186
+```
+
+```mdl
+decision D-13: calls-service authenticates the identity only, as every service entrypoint does, and proxies the RealtimeKit REST calls a join needs, adding the API token, our preset and a short token lifetime. The client finds or creates the room's meeting and adds itself, labelled with its device key so peers key its tracks by it. Fills in [D-11] and [D-12].
+  date: 2026-11-10
+  by: user:mykola-vrmchk
+  affects: [service:MediaTransport, QA-1]
+  why: Only identities may use the entrypoint, and the client already owns the room's state through the swarm, so calls-service needs no meeting logic of its own.
+  source: https://github.com/dxos/dxos/pull/14186
+```
+
+```mdl
+decision D-14: Another plugin puts items into a call's menu through a calls capability keyed by room, and CallArticle shows them in its header toolbar.
+  date: 2026-12-08
+  by: user:richburdon
+  affects: [capability:CallsCapabilities.CallMenu, CallArticle]
+```
+
+```mdl
+decision D-15: `CallMenu.items(roomId)` is an atom of items, each with menu action properties and a `run` callback, so an item can depend on call state (joined, which room) and hide itself where it does not apply. Fills in [D-14].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [capability:CallsCapabilities.CallMenu]
+  why: Contributors need the call manager's atoms to decide checked state and visibility, and an atom per room lets CallArticle subscribe once.
+  rejected:
+    - Graph actions on a call node: a meeting's call has no node of its own, only the meeting's room id.
+```
+
+```mdl
+decision D-16: Calls no longer use the swarm. Who is in the call and their tracks come from the RealtimeKit roster; names, raised hands and call-wide activities from the meeting's session store; speaking from RealtimeKit's active speaker. The room's meeting is calls-service's oldest active one, which a device checks once after joining, and the lobby's count comes from calls-service. `CallSwarmSynchronizer` is gone. Supersedes [D-12].
+  date: 2026-12-10
+  by: user:mykola-vrmchk
+  supersedes: D-12
+  affects: [service:MediaTransport, type:SessionId, F-4, T-7]
+```
+
+```mdl
+decision D-17: `CallManager` has no `callStateUpdated` event; a plugin that reacts to the call's state subscribes to the manager's atoms instead.
+  date: 2026-12-10
+  by: user:mykola-vrmchk
+  affects: [CallsCapabilities.Manager, F-5.3]
+```
+
+```mdl
+decision D-18: CallArticle shows `CallMenu` items in the call's floating toolbar, beside the microphone and camera, instead of its header toolbar. Supersedes [D-14].
+  date: 2026-12-10
+  by: user:richburdon
+  supersedes: D-14
+  affects: [capability:CallsCapabilities.CallMenu, CallArticle]
+```
+
+```mdl
+decision D-19: Each item is an icon button after screen share, highlighted while `checked`, and the header toolbar is gone because it carried only these items. Fills in [D-18].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [CallArticle]
+  why: The floating toolbar shows only while in the room, which is where every current item applies; the header had nothing else in it.
+  rejected:
+    - A Surface slot in the toolbar: each contributor would have to match the toolbar's button styling.
+```
+
+```mdl
+decision D-20: The meeting agent's tile shows react-ui-experimental's ink avatar instead of a logo.
+  date: 2026-12-10
+  by: user:richburdon
+  affects: [ParticipantTile]
+```
+
+```mdl
+decision D-21: The agent's ink avatar uses the navy preset and moves with the call's remote audio, mixed into one track, resting as a slow wobble while nobody speaks; plugin-calls loads the visualizations on demand and depends on `@dxos/react-ui-experimental` at runtime. Fills in [D-20].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [ParticipantTile]
+  why: The agent only listens and publishes no audio of its own, so the room's speech is what it hears; `@dxos/react-ui-experimental` is published, so the private-dependency limit behind [D-7] does not apply, and loading on demand keeps three.js out of calls without an agent.
+  rejected:
+    - Pulsing on each transcript line: plugin-calls knows nothing of transcripts.
+```
+
+```mdl
+decision D-22: The call's floating toolbar draws contributed `CallMenu` items with the menu library's `MenuToolbarItem`. Supersedes [D-19].
+  date: 2026-12-10
+  by: user:richburdon
+  supersedes: D-19
+  affects: [capability:CallsCapabilities.CallMenu, CallArticle]
+```
+
+```mdl
+decision D-23: CallArticle builds the items into a menu at the `lg` icon size, so they match the call's own controls; an item shows on/off only with `variant: 'toggle'`, which plugin-meeting's transcription item now sets. Fills in [D-22].
+  date: 2026-12-10
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [CallArticle, capability:CallsCapabilities.CallMenu]
+  why: `MenuToolbarItem` honours every menu property (hidden, custom, text, spin, shortcut, toggle state) that a hand-written renderer dropped one by one; `MenuActions` already takes an icon size.
+  rejected:
+    - A size option added to the menu library: `iconSize` already exists.
+```
+
+```mdl
+decision D-24: A tile carries its participant's hex identity key, decoded from the identity DID calls-service verified, and a remote tile's hover toolbar offers Go to and Follow through plugin-space's operations. The toolbar's items are fixed for now; letting other plugins add to it, as `CallMenu` does for the call's toolbar, is left for later.
+  date: 2026-12-11
+  by: user:wittjosiah
+  affects: [F-3.4]
+  why: Tiles were keyed only by device, which presence does not know; presence and follow are keyed by identity.
+```
+
+```mdl
+decision D-25: `SetSimulatedParticipants` takes an optional `identityKey` per participant, which the tile carries, so a recorded take can pair a simulated video with a real peer in the space and follow them from the tile.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-3.5]
+  why: plugin-meeting's QA-2 follows Ben from his tile; his video is simulated, but his presence is a real second session.
+```
+
+```mdl
+decision D-26: A tile carries its participant's identity DID, and the tile resolves it to an identity key through the call's space members, whose identities carry their DIDs. Amends [D-24].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-3.4]
+  why: An identity DID encodes the first 20 bytes of the SHA-256 of the identity key, not the key, so the decoded DID never matched the key presence and follow use.
+```
+
+```mdl
+decision D-27: A remote tile's hover toolbar offers Go to and Follow through plugin-space's operations, with fixed items for now, on a solid surface so its icons read over any video; the tile's identity key comes from [D-26]. Supersedes [D-24].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:wittjosiah
+  supersedes: D-24
+  affects: [F-3.4]
+  why: D-24 decoded the key from the DID, which never matched; and the toolbar's icons were hard to see over a participant's video.
+```
+
+```mdl
+decision D-28: A remote participant's tile has a "Mute for me" control, which stops that participant's sound on this device only. Adds [F-3.6].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.6, ParticipantTile, CallManager]
+  why: The product demo's call needed a way to silence one speaker from the call itself, and a tile showed only the participant's own mute.
+  rejected:
+    - A mute switch in the demo story: it would silence a stand-in for the call, not the call.
+```
+
+```mdl
+decision D-29: The local user's own tile shows their name followed by " (You)". Adds [F-3.7].
+  date: 2026-12-11
+  by: user:dmaretskyi
+  affects: [F-3.7, ParticipantTile]
+  why: The user's display name is generated at random, so in a call with several tiles nothing told them which one was theirs.
+```
+
+```mdl
+decision D-30: One identity can put more than one participant in a call. `CallsService.joinRoom` takes a `guestName` beside a participant id of the caller's choosing, calls-service names that participant `<identityDid>/<guestName>`, and `CallsService.parseParticipantName` is the one reader of a participant's name: the roster shows a guest by its label, and a server that does not know `guestName` names the guest by the DID alone. Adds [F-3.8].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.8, CallManager]
+  why: The product demo's speakers each needed a client, an identity, a test account and a space invitation of their own to be heard as different people; the user asked for one client whose speakers override their identity at the calls service.
+  rejected:
+    - A client and identity for each speaker: four clients in one page, each admitted to the space, to play a file.
+    - The label carried only in the session store's presence: transcription attributes speech by the participant's RealtimeKit name, which presence does not reach.
+```
+
+```mdl
+decision D-31: `CallManager.addSimulated` adds one participant to the simulation `CallManager.simulate` set and returns a handle that plays, pauses and removes it, so each simulated participant can be owned by a process of its own.
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [CallManager, op:SetSimulatedParticipants]
+  why: The user asked for a process per fake speaker, and `simulate` replaces every participant at once.
+```
+
+```mdl
+decision D-32: A plugin attaches a status to a participant's tile through `CallsCapabilities.ParticipantStatus`, an atom per participant that the tile reads on this device, as `CallsCapabilities.CallMenu` attaches items to the call's toolbar. Adds [F-3.9].
+  date: 2026-12-11
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [capability:CallsCapabilities.ParticipantStatus, F-3.9]
+  why: The user asked for Kai's tile to say whether Kai is listening or working. plugin-meeting knows that and plugin-calls owns the tile, and a contributed atom keeps the meaning in the plugin that has it.
+  rejected:
+    - A per-participant status set on `CallManager`, as "Mute for me" is: the contributor would have to push every change and clear it on leave, where an atom is derived and cannot go stale.
+    - The call's shared presence or activity: the status is each device's reading of the same feed, so writing it to the call adds a writer and nothing a device does not already know.
+```
 
 ## Appendix: Extension Definitions
 
@@ -947,4 +1322,22 @@ ext capability
     type: TypeRef
     events?: EventList
     multi?: boolean
+```
+
+```mdl
+ext decision
+  uri: org.dxos.mdl.decision@1.0
+  desc: |
+    One decision about the spec, attributed to exactly one actor. The inline prose is the decision
+    itself, stated as what is now true, not as the edit that was made.
+  fields:
+    date: Date                  # YYYY-MM-DD, the day the decision was made
+    by: ActorRef                # user:<handle> | agent:<name> — the decider
+    for?: UserRef               # agent entries only: the person the agent acted for
+    affects?: RefList           # block ids the decision constrains
+    supersedes?: Identifier     # an earlier decision this one replaces
+    why?: Prose                 # the reason; on a user entry, only a reason the person gave
+    rejected?: ProseList        # alternatives considered and why they lost
+    source?: URI                # PR, review comment, issue, or session where it was made
+  inline-prose: true
 ```

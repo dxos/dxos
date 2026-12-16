@@ -2,19 +2,19 @@
 // Copyright 2026 DXOS.org
 //
 
-import { describe, it } from '@effect/vitest';
+import { afterEach, describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
-import * as Agent from '@dxos/assistant/Agent';
-import * as Chat from '@dxos/assistant/Chat';
+import * as Agent from '@dxos/compute/Agent';
 import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
+import { Ontology } from '@dxos/echo-memory';
 import { TestHelpers } from '@dxos/effect/testing';
 import { EntityId } from '@dxos/keys';
 import * as Markdown from '@dxos/plugin-markdown/Markdown';
@@ -31,7 +31,7 @@ import {
   RelaySkill,
   SupportSkill,
 } from '#skills';
-import { AgentOperation, ChatParticipant, Goal, Knowledge, MemoryOperation, Mode, ModeOperation, Relay } from '#types';
+import { AgentOperation, ChatParticipant, Goal, MemoryOperation, Mode, ModeOperation, Relay } from '#types';
 
 import { makeTestBrain, testSpaceLayer } from '../brain/testing.ts';
 
@@ -39,11 +39,11 @@ EntityId.dangerouslyDisableRandomness();
 
 const { text, toolCall } = ScriptedLanguageModel;
 
-const tool = Operation.toolName;
+const tool = Skill.toolName;
 
 const TYPES = [
   Agent.Agent,
-  Chat.Chat,
+  Agent.Session,
   Skill.Skill,
   Feed.Feed,
   Text.Text,
@@ -73,6 +73,9 @@ const SKILLS = [
 
 const brain = makeTestBrain();
 
+// One memory stands in for each test's space, so every test starts with an empty one.
+afterEach(() => brain.reset());
+
 const TestLayer = AssistantTestLayer({
   extraServices: Layer.merge(testSpaceLayer, brain.layer),
   operationHandlers: AgentOperationHandlerSet,
@@ -82,7 +85,7 @@ const TestLayer = AssistantTestLayer({
 });
 
 /** The registry keys a chat binds, read through `ListSkills`. */
-const boundKeys = (agent: Ref.Ref<Agent.Agent>, chat: Chat.Chat) =>
+const boundKeys = (agent: Ref.Ref<Agent.Agent>, chat: Agent.Session) =>
   Operation.invoke(AgentOperation.ListSkills, { agent, chat: Ref.make(chat) }).pipe(
     Effect.map(({ skills }) => skills.map(({ key }) => key)),
   );
@@ -94,7 +97,7 @@ describe('Modes', () => {
       function* ({ expect }) {
         const { agent: agentRef } = yield* Operation.invoke(AgentOperation.CreateAgent, { name: 'Kai' });
         const agent = yield* Database.load(agentRef);
-        const chat = yield* Agent.loadChat(agent);
+        const chat = yield* Agent.loadSession(agent);
         expect(chat).toBeDefined();
         if (!chat) {
           return;
@@ -161,24 +164,92 @@ describe('Modes', () => {
   );
 
   it.effect(
-    'records a note with a markdown body attached to its subject',
+    'mode switches neither restore a skill removed from the instructions nor take one a chat started with',
+    Effect.fnUntraced(
+      function* ({ expect }) {
+        const { agent: agentRef } = yield* Operation.invoke(AgentOperation.CreateAgent, { name: 'Kai' });
+        const agent = yield* Database.load(agentRef);
+        const instructions = yield* Database.load(agent.instructions);
+        Obj.update(instructions, (instructions) => {
+          instructions.skills = instructions.skills.filter(({ uri }) => uri !== Skill.registryURI(RelaySkill.key));
+        });
+        const person = yield* Database.add(Person.make({ fullName: 'Ada' }));
+        yield* Database.flush();
+        const { chat: chatRef } = yield* Operation.invoke(AgentOperation.EnsureParticipantChat, {
+          agent: agentRef,
+          person: Ref.make(person),
+        });
+        const chat = yield* Database.load(chatRef);
+        yield* Database.flush();
+
+        yield* Operation.invoke(ModeOperation.SwitchMode, { chat: chatRef, mode: 'Note-taker' });
+        yield* Database.flush();
+        expect(yield* boundKeys(agentRef, chat)).not.toContain(RelaySkill.key);
+
+        // Relay is now only the Relay mode's skill, so leaving that mode unbinds it.
+        yield* Operation.invoke(ModeOperation.SwitchMode, { chat: chatRef, mode: 'Relay' });
+        yield* Database.flush();
+        expect(yield* boundKeys(agentRef, chat)).toContain(RelaySkill.key);
+        yield* Operation.invoke(ModeOperation.SwitchMode, { chat: chatRef, mode: Mode.DEFAULT });
+        yield* Database.flush();
+        expect(yield* boundKeys(agentRef, chat)).not.toContain(RelaySkill.key);
+
+        // The agent's own chat started with Relay, and an edit to the instructions never takes it away.
+        const primary = yield* Agent.loadSession(agent);
+        expect(primary).toBeDefined();
+        if (!primary) {
+          return;
+        }
+        yield* Operation.invoke(ModeOperation.SwitchMode, { chat: Ref.make(primary), mode: 'Note-taker' });
+        yield* Database.flush();
+        yield* Operation.invoke(ModeOperation.SwitchMode, { chat: Ref.make(primary), mode: Mode.DEFAULT });
+        yield* Database.flush();
+        expect(yield* boundKeys(agentRef, primary)).toContain(RelaySkill.key);
+        expect(yield* boundKeys(agentRef, primary)).not.toContain(NoteTakerSkill.key);
+      },
+      Effect.provide(Layer.merge(TestLayer, testSpaceLayer)),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'records notes as facts stated by the agent about their subject',
     Effect.fnUntraced(
       function* ({ expect }) {
         const { agent } = yield* Operation.invoke(AgentOperation.CreateAgent, { name: 'Kai' });
         const rich = yield* Database.add(Person.make({ fullName: 'Rich Burdon' }));
-        const body = '- The migration must take the write lock first.\n- Dima owns the fix.';
-        const { memory: id } = yield* Operation.invoke(MemoryOperation.Remember, {
+        const dima = yield* Database.add(Person.make({ fullName: 'Dima' }));
+        const {
+          facts: [lock, owner],
+        } = yield* Operation.invoke(MemoryOperation.Remember, {
           agent,
-          content: 'Notes on the indexer migration race.',
-          kind: 'note',
-          subjects: [Ref.make<Obj.Unknown>(rich)],
-          body,
+          facts: [
+            {
+              subject: Ref.make<Obj.Unknown>(rich),
+              predicate: 'proposes',
+              value: 'the migration takes the write lock first',
+              quote: 'The migration must take the write lock first.',
+            },
+            {
+              subject: Ref.make<Obj.Unknown>(dima),
+              predicate: 'works on',
+              value: 'the indexer migration fix',
+              quote: 'Dima owns the fix.',
+            },
+          ],
         });
-        const { memories } = yield* Operation.invoke(MemoryOperation.Recall, { subject: Ref.make<Obj.Unknown>(rich) });
-        expect(memories).toEqual([expect.objectContaining({ memory: id, kind: 'note' })]);
+        const { facts: recalled } = yield* Operation.invoke(MemoryOperation.Recall, {
+          subject: Ref.make<Obj.Unknown>(rich),
+        });
+        expect(recalled).toEqual([
+          expect.objectContaining({ id: lock, fact: 'Rich Burdon proposes the migration takes the write lock first' }),
+        ]);
         const store = brain.facts((yield* Database.load(agent)).id);
-        const facts = store ? yield* store.query({}) : [];
-        expect(Knowledge.fromFacts(facts).find((memory) => memory.id === id)?.body).toBe(body);
+        const stored = store ? yield* store.query({}) : [];
+        const fact = stored.find((fact) => fact.graph === owner);
+        expect(fact?.assertion.predicateIri).toBe(Ontology.DEFAULT.resolve('works on').iri);
+        expect(fact?.attribution.agentLabel).toBe('Kai');
+        expect(fact?.kind).toBeUndefined();
       },
       Effect.provide(Layer.merge(TestLayer, testSpaceLayer)),
       TestHelpers.provideTestContext,
@@ -191,7 +262,7 @@ describe('Modes', () => {
       function* ({ expect }) {
         const { agent: agentRef } = yield* Operation.invoke(AgentOperation.CreateAgent, { name: 'Kai' });
         const agent = yield* Database.load(agentRef);
-        const primary = yield* Agent.loadChat(agent);
+        const primary = yield* Agent.loadSession(agent);
         const dima = yield* Database.add(Person.make({ fullName: 'Dima', preferredName: 'Dima' }));
         yield* Database.flush();
 
@@ -209,7 +280,7 @@ describe('Modes', () => {
         const chat = yield* Database.load(first.chat);
         expect(ChatParticipant.get(chat)).toBe(dima.id);
         expect(Mode.getCurrent(chat)).toBe(Mode.DEFAULT);
-        expect((yield* Agent.loadChat(agent))?.id).toBe(primary?.id);
+        expect((yield* Agent.loadSession(agent))?.id).toBe(primary?.id);
         expect(yield* boundKeys(agentRef, chat)).toEqual(
           expect.arrayContaining([ConversationSkill.key, ModesSkill.key, RelaySkill.key]),
         );

@@ -179,6 +179,11 @@ const FilterFeedCursor_ = Schema.Struct({
   begin: Schema.optional(Schema.String),
   /** Read up to but not including this cursor. */
   end: Schema.optional(Schema.String),
+  /**
+   * The order the cursors are positions in: `edge`, the position the authority assigned, or `local`, a
+   * local cursor of a walk. Absent is `local` in a walk scope and `edge` elsewhere.
+   */
+  positions: Schema.optional(Schema.Literals(['local', 'edge'])),
 });
 
 export interface FilterFeedCursor extends Schema.Schema.Type<typeof FilterFeedCursor_> {}
@@ -711,6 +716,15 @@ export const QueryOptions = Schema.Struct({
    * Diagnostics-only label for logs / tooling (not used by execution semantics).
    */
   debugLabel: Schema.optional(Schema.String),
+
+  /**
+   * How eagerly a reactive query re-runs after a write invalidates it; results are the same either way.
+   * - `normal` (default): with the next batch of invalidated queries.
+   * - `low`: outside the batch, only once no batch is pending, at most once per window
+   *   proportional to what its last run cost. For heavy views (traces, timelines) that may lag
+   *   behind writes rather than slow every other query down.
+   */
+  priority: Schema.optional(Schema.Literals(['normal', 'low'])),
 });
 
 export interface QueryOptions extends Schema.Schema.Type<typeof QueryOptions> {}
@@ -733,6 +747,24 @@ export interface SpaceScope extends Schema.Schema.Type<typeof SpaceScope> {}
  */
 export const FeedScope = Schema.TaggedStruct('feed', {
   feedUri: Schema.String,
+  /**
+   * Restricts the read to items that are members of these branches: a branch id, or `null` for the
+   * main branch. Absent reads the main branch only, so a private branch never reaches a reader that
+   * did not ask for it; `'all'` reads every branch.
+   */
+  branches: Schema.optional(Schema.Union([Schema.Literal('all'), Schema.Array(Schema.NullOr(Schema.String))])),
+  /**
+   * Reads the feed as a walk along the path from the root branch to `branch` (`null` or absent: the root
+   * branch, or on a backward walk the branch of the cursor), in local order, each item once at its latest
+   * block on the path. `'all'` walks every branch of the feed in local order. `forks` also gives the base
+   * item of each branch that forks at a block the walk gives.
+   */
+  walk: Schema.optional(
+    Schema.Struct({
+      branch: Schema.optional(Schema.Union([Schema.Literal('all'), Schema.NullOr(Schema.String)])),
+      forks: Schema.optional(Schema.Boolean),
+    }),
+  ),
 });
 export interface FeedScope extends Schema.Schema.Type<typeof FeedScope> {}
 
@@ -756,35 +788,30 @@ export interface RegistryScope extends Schema.Schema.Type<typeof RegistryScope> 
 export const Scope = Schema.Union([SpaceScope, FeedScope, RegistryScope]);
 export type Scope = Schema.Schema.Type<typeof Scope>;
 
-export const visit = (query: Query, visitor: (node: Query) => void) => {
-  visitor(query);
+const subqueries: (query: Query) => readonly Query[] = Match.type<Query>().pipe(
+  Match.when({ type: 'filter' }, ({ selection }) => [selection]),
+  Match.when({ type: 'reference-traversal' }, ({ anchor }) => [anchor]),
+  Match.when({ type: 'incoming-references' }, ({ anchor }) => [anchor]),
+  Match.when({ type: 'relation' }, ({ anchor }) => [anchor]),
+  Match.when({ type: 'options' }, ({ query }) => [query]),
+  Match.when({ type: 'relation-traversal' }, ({ anchor }) => [anchor]),
+  Match.when({ type: 'hierarchy-traversal' }, ({ anchor }) => [anchor]),
+  Match.when({ type: 'union' }, ({ queries }) => queries),
+  Match.when({ type: 'set-difference' }, ({ source, exclude }) => [source, exclude]),
+  Match.when({ type: 'order' }, ({ query }) => [query]),
+  Match.when({ type: 'limit' }, ({ query }) => [query]),
+  Match.when({ type: 'skip' }, ({ query }) => [query]),
+  Match.when({ type: 'aggregate' }, ({ query }) => [query]),
+  Match.when({ type: 'from' }, (node) => (node.from._tag === 'query' ? [node.query, node.from.query] : [node.query])),
+  Match.when({ type: 'select' }, () => []),
+  Match.exhaustive,
+);
 
-  Match.value(query).pipe(
-    Match.when({ type: 'filter' }, ({ selection }) => visit(selection, visitor)),
-    Match.when({ type: 'reference-traversal' }, ({ anchor }) => visit(anchor, visitor)),
-    Match.when({ type: 'incoming-references' }, ({ anchor }) => visit(anchor, visitor)),
-    Match.when({ type: 'relation' }, ({ anchor }) => visit(anchor, visitor)),
-    Match.when({ type: 'options' }, ({ query }) => visit(query, visitor)),
-    Match.when({ type: 'relation-traversal' }, ({ anchor }) => visit(anchor, visitor)),
-    Match.when({ type: 'hierarchy-traversal' }, ({ anchor }) => visit(anchor, visitor)),
-    Match.when({ type: 'union' }, ({ queries }) => queries.forEach((q) => visit(q, visitor))),
-    Match.when({ type: 'set-difference' }, ({ source, exclude }) => {
-      visit(source, visitor);
-      visit(exclude, visitor);
-    }),
-    Match.when({ type: 'order' }, ({ query }) => visit(query, visitor)),
-    Match.when({ type: 'limit' }, ({ query }) => visit(query, visitor)),
-    Match.when({ type: 'skip' }, ({ query }) => visit(query, visitor)),
-    Match.when({ type: 'aggregate' }, ({ query }) => visit(query, visitor)),
-    Match.when({ type: 'from' }, (node) => {
-      visit(node.query, visitor);
-      if (node.from._tag === 'query') {
-        visit(node.from.query, visitor);
-      }
-    }),
-    Match.when({ type: 'select' }, () => {}),
-    Match.exhaustive,
-  );
+export const visit = (query: Query, visitor: (node: Query) => void): void => {
+  visitor(query);
+  for (const subquery of subqueries(query)) {
+    visit(subquery, visitor);
+  }
 };
 
 /**

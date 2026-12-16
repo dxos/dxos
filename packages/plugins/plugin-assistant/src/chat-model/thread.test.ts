@@ -5,13 +5,13 @@
 import * as Array from 'effect/Array';
 import { describe, test } from 'vitest';
 
-import { Alarm, ConsumedAnnotation, InFlightAnnotation, QueuedAnnotation } from '@dxos/assistant';
+import { Legacy } from '@dxos/assistant';
 import { Annotation, Feed, Obj } from '@dxos/echo';
 import { getDelivery } from '@dxos/react-ui-assistant/types';
 import { ContentBlock, Message } from '@dxos/types';
 
 import { type OutboxEntry } from './outbox.ts';
-import { byAppendOrder, collapseToolRuns, projectAlarms, projectThread, resolveRewind } from './thread.ts';
+import { byAppendOrder, collapseToolRuns, projectThread, resolveRewind } from './thread.ts';
 
 describe('byAppendOrder', () => {
   test('orders by feed position when it discriminates', ({ expect }) => {
@@ -49,6 +49,25 @@ describe('projectThread', () => {
       pendingMessages: [pending],
     });
     expect(text(messages)).toEqual(['persisted', 'pending']);
+  });
+
+  test('a streamed message the feed never records stays where it was written', ({ expect }) => {
+    const before = message('before');
+    const abandoned = message('abandoned');
+    const after = message('after', 'assistant');
+    const streaming = message('streaming');
+    const { messages } = projectThread({
+      feedMessages: [before, after],
+      pendingMessages: [abandoned, streaming],
+    });
+    expect(text(messages)).toEqual(['before', 'abandoned', 'after', 'streaming']);
+  });
+
+  test('a streamed message follows a prompt typed after it', ({ expect }) => {
+    const streaming = message('streaming');
+    const prompt = message('prompt', 'user');
+    const { messages } = projectThread({ feedMessages: [prompt], pendingMessages: [streaming] });
+    expect(text(messages)).toEqual(['prompt', 'streaming']);
   });
 
   test('lineage hides the turns a fork abandoned', ({ expect }) => {
@@ -192,10 +211,10 @@ describe('queue projection', () => {
     expect(text(messages)).toEqual(['running', 'waiting']);
   });
 
-  test('waiting entries are ordered by append order', ({ expect }) => {
-    const second = queued(positioned(message('second'), 2));
-    const first = queued(positioned(message('first'), 1));
-    expect(text(projectThread({ feedMessages: [second, first] }).messages)).toEqual(['first', 'second']);
+  test('waiting entries keep the order the feed gives them', ({ expect }) => {
+    const first = queued(message('first'));
+    const second = queued(message('second'));
+    expect(text(projectThread({ feedMessages: [first, second] }).messages)).toEqual(['first', 'second']);
   });
 
   // A rewind truncates the thread; the queue is work that has not run, so it is unaffected.
@@ -255,6 +274,24 @@ describe('optimistic prompts', () => {
     expect(text(answered.messages)).toEqual(['earlier', 'hello', 'hi there']);
     expect(answered.messages[1].id).toBe(prompt.id);
     expect(sent.messages[1].id).toBe(answered.messages[1].id);
+  });
+
+  // The thread shows who wrote each prompt by DID, so the swap to the delivery row must keep it.
+  test("a prompt row keeps its author's DID from submit through its turn", ({ expect }) => {
+    const sender = { identityDid: 'did:halo:reader', name: 'Rich' };
+    const prompt = outboxEntry('hello', []);
+    const sent = projectThread({ feedMessages: [], outbox: [prompt], sender });
+    expect(sent.messages[0].sender).toEqual({ ...sender, role: 'user' });
+
+    const turn = Message.make({ sender: { role: 'user', identityDid: 'did:halo:reader' }, blocks: prompt.blocks });
+    const read = projectThread({ feedMessages: [turn], outbox: [prompt], sender });
+    expect(read.messages[0].sender.identityDid).toBe('did:halo:reader');
+  });
+
+  test("a waiting entry from another member keeps that member's DID", ({ expect }) => {
+    const entry = queued(Message.make({ sender: { role: 'user', identityDid: 'did:halo:alice' }, blocks: [] }));
+    const { messages } = projectThread({ feedMessages: [entry], sender: { identityDid: 'did:halo:reader' } });
+    expect(messages[0].sender.identityDid).toBe('did:halo:alice');
   });
 
   test('a row that has not changed status is the same object, so it does not re-render', ({ expect }) => {
@@ -356,22 +393,6 @@ describe('optimistic prompts', () => {
   });
 });
 
-describe('projectAlarms', () => {
-  test('pending alarms are ordered by wake time', ({ expect }) => {
-    const later = Alarm.make({ wakeAt: 2_000 });
-    const sooner = Alarm.make({ wakeAt: 1_000 });
-    const alarms = projectAlarms({ feedAlarms: [later, sooner] });
-    expect(alarms.map((alarm) => alarm.wakeAt)).toEqual([1_000, 2_000]);
-  });
-
-  test('an alarm the agent has consumed is no longer pending', ({ expect }) => {
-    const fired = consumed(Alarm.make({ wakeAt: 1_000 }));
-    const pending = Alarm.make({ wakeAt: 2_000 });
-    const alarms = projectAlarms({ feedAlarms: [fired, pending] });
-    expect(alarms.map((alarm) => alarm.id)).toEqual([pending.id]);
-  });
-});
-
 describe('resolveRewind', () => {
   test('returns the discard point and the prompt text to restore', ({ expect }) => {
     const prompt = message('what is a feed?');
@@ -402,6 +423,34 @@ describe('collapseToolRuns', () => {
     expect(collapsed[1].blocks.map((block) => block._tag)).toEqual(['toolCall', 'toolResult', 'toolCall']);
     expect(collapsed[1].id).toBe(first.id);
     expect(text([collapsed[2]])).toEqual(['answer']);
+  });
+
+  test('a run never spans two lanes, and a result joins only a call in its own lane', ({ expect }) => {
+    // Lanes A and B ran side by side, so their tool messages interleave in the feed.
+    const callA = toolCall('tc-a');
+    const callB = toolCall('tc-b');
+    const resultA = toolResult('tc-a');
+    const laneOf = new Map([
+      [callA.id, 'a'],
+      [callB.id, 'b'],
+      [resultA.id, 'a'],
+    ]);
+    const collapsed = collapseToolRuns([callA, callB, resultA], laneOf);
+    expect(collapsed.map((entry) => entry.id)).toEqual([callA.id, callB.id]);
+    expect(collapsed[0].blocks.map((block) => block._tag)).toEqual(['toolCall', 'toolResult']);
+    expect(collapsed[1].blocks.map((block) => block._tag)).toEqual(['toolCall']);
+  });
+
+  test("a call still only in the stream joins its turn's run before the feed names its lane", ({ expect }) => {
+    // Every message the feed records carries its turn's lane; the call still streaming has none yet.
+    const prompt = message('prompt');
+    const first = toolCall('tc-1');
+    const recorded = [prompt, first, toolResult('tc-1')];
+    const streaming = toolCall('tc-2');
+    const laneOf = new Map(recorded.map((entry) => [entry.id, 'turn-1']));
+    const { messages } = projectThread({ feedMessages: recorded, pendingMessages: [streaming], laneOf });
+    expect(messages.map((entry) => entry.id)).toEqual([prompt.id, first.id]);
+    expect(messages[1].blocks.map((block) => block._tag)).toEqual(['toolCall', 'toolResult', 'toolCall']);
   });
 
   test('a lone tool message is passed through unchanged', ({ expect }) => {
@@ -557,17 +606,17 @@ const positioned = (message: Message.Message, position: number) => {
 };
 
 const queued = (message: Message.Message) => {
-  Obj.update(message, (message) => Annotation.set(message, QueuedAnnotation, true));
+  Obj.update(message, (message) => Annotation.set(message, Legacy.QueuedAnnotation, true));
   return message;
 };
 
 const inFlight = <T extends Obj.Unknown>(item: T): T => {
-  Obj.update(item, (item) => Annotation.set(item, InFlightAnnotation, true));
+  Obj.update(item, (item) => Annotation.set(item, Legacy.InFlightAnnotation, true));
   return item;
 };
 
 const consumed = <T extends Obj.Unknown>(item: T): T => {
-  Obj.update(item, (item) => Annotation.set(item, ConsumedAnnotation, true));
+  Obj.update(item, (item) => Annotation.set(item, Legacy.ConsumedAnnotation, true));
   return item;
 };
 

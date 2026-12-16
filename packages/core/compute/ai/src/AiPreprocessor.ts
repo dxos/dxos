@@ -18,8 +18,9 @@ import * as Match from 'effect/Match';
 import * as Predicate from 'effect/Predicate';
 import * as TokenX from 'tokenx';
 
+import { invariant } from '@dxos/invariant';
 import { log } from '@dxos/log';
-import { ContentBlock, type Message } from '@dxos/types';
+import { ContentBlock, Message } from '@dxos/types';
 import { bufferToArray, safeParseJson } from '@dxos/util';
 
 import { PromptPreprocessingError as PromptPreprocesorError } from './errors.ts';
@@ -39,14 +40,29 @@ export type CacheControl = 'no-cache' | 'ephemeral';
  */
 export const preprocessPrompt: (
   messages: readonly Message.Message[],
-  opts?: { system?: string; cacheControl?: CacheControl },
+  opts?: {
+    system?: string;
+    cacheControl?: CacheControl;
+    /**
+     * Names of the tools the request offers. A call in history to any other tool is rewritten as text
+     * (see {@link retireUnofferedToolCalls}); absent, every call is kept as a call.
+     */
+    tools?: readonly string[];
+    /**
+     * How many turns, counted back from the last and including it, keep their tool calls, tool results and reasoning;
+     * older turns keep only what was said (see {@link compactEarlierTurns}). Absent, every turn is kept whole.
+     */
+    fullTurns?: number;
+  },
 ) => Effect.Effect<Prompt.Prompt, PromptPreprocesorError, never> = Effect.fn('preprocessPrompt')(function* (
   messages,
-  { system, cacheControl = 'no-cache' } = {},
+  { system, cacheControl = 'no-cache', tools, fullTurns } = {},
 ) {
   return yield* Function.pipe(
     messages,
     applySummaryTrimming,
+    Effect.map(fullTurns === undefined ? Function.identity : compactEarlierTurns(fullTurns)),
+    Effect.map(tools === undefined ? Function.identity : retireUnofferedToolCalls(new Set(tools))),
     Effect.map(groupAssistantMessages),
     Effect.flatMap(
       Effect.forEach(
@@ -491,6 +507,7 @@ const convertAssistantMessagePart: (
           name: block.name,
           params,
           providerExecuted: block.providerExecuted,
+          ...(block.providerMetadata ? { options: block.providerMetadata } : {}),
         });
       }
       case 'toolResult':
@@ -811,13 +828,132 @@ const removeUnsatisfiedServerToolCalls = (prompt: Prompt.Prompt): Prompt.Prompt 
   return Prompt.fromMessages(result);
 };
 
+/** The internals of a turn: how it reached its answer, which only the turns still in progress or just past need. */
+const TURN_INTERNALS: ReadonlySet<ContentBlock.Any['_tag']> = new Set(['toolCall', 'toolResult', 'reasoning', 'stats']);
+
+/**
+ * Whether a message starts a turn: someone's prompt, in text or not (an image alone is a prompt). A synthetic message
+ * (a hook's follow-up, a notice, a snapshot of other threads) continues the turn it is in.
+ */
+const startsTurn = (message: Message.Message): boolean =>
+  message.sender.role === 'user' &&
+  message.blocks.some((block) =>
+    block._tag === 'text'
+      ? block.disposition !== 'synthetic' && block.text.trim() !== ''
+      : !TURN_INTERNALS.has(block._tag),
+  );
+
+/**
+ * Compacts every turn before the last `fullTurns`: its tool results, reasoning and stats are dropped, and each tool call
+ * becomes a note of what was called and with what input, so the prompts, the replies and everything the agent did
+ * stay.
+ *
+ * A long conversation otherwise resends every earlier turn's tool output with every model call: a Discord thread four
+ * days old added 11-15k input tokens to each call of a new turn, most of it results. The calls themselves stay because an
+ * agent may speak only through them: the Discord agent's replies are `post` and `dm` calls (or an `eval` that makes
+ * them), never its own text. A call kept as text has no result to pair with, so the history stays a valid tool-use
+ * sequence.
+ */
+const compactEarlierTurns =
+  (fullTurns: number) =>
+  (messages: readonly Message.Message[]): readonly Message.Message[] => {
+    invariant(Number.isInteger(fullTurns) && fullTurns >= 0, 'fullTurns must be a non-negative integer');
+    const starts = messages.flatMap((message, index) => (startsTurn(message) ? [index] : []));
+    if (starts.length <= fullTurns) {
+      return messages;
+    }
+    const keepFrom = fullTurns === 0 ? messages.length : starts[starts.length - fullTurns];
+    const earlier = messages.slice(0, keepFrom).flatMap((message) => {
+      if (!message.blocks.some((block) => TURN_INTERNALS.has(block._tag))) {
+        return [message];
+      }
+      const blocks = message.blocks.flatMap((block): ContentBlock.Any[] =>
+        block._tag === 'toolCall'
+          ? [{ _tag: 'text', text: `[Called \`${block.name}\`. Input: ${capRetired(block.input || '{}')}]` }]
+          : TURN_INTERNALS.has(block._tag)
+            ? []
+            : [block],
+      );
+      return blocks.length > 0 ? [Message.make({ sender: message.sender, blocks })] : [];
+    });
+    return [...earlier, ...messages.slice(keepFrom)];
+  };
+
+/** Characters of a retired call's input or result kept in its text form; the head is what the model acts on. */
+const MAX_RETIRED_RESULT = 2_000;
+
+/**
+ * Rewrites history's calls to tools the request no longer offers — and their results — as plain text.
+ *
+ * The toolkit can change between turns of one conversation (a skill disabled, a switch to code mode),
+ * and a past call kept as a call reads to the model as a tool it may call again: it does, and the
+ * turn is spent being told the tool does not exist. As text the call still says what was done and
+ * what came back, without the invitation.
+ */
+const retireUnofferedToolCalls =
+  (offered: ReadonlySet<string>) =>
+  (messages: readonly Message.Message[]): readonly Message.Message[] => {
+    const retired = (block: ContentBlock.Any): boolean =>
+      (block._tag === 'toolCall' || block._tag === 'toolResult') && !block.providerExecuted && !offered.has(block.name);
+    return messages.flatMap((message) => {
+      if (!message.blocks.some(retired)) {
+        return [message];
+      }
+      if (message.sender.role !== 'tool') {
+        const blocks = message.blocks.map((block): ContentBlock.Any =>
+          block._tag === 'toolCall' && retired(block)
+            ? {
+                _tag: 'text',
+                text: `[Earlier call to \`${block.name}\`, which is not a tool you can call now. Input: ${capRetired(block.input || '{}')}]`,
+              }
+            : block,
+        );
+        return [Message.make({ sender: message.sender, blocks })];
+      }
+      // A tool message carries only results, so the retired ones move to a user message after it.
+      const kept = message.blocks.filter((block) => !retired(block));
+      const notes = message.blocks
+        .filter(ContentBlock.is('toolResult'))
+        .filter(retired)
+        .map((block): ContentBlock.Any => ({
+          _tag: 'text',
+          text: `[Result of the earlier \`${block.name}\` call: ${retiredResult(block)}]`,
+        }));
+      return [
+        ...(kept.length > 0 ? [Message.make({ sender: message.sender, blocks: kept })] : []),
+        Message.make({ sender: { role: 'user' }, blocks: notes }),
+      ];
+    });
+  };
+
+const retiredResult = (block: ContentBlock.ToolResult): string => {
+  const text =
+    block.error !== undefined
+      ? `failed: ${block.error}`
+      : typeof block.result === 'string'
+        ? block.result
+        : block.result === undefined
+          ? 'no result'
+          : 'a non-text result, not shown';
+  return capRetired(text);
+};
+
+const capRetired = (text: string): string =>
+  text.length > MAX_RETIRED_RESULT
+    ? `${text.slice(0, MAX_RETIRED_RESULT)}… [${text.length - MAX_RETIRED_RESULT} characters omitted]`
+    : text;
+
 /**
  * Groups consecutive assistant messages into a single message.
  */
 const groupAssistantMessages: (messages: readonly Message.Message[]) => readonly Message.Message[] = Function.flow(
   (messages) =>
     Array.isReadonlyArrayNonEmpty(messages)
-      ? Array.groupWith((a: Message.Message, b: Message.Message) => a.sender.role === b.sender.role)(messages)
+      ? Array.groupWith(
+          // Prompts from different people stay apart: a merged message keeps only its first sender's name.
+          (a: Message.Message, b: Message.Message) =>
+            a.sender.role === b.sender.role && (a.sender.role !== 'user' || a.sender.name === b.sender.name),
+        )(messages)
       : [],
   Array.map(mergeMessages),
 );

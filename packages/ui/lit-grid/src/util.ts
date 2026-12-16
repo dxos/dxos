@@ -2,7 +2,7 @@
 // Copyright 2024 DXOS.org
 //
 
-import { defaultRowSize } from './defs.ts';
+import { defaultRowSize, separator } from './defs.ts';
 import {
   type DxGridAxis,
   type DxGridCellIndex,
@@ -17,7 +17,6 @@ import {
   type DxGridPositionNullable,
   type DxGridReadonlyValue,
   type DxGridSelectionProps,
-  separator,
 } from './types.ts';
 
 export const toPlaneCellIndex = (cellCoords: Partial<DxGridPosition> & DxGridPlanePosition): DxGridPlaneCellIndex =>
@@ -118,6 +117,29 @@ export const cellSelected = (
     row >= selection.rowMin &&
     row <= selection.rowMax
   );
+};
+
+/**
+ * The sides of a multi-cell selection that `col`/`row` sits on (`top`, `bottom`, `start`, `end`), space-separated
+ * for an attribute's `~=` selector; undefined for cells inside it, outside it, or a single-cell selection.
+ */
+export const cellSelectionEdges = (
+  col: number,
+  row: number,
+  plane: DxGridPlane,
+  selection: DxGridSelectionProps,
+): string | undefined => {
+  if (!selection.visible || !cellSelected(col, row, plane, selection)) {
+    return undefined;
+  }
+
+  const edges = [
+    row === selection.rowMin && 'top',
+    row === selection.rowMax && 'bottom',
+    col === selection.colMin && 'start',
+    col === selection.colMax && 'end',
+  ].filter((edge) => edge !== false);
+  return edges.length > 0 ? edges.join(' ') : undefined;
 };
 
 export const closestAction = (target: EventTarget | null): { action: string | null; actionEl: HTMLElement | null } => {

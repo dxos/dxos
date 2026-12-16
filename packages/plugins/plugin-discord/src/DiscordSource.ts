@@ -4,4 +4,7 @@
 
 // @import-as-namespace
 
-export { discordSourceLayer as layer } from './services/discord-source.ts';
+export { DiscordEndpoint as Endpoint, type Endpoint as EndpointConfig } from './services/discord.ts';
+export { type HttpRequest, HttpResponse } from './types/DiscordService.ts';
+export { makeDiscordLayerFromToken as restLayerFromToken } from './services/discord.ts';
+export { type SourceOptions, discordSourceLayer as layer } from './services/discord-source.ts';

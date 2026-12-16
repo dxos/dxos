@@ -1,7 +1,7 @@
 # Implementation step for issues triaged ACTIONABLE by `claude-composer-triage.yml`.
 # Fires when (a) the triage agent adds `needs-implementation`, or (b) a human
 # reviewer adds it manually. Opens a DRAFT PR. See
-# `agents/prompts/claude-triage-and-implement-workflows.md` for design notes.
+# `.agents/prompts/claude-triage-and-implement-workflows.md` for design notes.
 name: Claude Composer implement
 
 on:
@@ -35,7 +35,7 @@ jobs:
       contains(github.event.issue.labels.*.name, 'Composer') &&
       contains(github.event.issue.labels.*.name, 'claude-pilot') &&
       !contains(github.event.issue.labels.*.name, 'claude-implementing')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Checkout repository

@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { forceParsing } from '@codemirror/language';
+import { forceParsing, syntaxTree } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
 import { EditorView, WidgetType } from '@codemirror/view';
 import { describe, test } from 'vitest';
@@ -134,6 +134,22 @@ describe('objectLinks', () => {
     view.destroy();
   });
 
+  // Background parsing extends the tree in steps with no document change, and a parse that runs out
+  // of time fills skipped ranges in as they scroll into view; each step must decorate what it parsed.
+  test('widgets follow a parse that advances without a document change', async ({ expect }) => {
+    const doc = Array.from({ length: 4_000 }, (_, i) => `See [x](eid:${i}) ${'and more text '.repeat(15)}\n\n`).join(
+      '',
+    );
+    const view = createView(doc, { link: recording });
+    const initial = decorations(view).length;
+    const parsed = syntaxTree(view.state).length;
+    await expect.poll(() => syntaxTree(view.state).length, { timeout: 10_000 }).toBeGreaterThan(parsed);
+    await flush();
+    expect(syntaxTree(view.state).length).toBeLessThan(doc.length);
+    expect(decorations(view).length).toBeGreaterThan(initial);
+    view.destroy();
+  });
+
   // The Component (StubWidget) branch the app uses — asserts the portal host mounts too.
   test('component-backed block widget builds and mounts on first render', async ({ expect }) => {
     let widgets: WidgetState[] = [];
@@ -149,6 +165,33 @@ describe('objectLinks', () => {
     // DOM attachment is not asserted: happy-dom lays out no viewport, so CM defers drawing the
     // block host here; the storybook `MarkdownEditor — WithEmbed` story covers the drawn path.
     expect(widgets[0]?.root).toBeInstanceOf(HTMLElement);
+    view.destroy();
+  });
+});
+
+describe('objectLinks default chip', () => {
+  const chips = (view: EditorView) => [...view.dom.querySelectorAll<HTMLElement>('dx-anchor')];
+
+  test('leads with the icon the resolver answers and keeps the written label', async ({ expect }) => {
+    const view = createView('see [Issue Tracker](echo:///1) and [Notes](echo:///2)', {
+      resolve: async (eid) => (eid === 'echo:///1' ? { label: 'Renamed', icon: 'ph--bug--regular' } : undefined),
+    });
+    document.body.appendChild(view.dom);
+    await rebuild(view);
+    await expect.poll(() => chips(view)[0]?.querySelector('dx-icon')?.getAttribute('icon')).toBe('ph--bug--regular');
+    expect(chips(view).map((chip) => chip.textContent)).toEqual(['Issue Tracker', 'Notes']);
+    expect(chips(view)[1].querySelector('dx-icon')).toBeNull();
+    view.dom.remove();
+    view.destroy();
+  });
+
+  test('has no icon without a resolver', async ({ expect }) => {
+    const view = createView('see [Issue Tracker](echo:///1)', {});
+    document.body.appendChild(view.dom);
+    await rebuild(view);
+    expect(chips(view)).toHaveLength(1);
+    expect(chips(view)[0].querySelector('dx-icon')).toBeNull();
+    view.dom.remove();
     view.destroy();
   });
 });

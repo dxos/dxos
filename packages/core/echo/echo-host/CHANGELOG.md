@@ -1,5 +1,176 @@
 # @dxos/echo-host
 
+## 0.17.0
+
+### Minor Changes
+
+- 2ed9310: A paged feed read (`orderBy(Order.natural(…)).skip(k).limit(n)` over a feed) now loads only the `n` documents it returns instead of loading `k + n` and dropping `k`: the planner folds the skip into the feed scan, and the index applies it as `OFFSET` before any document loads.
+
+  `QueryPlan.FeedScan` gains `skip`, and the plan no longer carries a `SkipStep` after such a scan, so a consumer that executes plans itself must pass `feedScan.skip` into its window (`NaturalQueueWindow` in `@dxos/index-core` gains `skip`) or it returns the first `n` rows instead of the page.
+
+### Patch Changes
+
+- 3058ee6: Update `@automerge/automerge-subduction` to 0.21.0 and `@automerge/automerge-repo` to 2.6.0-subduction.49.
+- 0590c11: New Demo space template: sixteen chess games at every stage, a world map of every Cloudflare data centre with a globe tour from Los Angeles to Sydney, a voxel creeper, a voxel town, and a spacetime scene of three race cars and a fire truck. `@dxos/plugin-spacetime` is now public, with a `SpacetimePresets` entry that builds a preset model (fire truck, race car, taxi) as a stored mesh. A game now has an optional `description`, which chess keeps set to the current FEN so tables and cards show each position; chess cards draw their board full width again, and the move list drops its focus ring. A map's `coordinates` are its globe tour route; the globe gets a light street-map palette, small dark-blue markers, a red tour route and a margin at rest, and flat-map pins shrink to 60%. The DXOS Architecture template's metrics sheet gains a pie of the busiest plugins' PR share. Refs to the same object from different clients in one page no longer share a cached atom, so each client resolves a ref through its own database (previously every client's editor bound to whichever client loaded the object first). Replicated comments now show up on every peer: the editor retries an anchor whose cursor cites edits not yet received, and comment sync re-reads anchors when a thread arrives after its anchor. Many clients editing one document replicate much faster: sync no longer rebuilds Automerge changes on every message to check a peer's initial heads (patched `@automerge/automerge-repo`), and a query from objects to typed relations on them (`select(...).targetOf(Type)`, as comment threads use) re-runs only when those objects, relations of that type, or the relations' endpoints change, rather than on every write in the space. A masonry grid now has the same gap on all four sides: inside a padded `Masonry.Content` it adds the gap above and below as well as at the sides, and a non-scrolling grid (`scroll={false}`) adds none, leaving the perimeter to its host. Padding of `p-3` is now the equivalent `p-trim-md` token. A toolbar now insets both ends by the same gap, whether the edge item is a labelled control or an icon-only button, plugin-theme registers the menu translations so the overflow button reads "More", and a project's pipeline toggle reads "Hide pipeline" while the chart is shown.
+- b601d34: Quarantine a document whose load runs out of memory only when its stored bytes hold at least 100K ops, counted without loading it, so a small document that fails because the heap is already full is left alone. Log the retirements a space directory re-applies on every open at debug level.
+- Updated dependencies [d65fd2a]
+- Updated dependencies [6f6547f]
+- Updated dependencies [9314c91]
+- Updated dependencies [90a7f6e]
+- Updated dependencies [c1f845f]
+- Updated dependencies [a458aef]
+- Updated dependencies [2fb32b9]
+- Updated dependencies [d8b13ad]
+- Updated dependencies [1924a44]
+- Updated dependencies [034e231]
+- Updated dependencies [0590c11]
+- Updated dependencies [9fe0e5c]
+- Updated dependencies [aec19dd]
+- Updated dependencies [a70fb5a]
+- Updated dependencies [f7e965a]
+- Updated dependencies [2f78880]
+- Updated dependencies [9bcc167]
+- Updated dependencies [28a98e7]
+- Updated dependencies [cca2f41]
+- Updated dependencies [b3a41d3]
+- Updated dependencies [a245692]
+- Updated dependencies [66304b6]
+- Updated dependencies [500360c]
+- Updated dependencies [908c301]
+- Updated dependencies [d95ffc3]
+- Updated dependencies [78e96da]
+- Updated dependencies [5b4830e]
+- Updated dependencies [3aef671]
+- Updated dependencies [7751052]
+- Updated dependencies [545ee73]
+- Updated dependencies [ece15ab]
+- Updated dependencies [074e3e6]
+- Updated dependencies [b46d89b]
+- Updated dependencies [853663c]
+- Updated dependencies [1f73ed2]
+- Updated dependencies [691fe84]
+- Updated dependencies [392bed0]
+- Updated dependencies [c9c3867]
+- Updated dependencies [b8cc7e7]
+- Updated dependencies [e99e717]
+- Updated dependencies [bc5cea7]
+- Updated dependencies [aa1cde1]
+- Updated dependencies [2cebedc]
+- Updated dependencies [f299590]
+- Updated dependencies [bf1dc0c]
+- Updated dependencies [b159f41]
+- Updated dependencies [ad3d5e0]
+- Updated dependencies [d2fd7f2]
+- Updated dependencies [768db81]
+- Updated dependencies [901c1e4]
+- Updated dependencies [e50d1e5]
+- Updated dependencies [df65316]
+  - @dxos/edge-client@0.17.0
+  - @dxos/echo@0.17.0
+  - @dxos/protocols@0.17.0
+  - @dxos/context@0.17.0
+  - @dxos/feed@0.17.0
+  - @dxos/keys@0.17.0
+  - @dxos/util@0.17.0
+  - @dxos/sql-sqlite@0.17.0
+  - @dxos/async@0.17.0
+  - @dxos/index-core@0.17.0
+  - @dxos/echo-protocol@0.17.0
+  - @dxos/teleport@0.17.0
+  - @dxos/teleport-extension-automerge-replicator@0.17.0
+  - @dxos/effect@0.17.0
+  - @dxos/tracing@0.17.0
+  - @dxos/crypto@0.17.0
+  - @dxos/log@0.17.0
+  - @dxos/debug@0.17.0
+  - @dxos/errors@0.17.0
+  - @dxos/invariant@0.17.0
+  - @dxos/node-std@0.17.0
+  - @dxos/typings@0.17.0
+
+## 0.16.0
+
+### Patch Changes
+
+- 4007fa2: Quarantine documents whose load runs out of memory instead of hanging the worker, rebuild them from the index, and retire them through the space directory so every peer wipes its copy. A peer never acts on an entry naming a document another space or a live link still uses. Sync cursors whose history has outgrown their state are retired the same way before they stop loading, and any document past 1M changes or ops logs an `oversized automerge document` warning.
+- Updated dependencies [4007fa2]
+  - @dxos/echo-protocol@0.16.0
+  - @dxos/index-core@0.16.0
+  - @dxos/echo@0.16.0
+  - @dxos/async@0.16.0
+  - @dxos/context@0.16.0
+  - @dxos/crypto@0.16.0
+  - @dxos/debug@0.16.0
+  - @dxos/effect@0.16.0
+  - @dxos/errors@0.16.0
+  - @dxos/invariant@0.16.0
+  - @dxos/keys@0.16.0
+  - @dxos/log@0.16.0
+  - @dxos/node-std@0.16.0
+  - @dxos/sql-sqlite@0.16.0
+  - @dxos/tracing@0.16.0
+  - @dxos/typings@0.16.0
+  - @dxos/util@0.16.0
+  - @dxos/feed@0.16.0
+  - @dxos/edge-client@0.16.0
+  - @dxos/teleport@0.16.0
+  - @dxos/teleport-extension-automerge-replicator@0.16.0
+  - @dxos/protocols@0.16.0
+
+## 0.15.0
+
+### Patch Changes
+
+- ad1686c: A head EDGE lists beyond the local ones is confirmed from storage, before the document is loaded to check it, when storage holds that commit or fragment and its whole history; any other head is still loaded and checked. Confirmations lived only in memory, so every boot loaded and synced each in-sync document whose EDGE heads include a fragment head: on a 3,400-document profile, 40 documents and ~30 MB of reads per boot, which set the ECHO worker's Automerge and Subduction wasm memories at ~40 MiB each. An unchanged collection state from an in-sync peer also no longer copies the collection to compare it; EDGE answers each space's poll every 10 s with every document's heads, and each reply was copied and diffed twice.
+- 0858217: Past 50 released documents the host evicts the oldest at once instead of waiting out the 30 s idle delay, so a reindex no longer holds most of a profile loaded together and sizes the worker's Automerge wasm memory, which never shrinks, by it.
+- b7d83c9: A one-shot lookup by id, such as `Ref.load` or `db.query(Filter.id(...)).run()`, no longer queries the worker's index for objects the working set can load, and asks it only for the ids the working set did not return. Lookups the worker does answer run as soon as they arrive instead of waiting for the query batch in flight.
+
+  When two clients of one worker write the same document at the same time, each now receives the other's change. Previously the worker could record the other client's change as already delivered to the writer and never send it.
+
+- 1e9c017: `IndexEngine` writes each batch over transactions of at most 250 objects or 50 ms, set with the new `transactionLimits` option, and calls an optional `yieldBetweenTransactions` hook between them; a document's cursor advances only with its last object. The OPFS SQLite client now hands its connection to the longest waiter when a transaction ends, so a statement queued behind a transaction runs before the same writer's next one. `EchoHost` pauses between index transactions and full-text batches with the new `yieldBehindQueuedTasks`, which lets messages already queued in the worker run first, unlike `scheduler.yield`. A query issued during a large index pass now waits behind one bounded transaction instead of the whole pass.
+- d98e8b9: A Subduction sync round asks only the peers the share policy would serve the document to, instead of every connected peer. When the policy would serve it to none, as for a document whose space is not known locally yet, the round still asks every connected peer. With one EDGE peer per space, every round used to ask each space's peer, and all but one refused; on a reindex that was ~13 requests per document and set the worker's Subduction wasm memory, which never shrinks.
+- Updated dependencies [9b2a2c0]
+- Updated dependencies [419bf9a]
+- Updated dependencies [3aed53a]
+- Updated dependencies [ed8df23]
+- Updated dependencies [0f6457d]
+- Updated dependencies [94d4f85]
+- Updated dependencies [b6ae19d]
+- Updated dependencies [d0728d8]
+- Updated dependencies [d84f9b8]
+- Updated dependencies [0420f87]
+- Updated dependencies [cd70a43]
+- Updated dependencies [1e9c017]
+- Updated dependencies [16bde33]
+- Updated dependencies [ef9aea9]
+- Updated dependencies [ce8f092]
+- Updated dependencies [37edd53]
+- Updated dependencies [6d8c4ee]
+- Updated dependencies [7b47951]
+- Updated dependencies [2b6a93a]
+  - @dxos/echo@0.15.0
+  - @dxos/echo-protocol@0.15.0
+  - @dxos/edge-client@0.15.0
+  - @dxos/protocols@0.15.0
+  - @dxos/sql-sqlite@0.15.0
+  - @dxos/async@0.15.0
+  - @dxos/index-core@0.15.0
+  - @dxos/feed@0.15.0
+  - @dxos/teleport@0.15.0
+  - @dxos/teleport-extension-automerge-replicator@0.15.0
+  - @dxos/crypto@0.15.0
+  - @dxos/effect@0.15.0
+  - @dxos/tracing@0.15.0
+  - @dxos/util@0.15.0
+  - @dxos/context@0.15.0
+  - @dxos/debug@0.15.0
+  - @dxos/errors@0.15.0
+  - @dxos/invariant@0.15.0
+  - @dxos/keys@0.15.0
+  - @dxos/log@0.15.0
+  - @dxos/node-std@0.15.0
+  - @dxos/typings@0.15.0
+
 ## 0.14.0
 
 ### Patch Changes

@@ -55,19 +55,16 @@ export type ScriptArticleSurfaceProps = {
   attendableId?: string;
 };
 
-/** The compiler environment and settings are ambient, so they are resolved here rather than mapped. */
+/**
+ * The settings are ambient, so they are resolved here rather than mapped. No compiler `env` is passed: the script
+ * editor runs no TypeScript environment for now (PLUGIN.mdl D-20).
+ */
 export const ScriptArticleSurface = ({ role, subject, attendableId }: ScriptArticleSurfaceProps) => {
-  const compiler = useCompiler();
   const settings = Hooks.useAtomCapability(ScriptCapabilities.Settings);
 
   return (
-    <ScriptArticle
-      role={role}
-      subject={subject}
-      attendableId={attendableId}
-      settings={settings}
-      env={compiler?.environment}
-    />
+    // Keyed by the Script, so a run that finishes after switching scripts cannot land in the next one's output.
+    <ScriptArticle key={subject.id} role={role} subject={subject} attendableId={attendableId} settings={settings} />
   );
 };
 

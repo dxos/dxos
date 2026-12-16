@@ -10,7 +10,7 @@ import { type Ref, createRef, ref } from 'lit/directives/ref.js';
 import { styleMap } from 'lit/directives/style-map.js';
 import { html as staticHtml, unsafeStatic } from 'lit/static-html.js';
 
-import { defaultColSize, defaultRowSize, focusUnfurlDefault } from './defs.ts';
+import { defaultColSize, defaultRowSize, focusUnfurlDefault, separator } from './defs.ts';
 import {
   DxAxisResize,
   type DxAxisResizeInternal,
@@ -25,6 +25,7 @@ import {
   type DxGridCellValue,
   type DxGridFixedPlane,
   type DxGridFocusIndicatorVariant,
+  type DxGridFocusUnfurl,
   type DxGridFrozenAxes,
   type DxGridFrozenColsPlane,
   type DxGridFrozenPlane,
@@ -34,16 +35,18 @@ import {
   type DxGridPlane,
   type DxGridPlaneCellIndex,
   type DxGridPlaneCells,
+  type DxGridPlanePosition,
   type DxGridPlaneRange,
   type DxGridPlaneRecord,
   type DxGridPointer,
   type DxGridPosition,
   type DxGridRange,
+  type DxGridRemoteSelection,
   type DxGridSelectionProps,
-  separator,
 } from './types.ts';
 import {
   cellSelected,
+  cellSelectionEdges,
   closestAction,
   closestCell,
   gap,
@@ -121,6 +124,9 @@ export class DxGrid extends LitElement {
 
   @property({ type: String })
   activeRefs = '';
+
+  @property({ type: Array })
+  remoteSelections: DxGridRemoteSelection[] = [];
 
   @property({ type: String })
   focusIndicatorVariant: DxGridFocusIndicatorVariant = 'sheet';
@@ -434,11 +440,11 @@ export class DxGrid extends LitElement {
   private moveFocusIntoPlane(plane: DxGridPlane): void {
     const colPlane = resolveColPlane(plane);
     const rowPlane = resolveRowPlane(plane);
-    this.focusedCell = {
+    this.setFocusedCell({
       plane,
       col: colPlane === 'grid' ? this.visColMin : 0,
       row: rowPlane === 'grid' ? this.visRowMin : 0,
-    };
+    });
     this.focusedCellElement()?.focus({ preventScroll: true });
   }
 
@@ -562,7 +568,43 @@ export class DxGrid extends LitElement {
     }
   }
 
-  // Selection setter for consumers
+  // Selection accessors for consumers
+
+  /** The range the grid shows selected, as copies, since the grid moves its own positions in place. */
+  getSelection(): DxGridRange {
+    return { start: { ...this.selectionStart }, end: { ...this.selectionEnd } };
+  }
+
+  /** The focused cell, as a copy. */
+  getFocusedCell(): DxGridPosition {
+    return { ...this.focusedCell };
+  }
+
+  /**
+   * Moves the selection to `range`, for a selection whose cells have moved, and reports it like any other selection.
+   * Focus moves to its start when `focus` is set, or else only if it was on the selection's start, so focus on a header
+   * or elsewhere stays put. Does nothing while a cell is being edited.
+   */
+  moveSelection({ start, end }: DxGridRange, { focus = false }: { focus?: boolean } = {}): void {
+    if (this.mode !== 'browse') {
+      return;
+    }
+    // `focusActive` outlives DOM focus when an editor outside this element loses it; a moved focused cell would then
+    // pull focus back into the grid from wherever the user went.
+    if (!document.activeElement?.closest(`[data-grid="${this.gridId}"]`)) {
+      this.focusActive = false;
+    }
+    const moveFocus = focus || isSameCell(this.focusedCell, this.selectionStart);
+    if (moveFocus && !isSameCell(this.focusedCell, start)) {
+      this.focusedCell = { ...start };
+    }
+    if (isSameCell(this.selectionStart, start) && isSameCell(this.selectionEnd, end)) {
+      return;
+    }
+    this.selectionStart = { ...start };
+    this.selectionEnd = { ...end };
+    this.dispatchSelectionChange();
+  }
 
   setSelection(range: DxGridRange): void {
     if (this.mode !== 'edit') {
@@ -663,14 +705,12 @@ export class DxGrid extends LitElement {
         const element = event.target as HTMLElement;
         const activeCell = element.closest('[data-dx-active]');
         const contentEl = element.closest('.dx-grid__cell__content');
-        if (
-          !(
-            element &&
-            activeCell &&
-            contentEl &&
-            (contentEl.scrollWidth > contentEl.clientWidth || contentEl.scrollHeight > contentEl.clientHeight)
-          )
-        ) {
+        if (!(
+          element &&
+          activeCell &&
+          contentEl &&
+          (contentEl.scrollWidth > contentEl.clientWidth || contentEl.scrollHeight > contentEl.clientHeight)
+        )) {
           event.preventDefault();
           event.stopPropagation();
         }
@@ -975,17 +1015,19 @@ export class DxGrid extends LitElement {
    */
   refocus(increment: 'col' | 'row' | undefined = undefined, delta: 1 | -1 | 0 = 1): void {
     if (increment) {
-      switch (increment) {
-        case 'col': {
-          this.focusedCell.col = this.clampCol(this.focusedCell, delta);
-          break;
-        }
-        case 'row': {
-          this.focusedCell.row = this.clampRow(this.focusedCell, delta);
-          break;
-        }
-      }
+      // The selection moves with focus, as on every other focus move. A closing editor calls this before the grid is back
+      // in browse mode, so no event is dispatched then and consumers read the selection back once editing ends.
+      const nextCell =
+        increment === 'col'
+          ? { ...this.focusedCell, col: this.clampCol(this.focusedCell, delta) }
+          : { ...this.focusedCell, row: this.clampRow(this.focusedCell, delta) };
+      this.focusedCell = nextCell;
+      this.selectionStart = { ...nextCell };
+      this.selectionEnd = { ...nextCell };
       this.snapPosToFocusedCell();
+      if (this.mode === 'browse') {
+        this.dispatchSelectionChange();
+      }
     }
 
     queueMicrotask(() => {
@@ -1225,7 +1267,7 @@ export class DxGrid extends LitElement {
         >
           ${[...Array(rows)].map((_, r) => {
             return [...Array(cols)].map((_, c) => {
-              return this.renderCell(c, r, plane, cellSelected(c, r, plane, selection));
+              return this.renderCell(c, r, plane, selection);
             });
           })}
         </div>`
@@ -1259,9 +1301,10 @@ export class DxGrid extends LitElement {
             ${[...Array(rows)].map((_, r) => {
               return [...Array(visibleCols)].map((_, c0) => {
                 const c = this.visColMin + c0;
-                return this.renderCell(c, r, plane, cellSelected(c, r, plane, selection), c0, r);
+                return this.renderCell(c, r, plane, selection, c0, r);
               });
             })}
+            ${this.renderRemoteSelections(plane, { col: this.visColMin, row: 0 }, { col: visibleCols, row: rows! })}
           </div>
         </div>`
       : null;
@@ -1294,9 +1337,10 @@ export class DxGrid extends LitElement {
             ${[...Array(visibleRows)].map((_, r0) => {
               return [...Array(cols)].map((_, c) => {
                 const r = this.visRowMin + r0;
-                return this.renderCell(c, r, plane, cellSelected(c, r, plane, selection), c, r0);
+                return this.renderCell(c, r, plane, selection, c, r0);
               });
             })}
+            ${this.renderRemoteSelections(plane, { col: 0, row: this.visRowMin }, { col: cols!, row: visibleRows })}
           </div>
         </div>`
       : null;
@@ -1329,12 +1373,51 @@ export class DxGrid extends LitElement {
               return [...Array(visibleCols)].map((_, c0) => {
                 const c = c0 + this.visColMin;
                 const r = r0 + this.visRowMin;
-                return this.renderCell(c, r, 'grid', cellSelected(c, r, 'grid', selection), c0, r0);
+                return this.renderCell(c, r, 'grid', selection, c0, r0);
               });
             })}
+            ${this.renderRemoteSelections(
+              'grid',
+              { col: this.visColMin, row: this.visRowMin },
+              { col: visibleCols, row: visibleRows },
+            )}
           </div>
         </div>`
       : null;
+  }
+
+  /**
+   * Draws each remote selection in `plane`, clipped to the rendered cells, which start at `first` and span `count`.
+   */
+  private renderRemoteSelections(plane: DxGridPlane, first: DxGridPlanePosition, count: DxGridPlanePosition) {
+    return this.remoteSelections
+      .filter(({ start }) => start.plane === plane)
+      .map(({ id, label, color, textColor, start, end }) => {
+        const { colMin, colMax, rowMin, rowMax } = selectionProps(start, end);
+        const c0 = Math.max(colMin, first.col);
+        const c1 = Math.min(colMax, first.col + count.col - 1);
+        const r0 = Math.max(rowMin, first.row);
+        const r1 = Math.min(rowMax, first.row + count.row - 1);
+        if (c0 > c1 || r0 > r1) {
+          return null;
+        }
+
+        return html`<div
+          role="none"
+          class="dx-grid__remote-selection"
+          data-peer=${id}
+          data-testid="dx-grid.remote-selection"
+          data-label-position=${r0 === first.row ? 'below' : 'above'}
+          style=${styleMap({
+            'grid-column': `${c0 - first.col + 1} / ${c1 - first.col + 2}`,
+            'grid-row': `${r0 - first.row + 1} / ${r1 - first.row + 2}`,
+            '--dx-grid-remote-selection-color': color,
+            '--dx-grid-remote-selection-text': textColor,
+          })}
+        >
+          <span role="none" class="dx-grid__remote-selection__label">${label}</span>
+        </div>`;
+      });
   }
 
   private cellReadonly(col: number, row: number, plane: DxGridPlane): boolean {
@@ -1354,7 +1437,7 @@ export class DxGrid extends LitElement {
     return isReadonly(colReadOnly) || isReadonly(rowReadOnly);
   }
 
-  private cellFocusUnfurl(col: number, row: number, plane: DxGridPlane): boolean {
+  private cellFocusUnfurl(col: number, row: number, plane: DxGridPlane): DxGridFocusUnfurl {
     const colPlane = resolveColPlane(plane);
     const rowPlane = resolveRowPlane(plane);
 
@@ -1429,7 +1512,16 @@ export class DxGrid extends LitElement {
     return { deltaX, deltaY };
   }
 
-  private renderCell(col: number, row: number, plane: DxGridPlane, selected?: boolean, visCol = col, visRow = row) {
+  private renderCell(
+    col: number,
+    row: number,
+    plane: DxGridPlane,
+    selection?: DxGridSelectionProps,
+    visCol = col,
+    visRow = row,
+  ) {
+    const selected = selection ? cellSelected(col, row, plane, selection) : false;
+    const selectionEdge = selection ? cellSelectionEdges(col, row, plane, selection) : undefined;
     const cell = this.cell(col, row, plane);
     const active = this.cellActive(col, row, plane);
     const readonly = this.cellReadonly(col, row, plane);
@@ -1442,17 +1534,25 @@ export class DxGrid extends LitElement {
       role="gridcell"
       tabindex="0"
       aria-selected=${selected ? 'true' : nothing}
+      data-selection-edge=${selectionEdge ?? nothing}
       aria-readonly=${readonly ? 'true' : nothing}
       class=${cell?.className ?? nothing}
       data-refs=${cell?.dataRefs ?? nothing}
-      data-focus-unfurl=${focusUnfurl ? nothing : 'false'}
+      data-focus-unfurl=${focusUnfurl === true ? nothing : focusUnfurl === false ? 'false' : focusUnfurl}
       ?data-dx-active=${active}
       data-text-selectable=${textSelectable ? 'true' : 'false'}
       data-dx-grid-action="cell"
       aria-colindex=${col}
       aria-rowindex=${row}
       data-testid=${`${plane}.${col}.${row}`}
-      style="grid-column:${visCol + 1};grid-row:${visRow + 1}"
+      style=${styleMap({
+        'gridColumn': `${visCol + 1}`,
+        'gridRow': `${visRow + 1}`,
+        // Important: a cell's own colors outrank its classes' (e.g. a sheet header's important background). Dash-case,
+        // since an important value is set through `style.setProperty`, which takes CSS property names.
+        'background-color': cell?.background && `${cell.background} !important`,
+        'color': cell?.foreground && `${cell.foreground} !important`,
+      })}
     >
       <div role="none" class="dx-grid__cell__content">${cell?.value}${accessory}</div>
       ${
@@ -1479,12 +1579,10 @@ export class DxGrid extends LitElement {
 
     return html`<style>
         ${this.activeRefs
-          .split(' ')
-          .filter((value) => value)
-          .map(
-            (activeRef) => `[data-refs~="${activeRef}"] { background: var(--color-grid-comment-active) !important; }`,
-          )
-          .join('\n')}
+        .split(' ')
+        .filter((value) => value)
+        .map((activeRef) => `[data-refs~="${activeRef}"] { background: var(--color-grid-comment-active) !important; }`)
+        .join('\n')}
       </style>
       <div
         role="none"
@@ -1656,8 +1754,10 @@ export class DxGrid extends LitElement {
 
   override updated(changedProperties: Map<string, any>): void {
     // Update the focused element if there is a change in bounds (otherwise Lit keeps focus on the relative element).
+    // Not while editing: the editor holds focus, and taking it closes the editor; closing it refocuses the cell.
     if (
       this.focusActive &&
+      this.mode === 'browse' &&
       (changedProperties.has('visColMin') ||
         changedProperties.has('visColMax') ||
         changedProperties.has('visRowMin') ||
@@ -1696,6 +1796,7 @@ export {
   closestAction,
   closestCell,
   colToA1Notation,
+  isSameCell,
   parseCellIndex,
   rowToA1Notation,
   toPlaneCellIndex,

@@ -4,17 +4,13 @@
 
 import { type ExpectStatic } from 'vitest';
 
-import { Trigger } from '@dxos/async';
 import { Rpc } from '@dxos/client-protocol';
 import { type IdentityManager, ServiceStack } from '@dxos/client-services';
 import { ServiceContext } from '@dxos/client-services/testing';
 import { Config } from '@dxos/config';
 import { Context } from '@dxos/context';
-import { raise } from '@dxos/debug';
 import { type Database, Filter, Obj } from '@dxos/echo';
 import { TestSchema } from '@dxos/echo/testing';
-import { invariant } from '@dxos/invariant';
-import { type PublicKey } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { MemorySignalManager, MemorySignalManagerContext } from '@dxos/messaging';
 import {
@@ -25,7 +21,6 @@ import {
   createRtcTransportFactory,
 } from '@dxos/network-manager';
 import { TcpTransportFactory } from '@dxos/network-manager/transport/tcp';
-import { Invitation, Invitation_AuthMethod, Invitation_State } from '@dxos/protocols/buf/dxos/client/invitation_pb';
 import { Runtime_Client_Storage_SqliteMode } from '@dxos/protocols/buf/dxos/config_pb';
 import * as Coordinator from '@dxos/worker-framework/Coordinator';
 import * as WorkerProtocol from '@dxos/worker-framework/WorkerProtocol';
@@ -230,56 +225,4 @@ export const testSpaceAutomerge = async (
 export const syncItemsAutomerge = async (expect: ExpectStatic, db1: Database.Database, db2: Database.Database) => {
   await testSpaceAutomerge(expect, db1, db2);
   await testSpaceAutomerge(expect, db2, db1);
-};
-
-/**
- * @deprecated use `@dxos/client-services/testing` `performInvitation` instead.
- */
-export const joinCommonSpace = async ([initialPeer, ...peers]: Client[], spaceKey?: PublicKey): Promise<PublicKey> => {
-  const rootSpace = spaceKey ? initialPeer.spaces.get(spaceKey) : await initialPeer.spaces.create();
-  invariant(rootSpace, 'Space not found.');
-
-  await Promise.all(
-    peers.map(async (peer) => {
-      const hostDone = new Trigger<Invitation>();
-      const guestDone = new Trigger<Invitation>();
-
-      const hostObservable = rootSpace.share({ authMethod: Invitation_AuthMethod.NONE });
-      log('invitation created');
-      hostObservable.subscribe(
-        (hostInvitation) => {
-          switch (hostInvitation.state) {
-            case Invitation_State.CONNECTING: {
-              const guestObservable = peer.spaces.join(hostInvitation);
-              log('invitation accepted');
-
-              guestObservable.subscribe(
-                (guestInvitation) => {
-                  switch (guestInvitation.state) {
-                    case Invitation_State.SUCCESS: {
-                      guestDone.wake(guestInvitation);
-                      log('invitation guestDone');
-                      break;
-                    }
-                  }
-                },
-                (err) => raise(err),
-              );
-              break;
-            }
-
-            case Invitation_State.SUCCESS: {
-              hostDone.wake(hostInvitation);
-              log('invitation hostDone');
-            }
-          }
-        },
-        (err) => raise(err),
-      );
-
-      await Promise.all([hostDone.wait(), guestDone.wait()]);
-    }),
-  );
-
-  return rootSpace.key;
 };

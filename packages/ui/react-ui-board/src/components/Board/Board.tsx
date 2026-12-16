@@ -33,7 +33,7 @@ import { cardDefaultInlineSize, mx } from '@dxos/ui-theme';
 import { translationKey } from '#translations';
 
 import { BoardCell, type BoardCellProps } from './BoardCell.tsx';
-import { BoardContextProvider, type SelectionMode, useBoardContext } from './BoardContext.ts';
+import { BoardContextProvider, type InitialScroll, type SelectionMode, useBoardContext } from './BoardContext.ts';
 import {
   type Bounds,
   type DropResolver,
@@ -128,6 +128,11 @@ type BoardRootProps = PropsWithChildren<{
    */
   overscroll?: boolean;
   /**
+   * Where the viewport starts: `center` (default) centres the board, as for a canvas; `start` keeps its
+   * top-left corner in view, as for a page of tiles read from the top.
+   */
+  initialScroll?: InitialScroll;
+  /**
    * Milliseconds the drag must dwell on a target cell before the resolver runs against it. While
    * sweeping across cells faster than this, the other tiles stay put — so a tile can be dragged
    * over/past existing ones and only displaces them once the drag settles. 0 = immediate.
@@ -169,6 +174,7 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
       margin = 0,
       debug = false,
       overscroll = false,
+      initialScroll = 'center',
       settleDelay = 500,
       readonly,
       onChange,
@@ -485,6 +491,7 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
         rows={rows}
         debug={debug}
         overscroll={overscroll}
+        initialScroll={initialScroll}
         overscrollPad={overscrollPad}
         viewportSize={viewportSize}
         containerId={containerId}
@@ -583,6 +590,7 @@ const BoardContainer = Util.composable<HTMLDivElement>(({ children, ...props }, 
     zoom,
     selected,
     overscroll,
+    initialScroll,
     layout,
     cellSize,
     gap,
@@ -788,6 +796,10 @@ const BoardContainer = Util.composable<HTMLDivElement>(({ children, ...props }, 
   // Deliberately NOT re-centering when the layout/size changes, so the viewport doesn't jump after a
   // drag or resize (`center` closes over `layout`, so it is intentionally excluded from the deps).
   useLayoutEffect(() => {
+    // A board read from the top starts where the browser puts it: scrolled to its top-left corner.
+    if (initialScroll === 'start') {
+      return;
+    }
     center(undefined, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

@@ -6,7 +6,7 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
-import { afterEach, beforeEach, describe, test } from 'vitest';
+import { afterEach, assert, beforeEach, describe, test } from 'vitest';
 
 import { Database, DXN, Feed, Filter, Obj, Ref, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
@@ -485,6 +485,30 @@ describe('token accessors', () => {
     return cursor;
   };
 
+  // A plugin bundle on EDGE resolves `Cursor` rebuilt from its published JSON Schema, as a stored type is rebuilt.
+  test('a sync writes the cursor through its type rebuilt from JSON Schema', async ({ expect }) => {
+    const { db } = await builder.createDatabase({ types: [AccessToken.AccessToken, Expando.Expando] });
+    const StoredCursor = await db.addType(Cursor.Cursor);
+    const token = db.add(AccessToken.make({ source: 'gmail.com', token: 'secret' }));
+    const target = db.add(Expando.make({ name: 'mailbox' }));
+    const cursor = db.add(
+      Obj.make(StoredCursor, { spec: { kind: 'external', source: Ref.make(token), target: Ref.make(target) } }),
+    );
+    assert(Cursor.isExternal(cursor));
+
+    Cursor.recordError(cursor, 'boom');
+    Cursor.extendRange(cursor, { maxKey: 20, minKey: 5 });
+    Cursor.writeSyncState(cursor, { token: 't1', deltaIds: ['m1'] });
+    Cursor.writeSyncState(cursor, { token: 't2' });
+    Cursor.writeBacklog(cursor, { count: 7, syncBackDays: 30 });
+
+    expect(cursor.lastError).toBeUndefined();
+    expect(cursor.max).toBe('20');
+    expect(Cursor.readToken(cursor)).toBe('t2');
+    expect(Cursor.readDeltaIds(cursor)).toEqual([]);
+    expect(Cursor.readBacklog(cursor, { syncBackDays: 30 })).toBe(7);
+  });
+
   test('round-trips the delta token, independently of max/min', async ({ expect }) => {
     const cursor = await makeExternalCursor();
     expect(Cursor.readToken(cursor)).toBeUndefined();
@@ -538,6 +562,92 @@ describe('token accessors', () => {
     Cursor.clearToken(cursor);
     expect(Cursor.readToken(cursor)).toBeUndefined();
     expect([...Cursor.readTagHeads(cursor)!]).toEqual(['head-a']);
+  });
+
+  test('deltaIds persist while the token holds and clear when it advances or is cleared', async ({ expect }) => {
+    const cursor = await makeExternalCursor();
+    Cursor.writeSyncState(cursor, { token: 'history-1' });
+    expect(Cursor.readDeltaIds(cursor)).toEqual([]);
+
+    Cursor.writeSyncState(cursor, { deltaIds: ['msg-1', 'msg-2'] });
+    expect(Cursor.readToken(cursor)).toBe('history-1');
+    expect([...Cursor.readDeltaIds(cursor)]).toEqual(['msg-1', 'msg-2']);
+
+    // The ids name messages past `history-1`, so a new token drops them.
+    Cursor.writeSyncState(cursor, { token: 'history-2', tagHeads: ['head-a'] });
+    expect(Cursor.readDeltaIds(cursor)).toEqual([]);
+
+    Cursor.writeSyncState(cursor, { deltaIds: ['msg-3'] });
+    Cursor.clearToken(cursor);
+    expect(Cursor.readDeltaIds(cursor)).toEqual([]);
+  });
+
+  // `syncBackDays` moves the horizon and a filter selects other mail, so a count made under other settings no longer
+  // sizes the window.
+  test('the backlog is read back only under the window settings it was counted for', async ({ expect }) => {
+    const cursor = await makeExternalCursor();
+    expect(Cursor.readBacklog(cursor, {})).toBeUndefined();
+
+    Cursor.writeBacklog(cursor, { count: 40, filter: 'from:a' });
+    expect(Cursor.readBacklog(cursor, { filter: 'from:a' })).toBe(40);
+    expect(Cursor.readBacklog(cursor, { filter: 'from:a', syncBackDays: 90 })).toBeUndefined();
+    expect(Cursor.readBacklog(cursor, { filter: 'from:b' })).toBeUndefined();
+    expect(Cursor.readBacklog(cursor, {})).toBeUndefined();
+
+    // Messages the count missed can make a countdown overshoot; it stops at zero.
+    Cursor.writeBacklog(cursor, { count: -3 });
+    expect(Cursor.readBacklog(cursor, {})).toBe(0);
+
+    Cursor.writeBacklog(cursor, undefined);
+    expect(Cursor.readBacklog(cursor, {})).toBeUndefined();
+  });
+
+  // On EDGE the cursor's type comes from whichever plugin bundle published it, which can predate `backlog`.
+  test('the backlog write reports a cursor type without the field instead of throwing', async ({ expect }) => {
+    class CursorWithoutBacklog extends Type.makeObject<CursorWithoutBacklog>(DXN.make('org.dxos.type.cursor', '0.2.0'))(
+      Schema.Struct({
+        spec: Schema.Struct({
+          kind: Schema.Literal('external'),
+          source: Ref.Ref(AccessToken.AccessToken),
+          target: Ref.Ref(Obj.Unknown),
+        }),
+      }),
+    ) {}
+    const { db } = await builder.createDatabase({ types: [AccessToken.AccessToken, Expando.Expando] });
+    const StoredCursor = await db.addType(CursorWithoutBacklog);
+    const token = db.add(AccessToken.make({ source: 'gmail.com', token: 'secret' }));
+    const target = db.add(Expando.make({ name: 'mailbox' }));
+    const cursor = db.add(
+      Obj.make(StoredCursor, { spec: { kind: 'external', source: Ref.make(token), target: Ref.make(target) } }),
+    );
+    assert(Cursor.isExternal(cursor));
+
+    expect(Cursor.writeBacklog(cursor, { count: 5 })).toBe(false);
+    expect(Cursor.readBacklog(cursor, {})).toBeUndefined();
+  });
+
+  test('snapshot writes cost O(changed entry): unchanged rewrites write nothing', async ({ expect }) => {
+    const cursor = await makeExternalCursor();
+    const description = 'x'.repeat(200);
+    const snapshot = (index: number) => ({ title: `Issue ${index}`, description, status: 'todo' });
+    for (let index = 0; index < 20; index++) {
+      Cursor.writeSnapshot(cursor, String(index), snapshot(index));
+    }
+    const changeCount = Obj.getChanges(cursor).length;
+
+    // A re-sync of unchanged items must not grow the history.
+    for (let index = 0; index < 20; index++) {
+      Cursor.writeSnapshot(cursor, String(index), snapshot(index));
+    }
+    expect(Obj.getChanges(cursor).length).toBe(changeCount);
+
+    // Changing one entry must not rewrite the other 19.
+    Cursor.writeSnapshot(cursor, '0', { ...snapshot(0), status: 'done' });
+    const changes = Obj.getChanges(cursor);
+    expect(changes.length).toBe(changeCount + 1);
+    expect(changes.at(-1)?.ops ?? Infinity).toBeLessThan(description.length * 2);
+    expect(Cursor.readSnapshot(cursor, '0')).toEqual({ ...snapshot(0), status: 'done' });
+    expect(Cursor.readSnapshot(cursor, '19')).toEqual(snapshot(19));
   });
 
   test('the token is preserved alongside snapshots (both are opaque spec fields)', async ({ expect }) => {
@@ -624,6 +734,178 @@ describe('foreignIndex (reconcileFilter)', () => {
     );
 
     expect(state.foreignIndex).toBeUndefined();
+  });
+});
+
+describe('dedupStage with delta items', () => {
+  let builder: EchoTestBuilder;
+
+  beforeEach(async () => {
+    builder = await new EchoTestBuilder().open();
+  });
+
+  afterEach(async () => {
+    await builder.close();
+  });
+
+  type Item = { id: string; key: number; fromDelta: boolean };
+
+  test('a delta item at or above min is kept whatever its date; one below min is left to the backfill', async ({
+    expect,
+  }) => {
+    const { db } = await builder.createDatabase({ types: [Cursor.Cursor, Feed.Feed, Expando.Expando] });
+    const feed = db.add(Feed.make());
+    const target = db.add(Expando.make({ name: 'mailbox' }));
+    const cursor = db.add(Cursor.makeFeed({ source: Ref.make(feed), target: Ref.make(target), max: '100', min: '50' }));
+    await EffectEx.runPromise(
+      Feed.append(feed, [
+        Expando.make({ [Obj.Meta]: { keys: [{ id: 'committed-60', source: 'test' }] }, key: 60 }),
+      ]).pipe(Effect.provide(Database.layer(db))),
+    );
+    const deltaHandled = new Set(['replayed-70']);
+
+    const { kept, extent } = await Effect.gen(function* () {
+      const kept = yield* Stream.fromIterable<Item>([
+        // An import keeping its original date: new, but dated inside (min, max).
+        { id: 'imported-80', key: 80, fromDelta: true },
+        // Handled by an earlier run under the same token, and already in the feed.
+        { id: 'replayed-70', key: 70, fromDelta: true },
+        { id: 'committed-60', key: 60, fromDelta: true },
+        // Below `min`: the backward window lists it by date, and it must not lower `min` meanwhile.
+        { id: 'imported-40', key: 40, fromDelta: true },
+        // Listed by a date window, so the interior shortcut still drops it.
+        { id: 'window-90', key: 90, fromDelta: false },
+      ]).pipe(
+        Cursor.dedupStage(
+          'dedup',
+          (item: Item) => item.id,
+          (item: Item) => item.key,
+          (item: Item) => item.fromDelta,
+        ),
+        Stream.runCollect,
+      );
+      return { kept, extent: (yield* Cursor.Service).extent };
+    }).pipe(
+      Effect.provide(
+        Layer.provideMerge(
+          Cursor.layer({
+            cursor,
+            feed,
+            foreignKeySource: 'test',
+            maxKey: 100,
+            minKey: 50,
+            trackRange: true,
+            dedupSeedType: Expando.Expando,
+            stats: { newMessages: 0 },
+            deltaHandled,
+          }),
+          Database.layer(db),
+        ),
+      ),
+      EffectEx.runAndForwardErrors,
+    );
+
+    expect([...kept].map((item) => item.id)).toEqual(['imported-80']);
+    expect([...deltaHandled].sort()).toEqual(['committed-60', 'imported-40', 'replayed-70']);
+    expect(extent).toEqual({ maxKey: 90, minKey: 90 });
+  });
+
+  test('a delta id the backward window also lists below min commits once, from the window', async ({ expect }) => {
+    const { db } = await builder.createDatabase({ types: [Cursor.Cursor, Feed.Feed, Expando.Expando] });
+    const feed = db.add(Feed.make());
+    const target = db.add(Expando.make({ name: 'mailbox' }));
+    const cursor = db.add(Cursor.makeFeed({ source: Ref.make(feed), target: Ref.make(target), max: '100', min: '50' }));
+
+    const { kept, extent } = await Effect.gen(function* () {
+      const kept = yield* Stream.fromIterable<Item>([
+        { id: 'both-40', key: 40, fromDelta: true },
+        { id: 'both-40', key: 40, fromDelta: false },
+        { id: 'window-30', key: 30, fromDelta: false },
+      ]).pipe(
+        Cursor.dedupStage(
+          'dedup',
+          (item: Item) => item.id,
+          (item: Item) => item.key,
+          (item: Item) => item.fromDelta,
+        ),
+        Stream.runCollect,
+      );
+      return { kept, extent: (yield* Cursor.Service).extent };
+    }).pipe(
+      Effect.provide(
+        Layer.provideMerge(
+          Cursor.layer({
+            cursor,
+            feed,
+            foreignKeySource: 'test',
+            maxKey: 100,
+            minKey: 50,
+            trackRange: true,
+            dedupSeedType: Expando.Expando,
+            stats: { newMessages: 0 },
+            deltaHandled: new Set(),
+          }),
+          Database.layer(db),
+        ),
+      ),
+      EffectEx.runAndForwardErrors,
+    );
+
+    expect([...kept]).toEqual([
+      { id: 'both-40', key: 40, fromDelta: false },
+      { id: 'window-30', key: 30, fromDelta: false },
+    ]);
+    expect(extent).toEqual({ maxKey: 40, minKey: 30 });
+  });
+
+  const runDedup = async (cursorKeys: { max?: string; min?: string }, items: Item[]) => {
+    const { db } = await builder.createDatabase({ types: [Cursor.Cursor, Feed.Feed, Expando.Expando] });
+    const feed = db.add(Feed.make());
+    const target = db.add(Expando.make({ name: 'mailbox' }));
+    const cursor = db.add(Cursor.makeFeed({ source: Ref.make(feed), target: Ref.make(target), ...cursorKeys }));
+    return Stream.fromIterable(items).pipe(
+      Cursor.dedupStage(
+        'dedup',
+        (item: Item) => item.id,
+        (item: Item) => item.key,
+        (item: Item) => item.fromDelta,
+      ),
+      Stream.runCollect,
+      Effect.map((kept) => [...kept]),
+      Effect.provide(
+        Layer.provideMerge(
+          Cursor.layer({
+            cursor,
+            feed,
+            foreignKeySource: 'test',
+            maxKey: Cursor.parseKey(cursorKeys.max),
+            minKey: Cursor.parseKey(cursorKeys.min),
+            trackRange: true,
+            dedupSeedType: Expando.Expando,
+            stats: { newMessages: 0 },
+            deltaHandled: new Set(),
+          }),
+          Database.layer(db),
+        ),
+      ),
+      EffectEx.runAndForwardErrors,
+    );
+  };
+
+  test('a never-synced cursor leaves a delta id to the backward window, which lists it once', async ({ expect }) => {
+    const kept = await runDedup({}, [
+      { id: 'both-80', key: 80, fromDelta: true },
+      { id: 'both-80', key: 80, fromDelta: false },
+    ]);
+    expect(kept).toEqual([{ id: 'both-80', key: 80, fromDelta: false }]);
+  });
+
+  test('with min unset the split falls back to max, as the backward window does', async ({ expect }) => {
+    const kept = await runDedup({ max: '100' }, [
+      { id: 'imported-40', key: 40, fromDelta: true },
+      { id: 'arrival-120', key: 120, fromDelta: true },
+    ]);
+    expect(kept.map((item) => item.id)).toEqual(['arrival-120']);
   });
 });
 

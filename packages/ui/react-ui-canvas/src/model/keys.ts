@@ -31,12 +31,17 @@ export type KeyAction =
   | 'copy'
   | 'cut'
   | 'paste'
+  | 'duplicate'
   | 'undo'
   | 'redo'
   | 'selectAll'
+  | 'group'
+  | 'ungroup'
+  | 'bringToFront'
+  | 'sendToBack'
+  | 'grid'
   | 'snap'
   | 'guides'
-  | 'lattice'
   | 'debug';
 
 /** Every action's chords; the first is the one shown in labels. */
@@ -53,13 +58,17 @@ export const KEY_BINDINGS: Record<KeyAction, KeyBinding[]> = {
   copy: [{ key: 'c', meta: true }],
   cut: [{ key: 'x', meta: true }],
   paste: [{ key: 'v', meta: true }],
+  duplicate: [{ key: 'd', meta: true }],
   undo: [{ key: 'z', meta: true, shift: false }],
   redo: [{ key: 'z', meta: true, shift: true }],
   selectAll: [{ key: 'a', meta: true }],
-  // Not with Shift: Shift+G is the lattice toggle.
+  group: [{ key: 'g', meta: true, shift: false }],
+  ungroup: [{ key: 'g', meta: true, shift: true }],
+  bringToFront: [{ key: ']', meta: true }],
+  sendToBack: [{ key: '[', meta: true }],
+  grid: [{ key: "'", meta: true }],
   snap: [{ key: 'g', shift: false }],
   guides: [{ key: ';' }],
-  lattice: [{ key: 'G', shift: true }],
   debug: [{ key: 'd' }],
 };
 
@@ -74,6 +83,13 @@ export type KeyEventLike = {
 
 /** The command modifier, held: the same test on a pointer event reveals a node's ports for linking. */
 export const hasCommandKey = (event: { metaKey: boolean; ctrlKey: boolean }): boolean => event.metaKey || event.ctrlKey;
+
+/**
+ * A left-button press with the command key held: whatever the tool, the drag moves the view as the hand tool does
+ * (pans in 2D, orbits in 3D), and a press that does not move stays a click.
+ */
+export const isHandDrag = (event: { button: number; metaKey: boolean; ctrlKey: boolean }): boolean =>
+  event.button === 0 && hasCommandKey(event);
 
 export const matchesBinding = (event: KeyEventLike, binding: KeyBinding): boolean => {
   const key =
@@ -102,15 +118,16 @@ export const isToolKey = (event: KeyEventLike): boolean => !hasCommandKey(event)
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
 const KEY_GLYPHS: Record<string, string> = {
-  ArrowUp: '↑',
-  ArrowDown: '↓',
-  ArrowLeft: '←',
-  ArrowRight: '→',
-  Escape: 'Esc',
-  Backspace: '⌫',
-  Delete: '⌦',
-  Enter: '↩',
-  Home: 'Home',
+  ' ': 'Space',
+  'ArrowUp': '↑',
+  'ArrowDown': '↓',
+  'ArrowLeft': '←',
+  'ArrowRight': '→',
+  'Escape': 'Esc',
+  'Backspace': '⌫',
+  'Delete': '⌦',
+  'Enter': '↩',
+  'Home': 'Home',
 };
 
 /** A shifted digit's character, read as the key cap it is typed on, since the label already shows Shift. */

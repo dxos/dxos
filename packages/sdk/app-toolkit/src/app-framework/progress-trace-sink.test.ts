@@ -13,6 +13,7 @@ import { makeRegistry } from './progress-registry.ts';
 import {
   STATUS_CANCELLED,
   STATUS_COMPLETE,
+  STATUS_ERROR,
   STATUS_FAILED,
   STATUS_STALLED,
   makeTraceSink,
@@ -88,6 +89,76 @@ describe('makeTraceSink', () => {
     expect(task?.current).toBe(9);
   });
 
+  // Mail sync's run-again chain: every run counts only the batch it enumerates, starting from zero, and
+  // calls `Operation.runAgain()` until the mailbox is caught up. The meter is one meter for the chain, so
+  // the count keeps climbing across runs instead of falling back to the start of each batch.
+  test('a continuation that restarts its count adds to the count the chain reached', () => {
+    const registry = Registry.make();
+    const progress = makeRegistry(registry);
+    const sink = makeTraceSink(progress);
+    const key = 'mailbox-uri#sync';
+    const task = () => registry.get(progress.monitorAtom(key));
+
+    sink.write(statusMessage({ message: 'Syncing', progress: { key, current: 0 } }, { pid: 'run-1' }));
+    sink.write(statusMessage({ message: 'Syncing', progress: { key, current: 50, total: 50 } }, { pid: 'run-1' }));
+
+    // The next batch starts. Its total is not known yet, and the old one would read as complete.
+    sink.write(statusMessage({ message: 'Syncing', progress: { key, current: 0 } }, { pid: 'run-2' }));
+    expect(task()).toMatchObject({ status: 'running', current: 50, total: undefined });
+
+    sink.write(statusMessage({ message: 'Syncing', progress: { key, current: 0, total: 30 } }, { pid: 'run-2' }));
+    sink.write(statusMessage({ message: 'Syncing', progress: { key, current: 30, total: 30 } }, { pid: 'run-2' }));
+    expect(task()).toMatchObject({ status: 'running', current: 80, total: 80 });
+
+    sink.write(statusMessage({ message: 'Syncing', progress: { key, current: 0 } }, { pid: 'run-3' }));
+    sink.write(statusMessage({ message: 'Syncing', progress: { key, current: 5, total: 20 } }, { pid: 'run-3' }));
+    expect(task()).toMatchObject({ status: 'running', current: 85, total: 100 });
+
+    sink.write(statusMessage({ message: STATUS_COMPLETE, progress: { key } }, { pid: 'run-3' }));
+    expect(task()).toBeUndefined();
+  });
+
+  // A producer that can estimate the work left reports each run's total as its own work plus the rest.
+  // The chain's total is then known from the first run, so the bar holds its place across the gap between
+  // runs and keeps climbing. A refreshed estimate moves the total, but the meter never loses it.
+  test('a chain-wide total holds across runs and follows a refreshed estimate', ({ expect }) => {
+    const registry = Registry.make();
+    const progress = makeRegistry(registry);
+    const sink = makeTraceSink(progress);
+    const key = 'mailbox-uri#sync';
+    const task = () => registry.get(progress.monitorAtom(key));
+
+    sink.write(statusMessage({ message: 'Syncing', progress: { key, current: 0, total: 300 } }, { pid: 'run-1' }));
+    sink.write(statusMessage({ message: 'Syncing', progress: { key, current: 100, total: 300 } }, { pid: 'run-1' }));
+
+    // The next run starts before it has an estimate of its own: the chain's total stays.
+    sink.write(statusMessage({ message: 'Syncing', progress: { key, current: 0 } }, { pid: 'run-2' }));
+    expect(task()).toMatchObject({ status: 'running', current: 100, total: 300 });
+
+    sink.write(statusMessage({ message: 'Syncing', progress: { key, current: 0, total: 200 } }, { pid: 'run-2' }));
+    sink.write(statusMessage({ message: 'Syncing', progress: { key, current: 100, total: 200 } }, { pid: 'run-2' }));
+    expect(task()).toMatchObject({ current: 200, total: 300 });
+
+    // The estimate was low: the last run finds more than the chain expected.
+    sink.write(statusMessage({ message: 'Syncing', progress: { key, current: 0, total: 150 } }, { pid: 'run-3' }));
+    expect(task()).toMatchObject({ current: 200, total: 350 });
+  });
+
+  // Ending the chain ends the offset with it: the next sync counts from zero.
+  test('a run after the chain completed counts from zero', () => {
+    const registry = Registry.make();
+    const progress = makeRegistry(registry);
+    const sink = makeTraceSink(progress);
+    const key = 'mailbox-uri#sync';
+
+    sink.write(statusMessage({ message: 'Syncing', progress: { key, current: 40, total: 40 } }, { pid: 'run-1' }));
+    sink.write(statusMessage({ message: 'Syncing', progress: { key, current: 0 } }, { pid: 'run-2' }));
+    sink.write(statusMessage({ message: STATUS_COMPLETE, progress: { key } }, { pid: 'run-2' }));
+
+    sink.write(statusMessage({ message: 'Syncing', progress: { key, current: 0, total: 7 } }, { pid: 'run-3' }));
+    expect(registry.get(progress.monitorAtom(key))).toMatchObject({ current: 0, total: 7 });
+  });
+
   test('completes and removes the monitor on progress.complete', () => {
     const registry = Registry.make();
     const progress = makeRegistry(registry);
@@ -99,6 +170,64 @@ describe('makeTraceSink', () => {
 
     expect(registry.get(progress.monitorAtom(key))).toBeUndefined();
     expect(registry.get(progress.snapshotAtom).tasks).toHaveLength(0);
+  });
+
+  // EDGE publishes each broadcast without awaiting the previous one, so a run's own update can land
+  // after its terminal.
+  test('an update that arrives after its run completed does not reopen the meter', () => {
+    const registry = Registry.make();
+    const progress = makeRegistry(registry);
+    const sink = makeTraceSink(progress);
+    const key = 'mailbox-uri#sync';
+
+    sink.write(statusMessage({ message: 'Syncing', progress: { key, current: 0 } }, { pid: 'run-1' }));
+    sink.write(statusMessage({ message: STATUS_COMPLETE, progress: { key, current: 0, total: 0 } }, { pid: 'run-1' }));
+    sink.write(statusMessage({ message: 'Syncing', progress: { key, current: 0, total: 0 } }, { pid: 'run-1' }));
+    expect(registry.get(progress.monitorAtom(key))).toBeUndefined();
+
+    sink.write(statusMessage({ message: 'Syncing', progress: { key, current: 0 } }, { pid: 'run-2' }));
+    expect(registry.get(progress.monitorAtom(key))?.status).toBe('running');
+  });
+
+  test('a count that arrives after a higher one does not move the meter back', () => {
+    const registry = Registry.make();
+    const progress = makeRegistry(registry);
+    const sink = makeTraceSink(progress);
+    const key = 'mailbox-uri#sync';
+
+    sink.write(statusMessage({ message: 'Syncing', progress: { key, current: 6, total: 10 } }, { pid: 'run-1' }));
+    sink.write(statusMessage({ message: 'Syncing', progress: { key, current: 3, total: 10 } }, { pid: 'run-1' }));
+    expect(registry.get(progress.monitorAtom(key))).toMatchObject({ current: 6, total: 10 });
+
+    sink.write(statusMessage({ message: 'Syncing', progress: { key, current: 7 } }, { pid: 'run-1' }));
+    expect(registry.get(progress.monitorAtom(key))?.current).toBe(7);
+  });
+
+  test('a stale count does not bring its stale total with it', () => {
+    const registry = Registry.make();
+    const progress = makeRegistry(registry);
+    const sink = makeTraceSink(progress);
+    const key = 'mailbox-uri#sync';
+
+    sink.write(statusMessage({ message: 'Syncing', progress: { key, current: 8, total: 100 } }, { pid: 'run-1' }));
+    sink.write(statusMessage({ message: 'Syncing', progress: { key, current: 5, total: 5 } }, { pid: 'run-1' }));
+    expect(registry.get(progress.monitorAtom(key))).toMatchObject({ current: 8, total: 100 });
+  });
+
+  test('a long-lived process that reports the same key again later is a new run', () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const registry = Registry.make();
+    const progress = makeRegistry(registry);
+    const sink = makeTraceSink(progress);
+    const key = 'mailbox-uri#sync';
+
+    sink.write(statusMessage({ message: STATUS_COMPLETE, progress: { key } }, { pid: 'agent' }));
+    vi.advanceTimersByTime(60_000);
+    sink.write(statusMessage({ message: 'Syncing', progress: { key, current: 0 } }, { pid: 'agent' }));
+    expect(registry.get(progress.monitorAtom(key))?.status).toBe('running');
   });
 
   test('marks failed monitors visible and leaves them registered', () => {
@@ -114,6 +243,20 @@ describe('makeTraceSink', () => {
     expect(task?.status).toBe('error');
     expect(task?.error).toBe(STATUS_FAILED);
     expect(task?.current).toBe(1);
+  });
+
+  test('a failure that is not a sync keeps its own message', () => {
+    const registry = Registry.make();
+    const progress = makeRegistry(registry);
+    const sink = makeTraceSink(progress);
+    const key = 'chat-uri#agent';
+
+    sink.write(statusMessage({ message: 'Assistant is working', progress: { key } }));
+    sink.write(statusMessage({ message: STATUS_ERROR, progress: { key } }));
+
+    const task = registry.get(progress.monitorAtom(key));
+    expect(task?.status).toBe('error');
+    expect(task?.error).toBe(STATUS_ERROR);
   });
 
   test('a later run clears the failed run state', () => {
@@ -459,11 +602,11 @@ describe('cancel tombstone (pid scope, default)', () => {
 });
 
 describe('cancel tombstone (run scope)', () => {
-  // An edge run is a chain of bounded invocations, each with a fresh pid. A pid tombstone would only
-  // mask the link in-flight at cancel; the next link (new pid) would resurrect the meter. `run` scope
-  // suppresses the key until the run's terminal status, so the whole chain's tail stays hidden and a
-  // later run re-shows — matching the local, single-pid cancel behaviour.
-  test('suppresses the whole cancelled chain (any pid) until a terminal status; a later run re-shows', () => {
+  // An edge run is a chain of bounded invocations, each with a fresh pid; every continuation carries the
+  // first invocation's pid as `runId`. The tombstone hides every message of the cancelled run and nothing else.
+  const cancelledLink = (pid: string): Trace.Meta => ({ pid, runId: 'link-1' });
+
+  test('hides every link of the cancelled run, and only that run', () => {
     const registry = Registry.make();
     const progress = makeRegistry(registry);
     const sink = makeTraceSink(progress, { cancelProcess: () => {}, cancelScope: 'run' });
@@ -473,31 +616,58 @@ describe('cancel tombstone (run scope)', () => {
     progress.cancel(key);
     expect(registry.get(progress.monitorAtom(key))).toBeUndefined();
 
-    // Tail of the in-flight link — same pid — stays suppressed.
     sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 2, total: 5 } }, { pid: 'link-1' }));
+    sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 3, total: 5 } }, cancelledLink('link-2')));
+    sink.write(statusMessage({ message: STATUS_CANCELLED, progress: { key } }, cancelledLink('link-2')));
     expect(registry.get(progress.monitorAtom(key))).toBeUndefined();
 
-    // Next chain link — a fresh pid — must NOT resurrect (this is what a pid tombstone would miss).
-    sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 3, total: 5 } }, { pid: 'link-2' }));
-    expect(registry.get(progress.monitorAtom(key))).toBeUndefined();
-
-    // The run ends (edge abort emits a terminal Cancelled) — releases the tombstone, still hidden.
-    sink.write(statusMessage({ message: STATUS_CANCELLED, progress: { key } }, { pid: 'link-2' }));
-    expect(registry.get(progress.monitorAtom(key))).toBeUndefined();
-
-    // A genuinely later run (next cron fire) re-shows.
     sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 0, total: 5 } }, { pid: 'run-2' }));
-    const task = registry.get(progress.monitorAtom(key));
-    expect(task?.current).toBe(0);
-    expect(task?.status).toBe('running');
+    expect(registry.get(progress.monitorAtom(key))).toMatchObject({ status: 'running', current: 0 });
+
+    // The cancelled run's tail can still land after the next run has reported.
+    sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 4, total: 5 } }, cancelledLink('link-3')));
+    sink.write(statusMessage({ message: STATUS_CANCELLED, progress: { key } }, cancelledLink('link-3')));
+    sink.write(statusMessage({ message: STATUS_FAILED, progress: { key } }, { pid: 'link-1' }));
+    expect(registry.get(progress.monitorAtom(key))).toMatchObject({ status: 'running', current: 0 });
   });
 
-  test('the tombstone expires so a lost terminal cannot hide every later run', () => {
+  test('a second cancel keeps the first cancelled run hidden', () => {
+    const registry = Registry.make();
+    const progress = makeRegistry(registry);
+    const sink = makeTraceSink(progress, { cancelProcess: () => {}, cancelScope: 'run' });
+    const key = 'mailbox-uri#sync';
+
+    sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 1, total: 5 } }, { pid: 'link-1' }));
+    progress.cancel(key);
+    sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 1, total: 3 } }, { pid: 'run-2' }));
+    progress.cancel(key);
+
+    sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 2, total: 5 } }, cancelledLink('link-2')));
+    sink.write(statusMessage({ message: STATUS_FAILED, progress: { key } }, { pid: 'link-1' }));
+    expect(registry.get(progress.monitorAtom(key))).toBeUndefined();
+
+    sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 0, total: 4 } }, { pid: 'run-3' }));
+    expect(registry.get(progress.monitorAtom(key))).toMatchObject({ status: 'running', current: 0 });
+  });
+
+  test("a later run's abort ends its meter", () => {
+    const registry = Registry.make();
+    const progress = makeRegistry(registry);
+    const sink = makeTraceSink(progress, { cancelProcess: () => {}, cancelScope: 'run' });
+    const key = 'mailbox-uri#sync';
+
+    sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 1, total: 5 } }, { pid: 'link-1' }));
+    progress.cancel(key);
+    progress.register(key, { label: 'Syncing' });
+    sink.write(statusMessage({ message: STATUS_CANCELLED, progress: { key } }, { pid: 'run-2' }));
+    expect(registry.get(progress.monitorAtom(key))).toBeUndefined();
+  });
+
+  test("the cancelled run's terminal stays hidden however late it arrives", () => {
     vi.useFakeTimers();
     onTestFinished(() => {
       vi.useRealTimers();
     });
-
     const registry = Registry.make();
     const progress = makeRegistry(registry);
     const sink = makeTraceSink(progress, { cancelProcess: () => {}, cancelScope: 'run' });
@@ -505,33 +675,72 @@ describe('cancel tombstone (run scope)', () => {
 
     sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 1, total: 5 } }, { pid: 'link-1' }));
     progress.cancel(key);
+    vi.advanceTimersByTime(61_000);
+    sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 2, total: 3 } }, { pid: 'run-2' }));
+    sink.write(statusMessage({ message: STATUS_FAILED, progress: { key } }, cancelledLink('link-2')));
+    expect(registry.get(progress.monitorAtom(key))).toMatchObject({ status: 'running', current: 2, total: 3 });
+  });
 
-    // The terminal broadcast never arrives (dropped swarm publish).
-    vi.advanceTimersByTime(30_000);
+  // A sync requested after a dismissal registers its own meter first; the tombstone must not swallow that run, and
+  // must still hide the dismissed run's tail.
+  test.each([
+    ['running', () => {}],
+    [
+      'failed',
+      (sink: ReturnType<typeof makeTraceSink>, key: string) =>
+        sink.write(statusMessage({ message: STATUS_FAILED, progress: { key } }, { pid: 'link-1' })),
+    ],
+    ['stalled', () => vi.advanceTimersByTime(90_000)],
+  ] as const)('a meter registered after a %s run is dismissed takes the next run', (_, end) => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const registry = Registry.make();
+    const progress = makeRegistry(registry);
+    const cancelProcess = vi.fn();
+    const sink = makeTraceSink(progress, { cancelProcess, cancelScope: 'run' });
+    const key = 'mailbox-uri#sync';
+
+    sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 1, total: 5 } }, { pid: 'link-1' }));
+    end(sink, key);
+    progress.cancel(key);
+    expect(registry.get(progress.monitorAtom(key))).toBeUndefined();
+    expect(cancelProcess).toHaveBeenCalledOnce();
+
+    progress.register(key, { label: 'Syncing' });
+    // A link of the dismissed run that had not reported yet: its count, then its abort.
+    sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 7, total: 9 } }, cancelledLink('link-2')));
+    sink.write(statusMessage({ message: STATUS_CANCELLED, progress: { key } }, cancelledLink('link-2')));
+    expect(registry.get(progress.monitorAtom(key))).toMatchObject({ status: 'running', label: 'Syncing' });
+
+    sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 2, total: 3 } }, { pid: 'run-2' }));
+    sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 4, total: 5 } }, { pid: 'link-1' }));
+    sink.write(statusMessage({ message: STATUS_CANCELLED, progress: { key } }, { pid: 'link-1' }));
+    expect(registry.get(progress.monitorAtom(key))).toMatchObject({ status: 'running', current: 2, total: 3 });
+
+    sink.write(statusMessage({ message: STATUS_COMPLETE, progress: { key } }, { pid: 'run-2' }));
+    expect(registry.get(progress.monitorAtom(key))?.status).not.toBe('running');
+  });
+
+  test('a run with no id is hidden until its terminal status or the TTL', () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const registry = Registry.make();
+    const progress = makeRegistry(registry);
+    const sink = makeTraceSink(progress, { cancelProcess: () => {}, cancelScope: 'run' });
+    const key = 'mailbox-uri#sync';
+    const trigger = Ref.fromURI(EID.make({ entityId: 'TRIGGER1' }));
+
+    sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 1, total: 5 } }, { trigger }));
+    progress.cancel(key);
     sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 2, total: 5 } }, { pid: 'link-2' }));
     expect(registry.get(progress.monitorAtom(key))).toBeUndefined();
 
-    // Past the TTL the suppression lifts on its own.
-    vi.advanceTimersByTime(31_000);
+    vi.advanceTimersByTime(61_000);
     sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 0, total: 5 } }, { pid: 'run-2' }));
-    expect(registry.get(progress.monitorAtom(key))?.status).toBe('running');
-  });
-
-  test('a COMPLETE terminal after cancel also releases the tombstone', () => {
-    const registry = Registry.make();
-    const progress = makeRegistry(registry);
-    const sink = makeTraceSink(progress, { cancelProcess: () => {}, cancelScope: 'run' });
-    const key = 'mailbox-uri#sync';
-
-    sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 1, total: 5 } }, { pid: 'link-1' }));
-    progress.cancel(key);
-
-    // The run drains and completes naturally before the abort lands — suppressed, but released.
-    sink.write(statusMessage({ message: STATUS_COMPLETE, progress: { key } }, { pid: 'link-2' }));
-    expect(registry.get(progress.monitorAtom(key))).toBeUndefined();
-
-    // Later run re-shows.
-    sink.write(statusMessage({ message: 'Inbox', progress: { key, current: 0, total: 3 } }, { pid: 'run-2' }));
     expect(registry.get(progress.monitorAtom(key))?.status).toBe('running');
   });
 });

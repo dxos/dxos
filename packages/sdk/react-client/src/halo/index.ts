@@ -12,6 +12,7 @@ export {
   DeviceType,
   type Halo,
   type Identity,
+  getDeviceLabel,
 } from '@dxos/client/halo';
 
 export * from './useContacts.ts';
@@ -20,4 +21,3 @@ export * from './useDevices.ts';
 export * from './useHaloInvitations.ts';
 export * from './useIdentity.ts';
 export * from './useInboxMessages.ts';
-export * from './useKeyStore.ts';

@@ -1,7 +1,7 @@
 {
   "name": "@dxos/av",
-  "version": "0.14.0",
-  "description": "Audio/video runtime primitives (voice-activity detection, audio level monitoring).",
+  "version": "0.17.0",
+  "description": "Audio/video runtime primitives (voice-activity detection, audio level monitoring, RealtimeKit sessions).",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
   "repository": {
@@ -25,8 +25,16 @@
     "src"
   ],
   "dependencies": {
+    "@cloudflare/realtimekit": "catalog:",
     "@dxos/async": "workspace:*",
-    "@dxos/context": "workspace:*"
+    "@dxos/context": "workspace:*",
+    "@dxos/log": "workspace:*"
+  },
+  "devDependencies": {
+    "effect": "catalog:"
+  },
+  "peerDependencies": {
+    "effect": "catalog:"
   },
   "publishConfig": {
     "access": "public"

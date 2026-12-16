@@ -1,5 +1,39 @@
 # @dxos/effect
 
+## 0.17.0
+
+### Patch Changes
+
+- Updated dependencies [034e231]
+- Updated dependencies [c9c3867]
+- Updated dependencies [e50d1e5]
+  - @dxos/context@0.17.0
+  - @dxos/util@0.17.0
+  - @dxos/async@0.17.0
+  - @dxos/invariant@0.17.0
+  - @dxos/node-std@0.17.0
+
+## 0.16.0
+
+### Patch Changes
+
+- @dxos/async@0.16.0
+  - @dxos/context@0.16.0
+  - @dxos/invariant@0.16.0
+  - @dxos/node-std@0.16.0
+  - @dxos/util@0.16.0
+
+## 0.15.0
+
+### Patch Changes
+
+- Updated dependencies [1e9c017]
+  - @dxos/async@0.15.0
+  - @dxos/util@0.15.0
+  - @dxos/context@0.15.0
+  - @dxos/invariant@0.15.0
+  - @dxos/node-std@0.15.0
+
 ## 0.14.0
 
 ### Patch Changes

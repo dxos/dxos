@@ -8,26 +8,16 @@ tags:
   - pack
   - storybook
 tasks:
-  check-module-structure:
-    command: >-
-      bun $workspaceRoot/tools/dx-trace-imports/cli.js
-      --export ./TldrawPlugin
-      --to "{react,react-dom}"
-      --conditions workerd,worker
-      --conditions node
-      --fail-on present
-    deps:
-      - dx-trace-imports:build
-      - build
-    inputs:
-      - tsconfig.json
-      - '@group(production)'
-      - /pnpm-lock.yaml
-    options:
-      timeout: 60
   build:
     deps:
       - ~:#prebuild
+  # The stories' sketches need tldraw's fonts and icons, which storybook serves from `dist/assets`.
+  storybook:
+    deps:
+      - ~:prebuild
+  test-storybook:
+    deps:
+      - ~:prebuild
   prebuild:
     command: bash ./scripts/copy_assets.sh
     toolchains: node # enforce that deps are installed

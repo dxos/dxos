@@ -5,16 +5,49 @@
 import { translations as logPanelTranslations } from '@dxos/react-ui-debug/translations';
 import type * as Theme from '@dxos/react-ui/Theme';
 
-import { meta } from '#meta';
+import { DebugNamespace } from './namespace.ts';
 
 export const translations = [
   // The R0 log companion and status popover render `@dxos/react-ui-debug`, so its namespace must be registered.
   ...logPanelTranslations,
   {
     'en-US': {
-      [meta.profile.key]: {
+      [DebugNamespace.key]: {
         'plugin.name': 'Debug',
         'debug.label': 'Debug',
+        'refresh.label': 'Refresh',
+        'kms-panel.title': 'KMS',
+        'kms-panel.source.label': 'Source',
+        'kms-panel.account.label': 'Account',
+        'kms-panel.scopes.label': 'Scopes',
+        'kms-panel.custody.label': 'Custody',
+        'kms-panel.managed.label': 'Held by KMS',
+        'kms-panel.inline.label': 'Stored in the space',
+        'kms-panel.health.label': 'kms-service',
+        'kms-panel.no-edge.label': 'No EDGE configured',
+        'kms-panel.resolve.label': 'Resolves',
+        'trigger-panel.title': 'Trigger manager',
+        'trigger-panel.error.label': 'Error',
+        'trigger-panel.enabled.label': 'Enabled',
+        'trigger-panel.spec.label': 'Spec',
+        'trigger-panel.registered.label': 'Runs on',
+        'trigger-panel.not-registered.label': 'Not registered',
+        'trigger-panel.next.label': 'Next run',
+        'trigger-panel.cooldown.label': 'Cooldown until',
+        'trigger-panel.retry.label': 'Retry',
+        'trigger-panel.last.label': 'Last result',
+        'sample-mail-panel.title': 'Sample mail',
+        'sample-mail-panel.count.label': 'Count',
+        'sample-mail-panel.dataset.label': 'Dataset',
+        'sample-mail-panel.dataset.triage.label': 'Inbox triage',
+        'sample-mail-panel.dataset.follow-ups.label': 'Follow-ups',
+        'sample-mail-panel.dataset.crm.label': 'Northwind Sales',
+        'sample-mail-panel.dataset.fieldstone.label': 'Fieldstone',
+        'sample-mail-panel.add.label': 'Add to feed',
+        'sample-mail-panel.error.title': 'Failed to add sample mail.',
+        'sample-mail-panel.toast.title': 'Sample mail added',
+        'sample-mail-panel.toast.description_one': 'Added {{count}} message.',
+        'sample-mail-panel.toast.description_other': 'Added {{count}} messages.',
         'generate-objects.label': 'Generate Objects',
         'create-space-from-template.label': 'Create space from template: {{label}}',
         'space-objects.label': 'Database',
@@ -80,7 +113,6 @@ export const translations = [
         'settings.debug-port.label': 'Open debug port.',
         'settings.debug-port.description':
           'Runs arbitrary code from a loopback server with full access to your data. Only enable while you are working with an agent you trust.',
-        'settings.debug-port.running.label': 'Listening on',
         'settings.debug-port.session.label': 'Session id',
         'settings.debug-port.session.description':
           'Pass to composer-recovery.js --session. A new id is issued on every restart.',

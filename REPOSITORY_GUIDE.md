@@ -2,6 +2,18 @@
 
 Instructions and documentation for developer workflows in this DXOS repository.
 
+## Quickstart
+
+From a fresh clone:
+
+1. Install the [prerequisites](#prerequisites).
+2. Run `proto install` and `pnpm i` ([Monorepo workspace](#monorepo-workspace)).
+3. Start the app you need:
+   - Storybook: `moon run storybook-react:serve`, then open <http://localhost:9009>
+     ([Storybooks](#storybooks)).
+   - Composer: `moon run composer-app:serve`, then open the URL it prints. That is
+     <http://localhost:5173> unless the port is busy ([Run commands](#run-commands)).
+
 ## Prerequisites
 
 - Native libraries:
@@ -16,17 +28,25 @@ brew install cairo giflib git-lfs jpeg libpng librsvg pango pkg-config python-se
 bash <(curl -fsSL https://moonrepo.dev/install/proto.sh)
 ```
 
-Setup proto for shell activation:
+Setup proto for shell activation, and add the same line to `~/.zshrc`:
 
 ```bash
 eval "$(proto activate zsh --config-mode all)"
+```
+
+Shells that don't read `~/.zshrc`, such as a coding agent's, skip the activation and quietly use
+whatever node and moon are on `PATH`. Run the activation line for that shell in each of them, then
+check that `node -v` prints the version pinned in `.prototools`. The zsh line is above. For bash:
+
+```bash
+eval "$(proto activate bash --config-mode all)"
 ```
 
 ## Monorepo workspace
 
 This monorepo repository is built with [`pnpm`](https://pnpm.io) and [`moon`](https://moonrepo.dev), with [Changesets](https://github.com/changesets/changesets) for release automation (see [Releasing](#releasing)).
 
-Setup:
+Setup, which installs node, pnpm, moon, bun and rust at the versions pinned in `.prototools`:
 
 ```bash
 proto install
@@ -52,6 +72,8 @@ pnpm build
 ```
 
 > Don't forget to install and build when switching branches
+
+A dev server doesn't need this first. Each `serve` task builds only the packages it needs.
 
 Run all unit tests:
 
@@ -80,6 +102,14 @@ Examples of ways to start up different workloads in dev mode:
 
 Use `--quiet` to suppress progress output (recommended for LLMs to keep context fresh).
 Use `--on-failure=continue` to continue running other unrelated tasks even if some fail.
+
+Run one `moon run` at a time in a checkout. Two runs that build the same packages at once can leave
+broken output in moon's cache, so start a second server only after the first prints its URL.
+
+`composer-app:serve` listens on <http://localhost:5173>, or the next free port. Open it in desktop
+Chrome. Embedded browsers, such as an agent's browser pane, can fail to start Composer's
+SharedWorker and show "System Error". To check it from an agent, use headless Chromium through the
+root `@playwright/test` (run `pnpm exec playwright install chromium` once).
 
 ### Plugin sets
 
@@ -161,6 +191,9 @@ The following command generates storybooks across the individual packages:
 moon run storybook-react:serve
 ```
 
+It serves on <http://localhost:9009>. If that port is busy, pass another:
+`moon run storybook-react:serve -- --port=9010`.
+
 ### When the server wedges
 
 The dev server periodically stops answering, or keeps answering while pegging a
@@ -186,9 +219,11 @@ bash tools/storybook-react/diagnose.sh --watch    # capture whenever it next wed
 ```
 
 **Do not restart before capturing** — that is the whole difficulty. And check for
-a second server first: an orphaned keeper daemon from a previous session was found
-restarting storybook on another port for five days, doubling the watcher and
-memory load against the same repo.
+an orphaned server first: each session runs its own storybook on its own port
+(`AGENTS.md`, "Long-running servers"), so several live ones are expected, but a
+keeper daemon left by a finished session was once found restarting storybook on
+another port for five days, adding a watcher and its memory to the same repo for
+nobody.
 
 ### Fast dev mode (`serve-fast`)
 
@@ -299,14 +334,14 @@ DXOS is **trunk-based**: `main` is the only long-lived integration branch.
 
 - Work happens on feature branches that merge to `main` via PRs; the **Check** workflow (build, test, lint, fmt) must pass. External contributors fork and PR from their fork.
 - Feature branches are **squashed** on merge, keeping `main` linear.
-- Consumer-relevant changes carry a `.changeset/*.md` — see the [changeset authoring guide](./agents/instructions/changesets.md). PR titles and commit messages use `scope: description`.
+- Consumer-relevant changes carry a `.changeset/*.md` — see the [changeset authoring guide](./.agents/instructions/changesets.md). PR titles and commit messages use `scope: description`.
 - `dev` / `preview` / `staging` / `production` are **deploy environments**, not long-lived branches — `preview` deploys `main`'s tip daily on a schedule, the rest deploy a chosen commit via the Deploy Apps workflow, and "what's deployed where" is tracked by floating `<app>/<environment>` git tags.
 
 Full design (versioning policy, publish groups, cross-repo contract): [`.github/RELEASE-SPEC.md`](./.github/RELEASE-SPEC.md).
 
 ## Releasing
 
-Everything runs in GitHub Actions — nobody runs `changeset` / `pnpm publish` / `git tag` on a laptop. The _why_ is in [`.github/RELEASE-SPEC.md`](./.github/RELEASE-SPEC.md); how to write a changeset is in the [authoring guide](./agents/instructions/changesets.md).
+Everything runs in GitHub Actions — nobody runs `changeset` / `pnpm publish` / `git tag` on a laptop. The _why_ is in [`.github/RELEASE-SPEC.md`](./.github/RELEASE-SPEC.md); how to write a changeset is in the [authoring guide](./.agents/instructions/changesets.md).
 
 Packages ship as two lockstep groups — **A: Core/SDK** (`@dxos/echo`, `@dxos/client`, …) and **B: Plugins + CLI** (`@dxos/plugin-*`, `@dxos/cli`). Naming one member in a changeset bumps its whole group, and both share one "Version Packages" PR. **Apps are not in a group — they deploy, never publish.**
 
@@ -314,7 +349,7 @@ Packages ship as two lockstep groups — **A: Core/SDK** (`@dxos/echo`, `@dxos/c
 
 **npm `@next`.** A manual dispatch of `publish-all.yml` (Actions → **Publish** → Run workflow) cuts an ephemeral snapshot (`0.9.1-next-<datetime>`) — nothing committed, no tags. Both channels live in `publish-all.yml` because npm's OIDC trusted publisher is bound to that filename; the trigger picks the channel (push → `@latest`, dispatch → `@next`).
 
-**Previews.** `pkg-pr-new.yml` publishes all public packages to [pkg.pr.new](https://pkg.pr.new), an ephemeral per-commit install channel: `main` once a day at 06:00 UTC, every commit `deploy-apps.yml` deploys, and a branch tip on dispatch.
+**Previews.** `pkg-pr-new.yml` publishes all public packages to [pkg.pr.new](https://pkg.pr.new), an ephemeral per-commit install channel: every commit to `main`, every commit `deploy-apps.yml` deploys, and a branch tip on dispatch.
 
 **Deploy apps.** One entry point: the **Deploy Apps** workflow (`deploy-apps.yml`) — pick an environment and the app set follows. Deploys go to Cloudflare Workers Static Assets, decoupled from npm; "what's deployed where" is tracked by floating `<app>/<env>` git tags. Deployable apps are listed in [`.github/workflows/scripts/apps.mjs`](./.github/workflows/scripts/apps.mjs); everything else — Worker name, bundle task, output dir, target environments — derives from each app's `wrangler.jsonc`.
 
@@ -328,12 +363,12 @@ You can still pull a specific one on demand: `git fetch origin tag composer/prev
 `--force` — an explicit fetch doesn't skip the clobber check, only the automatic tag-following does), or
 check without touching local refs at all: `git ls-remote --tags origin 'composer/*'`.
 
-| Env            | URL                      | EDGE         | Trigger                           | Apps                  | Notes                                                                                       |
-| -------------- | ------------------------ | ------------ | --------------------------------- | --------------------- | ------------------------------------------------------------------------------------------- |
-| **dev**        | `dev.composer.space`     | EDGE preview | manual → `dev`                    | composer              | desktop + iOS → TestFlight; iOS ships the curated plugin set                                |
-| **preview**    | `preview.composer.space` | EDGE prod    | auto, 07:00 UTC daily from `main` | all `preview`-enabled | dogfood build; desktop only                                                                 |
-| **staging**    | `staging.composer.space` | EDGE prod    | manual → `staging`                | composer + docs       | kept, deliberately unused                                                                   |
-| **production** | `composer.space`         | EDGE prod    | manual → `production`             | all                   | cuts a versioned Composer release; **curated plugin set** (see [Plugin sets](#plugin-sets)) |
+| Env            | URL                      | EDGE         | Trigger                           | Apps                                            | Notes                                                                                       |
+| -------------- | ------------------------ | ------------ | --------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| **dev**        | `dev.composer.space`     | EDGE preview | manual → `dev`                    | composer + docs + drawing-app + storybook-react | desktop + iOS → TestFlight; iOS ships the curated plugin set                                |
+| **preview**    | `preview.composer.space` | EDGE prod    | auto, 07:00 UTC daily from `main` | all `preview`-enabled                           | dogfood build; desktop only                                                                 |
+| **staging**    | `staging.composer.space` | EDGE prod    | manual → `staging`                | composer + docs + drawing-app                   | kept, deliberately unused                                                                   |
+| **production** | `composer.space`         | EDGE prod    | manual → `production`             | all                                             | cuts a versioned Composer release; **curated plugin set** (see [Plugin sets](#plugin-sets)) |
 
 Local dev talks to EDGE preview by default; point it at EDGE dev or a local EDGE with `DX_EDGE_BASE_URL`.
 
@@ -343,10 +378,10 @@ Every environment ships a **desktop** Composer on its own CrabNebula channel, so
 
 **Composer is the only versioned app.** A **production** deploy also cuts its release: the `release` job bumps `composer-app`/`crx` by the dispatch's `bump` input, commits to `main`, tags `composer-v<x>`, then builds + deploys that commit (web + desktop via `deploy-tauri.yaml`, CrabNebula; iOS builds on `dev` alone). This is the only path that advances Composer's version — it is not a Changesets package.
 
-**Triggering a deploy with `gh`.** The `workflow_dispatch` inputs are `environment` (`dev` \| `preview` \| `staging` \| `production`, default `dev`), `app` (`all` default, or one of `composer` / `docs` / `storybook` / `todomvc` / `tasks` / `testbench`), and `bump` (`patch` \| `minor` \| `major`, used only by the production Composer release). `--ref` selects the commit to deploy — it defaults to `main`, and also determines which version of the workflow runs.
+**Triggering a deploy with `gh`.** The `workflow_dispatch` inputs are `environment` (`dev` \| `preview` \| `staging` \| `production`, default `dev`), `app` (`all` default, or one of `composer` / `docs` / `drawing-app` / `storybook-react` / `todomvc` / `tasks` / `testbench`), and `bump` (`patch` \| `minor` \| `major`, used only by the production Composer release). `--ref` selects the commit to deploy — it defaults to `main`, and also determines which version of the workflow runs.
 
 ```bash
-# Composer → dev (the default env). `app` defaults to `all`, which for dev is just composer.
+# Composer → dev (the default env). `app` defaults to `all`, which for dev also deploys docs, drawing-app and storybook-react.
 gh workflow run deploy-apps.yml -f environment=dev
 
 # Composer + docs → staging.
@@ -368,7 +403,7 @@ gh run watch
 
 Handy as aliases — e.g. `gh alias set deploy-dev 'workflow run deploy-apps.yml -f environment=dev'`, then just `gh deploy-dev`.
 
-**Worker secrets.** `pnpm secrets` (`scripts/secrets.mjs`) populates a Cloudflare Worker's secrets (e.g. composer's `SIGNOZ_INGESTION_KEY`, docs' `DX_POSTHOG_API_KEY`) from a 1Password item, matched by section label — a field under "shared" applies to every target, a field under a section named after the raw Worker name (e.g. `composer-preview`) applies only there. `remote <env>` defaults to `all` — every app (from `.github/workflows/scripts/apps.mjs`) that defines the given env — or name one app to restrict it. The `dev` MODE (`pnpm secrets dev <app>`, which writes `.dev.vars` for local `wrangler dev`) always requires an app; note this is a different `dev` from the `dev` ENVIRONMENT in `pnpm secrets remote dev`, which takes the usual `all` default. Defaults to the "dxos app worker secrets" item (pinned by UUID — stable even if the item is renamed); pass `--item` to target a different one. Requires `CLOUDFLARE_ACCOUNT_ID` in the environment (same variable CI uses):
+**Worker secrets.** `pnpm secrets` (`scripts/secrets.mjs`) populates a Cloudflare Worker's secrets (e.g. docs' `DX_POSTHOG_API_KEY`) from the app's own 1Password item, `network.dxos.<app>` — in `eng-ops` for a deployed environment, in `eng-dev` for `.dev.vars` — where a top-level field applies to every environment and a field in a section named after the environment (`production`, `staging`, `preview`; `local` for `.dev.vars`) overrides it. Each field is pushed under its own label, so the label is the Worker's binding name. `remote <env>` defaults to `all` — every app (from `.github/workflows/scripts/apps.mjs`) that defines the given env — or name one app to restrict it. The `dev` MODE (`pnpm secrets dev <app>`, which writes `.dev.vars` for local `wrangler dev`) always requires an app; note this is a different `dev` from the `dev` ENVIRONMENT in `pnpm secrets remote dev`, which takes the usual `all` default. Requires `CLOUDFLARE_ACCOUNT_ID` in the environment (same variable CI uses):
 
 `secret put` both creates a version and deploys it, so Cloudflare refuses it when a Worker's latest version is not the deployed one. That is the normal state for `composer-dev`, which per-PR deploys upload versions to — promoting the latest there would push whichever PR version happens to be on top. `pnpm secrets` detects that specific refusal and writes the secret with `wrangler versions secret put` instead, which does not deploy; it then says so, because the secret only reaches the running Worker on the next deploy or `versions upload`. Any other failure is reported and exits non-zero as before.
 
@@ -393,24 +428,17 @@ pnpm secrets remote dev --item "some other item"
 
 New packages are created with `"private": true` in their `package.json` (see [New Packages](./AGENTS.md#new-packages)). Publishing a package to npm for the first time requires an initial manual publish, since npm's OIDC trusted publishing (used by [`publish-all.yml`](https://github.com/dxos/dxos/blob/main/.github/workflows/publish-all.yml)) can only be configured for a package that already exists on the registry:
 
-1. Build the package and its dependencies: `moon run <package-name>:build` (this also builds upstream deps via `moon`'s task graph).
-2. Set the package's `version` to `0.0.0` and remove `"private": true` from its `package.json` at the same time — a private package cannot be published.
-3. Run `pnpm login`, then either:
-   - one package: `pnpm publish-package @dxos/<PACKAGE>`
-   - all packages failing the published-package gate: `pnpm publish-unpublished-packages --yes`
-4. On npmjs.com, go to the package's **Settings → Trusted Publisher** and add GitHub Actions as a trusted publisher:
-   - Repository: `dxos/dxos`
-   - Workflow file: `publish-all.yml`
-   - Environment: leave blank unless the workflow specifies one.
-   - Allowed actions: `npm publish` only — do not enable `npm stage publish` (staged/review release flow that `publish-all.yml` does not use).
-   - Click "Setup Connection"
-5. Revert the package's `version` back to align with the rest of the packages in the monorepo, now that the trusted publisher is configured and `publish-all.yml` will handle future releases.
+1. Remove `"private": true` from the package's `package.json` — a private package cannot be published.
+2. Run `node scripts/publish-package.mjs @dxos/<PACKAGE> --trust`. It builds the package, publishes it at `0.0.0` (restoring the monorepo version afterward), then creates the trusted publisher with `npm trust github` (repository `dxos/dxos`, workflow `publish-all.yml`, `npm publish` only). npm asks for `npm login` and a browser 2FA confirmation, so run it in an interactive terminal. Without `--trust` it prints those settings and opens the package's npm access page to enter them by hand. A package already on npm skips the publish.
+3. To bootstrap-publish every package failing the published-package gate at once: `pnpm publish-unpublished-packages --yes`, then configure each trusted publisher as above.
 
-For bulk setup (roughly **10+ packages** at once), the [npm-trusted-publisher](https://github.com/wittjosiah/npm-trusted-publisher) Chrome extension automates step 4 across many packages. Below that threshold, doing it manually per package is faster.
+Agents follow the [`npm-publishing`](./.agents/skills/npm-publishing/SKILL.md) skill.
+
+For bulk setup (roughly **10+ packages** at once), the [npm-trusted-publisher](https://github.com/wittjosiah/npm-trusted-publisher) Chrome extension automates the trusted-publisher setup across many packages. Below that threshold, doing it manually per package is faster.
 
 ## Dependencies
 
-Packages can be locked to a particular version as required by updating `pnpm.overrides` in `package.json`.
+Packages can be locked to a particular version as required by updating `overrides` in `pnpm-workspace.yaml` (pnpm 11+ no longer reads the `pnpm` field in `package.json`).
 
 Examples:
 
@@ -418,8 +446,7 @@ Examples:
 
 ## CI
 
-The build/test pipeline runs on Depot CI. See [`.depot/README.md`](./.depot/README.md), including how to
-run a workflow off uncommitted changes without pushing. What is still on GitHub Actions, and why, is in
+The build/test pipeline runs on GitHub Actions' free standard runners. See
 [`.github/workflows/README.md`](./.github/workflows/README.md).
 
 ## Trunk (flaky test quarantining / CI Autopilot)
@@ -500,8 +527,8 @@ Run `pnpm lint:changed` to lint only what you've been working on using `pnpm cha
 ### Unused dependencies and dead code
 
 `pnpm knip` reports unused dependencies, dependencies that are imported without being declared, and
-source files nothing references. CI runs the same command in the **Check** workflow's `knip` job, so
-a clean local run is a clean CI run. It analyses the source tree directly — resolving workspace
+source files nothing references. CI runs the same command in the **Check** workflow's nightly run
+(not on PRs), so a clean local run is a clean CI run. It analyses the source tree directly — resolving workspace
 packages through their `source` export condition — so it needs no build and takes about 80 seconds.
 
 Most of what the config in `.config/knip.ts` does is teach knip the ways this repo reaches code
@@ -613,7 +640,7 @@ pnpm -r --filter "./packages/core/**" --filter "\!@dxos/automerge" exec depcheck
 
 ### Toolchain
 
-This project requires Node.js 24.x, pnpm 10.28.0, and moon 2.0.4, all managed by **proto** (see `.prototools`). In a cloud VM, proto is installed at `~/.proto` and must be on PATH:
+This project requires Node.js 24.x, pnpm 12.28.0, and moon 2.6.9, all managed by **proto** (see `.prototools`). In a cloud VM, proto is installed at `~/.proto` and must be on PATH:
 
 ```bash
 export PROTO_HOME="$HOME/.proto"
@@ -638,6 +665,6 @@ See the [Run commands](#run-commands) section above for the full list.
   them with `tools/moon-cache/install-certs.sh --op` — once per machine, covering every worktree. In GitHub Actions it is stricter: any job
   using `.github/actions/setup` **fails** when the credentials are missing or the cache does not
   answer, unless it is a fork PR or the call passes `remote-cache: 'false'`.
-- The `pnpm.onlyBuiltDependencies` allowlist in `pnpm-workspace.yaml` controls which native addons are built; warnings about "ignored build scripts" for packages not in the list are normal.
+- The `allowBuilds` map in `pnpm-workspace.yaml` controls which dependency build scripts run. pnpm fails the install on any build script it lists neither as `true` nor `false`, so a new native dependency needs an entry. `node-gyp` is a root devDependency because the standalone pnpm binary that proto installs does not bundle one.
 - Builds must complete before running `serve` commands, because moon tasks have `deps` on `:prebuild`/`:build` targets.
 - No Docker or external services are required for unit tests or local dev. Signal servers for networking tests are pre-compiled binaries spawned automatically by tests.

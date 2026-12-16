@@ -419,7 +419,7 @@ export class ModuleLoader {
    * Round-internal ordering only covers providers inside one round — a provider mid-load in a
    * concurrent round (the startup dependency pass while an event-triggered pull runs) is
    * dropped from the pulled round's candidates entirely, so without this a consumer that reads
-   * the collection once at startup (e.g. the process manager's `Capabilities.LayerSpec`
+   * the collection once at startup (e.g. the process manager's `Capabilities.ServiceProvider`
    * collection) races the provider's contribution. Bounded by the activation timeout so a
    * multi-capability require cycle (legal — multi requires never block) degrades to the old
    * behaviour instead of deadlocking.

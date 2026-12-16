@@ -5,19 +5,23 @@
 // @import-as-namespace
 
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 
-import * as Agent from '@dxos/assistant/Agent';
-import type * as Chat from '@dxos/assistant/Chat';
+import * as Agent from '@dxos/compute/Agent';
+import * as Operation from '@dxos/compute/Operation';
 import { Annotation, Database, DXN, Filter, Obj, Ref, Type } from '@dxos/echo';
 import { Channel } from '@dxos/types';
 
 /** The user-editable part: which channels the agent converses in. */
 export const Properties = Schema.Struct({
-  channels: Schema.Array(Ref.Ref(Channel.Channel)).annotate({
-    title: 'Channels',
-    description: 'Channels the agent converses in (Discord, freeq, a local feed, …).',
-  }),
+  // Owned, so the agent's channels stay out of the space's channel list and are deleted with the agent.
+  channels: Schema.Array(Ref.Ref(Channel.Channel))
+    .annotate({
+      title: 'Channels',
+      description: 'Channels the agent converses in (Discord, freeq, a local feed, …).',
+    })
+    .pipe(Annotation.SetParent.set()),
 });
 
 export type Properties = Schema.Schema.Type<typeof Properties>;
@@ -52,12 +56,43 @@ export const loadForAgent = (agent: Agent.Agent): Effect.Effect<AgentChannels | 
     Effect.orDie,
   );
 
+/** Adds a channel to the agent's channel list, creating the list on first use. */
+export const addChannel = Effect.fnUntraced(function* (agent: Agent.Agent, channel: Channel.Channel) {
+  const list = yield* loadForAgent(agent);
+  if (list) {
+    Obj.update(list, (list) => {
+      list.channels = [...list.channels, Ref.make(channel)];
+    });
+  } else {
+    yield* Database.add(make({ agent, channels: [channel] }));
+  }
+});
+
 /** The agent's channels, loaded. */
 export const loadChannels: (agent: Agent.Agent) => Effect.Effect<Channel.Channel[], never, Database.Service> =
   Effect.fnUntraced(function* (agent) {
     const list = yield* loadForAgent(agent);
     return yield* Effect.forEach(list?.channels ?? [], (ref) => Database.load(ref).pipe(Effect.orDie));
   });
+
+/**
+ * Marks an operation that answers in a channel conversation (posts, mails, relays or reacts). Its value names the
+ * output field that says where the message went: a conversation's thread id, or a reference to the chat it was
+ * recorded in.
+ */
+export const ChannelSendAnnotation = Annotation.make({
+  id: 'org.dxos.annotation.agent.channelSend',
+  schema: Schema.String,
+});
+
+/** Marks the operation as a {@link ChannelSendAnnotation channel send} whose output `field` says where it posted. */
+export const channelSend = (field: string) => Operation.annotate(ChannelSendAnnotation, field);
+
+/** The output field that says where a {@link ChannelSendAnnotation channel send} posted; undefined for other operations. */
+export const channelSendField = (op: Operation.Definition.Any): string | undefined =>
+  op.meta.annotations
+    ? Option.getOrUndefined(Annotation.getDictionary(op.meta.annotations, ChannelSendAnnotation))
+    : undefined;
 
 /** `Obj.Meta` key source of a chat that mirrors one conversation (a channel, or a thread inside one). */
 export const CHAT_SOURCE = 'org.dxos.agent/channel';
@@ -71,17 +106,8 @@ export const chatKey = (channelId: string, thread?: string) => ({
   id: thread === undefined ? channelId : `${channelId}/${thread}`,
 });
 
-/**
- * `Obj.Meta` key source of a chat for a direct conversation the agent opened on a mirrored channel; the id is the
- * channel's entity id, so the channel's host can find the conversations it still has to open.
- */
-export const DIRECT_SOURCE = 'org.dxos.agent/direct';
-
-/** Second foreign key of a direct conversation's chat on a mirrored channel; see {@link DIRECT_SOURCE}. */
-export const directKey = (channelId: string) => ({ source: DIRECT_SOURCE, id: channelId });
-
 /** The channel (and thread) a chat mirrors, read back from its {@link chatKey}. */
-export const conversationOf = (chat: Chat.Chat): { channelId: string; thread?: string } | undefined => {
+export const conversationOf = (chat: Agent.Session): { channelId: string; thread?: string } | undefined => {
   const id = Obj.getMeta(chat).keys.find(({ source }) => source === CHAT_SOURCE)?.id;
   if (id === undefined) {
     return undefined;

@@ -4,123 +4,46 @@
 
 import React, { type MouseEvent, useId, useMemo } from 'react';
 
-import { Diagnostics, Scene } from '@dxos/diagram';
+import { Diagnostics, Scene, SvgFile } from '@dxos/diagram';
 import type * as Util from '@dxos/react-ui/Util';
+import { Shape } from '@dxos/scene';
 import { mx } from '@dxos/ui-theme';
 
-const FONT_SIZE = (weight: Scene.Weight) => Diagnostics.LABEL_TYPE[weight].size;
-const LINE_H = (weight: Scene.Weight) => Diagnostics.LABEL_TYPE[weight].lineH;
+const FONT_SIZE = (weight: Shape.Weight) => Diagnostics.LABEL_TYPE[weight].size;
+const LINE_H = (weight: Shape.Weight) => Diagnostics.LABEL_TYPE[weight].lineH;
 
-const MARGIN = 40;
+type Point = Shape.Point;
 
-type Rect = { x: number; y: number; w: number; h: number };
-type Point = Scene.Point;
-
-const rectOf = (object: Scene.WorldObject, element: Scene.Box | Scene.Portal): Rect => {
+const rectOf = (object: Scene.WorldObject, element: Shape.Box | Shape.Portal): SvgFile.Rect => {
   const { x = 0, y = 0 } = object.origin ?? {};
   const scale = object.scale ?? 1;
   return { x: x + element.x * scale, y: y + element.y * scale, w: element.w * scale, h: element.h * scale };
 };
 
-const center = (rect: Rect): Point => ({ x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 });
+const center = (rect: SvgFile.Rect): Point => ({ x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 });
 
-const strokeDash: Partial<Record<Scene.Stroke, string>> = { dashed: '6 4', dotted: '2 4' };
+const strokeDash: Partial<Record<Shape.Stroke, string>> = { dashed: '6 4', dotted: '2 4' };
 
 const CHAR_EM = Diagnostics.CHAR_EM;
 
-/** Greedy word wrap per input line; SVG text has no native wrapping. */
-const wrapLines = (text: string, maxChars: number): string[] =>
-  text.split('\n').flatMap((line) => {
-    if (line.length <= maxChars) {
-      return [line];
-    }
-    const lines: string[] = [];
-    let current = '';
-    for (const word of line.split(' ')) {
-      const candidate = current ? `${current} ${word}` : word;
-      if (candidate.length > maxChars && current) {
-        lines.push(current);
-        current = word;
-      } else {
-        current = candidate;
-      }
-    }
-    return [...lines, current];
-  });
-
 const RADIUS = 8;
 
-/** Rect path rounding only the top or bottom corners; the opposite edge stays square. */
-const partiallyRoundedRect = ({ x, y, w, h }: Rect, cornerRadius: number, corners: 'top' | 'bottom'): string => {
-  // Clamp so small rects cannot produce self-overlapping path segments.
-  const radius = Math.min(cornerRadius, w / 2, h / 2);
-  return corners === 'top'
-    ? `M ${x} ${y + h} L ${x} ${y + radius} Q ${x} ${y} ${x + radius} ${y} L ${x + w - radius} ${y} ` +
-        `Q ${x + w} ${y} ${x + w} ${y + radius} L ${x + w} ${y + h} Z`
-    : `M ${x} ${y} L ${x + w} ${y} L ${x + w} ${y + h - radius} Q ${x + w} ${y + h} ${x + w - radius} ${y + h} ` +
-        `L ${x + radius} ${y + h} Q ${x} ${y + h} ${x} ${y + h - radius} Z`;
-};
+/** A literal colour as the `color` attribute, which is what `currentColor` reads where no class sets it. */
+const literalOf = (color?: Shape.Color): string | undefined => SvgFile.drawnColor(color).css;
 
-/** Muted stroke/text for elements the dialects mark grey (e.g. subgraph frames). */
-/** Text (and so `currentColor`) per scene color; the group tints wash their fill from it. */
-const COLOR_CLASS: Partial<Record<Scene.Color, string>> = {
-  'grey': 'text-neutral-400 dark:text-neutral-500',
-  'light-blue': 'text-sky-500',
-  'light-green': 'text-emerald-500',
-  'yellow': 'text-amber-500',
-  'light-violet': 'text-violet-500',
-  'orange': 'text-orange-500',
-  'light-red': 'text-rose-500',
-};
-
-const colorClass = (color?: Scene.Color) => (color ? COLOR_CLASS[color] : undefined);
+/** The class of a closed shape's outline: `none` draws none. */
+const outlineClass = (stroke?: Shape.Stroke): string => (stroke === 'none' ? 'stroke-none' : 'stroke-current');
 
 const MUTED_TEXT = 'text-neutral-500 dark:text-neutral-400';
 
 /** A tinted solid fill: a light wash of the shape's color over the surface, so text on it stays legible. */
 const TINT = { fill: 'color-mix(in srgb, currentColor 10%, var(--surface-bg, transparent))' };
 
-type Resolved = {
-  viewBox: string;
-  /** Absolute box rects keyed by `objectId/elementId`, for arrow binding. */
-  registry: Map<string, Rect>;
-  objects: readonly Scene.WorldObject[];
-};
-
-const resolve = (objects: readonly Scene.WorldObject[]): Resolved => {
-  const registry = Diagnostics.bindTargets(objects);
-  const points: Point[] = [...registry.values()].flatMap((rect) => [rect, { x: rect.x + rect.w, y: rect.y + rect.h }]);
-  for (const object of objects) {
-    const { x = 0, y = 0 } = object.origin ?? {};
-    const scale = object.scale ?? 1;
-    for (const element of object.elements) {
-      if (element.kind === 'line' || element.kind === 'curve') {
-        points.push(...element.points.map((point) => ({ x: x + point.x * scale, y: y + point.y * scale })));
-      } else if (element.kind === 'arrow') {
-        points.push(...(Diagnostics.arrowPoints(object, element, registry) ?? []));
-      }
-    }
-  }
-
-  const xs = points.map((point) => point.x);
-  const ys = points.map((point) => point.y);
-  const minX = Math.min(0, ...xs) - MARGIN;
-  const minY = Math.min(0, ...ys) - MARGIN;
-  const maxX = Math.max(MARGIN, ...xs) + MARGIN;
-  const maxY = Math.max(MARGIN, ...ys) + MARGIN;
-
-  return {
-    objects,
-    registry,
-    viewBox: `${minX} ${minY} ${maxX - minX} ${maxY - minY}`,
-  };
-};
-
 type MultilineTextProps = {
   cx: number;
   cy: number;
   text: string;
-  weight: Scene.Weight;
+  weight: Shape.Weight;
   className?: string;
 };
 
@@ -146,9 +69,9 @@ const MultilineText = ({ cx, cy, text, weight, className }: MultilineTextProps) 
 };
 
 type BoxLabelProps = {
-  rect: Rect;
+  rect: SvgFile.Rect;
   text: string;
-  weight: Scene.Weight;
+  weight: Shape.Weight;
 };
 
 /** A box's label, set by `Diagnostics.layoutLabel` so it stays inside the box and the label check agrees. */
@@ -175,12 +98,12 @@ const BoxLabel = ({ rect, text, weight }: BoxLabelProps) => {
 };
 
 /** Per-instance marker fragment ids (multiple SceneSvgs may share a page). */
-type MarkerIds = Record<Scene.Marker, string>;
+type MarkerIds = Record<Shape.Marker, string>;
 
 type ElementProps = {
   object: Scene.WorldObject;
-  element: Scene.Element;
-  registry: Map<string, Rect>;
+  element: Shape.Element;
+  registry: Map<string, SvgFile.Rect>;
   markers: MarkerIds;
 };
 
@@ -198,9 +121,10 @@ const SceneElement = ({ object, element, registry, markers }: ElementProps) => {
       const rect = rectOf(object, element);
       const mid = center(rect);
       const tinted = element.fill === 'tint';
+      // There is no material here, so glass draws as a solid surface.
       const fill = tinted
         ? undefined
-        : element.fill === 'solid'
+        : element.fill === 'solid' || element.fill === 'glass'
           ? 'fill-neutral-100 dark:fill-neutral-800'
           : 'fill-transparent';
       const style = tinted ? TINT : undefined;
@@ -220,7 +144,7 @@ const SceneElement = ({ object, element, registry, markers }: ElementProps) => {
             style={style}
           />
         ) : element.corners === 'top' || element.corners === 'bottom' ? (
-          <path d={partiallyRoundedRect(rect, RADIUS, element.corners)} className={fill} style={style} />
+          <path d={SvgFile.partiallyRoundedRect(rect, RADIUS, element.corners)} className={fill} style={style} />
         ) : (
           <rect
             x={rect.x}
@@ -234,7 +158,8 @@ const SceneElement = ({ object, element, registry, markers }: ElementProps) => {
         );
       return (
         <g
-          className={mx('stroke-current', colorClass(element.color))}
+          className={mx(outlineClass(element.stroke), SvgFile.colorClass(element.color))}
+          color={literalOf(element.color)}
           strokeWidth={1.5}
           strokeDasharray={element.stroke ? strokeDash[element.stroke] : undefined}
         >
@@ -246,7 +171,11 @@ const SceneElement = ({ object, element, registry, markers }: ElementProps) => {
     case 'circle': {
       const mid = map({ x: element.cx, y: element.cy });
       return (
-        <g className={mx('stroke-current fill-transparent', colorClass(element.color))} strokeWidth={1.5}>
+        <g
+          className={mx(outlineClass(element.stroke), 'fill-transparent', SvgFile.colorClass(element.color))}
+          color={literalOf(element.color)}
+          strokeWidth={1.5}
+        >
           <circle cx={mid.x} cy={mid.y} r={element.r * scale} />
           {element.text && <MultilineText cx={mid.x} cy={mid.y} text={element.text} weight={weight} />}
         </g>
@@ -260,17 +189,18 @@ const SceneElement = ({ object, element, registry, markers }: ElementProps) => {
       const arrow = element.id.endsWith('-path')
         ? object.elements.find((other) => other.kind === 'arrow' && other.id === element.id.slice(0, -'-path'.length))
         : undefined;
-      const derived = arrow?.kind === 'arrow' ? Scene.markersOf(arrow) : undefined;
-      const start = derived?.start;
+      const derived = arrow?.kind === 'arrow' ? Shape.markersOf(arrow) : undefined;
+      const tail = derived?.tail;
       // The route takes its arrow's relation dash unless the polyline sets its own stroke.
       const stroke = element.stroke ?? (derived?.dashed ? 'dashed' : undefined);
       return (
         <polyline
           points={points.map((point) => `${point.x},${point.y}`).join(' ')}
-          className={mx('stroke-current fill-none', colorClass(element.color))}
+          className={mx('stroke-current fill-none', SvgFile.colorClass(element.color))}
+          color={literalOf(element.color)}
           strokeWidth={1.5}
           strokeDasharray={stroke ? strokeDash[stroke] : undefined}
-          markerStart={start ? `url(#${markers[start]})` : undefined}
+          markerStart={tail ? `url(#${markers[tail]})` : undefined}
         />
       );
     }
@@ -278,16 +208,18 @@ const SceneElement = ({ object, element, registry, markers }: ElementProps) => {
       const anchor = map(element);
       const textWeight = element.weight ?? 's';
       const fontSize = FONT_SIZE(textWeight);
+      const muted = SvgFile.drawnColor(element.color).name === 'grey';
       const maxChars = element.w ? Math.max(4, Math.floor((element.w * scale) / (fontSize * CHAR_EM))) : Infinity;
-      const lines = wrapLines(element.text, maxChars);
+      const lines = SvgFile.wrapLines(element.text, maxChars);
       return (
         <text
           x={anchor.x}
           y={anchor.y + LINE_H(textWeight) / 2}
           fontSize={fontSize}
           // Muted text (group titles) is still text to read: grey strokes stay light, grey type meets 4.5:1.
-          fontWeight={element.color === 'grey' ? 500 : undefined}
-          className={mx('fill-current', element.color === 'grey' ? MUTED_TEXT : colorClass(element.color))}
+          fontWeight={muted ? 500 : undefined}
+          className={mx('fill-current', muted ? MUTED_TEXT : SvgFile.colorClass(element.color))}
+          color={literalOf(element.color)}
         >
           {lines.map((line, index) => (
             <tspan key={index} x={anchor.x} dy={index === 0 ? 0 : LINE_H(textWeight)}>
@@ -302,7 +234,8 @@ const SceneElement = ({ object, element, registry, markers }: ElementProps) => {
       const rect = rectOf(object, element);
       return (
         <g
-          className={mx('stroke-current fill-transparent', colorClass(element.color))}
+          className={mx(outlineClass(element.stroke), 'fill-transparent', SvgFile.colorClass(element.color))}
+          color={literalOf(element.color)}
           strokeWidth={1.5}
           strokeDasharray={strokeDash[element.stroke ?? 'dashed']}
         >
@@ -327,7 +260,7 @@ const SceneElement = ({ object, element, registry, markers }: ElementProps) => {
       }
       const [start, end] = [points[points.length - 2], points[points.length - 1]];
       const mid = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
-      const { start: tail, end: head, dashed } = Scene.markersOf(element);
+      const { tail, head, dashed } = Shape.markersOf(element);
       // On a routed connector the source marker is drawn by its `-path` polyline instead.
       const routed = object.elements.some(
         (other) => (other.kind === 'line' || other.kind === 'curve') && other.id === `${element.id}-path`,
@@ -339,7 +272,7 @@ const SceneElement = ({ object, element, registry, markers }: ElementProps) => {
         markerStart: tail && !routed ? `url(#${markers[tail]})` : undefined,
       };
       return (
-        <g className={mx('stroke-current', colorClass(element.color))}>
+        <g className={mx('stroke-current', SvgFile.colorClass(element.color))} color={literalOf(element.color)}>
           {points.length === 2 ? (
             <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} {...stroke} />
           ) : (
@@ -386,7 +319,7 @@ export type SceneSvgProps = Util.ThemedClassName<{
  * with the variant that holds the canvas.
  */
 export const SceneSvg = ({ classNames, objects, grid, selection, onSelectionChange, onActivate }: SceneSvgProps) => {
-  const { registry, viewBox } = useMemo(() => resolve(objects), [objects]);
+  const { registry, viewBox } = useMemo(() => SvgFile.resolveScene(objects), [objects]);
   // Fragment ids are document-global: derive per-instance ids so co-rendered scenes don't collide.
   const instanceId = useId();
   const markers: MarkerIds = {

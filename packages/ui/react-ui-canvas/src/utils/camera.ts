@@ -9,7 +9,18 @@
 
 import { interpolateZoom } from 'd3';
 
-import { type Bounds, type Camera, type Node, type Point, type Size } from '../model/types.ts';
+import {
+  type Bounds,
+  MAJOR_GRID,
+  MAJOR_GRID_RATIO,
+  type Node,
+  type Point,
+  type Scene,
+  type Size,
+  nodeFrame,
+} from '@dxos/scene';
+
+import { type Camera } from '../model/index.ts';
 import { nodeBounds } from './shapes.ts';
 
 export const MIN_ZOOM = 1 / 32;
@@ -82,18 +93,48 @@ export const portalScale = (portal: Node, region: Bounds) => {
  * and never smaller than the box itself, so the preview shrinks a large scene to fit but never magnifies a
  * small one. Every scene keeps its own scale: the frame only says where the child sits under the portal,
  * and entering it maps the camera through the frame, so a shape is the same size at the same zoom on any
- * level. An empty child is the box itself, centred on its origin.
+ * level. An empty child is the box itself, centred on its origin. A portal with a `frame` (a placed composite at its
+ * scale) shows that region instead.
  */
-export const portalFrame = (portal: Node, child: Bounds | undefined): Bounds => {
-  const { width, height } = nodeBounds(portal);
+export const portalFrame = (portal: Node, child: Bounds | undefined, scale: Scene.ViewScale = 'fit'): Bounds => {
+  const fixed = nodeFrame(portal);
+  if (fixed) {
+    return fixed;
+  }
+  const box = nodeBounds(portal);
   const content = child ?? { x: 0, y: 0, width: 0, height: 0 };
-  const factor = Math.max(1, content.width / width, content.height / height);
-  const frame = { width: width * factor, height: height * factor };
-  return {
-    x: content.x + (content.width - frame.width) / 2,
-    y: content.y + (content.height - frame.height) / 2,
-    ...frame,
-  };
+  const fit = Math.max(1, content.width / box.width, content.height / box.height);
+  const centred = (factor: number): Bounds => ({
+    x: content.x + (content.width - box.width * factor) / 2,
+    y: content.y + (content.height - box.height * factor) / 2,
+    width: box.width * factor,
+    height: box.height * factor,
+  });
+  if (scale === 'fit') {
+    return centred(fit);
+  }
+  // The epsilon keeps an exact power from rounding up a level through floating-point error.
+  let factor = MAJOR_GRID_RATIO ** Math.ceil(Math.log(fit) / Math.log(MAJOR_GRID_RATIO) - 1e-9);
+  // A larger factor leaves more room around the content, so within a few steps an aligned position fits.
+  for (let step = 0; step < 4; step++, factor *= MAJOR_GRID_RATIO) {
+    const frame = centred(factor);
+    const x = gridAligned(frame.x, content.x + content.width - frame.width, content.x, box.x * factor);
+    const y = gridAligned(frame.y, content.y + content.height - frame.height, content.y, box.y * factor);
+    if (x !== undefined && y !== undefined) {
+      return { ...frame, x, y };
+    }
+  }
+  return centred(factor);
+};
+
+/**
+ * The frame origin nearest `centre` within [`min`, `max`] whose major grid lines land on the parent's: a child line at
+ * `n·MAJOR_GRID` maps to the parent at `portal + (n·MAJOR_GRID − origin) / factor`, a parent line just when the origin
+ * is `anchor` (the portal's corner times the factor) plus whole major cells.
+ */
+const gridAligned = (centre: number, min: number, max: number, anchor: number): number | undefined => {
+  const nearest = anchor + MAJOR_GRID * Math.round((centre - anchor) / MAJOR_GRID);
+  return [nearest, nearest - MAJOR_GRID, nearest + MAJOR_GRID].find((origin) => origin >= min && origin <= max);
 };
 
 /** Child-scene CSS transform inside a portal node whose own origin is the node's top-left. */
@@ -174,7 +215,75 @@ export const MAX_ANIMATION_MS = 800;
 /** How long a drill in or out takes, either way, so entering and leaving a scene feel the same. */
 export const DRILL_ANIMATION_MS = 1000;
 
-/** Animate between cameras, over `fixedDuration` ms or a time fitted to the distance; returns a cancel function. */
+/** Quadratic ease-in-out over `[0, 1]`. */
+export const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
+
+/**
+ * The camera at progress `t` (0–1, un-eased) along the smooth zoom-and-pan path between two cameras; pure, so a
+ * frame-by-frame renderer gets the same camera for the same frame. `duration` is the path's natural length in ms.
+ */
+export const interpolateCamera = (
+  from: Camera,
+  to: Camera,
+  viewport: Size,
+): ((t: number) => Camera) & { duration: number } => {
+  const interpolate = interpolateZoom(toView(from, viewport), toView(to, viewport));
+  return Object.assign((t: number) => fromView(interpolate(t), viewport), { duration: interpolate.duration });
+};
+
+/** How fast the camera moves, per ms, in its centre (scene px) and the log of its visible width. */
+export type CameraVelocity = readonly [number, number, number];
+
+const STILL: CameraVelocity = [0, 0, 0];
+
+const toLogView = (camera: Camera, viewport: Size): [number, number, number] => {
+  const [cx, cy, width] = toView(camera, viewport);
+  return [cx, cy, Math.log(width)];
+};
+
+/**
+ * The camera at progress `t` (0–1) along a curve that leaves `from` at `velocity` and comes to rest on `to` after
+ * `duration` ms: a retarget mid-move keeps the camera's speed rather than easing in again. A speed that would carry it
+ * past `to` is held back to the most that stops on it.
+ */
+export const retargetCamera = (
+  from: Camera,
+  velocity: CameraVelocity,
+  to: Camera,
+  viewport: Size,
+  duration: number,
+): ((t: number) => Camera) => {
+  const start = toLogView(from, viewport);
+  const end = toLogView(to, viewport);
+  // A cubic whose tangent leaves at under three times the distance stays monotone, so it cannot overshoot.
+  const tangent = start.map((value, index) => {
+    const distance = end[index] - value;
+    const reach = velocity[index] * duration;
+    return Math.sign(reach) === Math.sign(distance) && Math.abs(reach) > 3 * Math.abs(distance) ? 3 * distance : reach;
+  });
+  return (t: number) => {
+    const t2 = t * t;
+    const t3 = t2 * t;
+    const [cx, cy, logWidth] = start.map(
+      (value, index) =>
+        (2 * t3 - 3 * t2 + 1) * value + (t3 - 2 * t2 + t) * tangent[index] + (3 * t2 - 2 * t3) * end[index],
+    );
+    return fromView([cx, cy, Math.exp(logWidth)], viewport);
+  };
+};
+
+/** An animation in flight. */
+export type CameraAnimation = {
+  cancel: () => void;
+  /** How fast the camera was moving at the last frame drawn. */
+  velocity: () => CameraVelocity;
+};
+
+/**
+ * Animate between cameras, over `fixedDuration` ms or a time fitted to the distance. Given the `velocity` of a move
+ * already under way it carries on at that speed into the new target, so rapid steps read as one motion. A duration of
+ * 0 lands on the target at the next frame.
+ */
 export const animateCamera = (
   from: Camera,
   to: Camera,
@@ -182,21 +291,37 @@ export const animateCamera = (
   apply: (camera: Camera) => void,
   done?: () => void,
   fixedDuration?: number,
-): (() => void) => {
-  const interpolate = interpolateZoom(toView(from, viewport), toView(to, viewport));
+  velocity?: CameraVelocity,
+): CameraAnimation => {
+  const interpolate = interpolateCamera(from, to, viewport);
   const duration = fixedDuration ?? Math.min(MAX_ANIMATION_MS, Math.max(MIN_ANIMATION_MS, interpolate.duration));
+  const curve =
+    velocity && duration > 0
+      ? retargetCamera(from, velocity, to, viewport, duration)
+      : (t: number) => interpolate(easeInOut(t));
   const start = performance.now();
   let frame = 0;
+  let last: { time: number; view: [number, number, number] } | undefined;
+  let speed: CameraVelocity = STILL;
   const tick = (now: number) => {
-    const t = Math.min(1, (now - start) / duration);
-    const eased = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
-    apply(fromView(interpolate(eased), viewport));
+    // A frame's time can precede `start`; the clamp keeps the progress in [0, 1] and a zero duration out of it.
+    const t = duration > 0 ? Math.min(1, Math.max(0, (now - start) / duration)) : 1;
+    const camera = curve(t);
+    const view = toLogView(camera, viewport);
+    if (last && now > last.time) {
+      const elapsed = now - last.time;
+      const [px, py, pw] = last.view;
+      speed = [(view[0] - px) / elapsed, (view[1] - py) / elapsed, (view[2] - pw) / elapsed];
+    }
+    last = { time: now, view };
+    apply(camera);
     if (t < 1) {
       frame = requestAnimationFrame(tick);
     } else {
+      speed = STILL;
       done?.();
     }
   };
   frame = requestAnimationFrame(tick);
-  return () => cancelAnimationFrame(frame);
+  return { cancel: () => cancelAnimationFrame(frame), velocity: () => speed };
 };

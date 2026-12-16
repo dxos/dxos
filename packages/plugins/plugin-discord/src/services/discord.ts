@@ -3,35 +3,165 @@
 //
 
 import { DiscordConfig, type DiscordREST, DiscordRESTMemoryLive } from 'dfx';
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as FetchHttpClient from 'effect/http/FetchHttpClient';
+import * as HttpClient from 'effect/http/HttpClient';
 import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
 import * as Redacted from 'effect/Redacted';
+import * as Schema from 'effect/Schema';
 
 import * as Credential from '@dxos/compute/Credential';
 import { Database, Error, type Ref } from '@dxos/echo';
+import * as EffectEx from '@dxos/effect/EffectEx';
 import { type AccessToken, Connection } from '@dxos/link';
 
+import { DiscordService } from '#types';
+
 import { DISCORD_API_BASE } from '../constants.ts';
-import { makeEdgeProxyHttpClientLayer } from './proxy-http-client.ts';
+import { DISCORD_BOT_USER_AGENT, makeEdgeProxyHttpClientLayer } from './proxy-http-client.ts';
+
+/** Where the Discord REST client sends requests: the API base and whether the CORS proxy carries them. */
+export type Endpoint = {
+  readonly baseUrl: string;
+  /**
+   * `proxy` routes through the integration proxy, which a browser needs (Discord permits no CORS); `direct` fetches
+   * the base itself, as a worker can.
+   */
+  readonly via: 'proxy' | 'direct';
+};
+
+/**
+ * The REST endpoint, as a reference so a host can point the client elsewhere: EDGE fetches directly, and its test
+ * stack points it at a fake Discord the public proxy could not reach.
+ */
+export const DiscordEndpoint = Context.Reference<Endpoint>('@dxos/plugin-discord/DiscordEndpoint', {
+  defaultValue: () => ({ baseUrl: DISCORD_API_BASE, via: 'proxy' }),
+});
+
+type TokenKind = 'Bot' | 'Bearer';
+
+const toBase64 = (bytes: Uint8Array): string => {
+  let binary = '';
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary);
+};
+
+const fromBase64 = (text: string): Uint8Array<ArrayBuffer> => {
+  const binary = atob(text);
+  const bytes = new Uint8Array(new ArrayBuffer(binary.length));
+  for (let index = 0; index < binary.length; index++) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
+};
+
+/** Sends each request through the host's {@link DiscordService.Service.fetch}, with the path below `baseUrl` that dfx addressed. */
+const hostFetchLayer = (
+  send: NonNullable<DiscordService.Service['fetch']>,
+  baseUrl: string,
+  tokenKind: TokenKind,
+): Layer.Layer<never> => {
+  const hostFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const request = new Request(input, init);
+    if (!request.url.startsWith(baseUrl)) {
+      throw new TypeError(`Not a Discord API request: ${request.url}`);
+    }
+    const headers: Record<string, string> = {};
+    request.headers.forEach((value, key) => {
+      headers[key] = value;
+    });
+    if (tokenKind === 'Bearer' && headers.authorization?.startsWith('Bot ')) {
+      headers.authorization = `Bearer ${headers.authorization.slice(4)}`;
+    }
+    const body = request.body === null ? undefined : toBase64(new Uint8Array(await request.arrayBuffer()));
+    const response = await EffectEx.runPromise(
+      send({
+        method: request.method,
+        path: request.url.slice(baseUrl.length),
+        headers,
+        ...(body === undefined ? {} : { body }),
+      }).pipe(Effect.flatMap((value) => Schema.decodeUnknownEffect(DiscordService.HttpResponse)(value))),
+    );
+    // A null-body status (204, 304) refuses a body, even an empty one.
+    const nullBody = response.status === 204 || response.status === 304;
+    return new Response(nullBody ? null : fromBase64(response.body), {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
+  };
+  return Layer.succeed(FetchHttpClient.Fetch, hostFetch);
+};
+
+/** dfx always writes `Bot <token>`; a user OAuth token must travel as `Bearer <token>`. */
+const directFetchLayer = (tokenKind: TokenKind): Layer.Layer<never> => {
+  const directFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const headers = new Headers(input instanceof Request ? input.headers : undefined);
+    new Headers(init?.headers ?? undefined).forEach((value, key) => {
+      headers.set(key, value);
+    });
+    const auth = headers.get('Authorization');
+    if (tokenKind === 'Bearer' && auth?.startsWith('Bot ')) {
+      headers.set('Authorization', `Bearer ${auth.slice(4)}`);
+    }
+    // Discord intermittently refuses guild endpoints without a bot User-Agent (see `proxy-http-client.ts`).
+    if (!headers.has('User-Agent')) {
+      headers.set('User-Agent', DISCORD_BOT_USER_AGENT);
+    }
+    return globalThis.fetch(input, { ...init, headers });
+  };
+  return Layer.succeed(FetchHttpClient.Fetch, directFetch);
+};
+
+/** A `DiscordREST` layer for `token`, sent to the {@link DiscordEndpoint} in effect where the layer is built. */
+const makeRestLayer = (token: string, tokenKind: TokenKind): Layer.Layer<DiscordREST> =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const endpoint = yield* DiscordEndpoint;
+      // A host that holds the network path to Discord serves `fetch` on its `DiscordService`.
+      const discord = yield* Effect.serviceOption(DiscordService.DiscordService);
+      const send = Option.flatMap(discord, (service) => Option.fromNullishOr(service.fetch));
+      const fetchLayer = Option.isSome(send)
+        ? hostFetchLayer(send.value, endpoint.baseUrl, tokenKind)
+        : endpoint.via === 'direct'
+          ? directFetchLayer(tokenKind)
+          : makeEdgeProxyHttpClientLayer(tokenKind === 'Bearer' ? { tokenKind } : undefined);
+      const fetch = yield* FetchHttpClient.Fetch.pipe(Effect.provide(fetchLayer));
+      return DiscordRESTMemoryLive.pipe(
+        Layer.provide(DiscordConfig.layer({ token: Redacted.make(token), rest: { baseUrl: endpoint.baseUrl } })),
+        Layer.provide(pinnedFetchClient(fetch)),
+      );
+    }),
+  );
+
+/**
+ * The fetch HTTP client with `fetch` provided on every request. `FetchHttpClient` reads `Fetch` from the calling
+ * fiber, whose context wins over the layer's, so a caller with its own `Fetch` would otherwise route Discord requests
+ * past the proxy and its bearer rewrite.
+ */
+const pinnedFetchClient = (fetch: typeof globalThis.fetch): Layer.Layer<HttpClient.HttpClient> =>
+  Layer.effect(
+    HttpClient.HttpClient,
+    Effect.map(HttpClient.HttpClient, (client) =>
+      HttpClient.transformResponse(client, Effect.provideService(FetchHttpClient.Fetch, fetch)),
+    ),
+  ).pipe(Layer.provide(FetchHttpClient.layer));
 
 /**
  * Build a `DiscordREST` layer pinned to a specific bot token.
  *
- * Composes dfx's `DiscordRESTMemoryLive` (which brings its own in-memory
- * rate-limit store) with a `DiscordConfig` carrying the token and our edge
- * proxy `FetchHttpClient`. `baseUrl` stays at the real Discord host so the
- * proxy's URL rewrite and `Authorization` → `X-Cors-Proxy-Authorization`
- * remap fire uniformly for every request dfx emits.
+ * Composes dfx's `DiscordRESTMemoryLive` (which brings its own in-memory rate-limit store) with a `DiscordConfig`
+ * carrying the token, sent to the {@link DiscordEndpoint}. Through the proxy, `baseUrl` stays at the real Discord host
+ * so the proxy's URL rewrite and `Authorization` → `X-Cors-Proxy-Authorization` remap fire uniformly.
  *
- * Used by the credential-form validation flow, which holds a raw token that
- * hasn't yet been persisted as an `AccessToken`.
+ * Used by the credential-form validation flow, which holds a raw token that hasn't yet been persisted as an
+ * `AccessToken`.
  */
-export const makeDiscordLayerFromToken = (token: string): Layer.Layer<DiscordREST> =>
-  DiscordRESTMemoryLive.pipe(
-    Layer.provide(DiscordConfig.layer({ token: Redacted.make(token), rest: { baseUrl: DISCORD_API_BASE } })),
-    Layer.provide(FetchHttpClient.layer.pipe(Layer.provide(makeEdgeProxyHttpClientLayer()))),
-  );
+export const makeDiscordLayerFromToken = (token: string): Layer.Layer<DiscordREST> => makeRestLayer(token, 'Bot');
 
 /**
  * Resolve the secret behind an `AccessToken` through {@link Credential.CredentialsService}.
@@ -47,7 +177,7 @@ export const resolveDiscordToken = (
 /** Load a connection's `AccessToken` and resolve its secret. */
 const resolveConnectionToken = Effect.fnUntraced(function* (connectionRef: Ref.Ref<Connection.Connection>) {
   const connection = yield* Database.load(connectionRef);
-  const accessToken = yield* Database.load(connection.accessToken);
+  const accessToken = yield* Database.load(Connection.getAccessToken(connection));
   return yield* resolveDiscordToken(accessToken);
 });
 
@@ -65,17 +195,11 @@ export const makeDiscordLayer = (
   Layer.unwrap(Effect.map(resolveConnectionToken(connectionRef), makeDiscordLayerFromToken));
 
 /**
- * Build a `DiscordREST` layer pinned to a specific user OAuth token.
- *
- * Identical to `makeDiscordLayerFromToken` except the edge-proxy fetch layer
- * is configured to rewrite dfx's `Bot <token>` Authorization header to
- * `Bearer <token>`, which is what Discord requires for user OAuth credentials.
+ * Build a `DiscordREST` layer pinned to a specific user OAuth token: as `makeDiscordLayerFromToken`, with dfx's
+ * `Bot <token>` Authorization header sent as `Bearer <token>`, which Discord requires for user OAuth credentials.
  */
 export const makeDiscordUserLayerFromToken = (token: string): Layer.Layer<DiscordREST> =>
-  DiscordRESTMemoryLive.pipe(
-    Layer.provide(DiscordConfig.layer({ token: Redacted.make(token), rest: { baseUrl: DISCORD_API_BASE } })),
-    Layer.provide(FetchHttpClient.layer.pipe(Layer.provide(makeEdgeProxyHttpClientLayer({ tokenKind: 'Bearer' })))),
-  );
+  makeRestLayer(token, 'Bearer');
 
 /**
  * Build a `DiscordREST` layer from a persisted {@link Connection} ref, for use

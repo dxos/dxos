@@ -34,6 +34,9 @@
       "path": "../../common/keys"
     },
     {
+      "path": "../../common/log"
+    },
+    {
       "path": "../../common/util"
     },
     {
@@ -44,6 +47,9 @@
     },
     {
       "path": "../../core/compute/assistant"
+    },
+    {
+      "path": "../../core/compute/assistant-toolkit"
     },
     {
       "path": "../../core/compute/brain"
@@ -61,7 +67,22 @@
       "path": "../../core/compute/pipeline-rdf"
     },
     {
+      "path": "../../core/compute/plugin-builder"
+    },
+    {
       "path": "../../core/echo/echo"
+    },
+    {
+      "path": "../../core/echo/echo-client"
+    },
+    {
+      "path": "../../core/echo/echo-memory"
+    },
+    {
+      "path": "../../core/echo/echo-memory-sqlite"
+    },
+    {
+      "path": "../../core/echo/echo-protocol"
     },
     {
       "path": "../../core/echo/echo-react"
@@ -106,9 +127,6 @@
       "path": "../../ui/react-ui"
     },
     {
-      "path": "../../ui/react-ui-components"
-    },
-    {
       "path": "../../ui/react-ui-editor"
     },
     {
@@ -124,16 +142,25 @@
       "path": "../../ui/react-ui-menu"
     },
     {
+      "path": "../../ui/react-ui-rdf"
+    },
+    {
       "path": "../../ui/ui-editor"
     },
     {
       "path": "../../ui/ui-theme"
     },
     {
+      "path": "../plugin-client"
+    },
+    {
       "path": "../plugin-explorer"
     },
     {
       "path": "../plugin-markdown"
+    },
+    {
+      "path": "../plugin-space"
     },
     {
       "path": "../plugin-thread"

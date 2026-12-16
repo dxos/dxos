@@ -4,8 +4,7 @@
 
 import * as Effect from 'effect/Effect';
 
-import type * as Agent from '@dxos/assistant/Agent';
-import type * as Chat from '@dxos/assistant/Chat';
+import type * as Agent from '@dxos/compute/Agent';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Filter, Obj, Ref } from '@dxos/echo';
 
@@ -19,7 +18,7 @@ import {
   RelaySkill,
   SupportSkill,
 } from '#skills';
-import { Knowledge, Mode } from '#types';
+import { Mode } from '#types';
 
 import { loadCopies, openBinder } from './agent-skills.ts';
 import { AgentOperationError } from './errors.ts';
@@ -33,34 +32,30 @@ export const BASE_SKILL_KEYS: readonly string[] = [
   BrainSkill.key,
 ];
 
-type BuiltinMode = { name: string; description: string; skills: readonly string[]; records?: Knowledge.Kind[] };
+type BuiltinMode = { name: string; description: string; skills: readonly string[] };
 
 /** The modes every agent starts with; people can add their own `Mode` objects beside them. */
 export const BUILTIN_MODES: readonly BuiltinMode[] = [
   { name: Mode.DEFAULT, description: 'Answers and helps in the conversation.', skills: [] },
   {
     name: 'Note-taker',
-    description: 'Records what is said or dictated as markdown notes attached to its subject.',
+    description: 'Records what is said or dictated as facts about its subject.',
     skills: [NoteTakerSkill.key],
-    records: ['note'],
   },
   {
     name: 'Interviewer',
     description: 'Interviews the person to learn their role, goals, team and preferences.',
     skills: [InterviewSkill.key],
-    records: ['fact', 'goal', 'preference', 'relationship'],
   },
   {
     name: 'Relay',
     description: 'Carries messages between people and reports back what they said.',
     skills: [RelaySkill.key],
-    records: ['commitment'],
   },
   {
     name: 'Support',
     description: 'Answers community questions, gathers bug reports and hands what it cannot solve to the team.',
     skills: [SupportSkill.key],
-    records: ['event', 'note'],
   },
 ];
 
@@ -75,6 +70,14 @@ export const skillRef = (
       return copy ? Ref.make(copy) : Ref.fromURI(Skill.registryURI(key));
     }),
   );
+
+/**
+ * The skills a new conversation with the agent starts with: its voice and the skills its instructions name.
+ */
+export const sessionSkills = Effect.fnUntraced(function* (agent: Agent.Agent) {
+  const instructions = yield* Database.load(agent.instructions).pipe(Effect.orDie);
+  return [yield* skillRef(agent, ConversationSkill.key), ...instructions.skills];
+});
 
 /** `Skill.registryURI` names a compiled skill as a DXN of its key. */
 const REGISTRY_PREFIX = 'dxn:';
@@ -101,13 +104,12 @@ export const ensureModes = (agent: Agent.Agent): Effect.Effect<Mode.Mode[], neve
       (object): object is Mode.Mode => Obj.instanceOf(Mode.Mode, object),
     );
     const missing = BUILTIN_MODES.filter(({ name }) => !existing.some((mode) => mode.name === name));
-    const created = yield* Effect.forEach(missing, ({ name, description, skills, records }) =>
+    const created = yield* Effect.forEach(missing, ({ name, description, skills }) =>
       Database.add(
         Obj.make(Mode.Mode, {
           name,
           description,
           skills: skills.map((key) => Ref.fromURI(Skill.registryURI(key))),
-          ...(records ? { records: [...records] } : {}),
           [Obj.Parent]: agent,
         }),
       ),
@@ -120,10 +122,10 @@ export const findMode = (modes: readonly Mode.Mode[], name: string): Mode.Mode |
   modes.find((mode) => mode.name.trim().toLowerCase() === name.trim().toLowerCase());
 
 /**
- * Puts the chat in `mode`: unbinds the skills of every other mode (never the base skills), binds the
- * mode's skills (the agent's customized copies where they exist), and records the mode on the chat.
+ * Puts the chat in `mode`: unbinds the skills earlier switches bound that the mode does not want, binds the mode's
+ * skills the chat lacks (the agent's customized copies where they exist), and records the mode and what it bound.
  */
-export const switchChatMode = Effect.fnUntraced(function* (agent: Agent.Agent, chat: Chat.Chat, name: string) {
+export const switchChatMode = Effect.fnUntraced(function* (agent: Agent.Agent, chat: Agent.Session, name: string) {
   const modes = yield* ensureModes(agent);
   const mode = findMode(modes, name);
   if (!mode) {
@@ -135,30 +137,35 @@ export const switchChatMode = Effect.fnUntraced(function* (agent: Agent.Agent, c
   }
 
   const wanted = new Set(mode.skills.map(skillKeyOf).filter((key) => key !== undefined));
-  const base = new Set(BASE_SKILL_KEYS);
-  const modeKeys = new Set(
-    modes.flatMap((mode) => mode.skills.map(skillKeyOf)).filter((key) => key !== undefined && !base.has(key)),
+  // A chat switched before switches were recorded: its current mode's skills, less the old base skills.
+  const previous = new Set(
+    Mode.getModeSkills(chat) ??
+      (findMode(modes, Mode.getCurrent(chat))?.skills ?? [])
+        .map(skillKeyOf)
+        .filter((key) => key !== undefined)
+        .filter((key) => !BASE_SKILL_KEYS.includes(key)),
   );
 
   const binder = yield* openBinder(chat);
   const bound = binder.getSkills();
   const unbind = bound.filter((skill) => {
     const key = Obj.getMeta(skill).key;
-    return key !== undefined && modeKeys.has(key) && !wanted.has(key);
+    return key !== undefined && previous.has(key) && !wanted.has(key);
   });
   if (unbind.length > 0) {
     yield* Effect.promise(() => binder.unbind({ skills: unbind.map(Skill.makeRef) }));
   }
 
   const boundKeys = new Set(binder.getSkills().map((skill) => Obj.getMeta(skill).key));
-  const toBind = yield* Effect.forEach(
-    [...base, ...wanted].filter((key) => !boundKeys.has(key)),
-    (key) => skillRef(agent, key),
-  );
+  const added = [...wanted].filter((key) => !boundKeys.has(key));
+  const toBind = yield* Effect.forEach(added, (key) => skillRef(agent, key));
   if (toBind.length > 0) {
     yield* Effect.promise(() => binder.bind({ skills: toBind }));
   }
 
-  Obj.update(chat, (chat) => Mode.setCurrent(chat, mode.name));
+  Obj.update(chat, (chat) => {
+    Mode.setCurrent(chat, mode.name);
+    Mode.setModeSkills(chat, [...[...previous].filter((key) => wanted.has(key)), ...added]);
+  });
   return { mode: mode.name, skills: [...wanted] };
 }, Effect.scoped);

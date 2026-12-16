@@ -6,7 +6,7 @@
 // Node and link type definitions (decision 12): what a type's schema is, what it renders, where its
 // ports are, how it may be manipulated, and how the palette presents it. Per type, not per instance, so
 // the data stays small and ports come for free; a node may still carry its own `ports`. A host composes
-// its own registry (and with `createSceneSchema` its scene schema) from the built-ins and its types.
+// its own registry from the built-ins and its types.
 //
 // A type may be built on a prototype (`extends`): it inherits every definition field it leaves unset, so
 // shapes that look and behave alike share one definition and differ only where they say so. Prototypes
@@ -14,33 +14,30 @@
 //
 
 import type * as Schema from 'effect/Schema';
-import { type ComponentType } from 'react';
+import type { ComponentType } from 'react';
 
-import { type FormFieldMap } from '@dxos/react-ui-form';
-
-import { BoxNodeView, EllipseNodeView, FrameNodeView, NoteNodeView } from '../components/SceneLayer/SceneLayer.tsx';
-import { type PartEditing, type PartField } from '../utils/parts.ts';
-import { NOMINAL_SIZES, createNode } from '../utils/shapes.ts';
-import { type SceneStore } from './store.ts';
+import type { FormFieldMap } from '@dxos/react-ui-form';
 import {
-  EllipseNode,
-  FrameNode,
-  type LinkType,
+  type InstanceNode,
+  type LinkPath,
   type Node,
   type NodeBase,
-  type NodeType,
-  NoteNode,
+  type NodeKind,
   type Point,
   type Port,
-  RectNode,
-  type Scene,
   type Size,
-} from './types.ts';
+} from '@dxos/scene';
+
+import { type PartEditing, type PartField } from '../utils/index.ts';
+import { type DrawnLists } from './lists.ts';
+import { templateCompositeId } from './template.ts';
+import { type RenderList2D } from './types.ts';
 
 export type NodeViewProps = {
   node: Node;
-  scene: Scene;
-  store: SceneStore;
+  scene: RenderList2D;
+  /** The lists the view may draw from (a portal's scene, an instance's parts). */
+  lists: DrawnLists;
   registry: NodeRegistry;
   /** Effective screen zoom of the layer (camera zoom × portal scales), for level-of-detail choices. */
   zoom: number;
@@ -53,7 +50,7 @@ export type NodeViewProps = {
   opening?: boolean;
   /** The text part of this node being edited in place, with the editor's callbacks. */
   editing?: PartEditing;
-  /** The node's embedded content takes input (`SceneViewAtoms.active`); otherwise it should be inert. */
+  /** The node's embedded content takes input (`CanvasAtoms.active`); otherwise it should be inert. */
   active?: boolean;
   /** Opens the node (drills into a portal); absent where the layer is read-only. */
   onOpen?: () => void;
@@ -61,15 +58,20 @@ export type NodeViewProps = {
 
 export type CreateProps = { id: string; z: string; center: Point; size: Size };
 
+/** What a node's edit mode edits (`NodeDef.editor`). */
+export type NodeEditor = 'label' | 'vertices';
+
 export type NodeDef = {
-  type: NodeType;
+  type: NodeKind;
   name: string;
   icon: string;
-  /** Palette shortcut; a registry of many types leaves most without one. */
+  /** Tools panel shortcut; a registry of many types leaves most without one. */
   key?: string;
-  /** Palette group; types without one share the default group. */
+  /** Tools panel group; types without one share the default group. */
   group?: string;
-  /** The type's schema; the host's scene schema is the union of its registry's (`createSceneSchema`). */
+  /** Adjacent tools of a group that name the same fold share one button in the tools panel, which opens to pick among them. */
+  fold?: string;
+  /** The type's schema, which validates the node's own fields. */
   schema: Schema.Codec<NodeBase, unknown>;
   component: ComponentType<NodeViewProps>;
   /** A new node of the type with its default content, for the palette tool and drop-on-canvas. */
@@ -88,6 +90,39 @@ export type NodeDef = {
   /** The frame is the ellipse inscribed in the node's bounds, as the engine's own ellipse is (a circle when square). */
   ellipse?: boolean;
   /**
+   * The frame's fill and border take this outline (SVG path data in the frame's px, kept `inset` px inside it) rather
+   * than the box: a cloud is a box drawn as a cloud. `radius` is the look's corner radius in px, for an outline with
+   * corners of its own to round.
+   */
+  silhouette?: (node: Node, inset: number, radius: number) => string;
+  /** Whether the silhouette's fill is drawn; unset, it is. An open outline (a line of segments) is its border alone. */
+  filled?: (node: Node) => boolean;
+  /**
+   * Makes the type drawn vertex by vertex: its palette tool places points click by click, and this makes the node from
+   * them, `points` in the unit space of the frame `props` gives (0..1, origin top-left).
+   */
+  createFromPoints?: (props: CreateProps, points: readonly Point[], closed: boolean) => Node;
+  /**
+   * The line a type drawn vertex by vertex makes is a curve through the points placed: every segment lands bent, with
+   * a control to drag in its edit mode.
+   */
+  curved?: boolean;
+  /**
+   * The tool draws in one stroke rather than vertex by vertex: it samples the pointer while it is pressed, and
+   * `createFromPoints` makes the node from the samples when it is released. `'shape'` reads the stroke first: one
+   * drawn round a shape the canvas has (a rectangle, an ellipse, a triangle, a diamond) lands as that shape on the
+   * grid, and any other as the line it is.
+   */
+  freehand?: 'stroke' | 'shape';
+  /**
+   * What the node's edit mode (a double-click on it, or Enter with it selected alone) edits: `'label'`, the default, its
+   * text part in place; `'vertices'`, the unit-space `points` of a type drawn vertex by vertex, each shown as a point to
+   * drag, with its move and resize handles hidden. Enter, Escape or a press outside the node leaves either.
+   */
+  editor?: NodeEditor;
+  /** The outline drawn while the node is moved or drawn: its frame unless the shape fits a `circle` inside it. */
+  bounds?: (node: Node) => 'frame' | 'circle';
+  /**
    * The host's own way to open this node, when it has one (a frame showing an object rather than a scene):
    * opening calls it instead of drilling in, and auto-drill passes the node by.
    */
@@ -101,6 +136,25 @@ export type NodeDef = {
   parts?: readonly PartField[];
   /** Properties-panel renderers for this type's fields, by path (e.g. a list as lines). */
   fields?: FormFieldMap;
+  /** The palette and the create menu offer the type; false for a type placed some other way (an instance). */
+  palette?: boolean;
+  /** The frame draws no fill or border unless the node's style asks for them: the type draws all it shows. */
+  bare?: boolean;
+  /**
+   * The frame draws its border but no fill unless the node's style asks for one: the border is the type's own
+   * outline (a ring round what it draws), so it is the frame's, and turning it on or off moves nothing inside it.
+   * Being part of the drawing, it keeps its colour while the node is selected or hovered.
+   */
+  outline?: boolean;
+  /** The type draws past its frame (a stroke centred on the frame's edge), so the frame does not clip it. */
+  unclipped?: boolean;
+  /**
+   * The type's shape as a composite object, written in the scene DSL (`composite <id> { element … }`): the tool draws
+   * an Instance of it rather than a node its view paints, so its parts are edited in place and a part may say how it
+   * follows the frame (`constrain`). One definition per tool per drawing, so a style edit on any instance reaches
+   * them all, while each instance's own text stays its own.
+   */
+  template?: string;
 };
 
 /**
@@ -118,7 +172,7 @@ export type NodeDefSpec = Partial<Omit<NodeDef, 'type'>> & {
  * field every type needs.
  */
 export const createNodeRegistry = (
-  types: Readonly<Record<NodeType, NodeDefSpec>>,
+  types: Readonly<Record<NodeKind, NodeDefSpec>>,
   prototypes: Readonly<Record<string, NodeDefSpec>> = {},
 ): NodeRegistry => {
   const inherit = (spec: NodeDefSpec, chain: readonly string[]): NodeDefSpec => {
@@ -137,7 +191,22 @@ export const createNodeRegistry = (
   };
   return Object.fromEntries(
     Object.entries(types).map(([type, spec]) => {
-      const { extends: _, ...resolved } = inherit(spec, [type]);
+      // The chain holds prototype names only: a type and a prototype are different namespaces, so a `card` type built
+      // on the `card` prototype is ordinary inheritance, not a cycle.
+      const { extends: _, ...inherited } = inherit(spec, []);
+      // A template type places an Instance of its own composite, so it needs no `create` of its own; one it declares
+      // anyway still wins, for a tool that seeds its instance with more than the composite says.
+      const resolved: NodeDefSpec =
+        inherited.template !== undefined && !inherited.create
+          ? {
+              ...inherited,
+              create: (props: CreateProps): InstanceNode => ({
+                kind: 'instance',
+                ...props,
+                composite: templateCompositeId(type),
+              }),
+            }
+          : inherited;
       const { name, icon, schema, component, create, defaultSize } = resolved;
       if (!name || !icon || !schema || !component || !create || !defaultSize) {
         throw new Error(`Node type ${type} is missing a required field`);
@@ -149,87 +218,11 @@ export const createNodeRegistry = (
 };
 
 export type LinkDef = {
-  type: LinkType;
+  type: LinkPath;
   name: string;
   icon: string;
   key: string;
 };
 
-export type NodeRegistry = Readonly<Record<NodeType, NodeDef>>;
-export type LinkRegistry = Readonly<Record<LinkType, LinkDef>>;
-
-const MIN_SIZE: Size = { width: 64, height: 32 };
-
-/**
- * A framed shape with a centred, editable label: resizable, with ports spread along every side. The
- * built-in rectangle and frame are both boxes; a host type can extend it too.
- */
-export const boxPrototype: NodeDefSpec = {
-  component: BoxNodeView,
-  parts: [{ field: 'label' }],
-  defaultSize: NOMINAL_SIZES.rect,
-  resizable: true,
-  minSize: MIN_SIZE,
-};
-
-export const defaultNodePrototypes: Readonly<Record<string, NodeDefSpec>> = { box: boxPrototype };
-
-export const defaultNodeTypes: Readonly<Record<NodeType, NodeDefSpec>> = {
-  rect: {
-    extends: 'box',
-    name: 'Rectangle',
-    icon: 'ph--rectangle--regular',
-    key: 'R',
-    schema: RectNode,
-    create: (props) => createNode({ type: 'rect', ...props }),
-  },
-  ellipse: {
-    name: 'Ellipse',
-    icon: 'ph--circle--regular',
-    key: 'E',
-    schema: EllipseNode,
-    component: EllipseNodeView,
-    create: (props) => createNode({ type: 'ellipse', ...props }),
-    defaultSize: NOMINAL_SIZES.ellipse,
-    // Only the side centres of the frame lie on the curve.
-    portsPerSide: 1,
-    parts: [{ field: 'label' }],
-    resizable: true,
-    minSize: MIN_SIZE,
-  },
-
-  note: {
-    name: 'Note',
-    icon: 'ph--text-t--regular',
-    key: 'T',
-    schema: NoteNode,
-    component: NoteNodeView,
-    parts: [{ field: 'text', multiline: true }],
-    create: (props) => createNode({ type: 'note', ...props }),
-    defaultSize: NOMINAL_SIZES.note,
-    resizable: true,
-    minSize: MIN_SIZE,
-  },
-  frame: {
-    extends: 'box',
-    name: 'Frame',
-    icon: 'ph--frame-corners--regular',
-    key: 'F',
-    schema: FrameNode,
-    component: FrameNodeView,
-    create: (props) => createNode({ type: 'frame', ...props }),
-    defaultSize: NOMINAL_SIZES.frame,
-    minSize: { width: 96, height: 60 },
-    openable: true,
-  },
-};
-
-export const defaultNodeRegistry: NodeRegistry = createNodeRegistry(defaultNodeTypes, defaultNodePrototypes);
-
-// The palette lists link types in this order, so the default (smart) leads.
-export const defaultLinkRegistry: LinkRegistry = {
-  smart: { type: 'smart', name: 'Smart line', icon: 'ph--flow-arrow--regular', key: 'O' },
-  line: { type: 'line', name: 'Line', icon: 'ph--line-segment--regular', key: 'L' },
-  curve: { type: 'curve', name: 'Curve', icon: 'ph--bezier-curve--regular', key: 'K' },
-  spline: { type: 'spline', name: 'Spline', icon: 'ph--wave-sine--regular', key: 'P' },
-};
+export type NodeRegistry = Readonly<Record<NodeKind, NodeDef>>;
+export type LinkRegistry = Readonly<Record<LinkPath, LinkDef>>;

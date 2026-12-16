@@ -1,0 +1,56 @@
+/*
+ * PinInput, NumberInput and PasswordInput: Ark roots that only carry context, around a control row (number, password)
+ * or a run of control-sized cells (pin); the rows reuse Input's `.dx-input-row` (ring, adornments, disabled).
+ */
+
+@layer dx-components {
+  .dx-control-root {
+    display: contents;
+  }
+  :is(.dx-field, .dx-container[data-layout='stack']) > .dx-control-root > :is(.dx-control, .dx-pin-input) {
+    margin-block: var(--dx-control-inset);
+  }
+
+  /* Cells are control-sized squares a gap apart, so a code reads at the same scale as any control of its size. */
+  .dx-pin-input {
+    display: flex;
+    align-items: center;
+    gap: var(--dx-gap-size);
+    height: var(--dx-control-size);
+  }
+  .dx-pin-input-cell {
+    width: var(--dx-control-size);
+    padding-inline: 0;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  /* Tabular figures, like PinInput's cells and DateInput's segments, so the digits keep their width as the value steps. */
+  .dx-number-input > .dx-input-field {
+    font-variant-numeric: tabular-nums;
+  }
+  .dx-number-input[data-align='end'] > .dx-input-field {
+    text-align: end;
+  }
+  /* A leading stepper mirrors the end cell, its first button centred on the row's start column. */
+  .dx-number-input:has(> .dx-input-adornment[data-part='start'] > .dx-button[data-square]:first-child) {
+    padding-inline-start: 0;
+  }
+  .dx-number-input > .dx-input-adornment[data-part='start'] > .dx-button[data-square][data-compact]:first-child {
+    margin-inline-start: calc((var(--dx-block-size) - var(--dx-control-icon)) / 2 - var(--dx-control-inset));
+  }
+  .dx-number-input > .dx-input-adornment[data-part='start'] > .dx-button[data-square][data-compact]:last-child {
+    margin-inline-end: 0;
+  }
+  /* The adornment's icon buttons sit in the input's well, so hover brightens the icon instead of filling a cell. */
+  .dx-number-input > .dx-input-adornment > .dx-button:hover:not(:disabled) {
+    background: transparent;
+    color: var(--color-fg);
+  }
+  /* A hover stepper keeps its place, so the row never reflows, and shows at once while the row is hovered or focused. */
+  .dx-number-input:not(:hover, :focus-within) .dx-button[data-reveal] {
+    visibility: hidden;
+  }
+  .dx-pin-input-cell:disabled {
+    opacity: 0.5;
+  }
+}

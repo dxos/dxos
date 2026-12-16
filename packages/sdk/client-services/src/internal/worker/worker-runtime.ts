@@ -24,7 +24,7 @@ import { log } from '@dxos/log';
 import { MemorySignalManager, MemorySignalManagerContext, setIdentityTags } from '@dxos/messaging';
 import { RtcTransportProxyFactory } from '@dxos/network-manager';
 import { WorkerRuntimeStartError, makeInProcessClient } from '@dxos/protocols';
-import { DevicesService, IdentityService, type RTCService } from '@dxos/protocols/rpc';
+import { type DataService, DevicesService, IdentityService, type RTCService } from '@dxos/protocols/rpc';
 import { RpcRouter } from '@dxos/rpc';
 import * as SqlExport from '@dxos/sql-sqlite/SqlExport';
 import * as SqliteClient from '@dxos/sql-sqlite/SqliteClient';
@@ -59,10 +59,16 @@ export interface WorkerSession {
  */
 const EDGE_NETWORKING_START_DELAY = '300 millis';
 
+/** Why the runtime asks its embedder to shut it down. */
+export type WorkerShutdownRequestReason = 'reset' | 'storage-stuck' | 'last-session-closed';
+
 export type WorkerRuntimeOptions = {
   configProvider: Effect.Effect<Config>;
-  /** The runtime wants to terminate (its last session closed, or a reset finished); the embedder closes its scope. */
-  requestShutdown?: Effect.Effect<void>;
+  /**
+   * The runtime wants to terminate (its last session closed, a reset finished, or storage is stuck); the
+   * embedder closes its scope. `reason` names which, for the embedder to report.
+   */
+  requestShutdown?: (reason: WorkerShutdownRequestReason) => Effect.Effect<void>;
   /**
    * @default true
    */
@@ -79,6 +85,12 @@ export type WorkerRuntimeOptions = {
    * so several runtimes can see each other.
    */
   memorySignalManagerContext?: MemorySignalManagerContext;
+
+  /**
+   * Receives each ECHO index status (see {@link Events.IndexStatus}) from before the stack opens until
+   * the runtime is ready, when the host's own status stream takes over.
+   */
+  onIndexStatus?: (status: DataService.IndexStatus) => void;
 };
 
 /**
@@ -110,10 +122,11 @@ export class WorkerRuntime extends Context.Service<WorkerRuntime, WorkerRuntimeS
  */
 export const makeWorkerRuntime = ({
   configProvider,
-  requestShutdown = Effect.void,
+  requestShutdown = () => Effect.void,
   automaticallyConnectWebrtc = true,
   sqliteLayer,
   memorySignalManagerContext,
+  onIndexStatus,
 }: WorkerRuntimeOptions): Effect.Effect<WorkerRuntimeService, WorkerRuntimeStartError, Scope.Scope> =>
   Effect.gen(function* () {
     // Held so effects that outlive this construction — a session finalizer, which the framework runs
@@ -121,6 +134,7 @@ export const makeWorkerRuntime = ({
     const controller = yield* Hook.Controller;
     const transportFactory = new RtcTransportProxyFactory();
     const ready = new Trigger<Error | undefined>();
+    let started = false;
     const sessions = new Set<WorkerSession>();
     const signalMetadataTags: any = {
       runtime: 'worker-runtime',
@@ -167,14 +181,25 @@ export const makeWorkerRuntime = ({
     yield* Hook.on(Events.WipingStorage, () =>
       SqliteStorage.wipeSqliteStorage.pipe(Effect.provide(sqlite), Effect.orDie),
     );
-    yield* Hook.on(Events.Reset, () => requestShutdown);
+    if (onIndexStatus) {
+      yield* Hook.on(Events.IndexStatus, (status) =>
+        Effect.sync(() => {
+          if (!started) {
+            onIndexStatus(status);
+          }
+        }),
+      );
+    }
+    yield* Hook.on(Events.Reset, () => requestShutdown('reset'));
+    // The tabs hold every change this process has not saved, and reconnect to a replacement with them.
+    yield* Hook.on(Events.StorageStuck, () => requestShutdown('storage-stuck'));
     yield* Hook.on(
       SessionClosed,
       Effect.fn('WorkerRuntime.onSessionClosed')(function* ({ session }) {
         sessions.delete(session);
         if (sessions.size === 0) {
           // Terminate the worker when all sessions are closed.
-          yield* requestShutdown;
+          yield* requestShutdown('last-session-closed');
         } else if (automaticallyConnectWebrtc) {
           yield* reconnectWebrtc;
         }
@@ -219,6 +244,7 @@ export const makeWorkerRuntime = ({
         yield* Hook.emit(Events.StackOpened, undefined);
       }).pipe(Effect.provideService(Hook.Controller, controller));
       log('worker-runtime: stack opened, signalling ready');
+      started = true;
       ready.wake(undefined);
       log('started');
 
@@ -226,11 +252,11 @@ export const makeWorkerRuntime = ({
       const [identityService, devicesService] = yield* Effect.all([
         makeInProcessClient(
           IdentityService.Rpcs,
-          yield* built.getServiceResolver().resolve(IdentityService.Tag, {}).pipe(Scope.provide(stackScope)),
+          yield* built.getServiceBroker().resolve(IdentityService.Tag, {}).pipe(Scope.provide(stackScope)),
         ),
         makeInProcessClient(
           DevicesService.Rpcs,
-          yield* built.getServiceResolver().resolve(DevicesService.Tag, {}).pipe(Scope.provide(stackScope)),
+          yield* built.getServiceBroker().resolve(DevicesService.Tag, {}).pipe(Scope.provide(stackScope)),
         ),
       ]);
       setIdentityTags({
@@ -289,7 +315,7 @@ export const makeWorkerRuntime = ({
         // Every service registered itself with the stack's router; the session only attaches its
         // transport, so adding a service never touches this code.
         const router = yield* stack
-          .getServiceResolver()
+          .getServiceBroker()
           .resolve(RpcRouter.RpcRouter, {})
           .pipe(Effect.orDie, Effect.scoped);
         yield* Layer.build(

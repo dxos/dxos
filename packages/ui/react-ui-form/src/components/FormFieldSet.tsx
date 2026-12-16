@@ -8,6 +8,8 @@ import * as Collapsible from '@dxos/react-ui/Collapsible';
 import * as Fieldset from '@dxos/react-ui/Fieldset';
 import * as SystemButton from '@dxos/react-ui/SystemButton';
 
+import { type FormPresentation } from '#types';
+
 import { useFormContext } from '../hooks/index.ts';
 
 const FORM_FIELDSET_NAME = 'Form.FieldSet';
@@ -19,10 +21,15 @@ export type FormFieldSetProps = PropsWithChildren<{
   /** The legend ends with a disclosure button that folds the body. */
   'collapsible'?: boolean;
   'defaultOpen'?: boolean;
+  /** Controlled open state; with it, `onOpenChange` reports each toggle. */
+  'open'?: boolean;
+  'onOpenChange'?: (open: boolean) => void;
   /** Controls acting on the group, at the end of its legend row. */
   'actions'?: ReactNode;
   /** A nested object's group: its fields bordered and indented under the legend. Set by the dispatcher, never read from context. */
   'nested'?: boolean;
+  /** The set's presentation in place of the form's layout, as a field override's is. */
+  'presentation'?: FormPresentation;
   'data-testid'?: string;
 }>;
 
@@ -38,21 +45,39 @@ export const FormFieldSet = ({
   description,
   collapsible,
   defaultOpen = true,
+  'open': openProp,
+  onOpenChange,
   actions,
   nested,
+  presentation,
   'data-testid': testId,
 }: FormFieldSetProps) => {
   const { layout } = useFormContext(FORM_FIELDSET_NAME);
-  const [open, setOpen] = useState(defaultOpen);
-  const showLabel = layout !== 'inline' && !!label;
+  const [openState, setOpenState] = useState(defaultOpen);
+  const open = openProp ?? openState;
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    onOpenChange?.(next);
+  };
+  const showLabel = (presentation ?? layout) !== 'inline' && !!label;
   const canCollapse = !!collapsible && showLabel && Children.toArray(children).length > 0;
   const helper = description && <Fieldset.HelperText>{description}</Fieldset.HelperText>;
   const legend = showLabel && (
-    <Fieldset.Legend size={nested ? undefined : 'md'} variant={nested ? undefined : 'section'}>
+    <Fieldset.Legend
+      size={nested ? undefined : 'md'}
+      variant={nested ? undefined : 'section'}
+      data-nested={nested ? '' : undefined}
+    >
       {label}
       {actions}
       {canCollapse && (
-        <SystemButton.Disclosure variant='ghost' label={label} expanded={open} onExpandedChange={setOpen} />
+        <SystemButton.Disclosure
+          variant='ghost'
+          label={label}
+          expanded={open}
+          onExpandedChange={setOpen}
+          data-testid={testId && `${testId}.disclosure`}
+        />
       )}
     </Fieldset.Legend>
   );

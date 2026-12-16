@@ -1,5 +1,44 @@
 # @dxos/operation
 
+## 0.17.0
+
+### Patch Changes
+
+- Updated dependencies [cb058b9]
+- Updated dependencies [3aef671]
+- Updated dependencies [a18cb35]
+- Updated dependencies [a843e27]
+- Updated dependencies [80818bc]
+- Updated dependencies [aedf119]
+- Updated dependencies [8d7d5e1]
+- Updated dependencies [101f620]
+- Updated dependencies [8e2f718]
+- Updated dependencies [768db81]
+- Updated dependencies [901c1e4]
+  - @dxos/compute@0.17.0
+  - @dxos/keys@0.17.0
+  - @dxos/effect@0.17.0
+  - @dxos/log@0.17.0
+
+## 0.16.0
+
+### Patch Changes
+
+- @dxos/compute@0.16.0
+  - @dxos/effect@0.16.0
+  - @dxos/keys@0.16.0
+  - @dxos/log@0.16.0
+
+## 0.15.0
+
+### Patch Changes
+
+- Updated dependencies [94ec06d]
+  - @dxos/compute@0.15.0
+  - @dxos/effect@0.15.0
+  - @dxos/keys@0.15.0
+  - @dxos/log@0.15.0
+
 ## 0.14.0
 
 ### Patch Changes

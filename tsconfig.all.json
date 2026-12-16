@@ -16,6 +16,9 @@
       "path": "packages/core/compute/ai/tsconfig.json"
     },
     {
+      "path": "packages/common/animation/tsconfig.json"
+    },
+    {
       "path": "packages/sdk/app-framework/tsconfig.json"
     },
     {
@@ -41,6 +44,9 @@
     },
     {
       "path": "packages/common/async/tsconfig.json"
+    },
+    {
+      "path": "tools/autocue/tsconfig.json"
     },
     {
       "path": "packages/common/av/tsconfig.json"
@@ -151,6 +157,12 @@
       "path": "packages/common/display-name/tsconfig.json"
     },
     {
+      "path": "packages/devtools/drawing/tsconfig.json"
+    },
+    {
+      "path": "packages/apps/drawing-app/tsconfig.json"
+    },
+    {
       "path": "tools/dx-tools/tsconfig.json"
     },
     {
@@ -175,6 +187,15 @@
       "path": "packages/core/echo/echo-host/tsconfig.json"
     },
     {
+      "path": "packages/core/echo/echo-memory/tsconfig.json"
+    },
+    {
+      "path": "packages/core/echo/echo-memory-sqlite/tsconfig.json"
+    },
+    {
+      "path": "packages/core/echo/echo-native/tsconfig.json"
+    },
+    {
       "path": "packages/core/echo/echo-panproto/tsconfig.json"
     },
     {
@@ -191,6 +212,12 @@
     },
     {
       "path": "packages/core/echo/echo-sqlite/tsconfig.json"
+    },
+    {
+      "path": "packages/apps/echo-sqlite-demo/tsconfig.json"
+    },
+    {
+      "path": "packages/core/echo/echo-sync-worker/tsconfig.json"
     },
     {
       "path": "packages/core/mesh/edge-client/tsconfig.json"
@@ -268,9 +295,6 @@
       "path": "packages/common/i18n/tsconfig.json"
     },
     {
-      "path": "tools/ident/tsconfig.json"
-    },
-    {
       "path": "packages/core/echo/index-core/tsconfig.json"
     },
     {
@@ -322,6 +346,9 @@
       "path": "packages/core/compute/mcp-server/tsconfig.json"
     },
     {
+      "path": "tools/mdl-language-server/tsconfig.json"
+    },
+    {
       "path": "packages/common/merkle-search-tree/tsconfig.json"
     },
     {
@@ -352,6 +379,9 @@
       "path": "packages/e2e/perf-harness/tsconfig.json"
     },
     {
+      "path": "packages/common/permission/tsconfig.json"
+    },
+    {
       "path": "packages/common/phoenix/tsconfig.json"
     },
     {
@@ -367,10 +397,22 @@
       "path": "packages/core/compute/pipeline-rdf/tsconfig.json"
     },
     {
+      "path": "packages/core/compute/pipeline-support/tsconfig.json"
+    },
+    {
       "path": "packages/core/compute/pipeline-transcription/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-agent/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-animator/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-apify/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-apis-guru/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-assistant/tsconfig.json"
@@ -380,6 +422,12 @@
     },
     {
       "path": "packages/plugins/plugin-attention/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-autocue/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-bitcoin/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-blogger/tsconfig.json"
@@ -395,6 +443,12 @@
     },
     {
       "path": "packages/plugins/plugin-brain/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-budget/tsconfig.json"
+    },
+    {
+      "path": "packages/core/compute/plugin-builder/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-calls/tsconfig.json"
@@ -418,13 +472,22 @@
       "path": "packages/plugins/plugin-cloudflare/tsconfig.json"
     },
     {
+      "path": "packages/plugins/plugin-cloudflare-ai/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-cloudflare-os/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-code/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-code-graph/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-commerce/tsconfig.json"
     },
     {
-      "path": "packages/plugins/plugin-computer/tsconfig.json"
+      "path": "packages/plugins/plugin-compute-samples/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-conductor/tsconfig.json"
@@ -448,6 +511,9 @@
       "path": "packages/plugins/plugin-deepseek/tsconfig.json"
     },
     {
+      "path": "packages/plugins/plugin-dev-shell/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-devtools/tsconfig.json"
     },
     {
@@ -460,6 +526,12 @@
       "path": "packages/plugins/plugin-duffel/tsconfig.json"
     },
     {
+      "path": "packages/plugins/plugin-edgar/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-ethereum/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-excalidraw/tsconfig.json"
     },
     {
@@ -470,6 +542,9 @@
     },
     {
       "path": "packages/plugins/plugin-file-system/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-finance/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-freeq/tsconfig.json"
@@ -496,6 +571,9 @@
       "path": "packages/plugins/plugin-higgsfield/tsconfig.json"
     },
     {
+      "path": "packages/core/compute/plugin-host-cloudflare/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-ibkr/tsconfig.json"
     },
     {
@@ -508,6 +586,9 @@
       "path": "packages/plugins/plugin-inbox/tsconfig.json"
     },
     {
+      "path": "packages/plugins/plugin-inspector/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-iroh-beacon/tsconfig.json"
     },
     {
@@ -517,13 +598,13 @@
       "path": "packages/plugins/plugin-kanban/tsconfig.json"
     },
     {
-      "path": "packages/plugins/plugin-labeler/tsconfig.json"
-    },
-    {
       "path": "packages/plugins/plugin-lametric/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-library/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-lighthouse/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-linear/tsconfig.json"
@@ -559,6 +640,9 @@
       "path": "packages/plugins/plugin-mobile/tsconfig.json"
     },
     {
+      "path": "packages/plugins/plugin-modelcontextprotocol/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-native/tsconfig.json"
     },
     {
@@ -569,6 +653,9 @@
     },
     {
       "path": "packages/plugins/plugin-onboarding/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-ontology/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-osrm/tsconfig.json"
@@ -596,6 +683,9 @@
     },
     {
       "path": "packages/plugins/plugin-qa/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-recorder/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-registry/tsconfig.json"
@@ -640,9 +730,6 @@
       "path": "packages/plugins/plugin-space/tsconfig.json"
     },
     {
-      "path": "packages/plugins/plugin-spacetime/tsconfig.json"
-    },
-    {
       "path": "packages/plugins/plugin-spotlight/tsconfig.json"
     },
     {
@@ -650,6 +737,9 @@
     },
     {
       "path": "packages/plugins/plugin-status-bar/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-ste/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-stream-deck/tsconfig.json"
@@ -709,10 +799,16 @@
       "path": "packages/plugins/plugin-video/tsconfig.json"
     },
     {
+      "path": "packages/plugins/plugin-viewport/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-voxel/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-wnfs/tsconfig.json"
+    },
+    {
+      "path": "packages/plugins/plugin-yahoo/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-zen/tsconfig.json"
@@ -760,6 +856,9 @@
       "path": "packages/ui/react-ui/tsconfig.json"
     },
     {
+      "path": "packages/ui/react-ui-animation/tsconfig.json"
+    },
+    {
       "path": "packages/ui/react-ui-assistant/tsconfig.json"
     },
     {
@@ -779,6 +878,9 @@
     },
     {
       "path": "packages/ui/react-ui-canvas-compute/tsconfig.json"
+    },
+    {
+      "path": "packages/ui/react-ui-canvas-editor/tsconfig.json"
     },
     {
       "path": "packages/ui/react-ui-card/tsconfig.json"
@@ -802,10 +904,16 @@
       "path": "packages/ui/react-ui-dnd/tsconfig.json"
     },
     {
+      "path": "packages/ui/react-ui-document/tsconfig.json"
+    },
+    {
       "path": "packages/ui/react-ui-editor/tsconfig.json"
     },
     {
       "path": "packages/ui/react-ui-experimental/tsconfig.json"
+    },
+    {
+      "path": "packages/ui/react-ui-explorer/tsconfig.json"
     },
     {
       "path": "packages/ui/react-ui-feed/tsconfig.json"
@@ -824,6 +932,9 @@
     },
     {
       "path": "packages/ui/react-ui-grid/tsconfig.json"
+    },
+    {
+      "path": "packages/ui/react-ui-grid-layout/tsconfig.json"
     },
     {
       "path": "packages/ui/react-ui-html/tsconfig.json"
@@ -853,6 +964,9 @@
       "path": "packages/ui/react-ui-pickers/tsconfig.json"
     },
     {
+      "path": "packages/ui/react-ui-plot/tsconfig.json"
+    },
+    {
       "path": "packages/ui/react-ui-query/tsconfig.json"
     },
     {
@@ -860,6 +974,9 @@
     },
     {
       "path": "packages/ui/react-ui-search/tsconfig.json"
+    },
+    {
+      "path": "packages/ui/react-ui-slides/tsconfig.json"
     },
     {
       "path": "packages/ui/react-ui-syntax-highlighter/tsconfig.json"
@@ -895,7 +1012,13 @@
       "path": "packages/e2e/rpc-tunnel-e2e/tsconfig.json"
     },
     {
+      "path": "packages/common/scene/tsconfig.json"
+    },
+    {
       "path": "packages/sdk/schema/tsconfig.json"
+    },
+    {
+      "path": "tools/session-board/tsconfig.json"
     },
     {
       "path": "packages/sdk/shell/tsconfig.json"
@@ -925,13 +1048,28 @@
       "path": "packages/stories/stories-compute/tsconfig.json"
     },
     {
+      "path": "packages/stories/stories-echo/tsconfig.json"
+    },
+    {
+      "path": "packages/stories/stories-finance/tsconfig.json"
+    },
+    {
       "path": "packages/stories/stories-inbox/tsconfig.json"
     },
     {
       "path": "packages/stories/stories-lens/tsconfig.json"
     },
     {
+      "path": "packages/stories/stories-meeting/tsconfig.json"
+    },
+    {
       "path": "packages/stories/stories-projects/tsconfig.json"
+    },
+    {
+      "path": "packages/stories/stories-services/tsconfig.json"
+    },
+    {
+      "path": "packages/stories/stories-support/tsconfig.json"
     },
     {
       "path": "packages/common/storybook-addon-logger/tsconfig.json"

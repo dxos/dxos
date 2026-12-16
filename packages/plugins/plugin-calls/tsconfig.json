@@ -35,6 +35,12 @@
       "path": "../../common/display-name"
     },
     {
+      "path": "../../common/effect"
+    },
+    {
+      "path": "../../common/errors"
+    },
+    {
       "path": "../../common/graph"
     },
     {
@@ -51,6 +57,9 @@
     },
     {
       "path": "../../common/util"
+    },
+    {
+      "path": "../../core/compute/compute"
     },
     {
       "path": "../../core/echo/echo"
@@ -77,9 +86,6 @@
       "path": "../../sdk/client"
     },
     {
-      "path": "../../sdk/client-protocol"
-    },
-    {
       "path": "../../sdk/config"
     },
     {
@@ -98,13 +104,25 @@
       "path": "../../ui/react-ui-components"
     },
     {
+      "path": "../../ui/react-ui-experimental"
+    },
+    {
+      "path": "../../ui/react-ui-menu"
+    },
+    {
       "path": "../../ui/ui-theme"
+    },
+    {
+      "path": "../../ui/ui-types"
     },
     {
       "path": "../plugin-client"
     },
     {
       "path": "../plugin-graph"
+    },
+    {
+      "path": "../plugin-space"
     },
     {
       "path": "../plugin-testing"

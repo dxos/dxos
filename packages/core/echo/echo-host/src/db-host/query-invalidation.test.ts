@@ -447,6 +447,65 @@ describe('QueryExecutor.matchesHint — id-rooted relation traversal', () => {
 });
 
 // ---------------------------------------------------------------------------
+// QueryExecutor.matchesHint — id-rooted typed relation query
+//
+// `Query.select(Filter.id(root)).targetOf(Relation)` returns the relations themselves, so its result changes only
+// when the root changes, a relation of that type changes, or an endpoint of a returned relation changes. Edits to
+// other objects in the space (typing in a document's text, say) must not re-run it.
+// ---------------------------------------------------------------------------
+
+describe('QueryExecutor.matchesHint — id-rooted typed relation query', () => {
+  const ROOT_ID = EntityId.random();
+  const HAS_MANAGER_TYPENAME = 'com.example.type.hasManager';
+
+  const relationsOfRoot = () =>
+    makeExecutor(withSpace(Query.select(Filter.id(ROOT_ID)).targetOf(TestSchema.HasManager)));
+
+  test('skips a write to an unrelated object in the same space', ({ expect }) => {
+    const hint = makeHint({
+      spaceIds: makeSpaceSet(SPACE_ID),
+      typenames: makeTypeSet(PERSON_TYPENAME),
+      objectIds: makeObjectSet(EntityId.random()),
+    });
+    expect(relationsOfRoot().matchesHint(hint)).toBe(false);
+  });
+
+  test('re-runs when a relation of the traversed type changes (hint omits the root id)', ({ expect }) => {
+    const hint = makeHint({
+      spaceIds: makeSpaceSet(SPACE_ID),
+      typenames: makeTypeSet(HAS_MANAGER_TYPENAME),
+      objectIds: makeObjectSet(EntityId.random()),
+    });
+    expect(relationsOfRoot().matchesHint(hint)).toBe(true);
+  });
+
+  test('re-runs when the root changes', ({ expect }) => {
+    const hint = makeHint({
+      spaceIds: makeSpaceSet(SPACE_ID),
+      typenames: makeTypeSet(PERSON_TYPENAME),
+      objectIds: makeObjectSet(ROOT_ID),
+    });
+    expect(relationsOfRoot().matchesHint(hint)).toBe(true);
+  });
+
+  test('re-runs for a hint that does not name its types', ({ expect }) => {
+    const hint = makeHint({ spaceIds: makeSpaceSet(SPACE_ID), objectIds: makeObjectSet(EntityId.random()) });
+    expect(relationsOfRoot().matchesHint(hint)).toBe(true);
+  });
+
+  test('skips a write in another space', ({ expect }) => {
+    const hint = makeHint({ spaceIds: makeSpaceSet(SpaceId.random()), typenames: makeTypeSet(HAS_MANAGER_TYPENAME) });
+    expect(relationsOfRoot().matchesHint(hint)).toBe(false);
+  });
+
+  test('stays conservative when the traversal continues past the relations', ({ expect }) => {
+    const executor = makeExecutor(withSpace(Query.select(Filter.id(ROOT_ID)).targetOf(TestSchema.HasManager).source()));
+    const hint = makeHint({ spaceIds: makeSpaceSet(SPACE_ID), typenames: makeTypeSet('com.example.unrelated') });
+    expect(executor.matchesHint(hint)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // QueryExecutor.matchesHint — queue-scope derives spaceId
 // ---------------------------------------------------------------------------
 
@@ -485,6 +544,60 @@ describe('QueryExecutor.matchesHint — queue scope derives spaceId', () => {
 });
 
 // ---------------------------------------------------------------------------
+// QueryExecutor.matchesHint — feed store blocks
+// ---------------------------------------------------------------------------
+
+// The index does not hold every block, so a change to the store's blocks reaches only queries that read the store.
+describe('QueryExecutor.matchesHint — feed store blocks', () => {
+  const makeFeedExecutor = (walk: QueryAST.FeedScope['walk']) =>
+    new QueryExecutor({
+      ...testDeps,
+      queryId: 'test',
+      query: Query.select(Filter.everything()).from([
+        { _tag: 'feed' as const, feedUri: QUEUE_DXN, ...(walk ? { walk } : {}) },
+      ]).ast,
+      reactivity: QueryReactivity.REACTIVE,
+    });
+
+  test('a walk of the feed matches, and an index-backed read of it does not', ({ expect }) => {
+    const hint = makeHint({ queueIds: makeObjectSet(QUEUE_ID), storeBlocks: true });
+    expect(makeFeedExecutor({ branch: 'all' }).matchesHint(hint)).toBe(true);
+    expect(makeFeedExecutor(undefined).matchesHint(hint)).toBe(false);
+    expect(
+      makeFeedExecutor({ branch: 'all' }).matchesHint(
+        makeHint({ queueIds: makeObjectSet(EntityId.random()), storeBlocks: true }),
+      ),
+    ).toBe(false);
+  });
+
+  test('a walk inside a union or set difference matches', ({ expect }) => {
+    const hint = makeHint({ queueIds: makeObjectSet(QUEUE_ID), storeBlocks: true });
+    const walked = Query.select(Filter.everything()).from([
+      { _tag: 'feed' as const, feedUri: QUEUE_DXN, walk: { branch: 'all' } },
+    ]);
+    const other = Query.select(Filter.everything()).from([{ _tag: 'feed' as const, feedUri: QUEUE_DXN }]);
+    for (const query of [Query.all(walked, other), Query.without(other, walked)]) {
+      const executor = new QueryExecutor({
+        ...testDeps,
+        queryId: 'test',
+        query: query.ast,
+        reactivity: QueryReactivity.REACTIVE,
+      });
+      expect(executor.matchesHint(hint)).toBe(true);
+    }
+  });
+
+  test('merged with an index hint, the change reaches index-backed reads', ({ expect }) => {
+    const merged = mergeHints(
+      makeHint({ queueIds: makeObjectSet(QUEUE_ID), storeBlocks: true }),
+      makeHint({ queueIds: makeObjectSet(EntityId.random()) }),
+    );
+    expect(merged.storeBlocks).toBeUndefined();
+    expect(makeFeedExecutor(undefined).matchesHint(merged)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // QueryExecutor.matchesHint — compiled (sql) plan
 // ---------------------------------------------------------------------------
 
@@ -516,5 +629,56 @@ describe('QueryExecutor.matchesHint — compiled (sql) plan', () => {
     const spaceWrite = makeHint({ spaceIds: makeSpaceSet(QUEUE_SPACE_ID), typenames: makeTypeSet(ORG_TYPENAME) });
     expect(executor.matchesHint(spaceWrite)).toBe(false);
     expect(executor.matchesHint(makeHint({ queueIds: makeObjectSet(QUEUE_ID) }))).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// QueryExecutor.matchesHint — feed-only changes
+// ---------------------------------------------------------------------------
+
+// A feed append or repositioning changes rows only a feed read can see, so a query over a space's
+// documents alone must not re-run for it.
+describe('QueryExecutor.matchesHint — feed-only changes', () => {
+  const feedChange = makeHint({ spaceIds: makeSpaceSet(SPACE_ID), queueIds: makeObjectSet(QUEUE_ID), feedsOnly: true });
+
+  const feedIndexed = () => {
+    const hint = hintFromIndexingResult({
+      updated: 1,
+      done: true,
+      drained: true,
+      spaces: new Set([SPACE_ID]),
+      queues: new Set([QUEUE_ID]),
+      documents: new Set(),
+      types: new Set([PERSON_DXN]),
+      objects: new Set([EntityId.random()]),
+    });
+    invariant(hint);
+    return hint;
+  };
+
+  test('a space query skips a feed-only change', ({ expect }) => {
+    expect(makeExecutor(withSpace(Query.select(Filter.type(TestSchema.Person)))).matchesHint(feedChange)).toBe(false);
+    expect(makeExecutor(withSpace(Query.select(Filter.everything()))).matchesHint(feedChange)).toBe(false);
+    expect(makeExecutor(withSpace(Query.select(Filter.type(TestSchema.Person)))).matchesHint(feedIndexed())).toBe(
+      false,
+    );
+  });
+
+  test('a feed query and an all-feeds space query still re-run', ({ expect }) => {
+    const feedQuery = makeExecutor(
+      Query.select(Filter.type(TestSchema.Person)).from([{ _tag: 'feed' as const, feedUri: QUEUE_DXN }]),
+    );
+    expect(feedQuery.matchesHint(feedChange)).toBe(true);
+    expect(feedQuery.matchesHint(feedIndexed())).toBe(true);
+    const allFeeds = makeExecutor(
+      Query.select(Filter.everything()).from([{ _tag: 'space' as const, spaceId: SPACE_ID, includeAllFeeds: true }]),
+    );
+    expect(allFeeds.matchesHint(feedChange)).toBe(true);
+  });
+
+  test('merged with a document change, the hint reaches space queries again', ({ expect }) => {
+    const documentChange = makeHint({ spaceIds: makeSpaceSet(SPACE_ID), typenames: makeTypeSet(PERSON_TYPENAME) });
+    const executor = makeExecutor(withSpace(Query.select(Filter.type(TestSchema.Person))));
+    expect(executor.matchesHint(mergeHints(feedChange, documentChange))).toBe(true);
   });
 });

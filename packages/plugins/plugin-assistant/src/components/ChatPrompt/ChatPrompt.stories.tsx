@@ -13,7 +13,7 @@ import * as Hooks from '@dxos/app-framework/Hooks';
 import { withPluginManager } from '@dxos/app-framework/testing';
 import { Alarm, SessionStore } from '@dxos/assistant';
 import { capabilities } from '@dxos/assistant-toolkit/testing';
-import * as AssistantChat from '@dxos/assistant/Chat';
+import * as Agent from '@dxos/compute/Agent';
 import { Database, Feed, Filter, Ref } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
@@ -25,7 +25,7 @@ import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
 import { Message, Task } from '@dxos/types';
 
 import { useChatModel, useChatServices, usePresets } from '#hooks';
-import { AssistantPlugin } from '#plugin';
+import * as AssistantPlugin from '#meta';
 import { translations } from '#translations';
 import { AssistantCapabilities } from '#types';
 
@@ -49,7 +49,7 @@ type StoryArgs = {
 
 const DefaultStory = ({ tasksVisible: initialTasksVisible, running }: StoryArgs) => {
   const [space] = useSpaces();
-  const [chat] = useQuery(space?.db, Filter.type(AssistantChat.Chat));
+  const [chat] = useQuery(space?.db, Filter.type(Agent.Session));
   const settings = Hooks.useAtomCapability(AssistantCapabilities.Settings);
   const registry = useRegistry();
   const { preset, ...chatProps } = usePresets(settings, chat);
@@ -74,12 +74,12 @@ const DefaultStory = ({ tasksVisible: initialTasksVisible, running }: StoryArgs)
   return (
     <div className='flex justify-center p-4'>
       <div className='w-full max-w-document-width'>
-        <Chat.Root chat={chat} db={db} chatModel={chatModel}>
+        <Chat.Root chat={chat} db={db} chatModel={chatModel} defaultDrawer={initialTasksVisible ? 'tasks' : undefined}>
           <Chat.Status classNames='px-3 rounded-sm bg-group-surface' />
           {/* `attendableId` is the graph node contributed actions are filed under; the story's chat
               has no node, so the row shows only its own controls unless a plugin renders one. The
               checklist is the prompt's own disclosed region now, not a sibling the story places. */}
-          <Chat.Prompt {...chatProps} outline preset={preset?.id} defaultTasksVisible={initialTasksVisible} />
+          <Chat.Prompt {...chatProps} outline preset={preset?.id} />
         </Chat.Root>
       </div>
     </div>
@@ -96,7 +96,7 @@ const meta = {
       plugins: [
         ...CorePlugins.make(),
         ClientPlugin.make({
-          types: [AssistantChat.Chat, Feed.Feed, Message.Message, Task.Task, Alarm.Alarm],
+          types: [Agent.Session, Feed.Feed, Message.Message, Task.Task, Alarm.Alarm],
           config: new Config({ runtime: { services: SERVICES_CONFIG.REMOTE } }),
           onClientInitialized: ({ client }) =>
             Effect.gen(function* () {
@@ -104,9 +104,11 @@ const meta = {
               const [space] = client.spaces.get();
               yield* Effect.promise(() => space.waitUntilReady());
               const feed = space.db.add(Feed.make());
-              const chat = space.db.add(AssistantChat.make({ name: 'Test', feed: Ref.make(feed) }));
+              const chat = space.db.add(Agent.makeSession({ name: 'Test', feed: Ref.make(feed) }));
               for (const { title, status } of tasks) {
-                AssistantChat.addTask(space.db, chat, title, { status });
+                yield* Agent.addTask(chat, title, { status }).pipe(
+                  Effect.provideService(Database.Service, Database.makeService(space.db)),
+                );
               }
               // Queued input is feed state, so seeding it is exactly what a submit-while-busy does.
               const store = new SessionStore();
@@ -126,7 +128,7 @@ const meta = {
               yield* Effect.promise(() => space.db.flush({ indexes: true }));
             }),
         }),
-        AssistantPlugin({}),
+        AssistantPlugin.make({}),
         StorybookPlugin.make({}),
       ],
       capabilities,
@@ -239,7 +241,7 @@ export const TestQueueFull: Story = {
 
 /**
  * The row's own controls, with nothing contributed to it. The microphone is deliberately absent:
- * it is not the prompt's, it is filed on the chat's graph node by plugin-transcription.
+ * it is not the prompt's, it is filed on the prompt's graph node by plugin-transcription.
  */
 export const TestBareRow: Story = {
   args: {},

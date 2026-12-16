@@ -26,6 +26,7 @@ import * as ObservabilityCapabilities from '@dxos/plugin-observability/Observabi
 import * as ProjectsEvents from '@dxos/plugin-projects/ProjectsEvents';
 import * as PluginStorage from '@dxos/plugin-registry/PluginStorage';
 
+import { workerSandbox } from '../../util/index.ts';
 import { analyticsStdio } from './analytics.ts';
 import { handshakeAttribution } from './legacy-initialize-analytics.ts';
 import { makeLocalServer } from './local-server.ts';
@@ -80,11 +81,13 @@ const devPluginPaths = Effect.gen(function* () {
 });
 
 /**
- * Off by default: scripts run in this process with its authority, which an agent driving this
+ * Off by default: scripts run on a worker thread with this process's authority, which an agent driving this
  * server over stdio already holds, but a caller should still choose to hand it a code interpreter.
  */
 const codeModeOption = Options.Boolean('code-mode').pipe(
-  Options.withDescription('Also serve runScript, which runs agent-written Effect programs against the operations.'),
+  Options.withDescription(
+    "Also serve runScript, which runs agent-written JavaScript against a space's database and the operations.",
+  ),
   Options.withDefault(false),
 );
 
@@ -153,7 +156,9 @@ export const serve = Command.make(
       Layer.mergeAll(
         McpServer.layer({
           reservedToolNames: STATIC_TOOL_NAMES,
-          script: codeMode ? { sandbox: McpServer.inProcessScriptSandbox } : undefined,
+          script: codeMode
+            ? { sandbox: workerSandbox(server.client), processes: yield* Capability.get(Capabilities.ProcessManager) }
+            : undefined,
         }).pipe(
           Layer.provide(
             Layer.mergeAll(

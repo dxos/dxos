@@ -17,10 +17,12 @@ import { SpacePlugin } from '@dxos/plugin-space/testing';
 import * as TasksPlugin from '@dxos/plugin-tasks/TasksPlugin';
 import { type Space } from '@dxos/react-client/echo';
 import { Text } from '@dxos/schema';
-import { Cell, createStoryDecorators } from '@dxos/storybook-testing';
+import * as Cell from '@dxos/storybook-testing/Cell';
+import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
+import * as StoryHarness from '@dxos/storybook-testing/StoryHarness';
 import { Task, TaskSet } from '@dxos/types';
 
-import { ModuleContainer, TaskDetail, storyParameters } from '../testing/index.ts';
+import { TaskDetail, storyParameters } from '../testing/index.ts';
 
 //
 // Delegation end to end with a simulated agent: the real plugin stack, the real delegation
@@ -126,11 +128,11 @@ const seedProject = async ({ space }: { space: Space }) => {
 
 /** The plugin stack, with the assistant's language model replaced by the simulator. */
 const createDecorators = (options: Omit<AgentSimulator.AgentSimulatorOptions, 'roots'> = {}) =>
-  createStoryDecorators({
+  StoryHarness.decorators({
     types: [Project.Project, Instructions.Instructions, Text.Text, TaskSet.TaskSet, Task.Task],
     onInit: seedProject,
     plugins: [
-      SpacePlugin({}),
+      SpacePlugin.make({}),
       TasksPlugin.make(),
       ProjectsPlugin.make(),
       AssistantPlugin.make({
@@ -150,16 +152,26 @@ const seedContent = async () => {
   return context;
 };
 
-/** Runs the row's "Assign to agent" action on the task titled `title`. */
-const assignToAgent = async (canvas: ReturnType<typeof within>, title: string) => {
+const delegateToAgent = async (canvas: ReturnType<typeof within>, title: string) => {
   const label = await canvas.findByText(title, undefined, { timeout: 10_000 });
   const row = label.closest('[data-testid="taskList.item"]');
   if (!(row instanceof HTMLElement)) {
     throw new Error(`No task row titled "${title}".`);
   }
-  await userEvent.click(await within(row).findByTestId('taskList.item.actions', undefined, { timeout: 10_000 }));
-  await new Promise((resolve) => setTimeout(resolve, 1000));
-  await userEvent.click(await screen.findByText('Assign to agent', undefined, { timeout: 10_000 }));
+  const control = await waitFor(
+    () => {
+      const control = row.querySelector<HTMLElement>(
+        '[data-testid="taskList.item.assignee"], [data-testid="taskList.item.assignee.unset"]',
+      );
+      if (!control) {
+        throw new Error('No assignee control on the row.');
+      }
+      return control;
+    },
+    { timeout: 10_000 },
+  );
+  await userEvent.click(control);
+  await userEvent.click(await screen.findByText('Default agent', undefined, { timeout: 10_000 }));
 };
 
 const selectTask = async (canvas: ReturnType<typeof within>, title: string) => {
@@ -174,7 +186,7 @@ const selectTask = async (canvas: ReturnType<typeof within>, title: string) => {
 const ANSWER_DELAY = 8_000;
 
 /** Clicks `answer` on the open question the detail pane shows, once it is on screen. */
-const answerQuestion = async (canvasElement: HTMLElement, answer: string): Promise<boolean> => {
+const answerQuestion = async (canvasElement: HTMLElement, answer: string, delay: number): Promise<boolean> => {
   const prompt = canvasElement.querySelector<HTMLElement>('[data-testid="task-question"]:has(input)');
   if (!prompt) {
     return false;
@@ -186,23 +198,18 @@ const answerQuestion = async (canvasElement: HTMLElement, answer: string): Promi
     return false;
   }
   // Held so the blocked task and its question read on screen, as a person would take a while to answer.
-  await new Promise((resolve) => setTimeout(resolve, ANSWER_DELAY));
+  await new Promise((resolve) => setTimeout(resolve, delay));
   await userEvent.click(option);
   return true;
 };
 
-/**
- * Assigns the first top-level task to the agent, then follows it: each sub-task is opened in the
- * detail pane as the agent starts it, until every sub-task is done and the delegated task is back
- * with its reviewer. With `answer`, the question the agent blocks on is answered from that pane.
- */
 const makePlay =
-  ({ answer }: { answer?: string } = {}): Story['play'] =>
+  ({ answer, answerDelay = ANSWER_DELAY }: { answer?: string; answerDelay?: number } = {}): Story['play'] =>
   async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await seedContent();
     await userEvent.click(await canvas.findByTestId('projectsPlugin.tab.tasks', undefined, { timeout: 30_000 }));
-    await assignToAgent(canvas, DELEGATED_TASK);
+    await delegateToAgent(canvas, DELEGATED_TASK);
 
     // The ledger opens its pipeline chart when a delegation starts.
     await expect(
@@ -229,19 +236,17 @@ const makePlay =
           await selectTask(canvas, next.title);
         }
         if (!answered && answer !== undefined) {
-          answered = await answerQuestion(canvasElement, answer);
+          answered = await answerQuestion(canvasElement, answer, answerDelay);
         }
-        // The delegated task has reviewers, so the agent's `done` lands it in `review`.
         await expect(subtasks.every(AgentSimulator.isFinished) && root.status === 'review').toBe(true);
       },
       { timeout: 180_000, interval: 500 },
     );
 
-    // Every sub-task's history records the agent starting and finishing it.
     for (const task of subtasks) {
       const log = (task.history ?? []).flatMap((entry) => (Task.isChangeEntry(entry) ? [entry.description ?? ''] : []));
       await expect(log.some((line) => /started/i.test(line))).toBe(true);
-      await expect(log.some((line) => /done/i.test(line))).toBe(true);
+      await expect(log.some((line) => /to (review|done)/i.test(line))).toBe(true);
     }
     // The exchange stays in the blocked task's history: the question and the answer it resumed on.
     if (answer !== undefined) {
@@ -250,13 +255,11 @@ const makePlay =
     }
   };
 
-const meta: Meta<typeof ModuleContainer> = {
+const meta: Meta<typeof ModuleContainer.Root> = {
   title: 'stories/stories-projects/AgentSimulation',
-  render: ModuleContainer,
+  render: ModuleContainer.Root,
   parameters: storyParameters,
   args: { columns: '2fr_1fr' },
-  // Paced for a watchable demo (about a minute), which is too slow for the CI story run.
-  tags: ['!test'],
   beforeEach: () => {
     seeded = undefined;
     generation += 1;
@@ -267,15 +270,29 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
+const TEST_PACE: AgentSimulator.Pace = { think: '50 millis', work: '200 millis' };
+
 /** One sub-task at a time, in order. */
 export const Sequential: Story = {
   decorators: createDecorators(),
+  tags: ['!test'],
+  play: makePlay(),
+};
+
+export const TestSequential: Story = {
+  decorators: createDecorators({ pace: TEST_PACE }),
   play: makePlay(),
 };
 
 /** Sub-tasks started one after another so they overlap, then finished one by one. */
 export const Concurrent: Story = {
   decorators: createDecorators({ strategy: AgentSimulator.concurrent }),
+  tags: ['!test'],
+  play: makePlay(),
+};
+
+export const TestConcurrent: Story = {
+  decorators: createDecorators({ strategy: AgentSimulator.concurrent, pace: TEST_PACE }),
   play: makePlay(),
 };
 
@@ -285,5 +302,14 @@ export const Concurrent: Story = {
  */
 export const Question: Story = {
   decorators: createDecorators({ strategy: AgentSimulator.withQuestion(AgentSimulator.concurrent, QUESTION) }),
+  tags: ['!test'],
   play: makePlay({ answer: QUESTION.options[0] }),
+};
+
+export const TestQuestion: Story = {
+  decorators: createDecorators({
+    strategy: AgentSimulator.withQuestion(AgentSimulator.concurrent, QUESTION),
+    pace: TEST_PACE,
+  }),
+  play: makePlay({ answer: QUESTION.options[0], answerDelay: 0 }),
 };

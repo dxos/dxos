@@ -1,6 +1,6 @@
 {
   "name": "@dxos/plugin-sheet",
-  "version": "0.14.0",
+  "version": "0.17.0",
   "description": "Braneframe sketch plugin",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
@@ -13,19 +13,6 @@
   "sideEffects": false,
   "type": "module",
   "imports": {
-    "#capabilities": {
-      "source": {
-        "workerd": "./src/capabilities/gen/workerd.ts",
-        "node": "./src/capabilities/gen/node.ts",
-        "tauri": "./src/capabilities/gen/tauri.ts",
-        "browser": "./src/capabilities/gen/browser.ts"
-      },
-      "types": "./dist/types/src/capabilities/index.d.ts",
-      "workerd": "./dist/lib/capabilities.workerd.mjs",
-      "node": "./dist/lib/capabilities.node.mjs",
-      "tauri": "./dist/lib/capabilities.tauri.mjs",
-      "browser": "./dist/lib/capabilities.browser.mjs"
-    },
     "#components": {
       "source": "./src/components/index.ts",
       "types": "./dist/types/src/components/index.d.ts",
@@ -37,25 +24,11 @@
       "default": "./dist/lib/containers.mjs"
     },
     "#meta": {
-      "source": "./src/meta.ts",
-      "types": "./dist/types/src/meta.d.ts",
-      "default": "./dist/lib/meta.mjs"
-    },
-    "#operations": {
-      "source": {
-        "workerd": "./src/operations/node.ts",
-        "node": "./src/operations/node.ts",
-        "default": "./src/operations/index.ts"
-      },
-      "types": "./dist/types/src/operations/index.d.ts",
-      "workerd": "./dist/lib/operations/node.mjs",
-      "node": "./dist/lib/operations/node.mjs",
-      "default": "./dist/lib/operations.mjs"
-    },
-    "#plugin": {
-      "source": "./src/plugin.tsx",
-      "types": "./dist/types/src/plugin.d.ts",
-      "default": "./dist/lib/plugin.mjs"
+      "source": "./dx.config.ts",
+      "types": "./dist/types/dx.config.d.ts",
+      "workerd": "./dist/lib/SheetPlugin.workerd.mjs",
+      "node": "./dist/lib/SheetPlugin.node.mjs",
+      "default": "./dist/lib/SheetPlugin.mjs"
     },
     "#skills": {
       "source": "./src/skills/index.ts",
@@ -91,6 +64,11 @@
       "types": "./dist/types/src/translations.d.ts",
       "import": "./dist/lib/translations.mjs"
     },
+    "./LegacySheet": {
+      "source": "./src/types/LegacySheet.ts",
+      "types": "./dist/types/src/types/LegacySheet.d.ts",
+      "import": "./dist/lib/LegacySheet.mjs"
+    },
     "./Sheet": {
       "source": "./src/types/Sheet.ts",
       "types": "./dist/types/src/types/Sheet.d.ts",
@@ -111,9 +89,16 @@
       "types": "./dist/types/src/types/SheetOperation.d.ts",
       "import": "./dist/lib/SheetOperation.mjs"
     },
+    "./SheetOperationHandlers": {
+      "source": "./src/SheetOperationHandlers.ts",
+      "types": "./dist/types/src/SheetOperationHandlers.d.ts",
+      "import": "./dist/lib/SheetOperationHandlers.mjs"
+    },
     "./SheetPlugin": {
-      "source": "./src/SheetPlugin.ts",
-      "types": "./dist/types/src/SheetPlugin.d.ts",
+      "source": "./dx.config.ts",
+      "types": "./dist/types/dx.config.d.ts",
+      "workerd": "./dist/lib/SheetPlugin.workerd.mjs",
+      "node": "./dist/lib/SheetPlugin.node.mjs",
       "import": "./dist/lib/SheetPlugin.mjs"
     },
     "./SheetRange": {
@@ -125,11 +110,19 @@
       "source": "./src/types/SheetUtil.ts",
       "types": "./dist/types/src/types/SheetUtil.d.ts",
       "import": "./dist/lib/SheetUtil.mjs"
+    },
+    "./SheetSkill": {
+      "source": "./src/skills/SheetSkill.ts",
+      "types": "./dist/types/src/skills/SheetSkill.d.ts",
+      "import": "./dist/lib/SheetSkill.mjs"
     }
   },
   "types": "dist/types/src/index.d.ts",
   "typesVersions": {
     "*": {
+      "LegacySheet": [
+        "dist/types/src/types/LegacySheet.d.ts"
+      ],
       "Sheet": [
         "dist/types/src/types/Sheet.d.ts"
       ],
@@ -147,6 +140,9 @@
       ],
       "SheetUtil": [
         "dist/types/src/types/SheetUtil.d.ts"
+      ],
+      "SheetSkill": [
+        "dist/types/src/skills/SheetSkill.d.ts"
       ]
     }
   },
@@ -162,6 +158,7 @@
     "@codemirror/state": "catalog:",
     "@codemirror/view": "catalog:",
     "@dxos/app-framework": "workspace:*",
+    "@dxos/app-graph": "workspace:*",
     "@dxos/app-toolkit": "workspace:*",
     "@dxos/async": "workspace:*",
     "@dxos/client": "workspace:*",
@@ -173,6 +170,7 @@
     "@dxos/echo": "workspace:*",
     "@dxos/echo-doc": "workspace:*",
     "@dxos/echo-react": "workspace:*",
+    "@dxos/halo-react": "workspace:*",
     "@dxos/invariant": "workspace:*",
     "@dxos/keys": "workspace:*",
     "@dxos/lit-grid": "workspace:*",
@@ -188,6 +186,7 @@
     "@dxos/react-ui-grid": "workspace:*",
     "@dxos/react-ui-list": "workspace:*",
     "@dxos/react-ui-menu": "workspace:*",
+    "@dxos/react-ui-plot": "workspace:*",
     "@dxos/types": "workspace:*",
     "@dxos/ui-editor": "workspace:*",
     "@dxos/ui-types": "workspace:*",
@@ -197,7 +196,12 @@
     "codemirror-lang-spreadsheet": "catalog:"
   },
   "devDependencies": {
-    "@dxos/lit-grid": "workspace:*",
+    "@dxos/ai": "workspace:*",
+    "@dxos/assistant": "workspace:*",
+    "@dxos/echo-client": "workspace:*",
+    "@dxos/effect": "workspace:*",
+    "@dxos/halo": "workspace:*",
+    "@dxos/halo-adapter-client": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
     "@dxos/random": "workspace:*",
     "@dxos/react-ui": "workspace:*",

@@ -8,13 +8,14 @@ tasks:
   # `tsc` consider a restored-but-stale (or moon-cache-missing) `dist` up to date and emit
   # nothing at all.
   build:
-    command: bash -c 'rm -rf dist && pnpm exec tsc'
+    command: bash -c 'rm -rf dist && tsc'
     deps:
       - ^:build
     inputs:
       - /tsconfig.base.json
       - tsconfig.json
-      - '@group(production)'
+      # Not `production`: `tsc` type-checks the tests too, and nothing else in CI does.
+      - '@group(sources)'
     outputs:
       - dist/
     options:

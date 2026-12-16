@@ -8,12 +8,15 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
 import type * as Scope from 'effect/Scope';
 import { type IncomingMessage, type ServerResponse } from 'node:http';
 
+import { Sandbox } from '@dxos/agent-code-mode';
 import * as Operation from '@dxos/compute/Operation';
-import type * as Skill from '@dxos/compute/Skill';
-import { type Registry } from '@dxos/echo';
+import * as Process from '@dxos/compute/Process';
+import * as Skill from '@dxos/compute/Skill';
+import { Database, type Registry } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { SpaceId } from '@dxos/keys';
 import { McpServer } from '@dxos/mcp-server';
@@ -28,7 +31,7 @@ const PATH = '/mcp';
 const VERSION = '0.0.0-eval';
 
 export type McpHost = {
-  /** Streamable HTTP endpoint, ready to hand to a skill's `mcpServers` entry. */
+  /** Streamable HTTP endpoint, ready to add as an MCP connection. */
   readonly url: string;
 };
 
@@ -62,9 +65,10 @@ export type StartMcpHostOptions = {
    * upload tool at all — which is what the deployed worker's own tool, not this one, is for.
    */
   readonly uploads?: LocalUpload.Stage;
-  /** Secret the skill tokens derive from; omitted, a random one for this host's lifetime. */
-  readonly skillSecret?: string;
-  /** Serves `runScript` too, evaluated in process, as `dx mcp serve --code-mode` does. */
+  /**
+   * Serves `runScript` too, each script a process of the harness's manager, evaluated in process against the
+   * `Database.Service` in {@link context}.
+   */
   readonly codeMode?: boolean;
 };
 
@@ -91,13 +95,12 @@ export const startMcpHost = ({
   context,
   registry,
   uploads,
-  skillSecret = crypto.randomUUID(),
   codeMode = false,
 }: StartMcpHostOptions): Effect.Effect<McpHost, never, Scope.Scope> =>
   Effect.gen(function* () {
     // Host-wide rather than per `connect`, which runs per request: a token one request hands out must
-    // unlock the next.
-    const gate = McpServer.skillGate(skillSecret);
+    // unlock the next. The derivation takes only the skill's key, so every gate agrees anyway.
+    const gate = McpServer.skillGate();
     const connect = async () => {
       const server = new Server({ name: McpServer.identity.name, version: VERSION }, { capabilities: { tools: {} } });
       server.setRequestHandler(ListToolsRequestSchema, async () => ({
@@ -140,7 +143,9 @@ export const registerSkills = (registry: Registry.Registry, skills: readonly Ski
         .flatMap((definition) => definition.operations ?? [])
         .filter((operation) => !registered(String(operation.meta.key))),
     ),
-    ...skills.filter((definition) => !registered(String(definition.key))).map((definition) => definition.make()),
+    ...skills
+      .filter((definition) => !registered(String(definition.key)))
+      .flatMap((definition) => Skill.registryEntities(definition.make())),
   ]);
 };
 
@@ -225,14 +230,14 @@ const RUN_SCRIPT_TOOL = {
         type: 'string',
         description: 'The body of an Effect.gen generator, without the wrapper. Print anything you need to see.',
       },
-      spaceId: { type: 'string', description: 'The space invoke uses when a call names none.' },
+      spaceId: { type: 'string', description: 'The space the script reads and changes, and its operations run in.' },
       skillTokens: {
         type: 'array',
         items: { type: 'string' },
         description: 'skillTokens loadSkill returned earlier, for the skills whose operations the script invokes.',
       },
     },
-    required: ['code'],
+    required: ['code', 'spaceId'],
   },
 };
 
@@ -290,24 +295,33 @@ const dispatch = async (
         return yield* McpServer.invoke(registry, host, args as Parameters<typeof McpServer.invoke>[2], gate);
       }
       case RUN_SCRIPT_TOOL.name: {
-        if (!codeMode || typeof args.code !== 'string') {
-          return yield* Effect.fail(McpServer.failure('invalid_request', `${name} takes a code string.`));
+        if (!codeMode || typeof args.code !== 'string' || !SpaceId.isValid(args.spaceId)) {
+          return yield* Effect.fail(McpServer.failure('invalid_request', `${name} takes a code string and a spaceId.`));
         }
+        // The harness's database is in `context`, so scripts run against it, as `dx mcp serve --code-mode` runs them
+        // against its client's: the eval grades the path a real client takes.
         const host = yield* McpServer.host({ skills, spaceIds });
-        const answer = yield* McpServer.runScript(
+        const database = yield* Effect.serviceOption(Database.Service);
+        const processes = yield* Effect.serviceOption(Process.ManagerService);
+        if (Option.isNone(processes)) {
+          return yield* Effect.fail(
+            McpServer.failure('invalid_request', `${name} needs the harness's process manager to spawn the script.`),
+          );
+        }
+        const result = yield* McpServer.runScript(
           registry,
-          host,
+          Option.isSome(database) ? { ...host, database: () => Effect.succeed(database.value.db) } : host,
           gate,
           {
             code: args.code,
-            spaceId: SpaceId.isValid(args.spaceId) ? args.spaceId : undefined,
+            spaceId: args.spaceId,
             skillTokens: Array.isArray(args.skillTokens)
               ? args.skillTokens.filter((token): token is string => typeof token === 'string')
               : [],
           },
-          { sandbox: McpServer.inProcessScriptSandbox },
+          { sandbox: Sandbox.inProcess, processes: processes.value },
         );
-        return new ScriptAnswer(answer);
+        return new ScriptAnswer(result);
       }
       default:
         return yield* Effect.fail(McpServer.failure('invalid_request', `Unknown tool: ${name}`));

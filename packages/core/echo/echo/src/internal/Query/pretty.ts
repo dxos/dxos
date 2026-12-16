@@ -69,7 +69,7 @@ export const prettyFilter = (filter: QueryAST.Filter): string => {
     case 'timestamp':
       return `Filter.${filter.field}.${filter.operator}(${filter.value})`;
     case 'feed-cursor':
-      return `Filter.feedCursor(${JSON.stringify({ begin: filter.begin, end: filter.end })})`;
+      return `Filter.feedCursor(${JSON.stringify({ begin: filter.begin, end: filter.end, positions: filter.positions })})`;
     case 'child-of':
       return `Filter.childOf([${filter.parents.map((p) => JSON.stringify(p)).join(', ')}], { transitive: ${filter.transitive} })`;
     case 'mnemonic':
@@ -153,6 +153,9 @@ export const prettyQuery = (query: QueryAST.Query): string => {
       if (opts.debugLabel !== undefined) {
         parts.push(`debugLabel: ${JSON.stringify(opts.debugLabel)}`);
       }
+      if (opts.priority !== undefined) {
+        parts.push(`priority: ${JSON.stringify(opts.priority)}`);
+      }
       return `${prettyQuery(query.query)}.options({ ${parts.join(', ')} })`;
     }
     case 'from': {
@@ -167,7 +170,8 @@ export const prettyQuery = (query: QueryAST.Query): string => {
               : `{ space: ${JSON.stringify(scope.spaceId)} }`;
           }
           if (scope._tag === 'feed') {
-            return `{ feed: ${JSON.stringify(String(scope.feedUri))} }`;
+            const branches = scope.branches !== undefined ? `, branches: ${JSON.stringify(scope.branches)}` : '';
+            return `{ feed: ${JSON.stringify(String(scope.feedUri))}${branches} }`;
           }
           return `{ registry: ${JSON.stringify(scope.location)} }`;
         });

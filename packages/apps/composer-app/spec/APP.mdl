@@ -12,11 +12,12 @@ app-level test suites a Routine runs. The navigation and presentation structure 
 
 ## Extensions
 
-| Term    | URI                       |
-| ------- | ------------------------- |
-| `test`  | `org.dxos.mdl.test@1.0`   |
-| `step`  | `org.dxos.mdl.step@1.0`   |
-| `suite` | `org.dxos.mdl.suite@1.0`  |
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `test`     | `org.dxos.mdl.test@1.0`     |
+| `step`     | `org.dxos.mdl.step@1.0`     |
+| `suite`    | `org.dxos.mdl.suite@1.0`    |
+| `decision` | `org.dxos.mdl.decision@1.0` |
 
 The dialect is [`packages/reflect/deus/lang/qa.mdl`](../../../reflect/deus/lang/qa.mdl); the runner
 is the `composer-qa` skill, through `/dxos:qa`.
@@ -142,7 +143,7 @@ test QA-1: Spaces and documents
         return rows.results.length === 0 && $snapshot.toasts.some((t) => t.title === 'Objects deleted');
     - name: Delete the space
       do: Open the space's settings and delete the space.
-      invoke: org.dxos.operation.space.delete { space: Space($space.id) }
+      invoke: org.dxos.operation.space.delete { spaceId: $space.id }
       expect: the space leaves the space list
       assert: return !$snapshot.spaces.some((s) => s.id === $space.id)
       note: |
@@ -268,11 +269,11 @@ test QA-2: Rename, undo and a second space
       expect: the collection is empty
     - name: Delete the first space
       do: Delete "QA: Undo $runId" from its settings.
-      invoke: org.dxos.operation.space.delete { space: Space($space.id) }
+      invoke: org.dxos.operation.space.delete { spaceId: $space.id }
       expect: it leaves the space list
     - name: Delete the second space
       do: Delete "QA: Undo B $runId" from its settings.
-      invoke: org.dxos.operation.space.delete { space: Space($spaceB.id) }
+      invoke: org.dxos.operation.space.delete { spaceId: $spaceB.id }
       expect: it leaves the space list
     - name: Return to the default space
       do: Pick the default space.
@@ -380,7 +381,7 @@ test QA-3: Comments
       expect: the collection is empty
     - name: Delete the space
       do: Delete the space from its settings.
-      invoke: org.dxos.operation.space.delete { space: Space($space.id) }
+      invoke: org.dxos.operation.space.delete { spaceId: $space.id }
       expect: it leaves the space list
     - name: Return to the default space
       do: Pick the default space.
@@ -458,7 +459,7 @@ test QA-4: The assistant edits the document
       expect: the document and its companion chat (its child) are gone
     - name: Delete the space
       do: Delete the space from its settings.
-      invoke: org.dxos.operation.space.delete { space: Space($space.id) }
+      invoke: org.dxos.operation.space.delete { spaceId: $space.id }
       expect: it leaves the space list
     - name: Return to the default space
       do: Pick the default space.
@@ -478,7 +479,6 @@ test QA-5: First run and logout
     - composer-e2e:basic.spec.ts#Basic tests › create identity, space is created by default
     - composer-e2e:basic.spec.ts#Basic tests › create space, which is displayed in tree
     - composer-e2e:basic.spec.ts#Basic tests › logout
-    - composer-e2e:basic.spec.ts#Basic tests › recover identity
   given:
     - no identity exists — a first run, not a reset of an existing profile
   steps:
@@ -559,7 +559,7 @@ test QA-6: Collections — nest, reorder, delete and undo
   after:
     - name: Delete the space
       do: Delete the space from its settings.
-      invoke: org.dxos.operation.space.delete { space: Space($space.id) }
+      invoke: org.dxos.operation.space.delete { spaceId: $space.id }
       expect: it leaves the space list
     - name: Return to the default space
       do: Pick the default space.
@@ -612,6 +612,8 @@ test QA-8: Two peers in one space
   automated:
     - composer-e2e:collaboration.spec.ts#Collaboration tests › guest joins host's space
     - composer-e2e:collaboration.spec.ts#Collaboration tests › host and guest can see each others' changes in same document
+    - composer-e2e:collaboration.spec.ts#Collaboration tests › host and guest can see each others' cursors when same document is in focus
+    - composer-e2e:collaboration.spec.ts#Collaboration tests › peers can see each others presence
   given:
     - host: a booted app with an identity and a space containing one document
     - guest: a SECOND browser profile with its own, different identity
@@ -622,6 +624,14 @@ test QA-8: Two peers in one space
     - name: Both open the document
       do: Open the same document on both peers.
       expect: each peer's editor shows the same text
+    - name: See each other
+      do: Keep the document open on both peers.
+      expect: each peer's plank header shows the other peer's avatar, marked as currently viewing
+    - name: Focus the document on both peers
+      do: Put the cursor in the document's editor on the host and on the guest.
+      expect: |
+        each peer's editor shows the other's cursor with the other's name. The guest opened the
+        document after the host's last cursor move, so this checks that state reaches a late joiner.
     - name: Type on the host
       do: Type into the document on the host.
       expect: the guest's editor shows the host's text without a reload
@@ -641,7 +651,8 @@ test QA-9: The guided tours
   status: unverified        # 2026-09-20, written from composer-e2e/src/playwright/tour.spec.ts
   automated:
     - composer-e2e:tour.spec.ts#Tour tests › the global tour runs from the Home help companion and advances
-    - composer-e2e:tour.spec.ts#Tour tests › a document tour picks up steps contributed by other plugins
+    - composer-e2e:tour.spec.ts#Tour tests › a document tour picks up contributed steps, however the toolbar collapses
+    - composer-e2e:tour.spec.ts#Tour tests › leaving a document ends its tour
   given:
     - an identity exists and the app is on Home
   steps:
@@ -668,6 +679,20 @@ test QA-9: The guided tours
     - name: The global tour still works afterwards
       do: Reload the page and run the global tour again.
       expect: it runs from "Sharing" to "Feedback" as before
+    - name: Run a document's tour on a narrow plank
+      do: Narrow the window until the editor toolbar folds its Format group into a menu, then run the document tour.
+      expect: |
+        every step still runs, and the step for a folded control opens the menu that holds it (the
+        Format menu, or else ⋮) and points at it there
+      note: |
+        Which control folds first is decided by a pixel budget the tour cannot see, so a tour that
+        only works at one window size is passing by luck.
+    - name: Leave a document mid-tour
+      do: Start a document's tour, load the space's Home URL before finishing it, then reopen the document.
+      expect: |
+        the tour stays gone on Home and on the reopened document, and the global tour starts from Home;
+        a tour left running floats its card in the window's corner and its backdrop swallows every click
+      note: The backdrop blocks the sidebar, so a reader leaves mid-tour only by a load such as a boot onto Home.
 ```
 
 ```mdl
@@ -751,6 +776,60 @@ test QA-11: Composer basics tour
       expect: the whole globe shows, with the same pins
   then:
     - the default space holds the commented README, "About Composer", the drawing, the table and its type, the sheet and the map
+```
+
+```mdl
+test QA-13: Plugin showcase
+  desc: |
+    One short, wordless beat per visually distinct plugin, recorded for the Grid montage (tools/autocue/showcase
+    SHOWCASE.md): each plugin creates its object off camera, then performs one characteristic gesture. Its value is
+    that every plugin it touches still creates and renders from a fresh profile. Each plugin's beat is now its own
+    `autocue/showcase.mjs` and its own "Showcase clip" test; `tools/autocue/showcase/overnight.mjs` records them all.
+  actors: human
+  status: unverified        # driven per plugin by tools/autocue/showcase/overnight.mjs
+  given:
+    - a fresh identity whose default space is open
+    - the showcase plugins enabled (the flow enables them with org.dxos.operation.registry.enablePlugins)
+  before:
+    - name: Dismiss the privacy notice
+      do: If the "Privacy Notice" toast shows, close it.
+      expect: no privacy toast remains
+    - name: Close the companion panel
+      do: If the right-hand companion panel is open, close it.
+      expect: the main content takes the width
+  steps:
+    - name: Pan a map
+      do: Create a Map, zoom into Europe and drag across it.
+      expect: map tiles render and follow the drag
+    - name: Spin a planet, a scene and a voxel world
+      do: Create a Terra world, a 3D canvas and a Voxel world in turn, dragging across each.
+      expect: each renders in 3D and the view orbits with the drag
+    - name: Fill a sheet
+      do: Create a sheet and type three rows of a label, a number and a formula doubling it.
+      expect: the formula cells show the doubled values
+    - name: Grow a diagram
+      do: Create a document with a mermaid block, then add edges one at a time with the cursor outside the block.
+      expect: the rendered diagram gains a node or edge with each line
+    - name: Write, present and outline
+      do: Type a short note into a document; present a document split on `---` and page through it; type an outline.
+      expect: the note formats live, the slides advance, and the outline indents
+    - name: Draw in each drawing variant
+      do: Create tldraw, Excalidraw and Canvas drawings and draw a rectangle, an ellipse and a stroke in each.
+      expect: the shapes appear in each variant
+    - name: Browse the plugin registry
+      do: Open the plugin registry and scroll through it.
+      expect: the plugin cards scroll smoothly
+    - name: Replay a chess game
+      do: Create a Chess game from the Opera Game PGN and step through it with the arrow keys.
+      expect: the board advances one move per key
+    - name: Play a handpan
+      do: Create a Handpan instrument and click around its ring of notes.
+      expect: each clicked note highlights
+    - name: Open a template project
+      do: Create a project from the Composer Plugin template and open its Tasks tab.
+      expect: the template's tasks are listed
+  then:
+    - the default space holds one object of each plugin above
 ```
 
 ## Suites
@@ -853,6 +932,26 @@ test QA-12: Two people collaborate, then one invites the other from the notifica
 ```
 
 ```mdl
+test QA-15: Showcase clip
+  desc: |
+    The 20s showcase clip: Walk the Bramble Coffee Roasters space: a project, its tasks, and the roastery handbook. Recorded light at 60 fps with no ident, captions or
+    count-in by `tools/autocue/showcase/overnight.mjs`; the clip is the `clip: composer` step.
+  actors: human
+  status: unverified        # driven by autocue/showcase.mjs
+  given:
+    - an identity exists
+    - space: a space is open
+    - plugin-onboarding enabled
+  steps:
+    - name: Create the space from its template
+      do: Open the app menu, choose Create space, pick Bramble Coffee Roasters, and click Create.
+      expect: the space opens and its tree fills with projects, documents and mail
+    - name: Walk the space
+      do: Open the Spring Blend Launch project and its Tasks, then the Roastery Handbook, and scroll.
+      expect: the project, its tasks and the handbook each render
+```
+
+```mdl
 suite smoke: Boots, one space, three documents, one deletion
   desc: The five-minute check — QA-1 alone. Tagged for every scheduled run.
   tags: [smoke, nightly]
@@ -895,4 +994,277 @@ suite editor: The markdown plugin's own contract, run at app level
   desc: The plugin tests already verified through the port, so the nightly run covers a plugin as well as the app.
   tags: [nightly]
   tests: [markdown:QA-1, markdown:QA-2]
+```
+
+```mdl
+test QA-14: Bramble — Kai locks the Spring Blend
+  desc: |
+    A story demo of the Bramble template: Kai Chen, head roaster, is six weeks from launching a new
+    espresso blend, and every step answers one question, whether the Spring Blend is ready. A
+    wholesale customer's feedback leads to her contact, the cupping on the calendar, the launch
+    project, the roasts, and the protocol the blend is judged by. Recorded by
+    plugin-onboarding/autocue/bramble-spring-blend.mjs.
+  actors: human
+  status: unverified
+  given:
+    - an identity exists, on a fresh profile
+    - space: a space created from the "Bramble Coffee Roasters" template, open, with the navtree expanded
+  steps:
+    - name: The ask
+      do: In the Inbox, open "Spring blend v1 — feedback" and read its summary.
+      expect: the thread opens in the conversation view; Priya Shah of Hatch Bakery asks for a standing 20 lb a week
+    - name: Who is asking
+      do: Hover Priya's avatar on her message, then open her contact from the card.
+      expect: the card names Hatch Bakery and lists her mail and the upcoming cupping; her contact opens
+    - name: When we will know
+      do: From her contact, open "Spring Blend cupping — Hatch" under upcoming events.
+      expect: the cupping eight days out, with Kai and Priya attending
+    - name: What has to happen first
+      do: Open the Spring Blend Launch project's tasks.
+      expect: done, started and to-do tasks, and the product-page brief waiting for an agent
+    - name: The roasts
+      do: Open the Roast Log board.
+      expect: Spring Blend v2 under cupped and v3 under planned
+    - name: How it will be judged
+      do: Open "Spring blend tasting protocol".
+      expect: the protocol, with the launch task list embedded in it
+    - name: Close
+      do: Return to the Inbox and hold.
+      expect: the inbox, as the take began
+```
+
+```mdl
+test QA-16: Hot-reload a plugin capability
+  desc: |
+    Dev-server demo of plugin hot replacement: edits to plugin-space's app-graph builder (a capability with
+    no React in it), made from a terminal floated over the app, re-run that module in place and the
+    navtree follows; edits to the plugin definition re-create the plugin in place. Recorded by
+    `autocue/hot-reload.mjs` against `composer-app:serve`.
+  actors: human
+  status: passing           # 2026-10-27, recorded by autocue/hot-reload.mjs
+  given:
+    - the composer-app dev server is running
+    - the space settings section's label in plugin-space's extensions/settings.ts reads "Settings · v1",
+      set for the take
+  steps:
+    - name: Show the running capability
+      do: Open the default space.
+      expect: the navtree shows "Settings · v1"
+    - name: Edit the node's label
+      do: In the terminal, replace v1 with v2 in extensions/settings.ts.
+      expect: the row reads "Settings · v2" within a second, and the page does not reload
+    - name: Edit the node's icon colour
+      do: Replace the section's emerald icon hue with rose.
+      expect: the row's icon turns rose, and the page does not reload
+    - name: Drop the module from the plugin
+      do: Comment out `AppGraphBuilder,` in plugin-space's module list in dx.config.ts.
+      expect: the Settings row disappears, and the page does not reload
+    - name: Restore the module
+      do: Uncomment the line again.
+      expect: the Settings row returns, and the page does not reload
+```
+
+```mdl
+test QA-17: Load a plugin from its manifest
+  desc: |
+    A plugin served from another origin loads from its `manifest.json`: Composer builds it from the modules
+    the manifest lists and imports a module body only when the module activates, never the bundle's
+    `index.mjs`. The fixture plugin (`composer-e2e/__fixtures__/remote-plugin`) contributes one operation.
+  actors: human
+  status: passing
+  automated:
+    - composer-e2e:remote-plugin.spec.ts#Remote plugin › loads a plugin from its manifest and runs its operation
+  given:
+    - the fixture plugin is built to its `dist/` and served from another origin
+  steps:
+    - name: Load the plugin
+      do: Invoke org.dxos.operation.registry.loadPlugin with the URL of the fixture's manifest.json.
+      expect: it answers with the plugin's id, org.dxos.plugin.e2eRemote
+    - name: Run its operation
+      do: Invoke org.dxos.operation.e2eRemotePlugin.getEcho with { text: "hello" }.
+      expect: it answers { text: "hello", from: "e2e-remote-plugin" }
+    - name: Check what was fetched
+      do: List the requests made to the plugin's origin.
+      expect: manifest.json and the operation module's body were fetched, and index.mjs never was
+```
+
+```mdl
+test QA-18: See each other's cursors in a document and on a canvas
+  desc: |
+    Two people in one space see where the other is working. In a document, each sees the other's caret and
+    selection, tagged with their name. On a Canvas drawing, each sees the other's pointer, tagged the same way and
+    placed in the drawing's own coordinates, so it stays on the shape it points at whatever either one's zoom.
+  actors: human
+  status: unverified
+  given:
+    - host: a booted app with a space holding a document with a few lines and a Canvas drawing with three labelled shapes, shared with a guest
+    - guest: a second browser profile with its own identity and name, a member of that space
+    - both: the Canvas plugin is on, and both have the document open
+  steps:
+    - name: The host's caret
+      do: On the host, click at the end of a line in the document.
+      expect: the guest's editor shows a caret at that spot, tagged with the host's name
+    - name: The guest writes
+      do: On the guest, add a line at the end of the document.
+      expect: the host's editor shows the line as it is typed, with the guest's named caret at its end
+    - name: The guest's selection
+      do: On the guest, select a phrase.
+      expect: the host's editor highlights the same phrase in the guest's colour
+    - name: Both open the drawing
+      do: Open the Canvas drawing on both peers.
+      expect: both show the same three shapes
+    - name: The host points
+      do: On the host, move the pointer over one shape, then another.
+      expect: the guest's canvas shows a pointer tagged with the host's name, following the move and resting over the same shape
+    - name: The guest points
+      do: On the guest, move the pointer over a third shape.
+      expect: the host's canvas shows the guest's named pointer over that shape
+    - name: The guest zooms
+      do: On the guest, zoom in on the canvas; then, on the host, point at a shape again.
+      expect: the guest's canvas still shows the host's pointer over that shape, at the guest's zoom
+    - name: The host draws
+      do: On the host, draw and label a new shape.
+      expect: the shape appears on the guest's canvas, with the host's pointer at it
+```
+
+## Changelog
+
+```mdl
+decision D-1: QA-16 shows a plugin capability without React hot-reloading, since a React component edit already hot-reloads.
+  date: 2026-10-22
+  by: user:dmaretskyi
+  affects: [QA-16]
+```
+
+```mdl
+decision D-2: QA-16 edits plugin-space's app-graph builder, with a plugin-definition edit as the full-reload contrast. Fills in [D-1].
+  date: 2026-10-22
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-16]
+  why: The app-graph builder contributes visible navtree nodes and has no React in it, so the edit shows on screen without Fast Refresh.
+```
+
+```mdl
+decision D-3: Editing a plugin's definition re-creates the plugin in place, without a page reload.
+  date: 2026-10-27
+  by: user:dmaretskyi
+  affects: [QA-16]
+```
+
+```mdl
+decision D-4: QA-16 drops its full-reload contrast and instead drops and restores a module from plugin-space's definition. Fills in [D-3].
+  date: 2026-10-27
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-16]
+  supersedes: D-2
+  why: The plugin-definition edit no longer reloads the page, so the old last step had nothing left to contrast.
+```
+
+```mdl
+decision D-5: QA-9 covers a document tour on a plank narrow enough to fold a step's target into the overflow menu.
+  date: 2026-10-27
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-9]
+  why: A tour exercised at one window size passes or fails on a pixel budget it cannot see; #14053 broke the tour that way and the suite did not notice.
+```
+
+```mdl
+decision D-6: A plugin's definition is its dx.config.ts, so QA-16 edits the module list there. Fills in [D-3].
+  date: 2026-10-28
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-16]
+  why: Plugins are defined by Plugin.config in dx.config.ts; src/plugin.ts no longer exists.
+```
+
+```mdl
+decision D-7: A document's tour ends when the reader leaves the document, and QA-9 checks it.
+  date: 2026-10-30
+  by: user:wittjosiah
+  affects: [QA-9]
+  why: The toolbar its steps point at unmounts with the document, so the card fell back to the window's top-left corner.
+```
+
+```mdl
+decision D-8: plugin-spacetime is deleted, so the 3D step creates a 3D canvas (plugin-canvas) in place of a Spacetime scene.
+  date: 2026-10-29
+  by: user:richburdon
+```
+
+```mdl
+decision D-9: QA-17 covers loading a plugin from its `manifest.json`, the format every host now loads a plugin from, with an end-to-end spec that fails if Composer imports the bundle's `index.mjs`.
+  date: 2026-10-30
+  by: user:dmaretskyi
+  affects: [QA-17]
+```
+
+```mdl
+decision D-10: QA-17 uses a human actor because request inspection has no invocable operation.
+  date: 2026-11-02
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-17]
+  why: Listing the requests made to the plugin's origin has no operation behind it, so the agent cannot run that step.
+```
+
+```mdl
+decision D-11: QA-5 lists no automated test for recovering an identity until `recover identity` runs again.
+  date: 2026-11-03
+  by: user:dmaretskyi
+  affects: [QA-5]
+  why: The test fails on main since 2026-11-02 and is skipped, so naming it would claim coverage it does not give.
+```
+
+```mdl
+decision D-12: Each peer sees which other members are viewing the same object.
+  date: 2026-11-03
+  by: user:wittjosiah
+  affects: [QA-8]
+```
+
+```mdl
+decision D-13: QA-8 checks presence with a step where each peer's plank header shows the other's avatar as currently viewing, automated by the presence e2e spec. Fills in [D-12].
+  date: 2026-11-03
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-8]
+  why: QA-8 already brings two peers onto one document, which is the state presence needs.
+```
+
+```mdl
+decision D-14: QA-8 checks that each peer sees the other's cursor once both focus the document, automated by the collaboration cursor e2e spec.
+  date: 2026-11-04
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-8]
+  why: The cursor spec is enabled again now that awareness state reaches a peer that joins after the last cursor move.
+```
+
+```mdl
+decision D-15: QA-9 narrows the window until the editor folds its Format group, and a toolbar step opens the folded group that holds its control before it tries the overflow menu. Amends [D-5].
+  date: 2026-11-13
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-9]
+  why: The editor's Format and Insert groups fold in place before any control moves into ⋮, so on a narrow plank Bold sits in the Format menu, where a step that only opened ⋮ never found it.
+```
+
+```mdl
+decision D-16: QA-18 shows collaboration cursors on the two surfaces people point at most, a document and a Canvas drawing, with the guest zooming to show that pointers follow the drawing rather than the screen.
+  date: 2026-12-09
+  by: user:wittjosiah
+  affects: [QA-18]
+  why: The collaboration demo's cursor chapter should show documents and canvases rather than a project's editors.
+```
+
+```mdl
+decision D-17: QA steps that delete a space invoke `org.dxos.operation.space.delete` with `{ spaceId }`, its input since plugin-space runs it on EDGE, where no live `Space` can be passed.
+  date: 2026-12-15
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  why: The operation takes a space id instead of a `Space`, so steps that passed one no longer match its input.
+  source: https://github.com/dxos/dxos/pull/14866
 ```

@@ -10,6 +10,8 @@ import { describe, expect, onTestFinished, test } from 'vitest';
 
 import { callTool } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
+import * as Process from '@dxos/compute/Process';
+import * as Skill from '@dxos/compute/Skill';
 import { Database, Filter, Obj, Ref, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
@@ -17,9 +19,14 @@ import { DXN } from '@dxos/keys';
 
 import { EffectDialect } from './dialect-effect.ts';
 import type { SandboxOperation } from './Dialect.ts';
-import { EVAL_TOOL_NAME, makeEvalToolkit } from './eval-tool.ts';
+import { EVAL_TOOL_NAME, STATE_TRAILER, makeEvalToolkit } from './eval-tool.ts';
+import * as CodeModeSkill from './skill/CodeModeSkill.ts';
+import { makeProcessManager } from './testing/process-manager.ts';
 import * as WorkerSandbox from './WorkerSandbox.ts';
 import * as WorkerSandboxBrowser from './WorkerSandboxBrowser.ts';
+
+/** What the code printed, without the trailer every result the model reads ends with. */
+const untrailed = (text: string): string => text.replace(`\n\n${STATE_TRAILER}`, '');
 
 const TASK_TYPENAME = 'com.example.type.task';
 const PERSON_TYPENAME = 'com.example.type.person';
@@ -145,6 +152,11 @@ describe('worker sandbox in a Web Worker', () => {
       .toEqual([['Write the docs', 'filed']]);
   }, 60_000);
 
+  test('console output reaches the model', async () => {
+    const { run } = await setup();
+    expect(await run("console.log('one'); yield* print('two'); console.error('three');")).toEqual('one\ntwo\nthree');
+  }, 60_000);
+
   test('kills a worker whose code never finishes', async () => {
     const { run } = await setup();
     expect(await run('while (true) {}', '2 seconds')).toContain('the worker was killed');
@@ -162,6 +174,18 @@ describe('worker sandbox in a Web Worker', () => {
     });
     expect(await runOn(broken, 'yield* print("unreachable");')).toContain('The worker stopped without reporting');
   }, 60_000);
+
+  test('search and read run in the worker over the registry the host lists', async () => {
+    const { db, run } = await setup();
+    db.registry.add(Skill.registryEntities(CodeModeSkill.make()));
+    const output = await run(`
+      yield* print(yield* search('relation sourceOf'));
+      yield* print(yield* search('zebra'));
+      yield* print((yield* read('${CodeModeSkill.key}', 'queries.md')).split('\\n')[0]);
+    `);
+    expect(output).toContain(`of skill \`${CodeModeSkill.key}\``);
+    expect(output.split('\n').slice(-2)).toEqual(['Nothing matches "zebra"; try other words.', '# Queries']);
+  });
 });
 
 const setup = async () => {
@@ -172,7 +196,11 @@ const setup = async () => {
   const peer = await builder.createPeer({ types: [Task, Person] });
   const db = await peer.createDatabase();
 
-  const echo = () => ({ DataService: peer.host.dataService, QueryService: peer.host.queryService });
+  const echo = () => ({
+    DataService: peer.host.dataService,
+    QueryService: peer.host.queryService,
+    FeedService: peer.host.feedService,
+  });
   const sandbox = WorkerSandbox.make({
     echo,
     spawn: WorkerSandboxBrowser.spawn(
@@ -180,7 +208,15 @@ const setup = async () => {
     ),
   });
 
-  const runtime = Context.make(Database.Service, { db }).pipe(Context.add(Operation.Service, hostOperations));
+  const { manager, dispose } = await makeProcessManager();
+
+  onTestFinished(dispose);
+
+  const runtime = Context.make(Database.Service, { db }).pipe(
+    Context.add(Operation.Service, hostOperations),
+
+    Context.add(Process.ManagerService, manager),
+  );
 
   const runOn = (target: typeof sandbox, code: string, timeout?: Duration.Input) =>
     EffectEx.runPromise(
@@ -196,11 +232,11 @@ const setup = async () => {
           _tag: 'toolCall',
           toolCallId: 'test',
           name: EVAL_TOOL_NAME,
-          input: JSON.stringify({ code }),
+          input: JSON.stringify({ title: 'Run the program', code }),
           providerExecuted: false,
         });
         // A failed call's text is what the model is shown in place of a result.
-        return result.error ?? Schema.decodeUnknownSync(Schema.String)(JSON.parse(String(result.result)));
+        return untrailed(result.error ?? Schema.decodeUnknownSync(Schema.String)(JSON.parse(String(result.result))));
       }),
     );
 

@@ -8,22 +8,10 @@ import type * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 
-import { log } from '@dxos/log';
-
 import * as Progress from './Progress.ts';
 
 /** A destination for progress snapshots — a log line, a file, an app surface, an EDGE stream, … */
 export type ProgressSink = (snapshot: Progress.ProgressSnapshot) => Effect.Effect<void>;
-
-/** One compact info-log line per snapshot (works everywhere — node, browser, EDGE). */
-export const logSink: ProgressSink = (snapshot) =>
-  Effect.sync(() =>
-    log.info('progress', {
-      tasks: snapshot.tasks.map(
-        (task) => `${task.name} ${task.current}${task.total !== undefined ? `/${task.total}` : ''} ${task.status}`,
-      ),
-    }),
-  );
 
 /**
  * A reporter layer: subscribes to the {@link Progress} registry and flushes the latest snapshot to

@@ -7,11 +7,11 @@
 import * as Schema from 'effect/Schema';
 
 import { AiService } from '@dxos/ai';
-import * as Agent from '@dxos/assistant/Agent';
+import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import { Database, DXN, Format, Obj, Ref } from '@dxos/echo';
+import { Fact } from '@dxos/echo-memory';
 import { Space } from '@dxos/halo';
-import { RDF } from '@dxos/pipeline-rdf';
 
 import * as BrainService from './BrainService.ts';
 import * as Goal from './Goal.ts';
@@ -116,9 +116,9 @@ export const CancelTrigger = Operation.make({
 });
 
 /**
- * Runs the agent's time-driven rules (`elapsed`, `every`, `due`) now and delivers what they woke; the
- * host calls it when the brain says the clock next matters (`nextDueAt`), as EDGE's Durable Object
- * alarm does for EDGE's brain.
+ * Runs the agent's time-driven rules (`elapsed`, `every`, `due`) now and delivers what the watches set in this
+ * space have queued; the host calls it when the brain says the clock next matters (`nextDueAt`). EDGE's Durable
+ * Object alarm calls it in each space whose watches have something queued, as the agent there.
  */
 export const RunDue = Operation.make({
   meta: {
@@ -148,7 +148,7 @@ export interface InspectedSubscription extends Schema.Schema.Type<typeof Inspect
 
 /** An agent's brain as stored: what {@link InspectBrain} reads. */
 export const BrainSnapshot = Schema.Struct({
-  facts: Schema.Array(RDF.Fact),
+  facts: Schema.Array(Fact.Fact),
   subscriptions: Schema.Array(InspectedSubscription),
   nextDueAt: Schema.optional(Format.DateTime.annotate({ description: 'When the clock next matters to a watch.' })),
 });
@@ -161,7 +161,7 @@ export const ResetBrain = Operation.make({
     key: DXN.make('org.dxos.operation.agent.resetBrain'),
     name: 'Reset brain',
     description:
-      "Wipes the agent's brain: its facts and memories, how far it has read each source, and its queued events. Watches stay.",
+      "Wipes the agent's brain: its facts, how far it has read each source, and its queued events. Watches stay.",
     icon: 'ph--trash--regular',
   },
   services: [Database.Service, BrainService.BrainService],

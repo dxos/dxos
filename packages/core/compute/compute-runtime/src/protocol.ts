@@ -2,21 +2,20 @@
 // Copyright 2025 DXOS.org
 //
 
-import * as AnthropicClient from '@effect/ai-anthropic/AnthropicClient';
+import * as Cause from 'effect/Cause';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
-import * as Layer from 'effect/Layer';
+import * as Exit from 'effect/Exit';
+import type * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
 
-import { AiModelResolver, AiService, OpaqueToolkit } from '@dxos/ai';
-import { AnthropicResolver } from '@dxos/ai/resolvers';
-import * as Credential from '@dxos/compute/Credential';
-import * as Header from '@dxos/compute/Header';
+import { type OpaqueToolkit } from '@dxos/ai';
+import { type BlobBackend } from '@dxos/blob';
 import * as Operation from '@dxos/compute/Operation';
-import * as Trace from '@dxos/compute/Trace';
+import * as Process from '@dxos/compute/Process';
 import { LifecycleState, Resource } from '@dxos/context';
-import { Database, Hypergraph, JsonSchema, Ref, Registry, type Type } from '@dxos/echo';
-import { type DatabaseImpl, EchoClient, makeRegistry } from '@dxos/echo-client';
+import { Database, type Entity, JsonSchema, Ref, type Type } from '@dxos/echo';
+import { DatabaseImpl, EchoClient, type RegistrySource } from '@dxos/echo-client';
 import { refFromEncodedReference } from '@dxos/echo/internal';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as SchemaAST from '@dxos/effect/SchemaAST';
@@ -24,35 +23,20 @@ import { messageOf } from '@dxos/errors';
 import { assertState, failedInvariant, invariant } from '@dxos/invariant';
 import { PublicKey } from '@dxos/keys';
 import { log } from '@dxos/log';
-import { EdgeFunctionEnv, ErrorCodec, type FunctionProtocol, type TraceProtocol } from '@dxos/protocols';
+import { type FunctionProtocol } from '@dxos/protocols';
 
-import { FunctionsAiHttpClient } from './functions-ai-http-client.ts';
-import {
-  accessTokenResolverFromService,
-  configuredCredentialsLayer,
-  createS3Host,
-  credentialsLayerFromDatabase,
-} from './services/index.ts';
+import * as EdgeServices from './edge-services/EdgeServices.ts';
+import { createS3Host } from './services/index.ts';
 
 /** Ceiling on opening a space in a function context; a worker holds a request that long only when the root never arrives. */
 const SPACE_OPEN_TIMEOUT = Duration.seconds(15);
 
 /**
- * Services provided to invoked function handlers in the EDGE runtime.
+ * Services provided to invoked function handlers in the EDGE runtime, by the providers in `edge-services/`.
  * Handlers reach other operations via `Operation.Service` (backed by the EDGE
  * `FunctionsService`); remote dispatch is keyed by the operation's `deployedId`.
  */
-export type EdgeFunctionServices =
-  | AiService.AiService
-  | Credential.CredentialsService
-  | Database.Service
-  | Hypergraph.Service
-  | Trace.TraceService
-  | Operation.Service
-  | Registry.Service
-  // Provided by `FunctionContext.createLayer`, so a consumer that requires it (e.g. `AgentProcess`)
-  // is satisfied by the same layer rather than having to merge its own provider.
-  | OpaqueToolkit.OpaqueToolkitProvider;
+export type EdgeFunctionServices = EdgeServices.Services;
 
 export interface FunctionWrappingOptions {
   /**
@@ -61,10 +45,54 @@ export interface FunctionWrappingOptions {
   types?: Type.AnyEntity[];
 
   /**
+   * Entities other than types to add to the database's registry, e.g. skills a handler binds by registry URI.
+   */
+  registry?: readonly Entity.Unknown[];
+
+  /**
    * Toolkits to make available via the `OpaqueToolkitProvider`.
    */
   toolkits?: OpaqueToolkit.OpaqueToolkit[];
+
+  /**
+   * Resolves what the database's registry and space do not hold — types, skills, operations — and answers registry
+   * queries for it, e.g. from EDGE's registry of the plugins it enables.
+   */
+  registrySource?: RegistrySource;
+
+  /**
+   * Blob storage backends to register for the invocation, after the S3 backend this runtime registers itself.
+   *
+   * Supplied by the host, since a hosted store is reached through what the host holds (on EDGE, a service binding).
+   * Without one a handler has inline storage only, and `Blob.fromUpload` fails `backend-not-registered`.
+   */
+  blobBackends?: readonly BlobBackendRegistration[];
+
+  /**
+   * Loads a reference envelope (`{ '/': uri }`) left where the input schema takes a live object, as a plugin bundle's
+   * nested call to another plugin's operation sends one.
+   */
+  resolveObjectReferences?: boolean;
+
+  /**
+   * The host's own service providers and the roots they read, built beside the shared ones in `edge-services/`, e.g.
+   * the `Agent.Service` a plugin bundle's host serves from the call's agent session.
+   */
+  services?: EdgeServices.Extension;
+
+  /**
+   * Aborted when the caller cancels the call: the handler's fiber is interrupted, so its finalizers and
+   * `Effect.onInterrupt` cleanup run and every `Effect.promise` it awaits is handed an aborted signal.
+   */
+  signal?: AbortSignal;
 }
+
+/** A blob backend a host registers under `name`; `default` makes it the storage `Blob.fromBytes` picks when none is named. */
+export type BlobBackendRegistration = {
+  readonly name: string;
+  readonly backend: BlobBackend;
+  readonly default?: boolean;
+};
 
 /**
  * Wraps a function handler made with `defineFunction` to a protocol that the functions-runtime expects.
@@ -111,10 +139,15 @@ export const wrapFunctionHandler = (
           funcContext.db.graph.registry.add(types);
         }
 
-        const dataWithDecodedRefs =
+        const decoded =
           funcContext.db && !SchemaAST.isAnyKeyword(func.input.ast)
             ? decodeRefsFromSchema(func.input.ast, data, funcContext.db)
             : data;
+        // Ref fields are decoded above, so an envelope still left in a top-level field is one that takes an object.
+        const dataWithDecodedRefs =
+          opts.resolveObjectReferences && funcContext.db && !SchemaAST.isAnyKeyword(func.input.ast)
+            ? await loadObjectReferences(decoded, funcContext.db)
+            : decoded;
 
         // Validated after ref hydration: the type side of a `Ref` field admits only a `Ref`
         // instance, and callers send the encoded `{'/': dxn}` form.
@@ -136,16 +169,16 @@ export const wrapFunctionHandler = (
           }
         }
 
-        let result: any = await func.handler(dataWithDecodedRefs);
-
-        if (Effect.isEffect(result)) {
-          result = await EffectEx.runAndForwardErrors(
-            (result as Effect.Effect<unknown, unknown, EdgeFunctionServices>).pipe(
-              Effect.orDie,
-              Effect.provide(funcContext.createLayer()),
-            ),
-          );
-        }
+        const returned: any = await func.handler(dataWithDecodedRefs);
+        const exit: Exit.Exit<unknown> = Effect.isEffect(returned)
+          ? await Effect.runPromiseExit(
+              (returned as Effect.Effect<unknown, unknown, EdgeFunctionServices>).pipe(
+                Effect.orDie,
+                Effect.provide(funcContext.createLayer()),
+              ),
+              { signal: opts.signal },
+            )
+          : Exit.succeed(returned);
 
         // Flush in-memory ECHO writes before the function scope closes.
         // Writes performed by `db.add` / `db.remove` are buffered in the in-memory
@@ -154,10 +187,17 @@ export const wrapFunctionHandler = (
         // `await using` above) calls `db.close()` but does NOT flush, so mutations
         // performed by handlers that declare `Database.Service` (e.g. `object-create`,
         // `object-update`, `relation-create`) would be silently dropped before reaching
-        // the edge `AutomergeReplicator`. Flushing here closes that hole.
-        if (serviceTags.includes(Database.Service.key) && funcContext.db) {
+        // the edge `AutomergeReplicator`. A `runAgain` exit is a checkpoint the next
+        // run continues from, so its writes are kept too.
+        // Flushed whenever the invocation has a database, not only when the operation
+        // declares `Database.Service`: the layer provides the database either way, and an
+        // operation that only edits an object its input names (a `Ref` resolved here)
+        // declares none, so gating on the declaration dropped its edits.
+        if ((Exit.isSuccess(exit) || isRunAgainExit(exit)) && funcContext.db) {
           await funcContext.db.flush({ disk: true, indexes: false });
         }
+
+        const result = EffectEx.unwrapExit(exit);
 
         if (func.output && !SchemaAST.isAnyKeyword(func.output.ast)) {
           try {
@@ -179,6 +219,12 @@ export const wrapFunctionHandler = (
   };
 };
 
+/** Whether every reason in `exit` is the {@link Operation.runAgain} defect: the run stopped at a checkpoint, not on an error. */
+const isRunAgainExit = (exit: Exit.Exit<unknown>): boolean =>
+  Exit.isFailure(exit) &&
+  exit.cause.reasons.length > 0 &&
+  exit.cause.reasons.every((reason) => Cause.isDieReason(reason) && Process.RunAgainError.is(reason.defect));
+
 /**
  * Container for services and context for a function.
  *
@@ -192,7 +238,8 @@ export class FunctionContext extends Resource {
   db: DatabaseImpl | undefined;
   readonly opts: FunctionWrappingOptions;
   /** Released in `_close`: this is a `Resource`, so a reopen would otherwise stack registrations. */
-  #unregisterBlobBackend: (() => void) | undefined;
+  #unregisterBlobBackends: (() => void)[] = [];
+  #unregisterRegistrySource: (() => void) | undefined;
 
   constructor(context: FunctionProtocol.Context, opts: FunctionWrappingOptions) {
     super();
@@ -218,6 +265,8 @@ export class FunctionContext extends Resource {
             spaceKey: PublicKey.fromHex(this.context.spaceKey ?? failedInvariant('spaceKey missing in context')),
             reactiveSchemaQuery: false,
             preloadSchemaOnOpen: false,
+            // The caller's working set, which the database opens from and keeps current as the host stores its writes.
+            workingSet: this.context.services.workingSetService,
           })
         : undefined;
 
@@ -266,6 +315,12 @@ export class FunctionContext extends Resource {
     if (this.opts.types?.length && this.db) {
       this.db.graph.registry.add(this.opts.types);
     }
+    if (this.opts.registry?.length && this.db) {
+      this.db.graph.registry.add(this.opts.registry);
+    }
+    if (this.opts.registrySource && this.client) {
+      this.#unregisterRegistrySource = this.client.graph.registerRegistrySource(this.opts.registrySource);
+    }
 
     // Register the S3 backend so a handler running here can write to a bucket the space is
     // connected to. Without it this host has inline storage only (4 MiB), and an upload would land
@@ -278,45 +333,34 @@ export class FunctionContext extends Resource {
     if (this.client && this.db) {
       const db = this.db;
       const { S3_BACKEND, createS3BlobBackend } = await import('@dxos/blob/s3');
-      this.#unregisterBlobBackend = this.client.graph.registerBlobBackend(
-        S3_BACKEND,
-        createS3BlobBackend(createS3Host({ getDatabase: (spaceId) => (spaceId === db.spaceId ? db : undefined) })),
+      this.#unregisterBlobBackends.push(
+        this.client.graph.registerBlobBackend(
+          S3_BACKEND,
+          createS3BlobBackend(createS3Host({ getDatabase: (spaceId) => (spaceId === db.spaceId ? db : undefined) })),
+        ),
       );
+
+      // The host's own backends, after S3 so a host naming one as the default gets it: `registerBlobBackend` keeps
+      // the last `default` it is given.
+      for (const { name, backend, default: isDefault } of this.opts.blobBackends ?? []) {
+        this.#unregisterBlobBackends.push(this.client.graph.registerBlobBackend(name, backend, { default: isDefault }));
+      }
     }
   }
 
   override async _close() {
-    this.#unregisterBlobBackend?.();
-    this.#unregisterBlobBackend = undefined;
+    for (const unregister of this.#unregisterBlobBackends) {
+      unregister();
+    }
+    this.#unregisterBlobBackends = [];
+    this.#unregisterRegistrySource?.();
+    this.#unregisterRegistrySource = undefined;
     await this.db?.close();
     await this.client?.close();
   }
 
   createLayer(): Layer.Layer<EdgeFunctionServices> {
     assertState(this._lifecycleState === LifecycleState.OPEN, 'FunctionContext is not open');
-
-    const dbLayer = this.db ? Database.layer(this.db) : Database.notAvailable;
-    // A function context has no identity to sign a presentation with, so managed tokens resolve
-    // through the space-bound EDGE binding rather than the HTTP endpoint the client uses.
-    const accessTokenResolver = this.context.services.accessTokenService
-      ? accessTokenResolverFromService(this.context.services.accessTokenService)
-      : Credential.AccessTokenResolver.notAvailable;
-    const credentials = dbLayer
-      ? credentialsLayerFromDatabase({ caching: true }).pipe(Layer.provide(dbLayer), Layer.provide(accessTokenResolver))
-      : configuredCredentialsLayer([]);
-
-    const aiLayer = this.context.services.functionsAiService
-      ? InternalAiServiceLayer(this.context.services.functionsAiService).pipe(Layer.provide(credentials))
-      : AiService.notAvailable;
-
-    const operationServiceLayer = this.context.services.functionsService
-      ? makeOperationServiceLayer(this.context.services.functionsService)
-      : unavailableOperationServiceLayer;
-
-    const traceWriterLayer = this.context.services.traceService
-      ? makeTraceWriterLayer(this.context.services.traceService)
-      : Trace.writerLayerNoop;
-
     log('Creating function context layer', {
       traceService: !!this.context.services.traceService,
       functionsService: !!this.context.services.functionsService,
@@ -326,139 +370,36 @@ export class FunctionContext extends Resource {
       toolkits: this.opts.toolkits?.length ?? 0,
       types: this.opts.types?.length ?? 0,
     });
-
-    // The client's graph rather than the database's (they are the same graph), so the registry
-    // reached through `Hypergraph.Service` and `Registry.Service` is one object even with no space.
-    const registryLayer = this.client
-      ? Layer.succeed(Registry.Service, this.client.graph.registry)
-      : Layer.succeed(Registry.Service, makeRegistry());
-
-    // The cross-space handle, alongside the space-scoped `Database.Service`: an operation invoked
-    // by a harness hook is handed a fixed payload with no space id, so it has to find its own space
-    // (`RemoteSessionOperation`). Omitting it failed every such operation at the first service
-    // access with `Service not found: @dxos/echo/Hypergraph/Service` — half of all deployed
-    // `operation.invoke` calls, after ~1.8s of work.
-    const hypergraphLayer = this.client ? Hypergraph.layer(this.client.graph) : Hypergraph.notAvailable;
-
-    return Layer.mergeAll(
-      dbLayer,
-      credentials,
-      operationServiceLayer,
-      aiLayer,
-      OpaqueToolkit.providerLayer(OpaqueToolkit.merge(...(this.opts.toolkits ?? []))),
-      traceWriterLayer,
-      registryLayer,
-      hypergraphLayer,
+    return EdgeServices.layer(
+      EdgeServices.HostContext.fromFunctionContext({
+        context: this.context,
+        client: this.client,
+        db: this.db,
+        toolkits: this.opts.toolkits,
+      }),
+      this.opts.services,
     );
   }
 }
 
 /**
- * Backs `Trace.TraceService` with the EDGE-provided `TraceService` so that operation
- * handlers can write trace events that are forwarded to the runtime's trace sink.
+ * Replaces each top-level field holding a reference envelope with the object it names, loaded from `db`. Only direct
+ * fields: an envelope nested deeper (a draft's ref property) is a ref the handler resolves itself.
  */
-const makeTraceWriterLayer = (traceService: TraceProtocol.TraceService): Layer.Layer<Trace.TraceService> =>
-  Layer.succeed(Trace.TraceService, {
-    write: (eventType, payload) => {
-      log('Writing trace event', {
-        eventType: eventType.key,
-      });
-      traceService.write([
-        {
-          key: eventType.key,
-          isEphemeral: eventType.isEphemeral,
-          data: payload,
-        },
-      ]);
-    },
-  });
-
-/** Proxies Anthropic requests through the EDGE-provided `FunctionsAiService`, BYOK-wrapped. */
-const InternalAiServiceLayer = (functionsAiService: EdgeFunctionEnv.FunctionsAiService) => {
-  // `apiUrl` is a sentinel — the request gets re-routed by the AI gateway in EDGE.
-  const httpClient = Header.byokLayer('anthropic.com').pipe(
-    Layer.provide(FunctionsAiHttpClient.layer(functionsAiService)),
+const loadObjectReferences = async (value: unknown, db: DatabaseImpl): Promise<unknown> => {
+  if (value === null || typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) {
+    return value;
+  }
+  const resolver = db.graph.createRefResolver({ context: { space: db.spaceId } });
+  return Object.fromEntries(
+    await Promise.all(
+      Object.entries(value).map(
+        async ([key, entry]) =>
+          [key, isEncodedReference(entry) ? await refFromEncodedReference(entry, resolver).load() : entry] as const,
+      ),
+    ),
   );
-  const anthropicClient = AnthropicClient.layer({ apiUrl: 'http://internal/provider/anthropic' }).pipe(
-    Layer.provide(httpClient),
-  );
-  const resolver = AnthropicResolver.make().pipe(Layer.provide(anthropicClient));
-  return AiModelResolver.buildAiService.pipe(Layer.provide(resolver));
 };
-
-/**
- * Backs `Operation.Service` with the EDGE-provided `FunctionsService` so that operation
- * handlers can invoke other deployed operations remotely. The `deployedId` on the operation
- * definition is used as the routing key.
- *
- * @internal Exported for testing.
- */
-export const makeOperationServiceLayer = (
-  functionsService: EdgeFunctionEnv.FunctionsService,
-): Layer.Layer<Operation.Service> => {
-  const invokeRemote = async (
-    op: Operation.Definition.Any,
-    input: unknown,
-    options?: Operation.InvokeOptions,
-  ): Promise<{ data?: unknown; error?: Error }> => {
-    invariant(op.meta.deployedId, `Operation '${op.meta.key}' has no deployedId; cannot invoke remotely.`);
-    const result = await functionsService.invoke(op.meta.deployedId, input, {
-      spaceId: options?.spaceId,
-      // Forward the conversation DXN so the remote runtime can rebuild conversation-scoped
-      // services (e.g. `HarnessService`) needed by operations like `GetContext`.
-      conversation: options?.conversation,
-    });
-    if (result._kind === 'success') {
-      return { data: result.data };
-    }
-    return { error: ErrorCodec.decode(result.error) };
-  };
-
-  return Layer.succeed(Operation.Service, {
-    invoke: ((op: Operation.Definition.Any, input: unknown, options?: Operation.InvokeOptions) =>
-      Effect.tryPromise(() => invokeRemote(op, input, options)).pipe(
-        Effect.orDie,
-        Effect.flatMap((outcome) =>
-          outcome.error ? Effect.die(outcome.error) : Effect.succeed(outcome.data as never),
-        ),
-      )) as Operation.OperationService['invoke'],
-    schedule: ((op: Operation.Definition.Any, input: unknown, _options?: Operation.InvokeOptions) =>
-      Effect.sync(() => {
-        // Dropped rather than asserted: `schedule` is typed `Effect<void, never>`, so failing an
-        // unroutable followup would take its caller down with it — a handler that imported a
-        // definition directly (no `deployedId`, e.g. `observability.sendEvent` scheduled by
-        // `space.addObject`) must not fail the operation that emitted it.
-        if (!op.meta.deployedId) {
-          log.warn('scheduled operation dropped: no deployedId, cannot schedule remotely', {
-            key: String(op.meta.key),
-          });
-          return;
-        }
-        // Fire and forget — schedule is intentionally non-awaiting.
-        void functionsService.invoke(op.meta.deployedId, input).catch(() => {
-          // Swallow errors — schedule is observability-only.
-        });
-      })) as Operation.OperationService['schedule'],
-    invokePromise: ((op: Operation.Definition.Any, input: unknown, options?: Operation.InvokeOptions) =>
-      invokeRemote(op, input, options).catch((error: unknown) => ({
-        error: error instanceof Error ? error : new Error(String(error)),
-      }))) as Operation.OperationService['invokePromise'],
-  } satisfies Operation.OperationService);
-};
-
-const unavailableOperationServiceLayer = Layer.succeed(Operation.Service, {
-  invoke: () => Effect.die('Operation.Service is not available: missing functionsService in EDGE context.'),
-  // Warn rather than die, for the same reason the routable variant drops unroutable followups.
-  schedule: (op: Operation.Definition.Any) =>
-    Effect.sync(() => {
-      log.warn('scheduled operation dropped: missing functionsService in EDGE context', {
-        key: String(op.meta.key),
-      });
-    }),
-  invokePromise: async () => ({
-    error: new Error('Operation.Service is not available: missing functionsService in EDGE context.'),
-  }),
-} as Operation.OperationService);
 
 /** The wire form of a reference, `{ '/': <uri> }`. */
 const isEncodedReference = (value: unknown): value is Parameters<typeof refFromEncodedReference>[0] =>

@@ -5,22 +5,30 @@
 import { describe, expect, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
+import * as Option from 'effect/Option';
 
+import * as AppAnnotation from '@dxos/app-toolkit/AppAnnotation';
+import * as AppSettings from '@dxos/app-toolkit/AppSettings';
 import * as AppSpace from '@dxos/app-toolkit/AppSpace';
 import { TestLayer } from '@dxos/cli-util/testing';
 import { type Client, ClientService } from '@dxos/client';
-import { Filter, Obj } from '@dxos/echo';
+import { Annotation, Database, Filter, Obj, Ref } from '@dxos/echo';
 import { Expando } from '@dxos/schema';
 
 import { SpaceSchema } from '#types';
 
 import { migrateToSettingsSpace, readSpacesOrder } from '../migrations/settings-space.ts';
-import { healDuplicateSettingsSpaces, resolveSettingsSpace, runSettingsSpaceHealing } from './settings-space.ts';
+import {
+  healDuplicateSettingsSpaces,
+  resolveAppSettings,
+  resolveSettingsSpace,
+  runSettingsSpaceHealing,
+} from './settings-space.ts';
 
 describe('resolveSettingsSpace', () => {
   it.effect('waits out identity genesis instead of racing it into a duplicate', () =>
     Effect.gen(function* () {
-      const client = yield* ClientService;
+      const client = yield* ClientService.client;
       yield* Effect.tryPromise(() => client.halo.createIdentity());
       // The ordering object is an Expando; the app registers it via its schema module.
       yield* Effect.tryPromise(() => client.addTypes([Expando.Expando]));
@@ -50,7 +58,7 @@ describe('resolveSettingsSpace', () => {
 
   it.effect('creates the settings space for a legacy profile that predates it', () =>
     Effect.gen(function* () {
-      const client = yield* ClientService;
+      const client = yield* ClientService.client;
       yield* Effect.tryPromise(() => client.halo.createIdentity());
 
       const legacySpace = yield* Effect.promise(() =>
@@ -67,7 +75,7 @@ describe('resolveSettingsSpace', () => {
 
   it.effect('resolves the annotated settings space on a profile carrying a duplicate', () =>
     Effect.gen(function* () {
-      const client = yield* ClientService;
+      const client = yield* ClientService.client;
       yield* Effect.tryPromise(() => client.halo.createIdentity());
 
       // The duplicate the race used to create lands first in the space list; the genesis-created
@@ -83,6 +91,28 @@ describe('resolveSettingsSpace', () => {
       expect(AppSpace.getSettingsSpace(client)?.id).toBe(canonical.id);
       expect((yield* resolveSettingsSpace(client)).id).toBe(canonical.id);
       expect(AppSpace.getDefaultSpace(client)?.id).toBe(defaultSpace.id);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+});
+
+describe('resolveAppSettings', () => {
+  it.effect('names a fresh settings object when the named one is missing', () =>
+    Effect.gen(function* () {
+      const client = yield* ClientService.client;
+      yield* Effect.tryPromise(() => client.halo.createIdentity());
+      yield* Effect.tryPromise(() => client.addTypes([AppSettings.AppSettings]));
+      const space = yield* createSpace(client, {}, { tags: [AppSpace.SETTINGS_SPACE_TAG] });
+      const missing = space.db.add(AppSettings.make());
+      Obj.update(space.properties, (properties) => {
+        Annotation.set(properties, AppAnnotation.AppSettingsAnnotation, Ref.make(missing));
+      });
+      space.db.remove(missing);
+
+      const settings = yield* resolveAppSettings(space);
+
+      expect(settings.id).not.toBe(missing.id);
+      const named = Annotation.get(space.properties, AppAnnotation.AppSettingsAnnotation).pipe(Option.getOrThrow);
+      expect(yield* Database.load(named)).toBe(settings);
     }).pipe(Effect.provide(TestLayer)),
   );
 });
@@ -145,7 +175,7 @@ describe('settings space healing', () => {
 
   it.effect('the healing loop heals the settled boot snapshot and then exits on its own', () =>
     Effect.gen(function* () {
-      const client = yield* ClientService;
+      const client = yield* ClientService.client;
       yield* Effect.tryPromise(() => client.halo.createIdentity());
       yield* Effect.tryPromise(() => client.addTypes([Expando.Expando]));
 
@@ -172,7 +202,7 @@ describe('settings space healing', () => {
 
 /** Two ready settings-space duplicates, identified by the id order healing uses. */
 const setupDuplicates = Effect.gen(function* () {
-  const client = yield* ClientService;
+  const client = yield* ClientService.client;
   yield* Effect.tryPromise(() => client.halo.createIdentity());
   yield* Effect.tryPromise(() => client.addTypes([Expando.Expando]));
   yield* createSpace(client, {}, { tags: [AppSpace.SETTINGS_SPACE_TAG] });

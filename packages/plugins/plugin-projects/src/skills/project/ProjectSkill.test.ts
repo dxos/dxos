@@ -6,6 +6,7 @@ import { describe, test } from 'vitest';
 
 import { projectFunctionToTool } from '@dxos/assistant';
 import * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
 
 import instructions from './project-skill.md?raw';
 import * as ProjectSkill from './ProjectSkill.ts';
@@ -23,9 +24,15 @@ describe('ProjectSkill', () => {
           return true;
         }
       })
-      .map((operation) => Operation.toolName(operation));
+      .map((operation) => Skill.toolName(operation));
 
     expect(unprojectable).toEqual([]);
+  });
+
+  // An MCP host builds its registry with `Operation.serializable`, which drops an operation whose schema
+  // cannot become JSON Schema with only a verbose log, leaving the skill naming a tool that is not there.
+  test('every operation the skill names serializes for an MCP registry', ({ expect }) => {
+    expect(Operation.serializable(ProjectSkill.operations).length).toBe(ProjectSkill.operations.length);
   });
 
   test('the workflow prose names no tool the skill does not declare', ({ expect }) => {

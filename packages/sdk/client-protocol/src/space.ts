@@ -38,6 +38,10 @@ export type ExportSpaceOptions = {
    * @default SpacesService.SpaceArchiveFormat.enums.BINARY
    */
   format?: SpacesService.SpaceArchiveFormat;
+  /**
+   * Export only these feeds (`Feed` object ids) with their messages; always a JSON archive.
+   */
+  feedIds?: readonly string[];
 };
 
 export interface SpaceInternal {
@@ -62,6 +66,13 @@ export interface SpaceInternal {
   migrate(): Promise<void>;
 
   setEdgeReplicationPreference(setting: EdgeReplicationSetting): Promise<void>;
+
+  /**
+   * Has EDGE move the space's credentials off its hypercore control feed onto a space root document,
+   * and adopts that root on this device. Other members adopt the same root when they next open the
+   * space. Idempotent; resolves to the root URL, which `data.spaceRootUrl` then reports.
+   */
+  migrateSpaceRoot(): Promise<string>;
 
   /**
    * Waits until the space is fully synced with EDGE.

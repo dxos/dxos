@@ -1,7 +1,6 @@
 {
   "name": "@dxos/plugin-meeting",
-  "version": "0.14.0",
-  "private": true,
+  "version": "0.17.0",
   "description": "Meeting hub plugin for DXOS Composer",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
@@ -14,19 +13,6 @@
   "sideEffects": false,
   "type": "module",
   "imports": {
-    "#capabilities": {
-      "source": {
-        "workerd": "./src/capabilities/gen/workerd.ts",
-        "node": "./src/capabilities/gen/node.ts",
-        "tauri": "./src/capabilities/gen/tauri.ts",
-        "browser": "./src/capabilities/gen/browser.ts"
-      },
-      "types": "./dist/types/src/capabilities/index.d.ts",
-      "workerd": "./dist/lib/capabilities.workerd.mjs",
-      "node": "./dist/lib/capabilities.node.mjs",
-      "tauri": "./dist/lib/capabilities.tauri.mjs",
-      "browser": "./dist/lib/capabilities.browser.mjs"
-    },
     "#components": {
       "source": "./src/components/index.ts",
       "types": "./dist/types/src/components/index.d.ts",
@@ -38,19 +24,16 @@
       "default": "./dist/lib/containers.mjs"
     },
     "#meta": {
-      "source": "./src/meta.ts",
-      "types": "./dist/types/src/meta.d.ts",
-      "default": "./dist/lib/meta.mjs"
+      "source": "./dx.config.ts",
+      "types": "./dist/types/dx.config.d.ts",
+      "workerd": "./dist/lib/MeetingPlugin.workerd.mjs",
+      "node": "./dist/lib/MeetingPlugin.node.mjs",
+      "default": "./dist/lib/MeetingPlugin.mjs"
     },
     "#operations": {
       "source": "./src/operations/index.ts",
       "types": "./dist/types/src/operations/index.d.ts",
       "default": "./dist/lib/operations.mjs"
-    },
-    "#plugin": {
-      "source": "./src/plugin.ts",
-      "types": "./dist/types/src/plugin.d.ts",
-      "default": "./dist/lib/plugin.mjs"
     },
     "#translations": {
       "source": "./src/translations.ts",
@@ -76,10 +59,20 @@
       "import": "./dist/lib/translations.mjs"
     },
     "./package.json": "./package.json",
+    "./ExtractionRoutine": {
+      "source": "./src/extraction/ExtractionRoutine.ts",
+      "types": "./dist/types/src/extraction/ExtractionRoutine.d.ts",
+      "import": "./dist/lib/ExtractionRoutine.mjs"
+    },
     "./Meeting": {
       "source": "./src/types/Meeting.ts",
       "types": "./dist/types/src/types/Meeting.d.ts",
       "import": "./dist/lib/Meeting.mjs"
+    },
+    "./MeetingActivity": {
+      "source": "./src/types/MeetingActivity.ts",
+      "types": "./dist/types/src/types/MeetingActivity.d.ts",
+      "import": "./dist/lib/MeetingActivity.mjs"
     },
     "./MeetingCapabilities": {
       "source": "./src/types/MeetingCapabilities.ts",
@@ -96,10 +89,32 @@
       "types": "./dist/types/src/types/MeetingOperation.d.ts",
       "import": "./dist/lib/MeetingOperation.mjs"
     },
+    "./MeetingParticipantProcess": {
+      "source": "./src/process/MeetingParticipantProcess.ts",
+      "types": "./dist/types/src/process/MeetingParticipantProcess.d.ts",
+      "import": "./dist/lib/MeetingParticipantProcess.mjs"
+    },
     "./MeetingPlugin": {
-      "source": "./src/MeetingPlugin.ts",
-      "types": "./dist/types/src/MeetingPlugin.d.ts",
+      "source": "./dx.config.ts",
+      "types": "./dist/types/dx.config.d.ts",
+      "workerd": "./dist/lib/MeetingPlugin.workerd.mjs",
+      "node": "./dist/lib/MeetingPlugin.node.mjs",
       "import": "./dist/lib/MeetingPlugin.mjs"
+    },
+    "./MeetingSession": {
+      "source": "./src/process/MeetingSession.ts",
+      "types": "./dist/types/src/process/MeetingSession.d.ts",
+      "import": "./dist/lib/MeetingSession.mjs"
+    },
+    "./MeetingView": {
+      "source": "./src/types/MeetingView.ts",
+      "types": "./dist/types/src/types/MeetingView.d.ts",
+      "import": "./dist/lib/MeetingView.mjs"
+    },
+    "./ParticipantControl": {
+      "source": "./src/process/ParticipantControl.ts",
+      "types": "./dist/types/src/process/ParticipantControl.d.ts",
+      "import": "./dist/lib/ParticipantControl.mjs"
     },
     "./Settings": {
       "source": "./src/types/Settings.ts",
@@ -110,8 +125,14 @@
   "types": "dist/types/src/index.d.ts",
   "typesVersions": {
     "*": {
+      "ExtractionRoutine": [
+        "dist/types/src/extraction/ExtractionRoutine.d.ts"
+      ],
       "Meeting": [
         "dist/types/src/types/Meeting.d.ts"
+      ],
+      "MeetingActivity": [
+        "dist/types/src/types/MeetingActivity.d.ts"
       ],
       "MeetingCapabilities": [
         "dist/types/src/types/MeetingCapabilities.d.ts"
@@ -121,6 +142,15 @@
       ],
       "MeetingOperation": [
         "dist/types/src/types/MeetingOperation.d.ts"
+      ],
+      "MeetingSession": [
+        "dist/types/src/process/MeetingSession.d.ts"
+      ],
+      "MeetingView": [
+        "dist/types/src/types/MeetingView.d.ts"
+      ],
+      "ParticipantControl": [
+        "dist/types/src/process/ParticipantControl.d.ts"
       ],
       "Settings": [
         "dist/types/src/types/Settings.d.ts"
@@ -134,24 +164,34 @@
     "PLUGIN.mdl"
   ],
   "dependencies": {
+    "@dxos/ai": "workspace:*",
     "@dxos/app-framework": "workspace:*",
     "@dxos/app-graph": "workspace:*",
     "@dxos/app-toolkit": "workspace:*",
+    "@dxos/assistant": "workspace:*",
     "@dxos/client": "workspace:*",
     "@dxos/compute": "workspace:*",
+    "@dxos/context": "workspace:*",
     "@dxos/echo": "workspace:*",
+    "@dxos/echo-memory": "workspace:*",
     "@dxos/echo-react": "workspace:*",
     "@dxos/effect": "workspace:*",
     "@dxos/invariant": "workspace:*",
     "@dxos/keys": "workspace:*",
+    "@dxos/link": "workspace:*",
     "@dxos/log": "workspace:*",
+    "@dxos/nlp": "workspace:*",
+    "@dxos/pipeline": "workspace:*",
+    "@dxos/pipeline-rdf": "workspace:*",
     "@dxos/plugin-calls": "workspace:*",
     "@dxos/plugin-client": "workspace:*",
+    "@dxos/plugin-routine": "workspace:*",
     "@dxos/plugin-space": "workspace:*",
     "@dxos/plugin-transcription": "workspace:*",
     "@dxos/protocols": "workspace:*",
     "@dxos/react-ui": "workspace:*",
     "@dxos/react-ui-attention": "workspace:*",
+    "@dxos/react-ui-audio": "workspace:*",
     "@dxos/react-ui-list": "workspace:*",
     "@dxos/react-ui-menu": "workspace:*",
     "@dxos/schema": "workspace:*",
@@ -162,12 +202,20 @@
     "react-dom": "catalog:"
   },
   "devDependencies": {
+    "@dxos/compute-runtime": "workspace:*",
+    "@dxos/echo-client": "workspace:*",
+    "@dxos/echo-memory-sqlite": "workspace:*",
+    "@dxos/errors": "workspace:*",
+    "@dxos/plugin-assistant": "workspace:*",
     "@dxos/plugin-inbox": "workspace:*",
     "@dxos/plugin-markdown": "workspace:*",
     "@dxos/plugin-preview": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
     "@dxos/react-client": "workspace:*",
+    "@dxos/react-ui-trace": "workspace:*",
     "@dxos/ui-theme": "workspace:*",
+    "@effect/atom-react": "catalog:",
+    "@effect/vitest": "catalog:",
     "@storybook/react-vite": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",

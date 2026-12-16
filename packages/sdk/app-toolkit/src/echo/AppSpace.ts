@@ -13,8 +13,16 @@ import type * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
 import { type Client } from '@dxos/client';
 import { type Space, SpaceState } from '@dxos/client/echo';
 import { Annotation, Obj } from '@dxos/echo';
+import { type PublicKey } from '@dxos/keys';
+import { toPublicKey } from '@dxos/protocols/buf';
+import { type SpaceMember } from '@dxos/protocols/buf/dxos/client/services_pb';
 import { EdgeReplicationSetting } from '@dxos/protocols/buf/dxos/echo/metadata_pb';
-import { type Credential, DefaultSpaceSchema, MembershipPolicy } from '@dxos/protocols/buf/dxos/halo/credentials_pb';
+import {
+  type Credential,
+  DefaultSpaceSchema,
+  MembershipPolicy,
+  SpaceMember_Role,
+} from '@dxos/protocols/buf/dxos/halo/credentials_pb';
 
 import { AppCapabilities } from '../app-framework/index.ts';
 import { GraphPath } from '../app/index.ts';
@@ -37,6 +45,12 @@ export const SETTINGS_SPACE_TAG = 'org.dxos.space.settings';
  */
 const LEGACY_ONBOARDING_SPACE_TAG = 'org.dxos.space.exemplar';
 
+/**
+ * Space tag for an agent's default space: the space an agent's own identity owns, minted with that identity on
+ * EDGE. Its members are the agent's admins.
+ */
+export const AGENT_SPACE_TAG = 'org.dxos.space.agent';
+
 /** Name given to the first space created for a profile. The user is free to rename it. */
 export const DEFAULT_SPACE_NAME = 'My Space';
 
@@ -48,6 +62,31 @@ export const hasTag = (space: Space, tag: string): boolean => space.tags.include
 
 /** Check if a space is the settings space. */
 export const isSettingsSpace = (space: Space): boolean => hasTag(space, SETTINGS_SPACE_TAG);
+
+/**
+ * The agents among `spaces` that `self` may not add elsewhere: the owners of agent spaces `self` cannot write to. Only
+ * an agent's admins, the members who may write to its space, may add it to another space, which EDGE enforces; the
+ * contact picker leaves the others out, though an agent whose space `self` is not in cannot be told from a person.
+ */
+export const agentsNotAdministeredBy = (
+  spaces: readonly { readonly tags: readonly string[]; readonly members: { get(): SpaceMember[] } }[],
+  self: PublicKey,
+): PublicKey[] =>
+  spaces
+    .filter((space) => space.tags.includes(AGENT_SPACE_TAG))
+    .filter(
+      (space) =>
+        !space.members
+          .get()
+          .some(
+            (member) =>
+              (member.role === SpaceMember_Role.ADMIN || member.role === SpaceMember_Role.EDITOR) &&
+              (toPublicKey(member.identity?.identityKey)?.equals(self) ?? false),
+          ),
+    )
+    .flatMap((space) => space.members.get())
+    .filter((member) => member.role === SpaceMember_Role.OWNER)
+    .flatMap((member) => toPublicKey(member.identity?.identityKey) ?? []);
 
 /**
  * All settings-tagged spaces, ordered by id — code-unit comparison, never locale collation, since
@@ -282,6 +321,55 @@ export const getActiveSpaceId = (workspace?: string) =>
 export const getActiveSpace = (client: Client, capabilities: CapabilityManager.CapabilityManager) => {
   const spaceId = getActiveSpaceId(getActiveWorkspace(capabilities));
   return spaceId ? client.spaces.get(spaceId) : undefined;
+};
+
+//
+// Space plugins.
+//
+
+/**
+ * The plugins this space runs, by NSID, each with the semver range the space accepts.
+ *
+ * Lives on `space.properties` rather than in a settings object: it decides which types exist and
+ * which version of each plugin runs, for every member and for EDGE, which reads the same map off the
+ * space it is invoked in.
+ *
+ * Empty is a space that names no plugins, so each member runs their own set. "The space runs
+ * nothing" is not a state worth expressing: a space with no plugins can do nothing.
+ */
+export const getSpacePlugins = (space: Space): Record<string, string> => ({ ...space.properties.plugins });
+
+/** The NSIDs the space names, or `undefined` when it names none. */
+export const getSpacePluginIds = (space: Space): string[] | undefined => {
+  const ids = Object.keys(space.properties.plugins ?? {});
+  return ids.length === 0 ? undefined : ids;
+};
+
+/** The range the space accepts for one plugin, or `undefined` when it does not name it. */
+export const getSpacePluginRange = (space: Space, id: string): string | undefined => space.properties.plugins?.[id];
+
+/**
+ * Name a plugin in the space at `range`, or stop naming it when `range` is `undefined`.
+ *
+ * A range rather than a pin, so a patch release reaches the space without a write.
+ */
+export const setSpacePlugin = (space: Space, id: string, range: string | undefined): void => {
+  Obj.update(space.properties, (properties) => {
+    const plugins = { ...properties.plugins };
+    if (range === undefined) {
+      delete plugins[id];
+    } else {
+      plugins[id] = range;
+    }
+    properties.plugins = plugins;
+  });
+};
+
+/** Stop naming any plugin, so the space defers to its members' own sets again. */
+export const clearSpacePlugins = (space: Space): void => {
+  Obj.update(space.properties, (properties) => {
+    properties.plugins = {};
+  });
 };
 
 //

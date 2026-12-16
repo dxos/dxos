@@ -11,6 +11,11 @@ export * from './normalize-predicates.ts';
 export {
   DEFAULT_EXTRACTION_RULES,
   ExtractedFact,
+  TRANSCRIPT_RULE,
+  TranscriptFact,
   buildExtractionPrompt,
   parseExtractPayload,
+  parseTranscriptPayload,
 } from '../internal/stages/extract.ts';
+
+export { DEFAULT_THRESHOLDS as DEFAULT_SYSTEM_ONE_THRESHOLDS } from '../internal/stages/system-one.ts';

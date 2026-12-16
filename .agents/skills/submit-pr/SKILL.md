@@ -28,7 +28,7 @@ runs in. To land (merge) an existing PR, use the `land` skill.
    now, from the whole diff against the base: a summary of what the PR changes
    for a consumer, not a log of the commits. If a file already exists, rewrite
    its body rather than appending. See
-   [`agents/instructions/changesets.md`](../../../agents/instructions/changesets.md)
+   [`.agents/instructions/changesets.md`](../../../.agents/instructions/changesets.md)
    for when one is needed, which package to name, and bump levels.
 6. **Account for every file.** `git status`; commit ALL modified/untracked
    files, including the changeset and edits the user made in the shared
@@ -36,8 +36,8 @@ runs in. To land (merge) an existing PR, use the `land` skill.
    exclusion with the user.
 7. **Push**, then verify `git status` shows a clean working tree. If anything
    remains, commit it or confirm before proceeding.
-8. **Open the PR as a draft** with `gh pr create --draft`. CI skips draft PRs,
-   so iterate on the draft freely; a PR opened ready from a `claude/` or `dm/`
+8. **Open the PR as a draft** with `gh pr create --draft`. A draft runs only `check` and
+   the node tests, so iterate on the draft freely; a PR opened ready from a `claude/` or `dm/`
    branch is converted to a draft anyway (`draft-on-open.yml`). Add the `preview` label only when the
    user asks for a preview deploy: each push to a labeled PR builds one. Title uses `scope: description`. Write the
    description with the `pr-description` skill: pick every template that
@@ -46,12 +46,11 @@ runs in. To land (merge) an existing PR, use the `land` skill.
    (`risk: …` always, plus any `breaking:`/`api:`/`tests:`/`revert:`/`perf:`).
    If this work builds on another open PR (or the user asked for a stack), see
    **Stacked PRs** below instead of `gh pr create`.
-9. **Mark it ready.** Run `moon run :lint :build :test-types` locally, then
-   `gh pr ready`, which starts CI. Every push after this runs the full
-   suite, so batch fixes into one push rather than pushing each one, and merge
+9. **Mark it ready.** Run `moon run :lint :build :test-types` locally, then `gh pr ready`, which
+   starts the full Check: a draft runs `check` and the node tests, a ready PR every suite.
+   Every push after this runs Check, so batch fixes into one push rather than pushing each one, and merge
    `main` in only to resolve a conflict. To keep iterating, convert it back to a
-   draft first (`gh pr ready --undo`). To get CI on a draft without marking it
-   ready, add the `ci` label; the next push runs it.
+   draft first (`gh pr ready --undo`).
 10. **Monitor CI every 5 minutes:**
     `gh run list --branch <branch> --limit 3 --workflow "Check"` and
     `pnpm -w gh-action --verify --watch`. Diagnose and, where possible, fix ALL

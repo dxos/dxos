@@ -338,7 +338,7 @@ const holdFallbacks = (definitions: Definition[], pending: boolean): Definition[
 /**
  * Filters the pre-indexed candidates for a role through their data guards.
  */
-const matchCandidates = (
+export const matchCandidates = (
   definitions: ReadonlyArray<Definition> | undefined,
   role: string,
   data: Props['data'],
@@ -364,6 +364,15 @@ export const useSurfaces = () => {
     }
     return result;
   }, [surfacesByModule]);
+};
+
+/**
+ * The surfaces contributed for a role, subscribed: the caller re-renders when they change, so a check made with
+ * `useIsSurfaceAvailable` (which reads without subscribing) is repeated once a module loaded on demand contributes.
+ */
+export const useSurfaceContributions = (role: Role.Role<any>): ReadonlyArray<Definition> => {
+  const surfaceManager = useSurfaceManager();
+  return useAtomValue(surfaceManager.candidatesAtom(role.role));
 };
 
 /**

@@ -4,20 +4,25 @@
 
 // @import-as-namespace
 
+import * as Cause from 'effect/Cause';
+import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
+import * as Schedule from 'effect/Schedule';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
+import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
+import * as Progress from '@dxos/app-toolkit/Progress';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
 import * as Routine from '@dxos/compute/Routine';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trigger from '@dxos/compute/Trigger';
 import type * as TriggerEvent from '@dxos/compute/TriggerEvent';
-import { Database, EID, Filter, type Key, Obj, Query, Ref, Type } from '@dxos/echo';
+import { Database, type Error as EchoError, EID, Filter, Key, Obj, Query, Ref, Type } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
 import { type AccessToken, Connection, Cursor } from '@dxos/link';
 import { log } from '@dxos/log';
@@ -25,10 +30,9 @@ import * as RoutinePath from '@dxos/plugin-routine/RoutinePath';
 import * as Wire from '@dxos/plugin-routine/Wire';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 
-import { meta } from '#meta';
 import { ConnectorSpec } from '#types';
 
-import { connectionDeckSubject } from './constants.ts';
+import { SYNC_TEMPLATE_ID, connectionDeckSubject } from './constants.ts';
 import {
   ConnectionAuthExpiredError,
   ConnectionSyncError,
@@ -36,7 +40,7 @@ import {
   TargetAccountMismatchError,
   isUnauthorizedError,
 } from './errors.ts';
-import * as SyncTemplate from './SyncTemplate.ts';
+import { ConnectorNamespace } from './namespace.ts';
 
 /**
  * The binding between a local object (a Mailbox, a Calendar) and the remote feed a `Connection` syncs
@@ -87,7 +91,7 @@ export const isForConnection = (
     return false;
   }
   const source = refEntityId(cursor.spec.source);
-  return source !== undefined && source === refEntityId(connection.accessToken);
+  return source !== undefined && connection.accessToken !== undefined && source === refEntityId(connection.accessToken);
 };
 
 /** True when `cursor`'s `spec.target` is the given object. */
@@ -96,7 +100,7 @@ export const targets = (cursor: Cursor.Cursor, target: Obj.Unknown): boolean =>
 
 /** True when `accessToken` is the credential `connection` authenticates with. */
 export const isTokenFor = (accessToken: AccessToken.AccessToken, connection: Connection.Connection): boolean =>
-  refEntityId(connection.accessToken) === accessToken.id;
+  connection.accessToken !== undefined && refEntityId(connection.accessToken) === accessToken.id;
 
 //
 // Lookup.
@@ -272,7 +276,7 @@ export const triggerOfRoutine = (routine: Routine.Routine): Trigger.Trigger | un
 
 /**
  * The space's {@link Trigger.ManagerService}. The monitor has space affinity, so it is
- * resolved through the app's {@link Capabilities.ServiceResolver} rather than taken from the ambient
+ * resolved through the app's {@link Capabilities.ServiceBroker} rather than taken from the ambient
  * runtime; resolution fails where no such capability exists (CLI, workerd), which is why this layer
  * carries an error channel.
  */
@@ -280,14 +284,14 @@ export const triggerMonitorLayer = (
   spaceId: Key.SpaceId,
 ): Layer.Layer<
   Trigger.ManagerService,
-  Capability.NotFoundError | ServiceResolver.ServiceNotAvailableError,
+  Capability.NotFoundError | ServiceBroker.ServiceNotAvailableError,
   Capability.Service
 > =>
   Layer.unwrap(
-    Capability.get(Capabilities.ServiceResolver).pipe(
+    Capability.get(Capabilities.ServiceBroker).pipe(
       Effect.map((resolver) =>
-        ServiceResolver.provide({ space: spaceId }, Trigger.ManagerService).pipe(
-          Layer.provide(Layer.succeed(ServiceResolver.ServiceResolver, resolver)),
+        ServiceBroker.provide({ space: spaceId }, Trigger.ManagerService).pipe(
+          Layer.provide(Layer.succeed(ServiceBroker.ServiceBroker, resolver)),
         ),
       ),
     ),
@@ -297,12 +301,7 @@ export const triggerMonitorLayer = (
  * Force-runs a sync trigger through the monitor, which routes a `remote` trigger to EDGE and a local
  * one to the trigger dispatcher — the dispatcher being what carries the run's durable execution, so
  * a batched sync continues past its first capped run. The synthetic tick stands in for the timer
- * event a scheduled fire would have supplied.
- *
- * `data` only reaches a *local* run: EDGE's force-run endpoint takes a trigger id and nothing else
- * (`EdgeTriggerManager.invokeTrigger` -> `forceRunCronTrigger(ctx, spaceId, triggerId)`), so a remote
- * trigger's run sees no event and resolves its `{{event.data.*}}` input templates to `undefined`.
- * TODO(wittjosiah): Carry the fire event to EDGE so a remote sync honours pressed-first ordering.
+ * event a scheduled fire would have supplied. `data` reaches a remote run too, through EDGE's force-run.
  */
 export const fireTrigger = (
   trigger: Trigger.Trigger,
@@ -328,9 +327,7 @@ export const fireTrigger = (
  * without touching the Routine.
  *
  * `priority` is an event template: a manual sync from one target's button carries that binding on the
- * fire event for pressed-first ordering, while a scheduled fire resolves it to nothing. It is inert
- * for a `remote` trigger, whose fire event EDGE's force-run endpoint cannot accept — see
- * {@link fireTrigger}.
+ * fire event for pressed-first ordering, while a scheduled fire resolves it to nothing.
  *
  * Nothing is written here. The draft is shown editable in the create-routine form and persisted on
  * Save, so a sync Routine is never created behind the user's back — which is also why there is no
@@ -412,10 +409,11 @@ export const syncAll = <A, E, R>({
   sync: (binding: Cursor.ExternalCursor) => Effect.Effect<A, E, R>;
 }): Effect.Effect<{ synced: number; outputs: A[] }, E | ConnectionAuthExpiredError, Exclude<R, Database.Service>> =>
   Effect.gen(function* () {
-    // `Database.load` resolves through the ref's own resolver, so a trigger-delivered input whose
-    // target is not yet in the working set still loads; only a ref with no resolver at all cannot.
+    // Loads through the ref's own resolver, so a trigger-delivered input whose target is not yet in the
+    // working set still loads; only a ref with no resolver at all cannot. A connection created just
+    // before the sync fired may not have replicated yet, so the load waits for it.
     const connection = connectionRef.isAvailable
-      ? yield* Database.load(connectionRef).pipe(
+      ? yield* loadReplicated(connectionRef).pipe(
           Effect.orElseSucceed((): Connection.Connection | undefined => undefined),
         )
       : undefined;
@@ -431,7 +429,9 @@ export const syncAll = <A, E, R>({
       ),
       Effect.orElseSucceed((): Cursor.ExternalCursor[] => []),
     );
-    const live = yield* Effect.filter(cursors, hasTarget);
+    const expected = priority ? yield* loadExpectedBinding(db, connection, priority) : undefined;
+    const known = expected && !cursors.some((cursor) => cursor.id === expected.id) ? [...cursors, expected] : cursors;
+    const live = yield* Effect.filter(known, hasTarget);
 
     const ordered = priority ? [...live].sort((a, b) => rank(a, priority) - rank(b, priority)) : live;
 
@@ -502,6 +502,68 @@ export const syncAll = <A, E, R>({
       outputs: outcomes.flatMap((outcome) => (outcome.kind === 'output' ? [outcome.output] : [])),
     };
   });
+
+/** In-run retries before {@link loadReplicated} hands a missing object to a continuation (about 7.5 s). */
+const REPLICATION_RETRIES = Schedule.exponential(Duration.millis(500), 2).pipe(Schedule.upTo({ times: 4 }));
+
+/** How long after an object's creation a miss is still put down to replication lag. */
+const REPLICATION_MAX_AGE = Duration.minutes(5);
+
+export interface LoadReplicatedOptions extends Ref.LoadOptions {
+  /** Retries within this run before `Operation.runAgain()`. */
+  readonly retries?: Schedule.Schedule<unknown, unknown>;
+  /** Age (from the object's id) past which a miss is final. */
+  readonly maxAge?: Duration.Input;
+}
+
+/**
+ * Loads an object a sync may start before it has replicated, such as a binding the client created just
+ * before firing the sync. Retries briefly within the run, then calls `Operation.runAgain()` so a
+ * continuation tries again. Fails with `EntityNotFoundError` once the object is older than `maxAge`.
+ */
+export const loadReplicated = <T>(
+  ref: Ref.Ref<T>,
+  { retries = REPLICATION_RETRIES, maxAge = REPLICATION_MAX_AGE, ...options }: LoadReplicatedOptions = {},
+): Effect.Effect<T, EchoError.EntityNotFoundError> =>
+  Effect.suspend(() => {
+    const eid = EID.tryParse(ref.uri);
+    const entityId = eid && EID.getEntityId(eid);
+    const age = entityId ? Date.now() - Key.EntityId.getTimestamp(entityId) : Infinity;
+    // An object already past `maxAge` is not coming, so its miss is final without waiting.
+    if (age >= Duration.toMillis(maxAge)) {
+      return Database.load(ref, options);
+    }
+    return Database.load(ref, options).pipe(
+      Effect.retry({ schedule: retries }),
+      Effect.catchTag('EntityNotFoundError', () => {
+        log.info('object not replicated yet; running again', { uri: ref.uri, age });
+        // `runAgain` raises a defect; `orDie` collapses its phantom `void` error type.
+        return Operation.runAgain().pipe(Effect.orDie);
+      }),
+    );
+  });
+
+/**
+ * The binding a sync was fired for (`priority`), once it and its target have replicated: a target
+ * bound and synced straight away can reach the runtime after the run starts, and the cursor query
+ * can miss a binding the index has not caught up with.
+ */
+const loadExpectedBinding = (
+  db: Database.Database,
+  connection: Connection.Connection,
+  cursorId: string,
+): Effect.Effect<Cursor.ExternalCursor | undefined> =>
+  Effect.gen(function* () {
+    if (!Key.EntityId.isValid(cursorId)) {
+      return undefined;
+    }
+    const cursor = yield* loadReplicated(db.makeRef(EID.make({ entityId: cursorId })));
+    if (!Obj.instanceOf(Cursor.Cursor, cursor) || !isForConnection(cursor, connection)) {
+      return undefined;
+    }
+    yield* loadReplicated(cursor.spec.target, { deleted: 'include' });
+    return cursor;
+  }).pipe(Effect.catchTag('EntityNotFoundError', () => Effect.succeed(undefined)));
 
 /**
  * Whether a binding's target still exists. Deleting a target (a Mailbox, a Calendar) leaves its cursor
@@ -585,6 +647,7 @@ export const runSync = ({
 /**
  * {@link fireTrigger} through the space's monitor. A monitor that cannot be resolved means the sync never started
  * ({@link ConnectionSyncError}); a switched-off trigger fails as itself so UI callers can point at its routine.
+ * Every target the run will sync shows as syncing from the moment it is fired; see {@link withPendingSyncMonitors}.
  */
 const fireSyncTrigger = ({
   trigger,
@@ -597,15 +660,132 @@ const fireSyncTrigger = ({
   spaceId: Key.SpaceId;
   priority?: string;
 }): Effect.Effect<void, ConnectionSyncError | Trigger.TriggerDisabledError, Capability.Service> =>
-  fireTrigger(trigger, priority ? { priority } : undefined).pipe(
-    Effect.provide(
-      triggerMonitorLayer(spaceId).pipe(
-        Layer.catch((cause) =>
-          Layer.effect(Trigger.ManagerService, Effect.fail(new ConnectionSyncError({ connectorId, cause }))),
+  Effect.gen(function* () {
+    const [registry] = yield* Capability.getAll(AppCapabilities.ProgressRegistry);
+    // A trigger switched off here fails before it fires, so it gets no meter.
+    const targets = registry && trigger.enabled ? syncTargets(trigger) : [];
+    yield* withPendingSyncMonitors(
+      registry,
+      targets,
+      fireTrigger(trigger, priority ? { priority } : undefined).pipe(
+        Effect.provide(
+          triggerMonitorLayer(spaceId).pipe(
+            Layer.catch((cause) =>
+              Layer.effect(Trigger.ManagerService, Effect.fail(new ConnectionSyncError({ connectorId, cause }))),
+            ),
+          ),
         ),
       ),
-    ),
-  );
+    );
+  });
+
+/**
+ * The live targets of the connection the trigger's input names: every binding the run will sync. Read from what is
+ * already loaded, with no I/O, so drawing the meters never holds up or drops the sync it precedes: a load or query
+ * could wait on replication or a search of every feed in the space, and fail. A target not loaded yet shows when
+ * its run reports.
+ */
+const syncTargets = (trigger: Trigger.Trigger): Obj.Unknown[] => {
+  const db = Obj.getDatabase(trigger);
+  const connection = trigger.input?.connection;
+  if (!db || !Ref.isRef(connection)) {
+    return [];
+  }
+
+  try {
+    const loaded = connection.peek();
+    if (!Obj.instanceOf(Connection.Connection, loaded)) {
+      return [];
+    }
+    // The cursor query stays live while the graph shows a bound target; a target is read through its ref, since an
+    // unsubscribed query keeps its first answer.
+    return db
+      .query(Filter.type(Cursor.Cursor))
+      .runSync()
+      .flatMap((cursor) => {
+        const target = isForConnection(cursor, loaded) ? cursor.spec.target.peek() : undefined;
+        return target && !Obj.isDeleted(target) ? [target] : [];
+      });
+  } catch (error) {
+    log.info('sync targets not resolved; no early progress', { error });
+    return [];
+  }
+};
+
+/**
+ * How long a pending sync meter waits after the request ends for the run's first progress update: just past
+ * EDGE's 60 s invocation deadline, by which time a live run has reported or been killed.
+ */
+export const PENDING_SYNC_TIMEOUT_MS = 70_000;
+
+/**
+ * Error a pending sync meter shows when no run took it over in time.
+ * TODO(mykola): A successful sync can end here too, since EDGE progress is best effort; see the TODO in
+ *  plugin-client's `trace-progress.ts`.
+ */
+export const PENDING_SYNC_TIMEOUT_ERROR = 'Timed out: sync reported no progress';
+
+/**
+ * Runs `request` (the sync request) with each target's sync meter showing from the moment it is made.
+ *
+ * A run registers its meter itself under {@link Progress.createSyncKey}, but only when its first progress update
+ * reaches this client, which for a run on EDGE is a round trip later. That registration replaces the pending
+ * entry under the same key, and a replaced handle's `fail`/`remove` change nothing the registry shows, so the two
+ * never fight. A target whose meter is already running is left alone: re-registering would reset the count of the
+ * run reporting into it. A failed request fails the meters with its error; a switched-off trigger clears them. A
+ * meter no run takes over fails {@link PENDING_SYNC_TIMEOUT_MS} after the request ends and stays until dismissed,
+ * so a sync that never started reads as an error rather than vanishing.
+ */
+export const withPendingSyncMonitors = <A, E, R>(
+  registry: AppCapabilities.ProgressRegistry | undefined,
+  targets: readonly Obj.Unknown[],
+  request: Effect.Effect<A, E, R>,
+  { timeoutMs = PENDING_SYNC_TIMEOUT_MS }: { timeoutMs?: number } = {},
+): Effect.Effect<A, E, R> =>
+  Effect.gen(function* () {
+    const running = new Set(
+      registry
+        ?.snapshot()
+        .tasks.filter((task) => task.status === 'running')
+        .map((task) => task.name),
+    );
+    const monitors = targets.flatMap((target) => {
+      const key = Progress.createSyncKey(target);
+      if (!registry || running.has(key)) {
+        return [];
+      }
+      const label = Obj.getLabel(target);
+      return [registry.register(key, { label: label ? `Syncing ${label}` : 'Syncing' })];
+    });
+    if (monitors.length === 0) {
+      return yield* request;
+    }
+
+    // A failure or defect shows on the meters (EDGE refusals arrive as defects). An abandoned request, or a
+    // switched-off trigger that ran nothing and that the caller reports itself, clears them.
+    const result = yield* request.pipe(
+      Effect.onError((cause) =>
+        Effect.sync(() => {
+          const error = Cause.squash(cause);
+          if (Cause.hasInterruptsOnly(cause) || error instanceof Trigger.TriggerDisabledError) {
+            monitors.forEach((monitor) => monitor.remove());
+            return;
+          }
+          const message = error instanceof Error ? error.message : String(error);
+          monitors.forEach((monitor) => monitor.fail(message));
+        }),
+      ),
+    );
+
+    // Timed from the end of the request, not the press: a request still in flight (a routine form left open) is
+    // not a run that failed to report, and failing it would re-enable Sync mid-request.
+    yield* Effect.sleep(timeoutMs).pipe(
+      Effect.andThen(Effect.sync(() => monitors.forEach((monitor) => monitor.fail(PENDING_SYNC_TIMEOUT_ERROR)))),
+      Effect.forkDetach,
+    );
+
+    return result;
+  });
 
 /**
  * {@link runSync} with the sync button's recreation path: when the account's sync Routine is missing
@@ -636,7 +816,7 @@ export const syncOrOfferRoutine = ({
         const result = yield* invoker.invoke(SpaceOperation.OpenObjectForm, {
           target: db,
           typename: Type.getTypename(Routine.Routine),
-          defaults: { templateId: SyncTemplate.ID, subject: subject ?? connection },
+          defaults: { templateId: SYNC_TEMPLATE_ID, subject: subject ?? connection },
           navigable: false,
         });
         const created = result?.target;
@@ -671,12 +851,12 @@ const reportSyncRoutineDisabled = (spaceId: Key.SpaceId): Effect.Effect<void, ne
   Effect.gen(function* () {
     const invoker = yield* Operation.Service;
     yield* Operation.invoke(LayoutOperation.AddToast, {
-      id: `${meta.profile.key}.sync-routine-disabled`,
+      id: `${ConnectorNamespace.key}.sync-routine-disabled`,
       icon: 'ph--warning--regular',
-      title: ['sync-routine-disabled.title', { ns: meta.profile.key }],
-      description: ['sync-routine-disabled.description', { ns: meta.profile.key }],
-      actionLabel: ['open-routines.label', { ns: meta.profile.key }],
-      actionAlt: ['open-routines.label', { ns: meta.profile.key }],
+      title: ['sync-routine-disabled.title', { ns: ConnectorNamespace.key }],
+      description: ['sync-routine-disabled.description', { ns: ConnectorNamespace.key }],
+      actionLabel: ['open-routines.label', { ns: ConnectorNamespace.key }],
+      actionAlt: ['open-routines.label', { ns: ConnectorNamespace.key }],
       onAction: () =>
         void invoker.invokePromise(LayoutOperation.Open, {
           subject: [RoutinePath.getRoutinesSettingsPath(spaceId)],
@@ -860,10 +1040,10 @@ export const prepare = ({
  */
 export const reportAccountMismatch: Effect.Effect<void, never, Operation.Service> = Effect.ignore(
   Operation.invoke(LayoutOperation.AddToast, {
-    id: `${meta.profile.key}.account-mismatch`,
+    id: `${ConnectorNamespace.key}.account-mismatch`,
     icon: 'ph--warning--regular',
-    title: ['account-mismatch.title', { ns: meta.profile.key }],
-    description: ['account-mismatch.description', { ns: meta.profile.key }],
+    title: ['account-mismatch.title', { ns: ConnectorNamespace.key }],
+    description: ['account-mismatch.description', { ns: ConnectorNamespace.key }],
   }),
 );
 
@@ -884,12 +1064,12 @@ export const bind = ({
 }): Effect.Effect<Cursor.ExternalCursor, TargetAccountMismatchError, Database.Service> =>
   Effect.gen(function* () {
     const object = yield* Database.load(target).pipe(Effect.orDie);
-    const accessToken = yield* Database.load(connection.accessToken).pipe(Effect.orDie);
+    const accessToken = yield* Database.load(Connection.getAccessToken(connection)).pipe(Effect.orDie);
     // Settled first: a target that syncs another account is refused before anything is written.
     const adopted = yield* prepare({
       target: object,
       accessToken,
-      source: connection.accessToken,
+      source: Connection.getAccessToken(connection),
     });
     const name = accessToken.account;
     if (name) {
@@ -898,7 +1078,7 @@ export const bind = ({
     if (adopted) {
       return adopted;
     }
-    const cursor = yield* Database.add(Cursor.makeExternal({ source: connection.accessToken, target }));
+    const cursor = yield* Database.add(Cursor.makeExternal({ source: Connection.getAccessToken(connection), target }));
     invariant(Cursor.isExternal(cursor));
     return cursor;
   });

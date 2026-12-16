@@ -9,11 +9,12 @@ import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
+import * as Status from '@dxos/react-ui/Status';
 import * as Tabs from '@dxos/react-ui/Tabs';
 import * as Tag from '@dxos/react-ui/Tag';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 
-import { meta } from '#meta';
+import { AgentNamespace } from '../../namespace.ts';
 
 //
 // Root
@@ -34,7 +35,7 @@ type AgentStateRootProps = PropsWithChildren<{
 
 /** The agent's state panel: tabs over its identity, counts and conversations. */
 const AgentStateRoot = ({ role, actions, defaultView = 'identity', children }: AgentStateRootProps) => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(AgentNamespace.key);
   const [view, setView] = useState<AgentStateView>(defaultView);
   return (
     <Tabs.Root
@@ -104,7 +105,7 @@ type AgentStateIdentityProps = {
 
 /** Who the agent is and the base skills it brings to every conversation. */
 const AgentStateIdentity = ({ did, skills }: AgentStateIdentityProps) => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(AgentNamespace.key);
   return (
     <AgentStateSection view='identity' label={t('agent-state-identity.heading')}>
       <Listbox.Root
@@ -153,9 +154,8 @@ AgentStateIdentity.displayName = 'AgentState.Identity';
 //
 
 type AgentStateCounts = {
-  memories: { active: number; superseded: number };
-  /** Facts in the agent's brain and how many people said them; absent when none were read. */
-  facts?: { count: number; speakers: number };
+  /** The facts that hold in the agent's brain and how many speakers stated them. */
+  facts: { count: number; speakers: number };
   goals: { proposed: number; confirmed: number };
   people: number;
   organizations: number;
@@ -168,26 +168,15 @@ type AgentStateSummaryProps = { counts: AgentStateCounts };
 
 /** How much the agent knows and is tracking. */
 const AgentStateSummary = ({ counts }: AgentStateSummaryProps) => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(AgentNamespace.key);
   const rows = [
     {
-      id: 'memories',
+      id: 'facts',
       icon: 'ph--brain--regular',
-      title: t('agent-state-memories.label'),
-      value: counts.memories.active + counts.memories.superseded,
-      description: t('agent-state-memories.description', counts.memories),
+      title: t('agent-state-facts.label'),
+      value: counts.facts.count,
+      description: t('agent-state-facts.description', counts.facts),
     },
-    ...(counts.facts
-      ? [
-          {
-            id: 'facts',
-            icon: 'ph--graph--regular',
-            title: t('agent-state-facts.label'),
-            value: counts.facts.count,
-            description: t('agent-state-facts.description', counts.facts),
-          },
-        ]
-      : []),
     {
       id: 'goals',
       icon: 'ph--target--regular',
@@ -263,14 +252,10 @@ type AgentStateConversationsProps = { channels: readonly AgentStateChannel[] };
 
 /** Each conversation the agent holds and the mode it is in there. */
 const AgentStateConversations = ({ channels }: AgentStateConversationsProps) => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(AgentNamespace.key);
   return (
     <AgentStateSection view='conversations' label={t('agent-state-conversations.heading')}>
-      {channels.length === 0 && (
-        <Layout.Flex center classNames='p-2 text-fg-muted' role='status'>
-          {t('agent-state-conversations-empty.message')}
-        </Layout.Flex>
-      )}
+      {channels.length === 0 && <Status.Empty>{t('agent-state-conversations-empty.message')}</Status.Empty>}
       <Listbox.Root
         items={channels.map((channel) => ({
           value: channel.id,

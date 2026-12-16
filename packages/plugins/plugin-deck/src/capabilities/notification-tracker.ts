@@ -9,6 +9,7 @@ import * as Stream from 'effect/Stream';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
+import * as ModuleImport from '@dxos/app-framework/ModuleImport';
 import type * as PluginManager from '@dxos/app-framework/PluginManager';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as SettingsOperation from '@dxos/app-toolkit/SettingsOperation';
@@ -19,14 +20,16 @@ import { Annotation } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { log } from '@dxos/log';
 
-import { meta } from '#meta';
 import { DeckCapabilities } from '#types';
 
+import { DeckNamespace } from '../namespace.ts';
 import { upsertToast } from '../util/index.ts';
 
 const NOTIFY_TOAST_DURATION = 5_000;
 const ERROR_TOAST_DURATION = 10_000;
 const UNDO_TOAST_DURATION = 10_000;
+const PLUGIN_FAILURE_TOAST_ID = 'plugin-failure';
+const IMPORT_FAILURE_TOAST_ID = 'module-import-failure';
 
 /**
  * The single producer of toasts driven by operation invocations:
@@ -35,6 +38,8 @@ const UNDO_TOAST_DURATION = 10_000;
  *   on start / success / failure.
  * - Undo toasts come from the history tracker's `undoable` stream (it owns the undo registry lookup);
  *   the toast action triggers `historyTracker.undoPromise()`.
+ * - Module import failures come from the framework's `ModuleImport` channel; the toast offers a reload,
+ *   which fetches the current build.
  */
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
@@ -65,7 +70,7 @@ export default Capability.makeModule(
           const operation = yield* OperationHandlerSet.getHandlerByKey(handlers, action.operation);
           yield* invoker.invoke(operation, action.input);
         }),
-      ).catch(() => {});
+      ).catch((err) => log.catch(err));
 
     //
     // Notifications — driven by the process monitor.
@@ -136,28 +141,33 @@ export default Capability.makeModule(
     //
 
     let hasShownFailureToast = false;
+    let importFailureReported = false;
 
     const handleFailures = (failures: readonly PluginManager.PluginFailure[]) => {
       if (failures.length === 0) {
         hasShownFailureToast = false;
         return;
       }
-      if (hasShownFailureToast) {
+      // A failed import is already offered a reload, which the registry cannot fix.
+      if (
+        hasShownFailureToast ||
+        (importFailureReported && failures.every((failure) => ModuleImport.isImportFailure(failure.error)))
+      ) {
         return;
       }
       hasShownFailureToast = true;
       // The fixed id keeps at most one failure toast visible — `upsertToast` replaces any stale one.
       const toast: LayoutOperation.Toast = {
-        id: 'plugin-failure',
-        title: ['plugin-failure.title', { ns: meta.profile.key }],
-        description: ['plugin-failure.description', { ns: meta.profile.key }],
+        id: PLUGIN_FAILURE_TOAST_ID,
+        title: ['plugin-failure.title', { ns: DeckNamespace.key }],
+        description: ['plugin-failure.description', { ns: DeckNamespace.key }],
         icon: 'ph--warning--regular',
         duration: ERROR_TOAST_DURATION,
         ...(SettingsOperation.isPluginRegistryAvailable(registry.get(manager.enabled))
           ? {
-              actionLabel: ['plugin-failure-action.label', { ns: meta.profile.key }],
-              actionAlt: ['plugin-failure-action.alt', { ns: meta.profile.key }],
-              onAction: () => void invoker.invokePromise(SettingsOperation.OpenPluginRegistry),
+              actionLabel: ['plugin-failure-action.label', { ns: DeckNamespace.key }],
+              actionAlt: ['plugin-failure-action.alt', { ns: DeckNamespace.key }],
+              onAction: () => void invoker.invokePromise(SettingsOperation.OpenPluginRegistry, {}),
             }
           : {}),
       };
@@ -166,6 +176,40 @@ export default Capability.makeModule(
     };
 
     const unsubscribeFailures = registry.subscribe(manager.failed, handleFailures);
+
+    //
+    // Module import failures — one persistent toast prompting a reload.
+    //
+
+    const handleImportFailure = () => {
+      importFailureReported = true;
+      const state = registry.get(ephemeralAtom);
+      // Read from the toast list rather than a flag, so a dismissed toast returns on the next failure.
+      if (state.toasts.some(({ id }) => id === IMPORT_FAILURE_TOAST_ID)) {
+        return;
+      }
+      const toast: LayoutOperation.Toast = {
+        id: IMPORT_FAILURE_TOAST_ID,
+        title: ['module-import-failure.title', { ns: DeckNamespace.key }],
+        description: ['module-import-failure.description', { ns: DeckNamespace.key }],
+        icon: 'ph--arrow-clockwise--regular',
+        // Stays until acted on: the failed part of the app stays broken until the page reloads.
+        duration: Number.POSITIVE_INFINITY,
+        actionLabel: ['module-import-failure-action.label', { ns: DeckNamespace.key }],
+        actionAlt: ['module-import-failure-action.alt', { ns: DeckNamespace.key }],
+        onAction: () => window.location.reload(),
+      };
+      // Pointing at the registry only helps a failure that a reload does not fix.
+      const onlyImportFailures = registry
+        .get(manager.failed)
+        .every((failure) => ModuleImport.isImportFailure(failure.error));
+      const toasts = onlyImportFailures
+        ? state.toasts.filter(({ id }) => id !== PLUGIN_FAILURE_TOAST_ID)
+        : state.toasts;
+      registry.set(ephemeralAtom, { ...state, toasts: upsertToast(toasts, toast) });
+    };
+
+    const unsubscribeImportFailures = ModuleImport.subscribe(handleImportFailure);
 
     //
     // Undo — driven by the history tracker's `undoable` stream (it owns the registry lookup).
@@ -180,11 +224,11 @@ export default Capability.makeModule(
         : state.toasts;
       const toast: LayoutOperation.Toast = {
         id: undoId,
-        title: message ?? ['undo-available.label', { ns: meta.profile.key }],
+        title: message ?? ['undo-available.label', { ns: DeckNamespace.key }],
         duration: UNDO_TOAST_DURATION,
-        actionLabel: ['undo-action.label', { ns: meta.profile.key }],
-        actionAlt: ['undo-action.alt', { ns: meta.profile.key }],
-        closeLabel: ['undo-close.label', { ns: meta.profile.key }],
+        actionLabel: ['undo-action.label', { ns: DeckNamespace.key }],
+        actionAlt: ['undo-action.alt', { ns: DeckNamespace.key }],
+        closeLabel: ['undo-close.label', { ns: DeckNamespace.key }],
         onAction: onUndo,
       };
       registry.set(ephemeralAtom, { ...state, currentUndoId: undoId, toasts: upsertToast(toasts, toast) });
@@ -196,6 +240,8 @@ export default Capability.makeModule(
       Effect.gen(function* () {
         const historyTracker = yield* Capability.waitFor(Capabilities.HistoryTracker);
         yield* Stream.fromPubSub(historyTracker.undoable).pipe(
+          // An editor with its own undo keys records its edits without a toast.
+          Stream.filter((event) => event.toast !== false),
           Stream.runForEach((event) =>
             Effect.sync(() => showUndoToast(event.message, () => void historyTracker.undoPromise())),
           ),
@@ -208,6 +254,7 @@ export default Capability.makeModule(
       Effect.gen(function* () {
         unsubscribeMonitor();
         unsubscribeFailures();
+        unsubscribeImportFailures();
         yield* Fiber.interrupt(undoFiber);
       }),
     );

@@ -21,10 +21,11 @@ catalog:
   '@anthropic-ai/claude-agent-sdk': ^0.3.233
   '@anthropic-ai/sdk': ^0.117.1
   '@ark-ui/react': ^5.39.1
-  '@ark-ui/solid': ^5.30.0
+  '@ark-ui/solid': ^5.39.1
   '@assistant-ui/react': ^0.12.24
-  '@astrojs/rss': ^4.0.18
-  '@astrojs/starlight': ^0.40.0
+  '@astrojs/react': 7.1.10
+  '@astrojs/rss': ^4.0.19
+  '@astrojs/starlight': ^0.42.6
   '@atlaskit/pragmatic-drag-and-drop': 1.7.7
   '@atlaskit/pragmatic-drag-and-drop-auto-scroll': ^2.1.2
   '@atlaskit/pragmatic-drag-and-drop-hitbox': 1.1.0
@@ -32,11 +33,11 @@ catalog:
   '@atproto/api': ^0.19.5
   '@atproto/lexicon': ^0.7.7
   '@automerge/automerge': 3.5.0
-  '@automerge/automerge-repo': 2.6.0-subduction.48
-  '@automerge/automerge-repo-network-broadcastchannel': 2.6.0-subduction.48
-  '@automerge/automerge-repo-network-websocket': 2.6.0-subduction.48
-  '@automerge/automerge-repo-storage-indexeddb': 2.6.0-subduction.48
-  '@automerge/automerge-subduction': 0.19.0
+  '@automerge/automerge-repo': 2.6.0-subduction.49
+  '@automerge/automerge-repo-network-broadcastchannel': 2.6.0-subduction.49
+  '@automerge/automerge-repo-network-websocket': 2.6.0-subduction.49
+  '@automerge/automerge-repo-storage-indexeddb': 2.6.0-subduction.49
+  '@automerge/automerge-subduction': 0.21.0
   '@aws-sdk/client-s3': ^3.995.0
   '@babel/core': ^7.18.13
   '@babel/parser': ^7.29.0
@@ -58,8 +59,9 @@ catalog:
   '@changesets/cli': ^3.0.0
   '@changesets/parse': ^1.0.0
   '@cloudflare/ai-chat': ^0.0.6
-  '@cloudflare/vitest-pool-workers': ^0.18.6
-  '@cloudflare/workers-types': ^5.20260717.1
+  '@cloudflare/realtimekit': ^2.0.4
+  '@cloudflare/vitest-plugin': 1.11.2
+  '@cloudflare/workers-types': ~5.20260730.1
   '@codemirror/autocomplete': ^6.20.3
   '@codemirror/commands': ^6.11.1
   '@codemirror/lang-html': ^6.4.12
@@ -90,29 +92,46 @@ catalog:
   '@dxos/pipeline-email': ^0.11.1
   '@dxos/ui-types': ^0.9.0
   '@dxos/wa-sqlite': ^0.2.1
+  '@e965/xlsx': 0.20.3
   '@effect-rx/rx-react': ^0.42.4
-  '@effect/ai-anthropic': 4.0.4
-  '@effect/ai-openai': 4.0.4
-  '@effect/atom-react': 4.0.4
-  '@effect/language-service': ^0.87.3
-  '@effect/opentelemetry': 4.0.4
-  '@effect/platform-browser': 4.0.4
-  '@effect/platform-bun': 4.0.4
-  '@effect/platform-node': 4.0.4
-  '@effect/sql-sqlite-bun': 4.0.4
-  '@effect/sql-sqlite-node': 4.0.4
-  '@effect/sql-sqlite-wasm': 4.0.4
-  '@effect/tsgo': ^0.36.5
-  '@effect/vitest': 4.0.4
+  '@effect/ai-anthropic': 4.1.5
+  '@effect/ai-openai': 4.1.5
+  '@effect/atom-react': 4.1.5
+  '@effect/language-service': ^0.87.5
+  '@effect/opentelemetry': 4.1.5
+  '@effect/platform-browser': 4.1.5
+  '@effect/platform-bun': 4.1.5
+  '@effect/platform-node': 4.1.5
+  '@effect/sql-sqlite-bun': 4.1.5
+  '@effect/sql-sqlite-do': 4.1.5
+  '@effect/sql-sqlite-node': 4.1.5
+  '@effect/sql-sqlite-wasm': 4.1.5
+  # Patches the oxlint and tsgolint binaries, so it pins them: bump all three together.
+  '@effect/tsgo': 0.76.2
+  '@effect/vitest': 4.1.5
   '@effect/wa-sqlite': ^0.1.2
   '@elgato/streamdeck': ^2.1.2
   '@emoji-mart/data': ^1.1.2
   '@emoji-mart/react': ^1.1.1
   '@excalidraw/excalidraw': ^0.18.0
+  '@expressive-code/core': 0.44.2
+  '@expressive-code/plugin-collapsible-sections': 0.44.2
+  '@expressive-code/plugin-line-numbers': 0.44.2
+  '@fontsource-variable/fira-code': 5.3.0
+  '@fontsource-variable/geist': 5.3.0
   '@fontsource-variable/inter': 5.2.8
   '@fontsource-variable/jetbrains-mono': 5.0.21
   '@fontsource-variable/nunito': 5.2.7
+  '@fontsource-variable/orbitron': 5.3.0
+  '@fontsource-variable/source-serif-4': 5.3.1
+  '@fontsource-variable/space-grotesk': 5.3.0
+  '@fontsource-variable/unbounded': 5.3.0
+  '@fontsource/ibm-plex-mono': 5.3.0
+  '@fontsource/inter': 5.3.0
   '@fontsource/k2d': ^5.0.18
+  '@fontsource/lxgw-wenkai': 5.3.0
+  '@fontsource/mali': 5.3.0
+  '@fontsource/opendyslexic': 5.3.0
   '@fontsource/poiret-one': ^5.2.8
   '@hazae41/symbol-dispose-polyfill': ^1.0.2
   '@huggingface/transformers': ^3.8.1
@@ -128,8 +147,9 @@ catalog:
   '@lezer/xml': ^1.0.6
   '@lit/react': ^1.0.8
   '@modelcontextprotocol/sdk': ^1.27.1
-  '@moonrepo/cli': 2.5.2
+  '@moonrepo/cli': 2.6.9
   '@ngneat/falso': ^7.1.1
+  '@noble/hashes': ^1.8.0
   '@observablehq/plot': ^0.6.11
   '@obsidize/tar-browserify': ^5.2.0
   '@octokit/core': ^7.0.6
@@ -159,12 +179,11 @@ catalog:
   '@opentui/core-win32-x64': 0.1.61
   '@opentui/solid': 0.1.61
   '@oxc-project/runtime': ^0.129.0
-  '@oxc-project/types': 0.139.0
+  '@oxc-project/types': 0.161.0
   '@panproto/core': 0.56.1
-  '@peermetrics/webrtc-stats': 5.7.1
   '@phosphor-icons/core': ^2.1.1
   '@phosphor-icons/react': 2.1.10
-  '@playwright/test': 1.63.0
+  '@playwright/test': 1.65.2
   '@posthog/mcp': ^0.12.0
   '@rdfjs/types': ^2.0.1
   '@react-three/drei': ^10.7.7
@@ -172,13 +191,18 @@ catalog:
   '@remotion/bundler': 4.0.534
   '@remotion/cli': 4.0.534
   '@remotion/fonts': 4.0.534
+  '@remotion/motion-blur': 4.0.534
+  '@remotion/player': 4.0.534
   '@remotion/renderer': 4.0.534
   '@replit/codemirror-vim': ^6.3.0
   '@replit/codemirror-vscode-keymap': ^6.0.2
+  '@resvg/resvg-wasm': 2.6.2
   '@rive-app/react-canvas': ^4.14.0
   '@robloche/chartjs-plugin-streaming': 3.1.0
   '@rollup/plugin-inject': ^5.0.5
   '@rollup/plugin-swc': ^0.4.0
+  '@scure/base': ^1.2.6
+  '@scure/bip32': ^1.7.0
   '@solid-primitives/utils': ^6.3.2
   '@solidjs/testing-library': ^0.8.10
   '@storybook/addon-docs': ^10.6.0
@@ -189,10 +213,11 @@ catalog:
   '@storybook/html-vite': ^10.6.0
   '@storybook/icons': ^2.1.0
   '@storybook/mdx2-csf': ^1.1.0
+  '@storybook/react-dom-shim': ^10.6.0
   '@storybook/react-vite': ^10.6.0
   '@storybook/web-components-vite': ^10.6.0
   '@svgr/cli': ^8.1.0
-  '@swc/core': 1.16.13
+  '@swc/core': 1.16.30
   '@swc/types': ^0.1.28
   '@tailwindcss/forms': ^0.5.9
   '@tailwindcss/oxide': ^4.3.0
@@ -238,9 +263,11 @@ catalog:
   '@types/d3-hierarchy': ^3.1.6
   '@types/debug': ^4.1.10
   '@types/deep-equal': ^1.0.4
+  '@types/dom-mediacapture-record': ^1.0.22
   '@types/dom-speech-recognition': ^0.0.6
   '@types/flubber': ^0.4.0
   '@types/geojson': ^7946.0.14
+  '@types/hast': ^3.0.5
   '@types/js-yaml': ^4.0.5
   '@types/jsdom': ^28.0.3
   '@types/json-stringify-safe': 5.0.0
@@ -254,6 +281,7 @@ catalog:
   '@types/lodash.orderby': ^4.6.9
   '@types/lodash.sortby': ^4.7.7
   '@types/mailparser': ^3.4.6
+  '@types/mdast': ^4.0.4
   '@types/minimatch': ^5.1.2
   '@types/mocha': ^10.0.7
   '@types/n3': ^1.26.1
@@ -265,13 +293,12 @@ catalog:
   '@types/platform': ^1.3.4
   '@types/postcss-import': ^14.0.3
   '@types/randombytes': ^2.0.0
-  '@types/react': ~19.2.17
-  '@types/react-dom': ~19.2.3
+  '@types/react': ~19.3.0
+  '@types/react-dom': ~19.3.0
   '@types/react-syntax-highlighter': ^15.5.13
-  '@types/react-test-renderer': ^19.1.0
+  '@types/react-test-renderer': ^19.3.0
   '@types/react-virtualized': ^9.22.3
   '@types/readable-stream': ^2.3.9
-  '@types/reveal.js': ^5.0.3
   '@types/seedrandom': ^3.0.5
   '@types/semver': ^7.7.1
   '@types/sharedworker': ^0.0.111
@@ -297,17 +324,16 @@ catalog:
   '@uiw/codemirror-theme-vscode': ^4.25.2
   '@valtown/codemirror-continue': ^2.3.1
   '@valtown/codemirror-ts': ^2.3.1
-  '@vitejs/plugin-react': 6.1.1
+  '@vitejs/plugin-react': 6.3.1
   '@vitejs/plugin-react-swc': ^4.3.3
-  '@vitest/browser': 4.1.10
-  '@vitest/browser-playwright': ^4.1.10
-  '@vitest/coverage-v8': ^4.1.10
-  '@vitest/expect': ^4.1.10
-  '@vitest/runner': ^4.1.10
-  '@vitest/snapshot': ^4.1.10
-  '@vitest/spy': ^4.1.10
-  '@vitest/ui': ^4.1.10
-  '@vitest/utils': ^4.1.10
+  '@vitest/browser': 5.1.2
+  '@vitest/browser-playwright': 5.1.2
+  '@vitest/coverage-v8': ^5.1.2
+  '@vitest/expect': ^5.1.2
+  '@vitest/snapshot': ^5.1.2
+  '@vitest/spy': ^5.1.2
+  '@vitest/ui': ^5.1.2
+  '@vitest/utils': ^5.1.2
   '@vscode/vsce': ^3.7.1
   '@x402/core': ^2.17.0
   '@x402/evm': ^2.17.0
@@ -330,7 +356,8 @@ catalog:
   argparse: ^2.0.1
   array-iterate: ~2.0.1
   assert: ^2.0.0
-  astro: ^6.4.6
+  astro: ^7.4.0
+  astro-expressive-code: 0.44.2
   asynciterator: 3.9.0
   autoprefixer: ^10.5.0
   babel-preset-solid: ^1.9.9
@@ -348,6 +375,7 @@ catalog:
   buffer-alloc: ^1.1.0
   buffer-from: ^0.1.1
   bytes: ^3.1.2
+  capnweb: ^0.12.0
   cbor-x: ^1.5.4
   chai: ^4.4.1
   chai-dom: ^1.11.0
@@ -384,6 +412,7 @@ catalog:
   date-fns: ^3.6.0
   debounce: ^2.2.0
   debug: ^4.3.4
+  decode-named-character-reference: ^1.0.2
   deep-equal: ^2.2.3
   defuddle: ^0.18.1
   del: ^5.1.0
@@ -393,11 +422,12 @@ catalog:
   discord.js: ^14.14.1
   domain-browser: ^4.22.0
   dompurify: ^3.3.1
-  effect: 4.0.4
+  effect: 4.1.5
   elkjs: ^0.12.0
   emoji-mart: ^5.5.2
   enquirer: ^2.3.6
   error-stack-parser: ^2.1.4
+  es-module-lexer: ^2.0.0
   esbuild: 0.28.2
   esbuild-plugin-glsl: ^1.4.2
   esbuild-plugin-inline-image: ^0.0.9
@@ -405,13 +435,15 @@ catalog:
   esbuild-plugin-wasm: ^1.1.0
   esbuild-plugin-yaml: ^0.0.1
   esbuild-style-plugin: ^1.6.3
-  esbuild-wasm: ^0.28.0
+  esbuild-wasm: ^0.28.2
   eventemitter3: ^5.0.1
   events: ^3.3.0
   exa-js: ^1.5.12
   execa: ^5.1.1
   expect: ^27.0.2
   express: ^4.21.0
+  expressive-code: 0.44.2
+  expressive-code-twoslash: ^0.6.1
   extendable-media-recorder: ^9.2.19
   extendable-media-recorder-wav-encoder: ^7.0.123
   extensionless: ^1.9.9
@@ -419,6 +451,7 @@ catalog:
   fast-deep-equal: ^3.1.3
   fast-xml-parser: ^5.5.9
   fetch-mock: ^11.0.0
+  fflate: ^0.8.2
   find-process: ^1.4.7
   flame-chart-js: ^3.3.0
   flubber: ^0.4.2
@@ -435,10 +468,10 @@ catalog:
   glslify: ^7.1.1
   handlebars: 4.7.8
   happy-dom: ^20.0.0
-  hastscript: ^7.1.0
-  highlight.js: ^11.9.0
+  hash-wasm: ^4.12.0
+  hast-util-to-jsx-runtime: ^2.3.6
   html-to-image: ^1.11.13
-  husky: ^8.0.0
+  husky: ^9.1.7
   hyparquet: ^1.26.2
   hyparquet-writer: ^0.16.1
   hypercore: ^9.12.0
@@ -474,7 +507,7 @@ catalog:
   jszip: ^3.10.1
   jwt-decode: ^4.0.0
   kbn-handlebars: ^1.0.0
-  knip: ^5.64.3
+  knip: ^6.55.0
   koffi: ^2.8.0
   ldkit: ^2.7.2
   leaflet: ^1.9.4
@@ -482,6 +515,7 @@ catalog:
   lib0: ^0.2.65
   linkedom: ^0.18.5
   lit: ^3.3.3
+  livekit-client: 2.26.3
   localforage: ^1.10.0
   lodash.debounce: ^4.0.8
   lodash.defaultsdeep: ^4.6.1
@@ -498,14 +532,14 @@ catalog:
   mailparser: ^3.9.12
   main-thread-scheduling: ^14.1.1
   manifold-3d: ^3.0.0
-  marked: ^12.0.2
   mathjs: ^14.2.1
   md5-hex: 5.0.0
   mermaid: ^10.9.4
   micromark: ^4.0.1
   micromark-extension-directive: ^3.0.0
+  micromark-extension-gfm: ^3.0.0
   mini-virtual-list: ^0.3.2
-  miniflare: ^4.20260714.0
+  miniflare: ^4.20260730.0
   minimatch: ^10.2.3
   mocha: ^10.6.0
   motion: ^12.11.0
@@ -515,6 +549,7 @@ catalog:
   next-tick: ^1.0.0
   node-datachannel: ^0.32.3
   node-fetch: ^2.6.0
+  node-gyp: ^13.1.0
   node-html-parser: ^7.0.1
   node-notifier: ^10.0.1
   noise-protocol: 3.0.1
@@ -523,11 +558,12 @@ catalog:
   ollama: ^0.5.11
   once: ^1.4.0
   openapi-types: ^12.1.3
+  opentype.js: ^2.0.0
   oxc-parser: ^0.148.0
   oxc-resolver: ^11.9.0
-  oxc-transform-react: ~0.145.0
+  oxc-transform-react: ~0.156.0
   oxigraph: ^0.5.11
-  oxlint-tsgolint: ^7.0.2001
+  oxlint-tsgolint: 7.0.2009
   papaparse: ^5.5.3
   parjs: ^1.3.9
   parsimmon: ^1.18.1
@@ -538,9 +574,10 @@ catalog:
   picomatch: ^2.3.0
   pify: ~5.0.0
   pitchy: ^4.1.0
+  pkg-pr-new: 0.0.93
   pkg-up: ^3.1.0
   platform: ^1.3.6
-  playwright: 1.63.0
+  playwright: 1.65.2
   plotly.js-dist-min: ^2.25.1
   postcss: ^8.5.12
   postcss-import: ^16.1.0
@@ -564,48 +601,48 @@ catalog:
   random-access-storage: ^1.3.0
   randombytes: ^2.1.0
   re-resizable: ^6.9.17
-  react: ~19.2.7
+  react: ~19.3.1
   react-aria-components: ^1.17.0
   react-charts: beta
   react-day-picker: ^9.4.0
-  react-dom: ~19.2.7
+  react-dom: ~19.3.1
   react-drag-drop-files: ^2.3.8
   react-dropzone: ^14.2.3
   react-error-boundary: ^4.0.13
   react-i18next: ^11.18.6
-  react-is: ~19.2.7
+  react-is: ~19.3.1
   react-json-tree: ^0.18.0
   react-leaflet: ^5.0.0
   react-markdown: ^10.1.0
   react-resize-detector: ^11.0.1
   react-router-dom: ^6.30.3
   react-syntax-highlighter: ^15.6.1
-  react-test-renderer: ~19.2.7
+  react-test-renderer: ~19.3.1
   react-use: ^17.5.1
   react-virtualized: ^9.22.6
   react-window: ^2.2.3
   read-pkg: ^5.2.0
   readable-stream: ^3.6.0
   redis: ^4.6.6
-  rehype-add-classes: ^1.0.0
-  rehype-highlight: ^6.0.0
   remark-frontmatter: ^5.0.0
   remark-gfm: ^4.0.1
-  remark-parse-frontmatter: ^1.0.3
+  remark-parse: ^11.0.0
+  remark-rehype: ^11.1.2
   remotion: 4.0.534
   resize-observer-polyfill: ^1.5.1
-  reveal.js: ^5.1.0
   rmdir: ~1.2.0
-  rolldown: ~1.2.4
+  rolldown: ~1.4.0
   rollup: ^3.29.5
   rollup-plugin-sourcemaps: ^0.6.3
   rollup-plugin-visualizer: ^5.12.0
   safe-compare: ~1.1.4
-  scheduler: ^0.27.0
+  satori: 0.32.0
+  scheduler: ^0.28.0
   seedrandom: ^3.0.5
   semver: ^7.7.4
   serve: ^14.2.5
   sharp: ^0.34.5
+  shiki: ^4.5.0
   simplex-noise: ^4.0.3
   sodium-javascript: ~0.8.0
   sodium-native: ^3.2.0
@@ -615,7 +652,8 @@ catalog:
   sort-package-json: ^1.57.0
   sparqljs: ^3.7.4
   stage-js: 1.0.0-alpha.17
-  starlight-links-validator: ^0.24.0
+  starlight-links-validator: ^0.27.0
+  starlight-sidebar-topics: ^0.9.0
   storybook: ^10.6.0
   storybook-solidjs-vite: ^10.7.1
   streamx: ^2.12.5
@@ -626,25 +664,28 @@ catalog:
   tailwindcss: ^4.3.0
   tauri-plugin-web-auth-api: ^1.0.0
   three: ^0.178.0
+  tm-grammars: ^1.32.22
   todomvc-app-css: ^2.4.2
   todomvc-common: ^1.0.5
+  tokenx: ^1.3.0
   tone: ^15.1.22
   topojson-client: ^3.1.0
   topojson-simplify: ^3.0.3
   ts-morph: ^16.0.0
   tsdown: ^0.22.14
   tslib: ^2.8.1
-  tstyche: ^7.2.3
-  tsx: ^4.21.0
+  tstyche: ^7.2.5
+  tsx: ^4.23.15
   tty-browserify: ~0.0.1
   turndown: ^7.2.1
+  twoslash: ^0.3.9
   typedoc: 0.28.1
   types-package-json: ^2.0.39
   typescript: ^7.0.2
   ua-parser-js: ^1.0.39
   uint8arrays: ^5.1.0
   ulidx: ^2.3.0
-  unified: ^11.0.0
+  unified: ^11.0.5
   unplugin: ^1.7.1
   unplugin-fonts: ^1.4.0
   unzip-stream: ^0.3.2
@@ -658,7 +699,7 @@ catalog:
   varint: 6.0.0
   versor: ^0.2.0
   viem: ^2.21.26
-  vite: ^8.2.2
+  vite: ^8.4.2
   vite-node: ^6.0.0
   vite-plugin-devtools-json: ^1.1.0
   vite-plugin-glslify: ^2.3.0
@@ -669,9 +710,13 @@ catalog:
   vite-plugin-turbosnap: ^1.0.3
   vite-plugin-wasm: ^3.6.0
   vite-tsconfig-paths: ^6.1.1
-  vitest: 4.1.10
+  vitest: 5.1.2
+  vscode-languageclient: ^9.0.1
+  vscode-languageserver: ^9.0.1
+  vscode-languageserver-textdocument: ^1.0.12
+  vscode-oniguruma: ^2.0.1
+  vscode-textmate: ^9.3.2
   wait-on: ^8.0.3
-  wavefile: ^11.0.0
   web-ext: ^10.5.0
   web-tree-sitter: ^0.25.10
   webdriverio: ^8.32.4
@@ -680,14 +725,18 @@ catalog:
   webpack: ^5.104.1
   webrtc-adapter: ^9.0.1
   websocket-stream: ^5.5.2
+  wink-eng-lite-web-model: ^1.8.1
+  wink-nlp: ^2.4.0
   wnfs: 0.2.2
+  wordgard: ^0.7.0
   workbox-expiration: ^7.4.1
   workbox-precaching: ^7.3.0
   workbox-routing: ^7.3.0
   workbox-strategies: ^7.4.1
   workbox-window: ^7.4.0
   workerize-loader: ^2.0.2
-  wrangler: ^4.112.0
+  # The last wrangler on miniflare 4; 4.117+ moves to the miniflare 5 pre-release line.
+  wrangler: ~4.116.0
   ws: ^8.17.1
   wtfnode: ^0.10.0
   xstate: ^4.37.0
@@ -695,39 +744,46 @@ catalog:
   yargs: ~16.2.0
   zen-observable: ^0.10.0
   zen-push: ^0.3.1
-  zod: ^4.0.0
+  zod: ^4.6.7
   zone.js: ^0.15.0
   zx: ^8.8.5
 
-onlyBuiltDependencies:
-  - '@bufbuild/buf'
-  - '@moonrepo/cli'
-  - '@parcel/watcher'
-  - '@swc/core'
-  - better-sqlite3
-  - canvas
-  - cbor-extract
-  - core-js
-  - edgedriver
-  - esbuild
-  - fs-ext
-  - fsctl
-  - geckodriver
-  - msgpackr-extract
-  - node-datachannel
-  - onnxruntime-node
-  - oxc-resolver
-  - sharp
-  - sodium-native
-  - styled-components
-  - unrs-resolver
-  - workerd
-  - yarn
+allowBuilds:
+  '@bufbuild/buf': true
+  '@moonrepo/cli': true
+  '@parcel/watcher': true
+  '@swc/core': true
+  better-sqlite3: true
+  canvas: true
+  cbor-extract: true
+  core-js: true
+  edgedriver: true
+  esbuild: true
+  fs-ext: true
+  fsctl: true
+  geckodriver: true
+  msgpackr-extract: true
+  node-datachannel: true
+  onnxruntime-node: false
+  oxc-resolver: true
+  sharp: true
+  sodium-native: true
+  styled-components: true
+  unrs-resolver: true
+  workerd: true
+  yarn: true
+  # Never built before pnpm 11 either; pnpm now fails the install unless each is denied explicitly.
+  '@vscode/vsce-sign': false
+  core-js-pure: false
+  keytar: false
+  koffi: false
+  protobufjs: false
+  usearch: false
 
 overrides:
+  '@astrojs/react>@vitejs/plugin-react': 'catalog:'
   '@automerge/automerge': 'catalog:'
   '@automerge/automerge-subduction': 'catalog:'
-  '@dxos/docs>vite': ^7.3.2
   '@grpc/grpc-js': '>=1.10.9'
   '@lezer/common': 'catalog:'
   '@lezer/highlight': 'catalog:'
@@ -738,15 +794,14 @@ overrides:
   '@remotion/elevenlabs>zod': 4.3.6
   '@remotion/media>zod': 4.3.6
   '@remotion/openai-whisper>zod': 4.3.6
-  '@remotion/studio>zod': 4.3.6
   '@remotion/studio-protocol>zod': 4.3.6
   '@remotion/studio-server>zod': 4.3.6
+  '@remotion/studio>zod': 4.3.6
   '@swc/core': 'catalog:'
   '@types/node': 'catalog:'
   '@types/react': 'catalog:'
   '@types/react-dom': 'catalog:'
   ajv@8: '>=8.18.0'
-  astro>vite: ^7.3.2
   axios: 1.14.0
   base-x@4: 4.0.1
   cookie: '>=0.7.0'
@@ -778,26 +833,31 @@ overrides:
   tar: '>=7.5.7'
   tar-fs: '>=3.1.1'
   undici: '>=7.18.2'
-  vite: '>=8.2.1'
+  vite: 'catalog:'
   web-ext: ^10.5.0
-  wrangler: '>=4.112.0'
+  wrangler: 'catalog:'
   ws: '>=8.17.1'
 
 patchedDependencies:
-  '@automerge/automerge-repo@2.6.0-subduction.48': patches/@automerge__automerge-repo@2.6.0-subduction.48.patch
-  '@automerge/automerge-subduction@0.19.0': patches/@automerge__automerge-subduction@0.19.0.patch
-  '@vitest/browser@4.1.10': patches/@vitest__browser@4.1.10.patch
+  '@automerge/automerge-repo@2.6.0-subduction.49': patches/@automerge__automerge-repo@2.6.0-subduction.49.patch
+  '@automerge/automerge-subduction@0.21.0': patches/@automerge__automerge-subduction@0.21.0.patch
+  '@vitest/browser@5.1.2': patches/@vitest__browser@5.1.2.patch
+  '@zag-js/combobox@1.43.3': patches/@zag-js__combobox@1.43.3.patch
+  '@zag-js/number-input@1.43.3': patches/@zag-js__number-input@1.43.3.patch
   '@zag-js/presence@1.43.3': patches/@zag-js__presence@1.43.3.patch
   dfx@1.0.15: patches/dfx@1.0.15.patch
   js-clipper@1.0.1: patches/js-clipper@1.0.1.patch
+  memory-pager@1.5.0: patches/memory-pager@1.5.0.patch
+  pkg-pr-new@0.0.93: patches/pkg-pr-new@0.0.93.patch
   random-access-idb@1.2.2: patches/random-access-idb@1.2.2.patch
   uuid@8.3.2: patches/uuid@8.3.2.patch
-  vitest@4.1.10: patches/vitest@4.1.10.patch
 
 peerDependencyRules:
   allowedVersions:
     '@bryanguffey/astro-standard-site>astro': '>=5.0.0'
     '@effect/vitest>vitest': '>=3.2.0'
+    expressive-code-twoslash>@expressive-code/core: '>=0.41.7'
+    expressive-code-twoslash>expressive-code: '>=0.41.7'
     manifold-3d>esbuild-wasm: '*'
     partyserver>@cloudflare/workers-types: '>=5.0.0'
     vite-plugin-pwa>vite: '>=7.0.0'
@@ -815,9 +875,26 @@ peerDependencyRules:
 
 strictPeerDependencies: true
 
+# Keeps pnpm from prepending its own version pin to `pnpm-lock.yaml` as a second YAML document, which moon's javascript
+# toolchain cannot parse; proto (`.prototools`) and CI already install the exact pnpm version.
+pmOnFail: ignore
+
+autoInstallPeers: false
+
+publicHoistPattern:
+  # https://github.com/storybookjs/storybook/issues/13428
+  # https://github.com/storybookjs/builder-vite/issues/55
+  - '*storybook*'
+  # Fix for build errors on Cloudflare deployments.
+  - '@rolldown/binding-*'
+
 trustPolicy: no-downgrade
 
 trustPolicyExclude:
+  - '@automerge/automerge-repo@2.6.0-subduction.49'
+  - '@automerge/automerge-repo-network-broadcastchannel@2.6.0-subduction.49'
+  - '@automerge/automerge-repo-network-websocket@2.6.0-subduction.49'
+  - '@automerge/automerge-repo-storage-indexeddb@2.6.0-subduction.49'
   - rollup@3.30.0
   - mermaid@10.9.4
   - undici-types@6.20.0
@@ -828,3 +905,27 @@ trustPolicyExclude:
   - graphql@15.10.2
   - langium@3.3.1
   - cytoscape@3.34.1
+
+minimumReleaseAgeExclude:
+  - '@effect/tsgo-darwin-arm64@0.76.2'
+  - '@effect/tsgo-darwin-x64@0.76.2'
+  - '@effect/tsgo-linux-arm64@0.76.2'
+  - '@effect/tsgo-linux-arm@0.76.2'
+  - '@effect/tsgo-linux-x64@0.76.2'
+  - '@effect/tsgo-win32-arm64@0.76.2'
+  - '@effect/tsgo-win32-x64@0.76.2'
+  - '@effect/tsgo@0.76.2'
+  - knip@6.55.0
+  - '@astrojs/internal-helpers@0.14.0'
+  - '@astrojs/react-renderer@0.1.5'
+  - '@astrojs/react@7.1.10'
+  - '@astrojs/runtime@0.1.4'
+  - '@cloudflare/vitest-plugin@1.11.2'
+  - '@cloudflare/workerd-darwin-64@1.20261208.1'
+  - '@cloudflare/workerd-darwin-arm64@1.20261208.1'
+  - '@cloudflare/workerd-linux-64@1.20261208.1'
+  - '@cloudflare/workerd-linux-arm64@1.20261208.1'
+  - '@cloudflare/workerd-windows-64@1.20261208.1'
+  - '@cloudflare/workers-types@5.20261208.1'
+  - miniflare@5.20261208.0
+  - workerd@1.20261208.1

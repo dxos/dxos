@@ -3,3 +3,5 @@
 //
 
 export * from './call-testing.tsx';
+export * from './fake-user-media.ts';
+export * from './fake-meeting.ts';

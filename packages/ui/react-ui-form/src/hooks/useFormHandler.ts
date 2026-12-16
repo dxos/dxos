@@ -15,6 +15,7 @@ import * as Hooks from '@dxos/react-ui/Hooks';
 import { type ValidationError, validateSchema } from '@dxos/schema';
 import { type MaybePromise } from '@dxos/util';
 
+import { type CommitOn } from '#types';
 import { type FormFieldOverride, type FormFieldStatus } from '#types';
 
 import { getDiscriminatorDefaults } from '../util/index.ts';
@@ -51,6 +52,12 @@ export interface FormHandlerProps<T extends AnyProperties> {
   autoSave?: boolean;
 
   /**
+   * When a typed value commits: `change` (the default) as each value parses; `blur`, only when the field blurs or
+   * Enter is pressed, so an auto-saving form writes one value per edit. Pickers, toggles and steppers commit at once.
+   */
+  commitOn?: CommitOn;
+
+  /**
    * Callback for value changes. Note: This is called even when values are invalid.
    * Sometimes the parent component may want to know about changes even if the form is
    * in an invalid state.
@@ -84,6 +91,9 @@ export type FormUpdateMeta<T extends AnyProperties> = {
  * Form handler properties and methods.
  */
 export type FormHandler<T extends AnyProperties> = Pick<FormHandlerProps<T>, 'schema' | 'autoSave'> & {
+  /** When typed values commit. */
+  commitOn: CommitOn;
+
   /** Initial values (which may not pass validation). */
   values: Partial<T>;
 
@@ -117,6 +127,8 @@ export type FormHandler<T extends AnyProperties> = Pick<FormHandlerProps<T>, 'sc
   getValue: <V>(path: (string | number)[]) => V | undefined;
   onBlur: (path: (string | number)[]) => void;
   onValueChange: <V>(path: (string | number)[], type: SchemaAST.AST, value: V) => void;
+  /** Drops the field's uncommitted edit, so it shows the source again and its blur saves nothing. */
+  onRevert: (path: (string | number)[]) => void;
 };
 
 /**
@@ -126,6 +138,7 @@ export type FormHandler<T extends AnyProperties> = Pick<FormHandlerProps<T>, 'sc
 export const useFormHandler = <T extends AnyProperties>({
   schema,
   autoSave,
+  commitOn = 'change',
   fieldOverrides,
   values: valuesProp,
   defaultValues: defaultValuesProp,
@@ -296,8 +309,8 @@ export const useFormHandler = <T extends AnyProperties>({
       if (fieldOverrides?.[jsonPath]?.indeterminate) {
         return undefined;
       }
-      // Un-edited fields reflect the current source value.
-      return SchemaEx.getValue(source, jsonPath);
+      // Read through the merged view: an edited list holds its items' edits, which the source has not seen yet.
+      return SchemaEx.getValue(applyOverrides(source, overrides), jsonPath);
     },
     [source, overrides, fieldOverrides],
   );
@@ -320,7 +333,7 @@ export const useFormHandler = <T extends AnyProperties>({
 
       // Hold the edit locally as an override (including invalid values, so it never snaps back); un-edited paths keep
       // tracking the live source. The prune effect drops the override once the source catches up.
-      const newOverrides = { ...overrides, [jsonPath]: parsedValue };
+      const newOverrides = setOverride(overrides, jsonPath, pathArray, parsedValue);
       setOverrides(newOverrides);
 
       // TODO(burdon): Check value has changed from original.
@@ -338,6 +351,12 @@ export const useFormHandler = <T extends AnyProperties>({
     },
     [source, overrides, validate, onValuesChanged],
   );
+
+  const onRevert = useCallback((path: (string | number)[]) => {
+    const jsonPath = SchemaEx.createJsonPath(path);
+    setOverrides((prev) => omitPaths(prev, [jsonPath]));
+    setChanged((prev) => omitPaths(prev, [jsonPath]));
+  }, []);
 
   // A blur commits the field. The validation and auto-save run in an effect, after the render that carries the
   // change, so a control that changes and blurs in one handler (a switch, a select, a picker) commits the value it
@@ -383,6 +402,8 @@ export const useFormHandler = <T extends AnyProperties>({
       getValue,
       onBlur,
       onValueChange,
+      onRevert,
+      commitOn,
 
       ...props,
     }),
@@ -400,6 +421,8 @@ export const useFormHandler = <T extends AnyProperties>({
       getValue,
       onBlur,
       onValueChange,
+      onRevert,
+      commitOn,
       handleSave,
       handleCancel,
     ],
@@ -425,6 +448,30 @@ const mergeAtPath = (obj: any, path: readonly (string | number)[], value: any): 
   }
 
   return { ...obj, [head]: child };
+};
+
+const isBelow = (path: string, ancestor: string): boolean =>
+  path.startsWith(`${ancestor}.`) || path.startsWith(`${ancestor}[`);
+
+/**
+ * Records an edit so that no override nests in another (a field edit folds into its edited list; a list edit replaces
+ * its fields'), since a stale outer list would otherwise resurface once its item edits reconcile away.
+ */
+const setOverride = (
+  overrides: Record<SchemaEx.JsonPath, unknown>,
+  jsonPath: SchemaEx.JsonPath,
+  path: readonly (string | number)[],
+  value: unknown,
+): Record<SchemaEx.JsonPath, unknown> => {
+  const ancestor = (Object.keys(overrides) as SchemaEx.JsonPath[]).find((candidate) => isBelow(jsonPath, candidate));
+  if (ancestor) {
+    const depth = SchemaEx.splitJsonPath(ancestor).length;
+    return { ...overrides, [ancestor]: mergeAtPath(overrides[ancestor], path.slice(depth), value) };
+  }
+  const descendants = (Object.keys(overrides) as SchemaEx.JsonPath[]).filter((candidate) =>
+    isBelow(candidate, jsonPath),
+  );
+  return { ...omitPaths(overrides, descendants), [jsonPath]: value };
 };
 
 /** Overlays sparse json-path edits onto a base value without mutating it; un-edited paths keep the base reference. */

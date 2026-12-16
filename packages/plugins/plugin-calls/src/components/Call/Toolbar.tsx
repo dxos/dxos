@@ -10,6 +10,7 @@ import * as AppGraphNode from '@dxos/app-graph/AppGraphNode';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import { Obj } from '@dxos/echo';
 import * as GraphHooks from '@dxos/plugin-graph/Hooks';
+import { type MenuActions, MenuToolbarItem, useMenuItems } from '@dxos/react-ui-menu';
 import * as Button from '@dxos/react-ui/Button';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
@@ -18,13 +19,16 @@ import * as Theme from '@dxos/react-ui/Theme';
 import * as UiToolbar from '@dxos/react-ui/Toolbar';
 import type * as Util from '@dxos/react-ui/Util';
 import { type Channel } from '@dxos/types';
-import { groupHoverControlItemWithTransition } from '@dxos/ui-theme';
+import { hoverableControlItem, mx } from '@dxos/ui-theme';
 
-import { meta } from '#meta';
 import { CallsCapabilities } from '#types';
+
+import { CallsNamespace } from '../../namespace.ts';
 
 export type ToolbarProps = Util.ThemedClassName<{
   channel?: Channel.Channel;
+  /** Other plugins' items (e.g. transcription), drawn after screen share. */
+  menu?: MenuActions;
   participants?: number;
   autoHideControls?: boolean;
   isInRoom?: boolean;
@@ -38,6 +42,7 @@ export type ToolbarProps = Util.ThemedClassName<{
 export const Toolbar = ({
   classNames,
   channel,
+  menu,
   participants,
   autoHideControls = true,
   isInRoom,
@@ -45,7 +50,7 @@ export const Toolbar = ({
   joinDisabled,
   onLeave,
 }: ToolbarProps) => {
-  const { t } = UiHooks.useTranslation(meta.profile.key);
+  const { t } = UiHooks.useTranslation(CallsNamespace.key);
   const { graph } = ToolkitHooks.useAppGraph();
   const runAction = GraphHooks.useActionRunner();
   const call = Hooks.useCapability(CallsCapabilities.Manager);
@@ -70,7 +75,10 @@ export const Toolbar = ({
 
   // TODO(wittjosiah): In order to use toolbar, need to update to actually use the graph action callbacks directly.
   return (
-    <Layout.Flex justify='center' classNames={['z-20 m-8', autoHideControls && groupHoverControlItemWithTransition]}>
+    <Layout.Flex
+      justify='center'
+      classNames={['z-20 m-8', autoHideControls && mx('transition-opacity duration-200', hoverableControlItem)]}
+    >
       <UiToolbar.Root classNames={['p-2 dx-modal-surface rounded-md shadow-md', classNames]}>
         <ToggleButton
           active={audioEnabled}
@@ -130,6 +138,8 @@ export const Toolbar = ({
               }}
             />
 
+            {menu && <ContributedItems menu={menu} />}
+
             {/* Companion actions. */}
             {actions
               .filter((action): action is AppGraphNode.Action => AppGraphNode.isAction(action))
@@ -183,6 +193,18 @@ export const Toolbar = ({
 };
 
 Toolbar.displayName = 'MeetingToolbar';
+
+/** Other plugins' items, each drawn by the menu toolbar's own renderer so every item variant behaves as it does there. */
+const ContributedItems = ({ menu }: { menu: MenuActions }) => {
+  const items = useMenuItems(menu);
+  return (
+    <>
+      {items?.map((item) => (
+        <MenuToolbarItem key={item.id} menu={menu} item={item} />
+      ))}
+    </>
+  );
+};
 
 type ButtonProps = ComponentPropsWithoutRef<typeof Button.Root>;
 

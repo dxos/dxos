@@ -15,7 +15,7 @@ import { wrapWithCatch } from '../../../util/index.ts';
 import { isWidgetLink } from '../../widgets/link-widgets.ts';
 import { adjustChanges } from './changes.ts';
 import { image } from './image.ts';
-import { bulletListIndentationWidth, formattingStyles, orderedListIndentationWidth } from './styles.ts';
+import { bulletListIndent, formattingStyles, orderedListIndent } from './styles.ts';
 import { table } from './table.ts';
 
 /** The anchor every link form renders as, so a bare address is styled like a bracketed one. */
@@ -58,6 +58,11 @@ export interface DecorateOptions {
   skip?: (node: NodeData) => boolean;
   // TODO(burdon): Remove.
   renderLinkButton?: RenderCallback<{ url: string }>;
+  /**
+   * Decorates only these syntax nodes (e.g. `['FencedCode']`), leaving the rest of the document as source; the image
+   * and table widgets are included only when `Image` or `Table` is named. All nodes when unset.
+   */
+  nodes?: readonly string[];
 }
 
 /**
@@ -123,8 +128,10 @@ export const decorateMarkdown = (options: DecorateOptions = {}) => {
         ],
       },
     ),
-    image({ skip: options.skip ? (node) => !!options.skip?.(node) : undefined }),
-    table(),
+    ...(!options.nodes || options.nodes.includes('Image')
+      ? [image({ skip: options.skip ? (node) => !!options.skip?.(node) : undefined })]
+      : []),
+    ...(!options.nodes || options.nodes.includes('Table') ? [table()] : []),
     adjustChanges(),
     formattingStyles,
   ];
@@ -331,6 +338,9 @@ const buildDecorations = (view: EditorView, options: DecorateOptions, focus: boo
   // let count = 0;
   const enterNode = (node: SyntaxNodeRef) => {
     // console.log(`[${count++}]`, { node: node.name, from: node.from, to: node.to });
+    if (options.nodes && !options.nodes.includes(node.name)) {
+      return;
+    }
     switch (node.name) {
       // ATXHeading > HeaderMark > Paragraph
       // NOTE: Numbering requires processing the entire document since otherwise only the visible range will be
@@ -402,8 +412,8 @@ const buildDecorations = (view: EditorView, options: DecorateOptions, focus: boo
 
         // Set indentation.
         const list = getCurrentListLevel();
-        const width = list.type === 'OrderedList' ? orderedListIndentationWidth : bulletListIndentationWidth;
-        const offset = (options?.listPaddingLeft ?? 0) + ((list.level ?? 0) + 1) * width;
+        const indent = list.type === 'OrderedList' ? orderedListIndent : bulletListIndent;
+        const levels = (list.level ?? 0) + 1;
         if (node.from === line.to - 1) {
           // Abort if only the hyphen is typed.
           return false;
@@ -417,7 +427,7 @@ const buildDecorations = (view: EditorView, options: DecorateOptions, focus: boo
           deco: Decoration.line({
             class: 'cm-list-item',
             attributes: {
-              style: `padding-left: ${offset}px; text-indent: -${width}px;`,
+              style: `padding-left: calc(${options?.listPaddingLeft ?? 0}px + ${levels} * ${indent}); text-indent: calc(-1 * ${indent});`,
             },
           }),
         });
@@ -611,24 +621,23 @@ const buildDecorations = (view: EditorView, options: DecorateOptions, focus: boo
           break;
         }
 
-        decoRanges.push({
-          from: node.from,
-          to: node.to,
-          deco: Decoration.mark({
-            tagName: 'a',
-            attributes: {
-              class: 'cm-link',
-              href: url,
-              rel: 'noreferrer',
-              target: '_blank',
-              // See `linkMark`: a tabbable anchor inside the editing host traps Tab.
-              tabindex: '-1',
-            },
-          }),
-        });
+        const editing = editingRange(state, parent?.name === 'Autolink' ? parent : node, focus);
+        const withButton = !editing && !!options.renderLinkButton;
+        decoRanges.push({ from: node.from, to: node.to, deco: linkMark(url, withButton) });
+
+        // The same button a `[label](url)` link shows in place of its `(url)`; a bare URL has no markup to replace, so it
+        // follows the URL as a widget.
+        if (withButton && options.renderLinkButton) {
+          const end = parent?.name === 'Autolink' ? parent.to : node.to;
+          atomicDecoRanges.push({
+            from: end,
+            to: end,
+            deco: Decoration.widget({ widget: new LinkButton(url, options.renderLinkButton), side: 1 }),
+          });
+        }
 
         // The angle brackets of `<url>` are markup, so they are hidden unless the cursor is inside.
-        if (parent?.name === 'Autolink' && !editingRange(state, parent, focus)) {
+        if (parent?.name === 'Autolink' && !editing) {
           for (const mark of parent.getChildren('LinkMark')) {
             atomicDecoRanges.push({ from: mark.from, to: mark.to, deco: hide });
           }
@@ -658,6 +667,9 @@ const buildDecorations = (view: EditorView, options: DecorateOptions, focus: boo
   };
 
   const leaveNode = (node: SyntaxNodeRef) => {
+    if (options.nodes && !options.nodes.includes(node.name)) {
+      return;
+    }
     switch (node.name) {
       case 'BulletList':
       case 'OrderedList': {

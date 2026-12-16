@@ -7,6 +7,7 @@ import * as Effect from 'effect/Effect';
 import React from 'react';
 
 import { withPluginManager } from '@dxos/app-framework/testing';
+import * as Spec from '@dxos/compute/Spec';
 import { Filter } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
@@ -16,9 +17,9 @@ import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
 import { Text } from '@dxos/schema';
 import { trim } from '@dxos/util';
 
-import { CodePlugin } from '#plugin';
+import * as CodePlugin from '#meta';
 import { translations } from '#translations';
-import { CodeProject, SourceFile, Spec } from '#types';
+import { CodeProject, SourceFile } from '#types';
 
 import { CodeArticle } from './CodeArticle.tsx';
 
@@ -120,13 +121,13 @@ const meta = {
               const [space] = client.spaces.get();
               yield* Effect.promise(() => space.waitUntilReady());
 
-              const spec = space.db.add(Spec.make());
+              const spec = space.db.add(Spec.make({ name: 'Example spec' }));
               const files = seed.map((entry) => space.db.add(SourceFile.make(entry)));
               space.db.add(CodeProject.make({ name, spec, files }));
               yield* Effect.promise(() => space.db.flush({ indexes: true }));
             }),
         }),
-        CodePlugin(),
+        CodePlugin.make(),
       ],
     })),
   ],

@@ -6,6 +6,7 @@ import * as Schema from 'effect/Schema';
 import * as Struct from 'effect/Struct';
 
 import { AppendInput } from '@dxos/conductor';
+import { MAJOR_GRID } from '@dxos/scene';
 
 import { AppendComponent } from './Append.tsx';
 import { createFunctionPorts, defineComputeNode, getHeight } from './common/index.ts';
@@ -16,7 +17,7 @@ import { ComputeShape, type CreateShapeProps, createShape, withZ } from './defs.
 
 export const AppendShape = ComputeShape.mapFields(
   Struct.assign({
-    type: Schema.Literal('append'),
+    kind: Schema.Literal('append'),
   }),
 );
 
@@ -26,8 +27,8 @@ export type CreateAppendProps = CreateShapeProps<AppendShape>;
 
 export const createAppend = (props: CreateAppendProps) =>
   createShape<AppendShape>({
-    type: 'append',
-    size: { width: 128, height: getHeight(AppendInput) },
+    kind: 'append',
+    size: { width: 2 * MAJOR_GRID, height: getHeight(AppendInput) },
     ...props,
   });
 

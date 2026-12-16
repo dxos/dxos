@@ -226,18 +226,22 @@ Set that before any reproduction attempt, and check the `subduction log level` s
 whether a bundle you were handed had it suppressed.
 
 **Correlate with the edge on attributes, not body text.** Edge logs carry `ctx.spaceId`,
-`ctx.collectionId`, `ctx.documentCount`, `ctx.identityDid`; a SigNoz full-text search for a spaceId
+`ctx.collectionId`, `ctx.documentCount`, `ctx.identityDid`; a full-text search for a spaceId
 matches only the HTTP lines whose body embeds it, missing every `SubductionAutomergeReplicator`
-line. Filter `attribute.ctx.spaceId = '<id>'` instead. The edge has **no per-document heads
-logging**, so it can confirm delivery (`subduction: collection-state sent`, `deliveryResult`) but
-cannot tell you what diverged.
+line. Filter on the `ctx.spaceId` log attribute instead. The edge has **no per-document heads
+logging**, and it cannot tell you what diverged. It logs `subduction: collection-state sent` at
+`debug` on success, which deployed environments do not record, and at `warn` with a `deliveryResult`
+only when delivery fails. So in deployed logs a `warn` line proves a failed delivery, and the
+absence of the line proves nothing.
 
 **A client-visible stall can be an edge-side dropped session.** Watch for `subduction: dropping
 frame for unknown connectionId` with `ctx.liveConnectionIds: "[]"`, alongside `subduction error
 sent` carrying `subduction: session lost` / `unknown connectionId`: the client keeps shipping frames
 into a connectionId the edge no longer holds and they are discarded, while the alarm-driven
-`collection-state sent` path keeps answering normally. Collection sync therefore looks healthy —
-responses arrive every round — while no document bytes land. Check timestamps before blaming it for
+collection-state path keeps answering normally. Collection sync therefore looks healthy —
+responses arrive every round — while no document bytes land. Confirm those responses on the client,
+or from the absence of `collection-state sent` `warn` lines: deployed edge logs do not show the
+successful sends. Check timestamps before blaming it for
 an older divergence: in the observed case the drops began ~22 min _after_ the divergence was already
 3 days old, making it a second, later fault rather than the cause.
 
@@ -260,7 +264,7 @@ progress **and** no traffic_.
 **A stress verdict against the deployed dev edge needs a same-session baseline control.** The dev
 environment itself degrades (observed: a full day where every build — including the previous day's
 green artifact redeployed byte-identical — froze mid-push with ~85 s server-silence watchdog
-restarts, while SigNoz ingestion was simultaneously dead). Before attributing a stress failure to
+restarts, while telemetry ingestion was down at the same time). Before attributing a stress failure to
 your change, redeploy the last known-green artifact and re-run; if it fails too, the verdict is
 contaminated. Also: the worker bundle must be built under **committed** deps (a bundle produced
 under `link-packages` node_modules is broken) — bundle first, then link for the client side.

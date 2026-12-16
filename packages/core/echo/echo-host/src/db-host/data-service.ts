@@ -16,8 +16,12 @@ import { toServiceError } from '@dxos/protocols';
 import { type DataService } from '@dxos/protocols/rpc';
 
 import { type AutomergeHost, type DocumentLease, deriveCollectionIdFromSpaceId } from '../automerge/index.ts';
-import { DocumentsSynchronizer } from './documents-synchronizer.ts';
+import { DocumentsSynchronizer, type DocumentsSynchronizerProps } from './documents-synchronizer.ts';
+import { type IndexStatusTracker } from './index-status.ts';
 import { type SpaceStateManager } from './space-state-manager.ts';
+
+/** Space sync-state recomputations per second; the scheduler still runs a trailing pass, so the last state lands. */
+const SYNC_STATE_MAX_FREQ = 2;
 
 export type DataServiceProps = {
   automergeHost: AutomergeHost;
@@ -28,6 +32,9 @@ export type DataServiceProps = {
     spaceId: SpaceId,
     options: DataService.RunGarbageCollectionRequest,
   ) => Promise<DataService.GarbageCollectionReport>;
+  indexStatus: IndexStatusTracker;
+  /** See {@link DocumentsSynchronizerProps.readDirectorySnapshot}. */
+  readDirectorySnapshot?: DocumentsSynchronizerProps['readDirectorySnapshot'];
 };
 
 /**
@@ -50,6 +57,8 @@ export class DataServiceImpl implements DataService.Handlers {
 
   private readonly '_automergeHost': AutomergeHost;
   private readonly '_spaceStateManager': SpaceStateManager;
+  private readonly '_indexStatus': IndexStatusTracker;
+  readonly #readDirectorySnapshot: DataServiceProps['readDirectorySnapshot'];
   private readonly '_updateIndexes': (request: DataService.UpdateIndexesRequest) => Promise<void>;
   private readonly '_getSpaceStats': (spaceId: SpaceId) => Promise<DataService.DatabaseStats>;
   private readonly '_runGarbageCollection': (
@@ -57,12 +66,14 @@ export class DataServiceImpl implements DataService.Handlers {
     options: DataService.RunGarbageCollectionRequest,
   ) => Promise<DataService.GarbageCollectionReport>;
 
-  'constructor'(params: DataServiceProps) {
+  constructor(params: DataServiceProps) {
     this._automergeHost = params.automergeHost;
     this._spaceStateManager = params.spaceStateManager;
     this._updateIndexes = params.updateIndexes;
     this._getSpaceStats = params.getSpaceStats;
     this._runGarbageCollection = params.runGarbageCollection;
+    this._indexStatus = params.indexStatus;
+    this.#readDirectorySnapshot = params.readDirectorySnapshot;
   }
 
   ['DataService.subscribe'](
@@ -72,6 +83,7 @@ export class DataServiceImpl implements DataService.Handlers {
       const synchronizer = new DocumentsSynchronizer({
         automergeHost: this._automergeHost,
         sendUpdates: (updates) => void emit.single(updates),
+        readDirectorySnapshot: this.#readDirectorySnapshot,
       });
       synchronizer
         .open()
@@ -135,7 +147,14 @@ export class DataServiceImpl implements DataService.Handlers {
   ): Effect.Effect<DataService.CreateDocumentResponse, Error> {
     return Effect.tryPromise({
       try: async () => {
-        const created = await this._automergeHost.createDoc(request.initialValue);
+        if (request.initialValue && !request.initialDocument) {
+          log.warn('document created from deprecated `initialValue`; send `initialDocument` bytes', {
+            spaceId: request.spaceId,
+          });
+        }
+        const created = request.initialDocument
+          ? await this._automergeHost.createDoc(request.initialDocument, { preserveHistory: true })
+          : await this._automergeHost.createDoc(request.initialValue);
         this._pendingCreations.set(created.documentId, created);
         return { documentId: created.documentId };
       },
@@ -239,7 +258,7 @@ export class DataServiceImpl implements DataService.Handlers {
   }
 
   /** Whether any of the given subscriptions holds the document, passive or loaded. */
-  'holds'(subscriptionIds: readonly string[], documentId: DocumentId): boolean {
+  holds(subscriptionIds: readonly string[], documentId: DocumentId): boolean {
     return subscriptionIds.some((subscriptionId) => this._subscriptions.get(subscriptionId)?.holds(documentId));
   }
 
@@ -247,10 +266,28 @@ export class DataServiceImpl implements DataService.Handlers {
    * Test affordance: pause/resume flushing of document updates on every
    * active subscription. See `DocumentsSynchronizer.setSendUpdatesPaused`.
    */
-  'setAllSubscriptionsSendUpdatesPaused'(paused: boolean): void {
+  setAllSubscriptionsSendUpdatesPaused(paused: boolean): void {
     for (const synchronizer of this._subscriptions.values()) {
       synchronizer.setSendUpdatesPaused(paused);
     }
+  }
+
+  ['DataService.subscribeIndexStatus'](): EffectStream.Stream<DataService.IndexStatus, Error> {
+    return EffectEx.streamFromEmitter<DataService.IndexStatus, Error>((emit) => {
+      const ctx = Context.default();
+      this._indexStatus.updated.on(ctx, (status) => void emit.single(status));
+      void emit.single(this._indexStatus.current);
+      return Effect.promise(() => ctx.dispose());
+    });
+  }
+
+  ['DataService.subscribeIndexActivity'](): EffectStream.Stream<DataService.IndexActivity, Error> {
+    return EffectEx.streamFromEmitter<DataService.IndexActivity, Error>((emit) => {
+      const ctx = Context.default();
+      this._indexStatus.activityUpdated.on(ctx, (activity) => void emit.single(activity));
+      void emit.single(this._indexStatus.activity);
+      return Effect.promise(() => ctx.dispose());
+    });
   }
 
   ['DataService.subscribeSpaceSyncState'](
@@ -277,11 +314,17 @@ export class DataServiceImpl implements DataService.Handlers {
         }
       });
 
-      const scheduler = new UpdateScheduler(ctx, async () => {
-        const state = collectionId ? await this._automergeHost.getCollectionSyncState(collectionId) : { peers: [] };
+      // Every local save fires `collectionStateUpdated`, and each run diffs every document against every
+      // peer, so an unthrottled stream re-diffs the whole space per keystroke for a status indicator.
+      const scheduler = new UpdateScheduler(
+        ctx,
+        async () => {
+          const state = collectionId ? await this._automergeHost.getCollectionSyncState(collectionId) : { peers: [] };
 
-        void emit.single({ peers: state.peers });
-      });
+          void emit.single({ peers: state.peers });
+        },
+        { maxFrequency: SYNC_STATE_MAX_FREQ },
+      );
 
       this._automergeHost.collectionStateUpdated.on(ctx, (e) => {
         if (e.collectionId === collectionId) {

@@ -9,13 +9,13 @@ import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
+import * as Status from '@dxos/react-ui/Status';
 import * as Tabs from '@dxos/react-ui/Tabs';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 import * as Typography from '@dxos/react-ui/Typography';
 
-import { meta } from '#meta';
-
 import type * as BrainInspection from '../../brain/BrainInspection.ts';
+import { AgentNamespace } from '../../namespace.ts';
 
 const VIEWS = ['facts', 'rules', 'encoding', 'outbox'] as const;
 
@@ -37,7 +37,7 @@ type BrainStoreProps = {
  * Datalog relations those rules match, and the outboxes.
  */
 const BrainStore = ({ role, inspection, error, defaultView = 'facts' }: BrainStoreProps) => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(AgentNamespace.key);
   const [view, setView] = useState<BrainStoreView>(defaultView);
   return (
     <Tabs.Root asChild orientation='horizontal' value={view} onValueChange={(value) => isView(value) && setView(value)}>
@@ -54,9 +54,9 @@ const BrainStore = ({ role, inspection, error, defaultView = 'facts' }: BrainSto
           </Toolbar.Root>
         </Panel.Header>
         {error ? (
-          <Status>{t('brain-debug-error.message', { error })}</Status>
+          <StatusBody>{t('brain-debug-error.message', { error })}</StatusBody>
         ) : !inspection ? (
-          <Status>{t('brain-debug-loading.message')}</Status>
+          <StatusBody>{t('brain-debug-loading.message')}</StatusBody>
         ) : (
           <Panel.Body asChild>
             <ScrollArea.Root orientation='vertical'>
@@ -81,7 +81,7 @@ BrainStore.displayName = 'BrainStore';
 //
 
 const Facts = ({ facts }: { facts: readonly BrainInspection.Fact[] }) => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(AgentNamespace.key);
   if (facts.length === 0) {
     return <Empty>{t('brain-debug-facts-empty.message')}</Empty>;
   }
@@ -105,7 +105,7 @@ const Facts = ({ facts }: { facts: readonly BrainInspection.Fact[] }) => {
 };
 
 const Rules = ({ subscriptions }: { subscriptions: readonly BrainInspection.Subscription[] }) => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(AgentNamespace.key);
   if (subscriptions.length === 0) {
     return <Empty>{t('brain-debug-rules-empty.message')}</Empty>;
   }
@@ -149,7 +149,7 @@ const Rules = ({ subscriptions }: { subscriptions: readonly BrainInspection.Subs
 };
 
 const Encoding = ({ encoding }: { encoding: readonly BrainInspection.EncodedFact[] }) => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(AgentNamespace.key);
   if (encoding.length === 0) {
     return <Empty>{t('brain-debug-encoding-empty.message')}</Empty>;
   }
@@ -165,7 +165,7 @@ const Outbox = ({
   subscriptions: readonly BrainInspection.Subscription[];
   stats: BrainInspection.Stats;
 }) => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(AgentNamespace.key);
   const none = t('brain-debug-none.label');
   return (
     <Layout.Flex column gap='md'>
@@ -213,11 +213,9 @@ const Outbox = ({
 // Parts
 //
 
-const Status = ({ children }: { children: ReactNode }) => (
+const StatusBody = ({ children }: { children: ReactNode }) => (
   <Panel.Body>
-    <Layout.Flex center classNames='p-2 text-fg-muted' role='status'>
-      {children}
-    </Layout.Flex>
+    <Status.Empty>{children}</Status.Empty>
   </Panel.Body>
 );
 

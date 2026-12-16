@@ -3,12 +3,12 @@
 //
 
 import * as Effect from 'effect/Effect';
-import * as Layer from 'effect/Layer';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
-import * as AgentService from '@dxos/compute/AgentService';
-import * as LayerSpec from '@dxos/compute/LayerSpec';
+import * as Agent from '@dxos/compute/Agent';
+import * as Service from '@dxos/compute/Service';
+import * as MemoryService from '@dxos/echo-memory/MemoryService';
 
 import { BrainService } from '#types';
 
@@ -23,21 +23,13 @@ import { triggerRegistry } from '../triggers.ts';
 //
 
 // One state for the app, so every build of the layer sees the same facts, rules and outboxes.
-const state = BrainMemory.makeState({ triggers: triggerRegistry });
-
-const BrainLayerSpec = LayerSpec.make(
-  {
-    affinity: 'application',
-    requires: [AgentService.AgentService],
-    provides: [BrainService.BrainService],
-  },
-  () =>
-    Layer.effect(
-      BrainService.BrainService,
-      AgentService.AgentService.pipe(Effect.map((agents) => BrainMemory.make(agents, { state }).service)),
-    ),
-);
+/** A space's brain over its memory; the triggers it holds are mirrored into the registry the UI lists. */
+const BrainLayerSpec = Service.provide(BrainService.BrainService, {
+  lifecycle: 'space',
+  requires: [Agent.Service, MemoryService.MemoryService],
+  make: () => BrainMemory.layer({ triggers: triggerRegistry }),
+});
 
 export default Capability.makeModule(() =>
-  Effect.succeed(Capability.contribute(Capabilities.LayerSpec, BrainLayerSpec)),
+  Effect.succeed(Capability.contribute(Capabilities.ServiceProvider, BrainLayerSpec)),
 );

@@ -7,7 +7,6 @@
 import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
-import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
 
 import type { BindingsContext, Dialect } from './Dialect.ts';
@@ -53,6 +52,11 @@ export type EvaluateParams = {
  */
 export interface Sandbox {
   readonly evaluate: (params: EvaluateParams) => Effect.Effect<unknown, EvaluationError>;
+  /**
+   * The dialect a producer uses with this sandbox when it is given none. Set by a sandbox that
+   * cannot host the default (Effect) dialect, whose bindings are live ECHO objects (see `Dialect`).
+   */
+  readonly defaultDialect?: Dialect;
 }
 
 /** The ambient {@link Sandbox}, so a deployment chooses the execution seam without touching the producer. */
@@ -141,6 +145,3 @@ const rejectAfter = (timeout: Duration.Input): { promise: Promise<never>; cancel
   });
   return { promise, cancel: () => clearTimeout(handle) };
 };
-
-/** Installs {@link inProcess} as the ambient sandbox. */
-export const layerInProcess: Layer.Layer<Service> = Layer.succeed(Service, inProcess);

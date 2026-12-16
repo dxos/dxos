@@ -3,7 +3,8 @@
 //
 
 /**
- * Create a project, brief its agent, break the work into tasks, fill one in, and select tasks for the agent.
+ * Create a project, brief its agent, break the work into tasks, fill one in, assign one from its row, let a coding
+ * session take one, and select tasks for the agent.
  *
  * @mdl packages/plugins/plugin-projects/PLUGIN.mdl test QA-4
  * @app composer-app bundled dev build, served by `vite preview` on :4173
@@ -12,10 +13,9 @@
  *   moon run composer-app:bundle
  *   pnpm exec vite preview --configLoader native --port 4173 --strictPort
  *
- * Record on a fresh profile; produce the cut with the Composer intro and a narrated voice-over:
+ * Record on a fresh profile and run it with `"countdown": false`; trim with no ident, as the website shows it:
  *
- *   node .agents/skills/autocue/scripts/trim-static.mjs --in <out>/session.webm --out projects.webm \
- *     --ident composer --voiceover steps --mp4 --screenshot
+ *   node .agents/skills/autocue/scripts/trim-static.mjs --in <out>/session.webm --out projects.webm --mp4
  */
 
 /** A beat for the viewer after a visible change. */
@@ -30,8 +30,18 @@ const TASK_DESCRIPTION = 'Clean the drums and replace the chaff filters.';
 const PLANK = '[data-testid="deck.plank"]';
 const COMPANION = '[data-testid="deck.companion"]';
 const INSTRUCTIONS = `${PLANK} .cm-content[aria-placeholder="Describe what the agent should do in each session."]`;
+const DESCRIPTION_EDITOR = `${PLANK} [data-testid="description"] [aria-placeholder="What is this project for?"]`;
+const AGENT_DISCLOSURE = `${PLANK} [data-testid="projectsPlugin.config.agent.disclosure"]`;
 const ADD_TASK = `${PLANK} input[placeholder="Add task"]`;
 const TASK_ROW = `${PLANK} [data-testid="taskList.item"]`;
+// The add-task bar is the last task editor in the plank, below the list.
+const ADD_PRIORITY = `${PLANK} [data-testid="priority"] >> nth=-1`;
+
+const DISPLAY_NAME = 'Riley';
+
+const SESSION_ID = 'qa-4';
+
+const taskRow = (title) => `${TASK_ROW}:has-text("${title}")`;
 
 /** Types as a person would, a character at a time. */
 const typeSlowly = (page, text, delay = 60) => page.keyboard.type(text, { delay });
@@ -74,6 +84,12 @@ export const steps = [
         await notice.first().click();
       }
       await page.locator(`${PLANK}[data-attendable-id$="/home"]`).first().waitFor();
+      await page.evaluate(async (displayName) => {
+        const { halo } = globalThis.dxos;
+        if (!halo.identity.get()?.profile?.displayName) {
+          await halo.updateProfile({ ...halo.identity.get()?.profile, displayName });
+        }
+      }, DISPLAY_NAME);
       const close = page.locator('role=button[name="Close companion"]').first();
       if (await close.isVisible().catch(() => false)) {
         await close.click();
@@ -90,7 +106,7 @@ export const steps = [
       await demo.type({ selector: '[data-testid="create-project-panel.name-input"]', value: TITLE, label: 'Title' });
       await demo.click({ selector: '[role="option"][data-value="org.dxos.project.default"]', label: 'Default' });
       await demo.click({ selector: '[role="dialog"] [data-testid="save-button"]', label: 'Save' });
-      await page.locator(INSTRUCTIONS).first().waitFor({ state: 'visible', timeout: 30_000 });
+      await page.locator(DESCRIPTION_EDITOR).first().waitFor({ state: 'visible', timeout: 30_000 });
       await page.waitForTimeout(BEAT);
     },
   },
@@ -98,9 +114,14 @@ export const steps = [
     name: "Brief the project's agent",
     narration: 'Describe it, and brief the agent that works on it.',
     run: async ({ demo, page }) => {
-      await demo.click({ selector: `${PLANK} textarea[placeholder="Description"] >> nth=0`, label: 'Description' });
+      await demo.click({ selector: `${DESCRIPTION_EDITOR} >> nth=0`, label: 'Description' });
       await typeSlowly(page, DESCRIPTION);
       await page.waitForTimeout(BEAT / 2);
+      // The agent's brief is folded under Config.
+      if (!(await page.locator(INSTRUCTIONS).first().isVisible())) {
+        await demo.click({ selector: `${AGENT_DISCLOSURE} >> nth=0`, label: 'Agent' });
+        await page.locator(INSTRUCTIONS).first().waitFor({ state: 'visible', timeout: 5_000 });
+      }
       await demo.click({ selector: `${INSTRUCTIONS} >> nth=0`, label: 'Instructions' });
       await page.keyboard.press('ControlOrMeta+End');
       await finishTyping(page);
@@ -118,6 +139,13 @@ export const steps = [
       await page.locator(ADD_TASK).first().waitFor({ state: 'visible', timeout: 10_000 });
       for (const [index, task] of TASKS.entries()) {
         await demo.type({ selector: `${ADD_TASK} >> nth=0`, value: task, label: 'Add task' });
+        if (index === TASKS.length - 1) {
+          await demo.click({ selector: ADD_PRIORITY, label: 'Priority' });
+          const low = '[role="menuitemradio"]:has-text("Low")';
+          await page.locator(low).first().waitFor({ state: 'visible', timeout: 5_000 });
+          await demo.click({ selector: `${low} >> nth=0`, label: 'Low' });
+          await demo.click({ selector: `${ADD_TASK} >> nth=0`, label: 'Add task', hud: false });
+        }
         await demo.press({ key: 'Enter', hud: false });
         await page.locator(TASK_ROW).nth(index).waitFor({ state: 'visible', timeout: 10_000 });
       }
@@ -140,6 +168,86 @@ export const steps = [
       await pickProperty(demo, page, 'priority', 'High');
       await pickProperty(demo, page, 'status', 'Started');
       await page.locator(`${COMPANION} :text("Priority set to high")`).first().waitFor({ timeout: 10_000 });
+      if ((await page.locator(`${taskRow(TASKS[0])}:has-text("${TASK_DESCRIPTION}")`).count()) > 0) {
+        throw new Error('The row shows the task description.');
+      }
+      await page.waitForTimeout(BEAT * 2);
+    },
+  },
+  {
+    name: 'Assign a task from its row',
+    narration: 'Assign a task straight from its row.',
+    done: async ({ page }) =>
+      (await page.locator(`${taskRow(TASKS[1])} [data-testid="taskList.item.assignee"]`).count()) > 0,
+    run: async ({ demo, page }) => {
+      await demo.hover({ selector: `${taskRow(TASKS[1])} >> [data-testid="taskList.item.title"]`, label: TASKS[1] });
+      await demo.click({
+        selector: `${taskRow(TASKS[1])} >> [data-testid="taskList.item.assignee.unset"]`,
+        label: 'Assignee',
+      });
+      const member = '[data-testid="taskList.assignee.member"]';
+      await page.locator(member).first().waitFor({ state: 'visible', timeout: 5_000 });
+      await demo.click({ selector: `${member} >> nth=0`, label: 'Me' });
+      await page
+        .locator(`${taskRow(TASKS[1])} [data-testid="taskList.item.assignee"]`)
+        .first()
+        .waitFor({ state: 'visible', timeout: 10_000 });
+      await page.waitForTimeout(BEAT);
+    },
+  },
+  {
+    name: 'A coding session takes a task',
+    narration: 'A coding session that takes a task over MCP works as your delegate, and you stay the assignee.',
+    done: async ({ page }) =>
+      (await page.locator(`${taskRow(TASKS[2])} [data-testid="taskList.item.delegate"]`).count()) > 0,
+    run: async ({ demo, page }) => {
+      const { spaceId, taskId, identityDid, displayName } = await page.evaluate(async (title) => {
+        const { Filter, halo, spaces } = globalThis.dxos;
+        const identity = halo.identity.get();
+        for (const space of spaces()) {
+          const [task] = await space.db.query(Filter.props({ title })).run();
+          if (task) {
+            return {
+              spaceId: space.id,
+              taskId: task.id,
+              identityDid: identity.did,
+              displayName: identity.profile?.displayName,
+            };
+          }
+        }
+        throw new Error(`No task titled ${title}`);
+      }, TASKS[2]);
+      await page.evaluate(
+        async ({ spaceId, taskId, identityDid, displayName, sessionId, title }) => {
+          const { Ref, spaces } = globalThis.dxos;
+          const space = spaces().find((candidate) => candidate.id === spaceId);
+          const task = await space.db.getObjectById(taskId);
+          await globalThis.composer.invoke(
+            'org.dxos.operation.tasks.update',
+            {
+              task: Ref.make(task),
+              status: 'started',
+              assignee: { identityDid, ...(displayName ? { name: displayName } : {}) },
+              remoteSession: { sessionId, title },
+            },
+            { spaceId },
+          );
+        },
+        { spaceId, taskId, identityDid, displayName, sessionId: SESSION_ID, title: TASKS[2] },
+      );
+      await page
+        .locator(`${taskRow(TASKS[2])} [data-testid="taskList.item.delegate"]`)
+        .first()
+        .waitFor({ state: 'visible', timeout: 10_000 });
+      await page.waitForTimeout(BEAT);
+      await demo.click({
+        selector: `${taskRow(TASKS[2])} >> [data-testid="taskList.item.title"]`,
+        label: TASKS[2],
+      });
+      await page
+        .locator(`${COMPANION} [data-testid="taskList.property.assignee"]`, { hasText: 'delegated to Claude Code' })
+        .first()
+        .waitFor({ state: 'visible', timeout: 10_000 });
       await page.waitForTimeout(BEAT * 2);
     },
   },
@@ -149,7 +257,7 @@ export const steps = [
     run: async ({ demo, page }) => {
       for (const task of TASKS.slice(1)) {
         await demo.click({
-          selector: `${TASK_ROW}:has-text("${task}") >> [data-testid="taskList.item.checkbox"]`,
+          selector: `${taskRow(task)} >> [data-testid="taskList.item.checkbox"]`,
           label: 'Select task',
         });
       }
@@ -157,7 +265,7 @@ export const steps = [
       await page.waitForFunction((selector) => document.querySelector(selector)?.disabled === false, delegate, {
         timeout: 10_000,
       });
-      await demo.hover({ selector: delegate, label: 'Assign selected tasks to agent' });
+      await demo.hover({ selector: delegate, label: 'Delegate selected tasks to agent' });
       await page.waitForTimeout(BEAT * 2);
     },
   },

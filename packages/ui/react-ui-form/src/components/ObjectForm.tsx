@@ -7,8 +7,8 @@ import * as Option from 'effect/Option';
 import type * as Schema from 'effect/Schema';
 import React, { type PropsWithChildren, useCallback, useMemo } from 'react';
 
-import { type Database, Filter, Obj, Ref, Tag, Type } from '@dxos/echo';
-import { useObject, useQuery, useType } from '@dxos/echo-react';
+import { type Database, Obj, Ref, Tag, Type } from '@dxos/echo';
+import { useObject, useType } from '@dxos/echo-react';
 import * as SchemaEx from '@dxos/effect/SchemaEx';
 import { invariant } from '@dxos/invariant';
 import * as Util from '@dxos/react-ui/Util';
@@ -21,7 +21,8 @@ import { omitId } from '../util/index.ts';
 import { HueField } from './fields/index.ts';
 import { Form } from './Form.tsx';
 import { FormField } from './FormField.tsx';
-import { META_TAGS_KEY, partitionMetaTags, withMetaTags } from './meta-tags.ts';
+import { type FormRootProps } from './FormRoot.tsx';
+import { META_TAGS_KEY, partitionMetaTags, resolveMetaTags, withMetaTags } from './meta-tags.ts';
 
 /** The tags row's create option: `Add tag “{query}”`. */
 const CREATE_TAG_LABEL: CreateOptions['createOptionLabel'] = ['add-tag-query.label', { ns: translationKey }];
@@ -46,22 +47,11 @@ type ObjectFormModelOptions = {
 };
 
 /**
- * The form model shared by `ObjectForm` and `ObjectProperties`: the object's values with its editable meta tags under
- * {@link META_TAGS_KEY}, a change handler writing changed paths (and tags) back through `Obj.update`, and a create
- * handler that adds a ref field's new target to the object's database.
+ * A form's `onCreate` that adds a ref field's new target to `db`. A type whose structure `Obj.make` alone cannot produce
+ * (a required backing ref) declares a `FactoryAnnotation`.
  */
-const useObjectFormModel = ({ object, snapshot, db }: ObjectFormModelOptions) => {
-  const storedTags = useAtomValue(Obj.tagsAtom(object));
-  // Provider-owned tags are held out of the form and written back untouched (see `partitionMetaTags`).
-  const spaceTags = useQuery(db, Filter.type(Tag.Tag));
-  const { editable: tags, preserved: preservedTags } = useMemo(
-    () => partitionMetaTags(storedTags, spaceTags),
-    [storedTags, spaceTags],
-  );
-  const values = useMemo(() => ({ [META_TAGS_KEY]: tags, ...snapshot }), [snapshot, tags]);
-
-  // A type whose structure `Obj.make` alone cannot produce (a required backing ref) declares a `FactoryAnnotation`.
-  const handleCreate = useCallback(
+export const useCreateObject = (db: Database.Database | undefined) =>
+  useCallback(
     (type: Type.AnyEntity, values: any): Obj.Unknown => {
       invariant(db);
       invariant(Type.isObject(type));
@@ -75,23 +65,29 @@ const useObjectFormModel = ({ object, snapshot, db }: ObjectFormModelOptions) =>
     [db],
   );
 
-  const handleChange = useCallback(
-    (
-      { [META_TAGS_KEY]: metaTags, ...values }: ObjectFormValues,
-      { isValid, changed }: { isValid: boolean; changed: Record<SchemaEx.JsonPath, boolean> },
-    ) => {
-      if (!isValid) {
-        return;
-      }
+/**
+ * The form model shared by `ObjectForm` and `ObjectProperties`: the object's values with its editable meta tags under
+ * {@link META_TAGS_KEY}, a change handler writing changed paths (and tags) back through `Obj.update`, and a create
+ * handler that adds a ref field's new target to the object's database.
+ */
+const useObjectFormModel = ({ object, snapshot, db }: ObjectFormModelOptions) => {
+  const storedTags = useAtomValue(Obj.tagsAtom(object));
+  // Provider-owned tags are held out of the form and written back untouched (see `partitionMetaTags`).
+  const { editable: tags, preserved: preservedTags } = useMemo(() => partitionMetaTags(storedTags), [storedTags]);
+  // The picker edits refs; the tags themselves are what meta holds.
+  const values = useMemo(() => ({ [META_TAGS_KEY]: tags.map((tag) => Ref.make(tag)), ...snapshot }), [snapshot, tags]);
+  const handleCreate = useCreateObject(db);
 
+  const write = useCallback(
+    ({ [META_TAGS_KEY]: metaTags, ...values }: ObjectFormValues, changed: Record<SchemaEx.JsonPath, boolean>) => {
       const changedPaths = Object.keys(changed)
         .filter(SchemaEx.isJsonPath)
         .filter((path) => changed[path]);
       const isTagPath = (path: SchemaEx.JsonPath) => SchemaEx.splitJsonPath(path)[0] === META_TAGS_KEY;
       if (changedPaths.some(isTagPath)) {
         Obj.update(object, (object) => {
-          // A copy, so later in-place form edits stay outside `Obj.update`; this replaces `tags`, so restore the rest.
-          Obj.getMeta(object).tags = [...preservedTags, ...(metaTags ?? [])];
+          // This replaces `tags`, so restore the provider-owned ones held out of the form.
+          Obj.getMeta(object).tags = [...preservedTags, ...resolveMetaTags(metaTags ?? [], db, tags)];
         });
       }
 
@@ -104,10 +100,30 @@ const useObjectFormModel = ({ object, snapshot, db }: ObjectFormModelOptions) =>
         });
       }
     },
-    [object, preservedTags],
+    [object, preservedTags, db, tags],
   );
 
-  return { values, handleCreate, handleChange };
+  // A live form writes each keystroke, so it must hold back values that do not parse yet.
+  const handleChange = useCallback(
+    (
+      values: ObjectFormValues,
+      { isValid, changed }: { isValid: boolean; changed: Record<SchemaEx.JsonPath, boolean> },
+    ) => {
+      if (isValid) {
+        write(values, changed);
+      }
+    },
+    [write],
+  );
+
+  // The form validates before it calls `onSave`, and the `isValid` it reports alongside is derived from the
+  // error state of the previous render — so the save path writes through `write` rather than re-reading it.
+  const handleSave = useCallback(
+    (values: ObjectFormValues, { changed }: { changed: Record<SchemaEx.JsonPath, boolean> }) => write(values, changed),
+    [write],
+  );
+
+  return { values, handleCreate, handleChange, handleSave };
 };
 
 export type ObjectFormProps = {
@@ -154,7 +170,19 @@ export const ObjectForm = ({ object, type, schema, showTags = true }: ObjectForm
 };
 
 export type ObjectPropertiesProps = PropsWithChildren<
-  { object: Obj.Unknown } & Pick<RefFieldDataProps, 'getCreateDefaults' | 'resolveCreateEntry'>
+  {
+    object: Obj.Unknown;
+    /** Render the meta-tags field. Defaults to `true`. */
+    showTags?: boolean;
+    /**
+     * Makes the form a transient editor rather than a live pane: edits are held until Save, which writes them and
+     * calls this, while Cancel discards them and calls this. A host that dismisses on either (a popover) passes its
+     * close; a pane that stays open leaves it unset, and every change writes as it is made.
+     */
+    onClose?: () => void;
+    /** Shows the values as static rows, empty ones omitted, and writes nothing. */
+    readonly?: boolean;
+  } & Pick<RefFieldDataProps, 'getCreateDefaults' | 'resolveCreateEntry'>
 >;
 
 /**
@@ -163,14 +191,27 @@ export type ObjectPropertiesProps = PropsWithChildren<
  * the form's viewport.
  */
 export const ObjectProperties = Util.composable<HTMLDivElement, ObjectPropertiesProps>(
-  ({ children, object, getCreateDefaults, resolveCreateEntry, ...props }, forwardedRef) => {
+  (
+    { children, object, showTags = true, onClose, readonly, getCreateDefaults, resolveCreateEntry, ...props },
+    forwardedRef,
+  ) => {
     const db = Obj.getDatabase(object);
     const [snapshot] = useObject(object);
-    const { values, handleCreate, handleChange } = useObjectFormModel({ object, snapshot, db });
+    const { values, handleCreate, handleChange, handleSave } = useObjectFormModel({ object, snapshot, db });
+    const save = useCallback<NonNullable<FormRootProps['onSave']>>(
+      (values, meta) => {
+        handleSave(values, meta);
+        onClose?.();
+      },
+      [handleSave, onClose],
+    );
     // `Obj.getType` misses database-registered (dynamic) schemas, which `useType` resolves by the stored type URI.
     const registered = useType(db, Obj.getTypeURI(object));
     const type = Obj.getType(object) ?? registered;
-    const formSchema = useMemo(() => (type ? withMetaTags(Type.getSchema(type)) : undefined), [type]);
+    const formSchema = useMemo(
+      () => (type ? (showTags ? withMetaTags(Type.getSchema(type)) : omitId(Type.getSchema(type))) : undefined),
+      [type, showTags],
+    );
     if (!formSchema) {
       return null;
     }
@@ -185,12 +226,14 @@ export const ObjectProperties = Util.composable<HTMLDivElement, ObjectProperties
         createOptionIcon='ph--tag--regular'
         createInitialValuePath='label'
         createFieldMap={createFieldMap}
-        onValuesChanged={handleChange}
         onCreate={handleCreate}
         getCreateDefaults={getCreateDefaults}
         resolveCreateEntry={resolveCreateEntry}
+        readonly={readonly}
+        {...(readonly ? {} : onClose ? { onSave: save, onCancel: onClose } : { onValuesChanged: handleChange })}
       >
-        <Form.Viewport {...props} scroll ref={forwardedRef}>
+        {/* The actions sit in the pane's footer, so Save stays put while a form longer than the pane scrolls. */}
+        <Form.Viewport {...props} scroll footer={onClose && <Form.Actions />} ref={forwardedRef}>
           <Form.Content>
             <Form.Fields />
             {children && <Form.FieldSet>{children}</Form.FieldSet>}

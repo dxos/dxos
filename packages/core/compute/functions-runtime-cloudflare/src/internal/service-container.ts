@@ -5,7 +5,7 @@
 import type * as Type from '@dxos/echo/Type';
 import { EID, type SpaceId } from '@dxos/keys';
 import { type EdgeFunctionEnv, type FeedProtocol } from '@dxos/protocols';
-import { type DataService, type FeedService, type QueryService } from '@dxos/protocols/rpc';
+import { type FeedService, type QueryService } from '@dxos/protocols/rpc';
 
 import { DataServiceImpl } from './data-service-impl.ts';
 import { FeedServiceImpl } from './feed-service-impl.ts';
@@ -17,6 +17,9 @@ import { QueryServiceImpl } from './query-service-impl.ts';
  * same service surface regardless of runtime.
  */
 export class ServiceContainer {
+  /** Every data service this container has handed out, for {@link ServiceContainer.refreshWorkingSet}. */
+  private readonly _dataServices: DataServiceImpl[] = [];
+
   constructor(
     private readonly _executionContext: EdgeFunctionEnv.TraceContext,
     private readonly _dataService: EdgeFunctionEnv.DataService,
@@ -37,12 +40,17 @@ export class ServiceContainer {
   }
 
   async createServices(): Promise<{
-    dataService: DataService.Handlers;
+    /**
+     * Bridge it with {@link DataServiceImpl.makeClient} where possible: {@link ServiceContainer.refreshWorkingSet} then
+     * waits for the subscriber's callback itself.
+     */
+    dataService: DataServiceImpl;
     queryService: QueryService.Handlers;
     queueService: FeedService.Handlers;
     functionsAiService: EdgeFunctionEnv.FunctionsAiService;
   }> {
     const dataService = new DataServiceImpl(this._executionContext, this._dataService);
+    this._dataServices.push(dataService);
     const queryService = new QueryServiceImpl(this._executionContext, this._dataService);
     const queueService = new FeedServiceImpl(this._executionContext, this._queueService);
 
@@ -52,6 +60,14 @@ export class ServiceContainer {
       queueService,
       functionsAiService: this._functionsService,
     };
+  }
+
+  /**
+   * Brings every document the invocation holds up to date with EDGE, for a caller that resumes after another
+   * invocation wrote to the space (see {@link DataServiceImpl.refreshWorkingSet}).
+   */
+  async refreshWorkingSet(): Promise<void> {
+    await Promise.all(this._dataServices.map((dataService) => dataService.refreshWorkingSet()));
   }
 
   async queryQueue(queue: EID.EID): Promise<FeedProtocol.QueryResult> {

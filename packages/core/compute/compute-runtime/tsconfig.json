@@ -23,6 +23,9 @@
       "path": "../../../common/log"
     },
     {
+      "path": "../../../common/permission"
+    },
+    {
       "path": "../../../common/util"
     },
     {
@@ -39,6 +42,9 @@
     },
     {
       "path": "../../mesh/edge-client"
+    },
+    {
+      "path": "../../mesh/rpc"
     },
     {
       "path": "../../protocols"

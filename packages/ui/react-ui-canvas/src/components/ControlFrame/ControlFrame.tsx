@@ -10,14 +10,8 @@
 
 import React, { memo } from 'react';
 
-import { mx } from '@dxos/ui-theme';
-
-import { type ControlPointRef, type Drag, type Handle, isMoving } from '../../model/atoms.ts';
-import { nodeDef } from '../../model/node-def.ts';
-import { type NodeRegistry } from '../../model/registry.ts';
 import {
   type Bounds,
-  type Capabilities,
   type ElementId,
   type Endpoint,
   type Link,
@@ -25,40 +19,56 @@ import {
   type Node,
   type Point,
   type Port,
-  type Scene,
-  type SplineLink,
   endpointNode,
   isPointEndpoint,
-} from '../../model/types.ts';
-import { boundsFromPoints } from '../../utils/hit.ts';
-import { type LatticeSpec } from '../../utils/lattice.ts';
-import { nodePorts, oppositeSide, portPoint } from '../../utils/ports.ts';
-import { curvePath, linkGeometry, sceneLinkGeometry } from '../../utils/route.ts';
-import { nodeBounds } from '../../utils/shapes.ts';
+  isPolylineNode,
+  isShapeNode,
+  linkPath,
+} from '@dxos/scene';
+import { mx } from '@dxos/ui-theme';
+
+import {
+  type BendHandle,
+  type ControlPointRef,
+  type Drag,
+  type Editing,
+  type Handle,
+  type LinkEnd,
+  isMoving,
+} from '../../engine/index.ts';
+import { type Capabilities, type NodeRegistry, type RenderList2D, nodeDef } from '../../model/index.ts';
+import {
+  type LatticeSpec,
+  VERTEX_SNAP_PX,
+  type VertexShape,
+  boundsFromPoints,
+  curvePath,
+  fitHulls,
+  handlePoint,
+  hasVertices,
+  hullRing,
+  linkGeometry,
+  nodeBounds,
+  nodePorts,
+  oppositeSide,
+  polylineBends,
+  polylineMidpoints,
+  polylinePath,
+  polylineVertices,
+  portPoint,
+  shapeNodeHandles,
+  smoothBends,
+  viewLinkGeometry,
+} from '../../utils/index.ts';
+import { Marquee } from './Marquee.tsx';
 
 const HANDLES: readonly Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
-
-export const handlePoint = (bounds: Bounds, handle: Handle): Point => {
-  const x = handle.includes('w')
-    ? bounds.x
-    : handle.includes('e')
-      ? bounds.x + bounds.width
-      : bounds.x + bounds.width / 2;
-  const y = handle.includes('n')
-    ? bounds.y
-    : handle.includes('s')
-      ? bounds.y + bounds.height
-      : bounds.y + bounds.height / 2;
-  return { x, y };
-};
 
 const cursorFor = (handle: Handle) =>
   ({ n: 'ns', s: 'ns', e: 'ew', w: 'ew', ne: 'nesw', sw: 'nesw', nw: 'nwse', se: 'nwse' })[handle] + '-resize';
 
-export type LinkEnd = 'source' | 'target';
-
 export type ControlFrameProps = {
-  scene: Scene;
+  scene: RenderList2D;
   registry: NodeRegistry;
   /** What the view may do: no handle is drawn for a gesture that could not apply. */
   capabilities: Capabilities;
@@ -75,17 +85,33 @@ export type ControlFrameProps = {
   createFrame?: Bounds;
   /** Where the nodes of a move in flight will land, drawn under them as they follow the pointer. */
   landing?: readonly Bounds[];
+  /** The hull a move in flight will put nodes into: its border, as it will be fitted, is outlined. */
+  dropHull?: string;
+  /** The scene as the move in flight will land it, which `dropHull`'s border is fitted to. */
+  landed?: RenderList2D;
   /** The gesture in flight would be refused (an overlap on the lattice): its outlines turn red. */
   blocked?: boolean;
   /** The scene's lattice, so a selected smart link's handles sit on its gutter route. */
   lattice?: LatticeSpec;
+  /** The drawing's minor grid cell in scene px, which a link's elbows are sized by; unset, the default grid's. */
+  grid?: number;
   onHandlePointerDown?: (node: Node, handle: Handle, event: React.PointerEvent) => void;
   onPortPointerDown?: (node: Node, port: Port, event: React.PointerEvent) => void;
   onEndPointerDown?: (link: Link, end: LinkEnd, event: React.PointerEvent) => void;
-  onPointPointerDown?: (link: SplineLink, index: number, event: React.PointerEvent) => void;
+  onPointPointerDown?: (link: Link, index: number, event: React.PointerEvent) => void;
   /** `index` is where in the link's points a control point at `point` would be inserted. */
-  onMidpointPointerDown?: (link: SplineLink, index: number, point: Point, event: React.PointerEvent) => void;
-  onPointContextMenu?: (link: SplineLink, index: number, event: React.MouseEvent) => void;
+  onMidpointPointerDown?: (link: Link, index: number, point: Point, event: React.PointerEvent) => void;
+  onPointContextMenu?: (link: Link, index: number, event: React.MouseEvent) => void;
+  onEndContextMenu?: (link: Link, end: LinkEnd, event: React.MouseEvent) => void;
+  /** The node in vertex edit mode: its vertices are drawn to drag, and its resize handles are not. */
+  vertexEditing?: Extract<Editing, { kind: 'vertices' }>;
+  onVertexPointerDown?: (node: Node, index: number, event: React.PointerEvent) => void;
+  /** A press on an adjust handle of a parametric shape, which sets the parameter `param` names. */
+  onParamPointerDown?: (node: Node, param: string, event: React.PointerEvent) => void;
+  /** `index` is where in the node's vertices one inserted at `point` would go. */
+  onVertexMidpointPointerDown?: (node: Node, index: number, point: Point, event: React.PointerEvent) => void;
+  /** `segment` is the bent segment whose control was pressed, and `handle` which of its controls. */
+  onBendPointerDown?: (node: Node, segment: number, handle: BendHandle, event: React.PointerEvent) => void;
 };
 
 /** The midpoint of every span of a spline's polyline, each with the index a control point there takes. */
@@ -97,8 +123,22 @@ const midpoints = (source: Point, points: readonly Point[], target: Point) => {
   }));
 };
 
-/** A port's radius at 100%, in scene px. */
+/** A port's radius on screen, in px. */
 const PORT_RADIUS = 5;
+
+/** A resize handle's side on screen, in px. */
+const HANDLE_SIZE = 8;
+
+/** An adjust handle's radius in screen px: a dot, larger than a port, so it is not taken for one. */
+const SHAPE_HANDLE_RADIUS = 5.5;
+
+/**
+ * Whether a frame has room for its resize handles at `zoom`: three to a side, a handle's width apart. On a shape
+ * drawn smaller than that they touch or overlap, hide the shape and cannot be told apart to grab, so none is drawn;
+ * the shape still moves, and resizes once it is zoomed in on.
+ */
+export const handlesFit = (bounds: Bounds, zoom: number): boolean =>
+  Math.min(bounds.width, bounds.height) * zoom >= HANDLE_SIZE * 5;
 
 export const ControlFrame = memo(
   ({
@@ -114,23 +154,33 @@ export const ControlFrame = memo(
     drag,
     createFrame,
     landing,
+    dropHull,
+    landed,
     blocked,
     lattice,
+    grid,
     onHandlePointerDown,
     onPortPointerDown,
     onEndPointerDown,
     onPointPointerDown,
     onMidpointPointerDown,
     onPointContextMenu,
+    onEndContextMenu,
+    vertexEditing,
+    onVertexPointerDown,
+    onParamPointerDown,
+    onVertexMidpointPointerDown,
+    onBendPointerDown,
   }: ControlFrameProps) => {
     const unit = 1 / Math.max(zoom, 0.05);
-    const handleSize = 8 * unit;
-    // A port is part of the node, so it scales with the zoom like the node does, but stays big enough to hit zoomed out.
-    const portRadius = Math.max(PORT_RADIUS, 3 * unit);
-    const portStroke = portRadius / PORT_RADIUS;
+    const handleSize = HANDLE_SIZE * unit;
+    // A port is a control, as a handle is: the same size on screen at any zoom, so it never covers a zoomed-in shape.
+    const portRadius = PORT_RADIUS * unit;
+    const portStroke = unit;
     const midpointRadius = 4 * unit;
     // A move in flight shows the shapes themselves: no outlines or handles, just where they will land.
     const chrome = isMoving(drag) ? [] : [...selection];
+    const dropRing = dropHull ? hullRing(fitHulls(landed ?? scene, lattice, grid).nodes[dropHull]) : undefined;
     const selectedNodes = chrome.map((id) => scene.nodes[id]).filter((node) => node !== undefined);
     const selectedLinks = chrome.map((id) => scene.links[id]).filter((link) => link !== undefined);
     const linkUnder = hoveredLink && !selection.has(hoveredLink) ? scene.links[hoveredLink] : undefined;
@@ -138,20 +188,24 @@ export const ControlFrame = memo(
     const lanes =
       lattice && (selectedLinks.length > 0 || linkUnder !== undefined)
         ? new Map(
-            sceneLinkGeometry(scene, registry, Object.values(scene.links), lattice).map((geometry) => [
+            viewLinkGeometry(scene, registry, Object.values(scene.links), lattice, grid).map((geometry) => [
               geometry.link.id,
               geometry,
             ]),
           )
         : undefined;
     const single = selectedNodes.length === 1 ? selectedNodes[0] : undefined;
+    // A node locked while its vertices are edited keeps no handles, so nothing can still move them.
+    const editedNode = vertexEditing && capabilities.update ? scene.nodes[vertexEditing.id] : undefined;
+    const edited = editedNode?.locked ? undefined : editedNode;
     // Only the node under the pointer: every node's ports at once is a field of dots that hides the
     // diagram the user is drawing, and a link can start from a body now, so they are a refinement
     // rather than the only way in.
     const portNodes = new Set<Node>();
     const hovered = hover ? scene.nodes[hover] : undefined;
-    // A selected node shows its handles instead: ports on the same frame crowd them and the label.
-    if (hovered && capabilities.link && !selection.has(hovered.id)) {
+    // A selected node shows its handles instead: ports on the same frame crowd them and the label. While anything is
+    // selected, another node's ports would read as part of the selection, so hover shows them only with none.
+    if (hovered && capabilities.link && selection.size === 0) {
       portNodes.add(hovered);
     }
     // Pointer capture during a link drag suppresses hover, so the drop target shows its ports itself.
@@ -187,13 +241,13 @@ export const ControlFrame = memo(
     const linkHandles = (link: Link, hoverOnly: boolean) => {
       // On a lattice the handles sit on the link's lane, which depends on the links around it.
       const geometry = capabilities.update
-        ? (lanes?.get(link.id) ?? linkGeometry(scene, registry, link, lattice))
+        ? (lanes?.get(link.id) ?? linkGeometry(scene, registry, link, lattice, grid))
         : undefined;
       if (!geometry) {
         return null;
       }
-      const points =
-        link.type === 'spline' ? (drag?.kind === 'point' && drag.id === link.id ? drag.points : link.points) : [];
+      const spline = linkPath(link) === 'spline';
+      const points = spline ? (drag?.kind === 'point' && drag.id === link.id ? drag.points : (link.points ?? [])) : [];
       const ends: [LinkEnd, Point][] = [
         ['source', geometry.source.point],
         ['target', geometry.target.point],
@@ -212,13 +266,15 @@ export const ControlFrame = memo(
               )}
               strokeWidth={portStroke}
               onPointerDown={(event) => onEndPointerDown?.(link, end, event)}
+              onContextMenu={(event) => onEndContextMenu?.(link, end, event)}
+              data-link-end={end}
               onPointerEnter={hoverOnly ? () => onLinkHover?.(link.id) : undefined}
               onPointerLeave={hoverOnly ? () => onLinkHover?.(undefined) : undefined}
             />
           ))}
           {/* Midpoints first, so a control point wins wherever the two land on each other. */}
           {!hoverOnly &&
-            link.type === 'spline' &&
+            spline &&
             midpoints(geometry.source.point, points, geometry.target.point).map(({ index, point }) => (
               <circle
                 key={`midpoint-${index}`}
@@ -229,7 +285,7 @@ export const ControlFrame = memo(
                 onPointerDown={(event) => onMidpointPointerDown?.(link, index, point, event)}
               />
             ))}
-          {link.type === 'spline' &&
+          {spline &&
             points.map((point, index) => (
               <rect
                 key={index}
@@ -265,12 +321,13 @@ export const ControlFrame = memo(
               className={mx('fill-none', blocked ? 'stroke-error-border' : 'stroke-focus')}
               strokeWidth={unit}
               data-blocked={blocked || undefined}
+              data-selected-id={node.id}
             />
           );
         })}
         {[...portNodes].map((node) => {
           const bounds = nodeBounds(node);
-          return nodePorts(registry, node).map((port) => {
+          return nodePorts(registry, node, grid).map((port) => {
             const point = portPoint(bounds, port);
             // Filled while it is an end of the drag in progress: the source, or the port it would drop on.
             const isEnd = (end: Endpoint | undefined) =>
@@ -295,25 +352,62 @@ export const ControlFrame = memo(
         {/* A hovered link's ends go under a node's handles, so a resize handle on the same point still wins. */}
         {linkUnder && linkHandles(linkUnder, true)}
         {/* Handles after the ports so a handle wins where a port sits on the same point (a side centre). */}
-        {single && capabilities.resize && nodeDef(registry, single)?.resizable && !single.locked && (
-          <g>
-            {HANDLES.map((handle) => {
-              const point = handlePoint(nodeBounds(single), handle);
-              return (
-                <rect
-                  key={handle}
-                  x={point.x - handleSize / 2}
-                  y={point.y - handleSize / 2}
-                  width={handleSize}
-                  height={handleSize}
-                  className='fill-base-surface stroke-focus pointer-events-auto'
-                  strokeWidth={unit}
-                  style={{ cursor: cursorFor(handle) }}
-                  onPointerDown={(event) => onHandlePointerDown?.(single, handle, event)}
-                />
-              );
-            })}
+        {single &&
+          single.id !== edited?.id &&
+          capabilities.resize &&
+          nodeDef(registry, single)?.resizable &&
+          !single.locked &&
+          handlesFit(nodeBounds(single), zoom) && (
+            <g>
+              {HANDLES.map((handle) => {
+                const point = handlePoint(nodeBounds(single), handle);
+                return (
+                  <rect
+                    key={handle}
+                    x={point.x - handleSize / 2}
+                    y={point.y - handleSize / 2}
+                    width={handleSize}
+                    height={handleSize}
+                    className='fill-base-surface stroke-focus pointer-events-auto'
+                    strokeWidth={unit}
+                    style={{ cursor: cursorFor(handle) }}
+                    onPointerDown={(event) => onHandlePointerDown?.(single, handle, event)}
+                  />
+                );
+              })}
+            </g>
+          )}
+        {/* A parametric shape's adjust handles, over its resize handles: a dot of another colour sets a parameter. */}
+        {single && isShapeNode(single) && capabilities.update && !single.locked && (
+          <g data-testid='shape-handles'>
+            {shapeNodeHandles(single).map(({ param, at }) => (
+              <circle
+                key={param}
+                data-testid='shape-handle'
+                data-param={param}
+                cx={at.x}
+                cy={at.y}
+                r={SHAPE_HANDLE_RADIUS * unit}
+                className={mx(
+                  'stroke-base-surface pointer-events-auto cursor-move hover:fill-rose-400',
+                  drag?.kind === 'param' && drag.param === param ? 'fill-rose-400' : 'fill-rose-500',
+                )}
+                strokeWidth={1.5 * unit}
+                onPointerDown={(event) => onParamPointerDown?.(single, param, event)}
+              />
+            ))}
           </g>
+        )}
+        {edited && hasVertices(edited) && (
+          <VertexHandles
+            node={edited}
+            closed={isPolylineNode(edited) && edited.params?.closed === true}
+            selected={vertexEditing?.vertex}
+            unit={unit}
+            onVertexPointerDown={onVertexPointerDown}
+            onVertexMidpointPointerDown={onVertexMidpointPointerDown}
+            onBendPointerDown={onBendPointerDown}
+          />
         )}
         {/* A link's end and control-point handles all move it, so they follow the `update` capability together. */}
         {selectedLinks.map((link) => linkHandles(link, false))}
@@ -336,16 +430,21 @@ export const ControlFrame = memo(
             strokeWidth={portStroke}
           />
         )}
-        {marquee && (
-          <rect
-            x={marquee.x}
-            y={marquee.y}
-            width={marquee.width}
-            height={marquee.height}
-            className='fill-focus/10 stroke-focus'
-            strokeWidth={unit}
+        {drag?.kind === 'vertices' && (
+          <VertexBand drag={drag} unit={unit} curved={registry[drag.node]?.curved === true} />
+        )}
+        {/* A stroke being drawn freehand: the pointer's path so far, which is the line that will land. */}
+        {drag?.kind === 'freehand' && (
+          <polyline
+            data-testid='freehand-stroke'
+            points={drag.points.map(({ x, y }) => `${x},${y}`).join(' ')}
+            className='fill-none stroke-focus pointer-events-none'
+            strokeWidth={2 * unit}
+            strokeLinecap='round'
+            strokeLinejoin='round'
           />
         )}
+        {marquee && <Marquee bounds={marquee} strokeWidth={unit} />}
         {landing?.map((frame, index) => (
           <rect
             key={index}
@@ -360,6 +459,14 @@ export const ControlFrame = memo(
             strokeDasharray={`${4 * unit} ${4 * unit}`}
           />
         ))}
+        {dropRing && (
+          <polygon
+            data-testid='drop-hull'
+            points={dropRing.map(({ x, y }) => `${x},${y}`).join(' ')}
+            className='fill-none stroke-focus pointer-events-none'
+            strokeWidth={2 * unit}
+          />
+        )}
         {createFrame && (
           <rect
             data-testid='create-frame'
@@ -367,7 +474,8 @@ export const ControlFrame = memo(
             y={createFrame.y}
             width={createFrame.width}
             height={createFrame.height}
-            className={blocked ? 'fill-error-surface stroke-error-border' : 'fill-focus/10 stroke-focus'}
+            // Unfilled, so the ghost under it is the shape as it will land; only a refused drop is filled, in red.
+            className={blocked ? 'fill-error-surface stroke-error-border' : 'fill-none stroke-focus'}
             data-blocked={blocked || undefined}
             strokeWidth={unit}
           />
@@ -378,3 +486,165 @@ export const ControlFrame = memo(
 );
 
 ControlFrame.displayName = 'ControlFrame';
+
+/**
+ * A line being drawn vertex by vertex: the segments placed, the next one following the pointer, and a dot per vertex;
+ * the first ringed while a press there would close the line.
+ */
+const VertexBand = ({
+  drag,
+  unit,
+  curved,
+}: {
+  drag: Extract<Drag, { kind: 'vertices' }>;
+  unit: number;
+  /** The tool draws a curve through its points: the band is that curve, through the pointer too. */
+  curved?: boolean;
+}) => {
+  const [first] = drag.points;
+  const last = drag.points[drag.points.length - 1];
+  const closing =
+    drag.points.length >= 3 && Math.hypot(drag.to.x - first.x, drag.to.y - first.y) <= VERTEX_SNAP_PX * unit;
+  // The line as it would land were the next press here: closed on the first vertex, else through the pointer.
+  const through = closing || (drag.to.x === last.x && drag.to.y === last.y) ? drag.points : [...drag.points, drag.to];
+  return (
+    <g data-testid='vertex-band' className='pointer-events-none'>
+      {curved ? (
+        <path
+          data-testid='vertex-band-curve'
+          // A frame of one unit a side leaves the points where they are in the scene.
+          d={polylinePath({ width: 1, height: 1 }, through, { closed: closing, bends: smoothBends(through, closing) })}
+          className='fill-none stroke-focus'
+          strokeWidth={2 * unit}
+        />
+      ) : (
+        <>
+          <polyline
+            points={drag.points.map(({ x, y }) => `${x},${y}`).join(' ')}
+            className='fill-none stroke-focus'
+            strokeWidth={2 * unit}
+          />
+          <line
+            x1={last.x}
+            y1={last.y}
+            x2={closing ? first.x : drag.to.x}
+            y2={closing ? first.y : drag.to.y}
+            className='stroke-focus'
+            strokeWidth={2 * unit}
+            strokeDasharray={`${6 * unit} ${4 * unit}`}
+          />
+        </>
+      )}
+      {drag.points.map(({ x, y }, index) => (
+        <circle
+          key={index}
+          cx={x}
+          cy={y}
+          r={(index === 0 && closing ? 6 : 3) * unit}
+          className={index === 0 && closing ? 'fill-focus stroke-focus' : 'fill-base-surface stroke-focus'}
+          strokeWidth={unit}
+        />
+      ))}
+    </g>
+  );
+};
+
+type VertexHandlesProps = Pick<
+  ControlFrameProps,
+  'onVertexPointerDown' | 'onVertexMidpointPointerDown' | 'onBendPointerDown'
+> & {
+  node: Node & VertexShape;
+  closed: boolean;
+  /** The vertex last pressed, which Delete removes. */
+  selected?: number;
+  unit: number;
+};
+
+/** A node's vertices in vertex edit mode: a small square to drag at each vertex and a dot to add one mid-segment. */
+const VertexHandles = ({
+  node,
+  closed,
+  selected,
+  unit,
+  onVertexPointerDown,
+  onVertexMidpointPointerDown,
+  onBendPointerDown,
+}: VertexHandlesProps) => {
+  const vertices = polylineVertices(node);
+  const bends = polylineBends(node);
+  const size = 7 * unit;
+  return (
+    <g data-testid='vertex-handles'>
+      {/* Each bent segment's controls: a parabola's one is tied to both its ends, a cubic's two to an end each. */}
+      {bends.flatMap(({ segment, control, second }) => {
+        const [from, to] = [vertices[segment], vertices[(segment + 1) % vertices.length]];
+        const handles: { handle: BendHandle; at: Point; ends: (Point | undefined)[] }[] = second
+          ? [
+              { handle: 'control', at: control, ends: [from] },
+              { handle: 'second', at: second, ends: [to] },
+            ]
+          : [{ handle: 'control', at: control, ends: [from, to] }];
+        return handles.map(({ handle, at, ends }) => (
+          <g key={`bend-${segment}-${handle}`}>
+            {ends.map(
+              (end, index) =>
+                end && (
+                  <line
+                    key={index}
+                    x1={end.x}
+                    y1={end.y}
+                    x2={at.x}
+                    y2={at.y}
+                    className='stroke-focus/60 pointer-events-none'
+                    strokeWidth={unit}
+                  />
+                ),
+            )}
+            <circle
+              data-testid='bend-handle'
+              data-segment={segment}
+              data-handle={handle}
+              cx={at.x}
+              cy={at.y}
+              r={4 * unit}
+              className='fill-base-surface stroke-focus pointer-events-auto cursor-move hover:fill-focus'
+              strokeWidth={unit}
+              onPointerDown={(event) => onBendPointerDown?.(node, segment, handle, event)}
+            />
+          </g>
+        ));
+      })}
+      {/* Midpoints first, so a vertex wins wherever the two land on each other. */}
+      {polylineMidpoints(vertices, closed, bends).map(({ index, point }) => (
+        <circle
+          key={`midpoint-${index}`}
+          data-testid='vertex-midpoint'
+          cx={point.x}
+          cy={point.y}
+          r={4 * unit}
+          // Solid, ringed in the canvas colour, so it reads over the line's own stroke.
+          className='fill-focus stroke-base-surface pointer-events-auto cursor-copy hover:stroke-focus'
+          strokeWidth={1.5 * unit}
+          onPointerDown={(event) => onVertexMidpointPointerDown?.(node, index, point, event)}
+        />
+      ))}
+      {vertices.map((point, index) => (
+        <rect
+          key={index}
+          data-testid='vertex-handle'
+          data-index={index}
+          x={point.x - size / 2}
+          y={point.y - size / 2}
+          width={size}
+          height={size}
+          className={mx(
+            'stroke-focus pointer-events-auto cursor-move hover:fill-focus',
+            selected === index ? 'fill-focus' : 'fill-base-surface',
+          )}
+          strokeWidth={unit}
+          onPointerDown={(event) => onVertexPointerDown?.(node, index, event)}
+        />
+      ))}
+    </g>
+  );
+};

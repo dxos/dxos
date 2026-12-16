@@ -8,7 +8,6 @@ import type * as Registry from 'effect/reactivity/AtomRegistry';
 import { type FC, type SVGProps } from 'react';
 
 import { invariant } from '@dxos/invariant';
-import { log } from '@dxos/log';
 
 import * as Alpha from '../../gen/pieces/chess/alpha/index.ts';
 import {
@@ -66,19 +65,6 @@ export const boardStyles = styles.original;
 
 export const getSquareColor = ([row, col]: Location) => {
   return (col + row) % 2 === 0 ? boardStyles.black : boardStyles.white;
-};
-
-export const createChess = (pgn?: string): ChessJS => {
-  const chess = new ChessJS();
-  if (pgn) {
-    try {
-      chess.loadPgn(pgn);
-    } catch {
-      log.warn(pgn);
-    }
-  }
-
-  return chess;
 };
 
 /**

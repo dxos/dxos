@@ -38,6 +38,30 @@ export const backingJson = (doc: DatabaseDirectory, structure: EntityStructure, 
   return text.length <= BACKED_OBJECT_LIMIT ? text : undefined;
 };
 
+/**
+ * Largest directory JSON (characters) and stored changes (bytes) a client shows a space root from instead of
+ * loading it. Far above {@link BACKED_OBJECT_LIMIT}: a root holds one link per object, and the alternative to
+ * its JSON is loading its whole history into Automerge.
+ */
+export const BACKED_DIRECTORY_LIMIT = 8 * 1024 * 1024;
+
+/** A space directory as JSON: every field but inline objects, with each Automerge url a plain string. */
+export type DirectoryJson = Omit<DatabaseDirectory, 'objects'>;
+
+/**
+ * The JSON text a client shows a space directory from, or `undefined` when the directory holds inline objects
+ * (which only loading it can show) or the text exceeds {@link BACKED_DIRECTORY_LIMIT}.
+ */
+export const directoryJson = (doc: DatabaseDirectory): string | undefined => {
+  if (Object.keys(doc.objects ?? {}).length > 0) {
+    return undefined;
+  }
+  const { objects: _objects, ...directory } = doc;
+  // `RawString` serializes as its value, so links and branch members come out as plain urls.
+  const text = JSON.stringify(directory);
+  return text.length <= BACKED_DIRECTORY_LIMIT ? text : undefined;
+};
+
 export type SpaceState = {
   // Url of the root automerge document.
   rootUrl?: string;
@@ -111,7 +135,11 @@ export interface DatabaseDirectory {
     spaceKey?: string;
   };
   /**
-   * Objects inlined in the current document.
+   * Objects inlined in the current document. An object document holds its object here.
+   *
+   * In a space directory (root) this map is deprecated: new objects are always linked, and the host migrates the
+   * ones older clients inlined into documents of their own (see `EchoHost.migrateInlineObjects`). Directories still
+   * carry an empty map so peers that predate the migration can write into it without a merge conflict.
    */
   objects?: {
     [id: string]: EntityStructure;
@@ -139,11 +167,34 @@ export interface DatabaseDirectory {
   branches?: SpaceBranchRegistry;
 
   /**
+   * Documents this space replaced because they could not be loaded, keyed by document id. Synced, so every
+   * peer stops loading the document and wipes its copy without reading it; the space's own directory
+   * naming the document is what attributes it to the space.
+   */
+  retired?: { [documentId: string]: RetiredDocument };
+
+  /**
    * @deprecated
    * For backward compatibility.
    */
   experimental_spaceKey?: string;
 }
+
+/**
+ * @see DatabaseDirectory.retired
+ */
+export type RetiredDocument = {
+  /** Url of the document now holding the retired document's objects. */
+  replacedBy: string | RawString;
+  /**
+   * Why it was retired: `load-failed` (it ran Automerge out of memory) or `history` (its history outgrew its state).
+   * Written as a plain, non-CRDT string; readers treat an unknown or missing value as `load-failed`.
+   */
+  reason?: string | RawString;
+};
+
+/** Why a space directory retired a document; see {@link RetiredDocument.reason}. */
+export type RetirementReason = 'load-failed' | 'history';
 
 /**
  * @see DatabaseDirectory.branches
@@ -218,6 +269,26 @@ export const DatabaseDirectory = Object.freeze({
   getBranches: (doc: DatabaseDirectory, rootObjectId: EntityId): Record<string, BranchRecord> | undefined => {
     return doc.branches?.[rootObjectId];
   },
+
+  /**
+   * @returns The documents this space retired, each with the url of its replacement; see
+   * {@link DatabaseDirectory.retired}. An entry with no replacement is skipped, since any peer (or EDGE) may read a
+   * directory another peer wrote.
+   */
+  getRetiredDocuments: (
+    doc: DatabaseDirectory,
+  ): { documentId: string; replacedBy: string; reason: RetirementReason }[] =>
+    Object.entries(doc.retired ?? {}).flatMap(([documentId, entry]) =>
+      entry?.replacedBy == null
+        ? []
+        : [
+            {
+              documentId,
+              replacedBy: String(entry.replacedBy),
+              reason: String(entry.reason) === 'history' ? 'history' : 'load-failed',
+            },
+          ],
+    ),
 
   /**
    * @returns All branch document urls referenced anywhere in the registry. Used by the host to

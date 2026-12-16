@@ -4,8 +4,9 @@
 //
 
 import { type StorybookConfig } from '@storybook/react-vite';
+import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { type InlineConfig, type Plugin } from 'vite';
 import turbosnap from 'vite-plugin-turbosnap';
 import wasm from 'vite-plugin-wasm';
@@ -16,7 +17,9 @@ import importSource from '@dxos/vite-plugin-import-source';
 import { ModuleUrlPlugin } from '@dxos/vite-plugin-module-url';
 
 import { reactCompilerOptions } from '../../../react-compiler.config.ts';
-import { isPerfBundle, perfBundlePlugin } from './perf-bundle.ts';
+import { withRetry } from './indexers.ts';
+import { isPerfBundle, perfBundlePlugin, slimWasmPlugin } from './perf-bundle.ts';
+import { specFilesPlugin } from './spec-files.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -47,6 +50,7 @@ const extendedIconsDir = resolve(rootDir, 'packages/ui/ui-icons/assets');
 // app serves them via a copy step (see composer-app `copy:assets`). Mirror that here so sketch
 // surfaces render (tldraw blocks the editor behind an asset preload).
 const sketchAssetsDir = resolve(rootDir, 'packages/plugins/plugin-tldraw/dist/assets');
+const identPublicDir = resolve(rootDir, 'tools/autocue/public');
 
 export const packages = resolve(rootDir, 'packages');
 export const storyFiles = '*.{mdx,stories.tsx}';
@@ -61,6 +65,10 @@ export const modules = [
   'stories/*/src/**',
   'ui/*/src/**',
   'ui/react-primitives/*/src/**',
+  // autocue's on-screen UI lives under `tools/` beside the skill scripts that inject it.
+  '../tools/autocue/src/**',
+  // The status-board skill's page, filled from Markdown by its CLI.
+  '../tools/session-board/src/**',
 ];
 
 /**
@@ -171,6 +179,42 @@ const watchOptions = { ignored: watchIgnored, useFsEvents: false, usePolling: fa
  * watch on an inode change only on Linux, so on macOS the first such save is reported and every
  * later one is silently lost — the server keeps serving the stale transform until restarted.
  */
+/**
+ * Starts every story dark, since `preview.ts` defaults to the dark theme whatever the OS prefers: ThemePlugin's head
+ * script follows `prefers-color-scheme`, so on a light OS the first paint is near white until the theme decorator
+ * runs. Prepended to the head, so it holds from the first paint; an explicit light theme in the URL starts light, and
+ * the class goes once a light theme is applied.
+ */
+const darkBootPlugin = (): Plugin => ({
+  name: 'dxos:dark-boot',
+  transformIndexHtml: () => [
+    {
+      tag: 'style',
+      injectTo: 'head-prepend',
+      children: [
+        ':is(html.dx-boot-dark, html.dark), :is(html.dx-boot-dark, html.dark) body,',
+        ':is(html.dx-boot-dark, html.dark) :is(.sb-preparing-story, .sb-preparing-docs, .sb-previewBlock) {',
+        '  background: oklch(0.145 0 0) !important; color: oklch(0.985 0 0) !important; color-scheme: dark;',
+        '}',
+      ].join('\n'),
+    },
+    {
+      tag: 'script',
+      injectTo: 'head-prepend',
+      children: [
+        '(() => {',
+        '  if (/theme:light/.test(decodeURIComponent(location.search))) return;',
+        '  const root = document.documentElement;',
+        "  root.classList.add('dx-boot-dark');",
+        '  new MutationObserver((_, observer) => {',
+        "    if (root.classList.contains('light')) { root.classList.remove('dx-boot-dark'); observer.disconnect(); }",
+        "  }).observe(root, { attributes: true, attributeFilter: ['class'] });",
+        '})();',
+      ].join('\n'),
+    },
+  ],
+});
+
 const rearmWatchPlugin = (): Plugin => ({
   name: 'dxos:rearm-watch',
   apply: 'serve',
@@ -282,6 +326,14 @@ const repairTopLevelAwait = async (code: string): Promise<string | null> => {
   return repaired;
 };
 
+export type CreateConfigOptions = {
+  /**
+   * Mount Dev Shell's shell route; only the full storybook opts in, since a package's or an e2e storybook does not
+   * build `@dxos/plugin-dev-shell` before `storybook dev` imports it.
+   */
+  devShell?: boolean;
+};
+
 /**
  * Storybook and Vite configuration.
  *
@@ -289,10 +341,10 @@ const repairTopLevelAwait = async (code: string): Promise<string | null> => {
  * https://storybook.js.org/docs/api/main-config/main-config
  * https://nx.dev/recipes/storybook/one-storybook-for-all
  */
-export const createConfig = ({
-  stories: baseStories,
-  ...baseConfig
-}: Partial<StorybookConfig> = {}): StorybookConfig => ({
+export const createConfig = (
+  { stories: baseStories, ...baseConfig }: Partial<StorybookConfig> = {},
+  { devShell = false }: CreateConfigOptions = {},
+): StorybookConfig => ({
   framework: {
     name: '@storybook/react-vite',
     options: {
@@ -312,7 +364,13 @@ export const createConfig = ({
   // Per-package storybooks point `configDir` at their own `.storybook`, so the shared manager config
   // (theme, sidebar labels) is only picked up if it is registered as a manager entry here.
   managerEntries: [resolve(__dirname, './manager.tsx')],
-  staticDirs: [staticDir, { from: sketchAssetsDir, to: '/assets/plugin-tldraw' }],
+  staticDirs: [
+    staticDir,
+    // Present only once plugin-tldraw is built; a missing static dir fails the server's static-file setup.
+    ...(existsSync(sketchAssetsDir) ? [{ from: sketchAssetsDir, to: '/assets/plugin-tldraw' }] : []),
+    // The ident's logo, sound and font, which Remotion's \`staticFile\` resolves from the root (autocue's ident story).
+    { from: identPublicDir, to: '/' },
+  ],
   // Suppress Storybook's own promotional UI: the "Learn what's new" release popup and the
   // "Get started" onboarding checklist (sidebar widget and menu guide page).
   core: {
@@ -327,6 +385,10 @@ export const createConfig = ({
     // Marks stories whose files git reports changed; its `git` spawn fails here (EBADF) and logs an error on every start.
     changeDetection: false,
   },
+  // A story file read mid-write (a checkout, a merge, a formatter) would otherwise fail every story until it changed again.
+  // Skipping applies to the dev server only: a build or a test run must still fail on a story that cannot be indexed.
+  experimental_indexers: async (existing = [], options) =>
+    existing.map((indexer) => withRetry(indexer, { skipOnFailure: options.configType === 'DEVELOPMENT' && !isVitest })),
   typescript: {
     // TODO(thure): react-docgen is failing on something in @dxos/hypercore, invoking a dialog in unrelated stories.
     reactDocgen: false,
@@ -353,6 +415,24 @@ export const createConfig = ({
     const { mergeConfig } = await import('vite');
     const { default: inspect } = await import('vite-plugin-inspect');
     const { DxosLogPlugin } = await import('@dxos/vite-plugin-log');
+    // Read from the workspace path on the first config served: this package does not depend on
+    // app-framework, so a test run that never loads a config must not need it built.
+    let appFrameworkVitePlugin:
+      | Promise<{ stripModuleBodyAttributes: (code: string, ast: unknown) => string | null }>
+      | undefined;
+    const moduleBodyAttributePlugin = (): Plugin => ({
+      name: 'module-url-attribute',
+      async transform(code, id) {
+        if (!/\/dx\.config\.ts$/.test(id.split('?')[0])) {
+          return null;
+        }
+        appFrameworkVitePlugin ??= import(
+          pathToFileURL(resolve(rootDir, 'packages/sdk/app-framework/dist/lib/vite-plugin.mjs')).href
+        );
+        const { stripModuleBodyAttributes } = await appFrameworkVitePlugin;
+        return stripModuleBodyAttributes(code, this.parse(code));
+      },
+    });
 
     const finalConfig = mergeConfig(
       {
@@ -430,7 +510,7 @@ export const createConfig = ({
         },
         worker: {
           format: 'es',
-          plugins: () => [isPerfBundle && perfBundlePlugin(), wasm()],
+          plugins: () => [slimWasmPlugin(), wasm()],
         },
         plugins: [
           //
@@ -468,10 +548,14 @@ export const createConfig = ({
           !isVitestRun && rearmWatchPlugin(),
 
           // Ahead of `importSource`, which would otherwise resolve the automerge packages first.
+          slimWasmPlugin(),
           isPerfBundle && perfBundlePlugin(),
 
           // `?module-url` imports: stories that hand module URLs to a worker to `import()`.
           ModuleUrlPlugin(),
+
+          // `?spec` imports: spec text a published page can replace without a rebuild.
+          specFilesPlugin({ rootDir }),
 
           importSource({
             // Always resolve package-internal `#*` subpath imports (e.g. `#translations`,
@@ -520,6 +604,9 @@ export const createConfig = ({
 
           DxosLogPlugin(),
 
+          // Stories load plugin configs as authored; the browser rejects their module-body import attribute.
+          moduleBodyAttributePlugin(),
+
           // Hosts the Claude Agent SDK so stories reach it same-origin. Storybook builds its vite
           // config here and never loads a package's `vite.config.ts`, so a story cannot mount its
           // own host — hence mounting it centrally. Opt-in: the host spawns the SDK and spends real
@@ -534,6 +621,20 @@ export const createConfig = ({
               server.middlewares.use(Middleware.make({ cwd: agentCwd }));
             },
           },
+
+          // Dev Shell's shell route, so a story's agent runs bash and edits on this machine as composer-app's dev server
+          // lets it. Rooted at the Composer app, the directory the Composer Plugin template's commands start in. Dev only:
+          // it runs arbitrary scripts, so no build mounts it, nor a test run unless it opts into manual tests. Imported
+          // dynamically, as the package is ESM-only.
+          devShell &&
+            options.configType !== 'PRODUCTION' &&
+            (!isVitestRun || isTrue(process.env.DX_RUN_MANUAL_TESTS)) &&
+            import('@dxos/plugin-dev-shell/vite-plugin').then(({ DevShellVitePlugin }) => {
+              const root = resolve(rootDir, 'packages/apps/composer-app');
+              // A story's bash tool answers "not mounted" when this line is missing from the startup output.
+              console.log(`[storybook] Dev Shell mounted at /api/dev-shell/exec (scripts run in ${root})`);
+              return DevShellVitePlugin({ root, agentHost: false });
+            }),
 
           IconsPlugin({
             // Built rather than written out: `ph` carries every weight while `dx` and `px` are regular-only.
@@ -561,6 +662,7 @@ export const createConfig = ({
           }),
 
           ThemePlugin({}),
+          darkBootPlugin(),
         ],
       },
     ) as InlineConfig;
@@ -569,7 +671,7 @@ export const createConfig = ({
   },
 });
 
-const config = createConfig();
+const config = createConfig({}, { devShell: true });
 
 if (isTrue(process.env.DX_DEBUG)) {
   console.log(JSON.stringify({ config }, null, 2));

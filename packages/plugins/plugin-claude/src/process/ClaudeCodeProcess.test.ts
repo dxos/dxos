@@ -10,41 +10,51 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect } from 'vitest';
 
-import { type AgentProcessDefinition } from '@dxos/agent-runtime';
+import { AgentService, type SessionProcessDefinition } from '@dxos/agent-runtime';
 import { AssistantTestLayer, waitForMessage } from '@dxos/agent-runtime/testing';
-import * as Chat from '@dxos/assistant/Chat';
-import * as NodeShell from '@dxos/compute-runtime/node-shell';
-import * as AgentService from '@dxos/compute/AgentService';
+import { AiContext } from '@dxos/assistant';
+import * as NodeMachine from '@dxos/compute-runtime/node-machine';
+import * as Agent from '@dxos/compute/Agent';
 import { Database, Feed, Obj, Ref } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
-import { AccessToken } from '@dxos/link';
-import * as AcpAgent from '@dxos/plugin-code/AcpAgent';
+import { AccessToken, Connection } from '@dxos/link';
 import { Message } from '@dxos/types';
 
+import * as AcpAgent from '../agents/AcpAgent.ts';
 import { CLAUDE_CODE_AGENT, CLAUDE_CODE_TOKEN_SOURCE } from '../constants.ts';
 import * as ClaudeCodeProcess from './ClaudeCodeProcess.ts';
 
 const FAKE_AGENT = fileURLToPath(new URL('./testing/fake-claude-code-subprocess.ts', import.meta.url));
 
 /** Set per test: the definition needs sessions made in the test's own scope. */
-let definition: AgentProcessDefinition | undefined;
+let definition: SessionProcessDefinition | undefined;
 
 const TestLayer = AssistantTestLayer({
-  types: [Feed.Feed, AccessToken.AccessToken],
+  types: [Feed.Feed, AccessToken.AccessToken, AiContext.Binding, Connection.Connection],
   agent: { processes: () => (definition ? [definition] : []) },
-  extraServices: NodeShell.layer,
+  extraServices: NodeMachine.layer,
 });
 
-const setup = Effect.fnUntraced(function* (command: ClaudeCodeProcess.Command, env?: Record<string, string>) {
+const setup = Effect.fnUntraced(function* (
+  command: ClaudeCodeProcess.Command,
+  env?: Record<string, string>,
+  mcpEndpoint?: ClaudeCodeProcess.Options['mcpEndpoint'],
+) {
   const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'claude-code-process-')));
   definition = ClaudeCodeProcess.make({
     id: CLAUDE_CODE_AGENT,
     sessions: yield* AcpAgent.Sessions.make(),
     workspace: () => Effect.succeed(workspace),
+    mcpEndpoint,
+    // Offered as the server's host, so a reply names the servers its session was given.
+    connections: (_, servers) =>
+      Effect.succeed(servers.map(({ url }) => ({ type: 'http', name: new URL(url).host, url, headers: [] }))),
     command: { ...command, env: { ...command.env, ...env } },
   });
   const feed = yield* Database.add(Feed.make());
-  const chat = yield* Database.add(Chat.make({ feed: Ref.make(feed), session: { process: ClaudeCodeProcess.KEY } }));
+  const chat = yield* Database.add(
+    Agent.makeSession({ feed: Ref.make(feed), session: { process: ClaudeCodeProcess.KEY } }),
+  );
   return { chat, workspace };
 });
 
@@ -71,15 +81,16 @@ describe('ClaudeCodeProcess', () => {
     Effect.fnUntraced(
       function* (_) {
         const { chat, workspace } = yield* setup({ command: process.execPath, args: [FAKE_AGENT] });
-        const session = yield* AgentService.getSession(chat);
+        const session = yield* AgentService.bindSession(chat);
         yield* session.submitPrompt('first');
         const [first] = yield* replies(session.feed, 1);
         yield* session.submitPrompt('second');
         const [, second] = yield* replies(session.feed, 2);
 
         expect(first).toMatch(/^first pid=\d+ /);
-        // No subscription token is connected, so the agent gets none.
+        // No subscription token or MCP connection is in the space, so the agent gets neither.
         expect(first).toContain(' oauth=none ');
+        expect(first).toContain(' mcp=none ');
         expect(first.endsWith(` cwd=${workspace}`)).toBe(true);
         expect(second).toMatch(/^second pid=\d+/);
         // One agent served both turns: the follow-up did not start it again.
@@ -102,10 +113,36 @@ describe('ClaudeCodeProcess', () => {
           Obj.make(AccessToken.AccessToken, { source: CLAUDE_CODE_TOKEN_SOURCE, token: 'sk-ant-oat01-test' }),
         );
         const { chat } = yield* setup({ command: process.execPath, args: [FAKE_AGENT] });
-        const session = yield* AgentService.getSession(chat);
+        const session = yield* AgentService.bindSession(chat);
         yield* session.submitPrompt('hello');
         const [reply] = yield* replies(session.feed, 1);
         expect(reply).toContain(' oauth=sk-ant-oat01-test ');
+      },
+      Effect.scoped,
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.effect(
+    "offers the agent the space's MCP connections",
+    Effect.fnUntraced(
+      function* (_) {
+        yield* Database.add(
+          Connection.make({ connectorId: 'mcp', mcp: { url: 'https://mcp.example.com/mcp', protocol: 'http' } }),
+        );
+        // A connector's connection stores no endpoint; the host resolves it from the connector registry.
+        yield* Database.add(Connection.make({ connectorId: 'native' }));
+        const { chat } = yield* setup({ command: process.execPath, args: [FAKE_AGENT] }, undefined, (connection) =>
+          connection.connectorId === 'native'
+            ? { url: 'https://native.example.com/mcp', protocol: 'http' }
+            : connection.mcp,
+        );
+        const session = yield* AgentService.bindSession(chat);
+        yield* session.submitPrompt('hello');
+        const [reply] = yield* replies(session.feed, 1);
+        expect(reply).toContain(' mcp=mcp.example.com,native.example.com ');
       },
       Effect.scoped,
       Effect.provide(TestLayer),
@@ -122,7 +159,7 @@ describe('ClaudeCodeProcess', () => {
           { command: process.execPath, args: [FAKE_AGENT] },
           { FAKE_AGENT_HOLD_STDOUT: '1' },
         );
-        const session = yield* AgentService.getSession(chat);
+        const session = yield* AgentService.bindSession(chat);
         yield* session.submitPrompt('first');
         const [first] = yield* replies(session.feed, 1);
         const pid = Number(first.match(/ pid=(\d+)/)?.[1]);
@@ -147,7 +184,7 @@ describe('ClaudeCodeProcess', () => {
     Effect.fnUntraced(
       function* (_) {
         const { chat } = yield* setup({ command: 'no-such-claude-code-anywhere' });
-        const session = yield* AgentService.getSession(chat);
+        const session = yield* AgentService.bindSession(chat);
         yield* session.submitPrompt('hello');
         const exit = yield* session.waitForCompletion().pipe(Effect.exit);
         expect(exit._tag).toBe('Failure');

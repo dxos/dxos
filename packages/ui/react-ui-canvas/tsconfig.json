@@ -12,6 +12,9 @@
   ],
   "references": [
     {
+      "path": "../../common/animation"
+    },
+    {
       "path": "../../common/diagram"
     },
     {
@@ -21,10 +24,10 @@
       "path": "../../common/log"
     },
     {
-      "path": "../../common/test-utils"
+      "path": "../../common/random"
     },
     {
-      "path": "../../core/echo/echo"
+      "path": "../../common/scene"
     },
     {
       "path": "../react-primitives/react-hooks"
@@ -33,16 +36,13 @@
       "path": "../react-ui"
     },
     {
+      "path": "../react-ui-animation"
+    },
+    {
       "path": "../react-ui-editor"
     },
     {
       "path": "../react-ui-form"
-    },
-    {
-      "path": "../react-ui-list"
-    },
-    {
-      "path": "../react-ui-syntax-highlighter"
     },
     {
       "path": "../ui-editor"

@@ -4,7 +4,7 @@
 
 import React, { useMemo } from 'react';
 
-import * as Chat from '@dxos/assistant/Chat';
+import * as Agent from '@dxos/compute/Agent';
 import * as Project from '@dxos/compute/Project';
 import { Filter, Obj, Query } from '@dxos/echo';
 import { useObject, useQuery } from '@dxos/echo-react';
@@ -12,7 +12,7 @@ import { EID } from '@dxos/keys';
 import * as Containers from '@dxos/plugin-space/Containers';
 import * as Hooks from '@dxos/react-ui/Hooks';
 
-import { meta } from '#meta';
+import { ProjectsNamespace } from '../../namespace.ts';
 
 export type ProjectBranchArticleProps = {
   role?: string;
@@ -25,11 +25,11 @@ export type ProjectBranchArticleProps = {
  * stands for a set, and selecting it should show that set rather than only expand the tree.
  */
 export const ProjectChatsArticle = ({ role, project, attendableId }: ProjectBranchArticleProps) => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(ProjectsNamespace.key);
   const db = Obj.getDatabase(project);
   // The same membership rule the branch's connector uses: a project's chats are its ECHO children.
   const children = useQuery(db, Query.select(Filter.id(project.id)).children());
-  const chats = useMemo(() => children.filter(Obj.instanceOf(Chat.Chat)), [children]);
+  const chats = useMemo(() => children.filter(Obj.instanceOf(Agent.Session)), [children]);
 
   return (
     <Containers.ObjectMasonryArticle
@@ -47,7 +47,7 @@ export const ProjectChatsArticle = ({ role, project, attendableId }: ProjectBran
  * not in memory yet, and a sync read would leave the grid permanently empty.
  */
 export const ProjectArtifactsArticle = ({ role, project, attendableId }: ProjectBranchArticleProps) => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(ProjectsNamespace.key);
   const db = Obj.getDatabase(project);
   const [refs] = useObject(project, 'artifacts');
   const ids = useMemo(

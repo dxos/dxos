@@ -1,0 +1,51 @@
+{
+  "layout": {
+    "id": "main",
+    "dim": "2d",
+    "elements": {
+      "first": {
+        "id": "first",
+        "z": "V",
+        "center": {
+          "x": 50,
+          "y": 50
+        },
+        "size": {
+          "width": 100,
+          "height": 100
+        },
+        "overrides": {
+          "color": "default/0"
+        },
+        "kind": "rect"
+      }
+    }
+  },
+  "parts": [],
+  "objects": [],
+  "intents": [
+    {
+      "kind": "create",
+      "element": {
+        "id": "first",
+        "z": "V",
+        "center": {
+          "x": 50,
+          "y": 50
+        },
+        "size": {
+          "width": 100,
+          "height": 100
+        },
+        "overrides": {
+          "color": "default/0"
+        },
+        "kind": "rect"
+      }
+    }
+  ],
+  "skipped": {
+    "page": 1
+  },
+  "approximated": {}
+}

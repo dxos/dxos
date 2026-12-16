@@ -25,6 +25,7 @@ import React, {
 } from 'react';
 
 import type * as AppGraphNode from '@dxos/app-graph/AppGraphNode';
+import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import { DxAvatar } from '@dxos/lit-ui/react';
 import * as GraphHooks from '@dxos/plugin-graph/Hooks';
 import { ActionMenu, type MenuItem } from '@dxos/react-ui-menu';
@@ -38,16 +39,16 @@ import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Tabs from '@dxos/react-ui/Tabs';
 import * as Theme from '@dxos/react-ui/Theme';
 import * as Tooltip from '@dxos/react-ui/Tooltip';
-import type * as Util from '@dxos/react-ui/Util';
-import { mx } from '@dxos/ui-theme';
+import { getHashHue, mx } from '@dxos/ui-theme';
 import { arrayMove } from '@dxos/util';
 
 import { useNavTreeState } from '#hooks';
-import { meta } from '#meta';
 
+import { NavTreeNamespace } from '../../namespace.ts';
 import { l0ItemType } from '../../util.ts';
 import { useNavTreeContext } from '../NavTreeContext/index.ts';
 import { UserAccountAvatar } from '../UserAccountAvatar/index.ts';
+import { L0ItemActiveTabIndicator } from './L0ItemActiveTabIndicator.tsx';
 import { L0PendingAvatar } from './L0PendingAvatar.tsx';
 
 //
@@ -122,7 +123,7 @@ const l0Breakpoints: Record<string, string> = {
 const L0ItemRoot = memo(
   forwardRef<HTMLButtonElement, PropsWithChildren<L0ItemRootProps>>(
     ({ item, parent, path, dragging, dropTarget, onMouseEnter, children }, forwardedRef) => {
-      const { t } = Hooks.useTranslation(meta.profile.key);
+      const { t } = Hooks.useTranslation(NavTreeNamespace.key);
       const { model } = useNavTreeContext();
       const itemPath = useMemo(() => [...path, item.id], [item.id, path]);
       const { id, testId } = useAtomValue(model.itemProps(itemPath));
@@ -161,23 +162,14 @@ const L0ItemRoot = memo(
   ),
 );
 
-export const L0ItemActiveTabIndicator = ({ classNames }: Util.ThemedClassName<{}>) => (
-  <div
-    className={mx(
-      'hidden group-aria-selected/l0item:block absolute start-0 h-6 w-1.5 bg-accent-bg rounded-sm',
-      classNames,
-    )}
-  />
-);
-
 // TODO(burdon): Factor out pinned (non-draggable) items.
 const L0Item = memo(({ item, parent, path, pinned, onRearrange, onItemHover }: L0ItemProps) => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(NavTreeNamespace.key);
   const itemElement = useRef<HTMLButtonElement | null>(null);
   const [closestEdge, setEdge] = useState<Edge | null>(null);
   const [dragging, setDragging] = useState(false);
   const localizedString = Theme.toLocalizedString(item.properties.label, t);
-  const hue = item.properties.hue ?? null;
+  const hue = itemHue(item);
   const pending = item.properties.pending === true;
 
   useLayoutEffect(() => {
@@ -272,8 +264,22 @@ const L0Item = memo(({ item, parent, path, pinned, onRearrange, onItemHover }: L
   );
 });
 
+/** A workspace's tab (as opposed to an action or a pinned item), which shows the space's avatar. */
+const isWorkspaceTab = (item: L0ItemProps['item']): boolean =>
+  l0ItemType(item) === 'tab' && item.properties.disposition !== 'pin-end';
+
+/**
+ * The item's own hue; a workspace without one takes a stable hue hashed from its workspace token (a space's id), the
+ * same hash as the space's pills in the contact list.
+ */
+const itemHue = (item: L0ItemProps['item']): string | undefined =>
+  item.properties.hue ??
+  (isWorkspaceTab(item) && item.properties.pending !== true
+    ? getHashHue(GraphPath.getWorkspaceToken(item.id))
+    : undefined);
+
 const ItemAvatar = ({ item }: Pick<L0ItemProps, 'item'>) => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(NavTreeNamespace.key);
 
   if (item.properties.pending === true) {
     return <L0PendingAvatar />;
@@ -286,9 +292,8 @@ const ItemAvatar = ({ item }: Pick<L0ItemProps, 'item'>) => {
     return <Icon.Icon icon={item.properties.icon} size='xl' {...hueFgStyle} />;
   }
 
-  const type = l0ItemType(item);
-  if (type === 'tab' && item.properties.disposition !== 'pin-end') {
-    const hue = item.properties.hue ?? null;
+  if (isWorkspaceTab(item)) {
+    const hue = itemHue(item);
     const localizedString = Theme.toLocalizedString(item.properties.label, t);
     return <DxAvatar hue={hue} hueVariant='surface' variant='square' size={12} fallback={localizedString} />;
   }
@@ -319,7 +324,7 @@ export const L0Menu = ({
   path,
   onItemHover,
 }: L0MenuProps) => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(NavTreeNamespace.key);
   const runAction = GraphHooks.useActionRunner();
   const handleAction = useCallback(
     (action: AppGraphNode.Action, params: AppGraphNode.InvokeProps) => {
@@ -358,7 +363,9 @@ export const L0Menu = ({
       {...landmark}
       data-tauri-drag-region='deep'
       classNames={[
-        'group/l0 absolute z-[1] inset-y-0 start-0 rounded-s',
+        'group/l0 absolute z-[1] inset-y-0 start-0',
+        // Its bottom-start corner is the window's in a rounded macOS window (`data-window-corners`).
+        '[html[data-window-corners="rounded"]_&]:rounded-es-(--dx-window-radius)',
         'grid grid-cols-[var(--dx-l0-size)] grid-rows-[var(--dx-rail-size)_1fr_min-content_var(--dx-l0-size)] dx-contain-layout',
         'w-(--dx-l0-size) dx-l0-surface dx-app-drag pb-[env(safe-area-inset-bottom)]',
         '[body[data-platform="macos"]_&]:pt-[30px]',

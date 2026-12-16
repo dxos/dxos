@@ -37,6 +37,7 @@ import {
 import { recordSqliteQueryMetrics, summarizeLoggedParams } from './query-log.ts';
 import { readRow } from './row-decode.ts';
 import { instantiateSqliteModule } from './sqlite-module.ts';
+import { makeStatementCache } from './statement-cache.ts';
 import {
   type StatementKind,
   instrumentVfs,
@@ -114,7 +115,11 @@ const importDatabase = (
 /** In-process OPFS SQLite client for dedicated worker contexts (no MessagePort). */
 export const makeOpfs = (
   options: OpfsConfig,
-): Effect.Effect<WasmSqliteClient.SqliteClient, SqlError.SqlError, Scope.Scope | Reactivity.Reactivity> =>
+): Effect.Effect<
+  WasmSqliteClient.SqliteClient & Client.SqlClient,
+  SqlError.SqlError,
+  Scope.Scope | Reactivity.Reactivity
+> =>
   Effect.gen(function* () {
     const reactivity = yield* Reactivity.Reactivity;
     const compiler = Statement.makeCompilerSqlite(options.transformQueryNames);
@@ -151,6 +156,10 @@ export const makeOpfs = (
         (handle) => Effect.sync(() => sqlite3.close(handle)),
       );
 
+      const statements = makeStatementCache(sqlite3, db);
+      // Finalizers run in reverse, so the cached statements are finalized before the connection closes.
+      yield* Effect.addFinalizer(() => Effect.sync(statements.clear));
+
       const sampler = makeCacheSampler(yield* initModule, db);
       if (sampler) {
         // Released before the connection's own finalizer runs, since scope finalizers run in reverse.
@@ -183,7 +192,7 @@ export const makeOpfs = (
             const results: Array<any> = [];
             const begin = performance.now();
             const kind = statementKind(sql);
-            for (const stmt of sqlite3.statements(db, sql)) {
+            statements.forEach(sql, (stmt) => {
               let columns: Array<string> | undefined;
               const rowsBefore = results.length;
               // wa-sqlite bind_collection is typed for SQLiteCompatibleType[] only.
@@ -203,7 +212,7 @@ export const makeOpfs = (
                 }
               }
               recordStatement(kind, results.length - rowsBefore, isWrite(kind) ? sqlite3.changes(db) : 0);
-            }
+            });
             recordSqliteQueryMetrics(sql, params, results.length, begin);
             return results;
           },
@@ -293,6 +302,8 @@ export const makeOpfs = (
           Effect.try({
             try: () => {
               log('opfs import', { bytes: data.byteLength });
+              // The import replaces the schema the cached statements were prepared against.
+              statements.clear();
               importDatabase(sqlite3, db, data, options);
             },
             catch: (cause) =>
@@ -320,6 +331,7 @@ export const makeOpfs = (
 
     return Object.assign(
       (yield* Client.make({
+        driver: 'sqlite-opfs',
         acquirer,
         compiler,
         transactionAcquirer,
@@ -328,7 +340,7 @@ export const makeOpfs = (
           [ATTR_DB_SYSTEM_NAME, 'sqlite'],
         ],
         transformRows,
-      })) as Client.SqlClient,
+      })) as WasmSqliteClient.SqliteClient & Client.SqlClient,
       {
         // Object.assign widens unique symbol TypeId; same pattern as @effect/sql-sqlite-wasm makeMemory.
         [WasmSqliteClient.TypeId]: WasmSqliteClient.TypeId as WasmSqliteClient.TypeId,
@@ -336,8 +348,7 @@ export const makeOpfs = (
         export: semaphore.withPermit('connection')(connection.export),
         import: (data: Uint8Array) => semaphore.withPermit('connection')(connection.import(data)),
       },
-      // SqlClient.updateValues is incompatible with SqliteClient's `never`; Object.assign cannot narrow it.
-    ) as unknown as WasmSqliteClient.SqliteClient;
+    );
   });
 
 /** Layer providing in-process OPFS {@link WasmSqliteClient.SqliteClient}. */

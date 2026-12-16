@@ -28,10 +28,12 @@ import {
   BACKED_OBJECT_LIMIT,
   type BranchRecord,
   DatabaseDirectory,
+  type DirectoryJson,
   EncodedReference,
   type EntityStructure,
   SpaceDocVersion,
   type SpaceState,
+  directoryJson,
 } from '@dxos/echo-protocol';
 import {
   type RefResolver,
@@ -43,13 +45,14 @@ import {
   runInCommit,
 } from '@dxos/echo/internal';
 import { assertState, invariant } from '@dxos/invariant';
-import { EID, type EntityId, type PublicKey, type SpaceId } from '@dxos/keys';
+import { EID, EntityId, type PublicKey, type SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
-import { RpcClosedError, runServiceCall, runServiceEffect, subscribeStream } from '@dxos/protocols';
+import { RpcClosedError, type WorkingSetRow, runServiceCall, runServiceEffect, subscribeStream } from '@dxos/protocols';
 import type { DataService, QueryService } from '@dxos/protocols/rpc';
 import { trace } from '@dxos/tracing';
 import { ComplexSet, chunkArray, countWork, deepMapValues } from '@dxos/util';
 
+import { isValidAutomergeUrl } from '../automerge/automerge-url.ts';
 import {
   type ChangeEvent,
   type ClientDocHandleEvents,
@@ -64,8 +67,8 @@ import { type BranchStore, forkDump, referencedObjectIds } from './branching.ts'
 import { ObjectCoreRegistry } from './object-core-registry.ts';
 import { type IDatabaseBinding, ObjectCore, type SnapshotState } from './object-core.ts';
 import { shareStructure } from './share-structure.ts';
+import { getSnapshotState } from './snapshot-state.ts';
 import {
-  type AddCoreOptions,
   type AtomicReplaceObjectProps,
   type DocumentChanges,
   type GetObjectCoreByIdOptions,
@@ -75,7 +78,9 @@ import {
   type ReleaseObjectOptions,
   type SpaceDocumentHeads,
 } from './types.ts';
+import { UpdateDispatch } from './update-dispatch.ts';
 import { getInlineAndLinkChanges, getRemovedObjectIds } from './util.ts';
+import { type ExportWorkingSetOptions } from './working-set-export.ts';
 
 const TRACE_LOADING = false;
 
@@ -127,6 +132,9 @@ export type EntityManagerProps = {
 
   /** Mints the caller-facing proxy for a core, injected because the proxy layer is built on this one. */
   createEntity: (core: ObjectCore) => Entity.Unknown;
+
+  /** Records the objects written locally, for {@link EntityManager.exportWrites}; set for a database with a working set. */
+  recordWrites?: boolean;
 };
 
 /**
@@ -195,6 +203,8 @@ export class EntityManager implements IDatabaseBinding {
   readonly _updateEvent = new Event<ItemsUpdatedEvent>();
   /** Objects a local commit wrote, emitted synchronously after the commit and before {@link _updateEvent}. */
   readonly _localCommitEvent = new Event<ItemsUpdatedEvent>();
+  /** Routes {@link _updateEvent} to the live queries it can change; they stay registered across a close and reopen. */
+  readonly updateDispatch = new UpdateDispatch(this._updateEvent, (id) => this.getObjectCoreById(id, { load: false }));
   readonly saveStateChanged: ReadOnlyEvent<SaveStateChangedEvent>;
 
   /** Fires when the database has finished loading its initial space root document. */
@@ -213,6 +223,15 @@ export class EntityManager implements IDatabaseBinding {
 
   // ── Automerge document state ────────────────────────────────────────────
   private _spaceRootDocHandle: DocHandleProxy<DatabaseDirectory> | null = null;
+
+  /**
+   * The space root read from JSON while its handle stays passive, so routing never loads Automerge; undefined once
+   * the root is loaded, after which its document is read directly. `text` is kept for the working-set export.
+   */
+  #directory: { json: DirectoryJson; text: string } | undefined = undefined;
+
+  /** Stops following the passive root's host updates and activation. */
+  #unwatchRoot: CleanupFn | undefined = undefined;
 
   private readonly _objectDocumentHandles = new Map<string, DocHandleProxy<DatabaseDirectory>>();
 
@@ -238,6 +257,14 @@ export class EntityManager implements IDatabaseBinding {
   readonly #objectsForLocalCommit = new Set<string>();
   /** Objects written locally since the last flush that reached the index, with the sequence of their last write. */
   readonly #unindexedWrites = new Map<string, number>();
+  /** Objects of the working set the database opened from; see {@link noteWorkingSetObjects}. */
+  #workingSetObjects: ReadonlySet<string> = new Set();
+  /**
+   * Objects written locally since the database opened, with the sequence of their last write; no flush clears it.
+   * Recorded only with `recordWrites`, for a database with a working set, which lives for one invocation.
+   */
+  readonly #writtenObjects = new Map<string, number>();
+  readonly #recordWrites: boolean;
   #writeSequence = 0;
   private _objectsForNextUpdate = new Set<string>();
   private _updateScheduler!: UpdateScheduler;
@@ -250,6 +277,9 @@ export class EntityManager implements IDatabaseBinding {
 
   /** Ids {@link _linksAddedEvent} has already reported. */
   #linkedObjectIds = new Set<string>();
+
+  /** Objects moved out of the space directory whose cores rebind to their new document once it loads. */
+  readonly #pendingPromotions = new Set<string>();
 
   /** Set from {@link close} until the next {@link open}: the working set is gone, not merely unloaded. */
   #closed = false;
@@ -289,6 +319,7 @@ export class EntityManager implements IDatabaseBinding {
     this._runtime = options.runtime;
     this._branchStore = options.branchStore;
     this._documentRetention = { ...DOCUMENT_RETENTION, ...options.documentRetention };
+    this.#recordWrites = options.recordWrites ?? false;
     this._repoProxy = new RepoProxy(this._dataService, this._runtime, this._spaceId);
     this.saveStateChanged = this._repoProxy.saveStateChanged;
   }
@@ -308,6 +339,15 @@ export class EntityManager implements IDatabaseBinding {
 
   get linksAdded(): ReadOnlyEvent<string[]> {
     return this._linksAddedEvent;
+  }
+
+  get lifetimeEnded(): ReadOnlyEvent<void> {
+    return this.#lifetimeEnded;
+  }
+
+  /** Whether a close has begun, so the working set and the space root handle are no longer readable. */
+  get isClosing(): boolean {
+    return this.#closing;
   }
 
   // ── Lifecycle ────────────────────────────────────────────────────────────
@@ -360,9 +400,9 @@ export class EntityManager implements IDatabaseBinding {
     try {
       await this._loadSpaceRootDocHandle(ctx, spaceState);
       const spaceRootDocHandle = this.getSpaceRootDocHandle();
-      const spaceRootDoc: DatabaseDirectory = spaceRootDocHandle.doc();
-      invariant(spaceRootDoc);
-      const objectIds = Object.keys(spaceRootDoc.objects ?? {});
+      // Deprecated inline directory objects stay readable until the host migrates them into linked documents.
+      // TODO(dmaretskyi): Drop once every space has run the inline object migration.
+      const objectIds = Object.keys(this.#rootDirectory().objects ?? {});
       this._createInlineObjects(spaceRootDocHandle, objectIds);
       spaceRootDocHandle.on('change', this._onDocumentUpdate);
     } catch (err) {
@@ -449,7 +489,8 @@ export class EntityManager implements IDatabaseBinding {
     }
   }
 
-  async close(): Promise<void> {
+  /** @param ctx Passed to the repo proxy's close, which reads the close reason from it. */
+  async close(ctx?: Context): Promise<void> {
     this.#rejectOpenedUntilReopen();
     // A closed manager can be reopened (the database re-runs `openWithSpaceState`), and that path
     // creates a core for every inline object in the directory — so cores and handles surviving the
@@ -467,8 +508,10 @@ export class EntityManager implements IDatabaseBinding {
     this._objectsForNextDbUpdate.clear();
     this.#objectsForLocalCommit.clear();
     this.#unindexedWrites.clear();
+    this.#writtenObjects.clear();
+    this.#workingSetObjects = new Set();
     this._objectsForNextUpdate.clear();
-    await this._repoProxy.close();
+    await this._repoProxy.close(ctx);
   }
 
   /** Whether the lifetime a load started in has ended — closed, or already replaced by a reopen. */
@@ -502,16 +545,22 @@ export class EntityManager implements IDatabaseBinding {
   }
 
   /**
-   * Objects written locally that the index may not reflect yet: everything written since the last flush that waited
-   * for indexing. Only these can disagree with an index answer, since the index holds everything else this client has.
+   * Objects whose index rows may lag: this client's writes since the last flush that waited for indexing, and the
+   * working set's objects (see {@link noteWorkingSetObjects}).
    */
   unindexedWrites(): Iterable<string> {
-    return this.#unindexedWrites.keys();
+    if (this.#workingSetObjects.size === 0) {
+      return this.#unindexedWrites.keys();
+    }
+    return new Set([...this.#unindexedWrites.keys(), ...this.#workingSetObjects]);
   }
 
-  /** Where the object falls in {@link allObjectCores} order, comparable across ids; undefined when absent. */
-  objectSequence(id: string): number | undefined {
-    return this._objects.sequenceOf(id);
+  /**
+   * Counts the working set's objects among this client's unindexed writes, so queries merge them where the index lags;
+   * a flush keeps them, and each call replaces the last.
+   */
+  noteWorkingSetObjects(ids: Iterable<string>): void {
+    this.#workingSetObjects = new Set(ids);
   }
 
   getObjectCoreById(id: string, { load = true }: GetObjectCoreByIdOptions = {}): ObjectCore | undefined {
@@ -610,6 +659,147 @@ export class EntityManager implements IDatabaseBinding {
     } catch (err) {
       log.warn('index row not placed, the object loads from its document', { id, err });
       return undefined;
+    }
+  }
+
+  /**
+   * The working set as rows the host can be bypassed with at the next open: the space root first, then
+   * each object's document by most recent use, leaving out what does not fit `maxBytes` and any
+   * document with a change the host has not taken.
+   */
+  exportWorkingSet({ maxBytes }: ExportWorkingSetOptions): WorkingSetRow[] {
+    const root = this._spaceRootDocHandle;
+    const rootState = root?._heldState();
+    if (!root?.documentId || !rootState || rootState.bytes.length > maxBytes) {
+      return [];
+    }
+    const rootRow: WorkingSetRow = { documentId: root.documentId, heads: [...rootState.heads], bytes: rootState.bytes };
+    // A passive root's text is what the host sent at these heads; a loaded one is acknowledged, so its doc is at them.
+    const rootJson = this.#directory?.text ?? directoryJson(root.doc());
+    if (rootJson !== undefined) {
+      rootRow.directoryJson = rootJson;
+    }
+    const rows: WorkingSetRow[] = [rootRow];
+    let total = rootState.bytes.length;
+    const exported = new Set<string>([root.documentId]);
+    const cores = this.allObjectCores()
+      .filter((core) => this.getCurrentBranch(core.id) === 'main')
+      .sort((a, b) => b.activeAt - a.activeAt);
+    for (const core of cores) {
+      const handle = core.handle;
+      const documentId = handle?.documentId;
+      if (!handle || !documentId || exported.has(documentId)) {
+        continue;
+      }
+      const row = this.#workingSetRow(core, handle, documentId);
+      if (!row || total + row.bytes.length > maxBytes) {
+        continue;
+      }
+      exported.add(documentId);
+      total += row.bytes.length;
+      rows.push(row);
+    }
+    return rows;
+  }
+
+  /**
+   * A row for each document this database wrote an object in, most recently written first, leaving out the space root,
+   * what does not fit `maxBytes` and any document with a change the host has not taken.
+   */
+  exportWrites({ maxBytes }: ExportWorkingSetOptions): WorkingSetRow[] {
+    const root = this._spaceRootDocHandle;
+    const rows: WorkingSetRow[] = [];
+    let total = 0;
+    const exported = new Set<string>();
+    const written = [...this.#writtenObjects].sort(([, left], [, right]) => right - left);
+    for (const [id] of written) {
+      const core = this._objects.get(id);
+      const handle = core?.handle;
+      const documentId = handle?.documentId;
+      if (!core || !handle || !documentId || handle === root || exported.has(documentId)) {
+        continue;
+      }
+      if (this.getCurrentBranch(id) !== 'main') {
+        continue;
+      }
+      const row = this.#workingSetRow(core, handle, documentId);
+      if (!row || total + row.bytes.length > maxBytes) {
+        continue;
+      }
+      exported.add(documentId);
+      total += row.bytes.length;
+      rows.push(row);
+    }
+    return rows;
+  }
+
+  #workingSetRow(
+    core: ObjectCore,
+    handle: DocHandleProxy<DatabaseDirectory>,
+    documentId: string,
+  ): WorkingSetRow | undefined {
+    const state = handle._heldState();
+    if (!state) {
+      return undefined;
+    }
+    const row: WorkingSetRow = { documentId, heads: [...state.heads], bytes: state.bytes };
+    const structure = core.snapshot ? core.snapshot.root.objects[core.id] : this.#soleObjectStructure(core.id, handle);
+    if (structure) {
+      row.objectId = core.id;
+      row.objectJson = JSON.stringify(objectStructureToJson(core.id as EntityId, structure));
+      row.createdAt = structure.system?.createdAt;
+      row.updatedAt = core.getUpdatedAt();
+    }
+    return row;
+  }
+
+  /** The object's structure when it is the only thing its loaded document holds — the shape a JSON row can stand for. */
+  #soleObjectStructure(id: string, handle: DocHandleProxy<DatabaseDirectory>): EntityStructure | undefined {
+    if (handle === this._spaceRootDocHandle || this._documentObjects.get(handle)?.size !== 1) {
+      return undefined;
+    }
+    const doc = handle.doc();
+    const structure = doc.objects?.[id];
+    return structure &&
+      Object.keys(doc.objects ?? {}).length === 1 &&
+      Object.keys(doc.links ?? {}).length === 0 &&
+      structure.system?.mergedInto === undefined
+      ? structure
+      : undefined;
+  }
+
+  /**
+   * Holds each row's stored changes as a passive handle, so the space root and every object document
+   * load from them, without waiting for the host. Called between {@link open} and {@link openWithSpaceState}.
+   */
+  seedDocuments(rows: readonly WorkingSetRow[]): void {
+    for (const { documentId, bytes, heads, directoryJson } of rows) {
+      this._repoProxy.find<DatabaseDirectory>(documentId as DocumentId, {
+        passive: { bytes, heads, json: directoryJson },
+        directory: directoryJson !== undefined,
+      });
+    }
+  }
+
+  /** Shows each object row from its JSON, as an index row is, once the space root routes objects to documents. */
+  placeSeededObjects(rows: readonly WorkingSetRow[]): void {
+    for (const { objectId, objectJson, documentId, heads, bytes, createdAt, updatedAt } of rows) {
+      if (objectId === undefined || objectJson === undefined) {
+        continue;
+      }
+      this.placeIndexRow(EntityId.make(objectId), documentId, () =>
+        getSnapshotState({
+          id: objectId,
+          spaceId: this._spaceId,
+          documentId,
+          rank: 0,
+          documentJson: objectJson,
+          heads,
+          bytes,
+          createdAt,
+          updatedAt,
+        }),
+      );
     }
   }
 
@@ -948,7 +1138,11 @@ export class EntityManager implements IDatabaseBinding {
       if (!returnDeleted && this._objects.get(objectId)?.isDeleted()) {
         result[i] = undefined;
       } else if (!returnWithUnsatisfiedDeps && core && !this._areDepsSatisfied(core)) {
-        result[i] = undefined;
+        if (this._areDepsResolved(core)) {
+          result[i] = undefined;
+        } else {
+          objectsToLoad.push({ id: objectId, resultIndex: i });
+        }
       } else if (core != null) {
         result[i] = core;
       } else {
@@ -987,18 +1181,22 @@ export class EntityManager implements IDatabaseBinding {
             if (updatedIds.includes(objectToLoad.id)) {
               clearTimeout(inactivityTimeoutTimer);
 
-              const isDeleted = this._objects.get(objectToLoad.id)?.isDeleted();
-              const depsUnsatisfied =
-                this._objects.get(objectToLoad.id) && !this._areDepsSatisfied(this._objects.get(objectToLoad.id)!);
-
-              if (!returnDeleted && isDeleted) {
+              // Rehydrated if collected: the wait can outlast the core's pin, and every check below reads it.
+              const core = this.getObjectCoreById(objectToLoad.id, { load: false });
+              if (!returnDeleted && core?.isDeleted()) {
                 diagnostics.push('object-deleted');
                 result[objectToLoad.resultIndex] = undefined;
-              } else if (!returnWithUnsatisfiedDeps && depsUnsatisfied) {
+              } else if (!returnWithUnsatisfiedDeps && core && !this._areDepsSatisfied(core)) {
+                // The body lands before its strong dependencies can be discovered, so a closure still
+                // loading is waited on; only one settled unreachable answers the id with nothing.
+                if (!this._areDepsResolved(core)) {
+                  scheduleInactivityTimeout();
+                  continue;
+                }
                 diagnostics.push('deps-unsatisfied');
                 result[objectToLoad.resultIndex] = undefined;
               } else {
-                result[objectToLoad.resultIndex] = this.getObjectCoreById(objectToLoad.id)!;
+                result[objectToLoad.resultIndex] = core;
               }
 
               objectsToLoad.splice(i, 1);
@@ -1029,12 +1227,12 @@ export class EntityManager implements IDatabaseBinding {
     }
   }
 
-  addCore(core: ObjectCore, opts?: AddCoreOptions): void {
+  addCore(core: ObjectCore): void {
     // One commit: live queries must see the object bound and available, not the link written before it.
-    runInCommit(() => this.#addCore(core, opts));
+    runInCommit(() => this.#addCore(core));
   }
 
-  #addCore(core: ObjectCore, opts?: AddCoreOptions): void {
+  #addCore(core: ObjectCore): void {
     if (core.entityManager) {
       if (core.entityManager !== this) {
         throw new Error('Object already belongs to another database');
@@ -1050,22 +1248,9 @@ export class EntityManager implements IDatabaseBinding {
     invariant(!this._objects.has(core.id));
     this._objects.set(core.id, core);
 
-    let spaceDocHandle: DocHandleProxy<DatabaseDirectory>;
-    const placement = opts?.placeIn ?? 'linked-doc';
-    switch (placement) {
-      case 'linked-doc': {
-        spaceDocHandle = this._createDocumentForObject(core.id);
-        spaceDocHandle.on('change', this._onDocumentUpdate);
-        break;
-      }
-      case 'root-doc': {
-        spaceDocHandle = this.getSpaceRootDocHandle();
-        this._onObjectBoundToDocument(spaceDocHandle, core.id);
-        break;
-      }
-      default:
-        throw new TypeError(`Unknown object placement: ${placement}`);
-    }
+    // Every object gets a document of its own; the space directory holds only its link.
+    const spaceDocHandle = this._createDocumentForObject(core.id);
+    spaceDocHandle.on('change', this._onDocumentUpdate);
 
     core.bind({
       db: this,
@@ -1084,8 +1269,9 @@ export class EntityManager implements IDatabaseBinding {
 
   unlinkObjects(objectIds: string[]): void {
     const root = this.getSpaceRootDocHandle();
+    const directory = this.#rootDirectory();
     for (const objectId of objectIds) {
-      if (!root.doc().links?.[objectId]) {
+      if (!directory.links?.[objectId]) {
         throw new Error(`Link not found: ${objectId}`);
       }
     }
@@ -1112,7 +1298,7 @@ export class EntityManager implements IDatabaseBinding {
 
   #retainObjects(keep: Iterable<string>): string[] {
     const root = this.getSpaceRootDocHandle();
-    const doc = root.doc();
+    const doc = this.#rootDirectory();
     const retained = new Set(keep);
     const droppedInline = Object.keys(doc.objects ?? {}).filter((id) => !retained.has(id));
     const droppedLinks = Object.keys(doc.links ?? {}).filter((id) => !retained.has(id));
@@ -1195,6 +1381,11 @@ export class EntityManager implements IDatabaseBinding {
     core.setDecoded([], newStruct);
   }
 
+  /** Whether a change or a new object exists only in this client, so losing the page would lose it. */
+  hasUnsavedChanges(): boolean {
+    return this._pendingDocumentCreations.size > 0 || this._repoProxy.hasUnsavedChanges();
+  }
+
   async flush({
     disk = true,
     indexes = true,
@@ -1227,8 +1418,8 @@ export class EntityManager implements IDatabaseBinding {
 
   async getDocumentHeads(): Promise<SpaceDocumentHeads> {
     const root = this.getSpaceRootDocHandle();
-    const doc = root.doc();
-    if (!doc || root.documentId == null) {
+    const doc = this.#rootDirectory();
+    if (root.documentId == null) {
       return { heads: {} };
     }
 
@@ -1247,7 +1438,7 @@ export class EntityManager implements IDatabaseBinding {
       heads[state.documentId] = state.heads ?? [];
     }
 
-    heads[root.documentId] = getHeads(doc);
+    heads[root.documentId] = root.passiveHeads ?? getHeads(root.doc());
 
     return { heads };
   }
@@ -1280,6 +1471,8 @@ export class EntityManager implements IDatabaseBinding {
     if (!rootHeads?.length) {
       return;
     }
+    // Whether a replica carries heads is a question about its history, which only the loaded document holds.
+    rootHandle._activate();
 
     await asyncTimeout(
       Event.wrap<ChangeEvent<DatabaseDirectory>>(rootHandle, 'change').waitForCondition(() => {
@@ -1293,8 +1486,7 @@ export class EntityManager implements IDatabaseBinding {
 
   async reIndexHeads(): Promise<void> {
     const root = this.getSpaceRootDocHandle();
-    const doc = root.doc();
-    invariant(doc);
+    const doc = this.#rootDirectory();
     invariant(root.documentId, 'Space root document must have documentId');
 
     await runServiceCall(this._runtime, this._dataService, 'DataService.reIndexHeads', {
@@ -1391,20 +1583,20 @@ export class EntityManager implements IDatabaseBinding {
     if (!hasLoadedHandles) {
       return [];
     }
-    const rootDoc = this.getSpaceRootDocHandle().doc();
-    if (!rootDoc) {
-      return [];
-    }
-
+    const rootDoc = this.#rootDirectory();
     return [...new Set([...Object.keys(rootDoc.objects ?? {}), ...Object.keys(rootDoc.links ?? {})])];
   }
 
+  /**
+   * @deprecated Inline directory objects are migrated into linked documents; this counts the ones not migrated yet.
+   */
+  // TODO(dmaretskyi): Remove once every space has run the inline object migration.
   getNumberOfInlineObjects(): number {
-    return Object.keys(this.getSpaceRootDocHandle().doc()?.objects ?? {}).length;
+    return Object.keys(this.#rootDirectory().objects ?? {}).length;
   }
 
   getNumberOfLinkedObjects(): number {
-    return Object.keys(this.getSpaceRootDocHandle().doc()?.links ?? {}).length;
+    return Object.keys(this.#rootDirectory().links ?? {}).length;
   }
 
   getTotalNumberOfObjects(): number {
@@ -1435,6 +1627,11 @@ export class EntityManager implements IDatabaseBinding {
 
   // ── Document-handle public surface ───────────────────────────────────────
 
+  /** Resolves once every document update the host has sent so far is integrated (see {@link RepoProxy.integrated}). */
+  integrated(): Promise<void> {
+    return this._repoProxy.integrated();
+  }
+
   getSpaceRootDocHandle(): DocHandleProxy<DatabaseDirectory> {
     invariant(this._spaceRootDocHandle, 'Database was not initialized with root object.');
     return this._spaceRootDocHandle;
@@ -1447,8 +1644,7 @@ export class EntityManager implements IDatabaseBinding {
 
   getObjectDocumentId(objectId: string): string | undefined {
     invariant(this._spaceRootDocHandle, 'Database was not initialized with root object.');
-    const spaceRootDoc = this._spaceRootDocHandle.doc();
-    invariant(spaceRootDoc);
+    const spaceRootDoc = this.#rootDirectory();
     if (spaceRootDoc.objects?.[objectId]) {
       return this._spaceRootDocHandle.documentId;
     }
@@ -1470,7 +1666,7 @@ export class EntityManager implements IDatabaseBinding {
 
   /** The synced branch registry for a subtree-root object (undefined if it has no branches). */
   getBranchRegistry(rootObjectId: string): Record<string, BranchRecord> | undefined {
-    return DatabaseDirectory.getBranches(this.getSpaceRootDocHandle().doc(), rootObjectId as EntityId);
+    return DatabaseDirectory.getBranches(this.#rootDirectory(), rootObjectId as EntityId);
   }
 
   /**
@@ -1484,7 +1680,7 @@ export class EntityManager implements IDatabaseBinding {
 
   /** The subtree root that owns the branch set containing `objectId`, if any. */
   private _findBranchRootFor(objectId: string): string | undefined {
-    const branches = this.getSpaceRootDocHandle().doc().branches ?? {};
+    const branches = this.#rootDirectory().branches ?? {};
     for (const [rootId, byName] of Object.entries(branches)) {
       for (const record of Object.values(byName)) {
         if (record.members[objectId]) {
@@ -1732,13 +1928,13 @@ export class EntityManager implements IDatabaseBinding {
 
   /** Whether the object has its own linked document (not inlined in the space root). */
   private _hasOwnDocument(objectId: string): boolean {
-    return this.getSpaceRootDocHandle().doc().links?.[objectId] != null;
+    return this.#rootDirectory().links?.[objectId] != null;
   }
 
   /** Resolve the object's main (default-branch) document handle. */
   private async _mainDocHandle(objectId: string): Promise<DocHandleProxy<DatabaseDirectory>> {
     const spaceRoot = this.getSpaceRootDocHandle();
-    const url = spaceRoot.doc().links?.[objectId]?.toString();
+    const url = this.#rootDirectory().links?.[objectId]?.toString();
     if (!url) {
       return spaceRoot; // Inline object.
     }
@@ -1846,32 +2042,143 @@ export class EntityManager implements IDatabaseBinding {
       throw new Error('Database opened with no rootUrl');
     }
 
-    const existingDocHandle = await this._initDocHandle(ctx, spaceState.rootUrl).catch((err) => {
-      // Named here because the caller only knows it failed to open the space: every read and write
-      // in it fails, and which document is missing is the whole diagnosis.
+    const rootUrl = spaceState.rootUrl;
+    // Named here because the caller only knows it failed to open the space: every read and write in it fails, and
+    // which document is missing is the whole diagnosis.
+    const unavailable = (err: unknown): never => {
       throw DocumentUnavailableError.is(err)
         ? new EchoClientError({
             message: 'Space root document is not available.',
-            context: { spaceId: this._spaceId, rootUrl: spaceState.rootUrl },
+            context: { spaceId: this._spaceId, rootUrl },
             cause: err,
           })
         : err;
-    });
-    const doc = existingDocHandle.doc();
-    invariant(doc);
+    };
+    const passive = await this.#openPassiveRoot(ctx, rootUrl).catch(unavailable);
+    const existingDocHandle = passive?.handle ?? (await this._initDocHandle(ctx, rootUrl).catch(unavailable));
+    this._spaceRootDocHandle = existingDocHandle;
+    if (passive) {
+      this.#directory = passive.directory;
+      this.#watchRoot(existingDocHandle);
+    }
+    const doc = this.#rootDirectory();
     invariant(doc.version === SpaceDocVersion.CURRENT);
     if (doc.access?.spaceId == null || doc.access?.spaceKey == null) {
       this._initDocAccess(existingDocHandle);
     }
-    this._spaceRootDocHandle = existingDocHandle;
+  }
+
+  /**
+   * The root's handle held passive with its directory JSON, from the boot cache or the host's first send, so nothing
+   * loads Automerge to route objects; undefined when the root must load (it holds inline objects, outgrew the JSON
+   * limit, or is already loaded), and the caller loads it as before.
+   */
+  async #openPassiveRoot(
+    ctx: Context,
+    rootUrl: string,
+  ): Promise<
+    { handle: DocHandleProxy<DatabaseDirectory>; directory: { json: DirectoryJson; text: string } } | undefined
+  > {
+    if (!isValidAutomergeUrl(rootUrl)) {
+      return undefined;
+    }
+    // A seeded handle is shown at once, so a seeded open never waits on the host, which may still be starting.
+    const handle = this._repoProxy.find<DatabaseDirectory>(toDocumentId(rootUrl), { directory: true });
+    await warnAfterTimeout(5_000, 'Automerge root doc load timeout (EntityManager)', async () => {
+      await cancelWithContext(ctx, handle.whenPassiveShown());
+    });
+    const text = handle.passiveJson;
+    if (!handle.passiveHeads || text === undefined) {
+      handle._activate();
+      return undefined;
+    }
+    const json: DirectoryJson = JSON.parse(text);
+    // An object's JSON, sent for a root holding exactly one inline object, carries its id; a directory never does.
+    if ('id' in json) {
+      handle._activate();
+      return undefined;
+    }
+    return { handle, directory: { json, text } };
+  }
+
+  /** The space root as routing reads it: the passive root's JSON, or the loaded document. */
+  #rootDirectory(): DatabaseDirectory {
+    return this.#directory?.json ?? this.getSpaceRootDocHandle().doc();
+  }
+
+  #watchRoot(handle: DocHandleProxy<DatabaseDirectory>): void {
+    const onPassive = () => this.#onRootPassiveUpdate(handle);
+    const onActivated = () => this.#onRootActivated(handle);
+    handle.on('passive', onPassive);
+    handle.on('activated', onActivated);
+    this.#unwatchRoot = () => {
+      handle.off('passive', onPassive);
+      handle.off('activated', onActivated);
+    };
+  }
+
+  /** A change to the root from the host is what loads it: from then on the root takes the host's changes incrementally. */
+  #onRootPassiveUpdate(handle: DocHandleProxy<DatabaseDirectory>): void {
+    if (!this.#closing && handle === this._spaceRootDocHandle && handle.passiveHeads && this.#directory) {
+      handle._activate();
+    }
+  }
+
+  /** Hands routing to the loaded root, applying whatever its document holds beyond the view it replaces. */
+  #onRootActivated(handle: DocHandleProxy<DatabaseDirectory>): void {
+    const before = this.#directory;
+    if (handle !== this._spaceRootDocHandle || !before) {
+      return;
+    }
+    this.#directory = undefined;
+    this.#unwatchRoot?.();
+    this.#unwatchRoot = undefined;
+    if (!this.#closing) {
+      this.#applyDirectoryChange(handle, before.json, handle.doc());
+    }
+  }
+
+  /**
+   * Applies a directory change read from JSON rather than from patches: the same evictions, link loads and inline
+   * object creations `_onDocumentUpdate` makes for a loaded root.
+   */
+  #applyDirectoryChange(
+    handle: DocHandleProxy<DatabaseDirectory>,
+    before: DatabaseDirectory,
+    after: DatabaseDirectory,
+  ): void {
+    const beforeLinks = before.links ?? {};
+    const afterLinks = after.links ?? {};
+    const removed = [...Object.keys(beforeLinks), ...Object.keys(before.objects ?? {})].filter(
+      (objectId) =>
+        afterLinks[objectId] == null &&
+        after.objects?.[objectId] == null &&
+        (this._objects.has(objectId) || this._objectDocumentHandles.has(objectId)) &&
+        !this._pendingDocumentCreations.has(objectId),
+    );
+    for (const objectId of removed) {
+      this._objects.delete(objectId);
+      this._releaseObject(objectId, { releaseDocument: true });
+    }
+    const changedLinks: SpaceDocumentLinks = {};
+    for (const [objectId, url] of Object.entries(afterLinks)) {
+      const value = url.toString();
+      if (beforeLinks[objectId]?.toString() !== value && isValidAutomergeUrl(value)) {
+        changedLinks[objectId] = value;
+      }
+    }
+    const created = Object.keys(after.objects ?? {}).filter((objectId) => !this._objects.has(objectId));
+    this._createInlineObjects(handle, created);
+    this._onObjectLinksUpdated(changedLinks);
+    if (removed.length > 0 || created.length > 0) {
+      this._scheduleThrottledDbUpdate(created);
+    }
   }
 
   private _objectPresent(id: EntityId): boolean {
     assertState(this._spaceRootDocHandle, 'Database was not initialized with root object.');
-    return (
-      DatabaseDirectory.getInlineObject(this._spaceRootDocHandle.doc(), id) != null ||
-      DatabaseDirectory.getLink(this._spaceRootDocHandle.doc(), id) != null
-    );
+    const directory = this.#rootDirectory();
+    return DatabaseDirectory.getInlineObject(directory, id) != null || DatabaseDirectory.getLink(directory, id) != null;
   }
 
   private _loadObjectDocument(objectIdOrMany: string | string[], opts: LoadObjectDocumentOptions = {}): void {
@@ -1890,7 +2197,7 @@ export class EntityManager implements IDatabaseBinding {
       const documentUrl = this._getLinkedDocumentUrl(objectId);
       if (documentUrl == null) {
         this._objectsPendingDocumentLoad.set(objectId, opts);
-        const isInline = DatabaseDirectory.getInlineObject(this._spaceRootDocHandle.doc(), objectId) != null;
+        const isInline = DatabaseDirectory.getInlineObject(this.#rootDirectory(), objectId) != null;
         if (!isInline) {
           log('object absent from space directory, marking unavailable', { objectId });
           this._onObjectUnavailable({ objectId });
@@ -1935,6 +2242,57 @@ export class EntityManager implements IDatabaseBinding {
       }
     }
     linksAwaitingLoad.forEach(([objectId]) => this._objectsPendingDocumentLoad.delete(objectId));
+
+    // A root write can re-point a loaded object at another document (a migration committed in place),
+    // which no epoch switch will rebind. The handle map covers objects whose core was collected, which
+    // rehydrate from it; an object viewed on another branch keeps its branch document.
+    for (const [objectId, link] of Object.entries(links)) {
+      const url = link.toString();
+      const boundUrl = this._objectDocumentHandles.get(objectId)?.url;
+      if (
+        boundUrl != null &&
+        boundUrl !== url &&
+        isValidAutomergeUrl(url) &&
+        this.getCurrentBranch(objectId) === 'main'
+      ) {
+        this.#rebindWhenReady(this._repoProxy.find<DatabaseDirectory>(url), objectId, this.#generation);
+      }
+    }
+  }
+
+  /** Rebinds an object to the document its root link now names, once that document is ready. */
+  #rebindWhenReady(handle: DocHandleProxy<DatabaseDirectory>, objectId: string, generation: number): void {
+    handle
+      .whenReady()
+      .then(() => {
+        if (
+          this.#isStale(generation) ||
+          this._getLinkedDocumentUrl(objectId) !== handle.url ||
+          this.getCurrentBranch(objectId) !== 'main'
+        ) {
+          return;
+        }
+        const previous = this._objectDocumentHandles.get(objectId);
+        if (previous == null) {
+          return;
+        }
+        // Move the change listener as a branch switch does: `_processDocumentUpdate` rebinds an object
+        // to whichever document fires a change, so the superseded one must stop firing for it.
+        const spaceRoot = this.getSpaceRootDocHandle();
+        if (previous !== spaceRoot && (this._documentObjects.get(previous)?.size ?? 0) <= 1) {
+          previous.off('change', this._onDocumentUpdate);
+        }
+        if (handle !== spaceRoot) {
+          handle.off('change', this._onDocumentUpdate);
+          handle.on('change', this._onDocumentUpdate);
+        }
+        if (this._objects.has(objectId)) {
+          this._rebindObjects(handle, [objectId]);
+        } else {
+          this._bindObjectDocument(objectId, handle);
+        }
+      })
+      .catch((err) => log.catch(err));
   }
 
   private _onObjectBoundToDocument(handle: DocHandleProxy<DatabaseDirectory>, objectId: string): void {
@@ -2024,7 +2382,11 @@ export class EntityManager implements IDatabaseBinding {
     const objectsWithHandles = [...this._objectDocumentHandles.keys()];
     this._objectDocumentHandles.clear();
     this.#linkedObjectIds.clear();
+    this.#pendingPromotions.clear();
     this._documentObjects.clear();
+    this.#unwatchRoot?.();
+    this.#unwatchRoot = undefined;
+    this.#directory = undefined;
     this._spaceRootDocHandle = null;
     return objectsWithHandles;
   }
@@ -2036,9 +2398,8 @@ export class EntityManager implements IDatabaseBinding {
   }
 
   private _getLinkedDocumentUrl(objectId: string): AutomergeUrl | undefined {
-    const spaceRootDoc = this._spaceRootDocHandle?.doc();
-    invariant(spaceRootDoc);
-    return (spaceRootDoc.links ?? {})[objectId]?.toString() as AutomergeUrl;
+    invariant(this._spaceRootDocHandle, 'Database was not initialized with root object.');
+    return (this.#rootDirectory().links ?? {})[objectId]?.toString() as AutomergeUrl;
   }
 
   private _loadLinkedObjects(links: SpaceDocumentLinks, opts: LoadObjectDocumentOptions = {}): void {
@@ -2085,7 +2446,7 @@ export class EntityManager implements IDatabaseBinding {
   private async _initDocHandle(ctx: Context, url: string): Promise<DocHandleProxy<DatabaseDirectory>> {
     const docHandle = this._repoProxy.find<DatabaseDirectory>(url as DocumentId);
     await warnAfterTimeout(5_000, 'Automerge root doc load timeout (EntityManager)', async () => {
-      await cancelWithContext(ctx, docHandle.whenReady());
+      await cancelWithContext(ctx, docHandle.whenUsable());
     });
 
     return docHandle;
@@ -2153,7 +2514,8 @@ export class EntityManager implements IDatabaseBinding {
       }
       this._currentlyLoadingObjects.add({ url: handle.url, objectId });
 
-      if (opts.diskOnly) {
+      // A document loaded from stored changes this client held is on hand, wherever the host is.
+      if (opts.diskOnly && !handle.isLoaded()) {
         const onDisk = await handle.whenSettledOnDisk();
         if (this.#isStale(generation)) {
           this._currentlyLoadingObjects.delete({ url: handle.url, objectId });
@@ -2182,7 +2544,7 @@ export class EntityManager implements IDatabaseBinding {
         }
       }
 
-      await handle.whenReady();
+      await handle.whenUsable();
       this._currentlyLoadingObjects.delete({ url: handle.url, objectId });
       if (this.#isStale(generation)) {
         log('lifetime ended while a document was loading, abandoning load', { objectId });
@@ -2232,7 +2594,8 @@ export class EntityManager implements IDatabaseBinding {
       return;
     }
 
-    const spaceRootDoc: DatabaseDirectory = spaceRootDocHandle.doc();
+    const spaceRootDoc = this.#rootDirectory();
+    // Deprecated inline directory objects, read until the host migrates them; TODO(dmaretskyi): drop once migrated.
     const inlinedObjectIds = new Set(Object.keys(spaceRootDoc.objects ?? {}));
     const linkedObjectIds = new Map(Object.entries(spaceRootDoc.links ?? {}).map(([k, v]) => [k, v.toString()]));
 
@@ -2352,6 +2715,9 @@ export class EntityManager implements IDatabaseBinding {
       for (const id of documentChanges.updatedObjectIds) {
         this.#objectsForLocalCommit.add(id);
         this.#unindexedWrites.set(id, ++this.#writeSequence);
+        if (this.#recordWrites) {
+          this.#writtenObjects.set(id, this.#writeSequence);
+        }
       }
       afterCommit(this.#flushLocalCommit);
     } else {
@@ -2392,11 +2758,20 @@ export class EntityManager implements IDatabaseBinding {
     // Bound documents count, not just live cores: a core collected before its entry was removed
     // leaves the document behind, and `_rehydrateCore` would resurrect an object the directory no
     // longer lists from it.
-    const removed = getRemovedObjectIds(event).filter(
+    const candidates = getRemovedObjectIds(event).filter(
       (objectId) =>
         (this._objects.has(objectId) || this._objectDocumentHandles.has(objectId)) &&
         !this._pendingDocumentCreations.has(objectId),
     );
+    if (candidates.length === 0) {
+      return;
+    }
+
+    // An inline object the host migrated out of the directory is replaced by a link in the same change: it moved.
+    const links = event.handle === this._spaceRootDocHandle ? (event.handle.doc()?.links ?? {}) : {};
+    const promoted = candidates.filter((objectId) => links[objectId] != null);
+    const removed = candidates.filter((objectId) => links[objectId] == null);
+    this.#promoteInlineObjects(promoted);
     if (removed.length === 0) {
       return;
     }
@@ -2407,6 +2782,43 @@ export class EntityManager implements IDatabaseBinding {
     }
     log('evicted objects removed from the space directory', { count: removed.length });
     this._updateScheduler.forceTrigger();
+  }
+
+  /**
+   * Rebinds objects that moved from the space directory into documents of their own (see
+   * `EchoHost.migrateInlineObjects`). Their cores are kept, so callers holding the objects keep them; each is rebound
+   * once its document loads.
+   */
+  #promoteInlineObjects(objectIds: string[]): void {
+    if (this._spaceRootDocHandle == null) {
+      return;
+    }
+    for (const objectId of objectIds) {
+      const url = this._getLinkedDocumentUrl(objectId);
+      const bound = this._objectDocumentHandles.get(objectId);
+      if (url == null || bound == null || bound.url === url) {
+        continue;
+      }
+      if (!this._objects.has(objectId)) {
+        // No core to keep: the next read loads the object through its link.
+        this._unbindObjectDocument(objectId);
+        continue;
+      }
+      let handle: DocHandleProxy<DatabaseDirectory>;
+      try {
+        handle = this._repoProxy.find<DatabaseDirectory>(url);
+      } catch (err) {
+        if (!RepoClosedError.is(err)) {
+          throw err;
+        }
+        log('repo closed while promoting inline objects, abandoning', { objectId });
+        return;
+      }
+      log('inline object moved to its own document, rebinding', { objectId, url });
+      this.#pendingPromotions.add(objectId);
+      this._bindObjectDocument(objectId, handle);
+      void this._loadHandleForObject(handle, objectId);
+    }
   }
 
   /**
@@ -2523,7 +2935,8 @@ export class EntityManager implements IDatabaseBinding {
     countWork('echo.objectDocumentsLoaded');
 
     const existing = this._objects.get(objectId);
-    if (existing?.snapshot) {
+    const promoted = this.#pendingPromotions.delete(objectId);
+    if (existing != null && (existing.snapshot || promoted)) {
       existing.bind({ db: this, docHandle: handle, path: existing.mountPath, assignFromLocalState: false });
       this._onObjectBoundToDocument(handle, objectId);
     }

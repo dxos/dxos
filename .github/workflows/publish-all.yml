@@ -8,22 +8,22 @@ name: Publish
 #     publishes the bumped packages to npm @latest with provenance, then tags and releases each version group.
 #     The human gate is merging the PR — nobody runs changeset/publish locally, and the PR is maintained by
 #     dxos-bot's PAT so Check runs on it like any other PR.
-#   - manual workflow_dispatch (→ @next): cut a SNAPSHOT pre-release — `changeset version --snapshot next`
-#     then `changeset publish --tag next`. Ephemeral versions, no commit, no git tags, no `pre` mode.
+#   - Monday 07:00 UTC schedule, or a manual workflow_dispatch (→ @next): cut a SNAPSHOT pre-release —
+#     `changeset version --snapshot next` then `changeset publish --tag next`. Ephemeral versions, no commit,
+#     no git tags, no `pre` mode. The weekly run keeps @next within a week of main, which Composer Preview
+#     deploys daily, so a plugin built against @next runs on Preview.
 #
 # Apps deploy via deploy-apps.yml (which also cuts the versioned Composer production release), never here.
 #
-# TODO(wittjosiah): stays on GitHub Actions, for two independent reasons (flagged by CodeRabbit on
-# #12779): npm's trusted-publisher OIDC only trusts GitHub-hosted Actions runners (plus GitLab.com and
-# CircleCI cloud) - Depot CI's runner identity isn't one of them, so the `id-token: write` provenance
-# flow would fail there. Separately, this job's `container:` pulls ghcr.io/dxos/gh-actions using
-# `secrets.GITHUB_TOKEN`, which doesn't authenticate to GHCR from Depot CI either. The OIDC constraint
-# alone is enough to keep this on GitHub Actions regardless of the GHCR one.
+# npm's trusted publisher (OIDC) is configured against this file name, so it is load-bearing.
 
 on:
   push:
     branches:
       - main
+  # Weekly @next snapshot, at the hour deploy-apps.yml deploys Composer Preview.
+  schedule:
+    - cron: '0 7 * * 1'
   workflow_dispatch: {} # Manual dispatch = a @next snapshot pre-release (pick the commit via the ref selector).
 
 permissions:
@@ -36,7 +36,7 @@ permissions:
 jobs:
   detect:
     if: github.repository == 'dxos/dxos'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       release: ${{ steps.release.outputs.release }}
     steps:
@@ -64,15 +64,36 @@ jobs:
             echo 'release=false' >> "$GITHUB_OUTPUT"
           fi
 
-  publish:
+  # A never-published package has no trusted publisher, so `changeset publish` fails on it with ENEEDAUTH
+  # after shipping the others; checking first costs seconds instead of a partial release.
+  preflight:
     needs: detect
-    if: needs.detect.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
-    # GitHub keeps one pending run per group and cancels it when a newer one arrives.
+    if: needs.detect.outputs.release == 'true' || github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5 # Keep in sync with .prototools.
+
+      - name: Check public packages are published
+        run: bun scripts/check-packages-published.ts
+
+  publish:
+    needs: [detect, preflight]
+    if: needs.detect.outputs.release == 'true' || github.event_name != 'push'
+    # GitHub keeps one pending run per group and cancels it when a newer one arrives, so @next queues apart:
+    # a snapshot must never cancel a waiting release. The two can overlap, since @next publishes only snapshots.
     concurrency:
-      group: publish-npm
+      group: ${{ github.event_name == 'push' && 'publish-npm' || 'publish-npm-next' }}
       cancel-in-progress: false
     # GitHub-hosted runner required for npm provenance (sigstore attestation).
-    runs-on: ubuntu-24.04-4
+    runs-on: ubuntu-24.04
     container:
       image: ghcr.io/dxos/gh-actions:24.11.1
       credentials:
@@ -87,7 +108,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup
-        uses: ./.depot/actions/setup
+        uses: ./.github/actions/setup
         with:
           # Published artifacts are built from source, never trusted from a cache any CI job can
           # write to — the same reasoning as the isolated pnpm scope below.
@@ -96,20 +117,23 @@ jobs:
           cache-scope: publish
           verify-integrity: 'true'
 
-      # @next (dispatch): stamp ephemeral snapshot versions for packages with pending changesets, then
-      # mirror them into version.ts / tauri.conf.json — before the build, so it builds the snapshot version.
-      # No commit, no lockfile rewrite; the bump is throwaway.
+      # @next (schedule or dispatch): stamp ephemeral snapshot versions, then mirror them into version.ts /
+      # tauri.conf.json — before the build, so it builds the snapshot version. No commit, no lockfile rewrite;
+      # the bump is throwaway. The patch to each group's anchor versions both groups even with no changeset
+      # pending, so every package has a snapshot of this commit.
       - name: Version (snapshot)
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'push'
         run: |
-          # Changesets v3 makes `changeset version` exit 1 when nothing is pending, so gate on the
-          # presence of a changeset file to keep an empty @next dispatch a no-op rather than a failure.
-          if ls .changeset/*.md 2>/dev/null | grep -qv '^\.changeset/README\.md$'; then
-            pnpm exec changeset version --snapshot next
-            node scripts/sync-versions.mjs
-          else
-            echo 'No pending changesets — skipping snapshot version.'
-          fi
+          cat > .changeset/next-snapshot.md <<'EOF'
+          ---
+          '@dxos/app-framework': patch
+          '@dxos/cli': patch
+          ---
+
+          Snapshot of main.
+          EOF
+          pnpm exec changeset version --snapshot next
+          node scripts/sync-versions.mjs
 
       - name: Build
         run: moon run :build
@@ -121,6 +145,11 @@ jobs:
         run: moon run shell:bundle
         env:
           NODE_ENV: production
+
+      # Each `edge-release` plugin ships its checked EDGE bundle in `dist/plugin`, so an npm install carries it as a
+      # pkg.pr.new one does.
+      - name: Build EDGE plugin bundles
+        run: .github/workflows/scripts/prepack-edge-release.sh
 
       # Runs directly rather than through changesets/action, which publishes only when no changesets are pending.
       - name: Publish (@latest)
@@ -143,7 +172,7 @@ jobs:
           NPM_CONFIG_PROVENANCE: 'true' # provenance via OIDC; trusted publisher means no NPM_TOKEN.
 
       - name: Publish the CLI (@next snapshot)
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'push'
         run: moon run cli:publish -- --tag next
         env:
           NODE_ENV: production
@@ -163,10 +192,10 @@ jobs:
           # Carries both the tag push (the checkout persists no credentials) and the Releases API calls.
           GH_TOKEN: ${{ secrets.GH_DXOS_BOT_PAT }}
 
-      # @next (dispatch): publish the snapshot versions under the `next` dist-tag. --no-git-tag: snapshots
-      # are ephemeral and never tagged. No-op when no changesets are pending.
+      # @next (schedule or dispatch): publish the snapshot versions under the `next` dist-tag. --no-git-tag: snapshots
+      # are ephemeral and never tagged.
       - name: Publish @next (snapshot)
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'push'
         run: pnpm exec changeset publish --tag next --no-git-tag
         env:
           NPM_CONFIG_PROVENANCE: 'true' # provenance via OIDC; trusted publisher means no NPM_TOKEN.
@@ -177,7 +206,7 @@ jobs:
     concurrency:
       group: version-pr
       cancel-in-progress: false
-    runs-on: ubuntu-24.04-4
+    runs-on: ubuntu-24.04
     container:
       image: ghcr.io/dxos/gh-actions:24.11.1
       credentials:
@@ -195,7 +224,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup
-        uses: ./.depot/actions/setup
+        uses: ./.github/actions/setup
         with:
           remote-cache: 'false'
           cache-scope: publish

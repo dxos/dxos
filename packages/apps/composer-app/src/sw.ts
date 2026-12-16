@@ -9,6 +9,8 @@ import { addPlugins, cleanupOutdatedCaches, createHandlerBoundToURL, precacheAnd
 import { NavigationRoute, registerRoute } from 'workbox-routing';
 import { CacheFirst } from 'workbox-strategies';
 
+import { PausedParam } from './util/paused.ts';
+
 declare const self: ServiceWorkerGlobalScope;
 
 const precacheManifest = self.__WB_MANIFEST;
@@ -92,9 +94,10 @@ addPlugins([
 // `ignoreURLParametersMatching` lets the precache router serve `icons.svg?nocache=N`
 // (and any other cache-busting query the host adds at runtime) from the precached
 // `icons.svg` entry. Without this, query-bearing URLs miss the precache and fall
-// through to the network — a guaranteed offline failure for the icons sprite.
+// through to the network — a guaranteed offline failure for the icons sprite. The paused page's
+// parameters are listed too, or its navigation misses and the fallback below boots the app instead.
 precacheAndRoute(precacheManifest, {
-  ignoreURLParametersMatching: [/^nocache$/],
+  ignoreURLParametersMatching: [/^nocache$/, ...Object.values(PausedParam).map((name) => new RegExp(`^${name}$`))],
 });
 cleanupOutdatedCaches();
 
@@ -115,6 +118,17 @@ registerRoute(
   new CacheFirst({
     cacheName: 'dxos-phosphor-icons-v1',
     plugins: [new ExpirationPlugin({ maxEntries: 2000 })],
+  }),
+);
+
+// Cache-first for fonts the precache leaves out (the slide theme fonts a deck loads on demand), so a font used once
+// is available offline; the precache route above serves the rest. No age bound, since the files are content-hashed.
+registerRoute(
+  ({ url, request }) =>
+    request.method === 'GET' && url.origin === self.location.origin && request.destination === 'font',
+  new CacheFirst({
+    cacheName: 'dxos-fonts-v1',
+    plugins: [new ExpirationPlugin({ maxEntries: 200 })],
   }),
 );
 

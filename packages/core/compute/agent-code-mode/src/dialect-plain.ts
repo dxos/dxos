@@ -3,19 +3,22 @@
 //
 
 import * as Effect from 'effect/Effect';
+import * as Predicate from 'effect/Predicate';
 import * as Schema from 'effect/Schema';
 
-import { Database, Filter, Obj, Ref, Type } from '@dxos/echo';
+import { Database, type Entity, Filter, Obj, Query, Ref, Relation, Type } from '@dxos/echo';
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
-import { DXN } from '@dxos/keys';
+import { DXN, EntityId } from '@dxos/keys';
 import { trim } from '@dxos/util';
 
+import { type HintSyntax, makeDescriber } from './describe.ts';
 import {
   type BindingsContext,
   type Dialect,
   type InstructionsContext,
   NO_OPERATIONS,
   type SandboxOperation,
+  printingConsole,
   renderOperation,
   renderTypes,
 } from './Dialect.ts';
@@ -47,10 +50,52 @@ export const PlainDialect: Dialect = {
 
   wrap: (code) => code,
 
-  bindings: ({ runtime, operations, print }: BindingsContext) => {
+  operations: (operations) => renderPlainOperationList(operations),
+
+  bindings: ({ runtime, operations, skills, print }: BindingsContext) => {
     const run = RuntimeProvider.runPromise(Effect.succeed(runtime));
+    const describe = makeDescriber({ syntax: PLAIN_HINTS, skills });
+    const anchor = (target: Obj.Unknown | string): Query.Any =>
+      Query.select(Filter.id(typeof target === 'string' ? target : target.id));
     return {
       print,
+      console: printingConsole(print),
+
+      /** The object's card with what only a query can tell: its relations, children and referrers. */
+      describe: (value: unknown) =>
+        run(
+          Effect.gen(function* () {
+            const id = Obj.isObject(value) || Relation.isRelation(value) ? undefined : objectIdOf(value);
+            const stored = id === undefined ? undefined : yield* findById(id);
+            return yield* describe(stored ?? value);
+          }),
+        ),
+
+      /** Relations whose source (`out`) or target (`in`) is the object, optionally of one relation type. */
+      relations: (target: Obj.Unknown | string, direction: 'out' | 'in' = 'out', type?: string) =>
+        run(
+          Database.query(
+            direction === 'out'
+              ? anchor(target).sourceOf(type === undefined ? undefined : typeURI(type))
+              : anchor(target).targetOf(type === undefined ? undefined : typeURI(type)),
+          ).run,
+        ),
+
+      /** Objects whose parent is the object. */
+      children: (target: Obj.Unknown | string) => run(Database.query(anchor(target).children()).run),
+
+      /** Objects whose `field` (any field when omitted) references the object, optionally of one type. */
+      referrers: async (target: Obj.Unknown | string, type?: string, field?: string) => {
+        const referrers = await run(
+          Database.query(
+            type === undefined ? anchor(target).referencedBy() : anchor(target).referencedBy(typeURI(type)),
+          ).run,
+        );
+        // Narrowed here rather than in the query: the field is a name the model typed, which the
+        // query's typed overload cannot take.
+        const id = typeof target === 'string' ? target : target.id;
+        return field === undefined ? referrers : referrers.filter((referrer) => referencesVia(referrer, field, id));
+      },
 
       /** Objects of `typename`, optionally narrowed by exact property values. */
       query: (typename: string, props?: Record<string, unknown>) =>
@@ -64,9 +109,29 @@ export const PlainDialect: Dialect = {
             // Matched on the typename rather than by URI: a registered type is indexed under its
             // VERSIONED DXN, and the model names a type the same way it does in a query —
             // unversioned. Objects only: a relation needs a source and target `make` cannot take.
-            const type = db.registry
-              .list()
-              .find((entity) => Type.isType(entity) && Type.getTypename(entity) === typename);
+            const registered = () =>
+              db.registry.list().find((entity) => Type.isType(entity) && Type.getTypename(entity) === typename);
+            // A type the registry lacks is asked of the graph's type sources: on EDGE an agent's database registers
+            // only its own types, and the rest are published by the plugin bundles that contribute them. A name that
+            // is not a valid unversioned typename, or a resolver that fails, is an unknown type, never a defect.
+            const resolved = (): Effect.Effect<unknown> =>
+              Schema.is(DXN.NameSchema)(typename)
+                ? Effect.tryPromise(
+                    () =>
+                      db.graph
+                        .createRefResolver({ context: { space: db.spaceId } })
+                        .resolveType?.(DXN.make(typename)) ?? Promise.resolve(undefined),
+                  ).pipe(Effect.orElseSucceed(() => undefined))
+                : Effect.succeed(undefined);
+            const type = registered() ?? (yield* resolved());
+            if (type !== undefined && Type.isType(type) && Type.isRelation(type)) {
+              return yield* Effect.fail(
+                new UnknownObjectTypeError({
+                  typename,
+                  message: `${typename} is a relation type; make creates objects only`,
+                }),
+              );
+            }
             if (type === undefined || !Type.isType(type) || !Type.isObject(type)) {
               return yield* Effect.fail(
                 new UnknownObjectTypeError({ typename, message: `Unknown object type: ${typename}` }),
@@ -88,10 +153,11 @@ export const PlainDialect: Dialect = {
           const invoke = (input: unknown = {}) => run(operation.invoke(input));
           // Bound under the tool name and its camelCase form: the derived names are kebab-case,
           // which is not an identifier, so `ops.researchOrg` would otherwise have to be bracketed.
-          return [
-            [operation.name, invoke],
-            [camelCase(operation.name), invoke],
-          ];
+          // Also under the operation's key, with and without `dxn:`, since the Skill Manager says an
+          // operation is called by its key or its tool name.
+          const key = operation.definition === undefined ? undefined : String(operation.definition.meta.key);
+          const keys = key === undefined ? [] : [...new Set([key, key.replace(/^dxn:/, '')])];
+          return [operation.name, camelCase(operation.name), ...keys].map((name) => [name, invoke] as const);
         }),
       ),
     };
@@ -103,16 +169,26 @@ export const PlainDialect: Dialect = {
     You have exactly one tool, \`eval\`, which runs the body of an async JavaScript function against
     this workspace and returns whatever that code printed. Nothing else is visible to you: a value
     you do not \`print\` never reaches you. Do not use \`import\` or \`require\` — the API below is
-    in scope.
+    in scope. Give each call a short \`title\` that says what it does in the user's terms (e.g.
+    "Count mail per company"); the user sees it in place of the code.
 
     Prefer one \`eval\` call that does the whole job — query, inspect, change, print — over a call
-    per step. Print the specific values you need to reason about, not whole objects, and keep the
-    output small.
+    per step. Each call is a fresh program: nothing defined in an earlier call exists in the next,
+    so load again what you need. Print the specific values you need to reason about, not whole objects, and keep the
+    output small. Stay on the objects the request names or the conversation is attached to: reading
+    or changing others the request did not ask about spends calls and risks unasked-for writes.
 
     ### API
 
-    - \`print(...values)\` — adds a line to this call's output. Strings go through verbatim,
-      everything else is printed as JSON.
+    - \`print(...values)\` — adds a line to this call's output. Strings go through verbatim. An
+      object prints as a card: its type, id, label and fields, refs as \`→ type id "label"\`. Print
+      the object itself, never \`JSON.stringify\` it. Anything else prints as JSON, long strings and
+      arrays cut with a \`…[+N chars]\` / \`… N more\` marker.
+    - \`print(await describe(obj))\` — the card plus counts of the object's relations, children and
+      referrers, with the call that fetches each — the only way to see that those exist.
+    - \`await relations(obj, 'out' | 'in', typename?)\`, \`await children(obj)\`,
+      \`await referrers(obj, typename?, field?)\` — the relations from or to an object, the objects
+      it is the parent of, and the objects whose ref fields point at it.
     - \`await query(typename, props?)\` — objects of that typename, optionally narrowed by exact
       property values, e.g. \`await query('example.com/type/Task', { status: 'open' })\`.
     - \`await make(typename, props)\` — a new object; it is not stored until you add it.
@@ -124,24 +200,72 @@ export const PlainDialect: Dialect = {
       an id or a URI string: \`await make('example.com/type/Task', { title: 'Review', owner: ref(person) })\`.
       Where an operation's input takes references, pass \`ref(obj)\` too.
 
-    ${renderTypes(types.filter(({ kind }) => kind === 'object'))}
+    ${renderTypes(types?.filter(({ kind }) => kind === 'object'))}
 
     ${operations.length > 0 ? renderPlainOperations(operations) : NO_OPERATIONS}
   `,
 };
 
+/** The calls a described object's hints show, in this dialect's facade. */
+const PLAIN_HINTS: HintSyntax = {
+  relations: (id, relation, direction) => `await relations('${id}', '${direction}', '${relation}')`,
+  children: (id) => `await children('${id}')`,
+  referrers: (id, type, field) => `await referrers('${id}', '${type}'${field === undefined ? '' : `, '${field}'`})`,
+};
+
+/**
+ * The id of the object `describe` is given in another form, since a card of its JSON counts none of its relations: the
+ * id itself, an object's JSON (as an operation answers), or a record with exactly one field holding an object
+ * (`{ object }`, or a `{ task, note }` the code built). Only an object id counts, so a wrapper's own id does not hide
+ * the object it holds; an array names no single object.
+ */
+const objectIdOf = (value: unknown): EntityId | undefined => {
+  if (Predicate.isString(value)) {
+    return EntityId.isValid(value) ? value : undefined;
+  }
+  if (!Predicate.isObject(value)) {
+    return undefined;
+  }
+  if (Predicate.isString(value.id) && EntityId.isValid(value.id)) {
+    return value.id;
+  }
+  const ids = Object.values(value).flatMap((field) =>
+    Predicate.isObject(field) && Predicate.isString(field.id) && EntityId.isValid(field.id) ? [field.id] : [],
+  );
+  return ids.length === 1 ? ids[0] : undefined;
+};
+
+/** The stored object with `id`, or undefined when the database has no such object. */
+const findById = (id: EntityId): Effect.Effect<Entity.Unknown | undefined, never, Database.Service> =>
+  Database.query(Filter.id(id)).run.pipe(
+    Effect.map(([found]) => found),
+    Effect.orElseSucceed(() => undefined),
+  );
+
+/** Whether `object`'s `field` holds a ref (directly or in an array) to the object `id`. */
+const referencesVia = (object: object, field: string, id: string): boolean => {
+  const value: unknown = Reflect.get(object, field);
+  return (Array.isArray(value) ? value : [value]).some((ref) => Ref.isRef(ref) && String(ref.uri).endsWith(`/${id}`));
+};
+
+/** A type named by typename, as `query` takes it, or by the versioned DXN a hint names it by. */
+const typeURI = (type: string) => (DXN.isDXN(type) ? type : DXN.make(type));
+
 const renderPlainOperations = (operations: readonly SandboxOperation[]): string => trim`
   ### Operations
 
-  The skills above describe their capabilities as tools; in code mode they are NOT tools. Each one
+  The skills' instructions describe their capabilities as tools; in code mode they are NOT tools. Each one
   is an async function on \`ops\`, taking one argument matching its parameter schema. A failed
   operation throws, so wrap a call you expect to fail in \`try\`/\`catch\`. The names are kebab-case,
   so they are indexed rather than dotted.
 
-  ${operations
-    .map((operation) => renderOperation(operation, (name) => `await ops[${JSON.stringify(name)}](input)`))
-    .join('\n')}
+  ${renderPlainOperationList(operations)}
 `;
+
+const renderPlainOperationList = (operations: readonly SandboxOperation[]): string =>
+  operations
+    .map((operation) => renderOperation(operation, (name) => `await ops[${JSON.stringify(name)}](input)`))
+    .join('\n');
 
 /** The identifier form of a kebab-case tool name, which the plain dialect binds alongside it. */
 export const camelCase = (name: string): string =>

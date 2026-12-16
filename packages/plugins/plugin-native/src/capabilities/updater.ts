@@ -14,13 +14,15 @@ import * as Schedule from 'effect/Schedule';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
+import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { log } from '@dxos/log';
 
-import { meta } from '#meta';
 import { NativeCapabilities, Update } from '#types';
 
 import { TAURI_LOCALHOST_PORTS } from '../constants.ts';
+import { NativeNamespace } from '../namespace.ts';
+import { saveBeforeLeaving, unsavedChangesToast } from '../unsaved-changes.ts';
 
 const SUPPORTS_OTA = ['linux', 'macos', 'windows'];
 
@@ -66,7 +68,20 @@ export default Capability.makeModule(
     const enabled = SUPPORTS_OTA.includes(platform) && !isDevServer;
 
     const registry = yield* Capabilities.AtomRegistry;
-    const { invoke } = yield* Capabilities.OperationInvoker;
+    const { invoke, invokePromise } = yield* Capabilities.OperationInvoker;
+    const capabilities = yield* Capability.Service;
+
+    // The shell cannot hold a relaunch the way it holds a quit, so changes only this page has are saved first.
+    const relaunchSaved = async () => {
+      if (await saveBeforeLeaving(capabilities.getAll(AppCapabilities.UnsavedChanges))) {
+        await relaunch();
+      } else {
+        await invokePromise(
+          LayoutOperation.AddToast,
+          unsavedChangesToast('restart', () => void relaunch()),
+        );
+      }
+    };
 
     // The two disabled states are distinct to the reader: a dev server on macOS would update fine
     // once packaged, so reporting it as an unsupported platform is wrong.
@@ -79,7 +94,7 @@ export default Capability.makeModule(
     let pendingUpdate: Updater.Update | null = null;
 
     // Core: check for an update and update the status atom. Returns the update if available.
-    const doCheck = async (): Promise<Updater.Update | null> => {
+    const runCheck = async (): Promise<Updater.Update | null> => {
       registry.set(statusAtom, { kind: 'checking' });
       log.info('checking for updates');
       const result = await safeCheck();
@@ -101,7 +116,7 @@ export default Capability.makeModule(
     };
 
     // Core: download + install the cached pending update, streaming progress to the status atom.
-    const doInstall = async (): Promise<boolean> => {
+    const runInstall = async (): Promise<boolean> => {
       const update = pendingUpdate;
       if (!update) {
         return false;
@@ -138,6 +153,17 @@ export default Capability.makeModule(
       return false;
     };
 
+    let checking: Promise<Updater.Update | null> | undefined;
+    let installing: Promise<boolean> | undefined;
+    const doCheck = () =>
+      (checking ??= runCheck().finally(() => {
+        checking = undefined;
+      }));
+    const doInstall = () =>
+      (installing ??= runInstall().finally(() => {
+        installing = undefined;
+      }));
+
     const manager: Update.Manager = {
       status: statusAtom,
       check: async () => {
@@ -153,7 +179,7 @@ export default Capability.makeModule(
         await doInstall();
       },
       apply: async () => {
-        await relaunch();
+        await relaunchSaved();
       },
     };
 
@@ -176,13 +202,13 @@ export default Capability.makeModule(
         return true;
       }
       yield* invoke(LayoutOperation.AddToast, {
-        id: `${meta.profile.key}.update-ready`,
-        title: ['update-ready.label', { ns: meta.profile.key }],
-        description: ['update-ready.description', { ns: meta.profile.key }],
+        id: `${NativeNamespace.key}.update-ready`,
+        title: ['update-ready.label', { ns: NativeNamespace.key }],
+        description: ['update-ready.description', { ns: NativeNamespace.key }],
         duration: Infinity,
-        actionLabel: ['update.label', { ns: meta.profile.key }],
-        actionAlt: ['update.alt', { ns: meta.profile.key }],
-        onAction: () => relaunch(),
+        actionLabel: ['update.label', { ns: NativeNamespace.key }],
+        actionAlt: ['update.alt', { ns: NativeNamespace.key }],
+        onAction: () => void relaunchSaved(),
       });
       return false;
     });

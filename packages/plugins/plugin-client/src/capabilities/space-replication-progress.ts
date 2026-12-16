@@ -14,7 +14,7 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import { type Space, SpaceState } from '@dxos/client/echo';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database } from '@dxos/echo';
 import { type SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
@@ -88,7 +88,7 @@ export default Capability.makeModule(
       const key = createSpaceReplicationProgressKey(space.id);
       const apply = (state: Database.SyncState) =>
         applyMonitor(key, toSpaceUpdate(getSpaceName(space), state, baselines.get(key)));
-      const provide = ServiceResolver.provide({ space: space.id }, Database.Service);
+      const provide = ServiceBroker.provide({ space: space.id }, Database.Service);
 
       subscriptions.set(space.id, [
         processManagerRuntime.runFork(
@@ -99,13 +99,14 @@ export default Capability.makeModule(
           ),
         ),
         processManagerRuntime.runFork(
-          // Caught inside the loop so a transient read failure cannot kill reconciliation.
-          Database.getSyncState().pipe(
-            Effect.map(apply),
-            Effect.catchCause((cause) => reportSyncFailure('sync state read failed', space.id, cause)),
-            Effect.repeat(Schedule.spaced(RECONCILE_INTERVAL)),
-            Effect.provide(provide),
-          ),
+          Effect.suspend(() =>
+            monitors.has(key)
+              ? Database.getSyncState().pipe(
+                  Effect.map(apply),
+                  Effect.catchCause((cause) => reportSyncFailure('sync state read failed', space.id, cause)),
+                )
+              : Effect.void,
+          ).pipe(Effect.repeat(Schedule.spaced(RECONCILE_INTERVAL)), Effect.provide(provide)),
         ),
       ]);
     };

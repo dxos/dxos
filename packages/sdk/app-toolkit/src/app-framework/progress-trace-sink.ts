@@ -8,13 +8,14 @@ import { EID } from '@dxos/keys';
 import type * as AppCapabilities from './AppCapabilities.ts';
 
 /** Terminal status message — reducer calls `done()` then `remove()` on the keyed monitor. */
-export const STATUS_COMPLETE = 'progress.complete';
+export const STATUS_COMPLETE = Trace.StatusComplete;
 
-/** Terminal status message — reducer calls `fail()` and leaves the monitor visible. */
-export const STATUS_FAILED = 'Sync failed';
+/** Terminal status messages — reducer calls `fail()` with the message and leaves the monitor visible. */
+export const STATUS_FAILED = Trace.StatusFailed;
+export const STATUS_ERROR = Trace.StatusError;
 
 /** Terminal status message — reducer calls `note()` then `remove()`. */
-export const STATUS_CANCELLED = 'Cancelled';
+export const STATUS_CANCELLED = Trace.StatusCancelled;
 
 /**
  * Reason shown when a run stops reporting. Deliberately not "failed": the run may well have finished
@@ -25,7 +26,7 @@ export const STATUS_STALLED = 'Stopped reporting';
 
 /** A terminal status message ends a run — the reducer removes or fails the keyed monitor. */
 const isTerminalMessage = (message: string | undefined): boolean =>
-  message === STATUS_COMPLETE || message === STATUS_FAILED || message === STATUS_CANCELLED;
+  message === STATUS_COMPLETE || message === STATUS_FAILED || message === STATUS_ERROR || message === STATUS_CANCELLED;
 
 type StatusPayload = Trace.PayloadType<typeof Trace.StatusUpdate>;
 type ProgressMonitor = ReturnType<AppCapabilities.ProgressRegistry['register']>;
@@ -37,6 +38,8 @@ type ProgressMonitor = ReturnType<AppCapabilities.ProgressRegistry['register']>;
  */
 export type CancelTarget = {
   pid?: string;
+  /** {@link Trace.Meta.runId}: the first invocation's pid, carried by every continuation of the run. */
+  runId?: string;
   space?: string;
   runtimeName?: Trace.RuntimeName;
   trigger?: Trace.Meta['trigger'];
@@ -64,21 +67,40 @@ type MonitorEntry = {
   ended?: boolean;
   /** Last phase index seen, so a change of phase can clear the count belonging to the old one. */
   phase?: number;
+  /** Count and total the meter shows, so a continuation's numbers can be placed after them. */
+  shown: { current?: number; total?: number };
+  /**
+   * What the chain had shown when a new pid took over, held until that pid's first count says whether
+   * it restarted from zero; see {@link applyCounts}.
+   */
+  handover?: { current?: number; total?: number };
+  /** Added to the count and total the current pid reports, once it turns out to count from zero. */
+  offset?: number;
 };
 
 /**
  * A cancelled key's tombstone (see {@link TraceSinkOptions.cancelScope}). `pid` scope
- * releases when a different pid arrives (the next local run); `run` scope releases on the run's
- * terminal status (an edge chain spans many pids, so pid identity cannot bound it).
+ * releases when a different pid arrives (the next local run). `run` scope hides every message of each
+ * run cancelled under the key, identified by {@link runOf}, and nothing else. A cancel without a run id
+ * hides the key until a terminal status or the TTL (`unidentifiedAt`).
  */
-type Tombstone = { scope: 'pid'; pid: string } | { scope: 'run'; at: number };
+type Tombstone = { scope: 'pid'; pid: string } | { scope: 'run'; runs: Set<string>; unidentifiedAt?: number };
+
+/** The run a message belongs to: a continuation carries the first invocation's pid as `runId`. */
+const runOf = (target: CancelTarget): string | undefined => target.runId ?? target.pid;
 
 /**
- * Backstop for a `run`-scoped tombstone whose releasing terminal never arrives — the emitting
- * runtime's terminal broadcast is fire-and-forget, so a dropped publish must cost a late meter
+ * Backstop for a `run`-scoped tombstone with no run id whose releasing terminal never arrives — the
+ * emitting runtime's terminal broadcast is fire-and-forget, so a dropped publish must cost a late meter
  * rather than a permanently suppressed one. Well under a sync trigger's schedule.
  */
 const RUN_TOMBSTONE_TTL_MS = 60_000;
+
+/**
+ * How long after a pid's terminal its own non-terminal updates are taken as stragglers. Reordered
+ * broadcasts trail by milliseconds; past this, a long-lived process reporting the same key again is a new run.
+ */
+const FINISHED_REORDER_WINDOW_MS = 10_000;
 
 /**
  * How long a monitor may go without a status update before the sink stops believing in it.
@@ -99,7 +121,7 @@ export type TraceSinkOptions = {
    * How a cancel tombstone bounds "the cancelled run" so its dying tail cannot resurrect the meter
    * while a genuinely later run still can. `pid` (default) suits a local process — one pid per run,
    * released by a different pid; `run` suits an edge trigger, whose run is a chain of bounded
-   * invocations each with a fresh pid, so the key is suppressed until the run's terminal status.
+   * invocations each with a fresh pid, so it hides messages by run id (see {@link Tombstone}).
    */
   cancelScope?: 'pid' | 'run';
   /**
@@ -136,6 +158,14 @@ export const makeTraceSink = (progressRegistry: RegistrySource, options: TraceSi
   // process/edge abort lands) cannot resurrect the removed monitor. Release is scoped so a genuinely
   // later run still shows — see {@link TraceSinkOptions.cancelScope}.
   const cancelled = new Map<string, Tombstone>();
+  // The pid that last reported a terminal, per key: broadcasts can arrive out of order, so an update the
+  // run sent before its terminal can land after it and must not reopen a meter nothing will close.
+  const finished = new Map<string, { pid: string; at: number }>();
+  const markFinished = (key: string, pid: string | undefined) => {
+    if (pid !== undefined) {
+      finished.set(key, { pid, at: Date.now() });
+    }
+  };
 
   const stallTimeout = options.stallTimeout ?? DEFAULT_STALL_TIMEOUT_MS;
   const stallBounded = Number.isFinite(stallTimeout) && stallTimeout > 0;
@@ -196,7 +226,13 @@ export const makeTraceSink = (progressRegistry: RegistrySource, options: TraceSi
   const makeOnCancel = (key: string) => () => {
     const target = monitors.get(key)?.target ?? {};
     if (options.cancelScope === 'run') {
-      cancelled.set(key, { scope: 'run', at: Date.now() });
+      const previous = cancelled.get(key);
+      const runs = previous?.scope === 'run' ? previous.runs : new Set<string>();
+      const run = runOf(target);
+      if (run !== undefined) {
+        runs.add(run);
+      }
+      cancelled.set(key, { scope: 'run', runs, unidentifiedAt: run === undefined ? Date.now() : undefined });
     } else if (target.pid) {
       cancelled.set(key, { scope: 'pid', pid: target.pid });
     }
@@ -217,6 +253,9 @@ export const makeTraceSink = (progressRegistry: RegistrySource, options: TraceSi
       // total this run already reported would go with it: the meter falls back to a sweep mid-run,
       // having counted moments earlier. Keep the handle and re-point the target instead. The stall
       // timer carries over untouched — a continuation is the same run, so its clock keeps running.
+      if (target.pid !== undefined && existing.target.pid !== undefined && target.pid !== existing.target.pid) {
+        existing.handover = { ...existing.shown };
+      }
       existing.target = target;
       return existing.handle;
     }
@@ -231,8 +270,55 @@ export const makeTraceSink = (progressRegistry: RegistrySource, options: TraceSi
     // an edge trigger (trigger); the handler routes local vs edge by runtime.
     const onCancel = options.cancelProcess && (target.pid || target.trigger) ? makeOnCancel(key) : undefined;
     const handle = registry.register(key, { label, onCancel });
-    monitors.set(key, { handle, target });
+    monitors.set(key, { handle, target, shown: {} });
     return handle;
+  };
+
+  /**
+   * Applies an update's count and total, placed after the count earlier runs of the chain reached.
+   *
+   * A run that yields `Operation.runAgain()` continues under a new pid, and the meter is one meter for
+   * the whole chain. A continuation that keeps counting where the last one stopped needs nothing. One
+   * that restarts from zero (mail sync: each run counts the messages it fetches) would drag the bar back
+   * to the start, so the count the chain reached is added to its count and its total. The first count
+   * from the new pid tells the two apart. A run's total covers its own work and, when the producer can
+   * estimate it, the work left after it, so the offset makes it the chain's total.
+   *
+   * On a restart the old total stays until the new run reports its own, so the bar holds its place
+   * between runs. Unless the chain had reached it: a total that only covered the finished batch would
+   * read as complete, so it goes back to unknown instead.
+   */
+  const applyCounts = (entry: MonitorEntry, progress: { current?: number; total?: number }) => {
+    const { handover } = entry;
+    if (handover && progress.current !== undefined) {
+      entry.handover = undefined;
+      const reached = handover.current ?? 0;
+      if (progress.current < reached) {
+        entry.offset = reached;
+        if (handover.total === undefined || reached >= handover.total) {
+          entry.shown.total = undefined;
+          entry.handle.total(undefined);
+        }
+      } else {
+        entry.offset = undefined;
+      }
+    }
+
+    const offset = entry.offset ?? 0;
+    const current = progress.current === undefined ? undefined : offset + progress.current;
+    // Broadcasts arrive unordered, so a count below the one shown is a stale update, not the run going back;
+    // its total is as stale as its count, so neither is applied.
+    if (current !== undefined && entry.shown.current !== undefined && current < entry.shown.current) {
+      return;
+    }
+    if (progress.total !== undefined) {
+      entry.shown.total = offset + progress.total;
+      entry.handle.total(entry.shown.total);
+    }
+    if (current !== undefined) {
+      entry.shown.current = current;
+      entry.handle.set(current);
+    }
   };
 
   const applyStatusUpdate = (data: StatusPayload, target: CancelTarget) => {
@@ -249,17 +335,22 @@ export const makeTraceSink = (progressRegistry: RegistrySource, options: TraceSi
     const tombstone = cancelled.get(key);
     if (tombstone) {
       if (tombstone.scope === 'run') {
-        // Suppress the whole cancelled run (any pid in its chain) until its terminal status, which
-        // is itself suppressed — the monitor was already removed on cancel. Past the TTL the
-        // suppression lifts regardless, so a lost terminal cannot hide every later run.
-        if (isTerminalMessage(data.message)) {
-          cancelled.delete(key);
+        // Kept after a later run starts: a cancelled run's tail can still land after that run's updates.
+        const run = runOf(target);
+        if (run !== undefined && tombstone.runs.has(run)) {
           return;
         }
-        if (Date.now() - tombstone.at <= RUN_TOMBSTONE_TTL_MS) {
-          return;
+        if (tombstone.unidentifiedAt !== undefined) {
+          if (Date.now() - tombstone.unidentifiedAt > RUN_TOMBSTONE_TTL_MS) {
+            tombstone.unidentifiedAt = undefined;
+          } else {
+            if (isTerminalMessage(data.message)) {
+              tombstone.unidentifiedAt = undefined;
+              markFinished(key, target.pid);
+            }
+            return;
+          }
         }
-        cancelled.delete(key);
       } else if (target.pid === tombstone.pid) {
         // `pid` scope: the cancelled run's tail shares its pid; a different pid is the next run.
         return;
@@ -268,13 +359,27 @@ export const makeTraceSink = (progressRegistry: RegistrySource, options: TraceSi
       }
     }
 
+    const terminal = isTerminalMessage(data.message);
+    const ended = finished.get(key);
+    if (
+      !terminal &&
+      ended !== undefined &&
+      ended.pid === target.pid &&
+      Date.now() - ended.at <= FINISHED_REORDER_WINDOW_MS
+    ) {
+      return;
+    }
+    if (terminal) {
+      markFinished(key, target.pid);
+    }
+
     const handle = monitorFor(registry, key, data.message, target);
 
-    if (data.message === STATUS_FAILED) {
+    if (data.message === STATUS_FAILED || data.message === STATUS_ERROR) {
       // Stays registered so the meter can show it, but the clock stops: a stall firing over a
       // reported failure would replace the producer's reason with a guess about silence.
       disarmStall(key);
-      handle.fail(STATUS_FAILED);
+      handle.fail(data.message);
       const entry = monitors.get(key);
       if (entry) {
         entry.ended = true;
@@ -296,6 +401,8 @@ export const makeTraceSink = (progressRegistry: RegistrySource, options: TraceSi
       return;
     }
 
+    const entry = monitors.get(key);
+
     // The plan first: a phase change resets the item count, so applying it after `set` would discard
     // the very total/current this update carries.
     if (data.progress.phases !== undefined || data.progress.phase !== undefined) {
@@ -306,18 +413,18 @@ export const makeTraceSink = (progressRegistry: RegistrySource, options: TraceSi
       // an explicit `undefined` and an absent one are the same bytes on the wire, so the phase change
       // is the only signal that survives. `plan` deliberately does not reset (it must not discard the
       // numbers THIS update carries), which is why the reset is here — before they are applied.
-      const entry = monitors.get(key);
       if (entry && data.progress.phase !== undefined && data.progress.phase !== entry.phase) {
         entry.phase = data.progress.phase;
+        // The chain offset is a count too, and it belongs to the phase that is ending.
+        entry.shown = {};
+        entry.offset = undefined;
+        entry.handover = undefined;
         handle.total(undefined);
         handle.set(0);
       }
     }
-    if (data.progress.total !== undefined) {
-      handle.total(data.progress.total);
-    }
-    if (data.progress.current !== undefined) {
-      handle.set(data.progress.current);
+    if (entry) {
+      applyCounts(entry, data.progress);
     }
     if (data.progress.estimate !== undefined) {
       handle.estimate(data.progress.estimate);
@@ -329,8 +436,8 @@ export const makeTraceSink = (progressRegistry: RegistrySource, options: TraceSi
 
   return {
     write: (message) => {
-      const { pid, space, runtimeName, trigger } = message.meta;
-      const target: CancelTarget = { pid, space, runtimeName, trigger };
+      const { pid, runId, space, runtimeName, trigger } = message.meta;
+      const target: CancelTarget = { pid, runId, space, runtimeName, trigger };
       for (const event of Trace.flatten(message)) {
         if (Trace.isOfType(Trace.StatusUpdate, event)) {
           applyStatusUpdate(event.data, target);

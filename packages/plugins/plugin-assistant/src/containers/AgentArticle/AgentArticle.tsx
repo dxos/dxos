@@ -7,7 +7,8 @@ import React, { useCallback } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import * as Agent from '@dxos/assistant/Agent';
+import * as AgentSetup from '@dxos/assistant/AgentSetup';
+import * as Agent from '@dxos/compute/Agent';
 import { Database, Obj } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
 import * as InstructionsEditor from '@dxos/plugin-routine/InstructionsEditor';
@@ -16,7 +17,7 @@ import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 
-import { meta } from '#meta';
+import { AssistantNamespace } from '../../namespace.ts';
 
 export type AgentArticleProps = AppSurface.ObjectArticleProps<Agent.Agent>;
 
@@ -26,7 +27,7 @@ export type AgentArticleProps = AppSurface.ObjectArticleProps<Agent.Agent>;
  * Project; automation (subscriptions/schedule) is edited in the properties panel.
  */
 export const AgentArticle = ({ role, subject: agent }: AgentArticleProps) => {
-  const { t } = UiHooks.useTranslation(meta.profile.key);
+  const { t } = UiHooks.useTranslation(AssistantNamespace.key);
   const db = Obj.getDatabase(agent);
   // Resolve reactively: a sync `.target` read never resolves on a cold/deep-link load.
   const [instructionsSnapshot] = useObject(agent.instructions);
@@ -37,7 +38,7 @@ export const AgentArticle = ({ role, subject: agent }: AgentArticleProps) => {
     spaceId,
     [Database.Service],
     Effect.fnUntraced(function* () {
-      yield* Agent.resetChatHistory(agent);
+      yield* AgentSetup.resetChatHistory(agent);
     }),
     [agent],
   );

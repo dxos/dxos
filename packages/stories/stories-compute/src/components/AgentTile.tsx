@@ -9,21 +9,21 @@ import React, { useEffect, useRef, useState } from 'react';
 
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { log } from '@dxos/log';
+import * as AgentDemo from '@dxos/plugin-compute-samples/AgentDemo';
 import * as Icon from '@dxos/react-ui/Icon';
 import * as Tag from '@dxos/react-ui/Tag';
 
-import { type AgentDemoInput, type TranscriptEntry } from '../testing/index.ts';
 import { ProcessCard } from './ProcessCard.tsx';
 import { type SpawnedProcess } from './types.ts';
 
-export type AgentItem = SpawnedProcess<AgentDemoInput, AgentDemoInput, TranscriptEntry>;
+export type AgentItem = SpawnedProcess<AgentDemo.Input, AgentDemo.Input, AgentDemo.TranscriptEntry>;
 
 /**
  * Sends the prompt once and collects the transcript the process pushes. The subscription also drives a
  * remote handle's status polling.
  */
-const useTranscript = ({ handle, params }: AgentItem): TranscriptEntry[] => {
-  const [entries, setEntries] = useState<TranscriptEntry[]>([]);
+const useTranscript = ({ handle, params }: AgentItem): AgentDemo.TranscriptEntry[] => {
+  const [entries, setEntries] = useState<AgentDemo.TranscriptEntry[]>([]);
   // Survives a StrictMode remount, so the prompt is sent once however often the effect re-runs.
   const prompted = useRef(false);
   useEffect(() => {
@@ -48,7 +48,7 @@ const useTranscript = ({ handle, params }: AgentItem): TranscriptEntry[] => {
   return entries;
 };
 
-const TranscriptLine = ({ entry, done }: { entry: TranscriptEntry; done: boolean }) => {
+const TranscriptLine = ({ entry, done }: { entry: AgentDemo.TranscriptEntry; done: boolean }) => {
   switch (entry.kind) {
     case 'prompt':
       return (
@@ -88,6 +88,38 @@ const TranscriptLine = ({ entry, done }: { entry: TranscriptEntry; done: boolean
   }
 };
 
+export type AgentTranscriptProps = {
+  entries: readonly AgentDemo.TranscriptEntry[];
+};
+
+/** A read-only transcript that follows its newest entry. */
+export const AgentTranscript = ({ entries }: AgentTranscriptProps) => {
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' });
+  }, [entries.length]);
+
+  // A call is done once anything follows it.
+  const settled = (index: number) => index < entries.length - 1;
+  return (
+    <div
+      ref={scroller}
+      className='flex flex-col gap-1.5 w-full h-56 overflow-y-auto p-2 rounded-sm border border-separator text-sm whitespace-normal break-words'
+      data-testid='agent-transcript'
+    >
+      {entries.map((entry, index) => (
+        <TranscriptLine key={entry.seq} entry={entry} done={settled(index)} />
+      ))}
+    </div>
+  );
+};
+
+/** The progress an agent card shows beside its elapsed time. */
+export const toolCallProgress = (entries: readonly AgentDemo.TranscriptEntry[]): string => {
+  const toolCalls = entries.filter(({ kind }) => kind === 'tool-call').length;
+  return `${toolCalls} tool ${toolCalls === 1 ? 'call' : 'calls'}`;
+};
+
 export type AgentTileProps = {
   data: AgentItem;
   /** Removes the card once its process has ended. */
@@ -97,30 +129,14 @@ export type AgentTileProps = {
 /** A spawned agent's card: the process status above a read-only, live transcript of its work. */
 export const AgentTile = ({ data: item, onRemove }: AgentTileProps) => {
   const entries = useTranscript(item);
-  const scroller = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' });
-  }, [entries.length]);
-
-  const toolCalls = entries.filter(({ kind }) => kind === 'tool-call').length;
-  // A call is done once anything follows it.
-  const settled = (index: number) => index < entries.length - 1;
   return (
     <ProcessCard
       location={item.location}
       handle={item.handle}
-      progress={`${toolCalls} tool ${toolCalls === 1 ? 'call' : 'calls'}`}
+      progress={toolCallProgress(entries)}
       onRemove={() => onRemove?.(item)}
     >
-      <div
-        ref={scroller}
-        className='flex flex-col gap-1.5 w-full h-56 overflow-y-auto p-2 rounded-sm border border-separator text-sm whitespace-normal break-words'
-        data-testid='agent-transcript'
-      >
-        {entries.map((entry, index) => (
-          <TranscriptLine key={entry.seq} entry={entry} done={settled(index)} />
-        ))}
-      </div>
+      <AgentTranscript entries={entries} />
     </ProcessCard>
   );
 };

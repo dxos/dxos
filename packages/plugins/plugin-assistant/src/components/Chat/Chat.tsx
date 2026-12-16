@@ -4,28 +4,35 @@
 
 import { Collapsible } from '@ark-ui/react/collapsible';
 import { useAtomValue } from '@effect/atom-react/Hooks';
+import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Atom from 'effect/reactivity/Atom';
 import React, { type PropsWithChildren, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { SessionConfig } from '@dxos/ai';
 import * as Hooks from '@dxos/app-framework/Hooks';
-import { Alarm } from '@dxos/assistant';
+import * as Surface from '@dxos/app-framework/Surface';
+import { TrajectoryStore } from '@dxos/assistant';
 import * as SlashCommand from '@dxos/assistant-toolkit/SlashCommand';
-import * as AssistantChat from '@dxos/assistant/Chat';
 import { Event } from '@dxos/async';
-import { type Database, Filter, Obj, Query } from '@dxos/echo';
-import { useObject, useQuery } from '@dxos/echo-react';
-import { useIdentity } from '@dxos/halo-react';
+import * as Agent from '@dxos/compute/Agent';
+import { Database, Obj } from '@dxos/echo';
+import { useObject } from '@dxos/echo-react';
+import * as EffectEx from '@dxos/effect/EffectEx';
+import { useIdentity, useMembers } from '@dxos/halo-react';
 import { PublicKey, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
+import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
 import {
   type ChatThreadController,
   type ChatThreadEvent,
   type ChatView,
+  type ForkMarker,
   ChatThread as NaturalChatThread,
+  assistantRegistry,
 } from '@dxos/react-ui-assistant';
 import {
+  type FeedModel,
   type MessageRange,
   type OutlineMarker,
   Outline as OutlineRail,
@@ -33,27 +40,29 @@ import {
   useFeedModel,
 } from '@dxos/react-ui-feed';
 import { ActionToolbar, type ActionToolbarProps, createMenuAction } from '@dxos/react-ui-menu';
-import { TaskList, TaskQuestion } from '@dxos/react-ui-task';
+import { type TaskColumn, TaskList, TaskQuestion } from '@dxos/react-ui-task';
+import * as Button from '@dxos/react-ui/Button';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Toast from '@dxos/react-ui/Toast';
 import * as Util from '@dxos/react-ui/Util';
-import { Message, Task } from '@dxos/types';
-import { keyToFallback, markWork } from '@dxos/util';
+import { type Actor, Message, Task } from '@dxos/types';
+import { createObjectLinkResolver } from '@dxos/ui-editor';
+import { mx } from '@dxos/ui-theme';
+import { hexToFallback, keyToFallback, markWork } from '@dxos/util';
 
-import { type ChatSwitcher, useChatToolbarActions, useDebug } from '#hooks';
-import { meta } from '#meta';
-import { AssistantOperation } from '#types';
+import { type ChatSwitcher, bindMentions, useChatToolbarActions, useDebug, useSlashCommands } from '#hooks';
+import { AssistantOperation, AssistantSurface } from '#types';
 
 import {
   AiUsageQuotaError,
   type ChatRequestContext,
+  getBlockInfo,
   getChatModelState,
-  projectAlarms,
-  projectSelfWakes,
+  getTurn,
   resolveRewind,
 } from '../../chat-model/index.ts';
-import { TaskSlashCommands } from '../../commands/index.ts';
+import { AssistantNamespace } from '../../namespace.ts';
 import {
   ChatStatus,
   DEFAULT_MAX_QUEUE,
@@ -70,16 +79,18 @@ import {
   useChatContext,
   useChatThreadContext,
 } from './context.ts';
-import { type ChatEvent } from './events.ts';
+import { type ChatDrawer, type ChatEvent } from './events.ts';
+import { LaneSurfaceWidget } from './LaneSurfaceWidget.tsx';
 import { objectCardWidget } from './ObjectCardWidget.tsx';
 import { SurfaceWidget } from './SurfaceWidget.tsx';
+import { ToolkitWidget } from './ToolkitWidget.tsx';
 
 //
 // Root
 //
 
 type ChatRootProps = PropsWithChildren<
-  Pick<ChatContextValue, 'chat' | 'chatModel' | 'debug'> & {
+  Pick<ChatContextValue, 'chat' | 'chatModel' | 'debug' | 'readonly'> & {
     /** Fallback database when the chat is transient (not yet persisted). */
     db?: Database.Database;
     onEvent?: (event: ChatEvent) => void;
@@ -90,6 +101,8 @@ type ChatRootProps = PropsWithChildren<
     onSubmit?: (text: string) => Promise<void> | void;
     /** Called at submit time to capture ephemeral request context (e.g. companion selection). */
     getContext?: () => ChatRequestContext | undefined;
+    /** The drawer open above the prompt on mount. */
+    defaultDrawer?: ChatDrawer;
   }
 >;
 
@@ -102,21 +115,25 @@ const ChatRoot = ({
   onEvent,
   onSubmit,
   getContext,
+  defaultDrawer,
+  readonly = false,
   ...props
 }: ChatRootProps) => {
   const [debug, setDebug] = useState(debugProp ?? false);
+  const [drawer, setDrawer] = useState<ChatDrawer | undefined>(defaultDrawer);
   // Slash commands run their operations through the same invoker the rest of the UI uses.
   const { invokePromise } = Hooks.useOperationInvoker();
   const chatModelState = getChatModelState(chatModel);
   const streaming = useAtomValue(chatModelState.streaming);
   const active = useAtomValue(chatModelState.active);
   const requestTiming = useRequestTiming({ active });
-  const lastPrompt = useRef<string | undefined>(undefined);
   // A slash command runs outside the chat model, so `streaming` does not cover it.
   const commandPending = useRef(false);
   // Transient chats have no database of their own; fall back to the supplied space db so
   // the message query and context controls operate before the chat is persisted.
   const db = (chat && Obj.getDatabase(chat)) || dbFallback;
+  const commands = useSlashCommands({ registry: chatModel?.registry, db });
+  const slashCommands = UiHooks.useDynamicRef(commands);
 
   // Reactive subscription — re-renders when the feed ref resolves. Direct `.target` reads are not reactive.
   const [feedSnapshot] = useObject(chat?.feed);
@@ -130,14 +147,9 @@ const ChatRoot = ({
   const [controller, setController] = useState<ChatThreadController | null>(null);
   const [visibleRange, setVisibleRange] = useState<MessageRange | undefined>(undefined);
 
-  const feedAlarms = useQuery(
-    db,
-    feed ? Query.select(Filter.type(Alarm.Alarm)).from(feed) : Query.select(Filter.nothing()),
-  );
-  // The chat model queries the feed and reconciles it with the streamed turn and the outbox.
-  const { messages, delivery, queued, tail } = useAtomValue(chatModelState.thread);
-  const alarms = useMemo(() => projectAlarms({ feedAlarms }), [feedAlarms]);
-  const selfWakes = useMemo(() => projectSelfWakes({ feedAlarms, messages }), [feedAlarms, messages]);
+  // The chat model folds the feed and reconciles it with the streamed turn and the outbox.
+  const { messages, delivery, queued, tail, lanes } = useAtomValue(chatModelState.thread);
+  const { alarms, selfWakes, forks } = useAtomValue(chatModelState.trajectory);
 
   const dump = useDebug({ chatModel });
 
@@ -152,6 +164,11 @@ const ChatRoot = ({
   useEffect(() => {
     return event.on((ev) => {
       switch (ev.type) {
+        case 'set-drawer': {
+          setDrawer(ev.drawer);
+          break;
+        }
+
         case 'toggle-debug': {
           setDebug((debug) => {
             if (debug) {
@@ -165,32 +182,57 @@ const ChatRoot = ({
         }
 
         case 'rewind': {
+          if (readonly) {
+            break;
+          }
+
           // Edit-and-resend: discard the prompt and everything after it, and put its text back in the
-          // composer so it can be revised. Recorded on the feed rather than the chat because the
-          // continuation is appended by the agent's process, which resolves the feed and never sees the
-          // chat. A stale click (message already gone) resolves to nothing and is a no-op. A prompt sent
-          // from here keeps its own row id, so the feed is pointed at its turn's message.
-          const rewind = feed && resolveRewind(messages, ev.id);
+          // composer so it can be revised. Recorded on the feed, where the agent's next turn reads it. A stale
+          // click (message already gone) resolves to nothing and is a no-op. A prompt sent from here keeps its
+          // own row id, so the rewind names the message the agent consumed.
+          const rewind = feed && db && resolveRewind(messages, ev.id);
           if (rewind) {
-            Obj.update(feed, (feed) => {
-              feed.rewindFrom = delivery.get(rewind.rewindFrom)?.turnId ?? rewind.rewindFrom;
-            });
+            const from = delivery.get(rewind.rewindFrom)?.turnId ?? rewind.rewindFrom;
+            void EffectEx.runPromise(TrajectoryStore.rewind(feed, from).pipe(Effect.provide(Database.layer(db)))).catch(
+              (err: unknown) => log.catch(err),
+            );
             event.emit({ type: 'update-prompt', text: rewind.text });
           }
           break;
         }
 
+        case 'fork': {
+          // A fork opens at once, so the reader goes straight to the thread they asked for.
+          if (feed && db && !readonly) {
+            void EffectEx.runPromise(
+              TrajectoryStore.forkThread(feed, { from: ev.id }).pipe(Effect.provide(Database.layer(db))),
+            )
+              .then((thread) => event.emit({ type: 'open-fork', thread }))
+              .catch((err: unknown) => log.catch(err));
+          }
+          break;
+        }
+
         case 'remove-prompt': {
-          // Withdrawing a prompt the agent has not taken up: the queue is feed state, so removing the
-          // entry is what takes it out of the agent's queue, and the outbox forgets this client's copy.
+          // Withdrawing a prompt the agent has not taken up: a `promptCancel` takes it out of the agent's queue,
+          // and the outbox forgets this client's copy.
           const row = delivery.get(ev.id);
-          if (row?.status === 'failed' || row?.status === 'delivered') {
+          if (!readonly && (row?.status === 'failed' || row?.status === 'delivered')) {
             if (row.entryId && db && feed) {
-              void db.removeFeedItemsByIds(feed, [row.entryId]).catch((err) => log.catch(err));
+              void EffectEx.runPromise(
+                TrajectoryStore.cancelPrompt(feed, row.entryId).pipe(Effect.provide(Database.layer(db))),
+              ).catch((err: unknown) => log.catch(err));
             }
             if (row.outboxId) {
               chatModel?.removePrompt(row.outboxId);
             }
+          }
+          break;
+        }
+
+        case 'send-now': {
+          if (!readonly && delivery.get(ev.id)?.status === 'delivered') {
+            void chatModel?.sendNow(ev.id).catch((err: unknown) => log.catch(err));
           }
           break;
         }
@@ -200,11 +242,11 @@ const ChatRoot = ({
     });
     // `feed`, `messages` and `delivery` are dependencies because the rewind and prompt branches read
     // them: without them the handler would keep resolving against whatever was mounted first.
-  }, [event, dump, onEvent, db, feed, messages, delivery, chatModel]);
+  }, [event, dump, onEvent, db, feed, messages, delivery, chatModel, readonly]);
 
   useEffect(() => {
     return event.on((ev) => {
-      if (ev.type !== 'respond' || !chat) {
+      if (ev.type !== 'respond' || !chat || readonly) {
         return;
       }
       const { messageId, requestId, optionId } = ev;
@@ -214,18 +256,44 @@ const ChatRoot = ({
         AssistantOperation.RespondToRequest,
         { chat, messageId, requestId, optionId },
         spaceId ? { spaceId } : undefined,
-      ).then(({ error }) => {
+      ).then(({ data, error }) => {
         if (error) {
           event.emit({ type: 'error', error });
+        } else if (data && !data.answered) {
+          // Otherwise the click looks like it did nothing.
+          event.emit({
+            type: 'error',
+            error: new Error('The assistant is no longer waiting for this answer. Ask it again to retry.'),
+          });
         }
       });
     });
-  }, [event, chat, invokePromise]);
+  }, [event, chat, invokePromise, readonly]);
 
   useEffect(() => {
-    if (!chatModel) {
+    if (!chatModel || readonly) {
       return;
     }
+
+    const sendPrompt = (text: string) => {
+      if (active && queued >= DEFAULT_MAX_QUEUE) {
+        return;
+      }
+      markWork('chat.submit');
+      chatModel.send(
+        { message: text, context: getContext?.() },
+        {
+          prepare: async () => {
+            await onSubmit?.(text);
+            const currentDb = (chat && Obj.getDatabase(chat)) || db;
+            // A model with no conversation behind it (a replay) has nothing to bind mentions to.
+            if (currentDb && chatModel.context) {
+              await bindMentions(chatModel.context, currentDb, text);
+            }
+          },
+        },
+      );
+    };
 
     return event.on((ev) => {
       switch (ev.type) {
@@ -234,7 +302,7 @@ const ChatRoot = ({
           if (text.length) {
             // A leading /command is a deterministic shortcut — executed directly, no model in
             // the loop; an unknown command falls through to the model as plain text.
-            const resolved = SlashCommand.resolveSlashCommand(text, TaskSlashCommands);
+            const resolved = SlashCommand.resolveSlashCommand(text, slashCommands.current);
             if (resolved) {
               // One command at a time: `invokePromise` does not queue, so two quick submissions
               // would interleave their operations and land their summaries out of order.
@@ -245,7 +313,9 @@ const ChatRoot = ({
               // One rejection handler for the whole chain: `onSubmit` can throw synchronously and
               // `appendToFeed` can reject, and either would otherwise be lost with no error shown.
               void (async () => {
-                await Promise.resolve(onSubmit?.(text));
+                if (!resolved.command.chatOnly) {
+                  await Promise.resolve(onSubmit?.(text));
+                }
                 // Re-read after `onSubmit`: that is what persists a transient chat, so a chat that
                 // began without a database has one only now.
                 const currentDb = (chat && Obj.getDatabase(chat)) || db;
@@ -257,6 +327,7 @@ const ChatRoot = ({
                   db: currentDb,
                   chat,
                   invoke: invokePromise,
+                  binder: chatModel.context,
                 });
                 if (result instanceof Error) {
                   throw result;
@@ -267,16 +338,21 @@ const ChatRoot = ({
                 // because `onSubmit` is what persists a transient chat, creating it.
                 const currentFeed = feed ?? chat.feed?.target;
                 if (currentFeed && result.summary) {
-                  await currentDb.appendToFeed(currentFeed, [
-                    Message.make({ sender: { role: 'user' }, blocks: [{ _tag: 'text', text }] }),
-                    Message.make({ sender: { role: 'assistant' }, blocks: [{ _tag: 'text', text: result.summary }] }),
-                  ]);
+                  const ran = result.prompt ? resolved.command.command : text;
+                  await EffectEx.runPromise(
+                    TrajectoryStore.appendExchange(currentFeed, { prompt: ran, reply: result.summary }).pipe(
+                      Effect.provide(Database.layer(currentDb)),
+                    ),
+                  );
                 }
 
                 if (result.followUp) {
                   // Some effects run on the supervisor loop (delegation spawns post-turn), so the
                   // command wakes the conversation with a short synthetic prompt.
                   void chatModel.request({ message: result.followUp });
+                }
+                if (result.prompt) {
+                  sendPrompt(result.prompt);
                 }
               })()
                 .catch((error) => {
@@ -287,16 +363,7 @@ const ChatRoot = ({
                 });
               break;
             }
-            // The prompt's own guard does not cover submits emitted elsewhere (a checklist's execute action).
-            if (active && queued >= DEFAULT_MAX_QUEUE) {
-              break;
-            }
-            markWork('chat.submit');
-            lastPrompt.current = ev.text;
-            // Optimistic: the prompt is in the thread from this call on, before `onSubmit` persists a
-            // transient chat and before the agent acknowledges it. The chat model requests it when the
-            // agent is idle and queues it behind a running turn otherwise.
-            chatModel.send({ message: text, context: getContext?.() }, { prepare: () => onSubmit?.(text) });
+            sendPrompt(text);
           }
           break;
         }
@@ -323,17 +390,21 @@ const ChatRoot = ({
         }
 
         case 'cancel': {
-          void chatModel.cancel();
-          if (streaming) {
-            if (lastPrompt.current) {
-              event.emit({ type: 'update-prompt', text: lastPrompt.current });
-            }
-          }
+          void chatModel
+            .cancel()
+            .then(({ withdrawn }) => {
+              // A prompt the agent took up stays in the thread, so giving it back as a draft too would
+              // show it twice and invite sending it again.
+              if (withdrawn && withdrawn.disposition !== 'synthetic') {
+                event.emit({ type: 'update-prompt', text: withdrawn.message });
+              }
+            })
+            .catch((err: unknown) => log.catch(err));
           break;
         }
       }
     });
-  }, [event, chatModel, streaming, active, queued, onSubmit, getContext, invokePromise, chat, db, feed]);
+  }, [event, chatModel, streaming, active, queued, onSubmit, getContext, invokePromise, chat, db, feed, readonly]);
 
   // An inline surface (connector prompt, plugin prompt) reports its completed flow as a synthetic
   // turn, so the agent resumes without the report reading as something the user typed.
@@ -346,15 +417,21 @@ const ChatRoot = ({
       db={db}
       chat={chat}
       chatModel={chatModel}
+      readonly={readonly}
       queueSize={queued}
       started={messages.length > 0 || queued > 0}
       setController={setController}
       setVisibleRange={setVisibleRange}
+      slashCommands={commands}
+      drawer={drawer}
+      setDrawer={setDrawer}
       {...props}
     >
       <ChatThreadContextProvider
         messages={messages}
         tail={tail}
+        lanes={lanes}
+        forks={forks}
         alarms={alarms}
         selfWakes={selfWakes}
         requestTiming={requestTiming}
@@ -388,15 +465,14 @@ const useRequestTiming = ({ active }: { active: boolean }) => {
 
 const CHAT_TOOLBAR_NAME = 'Chat.Toolbar';
 
-type ChatToolbarProps = Pick<ActionToolbarProps, 'attendableId' | 'alwaysActive'> &
-  PropsWithChildren<{
-    companionTo?: Obj.Unknown;
-    /** Scopes the chat switcher; defaults to the companion chats of `companionTo`. */
-    switcher?: ChatSwitcher;
-  }>;
+type ChatToolbarProps = Pick<ActionToolbarProps, 'attendableId' | 'alwaysActive' | 'customActions'> & {
+  companionTo?: Obj.Unknown;
+  /** Scopes the chat switcher; defaults to the companion chats of `companionTo`. */
+  switcher?: ChatSwitcher;
+};
 
 const ChatToolbar = Util.composable<HTMLDivElement, ChatToolbarProps>(
-  ({ children, attendableId, alwaysActive, companionTo, switcher, ...props }, forwardedRef) => {
+  ({ attendableId, alwaysActive, customActions, companionTo, switcher, ...props }, forwardedRef) => {
     const { chat } = useChatContext(CHAT_TOOLBAR_NAME);
     const menuActions = useChatToolbarActions({ chat, companionTo, switcher });
 
@@ -405,11 +481,10 @@ const ChatToolbar = Util.composable<HTMLDivElement, ChatToolbarProps>(
         {...menuActions}
         attendableId={attendableId}
         alwaysActive={alwaysActive}
+        customActions={customActions}
         {...Util.composableProps(props)}
         ref={forwardedRef}
-      >
-        {children}
-      </ActionToolbar>
+      />
     );
   },
 );
@@ -519,11 +594,19 @@ const buildMarkers = (messages: Message.Message[]): OutlineMarker[] => {
 
 const CHAT_THREAD_NAME = 'Chat.Thread';
 
-/** The plugin's `surface` widget layered over the package registry: it can dispatch a Surface. */
+/** The plugin's `surface`, `lane` and `toolkit` widgets layered over the package registry: they can dispatch a Surface. */
 const chatRegistry = {
   surface: {
     block: true,
     Component: SurfaceWidget,
+  },
+  lane: {
+    ...assistantRegistry.lane,
+    Component: LaneSurfaceWidget,
+  },
+  toolkit: {
+    ...assistantRegistry.toolkit,
+    Component: ToolkitWidget,
   },
 } as const;
 
@@ -533,31 +616,84 @@ type ChatThreadProps = Util.ThemedClassName<{
   tailLines?: number;
   /** Hue of the user's messages; defaults to the identity's hue. */
   userHue?: string;
+  /** Shows each block's estimated token count beside it. */
+  showTokens?: boolean;
   /** Invoked from the over-quota error toast to open the usage dashboard. */
   onViewUsage?: () => void;
 }>;
 
-const ChatThread = ({ classNames, viewType, tailLines, userHue: userHueProp, onViewUsage }: ChatThreadProps) => {
-  const { t } = UiHooks.useTranslation(meta.profile.key);
-  const { chat, db, debug, event, chatModel, setController, setVisibleRange } = useChatContext(CHAT_THREAD_NAME);
-  const { messages, tail } = useChatThreadContext(CHAT_THREAD_NAME);
+/**
+ * Tells the feed model when a message changes in place: a feed query re-emits only when its set of
+ * ids changes, so an edit (a permission card recording its answer) reaches its row only this way.
+ */
+const useInPlaceUpdates = (model: FeedModel, messages: readonly Message.Message[]) => {
+  useEffect(() => {
+    const unsubscribes = messages
+      .filter((message) => Obj.isObject(message))
+      .map((message) => Obj.subscribe(message, () => model.update(message.id)));
+    return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
+  }, [model, messages]);
+};
+
+const ChatThread = ({
+  classNames,
+  viewType,
+  tailLines,
+  userHue: userHueProp,
+  showTokens,
+  onViewUsage,
+}: ChatThreadProps) => {
+  const { t } = UiHooks.useTranslation(AssistantNamespace.key);
+  const { chat, db, debug, event, chatModel, readonly, setController, setVisibleRange } =
+    useChatContext(CHAT_THREAD_NAME);
+  const { messages, tail, lanes, forks } = useChatThreadContext(CHAT_THREAD_NAME);
+  const getLane = useCallback((message: Message.Message) => lanes?.get(message.id), [lanes]);
+  const forkMarkers = useMemo(() => {
+    const markers = new Map<string, ForkMarker[]>();
+    for (const fork of forks ?? []) {
+      if (fork.from !== undefined) {
+        markers.set(fork.from, [
+          ...(markers.get(fork.from) ?? []),
+          { id: fork.id, label: fork.purpose ?? t('fork.label') },
+        ]);
+      }
+    }
+    return markers;
+  }, [forks, t]);
+  const getForks = useCallback((message: Message.Message) => forkMarkers.get(message.id), [forkMarkers]);
   const identity = useIdentity();
+  // Read-only decorations plugins contribute for rendered markdown, such as pills for their links.
+  const renderExtensions = Hooks.useCapabilities(MarkdownCapabilities.RenderExtension);
+  const extensions = useMemo(() => renderExtensions.flat(), [renderExtensions]);
   // Embedded objects resolve against the chat's database (the fallback one while it is transient).
   const objectImage = useMemo(() => objectCardWidget(db), [db]);
+  const resolveObjectLink = useMemo(() => db && createObjectLinkResolver(db), [db]);
   // A block reference's chip reads the object's name once it is loaded — resolved through the
   // database's own ref, which honours the URI's space and the DXN forms — and the package default's
   // bare "Object" until then; the thread re-renders as the message's blocks settle.
-  const getObjectLabel = useCallback(
-    (uri: URI.URI): string => {
-      let object: Obj.Unknown | undefined;
+  const getObject = useCallback(
+    (uri: URI.URI): Obj.Unknown | undefined => {
       try {
-        object = db?.makeRef<Obj.Unknown>(uri).target;
+        return db?.makeRef<Obj.Unknown>(uri).target;
       } catch {
-        object = undefined;
+        return undefined;
       }
-      return (object && Obj.getLabel(object)) || 'Object';
     },
     [db],
+  );
+  const getObjectLabel = useCallback(
+    (uri: URI.URI): string => {
+      const object = getObject(uri);
+      return (object && Obj.getLabel(object)) || 'Object';
+    },
+    [getObject],
+  );
+  const getObjectIcon = useCallback(
+    (uri: URI.URI): string | undefined => {
+      const object = getObject(uri);
+      return object && Obj.getIcon(object)?.icon;
+    },
+    [getObject],
   );
   const [toastError, setToastError] = useState<Error | undefined>(undefined);
   // The toast renders whatever action the error declares (data-driven) rather than branching on type.
@@ -567,12 +703,37 @@ const ChatThread = ({ classNames, viewType, tailLines, userHue: userHueProp, onV
   // arrive as updates on one identity, and the window is told — the old `MessageSyncer`'s cursor
   // and range table have no equivalent left.
   const model = useFeedModel(messages, { stops: 'prompt' });
+  useInPlaceUpdates(model, messages);
   const streaming = useAtomValue(getChatModelState(chatModel).streaming);
+  const retryable = useAtomValue(getChatModelState(chatModel).retryable);
+  const modelError = useAtomValue(getChatModelState(chatModel).error);
+  // Try again reruns the model's last request, so it is offered only while that request's own error is showing.
+  const canRetry =
+    retryable && !readonly && toastError !== undefined && Option.getOrUndefined(modelError) === toastError;
   useEffect(() => {
     // The answer streams above any prompts still waiting for the agent, which end the thread.
     const last = messages[messages.length - 1 - tail];
     model.setStreaming(streaming && last?.sender.role === 'assistant' ? last.id : undefined);
   }, [model, streaming, messages, tail]);
+
+  // Prompts carry their author's DID; members resolve it to the name and colours presence shows them with.
+  const members = useMembers(db?.spaceId);
+  const getAuthor = useCallback(
+    (sender: Actor.Actor) => {
+      const member = sender.identityDid ? members.find((member) => member.did === sender.identityDid) : undefined;
+      if (!member) {
+        return undefined;
+      }
+
+      const fallback = member.identityKey ? hexToFallback(member.identityKey) : undefined;
+      return {
+        name: member.displayName,
+        hue: member.data?.hue ?? fallback?.hue,
+        emoji: member.data?.emoji ?? fallback?.emoji,
+      };
+    },
+    [members],
+  );
 
   const userHue = useMemo(
     () =>
@@ -629,12 +790,24 @@ const ChatThread = ({ classNames, viewType, tailLines, userHue: userHueProp, onV
         viewType={viewType}
         registry={chatRegistry}
         objectImage={objectImage}
+        resolveObjectLink={resolveObjectLink}
+        extensions={extensions}
         getObjectLabel={getObjectLabel}
+        getObjectIcon={getObjectIcon}
         userHue={userHue}
+        userDid={identity.did}
+        getAuthor={getAuthor}
+        getLane={getLane}
         tailLines={tailLines}
         debug={debug}
         // An external agent keeps its own context, which a rewind of the transcript cannot reach.
-        rewind={SessionConfig.harnessOf(chat?.session) === SessionConfig.COMPOSER_HARNESS}
+        rewind={!readonly && SessionConfig.harnessOf(chat?.session) === SessionConfig.COMPOSER_HARNESS}
+        // Forking needs the trajectory the Composer harness writes; an external agent keeps its own.
+        fork={!readonly && SessionConfig.harnessOf(chat?.session) === SessionConfig.COMPOSER_HARNESS}
+        getForks={getForks}
+        getBlockInfo={getBlockInfo}
+        getTurn={getTurn}
+        showTokens={showTokens}
         onEvent={handleEvent}
         onRangeChange={setVisibleRange}
         controllerRef={handleControllerRef}
@@ -651,16 +824,29 @@ const ChatThread = ({ classNames, viewType, tailLines, userHue: userHueProp, onV
       >
         <Toast.Header icon='ph--warning--regular'>{t('ai-service-error.label')}</Toast.Header>
         <Toast.Description>{toastError?.message}</Toast.Description>
-        {toastAction && onViewUsage && (
+        {((toastAction && onViewUsage) || canRetry) && (
           <Toast.Footer>
-            <Toast.ActionTrigger
-              onClick={() => {
-                setToastError(undefined);
-                onViewUsage();
-              }}
-            >
-              {t(toastAction.labelKey)}
-            </Toast.ActionTrigger>
+            {canRetry && (
+              <Toast.ActionTrigger
+                data-testid='assistant.error.retry'
+                onClick={() => {
+                  setToastError(undefined);
+                  event.emit({ type: 'retry' });
+                }}
+              >
+                {t('retry-request.label')}
+              </Toast.ActionTrigger>
+            )}
+            {toastAction && onViewUsage && (
+              <Toast.ActionTrigger
+                onClick={() => {
+                  setToastError(undefined);
+                  onViewUsage();
+                }}
+              >
+                {t(toastAction.labelKey)}
+              </Toast.ActionTrigger>
+            )}
           </Toast.Footer>
         )}
       </Toast.Root>
@@ -721,75 +907,113 @@ const CHAT_PROMPT_NAME = 'Chat.Prompt';
 
 type ChatPromptProps = Omit<
   NaturalChatPromptProps,
-  'chat' | 'db' | 'chatModel' | 'event' | 'tasksVisible' | 'started'
-> & {
-  /** Whether the checklist is disclosed on mount. */
-  defaultTasksVisible?: boolean;
-};
+  'chat' | 'db' | 'chatModel' | 'event' | 'drawers' | 'started' | 'slashCommands'
+>;
 
 /**
- * The composer with the chat's checklist disclosed above it.
- *
- * One component rather than two siblings: they share a border and a rounded shell, and the control
- * that discloses the checklist lives in the composer's own action bar — so a host that placed them
- * side by side had to hold the disclosure state between them and coordinate the corner radius.
- *
- * Ark's `Collapsible` owns the disclosure (it measures the height the animation ramps against). Its
- * trigger is not used: the toggle is a button inside the composer, which reports through the chat
- * event rather than being wrapped in a `Collapsible.Trigger` it cannot reach.
+ * The composer with its drawers above it: the chat's checklist, and what it has in context (with any
+ * section a plugin contributes). One drawer is open at a time.
  */
-const ChatPrompt = ({ classNames, defaultTasksVisible = false, ...props }: ChatPromptProps) => {
-  const { chat, db, chatModel, event, queueSize, started } = useChatContext(CHAT_PROMPT_NAME);
+const ChatPrompt = ({ classNames, ...props }: ChatPromptProps) => {
+  const { chat, db, chatModel, event, queueSize, started, slashCommands, drawer, setDrawer } =
+    useChatContext(CHAT_PROMPT_NAME);
 
-  // A chat with no checklist at all has nothing to disclose, so the toggle is withheld rather than
-  // shown pointing at nothing — `ChatActions` renders it only when `tasksVisible` is defined.
   const [tasks] = useObject(chat, 'tasks');
-  const hasTasks = tasks != null;
+  const available = useMemo(() => {
+    const drawers: ChatDrawer[] = [];
+    if (tasks != null) {
+      drawers.push('tasks');
+    }
+    if (chat && chatModel && db) {
+      drawers.push('context');
+    }
+    return drawers;
+  }, [chat, chatModel, db, tasks]);
+  const open = drawer && available.includes(drawer) ? drawer : undefined;
 
-  // Collapsed by default: the checklist is the assistant's working state, not the reader's, so the
-  // prompt keeps the room and the toggle is how they ask for it. Per mount rather than persisted —
-  // it is a glance, not a preference.
-  const [tasksVisible, setTasksVisible] = useState(chat?.tasks?.length ? defaultTasksVisible : false);
+  // Switching drawers closes the open one first, so the next slides in rather than swapping in place.
+  const [visible, setVisible] = useState(open);
+  const [requested, setRequested] = useState(open);
+  if (open !== requested) {
+    setRequested(open);
+    setVisible(visible && open ? undefined : open);
+  }
+
+  // With animations off no `animationend` fires, so a switch with no close animation running completes at once.
+  const drawerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    return event.on((ev) => {
-      if (ev.type === 'toggle-tasks') {
-        setTasksVisible((visible) => !visible);
-      }
-    });
-  }, [event]);
+    if (!visible && open && (drawerRef.current?.getAnimations().length ?? 0) === 0) {
+      setVisible(open);
+    }
+  }, [visible, open]);
+
+  const shownRef = useRef(visible);
+  if (visible) {
+    shownRef.current = visible;
+  }
+  const shown = visible ?? shownRef.current ?? available[0];
+
+  const contextOpenedRef = useRef(false);
+  if (open === 'context') {
+    contextOpenedRef.current = true;
+  }
 
   return (
     <Collapsible.Root
-      open={tasksVisible}
-      onOpenChange={({ open }) => setTasksVisible(open)}
-      // Clipped rather than unmounted: the list holds its own subscriptions, and remounting it on
-      // every toggle would refetch the checklist to show what the reader just hid.
+      open={visible !== undefined}
+      onOpenChange={({ open }) => !open && setDrawer(undefined)}
       lazyMount={false}
     >
       {/* The height the machine measures is what the ramp animates against, so the region clips. */}
-      {hasTasks && (
-        <Collapsible.Content className='overflow-hidden data-[state=closed]:animate-slide-up data-[state=open]:animate-slide-down'>
+      {available.length > 0 && (
+        <Collapsible.Content
+          ref={drawerRef}
+          className='overflow-hidden data-[state=closed]:animate-slide-up data-[state=open]:animate-slide-down'
+          onAnimationEnd={(event) => event.target === event.currentTarget && !visible && open && setVisible(open)}
+        >
           {/* The same surface and border as the prompt below, so the two read as one shell. */}
-          <ChatTaskList classNames='shrink-0 dx-group-surface border border-separator-subtle border-b-0 rounded-t-sm text-fg-muted' />
+          <div className='shrink-0 max-h-[40dvh] overflow-y-auto dx-group-surface border border-separator-subtle border-b-0 rounded-t-sm'>
+            {available.includes('tasks') && (
+              <div hidden={shown !== 'tasks'}>
+                <ChatTaskList classNames='text-fg-muted' />
+              </div>
+            )}
+            {available.includes('context') && contextOpenedRef.current && (
+              <div hidden={shown !== 'context'}>
+                <ChatContextDrawer />
+              </div>
+            )}
+          </div>
         </Collapsible.Content>
       )}
       <NaturalChatPrompt
         {...props}
-        // Square where the checklist meets it, so the two read as one shell rather than two cards.
-        classNames={[tasksVisible && 'rounded-t-none', classNames]}
+        classNames={[visible && 'rounded-t-none', classNames]}
         db={db}
         chat={chat}
         chatModel={chatModel}
         event={event}
         queueSize={queueSize}
         started={started}
-        tasksVisible={hasTasks ? tasksVisible : undefined}
+        slashCommands={slashCommands}
+        drawers={{ available, open }}
       />
     </Collapsible.Root>
   );
 };
 
 ChatPrompt.displayName = CHAT_PROMPT_NAME;
+
+const CHAT_CONTEXT_DRAWER_NAME = 'Chat.ContextDrawer';
+
+const ChatContextDrawer = () => {
+  const { chat, db, chatModel } = useChatContext(CHAT_CONTEXT_DRAWER_NAME);
+  return (
+    <div className='flex flex-col gap-1 p-1' data-testid='assistant.details'>
+      {chat && <Surface.Surface type={AssistantSurface.ChatDetails} data={{ chat, db, context: chatModel?.context }} />}
+    </div>
+  );
+};
 
 //
 // TaskList
@@ -800,9 +1024,11 @@ const CHAT_TASK_LIST_NAME = 'Chat.TaskList';
 /** Rows the chat's checklist shows before it scrolls. */
 const CHAT_TASK_ROWS = 4;
 
+const CHAT_TASK_COLUMNS: readonly TaskColumn[] = ['gutter', 'status', 'title', 'priority', 'estimate', 'actions'];
+
 const ChatTaskList = Util.composable<HTMLDivElement>((props, forwardedRef) => {
   const { chat, event } = useChatContext(CHAT_TASK_LIST_NAME);
-  const { t } = UiHooks.useTranslation(meta.profile.key);
+  const { t } = UiHooks.useTranslation(AssistantNamespace.key);
 
   // Both the chat (membership) and each ref (row objects): a query re-emits only on membership.
   const [chatSnapshot] = useObject(chat);
@@ -816,7 +1042,9 @@ const ChatTaskList = Util.composable<HTMLDivElement>((props, forwardedRef) => {
     ({ title, ...props }: Task.Draft) => {
       const db = chat && Obj.getDatabase(chat);
       if (chat && db) {
-        AssistantChat.addTask(db, chat, title, props);
+        Effect.runSync(
+          Agent.addTask(chat, title, props).pipe(Effect.provideService(Database.Service, Database.makeService(db))),
+        );
       }
     },
     [chat],
@@ -828,14 +1056,16 @@ const ChatTaskList = Util.composable<HTMLDivElement>((props, forwardedRef) => {
     (task: Task.Task) => {
       const db = chat && Obj.getDatabase(chat);
       if (chat && db) {
-        AssistantChat.deleteTask(db, chat, tasks, task);
+        Effect.runSync(
+          Agent.deleteTask(chat, tasks, task).pipe(Effect.provideService(Database.Service, Database.makeService(db))),
+        );
       }
     },
     [chat, tasks],
   );
 
   const handleUpdate = useCallback((task: Task.Task, patch: Task.Edit) => {
-    Task.update(task, patch);
+    Task.update(task, patch, { approve: true });
   }, []);
 
   // Execution is a prompt, not a direct write: the agent owns the task's lifecycle (assignment,
@@ -877,17 +1107,16 @@ const ChatTaskList = Util.composable<HTMLDivElement>((props, forwardedRef) => {
     <TaskList.Root
       tasks={tasks}
       showGroupLabels={false}
-      showOrdinals
-      showEstimates
-      // The prompt frames the list, and its rows are too narrow for who holds a task or its mnemonic.
+      // The prompt frames the list, and its rows are too narrow for who holds a task or its reference.
       flush
-      showAssignees={false}
+      columns={CHAT_TASK_COLUMNS}
       showMnemonics={false}
       onTaskCreate={handleCreate}
       onTaskUpdate={handleUpdate}
       getTaskActions={getTaskActions}
     >
-      <div {...Util.composableProps(props, { classNames: 'flex flex-col dx-grow' })} ref={forwardedRef}>
+      {/* The inset puts the list's outer columns on the same lines as the context drawer's icons and carets. */}
+      <div {...Util.composableProps(props, { classNames: 'flex flex-col dx-grow px-1' })} ref={forwardedRef}>
         {/* Sized to its rows up to four tasks; only a longer list scrolls, never showing a partial row. */}
         <TaskList.Viewport rows={CHAT_TASK_ROWS}>
           <TaskList.Content />
@@ -983,6 +1212,55 @@ const ChatActivity = ({ classNames }: Util.ThemedClassName) => {
 ChatActivity.displayName = CHAT_ACTIVITY_NAME;
 
 //
+// Suggestions
+//
+
+const CHAT_SUGGESTIONS_NAME = 'Chat.Suggestions';
+
+type ChatSuggestionsProps = Util.ThemedClassName<{
+  /** Prompts offered as one-click chips; nothing renders when there are none. */
+  suggestions: readonly string[];
+  /** Called after a chip's prompt is submitted, e.g. to stop offering it. */
+  onSelect?: (text: string) => void;
+}>;
+
+/**
+ * A row of premade prompts above the composer. A chip submits its prompt exactly as the thread's own suggestion chips
+ * do, through the chat's event bus, so slash commands and queueing behave as if it had been typed.
+ */
+const ChatSuggestions = ({ classNames, suggestions, onSelect }: ChatSuggestionsProps) => {
+  const { event } = useChatContext(CHAT_SUGGESTIONS_NAME);
+  if (suggestions.length === 0) {
+    return null;
+  }
+
+  return (
+    <div role='group' className={mx('flex flex-wrap gap-1', classNames)} data-testid='chat.suggestions'>
+      {suggestions.map((text) => (
+        <Button.Root
+          key={text}
+          classNames='max-w-full'
+          icon='ph--lightning--regular'
+          size='sm'
+          data-testid='chat.suggestion'
+          onClick={() => {
+            event.emit({ type: 'submit', text });
+            onSelect?.(text);
+          }}
+        >
+          {/* A prompt longer than the composer would otherwise spill out of both sides of its chip. */}
+          <span className='min-w-0 truncate' title={text}>
+            {text}
+          </span>
+        </Button.Root>
+      ))}
+    </div>
+  );
+};
+
+ChatSuggestions.displayName = CHAT_SUGGESTIONS_NAME;
+
+//
 // Chat
 //
 
@@ -992,6 +1270,7 @@ export const Chat = {
   Content: ChatContent,
   Prompt: ChatPrompt,
   Activity: ChatActivity,
+  Suggestions: ChatSuggestions,
   Status: ChatStatus,
   Thread: ChatThread,
   Outline: ChatOutline,
@@ -1003,6 +1282,7 @@ export type {
   ChatOutlineProps,
   ChatPromptProps,
   ChatRootProps,
+  ChatSuggestionsProps,
   ChatThreadProps,
   ChatToolbarProps,
 };

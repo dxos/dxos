@@ -4,12 +4,12 @@
 
 import type * as Theme from '@dxos/react-ui/Theme';
 
-import { meta } from '#meta';
+import { DeckNamespace } from './namespace.ts';
 
 export const translations = [
   {
     'en-US': {
-      [meta.profile.key]: {
+      [DeckNamespace.key]: {
         'plugin.name': 'Deck',
         'main-header.label': 'Main header',
         'open-navigation-sidebar.label': 'Open sidebar',
@@ -59,6 +59,10 @@ export const translations = [
         'plugin-failure.description': 'See Plugin Registry for details.',
         'plugin-failure-action.label': 'Open Registry',
         'plugin-failure-action.alt': 'Open Plugin Registry',
+        'module-import-failure.title': 'Part of the app failed to load',
+        'module-import-failure.description': 'A newer version may be available. Reload to continue.',
+        'module-import-failure-action.label': 'Reload',
+        'module-import-failure-action.alt': 'Reload the app',
       },
     },
   },

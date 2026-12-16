@@ -73,6 +73,45 @@ describe('Client.waitUntilInitialized', () => {
   });
 });
 
+describe('Client.waitUntilServicesReady', () => {
+  test('resolves with initialize when the client opens without a boot cache', async () => {
+    const client = new Client();
+    const waiting = client.waitUntilServicesReady();
+    expect(client.servicesReady).toBe(false);
+    await client.initialize();
+    expect(client.servicesReady).toBe(true);
+    await expect(waiting).resolves.toBeUndefined();
+    await client.destroy();
+  });
+
+  test('rejects with TimeoutError when the services do not open in time', async () => {
+    const client = new Client();
+    await expect(client.waitUntilServicesReady({ timeout: 100 })).rejects.toBeInstanceOf(TimeoutError);
+  });
+
+  test('goes back to pending after destroy and resolves again after re-initialization', async () => {
+    const client = new Client();
+    await client.initialize();
+    await client.destroy();
+    expect(client.servicesReady).toBe(false);
+    await expect(client.waitUntilServicesReady({ timeout: 100 })).rejects.toBeInstanceOf(TimeoutError);
+
+    await client.initialize();
+    await expect(client.waitUntilServicesReady({ timeout: 100 })).resolves.toBeUndefined();
+    await client.destroy();
+  });
+});
+
+describe('Client.indexStatus', () => {
+  test('follows the host index status once open', async () => {
+    const client = new Client();
+    onTestFinished(() => client.destroy());
+    expect(client.indexStatus.get()).toBeNull();
+    await client.initialize();
+    await expect.poll(() => client.indexStatus.get(), { timeout: 5_000 }).toEqual({ phase: 'idle', done: 0, total: 0 });
+  });
+});
+
 describe('Client.fatalError', () => {
   test('a status stream failure after open is fatal, destroying the client is not', async () => {
     const testBuilder = new TestBuilder();
@@ -86,7 +125,7 @@ describe('Client.fatalError', () => {
     const services = testBuilder.createLocalClientServices();
     await services.open();
     const system = await EffectEx.runPromise(
-      services.stack.getServiceResolver().resolve(SystemService.Tag, {}).pipe(Effect.orDie, Effect.scoped),
+      services.stack.getServiceBroker().resolve(SystemService.Tag, {}).pipe(Effect.orDie, Effect.scoped),
     );
     const lost = new Trigger();
     const failure = new Error('status stream failed');
@@ -114,7 +153,7 @@ describe('Client.fatalError', () => {
     const services = testBuilder.createLocalClientServices();
     await services.open();
     const system = await EffectEx.runPromise(
-      services.stack.getServiceResolver().resolve(SystemService.Tag, {}).pipe(Effect.orDie, Effect.scoped),
+      services.stack.getServiceBroker().resolve(SystemService.Tag, {}).pipe(Effect.orDie, Effect.scoped),
     );
     const lost = new Trigger();
     vi.spyOn(system, 'SystemService.queryStatus').mockImplementation(() =>
@@ -145,7 +184,7 @@ describe('Client.reset', () => {
     const services = testBuilder.createLocalClientServices();
     await services.open();
     const system = await EffectEx.runPromise(
-      services.stack.getServiceResolver().resolve(SystemService.Tag, {}).pipe(Effect.orDie, Effect.scoped),
+      services.stack.getServiceBroker().resolve(SystemService.Tag, {}).pipe(Effect.orDie, Effect.scoped),
     );
     vi.spyOn(system, 'SystemService.reset').mockImplementation(() => Effect.fail(new RpcClosedError()));
 

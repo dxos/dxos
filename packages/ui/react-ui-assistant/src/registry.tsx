@@ -5,7 +5,10 @@
 import { type WidgetProps, type XmlWidgetRegistry, getXmlInnerText, getXmlTextChild } from '@dxos/ui-editor';
 
 import {
+  BLOCK_INFO_HEIGHT,
+  BlockInfoWidget,
   FallbackWidget,
+  LaneCardWidget,
   ReasoningWidget,
   ReferenceWidget,
   RequestWidget,
@@ -15,6 +18,7 @@ import {
   SuggestionWidget,
   SummaryWidget,
   SyntheticWidget,
+  TokensWidget,
   ToolWidget,
 } from './widgets/index.ts';
 
@@ -71,9 +75,11 @@ export const assistantRegistry: XmlWidgetRegistry = {
 
   reference: {
     block: false,
-    factory: ({ children, ref }) => {
+    factory: ({ children, ref, icon }) => {
       const text = getXmlTextChild(children ?? []);
-      return text && typeof ref === 'string' ? new ReferenceWidget(text, ref) : null;
+      return text && typeof ref === 'string'
+        ? new ReferenceWidget(text, ref, typeof icon === 'string' ? icon : undefined)
+        : null;
     },
   },
 
@@ -104,9 +110,24 @@ export const assistantRegistry: XmlWidgetRegistry = {
     },
   },
 
+  tokens: {
+    block: true,
+    factory: ({ children }) => {
+      const count = Number(getXmlTextChild(children ?? []));
+      return count > 0 ? new TokensWidget(count) : null;
+    },
+  },
+
   //
   // React widgets (portaled outside the editor)
   //
+
+  // Pinned rather than floored: the line's height is known, so its late paint moves nothing.
+  blockinfo: {
+    block: true,
+    estimatedHeight: () => BLOCK_INFO_HEIGHT,
+    Component: BlockInfoWidget,
+  },
 
   toolkit: {
     block: true,
@@ -137,6 +158,12 @@ export const assistantRegistry: XmlWidgetRegistry = {
     estimatedHeight: () => COLLAPSED_HEIGHT,
     heightMode: 'min',
     Component: RequestWidget,
+  },
+
+  // Light threads: a lane working in the background, as a card in its original place, as tall as its content.
+  lane: {
+    block: true,
+    Component: LaneCardWidget,
   },
 
   // The host overrides this with a widget that can actually dispatch the surface.

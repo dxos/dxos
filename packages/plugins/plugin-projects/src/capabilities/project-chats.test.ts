@@ -8,9 +8,9 @@ import { afterEach, beforeEach, describe, test } from 'vitest';
 
 import * as AppGraphBuilder from '@dxos/app-graph/AppGraphBuilder';
 import * as PathResolution from '@dxos/app-graph/PathResolution';
-import { setupGraphBuilder } from '@dxos/app-graph/testing';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
-import * as Chat from '@dxos/assistant/Chat';
+import { makeGraphBuilderHost } from '@dxos/app-toolkit/testing';
+import * as Agent from '@dxos/compute/Agent';
 import * as Project from '@dxos/compute/Project';
 import { Feed, Obj, Ref, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
@@ -18,10 +18,8 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import * as GraphNode from '@dxos/graph/GraphNode';
 import * as GraphNodeMatcher from '@dxos/graph/GraphNodeMatcher';
 
-import { getProjectArtifactPath } from '../paths.ts';
+import { ARTIFACTS_SEGMENT, SESSIONS_SEGMENT, getProjectArtifactPath } from '../paths.ts';
 import {
-  ARTIFACTS_SEGMENT,
-  SESSIONS_SEGMENT,
   createProjectArtifactsActionExtension,
   createProjectArtifactsExtension,
   createProjectChatsChildrenExtension,
@@ -40,7 +38,7 @@ describe('project chats graph extension', () => {
   });
 
   const setupTestContext = async () => {
-    const { db } = await builder.createDatabase({ types: [Project.Project, Chat.Chat, Feed.Feed] });
+    const { db } = await builder.createDatabase({ types: [Project.Project, Agent.Session, Feed.Feed] });
     const project = db.add(Project.make({ name: 'Test' }));
     await db.flush();
 
@@ -75,22 +73,21 @@ describe('project chats graph extension', () => {
         connector: () => Effect.succeed([{ id: project.id, type: 'test', data: project }]),
       }),
     );
+    const host = makeGraphBuilderHost();
     const chatExtensions = await EffectEx.runPromise(createProjectChatsExtension());
-    const chatChildrenExtensions = await EffectEx.runPromise(createProjectChatsChildrenExtension());
-    const artifactExtensions = await EffectEx.runPromise(createProjectArtifactsExtension());
-    const artifactChildrenExtensions = await EffectEx.runPromise(createProjectArtifactsActionExtension());
-    const context = setupGraphBuilder({
-      extensions: [
-        ...rootExtensions,
-        ...spaceExtensions,
-        ...groupExtensions,
-        ...sectionExtensions,
-        ...chatExtensions,
-        ...chatChildrenExtensions,
-        ...artifactExtensions,
-        ...artifactChildrenExtensions,
-      ],
-    });
+    const chatChildrenExtensions = await host.build(createProjectChatsChildrenExtension());
+    const artifactExtensions = await host.build(createProjectArtifactsExtension());
+    const artifactChildrenExtensions = await host.build(createProjectArtifactsActionExtension());
+    const context = host.setup([
+      ...rootExtensions,
+      ...spaceExtensions,
+      ...groupExtensions,
+      ...sectionExtensions,
+      ...chatExtensions,
+      ...chatChildrenExtensions,
+      ...artifactExtensions,
+      ...artifactChildrenExtensions,
+    ]);
 
     const projectNodeId = GraphPath.getSpacePath(db.spaceId, ...sectionPath, project.id);
     const chatsNodeId = GraphNode.qualifyId(projectNodeId, SESSIONS_SEGMENT);
@@ -119,8 +116,8 @@ describe('project chats graph extension', () => {
 
     const addChat = async (name: string) => {
       const feed = db.add(Feed.make());
-      const chat = db.add(Chat.make({ name, feed: Ref.make(feed) }));
-      Chat.linkCompanion({ chat, subject: project });
+      const chat = db.add(Agent.makeSession({ name, feed: Ref.make(feed) }));
+      Agent.linkCompanion({ session: chat, subject: project });
       await db.flush();
       await context.flush();
       return chat;

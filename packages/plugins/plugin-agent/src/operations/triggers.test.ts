@@ -6,19 +6,21 @@ import { afterEach, describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 
+import { AgentService } from '@dxos/agent-runtime';
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
-import * as Agent from '@dxos/assistant/Agent';
-import * as Chat from '@dxos/assistant/Chat';
+import { TrajectoryStore } from '@dxos/assistant';
 import * as Evaluator from '@dxos/brain/Evaluator';
-import * as AgentService from '@dxos/compute/AgentService';
+import * as Agent from '@dxos/compute/Agent';
+import * as Hook from '@dxos/compute/Hook';
 import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
+import { Fact } from '@dxos/echo-memory';
 import { TestHelpers } from '@dxos/effect/testing';
-import { EntityId } from '@dxos/keys';
-import { type RDF, normalizeEntityId } from '@dxos/pipeline-rdf';
+import { EID, EntityId, SpaceId } from '@dxos/keys';
+import { normalizeEntityId } from '@dxos/pipeline-rdf';
 import { Text } from '@dxos/schema';
 import { HasSubject, Message, Organization, Person } from '@dxos/types';
 
@@ -26,6 +28,7 @@ import { AgentOperationHandlerSet } from '#operations';
 import { BrainSkill, ConversationSkill, GoalsSkill, ModesSkill, RelaySkill } from '#skills';
 import {
   AgentOperation,
+  AgentPresence,
   BrainService,
   ChatParticipant,
   Goal,
@@ -37,7 +40,15 @@ import {
   TriggerOperation,
 } from '#types';
 
-import { TEST_MEMBERS, createLocalAgent, makeTestBrain, noChannelBackends, testSpaceLayer } from '../brain/testing.ts';
+import {
+  TEST_MEMBERS,
+  createLocalAgent,
+  inlineBrainHooks,
+  makeTestBrain,
+  noChannelBackends,
+  testSpaceLayer,
+} from '../brain/testing.ts';
+import { AgentNamespace } from '../namespace.ts';
 import { RELAY_RULES } from '../skills/relay-rules.ts';
 import { TriggerRegistry } from '../triggers.ts';
 import { COMPOSE_PROMPT } from './compose-update.ts';
@@ -55,7 +66,11 @@ const DIMA = TEST_MEMBERS.dima;
 const RICH = TEST_MEMBERS.rich;
 
 /** A fact as `readSource` records it from a chat message. */
-const entityTerm = (label: string): RDF.Term => ({ kind: 'entity', entity: normalizeEntityId(label), label });
+const entityTerm = (label: string): Fact.Term => ({
+  kind: 'entity',
+  entity: Fact.EntityKey.make(normalizeEntityId(label)),
+  label,
+});
 
 const fact = ({
   speaker = DIMA,
@@ -75,23 +90,24 @@ const fact = ({
   polarity?: '+' | '-';
   force?: Trigger.Force;
   saidAt?: string;
-} = {}): RDF.Fact => ({
-  id: `fact-${subject}-${predicate}-${object}`,
-  assertion: { subject: entityTerm(subject), predicate, object: entityTerm(object), quote },
-  factuality: { value: polarity === '+' ? 'CT+' : 'CT-', polarity },
-  ...(force ? { illocution: { force } } : {}),
-  attribution: { agent: speaker, source: 'dxn:chat', generatedAtTime: saidAt },
-  recordedAt: saidAt,
-  extractor: { id: 'test', model: 'test', version: '1' },
-  sourceHash: 'hash',
-});
+} = {}): Fact.Fact =>
+  Fact.make({
+    id: `fact-${subject}-${predicate}-${object}`,
+    assertion: { subject: entityTerm(subject), predicate, object: entityTerm(object), quote },
+    factuality: { value: polarity === '+' ? 'CT+' : 'CT-', polarity },
+    ...(force ? { illocution: { force } } : {}),
+    attribution: { agent: speaker, source: 'dxn:chat', generatedAtTime: saidAt },
+    recordedAt: saidAt,
+    extractor: { id: 'test', model: 'test', version: '1' },
+    sourceHash: 'hash',
+  });
 
 const PR_IS_UP: Trigger.FactPattern = { speaker: DIMA, about: 'indexer PR', force: 'assertive', polarity: '+' };
 
 /** Whether the pattern, translated to rules and evaluated by the brain, wakes on the fact. */
 const wakes = (
   pattern: Trigger.FactPattern,
-  subject: RDF.Fact,
+  subject: Fact.Fact,
   { after = '2026-10-03T00:00:00.000Z' }: { after?: string } = {},
 ): boolean => {
   const evaluator = Evaluator.make();
@@ -120,10 +136,10 @@ describe('toRules', () => {
     // Someone who is no member is attributed by bare name, and a watch on that name matches them.
     expect(wakes({ speaker: 'Dima' }, fact({ speaker: 'Dima' }))).toBe(true);
     expect(wakes({ speaker: DIMA.toLowerCase() }, fact())).toBe(false);
-    const aboutDima: RDF.Fact = {
+    const aboutDima = Fact.make({
       ...fact(),
       assertion: { ...fact().assertion, subject: { kind: 'entity', entity: DIMA, label: 'Dima' } },
-    };
+    });
     expect(wakes({ subject: DIMA }, aboutDima)).toBe(true);
     expect(wakes({ subject: RICH }, aboutDima)).toBe(false);
     // `about` still finds a person by the name their entity carries as its label.
@@ -253,7 +269,7 @@ const makeScript =
     if (request.text.startsWith(COMPOSE_PROMPT)) {
       return { parts: [text(composeReply(request.text, COMPOSED))] };
     }
-    if (request.text.includes(EXTRACTION_PROMPT)) {
+    if (request.system.includes(EXTRACTION_PROMPT)) {
       const facts = FACTS.filter(({ quote }) => request.text.includes(quote)).map(({ factuality, ...fact }) => ({
         ...fact,
         factuality: factuality ?? 'CT+',
@@ -280,7 +296,7 @@ const makeScript =
     if (said.includes(PROMPTS.ask)) {
       return {
         parts: [
-          toolCall(Operation.toolName(TriggerOperation.WatchFacts), {
+          toolCall(Skill.toolName(TriggerOperation.WatchFacts), {
             agent: refs.agent,
             requester: refs.rich,
             outcome: "Dima's indexer PR is up",
@@ -301,7 +317,7 @@ const TestLayer = Layer.merge(brain.layer, testSpaceLayer).pipe(
       operationHandlers: AgentOperationHandlerSet,
       types: [
         Agent.Agent,
-        Chat.Chat,
+        Agent.Session,
         Skill.Skill,
         Feed.Feed,
         Text.Text,
@@ -315,6 +331,7 @@ const TestLayer = Layer.merge(brain.layer, testSpaceLayer).pipe(
         Message.Message,
       ],
       skills: [ConversationSkill.make(), RelaySkill.make(), ModesSkill.make(), GoalsSkill.make(), BrainSkill.make()],
+      agent: { hooks: () => Hook.forPlugin(AgentNamespace.key, inlineBrainHooks) },
       extraServices: Layer.mergeAll(brain.layer, testSpaceLayer, noChannelBackends),
       aiService: ScriptedLanguageModel.scriptedAiService(makeScript(refs)),
     }),
@@ -322,40 +339,59 @@ const TestLayer = Layer.merge(brain.layer, testSpaceLayer).pipe(
 );
 
 /** The quotes of the facts the agent's brain holds from a chat, in the order their messages were said. */
-const recordedQuotes = Effect.fnUntraced(function* (agent: Agent.Agent, chat: Chat.Chat) {
+const recordedQuotes = Effect.fnUntraced(function* (agent: Agent.Agent, chat: Agent.Session) {
   const brainService = yield* BrainService.BrainService;
   const feed = yield* Database.load(chat.feed);
-  const messages = [...(yield* Feed.query(feed, Filter.type(Message.Message)).run)].sort(
-    (left, right) => Feed.getPosition(left) - Feed.getPosition(right),
-  );
+  const messages = yield* TrajectoryStore.messages(feed);
+  const { db } = yield* Database.Service;
   const facts = yield* Effect.forEach(messages, (message) =>
-    brainService.query(agent.id, { source: Obj.getURI(message) }),
+    brainService.query(agent.id, { source: EID.make({ spaceId: db.spaceId, entityId: message.id }) }),
   );
   return facts.flat().map(({ assertion }) => assertion.quote);
 });
 
-const texts = Effect.fnUntraced(function* (chat: Chat.Chat) {
+const texts = Effect.fnUntraced(function* (chat: Agent.Session) {
   const feed = yield* Database.load(chat.feed);
-  const messages = yield* Feed.query(feed, Filter.type(Message.Message)).run;
+  const messages = yield* TrajectoryStore.messages(feed);
   return messages.map((message) => Message.extractText(message));
 });
 
 /** Waits for the chat's current turn (e.g. one a relay woke) and its end-request hooks to finish. */
-const settle = Effect.fnUntraced(function* (chat: Chat.Chat) {
-  const session = yield* AgentService.getSession(chat);
+const settle = Effect.fnUntraced(function* (chat: Agent.Session) {
+  const session = yield* AgentService.bindSession(chat);
   yield* session.waitForCompletion();
 });
 
 /** Submits a prompt as `name` in the chat and waits for the turn, and its end-request hooks, to finish. */
-const say = Effect.fnUntraced(function* (chat: Chat.Chat, name: string, prompt: string) {
-  const session = yield* AgentService.getSession(chat);
+const say = Effect.fnUntraced(function* (chat: Agent.Session, name: string, prompt: string) {
+  const session = yield* AgentService.bindSession(chat);
   yield* session.submitPrompt(prompt, { sender: { name } });
   yield* session.waitForCompletion();
 });
 
+describe('AgentPresence.delivers', () => {
+  const agent = (keys: { source: string; id: string }[] = []) =>
+    Obj.make(Agent.Agent, {
+      name: 'Kai',
+      instructions: Ref.make(Instructions.make({ text: '' })),
+      [Obj.Meta]: { keys },
+    });
+
+  it('delivers a watch in the space it was set from, and one stored without an origin at home', ({ expect }) => {
+    const [homeSpace, otherSpace] = [SpaceId.random(), SpaceId.random()];
+    const home = agent();
+    const presence = agent([AgentPresence.homeKey(EID.make({ spaceId: homeSpace, entityId: home.id }))]);
+    const setThere = EID.make({ spaceId: otherSpace, entityId: presence.id });
+    expect(AgentPresence.delivers(presence, otherSpace, setThere)).toBe(true);
+    expect(AgentPresence.delivers(home, homeSpace, setThere)).toBe(false);
+    expect(AgentPresence.delivers(home, homeSpace, undefined)).toBe(true);
+    expect(AgentPresence.delivers(presence, otherSpace, undefined)).toBe(false);
+  });
+});
+
 describe('end-of-turn triggers', () => {
-  afterEach(() => {
-    brain.triggers.snapshot.forEach(({ id }) => brain.triggers.remove(id));
+  afterEach(async () => {
+    await brain.reset();
   });
 
   it.effect(
@@ -372,7 +408,7 @@ describe('end-of-turn triggers', () => {
         );
         const { agent: agentRef } = yield* createLocalAgent('Kai');
         const agent = yield* Database.load(agentRef);
-        const richChat = yield* Agent.loadChat(agent);
+        const richChat = yield* Agent.loadSession(agent);
         if (!richChat) {
           expect.fail('The agent has no chat.');
           return;
@@ -483,6 +519,50 @@ describe('end-of-turn triggers', () => {
     ),
     { timeout: 60_000 },
   );
+
+  it.effect(
+    'delivers a watch only in the space it was set from, and leaves one set in another space queued for it',
+    Effect.fnUntraced(
+      function* ({ expect }) {
+        const josiah = yield* Database.add(Person.make({ fullName: 'Josiah', preferredName: 'Josiah' }));
+        const { agent: agentRef } = yield* createLocalAgent('Kai');
+        const agent = yield* Database.load(agentRef);
+        const { chat: josiahChatRef } = yield* Operation.invoke(AgentOperation.EnsureParticipantChat, {
+          agent: agentRef,
+          person: Ref.make<Obj.Unknown>(josiah),
+        });
+        const josiahChat = yield* Database.load(josiahChatRef);
+        const { db } = yield* Database.Service;
+        yield* Database.flush();
+        const watch = (id: string, origin: string): Trigger.Trigger => ({
+          id,
+          agent: agent.id,
+          when: { speaker: DIMA, after: '2026-10-03T00:00:00.000Z' },
+          then: { _tag: 'notify', recipient: Ref.make<Obj.Unknown>(josiah), message: 'Update on Dima: {fact}' },
+          ongoing: true,
+          createdAt: '2026-10-03T00:00:00.000Z',
+          origin,
+        });
+        const service = yield* BrainService.BrainService;
+        yield* service.subscribe(watch('here', EID.make({ spaceId: db.spaceId, entityId: agent.id })));
+        // Set through the agent in another space, whose goal and recipient this space cannot resolve.
+        yield* service.subscribe(
+          watch('elsewhere', EID.make({ spaceId: SpaceId.random(), entityId: EntityId.random() })),
+        );
+
+        const { fired } = yield* pushFacts(agent, [
+          fact({ subject: 'Dima', predicate: 'works on', object: 'agent plugin', quote: ONGOING.plugin }),
+        ]);
+        expect(fired).toEqual(['here']);
+        yield* settle(josiahChat);
+        expect((yield* texts(josiahChat)).filter((text) => text === COMPOSED[ONGOING.plugin])).toHaveLength(1);
+        expect(yield* service.take('elsewhere')).toHaveLength(1);
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 60_000 },
+  );
 });
 
 //
@@ -531,7 +611,7 @@ const makePostedScript =
       postedPrompts.compose.push(request.text);
       return { parts: [text(composeReply(request.text, POSTED_COMPOSED))] };
     }
-    if (request.text.includes(EXTRACTION_PROMPT)) {
+    if (request.system.includes(EXTRACTION_PROMPT)) {
       postedPrompts.extraction.push(request.text);
       const facts = POSTED_FACTS.filter(({ quote }) => request.text.includes(quote)).map((fact) => ({
         ...fact,
@@ -560,7 +640,7 @@ const makePostedScript =
     if (said.includes(POSTED.keepPosted)) {
       return {
         parts: [
-          toolCall(Operation.toolName(TriggerOperation.WatchFacts), {
+          toolCall(Skill.toolName(TriggerOperation.WatchFacts), {
             agent: refs.agent,
             requester: refs.josiah,
             request: POSTED_REQUEST,
@@ -583,7 +663,7 @@ const PostedTestLayer = Layer.merge(brain.layer, testSpaceLayer).pipe(
       operationHandlers: AgentOperationHandlerSet,
       types: [
         Agent.Agent,
-        Chat.Chat,
+        Agent.Session,
         Skill.Skill,
         Feed.Feed,
         Text.Text,
@@ -597,6 +677,7 @@ const PostedTestLayer = Layer.merge(brain.layer, testSpaceLayer).pipe(
         Message.Message,
       ],
       skills: [ConversationSkill.make(), RelaySkill.make(), ModesSkill.make(), GoalsSkill.make(), BrainSkill.make()],
+      agent: { hooks: () => Hook.forPlugin(AgentNamespace.key, inlineBrainHooks) },
       extraServices: Layer.mergeAll(brain.layer, testSpaceLayer, noChannelBackends),
       aiService: ScriptedLanguageModel.scriptedAiService(makePostedScript(postedRefs)),
     }),
@@ -604,8 +685,8 @@ const PostedTestLayer = Layer.merge(brain.layer, testSpaceLayer).pipe(
 );
 
 describe('keep me posted', () => {
-  afterEach(() => {
-    brain.triggers.snapshot.forEach(({ id }) => brain.triggers.remove(id));
+  afterEach(async () => {
+    await brain.clearTriggers();
     postedPrompts.extraction.length = 0;
     postedPrompts.compose.length = 0;
   });

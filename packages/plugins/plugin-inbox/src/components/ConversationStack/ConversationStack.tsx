@@ -5,12 +5,21 @@
 import { useAtomSet, useAtomValue } from '@effect/atom-react/Hooks';
 import * as Effect from 'effect/Effect';
 import * as Atom from 'effect/reactivity/Atom';
-import React, { type PropsWithChildren, useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
+import React, {
+  type PropsWithChildren,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+} from 'react';
 
 import type * as Capabilities from '@dxos/app-framework/Capabilities';
 import type * as AppGraph from '@dxos/app-graph/AppGraph';
 import { Database, Filter, Obj, Ref, Tag } from '@dxos/echo';
 import { useObject, useQuery, useResolveRef } from '@dxos/echo-react';
+import { parseAddressList } from '@dxos/extractor-lib';
 import { normalizeText } from '@dxos/markdown';
 import { createContext } from '@dxos/react-hooks';
 import { Avatar, ContactAvatar, Row } from '@dxos/react-ui-card';
@@ -24,14 +33,13 @@ import * as Layout from '@dxos/react-ui/Layout';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Util from '@dxos/react-ui/Util';
 import { TagIndex } from '@dxos/schema';
-import { type Actor, ContentBlock, DraftMessage, type Message as MessageType } from '@dxos/types';
+import { type Actor, ContentBlock, DraftMessage, type Message as MessageType, Task } from '@dxos/types';
 import { mx } from '@dxos/ui-theme';
 
 import { useCidResolver, useEmailComposerExtensions, useMessageTags, useSendEmail } from '#hooks';
-import { meta } from '#meta';
 import { InboxCapabilities, Mailbox, SystemTags } from '#types';
 
-import { parseAddressList } from '../../operations/correspondents/correspondence.ts';
+import { InboxNamespace } from '../../namespace.ts';
 import { createDraftMessage, formatAge, getMessageProps } from '../../util/index.ts';
 import { EditMessage } from '../EditMessage/index.ts';
 import { MarkdownViewer } from '../MarkdownViewer/index.ts';
@@ -131,8 +139,13 @@ type ConversationStackContextValue = {
   getSenderActions?: (message: Mailbox.MessageLike) => ExtractorMenuItem[];
   /** Derived summaries keyed by message id (container-resolved from the mailbox's annotation feed). */
   summaries?: ReadonlyMap<string, string>;
-  /** Summary of the conversation as a whole, rendered as the last tile in the stack. */
+  /** Summary of the conversation as a whole, rendered as the first tile in the stack. */
   conversationSummary?: Mailbox.ConversationSummary;
+  /**
+   * Renders a task extracted from a message, below its body (container-resolved, so the row can carry
+   * the actions other plugins contribute); unset renders a plain link row.
+   */
+  renderTask?: (task: Task.Task) => ReactNode;
   onExpandedChange?: (id: string, expanded: boolean) => void;
   /** Folds every message (thread toolbar only). */
   onCollapseAll?: () => void;
@@ -167,6 +180,7 @@ export type ConversationStackRootProps = PropsWithChildren<
     | 'getSenderActions'
     | 'summaries'
     | 'conversationSummary'
+    | 'renderTask'
     | 'onExpandedChange'
     | 'onCollapseAll'
     | 'onExpandAll'
@@ -201,6 +215,7 @@ const ConversationStackRoot = ({
   getSenderActions,
   summaries,
   conversationSummary,
+  renderTask,
   onExpandedChange,
   onCollapseAll,
   onExpandAll,
@@ -235,6 +250,7 @@ const ConversationStackRoot = ({
     getSenderActions={getSenderActions}
     summaries={summaries}
     conversationSummary={conversationSummary}
+    renderTask={renderTask}
     runtime={runtime}
     sendOperations={sendOperations}
   >
@@ -324,7 +340,10 @@ const ConversationStackContent = Util.composable<HTMLDivElement, ConversationSta
           data-testid={testId}
           ref={forwardedRef}
         >
-          <ScrollArea.Viewport ref={viewportRef}>
+          <ScrollArea.Viewport classNames='px-2' ref={viewportRef}>
+            {/* Outside the stack, ahead of the first message: the summary describes the conversation, not a message,
+                so it must not be reorderable/selectable as a tile — but it shares the tile chrome and the document width. */}
+            {conversationSummary && <ConversationSummaryTile summary={conversationSummary} />}
             <Mosaic.Stack
               Tile={ConversationMessageTile}
               classNames='dx-document gap-2 py-2'
@@ -332,9 +351,6 @@ const ConversationStackContent = Util.composable<HTMLDivElement, ConversationSta
               getId={getId}
               draggable={false}
             />
-            {/* Outside the stack: the summary describes the conversation, not a message, so it must not
-                be reorderable/selectable as a tile — but it shares the tile chrome and the document width. */}
-            {conversationSummary && <ConversationSummaryTile summary={conversationSummary} />}
           </ScrollArea.Viewport>
         </ScrollArea.Root>
       </Mosaic.Container>
@@ -362,12 +378,9 @@ const ConversationMessageTile = ({ data, ...tileProps }: MosaicTileProps<Convers
   const { id, message } = data;
   return (
     <Mosaic.Tile {...tileProps} data={data} asChild>
-      <Card.Root grid classNames='dx-attention-surface overflow-hidden'>
+      <Card.Root grid border={false} classNames='dx-attention-surface overflow-hidden rounded-md'>
         {DraftMessage.instanceOf(message) ? (
-          // The composer isn't rail-aligned; it spans the whole tile.
-          <div className='col-span-full'>
-            <DraftTile id={id} message={message} />
-          </div>
+          <DraftTile id={id} message={message} />
         ) : (
           <MessageTile id={id} message={message} />
         )}
@@ -395,24 +408,25 @@ type ConversationSummaryTileProps = {
 const modelLabel = (model: string): string => model.replace(/^.*\.model\./, '').replace(/\.default$/, '');
 
 /**
- * The conversation's derived summary, as the last tile under the messages. Rendered as markdown: the
+ * The conversation's derived summary, as the first tile above the messages. Rendered as markdown: the
  * summarization pipeline writes `text/markdown` blocks.
  *
  * The header carries the summary's provenance (model + when it was derived), which is what tells a
  * reader whether it predates the newest replies — a summary is advisory, so it must be datable.
  */
 const ConversationSummaryTile = ({ summary }: ConversationSummaryTileProps) => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(InboxNamespace.key);
   // Recomputed per render rather than ticked: the tile re-renders whenever the annotation feed does,
   // and an age this coarse does not warrant a timer.
   const age = formatAge(new Date(summary.created), new Date());
   return (
-    // The same rail card as a message tile, so the heading and text line up with the senders and bodies above.
+    // The same rail card as a message tile, so the heading and text line up with the senders and bodies below.
     <Card.Root
       grid
+      border={false}
       role='complementary'
       aria-label={t('conversation-summary.title')}
-      classNames='dx-document dx-attention-surface overflow-hidden mt-2'
+      classNames='dx-document dx-attention-surface overflow-hidden rounded-md mt-2'
       data-testid='conversation.summary'
     >
       <Card.Row icon='ph--text-align-left--regular'>
@@ -541,7 +555,7 @@ const MessageTile = ({ id, message: messageOrRef }: MessageTileProps) => {
             here — unlike the virtualized mailbox list, which resolves the whole page at once. */}
         <Card.Row
           align='start'
-          classNames='py-1'
+          classNames='pt-1'
           leading={
             <ContactAvatar
               actor={target.sender}
@@ -567,12 +581,20 @@ const MessageTile = ({ id, message: messageOrRef }: MessageTileProps) => {
           <h2 className='text-lg min-w-0'>
             {/* Caret after the name, as the chat's disclosures, so the name lines up with the line below. */}
             <Collapsible.Trigger
-              classNames='text-lg flex-row-reverse justify-end'
+              // A conversation of one has nothing to fold, so it shows no caret.
+              classNames={mx(
+                'text-lg flex-row-reverse justify-end',
+                !onExpandedChange && '[&>[data-part=indicator]]:hidden',
+              )}
               data-testid={onExpandedChange && !isExpanded ? 'message.expand' : undefined}
             >
               <span className='line-clamp-2'>{sender}</span>
             </Collapsible.Trigger>
           </h2>
+        </Card.Row>
+        {/* A row of its own rather than the heading's second line, so it runs under the trailing cell to the
+            card's end instead of stopping where the date and actions start. */}
+        <Card.Row span='end' classNames='min-h-0 auto-rows-auto pb-1'>
           {/* One line in one fixed box whichever state the tile is in: a stack shows folded and open
               tiles at once, and a summary line shorter than a subject line makes the two read as
               different row heights. Pinned rather than merely clamped, so a message with no subject
@@ -597,6 +619,7 @@ const MessageTile = ({ id, message: messageOrRef }: MessageTileProps) => {
             <Layout.Flex column gap='xs' classNames='min-w-0 pb-1'>
               <MessageBody message={message} mailbox={mailbox} options={options} />
             </Layout.Flex>
+            <MessageTasks message={message} mailbox={mailbox} />
           </Card.Section>
         </Collapsible.Content>
       </Card.Section>
@@ -689,8 +712,10 @@ const MessageDetails = ({ message, mailbox, onContactCreate }: MessageDetailsPro
   const tagObjects = useQuery(db, Filter.type(Tag.Tag));
   const messageTags = useMessageTags(mailbox, message, tagObjects);
 
-  // Extracted objects — trips, people, etc.
-  const objects = useMessageExtractedObjects(db, mailbox, message);
+  // Extracted objects — trips, people, etc. Tasks are listed under the body instead (`MessageTasks`).
+  const objects = useMessageExtractedObjects(db, mailbox, message).filter(
+    (object) => !Obj.instanceOf(Task.Task, object),
+  );
 
   const recipients = useMemo(
     () => parseAddressList(message.properties?.to).map(({ email }) => email),
@@ -737,6 +762,45 @@ const MessageDetails = ({ message, mailbox, onContactCreate }: MessageDetailsPro
 };
 
 MessageDetails.displayName = MESSAGE_DETAILS_NAME;
+
+//
+// Message Tasks
+//
+
+const MESSAGE_TASKS_NAME = 'ConversationStack.MessageTasks';
+
+type MessageTasksProps = Pick<MessageDetailsProps, 'message' | 'mailbox'>;
+
+/** The tasks extracted from a message, listed under its body: what the email asks of the reader. */
+const MessageTasks = ({ message, mailbox }: MessageTasksProps) => {
+  const db = Obj.getDatabase(message);
+  const { renderTask } = useConversationStackContext(MESSAGE_TASKS_NAME);
+  // As `MessageDetails`: an extraction that only mutates `mailbox.extracted` must still re-render.
+  const [, bump] = useReducer((tick: number) => tick + 1, 0);
+  useEffect(() => (mailbox ? Obj.subscribe(mailbox, bump) : undefined), [mailbox]);
+  const tasks = useMessageExtractedObjects(db, mailbox, message).filter((object): object is Task.Task =>
+    Obj.instanceOf(Task.Task, object),
+  );
+  if (tasks.length === 0) {
+    return null;
+  }
+
+  return (
+    <Card.Section data-testid='message.tasks'>
+      {tasks.map((task) =>
+        renderTask ? (
+          <div key={task.id} className='col-span-full min-w-0' data-testid='message.task'>
+            {renderTask(task)}
+          </div>
+        ) : (
+          <Row.Ref key={task.id} object={task} />
+        ),
+      )}
+    </Card.Section>
+  );
+};
+
+MessageTasks.displayName = MESSAGE_TASKS_NAME;
 
 //
 // Message Body
@@ -871,7 +935,7 @@ type DraftTileProps = {
  * always defined) so they stay unconditional while the live object resolves.
  */
 const DraftTile = ({ id, message }: DraftTileProps) => {
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(InboxNamespace.key);
   const { mailbox, runtime, sendOperations, onDelete } = useConversationStackContext(MESSAGE_DRAFT_NAME);
   const db = Obj.getDatabase(mailbox ? mailbox : message);
   const live = useQuery(db, Filter.id(message.id))[0];
@@ -901,14 +965,18 @@ const DraftTile = ({ id, message }: DraftTileProps) => {
     return <MessageTile id={id} message={live} />;
   }
 
+  // The composer isn't rail-aligned, so it spans the whole tile; a sent draft above is a read message,
+  // whose rows subgrid onto the tile's rails and so must not sit inside this wrapper.
   return (
-    <EditMessage
-      message={live}
-      extensions={extensions}
-      onSend={onSend}
-      title={t('draft-message.title')}
-      onDelete={mailbox && onDelete ? handleDelete : undefined}
-    />
+    <div className='col-span-full'>
+      <EditMessage
+        message={live}
+        extensions={extensions}
+        onSend={onSend}
+        title={t('draft-message.title')}
+        onDelete={mailbox && onDelete ? handleDelete : undefined}
+      />
+    </div>
   );
 };
 
@@ -942,13 +1010,13 @@ const useThreadViewActions = ({ options, onCollapseAll, onExpandAll }: UseThread
   return useMenuBuilder(
     () =>
       MenuBuilder.make()
-        .root({ label: ['conversation-toolbar.label', { ns: meta.profile.key }] })
-        .subgraph(viewModeGroup({ ns: meta.profile.key, viewMode, setViewMode }))
+        .root({ label: ['conversation-toolbar.label', { ns: InboxNamespace.key }] })
+        .subgraph(viewModeGroup({ ns: InboxNamespace.key, viewMode, setViewMode }))
         .subgraph((builder) =>
           builder.action(
             'load-images',
             {
-              label: ['message-toolbar-load-images.menu', { ns: meta.profile.key }],
+              label: ['message-toolbar-load-images.menu', { ns: InboxNamespace.key }],
               icon: loadRemoteImages ? 'ph--image--regular' : 'ph--image-broken--regular',
               iconOnly: true,
               checked: loadRemoteImages,
@@ -963,7 +1031,7 @@ const useThreadViewActions = ({ options, onCollapseAll, onExpandAll }: UseThread
                 builder.action(
                   'collapse-all',
                   {
-                    label: ['collapse-all.menu', { ns: meta.profile.key }],
+                    label: ['collapse-all.menu', { ns: InboxNamespace.key }],
                     icon: 'ph--arrows-in-line-vertical--regular',
                     iconOnly: true,
                   },
@@ -977,7 +1045,7 @@ const useThreadViewActions = ({ options, onCollapseAll, onExpandAll }: UseThread
                 builder.action(
                   'expand-all',
                   {
-                    label: ['expand-all.menu', { ns: meta.profile.key }],
+                    label: ['expand-all.menu', { ns: InboxNamespace.key }],
                     icon: 'ph--arrows-out-line-vertical--regular',
                     iconOnly: true,
                   },

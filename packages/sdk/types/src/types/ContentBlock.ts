@@ -122,10 +122,25 @@ export const ToolCall = Schema.TaggedStruct('toolCall', {
   /** Phosphor icon identifier (`ph--<name>--<variant>`) shown with {@link displayName}. */
   displayIcon: Schema.optional(Schema.String),
 
+  /**
+   * Provider-specific data the model returned with the call, keyed by provider, which must be sent back
+   * with it when the conversation is replayed (e.g. Gemini's thought signature).
+   */
+  providerMetadata: Schema.optional(Schema.Record(Schema.String, Schema.NullOr(Schema.Json))),
+
   ...Base.fields,
 });
 
 export type ToolCall = Schema.Schema.Type<typeof ToolCall>;
+
+/** One operation a code-mode `eval` ran: the operation's key, and whether it failed. What it returned is not kept. */
+export const Invocation = Schema.Struct({
+  operationKey: Schema.String,
+  /** The first line of the failure. */
+  error: Schema.optional(Schema.String),
+});
+
+export interface Invocation extends Schema.Schema.Type<typeof Invocation> {}
 
 export const ToolResult = Schema.TaggedStruct('toolResult', {
   /**
@@ -162,6 +177,19 @@ export const ToolResult = Schema.TaggedStruct('toolResult', {
    * Is the tool executed by the provider.
    */
   providerExecuted: Schema.Boolean,
+
+  /**
+   * The operations a code-mode `eval` ran, in order. Its tool name says nothing about what it did, so a reader of the
+   * history that asks which operations ran (an end-request hook) looks here. Never sent to the model.
+   */
+  invocations: Schema.optional(Schema.mutable(Schema.Array(Invocation))),
+
+  /**
+   * Human-readable label for the call once it has run, where that says more than its call's
+   * {@link ToolCall.displayName} could: a code-mode `eval` named after the services its code called too.
+   * Presentational only.
+   */
+  displayName: Schema.optional(Schema.String),
 
   ...Base.fields,
 });
@@ -212,6 +240,10 @@ export const Stats = Schema.TaggedStruct('stats', {
       inputTokens: Schema.optional(Schema.Number),
       outputTokens: Schema.optional(Schema.Number),
       totalTokens: Schema.optional(Schema.Number),
+      /** Input tokens read from the prompt cache; part of `inputTokens`. */
+      cacheReadTokens: Schema.optional(Schema.Number),
+      /** Input tokens written to the prompt cache; part of `inputTokens`. */
+      cacheWriteTokens: Schema.optional(Schema.Number),
     }),
   ),
   toolCalls: Schema.optional(Schema.Number),
@@ -334,6 +366,30 @@ export const Candidate = Schema.Struct({
 export type Candidate = Schema.Schema.Type<typeof Candidate>;
 
 /**
+ * A span of a block in another message of the same feed, marked by a later message rather than by editing the block,
+ * so a pipeline only ever appends. Renderers fold a message's annotations into the text of the block they mark.
+ */
+export const Annotation = Schema.TaggedStruct('annotation', {
+  /** The annotated message; any object, since the Message schema is built from these blocks. */
+  message: Ref.Ref(Obj.Unknown),
+  /** Index of the annotated block in that message's `blocks`. */
+  block: Schema.Number,
+  /** Start offset in the annotated block's `text`. */
+  start: Schema.Number,
+  /** End offset (exclusive) in the annotated block's `text`. */
+  end: Schema.Number,
+  /** The annotated text, so a renderer can tell the offsets no longer hold after the block changed. */
+  quote: Schema.String,
+  kind: Schema.Literals(['noun', 'proper-noun']),
+  /** The object the span names, when the annotator resolved it. */
+  reference: Schema.optional(Ref.Ref(Obj.Unknown)),
+
+  ...Base.fields,
+});
+
+export type Annotation = Schema.Schema.Type<typeof Annotation>;
+
+/**
  * Transcript block.
  */
 export const Transcript = Schema.TaggedStruct('transcript', {
@@ -383,6 +439,8 @@ export const Request = Schema.TaggedStruct('request', {
   title: Schema.String,
   toolCallId: Schema.optional(Schema.String),
   options: Schema.Array(RequestOption),
+  /** What the call would send or write (an email's body), shown collapsed under the request. */
+  preview: Schema.optional(Schema.Struct({ label: Schema.String, text: Schema.String })),
   /** Set once answered, or `cancelled` when the turn that asked ended first. */
   resolution: Schema.optional(
     Schema.Struct({
@@ -511,6 +569,7 @@ export const Json = Schema.TaggedStruct('json', {
 export type Json = Schema.Schema.Type<typeof Json>;
 export const Any = Schema.Union([
   Anchor,
+  Annotation,
   Change,
   File,
   Image,

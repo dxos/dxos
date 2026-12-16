@@ -5,14 +5,19 @@
 import { describe, it, test } from '@effect/vitest';
 import * as LanguageModel from 'effect/ai/LanguageModel';
 import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 import * as Stream from 'effect/Stream';
 
 import { getWorkMarks, resetWorkMarks } from '@dxos/util';
 
+import * as AiModelResolver from '../AiModelResolver.ts';
+import * as AiService from '../AiService.ts';
 import * as AiTelemetry from '../AiTelemetry.ts';
+import { AiModelNotAvailableError } from '../errors.ts';
 import * as ScriptedLanguageModel from './ScriptedLanguageModel.ts';
 
-const { text, reasoning, toolCall, promptIncludes, layer, __testing } = ScriptedLanguageModel;
+const { text, reasoning, toolCall, providerToolCall, promptIncludes, layer, modelId, resolver, __testing } =
+  ScriptedLanguageModel;
 
 describe('ScriptedLanguageModel', () => {
   describe('encoders', () => {
@@ -45,6 +50,49 @@ describe('ScriptedLanguageModel', () => {
         type: 'reasoning',
         text: 'Thinking',
       });
+    });
+
+    test('encodes a provider-executed tool call with its result, which does not finish the turn on tool-calls', ({
+      expect,
+    }) => {
+      const results = [{ type: 'web_search_result', title: 'DXOS', url: 'https://dxos.example/' }];
+      const scripted = [providerToolCall('Search', { query: 'dxos' }, results), text('Found it.')];
+      const parts = __testing.encodeStreamTurn(scripted, 2, __testing.finishReasonFor(scripted));
+      expect(parts.map((part) => part.type)).toEqual([
+        'response-metadata',
+        'tool-params-start',
+        'tool-params-delta',
+        'tool-params-end',
+        'tool-call',
+        'tool-result',
+        'text-start',
+        'text-delta',
+        'text-end',
+        'finish',
+      ]);
+      expect(parts.find((part) => part.type === 'tool-params-start')).toMatchObject({
+        name: 'Search',
+        id: 'srvtoolu_2_0',
+        providerExecuted: true,
+      });
+      expect(parts.find((part) => part.type === 'tool-result')).toEqual({
+        type: 'tool-result',
+        id: 'srvtoolu_2_0',
+        name: 'Search',
+        isFailure: false,
+        result: results,
+        providerExecuted: true,
+      });
+      expect(parts.find((part) => part.type === 'finish')).toMatchObject({ reason: 'stop' });
+      expect(
+        __testing
+          .encodeTurn(scripted, 2, 'stop')
+          .filter((part) => part.type === 'tool-call' || part.type === 'tool-result')
+          .map((part) => [part.type, part.providerExecuted]),
+      ).toEqual([
+        ['tool-call', true],
+        ['tool-result', true],
+      ]);
     });
 
     test('encodes a tool call turn with JSON-serialized input and deterministic id', ({ expect }) => {
@@ -221,6 +269,29 @@ describe('ScriptedLanguageModel', () => {
         });
         expect(response.text).toEqual('sub-1');
       }, Effect.provide(routedLayer())),
+    );
+  });
+
+  describe('resolver', () => {
+    const service = AiModelResolver.buildAiService.pipe(
+      Layer.provide(resolver({ hello: [{ parts: [text('Hello from a script.')] }] })),
+    );
+
+    it.effect(
+      'serves a script as a model of its own and leaves every other model to the resolvers below',
+      Effect.fnUntraced(function* ({ expect }) {
+        const ai = yield* AiService.AiService;
+        const reply = yield* LanguageModel.generateText({ prompt: 'Hi' }).pipe(
+          Effect.provide(ai.languageModel(modelId('hello'))),
+        );
+        expect(reply.text).toEqual('Hello from a script.');
+
+        const other = yield* LanguageModel.generateText({ prompt: 'Hi' }).pipe(
+          Effect.provide(ai.languageModel(modelId('unknown'))),
+          Effect.flip,
+        );
+        expect(other).toBeInstanceOf(AiModelNotAvailableError);
+      }, Effect.provide(service)),
     );
   });
 });

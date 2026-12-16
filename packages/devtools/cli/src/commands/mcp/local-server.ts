@@ -49,7 +49,7 @@ export const makeLocalServer = Effect.fn(function* (
     readonly skills?: readonly Skill.Definition[];
   } = {},
 ) {
-  const client = yield* ClientService;
+  const client = yield* ClientService.client;
   const capabilities = yield* Capability.Service;
   // Captured so an invocation can erase its own requirements: the tool handlers this host backs
   // are invoked by the MCP server layer, which knows nothing of the CLI's services. The capability
@@ -97,6 +97,15 @@ export const makeLocalServer = Effect.fn(function* (
     host: {
       spaceIds,
       invoke: (request) => invoke({ handlerSet, handlers, ambient }, request),
+      // The client holds every space open already, so a script's bindings cost no more than a query here.
+      database: (spaceId) => {
+        const space = client.spaces.get(spaceId);
+        return space === undefined
+          ? Effect.fail(McpServer.hostError(`Unknown space: ${spaceId}`))
+          : Effect.tryPromise({ try: () => space.waitUntilReady(), catch: McpServer.hostError }).pipe(
+              Effect.as(space.db),
+            );
+      },
     },
   } satisfies LocalServer;
 });
@@ -105,7 +114,7 @@ export const makeLocalServer = Effect.fn(function* (
 const normalizeKey = (key: string): string => key.replace(/^dxn:/, '');
 
 /** Operations reaching the merge from two sources; the first registration wins. */
-const dedupeOperations = (
+export const dedupeOperations = (
   handlers: readonly Operation.WithHandler<Operation.Definition.Any>[],
 ): Operation.WithHandler<Operation.Definition.Any>[] => {
   const seen = new Set<string>();

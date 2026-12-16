@@ -18,11 +18,12 @@ import { Annotation, Filter, Obj, Ref, Registry, Type } from '@dxos/echo';
 import * as RoutineOperation from '@dxos/plugin-routine/RoutineOperation';
 import { type Space } from '@dxos/react-client/echo';
 import { Organization, Person } from '@dxos/types';
-import { trim } from '@dxos/util';
+import { isNonNullable, trim } from '@dxos/util';
 
-import { meta } from '#meta';
 import { CrmSkill } from '#skills';
 import { CrmOperation } from '#types';
+
+import { CrmNamespace } from '../namespace.ts';
 
 /** A node whose data is a researchable CRM object, tagged so the action can pick the right operation. */
 type ResearchSubject =
@@ -30,7 +31,7 @@ type ResearchSubject =
   | { kind: 'organization'; subject: Organization.Organization };
 
 /** Node type for a CRM type-collection node (data is the ECHO Type). */
-const CRM_TYPE_NODE = `${meta.profile.key}/type-node`;
+const CRM_TYPE_NODE = `${CrmNamespace.key}/type-node`;
 
 /** Types surfaced as top-level nodes under the CRM group, in display order. */
 const CRM_TYPES: Type.AnyEntity[] = [Organization.Organization, Person.Person];
@@ -48,7 +49,7 @@ export default Capability.makeModule(
             AppNode.makeGroup({
               id: GraphPath.GroupSegments.crm,
               type: GraphPath.GroupTypes.crm,
-              label: ['nav-tree-group-crm.label', { ns: meta.profile.key }],
+              label: ['nav-tree-group-crm.label', { ns: CrmNamespace.key }],
               space,
               position: 500,
             }),
@@ -67,6 +68,34 @@ export default Capability.makeModule(
             CRM_TYPES.map((type) => createTypeNode({ type, space, get })).filter(
               (node): node is NonNullable<typeof node> => node !== null,
             ),
+          ),
+      }),
+
+      // Every object of a CRM type as a hidden child of its type node, so a card opened from the type's list
+      // (`<typeNode>/<objectId>`, see plugin-space's TypeArticle) resolves to a node, as under the Database section.
+      AppGraphBuilder.createExtension({
+        id: 'crmObjects',
+        url: { key: 'crm', kind: 'item', path: [GraphPath.GroupSegments.crm], minDepth: 2 },
+        match: (node) =>
+          AppNodeMatcher.whenNavTreeGroup(CRM_TYPE_NODE)(node).pipe(
+            Option.flatMap((space) =>
+              Type.isType(node.data) ? Option.some({ space, type: node.data }) : Option.none(),
+            ),
+          ),
+        connector: ({ space, type }, get) =>
+          Effect.succeed(
+            get(space.db.query(Filter.type(Type.getURI(type))).atom)
+              .map((object) =>
+                AppNode.makeObject({
+                  get,
+                  db: space.db,
+                  object,
+                  disposition: 'hidden',
+                  draggable: false,
+                  droppable: false,
+                }),
+              )
+              .filter(isNonNullable),
           ),
       }),
 
@@ -136,7 +165,7 @@ export default Capability.makeModule(
                   });
                 }),
               properties: {
-                label: ['research.label', { ns: meta.profile.key }],
+                label: ['research.label', { ns: CrmNamespace.key }],
                 icon: 'ph--sparkle--regular',
                 disposition: ['toolbar', 'list-item'],
                 presentation: { toolbar: { variant: 'primary', iconOnly: false } },

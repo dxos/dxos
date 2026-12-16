@@ -6,7 +6,7 @@ import React, { forwardRef, useCallback } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import * as Chat from '@dxos/assistant/Chat';
+import * as Agent from '@dxos/compute/Agent';
 import { Obj } from '@dxos/echo';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 
@@ -14,12 +14,12 @@ import { AssistantOperation } from '#types';
 
 import ChatArticle from '../ChatArticle/index.ts';
 
-export type ChatCompanionProps = Omit<AppSurface.ArticleProps<Chat.Chat, {}, Obj.Unknown>, 'subject'> & {
-  subject?: Chat.Chat;
+export type ChatCompanionProps = Omit<AppSurface.ArticleProps<Agent.Session, {}, Obj.Unknown>, 'subject'> & {
+  subject?: Agent.Session;
 };
 
 export const ChatCompanion = forwardRef<HTMLDivElement, ChatCompanionProps>(
-  ({ role = 'article', subject: chat, companionTo, attendableId }, forwardedRef) => {
+  ({ role = 'article', subject: chat, companionTo, attendableId, nodeId }, forwardedRef) => {
     const { invokePromise } = Hooks.useOperationInvoker();
     const db = Obj.getDatabase(companionTo);
 
@@ -32,7 +32,7 @@ export const ChatCompanion = forwardRef<HTMLDivElement, ChatCompanionProps>(
 
       // Ref on the subject (annotation) + parent edge: the chat belongs to its subject (cascades
       // on delete, keeps it out of the standalone Chats section).
-      Chat.linkCompanion({ chat, subject: companionTo });
+      Agent.linkCompanion({ session: chat, subject: companionTo });
       await invokePromise(SpaceOperation.AddObject, { object: chat }, { spaceId: db.spaceId });
       await invokePromise(AssistantOperation.SetCurrentChat, {
         companionTo,
@@ -46,6 +46,7 @@ export const ChatCompanion = forwardRef<HTMLDivElement, ChatCompanionProps>(
         role={role}
         subject={chat}
         attendableId={attendableId}
+        nodeId={nodeId}
         companionTo={companionTo}
         onSubmit={handleSubmit}
         ref={forwardedRef}

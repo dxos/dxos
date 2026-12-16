@@ -1,5 +1,27 @@
 # @dxos/introspect
 
+## 0.17.0
+
+### Patch Changes
+
+- Updated dependencies [c9c3867]
+  - @dxos/util@0.17.0
+  - @dxos/introspect-tools@0.17.0
+
+## 0.16.0
+
+### Patch Changes
+
+- @dxos/util@0.16.0
+  - @dxos/introspect-tools@0.16.0
+
+## 0.15.0
+
+### Patch Changes
+
+- @dxos/util@0.15.0
+  - @dxos/introspect-tools@0.15.0
+
 ## 0.14.0
 
 ### Patch Changes

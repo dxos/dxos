@@ -10,7 +10,8 @@ import { type ChunkRenderer, TranscriptModel } from '../model/index.ts';
 
 /**
  * Feeds an array of objects (typically from `useQuery(db, Query.from(feed))`) into a
- * `TranscriptModel`, appending each new tail item as the array grows.
+ * `TranscriptModel`, appending each new tail item as the array grows, and re-rendering an item already shown when
+ * what it renders to changes (e.g. annotations folded into it after it was appended).
  *
  * @param renderer - chunk renderer.
  * @param objects - current snapshot of feed items.
@@ -23,24 +24,23 @@ export const useFeedModelAdapter = <T extends Obj.Unknown>(
 ): TranscriptModel<T> => {
   const model = useMemo(() => new TranscriptModel<T>(renderer, initialChunks), [renderer]);
 
-  // Seed the model with the current snapshot on first render and whenever the
-  // identity of `objects` changes (e.g. feed swapped).
-  useEffect(() => {
-    for (const chunk of objects) {
-      model.appendChunk(chunk);
-    }
-  }, [model, objects]);
+  // What each chunk last rendered to; compared by output, since a live query may hand back a new object for an item that did not change.
+  const rendered = useMemo(() => new Map<string, string>(), [model]);
 
-  // Append new tail items as the array grows.
+  // A query result changes identity and length together as it grows, so append by id rather than by position.
   useEffect(() => {
-    if (model.chunks.length === objects.length) {
-      return;
+    const known = new Map(model.chunks.map((chunk, index) => [chunk.id, index]));
+    for (const chunk of objects) {
+      const index = known.get(chunk.id);
+      const lines = renderer(chunk, index ?? model.chunks.length).join('\n');
+      if (index === undefined) {
+        model.appendChunk(chunk);
+      } else if ((rendered.get(chunk.id) ?? renderer(model.chunks[index], index).join('\n')) !== lines) {
+        model.updateChunk(chunk);
+      }
+      rendered.set(chunk.id, lines);
     }
-    const chunk = objects.at(-1);
-    if (chunk) {
-      model.appendChunk(chunk);
-    }
-  }, [model, objects.length]);
+  }, [model, renderer, rendered, objects]);
 
   return model;
 };

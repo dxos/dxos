@@ -90,7 +90,7 @@ export namespace QueryPlan {
      * whole feed. Present (possibly with no bounds set) whenever the filter was, since a cursor read
      * covers positioned blocks only.
      */
-    feedCursorRange?: { begin?: string; end?: string };
+    feedCursorRange?: { begin?: string; end?: string; positions?: 'local' | 'edge' };
 
     /**
      * Set when the planner has proved the step's {@link limit} can be applied by the feed scan
@@ -116,6 +116,9 @@ export namespace QueryPlan {
 
     /** Deleted state the scan filters to, folding in the plan's `FilterDeletedStep`. */
     deleted?: boolean;
+
+    /** Rows the scan drops ahead of the step's `limit`, folding in the plan's `SkipStep`s. */
+    skip?: number;
   };
 
   /**

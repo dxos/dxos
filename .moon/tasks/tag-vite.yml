@@ -1,12 +1,14 @@
 $schema: https://moonrepo.dev/schemas/tasks.json
 tasks:
   bundle:
-    command: pnpm exec vite build
+    command: vite build
     deps:
       - ^:build
     inputs:
       - vite.config.ts
       - '*.html'
+      # `dx.yml`, `dx-env.yml` and `dx-local.yml`: the config plugin bakes them into the bundle too.
+      - 'dx*.yml'
       - '@group(production)'
       # Every var the build bakes into the bundle belongs here — `dx-env.yml`'s mappings plus anything
       # `DX_`-prefixed, which the config plugin sweeps into `runtime.app.env`. A missing entry means moon
@@ -42,12 +44,12 @@ tasks:
     outputs:
       - out
   serve:
-    command: pnpm exec vite dev
+    command: vite dev
     deps:
       - ^:build
     preset: server
   preview:
-    command: pnpm exec vite preview
+    command: vite preview
     deps:
       - bundle
     preset: server

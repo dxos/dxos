@@ -1,6 +1,6 @@
 {
   "name": "@dxos/ai",
-  "version": "0.14.0",
+  "version": "0.17.0",
   "description": "AI utils.",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
@@ -25,6 +25,16 @@
       "source": "./src/resolvers/index.ts",
       "types": "./dist/types/src/resolvers/index.d.ts",
       "import": "./dist/lib/resolvers.mjs"
+    },
+    "./anthropic": {
+      "source": "./src/resolvers/anthropic/index.ts",
+      "types": "./dist/types/src/resolvers/anthropic/index.d.ts",
+      "import": "./dist/lib/anthropic.mjs"
+    },
+    "./protocol": {
+      "source": "./src/protocol/index.ts",
+      "types": "./dist/types/src/protocol/index.d.ts",
+      "import": "./dist/lib/protocol.mjs"
     },
     "./chat-completions": {
       "source": "./src/resolvers/ChatCompletionsAdapter.ts",
@@ -58,7 +68,7 @@
     "@effect/ai-openai": "catalog:",
     "@effect/platform-node": "catalog:",
     "parsimmon": "catalog:",
-    "tokenx": "^1.3.0"
+    "tokenx": "catalog:"
   },
   "devDependencies": {
     "@bufbuild/protobuf": "catalog:",

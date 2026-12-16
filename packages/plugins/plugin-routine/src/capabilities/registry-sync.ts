@@ -4,21 +4,29 @@
 
 import * as Effect from 'effect/Effect';
 
+import * as ActivationEvents from '@dxos/app-framework/ActivationEvents';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
+import * as PluginNS from '@dxos/app-framework/Plugin';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import { yieldOrContinue } from '@dxos/async';
 import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
+import { type Obj } from '@dxos/echo';
+import * as EffectEx from '@dxos/effect/EffectEx';
 import { log } from '@dxos/log';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
+
+import { pluginKeyOf, pluginSpecEntities, withPluginSpec } from './plugin-specs.ts';
 
 /**
  * Syncs plugin capability contributions into `client.graph.registry`.
  *
- * Watches two capability atoms and imperatively adds entities to the
+ * Watches capability atoms and imperatively adds entities to the
  * hypergraph registry when they change:
- * - {@link AppCapabilities.SkillDefinition} → instantiates each skill via `def.make()`.
+ * - {@link AppCapabilities.SkillDefinition} → instantiates each skill via `def.make()`, linking its plugin's bundled
+ *   spec as the `spec` resource.
+ * - {@link AppCapabilities.PluginAsset} → registers each plugin's bundled spec as a keyed `Spec`.
  * - {@link Capabilities.OperationHandler} → serializes each handler via `Operation.serialize`.
  *
  * Skill DB copies (stored in a space when a skill is "enabled") are treated as
@@ -38,17 +46,32 @@ export default Capability.makeModule(
     // Skill registration.
     //
 
-    const skillDefinitionsAtom = yield* Capability.atom(AppCapabilities.SkillDefinition);
+    const manager = yield* PluginNS.Service;
+    const skillDefinitionsAtom = yield* Capability.atomByModule(AppCapabilities.SkillDefinition);
     const prevSkillKeys = new Set<string>();
+    // A plugin that bundles a spec links it into each of its skills; the spec itself is registered once it loads.
+    const specPlugins = () =>
+      new Map(
+        atomRegistry
+          .get(manager.plugins)
+          .flatMap(({ meta: { profile } }) => (profile.spec === undefined ? [] : [[profile.key, profile] as const])),
+      );
 
     atomRegistry.subscribe(
       skillDefinitionsAtom,
-      (definitions) => {
-        const fresh: Skill.Skill[] = [];
-        for (const def of definitions) {
-          if (!prevSkillKeys.has(def.key)) {
-            prevSkillKeys.add(def.key);
-            fresh.push(def.make());
+      (byModule) => {
+        const withSpecs = specPlugins();
+        const fresh: Obj.Unknown[] = [];
+        for (const [moduleId, definitions] of Object.entries(byModule)) {
+          const pluginKey = pluginKeyOf(moduleId);
+          for (const def of definitions) {
+            if (!prevSkillKeys.has(def.key)) {
+              prevSkillKeys.add(def.key);
+              const skill = def.make();
+              fresh.push(
+                ...Skill.registryEntities(withSpecs.has(pluginKey) ? withPluginSpec(skill, pluginKey) : skill),
+              );
+            }
           }
         }
         if (fresh.length > 0) {
@@ -57,6 +80,33 @@ export default Capability.makeModule(
       },
       { immediate: true },
     );
+
+    //
+    // Plugin spec registration.
+    //
+
+    const pluginAssetsAtom = yield* Capability.atom(AppCapabilities.PluginAsset);
+    const prevSpecKeys = new Set<string>();
+    atomRegistry.subscribe(
+      pluginAssetsAtom,
+      (assets) => {
+        const withSpecs = specPlugins();
+        const fresh: Obj.Unknown[] = [];
+        for (const asset of assets) {
+          const profile = withSpecs.get(asset.pluginId);
+          if (profile?.spec === asset.path && !prevSpecKeys.has(asset.pluginId)) {
+            prevSpecKeys.add(asset.pluginId);
+            fresh.push(...pluginSpecEntities(asset, profile.name));
+          }
+        }
+        if (fresh.length > 0) {
+          client.graph.registry.add(fresh);
+        }
+      },
+      { immediate: true },
+    );
+    // Asset modules wait for this event; nothing reads a spec at boot, so it waits for the browser to go idle.
+    void whenIdle().then(() => EffectEx.runDetached(manager.activate(ActivationEvents.PluginAssetsRequested)));
 
     //
     // Operation registration.

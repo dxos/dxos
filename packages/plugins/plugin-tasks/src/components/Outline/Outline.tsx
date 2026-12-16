@@ -16,6 +16,7 @@ import React, {
   useState,
 } from 'react';
 
+import { Obj } from '@dxos/echo';
 import { Doc } from '@dxos/echo-doc';
 // Registers `<dx-anchor>`, which the link chips render.
 import '@dxos/lit-ui';
@@ -34,6 +35,7 @@ import {
   createBasicExtensions,
   createDataExtensions,
   createMarkdownExtensions,
+  createObjectLinkResolver,
   createThemeExtensions,
   deleteItem,
   getItemText,
@@ -45,7 +47,7 @@ import {
   syncLinkLabels,
 } from '@dxos/ui-editor';
 
-import { meta } from '#meta';
+import { TasksNamespace } from '../../namespace.ts';
 
 /** Link inserted in place of a converted item. */
 export type OutlineLink = {
@@ -217,8 +219,10 @@ const OutlineContent = Util.composable<HTMLDivElement, OutlineContentProps>((pro
     extensions,
     viewRef,
   } = useOutlineContext(OUTLINE_CONTENT_NAME);
-  const { t } = Hooks.useTranslation(meta.profile.key);
+  const { t } = Hooks.useTranslation(TasksNamespace.key);
   const themeMode = Hooks.useThemeMode();
+  const placeholder = readonly ? undefined : t('outline.placeholder');
+  const db = Obj.getDatabase(text);
 
   const { parentRef, focusAttributes, view } = useTextEditor(
     () => ({
@@ -228,7 +232,11 @@ const OutlineContent = Util.composable<HTMLDivElement, OutlineContentProps>((pro
       initialValue: text.content,
       extensions: [
         createDataExtensions({ id, text: Doc.createAccessor(text, ['content']) }),
-        createBasicExtensions({ readOnly: !!readonly, search: true }),
+        createBasicExtensions({
+          readOnly: !!readonly,
+          search: true,
+          placeholder,
+        }),
         createMarkdownExtensions(),
         createThemeExtensions({
           themeMode,
@@ -243,13 +251,13 @@ const OutlineContent = Util.composable<HTMLDivElement, OutlineContentProps>((pro
           }
         }),
         // Renders links to converted objects as anchor chips (which dispatch `DX_ANCHOR_ACTIVATE`).
-        objectLinks(),
+        objectLinks({ resolve: db && createObjectLinkResolver(db) }),
         hashtag(),
         // Last, so a host's decoration sees the document the outline's own extensions produced.
         extensions ?? [],
       ],
     }),
-    [id, text, autoFocus, themeMode, readonly, extensions],
+    [id, text, db, autoFocus, themeMode, readonly, placeholder, extensions],
   );
 
   // Publish view to Root so the controller can access it.

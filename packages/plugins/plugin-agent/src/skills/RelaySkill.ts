@@ -4,7 +4,6 @@
 
 // @import-as-namespace
 
-import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { trim } from '@dxos/util';
@@ -22,7 +21,11 @@ const operations = [
   MemoryOperation.Remember,
 ];
 
-const tool = Operation.toolName;
+const tool = Skill.toolName;
+
+// TODO(dmaretskyi): Remove once `thread.openDirect` reaches another bundle's channel backend; until then a bundled
+//   `SendMessage` to a Discord recipient fails with ChannelBackendNotFoundError. Named by key: no plugin-discord dependency.
+const DISCORD_DIRECT_MESSAGE = Skill.toolNameFromKey('org.dxos.operation.discord.sendDirectMessage');
 
 export const key = 'org.dxos.skill.relay';
 
@@ -49,11 +52,12 @@ export const make = (): Skill.Skill =>
         - Call ${tool(RelayOperation.UpdateRelay)} with the outcome if you learned anything worth keeping on the relay.
 
         When delivery fails:
-        - Call ${tool(RelayOperation.UpdateRelay)} with status "failed" and the reason, and tell the requester plainly what went wrong and what would help (for example, the recipient's handle on one of your channels, such as their Discord user id).
+        - If ${tool(RelayOperation.SendMessage)} could not reach the recipient and you know their Discord user id, send the same message with ${DISCORD_DIRECT_MESSAGE} instead (\`to\` is that id). Only if that succeeds, carry on as if it was delivered; if it fails too, follow the next rule.
+        - Otherwise call ${tool(RelayOperation.UpdateRelay)} with status "failed" and the reason, and tell the requester plainly what went wrong and what would help (for example, the recipient's handle on one of your channels, such as their Discord user id).
 
         Housekeeping:
         - To check what is outstanding (for example "did you tell Josiah?"), call ${tool(RelayOperation.ListRelays)}; tell the requester about overdue relays and ask whether to keep trying or drop them (status "expired").
-        - If the recipient tells you something durable about themselves while you talk, record it with ${tool(MemoryOperation.Remember)}.
+        - If the recipient tells you something durable about themselves while you talk, record it as facts with ${tool(MemoryOperation.Remember)}.
         - Do not narrate tool calls.
 
         When you pass something on (a relay, or a report back to the requester):

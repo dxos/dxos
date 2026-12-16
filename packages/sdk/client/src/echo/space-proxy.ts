@@ -36,7 +36,13 @@ import {
   warnAfterTimeout,
 } from '@dxos/debug';
 import { Filter, Obj } from '@dxos/echo';
-import { type DatabaseImpl, type EchoClient, type EchoDatabase, type SpaceSyncState } from '@dxos/echo-client';
+import {
+  type DatabaseImpl,
+  type EchoClient,
+  type EchoDatabase,
+  type ExportWorkingSetOptions,
+  type SpaceSyncState,
+} from '@dxos/echo-client';
 import { isEdgePeerId } from '@dxos/echo-protocol';
 import { invariant } from '@dxos/invariant';
 import { type PublicKey, type SpaceId } from '@dxos/keys';
@@ -44,6 +50,7 @@ import { log } from '@dxos/log';
 import {
   type ListenHandle,
   RpcClosedError,
+  type WorkingSetRow,
   decodeError,
   runServiceCall,
   runServiceEffect,
@@ -76,6 +83,13 @@ import { InvitationsProxy } from '../invitations/index.ts';
 import { createDeviceLocalBranchStore } from './branch-store.ts';
 
 const EPOCH_CREATION_TIMEOUT = 60_000;
+const SPACE_ROOT_MIGRATION_TIMEOUT = 60_000;
+
+const INITIALIZATION_RETRY_BASE_MS = 1_000;
+const INITIALIZATION_RETRY_MAX_MS = 30_000;
+
+/** Hands a space the working set a boot cache persisted for it, once. */
+export type TakeWorkingSet = (spaceId: string) => WorkingSetRow[] | undefined;
 
 /**
  * Returns the {@link Space} that owns the given object, or `undefined`.
@@ -145,6 +159,8 @@ export class SpaceProxy implements Space, CustomInspectable {
   /** Set by a failed initialization, whose rejected triggers the next attempt re-arms. */
   private _initializationFailed = false;
 
+  private _initializationRetries = 0;
+
   /**
    * @internal
    */
@@ -175,6 +191,7 @@ export class SpaceProxy implements Space, CustomInspectable {
     private _data: SpaceData,
     private readonly _echoClient: EchoClient,
     private readonly _runtime: EffectContext.Context<never> = EffectContext.empty(),
+    private readonly _takeWorkingSet?: TakeWorkingSet,
   ) {
     log('construct', { key: _data.spaceKey, state: SpaceState[_data.state] });
     invariant(this._clientServices.services.InvitationsService, 'InvitationsService not available');
@@ -192,6 +209,8 @@ export class SpaceProxy implements Space, CustomInspectable {
       spaceKey: this.key,
       owningObject: this,
       branchStore: createDeviceLocalBranchStore(this.id),
+      createEpoch: (automergeRootUrl) =>
+        this._createEpoch({ migration: SpacesService.Migration.enums.REPLACE_AUTOMERGE_ROOT, automergeRootUrl }),
     });
 
     const self = this;
@@ -208,6 +227,7 @@ export class SpaceProxy implements Space, CustomInspectable {
       removeMember: this._removeMember.bind(this),
       migrate: this._migrate.bind(this),
       setEdgeReplicationPreference: this._setEdgeReplicationPreference.bind(this),
+      migrateSpaceRoot: this._migrateSpaceRoot.bind(this),
       syncToEdge: this._syncToEdge.bind(this),
       export: this._export.bind(this),
     };
@@ -447,18 +467,32 @@ export class SpaceProxy implements Space, CustomInspectable {
       const error = err instanceof Error ? err : new Error(String(err));
       this._databaseInitialized.throw(error);
       this._initializationComplete.throw(error);
-      // Starts over when the space next returns to ready (see `_processSpaceUpdate`).
       this._initializationFailed = true;
       this._initializing = false;
+      const delay = Math.min(
+        INITIALIZATION_RETRY_BASE_MS * 2 ** this._initializationRetries++,
+        INITIALIZATION_RETRY_MAX_MS,
+      );
+      scheduleTask(this._ctx, () => this._retryInitialization(ctx), delay);
       throw err;
     }
 
+    this._initializationRetries = 0;
     this._initialized = true;
     this._initializing = false;
     this._initializationComplete.wake();
     this._stateUpdate.emit(this._currentState);
     this._data.members && this._membersUpdate.emit(this._data.members);
     log('initialized', { space: this.key });
+  }
+
+  @synchronized
+  private async _retryInitialization(ctx: Context): Promise<void> {
+    if (this._initialized || this._initializing || this._data.state !== SpaceState.SPACE_READY) {
+      return;
+    }
+    log('retrying initialization', { space: this.key, attempt: this._initializationRetries });
+    await this._initialize(ctx).catch((err) => log.warn('space initialization failed', { space: this.key, err }));
   }
 
   @trace.span({ showInBrowserTimeline: true })
@@ -471,6 +505,10 @@ export class SpaceProxy implements Space, CustomInspectable {
         await this._db.setSpaceRoot(automergeRoot);
       } else {
         log.warn('no automerge root found for space', { spaceId: this.id });
+      }
+      const seed = this._takeWorkingSet?.(this.id);
+      if (seed) {
+        this._db.seedWorkingSet(seed);
       }
       await this._db.open(ctx);
     } catch (err) {
@@ -506,6 +544,14 @@ export class SpaceProxy implements Space, CustomInspectable {
     await warnAfterTimeout(5_000, 'Finding properties for a space', () =>
       cancelWithContext(this._ctx, propertiesAvailable.wait()),
     );
+  }
+
+  /**
+   * The open database's working set as boot-cache rows; empty until the database is open.
+   * @internal
+   */
+  _exportWorkingSet(options: ExportWorkingSetOptions): WorkingSetRow[] {
+    return this._databaseOpen ? this._db.exportWorkingSet(options) : [];
   }
 
   /**
@@ -699,6 +745,19 @@ export class SpaceProxy implements Space, CustomInspectable {
     });
   }
 
+  private async _migrateSpaceRoot(): Promise<string> {
+    const { spaceRootUrl } = await runServiceCall(
+      this._runtime,
+      this._clientServices.rpc,
+      'SpacesService.migrateSpaceRoot',
+      { spaceKey: this.key },
+      { timeout: SPACE_ROOT_MIGRATION_TIMEOUT },
+    );
+    // Callers read the migration state off `data`, so resolve only once the update carrying it lands.
+    await this._anySpaceUpdate.waitForCondition(() => this._data.spaceRootUrl === spaceRootUrl);
+    return spaceRootUrl;
+  }
+
   private async _createEpoch({
     migration,
     automergeRootUrl,
@@ -870,6 +929,7 @@ export class SpaceProxy implements Space, CustomInspectable {
     const { archive } = await runServiceCall(this._runtime, this._clientServices.rpc, 'SpacesService.exportSpace', {
       spaceId: this.id,
       format: options?.format ?? SpacesService.SpaceArchiveFormat.enums.BINARY,
+      ...(options?.feedIds ? { feedIds: [...options.feedIds] } : {}),
     });
     return archive;
   }

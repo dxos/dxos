@@ -5,11 +5,12 @@
 import * as Array from 'effect/Array';
 import * as Order from 'effect/Order';
 
-import { type Alarm, isConsumed, isInFlight, isQueued } from '@dxos/assistant';
+import { Legacy } from '@dxos/assistant';
 import { Annotation, Feed, Obj } from '@dxos/echo';
-import { DeliveryAnnotation, type DeliveryStatus } from '@dxos/react-ui-assistant/types';
-import { type ContentBlock, Message } from '@dxos/types';
+import { DeliveryAnnotation, type DeliveryStatus, type ThreadLane } from '@dxos/react-ui-assistant/types';
+import { type Actor, type ContentBlock, Message } from '@dxos/types';
 
+import { recordSources, recordStarts } from './block-info.ts';
 import { type OutboxEntry } from './outbox.ts';
 
 /**
@@ -53,6 +54,10 @@ export type ThreadProjection = {
   queued: number;
   /** How many rows at the end of {@link messages} are prompts not yet in the history. */
   tail: number;
+  /** The lane of each row shown in a lane's gutter, when the chat ran several requests at once. */
+  lanes?: ReadonlyMap<string, ThreadLane>;
+  /** The id of the row of cards for lanes working out of view: a row of the view, not a message. */
+  laneCards?: string;
 };
 
 /** A chat with nothing in it yet. */
@@ -79,39 +84,42 @@ export const projectThread = ({
   pendingMessages = [],
   rewindFrom,
   outbox = [],
+  discarded = [],
+  sender,
+  laneOf,
 }: {
   feedMessages: readonly Message.Message[];
+  /** Messages a rewind discarded: neither they nor a prompt that became one come back as rows. */
+  discarded?: readonly Message.Message[];
   /** Messages produced by the current turn that are not in the feed yet. */
   pendingMessages?: readonly Message.Message[];
   /** Earliest message a pending rewind discards. */
   rewindFrom?: string;
   /** Prompts sent from this chat, in submit order. */
   outbox?: readonly OutboxEntry[];
+  /** Who this chat's prompts are from, for an outbox row no feed copy attributes yet. */
+  sender?: Actor.Actor;
+  /** The lane of each message, when the chat runs several requests at once: a folded tool run stays in its lane. */
+  laneOf?: ReadonlyMap<string, string>;
 }): ThreadProjection => {
   const all = Array.dedupeWith([...feedMessages, ...pendingMessages], ({ id: a }, { id: b }) => a === b);
   // A turn's messages that the feed has not caught up with yet continue from the thread's head, so
   // they follow the lineage rather than join it: with no parent of their own, lineage would chain them
   // to whatever sorts before them, which after a rewind is the abandoned reply.
-  const feedIds = new Set(feedMessages.map((message) => message.id));
+  const feedIds = new Set([...feedMessages, ...discarded].map((message) => message.id));
   const unrecorded = Array.sort(
     Array.dedupeWith(
-      pendingMessages.filter((message) => !feedIds.has(message.id) && !isQueued(message)),
+      pendingMessages.filter((message) => !feedIds.has(message.id) && !Legacy.isQueued(message)),
       ({ id: a }, { id: b }) => a === b,
     ),
     byAppendOrder,
   );
-  // A queue entry is not a turn: the turn the agent runs from one appends its own user message, so an
-  // entry never joins the history. Until the agent takes it up, it is a row after the history instead.
-  const sorted = Array.sort(
-    feedMessages.filter((message) => !isQueued(message)),
-    byAppendOrder,
-  );
-  const entries = Array.sort(
-    all.filter((message) => isQueued(message)),
-    byAppendOrder,
-  );
+  // Feed messages arrive in thread order (a consumed prompt already sits where the agent took it up), so they keep
+  // it. A prompt still waiting is not part of the history yet: until the agent takes it up, it is a row after it.
+  const sorted = feedMessages.filter((message) => !Legacy.isQueued(message));
+  const entries = all.filter((message) => Legacy.isQueued(message));
 
-  const history = projectHistory(sorted, unrecorded, rewindFrom);
+  const history = projectHistory(sorted, unrecorded, rewindFrom, laneOf);
   // The turn's own user message may still be only in the streaming turn, ahead of the feed.
   const turnCandidates = [...sorted, ...unrecorded];
   const claimed = new Set<string>();
@@ -133,8 +141,11 @@ export const projectThread = ({
   for (const entry of outbox) {
     const queueEntry = claim(entries, entry);
     const turn = claim(turnCandidates, entry);
+    if (!queueEntry && !turn && claim(discarded, entry)) {
+      continue;
+    }
     const status: DeliveryStatus =
-      turn || (queueEntry && (isInFlight(queueEntry) || isConsumed(queueEntry)))
+      turn || (queueEntry && (Legacy.isInFlight(queueEntry) || Legacy.isConsumed(queueEntry)))
         ? 'read'
         : queueEntry
           ? 'delivered'
@@ -142,7 +153,11 @@ export const projectThread = ({
             ? 'failed'
             : 'sent';
 
-    const row = deliveryRow(entry.id, turn ?? queueEntry ?? entry, entry.created, status);
+    const copy = turn ?? queueEntry;
+    const row = deliveryRow(entry.id, copy ?? entry, entry.created, status, sender);
+    if (copy) {
+      recordSources(row, [copy]);
+    }
     delivery.set(entry.id, { status, outboxId: entry.id, entryId: queueEntry?.id, turnId: turn?.id });
     if (turn) {
       turns.set(turn.id, row);
@@ -154,8 +169,10 @@ export const projectThread = ({
 
   // Waiting entries this chat did not send (another device, or a reload) — they predate the outbox.
   for (const entry of entries) {
-    if (!claimed.has(entry.id) && !isConsumed(entry) && !isInFlight(entry)) {
-      tail.push(deliveryRow(entry.id, entry, entry.created, 'delivered'));
+    if (!claimed.has(entry.id) && !Legacy.isConsumed(entry) && !Legacy.isInFlight(entry)) {
+      const row = deliveryRow(entry.id, entry, entry.created, 'delivered', undefined);
+      recordSources(row, [entry]);
+      tail.push(row);
       delivery.set(entry.id, { status: 'delivered', entryId: entry.id });
     }
   }
@@ -174,23 +191,73 @@ const projectHistory = (
   sorted: readonly Message.Message[],
   unrecorded: readonly Message.Message[],
   rewindFrom: string | undefined,
+  recordedLanes?: ReadonlyMap<string, string>,
 ): Message.Message[] => {
+  const collapse = (history: readonly Message.Message[]) => {
+    const lanes = withUnrecordedLanes(history, unrecorded, recordedLanes);
+    recordStarts(history, lanes);
+    return collapseToolRuns(history, lanes);
+  };
   if (rewindFrom !== undefined) {
     const index = sorted.findIndex((message) => message.id === rewindFrom);
     if (index === 0) {
       // Rewound to the first turn: nothing precedes it.
-      return collapseToolRuns(unrecorded);
+      return collapse(unrecorded);
     }
     // Once a recorded message continues from the rewind head the fork is lineage, whether or not the
     // pointer has been cleared yet.
     if (index > 0 && !sorted.slice(index + 1).some((message) => Feed.getParent(message) === sorted[index - 1].id)) {
-      return collapseToolRuns([...Feed.history(sorted, { head: sorted[index - 1].id }).items, ...unrecorded]);
+      return collapse(interleave(Feed.history(sorted, { head: sorted[index - 1].id }).items, unrecorded));
     }
     // Not present — a stale pointer (e.g. the message never replicated) — or already continued; fall
     // through to the feed's own lineage rather than blanking the thread.
   }
 
-  return collapseToolRuns([...Feed.history(sorted).items, ...unrecorded]);
+  return collapse(interleave(Feed.history(sorted).items, unrecorded));
+};
+
+/**
+ * `history` with each message the feed has not recorded before the first agent message written after it. An interrupted
+ * request leaves blocks the feed never records, which at the end would sit below every later turn. Prompts are passed
+ * over: they carry the time they were typed, on another clock, not the time the agent took them up.
+ */
+const interleave = (
+  history: readonly Message.Message[],
+  unrecorded: readonly Message.Message[],
+): readonly Message.Message[] => {
+  const merged = [...history];
+  for (const message of unrecorded) {
+    const index = merged.findIndex((other) => other.sender.role !== 'user' && other.created > message.created);
+    merged.splice(index === -1 ? merged.length : index, 0, message);
+  }
+  return merged;
+};
+
+/**
+ * The lanes, with each message the feed has not recorded yet in the lane of the message before it. The trajectory
+ * names a message's lane only once the feed records it, and without one the turn's newest call, still only in the
+ * stream, would render as a row of its own below the run it belongs to.
+ */
+const withUnrecordedLanes = (
+  history: readonly Message.Message[],
+  unrecorded: readonly Message.Message[],
+  laneOf: ReadonlyMap<string, string> | undefined,
+): ReadonlyMap<string, string> | undefined => {
+  if (laneOf === undefined || unrecorded.length === 0) {
+    return laneOf;
+  }
+
+  const pending = new Set(unrecorded.map((message) => message.id));
+  const lanes = new Map(laneOf);
+  let previous: string | undefined;
+  for (const message of history) {
+    const lane = lanes.get(message.id) ?? (pending.has(message.id) ? previous : undefined);
+    if (lane !== undefined) {
+      lanes.set(message.id, lane);
+    }
+    previous = lane;
+  }
+  return lanes;
 };
 
 /**
@@ -210,7 +277,10 @@ const carries = (message: Message.Message, blocks: readonly ContentBlock.Any[]):
 const textKey = (block: ContentBlock.Text): string => `${block.disposition ?? ''}:${block.text}`;
 
 /** The row last built for a source, reused while its status holds so an unchanged row is not re-rendered. */
-const deliveryRows = new WeakMap<object, { id: string; status: DeliveryStatus; row: Message.Message }>();
+const deliveryRows = new WeakMap<
+  object,
+  { id: string; status: DeliveryStatus; sender: Actor.Actor; row: Message.Message }
+>();
 
 /**
  * The row a prompt renders as: its content from the latest copy of it, under the row's own id, marked
@@ -218,50 +288,23 @@ const deliveryRows = new WeakMap<object, { id: string; status: DeliveryStatus; r
  */
 const deliveryRow = (
   id: string,
-  source: Pick<Message.Message, 'blocks'>,
+  source: Pick<Message.Message, 'blocks'> & Partial<Pick<Message.Message, 'sender'>>,
   created: string,
   status: DeliveryStatus,
+  fallbackSender: Actor.Actor | undefined,
 ): Message.Message => {
+  // The author's DID must survive the swap: the thread shows who wrote each prompt from it.
+  const sender: Actor.Actor = { ...(source.sender ?? fallbackSender), role: 'user' };
   const cached = deliveryRows.get(source);
-  if (cached && cached.id === id && cached.status === status) {
+  if (cached && cached.id === id && cached.status === status && cached.sender.identityDid === sender.identityDid) {
     return cached.row;
   }
 
-  const row = Message.make({ id, created, sender: { role: 'user' }, blocks: [...source.blocks] });
+  const row = Message.make({ id, created, sender, blocks: [...source.blocks] });
   Obj.update(row, (row) => Annotation.set(row, DeliveryAnnotation, status));
-  deliveryRows.set(source, { id, status, row });
+  deliveryRows.set(source, { id, status, sender, row });
   return row;
 };
-
-/**
- * Alarms that have woken the agent since the last prompt the user typed: the count the runtime caps at
- * `Alarm.MAX_SELF_WAKES`, read from the feed so the status can show it.
- */
-export const projectSelfWakes = ({
-  feedAlarms,
-  messages,
-}: {
-  feedAlarms: readonly Alarm.Alarm[];
-  messages: readonly Message.Message[];
-}): number => {
-  const lastPrompt = messages.findLast(
-    (message) =>
-      message.sender.role === 'user' &&
-      message.blocks.some((block) => block._tag === 'text' && block.disposition !== 'synthetic'),
-  );
-  const since = lastPrompt?.created ?? '';
-  return feedAlarms.filter((alarm) => isConsumed(alarm) && alarm.created >= since).length;
-};
-
-/**
- * The alarms still waiting to fire, earliest first: those the agent has not consumed and (for a
- * cancelled one) not removed from the feed.
- */
-export const projectAlarms = ({ feedAlarms }: { feedAlarms: readonly Alarm.Alarm[] }): Alarm.Alarm[] =>
-  Array.sort(
-    feedAlarms.filter((alarm) => !isConsumed(alarm)),
-    Order.mapInput(Order.Number, (alarm: Alarm.Alarm) => alarm.wakeAt),
-  );
 
 /**
  * Blocks that are the machinery of a turn rather than anything the reader wrote or read.
@@ -298,6 +341,7 @@ const foldRun = (run: readonly Message.Message[]): Message.Message => {
 
   const folded = { ...first, blocks: run.flatMap((entry) => entry.blocks) } as Message.Message;
   foldedRuns.set(first, { run, folded });
+  recordSources(folded, run);
   return folded;
 };
 
@@ -308,7 +352,13 @@ const foldRun = (run: readonly Message.Message[]): Message.Message => {
  * panel's summary cannot count the run it belongs to. The run's first message supplies the identity,
  * keeping the row stable as the run grows and leaving `data-object-id` pointing at a real object.
  */
-export const collapseToolRuns = (messages: readonly Message.Message[]): Message.Message[] => {
+export const collapseToolRuns = (
+  messages: readonly Message.Message[],
+  /** The lane of each message: in a chat running several requests at once, a run never spans two lanes. */
+  laneOf?: ReadonlyMap<string, string>,
+): Message.Message[] => {
+  const sameLane = (left: Message.Message, right: Message.Message) =>
+    laneOf === undefined || laneOf.get(left.id) === laneOf.get(right.id);
   const collapsed: Message.Message[] = [];
   // The messages each entry was folded from, so a later result can join the fold that holds its call.
   const sources: (readonly Message.Message[])[] = [];
@@ -321,7 +371,7 @@ export const collapseToolRuns = (messages: readonly Message.Message[]): Message.
     }
 
     let end = index;
-    while (end + 1 < messages.length && isToolOnly(messages[end + 1])) {
+    while (end + 1 < messages.length && isToolOnly(messages[end + 1]) && sameLane(message, messages[end + 1])) {
       end++;
     }
     const run = messages.slice(index, end + 1);
@@ -332,8 +382,10 @@ export const collapseToolRuns = (messages: readonly Message.Message[]): Message.
     const results = run.flatMap((entry) => entry.blocks);
     const callIds = new Set(results.map((block) => (block._tag === 'toolResult' ? block.toolCallId : undefined)));
     const caller = results.every((block) => block._tag === 'toolResult')
-      ? collapsed.findLastIndex((earlier) =>
-          earlier.blocks.some((block) => block._tag === 'toolCall' && callIds.has(block.toolCallId)),
+      ? collapsed.findLastIndex(
+          (earlier) =>
+            sameLane(earlier, message) &&
+            earlier.blocks.some((block) => block._tag === 'toolCall' && callIds.has(block.toolCallId)),
         )
       : -1;
     if (caller >= 0) {

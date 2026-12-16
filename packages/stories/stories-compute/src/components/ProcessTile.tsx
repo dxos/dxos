@@ -9,19 +9,12 @@ import React, { useEffect, useRef, useState } from 'react';
 
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { log } from '@dxos/log';
+import * as Mandelbrot from '@dxos/plugin-compute-samples/Mandelbrot';
 
-import {
-  DEFAULT_FRAME_COUNT,
-  DEFAULT_SIZE,
-  type MandelbrotInput,
-  type MandelbrotOutput,
-  type MandelbrotParams,
-  decodeFrame,
-} from '../testing/index.ts';
 import { ProcessCard } from './ProcessCard.tsx';
 import { type SpawnedProcess } from './types.ts';
 
-export type ProcessItem = SpawnedProcess<MandelbrotParams, MandelbrotInput, MandelbrotOutput>;
+export type ProcessItem = SpawnedProcess<Mandelbrot.Params, Mandelbrot.Input, Mandelbrot.Output>;
 
 /** Frames granted per request; topped up before they run out so the push never stalls. */
 const BATCH = 5;
@@ -36,9 +29,9 @@ const colorFor = (value: number): [number, number, number] => {
   return [Math.round(255 * Math.min(1, 3 * t)), Math.round(255 * t * t), Math.round(255 * (1 - t) * 0.8 + 50 * t)];
 };
 
-const paintFrame = (context: CanvasRenderingContext2D, output: MandelbrotOutput) => {
+const paintFrame = (context: CanvasRenderingContext2D, output: Mandelbrot.Output) => {
   const image = context.createImageData(output.size, output.size);
-  decodeFrame(output.data).forEach((value, index) => {
+  Mandelbrot.decodeFrame(output.data).forEach((value, index) => {
     image.data.set([...colorFor(value), 255], index * 4);
   });
   context.putImageData(image, 0, 0);
@@ -61,8 +54,8 @@ const useMandelbrot = (item: ProcessItem, canvas: HTMLCanvasElement | null): num
       return;
     }
     // Never asks past the render's frame count; the process would finish there regardless.
-    const grant = (input: MandelbrotInput) => {
-      const remaining = (params.frameCount ?? DEFAULT_FRAME_COUNT) - granted.current;
+    const grant = (input: Mandelbrot.Input) => {
+      const remaining = (params.frameCount ?? Mandelbrot.DEFAULT_FRAME_COUNT) - granted.current;
       const frames = Math.min(input.frames, remaining);
       if (frames <= 0) {
         return;
@@ -118,8 +111,8 @@ export const ProcessTile = ({ data: item, onRemove }: ProcessTileProps) => {
     >
       <canvas
         ref={setCanvas}
-        width={item.params.size ?? DEFAULT_SIZE}
-        height={item.params.size ?? DEFAULT_SIZE}
+        width={item.params.size ?? Mandelbrot.DEFAULT_SIZE}
+        height={item.params.size ?? Mandelbrot.DEFAULT_SIZE}
         className='w-full aspect-square rounded-sm bg-black [image-rendering:pixelated]'
       />
     </ProcessCard>

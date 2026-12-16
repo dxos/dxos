@@ -1,5 +1,31 @@
 # @dxos/teleport-e2e
 
+## 0.17.0
+
+### Patch Changes
+
+- Updated dependencies [e50d1e5]
+  - @dxos/async@0.17.0
+  - @dxos/teleport@0.17.0
+  - @dxos/log@0.17.0
+
+## 0.16.0
+
+### Patch Changes
+
+- @dxos/async@0.16.0
+  - @dxos/log@0.16.0
+  - @dxos/teleport@0.16.0
+
+## 0.15.0
+
+### Patch Changes
+
+- Updated dependencies [1e9c017]
+  - @dxos/async@0.15.0
+  - @dxos/teleport@0.15.0
+  - @dxos/log@0.15.0
+
 ## 0.14.0
 
 ### Patch Changes

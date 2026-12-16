@@ -3,7 +3,7 @@
 Status: spec for review (2026-09-20, rev 8: open node types, port direction, free endpoints and markers (§4), toolbar, marquee modes, symmetric resize, ghost and palette drops (§8), e2e (§9); rev 7: text parts with in-place editing and node style (§4), grid-aligned portal frame and navigation shield (§5), always-on grid (§7); rev 6: typed nodes and links (§4, decision 9), palette and spline editing (§8), `MIGRATION.md`; rev 5: §4b layers and data structures as built, §9 synced; rev 4: §6b mobile
 navigation mode; rev 3: §3b illustrator DSL reuse, PR 0). Inputs: `AUDIT.md` (existing surfaces), `RESEARCH.md` (external
 landscape), and a throwaway spike (deleted once the engine's `Nested` story covered it; its findings are folded
-into §5). Engine: `packages/ui/react-ui-canvas/src/` (`model`, `utils`, `hooks`, `components`; barrel `src/index.ts`, also served as `./scene`), stories `ui/react-ui-canvas/SceneView`.
+into §5). Engine: `packages/ui/react-ui-canvas/src/` (`model`, `utils`, `hooks`, `components`; barrel `src/index.ts`; the 3D renderer at `./3d`), stories `ui/react-ui-canvas/...`; the editor application is `@dxos/react-ui-canvas-editor` (§9).
 
 ## 1. Goal
 
@@ -17,7 +17,7 @@ are), and the surface (how they are drawn and manipulated) are separate, so the 
 diagrams, constraint-driven diagrams, and diagrams projected from an external ECHO graph.
 
 Non-goals for the prototype: freehand drawing, cross-scene links, multiplayer cursors, export formats.
-`react-ui-canvas-editor` and `plugin-conductor` keep working untouched until the engine replaces them.
+The legacy canvas editor and `plugin-conductor` keep working untouched until the engine replaces them.
 
 ## 2. Decisions
 
@@ -33,7 +33,7 @@ Non-goals for the prototype: freehand drawing, cross-scene links, multiplayer cu
 | 8   | **d3 only as pure functions**: `interpolateZoom`, `d3-shape` curves                                                                                                                                                                                                                                                                                                                                                             | Native Pointer Events replace d3-zoom/d3-drag and keep React owning the DOM.                                                                                                                                                               |
 | 9   | **Diagrams are typed nodes and typed links.** A node has a centre plus the properties its type needs (size, radii, compartments, ports); a link has typed endpoints `{node, port?}` and, for a spline, control points. Both carry a fractional `z`; ids share one namespace, so one selection, one undo log and one `update` intent cover both                                                                                  | Mirrors canvas-editor's `Polygon`/`Connection` split and compute's per-type `ShapeDef`s; a link is not a node with a special kind, so node-only operations (move, resize, ports) never have to filter links out. Decision 12 covers ports. |
 | 10  | **Two live depths max** (root + one nested), further depths as previews                                                                                                                                                                                                                                                                                                                                                         | Bounded DOM; verified in the spike.                                                                                                                                                                                                        |
-| 11  | **The surface never writes coordinates.** It emits _intents_ (move, resize, link, create, delete) to a `Projection`, which owns the drawing model and re-projects                                                                                                                                                                                                                                                               | This is what makes variants 1–3 share one surface.                                                                                                                                                                                         |
+| 11  | **The surface never writes coordinates.** It applies edits (move, resize, link, create, delete) to its draw state, which reach the host as `LayoutIntent`s; the layout's mode (`constrain`) rewrites or refuses them                                                                                                                                                                                                            | This is what makes variants 1–3 share one surface.                                                                                                                                                                                         |
 | 12  | **Ports come from the cell definition** (`CellDef.ports`), not from the data                                                                                                                                                                                                                                                                                                                                                    | Same as anchors in canvas-editor's `ShapeRegistry` and `Port {side, offset}` in react-ui-diagram; shape-specific, not per-instance.                                                                                                        |
 | 13  | **The engine is a `Drawing` variant** (`schema 'dxos.org/scene/1'`); illustrator's scene DSL commands are the write API behind the projection seam; the headless model is extracted to `@dxos/diagram` first                                                                                                                                                                                                                    | §3b: the ECHO envelope, agent operations, dialects and layout engines already exist; a UI package cannot depend on a plugin.                                                                                                               |
 | 14  | **Mobile navigation mode: the same scene rendered as columns.** On narrow or touch-only viewports the view switches from the 2D camera to a horizontal sequence of full-height **columns**, one per _aspect_ of the current scene, navigated by swipe, tabs or the breadcrumb; each column scrolls vertically. Aspects are read-only projections of the positioned `Scene`, so the model, projections and intents are unchanged | A 2D infinite canvas is unusable at phone width (pinch precision, no hover, no wheel, no keyboard); a linear column per aspect is how Composer already presents planks on mobile. §6b.                                                     |
@@ -41,40 +41,26 @@ Non-goals for the prototype: freehand drawing, cross-scene links, multiplayer cu
 ## 3. Layered architecture
 
 ```
- drawing model (source of truth)      projection (layout)                 surface (render + interact)
+ drawing model (source of truth)      mode (layout rule)                  surface (render + interact)
  ┌──────────────────────────┐        ┌──────────────────────────┐        ┌──────────────────────────┐
- │ 1 freehand: Scene cells  │──id──▶ │ positioned Scene         │──atom─▶│ SceneView / SceneLayer   │
+ │ 1 freehand: View nodes   │──id──▶ │ positioned View          │──atom─▶│ Canvas / SceneLayer   │
  │   with center/size       │◀─set── │                          │◀intent─│ control frame, ports,    │
  ├──────────────────────────┤        ├──────────────────────────┤        │ camera, selection, tools │
- │ 2 constrained: DSL       │──solve▶│ positioned Scene         │──atom─▶│                          │
+ │ 2 constrained: DSL       │──solve▶│ positioned View          │──atom─▶│                          │
  │   (commands/constraints) │◀rewrite│                          │◀intent─│                          │
  ├──────────────────────────┤        ├──────────────────────────┤        │                          │
- │ 3 dynamic: ECHO graph    │─layout▶│ positioned Scene         │──atom─▶│                          │
+ │ 3 dynamic: ECHO graph    │─layout▶│ positioned View          │──atom─▶│                          │
  │   + optional overrides   │◀overr.─│ (engine + overrides)     │◀intent─│                          │
  └──────────────────────────┘        └──────────────────────────┘        └──────────────────────────┘
 ```
 
-**Projection seam** (the only thing the surface knows):
-
-```ts
-type Projection = {
-  scene: Atom<Scene>; // positioned nodes and links; re-emitted on every model change
-  apply: (intent: Intent) => void; // may reject, partially apply, or rewrite the model
-  capabilities: { move?: boolean; resize?: boolean; link?: boolean; create?: boolean };
-};
-
-type Intent =
-  | { kind: 'move'; ids: CellId[]; delta: Point }
-  | { kind: 'resize'; id: CellId; bounds: Bounds }
-  | { kind: 'link'; link: Link }
-  | { kind: 'create'; node: Node }
-  | { kind: 'delete'; ids: CellId[] }
-  | { kind: 'reorder'; id: CellId; z: string };
-```
+**The mode seam** (what the surface knows of a layout's rules): `type:DrawScene` and the operations in `SPEC-2D.mdl`.
+The surface draws the document's render lists, edits them in memory, and hands the result to the host as
+`LayoutIntent`s through the host's `constrain` rule; the variants differ only in what that rule makes of an edit.
 
 | Variant           | Model                                                                                                                   | `project`                                                                                                                                                                 | `apply(move A by Δ)`                                                                                                                                                     | Existing pieces to reuse                                                                |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| **1 freehand**    | `Scene` with stored `center/size` (tldraw-like)                                                                         | identity                                                                                                                                                                  | writes `center`                                                                                                                                                          | the spike                                                                               |
+| **1 freehand**    | `View` with stored `center/size` (tldraw-like)                                                                          | identity                                                                                                                                                                  | writes `center`                                                                                                                                                          | the spike                                                                               |
 | **2 constrained** | a DSL: `plugin-illustrator` `Scene.Command`s, or cardinal constraints (`A east of B`, `A aligned with B`, `A inside G`) | a solver (cardinal constraints → longest-path ranks per axis, then packing); or a dialect's `compile`                                                                     | classifies the drop against neighbours and **rewrites the constraint** (A dragged left of B → `A west of B`), then re-solves; ambiguous drops are rejected and snap back | illustrator `dialect.ts`, `layout.ts` (`rank`), `uml-grid.ts`, `ortho-router.ts`        |
 | **3 dynamic**     | an external ECHO graph (objects + relations)                                                                            | a layout engine (illustrator `Layout.rank`, dagre, ELK) produces cells and links; an `Overlay {positions, collapsed, labels}` (react-ui-diagram's pattern) applies on top | fixed layout: reject; hybrid: write an override into the `Overlay`; graph edits re-run the engine and overrides that still resolve survive                               | react-ui-diagram `types/diagram.ts` (`Overlay`), `model/layout.ts`; illustrator engines |
 
@@ -82,8 +68,8 @@ Variant 2 needs a **relative coordinate system** in the DSL: constraints are exp
 (`grid`, `lanes`, `radial` later). The solver for the prototype is deliberately small: cardinal relations only,
 one rank pass per axis, equal cell sizes, snapped to the grid.
 
-Mixed scenes are allowed at the cell level in phase 2 (a freehand scene containing a portal to a dynamic scene is
-already supported, since the projection is per scene).
+Mixed Views are allowed (a freehand View containing a `view` node onto a dynamic View is supported, since the
+mode is per layout).
 
 ## 3b. Reusing plugin-illustrator's DSL mechanism
 
@@ -124,38 +110,14 @@ planned in §9; the `projections/*` modules become thin dialect wrappers. Decisi
 
 ## 4. Data model
 
-```ts
-Point  = { x, y }            Size = { width, height }
-Camera = { x, y, zoom }      // screen = (scene + {x, y}) * zoom
-
-Scene = { id, name?, nodes: Record<NodeId, Node>, links: Record<LinkId, Link> }   // positioned; the surface's input
-
-NodeBase = { id, type: string, z: string /* fractional index */, locked?, center: Point, size: Size, ports?: Port[], style?: NodeStyle }
-NodeStyle = { hue?: Hue /* theme hue: fill, text and border */, rounded?, fill?, border?, guide? /* dashed, unfilled */, className? }   // frame look; absent = default
-Rect     = NodeBase & { type: 'rect', label? }
-Ellipse  = NodeBase & { type: 'ellipse', label? }                // inscribed in the frame
-Class    = NodeBase & { type: 'class', name, attributes: string[], methods: string[] }   // UML
-Note     = NodeBase & { type: 'note', text }
-Frame    = NodeBase & { type: 'frame', scene: SceneId }
-BuiltinNode = Rect | Ellipse | Class | Note | Frame             // the engine's own; a host type is NodeBase & its fields
-Object   = NodeBase & { type: 'object', size: Size, object: Ref, overrides? }   // phase 2: Surface + derived props
-
-LinkBase = { id, type, z, locked?, source: Endpoint, target: Endpoint, ends?: { start?: Marker, end?: Marker } }
-Line     = LinkBase & { type: 'line' }
-Curve    = LinkBase & { type: 'curve' }                       // cubic, tangent along each port's normal
-Spline   = LinkBase & { type: 'spline', points: Point[] }     // rounded polyline bending around the points
-Endpoint = { node: NodeId, port?: PortId } | { point: Point } // no port = automatic (closest appropriate pair); a point = free end
-Marker   = 'arrow' | 'circle'
-
-NodeDef  = { type, name, icon, key, group?, schema, component, create(props), defaultSize, portsPerSide?, ports?(node), resizable?, minSize?, openable? }   // registry
-LinkDef  = { type, name, icon, key }
-Port     = { id, side: 'n'|'e'|'s'|'w', offset: number /* 0..1 along the side; drawn at the nearest major grid line */, accepts?: 'in'|'out'|'any' }
-```
+The authoritative model — the Ontology (View, Object, Instance, Tag), the types and the intents — is
+`SPEC.mdl` (`org.dxos.ui.react-ui-canvas`). This section keeps the reasoning behind the node, link and port
+types; `VIEWS.md` keeps the reasoning behind the containers.
 
 - **Open node types** (decision 1, M1): the engine works on `NodeBase` (every node has a centre and a size, so
   placing, hit testing, ports and routes need no registry) and narrows to its built-ins with guards
   (`isRectNode`, …). A host registers its own types with their schema, view, `create` and ports, and builds its
-  scene schema with `createSceneSchema(defs.map((def) => def.schema))`, so validation stays exact per type; the
+  View schema with `createViewSchema(defs.map((def) => def.schema))`, so validation stays exact per type; the
   palette groups types by `NodeDef.group`. A type the registry does not know renders as a frame with its name.
 - **Port direction** (decision 2): `Port.accepts` (`in`, `out`, default either) filters `pairPorts` and the drop
   target (a link leaves an `out` port and lands on an `in` port; a node with no acceptable port takes no drop),
@@ -170,7 +132,7 @@ Port     = { id, side: 'n'|'e'|'s'|'w', offset: number /* 0..1 along the side; d
   The registry only renders and declares ports and flags; the projection never depends on it.
 - `contentBounds(scene)` is derived: union of node frames plus padding, grown to the major grid; an empty scene
   has none. Fit frames it; nothing draws it.
-- **Derived properties**: an `Object` node's displayed props (label, icon, colour, summary, ports) come from a
+- **Derived properties**: an ECHO-object node's displayed props (label, icon, colour, summary, ports) come from a
   `projector(obj) → NodeProps` chosen by the object's type, merged under `node.overrides`. Rendering goes through
   `Surface` so plugins own the card body; the projector only supplies what the frame and ports need.
 - **Text parts** (`parts.ts`): a node type renders its text through `TextPart`s named by the property they edit
@@ -186,9 +148,13 @@ Port     = { id, side: 'n'|'e'|'s'|'w', offset: number /* 0..1 along the side; d
   draw no background of their own. The properties panel renders it as a group with the hue picker.
 - **Ports** come from the node's own `ports` when it carries them (how compute nodes with schema-derived
   inputs/outputs will express them, see `MIGRATION.md`), else the type's `NodeDef.ports(node)`, else
-  `portsPerSide` (default 3) ports spread along each side, named `<side><index>` (`e2` is the east centre) and
-  listed centre-first so automatic links prefer the centre. A port is drawn at the major grid line nearest its
-  offset, kept within its side; ports that land on one point collapse to the first, so a small node keeps fewer.
+  `portsPerSide` (default 3) ports along each side, named `<side><index>` (`e2` is the east centre) and
+  listed centre-first so automatic links prefer the centre. A side's ports stand a whole number of half major
+  cells apart about its middle, each on a half line of the major grid and none nearer a corner than half a cell
+  (`portPitch`): of the gaps that do so, the one nearest the side's length over its count, then the one with
+  more ports on whole lines, then the wider. A side with no such gap takes the same rule on the minor grid,
+  then on half of it, and then is shared evenly. Ports that land on one point collapse to
+  the first.
   The ellipse declares one port per side: only the frame's side centres lie on the curve.
 - **Automatic links**: when either endpoint has no `port`, the router picks the port pair with the shortest
   distance; it is recomputed whenever the projection re-emits, so re-arranging the diagram re-attaches links. A
@@ -196,40 +162,61 @@ Port     = { id, side: 'n'|'e'|'s'|'w', offset: number /* 0..1 along the side; d
 - **Link routes** by type (`route.ts`): `line` straight, `curve` cubic leaving each port along its normal, `spline`
   the polyline through `[source, ...points, target]` with each interior point rounded by a quadratic whose
   control it is, so the route bends around a control point rather than through it and the radius shrinks on a
-  short segment; `ortho` (phase 2) from `@dxos/diagram`'s router. A selected spline shows its control points as
+  short segment; `ortho` leaves each port along its side's normal and takes the fewest right-angled bends that
+  cross neither shape (`orthoRoute`). A selected spline shows its control points as
   diamond handles and the midpoint of every span as a dot: drag a diamond to move a point, drag a dot to add
   one there and move it in the same gesture, double-click on the spline inserts one at the nearest segment,
   alt-click removes one; each is an `update` of `points`.
-- A scene referenced from two portals is a Muse "linked card"; nothing forbids it.
-- Ephemeral state (selection, hover, drag offset, camera, scene path, tool, last link type) lives in per-view
+- A View opened by two `view` nodes is a Muse "linked card"; nothing forbids it.
+- Ephemeral state (selection, hover, drag offset, camera, View path, tool, last link type) lives in per-view
   atoms, never in the model.
 
 ## 4b. Layers and data structures as built
 
-Four layers, each one an Effect atom the next one subscribes to; nothing below a layer knows what is above it.
+Four layers, each one an Effect atom the next one subscribes to; nothing below a layer knows what is above it. The
+host owns the document and its history; the engine owns only what it draws.
 
 ```
- store              projection               view state                surface
- ┌───────────────┐  ┌────────────────────┐   ┌───────────────────────┐ ┌──────────────────────────────┐
- │ SceneStore    │  │ Projection         │   │ SceneViewAtoms        │ │ SceneView                    │
- │  scenes:      │─▶│  scene: Atom<Scene>│──▶│  camera, path,        │▶│  grid ▸ SceneLayer ▸ overlay │
- │   Atom<Map>   │  │  apply(Intent)     │◀──│  selection, hover,    │ │  pointer machine, keys       │
- │  scene(id)    │◀─│  capabilities      │   │  tool, snap, drag,    │ │  CellProperties, Palette,    │
- └───────────────┘  └────────────────────┘   │  history              │ │  Breadcrumbs                 │
-                     freehand | constrained  └───────────────────────┘ └──────────────────────────────┘
-                     | dynamic                (per view, never stored)  (React; reads atoms, emits intents)
+ document (host)        draw state (engine)      view state                surface
+ ┌─────────────────┐    ┌────────────────────┐   ┌───────────────────────┐ ┌──────────────────────────────┐
+ │ SceneDocument   │─▶  │ DrawState          │   │ CanvasAtoms           │ │ Canvas.Root / Viewport       │
+ │  layouts        │read│  views: Atom<Map>  │──▶│  camera, path,        │▶│  grid ▸ SceneLayer ▸ overlay │
+ │                 │    │  view(id)          │◀──│  selection, hover,    │ │  pointer machine, keys       │
+ │                 │◀───│ DrawScene          │   │  tool, snap, drag     │ │  ControlFrame, PartEditor    │
+ └─────────────────┘ LayoutIntent apply(SceneEdit)└───────────────────────┘ └──────────────────────────────┘
+  via constrain       (per view, never stored)    (per view, never stored)  (React; reads atoms, applies edits)
 ```
 
-| Layer          | Owns                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Data structure                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Store**      | Every scene of a document, by id (`store.ts`). In memory now; the ECHO `Canvas.content` map in phase 3. Writes go through `updateScene(registry, store, id, fn)`, a no-op when `fn` returns the same object.                                                                                                                                                                                                                                                              | `SceneStore = { scenes: Atom.Writable<Record<SceneId, Scene>>, scene(id): Atom<Scene \| undefined> }`; the per-id atom is derived and cached so a view subscribes to exactly the scene it shows.                                                                                                                                                                                                                                                                                                                                             |
-| **Projection** | The meaning of an intent for one scene (`projection.ts`, `projections/*`). `freehand` is the identity (`reduceIntent`, a pure reducer over `Scene`); `constrained` keeps a `ConstrainedModel {nodes, constraints}` and re-solves; `dynamic` keeps a `GraphModel {nodes, edges}` plus an `Overlay {positions}` and re-lays out. Each returns a `Projection` over its own atoms.                                                                                            | `Projection = { scene: Atom<Scene>, apply(intent), capabilities }`. `Intent = move {ids, delta} \| resize {id, bounds} \| link {link} \| create {node} \| delete {ids} \| reorder {id, z} \| update {id, values}`. `Capabilities` flags which intents the projection accepts; the surface greys out the rest.                                                                                                                                                                                                                                |
-| **View state** | Everything ephemeral for one view (`atoms.ts`): the camera, the scene path (breadcrumbs), selection, hover, the active tool, the grid/snap toggle, the in-flight drag and the drill history. Created by `createSceneViewAtoms(root)` and optionally owned by the host, so two views of one scene stay independent and a panel (properties, constraint list) shares the view's selection.                                                                                  | `SceneViewAtoms = { camera: Atom.Writable<Camera>, path: Atom.Writable<SceneId[]>, selection: Atom.Writable<ReadonlySet<CellId>>, hover, tool: Tool, snap: boolean, drag: Drag \| undefined, history: {entries, index} }`. `Drag` is a union of the pointer machine's states: `pan {last}`, `marquee {from, to, additive}`, `move {ids, origin, anchor, delta}`, `resize {id, handle, start, bounds}`, `link {source, from, to, target?}`, `create {tool, from, to}`; the transient result is rendered, the intent is emitted on pointer-up. |
-| **Surface**    | Rendering and gestures (`SceneView.tsx`, `SceneLayer.tsx`, `ControlFrame.tsx`). `SceneView` reads the atoms, runs the pointer state machine and key handling, and calls `projection.apply`. `SceneLayer` renders one scene under one CSS transform: a `div` per placed cell (component from the registry) and an `svg` of link paths; a live portal mounts a nested read-only layer. `ControlFrame` draws the selection outline, handles, ports, marquee and rubber band. | `NodeRegistry = Record<NodeType, NodeDef>` and `LinkRegistry = Record<LinkType, LinkDef>` (decision 12); the palette is generated from both. `LinkGeometry = { link, path, source: RouteEnd, target: RouteEnd }` is computed per render from `pairPorts` + `curvePath`. `Tier = dot \| preview \| live` per portal from its screen size with hysteresis.                                                                                                                                                                                     |
+| Layer          | Owns                                                                                                                                                                                                                                      |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Document**   | The `SceneDocument` the host passes `Canvas.Root`. The engine never writes it: a gesture's result leaves as one `LayoutIntent` per changed layout (`layoutWrites`, `applyLayoutWrites`) after the host's `constrain` rule.                |
+| **Draw state** | Every render list (`RenderList2D`: a View or Object definition) of the document, by id (`engine/draw-state.ts`), read before paint (`toRenderLists2D`). Edits go through `DrawScene.apply(edit)`, a pure `SceneEdit` (`utils/edits.ts`).  |
+| **View state** | Everything ephemeral for one view (`engine/atoms.ts`): the camera, the scene path (breadcrumbs), selection, hover, the active tool, the grid/snap toggle and the in-flight drag. Optionally owned by the host, so two views can share it. |
+| **Surface**    | Rendering and gestures (`components/Canvas`, `SceneLayer`, `ControlFrame`). `Canvas.Root` reads the atoms, runs the pointer state machine and key handling, and applies edits; `SceneLayer` renders one list under one CSS transform.     |
 
-The model on the wire between the layers is the positioned `Scene` of §4: `{ id, name?, nodes, links }` with typed `Node`s (centre plus per-type properties) and typed `Link`s (endpoints plus, for a spline, control points), every element carrying `{ id, type, z, locked? }`. Scene bounds, hit tests, port positions and link routes are all derived from it (`hit.ts`, `ports.ts`, `route.ts`, `camera.ts`) and never stored; `order.ts` supplies the fractional `z` keys.
+The model on the wire between the layers is the render list (SPEC-2D.mdl `type:View`, `RenderList2D` in code): `{ id, name?, nodes, links, … }` with typed `Node`s (centre plus per-type properties) and typed `Link`s (endpoints plus, for a spline, control points), every element carrying `{ id, type, z, locked? }`. Scene bounds, hit tests, port positions and link routes are all derived from it (`hit.ts`, `ports.ts`, `route.ts`, `camera.ts`) and never stored; `order.ts` supplies the fractional `z` keys.
 
-Data flow for one gesture: pointer-down hit-tests the positioned scene in scene coordinates → the surface writes a `Drag` atom → each move updates the drag's transient geometry (snapped for a node gesture; a link band follows the pointer and snaps on release) and the surface renders the scene with `reduceIntent` applied locally for preview → pointer-up emits one `Intent` → the projection applies, rewrites or rejects it and writes its model (the store, a constraint set, an overlay) → the projection's `scene` atom re-emits → the surface re-renders. The undo unit is the intent.
+Data flow for one gesture: pointer-down hit-tests the positioned scene in scene coordinates → the surface writes a `Drag` atom → each move updates the drag's transient geometry (snapped for a node gesture; a link band follows the pointer and snaps on release) and the surface previews the gesture's `SceneEdit` through the layout's mode (`DrawScene.constrain`) → pointer-up applies the edit to the draw state → the change leaves as `LayoutIntent`s through the host's `constrain`, which stores, rewrites or refuses it → the host's document change is read back into the draw state → the surface re-renders. The undo unit is the committed edit (SPEC.mdl [F-4.1]).
+
+## 4b-2. Parametric shapes (designed and built 2026-11-13)
+
+A `shape` node is drawn by a **recipe**: `{ type: 'shape', recipe: 'arrow', params: { head, shaft } }`. The recipe
+(`utils/shape-recipe.ts`) is code: it lists its parameters, makes the outline from the frame's size and those
+parameters, and lists its controls. One stored type covers every recipe, so a new shape is a recipe and nothing else.
+
+- **A parameter's unit is the constraint.** Each parameter is measured against scene `px`, the frame's `width`, its
+  `height`, the shorter of the two (`min`), or is a `count`. An arrow's head is a share of the height, so the head
+  keeps its aspect ratio at any size and widening the arrow lengthens only the shaft; a callout's tail is in px, so a
+  larger callout keeps its tail. `fit` then keeps a part inside a frame too small for it.
+- **A control is a handle that sets one parameter.** It says where it sits in the frame and what its parameter is
+  for a drag to a point. The canvas draws a dot per control on a shape selected alone, turned as the shape is; the
+  `param` drag previews by applying the parameters to a copy, as every drag does, and writes them once on release.
+- **Everything that reads an outline reads the recipe's**: the silhouette (fill, border, corner radius), Join and
+  Subtract, and the 2D to 3D lift, which stands the outline up as a `mesh` prism and keeps `recipe` and `params` on
+  it so it flattens back.
+- **Unknown recipes degrade**: a recipe id a build does not have is drawn as its frame, with no handles.
+
+A parametric shape has no vertices to edit; converting one to a closed polyline is the way to free it (not built).
 
 ## 4c. Prototypes (designed 2026-10-07; type prototypes built)
 
@@ -243,17 +230,17 @@ its prototype chain's, and throws on an unknown prototype, a cycle, or a type le
 registry, the palette or the scene schema, so lookups stay one record read. Schemas compose the same way by
 spreading the prototype's field set (`boxFields`) into each type's struct.
 
-| Prototype / type | Declares                                                                                                                          |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `box`            | A framed shape with a centred, editable `label`: `BoxNodeView`, resizable, 256x256, ports along every side.                       |
-| `rect`           | `extends: 'box'`; name, icon, schema, `create`. Nothing of its own look.                                                          |
-| `frame`          | `extends: 'box'`; its schema adds `scene` and `contents`, its view adds the child scene and an open control, `openable`, 512x256. |
+| Prototype / type | Declares                                                                                                                               |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `box`            | A framed shape with a centred, editable `label`: `BoxNodeView`, resizable, 256x256, ports along every side.                            |
+| `rect`           | `extends: 'box'`; name, icon, schema, `create`. Nothing of its own look.                                                               |
+| `frame`          | `extends: 'box'`; its schema adds `scene` and `link.contents`, its view adds the child scene and an open control, `openable`, 512x256. |
 
 The frame is a box: a centred label, the type's ports, and a zoom-in control (react-ui `Button`,
-top-right) that drills in like a double-click. `contents` chooses the body: the child scene (preview, then
+top-right) that drills in like a double-click. `link.contents` chooses the body: the child scene (preview, then
 live, decision 10) or the label. Unset, it shows the child while there is no label, so an unnamed frame
 still reads as its contents and naming one turns it into a plain box. A host may give a frame other content
-(plugin-canvas: a referenced ECHO object as a `Surface`) by replacing its component; `NodeDef.hostOpen`
+(plugin-canvas: a referenced ECHO object, `link.object`, as a `Surface`) by replacing its component; `NodeDef.hostOpen`
 then lets the host open such a node itself, and auto-drill passes it by.
 
 **Instance prototypes (designed, not built; TASKS "Object classes and prototypes").** A node may name a
@@ -311,9 +298,9 @@ resolved values in.
 _Written before decision 9 renamed cells: "cell" below means a node, and the `cells:`/`cell:` aspect names stay as spelled._
 
 The 2D camera is replaced, not shrunk. Below the `md` breakpoint or when the primary input is coarse
-(`(pointer: coarse) and (hover: none)`), and always when the host asks for it (`mode='columns'`), `SceneView`
+(`(pointer: coarse) and (hover: none)`), and always when the host asks for it (`mode='columns'`), `Canvas`
 renders the current scene as **columns**: a horizontally paged strip of full-height panels, one per **aspect**.
-The `columns` mode reads the same positioned `Scene` from the same `Projection`; it adds no model state.
+The `columns` mode reads the same render list from the same draw state; it adds no model state.
 
 **Aspect** = a named, ordered, read-only projection of one scene into a vertical list. **Reading order** is the
 key `(row, x, index, id)`, where `row` is the cell centre's y snapped to the grid, so cells on one line read
@@ -380,9 +367,9 @@ Root `div` with `contain: strict`, `touch-none`, focusable. Layers, bottom to to
    on both sides of the swap: the major grid is preserved across levels. `g` and the Snap button toggle snapping only. **Creation snaps to the major grid**
    (`MAJOR_GRID`, 64 scene px), the derived scene bounds grow outward to it, and the fixture and the solver /
    layout defaults (pitch, size, origin) are multiples of it, so an untouched layout is already snapped and the
-   frame sits on lines. **Moving and resizing snap to the minor grid** (a drag, a resize handle, a spline's
-   control point, or an arrow nudge; shift nudges by a major cell): a node arrives on the major grid, and neither its position nor
-   its size is coarse thereafter. Ports are exempt: each sits exactly at its offset along its side, so a short side still
+   frame sits on lines. **Moving and resizing snap to the major grid** too (a drag lands the pressed node's
+   top-left on it, a resize handle its moving edge), so a node's edges stay on major lines. A spline's control
+   point, an arrow nudge (shift nudges by a major cell) and a palette drop land on the minor grid. Ports are exempt: each sits exactly at its offset along its side, so a short side still
    spreads them.
 2. **Scene layer**: one `div` whose transform is `scale(zoom) translate(x, y)`, set **imperatively from the
    camera atom** (no React re-render on pan/zoom). Inside, one `div` per placed cell positioned at its bounds, and
@@ -401,17 +388,17 @@ Pointer Events state machine. The tool is `{kind: 'select'}`, `{kind: 'hand'}`, 
 
 | Gesture                    | Behaviour                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Wheel                      | Pan. Ctrl/cmd+wheel (trackpad pinch) zooms about the cursor. Touch pinch zooms about the midpoint.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Wheel                      | Up and down zoom about the cursor; a sideways scroll or shift+wheel pans. Ctrl/cmd+wheel (trackpad pinch) also zooms about the cursor. Touch pinch zooms about the midpoint.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Space+drag, hand tool      | Pan. Drag on background in `select` = marquee (intersection); shift adds, alt subtracts.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Click / shift-click        | Select / toggle; cmd+A selects all. Hit testing from the model in scene coordinates, never `getClientRects`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Drag selected nodes        | Transient offset atom, snapped in scene coordinates; on pointer-up one `move` intent (the undo unit). The projection decides what that means (§3).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| **Control frame**          | Shown for the selection: outline, eight resize handles (`resize` intent through `resize.ts`: the moving edge snaps, `minSize` / `maxSize` clamp, shift keeps the centre; handles draw above ports so a handle wins at a side centre). Ports stay out of the way: they show on the hovered node, on the node under a link drag, and on every node with a link tool. Hover is a model hit test with a port-sized margin, not the node element's enter/leave, so it survives the pointer crossing onto a port on the frame edge; the hovered frame shows a faint border and selected nodes paint above their neighbours (paint order only, `z` is untouched).                                                        |
+| **Control frame**          | Shown for the selection: outline, eight resize handles (`resize` intent through `resize.ts`: the moving edge snaps, `minSize` / `maxSize` clamp, Shift keeps the aspect ratio and Alt the centre; handles draw above ports so a handle wins at a side centre). Ports stay out of the way: they show on the hovered node, on the node under a link drag, and on every node with a link tool. Hover is a model hit test with a port-sized margin, not the node element's enter/leave, so it survives the pointer crossing onto a port on the frame edge; the hovered frame shows a faint border and selected nodes paint above their neighbours (paint order only, `z` is untouched).                                                        |
 | Drag from a port           | Rubber band; drop on a node pins the target to the port nearest the pointer (the candidate port fills while hovering; ports also fill on hover as drag sources), drop on empty canvas creates a copy of the source shape (type, size, style, port count; not its text, identity or child scene) and links to it. The link's type is the active link tool's, or the last one picked under `select`. Emits a `link` intent carrying the whole link.                                                                                                                                                                                                                                                                 |
 | Drag a link end            | Re-attach; onto a port pins, onto a body unpins, onto empty canvas frees the end at that (snapped) point.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Link tool on empty canvas  | Draws a free-ended link from the press to the release, previewed as it will land; an end that reaches a node attaches there. A click without a drag draws nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Palette                    | Two groups generated from the registries: node types (R rectangle, E ellipse, C class, T text, S scene) and link types (L line, K curve, P spline). A node tool then click or drag on the canvas emits `create` (a click places the type's default size at the click); while drawing, the type's own view shows as a translucent ghost of the node that will land. A node entry can also be dragged onto the canvas (pragmatic-dnd; any source carrying `nodeDragData(type)` drops the same way), previewed by the same ghost. A link tool shows every port; dragging one creates that type.                                                                                                                      |
 | Toolbar                    | Optional `Toolbar` component (decision 5) over actions the view exposes: Up / breadcrumbs, Fit, zoom in / out, Snap, Undo / Redo, Cut / Copy / Paste / Delete, a Create menu (a default-sized node at the centre of the view), Layout (disabled until a projection offers it, M4), Debug, and a zoom / pointer / depth readout. `showToolbar={false}` hides it; a host may render its own over the same actions.                                                                                                                                                                                                                                                                                                  |
-| Read-only                  | `readonly` on `SceneView` replaces the projection's capabilities with none: selection, hover, pan, zoom and drill still work, but no handle, port, palette tool, toolbar edit, key or in-place editor reaches the model, and `Properties readonly` shows the fields without letting them change. The `Readonly` story is the fixture.                                                                                                                                                                                                                                                                                                                                                                             |
+| Read-only                  | `readonly` on `Canvas` replaces the projection's capabilities with none: selection, hover, pan, zoom and drill still work, but no handle, port, palette tool, toolbar edit, key or in-place editor reaches the model, and `Properties readonly` shows the fields without letting them change. The `Readonly` story is the fixture.                                                                                                                                                                                                                                                                                                                                                                                |
 | Click a link / its handles | Links are selectable (a wide transparent twin of the stroke takes the press) and deletable. A selected link shows its two end handles: dragging one re-attaches that end: over a node the link is drawn re-attached to the port nearest the pointer, over free space it is drawn free-ended at the pointer, and dropping writes whichever it shows. A selected spline also shows diamond handles on its control points: click selects one (Delete or the right-click menu's "Remove control point" removes it), drag moves it, double-click on the stroke inserts one at the nearest segment, alt-click removes; all `update` intents. A spline leaves and enters its ports along the side normals, like a curve. |
 | Keys                       | One table, `model/keys.ts`: every chord is a `KeyBinding` under a `KeyAction`, the view maps the action to what it means in the current state, and the toolbar prints its labels from the same table. Arrows nudge (shift ×4), Delete, Escape, Home (fit), G (snap), D (debug: every frame labelled with id, type, geometry and z), navigation keys from §6; tool letters stay on the registry entries. Attention scoping is the host's (M4).                                                                                                                                                                                                                                                                     |
 | External drag-in           | pragmatic-dnd drop target on the root (`utils/dnd.ts`); internal gestures are pointer-driven.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -438,17 +425,18 @@ coordinate system, so persistence, the DSL bridge and freehand are untouched. (S
 deriving pixels, as the constrained and dynamic projections do, was rejected: it forks the stored shape of
 a scene by mode.)
 
-| Piece                           | Behaviour                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `quantize(bounds, spec)`        | Pure: nearest whole span at the nearest cells per axis, then the frame its cells and inner gutters cover.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Occupancy                       | The cells each shape covers; an intent that would overlap another shape's cells is rejected.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Lattice projection              | Wraps the freehand reducer; every `create`, `move`, `resize` and geometry `update` is quantized, then checked for occupancy, so no path (gesture, properties panel, DSL) can break the rule.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `Projection.constrain?(bounds)` | New optional hook the pointer machine's `settle` calls, so the ghost and resize previews show where the shape will land, and draw red when it would collide.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Grid layer                      | Draws cell boundaries, and the cells a dragged shape would occupy.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Gutter routing                  | `smart` links on a lattice scene route through the gutters (`utils/gutter-route.ts`): each end leaves its port straight out to the centre line of the adjacent gutter, and the route runs at right angles with the fewest bends along gutter centre lines and the lines through its ports; a port line runs straight through free cells, so a route detours into the gutters only around occupied ones (a shortest-path search where a turn costs far more than distance). A gutter inside a multi-cell shape is covered by it, so it is not a track. Lattice-specific rather than `@dxos/diagram`'s general router: the tracks are a regular grid, so the search is small. Line, curve and spline keep their routes. |
-| Properties                      | Geometry reads as Column / Row and Span X / Span Y (whole cells, step 1) via `fieldOverrides`; the scene's spec when nothing is selected.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Switching on                    | Every node is quantized once; a shape landing on occupied cells moves to the nearest free cells, in z-order, as one undoable batch.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Snap and lattice toggles        | Snap (G) on with the lattice toggle (Shift+G, shown only on a lattice scene) on is lattice mode; snap on with the lattice off snaps to the basic grid; snap off is free. The projection reads both per intent (`constrained`), so outside lattice mode intents apply as freehand. Smart links route through the gutters whenever the lattice toggle is on, snap or not. A shape left off the lattice snaps onto it the next time it is moved. The guides toggle only hides the cells, which show only while the lattice is on.                                                                                                                                                                                        |
+| Piece                        | Behaviour                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `quantize(bounds, spec)`     | Pure: nearest whole span at the nearest cells per axis, then the frame its cells and inner gutters cover.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Occupancy                    | The cells each shape covers; an intent that would overlap another shape's cells is rejected.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Lattice projection           | Wraps the freehand reducer; every `create`, `move`, `resize` and geometry `update` is quantized, then checked for occupancy, so no path (gesture, properties panel, DSL) can break the rule.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `DrawScene.constrain?(edit)` | New optional hook the pointer machine's `settle` calls, so the ghost and resize previews show where the shape will land, and draw red when it would collide.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Grid layer                   | Draws cell boundaries, and the cells a dragged shape would occupy.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Gutter routing               | `smart` links on a lattice scene route through the gutters (`utils/gutter-route.ts`): each end leaves its port straight out to the centre line of the adjacent gutter, and the route runs at right angles with the fewest bends along gutter centre lines and the lines through its ports; a port line runs straight through free cells, so a route detours into the gutters only around occupied ones (a shortest-path search where a turn costs far more than distance). A gutter inside a multi-cell shape is covered by it, so it is not a track. Lattice-specific rather than `@dxos/diagram`'s general router: the tracks are a regular grid, so the search is small. Line, curve and spline keep their routes. |
+| Properties                   | Geometry reads as Column / Row and Span X / Span Y (whole cells, step 1) via `fieldOverrides`; the scene's spec when nothing is selected.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Switching on                 | Every node is quantized once; a shape landing on occupied cells moves to the nearest free cells, in z-order, as one undoable batch.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Snap and lattice toggles     | Snap (G) on with the lattice toggle (Shift+G, shown only on a lattice scene) on is lattice mode; snap on with the lattice off snaps to the basic grid; snap off is free. The projection reads both per intent (`constrained`), so outside lattice mode intents apply as freehand. Smart links route through the gutters whenever the lattice toggle is on, snap or not. A shape left off the lattice snaps onto it the next time it is moved. The guides toggle only hides the cells, which show only while the lattice is on.                                                                                                                                                                                        |
+| Dynamic projection           | The dynamic projection takes the same spec (`DynamicOptions.lattice`): it ranks the graph one node per cell and snaps moved nodes' overrides onto free cells, so a derived graph (a feature map) shows the same guides.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 **Lanes and crossings.** Routing each link on its own puts parallel links on the same gutter centre line,
 drawn on top of each other. The standard answer, from VLSI routing and orthogonal connector routing
@@ -464,7 +452,7 @@ drawn on top of each other. The standard answer, from VLSI routing and orthogona
    metro-line crossing problem), with ports sliding along their shape's side. `@dxos/diagram`'s
    `Nudge.nudge` does exactly this over a set of orthogonal polylines, with shapes as obstacles.
 
-Since a link's lanes depend on the other links, routing becomes a per-scene pass: `sceneLinkGeometry`
+Since a link's lanes depend on the other links, routing becomes a per-scene pass: `viewLinkGeometry`
 routes every smart link of a lattice scene, nudges the routes together (one minor grid unit apart), and
 each layer reads its links' geometry from that pass, memoized on the scene. Lanes per gutter are
 bounded by the gutter width over the spacing (64 / 16 gives three either side of the centre line), so a
@@ -476,61 +464,42 @@ congested gutter is a signal for the global step, not something nudging can fix.
 
 ```
 packages/plugins/plugin-canvas/src/            (phase 3: the illustrator drawing variant `dxos.org/scene/1`)
-  model/content.ts  Drawing.Canvas.content encoding: one record per scene, node and link; readScenes / writeScenes
+  model/content.ts  Drawing.Canvas.content encoding: one record per scene, node and link; readViews / writeViews
   model/handler.ts  SceneHandler: illustrator DSL objects ↔ root-scene nodes and links (identity on the records)
-  model/store.ts    bindCanvasStore: SceneStore ↔ canvas records inside Obj.update; createCanvas
-  containers/       CanvasArticle: SceneView over the bound store
+  model/            layout-source / layout-writer / model-writer: the drawing as a SceneDocument, written by intents
+  containers/       CanvasArticle and SceneArticle: SceneEditor over the drawing's document
   capabilities/     DrawingVariant (IllustratorCapabilities.VariantProvider), Translations
 
-packages/ui/react-ui-canvas/src/
-  index.ts                 the engine's barrel (the package root)
-  scene.ts                 re-exports the root as `@dxos/react-ui-canvas/scene`
-  (the engine, phase 2+ files marked †)
-    model/                 what a scene is and how it changes
-      types.ts             Schema: Scene {nodes, links}, NodeBase + built-ins (rect/ellipse/class/text/scene) with guards, NodeStyle, Link (line/curve/spline) with ends markers, Endpoint (node | point), Port, Camera, Intent, Tool
-      registry.ts          NodeDef / LinkDef registries (name, icon, key, group, schema, component, create, defaultSize, portsPerSide, ports, resizable, minSize, maxSize, openable) + defaults
-      projection.ts        Projection seam, reduceIntent (freehand reducer), createFreehandProjection
-      projections/
-        constrained.ts     cardinal constraints → longest-path ranks per axis (Layout.rank); a move rewrites them
-        dynamic.ts         GraphModel → ranked rows + Overlay position overrides; link adds an edge
-      store.ts             SceneStore seam, createMemoryStore, updateScene / putScene
-      atoms.ts             per-view atoms: camera, path, selection, hover, point, tool, snap, drag, history, undo, clipboard, editing, debug
-      keys.ts              the key bindings: KEY_BINDINGS by action, keyAction(event), shortcutFor(action) for labels
-    utils/                 pure functions over the model
-      shapes.ts            per-type geometry: nodeBounds, resizeNode, DEFAULT_SIZES, createNode, createLink
-      resize.ts            resizeBounds by handle: snapped moving edge, min / max size, shift-symmetric
-      camera.ts            zoomAt, panBy, fitBounds, portalFrame, enterPortal / exitPortal, coverage, animateCamera
-      hit.ts               derived contentBounds, hitTest, nodesIntersecting, bounds helpers
-      ports.ts             sidePorts, nodePorts, portPoint (exact offset), sideNormal, pairPorts (automatic pairing), nearestPort
-      route.ts             linePath, curvePath, splinePath (rounded polyline), linkPath by type, linkGeometry (free ends face the other end), insertIndex; ortho later †
-      dnd.ts               nodeDragData / nodeDragType: the pragmatic-dnd payload a node type drops onto the canvas as
-      order.ts             fractional z keys: between, sortByZ, topZ, initialKeys
-      parts.ts             text parts of a node: partText, partValues, isMultiline
-      style.ts             NodeStyle → frame classes (hue fill / text / border, rounded)
-      clipboard.ts         copySelection, pasteFragment (fresh ids, rewired links, one batch intent)
-      undo.ts              per-view snapshot log over the projection: withUndo, undo, redo
-      builder.ts           SceneBuilder: declarative fixtures, a tree of element values (`scene([...])`, `node`/`rect`/…, `link`, `.properties()`, nested `scene().at()`), `a#e2` port refs; unrelated to illustrator's `DrawingBuilder`
-      testing.ts           createSceneTree fixture: root diagram plus flow / model / cycle / note child scenes (not exported)
-    hooks/                 useRegistry, useSceneProjection, useViewport, useWheel
-    components/            one folder per component, with its stories
-      SceneView/           root view: grid, camera, pointer state machine, keys, drill-in/out, snap, toolbar, menus; SceneView / Constrained / Dynamic stories
-      SceneLayer/          one scene under one transform: node views, link svg, portal tiers, nested live layer
-      ControlFrame/        selection outline, resize handles, ports, link end and spline handles, marquee, rubber band
-      PartEditor/          TextPart: static text or the in-place react-ui-editor over a node's text part
-      Properties/          schema-driven form over the selected node or link (update intent)
-      Toolbar/             optional editor toolbar over the view's actions (decision 5), with its story
-      Palette/, Breadcrumbs/, Grid/
-    playwright/            e2e: playwright.config.ts (storybook on 9006), SceneManager, scene.spec.ts over the Freehand story
-    *.test.ts              beside every pure module and projection
-  MIGRATION.md (docs)      feature map of canvas-editor / canvas-compute against the engine, decisions, migration plan
-  aspects.ts †             Aspect projections + reading order (§6b)
-  columns/ †               ColumnStrip, Column, CellRow, AspectTabs (§6b)
+packages/ui/react-ui-canvas/src/          the SURFACE (2D engine, 3D renderer, read-only views, kinds, headless rules)
+  index.ts                 the root: builder, components, engine, generator, hooks, kinds, lift, model, modes, utils, viewport2d
+  headless.ts              `./headless`: React-free model and rules for operations (no editor, no Babylon)
+  model/                   render lists, registries, keys, themes and style sets, the viewport contract, sampleDocument
+  engine/                  the draw state, the draw scene, view atoms, history, the React-free CanvasController
+  utils/                   pure functions: geometry, routing, link ends, ports, hit tests, the SceneEdits, clipboard
+  modes/                   lattice, constrained, dynamic, ranks, scored; constrain2D and graphLayout
+  kinds/                   ElementKindSpec, kindRegistry, kindNodeDef
+  viewport2d/              render lists ↔ Layout2D (toRenderLists2D) and the writes a gesture leaves (layoutWrites)
+  lift/                    a 2D layout lifted into 3D (liftScene, camera2DTo3D), type-only on the renderer
+  three/                   `./3d`: the Babylon renderer, manifold solids, Scene3DView, and Interaction3D (3D's
+                           interaction layer, which Scene3DView hosts); `three/io` is `./io`
+  components/              Canvas (Root + Viewport, with a `shell` slot), SceneLayer, ControlFrame, Grid, LatticeGrid,
+                           PartEditor, Background, FrameHeader, SceneContextMenu, Scene2DView
+  hooks/, builder/, generator/ (`./motion`, `./generator-worker`), testing/ (`./testing`)
+  entries.test.ts          the light entries load neither @babylonjs, manifold-3d nor the editor
+
+packages/ui/react-ui-canvas-editor/src/   the APPLICATION (depends on react-ui-canvas; never the reverse)
+  editor/                  SceneEditor, the config contract, store, commands, history, clipboard, timeline, sections
+  dimensions/              config2d / config3d, tools2d / tools3d, Viewport2D / Viewport3D, the canvas bridge, element
+                           forms, and Editor2D / Editor3D (SceneEditor.Root over each config, for hosts with no
+                           history or codec: stories, the e2e suites, samples)
+  components/              panels, inspectors, Toolbar, Breadcrumbs, StyleGrid, and the Editor2D, Editor3D and
+                           Interaction3D stories
+  views/                   Graph2DView
+  testing/, playwright/    fixtures; e2e over the Editor2D stories
 ```
 
-Exported from the package under `./scene` (not the root barrel) until it replaces `Canvas`. The spike folder
-`src/experimental/` was deleted when the `Nested` story covered it. `projections/*` use `@dxos/diagram`'s
-`Layout.rank` directly today and become dialect wrappers over `applyCommands` through `SceneHandler` in phase 3;
-nothing from illustrator is copied.
+`.oxlintrc.json` forbids react-ui-canvas from importing the editor package, and `src/entries.test.ts` checks the same
+direction and that the root, `./headless`, `./motion`, `./generator-worker` and `./testing` load no 3D runtime.
 
 ## 10. Phases
 
@@ -538,7 +507,7 @@ nothing from illustrator is copied.
    (`@dxos/diagram`), update import sites, add the DSL gaps (arrow ports, portal element, `index`).
 1. **Phase 1 (first PR)**: types, registry, projection seam, freehand + constrained + dynamic projections
    (minimal), store, camera, hit testing, ports with automatic pairing, curve routing, fractional index;
-   `SceneView` with grid, wheel/pinch/pan, select/marquee, control frame with move + resize, port-drag linking,
+   `Canvas` with grid, wheel/pinch/pan, select/marquee, control frame with move + resize, port-drag linking,
    drill-in/out (double-click, auto, Escape, breadcrumbs, history), palette with rect / link / scene; **four
    stories**: `Freehand` (nested fixture), `Constrained` (cardinal constraints; dragging rewrites them),
    `Dynamic` (object graph → layout; toggle nodes to re-layout; drag writes an override), `Nested` (depth 4);
@@ -583,3 +552,91 @@ nothing from illustrator is copied.
    first decides whether phase 2 needs the `CellDef` hook.
 7. Mode switch trigger: media queries only, or also a user toggle in the toolbar on desktop (columns as a reading
    mode for large diagrams)?
+
+## 13. Canvas core: services, state and a controller (designed 2026-10-18, not built)
+
+`CanvasRoot` (`components/Canvas/Canvas.tsx`, ~1,380 of its 2,507 lines) builds one context of 88 fields and passes it to
+eleven parts. An inventory (2026-10-18) found:
+
+| Measure               | Count                                                                           |
+| --------------------- | ------------------------------------------------------------------------------- |
+| Fields by kind        | atom-state 20, derived 14, command 16, handler 14, service 8, config 8, other 8 |
+| Fields by change rate | static 21, rare 26, per-edit 19, per-gesture 14, per-frame 8                    |
+| Fields by readers     | none 14, one part 57 (39 of them Viewport), several parts 17                    |
+
+Three consequences:
+
+1. **Every part re-renders on every camera change.** The provider memoizes on all field values
+   (`react-hooks/src/createContext.ts:28`), and eight fields change per frame (camera, pointer, focus, frameUnit,
+   latticeBounds, time, generated, toolbarActions). During playback the scene-keyed fields (`scene`, `displayScene`,
+   handlers, paste) are per-frame too, since the projection animates.
+2. **`toolbarActions` is per-frame by accident**: `createAtCentre` closes over the camera-derived `pointer`.
+3. **Most of the context is Viewport's private state routed through the root**, and fourteen fields are read by no
+   part (the root binds them itself).
+
+### 13.1 Target: aspects
+
+The state stays where it is (the draw state, `CanvasAtoms`); what changes is how parts reach it. The context
+is split by **aspect**: a functional slice of the canvas pairing the atoms that hold its state with the commands that
+change it. Every value an aspect exposes is stable for the life of the canvas (atoms, registries, command functions),
+so a part re-renders only for the atoms it subscribes to, never because the context changed.
+
+```
+Document (host's)           SceneDocument, written only through LayoutIntents
+Draw state (engine)         DrawState: views, view(id), styles → DrawScene { scene, apply, capabilities, constrain }
+View state (CanvasAtoms)    Navigation · Selection · Gesture · Editing · Tools · Time · Look
+                                │  each aspect: its atoms + its controller commands
+Context (one provider)      services: registry, atoms, store, registries, capabilities, readonly, controller
+  ├─ useCanvasDocument()    ├─ useCanvasNavigation()   ├─ useCanvasSelection()   ├─ useCanvasTools()
+  ├─ useCanvasLook()        └─ optional providers:  TimeProvider · GestureProvider · EditingProvider
+Parts                       read atoms with useAtomValue; call commands; derive their own values
+```
+
+Delivery: **one static provider** in `CanvasRoot` holds the services, the atoms and the controller, and each aspect
+has a hook that returns only its slice. Sharing one provider costs nothing because nothing in it changes. Three aspects
+that a canvas may lack or a host may replace get **their own provider**: Time (no timeline), Gesture and Editing (a
+read-only view mounts neither, so its parts cannot reach their commands).
+
+| Aspect         | Purpose                                      | State (atoms)                                                     | Commands                                                                                        | Derived (computed by its reader)                                                                                               | Hook / provider                  | Read by                                               |
+| -------------- | -------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------- | ----------------------------------------------------- |
+| **Document**   | What the canvas shows and the one write path | `store.views`, `store.styles`, `projection.scene`; `capabilities` | `apply` and the intent helpers: create, delete, update, reorder, group, ungroup                 | `scene` (current View), `look` inputs                                                                                          | `useCanvasDocument()` · shared   | Viewport, Properties, Layers, Objects, About          |
+| **Navigation** | Where the camera is and which View is open   | `camera`, `path`, `history`, `isolation`                          | `drillIn`, `drillOut`, `goHistory`, `isolate`, `exitIsolation`, `fit`, `zoomIn/Out/At`, `panBy` | `bounds` (kept entry frame), `fitTarget`, `focus`, `frameUnit`                                                                 | `useCanvasNavigation()` · shared | Viewport, Navigation, Objects, Debug                  |
+| **Selection**  | What is selected or under the pointer        | `selection`, `hover`, `linkHover`, `point`                        | `select`, `selectAll`, `clearSelection`, `deleteSelection`, `duplicateSelection`                | the selected instance, `selected` flag for the inspector panel                                                                 | `useCanvasSelection()` · shared  | Viewport, Properties, Layers, Actions                 |
+| **Gesture**    | The pointer gesture in flight                | `drag`                                                            | the pointer machine's handlers (internal), `cancelDrag`                                         | `displayScene` (projection × drag), `createFrame`, `landing`, `blocked` — a derived atom, as Viewport and Objects both read it | `GestureProvider` · separate     | Viewport only (handlers); `displayScene` via its atom |
+| **Editing**    | Text editing and the clipboard               | `editing`, `active`, `clipboard`                                  | `editPart`, `commitPart`, `cancelPart`, `copy`, `cut`, `paste`                                  | —                                                                                                                              | `EditingProvider` · separate     | Viewport, Actions                                     |
+| **Tools**      | The active tool and the grid aids            | `tool`, `linkType`, `layer`, `snap`, `guides`, `lattice`, `debug` | `setTool`, `toggleSnap`, `toggleGuides`, `toggleLattice`, `toggleDebug`, `createAtCentre`       | `grid` (snap spacing for the zoom), `latticeBounds`                                                                            | `useCanvasTools()` · shared      | Tools, Theme, Viewport, Debug                         |
+| **Time**       | The clock and keyframing                     | `clock.time`, `clock.playing`, `autoKey`                          | `play`, `pause`, `seek`, `toggleAutoKey`, the timeline key commands                             | `fps`, the sampled scene (inside `projection`)                                                                                 | `TimeProvider` · separate        | Timeline, Viewport                                    |
+| **Look**       | Theme and background                         | theme override, background grid (host props or atoms)             | `setTheme`, `setBackgroundGrid`                                                                 | `look`, `themeGrid`                                                                                                            | `useCanvasLook()` · shared       | Theme, Viewport                                       |
+
+Rules:
+
+1. **Values never go in a context.** An aspect hook returns atoms and functions; a part calls `useAtomValue` on the
+   atoms it draws. The services object is created once per canvas and never rebuilt.
+2. **Commands read state when called**, from the registry, never from a render-time closure, so their identity never
+   depends on state (the `createAtCentre`/`pointer` bug in the findings above is this rule broken).
+3. **Derived state lives with its reader.** A value read by one part is computed in that part; a value read by several
+   parts becomes a derived atom on the aspect (`displayScene`).
+4. **The controller is organised by aspect**: `controller.navigation.drillIn(…)`, `controller.selection.delete()`, and
+   so on, React-free in `engine/controller.ts`, unit-tested per aspect. Every command that edits the document goes
+   through `Document`'s `apply`, which Phase 6 replaces with `CanvasOperation.Apply` (VIEWS.md §8).
+5. **Undo leaves `CanvasAtoms`** in Phase 6 (the scoped `HistoryTracker`), and `layers` becomes the document-wide tag
+   table in Phase 3; both are aspect changes, not new contexts.
+
+### 13.2 Phases
+
+Each phase is one commit with the Canvas, panels and inspectors story tests and a Storybook smoke render after it.
+
+1. **Prune.** Remove the 14 dead fields (bind them in `CanvasRoot` only); read the camera at call time in
+   `createAtCentre`; drop the unused memo dependencies; fix the inconsistencies the inventory found (the
+   `drillIn` type, the duplicated menu delete, Timeline writing atoms directly, panels calling `useRegistry()`).
+2. **Viewport owns its state.** Viewport reads its atom-state itself and computes its own derived values
+   (`latticeBounds`, `focus`, `frameUnit`, `createFrame`, link-hover handlers, `themeGrid`).
+3. **Aspects.** The services provider, the shared aspect hooks and the Time, Gesture and Editing providers; the
+   `displayScene` derived atom. A story test counts panel renders across a scripted pan and asserts they do not
+   grow with it.
+4. **Controller.** `createCanvasController` in `engine/`, organised by aspect, with node unit tests per aspect;
+   `CanvasRoot`, the keys, menus and panels call it.
+5. **Split Viewport** into Background, Scene and Overlay, and the remaining parts into their own files.
+
+Done when: no part but Viewport re-renders on a pan (measured by the story test), the controller's commands are
+unit-tested without React, and no file in `components/Canvas` exceeds ~600 lines.

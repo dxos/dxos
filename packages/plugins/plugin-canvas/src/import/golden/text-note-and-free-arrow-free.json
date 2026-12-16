@@ -1,0 +1,255 @@
+{
+  "layout": {
+    "id": "root",
+    "dim": "2d",
+    "elements": {
+      "text": {
+        "kind": "note",
+        "id": "text",
+        "z": "V",
+        "center": {
+          "x": 120,
+          "y": 48.5
+        },
+        "size": {
+          "width": 240,
+          "height": 97
+        },
+        "label": "Title\nSubtitle",
+        "overrides": {
+          "color": "violet",
+          "fontSize": 36,
+          "font": "mono",
+          "align": "center"
+        }
+      },
+      "sticky": {
+        "kind": "rect",
+        "id": "sticky",
+        "z": "l",
+        "center": {
+          "x": 400,
+          "y": 100
+        },
+        "size": {
+          "width": 200,
+          "height": 200
+        },
+        "overrides": {
+          "color": "amber"
+        },
+        "label": "Remember"
+      },
+      "star": {
+        "id": "star",
+        "z": "x",
+        "center": {
+          "x": 650,
+          "y": 50
+        },
+        "size": {
+          "width": 100,
+          "height": 100
+        },
+        "overrides": {
+          "color": "default/0"
+        },
+        "kind": "rect"
+      },
+      "cloud": {
+        "id": "cloud",
+        "z": "z",
+        "center": {
+          "x": 650,
+          "y": 250
+        },
+        "size": {
+          "width": 100,
+          "height": 100
+        },
+        "overrides": {
+          "color": "default/0"
+        },
+        "label": "Sky",
+        "kind": "cloud"
+      },
+      "hexagon": {
+        "id": "hexagon",
+        "z": "zV",
+        "center": {
+          "x": 850,
+          "y": 250
+        },
+        "size": {
+          "width": 100,
+          "height": 100
+        },
+        "overrides": {
+          "color": "default/0"
+        },
+        "kind": "polygon",
+        "params": {
+          "sides": 6
+        }
+      },
+      "free": {
+        "kind": "link",
+        "path": "curve",
+        "id": "free",
+        "z": "t",
+        "tail": "circle",
+        "head": "triangle",
+        "source": {
+          "point": {
+            "x": 10,
+            "y": 300
+          }
+        },
+        "target": {
+          "point": {
+            "x": 160,
+            "y": 350
+          }
+        }
+      }
+    }
+  },
+  "parts": [],
+  "objects": [],
+  "intents": [
+    {
+      "kind": "create",
+      "element": {
+        "kind": "note",
+        "id": "text",
+        "z": "V",
+        "center": {
+          "x": 120,
+          "y": 48.5
+        },
+        "size": {
+          "width": 240,
+          "height": 97
+        },
+        "label": "Title\nSubtitle",
+        "overrides": {
+          "color": "violet",
+          "fontSize": 36,
+          "font": "mono",
+          "align": "center"
+        }
+      }
+    },
+    {
+      "kind": "create",
+      "element": {
+        "kind": "rect",
+        "id": "sticky",
+        "z": "l",
+        "center": {
+          "x": 400,
+          "y": 100
+        },
+        "size": {
+          "width": 200,
+          "height": 200
+        },
+        "overrides": {
+          "color": "amber"
+        },
+        "label": "Remember"
+      }
+    },
+    {
+      "kind": "create",
+      "element": {
+        "id": "star",
+        "z": "x",
+        "center": {
+          "x": 650,
+          "y": 50
+        },
+        "size": {
+          "width": 100,
+          "height": 100
+        },
+        "overrides": {
+          "color": "default/0"
+        },
+        "kind": "rect"
+      }
+    },
+    {
+      "kind": "create",
+      "element": {
+        "id": "cloud",
+        "z": "z",
+        "center": {
+          "x": 650,
+          "y": 250
+        },
+        "size": {
+          "width": 100,
+          "height": 100
+        },
+        "overrides": {
+          "color": "default/0"
+        },
+        "label": "Sky",
+        "kind": "cloud"
+      }
+    },
+    {
+      "kind": "create",
+      "element": {
+        "id": "hexagon",
+        "z": "zV",
+        "center": {
+          "x": 850,
+          "y": 250
+        },
+        "size": {
+          "width": 100,
+          "height": 100
+        },
+        "overrides": {
+          "color": "default/0"
+        },
+        "kind": "polygon",
+        "params": {
+          "sides": 6
+        }
+      }
+    },
+    {
+      "kind": "create",
+      "element": {
+        "kind": "link",
+        "path": "curve",
+        "id": "free",
+        "z": "t",
+        "tail": "circle",
+        "head": "triangle",
+        "source": {
+          "point": {
+            "x": 10,
+            "y": 300
+          }
+        },
+        "target": {
+          "point": {
+            "x": 160,
+            "y": 350
+          }
+        }
+      }
+    }
+  ],
+  "skipped": {
+    "draw": 1
+  },
+  "approximated": {
+    "geo:star": 1,
+    "geo:hexagon": 1
+  }
+}

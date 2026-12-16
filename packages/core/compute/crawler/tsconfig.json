@@ -13,6 +13,15 @@
       "path": "../../../common/sql-sqlite"
     },
     {
+      "path": "../../echo/echo"
+    },
+    {
+      "path": "../../echo/echo-client"
+    },
+    {
+      "path": "../../echo/echo-memory"
+    },
+    {
       "path": "../ai"
     },
     {

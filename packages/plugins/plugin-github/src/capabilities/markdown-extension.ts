@@ -28,51 +28,54 @@ const REPO_NAME = /^[\w.-]+\/[\w.-]+$/;
  */
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
-    return Capability.contribute(MarkdownCapabilities.ExtensionProvider, [
-      ({ document: doc, subject, viewMode }) => {
-        // Source view shows the document's own text; a decoration there would hide what it is.
-        if (viewMode === 'source') {
-          return undefined;
-        }
+    return [
+      // Pills for full URLs need no document, so a read-only rendering such as an assistant chat gets them too.
+      Capability.contribute(MarkdownCapabilities.RenderExtension, githubLinks()),
+      Capability.contribute(MarkdownCapabilities.ExtensionProvider, [
+        ({ document: doc, subject, viewMode }) => {
+          // Source view shows the document's own text; a decoration there would hide what it is.
+          if (viewMode === 'source') {
+            return undefined;
+          }
 
-        // A full URL needs no object: a task's description or an outline gets the chip too. A bare
-        // `#123` resolves against the repository of the project owning the edited object, so it
-        // needs one — the document, or whatever else the editor edits.
-        const object = doc ?? subject;
-        const db = object && Obj.getDatabase(object);
-        if (!object || !db) {
-          return [githubLinks()];
-        }
+          // A full URL needs no object: a task's description or an outline gets the chip too. A bare
+          // `#123` resolves against the repository of the project owning the edited object, so it
+          // needs one — the document, or whatever else the editor edits.
+          const object = doc ?? subject;
+          const db = object && Obj.getDatabase(object);
+          if (!object || !db) {
+            return [githubLinks()];
+          }
 
-        // Nearest binding first: the project that owns the object names its repository explicitly,
-        // and only a space with exactly one mirrored repository can answer for an object that
-        // belongs to no project.
-        const mirrored = watchMirroredRepos(db);
-        return [
-          githubLinks(),
-          githubReferences({
-            resolve: (number) => {
-              const repo = projectRepo(db, object) ?? mirrored.single();
-              return repo ? referenceUrl(repo, number) : undefined;
-            },
-          }),
-          // Held per mounted view: the provider's result can be mounted in several editors or none,
-          // so each view acquires its own hold rather than all of them releasing one subscription.
-          ViewPlugin.define(() => ({ destroy: mirrored.acquire() })),
-        ];
-      },
-    ]);
+          // Nearest binding first: the project that owns the object names its repository explicitly,
+          // and only a space with exactly one mirrored repository can answer for an object that
+          // belongs to no project.
+          const mirrored = watchMirroredRepos(db);
+          return [
+            githubLinks(),
+            githubReferences({
+              resolve: (number) => {
+                const repo = projectRepo(db, object) ?? mirrored.single();
+                return repo ? referenceUrl(repo, number) : undefined;
+              },
+            }),
+            // Held per mounted view: the provider's result can be mounted in several editors or none,
+            // so each view acquires its own hold rather than all of them releasing one subscription.
+            ViewPlugin.define(() => ({ destroy: mirrored.acquire() })),
+          ];
+        },
+      ]),
+    ];
   }),
 );
 
-/** The `repo` of the project owning `object`, else the repository its adopted task set mirrors. */
 const projectRepo = (db: Database.Database, object: Obj.Unknown): string | undefined => {
   const project = owningProject(object);
   if (!project) {
     return undefined;
   }
 
-  const repo = project.repo?.target;
+  const repo = Repo.getRepositories(project)[0]?.target;
   if (repo && Repo.instanceOf(repo)) {
     return Repo.fullName(repo);
   }

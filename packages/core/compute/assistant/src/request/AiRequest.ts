@@ -42,6 +42,12 @@ import { type AiAssistantError } from '../util/index.ts';
 import { formatSystemPrompt, formatUserPrompt } from './format.ts';
 import { GenerationObserver } from './observer.ts';
 
+/**
+ * Turns a model call carries whole, counting the one in progress: it and the four before keep their tool calls and
+ * results, so the agent can still build on what it just did; older turns keep only what was said.
+ */
+const FULL_TURNS = 5;
+
 export type RunError = AiError.AiError | PromptPreprocessingError | AiToolNotFoundError | AiAssistantError;
 
 /**
@@ -119,6 +125,8 @@ export type RunProps<R = never> = {
   prompt: string | ContentBlock.Any[];
   /** Who the prompt is from, when not the session's reader (e.g. one of several people in a shared agent chat). */
   sender?: Message.Message['sender'];
+  /** Id the prompt's message takes: the queued message it stands for, so readers see one message, not two. */
+  promptId?: Message.Message['id'];
   // TODO(wittjosiah): Rename to systemPrompt.
   system?: string;
   history?: Message.Message[];
@@ -132,6 +140,7 @@ export type RunProps<R = never> = {
 export type BeginProps = {
   prompt: string | ContentBlock.Any[];
   sender?: Message.Message['sender'];
+  promptId?: Message.Message['id'];
   system?: string;
   /** The system prompt already formatted from `system` and the bindings, so it is not formatted twice. */
   systemPrompt?: string;
@@ -244,6 +253,13 @@ export class Request {
       }),
     );
 
+  /**
+   * Appends a prompt the reader queued while the turn ran, taken up between model calls: it follows the tool results,
+   * so the next call answers it with what the tools returned in view.
+   */
+  submitPrompt = (message: Message.Message): Effect.Effect<Message.Message, never, Trace.TraceService> =>
+    this._submitMessage(message);
+
   getToolCalls = () =>
     pipe(
       [...this._history, ...this._pending],
@@ -261,6 +277,7 @@ export class Request {
   begin = ({
     prompt,
     sender,
+    promptId,
     system,
     systemPrompt: formatted,
     history = [],
@@ -293,7 +310,7 @@ export class Request {
         }
       }
 
-      const userMessage = yield* formatUserPrompt({ prompt, history, sender });
+      const userMessage = yield* formatUserPrompt({ prompt, history, sender, promptId });
       // Also sent on the ephemeral channel, as the reply's blocks are: the feed shows the prompt only
       // once its index catches up, which can be after the reply has started streaming in.
       this.#announcement = userMessage;
@@ -345,12 +362,16 @@ export class Request {
       });
 
       yield* Trace.emitRequestPhase('encoding-prompt');
+      const toolkit = opaqueToolkit ? yield* opaqueToolkit.handlers : undefined;
       const prompt = yield* AiPreprocessor.preprocessPrompt([...this._history, ...this._pending], {
         system,
         cacheControl: 'ephemeral',
+        fullTurns: FULL_TURNS,
+        // History can hold calls to tools this turn does not offer (the toolkit changed); kept as
+        // calls, they invite the model to call them again.
+        tools: toolkit ? Object.keys(toolkit.tools) : undefined,
       });
 
-      const toolkit = opaqueToolkit ? yield* opaqueToolkit.handlers : undefined;
       markWork('request.prompt-encoded');
 
       const observer = this._observer;
@@ -358,10 +379,17 @@ export class Request {
       let finishReason: ContentBlock.FinishReason | undefined;
 
       // v4 overloads `streamText` on the presence of `toolkit`, so the two cases branch explicitly
-      // rather than passing a possibly-undefined key.
+      // rather than passing a possibly-undefined key. Deferred validation lets a call to an unknown tool, or with
+      // parameters the tool rejects, through to `callTool`, which answers it; decoded strictly, it fails the whole
+      // batch of parts it arrived in and the turn ends without the call.
       const openStream = () =>
         toolkit
-          ? LanguageModel.streamText({ prompt, toolkit, disableToolCallResolution: true })
+          ? LanguageModel.streamText({
+              prompt,
+              toolkit,
+              disableToolCallResolution: true,
+              toolCallValidation: 'deferred',
+            })
           : LanguageModel.streamText({ prompt, disableToolCallResolution: true });
 
       // Counts attempts at the provider rather than turns: the retry below re-runs the whole

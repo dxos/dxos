@@ -5,8 +5,9 @@
 import { Type } from '@dxos/echo';
 import type * as Theme from '@dxos/react-ui/Theme';
 
-import { meta } from '#meta';
 import { Drawing } from '#types';
+
+import { IllustratorNamespace } from './namespace.ts';
 
 export const translations = [
   {
@@ -22,13 +23,19 @@ export const translations = [
         'delete-object.label': 'Delete drawing',
         'object-deleted.label': 'Drawing deleted',
       },
-      [meta.profile.key]: {
+      [IllustratorNamespace.key]: {
         'plugin.name': 'Illustrator',
         'scores.label': 'Scores',
         'scores.empty.label': 'Nothing to score yet.',
         'create-panel.variant.label': 'Select renderer',
         'create-panel.variant.placeholder': 'Search renderers...',
         'unsupported-variant.label': 'Unsupported drawing variant',
+        'edit-in-excalidraw.label': 'Edit in Excalidraw',
+        'edit-in-tldraw.label': 'Edit in tldraw',
+        'edit-in-canvas.label': 'Edit in Canvas',
+        'copy-as-excalidraw.label': 'Copy as Excalidraw',
+        'copy-as-tldraw.label': 'Copy as tldraw',
+        'copy-as-canvas.label': 'Copy as Canvas',
       },
     },
   },

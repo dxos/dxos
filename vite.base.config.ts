@@ -10,15 +10,16 @@ import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import path, { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import pkgUp from 'pkg-up';
 // Vite 8 ships rolldown as its bundler by default (no `rolldown-vite` shim needed).
-import { type Plugin, type UserConfig, defineConfig as viteDefineConfig } from 'vite';
+import { type Plugin, type PluginOption, type UserConfig, defineConfig as viteDefineConfig } from 'vite';
 import Inspect from 'vite-plugin-inspect';
 import solid from 'vite-plugin-solid';
 import WasmPlugin from 'vite-plugin-wasm';
 import { type UserWorkspaceConfig, type ViteUserConfig, defineProject } from 'vitest/config';
-import type { Reporter, TestModule, TestRunEndReason } from 'vitest/node';
+import type { BrowserCommand, Reporter, TestModule, TestRunEndReason } from 'vitest/node';
 
 import { FixGracefulFsPlugin, NodeExternalPlugin } from '@dxos/esbuild-plugins';
 import PluginImportSource from '@dxos/vite-plugin-import-source';
@@ -326,7 +327,8 @@ const rewriteDiagnosticPaths = (output: string, cwd: string, repoRoot: string): 
 const runDeclarationBuild = async (): Promise<void> => {
   await rm(join(process.cwd(), 'dist/types'), { recursive: true, force: true });
   try {
-    const { stdout, stderr } = await execFileAsync('pnpm', ['exec', 'tsc']);
+    // The workspace bin directly, not `pnpm exec`: the wrapper adds ~0.3 s to each of ~370 package builds.
+    const { stdout, stderr } = await execFileAsync(join(workspaceRoot, 'node_modules/.bin/tsc'), []);
     if (stdout.length > 0) {
       process.stdout.write(rewriteDiagnosticPaths(stdout, process.cwd(), workspaceRoot));
     }
@@ -346,6 +348,53 @@ const runDeclarationBuild = async (): Promise<void> => {
     }
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(`tsc failed: ${message} cwd=${process.cwd()}`);
+  }
+  assertDeclarationsEmitted(process.cwd());
+};
+
+/**
+ * Fails the build when a `dist/types/` path that `package.json` declares (`types`, or a `types`
+ * condition under `exports`/`imports`) is missing after `tsc`.
+ *
+ * moon only checks that a directory output exists before it archives, so an empty or partial
+ * `dist/types/` would otherwise be uploaded to the remote cache and break every consumer with TS7016.
+ */
+const assertDeclarationsEmitted = (cwd: string): void => {
+  const pkgPath = join(cwd, 'package.json');
+  if (!existsSync(pkgPath)) {
+    return;
+  }
+
+  const { types, exports, imports } = JSON.parse(readFileSync(pkgPath, 'utf8'));
+  const declared = new Set<string>();
+  const collect = (node: unknown): void => {
+    if (node === null || typeof node !== 'object') {
+      return;
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (key === 'types' && typeof value === 'string') {
+        declared.add(value);
+      } else {
+        collect(value);
+      }
+    }
+  };
+  if (typeof types === 'string') {
+    declared.add(types);
+  }
+  collect(exports);
+  collect(imports);
+
+  const missing = [...declared]
+    .map((declaredPath) => path.posix.normalize(declaredPath))
+    .filter((declaredPath) => declaredPath.startsWith('dist/types/') && !existsSync(join(cwd, declaredPath)));
+  if (missing.length > 0) {
+    const message =
+      `tsc emitted no declaration for ${missing.join(', ')} (declared in package.json) cwd=${cwd}; ` +
+      'refusing to finish a build whose dist/types/ is incomplete.';
+    // The build task runs with `--logLevel silent`, which drops the plugin error's message.
+    process.stderr.write(`${message}\n`);
+    throw new Error(message);
   }
 };
 
@@ -521,6 +570,8 @@ export type NodeOptions = {
   plugins?: Plugin[];
   /** Which JSX runtime to wire into the vitest node project. Defaults to `'react'`. */
   jsx?: 'react' | 'solid';
+  /** Globs to leave out, such as a nested workspace package that runs its own suite. */
+  exclude?: string[];
 };
 
 export type BrowserOptions = {
@@ -539,7 +590,7 @@ export type BrowserOptions = {
   optimizeDeps?: string[];
   nodeExternal?: boolean;
   injectGlobals?: boolean;
-  plugins?: Plugin[];
+  plugins?: PluginOption[];
   /** JSX runtime for browser tests. */
   jsx?: 'react' | 'solid';
 };
@@ -587,15 +638,20 @@ const SANDBOX_LAUNCH_OPTIONS = process.env.CLAUDE_CODE_REMOTE
     }
   : {};
 
+const throttleCpu: BrowserCommand<[]> = async ({ context, page }) => {
+  const rate = Number(process.env.DX_STORYBOOK_CPU_THROTTLE ?? 1);
+  if (rate > 1 && context.browser()?.browserType().name() === 'chromium') {
+    const session = await context.newCDPSession(page);
+    await session.send('Emulation.setCPUThrottlingRate', { rate });
+  }
+};
+
 const createStorybookProject = (dirname: string, options?: StorybookOptions) =>
   defineProject({
+    // Vitest 5 merges the root config into a project by default; these are built to stand alone.
+    extends: false,
     test: {
       name: 'storybook',
-      // The playwright/chromium session occasionally dies mid-run with
-      // "Browser connection was closed while running tests", causing every
-      // subsequent story file to fail to import. Retry once so a transient
-      // browser-side flake doesn't fail the whole job.
-      retry: 1,
       // Defaults to per-file isolation; opt out (see `StorybookOptions.isolate`) to share the WASM-backed
       // module graph across story files and avoid cumulative WebAssembly memory exhaustion.
       ...(options?.isolate !== undefined ? { isolate: options.isolate } : {}),
@@ -609,6 +665,7 @@ const createStorybookProject = (dirname: string, options?: StorybookOptions) =>
         provider: playwright({ contextOptions: { timezoneId: 'America/Los_Angeles' }, ...SANDBOX_LAUNCH_OPTIONS }),
         // `DX_STORYBOOK_BROWSER` runs the stories elsewhere, for a story that pins browser-specific behaviour.
         instances: [{ browser: process.env.DX_STORYBOOK_BROWSER || 'chromium' }],
+        commands: { throttleCpu },
       },
       setupFiles: [new URL('./tools/storybook-react/.storybook/vitest.setup.ts', import.meta.url).pathname],
     },
@@ -630,6 +687,7 @@ const createStorybookProject = (dirname: string, options?: StorybookOptions) =>
       // `node:events` etc. directly). Without this vite externalises them and browser
       // tests fail with "Module has been externalized for browser compatibility".
       nodeStdResolvePlugin(),
+      dxModuleAttributePlugin(),
       storybookTest({
         configDir: path.join(dirname, '.storybook'),
         // The --ci flag will skip prompts and not open a browser.
@@ -658,6 +716,8 @@ const createBrowserProject = ({
   jsx,
 }: BrowserOptions) =>
   defineProject({
+    // Vitest 5 merges the root config into a project by default; these are built to stand alone.
+    extends: false,
     plugins: [
       nodeStdResolvePlugin(),
       WasmPlugin(),
@@ -762,7 +822,7 @@ const WorkerdHypercoreWasmPlugin = (): Plugin => ({
 });
 
 // Runs tests inside the Cloudflare Workers runtime (`workerd`) via
-// `@cloudflare/vitest-pool-workers`. Opt-in (like `browser`/`storybook`) — only
+// `@cloudflare/vitest-plugin`. Opt-in (like `browser`/`storybook`) — only
 // `*.workerd.test.{ts,tsx}` files run here, so packages can exercise the same source
 // against the runtime their production Cloudflare functions use. The node/browser
 // projects exclude these files so a suite runs in exactly one runtime.
@@ -776,6 +836,8 @@ const createWorkerdProject = ({
   main,
 }: WorkerdOptions = {}) =>
   defineProject({
+    // Vitest 5 merges the root config into a project by default; these are built to stand alone.
+    extends: false,
     plugins: [
       ...plugins,
       // Resolve `@dxos/*` to their `source` export (src/*.ts) so tests exercise source
@@ -784,11 +846,11 @@ const createWorkerdProject = ({
       WorkerdHypercoreWasmPlugin(),
       // Log-meta injection only — no file sink (workerd has no filesystem).
       DxosLogPlugin({ logToFile: false, transform: { enabled: true } }),
-      // Configures the vitest pool to execute tests in workerd. `@cloudflare/vitest-pool-workers`
+      // Configures the vitest pool to execute tests in workerd. `@cloudflare/vitest-plugin`
       // is ESM-only; a static import would make vite's (CJS) config bundler `require()` it and
       // fail for every `vite build`. A dynamic import stays an `import()` the bundler preserves,
       // and vite awaits promise-valued entries in the plugins array.
-      import('@cloudflare/vitest-pool-workers').then(({ cloudflareTest }) =>
+      import('@cloudflare/vitest-plugin').then(({ cloudflareTest }) =>
         cloudflareTest({
           ...(main !== undefined ? { main } : {}),
           miniflare: {
@@ -804,6 +866,9 @@ const createWorkerdProject = ({
     ],
     test: {
       name: 'workerd',
+      // Off until cloudflare/workers-sdk#16515 lands: with vitest 5's module cache the plugin sends each file's whole
+      // warm-module snapshot as one WebSocket message, workerd closes the runner on 1009, and every later file fails.
+      fsModuleCache: false,
       // Matches the node project: a cold plugin activation in workerd alone can take several seconds.
       testTimeout: timeout ?? (isDebug ? DEBUG_TIMEOUT_MS : 15_000),
       include: ['**/src/**/*.workerd.test.{ts,tsx}', '**/test/**/*.workerd.test.{ts,tsx}'],
@@ -818,8 +883,11 @@ const createNodeProject = ({
   setupFiles = [],
   plugins = [],
   jsx = 'react',
+  exclude = [],
 }: NodeOptions = {}) =>
   defineProject({
+    // Vitest 5 merges the root config into a project by default; these are built to stand alone.
+    extends: false,
     esbuild: {
       target: 'esnext',
     },
@@ -836,6 +904,8 @@ const createNodeProject = ({
       // (e.g. `createComposerTestApp` plugin-activation tests) whose cold-start exceeds 5s under CI
       // load, causing flaky timeouts in a different plugin each run. Per-package `timeout` overrides.
       testTimeout: timeout ?? (isDebug ? DEBUG_TIMEOUT_MS : 15_000),
+      // A `beforeEach` that opens a client pays the same cold start; vitest's 10s hook default is tighter than the test's.
+      hookTimeout: timeout ?? (isDebug ? DEBUG_TIMEOUT_MS : 15_000),
       include: [
         '**/src/**/*.test.{ts,tsx}',
         '**/test/**/*.test.{ts,tsx}',
@@ -844,6 +914,7 @@ const createNodeProject = ({
         '!**/test/**/*.browser.test.{ts,tsx}',
         '!**/src/**/*.workerd.test.{ts,tsx}',
         '!**/test/**/*.workerd.test.{ts,tsx}',
+        ...exclude.map((glob) => `!${glob}`),
       ],
       globalSetup: [VITEST_LOG_GLOBAL_SETUP],
       setupFiles: [
@@ -1119,7 +1190,10 @@ const buildTestConfig = (
   const storybookProject = storybook
     ? createStorybookProject(dirname, typeof storybook === 'boolean' ? undefined : storybook)
     : undefined;
-  const browserProjects = normalizeBrowserOptions(browser).map((b) => createBrowserProject({ jsx: outerJsx, ...b }));
+  // Vitest projects do not inherit the root plugins, and the browser loads `dx.config.ts` as authored.
+  const browserProjects = normalizeBrowserOptions(browser).map((b) =>
+    createBrowserProject({ jsx: outerJsx, ...b, plugins: [...(b.plugins ?? []), dxModuleAttributePlugin()] }),
+  );
   const workerdProject = workerd ? createWorkerdProject(typeof workerd === 'boolean' ? undefined : workerd) : undefined;
 
   return {
@@ -1182,6 +1256,85 @@ const conditionalSubpathEntries = (cwd: string): Record<string, string> => {
 };
 
 /**
+ * Build entries for every `package.json` export or import whose source is `dx.config.ts`, named after
+ * the built target: a `Plugin.config` plugin declares its modules there, so the build adds that one
+ * entry and {@link dxConfigPlugin} emits each module body from it. Its runtime conditions get entries holding only
+ * that runtime's modules, for consumers that bundle the config statically (edge's operation-service, the CLI).
+ */
+const DX_CONFIG_ENVIRONMENTS = ['workerd', 'node', 'tauri', 'browser'] as const;
+
+const dxConfigEntries = (cwd: string): Record<string, string> => {
+  const pkgPath = join(cwd, 'package.json');
+  if (!existsSync(join(cwd, 'dx.config.ts')) || !existsSync(pkgPath)) {
+    return {};
+  }
+  const { exports, imports } = JSON.parse(readFileSync(pkgPath, 'utf8'));
+  const entries: Record<string, string> = {};
+  const entryName = (built: string) => path.posix.basename(built).replace(/\.mjs$/, '');
+  for (const target of [...Object.values<any>(exports ?? {}), ...Object.values<any>(imports ?? {})]) {
+    if (target?.source !== './dx.config.ts') {
+      continue;
+    }
+    const built = target.import ?? target.default;
+    if (typeof built === 'string') {
+      entries[entryName(built)] = 'dx.config.ts';
+    }
+    // A runtime condition gets an entry holding only that runtime's modules (see `pluginConfigPlugin`).
+    for (const env of DX_CONFIG_ENVIRONMENTS) {
+      if (typeof target[env] === 'string') {
+        entries[entryName(target[env])] = `dx.config.ts?dx-env=${env}`;
+      }
+    }
+  }
+  return entries;
+};
+
+/** The workspace's `@dxos/app-framework/vite-plugin` (built), or `undefined` before its first build. */
+const APP_FRAMEWORK_DIR = join(workspaceRoot, 'packages/sdk/app-framework');
+const loadAppFrameworkVitePlugin = async () => {
+  const target = JSON.parse(readFileSync(join(APP_FRAMEWORK_DIR, 'package.json'), 'utf8')).exports?.['./vite-plugin']
+    ?.import;
+  const file = typeof target === 'string' ? join(APP_FRAMEWORK_DIR, target) : undefined;
+  return file && existsSync(file) ? import(pathToFileURL(file).href) : undefined;
+};
+
+/**
+ * Strips the module-body import attribute from `dx.config.ts`, which browsers reject. Added to every
+ * browser-hosted test project, since any of them may load a plugin's config as authored. Loads
+ * app-framework only on the first config it meets: packages built before app-framework's own
+ * dependencies cannot import it, and never load a config.
+ */
+const dxModuleAttributePlugin = (): Plugin => {
+  let vitePlugin: ReturnType<typeof loadAppFrameworkVitePlugin> | undefined;
+  return {
+    name: 'module-url-attribute',
+    async transform(code, id) {
+      if (!/\/dx\.config\.ts$/.test(id.split('?')[0])) {
+        return null;
+      }
+      vitePlugin ??= loadAppFrameworkVitePlugin();
+      const loaded = await vitePlugin;
+      if (!loaded) {
+        throw new Error(`Build @dxos/app-framework to serve ${id}.`);
+      }
+      return loaded.stripModuleBodyAttributes(code, this.parse(code));
+    },
+  };
+};
+
+/**
+ * `pluginConfigPlugin` (build only, so tests keep importing the authored config) and
+ * {@link dxModuleAttributePlugin}.
+ */
+const dxConfigPlugin = async (cwd: string): Promise<Plugin[]> => {
+  const vitePlugin = await loadAppFrameworkVitePlugin();
+  if (!vitePlugin) {
+    throw new Error(`A Plugin.config package needs @dxos/app-framework built to build ${cwd}.`);
+  }
+  return [vitePlugin.pluginConfigPlugin({ apply: 'build' }), vitePlugin.moduleBodyAttributePlugin()];
+};
+
+/**
  * Single entry point for a DXOS library package's `vite.config.ts`.
  *
  * - Library JS → `dist/lib/<entry>.mjs` (rolldown, all non-relative imports external).
@@ -1218,7 +1371,8 @@ export const defineConfig = (options: DxConfigOptions = {}): UserConfig => {
         : [];
   // Per-condition subpaths are added to whatever the package declares, so a package gaining its
   // first condition needs no edit here.
-  const barrelEntries = conditionalSubpathEntries(process.cwd());
+  const barrelEntries = { ...conditionalSubpathEntries(process.cwd()), ...dxConfigEntries(process.cwd()) };
+  const hasDxConfigEntry = Object.values(barrelEntries).some((entry) => entry.startsWith('dx.config.ts'));
   // Derived first so an explicitly configured entry always wins.
   const resolvedEntry =
     Object.keys(barrelEntries).length > 0
@@ -1307,6 +1461,7 @@ export const defineConfig = (options: DxConfigOptions = {}): UserConfig => {
       // After the log transform so it sees the final emitted chunk.
       ...(bundle.length > 0 ? [DxHoistRequirePlugin()] : []),
       ...(declarations ? [DxDeclarationsPlugin()] : []),
+      ...(hasDxConfigEntry ? [dxConfigPlugin(process.cwd())] : []),
     ],
     ...(test ? { test: buildTestConfig(process.cwd(), test, jsx) } : {}),
   });

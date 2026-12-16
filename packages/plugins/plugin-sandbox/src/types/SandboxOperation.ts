@@ -7,15 +7,14 @@
 import * as Schema from 'effect/Schema';
 
 import * as Capability from '@dxos/app-framework/Capability';
+import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
 import { Database, Ref } from '@dxos/echo';
 import { DXN } from '@dxos/keys';
-import { File } from '@dxos/types';
+import { File, Repo } from '@dxos/types';
 
-import * as Repository from './Repository.ts';
 import * as RepositoryService from './RepositoryService.ts';
 import * as Sandbox from './Sandbox.ts';
-import * as SandboxService from './SandboxService.ts';
 
 export const CreateSandbox = Operation.make({
   meta: {
@@ -33,8 +32,9 @@ export const CreateSandbox = Operation.make({
       description: 'Base container image to use. Defaults to the service default.',
     }),
     repositories: Schema.optional(
-      Schema.Array(Ref.Ref(Repository.Repository)).annotate({
-        description: 'Repositories to attach: each is a git remote, named after the repository, in every command.',
+      Schema.Array(Ref.Ref(Repo.Repo)).annotate({
+        description:
+          'Repositories to attach, each hosted by EDGE: each is a git remote, named after the repository, in every command.',
       }),
     ),
     accountAccess: Schema.optional(Schema.Boolean).annotate({
@@ -50,7 +50,7 @@ export const CreateSandbox = Operation.make({
       description: 'The environment variable the account token is exported as; absent when none was minted.',
     }),
   }),
-  services: [Database.Service, SandboxService.Service, RepositoryService.Service],
+  services: [Database.Service, MachineService.MachineService, RepositoryService.Service],
 });
 
 export const Exec = Operation.make({
@@ -90,7 +90,7 @@ export const Exec = Operation.make({
       description: 'Id of the process a background command started.',
     }),
   }),
-  services: [Database.Service, SandboxService.Service],
+  services: [Database.Service, MachineService.MachineService],
 });
 
 export const ExposePort = Operation.make({
@@ -124,7 +124,7 @@ export const ExposePort = Operation.make({
       description: 'Public URL of the port, ending in `/`; append a path to reach a file the server serves.',
     }),
   }),
-  services: [Database.Service, SandboxService.Service],
+  services: [Database.Service, MachineService.MachineService],
 });
 
 export const UploadFile = Operation.make({
@@ -148,7 +148,7 @@ export const UploadFile = Operation.make({
       description: 'The path where the file was written in the sandbox.',
     }),
   }),
-  services: [Database.Service, SandboxService.Service],
+  services: [Database.Service, MachineService.MachineService],
 });
 
 export const DownloadFile = Operation.make({
@@ -174,7 +174,7 @@ export const DownloadFile = Operation.make({
   }),
   // The capability manager carries the `DefaultParent` rule that files a new File into the root
   // collection; an undeclared service is not provided, so without it the file is never filed.
-  services: [Capability.Service, Database.Service, SandboxService.Service],
+  services: [Capability.Service, Database.Service, MachineService.MachineService],
 });
 
 export const PublishFiles = Operation.make({
@@ -199,7 +199,7 @@ export const PublishFiles = Operation.make({
       description: 'Why the directory could not be served; set iff url is empty.',
     }),
   }),
-  services: [Database.Service, SandboxService.Service],
+  services: [Database.Service, MachineService.MachineService],
 });
 
 /** The variable a granted account token is exported as, which `dx` reads for its API key. */
@@ -238,12 +238,12 @@ export const AttachRepository = Operation.make({
   },
   input: Schema.Struct({
     sandbox: Ref.Ref(Sandbox.Sandbox).annotate({ description: 'The sandbox object ID.' }),
-    repository: Ref.Ref(Repository.Repository).annotate({ description: 'The repository object ID.' }),
+    repository: Ref.Ref(Repo.Repo).annotate({ description: 'The repository object ID; EDGE must host it.' }),
   }),
   output: Schema.Struct({
     remote: Schema.String.annotate({
       description: 'The git remote name commands in the sandbox address the repository by.',
     }),
   }),
-  services: [Database.Service, SandboxService.Service, RepositoryService.Service],
+  services: [Database.Service, MachineService.MachineService, RepositoryService.Service],
 });

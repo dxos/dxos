@@ -6,17 +6,21 @@ import * as Effect from 'effect/Effect';
 import React, { useCallback, useMemo, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
+import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
+import * as Operation from '@dxos/compute/Operation';
 import { type Database, type Key, type Obj, type Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { log } from '@dxos/log';
 import { Form } from '@dxos/react-ui-form';
+import * as Button from '@dxos/react-ui/Button';
 import * as Dialog from '@dxos/react-ui/Dialog';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as SystemButton from '@dxos/react-ui/SystemButton';
 
-import { meta } from '#meta';
 import { ConnectorCoordination, ConnectorSpec } from '#types';
+
+import { ConnectorNamespace } from '../../namespace.ts';
 
 export type CustomTokenDialogProps = {
   db: Database.Database;
@@ -45,12 +49,32 @@ export const CustomTokenDialog = ({
   connectorLabel,
   existingTarget,
 }: CustomTokenDialogProps) => {
-  const { t } = UiHooks.useTranslation(meta.profile.key);
+  const { t } = UiHooks.useTranslation(ConnectorNamespace.key);
   const { invoke } = Hooks.useOperationInvoker();
   const coordinator = Hooks.useCapability(ConnectorCoordination.ConnectorCoordinator);
   const connectors = Hooks.useCapabilities(ConnectorSpec.Connector).flat();
   const connector = useMemo(() => connectors.find((entry) => entry.id === connectorId), [connectors, connectorId]);
   const credentialForm = connector?.credentialForm;
+  // Values the fill button produced; the form remounts on each so they replace what was typed.
+  const [filled, setFilled] = useState<{ formKey: number; values: Record<string, unknown> }>({
+    formKey: 0,
+    values: {},
+  });
+  const fill = credentialForm?.fill;
+  const fillAction = ToolkitHooks.useAction(
+    () =>
+      fill
+        ? Operation.invoke(fill.operation).pipe(
+            Effect.tap((values) => Effect.sync(() => setFilled(({ formKey }) => ({ formKey: formKey + 1, values })))),
+          )
+        : Effect.void,
+    {
+      errorToast: {
+        id: `${ConnectorNamespace.key}/credential-fill`,
+        title: ['credential-fill-failed.title', { ns: ConnectorNamespace.key }],
+      },
+    },
+  );
   const [error, setError] = useState<string>();
   const [isPending, setIsPending] = useState(false);
 
@@ -114,9 +138,10 @@ export const CustomTokenDialog = ({
     <Dialog.Content>
       {/* The form spans the dialog, so its submit sits in the footer while reading the form's context. */}
       <Form.Root
+        key={filled.formKey}
         autoFocus
         schema={credentialForm.schema}
-        defaultValues={credentialForm.defaultValues ?? {}}
+        defaultValues={{ ...credentialForm.defaultValues, ...filled.values }}
         onSave={handleSave}
       >
         <Dialog.Header>
@@ -128,6 +153,15 @@ export const CustomTokenDialog = ({
         <Dialog.Body>
           <Form.Content>
             <Form.Fields />
+            {fill && (
+              <Button.Root
+                icon={fill.icon ?? 'ph--magic-wand--regular'}
+                label={fillAction.pending ? (fill.pendingLabel ?? fill.label) : fill.label}
+                disabled={fillAction.pending}
+                onClick={() => fillAction.run()}
+                data-testid='credential-fill-button'
+              />
+            )}
           </Form.Content>
           {error && <p className='text-error-text'>{error}</p>}
         </Dialog.Body>

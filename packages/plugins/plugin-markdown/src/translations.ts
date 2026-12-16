@@ -7,8 +7,9 @@ import { translations as componentsTranslations } from '@dxos/react-ui-component
 import { translations as editorTranslations } from '@dxos/react-ui-editor/translations';
 import type * as Theme from '@dxos/react-ui/Theme';
 
-import { meta } from '#meta';
 import { Markdown } from '#types';
+
+import { MarkdownNamespace } from './namespace.ts';
 
 export const translations = [
   {
@@ -24,7 +25,7 @@ export const translations = [
         'delete-object.label': 'Delete document',
         'object-deleted.label': 'Document deleted',
       },
-      [meta.profile.key]: {
+      [MarkdownNamespace.key]: {
         'plugin.name': 'Editor',
         'document-tour.label': 'Take the document tour',
         'add-object.label': 'Add object',
@@ -32,6 +33,8 @@ export const translations = [
         'empty-choose-markdown-from-space.message': 'None available; try creating a new one instead?',
         'chooser-done.label': 'Add selected',
         'editor.placeholder': 'Enter text…',
+        'enable-plugin.label': 'Enable plugin',
+        'enable-plugin.tooltip': 'Open the plugin registry',
         'content-loading.placeholder': 'Loading…',
         'content-missing.title': 'Content unavailable',
         'content-missing.message': 'This device does not have the document content yet. Editing starts once it syncs.',

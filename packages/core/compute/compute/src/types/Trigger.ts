@@ -14,8 +14,8 @@ import { Annotation, DXN, Feed, Obj, type Query, QueryAST, Ref, Type } from '@dx
 import { OptionsAnnotationId } from '@dxos/echo/Format';
 import * as SchemaAST from '@dxos/effect/SchemaAST';
 
-import type { TriggerDisabledError } from '../errors.ts';
-import * as Runnable from '../Runnable.ts';
+import type { TriggerDisabledError, TriggerNotResettableError } from '../errors.ts';
+import * as Operation from '../Operation.ts';
 import type * as TriggerEvent from './TriggerEvent.ts';
 
 /**
@@ -42,16 +42,38 @@ export const specEmail = (): EmailSpec => ({ kind: 'email' });
 export const FeedSpec = Schema.Struct({
   kind: Schema.Literal('feed').annotate(kindLiteralAnnotations),
   feed: Schema.optional(Ref.Ref(Feed.Feed).annotate({ title: 'Feed' })),
+  /**
+   * Consecutive feed items delivered per invocation, as `event.items` in feed order; one when unset.
+   * The last batch of a read is short rather than waiting for the feed to fill it.
+   */
+  batchSize: Schema.optional(
+    Schema.Number.annotate({
+      title: 'Batch size',
+      description: 'Feed items delivered per invocation.',
+    }),
+  ),
 });
 export type FeedSpec = Schema.Schema.Type<typeof FeedSpec>;
 
 /**
  * Construct a Feed trigger spec from a Feed object.
  */
-export const specFeed = (feed: Feed.Feed): FeedSpec => ({
+export const specFeed = (feed: Feed.Feed, options: { batchSize?: number } = {}): FeedSpec => ({
   kind: 'feed',
   feed: Ref.make(feed),
+  ...(options.batchSize !== undefined && { batchSize: options.batchSize }),
 });
+
+/** Upper bound on {@link FeedSpec.batchSize}: the batch is read in one query and held in one invocation's input. */
+export const MAX_FEED_BATCH_SIZE = 100;
+
+/**
+ * Feed items per invocation for a feed trigger: its `batchSize`, clamped to `[1, MAX_FEED_BATCH_SIZE]`.
+ */
+export const feedBatchSize = (spec: FeedSpec): number => {
+  const size = Math.floor(spec.batchSize ?? 1);
+  return Number.isFinite(size) ? Math.min(MAX_FEED_BATCH_SIZE, Math.max(1, size)) : 1;
+};
 
 /**
  * Subscription.
@@ -182,10 +204,10 @@ export const InputTemplate = Schema.Record(Schema.String, Schema.Any);
 export class Trigger extends Type.makeObject<Trigger>(DXN.make('org.dxos.type.trigger', '0.1.0'))(
   Schema.Struct({
     /**
-     * Runnable (operation or workflow) to invoke.
+     * Operation to invoke: a registry record or a `Script` object ({@link Operation.Operation}).
      * Wired programmatically (see plugin-routine's `wireTriggers`); not user-editable, so hidden from forms.
      */
-    runnable: Ref.Ref(Runnable.Runnable).pipe(
+    runnable: Ref.Ref(Operation.Operation).pipe(
       Schema.annotate({ title: 'Runnable' }),
       Annotation.FormInputAnnotation.set(false),
       Schema.optional,
@@ -288,6 +310,10 @@ export interface InvokeOptions {
   event: TriggerEvent.TriggerEvent;
 }
 
+export interface ResetOptions {
+  trigger: Trigger;
+}
+
 /**
  * Observes and invokes the triggers registered with the dispatchers (local and edge).
  */
@@ -307,6 +333,20 @@ export interface Manager {
    * Fails with {@link TriggerDisabledError} for a trigger that is switched off.
    */
   readonly invokeTrigger: (options: InvokeOptions) => Effect.Effect<void, TriggerDisabledError>;
+
+  /**
+   * Rewind a feed trigger to the start of its feed, so every item is delivered again (e.g. after an
+   * extractor's prompt or model changes). Routed by the trigger's `remote` flag, like {@link invokeTrigger}.
+   * Fails with {@link TriggerNotResettableError} for a trigger that is not a feed trigger.
+   */
+  readonly resetTrigger: (options: ResetOptions) => Effect.Effect<void, TriggerNotResettableError>;
+
+  /**
+   * Run a local feed trigger now on the next batch after its cursor, moving the cursor past it as a fire
+   * does, whether or not the trigger is switched on. Does nothing when no item is waiting, and for a
+   * trigger that keeps no cursor here (another kind, or a remote one).
+   */
+  readonly runPending: (options: ResetOptions) => Effect.Effect<void>;
 }
 
 /**
@@ -316,4 +356,4 @@ export class ManagerService extends Context.Service<ManagerService, Manager>()(
   '@dxos/compute/Trigger.ManagerService',
 ) {}
 
-export { TriggerDisabledError, TriggerStateNotFoundError } from '../errors.ts';
+export { TriggerDisabledError, TriggerNotResettableError, TriggerStateNotFoundError } from '../errors.ts';

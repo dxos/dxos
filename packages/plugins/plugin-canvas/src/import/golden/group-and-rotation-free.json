@@ -1,0 +1,334 @@
+{
+  "layout": {
+    "id": "root",
+    "dim": "2d",
+    "elements": {
+      "tilted": {
+        "id": "tilted",
+        "z": "zV",
+        "center": {
+          "x": -50,
+          "y": -30
+        },
+        "size": {
+          "width": 100,
+          "height": 60
+        },
+        "rotation": 180,
+        "overrides": {
+          "color": "default/0"
+        },
+        "kind": "rect"
+      },
+      "neighbour": {
+        "id": "neighbour",
+        "z": "zl",
+        "center": {
+          "x": 750,
+          "y": 150
+        },
+        "size": {
+          "width": 100,
+          "height": 100
+        },
+        "overrides": {
+          "color": "default/0"
+        },
+        "kind": "rect"
+      },
+      "group": {
+        "kind": "instance",
+        "id": "group",
+        "z": "V",
+        "center": {
+          "x": 975,
+          "y": 150
+        },
+        "size": {
+          "width": 100,
+          "height": 250
+        },
+        "composite": "group-object",
+        "ports": [
+          {
+            "id": "member",
+            "x": 0.5,
+            "y": 0,
+            "side": "top"
+          }
+        ],
+        "object": "group-object"
+      },
+      "polyline": {
+        "kind": "link",
+        "path": "line",
+        "id": "polyline",
+        "z": "l",
+        "overrides": {
+          "color": "orange",
+          "stroke": "dotted"
+        },
+        "source": {
+          "point": {
+            "x": 900,
+            "y": 0
+          }
+        },
+        "target": {
+          "point": {
+            "x": 900,
+            "y": 100
+          }
+        }
+      },
+      "polyline-1": {
+        "kind": "link",
+        "path": "line",
+        "id": "polyline-1",
+        "z": "t",
+        "overrides": {
+          "color": "orange",
+          "stroke": "dotted"
+        },
+        "source": {
+          "point": {
+            "x": 900,
+            "y": 100
+          }
+        },
+        "target": {
+          "point": {
+            "x": 800,
+            "y": 100
+          }
+        }
+      },
+      "tie": {
+        "kind": "link",
+        "path": "line",
+        "id": "tie",
+        "z": "zt",
+        "head": "arrow",
+        "source": {
+          "node": "neighbour"
+        },
+        "target": {
+          "node": "group",
+          "port": "member"
+        }
+      }
+    }
+  },
+  "parts": [
+    {
+      "id": "group-object",
+      "dim": "2d",
+      "layers": {
+        "layer": {
+          "id": "layer",
+          "name": "Layer 1",
+          "z": "V"
+        }
+      },
+      "elements": {
+        "member": {
+          "id": "member",
+          "z": "V",
+          "center": {
+            "x": 0,
+            "y": -100
+          },
+          "size": {
+            "width": 100,
+            "height": 50
+          },
+          "rotation": 90,
+          "overrides": {
+            "color": "default/0"
+          },
+          "kind": "rect",
+          "exposed": true,
+          "layer": "layer"
+        },
+        "partner": {
+          "id": "partner",
+          "z": "x",
+          "center": {
+            "x": 0,
+            "y": 100
+          },
+          "size": {
+            "width": 100,
+            "height": 50
+          },
+          "rotation": 90,
+          "overrides": {
+            "color": "default/0"
+          },
+          "kind": "rect",
+          "layer": "layer"
+        },
+        "pair": {
+          "kind": "link",
+          "path": "line",
+          "id": "pair",
+          "z": "z",
+          "head": "arrow",
+          "layer": "layer",
+          "source": {
+            "node": "member"
+          },
+          "target": {
+            "node": "partner"
+          }
+        }
+      },
+      "name": "Object",
+      "kind": "composite",
+      "anonymous": true
+    }
+  ],
+  "objects": [
+    {
+      "id": "group-object",
+      "kind": "group",
+      "parts": "group-object"
+    }
+  ],
+  "intents": [
+    {
+      "kind": "create",
+      "element": {
+        "id": "tilted",
+        "z": "zV",
+        "center": {
+          "x": -50,
+          "y": -30
+        },
+        "size": {
+          "width": 100,
+          "height": 60
+        },
+        "rotation": 180,
+        "overrides": {
+          "color": "default/0"
+        },
+        "kind": "rect"
+      }
+    },
+    {
+      "kind": "create",
+      "element": {
+        "id": "neighbour",
+        "z": "zl",
+        "center": {
+          "x": 750,
+          "y": 150
+        },
+        "size": {
+          "width": 100,
+          "height": 100
+        },
+        "overrides": {
+          "color": "default/0"
+        },
+        "kind": "rect"
+      }
+    },
+    {
+      "kind": "create",
+      "element": {
+        "kind": "instance",
+        "id": "group",
+        "z": "V",
+        "center": {
+          "x": 975,
+          "y": 150
+        },
+        "size": {
+          "width": 100,
+          "height": 250
+        },
+        "composite": "group-object",
+        "ports": [
+          {
+            "id": "member",
+            "x": 0.5,
+            "y": 0,
+            "side": "top"
+          }
+        ],
+        "object": "group-object"
+      }
+    },
+    {
+      "kind": "create",
+      "element": {
+        "kind": "link",
+        "path": "line",
+        "id": "polyline",
+        "z": "l",
+        "overrides": {
+          "color": "orange",
+          "stroke": "dotted"
+        },
+        "source": {
+          "point": {
+            "x": 900,
+            "y": 0
+          }
+        },
+        "target": {
+          "point": {
+            "x": 900,
+            "y": 100
+          }
+        }
+      }
+    },
+    {
+      "kind": "create",
+      "element": {
+        "kind": "link",
+        "path": "line",
+        "id": "polyline-1",
+        "z": "t",
+        "overrides": {
+          "color": "orange",
+          "stroke": "dotted"
+        },
+        "source": {
+          "point": {
+            "x": 900,
+            "y": 100
+          }
+        },
+        "target": {
+          "point": {
+            "x": 800,
+            "y": 100
+          }
+        }
+      }
+    },
+    {
+      "kind": "create",
+      "element": {
+        "kind": "link",
+        "path": "line",
+        "id": "tie",
+        "z": "zt",
+        "head": "arrow",
+        "source": {
+          "node": "neighbour"
+        },
+        "target": {
+          "node": "group",
+          "port": "member"
+        }
+      }
+    }
+  ],
+  "skipped": {},
+  "approximated": {}
+}

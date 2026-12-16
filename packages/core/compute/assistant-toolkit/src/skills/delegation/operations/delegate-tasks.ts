@@ -4,8 +4,7 @@
 
 import * as Effect from 'effect/Effect';
 
-import { Harness } from '@dxos/assistant';
-import * as Chat from '@dxos/assistant/Chat';
+import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import { Database, Obj } from '@dxos/echo';
 import { type Task } from '@dxos/types';
@@ -14,12 +13,6 @@ import { trim } from '@dxos/util';
 import { ToolkitError } from '../../../errors.ts';
 import { DelegateTasks } from './definitions.ts';
 
-/**
- * Delegates existing checklist tasks: each selected task is assigned to an agent and queued, and
- * the supervisor's reconcile loop spawns one sub-agent per task once its dependencies are done
- * (marking it started at spawn; done/failed on exit). Selectors are 1-based checklist ordinals or
- * exact titles, so the model can act on "task 2" as easily as on a name.
- */
 const handler: Operation.WithHandler<typeof DelegateTasks> = DelegateTasks.pipe(
   Operation.withHandler(
     Effect.fn(function* ({ tasks: selectors }) {
@@ -27,8 +20,8 @@ const handler: Operation.WithHandler<typeof DelegateTasks> = DelegateTasks.pipe(
         return yield* Effect.fail(new ToolkitError({ message: 'Select at least one task (ordinal or title).' }));
       }
 
-      const chat = yield* Harness.getChat;
-      const all = yield* Chat.loadTasks(chat);
+      const chat = yield* Agent.currentSession;
+      const all = yield* Agent.loadTasks(chat);
       if (all.length === 0) {
         return yield* Effect.fail(new ToolkitError({ message: 'The conversation has no tasks to delegate.' }));
       }
@@ -63,7 +56,7 @@ const handler: Operation.WithHandler<typeof DelegateTasks> = DelegateTasks.pipe(
           continue;
         }
         Obj.update(task, (task) => {
-          task.assignee = { role: 'assistant' };
+          task.delegate = { role: 'assistant' };
           task.status = 'todo';
         });
         delegated += 1;
@@ -71,11 +64,11 @@ const handler: Operation.WithHandler<typeof DelegateTasks> = DelegateTasks.pipe(
       yield* Database.flush();
 
       return trim`
-        Delegated ${delegated} task(s) to sub-agents (each starts once its dependencies are done);
+        Delegated ${delegated} task(s) to sub-agents (each starts once its dependencies are done or in review);
         ${skipped.length > 0 ? `skipped: ${skipped.join(', ')}.` : ''}
 
         <checklist>
-          ${yield* Chat.formatChecklist(chat)}
+          ${yield* Agent.formatChecklist(chat)}
         </checklist>
       `;
     }),

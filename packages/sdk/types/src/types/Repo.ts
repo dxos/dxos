@@ -4,9 +4,10 @@
 
 // @import-as-namespace
 
+import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 
-import { Annotation, DXN, Format, Obj, Ref, Type } from '@dxos/echo';
+import { Annotation, DXN, type Entity, Format, Obj, Ref, Type } from '@dxos/echo';
 
 import * as Organization from './Organization.ts';
 
@@ -53,6 +54,36 @@ export class Repo extends Type.makeObject<Repo>(DXN.make('org.dxos.type.repo', '
 /** Factory wrapper around `Obj.make` for {@link Repo}. */
 export const make = (props: Obj.MakeProps<typeof Repo>): Repo => Obj.make(Repo, props);
 
+/**
+ * Foreign-key source of a repository hosted by EDGE (Cloudflare Artifacts); the key's id is the
+ * repository's id in the sandbox service.
+ */
+export const EDGE_SOURCE = 'edge.dxos.network';
+
+/** The repository's id on EDGE, when EDGE hosts it. */
+export const edgeId = (repo: Repo): string | undefined => Obj.getKeys(repo, EDGE_SOURCE).at(-1)?.id;
+
+/**
+ * Makes a repository hosted by EDGE. EDGE repositories belong to a space, so the space stands in
+ * as the owner; the repository on EDGE is created by the first request that names its id.
+ */
+export const makeEdge = ({
+  spaceId,
+  name = '',
+  ...props
+}: {
+  spaceId: string;
+  name?: string;
+  description?: string;
+  defaultBranch?: string;
+}): Repo =>
+  Obj.make(Repo, {
+    name,
+    owner: spaceId,
+    ...props,
+    [Obj.Meta]: { keys: [{ source: EDGE_SOURCE, id: Obj.ID.random() }] },
+  });
+
 /** Returns true when value is a Repo object. */
 export const instanceOf = (value: unknown): value is Repo => Obj.instanceOf(Repo, value);
 
@@ -62,3 +93,27 @@ export const fullName = (repo: Repo): string => `${repo.owner}/${repo.name}`;
 /** Web URL for an issue or pull request. */
 export const issueUrl = (repo: Repo, number: number): string | undefined =>
   repo.url ? `${repo.url.replace(/\/+$/, '')}/issues/${number}` : undefined;
+
+/**
+ * The repositories an object's work lands in. Order matters: on a project, bare issue numbers resolve against the
+ * first, and a cloud coding agent starts in it.
+ */
+export const RepositoriesAnnotation = Annotation.make({
+  id: 'org.dxos.annotation.repositories',
+  schema: Schema.Array(Ref.Ref(Repo)),
+});
+
+export const getRepositories = (object: Entity.Unknown | Entity.Snapshot): readonly Ref.Ref<Repo>[] =>
+  Annotation.get(object, RepositoriesAnnotation).pipe(Option.getOrElse(() => []));
+
+export const setRepositories = (object: Obj.Unknown, repositories: readonly Ref.Ref<Repo>[]): void => {
+  if (Option.isNone(Annotation.get(object, RepositoriesAnnotation))) {
+    Obj.update(object, (object) => {
+      Annotation.set(object, RepositoriesAnnotation, [...repositories]);
+    });
+  } else {
+    Annotation.update(object, RepositoriesAnnotation, (list) => {
+      list.splice(0, list.length, ...repositories);
+    });
+  }
+};
