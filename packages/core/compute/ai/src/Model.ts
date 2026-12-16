@@ -219,12 +219,6 @@ export const mistralSmall31: Model = make('ai.mistral.model.mistral-small-3-1.in
   pricing: { input: 0.351, output: 0.555 },
 });
 
-/**
- * Models EDGE serves only through the AI protocol (`@dxos/ai/protocol`), kept out of {@link all} so pickers do not
- * offer them to callers that still resolve EDGE models with a provider SDK; they join it when callers switch.
- */
-export const protocolOnly: readonly Model[] = [gptOss120b, llama4Scout, mistralSmall31];
-
 //
 // Decision models, which answer typed questions rather than generating text, as served by each
 // provider. All speak TypeSafe's System One wire. Distinct ids so `AiService.decisionModel(id)` picks
@@ -311,6 +305,11 @@ export const all: readonly Model[] = [
   gemini35Flash,
   gemini31ProPreview,
 
+  // Edge — open-weight models on Workers AI, through the DXOS edge intermediary (OpenAI-compatible chat completions).
+  gptOss120b,
+  llama4Scout,
+  mistralSmall31,
+
   // Local models — the same catalog served by the bundled sidecar, an external Ollama server, and
   // LM Studio, each under its own back-end name.
   ...localModelsFor(Provider.builtIn.id, (model) => model.ollama),
@@ -338,8 +337,8 @@ export const developer = (id: DXN.DXN): string => DXN.getName(id).split('.').sli
 /** Models served by a given provider. */
 export const forProvider = (provider: DXN.DXN): Model[] => all.filter((model) => model.provider === provider);
 
-/** Every model EDGE serves over the AI protocol: its catalog entries and {@link protocolOnly}. */
-export const servedOverProtocol = (): Model[] => [...forProvider(Provider.edge.id), ...protocolOnly];
+/** Every model EDGE serves over the AI protocol: the catalog's EDGE entries. */
+export const servedOverProtocol = (): Model[] => forProvider(Provider.edge.id);
 
 /** Look up a catalog model by provider and id; `undefined` when the id is not curated for the provider. */
 export const get = (provider: DXN.DXN, id: DXN.DXN): Model | undefined =>

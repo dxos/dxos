@@ -30,11 +30,11 @@ depend on no provider SDK either [F-4.2].
 | Local models (Ollama, LM Studio) | `OllamaResolver`, `LMStudioResolver` (OpenAI-compatible HTTP, no SDK) | none |
 | Tools and tests that call a provider directly | a provider package's resolver   | that provider's only        |
 
-**Today** (step 1 of [D-10]): `@dxos/ai/protocol` and `EdgeResolver` exist, but no caller uses them yet. Composer
-(`plugin-assistant`'s `edge-model-resolver.ts`) and functions (`compute-runtime`'s `edge-services/ai.ts`) still
-resolve EDGE models with the SDK-backed resolvers over the pass-through routes, and the provider SDKs are still
-dependencies of `@dxos/ai`, `compute-runtime`, `plugin-assistant`, `agent-claude` and `composer-app`. F-3.3, F-3.4
-and F-4 hold only after step 3 [D-12].
+**Today** (step 3 of [D-10], first half [D-17]): Composer (`plugin-assistant`'s `edge-model-resolver.ts`) resolves
+every EDGE model with `EdgeResolver` over the EDGE HTTP client. Functions (`compute-runtime`'s `edge-services/ai.ts`)
+still resolve Anthropic models with the SDK-backed resolver over the pass-through route, and the provider SDKs are
+still dependencies of `@dxos/ai`, `compute-runtime`, `plugin-assistant`, `agent-claude` and `composer-app`. F-3.3
+holds for Composer only, and F-4 holds only after the SDK split [D-12].
 
 ## Dependencies
 
@@ -386,7 +386,7 @@ service AiProtocolClient
 service EdgeResolver
   desc: |
     An `AiModelResolver` that serves every model EDGE serves over the protocol through `AiProtocolClient`:
-    the catalog's EDGE models and `Model.protocolOnly` (`Model.servedOverProtocol`) [D-15].
+    the catalog's EDGE models (`Model.servedOverProtocol`) [D-15] [D-17].
     Replaces the per-provider resolvers that ran a provider SDK against EDGE's pass-through proxy.
   ops:
     make() → Layer<AiModelResolver, never, HttpClient>                                 # [F-3.3]
@@ -649,4 +649,13 @@ decision D-16: A `ProviderMapping` declares which catalog models it serves with 
   for: user:dmaretskyi
   affects: [ProviderMapping]
   why: Who made a model does not say who runs it: gpt-oss and Llama are served by Workers AI, not by their developers.
+```
+
+```mdl
+decision D-17: Step 3 of [D-10] lands in two parts. First Composer resolves every EDGE model with `EdgeResolver`, and the open-weight models join `Model.all`, which retires `Model.protocolOnly`. Functions switch, and the provider SDKs leave `@dxos/ai`, once EDGE's functions binding serves the protocol. Fills in [D-10], supersedes [D-15].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [EdgeResolver, route:models]
+  why: Functions reach EDGE through a service binding that the protocol route's identity check refuses, and their memoized test replayer speaks only Anthropic's wire, so they need an EDGE change first; Composer needs none.
 ```
