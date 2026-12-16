@@ -2613,9 +2613,6 @@ importers:
       '@dxos/agent-code-mode':
         specifier: workspace:*
         version: link:../../core/compute/agent-code-mode
-      '@dxos/agent-runtime':
-        specifier: workspace:*
-        version: link:../../core/compute/agent-runtime
       '@dxos/ai':
         specifier: workspace:*
         version: link:../../core/compute/ai
@@ -11633,9 +11630,6 @@ importers:
 
   packages/plugins/plugin-cloudflare-os:
     dependencies:
-      '@dxos/agent-runtime':
-        specifier: workspace:*
-        version: link:../../core/compute/agent-runtime
       '@dxos/app-framework':
         specifier: workspace:*
         version: link:../../sdk/app-framework
@@ -24378,9 +24372,6 @@ importers:
       '@dxos/agent-code-mode':
         specifier: workspace:*
         version: link:../../core/compute/agent-code-mode
-      '@dxos/agent-runtime':
-        specifier: workspace:*
-        version: link:../../core/compute/agent-runtime
       '@dxos/ai':
         specifier: workspace:*
         version: link:../../core/compute/ai
