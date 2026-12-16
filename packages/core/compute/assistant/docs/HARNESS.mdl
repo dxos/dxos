@@ -7,10 +7,14 @@ version: 0.1.0
 The harness is the agent loop of one conversation. It takes events in, decides what runs next, runs turns, and writes
 what they produce to the conversation's trajectory. It lives in `@dxos/assistant` and knows nothing of processes.
 
-A **host** runs a harness: it delivers events, keeps time and starts child work. `SessionProcess` is the host that
+A **host** runs a harness: it delivers events, keeps the timer that outlives the harness and starts child work. `SessionProcess` is the host that
 binds a harness to the process API. A **turn producer** runs one turn. An **extension** adds behaviour around turns.
 The harness takes its host, its storage, its configuration, its producers and its extensions from outside, so a test
 runs one with an in-memory store, a test clock and a scripted producer.
+
+Every interface below is declared in `@dxos/assistant`, and what serves one exposes nothing beyond the ops listed for
+it. Each is bound to one conversation when the host builds the harness: no op takes a conversation, a space or a
+caller as an argument.
 
 ## Dependencies
 
@@ -27,7 +31,7 @@ uses org.dxos.agent-code-mode: A turn producer the harness runs without knowing 
 ```
 
 ```mdl
-uses org.dxos.plugin.assistant: Chooses the producers, tenants and settings a host configures its harness with.
+uses org.dxos.plugin.assistant: Chooses the agent profiles and settings a host configures its harness with.
 ```
 
 ## Extensions
@@ -49,63 +53,105 @@ uses org.dxos.plugin.assistant: Chooses the producers, tenants and settings a ho
 | Queue         | the conversation    | The events waiting for a turn, kept in durable storage                         |
 | Trajectory    | the conversation    | The events turns wrote, and the reducer checkpoints that fold them             |
 | Turn producer | the harness         | Runs one turn and appends its events                                           |
-| Tenant        | the harness         | Another agent sharing the conversation: a name, a producer and a model         |
+| Agent profile | the harness         | Who answers: a name, a producer, a model and instructions                      |
 | Extension     | the harness         | Behaviour run at a request's begin, end and failure, and when a child exits    |
 | Goal          | the conversation    | A piece of work the agent has planned; kept in the trajectory, shared by lanes |
 | Supervisor    | one event           | A turn that plans an incoming event into goals and lanes before work starts    |
-| Host          | outlives the harness | Delivers events, arms the next wake, starts children                           |
+| Host          | outlives the harness | Delivers events, keeps the timer for the next wake, starts children            |
 
-## Turn producers and tenants
+## Agent profiles and turn producers
 
-A turn producer answers "how does a turn run". It is the engine: Composer's tool-calling loop, code mode, or an
-external agent. A harness has exactly one producer of its own, chosen when the host builds it.
+An agent profile says who answers a prompt: a name, a model, instructions and a turn producer. A turn producer is
+one field of a profile: the engine that runs the turn, such as Composer's tool-calling loop, code mode or an external
+agent. Nothing else in this spec selects a producer.
 
-A tenant answers "whose turn is it". It is a second agent in the same conversation, and it is made of a name, a
-producer of its own and optionally a model. A prompt that starts with `@<name>` runs on that tenant's producer. Every
-tenant has a producer; a producer alone is not a tenant.
+A harness has one profile of its own, `Config.agent`, which answers every prompt not addressed to someone else. It may
+have guests, `Config.guests`: more profiles sharing the conversation. A prompt that starts with `@<name>` of a guest
+is answered by that guest. The two differ only in what the harness lets them do:
 
-| Question                                | Turn producer                  | Tenant                                          |
-| --------------------------------------- | ------------------------------ | ----------------------------------------------- |
-| How many does a harness have            | one of its own                 | none or more                                    |
-| What selects it for a turn              | nothing: it is the default     | a leading `@<name>` in the prompt               |
-| Needs parallel lanes                    | no                             | yes: every prompt runs in a lane with an owner  |
-| May delegate to subagents               | yes                            | no                                              |
-| Takes up prompts queued during its turn | yes, on main with lanes off    | no                                              |
-| Runs a prompt the harness queued itself | yes                            | never                                           |
+| Question                                  | The harness's own profile   | A guest                                        |
+| ----------------------------------------- | --------------------------- | ---------------------------------------------- |
+| What selects it for a turn                | nothing: it is the default  | a leading `@<name>` in the prompt              |
+| Needs parallel lanes                      | no                          | yes: every prompt runs in a lane with an owner |
+| May delegate to subagents                 | yes                         | no                                             |
+| Takes up prompts queued during its turn   | yes, on main with lanes off | no                                             |
+| Answers an input the agent queued itself  | yes                         | never                                          |
+
+```mdl
+type AgentProfile
+  fields:
+    name?:      string                              # what its lanes show and what `@<name>` addresses; a guest must have one
+    producer:   (context: ProducerContext) → TurnProducer
+    model?:     DXN                                 # the host's default when absent
+    provider?:  DXN
+    system?:    string
+  note: |
+    Today the harness's own profile is spread over `SessionProcessOptions` (`makeTurnProducer`, `defaultModel`,
+    `provider`, `systemPrompt`) and `ThreadingOptions.owner`, and a guest is a `Tenant`.
+```
 
 ## The harness
 
 ```mdl
 service Harness
-  desc: The loop of one conversation. Served by the harness, called by its host. Every call answers with what the
-        host does next.
+  desc: The loop of one conversation. Served by the harness, called by its host.
   ops:
-    Harness.submit(input: Input) → Outcome                     # a prompt from a person or another agent
-    Harness.enqueue(content: ContentBlock[]) → Outcome         # a prompt the harness's own work queues for itself
-    Harness.setAlarm(at: Time, message?: string) → Outcome     # a wake the agent asked for
-    Harness.wake() → Outcome                                   # the wake the host armed has come due
-    Harness.childExited(child: ChildId, exit: Exit) → Outcome  # a child the harness started has ended
+    Harness.submit(input: Input) → EventId                    # answers once the input is durably queued, not when it is answered
+    Harness.resume() → void                                   # start the loop if it is not running; answers at once
+    Harness.settled() → void                                  # answers when the loop has stopped: nothing is due
+    Harness.childExited(child: ChildId, exit: Exit) → void    # a child the harness started has ended
+    Harness.stop() → EventId[]                                # end the running turns; answers with the inputs it withdrew
   note: |
-    Today this is the closure of `SessionProcess`: `onInput`, the `enqueueMessage` and `setAlarm` control calls,
-    `onAlarm` and `onChildEvent`. The closure arms the process alarm and completes the process itself.
+    Today this is the closure of `SessionProcess`: `onInput` and the `enqueueMessage` control call are `submit`,
+    `onAlarm` is `resume` followed by `settled`, and `onChildEvent` is `childExited`. The closure handles one entry
+    for each process alarm and arms the next alarm itself. Callers: the process host calls each op from the process
+    callback of the same purpose; a test calls `submit` and `settled`.
 ```
 
 ```mdl
-type Outcome
+type Input
   fields:
-    next: done | idle | wake    # done: nothing is owed; idle: nothing to do until the next event; wake: call `wake`
-    in?:  Duration              # with `wake`: how long from now
+    content:      ContentBlock[]
+    sender?:      Sender
+    properties?:  Record          # source metadata copied onto the message
+    thread?:      ThreadId        # the fork the input goes into; main when absent
+    self:         boolean         # the agent's own work queued it: a hook's follow-up, a tool's report
+  note: |
+    `self` is the only difference between a person's prompt and one the agent queues for itself. An input with
+    `self` set never goes to a guest ([F-4.3]) or to the supervisor ([F-7.6]), and it does not reset the self-wake
+    budget ([F-2.5]).
+```
+
+```mdl
+type Wake
+  desc: What the harness needs from its host's timer. The harness tells its host each time this changes.
+  fields:
+    active:  boolean    # work is due or running: the host keeps the harness alive, or calls `resume` if it lost it
+    at?:     Time       # the earliest alarm: the host calls `resume` then
+  note: |
+    A harness runs its own loop while it is alive. It cannot bring itself back after its host has dropped it, so the
+    host keeps one durable timer from the last `Wake`. With `active` false and no `at`, nothing is owed and the host
+    may end.
+```
+
+```mdl
+service Alarms
+  desc: The wakes the agent sets for itself. Served by the harness as tools, to every turn.
+  ops:
+    Alarms.set(at: Time, message?: string) → EventId    # a queue entry of kind `alarm`
+    Alarms.cancel(id: EventId) → void
+  note: |
+    Today the tool is the `set-alarm` operation of the alarm skill. It runs as a child process, so it reaches the
+    queue through the `setAlarm` control call of `Agent.SessionControlRpcs`, which `SessionProcess` serves. Nothing
+    cancels an alarm today except `SessionStore.cancelAlarm` in tests.
 ```
 
 ```mdl
 type Config
   fields:
-    model?:        DXN                # the conversation's model; the host's default when absent
-    provider?:     DXN
-    system?:       string
-    resident:      boolean            # answer `idle` in place of `done` when the work is finished
+    agent:         AgentProfile       # answers every prompt not addressed to a guest
+    guests:        AgentProfile[]
     lanes?:        LaneConfig         # absent: one turn at a time, on main
-    tenants:       Tenant[]
     mcpEndpoint?:  McpEndpointOf
 ```
 
@@ -113,16 +159,7 @@ type Config
 type LaneConfig
   fields:
     limit:   number          # light threads that run at once, besides the turn on main
-    owner?:  string          # what the harness's own lanes show when it shares the conversation
     policy:  ThreadPolicy    # when each kind of thread joins main
-```
-
-```mdl
-type Tenant
-  fields:
-    name:      string
-    producer:  TurnProducer
-    model?:    DXN             # the conversation's when absent
 ```
 
 ## The event queue
@@ -147,9 +184,13 @@ service Queue
     Queue.add(entry: QueueEntry) → void             # visible to the next `pending` of this harness at once
     Queue.pending() → QueueEntry[]                  # oldest first; never an entry already acknowledged
     Queue.acknowledge(id: EventId) → void           # the turn that answered the entry has ended
-    Queue.cancel(id: EventId) → void                # an alarm withdrawn before it came due
+    Queue.cancel(id: EventId) → void                # an entry withdrawn before a turn took it
     Queue.discardInherited() → void                 # on a fresh start: drop what an earlier harness left
   note: |
+    The queue is a part of the harness, not an interface others call. `Harness.submit`, `Alarms.set`, a tool
+    result that outlived its turn and an extension's follow-up are the four ways an entry is added; the loop is the
+    one caller of `pending` and `acknowledge`; `Alarms.cancel` and `Harness.stop` call `cancel`; the harness calls
+    `discardInherited` when it is built for a conversation it does not resume.
     Today the entries are split: prompts and alarms are on the feed (`SessionStore`), undelivered tool results are in
     a process storage cell, and `SessionProcess` keeps the sets (`ackedEntries`, `unseenWriteIds`, `unseenAlarms`)
     that hide the lag of the feed's index.
@@ -173,6 +214,9 @@ service Trajectory
     Trajectory.mergeThread(thread: ThreadId) → void           # only where the thread's policy is `auto`
     Trajectory.waitForThread(turn: ThreadId, on: ThreadId) → string
   note: |
+    Callers: a producer calls `history`, `beginTurn`, `append` and `endTurn` once for each turn; the loop calls
+    `openThread` and `mergeThread` for each lane; the thread tools of org.dxos.trajectory.light-threads call
+    `waitForThread`; the goals extension and the chat's views call `view`.
     Today these are the functions of `TrajectoryStore`, called with a feed by `SessionProcess`, `AiSession`, the
     code-mode producer and `ThreadToolkit` alike. `TrajectoryCache` keeps the checkpoints per database, in memory and
     in the host's SQL service where it has one.
@@ -192,20 +236,29 @@ service TurnProducer
 ```
 
 ```mdl
+type ProducerContext
+  desc: What a producer is given once, when the harness builds it from a profile.
+  fields:
+    trajectory:  Trajectory
+    tools:       Toolkit           # what the extensions add; the same in every turn of the conversation
+    model?:      DXN
+    system?:     string
+    restated:    () → Message[]    # what the extensions keep in view; asked at a turn's start and after a compaction
+  note: |
+    Today `MakeTurnProducerOptions` gives a producer the chat, the feed, the runtime and the instructions, and the
+    model and the system prompt arrive with each request.
+```
+
+```mdl
 type TurnRequest
   fields:
     prompt:      ContentBlock[]
     sender?:     Sender
     source?:     EventId           # the queue entry the turn answers and consumes
-    system?:     string
-    model?:      DXN
     thread?:     ThreadId          # absent: main
     delegation:  boolean           # the turn may start subagents
     steer?:      () → Message[]    # the prompts queued since the turn began, taken up at a step boundary
-    trajectory:  Trajectory
-    tools:       Toolkit           # what the extensions add; the same in every turn of the conversation
     mode?:       Mode              # absent: the turn may call every tool it has
-    restated:    () → Message[]    # what the extensions keep in view; asked at the turn's start and after a compaction
 ```
 
 ## What the harness is given
@@ -218,6 +271,10 @@ service Storage
     Storage.readEvents(after?: Cursor) → Event[]         # in the conversation's local order
     Storage.cell(name: string, schema: Schema) → Cell    # a named value that outlives a harness
     Storage.checkpoint(reducer: string) → Cell | null    # null: the host keeps no checkpoints between harnesses
+  note: |
+    The process host serves `cell` with the cells of `StorageService` in `@dxos/compute`, the events with the
+    conversation's feed, and `checkpoint` with its SQL service where it has one. The port exists so that the harness
+    names one store, and a test passes one in-memory object.
 ```
 
 ```mdl
@@ -225,9 +282,16 @@ service Host
   desc: What the harness asks of whatever runs it. Served by the host.
   ops:
     Host.now() → Time
+    Host.wakeChanged(wake: Wake) → void                                           # the host keeps its timer from the last one
     Host.spawnChild(work: Operation, input: unknown, linked: boolean) → ChildId   # linked: its exit reaches `childExited`
     Host.awaitChild(child: ChildId) → Exit
     Host.stopChild(child: ChildId) → void
+  note: |
+    A child runs in the conversation's space with the authority the host gave the harness; the harness passes
+    neither. Callers: the loop calls `wakeChanged`; tool calls and background request hooks call `spawnChild`; an
+    inline request hook and a tool call inside its turn call `awaitChild`; a failed-request hook past its deadline
+    and `Harness.stop` call `stopChild`. Stopping is the platform's own: the harness interrupts the fiber of a turn,
+    and the process host ends a child with `Process` termination. The harness adds no cancellation protocol.
 ```
 
 ```mdl
@@ -239,7 +303,7 @@ service Extension
     Extension.requestEnded(request: RequestId) → FollowUp | null    # a follow-up continues the request
     Extension.requestFailed(request: RequestId, cause: Cause) → void
     Extension.childExited(child: ChildId, exit: Exit) → boolean     # true: the child was this extension's
-    Extension.owesWork() → boolean                                  # true: the harness must not answer `done`
+    Extension.owesWork() → boolean                                  # true: `Wake.active` stays true
     Extension.route(entry: QueueEntry) → Route | null               # where a new entry runs first; null: no opinion
     Extension.tools() → Toolkit | null                              # tools every turn's list carries; a mode says who may call them
     Extension.restate(turn: TurnInfo, reason: began | compacted) → Message[]   # placed in the conversation, never in the system prompt
@@ -304,7 +368,7 @@ type Goal
     id:     GoalId
     title:  string
     state:  GoalState
-    refs:   DXN[]               # ECHO objects the goal is about
+    refs:   DXN[]               # ECHO objects the goal is about; the harness prints them and never opens them
     note?:  string              # why it is blocked or cancelled, or what completed it
     lane?:  ThreadId            # the lane working on it
 ```
@@ -373,7 +437,7 @@ repeats the event to the other.
 ```mdl
 feat F-7: The supervisor
   req F-7.1:
-    when: a prompt the harness did not queue itself is taken from the queue
+    when: an input without `self` is taken from the queue
     then: `Extension.route` sends it to a thread forked from main at that prompt, in the mode `supervisor`
   req F-7.2:
     when: a supervisor turn calls the model
@@ -390,7 +454,7 @@ feat F-7: The supervisor
     when: a prompt arrives while workers run
     then: the supervisor turn runs beside them, and may start, steer or stop a lane through [Lanes]
   req F-7.6:
-    when: a tool result, an alarm or a prompt the harness queued itself is taken from the queue
+    when: a tool result, an alarm or an input with `self` set is taken from the queue
     then: it goes to a worker and no supervisor turn runs
   req F-7.7:
     when: a worker turn runs under the supervisor extension
@@ -423,25 +487,26 @@ feat F-8: Modes
 ```mdl
 feat F-1: The loop
   req F-1.1:
-    when: the host calls `Harness.wake`
+    when: the loop runs
     then: the harness takes the oldest work in this order: an undelivered tool result, a queued prompt, an alarm
-          that is due
+          that is due, and goes on until none is left
   req F-1.2:
     when: a turn ends, however it ends
     then: the harness acknowledges the entry it answered, and every prompt the turn took up while it ran
   req F-1.3:
     when: the queue is empty, no child is running and no extension owes work
-    then: the harness runs `Extension.requestEnded` once for the request, and answers `done`, or `idle` when
-          `Config.resident` is set
+    then: the harness runs `Extension.requestEnded` once for the request, the loop stops, and the `Wake` it tells
+          the host has `active` false
   req F-1.4:
     when: an extension's `requestEnded` answers with a follow-up
-    then: the harness queues it as a prompt of its own and answers `wake`
+    then: the harness queues it as an input with `self` set, and the loop goes on
   req F-1.5:
-    when: a harness has run no turn yet and its queue is empty
-    then: it answers `idle`, never `done`
+    when: `Harness.submit` or `Harness.resume` is called and the loop is not running
+    then: the loop starts, and the call answers without waiting for a turn
   req F-1.6:
-    when: work is waiting or an alarm is pending
-    then: the `Outcome` is `wake`, in zero for waiting work and in the time to the earliest alarm otherwise
+    when: work becomes due, the last work ends, or the earliest alarm changes
+    then: the harness calls `Host.wakeChanged` with `active` and the earliest alarm's time, before the call that
+          caused the change answers
   req F-1.7:
     when: a turn fails for a reason other than being stopped
     then: the harness runs `Extension.requestFailed` before the failure reaches the host
@@ -460,7 +525,7 @@ feat F-2: The event queue
     then: it discards the prompts an earlier harness left, so a prompt the person stopped never runs
   req F-2.4:
     when: a harness resumes
-    then: it reads its queue from storage and answers `wake` if anything is waiting
+    then: it reads its queue from storage and tells the host a `Wake` with `active` true if anything is waiting
   req F-2.5:
     when: alarms the agent set for itself have fired `MAX_SELF_WAKES` times with no prompt from a person between
     then: the next one is acknowledged without a turn
@@ -486,7 +551,7 @@ feat F-3: The trajectory
 ```
 
 ```mdl
-feat F-4: Lanes and tenants
+feat F-4: Lanes and guests
   req F-4.1:
     when: `Config.lanes` is absent
     then: one turn runs at a time on main, and a prompt queued meanwhile is offered to the running turn through
@@ -495,11 +560,11 @@ feat F-4: Lanes and tenants
     when: `Config.lanes` is set
     then: each queued prompt runs in a lane as org.dxos.trajectory.light-threads says, and `steer` is not offered
   req F-4.3:
-    when: a prompt starts with `@<name>` of a tenant and the harness did not queue it itself
-    then: the turn runs on that tenant's producer and model, with `delegation` false
+    when: an input starts with `@<name>` of a guest and `self` is not set
+    then: the turn runs on that guest's producer and model, with `delegation` false
   req F-4.4:
     when: a subagent's task runs
-    then: it runs on the harness's own producer with `delegation` false
+    then: it runs on the producer of `Config.agent` with `delegation` false
 ```
 
 ```mdl
@@ -510,9 +575,13 @@ feat F-5: The process host
           makes one harness
   req F-5.2:
     when: the process gets an input, an alarm, a child event or a control call
-    then: it calls the one [Harness] op for it and applies the `Outcome`: the process alarm for `wake`, completion
-          for `done`, nothing for `idle`
+    then: it calls the one [Harness] or [Alarms] op for it; for an alarm it calls `Harness.resume` and holds the
+          callback open on `Harness.settled`
   req F-5.3:
+    when: the harness calls `Host.wakeChanged`
+    then: the process arms its alarm: now for `active`, at `at` otherwise; with neither it completes, or stays
+          when the process is resident
+  req F-5.4:
     when: a behaviour is added to the agent
     then: it is an extension or a producer, and `SessionProcess` changes only in what it passes
 ```
@@ -820,6 +889,84 @@ decision D-35: The mode note is written only when the mode differs from that of 
   for: user:dmaretskyi
   affects: [F-8.2, F-8.4, F-8.5]
   why: A note at every turn would repeat itself through a run of worker turns, and a compaction removes the last one.
+```
+
+```mdl
+decision D-36: `Harness.submit` is the one way an input enters; `Input.self` marks one the agent queued for itself. Supersedes the separate `enqueue` of [D-5].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Harness, Input, F-4.3, F-7.6]
+  why: The two ops queued the same entry and differed in one flag. `@earendil-works/pi-durable` has one `submit` with a policy, and the Claude Agent SDK has one input stream with a field on each message.
+  rejected:
+    - `whenBusy: steer | reject` on the input, as pi-durable has: the lane configuration already decides what a busy harness does.
+```
+
+```mdl
+decision D-37: Alarms are the service `Alarms`, served by the harness as tools; the host has no alarm op. Fills in [D-2].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Alarms, Harness]
+  why: Only the model sets an alarm. `Harness.setAlarm` existed because today's tool runs in a child process and calls back through the process's control channel, which is transport.
+```
+
+```mdl
+decision D-38: The harness runs its own loop: `submit` and `resume` start it, and `settled` waits for it. It tells its host a `Wake` through `Host.wakeChanged`, and no call answers with what the host does next. Supersedes [D-5].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  supersedes: D-5
+  affects: [Harness, Wake, Host, F-1.1, F-1.5, F-1.6, F-5.2, F-5.3]
+  why: Under [D-5] the host stepped the loop one entry at a time, which is how a process alarm works and not what a harness needs. A harness cannot revive itself once its host has dropped it, so the host still owns one durable timer; `Wake` is the state that timer is kept from.
+  rejected:
+    - Answering every call with the `Wake`: a turn the loop runs on its own changes it with no call to answer.
+    - `Host.setAlarm` and `Host.complete`: commands, where `Wake` is a state the host may apply late or twice.
+```
+
+```mdl
+decision D-39: Whether the process stays when nothing is owed is the host's choice; `Config.resident` is removed. Fills in [D-38].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Config, F-1.3, F-5.3]
+  why: With `Wake`, the harness says only that nothing is owed. Ending or staying is a property of the process.
+```
+
+```mdl
+decision D-40: `AgentProfile` replaces `Tenant`: a name, a producer, a model and instructions. `Config.agent` is the harness's own and `Config.guests` are the rest. Supersedes [D-11].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  supersedes: D-11
+  affects: [AgentProfile, Config, LaneConfig, F-4.3, F-4.4]
+  why: A tenant and the harness's own configuration held the same four things under different names, so the two read as different kinds. The Claude Agent SDK describes its main agent and its subagents with one `AgentDefinition`.
+```
+
+```mdl
+decision D-41: A producer is built from a `ProducerContext` holding what does not change between turns: the trajectory, the tools, the model, the instructions and `restated`. `TurnRequest` keeps what one turn has. Fills in [D-1].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ProducerContext, TurnRequest, AgentProfile]
+```
+
+```mdl
+decision D-42: `Harness.stop` ends the running turns and answers with the inputs it withdrew. Fills in [D-2].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Harness, Queue]
+  why: A person stopping the agent is a host event like the others, and today it is the process being terminated, which leaves the queue to be discarded by the next process ([F-2.3]).
+```
+
+```mdl
+decision D-43: Every interface is bound to one conversation when the harness is built, and a goal's `refs` are printed and never opened by the harness. Fills in [D-1] and [D-14].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Goal, Storage, Host]
+  why: No op then needs a scope argument, and a reference the model wrote cannot make the harness read outside the conversation's space.
 ```
 
 ```mdl
