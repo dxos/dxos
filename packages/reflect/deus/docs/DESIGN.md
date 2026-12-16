@@ -327,9 +327,11 @@ service ChessEngine
   desc: Validates moves and computes game state. May be local (WASM) or remote.
   loading: lazy
   ops:
-    validate(board: Board, move: Move) → Move
-    legalMoves(board: Board, square: Square) → Square[]
+    ChessEngine.validate(board: Board, move: Move) → Move
+    ChessEngine.legalMoves(board: Board, square: Square) → Square[]
 ```
+
+Each op carries the service's name as a prefix; `deus lint` reports one that does not (`mdl/op-name`).
 
 ### db
 

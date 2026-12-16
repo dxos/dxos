@@ -214,7 +214,7 @@ const SkillBinder = ({ skills = [], children }: { skills?: string[]; children: R
 /** The settings a story decides, each of which changes how its agent runs. */
 type StorySettings = Pick<
   Assistant.Settings,
-  'parallelThreads' | 'parallelThreadLimit' | 'parallelThreadAgents' | 'codeMode'
+  'parallelThreads' | 'parallelThreadLimit' | 'parallelThreadAgents' | 'codeMode' | 'goals' | 'supervisor'
 >;
 
 /**
@@ -226,6 +226,8 @@ const withoutStorySettings = ({
   parallelThreadLimit: _limit,
   parallelThreadAgents: _agents,
   codeMode: _codeMode,
+  goals: _goals,
+  supervisor: _supervisor,
   ...rest
 }: Assistant.Settings): Omit<Assistant.Settings, keyof StorySettings> => rest;
 

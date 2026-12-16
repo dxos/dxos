@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Alarm } from '@dxos/assistant';
+import { type Alarm, type Goals } from '@dxos/assistant';
 import type * as SlashCommand from '@dxos/assistant-toolkit/SlashCommand';
 import { type Event } from '@dxos/async';
 import type * as Agent from '@dxos/compute/Agent';
@@ -67,6 +67,8 @@ export type ChatThreadContextValue = {
   alarms: Alarm.Alarm[];
   /** Alarms that have woken the agent since the last user prompt. */
   selfWakes: number;
+  /** The goals the agent keeps for the chat; none unless it runs with goals. */
+  goals?: readonly Goals.Goal[];
   requestTiming: ChatRequestTiming | null;
   /** The thread's controller, shared between `Agent.Thread` and `Agent.Outline`. */
   controller: ChatThreadController | null;

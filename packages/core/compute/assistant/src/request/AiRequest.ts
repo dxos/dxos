@@ -119,6 +119,12 @@ export type Options = {
    * @default true
    */
   persist?: boolean;
+
+  /** Refuses a tool call before it runs: the text answered becomes the call's result, and the tool is not called. */
+  toolGate?: (name: string) => string | undefined;
+
+  /** Notes placed after a summary, so what the summary dropped is in front of the model again. */
+  afterSummary?: Effect.Effect<readonly string[]>;
 };
 
 export type RunProps<R = never> = {
@@ -307,6 +313,9 @@ export class Request {
           yield* Trace.emitRequestPhase('summarizing');
           const summary = yield* AiSummarizer.summarize([...this._history]);
           yield* this._submitMessage(summary);
+          for (const note of this._options.afterSummary ? yield* this._options.afterSummary : []) {
+            yield* this.submitNotice(note);
+          }
         }
       }
 
@@ -526,10 +535,21 @@ export class Request {
       if (toolCalls.length === 0) {
         return;
       }
+      const toolGate = this._options.toolGate;
       const toolResults = yield* Effect.forEach(toolCalls, ({ block, message }) =>
         Effect.gen(function* () {
           if (!toolkit) {
             throw new Error('No toolkit provided');
+          }
+          const refusal = toolGate?.(block.name);
+          if (refusal !== undefined) {
+            return {
+              _tag: 'toolResult',
+              toolCallId: block.toolCallId,
+              name: block.name,
+              error: refusal,
+              providerExecuted: false,
+            } satisfies ContentBlock.ToolResult;
           }
           // Tool execution is where an agentic turn spends most of its time, and it produces no
           // streamed content, so the tool's name is the only progress the reader has.

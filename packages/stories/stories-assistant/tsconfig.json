@@ -50,9 +50,6 @@
       "path": "../../core/compute/agent-code-mode"
     },
     {
-      "path": "../../core/compute/agent-runtime"
-    },
-    {
       "path": "../../core/compute/ai"
     },
     {

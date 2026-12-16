@@ -15,8 +15,7 @@ import * as Result from 'effect/Result';
 import * as Scope from 'effect/Scope';
 import * as Semaphore from 'effect/Semaphore';
 
-import { type MakeTurnProducer, type TurnRequest } from '@dxos/agent-runtime';
-import { AiAssistantError, TrajectoryStore } from '@dxos/assistant';
+import { AiAssistantError, type MakeTurnProducer, TrajectoryStore, type TurnRequest } from '@dxos/assistant';
 import type * as Agent from '@dxos/compute/Agent';
 import * as Reducer from '@dxos/compute/Reducer';
 import * as Trace from '@dxos/compute/Trace';
