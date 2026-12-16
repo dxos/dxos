@@ -120,7 +120,20 @@ const article = (testId: string) => {
 // Made once each, so a cell keeps its component, and what is mounted in it, across renders of the layout.
 const MailboxArticle = article('support-demo.mailbox');
 const DraftArticle = article('support-demo.draft');
-const ChatArticle = article('support-demo.chat');
+const ChatSurface = article('support-demo.chat');
+
+/** Kai's chat with every block open, so the tools a turn runs show as they run. */
+const ChatArticle = (props: ModuleContainer.ResolvedCellProps) => {
+  const { object } = props;
+  useEffect(() => {
+    if (Obj.instanceOf(Agent.Session, object) && object.viewType !== 'verbose') {
+      Obj.update(object, (object) => {
+        object.viewType = 'verbose';
+      });
+    }
+  }, [object]);
+  return <ChatSurface {...props} />;
+};
 const DocArticle = article('support-demo.doc');
 
 const MeetingArticle = ({ object, attendableId }: ModuleContainer.ResolvedCellProps) => {
