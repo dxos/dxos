@@ -7,6 +7,7 @@ export * as AgentService from './AgentService.ts';
 // process registry, so it has to be able to name it.
 export {
   AgentInput,
+  type ExtensionOptions,
   SESSION_PROCESS_KEY,
   SessionProcess,
   type SessionProcessDefinition,

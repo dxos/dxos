@@ -40,6 +40,7 @@ import { prepareAgentDelegation, prepareSessionDelegation } from './delegation.t
 import { type McpEndpointOf } from './mcp-servers.ts';
 import {
   type AgentInput,
+  type ExtensionOptions,
   SESSION_PROCESS_KEY,
   SessionProcess,
   type SessionProcessDefinition,
@@ -206,6 +207,8 @@ export interface Options {
   resident?: boolean;
   /** Light threads for processes spawned from now on (see `SessionProcessOptions.threading`). */
   threading?: () => ThreadingOptions | undefined;
+  /** The opt-in extensions of processes spawned from now on (see `SessionProcessOptions.extensions`). */
+  extensions?: () => ExtensionOptions | undefined;
   /** The MCP server a connection exposes (see `SessionProcessOptions.mcpEndpoint`). */
   mcpEndpoint?: McpEndpointOf;
   /** Lifecycle hooks the agent process can run (see `SessionProcessOptions.hooks`). */
@@ -323,6 +326,7 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
           delegationStrategy: opts?.delegationStrategy,
           resident: opts?.resident,
           threading: opts?.threading,
+          extensions: opts?.extensions,
           mcpEndpoint: opts?.mcpEndpoint,
           hooks: opts?.hooks,
         });

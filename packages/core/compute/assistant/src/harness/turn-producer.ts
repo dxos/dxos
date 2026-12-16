@@ -6,6 +6,7 @@ import type * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import type * as Scope from 'effect/Scope';
 
+import type { OpaqueToolkit } from '@dxos/ai';
 import type * as Agent from '@dxos/compute/Agent';
 import type * as Instructions from '@dxos/compute/Instructions';
 import type * as Skill from '@dxos/compute/Skill';
@@ -59,6 +60,12 @@ export type TurnRequest = {
    * model call). A producer that ignores it leaves them to the next turn.
    */
   steer?: Parameters<AiSession.Session['createRequest']>[0]['steer'];
+  /** Tools the harness's extensions give the turn, beside the producer's own. A producer that ignores it has none. */
+  toolkit?: OpaqueToolkit.OpaqueToolkit;
+  /** Refuses the calls the turn's mode does not allow. A producer that ignores it enforces no mode. */
+  toolGate?: Parameters<AiSession.Session['createRequest']>[0]['toolGate'];
+  /** What the extensions place in the conversation as the turn begins and after a compaction. */
+  notes?: Parameters<AiSession.Session['createRequest']>[0]['notes'];
 };
 
 export type MakeTurnProducerOptions = {

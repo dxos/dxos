@@ -12,7 +12,9 @@ import * as Struct from 'effect/Struct';
 import { AiService, OpaqueToolkit } from '@dxos/ai';
 import {
   type DelegationStrategy,
+  Goals,
   Harness,
+  Supervisor,
   type MakeTurnProducer,
   type ThreadingOptions,
   TrajectoryStore,
@@ -89,6 +91,12 @@ export interface SessionProcessOptions {
   threading?: () => ThreadingOptions | undefined;
 
   /**
+   * The opt-in extensions, read when the process spawns: goals the agent keeps and is held to, and a supervisor turn
+   * that plans each prompt into goals before any work starts (which needs goals).
+   */
+  extensions?: () => ExtensionOptions | undefined;
+
+  /**
    * The MCP server a connection exposes. Defaults to the endpoint the connection stores itself, which
    * only a custom MCP connection has; a host that knows the connector registry resolves the rest.
    */
@@ -100,6 +108,11 @@ export interface SessionProcessOptions {
    */
   hooks?: () => readonly Hook.Definition[];
 }
+
+export type ExtensionOptions = {
+  readonly goals?: boolean | Goals.Options;
+  readonly supervisor?: boolean;
+};
 
 export const SESSION_PROCESS_KEY = 'org.dxos.testing.process.agent';
 
@@ -244,7 +257,15 @@ export const SessionProcess = (options: SessionProcessOptions) =>
         const mcpContext = yield* Effect.context<
           Database.Service | Operation.Service | Credential.CredentialsService | Registry.Service
         >();
+        const enabled = options.extensions?.();
+        const { db } = yield* Database.Service;
         const harness = yield* Harness.make({
+          extensions: [
+            ...(enabled?.goals || enabled?.supervisor
+              ? [Goals.extension(feed, db, typeof enabled.goals === 'object' ? enabled.goals : {})]
+              : []),
+            ...(enabled?.supervisor ? [Supervisor.extension()] : []),
+          ],
           chat,
           feed,
           instructions,

@@ -43,6 +43,7 @@ import {
   makeToolResolverFromOperations,
 } from '../tool-runtime/index.ts';
 import { type DelegationStrategy } from './delegation-strategy.ts';
+import { type Entry, type Extension, type Mode, modeNote, refusal } from './Extension.ts';
 import { type ThreadingOptions, runLanes, tenantOf } from './thread-scheduler.ts';
 import {
   type MakeTurnProducer,
@@ -132,6 +133,9 @@ export type HarnessOptions = {
 
   /** The lifecycle hooks the host can run; which of them a request runs is resolved when it begins. */
   hooks?: () => readonly Hook.Definition[];
+
+  /** Opt-in behaviour around the turns, called in this order; none by default. */
+  extensions?: readonly Extension[];
 
   /** Wraps each turn, for what the host reports about it while it runs. */
   aroundTurn?: <A, E, R>(turn: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R | Trace.TraceService>;
@@ -354,6 +358,14 @@ export const make = (options: HarnessOptions): Effect.Effect<Harness, never, Ser
 
     // Queues a hook's follow-up as the next prompt. Armed like any other queued write, since the
     // eventually-consistent read may not show it to the completion check that runs next.
+    const extensions = options.extensions ?? [];
+    const extensionToolkits = extensions.flatMap((extension) => (extension.tools ? [extension.tools] : []));
+    const extensionTools = extensionToolkits.length > 0 ? OpaqueToolkit.merge(...extensionToolkits) : undefined;
+    // The mode of the last turn: a turn in another one gets the mode's note.
+    let lastMode: string | undefined;
+    // Whether the extensions were asked to continue the request since the last turn.
+    let extensionsAsked = true;
+
     const enqueueFollowUp = Effect.fnUntraced(function* (text: string) {
       const message = Message.make({
         sender: { role: 'user' },
@@ -577,6 +589,19 @@ export const make = (options: HarnessOptions): Effect.Effect<Harness, never, Ser
           }
         }
 
+        // Asked once a turn: a wake that ran no turn must not have an extension continue the request again.
+        if (!extensionsAsked) {
+          extensionsAsked = true;
+          for (const extension of extensions) {
+            const followUp = extension.requestEnded ? yield* extension.requestEnded : undefined;
+            if (followUp !== undefined) {
+              log('extension continues the request', { extension: extension.name });
+              yield* enqueueFollowUp(followUp);
+              return;
+            }
+          }
+        }
+
         log('agent work complete');
         settle();
       });
@@ -623,7 +648,22 @@ export const make = (options: HarnessOptions): Effect.Effect<Harness, never, Ser
       /** Another agent sharing the chat that runs this turn; the process's own when absent. */
       tenant?: { producer: TurnProducer; model?: DXN.DXN };
     }) {
-      log('begin request', { prompt });
+      const entry: Entry =
+        dequeued === undefined
+          ? { kind: 'toolResult', external: false }
+          : Obj.instanceOf(Message.Message, dequeued)
+            ? { kind: 'prompt', external: isUserPrompt(dequeued) && !selfQueued.has(dequeued.id), message: dequeued }
+            : { kind: 'alarm', external: false };
+      let mode: Mode | undefined;
+      for (const extension of extensions) {
+        // Every extension is told of the entry; the first with an opinion decides the mode.
+        const routed = extension.route?.(entry);
+        mode ??= routed;
+      }
+      const switched = mode !== undefined && mode.name !== lastMode;
+      lastMode = mode?.name ?? lastMode;
+      extensionsAsked = false;
+      log('begin request', { prompt, mode: mode?.name });
       log('trace agent request begin');
       yield* Trace.write(Trace.AgentRequestBegin, {});
       const failedRequestHooks = yield* resolveRequestHooks;
@@ -651,6 +691,19 @@ export const make = (options: HarnessOptions): Effect.Effect<Harness, never, Ser
           thread,
           delegation,
           steer: steerable ? steer(steered) : undefined,
+          ...(extensionTools !== undefined ? { toolkit: extensionTools } : {}),
+          ...(mode !== undefined ? { toolGate: (tool: string) => refusal(mode, tool) } : {}),
+          ...(extensions.length > 0
+            ? {
+                notes: (reason: 'began' | 'compacted') =>
+                  reason === 'began'
+                    ? Effect.succeed(mode !== undefined && switched ? [modeNote(mode)] : [])
+                    : Effect.map(
+                        Effect.forEach(extensions, (extension) => extension.restate ?? Effect.succeed([])),
+                        (notes) => [...(mode !== undefined ? [modeNote(mode)] : []), ...notes.flat()],
+                      ),
+              }
+            : {}),
         })
         .pipe(
           options.aroundTurn ?? ((turn) => turn),
