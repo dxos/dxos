@@ -250,6 +250,10 @@ feat F-1: AI Chat
     when: a prompt waits in the agent's queue behind a running turn
     then: its "Send now" action stops the running turn and sends that prompt next, with the other
       waiting prompts behind it in the order they had
+  req F-1.8:
+    when: the chat runs on this device with a model EDGE serves (Claude, DeepSeek, Gemini, an open-weight model)
+    then: each request goes to EDGE's provider-neutral AI protocol (`/ai/v1/generate`) and the answer streams back,
+      whoever developed the model
 ```
 
 ```mdl
@@ -765,7 +769,29 @@ test QA-9: Code mode looks up what it needs, then does the work
 ```
 
 ```mdl
-test QA-10: Goals change as the agent plans, works and hears news
+test QA-10: Claude and Gemini answer through EDGE's AI protocol
+  desc: |
+    A chat on this device asks Claude, then Gemini, through the one EDGE resolver: every model request goes to
+    `/ai/v1/generate`, none to the per-provider `/ai/generate/<service>` routes.
+  actors: human
+  covers: [F-1.2, F-1.8]
+  status: unverified
+  given:
+    - an identity exists, on an EDGE that serves the AI protocol (preview or later)
+    - space: a space is open
+    - chat: a new chat "Two models", open in a plank, running on this device
+  steps:
+    - name: Ask Claude
+      do: Pick "Claude Sonnet 5" in the agent picker, then ask "In one sentence, what is a local-first app?".
+      expect: an answer about local-first software streams in, and the browser sent it to `/ai/v1/generate`
+    - name: Ask Gemini
+      do: Pick "Gemini 3.5 Flash" in the agent picker, then ask "In one sentence, what is a CRDT?".
+      expect: an answer about CRDTs streams in, also from `/ai/v1/generate`, and no request went to
+        `/ai/generate/anthropic` or `/ai/generate/vertex`
+```
+
+```mdl
+test QA-11: Goals change as the agent plans, works and hears news
   desc: |
     With the goals and supervisor extensions on, a message is planned into goals before any work starts.
     The agent then works the goals, and the list above the prompt follows every change.
@@ -795,7 +821,7 @@ test QA-10: Goals change as the agent plans, works and hears news
 ```
 
 ```mdl
-test QA-11: An agent builds a Worker from a spec, with goals
+test QA-12: An agent builds a Worker from a spec, with goals
   desc: |
     With a real model and a coding sandbox on EDGE, the agent is given a spec and asked to build it. The planning
     turn cannot read the spec, so it records the request as one goal and hands over; the worker reads the spec and
@@ -1372,44 +1398,53 @@ decision D-60: The model's time counts from the block written before the call, s
 ```
 
 ```mdl
-decision D-61: The chat shows the conversation's goals, and the goals and supervisor extensions of the harness are opt-in from the assistant settings.
+decision D-61: Composer resolves every EDGE model through one resolver over EDGE's AI protocol, not a provider SDK per model family; QA-10 shows Claude and Gemini answering through it.
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.8, QA-10]
+  why: EDGE maps each request onto the provider that serves the model, so Composer's bundle needs no provider SDK and a new EDGE model needs no client change.
+```
+
+```mdl
+decision D-62: The chat shows the conversation's goals, and the goals and supervisor extensions of the harness are opt-in from the assistant settings.
   date: 2026-12-16
   by: user:dmaretskyi
   affects: [F-12, Chat]
 ```
 
 ```mdl
-decision D-62: The goals are a list above the prompt, read from the trajectory with the harness's own fold, with a count of the finished ones; a chat with no goals shows nothing. Fills in [D-61].
+decision D-63: The goals are a list above the prompt, read from the trajectory with the harness's own fold, with a count of the finished ones; a chat with no goals shows nothing. Fills in [D-62].
   date: 2026-12-16
   by: agent:claude-code
   for: user:dmaretskyi
-  affects: [F-12.2, F-12.3, F-12.4, QA-10]
+  affects: [F-12.2, F-12.3, F-12.4, QA-11]
   why: The goals are always in view where the reader types, and the list cannot disagree with what the model is shown.
   rejected: A companion panel, which hides the goals until it is opened.
 ```
 
 ```mdl
-decision D-63: A second test of the goals runs a real model on a coding task: the chat starts from a spec of something to build, the agent implements it in a coding sandbox on EDGE, and the worker states the spec's features as goals.
+decision D-64: A second test of the goals runs a real model on a coding task: the chat starts from a spec of something to build, the agent implements it in a coding sandbox on EDGE, and the worker states the spec's features as goals.
   date: 2026-12-16
   by: user:dmaretskyi
-  affects: [QA-11]
+  affects: [QA-12]
 ```
 
 ```mdl
-decision D-64: In [QA-11] the planning turn records the request as one goal, since it may call no tool that reads the spec, and the worker adds a goal for each feature it reads. Fills in [D-63].
+decision D-65: In [QA-12] the planning turn records the request as one goal, since it may call no tool that reads the spec, and the worker adds a goal for each feature it reads. Fills in [D-64].
   date: 2026-12-16
   by: agent:claude-code
   for: user:dmaretskyi
-  affects: [QA-11]
+  affects: [QA-12]
   why: Run against the model, that is what happens: the supervisor mode allows the goal tools and the hand-over only.
 ```
 
 ```mdl
-decision D-65: [QA-10] runs against the scripted model of the `Goals` story, which plans three named goals. Fills in [D-61].
+decision D-66: [QA-11] runs against the scripted model of the `Goals` story, which plans three named goals. Fills in [D-62].
   date: 2026-12-16
   by: agent:claude-code
   for: user:dmaretskyi
-  affects: [QA-10]
+  affects: [QA-11]
   why: A real model need not plan a price or a webinar, so the later steps and "3 of 3 done" would fail with no defect.
 ```
 

@@ -38,7 +38,7 @@ import { Partial } from './partial.ts';
 
 type StoryArgs = {
   /** The template document opened as the article. */
-  document?: 'Composer' | 'DXOS' | 'EDGE' | 'ECHO design';
+  document?: 'Composer' | 'DXOS' | 'EDGE' | 'HALO' | 'MESH' | 'Plugins' | 'Agents' | 'ECHO design';
   /** The diagram stories' drawings open read-only: nothing is selected, and no tool, handle, port or panel edits them. */
   readonly?: boolean;
 };
@@ -117,7 +117,12 @@ type Story = StoryObj<typeof meta>;
 
 const documentArgs: Pick<Story, 'decorators' | 'argTypes'> = {
   decorators: withTemplate,
-  argTypes: { document: { control: 'inline-radio', options: ['Composer', 'DXOS', 'EDGE', 'ECHO design'] } },
+  argTypes: {
+    document: {
+      control: 'inline-radio',
+      options: ['Composer', 'DXOS', 'EDGE', 'HALO', 'MESH', 'Plugins', 'Agents', 'ECHO design'],
+    },
+  },
 };
 
 /** The Composer document, which links DXOS and EDGE and embeds the Composer architecture. */

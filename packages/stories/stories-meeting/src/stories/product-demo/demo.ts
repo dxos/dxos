@@ -3,6 +3,7 @@
 //
 
 import { type Decorator } from '@storybook/react-vite';
+import type * as Effect from 'effect/Effect';
 import { createElement } from 'react';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
@@ -10,11 +11,14 @@ import * as Capability from '@dxos/app-framework/Capability';
 import type * as Plugin from '@dxos/app-framework/Plugin';
 import { withPluginManager } from '@dxos/app-framework/testing';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
+import type * as Agent from '@dxos/compute/Agent';
+import { type Database } from '@dxos/echo';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import * as CallsPlugin from '@dxos/plugin-calls/CallsPlugin';
 import * as ClientPlugin from '@dxos/plugin-client/ClientPlugin';
 import { initializeIdentity } from '@dxos/plugin-client/testing';
 import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
+import type * as Meeting from '@dxos/plugin-meeting/Meeting';
 import * as MeetingPlugin from '@dxos/plugin-meeting/MeetingPlugin';
 import * as PreviewPlugin from '@dxos/plugin-preview/PreviewPlugin';
 import * as RoutinePlugin from '@dxos/plugin-routine/RoutinePlugin';
@@ -70,6 +74,8 @@ export type Boundary = {
   readonly kind: string;
   /** Whether that implementation is a fake. */
   readonly fake: boolean;
+  /** What the legend says in place of `kind`, when `kind` alone does not say what is simulated. */
+  readonly label?: string;
 };
 
 /** A scripted answer to one kind of model request; nothing for a request that is not of its kind. */
@@ -91,15 +97,26 @@ export type DemoDefinition = {
   readonly responders?: readonly ScriptedResponder[];
   /** Registry keys of the skills bound to the meeting's session beside the meeting skill, real under either model. */
   readonly skills: readonly string[];
-  /** The seeded space: its template's id, and the template, which must hold the meeting named `MEETING_NAME`. */
+  /** The seeded space: its template's id, and the template, which must hold the meeting the call is for. */
   readonly templateId: string;
   readonly template: () => AppCapabilities.SpaceTemplate;
+  /** The name of the meeting the call is for; `MEETING_NAME` unless the story's template names its own. */
+  readonly meetingName?: string;
+  /**
+   * The session lines that name Kai are handed to, when it is not the meeting's own: a space that holds an agent
+   * routes them to that agent's session for the meeting, and the story's skills must be bound there.
+   */
+  readonly session?: (meeting: Meeting.Meeting) => Effect.Effect<Agent.Session, unknown, Database.Service>;
   /** The plugins behind what the story's work makes and shows, added to the harness's own. */
   readonly plugins?: () => Plugin.Plugin[];
   /** Further capabilities, e.g. the fake provider of an external service. */
   readonly capabilities?: (args: DemoArgs) => Capability.AnyContribution[];
   /** The story's external services, for the legend. */
   readonly services?: (args: DemoArgs) => readonly Boundary[];
+  /** The client's config in place of the harness's, e.g. for a story that reaches an EDGE of its own. */
+  readonly config?: (args: DemoArgs) => Config | undefined;
+  /** Whether the seeded space replicates to EDGE, where a story has EDGE work in it. */
+  readonly edgeReplication?: () => boolean;
   /** A call of the story's own, in place of the simulated and the real one the `call` option chooses between. */
   readonly makeCall?: (options: RealCallOptions) => DemoCall;
   /** The story is about its speakers: a missing track shows as a failed speaker, not as a silent call. */
@@ -113,7 +130,9 @@ export const defineDemo = (definition: DemoDefinition): Demo => ({ ...definition
 
 /** What stands behind each boundary of `demo` under `args`. */
 export const demoBoundaries = (demo: Demo, args: DemoArgs): readonly Boundary[] => [
-  { name: 'Call', kind: args.call, fake: args.call === 'simulated' },
+  args.call === 'simulated'
+    ? { name: 'Call', kind: args.call, fake: true, label: 'simulated participants' }
+    : { name: 'Call', kind: args.call, fake: false },
   { name: 'Model', kind: args.model, fake: args.model === 'scripted' },
   ...(demo.services?.(args) ?? []),
 ];
@@ -121,7 +140,8 @@ export const demoBoundaries = (demo: Demo, args: DemoArgs): readonly Boundary[] 
 // The call manager refuses to start without an EDGE url; `.invalid` never resolves, so the simulated call dials nothing.
 const OFFLINE = new Config({ runtime: { services: { edge: { url: 'https://edge.invalid/' } } } });
 
-const EDGE_URL = 'https://preview.dxos.network/';
+/** The EDGE a story reaches when a boundary is real. */
+export const EDGE_URL = 'https://preview.dxos.network/';
 
 // The EDGE features Composer sets.
 const ONLINE = new Config({
@@ -147,9 +167,9 @@ export const demoCapabilities = (demo: Demo, args: DemoArgs): Capability.AnyCont
   ...(demo.capabilities?.(args) ?? []),
 ];
 
-export const demoClientPlugin = (args: DemoArgs): Plugin.Plugin =>
+export const demoClientPlugin = (args: DemoArgs, demo?: Demo): Plugin.Plugin =>
   ClientPlugin.make({
-    config: demoConfig(args),
+    config: demo?.config?.(args) ?? demoConfig(args),
     onClientInitialized: ({ client }) => initializeIdentity(client),
   });
 
@@ -178,7 +198,7 @@ export const demoAssistantPlugin = (demo: Demo, args: DemoArgs): Plugin.Plugin =
  */
 export const demoPlugins = (demo: Demo, args: DemoArgs): Plugin.Plugin[] => [
   ...CorePlugins.make(),
-  demoClientPlugin(args),
+  demoClientPlugin(args, demo),
   // The layout capability and its operations, which the deck provides in the app.
   StorybookPlugin.make({}),
   SpacePlugin.make({}),

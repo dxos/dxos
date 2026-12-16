@@ -9,7 +9,7 @@
  * change.
  *
  * @title Goals and the supervisor
- * @mdl packages/plugins/plugin-assistant/PLUGIN.mdl test QA-10
+ * @mdl packages/plugins/plugin-assistant/PLUGIN.mdl test QA-11
  * @app storybook via `DX_STORIES=stories/stories-assistant moon run storybook-react:serve` on :9009,
  *   story `stories-stories-assistant-chat-goals--default` in isolation mode
  */

@@ -9,7 +9,7 @@
  * checks it, and deploys it. The model and the sandbox are live.
  *
  * @title Goals on a real build
- * @mdl packages/plugins/plugin-assistant/PLUGIN.mdl test QA-11
+ * @mdl packages/plugins/plugin-assistant/PLUGIN.mdl test QA-12
  * @app storybook via `DX_STORIES=stories/stories-assistant moon run storybook-react:serve` on :9009,
  *   story `stories-stories-assistant-chat-goals--live` in isolation mode, talking to EDGE preview
  */

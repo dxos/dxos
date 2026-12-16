@@ -517,8 +517,11 @@ jobs:
           remote-cache: 'false'
 
       # Built and checked before the admin key is in the environment, so the build never sees it.
+      # A plugin that fails its check leaves no bundle, so the others still publish; the last step fails the job for it.
       - name: Build and check EDGE plugin bundles
-        run: moon run :check-edge-release plugin-builder:build
+        id: check
+        continue-on-error: true
+        run: moon exec --upstream deep --on-failure continue :check-edge-release plugin-builder:build
 
       - name: Publish EDGE plugins
         env:
@@ -542,6 +545,12 @@ jobs:
           # Every plugin is attempted; the step still fails when any one did.
           # `--upstream none`: the bundles were built in the step above, so no build task runs with the admin key.
           moon exec --upstream none --on-failure continue :publish-edge-release
+
+      - name: Fail when a plugin failed its check
+        if: ${{ !cancelled() && steps.check.outcome == 'failure' }}
+        run: |
+          echo "::error::Some EDGE plugins failed check-edge-release and were not published; see the check step."
+          exit 1
 
       - name: Notify Discord — plugin publish failed
         if: failure() && !cancelled()

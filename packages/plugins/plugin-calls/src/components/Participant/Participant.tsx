@@ -9,17 +9,20 @@ import React, { memo, useCallback, useMemo } from 'react';
 import * as Hooks from '@dxos/app-framework/Hooks';
 import { EID } from '@dxos/keys';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
+import { toPublicKey } from '@dxos/protocols/buf';
 import { useMembers } from '@dxos/react-client/echo';
+import { useIdentity } from '@dxos/react-client/halo';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import { toLocalizedString } from '@dxos/ui-types';
 
 import { CallsCapabilities, CallsService } from '#types';
 
-import { type UserState, findMemberIdentityKey } from '../../calls/index.ts';
+import { type UserState, findMemberAvatar, findMemberIdentityKey } from '../../calls/index.ts';
 import { CallsNamespace } from '../../namespace.ts';
 import { VideoObject } from '../Media/index.ts';
 import { ResponsiveGridItem, type ResponsiveGridItemProps } from '../ResponsiveGrid/index.ts';
 import { AgentAvatar } from './AgentAvatar.tsx';
+import { ParticipantAvatar } from './ParticipantAvatar.tsx';
 import { ParticipantToolbar } from './ParticipantToolbar.tsx';
 
 export const SCREENSHARE_SUFFIX = '_screenshare';
@@ -61,6 +64,10 @@ export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGrid
   // The call verified the participant's DID, a hash of its identity key; presence knows it by the key itself.
   const members = useMembers(spaceId);
   const identityKey = user.identityKey ?? (user.did ? findMemberIdentityKey(members, user.did) : undefined);
+  // The local tile has no verified DID of its own, so it takes the client's identity.
+  const identity = useIdentity();
+  const avatarKey = identityKey ?? (isSelf ? toPublicKey(identity?.identityKey)?.toHex() : undefined);
+  const chosen = avatarKey ? findMemberAvatar(members, avatarKey) : undefined;
   const { invokePromise } = Hooks.useOperationInvoker();
   const handleGoTo = useCallback(() => {
     if (spaceId && identityKey) {
@@ -131,13 +138,18 @@ export const Participant = memo(({ item: user, debug, ...props }: ResponsiveGrid
       {agent ? (
         <AgentAvatar />
       ) : (
-        <VideoObject
-          // The local stream outlives its camera track, so only a tile whose video is on gets a stream.
-          videoStream={participantVideo ? videoStream : undefined}
-          flip={isSelf && !isScreenshare}
-          contain={!!isScreenshare}
-          classNames='rounded-md'
-        />
+        <>
+          <VideoObject
+            // The local stream outlives its camera track, so only a tile whose video is on gets a stream.
+            videoStream={participantVideo ? videoStream : undefined}
+            flip={isSelf && !isScreenshare}
+            contain={!!isScreenshare}
+            classNames='rounded-md'
+          />
+          {!participantVideo && !isScreenshare && (
+            <ParticipantAvatar identityKey={avatarKey} hue={chosen?.hue} emoji={chosen?.emoji} name={user.name} />
+          )}
+        </>
       )}
     </ResponsiveGridItem>
   );

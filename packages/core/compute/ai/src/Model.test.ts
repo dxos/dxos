@@ -6,6 +6,7 @@ import { describe, expect, test } from 'vitest';
 
 import { DXN } from '@dxos/keys';
 
+import * as AiUsage from './AiUsage.ts';
 import * as Model from './Model.ts';
 import * as Provider from './Provider.ts';
 
@@ -13,16 +14,6 @@ describe('Model catalog', () => {
   test('developer reads the authority off an id', () => {
     expect(Model.developer(DXN.make('com.deepseek.model.deepseek-v4-flash.default'))).toBe('com.deepseek');
     expect(Model.developer(DXN.make('com.anthropic.model.claude-opus-5.default'))).toBe('com.anthropic');
-  });
-
-  test('every edge model belongs to a developer a resolver claims', () => {
-    // The edge provider fronts several upstreams and each resolver claims ids by developer, so an
-    // entry under an unclaimed authority would resolve nowhere.
-    const claimed = ['com.anthropic', 'com.deepseek', 'com.google'];
-    const unclaimed = Model.forProvider(Provider.edge.id).filter(
-      (model) => !claimed.includes(Model.developer(model.id)),
-    );
-    expect(unclaimed).toEqual([]);
   });
 
   test('anthropic, deepseek and google edge models are disjoint and non-empty', () => {
@@ -34,17 +25,17 @@ describe('Model catalog', () => {
     expect(anthropic.length).toBeGreaterThan(0);
     expect(deepseek.length).toBeGreaterThan(0);
     expect(google.length).toBeGreaterThan(0);
-    expect(anthropic.length + deepseek.length + google.length).toBe(edgeModels.length);
   });
 
-  test('protocol-only models are EDGE models on Workers AI, kept out of the catalog pickers list', () => {
-    for (const model of Model.protocolOnly) {
-      expect(model.provider).toBe(Provider.edge.id);
-      expect(model.backend.startsWith('@cf/')).toBe(true);
-      expect(Model.all).not.toContain(model);
-      expect(Model.all.some((entry) => entry.id === model.id)).toBe(false);
+  test('open-weight EDGE models are served from Workers AI and priced', () => {
+    const openWeight = Model.forProvider(Provider.edge.id).filter((model) => model.backend.startsWith('@cf/'));
+    expect(openWeight.length).toBe(3);
+    for (const model of openWeight) {
+      expect(model.pricing).toBeDefined();
+      expect(AiUsage.pricingOf(model.id.toString())).toEqual(model.pricing);
+      expect(AiUsage.backendName(model.id)).toBe(model.backend);
     }
-    expect(Model.servedOverProtocol()).toEqual([...Model.forProvider(Provider.edge.id), ...Model.protocolOnly]);
+    expect(Model.servedOverProtocol()).toEqual(Model.forProvider(Provider.edge.id));
   });
 
   test('google edge entries name the Vertex publisher', () => {

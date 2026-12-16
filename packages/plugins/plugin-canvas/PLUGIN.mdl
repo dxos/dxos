@@ -763,3 +763,12 @@ decision D-54: The meeting's Whiteboard tab ([F-4]) is contributed here, as a Ca
   affects: [F-4]
   why: A whiteboard in a meeting wants the canvas's shapes and styles with a smaller toolbar, which the whiteboard profile already gives the canvas article.
 ```
+
+```mdl
+decision D-55: The architecture partial seeds four more documents, HALO, MESH, Plugins and Agents, each a summary of one layer short enough for an agent to answer questions from. Its Architecture collection lists them after EDGE: Composer, DXOS, EDGE, HALO, MESH, Plugins, Agents, ECHO design, Overview, CF Workers and Plugin metrics. Amends [D-44].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [CanvasPlugin]
+  why: The three reading guides cover Composer, the SDK and EDGE, and say little about identity, networking, the plugin framework or agents.
+```
