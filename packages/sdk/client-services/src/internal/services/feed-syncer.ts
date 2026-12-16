@@ -740,8 +740,13 @@ export class FeedSyncer extends Resource {
   readonly #pollTask = new AsyncTask(async () =>
     Effect.gen({ self: this }, function* () {
       let hadPullFailure = false;
+      // Claimed up front: a space queued while this run pulls it (a hint for a block that landed after
+      // its namespace was read) stays queued for the next run. Removed on completion instead, the hint
+      // was erased and the block waited for the next full poll.
+      const spaceIds = [...this.#spacesToPoll];
+      this.#spacesToPoll.clear();
       yield* Effect.forEach(
-        this.#spacesToPoll,
+        spaceIds,
         (spaceId) =>
           Effect.gen({ self: this }, function* () {
             let doneForAllNamespaces = true;
@@ -772,8 +777,8 @@ export class FeedSyncer extends Resource {
                 doneForAllNamespaces = false;
               }
             }
-            if (doneForAllNamespaces) {
-              this.#spacesToPoll.delete(spaceId);
+            if (!doneForAllNamespaces) {
+              this.#spacesToPoll.add(spaceId);
             }
           }),
         { concurrency: this.#syncConcurrency },
