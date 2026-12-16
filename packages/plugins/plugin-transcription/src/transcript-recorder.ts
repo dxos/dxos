@@ -13,12 +13,15 @@ export type TranscriptRecorderDeps<Target, Track extends { stop(): void }> = {
   acquireTrack: () => Promise<Track>;
   /** Builds the live transcriber for a track. */
   createTranscriber: (track: Track, callbacks: TranscriberCallbacks) => Transcriber;
+  /** Whether the target can still take segments (e.g. not deleted). */
+  isAvailable: (target: Target) => boolean;
   /** Appends a batch of final segments to the target. */
   write: (target: Target, blocks: ContentBlock.Transcript[]) => Promise<void>;
 };
 
 type Session<Track> = {
   stopped: boolean;
+  started: boolean;
   track?: Track;
   transcriber?: Transcriber;
 };
@@ -40,7 +43,11 @@ export class TranscriptRecorder<Target, Track extends { stop(): void } = MediaSt
     }),
   );
 
-  constructor(private readonly _deps: TranscriptRecorderDeps<Target, Track>) {}
+  readonly #deps: TranscriptRecorderDeps<Target, Track>;
+
+  constructor(deps: TranscriptRecorderDeps<Target, Track>) {
+    this.#deps = deps;
+  }
 
   /** Whether the transcript under `key` is being recorded. */
   recordingAtom(key: string): Atom.Atom<boolean> {
@@ -60,11 +67,12 @@ export class TranscriptRecorder<Target, Track extends { stop(): void } = MediaSt
     if (this.#sessions.has(key)) {
       return;
     }
-    const session: Session<Track> = { stopped: false };
+    const session: Session<Track> = { stopped: false, started: false };
     this.#sessions.set(key, session);
     this.#notify();
     await this.#connect(key, target, session).catch(async (err) => {
-      await this.#end(key, session);
+      // The connect error is the one the caller needs; a cleanup failure on top of it is only logged.
+      await this.#end(key, session).catch((cleanupErr) => log.catch(cleanupErr));
       throw err;
     });
   }
@@ -85,24 +93,40 @@ export class TranscriptRecorder<Target, Track extends { stop(): void } = MediaSt
     this.#sessions.delete(key);
     this.#notify();
     session.track?.stop();
-    session.transcriber?.stop();
+    if (session.started) {
+      // Closing detaches the transcript listener, so the final segment of speech already sent must land first.
+      await session.transcriber?.flush();
+    } else {
+      session.transcriber?.stop();
+    }
     await session.transcriber?.close();
   }
 
-  /** Stops every recording. */
+  /** Stops every recording; one that fails to close does not keep the others running. */
   async close(): Promise<void> {
-    await Promise.all([...this.#sessions.keys()].map((key) => this.stop(key)));
+    const results = await Promise.allSettled([...this.#sessions.keys()].map((key) => this.stop(key)));
+    for (const result of results) {
+      if (result.status === 'rejected') {
+        log.catch(result.reason);
+      }
+    }
   }
 
   async #connect(key: string, target: Target, session: Session<Track>): Promise<void> {
-    const track = await this._deps.acquireTrack();
+    const track = await this.#deps.acquireTrack();
     if (session.stopped) {
       track.stop();
       return;
     }
     session.track = track;
-    const transcriber = this._deps.createTranscriber(track, {
-      onSegments: (blocks) => this._deps.write(target, blocks),
+    const transcriber = this.#deps.createTranscriber(track, {
+      onSegments: async (blocks) => {
+        if (!this.#deps.isAvailable(target)) {
+          await this.#end(key, session);
+          return;
+        }
+        await this.#deps.write(target, blocks);
+      },
       onEnded: () => void this.#end(key, session).catch((err) => log.catch(err)),
     });
     session.transcriber = transcriber;
@@ -112,6 +136,7 @@ export class TranscriptRecorder<Target, Track extends { stop(): void } = MediaSt
       await transcriber.close();
       return;
     }
+    session.started = true;
     transcriber.start();
   }
 

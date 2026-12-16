@@ -5,7 +5,7 @@
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import { describe, test } from 'vitest';
 
-import { Trigger } from '@dxos/async';
+import { Trigger, TriggerState } from '@dxos/async';
 import { type Transcriber, type TranscriberCallbacks } from '@dxos/pipeline-transcription';
 
 import { TranscriptRecorder } from './transcript-recorder.ts';
@@ -19,7 +19,9 @@ class FakeTrack {
 
 class FakeTranscriber implements Transcriber {
   readonly opened = new Trigger();
+  readonly events: string[] = [];
   openError?: Error;
+  closeError?: Error;
   opening = false;
   started = false;
   closed = false;
@@ -34,6 +36,10 @@ class FakeTranscriber implements Transcriber {
   }
   // Like `Resource.close()`, a close during `open()` does nothing.
   async close(): Promise<void> {
+    this.events.push('close');
+    if (this.closeError) {
+      throw this.closeError;
+    }
     if (!this.opening) {
       this.closed = true;
     }
@@ -44,17 +50,21 @@ class FakeTranscriber implements Transcriber {
   stop(): void {
     this.started = false;
   }
-  async flush(): Promise<void> {}
+  async flush(): Promise<void> {
+    this.events.push('flush');
+  }
   abort(): void {}
 }
 
-const setup = ({ acquireError }: { acquireError?: Error } = {}) => {
+const setup = ({ acquireError, acquireGate }: { acquireError?: Error; acquireGate?: Trigger } = {}) => {
   const registry = Registry.make();
   const tracks: FakeTrack[] = [];
   const created = new Trigger<FakeTranscriber>();
   const written: string[] = [];
+  const removed = new Set<string>();
   const recorder = new TranscriptRecorder<string, FakeTrack>({
     acquireTrack: async () => {
+      await acquireGate?.wait();
       if (acquireError) {
         throw acquireError;
       }
@@ -67,12 +77,13 @@ const setup = ({ acquireError }: { acquireError?: Error } = {}) => {
       created.wake(transcriber);
       return transcriber;
     },
+    isAvailable: (target) => !removed.has(target),
     write: async (target, blocks) => {
       written.push(...blocks.map((block) => `${target}:${block.text}`));
     },
   });
   const isRecording = (key: string) => registry.get(recorder.recordingAtom(key));
-  return { registry, recorder, tracks, created, written, isRecording };
+  return { registry, recorder, tracks, created, written, removed, isRecording };
 };
 
 describe('TranscriptRecorder', () => {
@@ -177,6 +188,86 @@ describe('TranscriptRecorder', () => {
 
     transcriber.callbacks.onEnded?.('ended');
     expect(isRecording('key')).toBe(false);
-    expect(transcriber.closed).toBe(true);
+    await expect.poll(() => transcriber.closed).toBe(true);
+  });
+
+  test('stop delivers the last utterance before it closes the session', async ({ expect }) => {
+    const { recorder, created } = setup();
+    const starting = recorder.start('key', 'transcript');
+    const transcriber = await created.wait();
+    transcriber.opened.wake();
+    await starting;
+
+    await recorder.stop('key');
+    expect(transcriber.events).toEqual(['flush', 'close']);
+  });
+
+  test('a stop while the microphone is opening releases it and never connects', async ({ expect }) => {
+    const acquireGate = new Trigger();
+    const { recorder, tracks, created, isRecording } = setup({ acquireGate });
+    const starting = recorder.start('key', 'transcript');
+    await recorder.stop('key');
+    expect(isRecording('key')).toBe(false);
+
+    acquireGate.wake();
+    await starting;
+    expect(tracks[0].stopped).toBe(true);
+    expect(created.state).toBe(TriggerState.WAITING);
+  });
+
+  test('a connect that fails after the microphone opened releases it', async ({ expect }) => {
+    const { recorder, tracks, created, isRecording } = setup();
+    const starting = recorder.start('key', 'transcript');
+    const transcriber = await created.wait();
+    transcriber.openError = new Error('join failed');
+    transcriber.opened.wake();
+    await expect(starting).rejects.toThrow('join failed');
+    expect(isRecording('key')).toBe(false);
+    expect(tracks[0].stopped).toBe(true);
+  });
+
+  test('a failed connect reports its own error even when cleanup also fails', async ({ expect }) => {
+    const { recorder, created, isRecording } = setup();
+    const starting = recorder.start('key', 'transcript');
+    const transcriber = await created.wait();
+    transcriber.openError = new Error('join failed');
+    transcriber.closeError = new Error('leave failed');
+    transcriber.opened.wake();
+    await expect(starting).rejects.toThrow('join failed');
+    expect(isRecording('key')).toBe(false);
+  });
+
+  test('a removed transcript ends its recording instead of dropping segments', async ({ expect }) => {
+    const { recorder, created, written, removed, isRecording, tracks } = setup();
+    const starting = recorder.start('key', 'transcript');
+    const transcriber = await created.wait();
+    transcriber.opened.wake();
+    await starting;
+
+    removed.add('transcript');
+    await transcriber.callbacks.onSegments([{ _tag: 'transcript', started: '', text: 'hello' }]);
+    expect(written).toEqual([]);
+    expect(isRecording('key')).toBe(false);
+    expect(tracks[0].stopped).toBe(true);
+  });
+
+  test('close stops every recording even when one fails to close', async ({ expect }) => {
+    const { recorder, created, isRecording, tracks } = setup();
+    const startingA = recorder.start('a', 'transcript-a');
+    const transcriberA = await created.wait();
+    created.reset();
+    transcriberA.opened.wake();
+    await startingA;
+    const startingB = recorder.start('b', 'transcript-b');
+    const transcriberB = await created.wait();
+    transcriberB.opened.wake();
+    await startingB;
+    expect(isRecording('a') && isRecording('b')).toBe(true);
+
+    transcriberA.closeError = new Error('leave failed');
+    await recorder.close();
+    expect(isRecording('a') || isRecording('b')).toBe(false);
+    expect(tracks.every((track) => track.stopped)).toBe(true);
+    expect(transcriberB.closed).toBe(true);
   });
 });

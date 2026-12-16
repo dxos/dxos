@@ -103,8 +103,9 @@ component TranscriptionArticle
     subject: Transcript
     role: string
     attendableId?: string
+    companionTo?: Obj         # set when shown as a companion; hides the recording toolbar ([F-1.4])
   state:
-    recording: boolean        # whether microphone capture is active
+    recording: boolean        # read from the app-wide TranscriptRecorder, keyed by the transcript's URI
   actions:
     toggleRecording()
   layout: |
@@ -194,7 +195,7 @@ feat F-1: Recording Lifecycle
   uses: [TranscriptionArticle]
 
   req F-1.1: User can start microphone capture from TranscriptionArticle toolbar.
-  req F-1.4: A transcript embedded as a section (e.g. in a meeting) shows no recording toolbar; the embedding object controls transcription.
+  req F-1.4: A transcript embedded as a section (e.g. in a meeting) or shown as another object's companion (e.g. a call's) shows no recording toolbar; the embedding object controls transcription.
   req F-1.2: User can stop microphone capture; the final segment of speech already sent is delivered before the session ends.
   req F-1.3: TranscriptionManager opens a new transcription session when the audio track changes.
 ```
@@ -834,4 +835,15 @@ ext op
     effects?: EffectList        # echo:read | echo:write | http | fs | ...
     requires?: ServiceList      # injected service dependencies
     note?: Prose                # implementation guidance (non-normative)
+```
+
+```mdl
+decision D-28: The app-wide `TranscriptRecorder` owns each standalone transcript's recording, keyed by its URI, so it outlives the view; a transcript shown as a companion offers no recording, a stop flushes the last segment, and a deleted transcript ends its recording. Fills in [D-27].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  affects: [TranscriptionArticle, F-1.2, F-1.4]
+  why: A call's transcript companion still offered Record, which ran a second recorder against the feed the meeting's participant process writes, and a recording that outlives its view must not outlive its transcript or drop the last utterance.
+  rejected:
+    - Keep the state in the view: closing or switching the view orphaned a live microphone that no control could stop.
 ```

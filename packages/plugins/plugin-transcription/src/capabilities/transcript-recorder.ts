@@ -56,6 +56,7 @@ export default Capability.makeModule(
         };
         return createTranscriber({ audioStreamTrack, join, ...callbacks });
       },
+      isAvailable: (transcript) => Obj.getDatabase(transcript) !== undefined && !Obj.isDeleted(transcript),
       write: async (transcript, blocks) => {
         const db = Obj.getDatabase(transcript);
         if (!db || blocks.length === 0) {

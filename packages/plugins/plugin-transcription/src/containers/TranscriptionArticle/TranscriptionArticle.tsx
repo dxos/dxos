@@ -16,11 +16,16 @@ import { Message, type Transcript } from '@dxos/types';
 import { useTranscriptionRecording } from '#hooks';
 
 import { TranscriptionNamespace } from '../../namespace.ts';
-import { renderByline } from '../../util/index.ts';
+import { offersRecording, renderByline } from '../../util/index.ts';
 
 export type TranscriptionArticleProps = AppSurface.ObjectArticleProps<Transcript.Transcript>;
 
-export const TranscriptionArticle = ({ role, subject: transcript, attendableId }: TranscriptionArticleProps) => {
+export const TranscriptionArticle = ({
+  role,
+  subject: transcript,
+  attendableId,
+  companionTo,
+}: TranscriptionArticleProps) => {
   const db = Obj.getDatabase(transcript);
   const members = useMembers(db?.spaceId);
   const feed = useResolveRef(transcript.feed);
@@ -55,8 +60,7 @@ export const TranscriptionArticle = ({ role, subject: transcript, attendableId }
 
   return (
     <Panel.Root role={role}>
-      {/* An embedding object (e.g. a meeting) owns recording, so only the standalone article offers it. */}
-      {role === 'article' && (
+      {offersRecording({ role, companionTo }) && (
         <Panel.Header>
           <ActionToolbar {...menuActions} attendableId={attendableId} />
         </Panel.Header>
