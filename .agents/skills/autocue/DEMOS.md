@@ -5,7 +5,7 @@ bundle on dx.pub. **Regenerate it, do not add rows by hand:** run `node .agents/
 after committing a flow and after `pack.mjs --upload`. Shows is kept across runs, so edit it freely; an empty one
 is filled from the flow's doc comment. `+N` counts a flow's earlier takes, listed under Bundles.
 
-159 flows, 89 bundles (listed from the `agent-artifacts` bucket).
+160 flows, 96 bundles (listed from the `agent-artifacts` bucket).
 
 ## Apps
 
@@ -148,6 +148,7 @@ is filled from the flow's doc comment. `+N` counts a flow's earlier takes, liste
 | --- | --- | --- | --- |
 | [stories-assistant/crm-delegation](../../../packages/stories/stories-assistant/autocue/crm-delegation.mjs) | Two agents with different permissions. | compute AGENT-DELEGATION QA-1 | [2026-11-26 · 0:38](https://dx.pub/demo/2026-11-26-agents-with-different-permissions/) |
 | [stories-assistant/findings-artifacts](../../../packages/stories/stories-assistant/autocue/findings-artifacts.mjs) | An agent explores a fact store of the Cloudflare Discord, finds five things worth reporting, and makes sheets with charts, a deck and a summary. | plugin-sheet QA-6 | [2026-11-16 · 1:52](https://dx.pub/demo/2026-11-16-findings-from-memory/) +1 |
+| [stories-assistant/goals](../../../packages/stories/stories-assistant/autocue/goals.mjs) | An agent that keeps goals. | plugin-assistant QA-10 | [2026-12-16 · 0:58](https://dx.pub/demo/2026-12-16-agent-goals/) |
 | [stories-assistant/light-threads-graph](../../../packages/stories/stories-assistant/autocue/light-threads-graph.mjs) | Light threads as feed branches: the light-threads walkthrough with the conversation's trajectory drawn as a git graph beside the chat — a commit per event, a branch per feed branch (main, each turn, each thread), a merge where one ends. | compute LIGHT-THREADS QA-1 | [2026-11-02 · 1:21](https://dx.pub/demo/2026-11-02-light-threads-graph/) |
 | [stories-assistant/light-threads](../../../packages/stories/stories-assistant/autocue/light-threads.mjs) | Light threads: three prompts sent while the agent researches run beside it, and one waits for it. | compute LIGHT-THREADS QA-1 | [2026-11-02 · 1:21](https://dx.pub/demo/2026-11-02-light-threads-branches/) |
 | [stories-assistant/multi-agent-live](../../../packages/stories/stories-assistant/autocue/multi-agent-live.mjs) | Two real agents in one chat: DeepSeek V4 Flash draws a flowchart on a canvas while Claude Code edits files, and neither prompts the other. | compute LIGHT-THREADS QA-3 | — |
@@ -192,6 +193,13 @@ Every bundle on dx.pub, newest first. A flow outside the repository was a rehear
 
 | Bundle | Demos | Length |
 | --- | --- | --- |
+| [Goals and the supervisor](https://dx.pub/demo/2026-12-16-agent-goals/) `2026-12-16-agent-goals` | Goals and the supervisor ([flow](../../../packages/stories/stories-assistant/autocue/goals.mjs)) | 0:58 |
+| [Kai answers on email, Discord and a call](https://dx.pub/demo/2026-12-16-support-agent-take-3/) `2026-12-16-support-agent-take-3` | Kai answers on email, Discord and a call (no committed flow) | 2:02 |
+| [Kai answers on email, Discord and a call: take 2, local EDGE and FakeDiscord](https://dx.pub/demo/2026-12-16-2026-12-16-support-agent-local-edge/) `2026-12-16-2026-12-16-support-agent-local-edge` | Kai answers on email, Discord and a call: take 2, local EDGE and FakeDiscord (no committed flow) | 2:05 |
+| [Claude and Gemini through EDGE's AI protocol](https://dx.pub/demo/2026-12-16-edge-protocol-models/) `2026-12-16-edge-protocol-models` | Claude and Gemini through the AI protocol (no committed flow) | 0:46 |
+| [DXOS support agent demos](https://dx.pub/demo/2026-12-16-support-agent-takes/) `2026-12-16-support-agent-takes` | Take 2: Discord over a local EDGE with FakeDiscord, live model on EDGE (no committed flow); Take 1: Discord simulated in the page, real model on the preview EDGE (no committed flow) | 3:37 |
+| [DXOS support agent demos](https://dx.pub/demo/2026-12-16-support-agent-demos/) `2026-12-16-support-agent-demos` | Kai answers on email, Discord and a call (no committed flow) | 1:31 |
+| [Kai answers on email, Discord and a call](https://dx.pub/demo/2026-12-16-support-agent/) `2026-12-16-support-agent` | Kai answers on email, Discord and a call (no committed flow) | 1:31 |
 | [Routines, from a chat](https://dx.pub/demo/2026-12-14-routine-pipeline-captioned/) `2026-12-14-routine-pipeline-captioned` | Routines in Composer: ask, inspect, enable, add stages ([flow](../../../packages/plugins/plugin-script/autocue/pipeline.mjs)) | 4:36 |
 | [Run a meeting from a calendar event](https://dx.pub/demo/2026-12-14-meeting-captioned/) `2026-12-14-meeting-captioned` | From a calendar event to a four-person call ([flow](../../../packages/plugins/plugin-meeting/autocue/four-person-call.mjs)) | 1:27 |
 | [Triage an inbox](https://dx.pub/demo/2026-12-14-inbox-triage-captioned/) `2026-12-14-inbox-triage-captioned` | Inbox triage ([flow](../../../packages/apps/composer-app/autocue/inbox-triage.mjs)) | 1:08 |

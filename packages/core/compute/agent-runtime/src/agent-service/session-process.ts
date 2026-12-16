@@ -14,8 +14,8 @@ import {
   type DelegationStrategy,
   Goals,
   Harness,
-  Supervisor,
   type MakeTurnProducer,
+  Supervisor,
   type ThreadingOptions,
   TrajectoryStore,
 } from '@dxos/assistant';
