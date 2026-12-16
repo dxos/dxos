@@ -19,7 +19,7 @@ uses org.dxos.trajectory.light-threads: The lanes a harness runs turns in, and w
 ```
 
 ```mdl
-uses org.dxos.agent-delegation: The supervisor behaviour, which the harness runs as an extension.
+uses org.dxos.agent-delegation: The delegation strategy, which the harness runs as an extension.
 ```
 
 ```mdl
@@ -51,6 +51,8 @@ uses org.dxos.plugin.assistant: Chooses the producers, tenants and settings a ho
 | Turn producer | the harness         | Runs one turn and appends its events                                           |
 | Tenant        | the harness         | Another agent sharing the conversation: a name, a producer and a model         |
 | Extension     | the harness         | Behaviour run at a request's begin, end and failure, and when a child exits    |
+| Goal          | the conversation    | A piece of work the agent has planned; kept in the trajectory, shared by lanes |
+| Supervisor    | one event           | A turn that plans an incoming event into goals and lanes before work starts    |
 | Host          | outlives the harness | Delivers events, arms the next wake, starts children                           |
 
 ## Turn producers and tenants
@@ -201,6 +203,9 @@ type TurnRequest
     delegation:  boolean           # the turn may start subagents
     steer?:      () → Message[]    # the prompts queued since the turn began, taken up at a step boundary
     trajectory:  Trajectory
+    tools:       Toolkit           # what the extensions give this turn
+    toolsOnly:   boolean           # the turn has `tools` and nothing else: no skill, operation or MCP tool
+    restated:    () → Message[]    # what the extensions keep in view; asked at the turn's start and after a compaction
 ```
 
 ## What the harness is given
@@ -235,9 +240,136 @@ service Extension
     Extension.requestFailed(request: RequestId, cause: Cause) → void
     Extension.childExited(child: ChildId, exit: Exit) → boolean     # true: the child was this extension's
     Extension.owesWork() → boolean                                  # true: the harness must not answer `done`
+    Extension.route(entry: QueueEntry) → Route | null               # where a new entry runs first; null: no opinion
+    Extension.tools(turn: TurnInfo) → Toolkit | null                # tools this turn gets from the extension
+    Extension.restate(turn: TurnInfo, reason: began | compacted) → Message[]   # placed in the conversation, never in the system prompt
   note: |
-    Today each of these is inline in `SessionProcess`: the request hooks of `Hook`, the delegation strategy, tool
-    backgrounding (`ToolCallManager`) and the self-wake budget.
+    Today each of the first six is inline in `SessionProcess`: the request hooks of `Hook`, the delegation strategy,
+    tool backgrounding (`ToolCallManager`) and the self-wake budget. Nothing today routes an entry, gives a turn
+    tools or restates anything from outside a producer.
+```
+
+```mdl
+type Route
+  fields:
+    thread:     main | fork       # fork: a thread forked from main at the entry, merged when its turn ends
+    toolsOnly:  boolean
+    role:       string            # shown as the lane's owner, e.g. `supervisor`
+```
+
+```mdl
+type TurnInfo
+  fields:
+    request:  RequestId
+    thread?:  ThreadId
+    role?:    string              # the `Route.role` the turn runs under; absent for a worker
+```
+
+```mdl
+service Lanes
+  desc: The turns now running. Served by the harness to extensions; an extension's tools are how the model reaches it.
+  ops:
+    Lanes.list() → Lane[]
+    Lanes.start(prompt: ContentBlock[], purpose?: string) → ThreadId    # a new worker lane, as a queued prompt would get
+    Lanes.steer(lane: ThreadId, content: ContentBlock[]) → void         # taken up at the lane's next step boundary
+    Lanes.stop(lane: ThreadId) → void                                   # ends the lane's turn as stopped, not failed
+```
+
+```mdl
+type Lane
+  fields:
+    thread:   ThreadId | main
+    purpose?: string
+    owner?:   string
+    goals:    GoalId[]            # the goals the lane is working on
+```
+
+## Goals
+
+Goals are an opt-in extension. A goal is a light task that belongs to one conversation: the agent writes its plan as
+goals, and the goals stay in front of the model for as long as they are open. A goal is not an ECHO object and cannot
+move to another conversation. It may point at ECHO objects, such as a Task it carries out.
+
+```mdl
+type Goal
+  fields:
+    id:     GoalId
+    title:  string
+    state:  backlog | todo | pending | blocked | completed | cancelled
+    refs:   DXN[]               # ECHO objects the goal is about
+    note?:  string              # why it is blocked or cancelled, or what completed it
+    lane?:  ThreadId            # the lane working on it
+```
+
+```mdl
+service Goals
+  desc: The conversation's goals. Served by the goals extension as tools, to every turn it gives tools to.
+  ops:
+    Goals.add(title: string, state?: GoalState, refs?: DXN[]) → Goal[]       # answers with every goal, as all three do
+    Goals.update(id: GoalId, state?: GoalState, title?: string, note?: string, lane?: ThreadId) → Goal[]
+    Goals.list() → Goal[]
+```
+
+```mdl
+feat F-6: Goals
+  req F-6.1:
+    when: the goals extension is not among a harness's extensions
+    then: no turn has goal tools, nothing is restated, and the harness stops as [F-1.3] says
+  req F-6.2:
+    when: a goal is added or changed in one lane
+    then: it is an event of the trajectory, and every other lane's next `Goals.list` and next restatement has it
+  req F-6.3:
+    when: a turn begins after a compaction, or its conversation is compacted while it runs
+    then: the goals that are not `completed` or `cancelled` are placed in the conversation after the summary
+  req F-6.4:
+    when: goals are placed in front of the model
+    then: they are a message of the conversation, and the system prompt is the same with and without goals
+  req F-6.5:
+    when: a request would end and a goal is `todo` or `pending`
+    then: `Extension.owesWork` is true and `Extension.requestEnded` answers with a follow-up that lists those goals
+  req F-6.6:
+    when: `Goals.maxIdle` follow-ups in a row have ended with no goal changing state
+    then: the extension stops answering with a follow-up, and the harness stops as [F-1.3] says
+  req F-6.7:
+    when: a goal is `blocked` or `backlog`
+    then: it is restated, and it does not keep the harness from stopping
+  req F-6.8:
+    when: a conversation is forked into a new one
+    then: the new conversation has no goals
+```
+
+## The supervisor
+
+The supervisor is an opt-in extension that needs the goals extension. Every event from outside reaches a supervisor
+turn before any work starts. That turn can change goals and direct lanes, and nothing else, so the model has to plan
+the event into goals. The supervisor reads the same conversation the workers do and writes into it, so neither side
+repeats the event to the other.
+
+```mdl
+feat F-7: The supervisor
+  req F-7.1:
+    when: a prompt the harness did not queue itself is taken from the queue
+    then: `Extension.route` sends it to a thread forked from main at that prompt, with `toolsOnly` set and role
+          `supervisor`
+  req F-7.2:
+    when: a supervisor turn calls the model
+    then: its tools are those of [Goals] and of [Lanes], and it has no skill, operation or MCP tool
+  req F-7.3:
+    when: a supervisor turn ends
+    then: its thread is merged into main whatever the thread policy says, so a worker's next model call has the
+          prompt and what the supervisor did with it
+  req F-7.4:
+    when: a supervisor turn ends, no worker lane is running and a goal is `todo` or `pending`
+    then: the harness starts a worker turn on main, whose prompt is the goals and not the event again
+  req F-7.5:
+    when: a prompt arrives while workers run
+    then: the supervisor turn runs beside them, and may start, steer or stop a lane through [Lanes]
+  req F-7.6:
+    when: a tool result, an alarm or a prompt the harness queued itself is taken from the queue
+    then: it goes to a worker and no supervisor turn runs
+  req F-7.7:
+    when: a worker turn runs under the supervisor extension
+    then: it has the goal tools too, so the lane that finishes a goal marks it
 ```
 
 ## Features
@@ -437,6 +569,134 @@ decision D-11: A tenant is a name, a producer and a model, routed to by the harn
 ```
 
 ```mdl
+decision D-12: Goals and the supervisor thread are opt-in, and each is an extension.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [F-6, F-7, Extension]
+```
+
+```mdl
+decision D-13: Goals are managed within the session and shared across lanes, as light tasks for that session. They are not ECHO objects and cannot be moved from session to session. A goal can reference external ECHO objects, such as Tasks.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [Goal, F-6.2, F-6.8]
+```
+
+```mdl
+decision D-14: Goals are always visible to the model, so they are printed again after a compaction. They are not part of the system prompt.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [F-6.3, F-6.4]
+  why: A changed system prompt breaks the prompt cache.
+```
+
+```mdl
+decision D-15: A goal's state is one of todo, pending, cancelled, blocked, completed and backlog.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [Goal]
+```
+
+```mdl
+decision D-16: Every new external event reaches the supervisor thread first. The supervisor cannot use any existing tool: it can only manage goals and manage the other running threads and lanes.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [F-7.1, F-7.2, F-7.5]
+  why: It forces the model to plan its work as goals. Asked to do A, B and C, a model whose work on A passes the compaction point may forget B and C; goals stay in the context.
+```
+
+```mdl
+decision D-17: The supervisor shares its context with the worker thread, forked and merged automatically, so the event or message is not stated again each time.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [F-7.1, F-7.3, F-7.4]
+  why: It saves tokens.
+```
+
+```mdl
+decision D-18: Open goals prevent the agent from stopping.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [F-6.5]
+```
+
+```mdl
+decision D-19: An extension can also route a queue entry, give a turn tools and restate messages into the conversation, and it reaches the running turns through `Lanes`. Fills in [D-12].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Extension, Route, TurnInfo, Lanes, TurnRequest]
+  why: Goals and the supervisor need exactly these four things, and none of the moments of [D-7] gives them.
+  rejected:
+    - Build the supervisor into the lane scheduler: it would not be opt-in, and the next such idea would change the harness again.
+```
+
+```mdl
+decision D-20: A goal is an event of the trajectory, and the goals are a view folded from those events. Fills in [D-13].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Goal, F-6.2, Trajectory]
+  why: The trajectory is already shared by every lane, kept with the session and left behind by a fork to a new one.
+  rejected:
+    - A storage cell: lanes would race on one value, and the chat could not show when a goal changed.
+```
+
+```mdl
+decision D-21: Goals are restated once after each compaction, and every goal tool answers with the whole list; they are not printed at every turn. Fills in [D-14].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.3, Goals]
+  why: The latest list is then always after the last summary, at the cost of one message per compaction.
+```
+
+```mdl
+decision D-22: The open goals of [D-18] are those in `todo` and `pending`. A `blocked` or `backlog` goal is restated and does not keep the agent running. Fills in [D-18].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.5, F-6.7]
+  why: The agent cannot advance a blocked goal by itself, so one would hold it open for ever.
+```
+
+```mdl
+decision D-23: Open goals continue the request through a follow-up prompt, and stop doing so after `Goals.maxIdle` follow-ups in a row that changed no goal. Fills in [D-18].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.5, F-6.6]
+  why: A model that never closes a goal would otherwise run until its budget is spent.
+```
+
+```mdl
+decision D-24: The external events of [D-16] are the prompts the harness did not queue itself. Tool results, alarms and the harness's own follow-ups go to a worker. Fills in [D-16].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.1, F-7.6]
+  why: Those three continue work that is already planned, and a supervisor turn for each would cost a model call and plan nothing.
+```
+
+```mdl
+decision D-25: A supervisor turn runs in a thread forked from main at the event and merged when the turn ends, and the worker it leaves work for runs on main with the goals as its prompt. Fills in [D-17].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Route, F-7.1, F-7.3, F-7.4]
+  why: The fork gives the supervisor the whole conversation and the event; the merge gives the worker both without a copy.
+```
+
+```mdl
+decision D-26: Under the supervisor, a worker turn has the goal tools as well. Fills in [D-16].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.7]
+  why: The lane that finishes a goal knows it first; a supervisor turn only to mark it would cost a model call.
+```
+
+```mdl
 question Q-1: `SessionConfig.harness` names which turn producer runs a conversation. What is that field called once "harness" means the loop?
   date: 2026-12-16
   by: agent:claude-code
@@ -457,4 +717,26 @@ question Q-2: Does the queue also hold the exits of children, or do they stay a 
   options:
     - Direct call: as specified, `Harness.childExited`; an exit is handled when it happens.
     - Queue entry: every event takes one path and one order, and a child's result waits behind queued prompts.
+```
+
+```mdl
+question Q-3: What is the difference between a `todo` goal and a `pending` one?
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Goal, F-6.5]
+  options:
+    - Pending is in progress: `todo` is planned and not started, `pending` has a lane working on it.
+    - Pending is waiting: `pending` waits on something the agent started, such as a subagent or an alarm, and `blocked` waits on a person.
+```
+
+```mdl
+question Q-4: How is a supervisor turn kept from the existing tools?
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.2, TurnRequest]
+  options:
+    - Leave them out of the request: as specified. The model cannot call them, and a provider that caches the tool list ahead of the conversation caches the supervisor's prefix apart from the workers'.
+    - Send them and refuse the calls: the supervisor and the workers share one cached prefix, and the model can still try a tool it is told not to use.
 ```
