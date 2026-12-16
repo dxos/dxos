@@ -19,6 +19,7 @@ import {
   addressToA1Notation,
   createSheetName,
   isFormula,
+  isPending,
 } from '@dxos/compute-hyperformula';
 import { Resource } from '@dxos/context';
 import { Obj } from '@dxos/echo';
@@ -590,6 +591,9 @@ export class SheetModel extends Resource {
     invariant(this._node);
     const address = toSimpleCellAddress(this._node.sheetId, cell);
     const value = this._node.graph.hf.getCellValue(address);
+    if (isPending(value)) {
+      return null;
+    }
     if (value instanceof DetailedCellError) {
       // TODO(wittjosiah): Error details should be shown in cell `title`.
       log.warn('cell error', { cell, error: value });
@@ -597,6 +601,14 @@ export class SheetModel extends Resource {
     }
 
     return value;
+  }
+
+  /**
+   * Whether the cell waits on a function call's first result.
+   */
+  isPending(cell: CellAddress): boolean {
+    invariant(this._node);
+    return isPending(this._node.graph.hf.getCellValue(toSimpleCellAddress(this._node.sheetId, cell)));
   }
 
   /**

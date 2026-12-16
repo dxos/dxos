@@ -13,6 +13,7 @@ import * as KeyValueStore from 'effect/persistence/KeyValueStore';
 import * as Queue from 'effect/Queue';
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Stream from 'effect/Stream';
+import * as TestClock from 'effect/testing/TestClock';
 import { expect } from 'vitest';
 
 import { TrajectoryStore } from '@dxos/assistant';
@@ -58,6 +59,17 @@ const fakeCalls = (events: Events): CallsService.Client => ({
   participants: () => Effect.die('unused'),
   transcript: () => Stream.fromQueue(events),
 });
+
+/** Takes one line per pull and reports each pull's count, so pull `n + 1` means the process has handled `n` lines. */
+const countedTranscript = (events: Events, onPull: (pulls: number) => void) => {
+  let pulls = 0;
+  return Stream.fromEffectRepeat(
+    Effect.suspend(() => {
+      onPull(++pulls);
+      return Queue.take(events);
+    }),
+  );
+};
 
 /** What the process handed to the agent: the session it opened and the prompt it submitted there. */
 type Handoff = {
@@ -201,6 +213,7 @@ describe('MeetingParticipantProcess and the agent', () => {
       const events = yield* Queue.unbounded<CallsService.TranscriptEvent, Service.Failure | Cause.Done>();
       let subscriptions = 0;
       const nextWindow = yield* Deferred.make<void>();
+      const fourIngested = yield* Deferred.make<void>();
       const calls: CallsService.Client = {
         ...fakeCalls(events),
         transcript: () =>
@@ -209,7 +222,7 @@ describe('MeetingParticipantProcess and the agent', () => {
             if (subscriptions === 2) {
               Deferred.doneUnsafe(nextWindow, Effect.void);
             }
-            return Stream.fromQueue(events);
+            return countedTranscript(events, (pulls) => pulls === 5 && Deferred.doneUnsafe(fourIngested, Effect.void));
           }),
       };
       // Each hand-off waits on its own gate, so the test decides when it is delivered.
@@ -236,7 +249,8 @@ describe('MeetingParticipantProcess and the agent', () => {
         // Past the window's end: it is draining, waiting on the first hand-off, while the stream still listens.
         yield* Effect.sleep('600 millis');
         yield* Queue.offerAll(events, [line(BOB, 'Kai, second?', 2), line(ALICE, 'Ok.', 3)]);
-        yield* Effect.sleep('100 millis');
+        // Alice's line ended Bob's turn, so its hand-off has started before the first one is released.
+        yield* Deferred.await(fourIngested).pipe(Effect.timeout('5 seconds'));
         yield* Deferred.succeed(gates[0], undefined);
         yield* Deferred.await(entered[1]).pipe(Effect.timeout('5 seconds'));
         yield* Effect.sleep('300 millis');
@@ -295,21 +309,33 @@ describe('MeetingParticipantProcess and the agent', () => {
     }),
   );
 
-  it.live("a speaker's quiet hands over the turn, with the lines that followed the name", () =>
+  // The TestClock holds the quiet timer until both lines are handled, however long their ingestion takes.
+  it.effect("a speaker's quiet hands over the turn, with the lines that followed the name", () =>
     Effect.gen(function* () {
       const events = yield* Queue.unbounded<CallsService.TranscriptEvent, Service.Failure | Cause.Done>();
+      const twoIngested = yield* Deferred.make<void>();
+      const calls: CallsService.Client = {
+        ...fakeCalls(events),
+        transcript: () =>
+          countedTranscript(events, (pulls) => pulls === 3 && Deferred.doneUnsafe(twoIngested, Effect.void)),
+      };
       const handoffs: Handoff[] = [];
       const next = { current: yield* Deferred.make<void>() };
       yield* Effect.gen(function* () {
         const { meeting } = yield* createMeeting;
         const handle = yield* spawn(meeting, { quietMs: 50 });
         yield* Queue.offerAll(events, [line(ALICE, 'Kai,', 0), line(ALICE, 'what is two plus two?', 1)]);
-        yield* Deferred.await(next.current).pipe(Effect.timeout('5 seconds'));
+        yield* Deferred.await(twoIngested);
+        expect(handoffs).toEqual([]);
+        yield* TestClock.adjust('50 millis');
+        yield* Deferred.await(next.current);
         expect(textOf(handoffs[0].prompt).at(-1)).toBe('Kai, what is two plus two?');
         yield* handle.submitInput({ _tag: 'stop' });
+        // The listening alarm notices the stop on its next poll.
+        yield* TestClock.adjust('1 second');
         expect(succeeded(yield* untilEnded(handle))).toBe(true);
         expect(handoffs).toHaveLength(1);
-      }).pipe(Effect.provide(makeLayer(fakeCalls(events), fakeAgent(handoffs, next))));
+      }).pipe(Effect.provide(makeLayer(calls, fakeAgent(handoffs, next))));
     }),
   );
 

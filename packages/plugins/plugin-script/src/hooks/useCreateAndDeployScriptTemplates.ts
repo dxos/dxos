@@ -2,11 +2,13 @@
 // Copyright 2025 DXOS.org
 //
 
+import wasmUrl from 'esbuild-wasm/esbuild.wasm?url';
 import { useCallback, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Script from '@dxos/compute/Script';
 import { type Database, Obj } from '@dxos/echo';
+import { initializeBundler } from '@dxos/edge-compute/bundler';
 import { invariant } from '@dxos/invariant';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 import { useClient } from '@dxos/react-client';
@@ -44,6 +46,8 @@ export const useCreateAndDeployScriptTemplates = (db: Database.Database | undefi
         invariant(Obj.instanceOf(Script.Script, createResult.data?.object));
         await invokePromise(SpaceOperation.AddObject, { object: createResult.data.object }, { spaceId: db.spaceId });
 
+        // The editor no longer starts the bundler, so a deploy starts it before it bundles.
+        await initializeBundler({ wasmUrl });
         return deployScript({
           db,
           getEdgeHttpClient: () => client.edge.http,

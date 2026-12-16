@@ -699,7 +699,10 @@ const CanvasEngine = ({
                         // A theme with a mode takes it over the app's, for everything over the canvas.
                         look.tone === 'dark' && 'dark',
                         (tool.kind === 'hand' || commandHeld) && 'cursor-grab',
-                        tool.kind === 'node' && !commandHeld && 'cursor-crosshair',
+                        // A create tool draws over shapes and links, so they keep its cursor rather than their own.
+                        tool.kind === 'node' &&
+                          !commandHeld &&
+                          'cursor-crosshair [&_[data-node-id]]:cursor-crosshair [&_path]:cursor-crosshair',
                       )}
                       style={
                         look.tone === 'light'

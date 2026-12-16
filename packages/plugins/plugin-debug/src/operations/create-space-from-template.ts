@@ -11,6 +11,7 @@ import * as Plugin from '@dxos/app-framework/Plugin';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppSpace from '@dxos/app-toolkit/AppSpace';
 import * as Operation from '@dxos/compute/Operation';
+import { invariant } from '@dxos/invariant';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 
 import { DebugOperation } from '#types';
@@ -42,6 +43,8 @@ const handler: Operation.WithHandler<typeof DebugOperation.CreateSpaceFromTempla
           icon: template.icon,
           hue: template.hue,
         });
+        // Composer's create always opens the space; only EDGE's leaves it out.
+        invariant(space, 'Space creation returned no space.');
         AppSpace.setSpaceTemplateId(space, template.id);
         yield* Operation.invoke(
           SpaceOperation.ApplyTemplate,
@@ -53,7 +56,7 @@ const handler: Operation.WithHandler<typeof DebugOperation.CreateSpaceFromTempla
               ? Effect.interrupt
               : Effect.fail(new SpaceTemplateApplyError({ context: { id: template.id }, cause: Cause.squash(cause) })),
           ),
-          Effect.tapError(() => Effect.ignore(Operation.invoke(SpaceOperation.Delete, { space }))),
+          Effect.tapError(() => Effect.ignore(Operation.invoke(SpaceOperation.Delete, { spaceId: space.id }))),
         );
 
         return { applied: summarize(template), spaceId: space.id, subject, available };

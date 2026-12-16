@@ -270,7 +270,7 @@ test QA-1: A project with a large task set and long documents
   after:
     - name: Delete the fixture space
       do: Delete the space from its settings.
-      invoke: org.dxos.operation.space.delete { space: Space($given.space.id) }
+      invoke: org.dxos.operation.space.delete { spaceId: $given.space.id }
       expect: no "PERF:" space remains
 ```
 

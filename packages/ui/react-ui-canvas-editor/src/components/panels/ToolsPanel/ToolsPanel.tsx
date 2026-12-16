@@ -247,6 +247,9 @@ const paletteTestId = ({ key, tool }: ToolEntry): string =>
 
 /** How long the pointer rests on a folded group before its tools open. */
 const HOVER_OPEN_MS = 500;
+/** The most icons a grid of tools sets in one row. */
+const GRID_COLUMNS = 3;
+
 /** How long the tools stay open after the pointer leaves, so it can cross the gap between the rail and the grid. */
 const HOVER_CLOSE_MS = 250;
 
@@ -305,6 +308,12 @@ const ToolsFlyout = <T,>({ group, tool, layout, same, dragData, testId, onToolCh
     }
   }, [active]);
   const shown = active ?? lastUsed;
+  // A flyout of one tool would only repeat the button beside it; the group's own entry, as the last used may be gone.
+  if (group.entries.length === 1) {
+    return (
+      <ToolButton entry={group.entries[0]} active={active !== undefined} {...button} onToolChange={onToolChange} />
+    );
+  }
   return (
     <Popover.Root
       open={open}
@@ -339,13 +348,19 @@ const ToolsFlyout = <T,>({ group, tool, layout, same, dragData, testId, onToolCh
           </Popover.Trigger>
         </div>
       </Popover.Anchor>
-      <Popover.Content onPointerEnter={hover.keep} onPointerLeave={hover.leave}>
+      {/* The popover's menu-width floor would leave a short grid of icons stranded in an empty panel. */}
+      <Popover.Content
+        classNames={layout === 'grid' && 'min-w-0'}
+        onPointerEnter={hover.keep}
+        onPointerLeave={hover.leave}
+      >
         <div
-          className={mx(
+          className={layout === 'list' ? 'flex flex-col items-stretch gap-1 p-1' : 'grid gap-1 p-1'}
+          style={
             layout === 'list'
-              ? 'flex flex-col items-stretch gap-1 p-1'
-              : 'grid grid-cols-[repeat(3,min-content)] gap-1 p-1',
-          )}
+              ? undefined
+              : { gridTemplateColumns: `repeat(${Math.min(GRID_COLUMNS, group.entries.length)}, min-content)` }
+          }
           data-testid={`palette-group-${group.name}-tools`}
         >
           {group.entries.map((entry) => (

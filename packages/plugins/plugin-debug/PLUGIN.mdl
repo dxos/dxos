@@ -315,7 +315,7 @@ test QA-3: Walk the review-queue demo space
   after:
     - name: Delete the space
       do: Open the space's settings and delete the space.
-      invoke: org.dxos.operation.space.delete { space: Space($seeded.spaceId) }
+      invoke: org.dxos.operation.space.delete { spaceId: $seeded.spaceId }
       expect: the space leaves the space list
       assert: return !$snapshot.spaces.some((s) => s.id === $seeded.spaceId)
     - name: Return to the default space

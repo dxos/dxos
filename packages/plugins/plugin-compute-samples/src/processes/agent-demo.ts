@@ -9,7 +9,7 @@ import * as Schema from 'effect/Schema';
 import * as Operation from '@dxos/compute/Operation';
 import * as StorageService from '@dxos/compute/StorageService';
 
-export const AGENT_DEMO_PROCESS_KEY = 'org.dxos.stories.compute.agent-demo';
+export const PROCESS_KEY = 'org.dxos.stories.compute.agent-demo';
 
 /** Longest prompt the process accepts; the transcript quotes it, so it stays card-sized. */
 export const MAX_PROMPT_LENGTH = 500;
@@ -30,13 +30,13 @@ export const randomPrompt = (): string => SAMPLE_PROMPTS[Math.floor(Math.random(
  * Starts the agent on a prompt. Only the first prompt is acted on: the agent works through one task
  * and then finishes, as a one-shot background agent would.
  */
-export const AgentDemoInput = Schema.Struct({
+export const Input = Schema.Struct({
   prompt: Schema.String.pipe(Schema.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_PROMPT_LENGTH))),
   /** Scales every pause between transcript entries; 1 reads at a human pace. */
   pace: Schema.Number.pipe(Schema.check(Schema.isBetween({ minimum: 0.01, maximum: 10 })), Schema.optional),
 });
 
-export type AgentDemoInput = Schema.Schema.Type<typeof AgentDemoInput>;
+export type Input = Schema.Schema.Type<typeof Input>;
 
 export const TranscriptKind = Schema.Literals(['prompt', 'thought', 'tool-call', 'tool-result', 'answer']);
 export type TranscriptKind = Schema.Schema.Type<typeof TranscriptKind>;
@@ -305,9 +305,9 @@ const StateCell = StorageService.cell(Schema.fromJsonString(AgentDemoState), 'ag
  * Its state lives in the process's storage rather than in the closure, so a host that revives it (an
  * EDGE Durable Object after eviction) continues the transcript instead of going silent.
  */
-export const AgentDemoProcess = Operation.makeDurable({
-  key: AGENT_DEMO_PROCESS_KEY,
-  input: AgentDemoInput,
+export const Process = Operation.makeDurable({
+  key: PROCESS_KEY,
+  input: Input,
   output: TranscriptEntry,
   services: [],
 }).pipe(
@@ -321,7 +321,7 @@ export const AgentDemoProcess = Operation.makeDurable({
         });
 
       return {
-        onInput: Effect.fnUntraced(function* (input: AgentDemoInput) {
+        onInput: Effect.fnUntraced(function* (input: Input) {
           if (Option.isSome(state)) {
             return;
           }

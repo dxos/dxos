@@ -83,7 +83,8 @@ const ADDED_STAGES = [
   },
   {
     name: 'summaries',
-    prompt: 'Add a stage that summarizes each of my email conversations with contacts.',
+    prompt:
+      'Add a stage that summarizes each of my email conversations with contacts, and skips every email from someone who is not a contact.',
     caption: 'A summary of each conversation with a contact',
     holds: async (page) => (await summaryCount(page)) === CONTACT_THREADS,
     describe: async (page) =>

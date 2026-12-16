@@ -79,7 +79,6 @@
     "@dxos/types": "workspace:*",
     "@dxos/util": "workspace:*",
     "@effect/platform-bun": "catalog:",
-    "@lezer/common": "catalog:",
     "@lezer/markdown": "catalog:",
     "@opentui/core": "catalog:",
     "@opentui/solid": "catalog:",
@@ -92,6 +91,7 @@
   },
   "devDependencies": {
     "@dxos/test-utils": "workspace:*",
+    "@lezer/common": "catalog:",
     "@opentui/core-darwin-arm64": "catalog:",
     "@opentui/core-darwin-x64": "catalog:",
     "@opentui/core-linux-arm64": "catalog:",

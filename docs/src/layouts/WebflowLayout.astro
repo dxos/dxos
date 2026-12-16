@@ -235,6 +235,11 @@ margin: 0rem !important;
     }
   </script>
   <style is:inline>
+    /* Webflow pages are dark in either OS theme; without this the overscroll area shows the light canvas. */
+    html {
+      background-color: #020202;
+      color-scheme: dark;
+    }
     html:not(.user-subscribed) [show-welcome],
     html.user-subscribed [show-subscribe] {
       display: none;
