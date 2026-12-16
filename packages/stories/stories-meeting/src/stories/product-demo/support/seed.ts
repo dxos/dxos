@@ -23,9 +23,9 @@ import { TagIndex, Text } from '@dxos/schema';
 import { Channel, Message, Transcript } from '@dxos/types';
 
 import { AGENT_NAME } from '../script.ts';
-import * as SupportInboxSkill from './SupportInboxSkill.ts';
 import { ANNOTATE_NOUNS_SCHEMAS, addAnnotateNouns } from '../seed.ts';
 import { DISCORD, EMAIL_CHAT_NAME, MAILBOX_NAME, MEETING_NAME, ROUTINE_NAME } from './script.ts';
+import * as SupportInboxSkill from './SupportInboxSkill.ts';
 
 export const TEMPLATE_ID = 'com.example.template.meetingDemo.support';
 
