@@ -970,9 +970,12 @@ test QA-16: One agent answers on email, Discord and a call from the space's docu
     The Support demo story. The space is the DXOS Architecture space with Kai, a support inbox with a "Draft replies"
     routine, a Discord channel and a meeting. Each channel asks one question, and Kai answers it from a document of
     the space. The call is simulated, and so is Discord: EDGE's bot host is replaced in the page, both the hand-off of
-    a message to Kai's chat for the channel and the bot service Kai's reply posts through. The model is scripted by
-    default and real with the story's `model` arg set to `real`; the routine, the agent's sessions, the tools and
-    what they write are the app's own under either.
+    a message to Kai's chat for the channel and the bot service Kai's reply posts through. With the story's `discord`
+    arg set to `edge`, the bot host is a local EDGE instead, Discord itself is edge's FakeDiscord, and Kai's turn for
+    the channel runs on that EDGE. The model is scripted by default and real with the story's `model` arg set to
+    `real`; the routine, the agent's sessions, the tools and what they write are the app's own under either. The
+    routine's instructions are a skill bound to its chat, and the call chapter shows the call's participants between
+    the transcript and Kai's chat.
   actors: human
   covers: [F-3.5]
   status: unverified
@@ -1621,6 +1624,17 @@ decision D-66: QA-16 plays the Support story: one agent, Kai, answers one questi
   why: The other demo stories show one piece of work on a call; this one shows that the same agent and the same documents serve every channel.
   rejected:
     - Running the Discord chapter against a local EDGE stack with edge's FakeDiscord: the stack needs edge's dev environment and plugin bundles, which a cloud session cannot set up reliably, so the bot host is replaced at `DiscordBotService` in the page instead.
+```
+
+```mdl
+decision D-67: QA-16's Discord chapter can run over a local EDGE with edge's FakeDiscord (`discord: edge`), which replaces the rejection in D-66. The email routine's standing instructions move to a skill bound to its chat, and the prompt a trigger writes is a synthetic block. The call chapter shows the call's participant grid in the middle and the simulator as a strip.
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-16]
+  why: The user asked for the demo to run on a local EDGE with a fake Discord, for the email not to appear as a raw user block, and for the call to read as a call.
+  rejected:
+    - Running the email and call turns on the local EDGE's model too: its ai-service refuses the page's requests without the hub's key pair, which the local stack does not host.
 ```
 
 ## Appendix: Extension Definitions

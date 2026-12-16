@@ -22,8 +22,9 @@ A mailbox named "Support inbox" that starts empty. The story delivers the one em
 trigger fires for every message a feed already holds, so a seeded email would be drafted before
 anyone looks.
 
-A routine named "Draft replies": instructions (read the message, open the document that answers
-it, draft a reply, never send) with the database, markdown and inbox skills, and with the mailbox and
+A routine named "Draft replies": its instructions only say that a message has arrived. The standing
+steps (read the message, open the document that answers it, draft a reply, never send) are the story's
+"Support inbox" skill, bound with the database, markdown and inbox skills, and with the mailbox and
 every document of the Architecture space bound, so a run has the documents in its context.
 Its trigger is enabled, subscribes to the mailbox's messages, passes the message as the run's input,
 and runs one at a time in the chat named "Kai: support inbox", which is parented to Kai and local.

@@ -13,10 +13,15 @@ One agent, Kai, answers on email, Discord and a call from the documents of one s
 
 ## Phase 2: closer to real
 
-- [ ] Run the Discord chapter against a local EDGE stack with edge's `FakeDiscord` (`dxos/edge`,
-      `packages/services/discord-service`) in place of the in-page bot host.
+- [x] Run the Discord chapter against a local EDGE stack with edge's `FakeDiscord` (`discord: edge`; stack in
+      [local-edge/](local-edge/README.md)), with a live model on EDGE.
 - [ ] Render voice tracks for the call (`autocue/product-demo-tracks.mjs support`) and register its `tracks.json`
       in `product-demo/timeline.ts`, so the simulator rows play sound.
 - [ ] With the real model, a channel chat ends with a "Your reply was not sent" note after Kai already replied
       through the Discord tool; find out whether the hook or the instructions should change.
-- [ ] Hide the raw `<input>{…}</input>` prompt in the routine's chat, or show the email in its place.
+- [x] Hide the raw `<input>{…}</input>` prompt in the routine's chat: `RunInstructions` writes it as a synthetic
+      block, and the routine's instructions are the `SupportInboxSkill`.
+- [x] Call chapter: the participant grid in the middle, the simulator as a strip.
+- [ ] Run the email and call turns on the local EDGE's model: its ai-service answers the page with 500 because the
+      stack hosts no hub key pair.
+- [ ] The same demo on a real call (`call: real`).

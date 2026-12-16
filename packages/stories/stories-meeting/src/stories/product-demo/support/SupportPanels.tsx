@@ -134,8 +134,8 @@ const MeetingArticle = ({ object, attendableId }: ModuleContainer.ResolvedCellPr
 };
 
 const SimulatorCell = () => {
-  const { state, boundaries } = useSupport();
-  return <CallSimulator state={state} boundaries={boundaries} />;
+  const { state } = useSupport();
+  return <CallSimulator state={state} />;
 };
 
 /** The email that is about to arrive, and the control that delivers it. */
@@ -245,7 +245,7 @@ const ChapterGrid = ({ chapter, scene, mailbox }: ChapterGridProps) => {
     }
   }, [chapter, scene, mailbox, draft, doc, emailSession, discordChat]);
   // The call's grid is the middle of the call chapter, and the simulator is a strip under the transcript.
-  const tracks = chapter === 'call' ? { columns: '1fr_1fr_1fr', rows: ['1fr_10rem'] } : {};
+  const tracks = chapter === 'call' ? { columns: '3fr_4fr_3fr', rows: ['1fr_8rem'] } : {};
   return <ModuleContainer.Root layout={layout} spaceId={scene.space.id} {...tracks} />;
 };
 

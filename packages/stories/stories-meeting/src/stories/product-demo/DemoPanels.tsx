@@ -137,13 +137,19 @@ export const CallSimulator = ({ state, boundaries }: CallSimulatorProps) => (
         </ScrollArea.Viewport>
       </ScrollArea.Root>
     </Panel.Body>
-    <Panel.Footer>
-      <DemoLegend boundaries={boundaries} classNames='p-1' />
-    </Panel.Footer>
+    {boundaries && (
+      <Panel.Footer>
+        <DemoLegend boundaries={boundaries} classNames='p-1' />
+      </Panel.Footer>
+    )}
   </Panel.Root>
 );
 
-export type CallSimulatorProps = { state: DemoState; boundaries: readonly Boundary[] };
+export type CallSimulatorProps = {
+  state: DemoState;
+  /** The legend under the speakers; omitted by a story that shows its legend elsewhere. */
+  boundaries?: readonly Boundary[];
+};
 
 /** What the cells of a demo story's grid read: the call's state, and what the simulator shows of it. */
 type DemoContextValue = {

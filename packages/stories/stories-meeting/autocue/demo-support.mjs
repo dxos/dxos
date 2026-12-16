@@ -13,6 +13,9 @@
  * agent's sessions, the tools and what they write are the app's own under either, and the story's legend says which
  * boundaries are faked.
  *
+ * With `&args=discord:edge` on the URL the Discord chapter runs over a local EDGE with edge's FakeDiscord, started
+ * from `.agents/projects/support-agent-demo/local-edge/`; Kai's turn for the channel then runs on that EDGE.
+ *
  * @title Kai answers on email, Discord and a call
  * @mdl packages/plugins/plugin-meeting/PLUGIN.mdl test QA-16
  * @app storybook-react via `VITE_DX_DISABLE_ANIMATIONS=true moon run storybook-react:serve-nodeps -- --port=9009`
