@@ -67,6 +67,7 @@ import {
   ChatStatus,
   DEFAULT_MAX_QUEUE,
   ChatActivity as NaturalChatActivity,
+  ChatGoals as NaturalChatGoals,
   ChatPrompt as NaturalChatPrompt,
   type ChatPromptProps as NaturalChatPromptProps,
 } from '../ChatPrompt/index.ts';
@@ -149,7 +150,7 @@ const ChatRoot = ({
 
   // The chat model folds the feed and reconciles it with the streamed turn and the outbox.
   const { messages, delivery, queued, tail, lanes } = useAtomValue(chatModelState.thread);
-  const { alarms, selfWakes, forks } = useAtomValue(chatModelState.trajectory);
+  const { alarms, selfWakes, forks, goals } = useAtomValue(chatModelState.trajectory);
 
   const dump = useDebug({ chatModel });
 
@@ -434,6 +435,7 @@ const ChatRoot = ({
         forks={forks}
         alarms={alarms}
         selfWakes={selfWakes}
+        goals={goals}
         requestTiming={requestTiming}
         controller={controller}
         visibleRange={visibleRange}
@@ -1212,6 +1214,20 @@ const ChatActivity = ({ classNames }: Util.ThemedClassName) => {
 ChatActivity.displayName = CHAT_ACTIVITY_NAME;
 
 //
+// Goals
+//
+
+const CHAT_GOALS_NAME = 'Chat.Goals';
+
+/** The goals the agent keeps for this chat, bound to the chat's feed; nothing when it has none. */
+const ChatGoals = ({ classNames }: Util.ThemedClassName) => {
+  const { goals } = useChatThreadContext(CHAT_GOALS_NAME);
+  return <NaturalChatGoals classNames={classNames} goals={goals ?? []} />;
+};
+
+ChatGoals.displayName = CHAT_GOALS_NAME;
+
+//
 // Suggestions
 //
 
@@ -1270,6 +1286,7 @@ export const Chat = {
   Content: ChatContent,
   Prompt: ChatPrompt,
   Activity: ChatActivity,
+  Goals: ChatGoals,
   Suggestions: ChatSuggestions,
   Status: ChatStatus,
   Thread: ChatThread,

@@ -1123,3 +1123,23 @@ question Q-4: How is a supervisor turn kept from the existing tools?
     - Leave them out of the request: as specified. The model cannot call them, and a provider that caches the tool list ahead of the conversation caches the supervisor's prefix apart from the workers'.
     - Send them and refuse the calls: the supervisor and the workers share one cached prefix, and the model can still try a tool it is told not to use.
 ```
+
+```mdl
+decision D-52: The first cut of the supervisor runs its turn on main, before the worker's and not beside it: [F-7.1]'s fork, [F-7.3]'s merge, [F-7.5] and the `Lanes` tools of [F-7.2] and [F-7.7] are deferred. Until then a supervisor turn may call the goal tools only, and a prompt that arrives while a worker runs waits for it.
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.1, F-7.2, F-7.3, F-7.5, F-7.7, Lanes]
+  why: On one context the worker already reads what the supervisor did, so planning into goals, [F-7.4], [F-7.6] and the modes of [F-8] can be tried before threads carry a second writer.
+  rejected: Holding the supervisor back until fork and merge are in the harness.
+```
+
+```mdl
+decision D-53: The first cut of `Extension` has `tools`, `route`, `restate` and `requestEnded`; `requestBegan`, `turnEnded`, `requestFailed`, `childExited` and `owesWork` are deferred. A goal that is owed is carried by the follow-up of `requestEnded` alone ([F-6.5]), so `Wake.settled` is not held false by an extension.
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Extension, F-6.5, Wake]
+  why: Goals and the supervisor need only those four, and a follow-up already keeps the harness running.
+```
+
