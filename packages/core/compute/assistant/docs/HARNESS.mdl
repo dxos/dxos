@@ -94,18 +94,32 @@ type AgentProfile
 
 ```mdl
 service Harness
-  desc: The loop of one conversation. Served by the harness, called by its host.
+  desc: The loop of one conversation. Served by the harness, called by its host. The host steps the loop: nothing
+        runs between calls, and each call but `stop` and `close` answers with the `Wake` that says when to call
+        `run` next.
   ops:
-    Harness.submit(input: Input) → EventId                    # answers once the input is durably queued, not when it is answered
-    Harness.resume() → void                                   # start the loop if it is not running; answers at once
-    Harness.settled() → void                                  # answers when the loop has stopped: nothing is due
-    Harness.childExited(child: ChildId, exit: Exit) → void    # a child the harness started has ended
-    Harness.stop() → EventId[]                                # end the running turns; answers with the inputs it withdrew
+    Harness.submit(input: Input) → Wake                       # queues the input durably; runs no turn
+    Harness.run(limits?: RunLimits) → Wake                    # runs what is due, until none is left or a limit is reached
+    Harness.childExited(child: ChildId, exit: Exit) → Wake    # a child the harness started has ended
+    Harness.stop() → EventId[]                                # ends the running turns; answers with the inputs it withdrew
+    Harness.close() → void                                    # releases what the harness holds; every later call fails
   note: |
     Today this is the closure of `SessionProcess`: `onInput` and the `enqueueMessage` control call are `submit`,
-    `onAlarm` is `resume` followed by `settled`, and `onChildEvent` is `childExited`. The closure handles one entry
-    for each process alarm and arms the next alarm itself. Callers: the process host calls each op from the process
-    callback of the same purpose; a test calls `submit` and `settled`.
+    `onAlarm` is `run`, and `onChildEvent` is `childExited`. The closure arms the process alarm and completes the
+    process itself, and it has no `stop`: a person stops the agent by terminating the process. Callers: the process
+    host calls each op from the process callback of the same purpose; a test calls `submit` and then `run` until
+    `Wake.at` is absent.
+```
+
+```mdl
+type RunLimits
+  desc: How much one `Harness.run` may do. The host sets them from what its own callback is allowed.
+  fields:
+    steps?:  number      # entries taken from the queue; absent: no limit
+    time?:   Duration    # no entry is taken once this has passed since the call; absent: no limit
+  note: |
+    A limit is checked between entries. It never cuts a turn short: only `Harness.stop` does that. With lanes on,
+    each prompt a lane takes counts as one step.
 ```
 
 ```mdl
@@ -124,14 +138,14 @@ type Input
 
 ```mdl
 type Wake
-  desc: What the harness needs from its host's timer. The harness tells its host each time this changes.
+  desc: When the host calls `Harness.run` next.
   fields:
-    active:  boolean    # work is due or running: the host keeps the harness alive, or calls `resume` if it lost it
-    at?:     Time       # the earliest alarm: the host calls `resume` then
+    at?:      Time       # call `run` then; a time not after now means at once; absent: no call is needed
+    settled:  boolean    # the work the harness was given is finished: the host may end
   note: |
-    A harness runs its own loop while it is alive. It cannot bring itself back after its host has dropped it, so the
-    host keeps one durable timer from the last `Wake`. With `active` false and no `at`, nothing is owed and the host
-    may end.
+    A harness cannot bring itself back after its host has dropped it, so the host keeps one durable timer from the
+    last `Wake`. `settled` is false while a child runs, while an input the harness wrote is not yet read back, and
+    before the harness has run its first turn, so a host that waits for a prompt does not end before it arrives.
 ```
 
 ```mdl
@@ -282,13 +296,12 @@ service Host
   desc: What the harness asks of whatever runs it. Served by the host.
   ops:
     Host.now() → Time
-    Host.wakeChanged(wake: Wake) → void                                           # the host keeps its timer from the last one
     Host.spawnChild(work: Operation, input: unknown, linked: boolean) → ChildId   # linked: its exit reaches `childExited`
     Host.awaitChild(child: ChildId) → Exit
     Host.stopChild(child: ChildId) → void
   note: |
     A child runs in the conversation's space with the authority the host gave the harness; the harness passes
-    neither. Callers: the loop calls `wakeChanged`; tool calls and background request hooks call `spawnChild`; an
+    neither. Callers: tool calls and background request hooks call `spawnChild`; an
     inline request hook and a tool call inside its turn call `awaitChild`; a failed-request hook past its deadline
     and `Harness.stop` call `stopChild`. Stopping is the platform's own: the harness interrupts the fiber of a turn,
     and the process host ends a child with `Process` termination. The harness adds no cancellation protocol.
@@ -303,7 +316,7 @@ service Extension
     Extension.requestEnded(request: RequestId) → FollowUp | null    # a follow-up continues the request
     Extension.requestFailed(request: RequestId, cause: Cause) → void
     Extension.childExited(child: ChildId, exit: Exit) → boolean     # true: the child was this extension's
-    Extension.owesWork() → boolean                                  # true: `Wake.active` stays true
+    Extension.owesWork() → boolean                                  # true: `Wake.settled` stays false
     Extension.route(entry: QueueEntry) → Route | null               # where a new entry runs first; null: no opinion
     Extension.tools() → Toolkit | null                              # tools every turn's list carries; a mode says who may call them
     Extension.restate(turn: TurnInfo, reason: began | compacted) → Message[]   # placed in the conversation, never in the system prompt
@@ -400,6 +413,27 @@ service Goals
 ```
 
 ```mdl
+feat F-9: Lifecycle
+  req F-9.1:
+    when: `Harness.stop` is called
+    then: every running turn ends as stopped, not failed, every child the harness started is stopped, and every
+          input no turn has taken is withdrawn from the queue and named in the answer
+  req F-9.2:
+    when: `Harness.stop` has answered
+    then: no turn is running, no `Extension.requestFailed` ran for the stopped turns, and the harness takes the next
+          `Harness.submit` as it would any other
+  req F-9.3:
+    when: `Harness.stop` is called while `Harness.run` is in progress
+    then: that `run` answers a `Wake` with no `at`
+  req F-9.4:
+    when: `Harness.close` is called
+    then: the harness stops as [F-9.1] says, ends its producers and releases its checkpoints ([F-3.3])
+  req F-9.5:
+    when: any op is called after `Harness.close`
+    then: it fails with `HarnessClosed`
+```
+
+```mdl
 feat F-6: Goals
   req F-6.1:
     when: the goals extension is not among a harness's extensions
@@ -487,26 +521,26 @@ feat F-8: Modes
 ```mdl
 feat F-1: The loop
   req F-1.1:
-    when: the loop runs
+    when: the host calls `Harness.run`
     then: the harness takes the oldest work in this order: an undelivered tool result, a queued prompt, an alarm
-          that is due, and goes on until none is left
+          that is due, and goes on until none is left or a limit of `RunLimits` is reached
   req F-1.2:
     when: a turn ends, however it ends
     then: the harness acknowledges the entry it answered, and every prompt the turn took up while it ran
   req F-1.3:
     when: the queue is empty, no child is running and no extension owes work
-    then: the harness runs `Extension.requestEnded` once for the request, the loop stops, and the `Wake` it tells
-          the host has `active` false
+    then: the harness runs `Extension.requestEnded` once for the request, and the `Wake` it answers has `settled`
+          true
   req F-1.4:
     when: an extension's `requestEnded` answers with a follow-up
-    then: the harness queues it as an input with `self` set, and the loop goes on
+    then: the harness queues it as an input with `self` set, and takes it as the next entry
   req F-1.5:
-    when: `Harness.submit` or `Harness.resume` is called and the loop is not running
-    then: the loop starts, and the call answers without waiting for a turn
+    when: `Harness.run` reaches a limit with work still due
+    then: it answers a `Wake` whose `at` is not after now, and no turn is running when it answers
   req F-1.6:
-    when: work becomes due, the last work ends, or the earliest alarm changes
-    then: the harness calls `Host.wakeChanged` with `active` and the earliest alarm's time, before the call that
-          caused the change answers
+    when: `Harness.submit`, `Harness.run` or `Harness.childExited` answers
+    then: the `Wake` has `at` not after now when work is due, and the earliest alarm's time otherwise when there is
+          one
   req F-1.7:
     when: a turn fails for a reason other than being stopped
     then: the harness runs `Extension.requestFailed` before the failure reaches the host
@@ -525,7 +559,7 @@ feat F-2: The event queue
     then: it discards the prompts an earlier harness left, so a prompt the person stopped never runs
   req F-2.4:
     when: a harness resumes
-    then: it reads its queue from storage and tells the host a `Wake` with `active` true if anything is waiting
+    then: it reads its queue from storage, and its first `Wake` has `at` not after now if anything is waiting
   req F-2.5:
     when: alarms the agent set for itself have fired `MAX_SELF_WAKES` times with no prompt from a person between
     then: the next one is acknowledged without a turn
@@ -575,12 +609,14 @@ feat F-5: The process host
           makes one harness
   req F-5.2:
     when: the process gets an input, an alarm, a child event or a control call
-    then: it calls the one [Harness] or [Alarms] op for it; for an alarm it calls `Harness.resume` and holds the
-          callback open on `Harness.settled`
+    then: it calls the one [Harness] or [Alarms] op for it, `Harness.run` for an alarm
   req F-5.3:
-    when: the harness calls `Host.wakeChanged`
-    then: the process arms its alarm: now for `active`, at `at` otherwise; with neither it completes, or stays
-          when the process is resident
+    when: a [Harness] op answers a `Wake`
+    then: the process arms its alarm at `at`; with no `at` and `settled` true it completes, or stays when the
+          process is resident
+  req F-5.5:
+    when: the process is terminated
+    then: it calls `Harness.stop` and then `Harness.close` before it ends
   req F-5.4:
     when: a behaviour is added to the agent
     then: it is an extension or a producer, and `SessionProcess` changes only in what it passes
@@ -967,6 +1003,59 @@ decision D-43: Every interface is bound to one conversation when the harness is 
   for: user:dmaretskyi
   affects: [Goal, Storage, Host]
   why: No op then needs a scope argument, and a reference the model wrote cannot make the harness read outside the conversation's space.
+```
+
+```mdl
+decision D-44: The host steps the loop. Nothing runs between calls, and each call answers with when to call next.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  supersedes: D-38
+  affects: [Harness, Wake, F-1.1, F-1.5, F-1.6]
+```
+
+```mdl
+decision D-45: The harness has a proper lifecycle and can be terminated.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [Harness, F-9]
+```
+
+```mdl
+decision D-46: `Harness.run` takes `RunLimits`, a number of steps and a time, set by the host. Fills in [D-44].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [RunLimits, F-1.1, F-1.5]
+  why: A host's callback has a budget of its own, such as a Durable Object's alarm handler; the host knows it and the harness does not. A limit is checked between entries so that a turn is never cut by it.
+  rejected:
+    - One entry for each call, as today: the host then pays a timer round trip for every queued prompt.
+```
+
+```mdl
+decision D-47: The call that steps the loop is `Harness.run`, and `submit`, `run` and `childExited` answer a `Wake`. `Harness.settled` and `Host.wakeChanged` are removed. Fills in [D-44].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Harness, Wake, Host, F-5.2, F-5.3]
+  why: With the host stepping, every change to the wake happens inside a call, so the answer carries it and no push is needed.
+```
+
+```mdl
+decision D-48: A `Wake` is a time to call `run` and whether the harness is settled. Fills in [D-44].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Wake, F-1.3, F-1.6, F-5.3]
+  why: "Nothing is due" and "the host may end" are different: a harness waiting on a child, or one that has not had its first prompt yet, has nothing to run and must not be ended.
+```
+
+```mdl
+decision D-49: `Harness.stop` leaves the harness usable and `Harness.close` ends it; a call after `close` fails with `HarnessClosed`. Fills in [D-45] and [D-42].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Harness, F-9]
+  why: A person stopping the agent goes on talking to it, while a host that ends must release the producers and checkpoints.
 ```
 
 ```mdl
