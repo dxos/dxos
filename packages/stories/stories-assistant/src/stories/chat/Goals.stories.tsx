@@ -7,9 +7,17 @@ import { expect, waitFor, within } from 'storybook/test';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import { Goals } from '@dxos/assistant';
+import { Goals, Supervisor } from '@dxos/assistant';
+import { Filter, Ref } from '@dxos/echo';
+import * as AssistantSkill from '@dxos/plugin-assistant/AssistantSkill';
+import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as MarkdownSkill from '@dxos/plugin-markdown/MarkdownSkill';
+import * as Sandbox from '@dxos/plugin-sandbox/Sandbox';
+import * as Cell from '@dxos/storybook-testing/Cell';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
+import * as StoryHarness from '@dxos/storybook-testing/StoryHarness';
 
+import HELLO_WORKER_SPEC from '../../../fixtures/hello-worker/SPEC.mdl?raw';
 import { type ChatModuleData, StoryRole } from '../../modules/index.ts';
 import { createDecorators, storyParameters, submitPrompt } from '../../testing/index.ts';
 
@@ -37,12 +45,13 @@ const PROMPTS = {
 } as const;
 
 const add = (title: string, state?: Goals.State) => toolCall(Goals.GOAL_ADD, { title, ...(state ? { state } : {}) });
+const startWork = () => toolCall(Supervisor.START_WORK, {});
 const update = (id: string, state: Goals.State, note?: string) =>
   toolCall(Goals.GOAL_UPDATE, { id, state, ...(note ? { note } : {}) });
 
 /**
- * The agent's model calls in order. A supervisor turn plans each prompt into goals; the worker turn that follows is
- * prompted with the goals, not with the prompt again.
+ * The agent's model calls in order. Each prompt starts in supervisor mode, which plans it into goals and hands over
+ * with `start_work`; the same turn then does the goals in worker mode.
  */
 const CALLS: readonly ScriptedLanguageModel.ScriptedTurn[] = [
   // Supervisor, for the plan.
@@ -55,8 +64,8 @@ const CALLS: readonly ScriptedLanguageModel.ScriptedTurn[] = [
       add('Book the launch webinar', 'backlog'),
     ],
   },
-  { delay: '1200 millis', parts: [text('Planned as three goals.')] },
-  // Worker.
+  { delay: '1200 millis', parts: [startWork()] },
+  // Worker, in the same turn.
   { delay: '1500 millis', parts: [update('g1', 'active')] },
   { delay: '2500 millis', parts: [text('Drafting the announcement.'), update('g1', 'completed', 'Draft is ready.')] },
   { delay: '1500 millis', parts: [update('g2', 'active')] },
@@ -70,8 +79,8 @@ const CALLS: readonly ScriptedLanguageModel.ScriptedTurn[] = [
     delay: '1500 millis',
     parts: [update('g2', 'todo', 'The price is $29.'), update('g3', 'cancelled', 'Withdrawn by the reader.')],
   },
-  { delay: '1200 millis', parts: [text('Goals updated.')] },
-  // Worker.
+  { delay: '1200 millis', parts: [startWork()] },
+  // Worker, in the same turn.
   { delay: '1500 millis', parts: [update('g2', 'active')] },
   { delay: '2500 millis', parts: [update('g2', 'completed', 'The page shows $29.')] },
   { delay: '1200 millis', parts: [text('The pricing page shows $29. The launch is ready.')] },
@@ -140,4 +149,43 @@ export const Scripted: Story = {
     await canvas.findAllByText(/The launch is ready/, {}, { timeout: 30_000 });
     await expect(canvas.getByTestId('assistant.chat-goals.progress')).toHaveTextContent('3 of 3 done');
   },
+};
+
+/** What {@link Live} offers above its prompt. */
+const BUILD_REQUEST = 'Build what the spec describes, in a sandbox.';
+
+const SPEC_NAME = 'Hello Worker spec';
+
+/**
+ * A real model and a real coding sandbox on EDGE: the chat starts beside a spec of a Cloudflare Worker, and the agent
+ * builds it. The supervisor turn can only record goals, so the goals it states are coarse; once it hands over, the
+ * worker reads the spec and states its features as goals, then does them in the sandbox.
+ *
+ * Live AI and a live sandbox, so it is excluded from CI `test` runs (`tags: ['!test']`); it needs a reachable EDGE
+ * (`config.remote`).
+ */
+export const Live: Story = {
+  decorators: createDecorators({
+    assistantSettings: { goals: true, supervisor: true },
+    skills: [AssistantSkill.key, MarkdownSkill.key, Sandbox.SKILL_KEY],
+    lazyPlugins: async () => {
+      const SandboxPlugin = await import('@dxos/plugin-sandbox/SandboxPlugin');
+      return { plugins: [SandboxPlugin.make()], types: [Sandbox.Sandbox] };
+    },
+    onInit: async ({ space }) => {
+      const spec = space.db.add(Markdown.make({ name: SPEC_NAME, content: HELLO_WORKER_SPEC }));
+      await space.db.flush();
+      StoryHarness.addToRootCollection(space, [spec]);
+      return [
+        [Cell.article(spec)],
+        [{ type: StoryRole.Chat, data: { suggestions: [BUILD_REQUEST] } satisfies ChatModuleData }],
+        [AppSurface.deckCompanion('trace')],
+      ];
+    },
+    onChatCreated: async ({ db, binder }) => {
+      const documents = await db.query(Filter.type(Markdown.Document)).run();
+      await binder.bind({ objects: documents.map((document) => Ref.make(document)) });
+    },
+  }),
+  tags: ['!test'],
 };

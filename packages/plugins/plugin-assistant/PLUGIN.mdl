@@ -792,6 +792,35 @@ test QA-10: Goals change as the agent plans, works and hears news
       expect: every goal is struck through and the count reads "3 of 3 done"
 ```
 
+```mdl
+test QA-11: An agent builds a Worker from a spec, with goals
+  desc: |
+    With a real model and a coding sandbox on EDGE, the agent is given a spec and asked to build it. The planning
+    turn cannot read the spec, so it records the request as one goal and hands over; the worker reads the spec and
+    states its features as goals before it does them.
+  actors: human
+  status: unverified
+  given:
+    - an identity exists
+    - space: a space is open, with the document "Hello Worker spec"
+    - goals: "Goals (experimental)" and "Supervisor (experimental)" are on in the assistant settings
+    - chat: a new chat with the spec and the Sandbox skill in its context
+  steps:
+    - name: Read the spec
+      do: Read the spec beside the chat.
+      expect: it states three features, F-1 to F-3
+    - name: Ask for the build
+      do: Ask the assistant to build what the spec describes, in a sandbox.
+      expect: a goals list appears with one goal that restates the request, and no reply comes before the work starts
+    - name: The worker states the spec's features as goals
+      do: Wait for the goals list to grow.
+      expect: the list has a goal for each feature of the spec
+    - name: The agent builds, checks and deploys
+      do: Wait for the turn to finish.
+      expect: every goal is `completed`, and the reply gives the URL of the deployed Worker
+  note: The model and the sandbox are live, so how many goals the worker states and how long the run takes vary.
+```
+
 ## Changelog
 
 ```mdl
@@ -1355,6 +1384,22 @@ decision D-62: The goals are a list above the prompt, read from the trajectory w
   affects: [F-12.2, F-12.3, F-12.4, QA-10]
   why: The goals are always in view where the reader types, and the list cannot disagree with what the model is shown.
   rejected: A companion panel, which hides the goals until it is opened.
+```
+
+```mdl
+decision D-63: A second test of the goals runs a real model on a coding task: the chat starts from a spec of something to build, the agent implements it in a coding sandbox on EDGE, and the worker states the spec's features as goals.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [QA-11]
+```
+
+```mdl
+decision D-64: In [QA-11] the planning turn records the request as one goal, since it may call no tool that reads the spec, and the worker adds a goal for each feature it reads. Fills in [D-63].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-11]
+  why: Run against the model, that is what happens: the supervisor mode allows the goal tools and the hand-over only.
 ```
 
 ## Appendix: Extension Definitions
