@@ -44,6 +44,7 @@ type Script
     name?: string
     source: string              # TypeScript source, must follow Operation pattern
     description?: string
+    binding?: string            # Name a sheet formula calls the script by
 ```
 
 ```mdl
@@ -2159,6 +2160,51 @@ decision D-108: A script may also import `@dxos/pipeline-rdf`, in the app and on
   affects: [F-10]
   why: plugin-meeting's noun routine extracts a transcript line's facts, and `@dxos/pipeline-email`, which a script could already import, bundles the package without exporting its extractor.
   rejected: [contributing the module from plugin-meeting through `ScriptCapabilities.Modules` — the script would pass in the app and fail once deployed, which the runtime test forbids]
+```
+
+```mdl
+decision D-109: `Script` gains an optional `binding`, the name a sheet formula calls it by. The script's properties edit it whether or not the script is deployed, and show the invocation URL only once it is. Fills in org.dxos.plugin.sheet#D-15.
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [Script, F-1]
+  why: The binding lived on the record only a deploy creates, so an undeployed script could not be named. The script's title and its formula name stay apart. An object without the field reads as unbound, so the type keeps its version and needs no migration.
+  rejected: [the script's `name` as its formula name — renaming the title would break every formula that calls it]
+```
+
+```mdl
+decision D-110: A script run given an array binds the array's items to its input struct's fields in declaration order (`Operation.positionalInput`), which is how a sheet call passes its arguments. Fills in org.dxos.plugin.sheet#D-15.
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [ModuleRunner]
+  why: A script's input schema is in its source, so only the runner, which loads the module, knows the fields. An array never decodes as a struct, so no call that worked before reads differently.
+  rejected: [storing the compiled input schema on the Script — a second field to keep in step with the source]
+```
+
+```mdl
+decision D-111: Approve [D-109] and [D-110].
+  date: 2026-12-14
+  by: user:wittjosiah
+```
+
+```mdl
+decision D-112: A deploy from the toolbar or the template dialog starts the bundler before it bundles.
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-3.2]
+  why: The editor no longer starts the bundler ([D-20]), so a deploy failed with `Compiler not initialized`.
+```
+
+```mdl
+decision D-113: The Forex templates read rates from Frankfurter (`api.frankfurter.dev`) and answer the rate as a number.
+  date: 2026-12-14
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-1.3]
+  why: A script a sheet calls runs in the app ([D-109]), and ratesdb answers no browser's request (no `Access-Control-Allow-Origin`), so the template failed there with `Failed to fetch`. Frankfurter allows any origin and runs on EDGE too. A number is what a sheet formula multiplies.
+  rejected: [routing script `fetch` through the EDGE CORS proxy — an open proxy, deprecated, and a policy for every script rather than a template fix]
 ```
 
 

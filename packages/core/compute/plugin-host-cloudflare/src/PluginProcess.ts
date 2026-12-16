@@ -187,6 +187,7 @@ export const make = (
             spaceId,
             ...(conversation === undefined ? {} : { conversation }),
           });
+    const agent = HostServices.agentHost(services);
     const functionContext = await new FunctionContext(protocolContext, {
       // The types each operation the process may invoke declares, which an invocation of it registers too.
       types: [
@@ -206,6 +207,8 @@ export const make = (
           ...(services === undefined ? {} : { services }),
           ...(env.SERVICE_BROKER === undefined ? {} : { contracts: HostServices.contracts(env.SERVICE_BROKER) }),
           ...(stored.environment?.conversation === undefined ? {} : { conversation: stored.environment.conversation }),
+          // A process that is no session prompts sessions over its space alone, as EDGE's built-in processes do.
+          ...(agent === undefined ? {} : { agent }),
         },
         spaceId,
         pid: stored.pid,

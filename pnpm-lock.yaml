@@ -1128,9 +1128,6 @@ catalogs:
     immer:
       specifier: ^10.1.1
       version: 10.1.1
-    immutability-helper:
-      specifier: ^3.0.2
-      version: 3.1.1
     inherits:
       specifier: ^2.0.3
       version: 2.0.4
@@ -3102,12 +3099,12 @@ importers:
       '@dxos/ui-theme':
         specifier: workspace:*
         version: link:../../ui/ui-theme
-      '@dxos/ui-types':
-        specifier: workspace:*
-        version: link:../../ui/ui-types
       '@dxos/util':
         specifier: workspace:*
         version: link:../../common/util
+      '@dxos/worker-framework':
+        specifier: workspace:*
+        version: link:../../sdk/worker-framework
       '@effect/ai-anthropic':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)
@@ -3117,6 +3114,9 @@ importers:
       '@effect/platform-browser':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)
+      '@fontsource/poiret-one':
+        specifier: 'catalog:'
+        version: 5.2.8
       '@opentelemetry/api':
         specifier: 'catalog:'
         version: 1.9.1
@@ -3223,6 +3223,9 @@ importers:
       '@dxos/test-utils':
         specifier: workspace:*
         version: link:../../common/test-utils
+      '@dxos/ui-types':
+        specifier: workspace:*
+        version: link:../../ui/ui-types
       '@dxos/vite-plugin-icons':
         specifier: workspace:*
         version: link:../../../tools/vite-plugin-icons
@@ -3241,18 +3244,12 @@ importers:
       '@dxos/web-context-solid':
         specifier: workspace:*
         version: link:../../common/web-context-solid
-      '@dxos/worker-framework':
-        specifier: workspace:*
-        version: link:../../sdk/worker-framework
       '@effect/atom-react':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(react@19.3.1)(scheduler@0.28.0)
       '@fontsource/inter':
         specifier: 'catalog:'
         version: 5.3.0
-      '@fontsource/poiret-one':
-        specifier: 'catalog:'
-        version: 5.2.8
       '@resvg/resvg-wasm':
         specifier: 'catalog:'
         version: 2.6.2
@@ -3274,6 +3271,9 @@ importers:
       '@vitejs/plugin-react':
         specifier: 'catalog:'
         version: 6.3.1(oxc-transform-react@0.156.0)(vite@8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
+      happy-dom:
+        specifier: 'catalog:'
+        version: 20.7.0
       jsdom:
         specifier: 'catalog:'
         version: 29.1.1(@noble/hashes@1.8.0)(canvas@3.2.0)
@@ -5032,6 +5032,9 @@ importers:
       '@dxos/mcp-client':
         specifier: workspace:*
         version: link:../mcp-client
+      '@dxos/schema':
+        specifier: workspace:*
+        version: link:../../../sdk/schema
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(vitest@5.1.2)
@@ -5339,30 +5342,12 @@ importers:
       '@dxos/app-toolkit':
         specifier: workspace:*
         version: link:../../../sdk/app-toolkit
-      '@dxos/echo-doc':
-        specifier: workspace:*
-        version: link:../../echo/echo-doc
       '@dxos/edge-client':
         specifier: workspace:*
         version: link:../../mesh/edge-client
       '@dxos/keys':
         specifier: workspace:*
         version: link:../../../common/keys
-      '@dxos/log':
-        specifier: workspace:*
-        version: link:../../../common/log
-      '@dxos/plugin-attention':
-        specifier: workspace:*
-        version: link:../../../plugins/plugin-attention
-      '@dxos/plugin-presenter':
-        specifier: workspace:*
-        version: link:../../../plugins/plugin-presenter
-      '@dxos/plugin-sheet':
-        specifier: workspace:*
-        version: link:../../../plugins/plugin-sheet
-      '@dxos/react-ui-attention':
-        specifier: workspace:*
-        version: link:../../../ui/react-ui-attention
     devDependencies:
       '@bufbuild/protobuf':
         specifier: 'catalog:'
@@ -5412,6 +5397,9 @@ importers:
       '@dxos/echo-client':
         specifier: workspace:*
         version: link:../../echo/echo-client
+      '@dxos/echo-doc':
+        specifier: workspace:*
+        version: link:../../echo/echo-doc
       '@dxos/echo-protocol':
         specifier: workspace:*
         version: link:../../echo/echo-protocol
@@ -5424,6 +5412,9 @@ importers:
       '@dxos/link':
         specifier: workspace:*
         version: link:../link
+      '@dxos/log':
+        specifier: workspace:*
+        version: link:../../../common/log
       '@dxos/mcp-client':
         specifier: workspace:*
         version: link:../mcp-client
@@ -5436,6 +5427,9 @@ importers:
       '@dxos/plugin-assistant':
         specifier: workspace:*
         version: link:../../../plugins/plugin-assistant
+      '@dxos/plugin-attention':
+        specifier: workspace:*
+        version: link:../../../plugins/plugin-attention
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../../../plugins/plugin-client
@@ -5460,6 +5454,9 @@ importers:
       '@dxos/plugin-markdown':
         specifier: workspace:*
         version: link:../../../plugins/plugin-markdown
+      '@dxos/plugin-presenter':
+        specifier: workspace:*
+        version: link:../../../plugins/plugin-presenter
       '@dxos/plugin-projects':
         specifier: workspace:*
         version: link:../../../plugins/plugin-projects
@@ -5472,6 +5469,9 @@ importers:
       '@dxos/plugin-script':
         specifier: workspace:*
         version: link:../../../plugins/plugin-script
+      '@dxos/plugin-sheet':
+        specifier: workspace:*
+        version: link:../../../plugins/plugin-sheet
       '@dxos/plugin-space':
         specifier: workspace:*
         version: link:../../../plugins/plugin-space
@@ -5490,6 +5490,9 @@ importers:
       '@dxos/protocols':
         specifier: workspace:*
         version: link:../../protocols
+      '@dxos/react-ui-attention':
+        specifier: workspace:*
+        version: link:../../../ui/react-ui-attention
       '@dxos/react-ui-table':
         specifier: workspace:*
         version: link:../../../ui/react-ui-table
@@ -6125,9 +6128,6 @@ importers:
 
   packages/core/compute/functions-testing:
     dependencies:
-      '@dxos/assistant':
-        specifier: workspace:*
-        version: link:../assistant
       '@dxos/assistant-toolkit':
         specifier: workspace:*
         version: link:../assistant-toolkit
@@ -6235,9 +6235,6 @@ importers:
       '@dxos/agent-code-mode':
         specifier: workspace:*
         version: link:../agent-code-mode
-      '@dxos/assistant-toolkit':
-        specifier: workspace:*
-        version: link:../assistant-toolkit
       '@dxos/compute':
         specifier: workspace:*
         version: link:../compute
@@ -6619,12 +6616,6 @@ importers:
       '@dxos/edge-compute':
         specifier: workspace:*
         version: link:../edge-compute
-      '@dxos/effect':
-        specifier: workspace:*
-        version: link:../../../common/effect
-      '@dxos/errors':
-        specifier: workspace:*
-        version: link:../../../common/errors
       '@dxos/invariant':
         specifier: workspace:*
         version: link:../../../common/invariant
@@ -6656,6 +6647,12 @@ importers:
       '@dxos/edge-client':
         specifier: workspace:*
         version: link:../../mesh/edge-client
+      '@dxos/effect':
+        specifier: workspace:*
+        version: link:../../../common/effect
+      '@dxos/errors':
+        specifier: workspace:*
+        version: link:../../../common/errors
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@22.10.2)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@20.7.0)(jsdom@29.1.1(@noble/hashes@1.8.0)(canvas@3.2.0))(vite@8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
@@ -6671,9 +6668,6 @@ importers:
       '@dxos/app-toolkit':
         specifier: workspace:*
         version: link:../../../sdk/app-toolkit
-      '@dxos/assistant':
-        specifier: workspace:*
-        version: link:../assistant
       '@dxos/blob':
         specifier: workspace:*
         version: link:../../echo/blob
@@ -8464,9 +8458,6 @@ importers:
       '@effect/platform-bun':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)
-      '@lezer/common':
-        specifier: ^1.5.2
-        version: 1.5.2
       '@lezer/markdown':
         specifier: ^1.6.3
         version: 1.6.3
@@ -8498,6 +8489,9 @@ importers:
       '@dxos/test-utils':
         specifier: workspace:*
         version: link:../../common/test-utils
+      '@lezer/common':
+        specifier: ^1.5.2
+        version: 1.5.2
       '@opentui/core-darwin-arm64':
         specifier: 'catalog:'
         version: 0.1.61
@@ -9093,10 +9087,17 @@ importers:
         version: 8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1)
 
   packages/e2e/perf-harness:
+    dependencies:
+      ws:
+        specifier: '>=8.17.1'
+        version: 8.18.3
     devDependencies:
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.2
+      '@types/ws':
+        specifier: 'catalog:'
+        version: 8.18.2
 
   packages/e2e/proto-guard:
     dependencies:
@@ -9868,6 +9869,9 @@ importers:
       '@types/react-dom':
         specifier: ~19.3.0
         version: 19.3.0(@types/react@19.3.0)
+      happy-dom:
+        specifier: 'catalog:'
+        version: 20.7.0
       react:
         specifier: ~19.3.1
         version: 19.3.1
@@ -10735,9 +10739,6 @@ importers:
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../core/echo/echo
-      '@dxos/echo-react':
-        specifier: workspace:*
-        version: link:../../core/echo/echo-react
       '@dxos/types':
         specifier: workspace:*
         version: link:../../sdk/types
@@ -10751,9 +10752,6 @@ importers:
         specifier: 4.1.5
         version: 4.1.5
     devDependencies:
-      '@dxos/plugin-testing':
-        specifier: workspace:*
-        version: link:../plugin-testing
       '@dxos/react-ui':
         specifier: workspace:*
         version: link:../../ui/react-ui
@@ -10805,9 +10803,6 @@ importers:
       '@dxos/av':
         specifier: workspace:*
         version: link:../../common/av
-      '@dxos/brand':
-        specifier: workspace:*
-        version: link:../../ui/brand
       '@dxos/client':
         specifier: workspace:*
         version: link:../../sdk/client
@@ -10865,6 +10860,9 @@ importers:
       '@dxos/protocols':
         specifier: workspace:*
         version: link:../../core/protocols
+      '@dxos/react-client':
+        specifier: workspace:*
+        version: link:../../sdk/react-client
       '@dxos/react-ui':
         specifier: workspace:*
         version: link:../../ui/react-ui
@@ -10905,9 +10903,6 @@ importers:
       '@dxos/random':
         specifier: workspace:*
         version: link:../../common/random
-      '@dxos/react-client':
-        specifier: workspace:*
-        version: link:../../sdk/react-client
       '@storybook/react-vite':
         specifier: 'catalog:'
         version: 10.6.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rollup@3.30.0)(storybook@10.6.1(@types/react@19.3.0)(prettier@3.6.2)(react@19.3.1))(supports-color@10.2.2)(vite@8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
@@ -10920,6 +10915,9 @@ importers:
       effect:
         specifier: 4.1.5
         version: 4.1.5
+      happy-dom:
+        specifier: 'catalog:'
+        version: 20.7.0
       react:
         specifier: ~19.3.1
         version: 19.3.1
@@ -11001,6 +10999,9 @@ importers:
       '@dxos/react-ui-canvas-editor':
         specifier: workspace:*
         version: link:../../ui/react-ui-canvas-editor
+      '@dxos/react-ui-editor':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-editor
       '@dxos/react-ui-form':
         specifier: workspace:*
         version: link:../../ui/react-ui-form
@@ -11016,6 +11017,9 @@ importers:
       '@dxos/types':
         specifier: workspace:*
         version: link:../../sdk/types
+      '@dxos/ui-editor':
+        specifier: workspace:*
+        version: link:../../ui/ui-editor
       '@dxos/util':
         specifier: workspace:*
         version: link:../../common/util
@@ -11056,18 +11060,12 @@ importers:
       '@dxos/react-ui':
         specifier: workspace:*
         version: link:../../ui/react-ui
-      '@dxos/react-ui-editor':
-        specifier: workspace:*
-        version: link:../../ui/react-ui-editor
       '@dxos/schema':
         specifier: workspace:*
         version: link:../../sdk/schema
       '@dxos/storybook-testing':
         specifier: workspace:*
         version: link:../../stories/storybook-testing
-      '@dxos/ui-editor':
-        specifier: workspace:*
-        version: link:../../ui/ui-editor
       '@dxos/ui-theme':
         specifier: workspace:*
         version: link:../../ui/ui-theme
@@ -11083,6 +11081,9 @@ importers:
       '@types/react-dom':
         specifier: ~19.3.0
         version: 19.3.0(@types/react@19.3.0)
+      happy-dom:
+        specifier: 'catalog:'
+        version: 20.7.0
       react:
         specifier: ~19.3.1
         version: 19.3.1
@@ -12138,6 +12139,37 @@ importers:
         specifier: ~19.3.0
         version: 19.3.0
 
+  packages/plugins/plugin-compute-samples:
+    dependencies:
+      '@dxos/app-framework':
+        specifier: workspace:*
+        version: link:../../sdk/app-framework
+      '@dxos/app-toolkit':
+        specifier: workspace:*
+        version: link:../../sdk/app-toolkit
+      '@dxos/compute':
+        specifier: workspace:*
+        version: link:../../core/compute/compute
+      '@dxos/echo':
+        specifier: workspace:*
+        version: link:../../core/echo/echo
+      '@dxos/react-ui-form':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-form
+      '@dxos/util':
+        specifier: workspace:*
+        version: link:../../common/util
+      effect:
+        specifier: 4.1.5
+        version: 4.1.5
+    devDependencies:
+      '@dxos/compute-runtime':
+        specifier: workspace:*
+        version: link:../../core/compute/compute-runtime
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(vitest@5.1.2)
+
   packages/plugins/plugin-conductor:
     dependencies:
       '@dxos/ai':
@@ -12337,6 +12369,9 @@ importers:
       effect:
         specifier: 4.1.5
         version: 4.1.5
+      happy-dom:
+        specifier: 'catalog:'
+        version: 20.7.0
       react:
         specifier: ~19.3.1
         version: 19.3.1
@@ -12938,6 +12973,9 @@ importers:
       effect:
         specifier: 4.1.5
         version: 4.1.5
+      happy-dom:
+        specifier: 'catalog:'
+        version: 20.7.0
       react:
         specifier: ~19.3.1
         version: 19.3.1
@@ -13105,9 +13143,6 @@ importers:
       '@dxos/plugin-debug':
         specifier: workspace:*
         version: link:../plugin-debug
-      '@dxos/plugin-illustrator':
-        specifier: workspace:*
-        version: link:../plugin-illustrator
       '@dxos/plugin-script':
         specifier: workspace:*
         version: link:../plugin-script
@@ -13365,9 +13400,6 @@ importers:
       '@dxos/app-toolkit':
         specifier: workspace:*
         version: link:../../sdk/app-toolkit
-      '@dxos/assistant':
-        specifier: workspace:*
-        version: link:../../core/compute/assistant
       '@dxos/compute':
         specifier: workspace:*
         version: link:../../core/compute/compute
@@ -14057,6 +14089,9 @@ importers:
       '@dxos/compute':
         specifier: workspace:*
         version: link:../../core/compute/compute
+      '@dxos/config':
+        specifier: workspace:*
+        version: link:../../sdk/config
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../core/echo/echo
@@ -14130,9 +14165,6 @@ importers:
       '@dxos/agent-runtime':
         specifier: workspace:*
         version: link:../../core/compute/agent-runtime
-      '@dxos/config':
-        specifier: workspace:*
-        version: link:../../sdk/config
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../plugin-client
@@ -14463,6 +14495,9 @@ importers:
       '@types/react-dom':
         specifier: ~19.3.0
         version: 19.3.0(@types/react@19.3.0)
+      happy-dom:
+        specifier: 'catalog:'
+        version: 20.7.0
       react:
         specifier: ~19.3.1
         version: 19.3.1
@@ -14883,9 +14918,6 @@ importers:
       '@dxos/agent-runtime':
         specifier: workspace:*
         version: link:../../core/compute/agent-runtime
-      '@dxos/compute-runtime':
-        specifier: workspace:*
-        version: link:../../core/compute/compute-runtime
       '@dxos/echo-client':
         specifier: workspace:*
         version: link:../../core/echo/echo-client
@@ -16494,6 +16526,9 @@ importers:
       effect:
         specifier: 4.1.5
         version: 4.1.5
+      happy-dom:
+        specifier: 'catalog:'
+        version: 20.7.0
       react:
         specifier: ~19.3.1
         version: 19.3.1
@@ -16506,6 +16541,9 @@ importers:
 
   packages/plugins/plugin-meeting:
     dependencies:
+      '@dxos/ai':
+        specifier: workspace:*
+        version: link:../../core/compute/ai
       '@dxos/app-framework':
         specifier: workspace:*
         version: link:../../sdk/app-framework
@@ -16524,9 +16562,15 @@ importers:
       '@dxos/compute':
         specifier: workspace:*
         version: link:../../core/compute/compute
+      '@dxos/context':
+        specifier: workspace:*
+        version: link:../../common/context
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../core/echo/echo
+      '@dxos/echo-memory':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-memory
       '@dxos/echo-react':
         specifier: workspace:*
         version: link:../../core/echo/echo-react
@@ -16539,15 +16583,30 @@ importers:
       '@dxos/keys':
         specifier: workspace:*
         version: link:../../common/keys
+      '@dxos/link':
+        specifier: workspace:*
+        version: link:../../core/compute/link
       '@dxos/log':
         specifier: workspace:*
         version: link:../../common/log
+      '@dxos/nlp':
+        specifier: workspace:*
+        version: link:../../core/compute/nlp
+      '@dxos/pipeline':
+        specifier: workspace:*
+        version: link:../../core/compute/pipeline
+      '@dxos/pipeline-rdf':
+        specifier: workspace:*
+        version: link:../../core/compute/pipeline-rdf
       '@dxos/plugin-calls':
         specifier: workspace:*
         version: link:../plugin-calls
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../plugin-client
+      '@dxos/plugin-routine':
+        specifier: workspace:*
+        version: link:../plugin-routine
       '@dxos/plugin-space':
         specifier: workspace:*
         version: link:../plugin-space
@@ -16597,6 +16656,9 @@ importers:
       '@dxos/echo-client':
         specifier: workspace:*
         version: link:../../core/echo/echo-client
+      '@dxos/echo-memory-sqlite':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-memory-sqlite
       '@dxos/errors':
         specifier: workspace:*
         version: link:../../common/errors
@@ -16612,9 +16674,6 @@ importers:
       '@dxos/plugin-preview':
         specifier: workspace:*
         version: link:../plugin-preview
-      '@dxos/plugin-routine':
-        specifier: workspace:*
-        version: link:../plugin-routine
       '@dxos/plugin-testing':
         specifier: workspace:*
         version: link:../plugin-testing
@@ -17171,6 +17230,9 @@ importers:
       effect:
         specifier: 4.1.5
         version: 4.1.5
+      happy-dom:
+        specifier: 'catalog:'
+        version: 20.7.0
       react:
         specifier: ~19.3.1
         version: 19.3.1
@@ -17376,9 +17438,6 @@ importers:
       '@tldraw/tlschema':
         specifier: 'catalog:'
         version: 3.0.0(react@19.3.1)
-      '@tldraw/utils':
-        specifier: 'catalog:'
-        version: 3.0.0
       date-fns:
         specifier: 'catalog:'
         version: 3.6.0
@@ -17395,6 +17454,9 @@ importers:
       '@storybook/react-vite':
         specifier: 'catalog:'
         version: 10.6.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rollup@3.30.0)(storybook@10.6.1(@types/react@19.3.0)(prettier@3.6.2)(react@19.3.1))(supports-color@10.2.2)(vite@8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
+      '@tldraw/utils':
+        specifier: 'catalog:'
+        version: 3.0.0
       '@types/react':
         specifier: ~19.3.0
         version: 19.3.0
@@ -17635,9 +17697,6 @@ importers:
 
   packages/plugins/plugin-presenter:
     dependencies:
-      '@codemirror/autocomplete':
-        specifier: 'catalog:'
-        version: 6.20.3
       '@codemirror/state':
         specifier: 'catalog:'
         version: 6.7.6
@@ -17722,9 +17781,6 @@ importers:
       '@dxos/react-ui-slides':
         specifier: workspace:*
         version: link:../../ui/react-ui-slides
-      '@dxos/react-ui-syntax-highlighter':
-        specifier: workspace:*
-        version: link:../../ui/react-ui-syntax-highlighter
       '@dxos/schema':
         specifier: workspace:*
         version: link:../../sdk/schema
@@ -17734,63 +17790,12 @@ importers:
       '@dxos/util':
         specifier: workspace:*
         version: link:../../common/util
-      '@fontsource-variable/fira-code':
-        specifier: 'catalog:'
-        version: 5.3.0
-      '@fontsource-variable/geist':
-        specifier: 'catalog:'
-        version: 5.3.0
       '@fontsource-variable/inter':
         specifier: 'catalog:'
         version: 5.2.8
-      '@fontsource-variable/nunito':
-        specifier: 'catalog:'
-        version: 5.2.7
-      '@fontsource-variable/orbitron':
-        specifier: 'catalog:'
-        version: 5.3.0
-      '@fontsource-variable/source-serif-4':
-        specifier: 'catalog:'
-        version: 5.3.1
-      '@fontsource-variable/space-grotesk':
-        specifier: 'catalog:'
-        version: 5.3.0
-      '@fontsource-variable/unbounded':
-        specifier: 'catalog:'
-        version: 5.3.0
-      '@fontsource/ibm-plex-mono':
-        specifier: 'catalog:'
-        version: 5.3.0
-      '@fontsource/lxgw-wenkai':
-        specifier: 'catalog:'
-        version: 5.3.0
       '@fontsource/mali':
         specifier: 'catalog:'
         version: 5.3.0
-      '@fontsource/opendyslexic':
-        specifier: 'catalog:'
-        version: 5.3.0
-      '@fontsource/poiret-one':
-        specifier: 'catalog:'
-        version: 5.2.8
-      hast-util-to-jsx-runtime:
-        specifier: 'catalog:'
-        version: 2.3.6(supports-color@10.2.2)
-      remark-frontmatter:
-        specifier: 'catalog:'
-        version: 5.0.0(supports-color@10.2.2)
-      remark-gfm:
-        specifier: 'catalog:'
-        version: 4.0.1(supports-color@10.2.2)
-      remark-parse:
-        specifier: 'catalog:'
-        version: 11.0.0(supports-color@10.2.2)
-      remark-rehype:
-        specifier: 'catalog:'
-        version: 11.1.2
-      unified:
-        specifier: 'catalog:'
-        version: 11.0.5
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
@@ -17864,12 +17869,6 @@ importers:
       '@testing-library/react':
         specifier: 'catalog:'
         version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@types/hast':
-        specifier: 'catalog:'
-        version: 3.0.5
-      '@types/mdast':
-        specifier: 'catalog:'
-        version: 4.0.4
       '@types/react':
         specifier: ~19.3.0
         version: 19.3.0
@@ -18230,6 +18229,9 @@ importers:
       '@types/react':
         specifier: ~19.3.0
         version: 19.3.0
+      happy-dom:
+        specifier: 'catalog:'
+        version: 20.7.0
       react:
         specifier: ~19.3.1
         version: 19.3.1
@@ -18721,6 +18723,9 @@ importers:
       effect:
         specifier: 4.1.5
         version: 4.1.5
+      happy-dom:
+        specifier: 'catalog:'
+        version: 20.7.0
       react:
         specifier: ~19.3.1
         version: 19.3.1
@@ -19875,9 +19880,6 @@ importers:
       '@dxos/app-toolkit':
         specifier: workspace:*
         version: link:../../sdk/app-toolkit
-      '@dxos/assistant':
-        specifier: workspace:*
-        version: link:../../core/compute/assistant
       '@dxos/compute':
         specifier: workspace:*
         version: link:../../core/compute/compute
@@ -20193,6 +20195,9 @@ importers:
       effect:
         specifier: 4.1.5
         version: 4.1.5
+      happy-dom:
+        specifier: 'catalog:'
+        version: 20.7.0
       react:
         specifier: ~19.3.1
         version: 19.3.1
@@ -23085,6 +23090,9 @@ importers:
       effect:
         specifier: 4.1.5
         version: 4.1.5
+      happy-dom:
+        specifier: 'catalog:'
+        version: 20.7.0
       react:
         specifier: ~19.3.1
         version: 19.3.1
@@ -24204,9 +24212,6 @@ importers:
       '@dxos/app-toolkit':
         specifier: workspace:*
         version: link:../../sdk/app-toolkit
-      '@dxos/assistant':
-        specifier: workspace:*
-        version: link:../../core/compute/assistant
       '@dxos/async':
         specifier: workspace:*
         version: link:../../common/async
@@ -24231,9 +24236,6 @@ importers:
       '@dxos/keys':
         specifier: workspace:*
         version: link:../../common/keys
-      '@dxos/link':
-        specifier: workspace:*
-        version: link:../../core/compute/link
       '@dxos/log':
         specifier: workspace:*
         version: link:../../common/log
@@ -24249,9 +24251,6 @@ importers:
       '@dxos/plugin-thread':
         specifier: workspace:*
         version: link:../../plugins/plugin-thread
-      '@dxos/protocols':
-        specifier: workspace:*
-        version: link:../../core/protocols
       '@dxos/react-client':
         specifier: workspace:*
         version: link:../../sdk/react-client
@@ -24301,6 +24300,9 @@ importers:
       '@dxos/invariant':
         specifier: workspace:*
         version: link:../../common/invariant
+      '@dxos/link':
+        specifier: workspace:*
+        version: link:../../core/compute/link
       '@dxos/plugin-canvas':
         specifier: workspace:*
         version: link:../../plugins/plugin-canvas
@@ -24340,6 +24342,9 @@ importers:
       '@dxos/plugin-testing':
         specifier: workspace:*
         version: link:../../plugins/plugin-testing
+      '@dxos/protocols':
+        specifier: workspace:*
+        version: link:../../core/protocols
       '@dxos/react-ui-attention':
         specifier: workspace:*
         version: link:../../ui/react-ui-attention
@@ -24400,6 +24405,9 @@ importers:
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../core/echo/echo
+      '@dxos/echo-client':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-client
       '@dxos/echo-doc':
         specifier: workspace:*
         version: link:../../core/echo/echo-doc
@@ -24418,30 +24426,30 @@ importers:
       '@dxos/plugin-agent':
         specifier: workspace:*
         version: link:../../plugins/plugin-agent
-      '@dxos/plugin-apify':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-apify
-      '@dxos/plugin-apis-guru':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-apis-guru
       '@dxos/plugin-assistant':
         specifier: workspace:*
         version: link:../../plugins/plugin-assistant
-      '@dxos/plugin-cloudflare':
+      '@dxos/plugin-brain':
         specifier: workspace:*
-        version: link:../../plugins/plugin-cloudflare
-      '@dxos/plugin-cloudflare-ai':
+        version: link:../../plugins/plugin-brain
+      '@dxos/plugin-client':
         specifier: workspace:*
-        version: link:../../plugins/plugin-cloudflare-ai
+        version: link:../../plugins/plugin-client
+      '@dxos/plugin-dev-shell':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-dev-shell
       '@dxos/plugin-explorer':
         specifier: workspace:*
         version: link:../../plugins/plugin-explorer
+      '@dxos/plugin-illustrator':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-illustrator
+      '@dxos/plugin-inbox':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-inbox
       '@dxos/plugin-markdown':
         specifier: workspace:*
         version: link:../../plugins/plugin-markdown
-      '@dxos/plugin-modelcontextprotocol':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-modelcontextprotocol
       '@dxos/plugin-presenter':
         specifier: workspace:*
         version: link:../../plugins/plugin-presenter
@@ -24490,9 +24498,15 @@ importers:
       '@dxos/react-ui-trace':
         specifier: workspace:*
         version: link:../../ui/react-ui-trace
+      '@dxos/schema':
+        specifier: workspace:*
+        version: link:../../sdk/schema
       '@dxos/sql-sqlite':
         specifier: workspace:*
         version: link:../../common/sql-sqlite
+      '@dxos/stories-support':
+        specifier: workspace:*
+        version: link:../stories-support
       '@dxos/storybook-testing':
         specifier: workspace:*
         version: link:../storybook-testing
@@ -24530,9 +24544,6 @@ importers:
       '@dxos/compute-runtime':
         specifier: workspace:*
         version: link:../../core/compute/compute-runtime
-      '@dxos/echo-client':
-        specifier: workspace:*
-        version: link:../../core/echo/echo-client
       '@dxos/effect':
         specifier: workspace:*
         version: link:../../common/effect
@@ -24545,21 +24556,27 @@ importers:
       '@dxos/link':
         specifier: workspace:*
         version: link:../../core/compute/link
+      '@dxos/plugin-apify':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-apify
+      '@dxos/plugin-apis-guru':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-apis-guru
       '@dxos/plugin-board':
         specifier: workspace:*
         version: link:../../plugins/plugin-board
-      '@dxos/plugin-brain':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-brain
       '@dxos/plugin-chess':
         specifier: workspace:*
         version: link:../../plugins/plugin-chess
       '@dxos/plugin-claude':
         specifier: workspace:*
         version: link:../../plugins/plugin-claude
-      '@dxos/plugin-client':
+      '@dxos/plugin-cloudflare':
         specifier: workspace:*
-        version: link:../../plugins/plugin-client
+        version: link:../../plugins/plugin-cloudflare
+      '@dxos/plugin-cloudflare-ai':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-cloudflare-ai
       '@dxos/plugin-connector':
         specifier: workspace:*
         version: link:../../plugins/plugin-connector
@@ -24569,24 +24586,18 @@ importers:
       '@dxos/plugin-debug':
         specifier: workspace:*
         version: link:../../plugins/plugin-debug
-      '@dxos/plugin-dev-shell':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-dev-shell
       '@dxos/plugin-game':
         specifier: workspace:*
         version: link:../../plugins/plugin-game
       '@dxos/plugin-higgsfield':
         specifier: workspace:*
         version: link:../../plugins/plugin-higgsfield
-      '@dxos/plugin-illustrator':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-illustrator
-      '@dxos/plugin-inbox':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-inbox
       '@dxos/plugin-map':
         specifier: workspace:*
         version: link:../../plugins/plugin-map
+      '@dxos/plugin-modelcontextprotocol':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-modelcontextprotocol
       '@dxos/plugin-pipeline':
         specifier: workspace:*
         version: link:../../plugins/plugin-pipeline
@@ -24635,12 +24646,6 @@ importers:
       '@dxos/react-ui-table':
         specifier: workspace:*
         version: link:../../ui/react-ui-table
-      '@dxos/schema':
-        specifier: workspace:*
-        version: link:../../sdk/schema
-      '@dxos/stories-support':
-        specifier: workspace:*
-        version: link:../stories-support
       '@storybook/react-vite':
         specifier: 'catalog:'
         version: 10.6.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rollup@3.30.0)(storybook@10.6.1(@types/react@19.3.0)(prettier@3.6.2)(react@19.3.1))(supports-color@10.2.2)(vite@8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
@@ -24671,6 +24676,9 @@ importers:
       '@dxos/client':
         specifier: workspace:*
         version: link:../../sdk/client
+      '@dxos/compute':
+        specifier: workspace:*
+        version: link:../../core/compute/compute
       '@dxos/crawler':
         specifier: workspace:*
         version: link:../../core/compute/crawler
@@ -24774,9 +24782,6 @@ importers:
       '@dxos/assistant-toolkit':
         specifier: workspace:*
         version: link:../../core/compute/assistant-toolkit
-      '@dxos/compute':
-        specifier: workspace:*
-        version: link:../../core/compute/compute
       '@dxos/fixtures':
         specifier: workspace:*
         version: link:../../../tools/fixtures
@@ -24867,6 +24872,9 @@ importers:
       '@dxos/permission':
         specifier: workspace:*
         version: link:../../common/permission
+      '@dxos/plugin-compute-samples':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-compute-samples
       '@dxos/react-client':
         specifier: workspace:*
         version: link:../../sdk/react-client
@@ -24925,9 +24933,6 @@ importers:
       '@dxos/schema':
         specifier: workspace:*
         version: link:../../sdk/schema
-      '@dxos/util':
-        specifier: workspace:*
-        version: link:../../common/util
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(vitest@5.1.2)
@@ -24991,9 +24996,6 @@ importers:
       '@dxos/types':
         specifier: workspace:*
         version: link:../../sdk/types
-      '@storybook/react-vite':
-        specifier: 'catalog:'
-        version: 10.6.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rollup@3.30.0)(storybook@10.6.1(@types/react@19.3.0)(prettier@3.6.2)(react@19.3.1))(supports-color@10.2.2)(vite@8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
       effect:
         specifier: 4.1.5
         version: 4.1.5
@@ -25004,6 +25006,9 @@ importers:
         specifier: ~19.3.1
         version: 19.3.1(react@19.3.1)
     devDependencies:
+      '@storybook/react-vite':
+        specifier: 'catalog:'
+        version: 10.6.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rollup@3.30.0)(storybook@10.6.1(@types/react@19.3.0)(prettier@3.6.2)(react@19.3.1))(supports-color@10.2.2)(vite@8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
       '@types/react':
         specifier: ~19.3.0
         version: 19.3.0
@@ -25019,18 +25024,9 @@ importers:
       '@dxos/ai':
         specifier: workspace:*
         version: link:../../core/compute/ai
-      '@dxos/app-framework':
-        specifier: workspace:*
-        version: link:../../sdk/app-framework
       '@dxos/app-toolkit':
         specifier: workspace:*
         version: link:../../sdk/app-toolkit
-      '@dxos/assistant':
-        specifier: workspace:*
-        version: link:../../core/compute/assistant
-      '@dxos/assistant-toolkit':
-        specifier: workspace:*
-        version: link:../../core/compute/assistant-toolkit
       '@dxos/client':
         specifier: workspace:*
         version: link:../../sdk/client
@@ -25049,9 +25045,6 @@ importers:
       '@dxos/echo-client':
         specifier: workspace:*
         version: link:../../core/echo/echo-client
-      '@dxos/echo-react':
-        specifier: workspace:*
-        version: link:../../core/echo/echo-react
       '@dxos/effect':
         specifier: workspace:*
         version: link:../../common/effect
@@ -25061,18 +25054,9 @@ importers:
       '@dxos/keys':
         specifier: workspace:*
         version: link:../../common/keys
-      '@dxos/link':
-        specifier: workspace:*
-        version: link:../../core/compute/link
       '@dxos/pipeline':
         specifier: workspace:*
         version: link:../../core/compute/pipeline
-      '@dxos/plugin-assistant':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-assistant
-      '@dxos/plugin-client':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-client
       '@dxos/plugin-file':
         specifier: workspace:*
         version: link:../../plugins/plugin-file
@@ -25085,6 +25069,46 @@ importers:
       '@dxos/plugin-inbox':
         specifier: workspace:*
         version: link:../../plugins/plugin-inbox
+      '@dxos/react-ui':
+        specifier: workspace:*
+        version: link:../../ui/react-ui
+      '@dxos/types':
+        specifier: workspace:*
+        version: link:../../sdk/types
+      '@dxos/util':
+        specifier: workspace:*
+        version: link:../../common/util
+      effect:
+        specifier: 4.1.5
+        version: 4.1.5
+      react:
+        specifier: ~19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: ~19.3.1
+        version: 19.3.1(react@19.3.1)
+    devDependencies:
+      '@dxos/app-framework':
+        specifier: workspace:*
+        version: link:../../sdk/app-framework
+      '@dxos/assistant':
+        specifier: workspace:*
+        version: link:../../core/compute/assistant
+      '@dxos/assistant-toolkit':
+        specifier: workspace:*
+        version: link:../../core/compute/assistant-toolkit
+      '@dxos/echo-react':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-react
+      '@dxos/link':
+        specifier: workspace:*
+        version: link:../../core/compute/link
+      '@dxos/plugin-assistant':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-assistant
+      '@dxos/plugin-client':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-client
       '@dxos/plugin-markdown':
         specifier: workspace:*
         version: link:../../plugins/plugin-markdown
@@ -25103,9 +25127,6 @@ importers:
       '@dxos/react-client':
         specifier: workspace:*
         version: link:../../sdk/react-client
-      '@dxos/react-ui':
-        specifier: workspace:*
-        version: link:../../ui/react-ui
       '@dxos/react-ui-table':
         specifier: workspace:*
         version: link:../../ui/react-ui-table
@@ -25115,22 +25136,6 @@ importers:
       '@dxos/storybook-testing':
         specifier: workspace:*
         version: link:../storybook-testing
-      '@dxos/types':
-        specifier: workspace:*
-        version: link:../../sdk/types
-      '@dxos/util':
-        specifier: workspace:*
-        version: link:../../common/util
-      effect:
-        specifier: 4.1.5
-        version: 4.1.5
-      react:
-        specifier: ~19.3.1
-        version: 19.3.1
-      react-dom:
-        specifier: ~19.3.1
-        version: 19.3.1(react@19.3.1)
-    devDependencies:
       '@storybook/react-vite':
         specifier: 'catalog:'
         version: 10.6.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rollup@3.30.0)(storybook@10.6.1(@types/react@19.3.0)(prettier@3.6.2)(react@19.3.1))(supports-color@10.2.2)(vite@8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
@@ -25439,99 +25444,51 @@ importers:
       '@dxos/log':
         specifier: workspace:*
         version: link:../../common/log
-      '@dxos/nlp':
-        specifier: workspace:*
-        version: link:../../core/compute/nlp
-      '@dxos/pipeline':
-        specifier: workspace:*
-        version: link:../../core/compute/pipeline
-      '@dxos/pipeline-rdf':
-        specifier: workspace:*
-        version: link:../../core/compute/pipeline-rdf
       '@dxos/plugin-assistant':
         specifier: workspace:*
         version: link:../../plugins/plugin-assistant
-      '@dxos/plugin-attention':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-attention
       '@dxos/plugin-calls':
         specifier: workspace:*
         version: link:../../plugins/plugin-calls
-      '@dxos/plugin-canvas':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-canvas
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../../plugins/plugin-client
-      '@dxos/plugin-connector':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-connector
-      '@dxos/plugin-crm':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-crm
       '@dxos/plugin-debug':
         specifier: workspace:*
         version: link:../../plugins/plugin-debug
-      '@dxos/plugin-deck':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-deck
-      '@dxos/plugin-graph':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-graph
       '@dxos/plugin-illustrator':
         specifier: workspace:*
         version: link:../../plugins/plugin-illustrator
       '@dxos/plugin-inbox':
         specifier: workspace:*
         version: link:../../plugins/plugin-inbox
-      '@dxos/plugin-kanban':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-kanban
       '@dxos/plugin-markdown':
         specifier: workspace:*
         version: link:../../plugins/plugin-markdown
       '@dxos/plugin-meeting':
         specifier: workspace:*
         version: link:../../plugins/plugin-meeting
-      '@dxos/plugin-navtree':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-navtree
       '@dxos/plugin-preview':
         specifier: workspace:*
         version: link:../../plugins/plugin-preview
-      '@dxos/plugin-projects':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-projects
       '@dxos/plugin-routine':
         specifier: workspace:*
         version: link:../../plugins/plugin-routine
       '@dxos/plugin-script':
         specifier: workspace:*
         version: link:../../plugins/plugin-script
-      '@dxos/plugin-settings':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-settings
       '@dxos/plugin-sheet':
         specifier: workspace:*
         version: link:../../plugins/plugin-sheet
       '@dxos/plugin-space':
         specifier: workspace:*
         version: link:../../plugins/plugin-space
-      '@dxos/plugin-table':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-table
       '@dxos/plugin-tasks':
         specifier: workspace:*
         version: link:../../plugins/plugin-tasks
       '@dxos/plugin-testing':
         specifier: workspace:*
         version: link:../../plugins/plugin-testing
-      '@dxos/plugin-theme':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-theme
-      '@dxos/plugin-thread':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-thread
       '@dxos/plugin-transcription':
         specifier: workspace:*
         version: link:../../plugins/plugin-transcription
@@ -25587,9 +25544,45 @@ importers:
       '@dxos/compute-runtime':
         specifier: workspace:*
         version: link:../../core/compute/compute-runtime
-      '@dxos/echo-memory-sqlite':
+      '@dxos/plugin-attention':
         specifier: workspace:*
-        version: link:../../core/echo/echo-memory-sqlite
+        version: link:../../plugins/plugin-attention
+      '@dxos/plugin-canvas':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-canvas
+      '@dxos/plugin-connector':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-connector
+      '@dxos/plugin-crm':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-crm
+      '@dxos/plugin-deck':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-deck
+      '@dxos/plugin-graph':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-graph
+      '@dxos/plugin-kanban':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-kanban
+      '@dxos/plugin-navtree':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-navtree
+      '@dxos/plugin-projects':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-projects
+      '@dxos/plugin-settings':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-settings
+      '@dxos/plugin-table':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-table
+      '@dxos/plugin-theme':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-theme
+      '@dxos/plugin-thread':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-thread
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(vitest@5.1.2)
@@ -25802,9 +25795,6 @@ importers:
       '@dxos/errors':
         specifier: workspace:*
         version: link:../../common/errors
-      '@dxos/extractor-lib':
-        specifier: workspace:*
-        version: link:../../core/compute/extractor-lib
       '@dxos/invariant':
         specifier: workspace:*
         version: link:../../common/invariant
@@ -25832,9 +25822,6 @@ importers:
       '@dxos/plugin-script':
         specifier: workspace:*
         version: link:../../plugins/plugin-script
-      '@dxos/plugin-space':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-space
       '@dxos/react-client':
         specifier: workspace:*
         version: link:../../sdk/react-client
@@ -25856,9 +25843,6 @@ importers:
       '@dxos/types':
         specifier: workspace:*
         version: link:../../sdk/types
-      '@dxos/util':
-        specifier: workspace:*
-        version: link:../../common/util
       effect:
         specifier: 4.1.5
         version: 4.1.5
@@ -25872,6 +25856,9 @@ importers:
       '@dxos/echo-client':
         specifier: workspace:*
         version: link:../../core/echo/echo-client
+      '@dxos/plugin-space':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-space
       '@storybook/react-vite':
         specifier: 'catalog:'
         version: 10.6.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rollup@3.30.0)(storybook@10.6.1(@types/react@19.3.0)(prettier@3.6.2)(react@19.3.1))(supports-color@10.2.2)(vite@8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
@@ -25923,6 +25910,9 @@ importers:
       '@dxos/devtools':
         specifier: workspace:*
         version: link:../../devtools/devtools
+      '@dxos/diagram':
+        specifier: workspace:*
+        version: link:../../common/diagram
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../core/echo/echo
@@ -26253,9 +26243,6 @@ importers:
       i18next:
         specifier: 'catalog:'
         version: 21.10.0
-      react-error-boundary:
-        specifier: 'catalog:'
-        version: 4.0.13(react@19.3.1)
       react-i18next:
         specifier: 'catalog:'
         version: 11.18.6(i18next@21.10.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -26287,6 +26274,9 @@ importers:
       effect:
         specifier: 4.1.5
         version: 4.1.5
+      happy-dom:
+        specifier: 'catalog:'
+        version: 20.7.0
       react:
         specifier: ~19.3.1
         version: 19.3.1
@@ -26693,6 +26683,9 @@ importers:
       esbuild-wasm:
         specifier: 'catalog:'
         version: 0.28.2
+      happy-dom:
+        specifier: 'catalog:'
+        version: 20.7.0
       react:
         specifier: ~19.3.1
         version: 19.3.1
@@ -26929,6 +26922,9 @@ importers:
       effect:
         specifier: 4.1.5
         version: 4.1.5
+      happy-dom:
+        specifier: 'catalog:'
+        version: 20.7.0
       react:
         specifier: ~19.3.1
         version: 19.3.1
@@ -27057,6 +27053,9 @@ importers:
       effect:
         specifier: 4.1.5
         version: 4.1.5
+      happy-dom:
+        specifier: 'catalog:'
+        version: 20.7.0
       react:
         specifier: ~19.3.1
         version: 19.3.1
@@ -27514,6 +27513,9 @@ importers:
 
   packages/ui/react-ui-experimental:
     dependencies:
+      '@dxos/log':
+        specifier: workspace:*
+        version: link:../../common/log
       '@dxos/node-std':
         specifier: workspace:*
         version: link:../../common/node-std
@@ -27545,9 +27547,6 @@ importers:
       '@dxos/invariant':
         specifier: workspace:*
         version: link:../../common/invariant
-      '@dxos/log':
-        specifier: workspace:*
-        version: link:../../common/log
       '@dxos/react-ui':
         specifier: workspace:*
         version: link:../react-ui
@@ -27697,6 +27696,9 @@ importers:
       '@types/react-dom':
         specifier: ~19.3.0
         version: 19.3.0(@types/react@19.3.0)
+      happy-dom:
+        specifier: 'catalog:'
+        version: 20.7.0
       react:
         specifier: ~19.3.1
         version: 19.3.1
@@ -27985,9 +27987,6 @@ importers:
       '@dxos/node-std':
         specifier: workspace:*
         version: link:../../common/node-std
-      '@types/topojson-specification':
-        specifier: 'catalog:'
-        version: 1.0.5
       d3:
         specifier: 'catalog:'
         version: 7.9.0
@@ -28028,9 +28027,9 @@ importers:
       '@types/topojson-client':
         specifier: 'catalog:'
         version: 3.1.4
-      immutability-helper:
+      '@types/topojson-specification':
         specifier: 'catalog:'
-        version: 3.1.1
+        version: 1.0.5
       js-clipper:
         specifier: 'catalog:'
         version: 1.0.1(patch_hash=6e8fe7b88ba3126ee7a494d4017254238f1096e1b213e331bb151f1bac54bf3f)
@@ -28703,9 +28702,6 @@ importers:
       '@observablehq/plot':
         specifier: 'catalog:'
         version: 0.6.11
-      '@types/geojson':
-        specifier: 'catalog:'
-        version: 7946.0.14
       d3:
         specifier: 'catalog:'
         version: 7.9.0
@@ -28731,6 +28727,9 @@ importers:
       '@types/d3':
         specifier: 'catalog:'
         version: 7.4.3
+      '@types/geojson':
+        specifier: 'catalog:'
+        version: 7946.0.14
       '@types/react':
         specifier: ~19.3.0
         version: 19.3.0
@@ -29041,6 +29040,9 @@ importers:
       '@dxos/ui-theme':
         specifier: workspace:*
         version: link:../ui-theme
+      '@storybook/react-vite':
+        specifier: 'catalog:'
+        version: 10.6.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rollup@3.30.0)(storybook@10.6.1(@types/react@19.3.0)(prettier@3.6.2)(react@19.3.1))(supports-color@10.2.2)(vite@8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
       '@types/hast':
         specifier: 'catalog:'
         version: 3.0.5
@@ -29050,6 +29052,9 @@ importers:
       effect:
         specifier: 4.1.5
         version: 4.1.5
+      happy-dom:
+        specifier: 'catalog:'
+        version: 20.7.0
       react:
         specifier: ~19.3.1
         version: 19.3.1
@@ -29564,6 +29569,9 @@ importers:
       effect:
         specifier: 4.1.5
         version: 4.1.5
+      happy-dom:
+        specifier: 'catalog:'
+        version: 20.7.0
       react:
         specifier: ~19.3.1
         version: 19.3.1
@@ -30369,25 +30377,9 @@ importers:
 
   tools/session-board:
     dependencies:
-      react:
-        specifier: ~19.3.1
-        version: 19.3.1
-      react-dom:
-        specifier: ~19.3.1
-        version: 19.3.1(react@19.3.1)
-    devDependencies:
       '@dxos/deus':
         specifier: workspace:*
         version: link:../../packages/reflect/deus
-      '@dxos/node-std':
-        specifier: workspace:*
-        version: link:../../packages/common/node-std
-      '@dxos/react-ui':
-        specifier: workspace:*
-        version: link:../../packages/ui/react-ui
-      '@dxos/react-ui-form':
-        specifier: workspace:*
-        version: link:../../packages/ui/react-ui-form
       '@dxos/react-ui-list':
         specifier: workspace:*
         version: link:../../packages/ui/react-ui-list
@@ -30400,6 +30392,22 @@ importers:
       '@dxos/types':
         specifier: workspace:*
         version: link:../../packages/sdk/types
+      react:
+        specifier: ~19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: ~19.3.1
+        version: 19.3.1(react@19.3.1)
+    devDependencies:
+      '@dxos/node-std':
+        specifier: workspace:*
+        version: link:../../packages/common/node-std
+      '@dxos/react-ui':
+        specifier: workspace:*
+        version: link:../../packages/ui/react-ui
+      '@dxos/react-ui-form':
+        specifier: workspace:*
+        version: link:../../packages/ui/react-ui-form
       '@dxos/ui-theme':
         specifier: workspace:*
         version: link:../../packages/ui/ui-theme
@@ -44650,9 +44658,6 @@ packages:
 
   immer@10.1.1:
     resolution: {integrity: sha512-s2MPrmjovJcoMaHtx6K11Ra7oD05NT97w1IC5zpMkT6Atjr7H8LjaDd81iIxUYpMKSRRNMJE703M1Fhr/TctHw==}
-
-  immutability-helper@3.1.1:
-    resolution: {integrity: sha512-Q0QaXjPjwIju/28TsugCHNEASwoCcJSyJV3uO1sOIQGI0jKgm9f41Lvz0DZj3n46cNCyAZTsEYoY4C2bVRUzyQ==}
 
   immutable@4.3.9:
     resolution: {integrity: sha512-ObHy4YN7ycwZOUCLI1/6svfyAFu7vL8RhAvVu/bh/RZW9EPlOyDaQ9jDQWCtdqzaXUjgXZCW1migtHE7YI7UGQ==}
@@ -68602,8 +68607,6 @@ snapshots:
   immediate@3.0.6: {}
 
   immer@10.1.1: {}
-
-  immutability-helper@3.1.1: {}
 
   immutable@4.3.9: {}
 

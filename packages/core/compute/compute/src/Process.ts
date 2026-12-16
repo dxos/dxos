@@ -18,7 +18,7 @@ import * as Stream from 'effect/Stream';
 
 import { Annotation, type Database } from '@dxos/echo';
 import { BaseError } from '@dxos/errors';
-import { type SpaceId, URI } from '@dxos/keys';
+import { SpaceId, URI } from '@dxos/keys';
 import { Grant, Principal } from '@dxos/permission';
 import type { SerializedError } from '@dxos/protocols';
 
@@ -492,6 +492,18 @@ export interface ListOptions {
 
 /** Where a process runs: this runtime, or the remote (EDGE) runtime hosting `space`. */
 export type Location = { readonly kind: 'local' } | { readonly kind: 'edge'; readonly space: SpaceId };
+
+/**
+ * Where a process another runtime hosts runs, stamped by the manager that lists it into this client's tree; absent
+ * on this runtime's own processes.
+ */
+export const LocationAnnotation = Annotation.make({
+  id: 'org.dxos.process.location',
+  schema: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal('local') }),
+    Schema.Struct({ kind: Schema.Literal('edge'), space: SpaceId }),
+  ]),
+});
 
 export interface LocationOptions {
   /** Defaults to local. */

@@ -2,6 +2,7 @@
 // Copyright 2025 DXOS.org
 //
 
+import wasmUrl from 'esbuild-wasm/esbuild.wasm?url';
 import { useEffect, useMemo } from 'react';
 
 import { getUserFunctionIdInMetadata } from '@dxos/compute-runtime';
@@ -9,6 +10,7 @@ import * as Operation from '@dxos/compute/Operation';
 import * as Script from '@dxos/compute/Script';
 import { type Database, Obj, Query, Ref } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
+import { initializeBundler } from '@dxos/edge-compute/bundler';
 import { log } from '@dxos/log';
 import { type Client, useClient } from '@dxos/react-client';
 import { type ActionGraphProps, createMenuAction } from '@dxos/react-ui-menu';
@@ -68,6 +70,8 @@ export const createDeploy = ({
       state.set('error', undefined);
       state.set('deploying', true);
 
+      // The editor no longer starts the bundler, so a deploy starts it before it bundles.
+      await initializeBundler({ wasmUrl });
       const result = await deployScript({
         script,
         getEdgeHttpClient: () => client.edge.http,

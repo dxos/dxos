@@ -594,8 +594,8 @@ const strokes = (root: HTMLElement) => [
 ];
 
 /**
- * The Draw tool (S) draws a line in one stroke: press, drag, release. The stroke lands as a polyline run as a
- * curve through a few of the points the pointer passed, and the tool stays in hand for the next stroke.
+ * The Draw tool (S) draws a line in one stroke: press, drag, release. The stroke lands selected, as a polyline of a
+ * few curves fitted to the points the pointer passed, and the tool stays in hand for the next stroke.
  */
 export const Draw: Story = {
   args: { depth: 0, liveDepth: 1 },
@@ -640,8 +640,8 @@ export const Draw: Story = {
     await expect(spans).toBeLessThan(first.length / 2);
     await expect(curve).not.toContain(' L ');
 
-    // 3. The tool stays in hand and nothing is selected, so the next stroke needs no key.
-    await expect(canvas.queryByRole('switch', { name: 'Smooth' })).toBeNull();
+    // 3. The stroke is selected, so its properties show, and the tool stays in hand, so the next stroke needs no key.
+    await expect(await canvas.findByRole('switch', { name: 'Smooth' })).toBeInTheDocument();
     const second = arch(-240, 80);
     await drag(view, second);
     await release(second);

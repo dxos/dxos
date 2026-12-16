@@ -57,7 +57,7 @@ export const Settings = Schema.Struct({
     ChatView.annotate({
       title: 'Chat view',
       description:
-        'Controls which message blocks are shown in the chat: normal hides reasoning, thinking shows reasoning, debug shows raw blocks, summary shows only conversational text.',
+        'Controls which message blocks are shown in the chat: normal hides reasoning, thinking shows reasoning, verbose opens every block and shows what each block and turn took and whether it ran locally or on EDGE, debug shows raw blocks, summary shows only conversational text.',
     }),
   ),
   showTokens: Schema.optional(

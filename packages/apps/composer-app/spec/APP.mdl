@@ -143,7 +143,7 @@ test QA-1: Spaces and documents
         return rows.results.length === 0 && $snapshot.toasts.some((t) => t.title === 'Objects deleted');
     - name: Delete the space
       do: Open the space's settings and delete the space.
-      invoke: org.dxos.operation.space.delete { space: Space($space.id) }
+      invoke: org.dxos.operation.space.delete { spaceId: $space.id }
       expect: the space leaves the space list
       assert: return !$snapshot.spaces.some((s) => s.id === $space.id)
       note: |
@@ -269,11 +269,11 @@ test QA-2: Rename, undo and a second space
       expect: the collection is empty
     - name: Delete the first space
       do: Delete "QA: Undo $runId" from its settings.
-      invoke: org.dxos.operation.space.delete { space: Space($space.id) }
+      invoke: org.dxos.operation.space.delete { spaceId: $space.id }
       expect: it leaves the space list
     - name: Delete the second space
       do: Delete "QA: Undo B $runId" from its settings.
-      invoke: org.dxos.operation.space.delete { space: Space($spaceB.id) }
+      invoke: org.dxos.operation.space.delete { spaceId: $spaceB.id }
       expect: it leaves the space list
     - name: Return to the default space
       do: Pick the default space.
@@ -381,7 +381,7 @@ test QA-3: Comments
       expect: the collection is empty
     - name: Delete the space
       do: Delete the space from its settings.
-      invoke: org.dxos.operation.space.delete { space: Space($space.id) }
+      invoke: org.dxos.operation.space.delete { spaceId: $space.id }
       expect: it leaves the space list
     - name: Return to the default space
       do: Pick the default space.
@@ -459,7 +459,7 @@ test QA-4: The assistant edits the document
       expect: the document and its companion chat (its child) are gone
     - name: Delete the space
       do: Delete the space from its settings.
-      invoke: org.dxos.operation.space.delete { space: Space($space.id) }
+      invoke: org.dxos.operation.space.delete { spaceId: $space.id }
       expect: it leaves the space list
     - name: Return to the default space
       do: Pick the default space.
@@ -559,7 +559,7 @@ test QA-6: Collections — nest, reorder, delete and undo
   after:
     - name: Delete the space
       do: Delete the space from its settings.
-      invoke: org.dxos.operation.space.delete { space: Space($space.id) }
+      invoke: org.dxos.operation.space.delete { spaceId: $space.id }
       expect: it leaves the space list
     - name: Return to the default space
       do: Pick the default space.
@@ -1258,4 +1258,13 @@ decision D-16: QA-18 shows collaboration cursors on the two surfaces people poin
   by: user:wittjosiah
   affects: [QA-18]
   why: The collaboration demo's cursor chapter should show documents and canvases rather than a project's editors.
+```
+
+```mdl
+decision D-17: QA steps that delete a space invoke `org.dxos.operation.space.delete` with `{ spaceId }`, its input since plugin-space runs it on EDGE, where no live `Space` can be passed.
+  date: 2026-12-15
+  by: agent:claude-code
+  for: user:mykola-vrmchk
+  why: The operation takes a space id instead of a `Space`, so steps that passed one no longer match its input.
+  source: https://github.com/dxos/dxos/pull/14866
 ```

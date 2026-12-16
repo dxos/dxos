@@ -36,6 +36,7 @@ import { Cursor } from '@dxos/link';
 import { log } from '@dxos/log';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
 import * as FieldstoneSpace from '@dxos/plugin-debug/FieldstoneSpace';
+import * as ExtractionRoutine from '@dxos/plugin-meeting/ExtractionRoutine';
 import { PreviewPlugin } from '@dxos/plugin-preview/testing';
 import * as RoutinePlugin from '@dxos/plugin-routine/RoutinePlugin';
 import { translations as routineTranslations } from '@dxos/plugin-routine/translations';
@@ -52,13 +53,7 @@ import { Loading, withLayout } from '@dxos/react-ui/testing';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 import { Message, Person, Transcript } from '@dxos/types';
 
-import ANNOTATE_NOUNS_SOURCE from './entity-extraction/annotate-nouns.script.ts?raw';
 import { ProcessTracePanel } from './ProcessTracePanel.tsx';
-
-/** The script as a user would write it: the module's source without its license header. */
-const ANNOTATE_NOUNS = ANNOTATE_NOUNS_SOURCE.replace(/^(\/\/.*\n|\/\*.*\*\/\n)+\n/, '');
-
-const ROUTINE_NAME = 'Annotate nouns';
 
 /**
  * An Alien Labs standup that names the template's people and organizations the way people talk: a first or last name,
@@ -89,7 +84,7 @@ const EntityExtractionView = () => {
   const [space] = useSpaces().filter((space) => space.properties.name === AppSpace.DEFAULT_SPACE_NAME);
   const transcript = useTranscript(space);
   const [routine] = useQuery(space?.db, Filter.type(Routine.Routine)).filter(
-    (routine) => routine.name === ROUTINE_NAME,
+    (routine) => routine.name === ExtractionRoutine.ROUTINE_NAME,
   );
   // The template's people arrive after the transcript; annotating before them would link nothing.
   const templateReady = useQuery(space?.db, Filter.type(Person.Person)).length > 0;
@@ -156,10 +151,15 @@ const seedSpace = (space: Space) =>
     // cursor-only feed query, which does not refresh on append in the browser client.
     const routine = space.db.add(
       Wire.makeRoutine({
-        name: ROUTINE_NAME,
+        name: ExtractionRoutine.ROUTINE_NAME,
         description: 'Annotates the proper nouns of each new transcript line, linking those the space knows.',
         pipeline: true,
-        spec: { kind: 'runnable', runnable: Ref.make(Script.make({ name: ROUTINE_NAME, source: ANNOTATE_NOUNS })) },
+        spec: {
+          kind: 'runnable',
+          runnable: Ref.make(
+            Script.make({ name: ExtractionRoutine.ROUTINE_NAME, source: ExtractionRoutine.ANNOTATE_NOUNS }),
+          ),
+        },
         trigger: Trigger.make({
           // Annotate enables it; a subscription trigger then fires once for each message already in the feed.
           enabled: false,

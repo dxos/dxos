@@ -34,6 +34,8 @@ export const translations = [
         'icon-muted.label': 'Muted',
         'icon-silence.label': 'Mute for me',
         'icon-unsilence.label': 'Unmute for me',
+        'agent-joining.label': 'Joining…',
+        'agent-leaving.label': 'Leaving…',
         'join-call.button': 'Join',
         'leave-call.button': 'Leave',
         'mic-on.button': 'Unmute',

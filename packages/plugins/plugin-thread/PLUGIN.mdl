@@ -197,7 +197,7 @@ test QA-2: Default "General" channel on space creation
   after:
     - name: Delete the space
       do: Right-click the new space in the navtree and choose Delete space.
-      invoke: org.dxos.operation.space.delete { space: $created.space }
+      invoke: org.dxos.operation.space.delete { spaceId: $created.space.id }
       expect: the space leaves the navtree
 ```
 

@@ -4,6 +4,9 @@ Code mode for agent turns. The model carries one tool, `eval`, and does its work
 program against the workspace instead of calling one tool per action. Only what the program prints
 comes back to it, or the value it returns when it prints nothing.
 
+[`SPEC.mdl`](./SPEC.mdl) is the specification: the sandboxes, the channel between a sandbox and its host, what each
+built-in depends on, and who decided what. [`docs/DESIGN.md`](./docs/DESIGN.md) explains the EDGE isolate.
+
 ## Where it runs
 
 - **Composer**: an opt-in turn engine for chats and agents; `Settings.codeMode` turns it on
@@ -86,10 +89,11 @@ MCP tools are `yield* Tools['name'](input)`. Inputs are given in TypeScript-like
 `{ task: Ref<com.example.type.task> }`. The API reference is the Code mode skill
 ([`src/skill`](./src/skill), key `org.dxos.skill.codeMode`), stated in every turn; its longer reference
 is the skill's resources, which the code reads on demand with `yield* read(skill, resource)`.
-`yield* search(words)` finds the passage it needs: the Skill Manager's `search` operation, run on the
-host as one ECHO full-text query per word over the space and the registry, which follows each skill's
+`yield* search(words)` finds the passage it needs. Both are built-ins that run in the sandbox, not operations:
+`search` makes one ECHO full-text query per word over the space and a registry there, follows each skill's
 `resources` to name the skill and resource a passage came from, and adds operations with their input and
-types. Composer and `dx eval` use this dialect.
+types. A worker asks its host for what the registry publishes once per evaluation, on the first lookup
+(`Registry.list`). A lookup that fails fails the program with the cause; it never reads as "no results". Composer and `dx eval` use this dialect.
 
 ## Sandboxes
 
@@ -169,6 +173,7 @@ thousands of characters.
 | `Dialect.ts`, `dialect-plain.ts`, `dialect-effect.ts`  | Each dialect's bindings and prompt.                                                               |
 | `describe.ts`, `format.ts`                             | Object cards and printing.                                                                        |
 | `Sandbox.ts`, `WorkerSandbox*.ts`, `WorkerdSandbox.ts` | Where code runs.                                                                                  |
+| `SandboxDocumentation.ts` | What `search` and `read` run against, in the host and in a worker. |
 | `skill/`                                               | The Code mode skill: the Effect dialect's API reference and its resources.                        |
 | `@dxos/assistant-toolkit` `skill-manager/`             | The Skill Manager: its lookups (`operations/catalog.ts`, `query-*.ts`) and both instruction sets. |
 | `@dxos/assistant` `describe/Describe.ts`               | Type and input labels.                                                                            |

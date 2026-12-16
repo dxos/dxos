@@ -135,7 +135,7 @@ const TemplateSpace = ({ template }: { template: string }) => {
           throw created.error ?? new Error(`Space was not created: ${template}`);
         }
 
-        const space = client.spaces.get(created.data.space.id);
+        const space = client.spaces.get(created.data.id);
         if (!space) {
           throw new Error(`Created space is not in the client: ${template}`);
         }

@@ -21,6 +21,7 @@ import {
   frameRing,
   frameStyle,
   hueClasses,
+  lineBorderClass,
   lineClasses,
   lineColor,
   nodeRelief,
@@ -337,6 +338,15 @@ describe('colours', () => {
     expect(lineColor('accent', themed)).toEqual({ classes: lineClasses('teal') });
     expect(lineColor('#1e90ff')).toEqual({ classes: lineClasses(undefined), css: '#1e90ff' });
     expect(lineColor('brand', themed).css).toBe('#1e90ff');
+  });
+
+  test("an open line strokes in its hue's border colour, which no look flattens", ({ expect }) => {
+    const glass = resolveLook(defaultThemeRegistry, { theme: 'paper' });
+    expect(lineBorderClass(styled({ color: 'red' }), glass)).toBe('border-red-border');
+    expect(lineBorderClass(styled({ color: 'accent' }), themed)).toBe('border-teal-border');
+    expect(lineBorderClass(styled(undefined))).toBeUndefined();
+    expect(lineBorderClass(styled({ color: '#1e90ff' }))).toBeUndefined();
+    expect(lineBorderClass(styled({ color: 'red', stroke: 'none' }))).toBeUndefined();
   });
 
   test('a text colour is a class at its text tone, or a literal', ({ expect }) => {

@@ -93,6 +93,11 @@
       "types": "./dist/types/src/types/CallsService.d.ts",
       "import": "./dist/lib/CallsService.mjs"
     },
+    "./CallsWire": {
+      "source": "./src/CallsWire.ts",
+      "types": "./dist/types/src/CallsWire.d.ts",
+      "import": "./dist/lib/ns/CallsWire.mjs"
+    },
     "./EdgeCallsService": {
       "source": "./src/EdgeCallsService.ts",
       "types": "./dist/types/src/EdgeCallsService.d.ts",
@@ -143,7 +148,6 @@
     "@dxos/app-toolkit": "workspace:*",
     "@dxos/async": "workspace:*",
     "@dxos/av": "workspace:*",
-    "@dxos/brand": "workspace:*",
     "@dxos/client": "workspace:*",
     "@dxos/compute": "workspace:*",
     "@dxos/config": "workspace:*",
@@ -163,6 +167,7 @@
     "@dxos/plugin-graph": "workspace:*",
     "@dxos/plugin-space": "workspace:*",
     "@dxos/protocols": "workspace:*",
+    "@dxos/react-client": "workspace:*",
     "@dxos/react-ui": "workspace:*",
     "@dxos/react-ui-audio": "workspace:*",
     "@dxos/react-ui-components": "workspace:*",
@@ -178,11 +183,11 @@
   "devDependencies": {
     "@dxos/plugin-testing": "workspace:*",
     "@dxos/random": "workspace:*",
-    "@dxos/react-client": "workspace:*",
     "@storybook/react-vite": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "effect": "catalog:",
+    "happy-dom": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "vite": "catalog:"

@@ -8,7 +8,8 @@ import type * as Registry from 'effect/reactivity/AtomRegistry';
 
 import { Event, scheduleTask, synchronized } from '@dxos/async';
 import { type RealtimeKitSessionApi } from '@dxos/av';
-import { type JoinCallResponse, type JoinCallRoomRequest } from '@dxos/client/calls';
+import { type JoinCallResponse, type JoinCallRoomRequest, type LiveMeetingParticipant } from '@dxos/client/calls';
+import { type SpaceMember } from '@dxos/client/echo';
 import { Context, Resource } from '@dxos/context';
 import { generateName } from '@dxos/display-name';
 import * as AtomEx from '@dxos/effect/AtomEx';
@@ -30,9 +31,11 @@ import {
   isSimulatedId,
   mergeSimulation,
 } from './call-simulation.ts';
-import { toCallUsers } from './participants.ts';
+import { fromLiveParticipants, toCallUsers } from './participants.ts';
 import {
   type ActivityPayload,
+  type AgentExpectation,
+  type AgentTransition,
   type CallState,
   type CloseReason,
   type MediaStats,
@@ -61,6 +64,9 @@ type ManagerState = {
   displayName?: string;
 };
 
+/** The roster the lobby last read for each room it counted; undefined when calls-service could not say. */
+type LobbyRosters = Readonly<Record<string, readonly CallsService.Participant[] | undefined>>;
+
 /** Resolves a room's meeting and mints this device's participant token (`CallsServiceClient.joinCallRoom`). */
 export type JoinCallRoom = (request: JoinCallRoomRequest) => Promise<JoinCallResponse>;
 
@@ -70,14 +76,16 @@ export type CallManagerOptions = {
   identity: Pick<Identity.ServiceApi, 'subscribe' | 'getDevicesSnapshot'>;
   /** The room's meeting, the oldest active one, without creating one (`CallsServiceClient.findCallRoomMeeting`). */
   findRoomMeeting: (roomId: string) => Promise<string | undefined>;
-  /** How many are in the meeting now, or undefined when calls-service cannot say. */
-  countMeetingParticipants: (meetingId: string) => Promise<number | undefined>;
+  /** Who is in the meeting now; undefined when calls-service cannot say (`listMeetingParticipants` of the client). */
+  listMeetingParticipants: (meetingId: string) => Promise<readonly LiveMeetingParticipant[] | undefined>;
   /** The device's one SDK session, whose own-speech transcript the manager re-emits. */
   session: RealtimeKitSessionApi;
   /** The device's media; shared, so the manager neither opens nor closes it. */
   media: MediaService.Service;
   /** Resolves the room's meeting, creating it if the room has none, and mints a token for it. */
   joinRoom: JoinCallRoom;
+  /** The members of the room's space, which name a participant before its presence arrives (see `toCallUsers`). */
+  members?: (roomId: string) => Atom.Atom<readonly Pick<SpaceMember, 'identity'>[]>;
 };
 
 /** When a device still alone in its meeting asks calls-service for the room's meeting again, after joining. */
@@ -85,6 +93,12 @@ const ROOM_MEETING_RECHECKS = [5_000, 15_000];
 
 /** How long the lobby trusts the room's meeting it resolved; a room changes meeting only when the old one ends. */
 const PEEK_MEETING_TTL = 60_000;
+
+/**
+ * How long the agent's tile shows it joining or leaving before RealtimeKit's roster is taken as the truth. A start
+ * waits up to 30 s for the device's meeting before it asks calls-service, which then starts the listener on EDGE.
+ */
+export const AGENT_TRANSITION_TIMEOUT = 60_000;
 
 /**
  * Top level manager for call state: joins a room's RealtimeKit meeting and renders it from `MediaService`.
@@ -110,6 +124,13 @@ export class CallManager extends Resource implements AtomEx.Owner {
   readonly #simulated: Atom.Writable<SimulatedCall | undefined>;
   /** Participants this device does not play: a choice of the local user that no one else sees. */
   readonly #silenced: Atom.Writable<ReadonlySet<string>>;
+  /**
+   * The roster the lobby's last count read: the lobby shows its length, and a join renders it as tiles with no media
+   * until RealtimeKit's own roster arrives, so joining asks calls-service for nobody again.
+   */
+  readonly #lobbyRosters: Atom.Writable<LobbyRosters>;
+  /** The agent this device expects to join or leave until RealtimeKit's roster shows it (see `expectAgent`). */
+  readonly #agentExpected: Atom.Writable<AgentTransition | undefined>;
 
   /** The live call: the manager's own state over `MediaService`'s atoms, with any simulated participants merged in. */
   readonly #live = Atom.make((get): GlobalState => {
@@ -117,6 +138,11 @@ export class CallManager extends Resource implements AtomEx.Owner {
     const media = get(this._media.state);
     const localUser = toLocalUser(own, media);
     const self = own.joined ? localUser : undefined;
+    // Before the session connects RealtimeKit lists nobody, so the lobby's roster stands in for it.
+    const participants =
+      own.joined && own.roomId !== undefined && media.connection !== 'joined'
+        ? (get(this.#lobbyRosters)[own.roomId] ?? [])
+        : get(this._media.remoteParticipants);
     const state: GlobalState = {
       call: {
         roomId: own.roomId,
@@ -124,10 +150,12 @@ export class CallManager extends Resource implements AtomEx.Owner {
         raisedHand: own.raisedHand,
         self,
         users: toCallUsers({
-          participants: get(this._media.remoteParticipants),
+          participants,
           presence: get(this._media.presence),
           activeSpeaker: get(this._media.activeSpeaker),
           self,
+          members: own.roomId !== undefined && this._members ? get(this._members(own.roomId)) : undefined,
+          agent: own.joined ? get(this.#agentExpected) : undefined,
         }),
         activities: get(this._media.activities),
       },
@@ -166,6 +194,9 @@ export class CallManager extends Resource implements AtomEx.Owner {
   private readonly _videoStreamAtomFamily = Atom.family<RemoteTrackKey, Atom.Atom<MediaStream | undefined>>((key) =>
     Atom.make((get) => get(this._stateAtom).tracks.pulledVideoStreams[key]),
   );
+  private readonly _lobbyCountAtomFamily = Atom.family((roomId: string) =>
+    Atom.make((get) => get(this.#lobbyRosters)[roomId]?.length ?? 0),
+  );
   private readonly _activityAtomFamily = Atom.family<string, Atom.Atom<ActivityPayload | undefined>>((key) =>
     Atom.make((get) => get(this._stateAtom).call.activities?.[key]),
   );
@@ -177,12 +208,15 @@ export class CallManager extends Resource implements AtomEx.Owner {
   #callCtx?: Context;
   /** The simulated participants (see `simulate`), and the context their listeners are bound to. */
   #simulation?: { call: CallSimulation; ctx: Context };
+  /** Ends the current agent expectation's roster watch and timeout. */
+  #agentWatch?: () => void;
 
   private readonly _session: RealtimeKitSessionApi;
   private readonly _media: MediaService.Service;
   private readonly _joinRoom: JoinCallRoom;
   private readonly _findRoomMeeting: CallManagerOptions['findRoomMeeting'];
-  private readonly _countMeetingParticipants: CallManagerOptions['countMeetingParticipants'];
+  private readonly _listMeetingParticipants: CallManagerOptions['listMeetingParticipants'];
+  private readonly _members: CallManagerOptions['members'];
   /** The room's meeting the lobby last counted, so each count is two calls-service requests rather than three. */
   #peekMeeting?: { roomId: string; meetingId: string; resolved: number };
 
@@ -264,6 +298,14 @@ export class CallManager extends Resource implements AtomEx.Owner {
     this._registry.set(this.#silenced, next);
   }
 
+  /**
+   * How many the lobby's last count found in the room's meeting: 0 until a count for `roomId` resolves, and when
+   * calls-service cannot say.
+   */
+  lobbyCountAtom(roomId: string): Atom.Atom<number> {
+    return this._lobbyCountAtomFamily(roomId);
+  }
+
   /** Returns the full state atom for reactive subscriptions. */
   get stateAtom(): Atom.Atom<GlobalState> {
     return this._stateAtom;
@@ -299,6 +341,55 @@ export class CallManager extends Resource implements AtomEx.Owner {
   /** Sets a call-wide value in the meeting's session store; last write wins. */
   setActivity(key: string, payload: ActivityPayload): void {
     void this._media.setActivity(key, payload).catch((error) => log.catch(error));
+  }
+
+  /**
+   * Shows the meeting's agent joining or leaving at once, for a listener this device started or stopped: a Kai tile
+   * marked joining until RealtimeKit lists the agent, or the agent's tile marked leaving until RealtimeKit drops it. A
+   * roster that has not caught up within `AGENT_TRANSITION_TIMEOUT` is taken as the truth, and so is a later
+   * expectation; `cancel` (a start or stop that failed) clears it at once. Only this device shows it, and only in a call.
+   */
+  expectAgent(transition: AgentTransition): AgentExpectation {
+    this.#endAgentExpectation();
+    if (!this.joined) {
+      return { cancel: () => {} };
+    }
+    let ended = false;
+    const end = () => {
+      if (!ended) {
+        ended = true;
+        this.#endAgentExpectation();
+      }
+    };
+    const timeout = setTimeout(end, AGENT_TRANSITION_TIMEOUT);
+    // Set before the roster is read, so a roster that already shows the outcome clears it at once.
+    this._registry.set(this.#agentExpected, transition);
+    let unsubscribe: (() => void) | undefined;
+    this.#agentWatch = () => {
+      ended = true;
+      clearTimeout(timeout);
+      unsubscribe?.();
+    };
+    unsubscribe = this._registry.subscribe(
+      this._media.remoteParticipants,
+      (participants) => {
+        const listed = participants.some(({ device }) => CallsService.isAgentParticipant(device));
+        if (listed === (transition === 'joining')) {
+          end();
+        }
+      },
+      { immediate: true },
+    );
+    if (ended) {
+      unsubscribe();
+    }
+    return { cancel: end };
+  }
+
+  #endAgentExpectation(): void {
+    this.#agentWatch?.();
+    this.#agentWatch = undefined;
+    this._registry.set(this.#agentExpected, undefined);
   }
 
   turnAudioOn(): Promise<void> {
@@ -340,7 +431,8 @@ export class CallManager extends Resource implements AtomEx.Owner {
     media,
     joinRoom,
     findRoomMeeting,
-    countMeetingParticipants,
+    listMeetingParticipants,
+    members,
   }: CallManagerOptions) {
     super();
     this._registry = registry;
@@ -349,12 +441,15 @@ export class CallManager extends Resource implements AtomEx.Owner {
     this.#seed = AtomEx.makeOwned(this, Atom.make<GlobalState | undefined>(undefined));
     this.#simulated = AtomEx.makeOwned(this, Atom.make<SimulatedCall | undefined>(undefined));
     this.#silenced = AtomEx.makeOwned(this, Atom.make<ReadonlySet<string>>(new Set<string>()));
+    this.#lobbyRosters = AtomEx.makeOwned(this, Atom.make<LobbyRosters>({}));
+    this.#agentExpected = AtomEx.makeOwned(this, Atom.make<AgentTransition | undefined>(undefined));
     this._haloIdentity = identity;
     this._session = session;
     this._media = media;
     this._joinRoom = joinRoom;
     this._findRoomMeeting = findRoomMeeting;
-    this._countMeetingParticipants = countMeetingParticipants;
+    this._listMeetingParticipants = listMeetingParticipants;
+    this._members = members;
   }
 
   protected override async _open(): Promise<void> {
@@ -372,11 +467,15 @@ export class CallManager extends Resource implements AtomEx.Owner {
   }
 
   protected override async _close(): Promise<void> {
+    this.#endAgentExpectation();
     await this.#endSimulation();
     await this.#disconnect();
   }
 
-  /** How many are in the room's meeting now, for the lobby; undefined when calls-service cannot say. */
+  /**
+   * How many are in the room's meeting now, for the lobby; undefined when calls-service cannot say. The roster read is
+   * kept for `lobbyCountAtom` and for the tiles of a join that follows.
+   */
   async peek(roomId: string): Promise<number | undefined> {
     const cached = this.#peekMeeting;
     let meetingId =
@@ -386,7 +485,13 @@ export class CallManager extends Resource implements AtomEx.Owner {
       // A room with no meeting yet is not cached, so the first joiner's meeting is counted on the next poll.
       this.#peekMeeting = meetingId ? { roomId, meetingId, resolved: Date.now() } : undefined;
     }
-    return meetingId ? this._countMeetingParticipants(meetingId) : 0;
+    const live = meetingId ? await this._listMeetingParticipants(meetingId) : [];
+    const participants = live && fromLiveParticipants(live);
+    // A count that resolves once the call has connected is older than RealtimeKit's roster.
+    if (this.#meetingId === undefined) {
+      this._registry.update(this.#lobbyRosters, (rosters) => ({ ...rosters, [roomId]: participants }));
+    }
+    return live?.length;
   }
 
   /**
@@ -550,6 +655,8 @@ export class CallManager extends Resource implements AtomEx.Owner {
     });
     // Recorded only once joined, so a failed join is retried rather than taken as already in that meeting.
     this.#meetingId = ticket.meetingId;
+    // RealtimeKit's roster has replaced the lobby's, which a reconnect or a later join must not bring back.
+    this._registry.set(this.#lobbyRosters, {});
 
     // A leave during the connect: the pending `_teardown` ends the session; binding would resurrect the call.
     if (generation !== this.#joinGeneration) {
@@ -610,6 +717,7 @@ export class CallManager extends Resource implements AtomEx.Owner {
   async leave(): Promise<void> {
     this.#simulation?.call.leave();
     this.#updateOwn({ joined: false, raisedHand: false });
+    this.#endAgentExpectation();
     void this._media.setPresence({ raisedHand: false }).catch((error) => log.catch(error));
     this.#joinGeneration++;
     await this._teardown();

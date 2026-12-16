@@ -47,7 +47,7 @@ export class Session extends Type.makeObject<Session>(DXN.make('org.dxos.type.as
     /** Display name; named after the first prompt unless the reader sets one. */
     name: Schema.String.pipe(Schema.optional),
 
-    /** How the transcript renders (`normal`, `summary`, `thinking`, `debug`), as the reader last chose; `normal` when unset. */
+    /** How the transcript renders (`normal`, `summary`, `thinking`, `verbose`, `debug`), as the reader last chose; `normal` when unset. */
     viewType: Schema.String.pipe(Schema.optional),
 
     /**

@@ -19,7 +19,7 @@ import * as Layer from 'effect/Layer';
 import * as SqlClient from 'effect/sql/SqlClient';
 import isEqual from 'fast-deep-equal';
 
-import { Mutex, scheduleTask, sleep, yieldBehindQueuedTasks } from '@dxos/async';
+import { Mutex, type ReadOnlyEvent, scheduleTask, sleep, yieldBehindQueuedTasks } from '@dxos/async';
 import { Context, LifecycleState, Resource } from '@dxos/context';
 import { todo } from '@dxos/debug';
 import {
@@ -428,6 +428,11 @@ export class EchoHost extends Resource {
 
   get spaceIds(): SpaceId[] {
     return this._spaceStateManager.spaceIds;
+  }
+
+  /** Emitted once when a space joins {@link spaceIds}; spaces restored from storage are not reported. */
+  get spaceAdded(): ReadOnlyEvent<SpaceId> {
+    return this._spaceStateManager.spaceAdded;
   }
 
   get queryService(): QueryServiceImpl {

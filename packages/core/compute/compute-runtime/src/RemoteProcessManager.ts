@@ -279,12 +279,20 @@ export const makeControlVerbs = (
       // A tree entry builds its remote handle only once a live member is used.
       Effect.map((processes) =>
         processes.map((info) =>
-          makeProcessSnapshot(info, () =>
+          makeProcessSnapshot(onEdge(info, spaceId), () =>
             RemoteProcessHandle.RemoteProcessHandle.makeSync(handleOptions(spaceId, info)),
           ),
         ),
       ),
-      Effect.tap((tree) => Effect.sync(() => registry.update(processTreeAtom, () => tree))),
+      // Replaces only this space's entries: the tree holds every space's processes.
+      Effect.tap((tree) =>
+        Effect.sync(() =>
+          registry.update(processTreeAtom, (current) => [
+            ...current.filter((process) => edgeSpace(process) !== spaceId),
+            ...tree,
+          ]),
+        ),
+      ),
     );
 
   const handleOptions = <_Input, _Output, _Rpcs extends Rpc.Any>(
@@ -392,6 +400,28 @@ export const makeControlVerbs = (
       control.status({ spaceId, pid }).pipe(Effect.flatMap((info) => makeHandle(spaceId, info))),
   };
 };
+
+/**
+ * The process stamped with where it runs: the aggregate tree joins this half to the local one, and a reader (the trace
+ * panel's cloud marker) cannot otherwise tell them apart.
+ */
+const onEdge = (info: Snapshot, space: SpaceId): Snapshot => ({
+  ...info,
+  params: {
+    ...info.params,
+    annotations: Annotation.buildDictionary((dictionary) => {
+      Object.assign(dictionary, info.params.annotations);
+      Annotation.setDictionary(dictionary, Process.LocationAnnotation, { kind: 'edge', space });
+    }),
+  },
+});
+
+/** The space {@link onEdge} stamped on a tree entry. */
+const edgeSpace = (process: Process.Process): string | undefined =>
+  Annotation.getDictionary(process.params.annotations, Process.LocationAnnotation).pipe(
+    Option.flatMap((location) => (location.kind === 'edge' ? Option.some(location.space) : Option.none())),
+    Option.getOrUndefined,
+  );
 
 /**
  * Fails when an annotation is not already a JSON value: the wire protocol carries them as JSON, and a

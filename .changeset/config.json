@@ -296,6 +296,7 @@
       "@dxos/plugin-code",
       "@dxos/plugin-code-graph",
       "@dxos/plugin-commerce",
+      "@dxos/plugin-compute-samples",
       "@dxos/plugin-conductor",
       "@dxos/plugin-connector",
       "@dxos/plugin-crm",

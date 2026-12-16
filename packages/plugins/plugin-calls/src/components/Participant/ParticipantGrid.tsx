@@ -6,11 +6,24 @@ import React, { useEffect, useMemo, useState } from 'react';
 
 import type * as Util from '@dxos/react-ui/Util';
 
+import { CallsService } from '#types';
+
 import { type UserState } from '../../calls/index.ts';
 import { ResponsiveGrid } from '../ResponsiveGrid/index.ts';
 import { Participant, SCREENSHARE_SUFFIX } from './Participant.tsx';
 
-const getId = (user: UserState): string => user.id;
+/**
+ * The grid key every agent camera tile shares: a meeting has one agent, so its joining placeholder and its live tile
+ * stay one mounted tile.
+ */
+export const AGENT_TILE_KEY = 'agent';
+
+/**
+ * A tile's grid key. The agent's joining placeholder and its live tile have different device ids; keyed apart, the
+ * placeholder would unmount and the live tile would mount a fresh avatar, restarting its animation.
+ */
+export const tileKey = (user: UserState): string =>
+  CallsService.isAgentParticipant(user.id) && !user.id.endsWith(SCREENSHARE_SUFFIX) ? AGENT_TILE_KEY : user.id;
 
 export type ParticipantGridProps = Util.ThemedClassName<{
   /** This device's tile; absent while it is not in the call. */
@@ -44,7 +57,7 @@ export const ParticipantGrid = ({ classNames, self, users, fullscreen, debug }: 
   useEffect(() => {
     if (pinned) {
       // Check expanded user is still in call.
-      if (!allUsers.find((user) => user.id === pinned)) {
+      if (!allUsers.find((user) => tileKey(user) === pinned)) {
         setPinned(undefined);
       }
     }
@@ -71,7 +84,7 @@ export const ParticipantGrid = ({ classNames, self, users, fullscreen, debug }: 
       classNames={classNames}
       Cell={Participant}
       debug={debug}
-      getId={getId}
+      getId={tileKey}
       items={sortedUsers}
       pinned={pinned}
       autoHideGallery={fullscreen}

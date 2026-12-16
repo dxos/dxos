@@ -121,7 +121,7 @@ const TemplateSelect = () => {
         if (created.error || !created.data) {
           throw created.error ?? new Error(`Space was not created: ${template.label}`);
         }
-        const space = client.spaces.get(created.data.space.id);
+        const space = client.spaces.get(created.data.id);
         if (!space) {
           throw new Error(`Created space is not in the client: ${template.label}`);
         }

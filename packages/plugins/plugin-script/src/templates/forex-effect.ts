@@ -33,7 +33,9 @@ export default ForexEffect.pipe(
     Effect.fnUntraced(function* ({ from: rawFrom, to: rawTo }) {
       const from = rawFrom.toUpperCase();
       const to = rawTo.toUpperCase();
-      const json: any = yield* HttpClientRequest.get(`https://free.ratesdb.com/v1/rates?from=${from}&to=${to}`).pipe(
+      const json: any = yield* HttpClientRequest.get(
+        `https://api.frankfurter.dev/v1/latest?from=${from}&to=${to}`,
+      ).pipe(
         HttpClient.execute,
         Effect.flatMap((response) => response.json),
         Effect.timeout('5 seconds'),
@@ -41,12 +43,12 @@ export default ForexEffect.pipe(
         Effect.scoped,
       );
 
-      const rate = json?.data?.rates?.[to];
+      const rate = json?.rates?.[to];
       if (rate == null) {
         return yield* Effect.fail(new NoRateError({ from, to }));
       }
 
-      return rate.toString();
+      return rate;
     }, Effect.provide(FetchHttpClient.layer)),
   ),
 );

@@ -13,7 +13,7 @@ import { SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { EdgeResponse, makeInProcessClient } from '@dxos/protocols';
 import type { EdgeFunctionEnv, FunctionProtocol, WorkingSetService } from '@dxos/protocols';
-import { DataService, FeedService, QueryService } from '@dxos/protocols/rpc';
+import { FeedService, QueryService } from '@dxos/protocols/rpc';
 
 import { ServiceContainer } from './internal/index.ts';
 import { FUNCTION_ROUTE_HEADER, type FunctionMetadata, FunctionRouteValue } from './types.ts';
@@ -134,7 +134,7 @@ export const createFunctionContext = async ({
   // client shape consumers expect.
   const [dataService, queryService, queueService] = await EffectEx.runPromise(
     Effect.all([
-      makeInProcessClient(DataService.Rpcs, services.dataService),
+      services.dataService.makeClient(),
       makeInProcessClient(QueryService.Rpcs, services.queryService),
       makeInProcessClient(FeedService.Rpcs, services.queueService),
     ]).pipe(Effect.provideService(Scope.Scope, serviceScope)),

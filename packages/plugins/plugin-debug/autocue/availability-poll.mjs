@@ -1215,6 +1215,92 @@ const showPoll = async (demo, page, milestone) => {
   }
 };
 
+/** How many times the agent may be asked to repair a build before the take fails. */
+const REPAIRS = 3;
+
+/**
+ * What is wrong with the served build, or nothing: T-1 against its API, then T-1's poll page loaded in a tab the
+ * recorder does not see, which fails on an uncaught error or a page that renders nothing.
+ */
+const buildProblem = async (page) => {
+  // A check that throws (the API never answers, or answers in the wrong shape) is a failing build too, so it reaches
+  // the repair prompt rather than ending the take.
+  let result;
+  try {
+    result = await checkT1();
+  } catch (err) {
+    return `scenario T-1 could not run against it: ${String(err?.message ?? err).slice(0, 300)}`;
+  }
+  const { id, passed, lines } = result;
+  if (!passed) {
+    return `scenario T-1 fails against it: ${JSON.stringify(lines.filter((line) => line.ok === false))}`;
+  }
+  const probe = await page.context().newPage();
+  try {
+    const errors = [];
+    probe.on('pageerror', (error) => errors.push(String(error.message ?? error).slice(0, 300)));
+    // A page that never finishes loading is a failing build too, for the repair prompt.
+    const response = await probe.goto(`${LOCAL}/p/${id}`, { waitUntil: 'load', timeout: 30_000 }).catch((err) => err);
+    if (response instanceof Error) {
+      return `the poll page at /p/<id> did not load: ${String(response.message).slice(0, 300)}`;
+    }
+    if (response && !response.ok()) {
+      return `the poll page at /p/<id> answers HTTP ${response.status()}`;
+    }
+    await probe.waitForTimeout(3_000);
+    const text = await probe.evaluate(() => document.body.innerText.trim().length).catch((err) => err);
+    if (text instanceof Error) {
+      return `the poll page at /p/<id> could not be read: ${String(text.message).slice(0, 300)}`;
+    }
+    if (errors.length > 0) {
+      return `the poll page at /p/<id> throws on load: ${errors[0]}`;
+    }
+    if (text === 0) {
+      return 'the poll page at /p/<id> renders nothing';
+    }
+    return undefined;
+  } finally {
+    await probe.close().catch(() => {});
+  }
+};
+
+/**
+ * Pulls and serves the agent's build for `milestone` and returns its directory once it passes {@link buildProblem}.
+ * A failing build goes back to the agent in a fresh chat, left out of the cut, and is pulled again once the agent has
+ * fixed and redeployed it.
+ */
+const servePassingBuild = async (demo, page, milestone) => {
+  for (let attempt = 0; ; attempt++) {
+    const dir = await pullBuild(page, milestone);
+    await serveBuild(dir);
+    const problem = await buildProblem(page);
+    if (!problem) {
+      return dir;
+    }
+    if (attempt === REPAIRS) {
+      throw new Error(`${milestone}'s build still fails after ${REPAIRS} repairs: ${problem}`);
+    }
+    await demo.speed({ factor: 0 });
+    await stopServing();
+    await freshChat(page);
+    await ask(
+      demo,
+      page,
+      `The poll Worker in /workspace/poll fails: ${problem}. Fix it, check the poll page renders in a browser, ` +
+        'run scenario T-1 again and redeploy.',
+    );
+    // The agent works while the prompt's send button reads "Stop processing"; its fix is in the sandbox after.
+    const busy = page.locator(DECK_COMPANION).getByRole('button', { name: 'Stop processing' });
+    await page.waitForTimeout(30_000);
+    const deadline = Date.now() + 45 * 60_000;
+    while (Date.now() < deadline && (await visible(busy, 1_000))) {
+      await page.waitForTimeout(15_000);
+    }
+    await closeCompanion(page);
+    await demo.speed({ factor: FAST });
+  }
+};
+
 /**
  * Pulls the milestone's build from the sandbox and serves it here, fast-forwarded; then runs T-1 against it in a
  * terminal and opens the T-1 poll as Ben in a browser, after the new poll page unless `newPage` is false. `poll` walks
@@ -1234,8 +1320,11 @@ const tryLocally = async (
   });
   await demo.speed({ factor: FAST });
   // `DX_POLL_BUILD` re-serves a build pulled earlier, to re-record this step without building again.
-  const dir = process.env.DX_POLL_BUILD ?? (await pullBuild(page, milestone));
-  await serveBuild(dir);
+  if (process.env.DX_POLL_BUILD) {
+    await serveBuild(process.env.DX_POLL_BUILD);
+  } else {
+    await servePassingBuild(demo, page, milestone);
+  }
   await demo.speed({ factor: 1 });
   await openWindow(page, { title: `Terminal — ${milestone} on wrangler dev, ${LOCAL}` });
   await demo.caption({
@@ -1615,20 +1704,52 @@ export const steps = [
       await openProjectTab(demo, page, 'document');
       const key = FEATURE_KEYS[POLL_PAGE];
       await reveal(page, { label: key }, { hold: 0 });
-      // Each requirement's text is an editor of its own, found by its current text.
-      const editor = `${card(key)} [data-testid^="req["][data-testid$="].text"]:has-text("${ACCENT_PREFIX}") .cm-content`;
-      if (!(await visible(page.locator(editor), 10_000))) {
-        throw new Error(`no editor holds ${ACCENT} on ${key}'s card`);
+      // The spec is one document: the requirement is the line that opens `req F-5.7:`, after its status badges.
+      const editor = '[data-testid="projectsPlugin.spec.document"] .cm-content';
+      const line = `${editor} .cm-line:has-text("req ${ACCENT}: ")`;
+      if (!(await visible(page.locator(line), 10_000))) {
+        throw new Error(`no line of the spec holds ${ACCENT}`);
       }
       await page
-        .locator(editor)
+        .locator(line)
         .first()
         .evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'smooth' }));
       await page.waitForTimeout(BEAT * 2);
-      await demo.click({ selector: `${editor} >> nth=0`, label: ACCENT });
+      await demo.click({ selector: `${line} >> nth=0`, label: ACCENT });
+      // The caret goes to the line's end, then the selection walks back over the requirement's text, a character at a
+      // time: the editor maps keys to its own positions, which DOM offsets past the status badges do not match.
+      const length = await page
+        .locator(line)
+        .first()
+        .evaluate((element) => {
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          const nodes = [];
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            nodes.push(node);
+          }
+          const last = nodes.at(-1);
+          const range = document.createRange();
+          range.setStart(last, last.data.length);
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+          // The requirement's text is everything after the colon that follows its key, less the one space.
+          const colon = nodes.findIndex(
+            (node) => node.parentElement.classList.contains('cm-mdl-punct') && node.data === ':',
+          );
+          return (
+            nodes
+              .slice(colon + 1)
+              .map((node) => node.data)
+              .join('').length - 1
+          );
+        });
+      await page.waitForTimeout(BEAT);
+      for (let step = 0; step < length; step++) {
+        await demo.press({ key: 'Shift+ArrowLeft', hud: false });
+      }
       // Through `demo`, which stops between keys once the take is aborted or superseded, so a retry's input is its own.
-      await demo.press({ key: 'ControlOrMeta+A', hud: false });
-      await demo.type({ selector: `${editor} >> nth=0`, value: NEW_ACCENT, delay: 20, hud: false });
+      await demo.type({ selector: editor, value: NEW_ACCENT, delay: 20, hud: false });
       await waitFor(
         demo,
         page,
