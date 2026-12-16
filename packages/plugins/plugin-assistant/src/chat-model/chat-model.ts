@@ -173,9 +173,10 @@ export class AiUsageQuotaError extends Error {
  * {@link UsageQuotaExceededError} is wrapped deep in the cause chain and does not survive the
  * agent-process boundary — the failure is rendered to a string via `Cause.pretty`, which drops
  * nested causes — so detection also relies on the HTTP 429 that `@effect/ai`'s
- * {@link AiError.HttpResponseError} embeds in its message (e.g. "... (429 POST ...").
+ * {@link AiError.HttpResponseError} embeds in its message (e.g. "... (429 POST ..."), and on the AI
+ * protocol route on the text of a `QuotaExhaustedError` ("Quota exhausted ..."), which carries no status.
  */
-const QUOTA_PATTERN = /\b429\b|rate.?limit|too many requests|usage quota|quota exceeded/i;
+const QUOTA_PATTERN = /\b429\b|rate.?limit|too many requests|usage quota|quota exceeded|quota exhausted/i;
 
 /** Whether an error denotes an over-quota (HTTP 429) rejection, detected by typed status or message text. */
 const isQuotaError = (err: unknown): boolean => {

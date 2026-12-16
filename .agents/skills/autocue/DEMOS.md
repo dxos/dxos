@@ -5,7 +5,7 @@ bundle on dx.pub. **Regenerate it, do not add rows by hand:** run `node .agents/
 after committing a flow and after `pack.mjs --upload`. Shows is kept across runs, so edit it freely; an empty one
 is filled from the flow's doc comment. `+N` counts a flow's earlier takes, listed under Bundles.
 
-159 flows, 89 bundles (listed from the `agent-artifacts` bucket).
+160 flows, 92 bundles (listed from the `agent-artifacts` bucket).
 
 ## Apps
 
@@ -35,6 +35,7 @@ is filled from the flow's doc comment. `+N` counts a flow's earlier takes, liste
 | [plugin-agent/discord-offsite](../../../packages/plugins/plugin-agent/autocue/discord-offsite.mjs) | Kai Preview on Discord brainstorms an offsite in its thread, writes it up, DMs the link and edits it, with every answer's latency and the document's render in Composer timed on screen. | plugin-agent QA-6 | [2026-11-19 · 1:45](https://dx.pub/demo/2026-11-19-kai-discord/) |
 | [plugin-agent/discord-project](../../../packages/plugins/plugin-agent/autocue/discord-project.mjs) | Kai on Discord, timed per message, planning in a project. | plugin-agent QA-7 | [2026-12-08 · 2:00](https://dx.pub/demo/2026-12-08-kai-discord-project-take-9/) +4 |
 | [plugin-assistant/code-mode](../../../packages/plugins/plugin-assistant/autocue/code-mode.mjs) | In code mode the agent searches for an operation no enabled skill covers, then calls it to make a document. | plugin-assistant QA-9 | [2026-12-03 · 0:44](https://dx.pub/demo/2026-12-03-code-mode/) |
+| [plugin-assistant/edge-protocol-models](../../../packages/plugins/plugin-assistant/autocue/edge-protocol-models.mjs) | One chat asks Claude, then Gemini, and both answer through EDGE's provider-neutral AI protocol: every model request leaves the browser for `/ai/v1/generate`, none for the per-provider routes the SDK resolvers used. | plugin-assistant QA-10 | [2026-12-16 · 0:46](https://dx.pub/demo/2026-12-16-edge-protocol-models/) |
 | [plugin-assistant/forks](../../../packages/plugins/plugin-assistant/autocue/forks.mjs) | Forks a live chat at its first answer: the fork sees the chat up to that answer, what is asked there stays out of the main conversation, and merging brings back only the fork's conclusion. | compute LIGHT-THREADS QA-5 | [2026-11-04 · 1:17](https://dx.pub/demo/2026-11-04-trajectory-forks/) |
 | [plugin-assistant/mcp-connections](../../../packages/plugins/plugin-assistant/autocue/mcp-connections.mjs) | The agent turns the built-in Browser server on; a Custom MCP Server is added and used in the chat. | plugin-assistant QA-4 | — |
 | [plugin-assistant/navtree-activity](../../../packages/plugins/plugin-assistant/autocue/navtree-activity.mjs) | A working chat and a companion chat each mark their navtree row with a pulsing star while it works and a still amber star once it finishes unseen. | plugin-assistant QA-5, QA-8 | — |
@@ -193,6 +194,9 @@ Every bundle on dx.pub, newest first. A flow outside the repository was a rehear
 
 | Bundle | Demos | Length |
 | --- | --- | --- |
+| [Claude and Gemini through EDGE's AI protocol](https://dx.pub/demo/2026-12-16-edge-protocol-models/) `2026-12-16-edge-protocol-models` | Claude and Gemini through the AI protocol ([flow](../../../packages/plugins/plugin-assistant/autocue/edge-protocol-models.mjs)) | 0:46 |
+| [DXOS support agent demos](https://dx.pub/demo/2026-12-16-support-agent-demos/) `2026-12-16-support-agent-demos` | Kai answers on email, Discord and a call (no committed flow) | 1:31 |
+| [Kai answers on email, Discord and a call](https://dx.pub/demo/2026-12-16-support-agent/) `2026-12-16-support-agent` | Kai answers on email, Discord and a call (no committed flow) | 1:31 |
 | [Routines, from a chat](https://dx.pub/demo/2026-12-14-routine-pipeline-captioned/) `2026-12-14-routine-pipeline-captioned` | Routines in Composer: ask, inspect, enable, add stages ([flow](../../../packages/plugins/plugin-script/autocue/pipeline.mjs)) | 4:36 |
 | [Run a meeting from a calendar event](https://dx.pub/demo/2026-12-14-meeting-captioned/) `2026-12-14-meeting-captioned` | From a calendar event to a four-person call ([flow](../../../packages/plugins/plugin-meeting/autocue/four-person-call.mjs)) | 1:27 |
 | [Triage an inbox](https://dx.pub/demo/2026-12-14-inbox-triage-captioned/) `2026-12-14-inbox-triage-captioned` | Inbox triage ([flow](../../../packages/apps/composer-app/autocue/inbox-triage.mjs)) | 1:08 |

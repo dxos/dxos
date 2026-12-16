@@ -2,7 +2,6 @@
 // Copyright 2026 DXOS.org
 //
 
-import * as AnthropicClient from '@effect/ai-anthropic/AnthropicClient';
 import * as Effect from 'effect/Effect';
 import * as HttpClient from 'effect/http/HttpClient';
 import * as HttpClientRequest from 'effect/http/HttpClientRequest';
@@ -10,7 +9,6 @@ import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 
 import { AiModelResolver, AiService, EdgeResolver } from '@dxos/ai';
-import { AnthropicResolver } from '@dxos/ai/anthropic';
 import * as Credential from '@dxos/compute/Credential';
 import * as Service from '@dxos/compute/Service';
 import { BYOK_HEADER, type EdgeFunctionEnv } from '@dxos/protocols';
@@ -18,7 +16,7 @@ import { BYOK_HEADER, type EdgeFunctionEnv } from '@dxos/protocols';
 import { FunctionsAiHttpClient } from '../functions-ai-http-client.ts';
 import * as HostContext from './HostContext.ts';
 
-/** Models through the host's AI proxy, with the space's own keys where it has them; unavailable without a proxy. */
+/** Models through the host's AI binding, with the space's own keys where it has them; unavailable without a proxy. */
 export const ai = Service.provide(AiService.AiService, {
   lifecycle: 'application',
   requires: [Credential.CredentialsService],
@@ -31,25 +29,18 @@ export const ai = Service.provide(AiService.AiService, {
 });
 
 /**
- * Anthropic's models through its own API and every other model EDGE serves through the AI protocol, both proxied by
- * the EDGE-provided `FunctionsAiService` and BYOK-wrapped.
+ * Every model EDGE serves, over the AI protocol through the EDGE-provided `FunctionsAiService`: the binding passes a
+ * request to ai-service, which maps it onto the provider serving the model, so functions need no provider SDK.
  */
 const InternalAiServiceLayer = (functionsAiService: EdgeFunctionEnv.FunctionsAiService) => {
-  const proxy = FunctionsAiHttpClient.layer(functionsAiService);
-  // `apiUrl` is a sentinel — the request gets re-routed by the AI gateway in EDGE.
-  const httpClient = byokClient('anthropic.com').pipe(Layer.provide(proxy));
-  const anthropicClient = AnthropicClient.layer({ apiUrl: `${PROXY_ORIGIN}/provider/anthropic` }).pipe(
-    Layer.provide(httpClient),
-  );
-  const protocolResolver = EdgeResolver.make({
+  const resolver = EdgeResolver.make({
     baseUrl: PROXY_ORIGIN,
+    // The space's own key for the model's developer rides along as `X-BYOK`; models without one use EDGE's.
     client: (model) => {
       const source = EdgeResolver.byokSource(model);
       return source ? byokClient(source) : Layer.effect(HttpClient.HttpClient, HttpClient.HttpClient);
     },
-  }).pipe(Layer.provide(proxy));
-  // Chained above the protocol resolver, so the protocol serves the models Anthropic's resolver turns down.
-  const resolver = AnthropicResolver.make().pipe(Layer.provide(anthropicClient), Layer.provide(protocolResolver));
+  }).pipe(Layer.provide(FunctionsAiHttpClient.layer(functionsAiService)));
   return AiModelResolver.buildAiService.pipe(Layer.provide(resolver));
 };
 

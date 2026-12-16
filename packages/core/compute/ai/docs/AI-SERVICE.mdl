@@ -30,11 +30,12 @@ depend on no provider SDK either [F-4.2].
 | Local models (Ollama, LM Studio) | `OllamaResolver`, `LMStudioResolver` (OpenAI-compatible HTTP, no SDK) | none |
 | Tools and tests that call a provider directly | a provider package's resolver   | that provider's only        |
 
-**Today** (step 1 of [D-10]): `@dxos/ai/protocol` and `EdgeResolver` exist, but no caller uses them yet. Composer
-(`plugin-assistant`'s `edge-model-resolver.ts`) and functions (`compute-runtime`'s `edge-services/ai.ts`) still
-resolve EDGE models with the SDK-backed resolvers over the pass-through routes, and the provider SDKs are still
-dependencies of `@dxos/ai`, `compute-runtime`, `plugin-assistant`, `agent-claude` and `composer-app`. F-3.3, F-3.4
-and F-4 hold only after step 3 [D-12].
+**Today** (step 3 of [D-10] [D-17] [D-19]): Composer (`plugin-assistant`'s `edge-model-resolver.ts`) resolves every
+EDGE model with `EdgeResolver` over the EDGE HTTP client, and functions and hosted agents (`compute-runtime`'s
+`edge-services/ai.ts`) with `EdgeResolver` over `FUNCTIONS_AI_SERVICE`, which EDGE passes to ai-service's binding
+method `generate`. Neither `compute-runtime` nor the script runtime EDGE serves carries a provider SDK. The SDKs are
+still dependencies of `@dxos/ai` (its `./anthropic`, `./resolvers` and `./testing` subpaths), `plugin-assistant`,
+`agent-claude` and `composer-app`, so F-4 holds only after the SDK split [D-12].
 
 ## Dependencies
 
@@ -386,7 +387,7 @@ service AiProtocolClient
 service EdgeResolver
   desc: |
     An `AiModelResolver` that serves every model EDGE serves over the protocol through `AiProtocolClient`:
-    the catalog's EDGE models and `Model.protocolOnly` (`Model.servedOverProtocol`) [D-15].
+    the catalog's EDGE models (`Model.servedOverProtocol`) [D-15] [D-17].
     Replaces the per-provider resolvers that ran a provider SDK against EDGE's pass-through proxy.
   ops:
     make() → Layer<AiModelResolver, never, HttpClient>                                 # [F-3.3]
@@ -465,8 +466,9 @@ feat F-3: Clients use the protocol, not provider SDKs
     when: Composer or a function on EDGE resolves a model the EDGE provider serves
     then: `EdgeResolver` serves it
   req F-3.4:
-    when: a request fails with ErrorBody `quota-exceeded` or `authentication` on a BYOK request
-    then: the client surfaces it as `UsageQuotaExceededError` or `ByokError`, as it did for the pass-through proxy
+    when: a request fails with ErrorBody `quota-exceeded`, or with `authentication` on a BYOK request
+    then: the client surfaces it as an `AiError` whose reason is `QuotaExhaustedError` or `AuthenticationError`
+          [D-18]
 ```
 
 ```mdl
@@ -649,4 +651,31 @@ decision D-16: A `ProviderMapping` declares which catalog models it serves with 
   for: user:dmaretskyi
   affects: [ProviderMapping]
   why: Who made a model does not say who runs it: gpt-oss and Llama are served by Workers AI, not by their developers.
+```
+
+```mdl
+decision D-17: Step 3 of [D-10] lands in two parts. First Composer resolves every EDGE model with `EdgeResolver`, and the open-weight models join `Model.all`, which retires `Model.protocolOnly`. Functions switch, and the provider SDKs leave `@dxos/ai`, once EDGE's functions binding serves the protocol. Fills in [D-10], supersedes [D-15].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [EdgeResolver, route:models]
+  why: Functions reach EDGE through a service binding that the protocol route's identity check refuses, and their memoized test replayer speaks only Anthropic's wire, so they need an EDGE change first; Composer needs none.
+```
+
+```mdl
+decision D-18: A quota or BYOK failure reaches the caller as the `AiError` reason the protocol error maps to, `QuotaExhaustedError` or `AuthenticationError`, not as the `UsageQuotaExceededError` or `ByokError` the EDGE HTTP client attaches. The chat recognizes quota by that reason, or by its text once the agent process has rendered the failure as a string, and shows its own usage-limit message; it shows a BYOK failure's description. Fills in [D-12].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.4, AiProtocolClient]
+  why: An Effect `AiError` reason carries no cause (only `NetworkError` does), so keeping the HTTP client's typed error would mean reporting the failure as a network error and losing the classification the chat and retries branch on.
+```
+
+```mdl
+decision D-19: Functions and hosted agents on EDGE resolve every model with `EdgeResolver` over `FUNCTIONS_AI_SERVICE`, which EDGE serves through ai-service's binding method `generate`, and the script runtime leaves out `@dxos/ai`'s `./anthropic`, `./resolvers` and `./testing`, the subpaths that carry provider SDKs. Completes [D-17].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [EdgeResolver, F-4.2]
+  why: The binding call carries no client identity, which the HTTP route requires, so EDGE answers it through a method only a bound worker can call; a deployed script reaches models through EDGE, so a provider SDK in its runtime is dead weight.
 ```

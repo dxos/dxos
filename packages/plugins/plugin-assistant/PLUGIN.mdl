@@ -244,6 +244,10 @@ feat F-1: AI Chat
     when: a prompt waits in the agent's queue behind a running turn
     then: its "Send now" action stops the running turn and sends that prompt next, with the other
       waiting prompts behind it in the order they had
+  req F-1.8:
+    when: the chat runs on this device with a model EDGE serves (Claude, DeepSeek, Gemini, an open-weight model)
+    then: each request goes to EDGE's provider-neutral AI protocol (`/ai/v1/generate`) and the answer streams back,
+      whoever developed the model
 ```
 
 ```mdl
@@ -746,6 +750,28 @@ test QA-9: Code mode looks up what it needs, then does the work
       note: |
         The model chooses its own programs, so the number of `eval` calls varies; the expectation is on
         `search` coming before the write, not on the count.
+```
+
+```mdl
+test QA-10: Claude and Gemini answer through EDGE's AI protocol
+  desc: |
+    A chat on this device asks Claude, then Gemini, through the one EDGE resolver: every model request goes to
+    `/ai/v1/generate`, none to the per-provider `/ai/generate/<service>` routes.
+  actors: human
+  covers: [F-1.2, F-1.8]
+  status: unverified
+  given:
+    - an identity exists, on an EDGE that serves the AI protocol (preview or later)
+    - space: a space is open
+    - chat: a new chat "Two models", open in a plank, running on this device
+  steps:
+    - name: Ask Claude
+      do: Pick "Claude Sonnet 5" in the agent picker, then ask "In one sentence, what is a local-first app?".
+      expect: an answer about local-first software streams in, and the browser sent it to `/ai/v1/generate`
+    - name: Ask Gemini
+      do: Pick "Gemini 3.5 Flash" in the agent picker, then ask "In one sentence, what is a CRDT?".
+      expect: an answer about CRDTs streams in, also from `/ai/v1/generate`, and no request went to
+        `/ai/generate/anthropic` or `/ai/generate/vertex`
 ```
 
 ## Changelog
@@ -1294,6 +1320,15 @@ decision D-60: The model's time counts from the block written before the call, s
   for: user:dmaretskyi
   affects: [ChatView]
   why: The feed records when each block was written and nothing finer, and the results of a batch carry one time.
+```
+
+```mdl
+decision D-61: Composer resolves every EDGE model through one resolver over EDGE's AI protocol, not a provider SDK per model family; QA-10 shows Claude and Gemini answering through it.
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.8, QA-10]
+  why: EDGE maps each request onto the provider that serves the model, so Composer's bundle needs no provider SDK and a new EDGE model needs no client change.
 ```
 
 ## Appendix: Extension Definitions

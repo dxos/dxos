@@ -96,6 +96,17 @@ describe('parseError', () => {
     expect(result).toBeInstanceOf(AiUsageQuotaError);
   });
 
+  test('detects an AI protocol quota rejection in the pretty-printed process failure (string)', ({ expect }) => {
+    const failure = AiError.make({
+      module: 'AiProtocolClient',
+      method: 'streamText',
+      reason: new AiError.QuotaExhaustedError({}),
+    });
+    const result = parseError(`AiError: ${failure.message}`);
+    expect(result.message).toBe(QUOTA_MESSAGE);
+    expect(result).toBeInstanceOf(AiUsageQuotaError);
+  });
+
   test('detects a typed quota rejection by reason (direct path)', ({ expect }) => {
     const err = new AiError.AiError({
       module: 'AnthropicClient',
