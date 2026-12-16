@@ -23,6 +23,8 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
 import React from 'react';
 
+import * as Capability from '@dxos/app-framework/Capability';
+import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import { AiContext } from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
 import { Database, Filter, type Obj, Ref } from '@dxos/echo';
@@ -48,6 +50,7 @@ import { discordBotProvider, makeDiscordServer } from './product-demo/support/di
 import { type SupportWorld, activationJob, supportResponders } from './product-demo/support/jobs.ts';
 import { DISCORD_HISTORY, MEETING_NAME, SCRIPT } from './product-demo/support/script.ts';
 import { DOCS_SKILLS, TEMPLATE_ID, makeTemplate } from './product-demo/support/seed.ts';
+import * as SupportInboxSkill from './product-demo/support/SupportInboxSkill.ts';
 import { SupportPanels } from './product-demo/support/SupportPanels.tsx';
 
 const server = makeDiscordServer();
@@ -89,7 +92,7 @@ const demo: Demo = defineDemo({
   script: SCRIPT,
   jobs: [activationJob],
   responders: supportResponders(world),
-  skills: DOCS_SKILLS,
+  skills: [...DOCS_SKILLS, SupportInboxSkill.key],
   templateId: TEMPLATE_ID,
   template: makeTemplate,
   meetingName: MEETING_NAME,
@@ -102,7 +105,10 @@ const demo: Demo = defineDemo({
     InboxPlugin.make(),
     ThreadPlugin.make(),
   ],
-  capabilities: () => [discordBotProvider(server)],
+  capabilities: () => [
+    discordBotProvider(server),
+    Capability.contribute(AppCapabilities.SkillDefinition, SupportInboxSkill.definition),
+  ],
   services: () => [{ name: 'Discord', kind: 'simulated bot host', fake: true }],
 });
 

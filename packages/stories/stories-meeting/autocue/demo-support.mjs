@@ -19,7 +19,7 @@
  * @template DXOS Support
  * @driver `--url 'http://localhost:9009/iframe.html?id=stories-stories-meeting-demos-support--default&viewMode=story' --ready '[data-testid="support-demo"][data-status="ready"]' --ready-timeout 180000`
  *
- * The call has no voice tracks, so its lines are transcribed without sound.
+ * Each chapter asks its question with a control this flow presses. The recording has no sound.
  */
 
 const ROOT = '[data-testid="support-demo"]';
@@ -119,7 +119,8 @@ export const steps = [
   {
     name: 'Ask on a call',
     done: ({ page }) => page.locator(`${CONTROL}[data-status="playing"], ${CONTROL}[data-status="done"]`).isVisible(),
-    narration: 'On a call, two engineers talk about plugin loading, and one of them asks Kai.',
+    narration:
+      'On a call, two engineers talk about plugin loading, and one of them asks Kai. The call is in the middle, with Kai as a participant.',
     run: async ({ demo, page }) => {
       await demo.click({ selector: chapter('call'), label: 'Call' });
       await page.locator(`${CONTROL}[data-status="ready"]`).waitFor({ state: 'visible', timeout: 60_000 });

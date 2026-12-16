@@ -23,6 +23,7 @@ import { TagIndex, Text } from '@dxos/schema';
 import { Channel, Message, Transcript } from '@dxos/types';
 
 import { AGENT_NAME } from '../script.ts';
+import * as SupportInboxSkill from './SupportInboxSkill.ts';
 import { ANNOTATE_NOUNS_SCHEMAS, addAnnotateNouns } from '../seed.ts';
 import { DISCORD, EMAIL_CHAT_NAME, MAILBOX_NAME, MEETING_NAME, ROUTINE_NAME } from './script.ts';
 
@@ -50,15 +51,8 @@ export const KAI_INSTRUCTIONS = [
   'On a call, answer with the meeting reply tool, in one or two spoken sentences.',
 ].join('\n');
 
-/** What the routine does for each message that lands in the support inbox. */
-export const ROUTINE_INSTRUCTIONS = [
-  `You are ${AGENT_NAME}, the support agent for DXOS. A message has arrived in the support inbox; the input names it.`,
-  '',
-  '1. Read the message. If it is not a question from a person, or it already has a draft reply, finish without output.',
-  '2. Open the Markdown document in your context that answers it.',
-  '3. Draft a reply to the message in the mailbox with the draft tool, answering only from the document, and name the',
-  '   document and section at the end. Do not send it: a person reviews every draft.',
-].join('\n');
+/** The routine's whole prompt: what happened. How to answer it is the support inbox skill's. */
+export const ROUTINE_INSTRUCTIONS = 'A message has arrived in the support inbox. The input is the message.';
 
 export type SupportInput = {
   /** The documents Kai answers from, which the routine's runs have in their context. */
@@ -121,7 +115,7 @@ export const Support: SampleSpace.Partial<void, SupportInput> = SampleSpace.part
           instructions: Instructions.make({
             name: ROUTINE_NAME,
             text: ROUTINE_INSTRUCTIONS,
-            skills: skillRefs([...DOCS_SKILLS, Mailbox.SKILL_KEY]),
+            skills: skillRefs([...DOCS_SKILLS, Mailbox.SKILL_KEY, SupportInboxSkill.key]),
             objects: [Ref.make(mailbox), ...docs.map((doc) => Ref.make(doc))],
           }),
           trigger: Trigger.make({

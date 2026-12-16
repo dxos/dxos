@@ -29,7 +29,7 @@ import { Channel, Message } from '@dxos/types';
 
 import { type Scene } from '../call.ts';
 import { type Boundary, type Demo, type DemoArgs, demoBoundaries } from '../demo.ts';
-import { CallSimulator, DemoCell, DemoLegend, storyCell, useMeetingView } from '../DemoPanels.tsx';
+import { CallSimulator, DemoCell, DemoLegend, roomCell, storyCell, useMeetingView } from '../DemoPanels.tsx';
 import { AGENT_NAME } from '../script.ts';
 import { type DemoState, useDemo } from '../use-demo.ts';
 import { type DiscordServer, deliverToAgent } from './discord.ts';
@@ -224,11 +224,14 @@ const ChapterGrid = ({ chapter, scene, mailbox }: ChapterGridProps) => {
       case 'call':
         return [
           [{ object: scene.meeting, component: MeetingArticle }, storyCell(scene, SIMULATOR_ID, SimulatorCell)],
+          [roomCell(scene)],
           [{ object: scene.session, component: ChatArticle }],
         ];
     }
   }, [chapter, scene, mailbox, draft, doc, emailSession, discordChat]);
-  return <ModuleContainer.Root layout={layout} spaceId={scene.space.id} />;
+  // The call's grid is the middle of the call chapter, and the simulator is a strip under the transcript.
+  const tracks = chapter === 'call' ? { columns: '1fr_1fr_1fr', rows: ['1fr_10rem'] } : {};
+  return <ModuleContainer.Root layout={layout} spaceId={scene.space.id} {...tracks} />;
 };
 
 type HeaderProps = {
