@@ -4,6 +4,8 @@
 
 import * as Schema from 'effect/Schema';
 
+import { log } from '@dxos/log';
+
 import { BOT_AUTHOR, type DiscordFeed, type DiscordMessage } from './discord.ts';
 import { DISCORD, DISCORD_AUTHORS, type DiscordAuthor } from './script.ts';
 
@@ -145,7 +147,7 @@ export const makeEdgeDiscord = (control: string = DEFAULT_CONTROL_URL): EdgeDisc
     subscribe: (listener) => {
       listeners.add(listener);
       // Polled only while a panel shows the channel.
-      timer ??= setInterval(() => void poll().catch(() => {}), POLL_INTERVAL);
+      timer ??= setInterval(() => void poll().catch((error) => log.catch(error)), POLL_INTERVAL);
       return () => {
         listeners.delete(listener);
         if (listeners.size === 0) {
