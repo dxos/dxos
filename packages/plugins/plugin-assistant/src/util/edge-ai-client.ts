@@ -18,6 +18,13 @@ export type EdgeAiClient = {
 };
 
 /**
+ * The EDGE entrypoint AI requests go to: the one above `services.ai.server` (the AI route itself, `<edge>/ai`) when
+ * the config sets it, else the client's EDGE.
+ */
+export const edgeAiUrl = (services?: { ai?: { server?: string }; edge?: { url?: string } }): string | undefined =>
+  services?.ai?.server?.replace(/\/ai\/?$/, '') ?? services?.edge?.url;
+
+/**
  * The EDGE client AI requests go through. Resolved lazily, on the first request: AI providers are set up
  * before the Client capability and the user's identity exist, so requiring them up front would throw.
  */
@@ -31,9 +38,7 @@ export const makeEdgeAiClient = (manager: CapabilityManager.CapabilityManager): 
       invariant(client, 'Client capability is required for edge AI requests.');
       const [haloIdentity] = manager.getAll(ClientCapabilities.IdentityService);
       invariant(haloIdentity, 'HALO identity capability is required for edge AI requests.');
-      const services = client.config.values.runtime?.services;
-      // `services.ai.server` is the AI route itself (`<edge>/ai`), and an EDGE client takes the entrypoint above it.
-      const edgeUrl = services?.ai?.server?.replace(/\/ai\/?$/, '') ?? services?.edge?.url;
+      const edgeUrl = edgeAiUrl(client.config.values.runtime?.services);
       invariant(edgeUrl, 'EDGE services are not configured.');
       const created = new EdgeHttpClient(edgeUrl);
       const updateIdentity = () => {
