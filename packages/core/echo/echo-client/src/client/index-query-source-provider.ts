@@ -6,7 +6,7 @@ import * as Array from 'effect/Array';
 import * as EffectContext from 'effect/Context';
 
 import { type CleanupFn, Event, type ReadOnlyEvent, TimeoutError, yieldOrContinue } from '@dxos/async';
-import { Context, ContextDisposedError } from '@dxos/context';
+import { Context, ContextDisposedError, cancelWithContext } from '@dxos/context';
 import { Entity, Feed, type Hypergraph, Obj, Query } from '@dxos/echo';
 import { QueryAST } from '@dxos/echo-protocol';
 import { ATTR_TYPE, makeDecodedEntityLive, setChangeGuard } from '@dxos/echo/internal';
@@ -581,7 +581,7 @@ export class IndexQuerySource implements RemoteQuerySource {
       length: records.length,
     });
 
-    const kept = this._oneRecordPerObject(records);
+    const kept = await this._oneRecordPerObject(ctx, records);
     const load = await this._placeRows(ctx, kept);
     const hydratedIntoFeedHandle = new Set<string>();
     // One timer per pass, not per record: per-record timers cost ~1s of main thread per 30s on large
@@ -733,7 +733,10 @@ export class IndexQuerySource implements RemoteQuerySource {
    * One record per object: an object stored once per schema version matches in each version's document when the
    * host could not resolve its versions, so of those the document the database reads it from is kept.
    */
-  private _oneRecordPerObject(records: readonly QueryService.QueryResult[]): QueryService.QueryResult[] {
+  private async _oneRecordPerObject(
+    ctx: Context,
+    records: readonly QueryService.QueryResult[],
+  ): Promise<QueryService.QueryResult[]> {
     const byObject = new Map<string, QueryService.QueryResult[]>();
     for (const record of records) {
       if (record.documentId !== undefined && !record.queueId) {
@@ -747,6 +750,15 @@ export class IndexQuerySource implements RemoteQuerySource {
       const database = group.length > 1 ? this._params.graph.getDatabase(SpaceId.make(spaceId)) : undefined;
       if (!(database instanceof DatabaseImpl)) {
         continue;
+      }
+      // The choice reads the registry an open database holds; the rows' loads wait for the open too.
+      try {
+        await cancelWithContext(ctx, database.opened.wait());
+      } catch (err) {
+        if (err instanceof ContextDisposedError) {
+          continue;
+        }
+        throw err;
       }
       const preferred = database._entityManager.preferredDocument(
         id,

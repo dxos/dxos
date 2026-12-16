@@ -707,12 +707,12 @@ describe('ConvergenceKeyMerger.mergeDuplicates', () => {
 });
 
 describe('ConvergenceKeyMerger.mergeDuplicates over version documents', () => {
-  test('duplicates held at several versions are left pending rather than merged across versions', async ({
+  test('duplicates held at several versions merge on their oldest documents, which `links` names', async ({
     expect,
   }) => {
     const spaceId = SpaceId.random();
-    const V1 = URI.make('dxn:example.com/type/Test:0.1.0');
-    const V2 = URI.make('dxn:example.com/type/Test:0.2.0');
+    const V1 = URI.make('dxn:com.example.type.test:0.1.0');
+    const V2 = URI.make('dxn:com.example.type.test:0.2.0');
     // Each duplicate is held twice, once per version, as version documents hold it.
     const v1 = setup([
       [ID_A, makeEntity(KEY, { title: 'a' })],
@@ -765,12 +765,15 @@ describe('ConvergenceKeyMerger.mergeDuplicates over version documents', () => {
     });
     const result = await merger.mergeDuplicates(Context.default(), new Map([[spaceId, new Set([KEY])]]));
 
-    // No version document can carry the merge alone, so nothing is written and the key stays pending.
-    expect(result.serviced.get(spaceId)?.has(KEY)).toBe(false);
-    for (const fixture of [v1, v2]) {
-      expect(entityOf(fixture, ID_B)?.system?.mergedInto).toBeUndefined();
-      expect(entityOf(fixture, ID_A)?.data).not.toHaveProperty('name', 'b');
-    }
+    // The merge is written to the oldest documents only; translation carries it to the newer ones.
+    expect(result.serviced.get(spaceId)?.has(KEY)).toBe(true);
+    expect(entityOf(v1, ID_B)?.system?.mergedInto).toBe(ID_A);
+    expect(entityOf(v2, ID_B)?.system?.mergedInto).toBeUndefined();
+    expect(entityOf(v2, ID_A)?.data).not.toHaveProperty('name', 'b');
+
+    // The merged pair stays serviced on a later pass, whose rows still name both versions.
+    const again = await merger.mergeDuplicates(Context.default(), new Map([[spaceId, new Set([KEY])]]));
+    expect(again.serviced.get(spaceId)?.has(KEY)).toBe(true);
   });
 });
 
@@ -990,6 +993,25 @@ describe('ConvergenceKeyMerger creation-heads replay', () => {
     const winner = entityOf(fixture, ID_A);
     expect(winner?.data.tags).toEqual(['a', 'winner']);
     expect(winner?.data.address.street).toBe('Winner St');
+  });
+
+  test('an edit only the loser made inside a list or map survives the merge', async ({ expect }) => {
+    const fixture = setup([
+      [ID_A, makeEntity(KEY, { tags: ['a'], address: { street: 'Main' } })],
+      [ID_B, makeEntity(KEY, { tags: ['a'], address: { street: 'Main' } })],
+    ]);
+    edit(fixture, ID_B, (entity) => {
+      entity.data.tags.push('loser');
+      entity.data.address.street = 'Loser St';
+    });
+
+    expect(
+      await new ConvergenceKeyMerger(fixture.context).mergeGroup(Context.default(), SPACE_ID, KEY, fixture.group),
+    ).toBe(true);
+
+    const winner = entityOf(fixture, ID_A);
+    expect(winner?.data.tags).toEqual(['a', 'loser']);
+    expect(winner?.data.address.street).toBe('Loser St');
   });
 
   test('a text field both copies edited replays whole-value, never splicing the loser text in twice', async ({

@@ -46,6 +46,8 @@ export type VersionStore = {
   /** The space root document, which holds `links` and the branch registry. */
   readonly root: VersionDocHandle;
   load(url: string): Promise<VersionDocHandle>;
+  /** A document this device may not hold, such as a duplicate another device derived; undefined when it does not. */
+  tryLoad(url: string): Promise<VersionDocHandle | undefined>;
   /** The document `links` names for `objectId`, read through the store so a caller can see which objects a pass depended on. */
   link(objectId: string): string | undefined;
   /** Stores `doc` as a new document. */
@@ -136,8 +138,9 @@ const mergeLosers = async (
   accept: (doc: VersionDoc) => boolean = () => true,
 ): Promise<void> => {
   for (const url of losers) {
-    const loser = await store.load(url);
-    if (accept(loser.doc()) && !A.hasHeads(winner.doc(), A.getHeads(loser.doc()))) {
+    // A duplicate this device never received is merged by a device that holds it.
+    const loser = await store.tryLoad(url);
+    if (loser && accept(loser.doc()) && !A.hasHeads(winner.doc(), A.getHeads(loser.doc()))) {
       winner.update((doc) => A.merge(doc, loser.doc()));
     }
   }
@@ -157,6 +160,13 @@ const copyBranchRecord = (record: unknown): BranchRecord | undefined => {
     ...(Array.isArray(record.baseHeads) ? { baseHeads: record.baseHeads.map(String) } : {}),
     ...(typeof record.createdAt === 'number' ? { createdAt: record.createdAt } : {}),
     ...(record.type != null ? { type: String(record.type) } : {}),
+    ...(isRecord(record.memberVersions)
+      ? {
+          memberVersions: Object.fromEntries(
+            Object.entries(record.memberVersions).map(([memberId, version]) => [memberId, String(version)]),
+          ),
+        }
+      : {}),
     ...(isRecord(record.versions)
       ? {
           versions: Object.fromEntries(
@@ -168,40 +178,135 @@ const copyBranchRecord = (record: unknown): BranchRecord | undefined => {
 };
 
 /**
- * Carries into the visible branch map of `objectId` every branch a concurrent first write of the map hid: the host
- * registering a version and a user opening a branch each create the map, and only one of the two maps stays visible.
+ * Resolves the conflicts concurrent first writes leave in the branch registry: the host registering a version and a
+ * user opening a branch each create `branches`, or one root's map, and only one stays visible. The conflicted map
+ * becomes the union of its alternatives, visible names first. Reassigning supersedes the hidden alternatives, so a
+ * branch restored here stays deleted once a user deletes it. A hidden version document is a duplicate of the visible
+ * one, so the map is kept until every such duplicate is held here and merged into the visible document; a hidden
+ * branch of the same name is another device's, which stays out.
  */
-const restoreHiddenBranches = (root: VersionDocHandle, objectId: string): void => {
-  const visible = root.doc().branches?.[objectId] ?? {};
-  const hidden = alternativesAlong(root.doc(), ['branches', objectId])
-    .flatMap((byName) => (isRecord(byName) ? Object.entries(byName) : []))
-    .filter(([name]) => visible[name] === undefined);
-  if (hidden.length === 0) {
+export const reconcileBranchRegistry = async (store: VersionStore): Promise<void> => {
+  const root = store.root;
+  const actor = A.getActorId(root.doc());
+  // Two hosts that resolve one conflict at once leave a conflict between equal unions; the writer of the visible one
+  // alone resolves that, so the hosts do not keep replacing each other's union.
+  const writtenHere = (parent: unknown, key: string): boolean =>
+    isRecord(parent) && A.getObjectId(parent, key)?.split('@')[1] === actor;
+  const plan = (doc: DatabaseDirectory) => {
+    const tops = alternativesAlong(doc, ['branches']);
+    const rootIds = [...new Set(tops.flatMap((byRoot) => (isRecord(byRoot) ? Object.keys(byRoot) : [])))];
+    const alternativesOf = (rootId: string) => alternativesAlong(doc, ['branches', rootId]);
+    const union = (rootId: string): { [name: string]: BranchRecord } => {
+      const byName: { [name: string]: BranchRecord } = {};
+      for (const alternative of alternativesOf(rootId)) {
+        for (const [name, record] of isRecord(alternative) ? Object.entries(alternative) : []) {
+          const copy = byName[name] === undefined ? copyBranchRecord(record) : undefined;
+          if (copy) {
+            byName[name] = copy;
+          }
+        }
+      }
+      return byName;
+    };
+    const lacks = (rootId: string): boolean =>
+      Object.keys(union(rootId)).some((name) => doc.branches?.[rootId]?.[name] === undefined);
+    // Each hidden version document beside the visible one of its name: the pair to merge before the hidden one goes.
+    const duplicates = (rootId: string): [winner: string, loser: string][] => {
+      const visible = doc.branches?.[rootId];
+      return alternativesOf(rootId)
+        .slice(visible ? 1 : 0)
+        .flatMap((alternative) => (isRecord(alternative) ? Object.entries(alternative) : []))
+        .flatMap(([name, record]): [string, string][] => {
+          const winner = visible?.[name]?.members?.[rootId]?.toString();
+          const loser = isRecord(record) && isRecord(record.members) ? String(record.members[rootId]) : undefined;
+          return DatabaseDirectory.parseVersionBranch(name) !== undefined && winner && loser && winner !== loser
+            ? [[winner, loser]]
+            : [];
+        });
+    };
+    const resolveTop = tops.length > 1 && (rootIds.some(lacks) || writtenHere(doc, 'branches'));
+    const resolved = resolveTop
+      ? rootIds
+      : rootIds.filter(
+          (rootId) => alternativesOf(rootId).length > 1 && (lacks(rootId) || writtenHere(doc.branches, rootId)),
+        );
+    return { resolveTop, resolved, union, duplicates: resolved.flatMap(duplicates) };
+  };
+
+  const before = plan(root.doc());
+  if (before.resolved.length === 0) {
     return;
   }
-  root.change((doc: DatabaseDirectory) => {
-    doc.branches ??= {};
-    doc.branches[objectId] ??= {};
-    const byName = doc.branches[objectId];
-    for (const [name, record] of hidden) {
-      const copy = copyBranchRecord(record);
-      if (byName[name] === undefined && copy) {
-        byName[name] = copy;
-      }
+  const verified = new Set<string>();
+  for (const [winnerUrl, loserUrl] of before.duplicates) {
+    const [winner, loser] = [await store.tryLoad(winnerUrl), await store.tryLoad(loserUrl)];
+    if (!winner || !loser) {
+      return;
+    }
+    await mergeLosers(store, winner, [loserUrl]);
+    verified.add(loserUrl);
+  }
+  root.change((draft: DatabaseDirectory) => {
+    // Read again at the write: what arrived during the merges is kept, and a duplicate not merged above keeps the map.
+    const now = plan(root.doc());
+    if (now.resolved.length === 0 || now.duplicates.some(([, loser]) => !verified.has(loser))) {
+      return;
+    }
+    if (now.resolveTop) {
+      draft.branches = Object.fromEntries(now.resolved.map((rootId) => [rootId, now.union(rootId)]));
+      return;
+    }
+    draft.branches ??= {};
+    for (const rootId of now.resolved) {
+      draft.branches[rootId] = now.union(rootId);
     }
   });
 };
 
-const register = (store: VersionStore, objectId: string, version: string, url: string, type: string): void => {
+/**
+ * Records `url` as the object's document for `version`. With `adopt`, a document the registry already names for it, such
+ * as another device's that arrived while this pass derived its own, is kept and returned instead.
+ */
+const register = (
+  store: VersionStore,
+  objectId: string,
+  version: string,
+  url: string,
+  type: string,
+  { adopt = false }: { adopt?: boolean } = {},
+): string => {
+  let held = url;
   store.root.change((doc: DatabaseDirectory) => {
     // Assign through re-read proxies: a chained `??=` result is a detached literal under Automerge.
     doc.branches ??= {};
     doc.branches[objectId] ??= {};
-    doc.branches[objectId][DatabaseDirectory.versionBranchName(version)] = {
+    const name = DatabaseDirectory.versionBranchName(version);
+    const current = doc.branches[objectId][name]?.members?.[objectId]?.toString();
+    if (adopt && current !== undefined && current !== url) {
+      held = current;
+      return;
+    }
+    doc.branches[objectId][name] = {
       members: { [objectId]: new A.RawString(url) },
       type,
     };
   });
+  return held;
+};
+
+/** The document the registry holds for a version: `url`'s own handle, or the one adopted, with `url` merged into it. */
+const adopted = async (
+  store: VersionStore,
+  derived: VersionDocHandle,
+  url: string,
+  held: string,
+): Promise<VersionDocHandle> => {
+  if (held === url) {
+    return derived;
+  }
+  const handle = await store.load(held);
+  await mergeLosers(store, handle, [url]);
+  return handle;
 };
 
 /**
@@ -237,7 +342,6 @@ const syncObject = async (
   { settled, onHandle }: Omit<SyncVersionsOptions, 'objectIds'>,
 ): Promise<void> => {
   const root = store.root;
-  restoreHiddenBranches(root, objectId);
   const [legacyUrl, ...legacyLosers] = [
     ...new Set(alternativesAlong(root.doc(), ['links', objectId]).map((url) => String(url))),
   ];
@@ -272,7 +376,8 @@ const syncObject = async (
     // A version recorded only inside a map a concurrent write hid has no visible entry; record it again.
     const type = typeOf(version);
     if (!DatabaseDirectory.getVersionDocUrls(root.doc(), objectId)[version] && type) {
-      register(store, objectId, version, winnerUrl, type);
+      const registered = register(store, objectId, version, winnerUrl, type, { adopt: true });
+      held.set(version, { version, handle: await adopted(store, winner, winnerUrl, registered) });
     }
   }
 
@@ -291,12 +396,12 @@ const syncObject = async (
     if (held.has(version) || !origin || !type) {
       continue;
     }
-    const handle = await derive(store, origin, version, objectId, typename, edges);
-    if (!handle?.url) {
+    const derived = await derive(store, origin, version, objectId, typename, edges);
+    if (!derived?.url) {
       continue;
     }
-    register(store, objectId, version, handle.url, type);
-    held.set(version, { version, handle });
+    const registered = register(store, objectId, version, derived.url, type, { adopt: true });
+    held.set(version, { version, handle: await adopted(store, derived, derived.url, registered) });
   }
 
   // Released apps follow only `links`, so it names the oldest version, including for an object an app
@@ -413,15 +518,21 @@ const syncBranches = async (
   const root = store.root;
   // One snapshot for the whole pass: a branch record read again after an await can be another device's of the same name.
   for (const [rootId, byName] of Object.entries(root.doc().branches ?? {})) {
-    for (const [name, record] of Object.entries(byName)) {
+    branches: for (const [name, record] of Object.entries(byName)) {
       const memberUrl = record.members?.[objectId]?.toString();
       if (DatabaseDirectory.isReservedBranchName(name) || !memberUrl) {
         continue;
       }
+      // Writes go to this record only: another device's of the same name may be visible by the time they land.
+      const recordId = A.getObjectId(byName, name);
       const member = await store.load(memberUrl);
       const memberVersion = versionOfDoc(member.doc(), objectId, edges);
       if (!memberVersion) {
         continue;
+      }
+      // Readers label the member by this, since a branch gains its other versions one write at a time.
+      if (record.memberVersions?.[objectId] !== memberVersion) {
+        recordMemberVersion(root, { rootId, name, recordId }, objectId, memberVersion);
       }
       const held = new Map<string, Held>([[memberVersion, { version: memberVersion, handle: member }]]);
       // As on main: the visible document of each version wins, and every duplicate a concurrent write hid merges into it.
@@ -439,20 +550,24 @@ const syncBranches = async (
         await mergeLosers(store, winner, losers);
         held.set(version, { version, handle: winner });
         if (record.versions?.[objectId]?.[version]?.toString() !== winnerUrl) {
-          recordBranchVersion(root, rootId, name, objectId, version, winnerUrl);
+          recordBranchVersion(root, { rootId, name, recordId }, objectId, version, winnerUrl);
         }
       }
       for (const version of conflicted ? [] : Lens.versionsOf(edges, typename)) {
         if (held.has(version) || !origin) {
           continue;
         }
-        const handle = await derive(store, origin, version, objectId, typename, edges);
-        const url = handle?.url;
-        if (!handle || !url) {
+        const derived = await derive(store, origin, version, objectId, typename, edges);
+        const url = derived?.url;
+        if (!derived || !url) {
           continue;
         }
-        recordBranchVersion(root, rootId, name, objectId, version, url);
-        held.set(version, { version, handle });
+        const recorded = recordBranchVersion(root, { rootId, name, recordId }, objectId, version, url, { adopt: true });
+        if (recorded === undefined) {
+          // The record this pass read is no longer the visible one; the next pass reads the one that is.
+          continue branches;
+        }
+        held.set(version, { version, handle: await adopted(store, derived, url, recorded) });
       }
       for (const { handle } of held.values()) {
         onHandle?.(objectId, handle);
@@ -462,21 +577,52 @@ const syncBranches = async (
   }
 };
 
-/** Records `url` as branch `name`'s document for `version` of `objectId`. */
+/**
+ * Records `url` as branch `name`'s document for `version` of `objectId`, in the record a pass read: undefined when that
+ * record is no longer the visible one. With `adopt`, a document the record already names for the version is kept and
+ * returned instead.
+ */
 const recordBranchVersion = (
   root: VersionDocHandle,
-  rootId: string,
-  name: string,
+  { rootId, name, recordId }: { rootId: string; name: string; recordId: string | null },
   objectId: string,
   version: string,
   url: string,
+  { adopt = false }: { adopt?: boolean } = {},
+): string | undefined => {
+  let held: string | undefined;
+  root.change((doc: DatabaseDirectory) => {
+    const byName = doc.branches?.[rootId];
+    const branch = byName?.[name];
+    if (!byName || !branch || A.getObjectId(byName, name) !== recordId) {
+      return;
+    }
+    branch.versions ??= {};
+    branch.versions[objectId] ??= {};
+    const current = branch.versions[objectId][version]?.toString();
+    if (adopt && current !== undefined && current !== url) {
+      held = current;
+      return;
+    }
+    branch.versions[objectId][version] = new A.RawString(url);
+    held = url;
+  });
+  return held;
+};
+
+/** Records the version branch `name`'s own document of `objectId` holds, in the record a pass read. */
+const recordMemberVersion = (
+  root: VersionDocHandle,
+  { rootId, name, recordId }: { rootId: string; name: string; recordId: string | null },
+  objectId: string,
+  version: string,
 ): void => {
   root.change((doc: DatabaseDirectory) => {
-    const branch = doc.branches?.[rootId]?.[name];
-    if (branch) {
-      branch.versions ??= {};
-      branch.versions[objectId] ??= {};
-      branch.versions[objectId][version] = new A.RawString(url);
+    const byName = doc.branches?.[rootId];
+    const branch = byName?.[name];
+    if (byName && branch && A.getObjectId(byName, name) === recordId) {
+      branch.memberVersions ??= {};
+      branch.memberVersions[objectId] = version;
     }
   });
 };

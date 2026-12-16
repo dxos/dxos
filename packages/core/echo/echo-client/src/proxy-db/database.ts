@@ -1195,11 +1195,15 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
   /** The document holding version `type` of `obj`, when it is not the one `obj` reads. */
   #versionUrl(obj: Entity.Unknown, type: string): AutomergeUrl | undefined {
     // Only a versioned object has a url, so feed items, which have no core, return before the core is read.
-    const url = this._entityManager.versionDocumentUrlOfType(obj.id, type);
-    if (url === undefined) {
+    if (this._entityManager.versionDocumentUrlOfType(obj.id, type) === undefined) {
       return undefined;
     }
     const core = getObjectCore(obj);
+    // A branch binding reads its own branch, whichever one this device views.
+    const url = this._entityManager.versionDocumentUrlOfType(obj.id, type, core.branch);
+    if (url === undefined) {
+      return undefined;
+    }
     const own = core.getType();
     return url !== core.docHandle?.url && !(own && EncodedReference.toURI(own) === type) ? url : undefined;
   }

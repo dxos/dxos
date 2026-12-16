@@ -583,6 +583,46 @@ describe('version documents on branches', () => {
     expect(older?.tags).toEqual(['branch']);
   });
 
+  test('while a branch gains its versions one at a time, the live object keeps reading the member', async () => {
+    const { db, host } = await builder.createDatabase({ types });
+    const task = db.add(Obj.make(TaskV3, { name: 'Plan', labels: [], done: false }));
+    await db.flush();
+    await createBranch(task, 'b1');
+    await switchBranch(task, 'b1');
+    db.graph.registry.add(lenses);
+    await settle(host, db);
+    expect(typeOf(task)).toBe(Type.getURI(TaskV3));
+
+    // The state between two of the host's writes: the branch lists one derived version, main lists all three.
+    db._getSpaceRootDocHandle().change((root: DatabaseDirectory) => {
+      delete root.branches?.[task.id]?.b1?.versions?.[task.id]?.['0.2.0'];
+    });
+    await db.flush({ updates: true });
+    expect(typeOf(task)).toBe(Type.getURI(TaskV3));
+  });
+
+  test('a version read through a branch binding reads that branch, not the one this device views', async () => {
+    const { db, host } = await builder.createDatabase({ types, registry: lenses });
+    const { id } = db.add(Obj.make(TaskV1, { title: 'Plan', tags: [] }));
+    await db.flush();
+    await settle(host, db);
+    const [task] = await db.query(Filter.type(TaskV3)).run();
+    await createBranch(task, 'b2');
+    await settle(host, db);
+
+    const binding = await db.branch(task, 'b2');
+    Obj.update(binding.object, (object) => {
+      object.labels.push('branch');
+    });
+    await db.flush();
+    await settle(host, db);
+
+    const older = await db.version(binding.object, TaskV1);
+    expect(older?.tags).toEqual(['branch']);
+    expect((await mainData(db, id, '0.1.0')).tags).toEqual([]);
+    binding.dispose();
+  });
+
   test("a versioned object that is a member of another root's branch binds to that branch", async () => {
     const { db, host } = await builder.createDatabase({ types, registry: lenses });
     const task = db.add(Obj.make(TaskV1, { title: 'Plan', tags: [] }));

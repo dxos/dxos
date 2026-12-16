@@ -11,7 +11,7 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { Event, sleep } from '@dxos/async';
 import { Context, ContextDisposedError } from '@dxos/context';
 import { type Entity, type Hypergraph, Scope } from '@dxos/echo';
-import { type QueryAST } from '@dxos/echo-protocol';
+import { type QueryAST, createIdFromSpaceKey } from '@dxos/echo-protocol';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
 import { DXN, EntityId, PublicKey, type SpaceId, SpaceId as SpaceId$ } from '@dxos/keys';
@@ -126,15 +126,17 @@ describe('IndexQuerySource', () => {
     expect(calls[0].reactivity).toBe(QueryReactivity.ONE_SHOT);
   });
 
-  test('rows for one object in several documents reach a database that is not open yet without failing', async () => {
+  test('rows for one object in several documents reaching a database before it opens load one, once it opens', async () => {
     const builder = await new EchoTestBuilder().open();
     onTestFinished(async () => {
       await builder.close();
     });
-    const client = await (await builder.createPeer()).createClient();
-    const spaceId = SpaceId$.random();
+    const peer = await builder.createPeer();
+    const client = await peer.createClient();
+    const spaceKey = PublicKey.random();
+    const spaceId = await createIdFromSpaceKey(spaceKey);
     // Registered with the graph, as a database is before it opens.
-    client.constructDatabase({ spaceId, spaceKey: PublicKey.random() });
+    const db = client.constructDatabase({ spaceId, spaceKey });
     const id = EntityId.random();
 
     const service = await makeQueryClient({
@@ -156,18 +158,27 @@ describe('IndexQuerySource', () => {
       'QueryService.reindex': () => Effect.void,
     });
 
+    const loaded: (string | undefined)[] = [];
     const source = new IndexQuerySource({
       service,
       runtime: EffectContext.empty(),
       objectLoader: {
-        loadObject: async () => undefined,
+        loadObject: async ({ documentId }) => {
+          loaded.push(documentId);
+          return undefined;
+        },
         updateEvent: noopUpdateEvent,
       },
       graph: client.graph,
     });
     onTestFinished(() => source.close());
 
-    expect(await source.run(Context.default(), makeQuery(spaceId))).toEqual([]);
+    const run = source.run(Context.default(), makeQuery(spaceId));
+    const root = await peer.host.createSpaceRoot(Context.default(), spaceKey);
+    await db.setSpaceRoot(root.url);
+    await db.open();
+    expect(await run).toEqual([]);
+    expect(loaded).toEqual(['version-1']);
   });
 
   // Regression: a registry-only query forwarded to the remote QueryService fails the whole

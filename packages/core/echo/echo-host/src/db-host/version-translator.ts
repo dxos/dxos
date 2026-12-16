@@ -18,7 +18,12 @@ import { EntityId, type SpaceId, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 
 import { type DocumentLease } from '../automerge/index.ts';
-import { type VersionSettled, type VersionStore, syncVersionDocuments } from '../versions/index.ts';
+import {
+  type VersionSettled,
+  type VersionStore,
+  reconcileBranchRegistry,
+  syncVersionDocuments,
+} from '../versions/index.ts';
 
 //
 // The host keeps every version document of every versioned object in sync (DESIGN.md §12.7, decision 6),
@@ -180,6 +185,17 @@ export class VersionTranslator {
           reading?.urls.add(url);
           return lease(interpretAsDocumentId(url));
         },
+        tryLoad: async (url) => {
+          if (!isValidAutomergeUrl(url)) {
+            throw new TypeError(`not a document url: ${url}`);
+          }
+          const loaded = await this.#deps.loadDoc(ctx, interpretAsDocumentId(url), LOAD_OPTIONS);
+          if (!loaded) {
+            return undefined;
+          }
+          leases.push(loaded);
+          return loaded;
+        },
         link: (objectId) => {
           reading?.links.add(objectId);
           return root.doc().links?.[objectId]?.toString();
@@ -214,6 +230,7 @@ export class VersionTranslator {
         }
         return parts.join('\n');
       };
+      let allSynced = true;
       for (const objectId of objectIds) {
         if (ctx.disposed) {
           return;
@@ -233,16 +250,22 @@ export class VersionTranslator {
           reading = undefined;
           related.set(objectId, read);
           if (failed.length > 0) {
+            allSynced = false;
             synced.delete(objectId);
             continue;
           }
           // The state read before the pass: one read after may hold edits that landed mid-pass, unread.
           synced.set(objectId, before);
         } catch (err) {
+          allSynced = false;
           reading = undefined;
           synced.delete(objectId);
           log.warn('version documents: could not sync object', { objectId, err });
         }
+      }
+      // Each object's duplicate versions are merged by now, so resolving the registry's conflicts loses none of them.
+      if (allSynced) {
+        await reconcileBranchRegistry(store);
       }
     } finally {
       for (const held of leases) {

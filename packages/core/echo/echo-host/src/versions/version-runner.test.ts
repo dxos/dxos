@@ -12,7 +12,12 @@ import { DatabaseDirectory, EncodedReference, type EntityStructure, SpaceDocVers
 import { invariant } from '@dxos/invariant';
 import { DXN, EID, EntityId } from '@dxos/keys';
 
-import { type VersionDocHandle, type VersionStore, syncVersionDocuments } from './version-runner.ts';
+import {
+  type VersionDocHandle,
+  type VersionStore,
+  reconcileBranchRegistry,
+  syncVersionDocuments,
+} from './version-runner.ts';
 import { type VersionDoc } from './version-translation.ts';
 
 const TYPENAME = 'org.dxos.test.task';
@@ -81,8 +86,9 @@ class MemoryStore implements VersionStore {
       const mine = this.docs.get(url);
       const theirs = other.docs.get(url);
       if (mine && theirs) {
-        this.docs.set(url, A.merge(A.clone(mine), theirs));
-        other.docs.set(url, A.merge(A.clone(theirs), mine));
+        // Each device keeps its own actor, as a repo does.
+        this.docs.set(url, A.merge(A.clone(mine, A.getActorId(mine)), theirs));
+        other.docs.set(url, A.merge(A.clone(theirs, A.getActorId(theirs)), mine));
       } else if (mine) {
         other.docs.set(url, A.clone(mine, freshActor()));
       } else if (theirs) {
@@ -92,7 +98,12 @@ class MemoryStore implements VersionStore {
   }
 
   async load(url: string): Promise<VersionDocHandle> {
+    invariant(this.docs.has(url), `document unavailable: ${url}`);
     return this.#handle(url);
+  }
+
+  async tryLoad(url: string): Promise<VersionDocHandle | undefined> {
+    return this.docs.has(url) ? this.#handle(url) : undefined;
   }
 
   link(objectId: string): string | undefined {
@@ -209,6 +220,12 @@ class MemoryStore implements VersionStore {
     };
   }
 }
+
+/** Whether the registry still holds a concurrent write's hidden alternative, at `branches` or at the object's map. */
+const registryConflicted = (store: MemoryStore): boolean => {
+  const doc = store.root.doc();
+  return A.getConflicts(doc, 'branches') !== undefined || A.getConflicts(doc.branches ?? {}, OBJECT_ID) !== undefined;
+};
 
 describe('version runner', () => {
   test('a pass creates and records every version, and a second pass writes nothing', async () => {
@@ -408,11 +425,203 @@ describe('version runner', () => {
     invariant(store && memberUrl, 'no pairing hid the branch');
 
     await syncVersionDocuments(store, edges, [OBJECT_ID]);
+    await reconcileBranchRegistry(store);
     expect(store.root.doc().branches?.[OBJECT_ID]?.b1?.members[OBJECT_ID]?.toString()).toBe(memberUrl);
     expect(Object.keys(DatabaseDirectory.getVersionDocUrls(store.root.doc(), OBJECT_ID)).sort()).toEqual([
       '0.1.0',
       '0.2.0',
     ]);
+
+    // Reconciling resolved the conflict, so a branch the user deletes stays deleted.
+    store.root.change((root) => {
+      delete root.branches?.[OBJECT_ID]?.b1;
+    });
+    await syncVersionDocuments(store, edges, [OBJECT_ID]);
+    await reconcileBranchRegistry(store);
+    expect(store.root.doc().branches?.[OBJECT_ID]?.b1).toBeUndefined();
+  });
+
+  test('a branch of another root that a concurrent first write of the registry hid is restored', async () => {
+    const edges = [edgeOf(false)];
+    let store: MemoryStore | undefined;
+    for (let attempt = 0; attempt < 32 && !store; attempt++) {
+      const host = MemoryStore.make({ title: 'Plan', tags: [] });
+      const user = host.fork();
+      await syncVersionDocuments(host, edges, [OBJECT_ID]);
+      user.root.change((root) => {
+        root.branches ??= {};
+        root.branches.other ??= {};
+        root.branches.other.b9 = { members: { other: new A.RawString(generateAutomergeUrl()) } };
+      });
+      host.exchange(user);
+      if (host.root.doc().branches?.other === undefined) {
+        store = host;
+      }
+    }
+    invariant(store, 'no pairing hid the registry');
+
+    await reconcileBranchRegistry(store);
+    expect(store.root.doc().branches?.other?.b9).toBeDefined();
+    expect(Object.keys(DatabaseDirectory.getVersionDocUrls(store.root.doc(), OBJECT_ID)).sort()).toEqual([
+      '0.1.0',
+      '0.2.0',
+    ]);
+  });
+
+  test('a registry conflict over a duplicate this device does not hold stays until the duplicate is merged', async () => {
+    const edges = [edgeOf(false)];
+    const devices = [MemoryStore.make({ title: 'Plan', tags: [] })];
+    devices.push(devices[0].fork());
+    for (const [device, tag] of [
+      [devices[0], 'one'],
+      [devices[1], 'two'],
+    ] as const) {
+      await syncVersionDocuments(device, edges, [OBJECT_ID]);
+      // An edit made in each device's own v2 while apart.
+      device.edit('0.2.0', (data) => {
+        data.tags.push(tag);
+      });
+    }
+    const derived = devices.map((device) => DatabaseDirectory.getVersionDocUrls(device.root.doc(), OBJECT_ID)['0.2.0']);
+    devices[0].exchange(devices[1]);
+    // The repair runs on the device that wrote the visible registry, which alone resolves an equal-names conflict.
+    const writer = A.getObjectId(devices[0].root.doc(), 'branches')?.split('@')[1];
+    const store = devices.find((device) => A.getActorId(device.root.doc()) === writer);
+    invariant(store, 'no writer');
+    const visible = DatabaseDirectory.getVersionDocUrls(store.root.doc(), OBJECT_ID)['0.2.0'];
+    const hidden = derived.find((url) => url !== visible);
+    invariant(hidden, 'no hidden duplicate');
+    const held = store.docs.get(hidden);
+    invariant(held, 'no hidden document');
+    store.docs.delete(hidden);
+
+    // Not held here: the conflict stays, so the device that holds the duplicate can still merge it.
+    await reconcileBranchRegistry(store);
+    expect(registryConflicted(store)).toBe(true);
+
+    // Held now: a pass merges it into the visible document, and the repair resolves the conflict.
+    store.docs.set(hidden, held);
+    await syncVersionDocuments(store, edges, [OBJECT_ID]);
+    await reconcileBranchRegistry(store);
+    expect([...(store.dataAt('0.2.0')?.tags ?? [])].sort()).toEqual(['one', 'two']);
+    expect(registryConflicted(store)).toBe(false);
+  });
+
+  test('two hosts that resolve one registry conflict at once settle on one registry', async () => {
+    const edges = [edgeOf(false)];
+    const host = MemoryStore.make({ title: 'Plan', tags: [] });
+    const other = host.fork();
+    // Both register versions while apart, so each creates the registry and the two conflict.
+    await syncVersionDocuments(host, edges, [OBJECT_ID]);
+    await syncVersionDocuments(other, edges, [OBJECT_ID]);
+    host.exchange(other);
+    for (let round = 0; round < 3; round++) {
+      await reconcileBranchRegistry(host);
+      await reconcileBranchRegistry(other);
+      host.exchange(other);
+    }
+    const conflicts = (device: MemoryStore) =>
+      A.getConflicts(device.root.doc(), 'branches') ?? A.getConflicts(device.root.doc().branches ?? {}, OBJECT_ID);
+    expect(Object.keys(conflicts(host) ?? {}).length).toBeLessThan(2);
+    const before = host.state();
+    await reconcileBranchRegistry(host);
+    expect(host.state()).toBe(before);
+  });
+
+  test('a version registered while this pass derived it is adopted, and the derived document merges into it', async () => {
+    const edges = [edgeOf(false)];
+    const host = MemoryStore.make({ title: 'Plan', tags: [] });
+    // Both devices share a registry that lists only the oldest version, so the newer one arrives in it, unconflicted.
+    await syncVersionDocuments(host, edges, [OBJECT_ID]);
+    host.root.change((root) => {
+      delete root.branches?.[OBJECT_ID]?.[DatabaseDirectory.versionBranchName('0.2.0')];
+    });
+    const other = host.fork();
+    await syncVersionDocuments(other, edges, [OBJECT_ID]);
+    const registered = DatabaseDirectory.getVersionDocUrls(other.root.doc(), OBJECT_ID)['0.2.0'];
+    invariant(registered, 'no registration on the other device');
+
+    // The other device's registration arrives while this pass derives the same version.
+    const create = host.create.bind(host);
+    host.create = async (doc) => {
+      const created = await create(doc);
+      host.exchange(other);
+      return created;
+    };
+    await syncVersionDocuments(host, edges, [OBJECT_ID]);
+    expect(DatabaseDirectory.getVersionDocUrls(host.root.doc(), OBJECT_ID)['0.2.0']).toBe(registered);
+  });
+
+  test('a pass writes a derived branch version only into the record it read', async () => {
+    const devices = [MemoryStore.make({ title: 'Plan', tags: [] })];
+    devices[0].root.change((root) => {
+      root.branches = { [OBJECT_ID]: {} };
+    });
+    devices.push(devices[0].fork());
+    const edges = [edgeOf(false)];
+    const members = new Map<MemoryStore, string>();
+    for (const device of devices) {
+      const originUrl = device.root.doc().links?.[OBJECT_ID]?.toString();
+      const origin = originUrl && device.docs.get(originUrl);
+      invariant(origin, 'no origin');
+      const memberUrl = generateAutomergeUrl();
+      device.docs.set(memberUrl, A.clone(origin, freshActor()));
+      members.set(device, memberUrl);
+      device.root.change((root) => {
+        const branches = root.branches?.[OBJECT_ID];
+        invariant(branches, 'no branches');
+        branches.b1 = { members: { [OBJECT_ID]: new A.RawString(memberUrl) } };
+      });
+    }
+    // The pass runs on the device whose own `b1` the merge hides, and whose `b1` has no versions yet.
+    const [probe, probeOther] = [devices[0].fork(), devices[1].fork()];
+    probe.exchange(probeOther);
+    const winner = probe.root.doc().branches?.[OBJECT_ID]?.b1?.members[OBJECT_ID]?.toString();
+    const runner = devices.find((device) => members.get(device) !== winner);
+    const other = devices.find((device) => device !== runner);
+    invariant(runner && other, 'no runner');
+    await syncVersionDocuments(other, edges, [OBJECT_ID]);
+    const otherV2 = other.root.doc().branches?.[OBJECT_ID]?.b1?.versions?.[OBJECT_ID]?.['0.2.0']?.toString();
+    invariant(otherV2, 'no branch v2 on the other device');
+
+    const runnerMember = members.get(runner);
+    const load = runner.load.bind(runner);
+    let arrived = false;
+    runner.load = async (url) => {
+      if (!arrived && url === runnerMember) {
+        arrived = true;
+        runner.exchange(other);
+      }
+      return load(url);
+    };
+    await syncVersionDocuments(runner, edges, [OBJECT_ID]);
+
+    expect(arrived).toBe(true);
+    expect(runner.root.doc().branches?.[OBJECT_ID]?.b1?.versions?.[OBJECT_ID]?.['0.2.0']?.toString()).toBe(otherV2);
+  });
+
+  test('a duplicate version another device derived, which this device never received, holds back no sync', async () => {
+    const store = MemoryStore.make({ title: 'Plan', tags: [] });
+    const other = store.fork();
+    const edges = [edgeOf(false)];
+    // Both devices derive v2 while apart, so the registry holds two documents for it.
+    await syncVersionDocuments(store, edges, [OBJECT_ID]);
+    await syncVersionDocuments(other, edges, [OBJECT_ID]);
+    const derived = [store, other].map(
+      (device) => DatabaseDirectory.getVersionDocUrls(device.root.doc(), OBJECT_ID)['0.2.0'],
+    );
+    store.exchange(other);
+    // This device holds the visible duplicate but never received the hidden one.
+    const visible = DatabaseDirectory.getVersionDocUrls(store.root.doc(), OBJECT_ID)['0.2.0'];
+    const hidden = derived.find((url) => url !== visible);
+    invariant(hidden, 'no hidden duplicate');
+    store.docs.delete(hidden);
+
+    store.edit('0.1.0', (data) => {
+      data.title = 'Renamed';
+    });
+    expect(await syncVersionDocuments(store, edges, [OBJECT_ID])).toEqual([]);
+    expect(store.dataAt('0.2.0')?.name).toBe('Renamed');
   });
 
   test('a pair with two different stored lenses derives no new versions', async () => {

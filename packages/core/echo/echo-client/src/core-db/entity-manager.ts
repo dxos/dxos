@@ -2053,8 +2053,9 @@ export class EntityManager implements IDatabaseBinding {
   }
 
   /**
-   * An object's version documents on `record`'s branch, else on main: on a branch, `versions` holds every version but
-   * one, and the member's own document holds that one.
+   * An object's version documents on `record`'s branch, else on main. On a branch, `versions` holds the versions the
+   * branch has gained, and the member's own document holds the one `memberVersions` names; until a branch records it,
+   * only a member left with exactly one version unforked is labelled.
    */
   #versionDocsOn(
     record: BranchRecord | undefined,
@@ -2066,27 +2067,36 @@ export class EntityManager implements IDatabaseBinding {
     }
     const forked = record.versions?.[objectId] ?? {};
     const member = record.members[objectId]?.toString();
-    // Until the host gives the branch every version, the member's version is not yet one the registry can name.
-    const [held, ...others] = main.filter(({ version }) => forked[version] == null);
+    const unforked = main.filter(({ version }) => forked[version] == null);
+    const label = record.memberVersions?.[objectId] ?? (unforked.length === 1 ? unforked[0].version : undefined);
     return [
-      ...(member !== undefined && held && others.length === 0 ? [{ ...held, url: member }] : []),
-      ...Object.entries(forked).map(([version, url]) => ({
-        version,
-        url: url.toString(),
-        type: main.find((entry) => entry.version === version)?.type,
-      })),
+      ...(member !== undefined && label !== undefined
+        ? [{ version: label, url: member, type: main.find((entry) => entry.version === label)?.type }]
+        : []),
+      ...Object.entries(forked)
+        .filter(([version]) => version !== label)
+        .map(([version, url]) => ({
+          version,
+          url: url.toString(),
+          type: main.find((entry) => entry.version === version)?.type,
+        })),
     ];
   }
 
   /**
-   * The member's document on a branch that this client reads: of its branch versions, the newest whose
-   * type the client knows, else the one `members` names.
+   * The member's document on a branch that this client reads: of its branch versions, the newest whose type the
+   * client knows, else the one `members` names, which is also read while the member's own version is unknown.
    */
   #routedBranchUrl(record: BranchRecord, memberId: string): string | undefined {
-    const [newest] = this.#versionDocsOn(record, memberId)
+    const member = record.members[memberId]?.toString();
+    const docs = this.#versionDocsOn(record, memberId);
+    if (member !== undefined && !docs.some(({ url }) => url === member)) {
+      return member;
+    }
+    const [newest] = docs
       .filter(({ type }) => type !== undefined && this.#knownVersionTypes.has(type))
       .sort((left, right) => Lens.compareVersions(right.version, left.version));
-    return newest?.url ?? record.members[memberId]?.toString();
+    return newest?.url ?? member;
   }
 
   /**
@@ -2654,10 +2664,16 @@ export class EntityManager implements IDatabaseBinding {
 
   /** The record of the branch this device views the object on, if not main. */
   #viewedBranchRecord(objectId: string): BranchRecord | undefined {
-    const branch = this._currentBranches.get(objectId);
-    const rootId =
-      branch && (this.getBranchRegistry(objectId)?.[branch] ? objectId : this._findBranchRootFor(objectId));
-    return branch && rootId ? this.getBranchRegistry(rootId)?.[branch] : undefined;
+    return this.#branchRecordOf(objectId, this._currentBranches.get(objectId));
+  }
+
+  /** The record of branch `name` holding the object, the object's own or a root's it is a member of; none for main. */
+  #branchRecordOf(objectId: string, name: string | undefined): BranchRecord | undefined {
+    if (!name || name === 'main') {
+      return undefined;
+    }
+    const rootId = this.getBranchRegistry(objectId)?.[name] ? objectId : this._findBranchRootFor(objectId);
+    return rootId ? this.getBranchRegistry(rootId)?.[name] : undefined;
   }
 
   /** The document an object's live core reads: on the branch this device views, else on main. */
@@ -2761,11 +2777,13 @@ export class EntityManager implements IDatabaseBinding {
     return newest && isValidAutomergeUrl(newest.url) ? toDocumentId(newest.url) : documentIds[0];
   }
 
-  /** The url of the object's document holding version `type` (a type URI) on the branch this device views, if recorded. */
-  versionDocumentUrlOfType(objectId: string, type: string): AutomergeUrl | undefined {
-    const url = this.#versionDocsOn(this.#viewedBranchRecord(objectId), objectId).find(
-      (entry) => entry.type === type,
-    )?.url;
+  /**
+   * The url of the object's document holding version `type` (a type URI), if recorded: on branch `branch` when given,
+   * as a branch binding reads it, else on the branch this device views.
+   */
+  versionDocumentUrlOfType(objectId: string, type: string, branch?: string): AutomergeUrl | undefined {
+    const record = branch === undefined ? this.#viewedBranchRecord(objectId) : this.#branchRecordOf(objectId, branch);
+    const url = this.#versionDocsOn(record, objectId).find((entry) => entry.type === type)?.url;
     return url !== undefined && isValidAutomergeUrl(url) ? url : undefined;
   }
 

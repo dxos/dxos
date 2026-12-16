@@ -6,6 +6,7 @@ import { next as A } from '@automerge/automerge';
 import { type DocumentId, type UrlHeads, encodeHeads } from '@automerge/automerge-repo';
 
 import { type Context } from '@dxos/context';
+import { Lens } from '@dxos/echo';
 import {
   type DatabaseDirectory,
   EncodedReference,
@@ -15,7 +16,7 @@ import {
 } from '@dxos/echo-protocol';
 import { resolveMergeRedirect } from '@dxos/echo/internal';
 import { type EntityMeta, type Referrer } from '@dxos/index-core';
-import { EID, type EntityId, type SpaceId } from '@dxos/keys';
+import { DXN, EID, type EntityId, type SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 
 import { isLinkConvergenceKey } from '../versions/index.ts';
@@ -40,6 +41,12 @@ export type MergeDocumentRef = {
 };
 
 /** Whether `value` is a list or map, rather than a value written whole. */
+/** The schema version of the document a row was indexed from, when its type names one. */
+const versionOfRow = (row: EntityMeta): string | undefined => {
+  const dxn = DXN.tryMake(String(row.typeDXN));
+  return (dxn && DXN.getVersion(dxn))?.split('-')[0];
+};
+
 const isContainer = (value: unknown): boolean =>
   Array.isArray(value) ||
   (typeof value === 'object' &&
@@ -145,9 +152,24 @@ export class ConvergenceKeyMerger {
         continue;
       }
 
+      // Duplicates are compared and merged on their oldest documents, the ones `links` names, and translation carries a
+      // merge to every other version: an object's own version documents are never duplicates of each other.
+      const oldest = new Map<string, EntityMeta>();
+      for (const row of rows) {
+        if (!row.convergenceKey || !row.documentId) {
+          continue;
+        }
+        const id = `${row.convergenceKey} ${row.objectId}`;
+        const held = oldest.get(id);
+        const [version, heldVersion] = [versionOfRow(row), held && versionOfRow(held)];
+        if (!held || (version && heldVersion && Lens.compareVersions(version, heldVersion) < 0)) {
+          oldest.set(id, row);
+        }
+      }
+
       const groups = new Map<string, { objectId: EntityId; documentId: string }[]>();
       const typesOf = new Map<string, Set<string>>();
-      for (const row of rows) {
+      for (const row of oldest.values()) {
         if (!row.convergenceKey || !row.documentId) {
           continue;
         }
@@ -168,8 +190,8 @@ export class ConvergenceKeyMerger {
           servicedKeys.add(convergenceKey);
           continue;
         }
-        // Merge markers are not translated between versions, so no single version document can carry a merge of
-        // duplicates held at several schema versions: they stay pending.
+        // Duplicates whose oldest documents differ in version have no common document to merge on until the host
+        // derives the older version for each: they stay pending until then.
         if ((typesOf.get(convergenceKey)?.size ?? 0) > 1) {
           log.debug('convergence-key merge: duplicates are held at several versions; left pending', { convergenceKey });
           continue;
@@ -500,10 +522,20 @@ export class ConvergenceKeyMerger {
       return;
     }
 
-    // A whole-value write supersedes a list or map the winner edited in place, so those stay with the flat merge.
+    // A whole-value write supersedes a list or map the winner edited in place, so those stay with the flat merge; one
+    // the winner never touched takes the loser's value, which is the only edit to it.
+    const winnerDoc = winner.handle.doc();
+    const winnerPrefix = ['objects', winner.objectId, 'data'];
+    const winnerEdited = new Set(
+      A.diff(winnerDoc, winnerCreationHeads, A.getHeads(winnerDoc)).flatMap((patch) =>
+        patch.path.length > winnerPrefix.length && winnerPrefix.every((key, index) => patch.path[index] === key)
+          ? [String(patch.path[winnerPrefix.length])]
+          : [],
+      ),
+    );
     const loserData = loser.entity.data ?? {};
     for (const field of editedFields) {
-      if (isContainer(loserData[field])) {
+      if (isContainer(loserData[field]) && winnerEdited.has(field)) {
         editedFields.delete(field);
       }
     }

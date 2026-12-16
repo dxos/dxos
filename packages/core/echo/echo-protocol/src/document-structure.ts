@@ -229,6 +229,8 @@ export type BranchRecord = {
    * besides the one `members` names, which is the version released apps read.
    */
   versions?: { [objectId: string]: { [version: string]: string | RawString } };
+  /** For members stored as one document per schema version: the version each member's own document holds. */
+  memberVersions?: { [objectId: string]: string };
 };
 
 const RESERVED_BRANCH_PREFIX = '@';
