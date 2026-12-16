@@ -1322,6 +1322,15 @@ decision D-60: The model's time counts from the block written before the call, s
   why: The feed records when each block was written and nothing finer, and the results of a batch carry one time.
 ```
 
+```mdl
+decision D-61: Composer resolves every EDGE model through one resolver over EDGE's AI protocol, not a provider SDK per model family; QA-10 shows Claude and Gemini answering through it.
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.8, QA-10]
+  why: EDGE maps each request onto the provider that serves the model, so Composer's bundle needs no provider SDK and a new EDGE model needs no client change.
+```
+
 ## Appendix: Extension Definitions
 
 Extension block types used in this document are defined below using
@@ -1387,13 +1396,4 @@ ext op
     effects?: EffectList
     requires?: ServiceList
     note?: Prose
-```
-
-```mdl
-decision D-61: Composer resolves every EDGE model through one resolver over EDGE's AI protocol, not a provider SDK per model family; QA-10 shows Claude and Gemini answering through it.
-  date: 2026-12-16
-  by: agent:claude-code
-  for: user:dmaretskyi
-  affects: [F-1.8, QA-10]
-  why: EDGE maps each request onto the provider that serves the model, so Composer's bundle needs no provider SDK and a new EDGE model needs no client change.
 ```
