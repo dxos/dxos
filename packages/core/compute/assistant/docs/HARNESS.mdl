@@ -1,0 +1,460 @@
+---
+id: org.dxos.assistant.harness
+name: Harness
+version: 0.1.0
+---
+
+The harness is the agent loop of one conversation. It takes events in, decides what runs next, runs turns, and writes
+what they produce to the conversation's trajectory. It lives in `@dxos/assistant` and knows nothing of processes.
+
+A **host** runs a harness: it delivers events, keeps time and starts child work. `SessionProcess` is the host that
+binds a harness to the process API. A **turn producer** runs one turn. An **extension** adds behaviour around turns.
+The harness takes its host, its storage, its configuration, its producers and its extensions from outside, so a test
+runs one with an in-memory store, a test clock and a scripted producer.
+
+## Dependencies
+
+```mdl
+uses org.dxos.trajectory.light-threads: The lanes a harness runs turns in, and when a thread joins main.
+```
+
+```mdl
+uses org.dxos.agent-delegation: The supervisor behaviour, which the harness runs as an extension.
+```
+
+```mdl
+uses org.dxos.agent-code-mode: A turn producer the harness runs without knowing how it differs from the default.
+```
+
+```mdl
+uses org.dxos.plugin.assistant: Chooses the producers, tenants and settings a host configures its harness with.
+```
+
+## Extensions
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `uses`     | `dxos.spec.core/uses`       |
+| `type`     | `org.dxos.mdl.type@1.0`     |
+| `service`  | `org.dxos.mdl.service@1.0`  |
+| `feat`     | `org.dxos.mdl.feat@1.0`     |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+| `question` | `org.dxos.mdl.question@1.0` |
+
+## Parts
+
+| Part          | Lifetime            | What it is                                                                     |
+| ------------- | ------------------- | ------------------------------------------------------------------------------ |
+| Harness       | one host incarnation | The loop: queue, lanes, turns, completion                                      |
+| Queue         | the conversation    | The events waiting for a turn, kept in durable storage                         |
+| Trajectory    | the conversation    | The events turns wrote, and the reducer checkpoints that fold them             |
+| Turn producer | the harness         | Runs one turn and appends its events                                           |
+| Tenant        | the harness         | Another agent sharing the conversation: a name, a producer and a model         |
+| Extension     | the harness         | Behaviour run at a request's begin, end and failure, and when a child exits    |
+| Host          | outlives the harness | Delivers events, arms the next wake, starts children                           |
+
+## Turn producers and tenants
+
+A turn producer answers "how does a turn run". It is the engine: Composer's tool-calling loop, code mode, or an
+external agent. A harness has exactly one producer of its own, chosen when the host builds it.
+
+A tenant answers "whose turn is it". It is a second agent in the same conversation, and it is made of a name, a
+producer of its own and optionally a model. A prompt that starts with `@<name>` runs on that tenant's producer. Every
+tenant has a producer; a producer alone is not a tenant.
+
+| Question                                | Turn producer                  | Tenant                                          |
+| --------------------------------------- | ------------------------------ | ----------------------------------------------- |
+| How many does a harness have            | one of its own                 | none or more                                    |
+| What selects it for a turn              | nothing: it is the default     | a leading `@<name>` in the prompt               |
+| Needs parallel lanes                    | no                             | yes: every prompt runs in a lane with an owner  |
+| May delegate to subagents               | yes                            | no                                              |
+| Takes up prompts queued during its turn | yes, on main with lanes off    | no                                              |
+| Runs a prompt the harness queued itself | yes                            | never                                           |
+
+## The harness
+
+```mdl
+service Harness
+  desc: The loop of one conversation. Served by the harness, called by its host. Every call answers with what the
+        host does next.
+  ops:
+    Harness.submit(input: Input) → Outcome                     # a prompt from a person or another agent
+    Harness.enqueue(content: ContentBlock[]) → Outcome         # a prompt the harness's own work queues for itself
+    Harness.setAlarm(at: Time, message?: string) → Outcome     # a wake the agent asked for
+    Harness.wake() → Outcome                                   # the wake the host armed has come due
+    Harness.childExited(child: ChildId, exit: Exit) → Outcome  # a child the harness started has ended
+  note: |
+    Today this is the closure of `SessionProcess`: `onInput`, the `enqueueMessage` and `setAlarm` control calls,
+    `onAlarm` and `onChildEvent`. The closure arms the process alarm and completes the process itself.
+```
+
+```mdl
+type Outcome
+  fields:
+    next: done | idle | wake    # done: nothing is owed; idle: nothing to do until the next event; wake: call `wake`
+    in?:  Duration              # with `wake`: how long from now
+```
+
+```mdl
+type Config
+  fields:
+    model?:        DXN                # the conversation's model; the host's default when absent
+    provider?:     DXN
+    system?:       string
+    resident:      boolean            # answer `idle` in place of `done` when the work is finished
+    lanes?:        LaneConfig         # absent: one turn at a time, on main
+    tenants:       Tenant[]
+    mcpEndpoint?:  McpEndpointOf
+```
+
+```mdl
+type LaneConfig
+  fields:
+    limit:   number          # light threads that run at once, besides the turn on main
+    owner?:  string          # what the harness's own lanes show when it shares the conversation
+    policy:  ThreadPolicy    # when each kind of thread joins main
+```
+
+```mdl
+type Tenant
+  fields:
+    name:      string
+    producer:  TurnProducer
+    model?:    DXN             # the conversation's when absent
+```
+
+## The event queue
+
+The queue holds what is waiting for a turn. The harness owns it: nothing else adds, takes or acknowledges an entry.
+
+```mdl
+type QueueEntry
+  fields:
+    id:      EventId
+    kind:    prompt | alarm | toolResult
+    thread?: ThreadId        # the fork or subagent thread the entry was sent into
+    self:    boolean         # the harness queued it for itself
+    dueAt?:  Time            # an alarm's wake time
+```
+
+```mdl
+service Queue
+  desc: The events waiting for a turn. Served by the harness over `Storage`; no host and no extension calls storage
+        for queue entries directly.
+  ops:
+    Queue.add(entry: QueueEntry) → void             # visible to the next `pending` of this harness at once
+    Queue.pending() → QueueEntry[]                  # oldest first; never an entry already acknowledged
+    Queue.acknowledge(id: EventId) → void           # the turn that answered the entry has ended
+    Queue.cancel(id: EventId) → void                # an alarm withdrawn before it came due
+    Queue.discardInherited() → void                 # on a fresh start: drop what an earlier harness left
+  note: |
+    Today the entries are split: prompts and alarms are on the feed (`SessionStore`), undelivered tool results are in
+    a process storage cell, and `SessionProcess` keeps the sets (`ackedEntries`, `unseenWriteIds`, `unseenAlarms`)
+    that hide the lag of the feed's index.
+```
+
+## The trajectory
+
+The harness owns the conversation's trajectory: the store that turns write to, and the checkpoints its reducers fold
+from. A producer and an extension read and write the trajectory through the harness.
+
+```mdl
+service Trajectory
+  desc: The conversation's events and the views folded from them. Served by the harness over `Storage`.
+  ops:
+    Trajectory.view(reducer: Reducer) → Checkpoint            # folds only what came after the reducer's checkpoint
+    Trajectory.history(thread?: ThreadId) → Message[]         # what a turn in the thread sends the model
+    Trajectory.beginTurn(source?: EventId, thread?: ThreadId, model?: DXN) → ThreadId
+    Trajectory.append(turn: ThreadId, messages: Message[]) → void
+    Trajectory.endTurn(turn: ThreadId, exit: Exit) → void
+    Trajectory.openThread(mode: ThreadMode, purpose?: string, owner?: Sender) → ThreadId
+    Trajectory.mergeThread(thread: ThreadId) → void           # only where the thread's policy is `auto`
+    Trajectory.waitForThread(turn: ThreadId, on: ThreadId) → string
+  note: |
+    Today these are the functions of `TrajectoryStore`, called with a feed by `SessionProcess`, `AiSession`, the
+    code-mode producer and `ThreadToolkit` alike. `TrajectoryCache` keeps the checkpoints per database, in memory and
+    in the host's SQL service where it has one.
+```
+
+## Turn producers
+
+```mdl
+service TurnProducer
+  desc: Runs one turn. Served by a producer, called by the harness.
+  ops:
+    TurnProducer.runTurn(request: TurnRequest) → void    # the turn's output is the events it appended
+    TurnProducer.skills() → Skill[]                      # the conversation's skills, for the request's hooks
+  note: |
+    Today `runTurn` answers with the turn's messages and fails with `AiRequest`'s errors, though no caller of a
+    producer reads the messages.
+```
+
+```mdl
+type TurnRequest
+  fields:
+    prompt:      ContentBlock[]
+    sender?:     Sender
+    source?:     EventId           # the queue entry the turn answers and consumes
+    system?:     string
+    model?:      DXN
+    thread?:     ThreadId          # absent: main
+    delegation:  boolean           # the turn may start subagents
+    steer?:      () → Message[]    # the prompts queued since the turn began, taken up at a step boundary
+    trajectory:  Trajectory
+```
+
+## What the harness is given
+
+```mdl
+service Storage
+  desc: Durable state. Served by the host, called by the harness only.
+  ops:
+    Storage.appendEvents(events: Event[]) → void
+    Storage.readEvents(after?: Cursor) → Event[]         # in the conversation's local order
+    Storage.cell(name: string, schema: Schema) → Cell    # a named value that outlives a harness
+    Storage.checkpoint(reducer: string) → Cell | null    # null: the host keeps no checkpoints between harnesses
+```
+
+```mdl
+service Host
+  desc: What the harness asks of whatever runs it. Served by the host.
+  ops:
+    Host.now() → Time
+    Host.spawnChild(work: Operation, input: unknown, linked: boolean) → ChildId   # linked: its exit reaches `childExited`
+    Host.awaitChild(child: ChildId) → Exit
+    Host.stopChild(child: ChildId) → void
+```
+
+```mdl
+service Extension
+  desc: Behaviour around turns. Served by each extension the host passes, called by the harness in the order given.
+  ops:
+    Extension.requestBegan(request: RequestId) → void
+    Extension.turnEnded(request: RequestId, turn: ThreadId) → void
+    Extension.requestEnded(request: RequestId) → FollowUp | null    # a follow-up continues the request
+    Extension.requestFailed(request: RequestId, cause: Cause) → void
+    Extension.childExited(child: ChildId, exit: Exit) → boolean     # true: the child was this extension's
+    Extension.owesWork() → boolean                                  # true: the harness must not answer `done`
+  note: |
+    Today each of these is inline in `SessionProcess`: the request hooks of `Hook`, the delegation strategy, tool
+    backgrounding (`ToolCallManager`) and the self-wake budget.
+```
+
+## Features
+
+```mdl
+feat F-1: The loop
+  req F-1.1:
+    when: the host calls `Harness.wake`
+    then: the harness takes the oldest work in this order: an undelivered tool result, a queued prompt, an alarm
+          that is due
+  req F-1.2:
+    when: a turn ends, however it ends
+    then: the harness acknowledges the entry it answered, and every prompt the turn took up while it ran
+  req F-1.3:
+    when: the queue is empty, no child is running and no extension owes work
+    then: the harness runs `Extension.requestEnded` once for the request, and answers `done`, or `idle` when
+          `Config.resident` is set
+  req F-1.4:
+    when: an extension's `requestEnded` answers with a follow-up
+    then: the harness queues it as a prompt of its own and answers `wake`
+  req F-1.5:
+    when: a harness has run no turn yet and its queue is empty
+    then: it answers `idle`, never `done`
+  req F-1.6:
+    when: work is waiting or an alarm is pending
+    then: the `Outcome` is `wake`, in zero for waiting work and in the time to the earliest alarm otherwise
+  req F-1.7:
+    when: a turn fails for a reason other than being stopped
+    then: the harness runs `Extension.requestFailed` before the failure reaches the host
+```
+
+```mdl
+feat F-2: The event queue
+  req F-2.1:
+    when: the harness adds an entry and then reads the queue
+    then: the entry is in what it reads, however far the storage's index is behind
+  req F-2.2:
+    when: an entry has been acknowledged
+    then: no later read hands it out, in this harness or in the next
+  req F-2.3:
+    when: a harness starts fresh, not resumed
+    then: it discards the prompts an earlier harness left, so a prompt the person stopped never runs
+  req F-2.4:
+    when: a harness resumes
+    then: it reads its queue from storage and answers `wake` if anything is waiting
+  req F-2.5:
+    when: alarms the agent set for itself have fired `MAX_SELF_WAKES` times with no prompt from a person between
+    then: the next one is acknowledged without a turn
+  req F-2.6:
+    when: a tool result was already reported inside the turn that called the tool
+    then: the queue drops it
+```
+
+```mdl
+feat F-3: The trajectory
+  req F-3.1:
+    when: a producer or an extension reads or writes the conversation
+    then: it does so through [Trajectory], and never holds the feed
+  req F-3.2:
+    when: `Trajectory.view` is asked for a reducer the harness has already folded
+    then: only the events after its checkpoint are read and folded
+  req F-3.3:
+    when: the harness ends
+    then: the checkpoints it holds in memory are released, and those the host keeps stay for the next harness
+  req F-3.4:
+    when: two turns run at once in different lanes
+    then: each appends to its own thread, and both see one consistent view
+```
+
+```mdl
+feat F-4: Lanes and tenants
+  req F-4.1:
+    when: `Config.lanes` is absent
+    then: one turn runs at a time on main, and a prompt queued meanwhile is offered to the running turn through
+          `TurnRequest.steer`
+  req F-4.2:
+    when: `Config.lanes` is set
+    then: each queued prompt runs in a lane as org.dxos.trajectory.light-threads says, and `steer` is not offered
+  req F-4.3:
+    when: a prompt starts with `@<name>` of a tenant and the harness did not queue it itself
+    then: the turn runs on that tenant's producer and model, with `delegation` false
+  req F-4.4:
+    when: a subagent's task runs
+    then: it runs on the harness's own producer with `delegation` false
+```
+
+```mdl
+feat F-5: The process host
+  req F-5.1:
+    when: `SessionProcess` starts
+    then: it resolves the conversation, builds `Config`, `Storage`, `Host`, the producers and the extensions, and
+          makes one harness
+  req F-5.2:
+    when: the process gets an input, an alarm, a child event or a control call
+    then: it calls the one [Harness] op for it and applies the `Outcome`: the process alarm for `wake`, completion
+          for `done`, nothing for `idle`
+  req F-5.3:
+    when: a behaviour is added to the agent
+    then: it is an extension or a producer, and `SessionProcess` changes only in what it passes
+```
+
+## Changelog
+
+```mdl
+decision D-1: One harness in `@dxos/assistant` owns the whole agent loop. It takes its storage, its configuration and its behaviour as injected dependencies and hooks.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [Harness, Storage, Config, Extension]
+```
+
+```mdl
+decision D-2: `SessionProcess` holds mostly configuration and the bindings of the harness to the process API.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [F-5]
+```
+
+```mdl
+decision D-3: The harness owns the trajectory store and the reducer caches.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [Trajectory, F-3]
+```
+
+```mdl
+decision D-4: The harness supports the management of the event queue.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [Queue, F-2]
+```
+
+```mdl
+decision D-5: Every harness call answers with an `Outcome`, and the host arms the wake or completes. Fills in [D-2].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Harness, Outcome, F-1.6, F-5.2]
+  why: The harness then calls nothing of the process API, and a test reads the decision as a value.
+  rejected:
+    - `Host.setAlarm` and `Host.complete`: closer to the code as it is, but the loop would still drive its host.
+```
+
+```mdl
+decision D-6: The harness is given three services: `Storage` for durable state, `Host` for time and children, and `Config` as a value resolved when the host builds it. Fills in [D-1].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Storage, Host, Config]
+  why: These are the three things that differ between Composer, EDGE and a test.
+```
+
+```mdl
+decision D-7: Behaviour is an ordered list of extensions. Request hooks, the delegation supervisor, tool backgrounding and the self-wake budget are each one. Fills in [D-1].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Extension, F-1.3, F-1.4, F-1.7, F-5.3]
+  why: Each of them needs the same few moments of a request and a say in whether the harness is done.
+  rejected:
+    - A named optional field for each behaviour: easier to order, but every new behaviour changes the harness.
+```
+
+```mdl
+decision D-8: The queue is one service over prompts, alarms and tool results, and it alone hides the lag of the storage's index. Fills in [D-4].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Queue, QueueEntry, F-2.1, F-2.2]
+  why: The loop then reads a queue that is always current, and the lag is handled in one place.
+```
+
+```mdl
+decision D-9: A producer and an extension reach the conversation only through the harness's `Trajectory`. Fills in [D-3].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Trajectory, TurnRequest, F-3.1]
+  why: Owning the store means nothing else writes to the feed beside it.
+```
+
+```mdl
+decision D-10: `TurnProducer.runTurn` answers with nothing; a turn's output is the events it appended. Fills in [D-3].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [TurnProducer]
+  why: The store holds trajectory events, and no caller of a producer reads the messages it returns.
+```
+
+```mdl
+decision D-11: A tenant is a name, a producer and a model, routed to by the harness; a producer knows nothing of tenants. Fills in [D-1].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Tenant, F-4.3]
+  why: Who is addressed is a question about the queue, and how a turn runs is not.
+```
+
+```mdl
+question Q-1: `SessionConfig.harness` names which turn producer runs a conversation. What is that field called once "harness" means the loop?
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Harness, TurnProducer]
+  options:
+    - Rename to `engine`: the field then says what it selects, and stored conversations need a migration.
+    - Keep `harness`: no migration, and the word means two things.
+    - Name the loop something else: the field stays, and this spec's subject takes another name.
+```
+
+```mdl
+question Q-2: Does the queue also hold the exits of children, or do they stay a direct call from the host?
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Queue, Harness]
+  options:
+    - Direct call: as specified, `Harness.childExited`; an exit is handled when it happens.
+    - Queue entry: every event takes one path and one order, and a child's result waits behind queued prompts.
+```
