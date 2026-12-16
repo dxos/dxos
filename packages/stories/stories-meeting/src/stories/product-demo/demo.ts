@@ -3,6 +3,7 @@
 //
 
 import { type Decorator } from '@storybook/react-vite';
+import type * as Effect from 'effect/Effect';
 import { createElement } from 'react';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
@@ -10,11 +11,14 @@ import * as Capability from '@dxos/app-framework/Capability';
 import type * as Plugin from '@dxos/app-framework/Plugin';
 import { withPluginManager } from '@dxos/app-framework/testing';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
+import type * as Agent from '@dxos/compute/Agent';
+import { type Database } from '@dxos/echo';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import * as CallsPlugin from '@dxos/plugin-calls/CallsPlugin';
 import * as ClientPlugin from '@dxos/plugin-client/ClientPlugin';
 import { initializeIdentity } from '@dxos/plugin-client/testing';
 import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
+import type * as Meeting from '@dxos/plugin-meeting/Meeting';
 import * as MeetingPlugin from '@dxos/plugin-meeting/MeetingPlugin';
 import * as PreviewPlugin from '@dxos/plugin-preview/PreviewPlugin';
 import * as RoutinePlugin from '@dxos/plugin-routine/RoutinePlugin';
@@ -91,9 +95,16 @@ export type DemoDefinition = {
   readonly responders?: readonly ScriptedResponder[];
   /** Registry keys of the skills bound to the meeting's session beside the meeting skill, real under either model. */
   readonly skills: readonly string[];
-  /** The seeded space: its template's id, and the template, which must hold the meeting named `MEETING_NAME`. */
+  /** The seeded space: its template's id, and the template, which must hold the meeting the call is for. */
   readonly templateId: string;
   readonly template: () => AppCapabilities.SpaceTemplate;
+  /** The name of the meeting the call is for; `MEETING_NAME` unless the story's template names its own. */
+  readonly meetingName?: string;
+  /**
+   * The session lines that name Kai are handed to, when it is not the meeting's own: a space that holds an agent
+   * routes them to that agent's session for the meeting, and the story's skills must be bound there.
+   */
+  readonly session?: (meeting: Meeting.Meeting) => Effect.Effect<Agent.Session, unknown, Database.Service>;
   /** The plugins behind what the story's work makes and shows, added to the harness's own. */
   readonly plugins?: () => Plugin.Plugin[];
   /** Further capabilities, e.g. the fake provider of an external service. */

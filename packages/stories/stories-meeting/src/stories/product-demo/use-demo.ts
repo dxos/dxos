@@ -117,7 +117,9 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
           throw created.error ?? new Error('The demo space was not created.');
         }
         await space.waitUntilReady();
-        const [meeting] = await space.db.query(Filter.type(Meeting.Meeting, { name: MEETING_NAME })).run();
+        const [meeting] = await space.db
+          .query(Filter.type(Meeting.Meeting, { name: demo.meetingName ?? MEETING_NAME }))
+          .run();
         const transcript = await meeting.transcript.load();
         const feed = await transcript.feed.load();
         // The scripted model looks its objects up synchronously, which finds only loaded ones; no navtree holds them here.
@@ -135,7 +137,9 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
         // The meeting's agent session, made now rather than on the first line that names Kai, so it has the tools the
         // call's requests need before one arrives.
         const session = await EffectEx.runAndForwardErrors(
-          MeetingSession.ensureSession(meeting).pipe(Effect.provide(Database.layer(space.db))),
+          (demo.session?.(meeting) ?? MeetingSession.ensureSession(meeting)).pipe(
+            Effect.provide(Database.layer(space.db)),
+          ),
         );
         const runtime = await EffectEx.runAndForwardErrors(
           Effect.context<Database.Service>().pipe(Effect.provide(Database.layer(space.db))),

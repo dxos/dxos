@@ -14,6 +14,12 @@ export type DocDrawings = {
   composer: Drawing.Drawing;
   data: Drawing.Drawing;
   edge: Drawing.Drawing;
+  /** The anatomy of one plugin, which the Plugins document embeds. */
+  plugin: Drawing.Drawing;
+  /** The assistant and compute packages, which the Agents document embeds. */
+  compute: Drawing.Drawing;
+  /** A change's two routes off a device, which the MESH document embeds. */
+  sync: Drawing.Drawing;
 };
 
 export type Docs = {
@@ -21,13 +27,17 @@ export type Docs = {
   composer: Markdown.Document;
   dxos: Markdown.Document;
   edge: Markdown.Document;
+  halo: Markdown.Document;
+  mesh: Markdown.Document;
+  plugins: Markdown.Document;
+  agents: Markdown.Document;
 };
 
 // Space-relative URIs, as the editor writes them, so the links resolve in whatever space the template seeds.
 const link = (label: string, object: Obj.Unknown) => `[${label}](${EID.make({ entityId: object.id })})`;
 const embed = (label: string, object: Obj.Unknown) => `![${label}](${EID.make({ entityId: object.id })})`;
 
-/** The three documents that introduce the diagrams: Composer, which links DXOS and EDGE. */
+/** The documents that introduce the diagrams (Composer, which links DXOS and EDGE), and one per further layer: HALO, MESH, Plugins and Agents. */
 export const makeDocs = (drawings: DocDrawings): Docs => {
   const edge = Markdown.make({
     name: 'EDGE',
@@ -164,5 +174,121 @@ export const makeDocs = (drawings: DocDrawings): Docs => {
     `,
   });
 
-  return { composer, dxos, edge };
+  const halo = Markdown.make({
+    name: 'HALO',
+    content: trim`
+      # HALO
+
+      HALO is identity in DXOS. Each user has an identity made of keys that their own devices hold, and peers check each other's signatures directly, so no sign-up server says who a user is. Invitations admit devices and members, and recovery runs through ${link('EDGE', edge)}.
+
+      ## Identities and devices
+
+      An identity is a group of keys named by a DID, such as \`did:halo:BA25QRC2FEWCSAMRP4RZL65LWJ7352CKE\`. \`Identity.create\` makes the group and its first member, the key of the device the code runs on. No server issues it, and creating it needs no network. A device is one client storage, such as one browser profile, with a device key of its own. A device signs its changes with that key, and peers check the signature against the identity's members. Clearing a browser's site data deletes that device's keys, so it must join again as a new device.
+
+      ## Adding a device and inviting people
+
+      A new device joins an identity through a device invitation, which \`Identity.share\` starts on a device that is already a member. The new device redeems the invitation code with \`join\`, and the host writes a delegation, a signed statement that admits the new key. The new device then receives the identity's spaces by syncing with the devices that admitted it, or through EDGE. \`Space.share\` starts a space invitation for another identity.
+
+      An \`interactive\` invitation needs host and guest online together. A \`delegated\` one works while the host is offline: the host signs the admitting operations in advance, and EDGE holds them until the guest connects. With the \`shared-secret\` auth method the guest also types a short authorization code that the host shows.
+
+      ## Space membership
+
+      A member is an identity that a space has admitted, with one access level: \`pull\`, \`read\`, \`edit\` or \`admin\`, each including the one before. The identity that creates a space is its first admin, and a guest who joins through \`Space.share\` is an admin until one lowers it with \`Space.updateMemberRole\`. Membership is a graph of signed delegations and revocations that every peer keeps and checks itself. Today spaces replicate through EDGE without end-to-end encryption, and only an admin can change a space's membership.
+
+      ## Recovery
+
+      A recovery key is registered ahead of time and kept off every device, as a recovery code or a passkey. To recover, a new device asks EDGE for a challenge with \`Identity.requestRecoveryChallenge\`, signs it with the recovery key and sends it back with \`Identity.recover\`. EDGE checks the signature, and the identity's agent device, a device of kind \`agent-managed\` whose key EDGE holds, signs the credential that admits the new device. Recovery needs a DXOS account: an identity without an agent device cannot be recovered.
+    `,
+  });
+
+  const mesh = Markdown.make({
+    name: 'MESH',
+    content: trim`
+      # MESH
+
+      MESH is peer-to-peer networking for devices that share a topic, the key that names one group of devices, such as the devices that have one space open. The devices on a topic find each other, prove they belong and open direct links. MESH treats every route as a transport: a direct WebRTC link and the WebSocket to ${link('EDGE', edge)} are both in use at once.
+
+      ${embed('ECHO replication', drawings.sync)}
+
+      ## Signaling
+
+      EDGE is the signaling server, and each device keeps one WebSocket to it. A space's topic is its space ID, the first 20 bytes of the SHA-256 of its space key. To open a direct link, one peer sends an offer to another through EDGE, the other answers, and the two trade WebRTC signals (session descriptions and ICE candidates) until the link opens. Behind strict NATs and firewalls the link goes through a TURN server, which relays the link's encrypted bytes. A device that loses its WebSocket keeps its open direct links, and cannot open new ones until it reconnects.
+
+      ## Swarms
+
+      A swarm is the set of direct links a device keeps for one topic. Each open space has one, and so does an identity's own HALO space. Space swarms use the MMST topology (mostly minimal spanning tree): a device opens at least 4 links and at most 10, picked from a sample of 20 candidates by XOR distance from its own key. MMST does not guarantee a connected swarm, and where two groups open no link between them, only EDGE joins them.
+
+      ## Teleport
+
+      Teleport is the session two devices run over one direct link. It multiplexes named channels and runs extensions on them. \`dxos.mesh.teleport.auth\` lets each side prove it holds a key the space or identity admitted, \`dxos.mesh.teleport.automerge\` replicates a space's Automerge documents, \`dxos.mesh.teleport.replicator\` replicates its feeds, and \`dxos.mesh.teleport.gossip\` carries presence. Every device announces itself over gossip every 10 seconds, and a peer whose announcement has not arrived for 20 seconds counts as offline.
+
+      ## Offline devices and EDGE
+
+      A space's changes leave a device two ways: over each direct link in the space's swarm, and over the WebSocket to EDGE, which keeps a copy and passes them on to the devices it reaches. Going offline does not close spaces or stop writes: changes stay on the device and replicate when it is online again. A peer that is offline, or behind a network no direct link crosses, gets them through EDGE, so two devices that are never online together still sync. With EDGE replication off, the changes wait on the device for the next direct link.
+    `,
+  });
+
+  const plugins = Markdown.make({
+    name: 'Plugins',
+    content: trim`
+      # Plugins
+
+      ${link('Composer', composer)} is built on PLEX, a framework for building apps out of plugins. An app is little more than the plugins it loads: each plugin adds types, views, actions and settings, and plugins extend each other through typed contributions instead of imports. Composer's navigation tree, deck, settings and assistant are plugins written against the same API. The pieces live in \`@dxos/app-framework\`.
+
+      ${embed('Plugin anatomy', drawings.plugin)}
+
+      ## Plugins and modules
+
+      A plugin is metadata plus a set of modules: \`Plugin.define\` takes the metadata and \`Plugin.addModule\` adds each module. A module activates on an event, runs once, and contributes to capabilities. A lazy module, made with \`Capability.lazyModule\`, is imported only when its event fires, so a module whose event never fires never loads.
+
+      ## Capabilities
+
+      A capability is a typed slot that modules contribute values to and other modules read. \`Capability.make\` declares a multi capability that any number of modules contribute to, and \`Capability.makeSingleton\` declares one with exactly one provider. A module contributes by returning \`Capability.contribute(tag, value)\`, and reads with \`Capability.get\` or \`Capability.getAll\`. Capabilities are in-process: they do not cross from the app to a worker or another device.
+
+      ## Activation
+
+      An activation event is a named moment in the app's life, which a module names in \`activatesOn\`. The app fires \`ActivationEvents.Startup\` while it boots and \`ActivationEvents.Idle\` once it has painted, and a module with no \`activatesOn\` waits for \`Idle\`. A module's \`requires\` is the second gate: the plugin manager activates the provider of a singleton capability before the modules that require it. A module that fails, or does not finish within 30 seconds, is recorded on the manager's \`failed\` list and its plugin is disabled.
+
+      ## Surfaces
+
+      A surface is a named place in the app's UI that plugins fill with components. A role names the place, such as \`Article\` for the main content area or \`ObjectProperties\` for an object's properties panel. A plugin contributes a component through the \`ReactSurface\` capability with a filter: one or more roles and a guard on the data. The host renders \`<Surface.Surface type={role} data={data} />\`, and the framework finds every contribution whose filter matches.
+
+      ## Operations
+
+      An operation is an action with a name, a typed input and a typed output. Its definition, keyed by a DXN, is separate from its handler, an Effect that a plugin contributes in a handler set through the \`OperationHandler\` capability. The invoker validates the input before the handler runs and the output after. Invoking an operation that no plugin handles fails with \`NoHandlerError\`. One definition serves a button, the command palette and the assistant: a skill, contributed through \`AppCapabilities.SkillDefinition\`, hands operations to the assistant as tools.
+    `,
+  });
+
+  const agents = Markdown.make({
+    name: 'Agents',
+    content: trim`
+      # Agents
+
+      SAGE runs AI agents as durable processes. An agent is a model in a loop that calls typed operations as its tools, enables skills when a task needs them, and can have an identity of its own. An agent's chats run on ${link('EDGE', edge)} by default, and it also answers on channels outside Composer, such as Discord and email.
+
+      ${embed('Compute', drawings.compute)}
+
+      ## Agents, chats and turns
+
+      An agent object holds a name, instructions and the skills it starts with. A chat is the conversation an agent works in: a feed of messages, the model and the skills enabled in it. A chat runs as an agent process, and a turn is what the process runs for one message: it calls the model, invokes the operations the model asks for, feeds the results back, and repeats until the model answers.
+
+      ## Skills and tools
+
+      A skill is an ECHO object with instructions and a list of operations, and ${link('Plugins', plugins)} contribute skills alongside their operations. A turn gets the operations named by the skills enabled in its chat, not every operation in the space. By default Composer's agents run in code mode, where the model gets one tool, \`eval\`.
+
+      ## Memory
+
+      An agent remembers by writing objects, such as memories and facts. A fact is a statement read from text that passes through the space, such as messages, email or transcripts, and it keeps the source it came from. Every member of the space can see an agent's chats and memories.
+
+      ## Where an agent runs
+
+      By default an agent's chats run on EDGE, so it answers messages and fires its triggers while every device is offline. A plain chat with Composer's assistant runs in the app. A trigger starts an operation on a \`timer\`, \`subscription\`, \`feed\`, \`email\`, \`webhook\` or \`direct\` event, and it runs locally unless it is marked remote. A routine in Composer pairs an operation with the triggers that start it.
+
+      ## Channels
+
+      An agent's \`AgentChannels\` object lists the channels it answers on. On Discord, EDGE runs one bot host per Discord app (\`DiscordBot\`) with a binding table from each Discord channel to its owning space. A message that is not addressed to the bot is kept as context. Otherwise the bot host finds or creates the agent's chat for that thread, the agent's turn runs in an agent process on EDGE, and the reply is posted back through the bot. For email, an Email channel claims \`<handle>@dxos.ai\`, and an \`AgentMailbox\` Durable Object on EDGE keeps one chat per email thread, runs the agent's turn and mails the reply in the same thread. An agent's modes, such as the transcriber for meetings and calls, are skills.
+    `,
+  });
+
+  return { composer, dxos, edge, halo, mesh, plugins, agents };
 };

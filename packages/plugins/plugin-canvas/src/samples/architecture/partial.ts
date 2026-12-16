@@ -29,7 +29,7 @@ export type Provides = {
   readonly benchmarks: Sheet.Sheet;
 };
 
-/** Composer and EDGE as nested canvas drawings, with the three documents that introduce them and a sheet of plugin metrics. Spec: `CONTENT.md`. */
+/** Composer and EDGE as nested canvas drawings, with the seven documents that introduce them and the layers around them, and a sheet of plugin metrics. Spec: `CONTENT.md`. */
 export const Partial: SampleSpace.Partial<Provides> = SampleSpace.partial('architecture', {
   schemas: [...canvasDrawingSchemas, Markdown.Document, Sheet.Sheet, Sheet.Chart],
   run: () =>
@@ -41,26 +41,29 @@ export const Partial: SampleSpace.Partial<Provides> = SampleSpace.partial('archi
       const composer = drawings.get('composer');
       const data = drawings.get('composer-data');
       const edge = drawings.get('edge');
-      if (!composer || !data || !edge) {
+      const plugin = drawings.get('composer-plugin');
+      const compute = drawings.get('composer-compute');
+      if (!composer || !data || !edge || !plugin || !compute) {
         return yield* Effect.die(new Error('The architecture diagram set is missing an overview.'));
       }
-      // The documents introduce the diagrams and embed them; every other diagram is reached by drilling into a box.
-      const docs = makeDocs({ composer, data, edge });
-      for (const doc of [docs.composer, docs.dxos, docs.edge]) {
-        yield* Database.add(doc);
-      }
-      const metrics = yield* Database.add(makePluginMetrics());
       const [model, sync, query] = ['echo-model', 'echo-sync', 'echo-query'].map((id) => drawings.get(id));
       if (!model || !sync || !query) {
         return yield* Effect.die(new Error('The architecture diagram set is missing an ECHO diagram.'));
       }
+      // The documents introduce the diagrams and embed them; every other diagram is reached by drilling into a box.
+      const docs = makeDocs({ composer, data, edge, plugin, compute, sync });
+      const guides = [docs.composer, docs.dxos, docs.edge, docs.halo, docs.mesh, docs.plugins, docs.agents];
+      for (const doc of guides) {
+        yield* Database.add(doc);
+      }
+      const metrics = yield* Database.add(makePluginMetrics());
       const benchmarks = yield* Database.add(makeEchoBenchmarks());
       const design = yield* Database.add(
         makeEchoDesign({ 'echo-model': model, 'echo-sync': sync, 'echo-query': query, 'echo-benchmarks': benchmarks }),
       );
       yield* SampleSpace.collection(
         'Architecture',
-        [docs.composer, docs.dxos, docs.edge, design, composer, edge, metrics].map((object) => Ref.make(object)),
+        [...guides, design, composer, edge, metrics].map((object) => Ref.make(object)),
       );
       return { drawings, docs, metrics, design, benchmarks };
     }),
