@@ -465,8 +465,9 @@ feat F-3: Clients use the protocol, not provider SDKs
     when: Composer or a function on EDGE resolves a model the EDGE provider serves
     then: `EdgeResolver` serves it
   req F-3.4:
-    when: a request fails with ErrorBody `quota-exceeded` or `authentication` on a BYOK request
-    then: the client surfaces it as `UsageQuotaExceededError` or `ByokError`, as it did for the pass-through proxy
+    when: a request fails with ErrorBody `quota-exceeded`, or with `authentication` on a BYOK request
+    then: the client surfaces it as an `AiError` whose reason is `QuotaExhaustedError` or `AuthenticationError`
+          [D-18]
 ```
 
 ```mdl
@@ -658,4 +659,13 @@ decision D-17: Step 3 of [D-10] lands in two parts. First Composer resolves ever
   for: user:dmaretskyi
   affects: [EdgeResolver, route:models]
   why: Functions reach EDGE through a service binding that the protocol route's identity check refuses, and their memoized test replayer speaks only Anthropic's wire, so they need an EDGE change first; Composer needs none.
+```
+
+```mdl
+decision D-18: A quota or BYOK failure reaches the caller as the `AiError` reason the protocol error maps to, `QuotaExhaustedError` or `AuthenticationError`, not as the `UsageQuotaExceededError` or `ByokError` the EDGE HTTP client attaches. The chat recognizes quota by that reason and shows its own usage-limit message, and shows a BYOK failure's description. Fills in [D-12].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.4, AiProtocolClient]
+  why: An Effect `AiError` reason carries no cause (only `NetworkError` does), so keeping the HTTP client's typed error would mean reporting the failure as a network error and losing the classification the chat and retries branch on.
 ```

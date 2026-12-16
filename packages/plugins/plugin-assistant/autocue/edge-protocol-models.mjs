@@ -33,6 +33,20 @@ const PROVIDER_ROUTE = /\/ai\/generate\/(anthropic|deepseek|vertex)\//;
 const sent = (globalThis.__edgeProtocolModelsSent ??= []);
 const listening = (globalThis.__edgeProtocolModelsListening ??= new WeakSet());
 
+/** Records the page's AI requests; called by every step that asks, since a replay can skip the setup step. */
+const listen = (page) => {
+  if (listening.has(page)) {
+    return;
+  }
+  listening.add(page);
+  page.context().on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith('/ai/')) {
+      sent.push(pathname);
+    }
+  });
+};
+
 const caption = async (demo, value) => {
   await demo.caption({ value, subtitle: SUBTITLE });
   await demo.sleep({ ms: 1_800 });
@@ -48,6 +62,7 @@ const pickModel = async (demo, page, label) => {
 
 /** Sends `question` and waits until the model has answered and the chat is idle again. */
 const ask = async (demo, page, question, answerPattern) => {
+  listen(page);
   const before = sent.length;
   await demo.type({ selector: PROMPT, value: question, delay: 35 });
   await demo.press({ key: 'Enter' });
@@ -84,15 +99,7 @@ export const steps = [
         .count()
         .then((count) => count > 0 && page.url().includes('assistant.chat')),
     run: async ({ page }) => {
-      if (!listening.has(page)) {
-        listening.add(page);
-        page.context().on('request', (request) => {
-          const { pathname } = new URL(request.url());
-          if (pathname.startsWith('/ai/')) {
-            sent.push(pathname);
-          }
-        });
-      }
+      listen(page);
       const url = await page.evaluate(async () => {
         const client = globalThis.__DXOS__.client;
         const space = client.spaces.default ?? client.spaces.get()[0];
