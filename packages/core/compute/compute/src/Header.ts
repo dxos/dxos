@@ -16,6 +16,8 @@ import * as Credential from './Credential.ts';
 /**
  * Wraps an `HttpClient` so outbound requests carry `X-BYOK: <apiKey>` whenever the active space
  * has an `AccessToken` for `providerHost`. Lookup failures pass the request through unchanged.
+ *
+ * @deprecated Wrap the `HttpClient` where the provider client is built.
  */
 export const byokLayer = (
   providerHost: string,

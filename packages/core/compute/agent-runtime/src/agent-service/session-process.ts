@@ -236,7 +236,7 @@ export const SessionProcess = (options: SessionProcessOptions) =>
       Process.ManagerService,
       OperationHandlerSet.OperationHandlerProvider,
       AiService.AiService,
-      // Needed in the fiber's context — `Header.byokLayer`'s per-request callback reads it.
+      // Needed in the fiber's context — the BYOK HTTP client's per-request callback reads it.
       Credential.CredentialsService,
       // Bound to this process: code-mode `eval` resolves a service no operation exposes with `ServiceBroker.get`.
       ServiceBroker.ServiceBroker,
