@@ -68,6 +68,10 @@
       "types": "./dist/types/src/ObservabilityExtension.d.ts",
       "import": "./dist/lib/ObservabilityExtension.mjs"
     },
+    "./PostHogNode": {
+      "types": "./dist/types/src/PostHogNode.d.ts",
+      "import": "./dist/lib/PostHogNode.mjs"
+    },
     "./ObservabilityProvider": {
       "types": "./dist/types/src/providers/ObservabilityProvider.d.ts",
       "import": "./dist/lib/providers/ObservabilityProvider.mjs"

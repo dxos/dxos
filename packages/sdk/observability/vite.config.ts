@@ -12,6 +12,7 @@ export default defineConfig({
     'ai/AiObservability': 'src/ai/AiObservability.ts',
     'Observability': 'src/Observability.ts',
     'ObservabilityExtension': 'src/ObservabilityExtension.ts',
+    'PostHogNode': 'src/PostHogNode.ts',
     'providers/ObservabilityClientProvider': 'src/providers/ObservabilityClientProvider.ts',
     'providers/ObservabilityProvider': 'src/providers/ObservabilityProvider.ts',
     'extensions/otel/OtelLogSink': 'src/extensions/otel/OtelLogSink.ts',
