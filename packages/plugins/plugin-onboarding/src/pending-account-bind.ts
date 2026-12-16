@@ -86,14 +86,16 @@ export class PendingAccountBind {
   }
 
   #write(entry: StoredEntry): void {
+    if (!this._storage) {
+      log.warn('no storage for account bind; holding it for this page only', { key: PENDING_ACCOUNT_BIND_KEY });
+      this.#memory = entry;
+      return;
+    }
     try {
-      if (!this._storage) {
-        throw new Error('no storage');
-      }
       this._storage.setItem(PENDING_ACCOUNT_BIND_KEY, JSON.stringify(entry));
       this.#memory = undefined;
     } catch (error) {
-      log.warn('could not store account bind; holding it for this page only', { error });
+      log.warn('could not store account bind; holding it for this page only', { key: PENDING_ACCOUNT_BIND_KEY, error });
       this.#memory = entry;
     }
   }

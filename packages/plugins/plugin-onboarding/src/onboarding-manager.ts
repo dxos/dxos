@@ -3,12 +3,14 @@
 //
 
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Schedule from 'effect/Schedule';
 
 import type * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as ToolkitAccount from '@dxos/app-toolkit/Account';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
-import { SubscriptionList, type Trigger, sleepWithContext } from '@dxos/async';
+import { SubscriptionList, type Trigger } from '@dxos/async';
 import { type Client } from '@dxos/client';
 import { type Credential, DeviceType, type Identity } from '@dxos/client/halo';
 import { Context } from '@dxos/context';
@@ -58,8 +60,8 @@ export type OnboardingManagerProps = {
   pendingAccountBind?: PendingAccountBind;
 };
 
-/** Waits between boot-time binds the hub did not admit; the hub limits logins to five a minute per IP. */
-const BIND_RETRY_DELAYS_MS = [5_000, 15_000, 30_000, 60_000, 120_000];
+/** Backs off between boot-time binds the hub did not admit; the hub limits logins to five a minute per IP. */
+const BIND_RETRY = { schedule: Schedule.exponential('5 seconds', 2), times: 5 };
 
 export class OnboardingManager {
   private readonly _ctx = new Context();
@@ -328,17 +330,14 @@ export class OnboardingManager {
 
   /** Binds a held sign-up, retrying with backoff while the hub does not admit it and the page stays open. */
   private async _retryPendingAccountBind(): Promise<void> {
-    for (const delay of [0, ...BIND_RETRY_DELAYS_MS]) {
-      try {
-        await sleepWithContext(this._ctx, delay);
-      } catch {
-        return;
-      }
-      if ((await this._bindPendingAccount()) !== 'failed') {
-        return;
-      }
+    const bind = Effect.promise(() => this._bindPendingAccount()).pipe(
+      Effect.flatMap((outcome) => (outcome === 'failed' ? Effect.fail(outcome) : Effect.void)),
+      Effect.retry(BIND_RETRY),
+    );
+    const exit = await Effect.runPromiseExit(bind, { signal: this._ctx.signal });
+    if (Exit.isFailure(exit) && !Exit.hasInterrupts(exit)) {
+      log.warn('hub did not admit the account bind; holding it for the next start');
     }
-    log.warn('hub did not admit the account bind; holding it for the next start');
   }
 
   /**
