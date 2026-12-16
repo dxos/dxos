@@ -203,8 +203,8 @@ type TurnRequest
     delegation:  boolean           # the turn may start subagents
     steer?:      () → Message[]    # the prompts queued since the turn began, taken up at a step boundary
     trajectory:  Trajectory
-    tools:       Toolkit           # what the extensions give this turn
-    toolsOnly:   boolean           # the turn has `tools` and nothing else: no skill, operation or MCP tool
+    tools:       Toolkit           # what the extensions add; the same in every turn of the conversation
+    mode?:       Mode              # absent: the turn may call every tool it has
     restated:    () → Message[]    # what the extensions keep in view; asked at the turn's start and after a compaction
 ```
 
@@ -241,7 +241,7 @@ service Extension
     Extension.childExited(child: ChildId, exit: Exit) → boolean     # true: the child was this extension's
     Extension.owesWork() → boolean                                  # true: the harness must not answer `done`
     Extension.route(entry: QueueEntry) → Route | null               # where a new entry runs first; null: no opinion
-    Extension.tools(turn: TurnInfo) → Toolkit | null                # tools this turn gets from the extension
+    Extension.tools() → Toolkit | null                              # tools every turn's list carries; a mode says who may call them
     Extension.restate(turn: TurnInfo, reason: began | compacted) → Message[]   # placed in the conversation, never in the system prompt
   note: |
     Today each of the first six is inline in `SessionProcess`: the request hooks of `Hook`, the delegation strategy,
@@ -252,9 +252,17 @@ service Extension
 ```mdl
 type Route
   fields:
-    thread:     main | fork       # fork: a thread forked from main at the entry, merged when its turn ends
-    toolsOnly:  boolean
-    role:       string            # shown as the lane's owner, e.g. `supervisor`
+    thread:  main | fork          # fork: a thread forked from main at the entry, merged when its turn ends
+    mode:    Mode
+```
+
+```mdl
+type Mode
+  desc: What a turn is for and which of its tools it may call. The tool list sent to the model does not depend on it.
+  fields:
+    name:         string          # shown as the lane's owner, e.g. `supervisor`
+    instruction:  string          # one or two sentences, printed when the conversation switches to the mode
+    allowed:      string[]        # names of the tools a turn in this mode may call
 ```
 
 ```mdl
@@ -262,7 +270,7 @@ type TurnInfo
   fields:
     request:  RequestId
     thread?:  ThreadId
-    role?:    string              # the `Route.role` the turn runs under; absent for a worker
+    mode?:    string              # the name of the `Mode` the turn runs in
 ```
 
 ```mdl
@@ -366,11 +374,11 @@ repeats the event to the other.
 feat F-7: The supervisor
   req F-7.1:
     when: a prompt the harness did not queue itself is taken from the queue
-    then: `Extension.route` sends it to a thread forked from main at that prompt, with `toolsOnly` set and role
-          `supervisor`
+    then: `Extension.route` sends it to a thread forked from main at that prompt, in the mode `supervisor`
   req F-7.2:
     when: a supervisor turn calls the model
-    then: its tools are those of [Goals] and of [Lanes], and it has no skill, operation or MCP tool
+    then: the request carries the same tool list a worker's does, and the mode allows the tools of [Goals] and of
+          [Lanes] only
   req F-7.3:
     when: a supervisor turn ends
     then: its thread is merged into main whatever the thread policy says, so a worker's next model call has the
@@ -386,7 +394,28 @@ feat F-7: The supervisor
     then: it goes to a worker and no supervisor turn runs
   req F-7.7:
     when: a worker turn runs under the supervisor extension
-    then: it has the goal tools too, so the lane that finishes a goal marks it
+    then: its mode `worker` allows every tool but those of [Lanes], so the lane that finishes a goal marks it
+```
+
+```mdl
+feat F-8: Modes
+  req F-8.1:
+    when: a turn in a mode calls a tool the mode does not allow
+    then: the tool does not run, and the call's result says the tool is not available in this mode and names the
+          tools that are
+  req F-8.2:
+    when: a turn begins in a mode other than that of the turn before it in the same context
+    then: a note is placed in the conversation before the model is called: the mode's instruction, and the names of
+          the tools available now
+  req F-8.3:
+    when: the note of [F-8.2] is written
+    then: it is one short message of the conversation, and the system prompt and the tool list are unchanged
+  req F-8.4:
+    when: a conversation is compacted
+    then: the note of the mode now running is restated after the summary, with the goals
+  req F-8.5:
+    when: no extension gives a turn a mode
+    then: no note is written and every tool call runs
 ```
 
 ## Features
@@ -739,6 +768,58 @@ decision D-29: The open goals of [D-18] are those in `todo` and `active`. A `fai
   affects: [F-6.3, F-6.5, F-6.7, F-7.4]
   supersedes: D-22
   why: A failed goal has nothing left for the agent to do, and its note says why it failed.
+```
+
+```mdl
+decision D-30: A supervisor turn is sent the full tool list, and the calls it may not make are refused.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [F-7.2, F-8.1, Mode]
+  answers: Q-4
+```
+
+```mdl
+decision D-31: When the mode switches, a brief note is printed: an instruction for the mode and the list of tools that are available now. The model sees the modes as one context.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [F-8.2, F-8.3]
+```
+
+```mdl
+decision D-32: A `Mode` is a name, an instruction and the names of the tools it allows; a route and a turn carry one in place of `toolsOnly`. Every turn's tool list holds every extension's tools, the goal and lane tools among them. Fills in [D-30].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Mode, Route, TurnRequest, TurnInfo, Extension]
+  why: The list is the same in every mode only if the tools of every mode are always in it.
+```
+
+```mdl
+decision D-33: A refused call is answered with a tool result that names the tools available in the mode; it does not fail the turn. Fills in [D-30].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.1]
+  why: The model corrects itself in the next step, and a provider rejects a call left with no result.
+```
+
+```mdl
+decision D-34: The mode `worker` allows every tool but those of `Lanes`. Fills in [D-16].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.7]
+  supersedes: D-26
+  why: With one tool list a worker sees the lane tools, and directing lanes is the supervisor's.
+```
+
+```mdl
+decision D-35: The mode note is written only when the mode differs from that of the turn before, and again after a compaction. Fills in [D-31].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.2, F-8.4, F-8.5]
+  why: A note at every turn would repeat itself through a run of worker turns, and a compaction removes the last one.
 ```
 
 ```mdl
