@@ -1021,5 +1021,5 @@ ended:
     summary: 'One demo story and autocue flow in which a single agent, Kai, answers from the documents of a DXOS Support space on three channels: an email (a routine drafts the reply), a Discord message, and a question on a call.'
     tasks: .agents/projects/support-agent-demo/TASKS.md
     design: .agents/projects/support-agent-demo/DESIGN.md
-    prs: []
+    prs: [14871]
     resume: 'Story stories/stories-meeting/demos/Support and flow packages/stories/stories-meeting/autocue/demo-support.mjs (plugin-meeting QA-16) work with the scripted model and with model:real on preview EDGE. Discord is simulated in the page at the DiscordBotService boundary; the local EDGE stack with edge FakeDiscord is the open task, with voice tracks for the call.'
