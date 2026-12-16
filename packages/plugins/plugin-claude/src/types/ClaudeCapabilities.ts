@@ -34,8 +34,16 @@ export type AgentHelper = {
   readonly agents: Effect.Effect<readonly Protocol.AgentStatus[], AgentError>;
   /** Where agents work when the chat's project names no folder: a dev server's own checkout; none in the desktop app. */
   readonly defaultFolder: Effect.Effect<string | undefined, AgentError>;
-  /** Starts an agent working in `cwd`, with `mcpToken` in its environment, and returns its ACP connection. */
-  readonly connect: (agent: string, cwd: string, mcpToken?: string) => Effect.Effect<acp.Stream, AgentError>;
+  /**
+   * Starts an agent working in `cwd`, with `mcpToken` and `credential` (an account credential, for an agent whose
+   * spec takes one) in its environment, and returns its ACP connection.
+   */
+  readonly connect: (
+    agent: string,
+    cwd: string,
+    mcpToken?: string,
+    credential?: string,
+  ) => Effect.Effect<acp.Stream, AgentError>;
   /** Git worktrees in the app's data folder, which delegated chats work in. */
   readonly worktrees: {
     /** The worktree for `key`, created on first use; a folder that is not a repository is returned as is. */

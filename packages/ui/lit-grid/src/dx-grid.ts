@@ -10,7 +10,7 @@ import { type Ref, createRef, ref } from 'lit/directives/ref.js';
 import { styleMap } from 'lit/directives/style-map.js';
 import { html as staticHtml, unsafeStatic } from 'lit/static-html.js';
 
-import { defaultColSize, defaultRowSize, focusUnfurlDefault } from './defs.ts';
+import { defaultColSize, defaultRowSize, focusUnfurlDefault, separator } from './defs.ts';
 import {
   DxAxisResize,
   type DxAxisResizeInternal,
@@ -43,7 +43,6 @@ import {
   type DxGridRange,
   type DxGridRemoteSelection,
   type DxGridSelectionProps,
-  separator,
 } from './types.ts';
 import {
   cellSelected,
@@ -706,14 +705,12 @@ export class DxGrid extends LitElement {
         const element = event.target as HTMLElement;
         const activeCell = element.closest('[data-dx-active]');
         const contentEl = element.closest('.dx-grid__cell__content');
-        if (
-          !(
-            element &&
-            activeCell &&
-            contentEl &&
-            (contentEl.scrollWidth > contentEl.clientWidth || contentEl.scrollHeight > contentEl.clientHeight)
-          )
-        ) {
+        if (!(
+          element &&
+          activeCell &&
+          contentEl &&
+          (contentEl.scrollWidth > contentEl.clientWidth || contentEl.scrollHeight > contentEl.clientHeight)
+        )) {
           event.preventDefault();
           event.stopPropagation();
         }
@@ -1582,12 +1579,10 @@ export class DxGrid extends LitElement {
 
     return html`<style>
         ${this.activeRefs
-          .split(' ')
-          .filter((value) => value)
-          .map(
-            (activeRef) => `[data-refs~="${activeRef}"] { background: var(--color-grid-comment-active) !important; }`,
-          )
-          .join('\n')}
+        .split(' ')
+        .filter((value) => value)
+        .map((activeRef) => `[data-refs~="${activeRef}"] { background: var(--color-grid-comment-active) !important; }`)
+        .join('\n')}
       </style>
       <div
         role="none"
@@ -1759,8 +1754,10 @@ export class DxGrid extends LitElement {
 
   override updated(changedProperties: Map<string, any>): void {
     // Update the focused element if there is a change in bounds (otherwise Lit keeps focus on the relative element).
+    // Not while editing: the editor holds focus, and taking it closes the editor; closing it refocuses the cell.
     if (
       this.focusActive &&
+      this.mode === 'browse' &&
       (changedProperties.has('visColMin') ||
         changedProperties.has('visColMax') ||
         changedProperties.has('visRowMin') ||

@@ -12,18 +12,18 @@ import { FileInput } from '#components';
 
 /** The form renderer's own props ride alongside `data` on the surface envelope. */
 export type FileUploadFieldProps = Surface.ComponentProps<AppSurface.FormInputData> &
-  Pick<FormFieldRendererProps<File>, 'onValueChange'>;
+  Pick<FormFieldRendererProps<File[]>, 'onValueChange'>;
 
 /**
- * Form field that uploads a file for an upload-annotated property. It consumes the whole surface
+ * Form field that collects the files to upload for an upload-annotated property. It consumes the whole surface
  * envelope, so it is registered without a `props` mapper.
  */
 export const FileUploadField = ({ data, onValueChange }: FileUploadFieldProps) => {
   const ast = data.fieldPropertyAst;
   const handleChange = useCallback(
-    (file: File) => {
+    (files: File[]) => {
       if (ast) {
-        onValueChange?.(ast, file);
+        onValueChange?.(ast, files);
       }
     },
     [ast, onValueChange],

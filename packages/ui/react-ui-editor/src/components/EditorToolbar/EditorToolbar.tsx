@@ -46,7 +46,11 @@ export type EditorToolbarFeatureFlags = Partial<{
   showHeadings: boolean;
   showFormatting: boolean;
   showLists: boolean;
+  /** Offer the task list among the lists (default true); off where what draws the text has no checkboxes. */
+  showTaskList: boolean;
   showBlocks: boolean;
+  /** Offer the table among the blocks (default true). */
+  showTable: boolean;
   showSearch: boolean;
 
   // TODO(wittjosiah): Factor out (depends on plugin-level capabilities.)
@@ -67,18 +71,33 @@ export type EditorToolbarProps = Util.ThemedClassName<
   {
     role?: string;
     attendableId?: string;
+    /** Draw the toolbar as active whatever has attention, for a toolbar that is shown only while its editor is in use. */
+    alwaysActive?: boolean;
     /** Handler for executing actions. Required when customActions use Operation.invoke. */
     onAction?: (action: MenuAction, params: AppGraphNode.InvokeProps) => void;
   } & (EditorToolbarActionGraphProps & EditorToolbarFeatureFlags)
 >;
 
-export const EditorToolbar = memo(({ classNames, role, attendableId, onAction, ...props }: EditorToolbarProps) => {
-  const menuActions = useMarkdownMenuActions(props);
+export const EditorToolbar = memo(
+  ({ classNames, role, attendableId, alwaysActive, onAction, ...props }: EditorToolbarProps) => {
+    const menuActions = useMarkdownMenuActions(props);
 
-  return <ActionToolbar {...menuActions} attendableId={attendableId} onAction={onAction} classNames={classNames} />;
-});
+    return (
+      <ActionToolbar
+        {...menuActions}
+        attendableId={attendableId}
+        alwaysActive={alwaysActive}
+        onAction={onAction}
+        classNames={classNames}
+      />
+    );
+  },
+);
 
-export type EditorToolbarMenuProps = Omit<EditorToolbarProps, 'role' | 'attendableId' | 'classNames'> & {
+export type EditorToolbarMenuProps = Omit<
+  EditorToolbarProps,
+  'role' | 'attendableId' | 'alwaysActive' | 'classNames'
+> & {
   /** The trigger. */
   children: ReactNode;
 };
@@ -111,7 +130,9 @@ const useMarkdownMenuActions = ({ state, getView, customActions, ...features }: 
       features?.showHeadings,
       features?.showFormatting,
       features?.showLists,
+      features?.showTaskList,
       features?.showBlocks,
+      features?.showTable,
       features?.showSearch,
       features?.onImageUpload,
       features?.onViewModeChange,
@@ -162,8 +183,14 @@ export const createEditorToolbarActions = ({
         },
         (group) =>
           group
-            .subgraph(features?.showLists !== false && addLists(stateSnapshot, getView))
-            .subgraph(features?.showBlocks !== false && addBlocks(stateSnapshot, getView))
+            .subgraph(
+              features?.showLists !== false &&
+                addLists(stateSnapshot, getView, { task: features?.showTaskList !== false }),
+            )
+            .subgraph(
+              features?.showBlocks !== false &&
+                addBlocks(stateSnapshot, getView, { table: features?.showTable !== false }),
+            )
             .subgraph(features?.onImageUpload && addImageUpload(features.onImageUpload, readonly)),
       );
 

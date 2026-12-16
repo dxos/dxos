@@ -164,6 +164,17 @@ export const CursorAnnotation: Annotation.Annotation<Cursor> = Annotation.make({
 export const START: Cursor = Cursor.make('');
 
 /**
+ * The append order of two cursors: negative when `left` comes first, zero when both name the same item, positive
+ * when `right` does. {@link START} precedes every other cursor.
+ *
+ * @performance O(1).
+ */
+export const compareCursors = (left: Cursor, right: Cursor): number => cursorRank(left) - cursorRank(right);
+
+/** A cursor's place in append order; positions start at 0, so {@link START} sorts before all of them. */
+const cursorRank = (cursor: Cursor): number => (cursor === START ? -1 : Number(cursor));
+
+/**
  * Input to {@link setRetention}: {@link RetentionOptions} with `maxAge` as any Duration input.
  */
 export interface SetRetentionOptions {
@@ -756,7 +767,9 @@ export const readBranch = <T extends Entity.Unknown | Entity.Snapshot>(
  * of its first block on the path, with the content of its latest one. Resume with {@link getLocalCursor}
  * of the last item of a page.
  *
- * @performance O(1) to build; a page reads every block of the path.
+ * @performance O(1) to build. A page with a `limit` reads the blocks of its items and those it passes on the
+ * way to them; without one, every block of the path. With `forks`, every page also reads the feed's branch and
+ * fork records, which the limit does not bound.
  */
 export const walk = <F extends Filter.Any>(
   feed: Feed,

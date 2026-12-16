@@ -8,11 +8,14 @@ import {
   SNIPPETS,
   applyEdit,
   columnSnippet,
+  frontmatterLayout,
+  frontmatterTitle,
   insertSnippet,
   isHiddenSlide,
   notesEdit,
   setFrontmatter,
   surfaceSnippet,
+  takesFrontmatter,
 } from './edit.ts';
 import { parseSlide } from './parse.ts';
 
@@ -36,7 +39,12 @@ describe('setFrontmatter', () => {
 
   test('malformed or non-mapping frontmatter is left as written', () => {
     for (const before of ['---\nlayout: [cover\n---\n# Title', '---\n- a\n- b\n---\n# Title']) {
+      expect(takesFrontmatter(before)).toBe(false);
       expect(applyEdit(before, setFrontmatter(before, { layout: 'center' }))).toBe(before);
+    }
+    // A slide with no block, an empty one or a mapping takes a key, whether or not the edit changes it.
+    for (const content of ['# Title', '---\n---\n# Title', '---\nlayout: cover\n---\n# Title']) {
+      expect(takesFrontmatter(content)).toBe(true);
     }
   });
 
@@ -51,6 +59,25 @@ describe('isHiddenSlide', () => {
     expect(isHiddenSlide('---\nhide: true\n---\n\n# Slide')).toBe(true);
     expect(isHiddenSlide('---\nhide: false\n---\n\n# Slide')).toBe(false);
     expect(isHiddenSlide('# Slide\n\nhide: true')).toBe(false);
+  });
+});
+
+describe('frontmatterTitle', () => {
+  test('reads `title` from the frontmatter only, and nothing from an empty one', () => {
+    expect(frontmatterTitle("---\ntitle: 'DXOS'\nlayout: cover\n---\n\n# composer")).toBe('DXOS');
+    expect(frontmatterTitle('---\ntitle: Road map\n---\n')).toBe('Road map');
+    expect(frontmatterTitle("---\ntitle: '  '\n---\n\n# Slide")).toBeUndefined();
+    expect(frontmatterTitle('---\nlayout: cover\n---\n\n# Slide')).toBeUndefined();
+    expect(frontmatterTitle('# Slide\n\ntitle: Body text')).toBeUndefined();
+  });
+});
+
+describe('frontmatterLayout', () => {
+  test('reads `layout` as written, a built-in layout or not', () => {
+    expect(frontmatterLayout('---\nlayout: cover\n---\n\n# Slide')).toBe('cover');
+    expect(frontmatterLayout('---\nlayout: My Cards\n---\n')).toBe('My Cards');
+    expect(frontmatterLayout('---\ntitle: Road map\n---\n')).toBeUndefined();
+    expect(frontmatterLayout('# Slide\n\nlayout: cover')).toBeUndefined();
   });
 });
 

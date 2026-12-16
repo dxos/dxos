@@ -3,18 +3,22 @@
 //
 
 import { type EditorState, type Extension } from '@codemirror/state';
-import { type EditorView as CodeMirrorView } from '@codemirror/view';
+import { type EditorView as CodeMirrorView, ViewPlugin } from '@codemirror/view';
+import { RegistryContext } from '@effect/atom-react/RegistryContext';
 import * as Atom from 'effect/reactivity/Atom';
 import React, {
   type ComponentPropsWithoutRef,
+  type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
   type PropsWithChildren,
   Suspense,
   forwardRef,
   useCallback,
+  useContext,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -23,7 +27,13 @@ import { createPortal } from 'react-dom';
 
 import { invariant } from '@dxos/invariant';
 import type * as Util from '@dxos/react-ui/Util';
-import { focusBlockField, handleBlockWidgetKey } from '@dxos/ui-editor';
+import {
+  type Formatting,
+  focusBlockField,
+  formattingListener,
+  getFormatting,
+  handleBlockWidgetKey,
+} from '@dxos/ui-editor';
 import { mx } from '@dxos/ui-theme';
 import { isNonNullable } from '@dxos/util';
 
@@ -46,6 +56,7 @@ import {
   EditorView as NaturalEditorContent,
   type EditorViewProps as NaturalEditorContentProps,
 } from './EditorView.tsx';
+import { FLOATING_GUTTER, type FloatingSide, floatingTop } from './floating.ts';
 
 //
 // Root
@@ -137,10 +148,23 @@ type EditorViewProps = Omit<NaturalEditorContentProps, 'ref'>;
  * Automatically registers the editor controller with the context.
  */
 const EditorView = ({ extensions: providedExtensions, ...props }: EditorViewProps) => {
-  const { extensions: additionalExtensions = [], setController } = useEditorContext(EDITOR_VIEW_NAME);
+  const { extensions: additionalExtensions = [], state, setController } = useEditorContext(EDITOR_VIEW_NAME);
+  const registry = useContext(RegistryContext);
+  // The toolbars of this editor show the formatting at the selection.
+  const formatting = useMemo(() => {
+    const publish = (formatting: Formatting) => registry.set(state, { ...registry.get(state), ...formatting });
+    return [
+      // The listener reports a change only, so the formatting the document opens with is published here.
+      ViewPlugin.define((view) => {
+        publish(getFormatting(view.state));
+        return {};
+      }),
+      formattingListener(publish),
+    ];
+  }, [registry, state]);
   const extensions = useMemo(
-    () => [additionalExtensions, providedExtensions].filter(isNonNullable).flat(),
-    [providedExtensions, additionalExtensions],
+    () => [additionalExtensions, formatting, providedExtensions].filter(isNonNullable).flat(),
+    [providedExtensions, additionalExtensions, formatting],
   );
 
   return <NaturalEditorContent {...props} extensions={extensions} ref={setController} />;
@@ -195,6 +219,130 @@ const EditorToolbarMenu = (props: EditorToolbarMenuProps) => {
 };
 
 EditorToolbarMenu.displayName = EDITOR_TOOLBAR_MENU_NAME;
+
+//
+// FloatingToolbar
+//
+
+const EDITOR_FLOATING_TOOLBAR_NAME = 'Editor.FloatingToolbar';
+
+/** Popups: focus in one keeps an open toolbar open, since the toolbar and its menus are popups. */
+const POPUP_SELECTOR = '[data-surface="popup"]';
+
+type EditorFloatingToolbarProps = Omit<EditorToolbarProps, 'attendableId' | 'alwaysActive'> & {
+  /** The side of the editor the toolbar stands at; it takes the other side when this one has no room. */
+  side?: FloatingSide;
+  /** The box the toolbar has room in, where that is less than the window: one whose surroundings it must not cover. */
+  boundary?: Element | null;
+};
+
+/**
+ * The toolbar in a popup beside the editor while focus is in the editor, the toolbar or a menu it opened, for an
+ * editor with no room for one of its own. A press on it leaves focus, and so the selection, in the editor; it is no
+ * dismissable layer, so Escape reaches what it would without it.
+ */
+const EditorFloatingToolbar = ({ classNames, side = 'top', boundary, ...props }: EditorFloatingToolbarProps) => {
+  const { controller, state } = useEditorContext(EDITOR_FLOATING_TOOLBAR_NAME);
+  const view = controller?.view ?? null;
+  const getView = useCallback(() => {
+    invariant(controller?.view);
+    return controller.view;
+  }, [controller]);
+
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!view) {
+      setOpen(false);
+      return;
+    }
+    const document = view.dom.ownerDocument;
+    const update = () => {
+      const active = document.activeElement;
+      setOpen((open) => !!active && (view.dom.contains(active) || (open && !!active.closest(POPUP_SELECTOR))));
+    };
+    // A frame later: focus passes through the body on its way between the editor, the toolbar and a menu.
+    let frame = 0;
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(update);
+    };
+    update();
+    document.addEventListener('focusin', schedule);
+    document.addEventListener('focusout', schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('focusin', schedule);
+      document.removeEventListener('focusout', schedule);
+    };
+  }, [view]);
+
+  const [element, setElement] = useState<HTMLDivElement | null>(null);
+  const [position, setPosition] = useState<{ left: number; top: number }>();
+  useLayoutEffect(() => {
+    const window = view?.dom.ownerDocument.defaultView;
+    if (!view || !window || !element) {
+      setPosition(undefined);
+      return;
+    }
+    // Measured every frame while shown: an editor is moved by scrolling and by layout it is no part of, which no
+    // observer of the editor reports.
+    let frame = 0;
+    const place = () => {
+      const anchor = view.dom.getBoundingClientRect();
+      const { width, height } = element.getBoundingClientRect();
+      const bounds = boundary?.getBoundingClientRect();
+      const top = floatingTop({ side, anchor, height, viewport: window.innerHeight, bounds });
+      // Within the boundary and the window both, from the start of that room where the toolbar is wider than it.
+      const start = Math.max(FLOATING_GUTTER, bounds?.left ?? 0);
+      const end = Math.min(window.innerWidth - FLOATING_GUTTER, bounds?.right ?? window.innerWidth);
+      const left = Math.max(start, Math.min(anchor.left, end - width));
+      setPosition((position) => (position?.left === left && position.top === top ? position : { left, top }));
+      frame = window.requestAnimationFrame(place);
+    };
+    place();
+    return () => window.cancelAnimationFrame(frame);
+  }, [view, element, side, boundary]);
+
+  if (!view || !open) {
+    return null;
+  }
+
+  // The focus the keyboard brings from the editor or moves along the toolbar stays; what a closing menu hands back
+  // to its trigger is the editor's. A menu's content is a popup of its own whose events reach here all the same.
+  const handleFocus = ({ currentTarget, target, relatedTarget }: FocusEvent<HTMLDivElement>) => {
+    const from = relatedTarget instanceof Node ? relatedTarget : null;
+    const kept = !!from && (currentTarget.contains(from) || view.dom.contains(from));
+    if (currentTarget.contains(target) && !kept) {
+      view.focus();
+    }
+  };
+
+  // An action is done to the text, which is typed in next; a button that opens a menu has done nothing yet.
+  const handleClick = ({ currentTarget, target }: MouseEvent<HTMLDivElement>) => {
+    if (target instanceof Element && currentTarget.contains(target) && !target.closest('[aria-haspopup]')) {
+      view.focus();
+    }
+  };
+
+  return createPortal(
+    <div
+      data-surface='popup'
+      data-testid='editor.floating-toolbar'
+      // Hidden until it is placed, so it is never seen at the window's corner.
+      className={mx('dx-popup fixed p-0 max-w-[calc(100vw-0.5rem)]', !position && 'invisible')}
+      style={position}
+      onMouseDown={(event) => event.preventDefault()}
+      onFocus={handleFocus}
+      onClick={handleClick}
+      ref={setElement}
+    >
+      <NaturalEditorToolbar {...props} alwaysActive classNames={classNames} getView={getView} state={state} />
+    </div>,
+    view.dom.ownerDocument.body,
+  );
+};
+
+EditorFloatingToolbar.displayName = EDITOR_FLOATING_TOOLBAR_NAME;
 
 //
 // Blocks
@@ -417,6 +565,7 @@ EditorDiagnostics.displayName = EDITOR_DIAGNOSTICS_NAME;
 export const Editor = {
   Root: EditorRoot,
   Toolbar: EditorToolbar,
+  FloatingToolbar: EditorFloatingToolbar,
   ToolbarMenu: EditorToolbarMenu,
   Content: EditorContent,
   View: EditorView,
@@ -429,6 +578,7 @@ export type {
   EditorBlockFrameProps,
   EditorContentProps,
   EditorController,
+  EditorFloatingToolbarProps,
   EditorRootProps,
   EditorToolbarMenuProps,
   EditorToolbarProps,

@@ -11,6 +11,10 @@ import { useObject } from '@dxos/echo-react';
 import { useQuery } from '@dxos/react-client/echo';
 import { useClientStory, withClientProvider } from '@dxos/react-client/testing';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
+import { SlideFooterProvider, SlidePositionProvider } from '@dxos/react-ui-slides';
+import * as Layout from '@dxos/react-ui/Layout';
+import * as Panel from '@dxos/react-ui/Panel';
+import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
 import { Text } from '@dxos/schema';
 
@@ -29,16 +33,24 @@ const greeting = 'Hello';
 \`\`\`
 `;
 
-/** A slide painted with the deck's theme, so each change in the form shows at once. */
+/**
+ * A slide painted with the deck's theme and footer, as the third of twelve, beside the form so each change in it
+ * shows at once.
+ */
 const ExampleSlide = ({ presentation }: { presentation: Presentation.Presentation }) => {
   const [theme] = useObject(presentation, 'theme');
+  const [footer] = useObject(presentation, 'footer');
   return (
     <SlideThemeProvider settings={theme}>
-      <Slide.Root source={{ kind: 'markdown', id: 'example', content: EXAMPLE }}>
-        <Slide.Frame inset>
-          <Slide.Content />
-        </Slide.Frame>
-      </Slide.Root>
+      <SlideFooterProvider settings={footer}>
+        <SlidePositionProvider current={3} total={12}>
+          <Slide.Root source={{ kind: 'markdown', id: 'example', content: EXAMPLE }}>
+            <Slide.Frame inset>
+              <Slide.Content />
+            </Slide.Frame>
+          </Slide.Root>
+        </SlidePositionProvider>
+      </SlideFooterProvider>
     </SlideThemeProvider>
   );
 };
@@ -51,14 +63,22 @@ const DefaultStory = () => {
   }
 
   return (
-    <div className='flex flex-col dx-fill overflow-hidden'>
-      {/* The form's root lays its rows out as the parent's children, so it gets its own box. */}
-      <div className='shrink-0'>
-        <PresentationProperties presentation={presentation} />
-      </div>
-      <div className='relative flex dx-grow p-4' data-testid='example-slide'>
+    <div className='grid grid-cols-3 dx-fill overflow-hidden'>
+      <div className='relative col-span-2 flex min-w-0 p-4' data-testid='example-slide'>
         <ExampleSlide presentation={presentation} />
       </div>
+      {/* The standard scrolling pane: the Body's first Container takes the panel's gutter on either side. */}
+      <Panel.Root>
+        <Panel.Body asChild>
+          <ScrollArea.Root>
+            <ScrollArea.Viewport asChild>
+              <Layout.Container padBlock>
+                <PresentationProperties presentation={presentation} />
+              </Layout.Container>
+            </ScrollArea.Viewport>
+          </ScrollArea.Root>
+        </Panel.Body>
+      </Panel.Root>
     </div>
   );
 };
@@ -88,11 +108,22 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
+export const Default: Story = {};
+
 /** The deck's theme, colors and fonts are top-level fields; unset, the fonts name the theme's defaults. */
-export const Default: Story = {
+export const FieldsTest: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    for (const label of ['Base', 'Accent color', 'Background color', 'Text color', 'Font', 'Code font']) {
+    for (const label of [
+      'Base',
+      'Accent color',
+      'Heading color',
+      'Subheading color',
+      'Background color',
+      'Text color',
+      'Font',
+      'Code font',
+    ]) {
       await expect(await canvas.findByText(label, undefined, { timeout: 10_000 })).toBeVisible();
     }
     // The theme's fields are one nested group, not loose fields of the presentation.
@@ -124,6 +155,28 @@ export const ChangeColor: Story = {
       expect(slide.querySelector<HTMLElement>('[style*="--slide-bg"]')?.style.getPropertyValue('--slide-bg')).toBe(
         '#102030',
       ),
+    );
+  },
+};
+
+/** The deck's footer is three fields in a group of their own; text typed into one is drawn on the example slide. */
+export const Footer: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const group = await canvas.findByTestId('presentation.footer', undefined, { timeout: 10_000 });
+    for (const label of ['Left', 'Center', 'Right']) {
+      await expect(within(group).getByText(label)).toBeVisible();
+    }
+    // The empty end part names the two counters, which are what an author has to type.
+    await expect(within(group).getByPlaceholderText('<SlideCurrentNo /> / <SlidesTotal />')).toBeVisible();
+    const slide = canvas.getByTestId('example-slide');
+    await expect(slide.querySelector('[data-slide-footer]')).toBeNull();
+
+    const [left] = within(group).getAllByRole('textbox');
+    await userEvent.type(left, 'DXOS');
+    await userEvent.tab();
+    await waitFor(() =>
+      expect(slide.querySelector('[data-slide-footer] [data-part="left"]')?.textContent).toBe('DXOS'),
     );
   },
 };

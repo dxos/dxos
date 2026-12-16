@@ -8,9 +8,11 @@ import * as Operation from '@dxos/compute/Operation';
 import * as Trigger from '@dxos/compute/Trigger';
 import { type Database, EID, Feed, Filter, Obj } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
+import * as Finance from '@dxos/plugin-finance/Finance';
 
-import { Ibkr, IbkrOperation } from '#types';
+import { IbkrOperation } from '#types';
 
+import { IBKR_CONNECTOR_ID } from './constants.ts';
 import { createDailySyncTrigger, findSyncOperation, findSyncTrigger } from './sync.ts';
 
 describe('createDailySyncTrigger', () => {
@@ -42,6 +44,8 @@ describe('createDailySyncTrigger', () => {
     // The trigger and its operation are parented to the Portfolio so they cascade-delete with it.
     expect(Obj.getParent(trigger)?.id).toBe(portfolio.id);
     expect(Obj.getParent(operations[0])?.id).toBe(portfolio.id);
+    // The sync operation takes the portfolio whose feed it syncs into.
+    expect(trigger.input?.portfolio?.target?.id).toBe(portfolio.id);
   });
 
   test('reuses a provided operation instead of serializing a duplicate', async ({ expect }) => {
@@ -67,23 +71,37 @@ describe('createDailySyncTrigger', () => {
 
     const operations = await db.query(Filter.type(Operation.PersistentOperation)).run();
     const triggers = await db.query(Filter.type(Trigger.Trigger)).run();
-    expect(findSyncOperation(operations)).toBeDefined();
-    expect(findSyncTrigger(triggers, operations)?.id).toBe(created.id);
+    expect(findSyncOperation(operations, portfolio)).toBeDefined();
+    expect(findSyncTrigger(triggers, operations, portfolio)?.id).toBe(created.id);
+  });
+
+  test('each portfolio has its own sync trigger', async ({ expect }) => {
+    const { db } = await createDatabase();
+    const first = addPortfolio(db);
+    const second = addPortfolio(db);
+
+    const created = createDailySyncTrigger(db, first);
+    await db.flush();
+
+    const operations = await db.query(Filter.type(Operation.PersistentOperation)).run();
+    const triggers = await db.query(Filter.type(Trigger.Trigger)).run();
+    expect(findSyncTrigger(triggers, operations, first)?.id).toBe(created.id);
+    expect(findSyncTrigger(triggers, operations, second)).toBeUndefined();
+    // The first portfolio's operation is not up for adoption by the second.
+    expect(findSyncOperation(operations, second)).toBeUndefined();
   });
 
   test('findSyncTrigger returns undefined before any sync trigger exists', ({ expect }) => {
-    expect(findSyncTrigger([], [])).toBeUndefined();
-    expect(findSyncOperation([])).toBeUndefined();
+    const portfolio = Finance.makePortfolio({ connector: IBKR_CONNECTOR_ID });
+    expect(findSyncTrigger([], [], portfolio)).toBeUndefined();
+    expect(findSyncOperation([], portfolio)).toBeUndefined();
   });
 
   const createDatabase = () =>
     builder.createDatabase({
-      types: [Ibkr.Portfolio, Feed.Feed, Trigger.Trigger, Operation.PersistentOperation],
+      types: [Finance.Portfolio, Feed.Feed, Trigger.Trigger, Operation.PersistentOperation],
     });
 
-  const addPortfolio = (db: Database.Database): Ibkr.Portfolio => {
-    const portfolio = Ibkr.makePortfolio();
-    db.add(portfolio);
-    return portfolio;
-  };
+  const addPortfolio = (db: Database.Database): Finance.Portfolio =>
+    db.add(Finance.makePortfolio({ connector: IBKR_CONNECTOR_ID }));
 });

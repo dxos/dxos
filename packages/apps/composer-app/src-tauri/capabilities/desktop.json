@@ -65,6 +65,11 @@
           "args": [],
           "cmd": "$RESOURCE/dx-sandbox",
           "name": "dx-sandbox"
+        },
+        {
+          "args": ["-c", { "validator": "^[\\s\\S]+$" }],
+          "cmd": "/bin/bash",
+          "name": "bash"
         }
       ]
     },

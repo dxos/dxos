@@ -6,19 +6,8 @@ import { type CleanupFn, Event } from '@dxos/async';
 import { type BlobBackend } from '@dxos/blob';
 import { Context } from '@dxos/context';
 import { StackTrace } from '@dxos/debug';
-import {
-  type Database,
-  type Entity,
-  Feed,
-  Filter,
-  type Hypergraph,
-  Lens,
-  Query,
-  Ref,
-  type Registry,
-  Type,
-} from '@dxos/echo';
-import { EncodedReference, QueryAST } from '@dxos/echo-protocol';
+import { type Database, type Entity, Feed, Filter, type Hypergraph, Lens, Query, Ref, type Registry, Type } from '@dxos/echo';
+import { QueryAST } from '@dxos/echo-protocol';
 import {
   type AnyProperties,
   type RefResolverRequest,
@@ -48,9 +37,12 @@ import {
   QueryResultImpl,
   type RemoteQuerySource,
 } from './query/index.ts';
-import { makeRegistry } from './registry/index.ts';
+import { RegistryImpl, type RegistrySource } from './registry/index.ts';
 
 const TRACE_REF_RESOLUTION = false;
+
+/** Milliseconds an entity waits for a registry source to supply its type before it is surfaced without one. */
+const REGISTRY_LOAD_TIMEOUT = 5_000;
 
 /**
  * A space database's answer for one id: the live entity, and whether its index holds the id at all — a
@@ -61,18 +53,12 @@ type DatabaseResolution = { readonly entity?: Entity.Unknown; readonly indexed: 
 /**
  * Manages cross-space database interactions.
  */
-/**
- * Resolves a type the registry and the spaces do not hold, e.g. from a remote registry of published types.
- * Called with the type's URI (a typename DXN); returns undefined when the source does not know it.
- */
-export type TypeSource = (uri: URI.URI) => Promise<Type.AnyEntity | undefined>;
-
 export class HypergraphImpl implements Hypergraph.Hypergraph {
   private readonly _databases = new Map<SpaceId, DatabaseImpl>();
 
   // TODO(burdon): Space dependency?
   private readonly _owningObjects = new Map<SpaceId, unknown>();
-  private readonly _registry: Registry.Registry;
+  private readonly _registry: RegistryImpl;
   private readonly _updateEvent = new Event<ItemsUpdatedEvent>();
   private readonly _resolveEvents = new Map<SpaceId, Map<string, Event<Entity.Any>>>();
   private readonly _queryContexts = new Set<LocalQueryEngine>();
@@ -97,11 +83,9 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
 
   /** Malformed `echo:` URIs already warned about; a ref is read on every render, so one warning each. */
   readonly #reportedMalformedUris = new Set<string>();
-  #typeSources: TypeSource[] = [];
-  readonly #typeSourceRequests = new Map<URI.URI, Promise<Type.AnyEntity | undefined>>();
 
   constructor() {
-    this._registry = makeRegistry();
+    this._registry = new RegistryImpl({});
     this._registry.add([Type.Type, Lens.Stored]);
   }
 
@@ -282,9 +266,6 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
 
       resolveLegacy: async (uri, options) => {
         const obj = await this._resolveAsync(uri, context, options);
-        if (obj) {
-          await this.#resolveTypeOf(obj);
-        }
         return obj ? materializeStoredSchema(obj) : undefined;
       },
 
@@ -297,7 +278,7 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
           const typeEntity =
             this.#resolveRegistryType(uri) ??
             (await this._resolveTypeFromDatabase(uri, context)) ??
-            (await this.#resolveFromTypeSources(uri));
+            (await this.#resolveTypeFromSources(uri));
           if (typeEntity != null) {
             status = 'resolved';
             return Type.getSchema(typeEntity);
@@ -323,7 +304,7 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
         return (
           this.#resolveRegistryType(uri) ??
           (await this._resolveTypeFromDatabase(uri, context)) ??
-          (await this.#resolveFromTypeSources(uri))
+          (await this.#resolveTypeFromSources(uri))
         );
       },
     } satisfies Ref.Resolver;
@@ -372,24 +353,32 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
       return entity ? { result: entity as AnyProperties, strongDeps: [] } : undefined;
     },
     load: (uri, source, set) => {
-      // A type source is remote, so only a network-ceiling load reaches it; otherwise a probe miss is permanent.
-      if (source !== 'network' || this.#typeSources.length === 0) {
+      // A registry source is remote, so only a network-ceiling load reaches it; otherwise a probe miss is permanent.
+      // Settled synchronously, so without a source an entity of an unknown type surfaces at once.
+      if (source !== 'network' || !this._registry.hasSources) {
         set('unavailable', undefined);
         return () => {};
       }
       let cancelled = false;
-      void this.#resolveFromTypeSources(uri).then((type) => {
+      // A stalled source must not withhold the entities waiting on it.
+      const timer = setTimeout(() => {
+        log.warn('registry source did not answer in time', { uri });
+        set('unavailable', undefined);
+      }, REGISTRY_LOAD_TIMEOUT);
+      void this._registry.resolve(uri).then((entity) => {
+        clearTimeout(timer);
         if (cancelled) {
           return;
         }
-        if (type === undefined) {
+        if (entity === undefined) {
           set('unavailable', undefined);
         } else {
-          set('ready', { result: type, strongDeps: [] });
+          set('ready', { result: entity as AnyProperties, strongDeps: [] });
         }
       });
       return () => {
         cancelled = true;
+        clearTimeout(timer);
       };
     },
   };
@@ -599,77 +588,18 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
   }
 
   /**
-   * Registers a source that type resolution consults after the registry and the spaces; a type it returns is added to
-   * the registry, so it is fetched once.
+   * Registers a source that the registry's queries and registry-URI resolution consult for what the registry does not
+   * hold, e.g. EDGE's registry of published plugins; what it returns is added to the registry, so it is fetched once.
    * @returns A cleanup function that unregisters the source.
    */
-  registerTypeSource(source: TypeSource): CleanupFn {
-    this.#typeSources.push(source);
-    return () => {
-      this.#typeSources = this.#typeSources.filter((entry) => entry !== source);
-    };
+  registerRegistrySource(source: RegistrySource): CleanupFn {
+    return this._registry.addSource(source);
   }
 
-  /**
-   * Asks each registered source, in order, for a typename DXN the registry does not hold; the first answer is added to
-   * the registry so the next lookup is synchronous.
-   */
-  #resolveFromTypeSources(uri: URI.URI): Promise<Type.AnyEntity | undefined> {
-    // A reactive query and its one-shot run ask for the same type at once; one request answers both.
-    const pending = this.#typeSourceRequests.get(uri);
-    if (pending !== undefined) {
-      return pending;
-    }
-    const request = this.#askTypeSources(uri).finally(() => this.#typeSourceRequests.delete(uri));
-    this.#typeSourceRequests.set(uri, request);
-    return request;
-  }
-
-  async #askTypeSources(uri: URI.URI): Promise<Type.AnyEntity | undefined> {
-    if (!DXN.isDXN(uri)) {
-      return undefined;
-    }
-    // The registry indexes a type only under its versioned DXN, so a bare typename is matched by name here before a
-    // source is asked for a type that is already registered.
-    if (DXN.getVersion(uri) === undefined) {
-      const typename = DXN.getName(uri);
-      const registered = this._registry
-        .list()
-        .find((entity) => Type.isType(entity) && Type.getTypename(entity) === typename);
-      if (registered !== undefined && Type.isType(registered)) {
-        return registered;
-      }
-    }
-    for (const source of this.#typeSources) {
-      // A failing source reads as one that does not know the type, so resolution reports it missing rather than throws.
-      const type = await source(uri).catch((error) => {
-        log.warn('type source failed', { uri, error });
-        return undefined;
-      });
-      if (type !== undefined) {
-        this._registry.add([type]);
-        return type;
-      }
-    }
-    return undefined;
-  }
-
-  /**
-   * Registers a loaded object's static type from the type sources when the registry lacks it. A `dxn:` type is not a
-   * strong dependency, on the premise that the registry always holds it; with a type source that does not hold — a
-   * plugin bundle on EDGE registers only its own types, and loads objects of types other bundles publish — and an
-   * object whose type is missing has no schema to read or write through.
-   */
-  async #resolveTypeOf(obj: Entity.Unknown): Promise<void> {
-    if (this.#typeSources.length === 0 || !isEchoObject(obj)) {
-      return;
-    }
-    const typeRef = getObjectCore(obj).getType();
-    const typeUri = typeRef ? EncodedReference.toURI(typeRef) : undefined;
-    if (typeUri === undefined || !DXN.isDXN(typeUri) || this._registry.getByURI(typeUri) !== undefined) {
-      return;
-    }
-    await this.#resolveFromTypeSources(typeUri);
+  /** A type from the registry, or else from its sources ({@link registerRegistrySource}), which register what they return. */
+  async #resolveTypeFromSources(uri: URI.URI): Promise<Type.AnyEntity | undefined> {
+    const entity = await this._registry.resolve(uri);
+    return entity !== undefined && Type.isType(entity) ? entity : undefined;
   }
 
   /**
@@ -819,10 +749,10 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
         return undefined;
       } else if (DXN.isDXN(uri)) {
         // Registry refs (DXNs) resolve to the entity held in the registry — a type entity by
-        // typename DXN, or a keyed entity (operation, skill, etc.) by its key DXN.
-        const entity = this._registry.getByURI(uri.toString());
+        // typename DXN, or a keyed entity (operation, skill, etc.) by its key DXN — or else from its sources.
+        const entity = await this._registry.resolve(uri);
         status = entity ? 'resolved' : 'missing';
-        return entity ?? undefined;
+        return entity;
       } else {
         status = 'error';
         throw new Error(`Unsupported URI kind: ${uri}`);
@@ -1045,17 +975,7 @@ export class HypergraphImpl implements Hypergraph.Hypergraph {
   private _createLiveObjectQueryContext(): QueryContext {
     const context = new LocalQueryEngine({
       registry: this._registry,
-      resolveRegistryKeys: async (keys) => {
-        if (this.#typeSources.length === 0) {
-          return;
-        }
-        await Promise.all(
-          keys.flatMap((key) => {
-            const dxn = DXN.tryMake(`dxn:${key}`);
-            return dxn === undefined ? [] : [this.#resolveFromTypeSources(dxn)];
-          }),
-        );
-      },
+      resolveRegistry: (query) => this._registry.fetch(Query.fromAst(query)),
       onStart: () => {
         this._queryContexts.add(context);
       },

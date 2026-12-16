@@ -1,6 +1,6 @@
 {
   "name": "@dxos/plugin-presenter",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Braneframe presenter plugin",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
@@ -81,6 +81,11 @@
       "types": "./dist/types/src/translations.d.ts",
       "import": "./dist/lib/translations.mjs"
     },
+    "./DefaultTemplate": {
+      "source": "./src/types/DefaultTemplate.ts",
+      "types": "./dist/types/src/types/DefaultTemplate.d.ts",
+      "import": "./dist/lib/DefaultTemplate.mjs"
+    },
     "./Presentation": {
       "source": "./src/types/Presentation.ts",
       "types": "./dist/types/src/types/Presentation.d.ts",
@@ -137,6 +142,9 @@
   "types": "dist/types/src/index.d.ts",
   "typesVersions": {
     "*": {
+      "DefaultTemplate": [
+        "dist/types/src/types/DefaultTemplate.d.ts"
+      ],
       "Presentation": [
         "dist/types/src/types/Presentation.d.ts"
       ],
@@ -167,7 +175,6 @@
     "PLUGIN.mdl"
   ],
   "dependencies": {
-    "@codemirror/autocomplete": "catalog:",
     "@codemirror/state": "catalog:",
     "@codemirror/view": "catalog:",
     "@dxos/app-framework": "workspace:*",
@@ -192,32 +199,15 @@
     "@dxos/react-ui-attention": "workspace:*",
     "@dxos/react-ui-editor": "workspace:*",
     "@dxos/react-ui-form": "workspace:*",
+    "@dxos/react-ui-grid-layout": "workspace:*",
     "@dxos/react-ui-list": "workspace:*",
     "@dxos/react-ui-menu": "workspace:*",
     "@dxos/react-ui-slides": "workspace:*",
-    "@dxos/react-ui-syntax-highlighter": "workspace:*",
     "@dxos/schema": "workspace:*",
     "@dxos/ui-editor": "workspace:*",
     "@dxos/util": "workspace:*",
-    "@fontsource-variable/fira-code": "catalog:",
-    "@fontsource-variable/geist": "catalog:",
     "@fontsource-variable/inter": "catalog:",
-    "@fontsource-variable/nunito": "catalog:",
-    "@fontsource-variable/orbitron": "catalog:",
-    "@fontsource-variable/source-serif-4": "catalog:",
-    "@fontsource-variable/space-grotesk": "catalog:",
-    "@fontsource-variable/unbounded": "catalog:",
-    "@fontsource/ibm-plex-mono": "catalog:",
-    "@fontsource/lxgw-wenkai": "catalog:",
     "@fontsource/mali": "catalog:",
-    "@fontsource/opendyslexic": "catalog:",
-    "@fontsource/poiret-one": "catalog:",
-    "hast-util-to-jsx-runtime": "catalog:",
-    "remark-frontmatter": "catalog:",
-    "remark-gfm": "catalog:",
-    "remark-parse": "catalog:",
-    "remark-rehype": "catalog:",
-    "unified": "catalog:",
     "yaml": "catalog:"
   },
   "devDependencies": {
@@ -244,8 +234,6 @@
     "@effect/vitest": "catalog:",
     "@storybook/react-vite": "catalog:",
     "@testing-library/react": "catalog:",
-    "@types/hast": "catalog:",
-    "@types/mdast": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "effect": "catalog:",

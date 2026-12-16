@@ -889,10 +889,19 @@ export class IndexEngine {
         cursors: updatedCursors,
         more,
         catchUp,
+        positions = [],
       } = yield* source.getChangedObjects(ctx, opts.cursors, {
         limit: opts.limit,
         countCatchUp: opts.countCatchUp,
       });
+      // Before the cursors that read them advance; applied twice, they set the same values.
+      if (positions.length > 0) {
+        yield* sql.withTransaction(
+          this.#objectMetaIndex
+            .setQueuePositions(positions)
+            .pipe(Effect.flatMap((rows) => this.#objectSnapshotIndex.setQueuePositions(rows))),
+        );
+      }
 
       if (objects.length === 0) {
         const moved = movedCursors(source.sourceName, opts.cursors, updatedCursors);

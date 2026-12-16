@@ -19,9 +19,18 @@ import { stringToFallback } from '@dxos/util';
 
 import { estimateTokens, formatTokens } from '../../tokens.ts';
 import { translationKey } from '../../translations.ts';
-import { type DeliveryStatus, type ForkMarker, type ThreadLane, getDelivery, isUnread } from '../../types.ts';
-import { TOKENS_GUTTER } from '../../widgets/index.ts';
+import {
+  type DeliveryStatus,
+  type ForkMarker,
+  type GetBlockInfo,
+  type ThreadLane,
+  getDelivery,
+  isLaneRow,
+  isUnread,
+} from '../../types.ts';
+import { BlockInfoLine, TOKENS_GUTTER } from '../../widgets/index.ts';
 import { LaneHeader } from '../ThreadCard/index.ts';
+import { TurnSeparator, type TurnSource } from '../TurnSeparator/index.ts';
 
 //
 // Context
@@ -56,6 +65,8 @@ type MessageChromeContextValue = {
   getLane?: (message: Message.Message) => ThreadLane | undefined;
   /** Reserve a gutter beside each block for its estimated token count. */
   showTokens?: boolean;
+  /** The verbose view: context panels start open, prompts show their info, and turns are set apart by separators. */
+  verbose?: TurnSource;
 };
 
 /** How a prompt's author is shown. */
@@ -140,8 +151,20 @@ export const PromptToolbar = memo(({ classNames, message }: MessageToolbarProps)
         />
       )}
       <Time message={message} />
-      {/* A queued prompt the agent has not taken up can still be withdrawn; one it has, cannot. The
-          thread's delegated `data-action` listener turns the click into a `remove-prompt` event. */}
+      {/* A prompt waiting in the agent's queue can jump it (the running turn stops and this one is sent next) or be
+          withdrawn; one the agent has taken up can do neither. Text, not icons: they are all a waiting prompt shows.
+          The thread's delegated `data-action` listener turns each click into its event. */}
+      {delivery === 'delivered' && (
+        <button
+          type='button'
+          className='underline underline-offset-2 hover:text-fg-default'
+          data-action='send-now'
+          data-value={message.id}
+          data-testid='chat.send-now'
+        >
+          {t('delivery-send-now.label')}
+        </button>
+      )}
       {isRemovable(delivery) && (
         <button
           type='button'
@@ -258,7 +281,7 @@ const Delivery = ({ status }: { status: DeliveryStatus }) => {
  */
 const SyntheticContext = ({ message }: { message: Message.Message }) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { showContext = true } = useMessageChromeContext('SyntheticContext');
+  const { showContext = true, verbose } = useMessageChromeContext('SyntheticContext');
   const context = message.blocks
     .filter((block) => block._tag === 'text' && block.disposition === 'synthetic')
     .map((block) => (block as { text: string }).text)
@@ -269,7 +292,8 @@ const SyntheticContext = ({ message }: { message: Message.Message }) => {
 
   return (
     <div className='pb-1 opacity-60' data-testid='chat.context'>
-      <TogglePanel.Root>
+      {/* Remounted on a switch of view, which changes the state it starts in. */}
+      <TogglePanel.Root key={String(!!verbose)} defaultOpen={!!verbose}>
         <TogglePanel.Content classNames='border border-separator-subtle rounded-sm'>
           {/* The header's own layout: the disclosure and the icon each sit in a `Layout.Block` either side of the title. */}
           <TogglePanel.Header icon={<Icon.Icon icon='ph--brain--regular' size='md' tone='muted' />}>
@@ -362,22 +386,16 @@ const Row = ({
   </div>
 );
 
-/** A row standing for a lane working in the background (its card), which frames itself. */
-const isLaneRow = (message: Message.Message): boolean =>
-  message.blocks.length === 1 && message.blocks[0]._tag === 'text' && /^<lane>/.test(message.blocks[0].text);
-
 const promptReveal = mx('justify-end', reveal);
 
 /**
- * Whether an answer row carries the toolbar: only when it has prose to copy or stats to show. A row
- * of machinery alone (a synthetic prompt, a tool run) would otherwise reserve a blank toolbar line.
+ * Whether an answer row carries the toolbar: only when it has prose to copy, whose toolbar then shows the turn's stats
+ * too. A row of machinery alone (a synthetic prompt, a tool run) reserves no toolbar line, even once its stats land:
+ * they arrive after the call, so reserving one for them would push the thread down a beat after the row appeared.
  */
 const hasToolbar = (message: Message.Message): boolean =>
   !isLaneRow(message) &&
-  message.blocks.some(
-    (block) =>
-      block._tag === 'stats' || (block._tag === 'text' && block.disposition !== 'synthetic' && !!block.text.trim()),
-  );
+  message.blocks.some((block) => block._tag === 'text' && block.disposition !== 'synthetic' && !!block.text.trim());
 
 /**
  * The assistant feed's per-message frame: the reader's prompts and the model's answers are framed
@@ -389,7 +407,7 @@ const hasToolbar = (message: Message.Message): boolean =>
  * bubble's edge.
  */
 export const MessageChrome = ({ message, selected, children }: MessageChromeProps) => {
-  const { streaming, userHue, showAuthors, getLane, getForks, onOpenFork, showTokens } =
+  const { streaming, userHue, showAuthors, getLane, getForks, onOpenFork, showTokens, verbose } =
     useMessageChromeContext(MESSAGE_CHROME_NAME);
   const forks = getForks?.(message);
   const prompt = isPrompt(message);
@@ -409,12 +427,14 @@ export const MessageChrome = ({ message, selected, children }: MessageChromeProp
       streaming={streaming}
       lane={lane?.id}
     >
+      {verbose && <TurnSeparator {...verbose} edge='begin' id={message.id} getLane={getLane} />}
       {lane?.first === message.id && <LaneHeader lane={lane} classNames='pb-2' />}
       {prompt ? (
         <div className={mx('relative min-w-0 flex flex-col items-end', showTokens && TOKENS_GUTTER)}>
           {showTokens && <PromptTokens message={message} />}
           <div className='max-w-[70%] min-w-0'>
             <SyntheticContext message={message} />
+            {verbose && <PromptInfo message={message} getBlockInfo={verbose.getBlockInfo} />}
             {showAuthor && !author.self && author.name && (
               <div className='pb-1 pe-8 text-end text-xs text-fg-muted truncate' data-testid='chat.author'>
                 {author.name}
@@ -473,11 +493,22 @@ export const MessageChrome = ({ message, selected, children }: MessageChromeProp
           ))}
         </div>
       )}
+      {verbose && <TurnSeparator {...verbose} edge='end' id={message.id} getLane={getLane} />}
     </Row>
   );
 };
 
 MessageChrome.displayName = MESSAGE_CHROME_NAME;
+
+/** A prompt's own line of the verbose view: when it was written, and its estimated tokens. */
+const PromptInfo = ({ message, getBlockInfo }: { message: Message.Message; getBlockInfo?: GetBlockInfo }) => {
+  const info = getBlockInfo?.(message)[0];
+  return (
+    <div className='flex items-center justify-end h-6'>
+      <BlockInfoLine tokens={estimateTokens(message.blocks)} created={info?.created ?? message.created} />
+    </div>
+  );
+};
 
 /** A prompt's estimated token count, level with the top of its bubble in the gutter the answers share. */
 const PromptTokens = ({ message }: { message: Message.Message }) => {

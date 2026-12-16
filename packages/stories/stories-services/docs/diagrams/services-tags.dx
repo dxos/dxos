@@ -1,0 +1,12 @@
+diagram flow=right
+group app "App host" {
+  node Database "Database"
+  node DatabaseProvider "DatabaseProvider"
+}
+group worker "Worker host" {
+  node DataService "DataService"
+  node DataServiceProvider "DataServiceProvider"
+}
+edge DatabaseProvider implements Database "provides"
+edge DatabaseProvider depends-on DataService "requires"
+edge DataServiceProvider implements DataService "provides"

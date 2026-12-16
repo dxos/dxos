@@ -8,11 +8,14 @@
  * and a manifest (FORMAT.md). The same folder is uploaded to R2, published as a Claude Artifact, or zipped.
  *
  *   node pack.mjs --demo /tmp/demo/demo.autocue.json [--demo /tmp/other] --out /tmp/bundle --title "Sheets"
- *     [--zip] [--upload [<slug>]] [--host dx.pub|r2] [--formats mp4,webm] [--script off] [--poster off] [--prompt <text>]
+ *     [--zip] [--upload [<slug>]] [--host dx.pub|r2] [--formats mp4,webm] [--script off] [--poster off|<seconds>] [--prompt <text>]
  *     [--rebuild]
  *
  * `--demo` takes a sidecar the trimmer wrote (`<name>.autocue.json`) or a directory holding one; repeat it for a
  * multi-demo bundle, in the order the reel should show them.
+ *
+ * `--poster <seconds>` takes the still from that time in the take, for a frame that shows what the demo made; without
+ * it the still is a beat into the first chapter.
  */
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -58,7 +61,7 @@ const parseArgs = () => {
 const options = parseArgs();
 if (!options.demo.length || !options.out) {
   console.error(
-    'usage: node pack.mjs --demo <sidecar.autocue.json|dir> [--demo …] --out <dir> [--title <text>] [--zip] [--upload [<slug>]] [--formats mp4,webm] [--script off] [--poster off] [--prompt <text>]',
+    'usage: node pack.mjs --demo <sidecar.autocue.json|dir> [--demo …] --out <dir> [--title <text>] [--zip] [--upload [<slug>]] [--formats mp4,webm] [--script off] [--poster off|<seconds>] [--prompt <text>]',
   );
   process.exit(1);
 }
@@ -301,14 +304,51 @@ const specOf = (recording, chapters) => {
     }
     return undefined;
   };
+  const matched = steps.map((step) => chapterOf(step));
+
+  // A flow often words a step differently from the spec ("Run it once" as "Run once adds only the new mail"), so a
+  // step left unmatched takes the chapter, between its neighbours' chapters, that shares the most words with it.
+  const words = (text) =>
+    new Set(
+      normalize(text)
+        .split(' ')
+        .filter((word) => word.length > 2),
+    );
+  steps.forEach((step, position) => {
+    if (matched[position] !== undefined) {
+      return;
+    }
+    const after = matched.slice(0, position).findLast((chapter) => chapter !== undefined) ?? -1;
+    const before = matched.slice(position + 1).find((chapter) => chapter !== undefined) ?? chapters.length;
+    const stepWords = [words(step.name), words(step.do)];
+    let best;
+    let bestScore = 0;
+    for (let index = after + 1; index < before; index++) {
+      if (used.has(index)) {
+        continue;
+      }
+      const titleWords = words(chapters[index].title);
+      const score = Math.max(
+        ...stepWords.map((set) => [...set].filter((word) => titleWords.has(word)).length / Math.max(1, set.size)),
+      );
+      if (score > bestScore) {
+        bestScore = score;
+        best = index;
+      }
+    }
+    if (best !== undefined && bestScore >= 0.5) {
+      used.add(best);
+      matched[position] = best;
+    }
+  });
 
   return {
     path: file,
     test,
     line: start + 1,
     lines,
-    steps: steps.map(({ name, start: from, end: to, ...step }) => {
-      const chapter = chapterOf({ name, ...step });
+    steps: steps.map(({ name, start: from, end: to }, position) => {
+      const chapter = matched[position];
       return { name, start: from, end: to, ...(chapter !== undefined ? { chapter } : {}) };
     }),
   };
@@ -355,7 +395,7 @@ const packDemo = (input, position) => {
 
   let posterName;
   if (options.poster !== 'off') {
-    const at = (sidecar.chapters?.[0]?.at ?? 0) + 1;
+    const at = Number.isFinite(Number(options.poster)) ? Number(options.poster) : (sidecar.chapters?.[0]?.at ?? 0) + 1;
     const name = `${id}/poster.jpg`;
     if (poster(path.join(out, videos.at(-1).src), at, path.join(out, name))) {
       posterName = name;

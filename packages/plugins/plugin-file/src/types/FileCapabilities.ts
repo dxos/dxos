@@ -39,11 +39,19 @@ export namespace FileAction {
   /** Marks a field as a file upload, so the form renders the drop zone for it. Any type is accepted. */
   export const UploadAnnotationId = `${FileNamespace.key}.annotation.upload`;
 
+  /** One file, as `FileOperation.Create` stores it. */
   export const CreateFileSchema = Schema.Struct({
-    file: Schema.instanceOf(File).annotate({
+    file: Schema.instanceOf(File),
+  });
+
+  export type CreateFileForm = Schema.Schema.Type<typeof CreateFileSchema>;
+
+  /** The create dialog's form: one drop can carry many files, each stored as its own File object. */
+  export const UploadFilesSchema = Schema.Struct({
+    files: Schema.NonEmptyArray(Schema.instanceOf(File)).annotate({
       [UploadAnnotationId]: true,
     }),
   });
 
-  export type CreateFileForm = Schema.Schema.Type<typeof CreateFileSchema>;
+  export type UploadFilesForm = Schema.Schema.Type<typeof UploadFilesSchema>;
 }

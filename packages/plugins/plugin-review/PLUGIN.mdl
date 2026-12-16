@@ -616,8 +616,9 @@ feat F-7: Independence & testability
 feat F-8: Comment subscriptions
 
   req F-8.1: An object's subscribers MUST live in one `Subscription` annotation on the object
-    (`@dxos/types`), a map keyed by identity DID, written one key at a time so concurrent subscribers
-    merge once the map exists. No object is created per subscriber.
+    (`@dxos/types`), a keyed ECHO annotation that stores each identity DID's entry
+    under its own key, so subscribers written concurrently merge, the first ones included. No object is
+    created per subscriber.
 
   req F-8.2: Commenting MUST subscribe the commenter to the subject's comments, unless they already have
     an entry or are an agent; an unsubscribe outlives later comments.
@@ -777,7 +778,7 @@ test QA-2: Commenting subscribes you, and the bell turns notifications off and o
     - doc: a Markdown document named "QA Subscriptions Doc" exists in the collection (created via
       plugin-markdown's [op:createDraft], placed with `space.addObject` and opened with
       `appToolkit.open`, per its own QA-1), open in a plank with its Comments companion showing
-    - the document has no `org.dxos.annotation.subscription` annotation and no comment thread — ABORT
+    - the document has no `org.dxos.annotation.subscription` entries and no comment thread — ABORT
       rather than reusing one this test did not create
   steps:
     - name: Comment on the document
@@ -788,7 +789,7 @@ test QA-2: Commenting subscribes you, and the bell turns notifications off and o
       assert: |
         const { Obj, client } = window.__DXOS__;
         const did = client.halo.identity.get().did;
-        const entry = Obj.getMeta($given.doc).annotations['org.dxos.annotation.subscription']?.[did];
+        const entry = Obj.getMeta($given.doc).annotations['org.dxos.annotation.subscription/' + did];
         const bell = document.querySelector('[data-testid="comments.subscription.toggle"]');
         return !!entry && entry.kinds?.comments !== false && bell?.getAttribute('aria-pressed') === 'true';
 
@@ -799,7 +800,7 @@ test QA-2: Commenting subscribes you, and the bell turns notifications off and o
       assert: |
         const { Obj, client } = window.__DXOS__;
         const did = client.halo.identity.get().did;
-        const entry = Obj.getMeta($given.doc).annotations['org.dxos.annotation.subscription']?.[did];
+        const entry = Obj.getMeta($given.doc).annotations['org.dxos.annotation.subscription/' + did];
         const bell = document.querySelector('[data-testid="comments.subscription.toggle"]');
         return entry?.kinds?.comments === false && bell?.getAttribute('aria-pressed') === 'false';
 
@@ -811,7 +812,7 @@ test QA-2: Commenting subscribes you, and the bell turns notifications off and o
       assert: |
         const { Obj, client } = window.__DXOS__;
         const did = client.halo.identity.get().did;
-        return Obj.getMeta($given.doc).annotations['org.dxos.annotation.subscription']?.[did]?.kinds?.comments === false;
+        return Obj.getMeta($given.doc).annotations['org.dxos.annotation.subscription/' + did]?.kinds?.comments === false;
 
     - name: Turn notifications back on
       do: Click the bell again.
@@ -942,4 +943,21 @@ decision D-9: The comment agent's runner returns the text of the turn's final re
   for: user:wittjosiah
   affects: [F-6.1, CommentAgentRunner, RespondToThread]
   why: Since the assistant ran chats on trajectory events (dxos#13782), no reply showed in any comment thread, and the pending message vanished when the turn ended.
+```
+
+```mdl
+decision D-10: `Subscription` is a keyed annotation, one meta key per subscriber, so the first subscribers written concurrently on two peers both survive. Subscriptions already stored as one map are still read.
+  date: 2026-11-19
+  by: user:wittjosiah
+  supersedes: D-6
+  affects: [F-8.1]
+```
+
+```mdl
+decision D-11: QA-2 reads the subscriber at `org.dxos.annotation.subscription/<did>`, the key a keyed annotation writes, instead of the `did` field of one subscription map. Fills in [D-10].
+  date: 2026-12-01
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [QA-2]
+  why: Under D-10 a fresh document never gets the single map, so QA-2's asserts read nothing after a successful subscribe.
 ```

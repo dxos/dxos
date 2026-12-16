@@ -5,7 +5,7 @@
 import { waitFor } from 'storybook/test';
 
 /** One slide's markdown: a frontmatter block from `frontmatter`, then `body` lines. */
-export const slide = (frontmatter: Record<string, string | number>, ...body: string[]) =>
+export const slide = (frontmatter: Record<string, string | number | boolean>, ...body: string[]) =>
   [
     '---',
     ...Object.entries(frontmatter).map(

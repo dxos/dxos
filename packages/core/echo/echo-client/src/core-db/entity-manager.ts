@@ -133,6 +133,9 @@ export type EntityManagerProps = {
 
   /** Mints the caller-facing proxy for a core, injected because the proxy layer is built on this one. */
   createEntity: (core: ObjectCore) => Entity.Unknown;
+
+  /** Records the objects written locally, for {@link EntityManager.exportWrites}; set for a database with a working set. */
+  recordWrites?: boolean;
 };
 
 /**
@@ -260,6 +263,12 @@ export class EntityManager implements IDatabaseBinding {
   readonly #unindexedWrites = new Map<string, number>();
   /** Objects of the working set the database opened from; see {@link noteWorkingSetObjects}. */
   #workingSetObjects: ReadonlySet<string> = new Set();
+  /**
+   * Objects written locally since the database opened, with the sequence of their last write; no flush clears it.
+   * Recorded only with `recordWrites`, for a database with a working set, which lives for one invocation.
+   */
+  readonly #writtenObjects = new Map<string, number>();
+  readonly #recordWrites: boolean;
   #writeSequence = 0;
   private _objectsForNextUpdate = new Set<string>();
   private _updateScheduler!: UpdateScheduler;
@@ -314,6 +323,7 @@ export class EntityManager implements IDatabaseBinding {
     this._runtime = options.runtime;
     this._branchStore = options.branchStore;
     this._documentRetention = { ...DOCUMENT_RETENTION, ...options.documentRetention };
+    this.#recordWrites = options.recordWrites ?? false;
     this._repoProxy = new RepoProxy(this._dataService, this._runtime, this._spaceId);
     this.saveStateChanged = this._repoProxy.saveStateChanged;
   }
@@ -504,6 +514,7 @@ export class EntityManager implements IDatabaseBinding {
     this._objectsForNextDbUpdate.clear();
     this.#objectsForLocalCommit.clear();
     this.#unindexedWrites.clear();
+    this.#writtenObjects.clear();
     this.#workingSetObjects = new Set();
     this._objectsForNextUpdate.clear();
     this.#pendingReroutes.clear();
@@ -685,6 +696,37 @@ export class EntityManager implements IDatabaseBinding {
       const handle = core.handle;
       const documentId = handle?.documentId;
       if (!handle || !documentId || exported.has(documentId)) {
+        continue;
+      }
+      const row = this.#workingSetRow(core, handle, documentId);
+      if (!row || total + row.bytes.length > maxBytes) {
+        continue;
+      }
+      exported.add(documentId);
+      total += row.bytes.length;
+      rows.push(row);
+    }
+    return rows;
+  }
+
+  /**
+   * A row for each document this database wrote an object in, most recently written first, leaving out the space root,
+   * what does not fit `maxBytes` and any document with a change the host has not taken.
+   */
+  exportWrites({ maxBytes }: ExportWorkingSetOptions): WorkingSetRow[] {
+    const root = this._spaceRootDocHandle;
+    const rows: WorkingSetRow[] = [];
+    let total = 0;
+    const exported = new Set<string>();
+    const written = [...this.#writtenObjects].sort(([, left], [, right]) => right - left);
+    for (const [id] of written) {
+      const core = this._objects.get(id);
+      const handle = core?.handle;
+      const documentId = handle?.documentId;
+      if (!core || !handle || !documentId || handle === root || exported.has(documentId)) {
+        continue;
+      }
+      if (this.getCurrentBranch(id) !== 'main') {
         continue;
       }
       const row = this.#workingSetRow(core, handle, documentId);
@@ -1602,6 +1644,11 @@ export class EntityManager implements IDatabaseBinding {
   }
 
   // ── Document-handle public surface ───────────────────────────────────────
+
+  /** Resolves once every document update the host has sent so far is integrated (see {@link RepoProxy.integrated}). */
+  integrated(): Promise<void> {
+    return this._repoProxy.integrated();
+  }
 
   getSpaceRootDocHandle(): DocHandleProxy<DatabaseDirectory> {
     invariant(this._spaceRootDocHandle, 'Database was not initialized with root object.');
@@ -3072,6 +3119,9 @@ export class EntityManager implements IDatabaseBinding {
       for (const id of documentChanges.updatedObjectIds) {
         this.#objectsForLocalCommit.add(id);
         this.#unindexedWrites.set(id, ++this.#writeSequence);
+        if (this.#recordWrites) {
+          this.#writtenObjects.set(id, this.#writeSequence);
+        }
       }
       afterCommit(this.#flushLocalCommit);
     } else {

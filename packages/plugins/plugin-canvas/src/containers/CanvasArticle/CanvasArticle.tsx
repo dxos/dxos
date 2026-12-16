@@ -2,26 +2,28 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useState } from 'react';
+import { useAtomValue } from '@effect/atom-react/Hooks';
+import React, { useContext, useMemo, useState } from 'react';
 
+import * as Hooks from '@dxos/app-framework/Hooks';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import { Obj } from '@dxos/echo';
-import { useObject } from '@dxos/echo-react';
 import type * as IllustratorCapabilities from '@dxos/plugin-illustrator/IllustratorCapabilities';
 import { useAttention } from '@dxos/react-ui-attention';
-import { Canvas2DHost, SceneEditor } from '@dxos/react-ui-canvas-editor';
+import { Canvas2DHost, SceneEditor, profileConfig } from '@dxos/react-ui-canvas-editor';
 import * as Panel from '@dxos/react-ui/Panel';
 import { Scene } from '@dxos/scene';
 
-import { canvasDimension, sceneClipboardCodec } from '#model';
-import { Canvas } from '#types';
+import { sceneClipboardCodec } from '#model';
+import { Canvas, CanvasCapabilities } from '#types';
 
-import { useCanvasLoaded } from '../CanvasStage/index.ts';
+import { useCanvasDimension } from '../CanvasStage/index.ts';
 import { CanvasCursors } from './CanvasCursors.tsx';
 import { CanvasEditCommands } from './CanvasEditCommands.tsx';
 import { CanvasDatabaseContext } from './CanvasViewNodeView.tsx';
 import { type SceneDimension } from './dimension.ts';
+import { CanvasProfileContext } from './profile.ts';
 import { SceneEditorParts } from './SceneEditorParts.tsx';
 import { type CanvasEditorHost, useCanvasEditor } from './use-canvas-editor.ts';
 import { useDimension2D } from './use-dimension2d.ts';
@@ -48,16 +50,15 @@ type DimensionArticleProps = Pick<
 };
 
 const DimensionArticle = (props: DimensionArticleProps) => {
-  useObject(props.canvas);
-  useCanvasLoaded(props.canvas);
-  return canvasDimension(props.canvas) === '3d' ? <CanvasArticle3D {...props} /> : <CanvasArticle2D {...props} />;
+  const dimension = useCanvasDimension(props.canvas);
+  return dimension === '3d' ? <CanvasArticle3D {...props} /> : <CanvasArticle2D {...props} />;
 };
 
 const CanvasArticle2D = (props: DimensionArticleProps) => {
   const host = useCanvasEditor(props.canvas, '2d');
-  const dimension = useDimension2D(props.canvas);
-  // The drawing's camera is the view a follower shares; the 3D camera is an orbit, which it does not carry. A slide is a
-  // picture placed on another drawing, where collaborators point at the drawing itself.
+  // A slide is a picture placed on another drawing, where collaborators point at the drawing itself.
+  const dimension = useDimension2D(props.canvas, { cursors: props.role !== AppSurface.Slide.role });
+  // The drawing's camera is the view a follower shares; the 3D camera is an orbit, which it does not carry.
   return (
     <SceneEditorArticle
       {...props}
@@ -65,7 +66,6 @@ const CanvasArticle2D = (props: DimensionArticleProps) => {
       dimension={dimension}
       sharedCamera={props.camera}
       onSharedCameraChange={props.onCameraChange}
-      cursors={props.role !== AppSurface.Slide.role}
     />
   );
 };
@@ -83,8 +83,6 @@ type SceneEditorArticleProps<C> = Omit<DimensionArticleProps, 'camera' | 'onCame
   /** The view a peer follows, in the dimension's terms. */
   sharedCamera?: C;
   onSharedCameraChange?: (camera: C) => void;
-  /** Shows collaborators' pointers; 2D only, since they read the 2D camera. */
-  cursors?: boolean;
 };
 
 /** The shared editor over the host's scene, in the dimension's config. */
@@ -97,11 +95,13 @@ const SceneEditorArticle = <C,>({
   dimension,
   sharedCamera,
   onSharedCameraChange,
-  cursors,
 }: SceneEditorArticleProps<C>) => {
   const [element, setElement] = useState<HTMLElement | null>(null);
   const { hasAttention } = useAttention(attendableId);
   const readOnly = ToolkitHooks.useReadOnly();
+  const { contextMenu } = useAtomValue(Hooks.useCapability(CanvasCapabilities.Settings));
+  const profile = useContext(CanvasProfileContext);
+  const config = useMemo(() => profileConfig(dimension.config, profile), [dimension.config, profile]);
   const { stored, document } = host;
   if (!stored || !document) {
     return null;
@@ -124,7 +124,7 @@ const SceneEditorArticle = <C,>({
         <Canvas2DHost value={fit}>
           <CanvasDatabaseContext.Provider value={Obj.getDatabase(canvas)}>
             <SceneEditor.Root
-              config={dimension.config}
+              config={config}
               document={document}
               scene={stored.key}
               role={role}
@@ -150,10 +150,15 @@ const SceneEditorArticle = <C,>({
               sceneChoice={host.sceneChoice}
               shots={host.shots}
               onShotChange={host.onShotChange}
-              overlay={cursors && <CanvasCursors object={canvas} />}
+              // Only the 2D dimension draws cursors, since they read the 2D camera.
+              overlay={
+                dimension.display.cursors !== undefined && (
+                  <CanvasCursors object={canvas} visible={dimension.display.cursors} />
+                )
+              }
             >
               <CanvasEditCommands element={element} />
-              <SceneEditorParts catalogs={dimension.catalogs} />
+              <SceneEditorParts catalogs={dimension.catalogs} contextMenu={contextMenu} profile={profile} />
             </SceneEditor.Root>
           </CanvasDatabaseContext.Provider>
         </Canvas2DHost>

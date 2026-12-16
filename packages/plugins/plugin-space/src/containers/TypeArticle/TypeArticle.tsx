@@ -10,7 +10,7 @@ import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as TypeOptions from '@dxos/app-toolkit/TypeOptions';
-import { Filter, Obj, Type } from '@dxos/echo';
+import { Collection, Filter, Obj, Type } from '@dxos/echo';
 import { useLabels, useQuery } from '@dxos/echo-react';
 import { type Space } from '@dxos/react-client/echo';
 import { Selection, useSelection, useSelectionActions, useViewStateActions } from '@dxos/react-ui-attention';
@@ -149,18 +149,25 @@ export const TypeArticle = ({ role, space, type, attendableId }: TypeArticleProp
   // Both deletes go through the operation, whose undo mapping puts the objects back (a direct
   // `db.remove` would be silent and final); a removed object also leaves the selection.
   const removeObjects = useCallback(
-    (removed: Obj.Unknown[]) => {
+    (removed: Obj.Unknown[], target?: Collection.Collection) => {
       if (removed.length === 0) {
         return;
       }
-      void invokePromise(SpaceOperation.RemoveObjects, { objects: removed }, { spaceId: space.id });
+      void invokePromise(SpaceOperation.RemoveObjects, { objects: removed, target }, { spaceId: space.id });
       const removedIds = new Set(removed.map((object) => object.id));
       setSelectedObjects(selectedIds.filter((id) => !removedIds.has(id)));
     },
     [selectedIds, invokePromise, space.id, setSelectedObjects],
   );
 
-  const handleDelete = useCallback((object: Obj.Unknown) => removeObjects([object]), [removeObjects]);
+  const handleDelete = useCallback(
+    (object: Obj.Unknown) => {
+      // The operation unlinks from the root collection unless told which collection lists the object.
+      const parent = Obj.getParent(object);
+      removeObjects([object], Collection.isCollection(parent) ? parent : undefined);
+    },
+    [removeObjects],
+  );
 
   const handleDeleteSelected = useCallback(
     () => removeObjects(objects.filter((object) => selectedIds.includes(object.id))),
@@ -258,7 +265,7 @@ export const TypeArticle = ({ role, space, type, attendableId }: TypeArticleProp
       current: selectedIds.includes(object.id),
       onSelect: readonly ? undefined : toggleSelected,
       onOpen: handleOpen,
-      onDelete: readonly || Obj.getParent(object) ? undefined : handleDelete,
+      onDelete: readonly || !isDeletable(object) ? undefined : handleDelete,
       readonly,
     });
     // While a merge is staged the participants fold into one read-only result card; members the
@@ -327,6 +334,12 @@ export const TypeArticle = ({ role, space, type, attendableId }: TypeArticleProp
       </Tabs.Root>
     </SearchList.Root>
   );
+};
+
+/** An object owned by anything but a collection (a document's text, a project's chat) is deleted with its owner. */
+const isDeletable = (object: Obj.Unknown): boolean => {
+  const parent = Obj.getParent(object);
+  return !parent || Collection.isCollection(parent);
 };
 
 /** One layout's content, or the message standing in for it when the layout has nothing to show. */

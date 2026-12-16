@@ -17,6 +17,7 @@ unreachable from any tool call:
 ```ts
 input: FileCapabilities.FileAction.CreateFileSchema.mapFields(Struct.assign({ db: Database.Database }));
 // where CreateFileSchema = Schema.Struct({ file: Schema.instanceOf(File) })
+// (the create dialog's form, UploadFilesSchema, takes many and invokes Create once per file)
 ```
 
 Two separate blockers, and the second is the one worth internalising:

@@ -14,7 +14,7 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 
 import { Trigger, asyncTimeout, sleep } from '@dxos/async';
 import { Context } from '@dxos/context';
-import { Aggregate, Filter, Query } from '@dxos/echo';
+import { Aggregate, Filter, Order, Query } from '@dxos/echo';
 import {
   type DatabaseDirectory,
   EchoFeedCodec,
@@ -22,10 +22,11 @@ import {
   SpaceDocVersion,
   createIdFromSpaceKey,
 } from '@dxos/echo-protocol';
+import { ATTR_TYPE } from '@dxos/echo/internal';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
 import { invariant } from '@dxos/invariant';
-import { DXN, EntityId, PublicKey, SpaceId } from '@dxos/keys';
+import { DXN, EID, EntityId, PublicKey, SpaceId } from '@dxos/keys';
 import { FeedProtocol } from '@dxos/protocols';
 import { QueryReactivity } from '@dxos/protocols/buf/dxos/echo/query_pb';
 import { type DataService, type QueryService } from '@dxos/protocols/rpc';
@@ -317,7 +318,8 @@ describe('EchoHost index status', () => {
 
     await expect.poll(() => received).toEqual([{ phase: 'idle', done: 0, total: 0 }]);
     await host.indexStatus.opened(async () => ({ documents: 5, blocks: 0, catchUp: 0 }));
-    await expect.poll(() => received.at(-1)).toEqual({ phase: 'indexing', done: 0, total: 5 });
+    // An indexing pass may drain the backlog straight after, so the change need not be the latest.
+    await expect.poll(() => received).toContainEqual({ phase: 'indexing', done: 0, total: 5 });
   });
 
   test('the data service streams the current activity, then each change', async () => {
@@ -394,6 +396,52 @@ describe('EchoHost feed indexing', () => {
 });
 
 describe('EchoHost query service', () => {
+  // The index holds only main branches, so a block on another branch reaches a walk only through the store's signal.
+  test('a live walk of every branch re-emits after a block is appended on a branch', async () => {
+    const { host, runtime, spaceId } = await setup();
+    const feedId = EntityId.random();
+    const append = async (id: EntityId, intent: { forkAt?: string } = {}) => {
+      const [block] = await RuntimeProvider.runPromise(runtime)(
+        host.feedStore.appendLocal([
+          {
+            spaceId,
+            feedId,
+            feedNamespace: FeedProtocol.WellKnownNamespaces.data,
+            data: EchoFeedCodec.encode({ id, [ATTR_TYPE]: TEST_TYPE }),
+            ...intent,
+          },
+        ]),
+      );
+      return FeedProtocol.formatBlockId(block.actorId, block.sequence);
+    };
+    const [main, branched] = [EntityId.random(), EntityId.random()];
+    const mainBlock = await append(main);
+    await host.updateIndexes();
+
+    const heads: string[][] = [];
+    const done = EffectEx.runPromise(
+      host.queryService['QueryService.execQuery']({
+        queryId: EntityId.random(),
+        reactivity: QueryReactivity.REACTIVE,
+        query: JSON.stringify(
+          Query.select(Filter.everything())
+            .from([{ _tag: 'feed', feedUri: EID.make({ spaceId, entityId: feedId }), walk: { branch: 'all' } }])
+            .orderBy(Order.natural('desc'))
+            .limit(1).ast,
+        ),
+      }).pipe(
+        Stream.tap((response) => Effect.sync(() => heads.push(response.results?.map((row) => row.id) ?? []))),
+        Stream.takeUntil((response) => response.results?.[0]?.id === branched),
+        Stream.runDrain,
+      ),
+    );
+    await expect.poll(() => heads.at(-1)).toEqual([main]);
+
+    await append(branched, { forkAt: mainBlock });
+    await asyncTimeout(done, 5_000);
+    expect(heads.at(-1)).toEqual([branched]);
+  });
+
   test('a one-shot query stream ends after its first result', async () => {
     const { host, spaceId, saveObject } = await setup();
     await saveObject(EntityId.random());

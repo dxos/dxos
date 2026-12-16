@@ -1,6 +1,6 @@
 {
   "name": "@dxos/esbuild-plugins",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
   "repository": {
@@ -14,12 +14,15 @@
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",
   "dependencies": {
+    "assert": "catalog:",
     "debug": "catalog:",
     "domain-browser": "catalog:",
     "esbuild": "catalog:",
+    "events": "catalog:",
     "path-browserify": "catalog:",
     "readable-stream": "catalog:",
-    "tty-browserify": "catalog:"
+    "tty-browserify": "catalog:",
+    "util": "catalog:"
   },
   "devDependencies": {},
   "publishConfig": {

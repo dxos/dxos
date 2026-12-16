@@ -20,10 +20,10 @@ const row = (id: string, status: ResolutionEntry['status'], ruleId: string, loca
 describe('carryStatuses', () => {
   test('matches on rule and exact location', () => {
     const statuses = carryStatuses(
-      [row('old-1', 'ignored', 'no-casts', 'a.ts:10:3'), row('old-2', 'ignored', 'no-casts', 'a.ts:20')],
+      [row('old-1', 'ignored:intentional', 'no-casts', 'a.ts:10:3'), row('old-2', 'ignored', 'no-casts', 'a.ts:20')],
       [row('new-1', 'unresolved', 'no-casts', 'a.ts:20'), row('new-2', 'unresolved', 'no-casts', 'a.ts:10:3')],
     );
-    expect(Object.fromEntries(statuses)).toEqual({ 'new-1': 'ignored', 'new-2': 'ignored' });
+    expect(Object.fromEntries(statuses)).toEqual({ 'new-1': 'ignored', 'new-2': 'ignored:intentional' });
   });
 
   test('falls back to rule and file only when the pair is unique on both sides', () => {
@@ -90,9 +90,9 @@ describe('applyStatuses', () => {
         '',
       ].join('\n'),
     );
-    applyStatuses(path, new Map([['abc-1', 'ignored']]));
+    applyStatuses(path, new Map([['abc-1', 'ignored:pre-existing']]));
     const text = readFileSync(path, 'utf8');
-    expect(text).toContain('## Index\n\n- abc-1 - ignored - no-casts - a.ts:10\n- abc-2 - unresolved');
+    expect(text).toContain('## Index\n\n- abc-1 - ignored:pre-existing - no-casts - a.ts:10\n- abc-2 - unresolved');
     expect(text).toContain(`## Issues\n\n${issues}\n`);
   });
 });

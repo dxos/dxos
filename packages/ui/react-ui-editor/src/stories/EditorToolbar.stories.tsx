@@ -108,6 +108,33 @@ const DefaultStory = ({ autoFocus, initialValue, placeholder, viewMode = 'source
   );
 };
 
+/** An editor with no toolbar of its own: the toolbar stands above it while it is in use. */
+const FloatingStory = ({ initialValue, placeholder }: StoryArgs) => {
+  const themeMode = Hooks.useThemeMode();
+  const extensions = useMemo(
+    () => [
+      createBasicExtensions({ placeholder, lineWrapping: true }),
+      createThemeExtensions({ themeMode, syntaxHighlighting: true }),
+      createMarkdownExtensions(),
+      decorateMarkdown(),
+      formattingKeymap(),
+    ],
+    [themeMode, placeholder],
+  );
+
+  return (
+    <div className='grid place-content-center gap-4 size-full'>
+      <div className='w-[30rem] h-40 rounded-sm border border-separator' data-testid='editor'>
+        <Editor.Root extensions={extensions}>
+          <Editor.View initialValue={initialValue} />
+          <Editor.FloatingToolbar showSearch={false} />
+        </Editor.Root>
+      </div>
+      <Button.Root data-testid='elsewhere' label='Elsewhere' classNames='justify-self-start' />
+    </div>
+  );
+};
+
 const meta = {
   title: 'ui/react-ui-editor/EditorToolbar',
   render: DefaultStory,
@@ -152,5 +179,51 @@ export const Menu: Story = {
     await userEvent.click(await within(canvasElement).findByTestId('editor.menu'));
     await userEvent.click(await body.findByRole('menuitem', { name: 'Format' }));
     await expect(await body.findByRole('menuitemcheckbox', { name: /Bold/ })).toBeVisible();
+  },
+};
+
+/**
+ * The toolbar in a popup above the editor, for an editor with no room for one of its own.
+ *
+ * Test:
+ * 1. Click in the editor: the toolbar appears above it.
+ * 2. Select a word and press Bold: the word is bold, and the caret is still in the editor.
+ * 3. Open the heading menu and choose a level: the toolbar stays while the menu is open.
+ * 4. Click "Elsewhere": the toolbar goes.
+ */
+export const Floating: Story = {
+  render: FloatingStory,
+  args: {
+    placeholder: 'Text...',
+    initialValue: 'This is a document.',
+  },
+};
+
+export const FloatingTest: Story = {
+  ...Floating,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(document.body);
+    const content = await canvas.findByRole('textbox');
+    // 1. No toolbar until the editor is in use.
+    await expect(body.queryByTestId('editor.floating-toolbar')).toBeNull();
+    await userEvent.click(content);
+    const toolbar = await body.findByTestId('editor.floating-toolbar');
+    // 2. It stands above the editor.
+    await waitFor(() =>
+      expect(toolbar.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        canvas.getByTestId('editor').getBoundingClientRect().top + 1,
+      ),
+    );
+    // 3. A press on the toolbar formats the selection and leaves focus in the editor.
+    await userEvent.click(await within(toolbar).findByTestId('editor.toolbar.strong'));
+    await waitFor(() => expect(content.textContent).toContain('**'));
+    await expect(content.contains(document.activeElement)).toBe(true);
+    await waitFor(() =>
+      expect(within(toolbar).getByTestId('editor.toolbar.strong')).toHaveAttribute('aria-pressed', 'true'),
+    );
+    // 4. It goes when focus leaves the editor.
+    await userEvent.click(canvas.getByTestId('elsewhere'));
+    await waitFor(() => expect(body.queryByTestId('editor.floating-toolbar')).toBeNull());
   },
 };

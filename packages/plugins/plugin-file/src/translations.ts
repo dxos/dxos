@@ -24,7 +24,7 @@ export const translations = [
       },
       [FileNamespace.key]: {
         'plugin.name': 'File',
-        'file-input.placeholder': 'Drop an image, video, or PDF here, or click to browse.',
+        'file-input.placeholder': 'Drop files here, or click to browse.',
         'pdf-error.message': 'This PDF could not be displayed.',
         'file-size.label': '{{size}}',
         'page-of.label': '{{page}} / {{count}}',

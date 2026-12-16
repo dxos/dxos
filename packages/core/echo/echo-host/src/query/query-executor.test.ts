@@ -146,6 +146,327 @@ describe('QueryExecutor', () => {
     const results = await executor.getResults();
     expect(results.map((result) => nameOf(result.documentJson)).sort()).toEqual(['branch-1', 'branch-2']);
   });
+
+  test('a limited backward walk gives the items of the whole walk and returns only their blocks', async ({
+    expect,
+  }) => {
+    const { runtime, dispose } = createTestSqliteRuntime();
+    onTestFinished(() => dispose());
+    const spaceId = SpaceId.random();
+    const feedId = EntityId.random();
+    const [typeA, typeB] = [DXN.make('com.example.type.a', '0.1.0'), DXN.make('com.example.type.b', '0.1.0')];
+    const ids = Array.from({ length: 300 }, () => EntityId.random());
+    const { indexEngine, feedStore } = await RuntimeProvider.runPromise(runtime)(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const indexEngine = new IndexEngine(sql);
+        yield* indexEngine.migrate();
+        const feedStore = new FeedStore({ localActorId: 'actor-id', assignPositions: false });
+        yield* feedStore.migrate();
+        const block = (data: Record<string, unknown>) => ({
+          spaceId,
+          feedId,
+          feedNamespace: FeedProtocol.WellKnownNamespaces.data,
+          data: EchoFeedCodec.encode(data),
+        });
+        yield* feedStore.appendLocal(
+          ids.map((id, index) => block({ id, [ATTR_TYPE]: index % 3 === 0 ? typeB : typeA, name: `item-${index}` })),
+        );
+        // The newest block updates the oldest item, and a partial block renames the newest one.
+        yield* feedStore.appendLocal([block({ id: ids[299], name: 'renamed' })]);
+        yield* feedStore.appendLocal([block({ id: ids[0], [ATTR_TYPE]: typeB, name: 'item-0 v2' })]);
+        return { indexEngine, feedStore };
+      }),
+    );
+    const walk = async (filter: Filter.Any, limit?: number) => {
+      const query = Query.select(filter)
+        .from([{ _tag: 'feed', feedUri: EID.make({ spaceId, entityId: feedId }), walk: {} }])
+        .orderBy(Order.natural('desc'));
+      const executor = new QueryExecutor({
+        indexEngine,
+        runtime,
+        automergeHost: new AutomergeHost({ runtime }),
+        spaceStateManager: new SpaceStateManager({ runtime }),
+        queryId: 'test',
+        query: (limit === undefined ? query : query.limit(limit)).ast,
+        reactivity: QueryReactivity.ONE_SHOT,
+        executor: 'memory',
+        feedStore,
+      });
+      await executor.open();
+      onTestFinished(async () => {
+        await executor.close();
+      });
+      await executor.execQuery();
+      const results = (await executor.getResults()).map((result) => [result.id, nameOf(result.documentJson)]);
+      const read = executor.trace.children.find((child) => child.name === 'Select')?.documentsLoaded;
+      return { results, read };
+    };
+
+    const whole = await walk(Filter.everything());
+    expect(whole.read).toBe(302);
+    const head = await walk(Filter.everything(), 3);
+    expect(head.results).toEqual(whole.results.slice(0, 3));
+    expect(head.results).toEqual([
+      [ids[299], 'renamed'],
+      [ids[298], 'item-298'],
+      [ids[297], 'item-297'],
+    ]);
+    // The store returns the two blocks of the renamed item and one each for the others; its scan is not counted.
+    expect(head.read).toBe(4);
+
+    // A selective filter reads further pages until it keeps enough.
+    const typed = await walk(Filter.type(typeB), 2);
+    expect(typed.results).toEqual((await walk(Filter.type(typeB))).results.slice(0, 2));
+    expect(typed.read).toBeLessThan(20);
+  });
+
+  test("a read of a branch the store has no feed for yet wakes on the feed's first block", async ({ expect }) => {
+    const { runtime, dispose } = createTestSqliteRuntime();
+    onTestFinished(() => dispose());
+    const spaceId = SpaceId.random();
+    const feedId = EntityId.random();
+    const { indexEngine, feedStore } = await RuntimeProvider.runPromise(runtime)(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const indexEngine = new IndexEngine(sql);
+        yield* indexEngine.migrate();
+        const feedStore = new FeedStore({ localActorId: 'actor-id', assignPositions: false });
+        yield* feedStore.migrate();
+        return { indexEngine, feedStore };
+      }),
+    );
+    const executor = new QueryExecutor({
+      indexEngine,
+      runtime,
+      automergeHost: new AutomergeHost({ runtime }),
+      spaceStateManager: new SpaceStateManager({ runtime }),
+      queryId: 'test',
+      query: Query.select(Filter.everything()).from([
+        { _tag: 'feed', feedUri: EID.make({ spaceId, entityId: feedId }), branches: ['branch'] },
+      ]).ast,
+      reactivity: QueryReactivity.REACTIVE,
+      executor: 'memory',
+      feedStore,
+    });
+    await executor.open();
+    onTestFinished(async () => {
+      await executor.close();
+    });
+    await executor.execQuery();
+
+    expect(executor.matchesHint({ queueIds: new Set([feedId]), storeBlocks: true })).toBe(true);
+    expect(executor.matchesHint({ queueIds: new Set([EntityId.random()]), storeBlocks: true })).toBe(false);
+  });
+
+  test('a limited walk keeps the plan steps that follow its limit', async ({ expect }) => {
+    const { runtime, dispose } = createTestSqliteRuntime();
+    onTestFinished(() => dispose());
+    const spaceId = SpaceId.random();
+    const feedId = EntityId.random();
+    const [typeA, typeB] = [DXN.make('com.example.type.a', '0.1.0'), DXN.make('com.example.type.b', '0.1.0')];
+    const { indexEngine, feedStore } = await RuntimeProvider.runPromise(runtime)(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const indexEngine = new IndexEngine(sql);
+        yield* indexEngine.migrate();
+        const feedStore = new FeedStore({ localActorId: 'actor-id', assignPositions: false });
+        yield* feedStore.migrate();
+        yield* feedStore.appendLocal(
+          [
+            { type: typeA, name: 'a' },
+            { type: typeB, name: 'b' },
+          ].map(({ type, name }) => ({
+            spaceId,
+            feedId,
+            feedNamespace: FeedProtocol.WellKnownNamespaces.data,
+            data: EchoFeedCodec.encode({ id: EntityId.random(), [ATTR_TYPE]: type, name }),
+          })),
+        );
+        return { indexEngine, feedStore };
+      }),
+    );
+    const run = async (query: Query.Any) => {
+      const executor = new QueryExecutor({
+        indexEngine,
+        runtime,
+        automergeHost: new AutomergeHost({ runtime }),
+        spaceStateManager: new SpaceStateManager({ runtime }),
+        queryId: 'test',
+        query: query.ast,
+        reactivity: QueryReactivity.ONE_SHOT,
+        executor: 'memory',
+        feedStore,
+      });
+      await executor.open();
+      onTestFinished(async () => {
+        await executor.close();
+      });
+      await executor.execQuery();
+      return (await executor.getResults()).map((result) => nameOf(result.documentJson));
+    };
+    const walk = Query.select(Filter.everything()).from([
+      { _tag: 'feed', feedUri: EID.make({ spaceId, entityId: feedId }), walk: {} },
+    ]);
+
+    const walkAll = Query.select(Filter.everything()).from([
+      { _tag: 'feed', feedUri: EID.make({ spaceId, entityId: feedId }), walk: { branch: 'all' } },
+    ]);
+
+    // The limit picks a, and the filter after it drops a.
+    for (const query of [walk, walkAll]) {
+      expect(await run(query.orderBy(Order.natural('asc')).limit(1).select(Filter.type(typeB)))).toEqual([]);
+      // A later limit caps the select step, which must not pull the filter before the first limit.
+      expect(await run(query.orderBy(Order.natural('asc')).limit(1).select(Filter.type(typeB)).limit(2))).toEqual([]);
+      expect(await run(query.orderBy(Order.natural('asc')).limit(2).select(Filter.type(typeB)).limit(1))).toEqual([
+        'b',
+      ]);
+    }
+    // An order that disagrees with an earlier one re-sorts what the limit chose, whichever comes last.
+    expect(await run(walk.orderBy(Order.natural('desc')).orderBy(Order.natural('asc')).limit(1))).toEqual(['a']);
+    expect(await run(walk.orderBy(Order.natural('asc')).limit(1).orderBy(Order.natural('desc')))).toEqual(['a']);
+    expect(await run(walk.orderBy(Order.natural('desc')).limit(1).orderBy(Order.natural('asc')))).toEqual(['b']);
+    // A subquery walks with its own plan, not the limit and filters of the query that holds it.
+    const names = walk.select(Filter.type(typeA)).project('name');
+    expect(
+      await run(
+        Query.select(Filter.type(typeB, { name: Filter.in(names) }))
+          .from([{ _tag: 'feed', feedUri: EID.make({ spaceId, entityId: feedId }), walk: {} }])
+          .limit(1),
+      ),
+    ).toEqual([]);
+    expect(
+      await run(
+        Query.select(Filter.type(typeA, { name: Filter.in(names) }))
+          .from([{ _tag: 'feed', feedUri: EID.make({ spaceId, entityId: feedId }), walk: {} }])
+          .limit(1),
+      ),
+    ).toEqual(['a']);
+  });
+
+  test('every page of a limited backward walk of the root stays on the root', async ({ expect }) => {
+    const { runtime, dispose } = createTestSqliteRuntime();
+    onTestFinished(() => dispose());
+    const spaceId = SpaceId.random();
+    const feedId = EntityId.random();
+    const [typeA, typeB] = [DXN.make('com.example.type.a', '0.1.0'), DXN.make('com.example.type.b', '0.1.0')];
+    const [x, y, w, z] = Array.from({ length: 4 }, () => EntityId.random());
+    const { indexEngine, feedStore } = await RuntimeProvider.runPromise(runtime)(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const indexEngine = new IndexEngine(sql);
+        yield* indexEngine.migrate();
+        const feedStore = new FeedStore({ localActorId: 'actor-id', assignPositions: false });
+        yield* feedStore.migrate();
+        const append = (data: Record<string, unknown>, options: { forkAt: string } | { branch: string } | {} = {}) =>
+          feedStore
+            .appendLocal([
+              {
+                spaceId,
+                feedId,
+                feedNamespace: FeedProtocol.WellKnownNamespaces.data,
+                data: EchoFeedCodec.encode(data),
+                ...options,
+              },
+            ])
+            .pipe(Effect.map(([block]) => EchoFeedCodec.blockId(block.actorId, block.sequence)));
+        yield* append({ id: x, [ATTR_TYPE]: typeB, name: 'x' });
+        const y1 = yield* append({ id: y, [ATTR_TYPE]: typeA, name: 'y' });
+        // A branch forks at y; its base is an item the filter rejects, and it edits x.
+        const w1 = yield* append({ id: w, [ATTR_TYPE]: typeA, name: 'w' }, { forkAt: y1 });
+        yield* append({ id: x, [ATTR_TYPE]: typeB, name: 'x on w' }, { branch: w1 });
+        yield* append({ id: z, [ATTR_TYPE]: typeB, name: 'z' });
+        return { indexEngine, feedStore };
+      }),
+    );
+    const executor = new QueryExecutor({
+      indexEngine,
+      runtime,
+      automergeHost: new AutomergeHost({ runtime }),
+      spaceStateManager: new SpaceStateManager({ runtime }),
+      queryId: 'test',
+      query: Query.select(Filter.type(typeB))
+        .from([{ _tag: 'feed', feedUri: EID.make({ spaceId, entityId: feedId }), walk: { forks: true } }])
+        .orderBy(Order.natural('desc'))
+        .limit(2).ast,
+      reactivity: QueryReactivity.ONE_SHOT,
+      executor: 'memory',
+      feedStore,
+    });
+    await executor.open();
+    onTestFinished(async () => {
+      await executor.close();
+    });
+    await executor.execQuery();
+
+    // The first page ends at the base of w, so the second resumes after a block of w, yet still reads the root.
+    const results = (await executor.getResults()).map((result) => nameOf(result.documentJson));
+    expect(results).toEqual(['z', 'x']);
+  });
+
+  test('a limited walk keeps the items after one whose first block a trim deletes between pages', async ({
+    expect,
+  }) => {
+    const { runtime, dispose } = createTestSqliteRuntime();
+    onTestFinished(() => dispose());
+    const spaceId = SpaceId.random();
+    const feedId = EntityId.random();
+    const [typeA, typeB] = [DXN.make('com.example.type.a', '0.1.0'), DXN.make('com.example.type.b', '0.1.0')];
+    const [a, b] = [EntityId.random(), EntityId.random()];
+    const feed = { spaceId, feedId, feedNamespace: FeedProtocol.WellKnownNamespaces.data };
+    const { indexEngine, feedStore } = await RuntimeProvider.runPromise(runtime)(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const indexEngine = new IndexEngine(sql);
+        yield* indexEngine.migrate();
+        const feedStore = new FeedStore({ localActorId: 'actor-id', assignPositions: true });
+        yield* feedStore.migrate();
+        // a, then b, then a again: the walk places a at its first block, before b.
+        yield* feedStore.appendLocal(
+          [
+            { id: a, [ATTR_TYPE]: typeA, name: 'a' },
+            { id: b, [ATTR_TYPE]: typeB, name: 'b' },
+            { id: a, [ATTR_TYPE]: typeA, name: 'a v2' },
+          ].map((data) => ({ ...feed, data: EchoFeedCodec.encode(data) })),
+        );
+        return { indexEngine, feedStore };
+      }),
+    );
+    // Before the second page, retention deletes the first block of a, the one the walk resumes after.
+    let walks = 0;
+    const trimming = new Proxy(feedStore, {
+      get: (target, property, receiver) =>
+        property === 'walk'
+          ? (request: Parameters<FeedStore['walk']>[0]) =>
+              walks++ === 1
+                ? Effect.flatMap(target.setFeedOptions({ ...feed, options: { retention: { maxLength: 2 } } }), () =>
+                    target.walk(request),
+                  )
+                : target.walk(request)
+          : Reflect.get(target, property, receiver),
+    });
+    const executor = new QueryExecutor({
+      indexEngine,
+      runtime,
+      automergeHost: new AutomergeHost({ runtime }),
+      spaceStateManager: new SpaceStateManager({ runtime }),
+      queryId: 'test',
+      query: Query.select(Filter.type(typeB))
+        .from([{ _tag: 'feed', feedUri: EID.make({ spaceId, entityId: feedId }), walk: {} }])
+        .limit(1).ast,
+      reactivity: QueryReactivity.ONE_SHOT,
+      executor: 'memory',
+      feedStore: trimming,
+    });
+    await executor.open();
+    onTestFinished(async () => {
+      await executor.close();
+    });
+    await executor.execQuery();
+
+    expect(walks).toBeGreaterThan(1);
+    expect((await executor.getResults()).map((result) => nameOf(result.documentJson))).toEqual(['b']);
+  });
 });
 
 /** The `name` property of a result's serialized document. */

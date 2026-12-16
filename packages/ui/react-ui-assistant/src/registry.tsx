@@ -5,6 +5,8 @@
 import { type WidgetProps, type XmlWidgetRegistry, getXmlInnerText, getXmlTextChild } from '@dxos/ui-editor';
 
 import {
+  BLOCK_INFO_HEIGHT,
+  BlockInfoWidget,
   FallbackWidget,
   LaneCardWidget,
   ReasoningWidget,
@@ -73,9 +75,11 @@ export const assistantRegistry: XmlWidgetRegistry = {
 
   reference: {
     block: false,
-    factory: ({ children, ref }) => {
+    factory: ({ children, ref, icon }) => {
       const text = getXmlTextChild(children ?? []);
-      return text && typeof ref === 'string' ? new ReferenceWidget(text, ref) : null;
+      return text && typeof ref === 'string'
+        ? new ReferenceWidget(text, ref, typeof icon === 'string' ? icon : undefined)
+        : null;
     },
   },
 
@@ -117,6 +121,13 @@ export const assistantRegistry: XmlWidgetRegistry = {
   //
   // React widgets (portaled outside the editor)
   //
+
+  // Pinned rather than floored: the line's height is known, so its late paint moves nothing.
+  blockinfo: {
+    block: true,
+    estimatedHeight: () => BLOCK_INFO_HEIGHT,
+    Component: BlockInfoWidget,
+  },
 
   toolkit: {
     block: true,

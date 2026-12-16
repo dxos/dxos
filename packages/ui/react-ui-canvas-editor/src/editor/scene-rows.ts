@@ -2,14 +2,25 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type ViewPlace, type ViewTreeItem, between } from '@dxos/react-ui-canvas';
+import {
+  type TreeExpansion,
+  type ViewPlace,
+  type ViewTreeItem,
+  between,
+  deferred,
+  expandTree,
+} from '@dxos/react-ui-canvas';
 import {
   type ElementEndpoint,
   type Layer,
   type LayoutIntent,
+  LINK_KIND,
   type ModelIntent,
   type Scene,
+  containerOf,
   findLayout,
+  isContainerKind,
+  linkPath,
   resolveLayout,
   rootScene,
   sceneLayout,
@@ -43,32 +54,46 @@ export const hiddenElements = (layout: LayoutLike): ReadonlySet<string> => {
   );
 };
 
-/** Every model object, with how many elements across the document place it. */
+/**
+ * The library: the model's objects with how many elements across the document place each. A group's, a hull's and a
+ * View's object is left out, since none is a definition to place again.
+ */
 export const objectEntries = (doc: Scene.SceneDocument): ObjectEntry[] => {
   const counts = new Map<string, number>();
+  const contained = new Set<string>();
   for (const layout of doc.layouts) {
     for (const element of Object.values(layout.elements)) {
       if (element.object !== undefined) {
         counts.set(element.object, (counts.get(element.object) ?? 0) + 1);
+        const container = containerOf(doc, layout, element.id);
+        container !== undefined && container !== 'object' && contained.add(element.object);
       }
     }
   }
+  // An object no element places is still not the library's where its kind or its parts say what it is.
+  const listed = (object: Scene.ModelObject) =>
+    !contained.has(object.id) &&
+    !isContainerKind(object.kind) &&
+    !(object.parts !== undefined && findLayout(doc, object.parts)?.anonymous);
   return doc.models.flatMap((model) =>
-    Object.values(model.objects).map((object) => ({
-      id: object.id,
-      name: object.id,
-      instances: counts.get(object.id) ?? 0,
-    })),
+    Object.values(model.objects)
+      .filter(listed)
+      .map((object) => ({
+        id: object.id,
+        name: object.id,
+        instances: counts.get(object.id) ?? 0,
+      })),
   );
 };
 
 /** Whether an element is a hull: the border as drawn with nothing inside it, or a group's Instance that draws one. */
-const isHull = (element: Scene.Element): boolean => {
-  const canvas: unknown = element.props?.canvas;
-  return (
-    element.type === 'hull' ||
-    (typeof canvas === 'object' && canvas !== null && Reflect.get(canvas, 'hull') !== undefined)
-  );
+const isHull = (element: Scene.Element): boolean =>
+  element.kind === 'hull' || Reflect.get(element, 'hull') !== undefined;
+
+/** What a row's icon is drawn for: a 2D link's path, as its tool on the rail is named, else the element's kind. */
+const iconType = (layout: Scene.LayoutRecord, id: string, kind: string | undefined): string | undefined => {
+  const link = layout.dim === '2d' && kind === LINK_KIND ? layout.elements[id] : undefined;
+  return link ? linkPath(link) : kind;
 };
 
 /** A selected element as its layout resolves it, and the layout that stores it. */
@@ -140,6 +165,19 @@ export const selectedElement = (
   return undefined;
 };
 
+/** Whether a layout has elements to list: one with none queues no rows, so the budget can never mark it `truncated`. */
+const hasElements = (layout: Scene.LayoutRecord): boolean => hasKey(layout.elements);
+
+/** Whether `record` has a key of its own, stopping at the first. */
+const hasKey = (record: object): boolean => {
+  for (const key in record) {
+    if (Object.hasOwn(record, key)) {
+      return true;
+    }
+  }
+  return false;
+};
+
 /** The hull a row's element is inside, and the scene that hull is drawn in. */
 type Held = { scene: string; group: string };
 
@@ -148,16 +186,28 @@ type Held = { scene: string; group: string };
  * element whose parts are a View is that View's row, with the View's path and its contents as children; an element
  * placing a composite shows the composite's parts read-only, each selected inside the composite opened on its own.
  * A hull is the exception among composites: its shapes are drawn and edited in the scene that places it, so their
- * rows are not read-only and select where they stand.
+ * rows are not read-only and select where they stand. Rows past `MAX_VIEW_TREE_ROWS` are `truncated`.
  */
 export const layoutTree = (doc: Scene.SceneDocument, scene = rootScene(doc)): ViewTreeItem => {
   const root = sceneLayout(doc, scene);
+  // Cached per layout, as `for...in` lists a record's keys before its first step and a layout recurs on many paths.
+  const filled = new Map<string, boolean>();
+  const isFilled = (layout: Scene.LayoutRecord): boolean => {
+    const known = filled.get(layout.id);
+    if (known !== undefined) {
+      return known;
+    }
+    const has = hasElements(layout);
+    filled.set(layout.id, has);
+    return has;
+  };
   const rowsOf = (
     layout: Scene.LayoutRecord,
     path: string[],
     prefix: string,
     object: ViewPlace | undefined,
     seen: Set<string>,
+    defer: (expansion: TreeExpansion) => void,
     held?: Held,
   ): ViewTreeItem[] => {
     const resolved = resolveLayout(doc, layout);
@@ -175,7 +225,7 @@ export const layoutTree = (doc: Scene.SceneDocument, scene = rootScene(doc)): Vi
           element: element.id,
           container: layout.id,
           label: element.label ?? element.id,
-          type: item?.type,
+          type: iconType(layout, element.id, item?.kind),
           ...inObject,
           ...held,
           ...(isHull(element) ? { hull: true } : {}),
@@ -187,31 +237,47 @@ export const layoutTree = (doc: Scene.SceneDocument, scene = rootScene(doc)): Vi
             ...row,
             kind: 'view',
             path: view,
-            children: rowsOf(parts, view, `${id}/`, object && { ...object, path: [...object.path, parts.id] }, inside),
+            children: deferred(
+              defer,
+              isFilled(parts)
+                ? (next) =>
+                    rowsOf(
+                      parts,
+                      view,
+                      `${id}/`,
+                      object && { ...object, path: [...object.path, parts.id] },
+                      inside,
+                      next,
+                    )
+                : undefined,
+            ),
           };
         }
         return {
           ...row,
-          kind: element.type === 'link' ? 'link' : parts ? 'instance' : 'node',
+          kind: element.kind === 'link' ? 'link' : parts ? 'instance' : 'node',
           path,
-          children:
-            !parts || !inside
-              ? []
+          children: deferred(
+            defer,
+            !parts || !inside || !isFilled(parts)
+              ? undefined
               : isHull(element)
-                ? rowsOf(parts, path, `${id}/`, object, inside, { scene: held?.scene ?? layout.id, group: element.id })
-                : rowsOf(parts, path, `${id}/`, { path: [parts.id], isolate: parts.id }, inside),
+                ? (next) =>
+                    rowsOf(parts, path, `${id}/`, object, inside, next, {
+                      scene: held?.scene ?? layout.id,
+                      group: element.id,
+                    })
+                : (next) => rowsOf(parts, path, `${id}/`, { path: [parts.id], isolate: parts.id }, inside, next),
+          ),
         };
       });
   };
-  return root
-    ? {
-        id: root.id,
-        kind: 'view',
-        path: [root.id],
-        label: root.name ?? scene?.name ?? root.id,
-        children: rowsOf(root, [root.id], '', undefined, new Set([root.id])),
-      }
-    : { id: 'empty', kind: 'view', path: [], label: '', children: [] };
+  if (!root) {
+    return { id: 'empty', kind: 'view', path: [], label: '', children: [] };
+  }
+  const children: ViewTreeItem[] = [];
+  expandTree({ into: children, rows: (defer) => rowsOf(root, [root.id], '', undefined, new Set([root.id]), defer) });
+  return { id: root.id, kind: 'view', path: [root.id], label: root.name ?? scene?.name ?? root.id, children };
 };
 
 /** The document as drawn: each layout without its hidden layers' elements, or the links bound to them. */

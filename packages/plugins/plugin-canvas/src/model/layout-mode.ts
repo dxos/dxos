@@ -12,7 +12,7 @@ import * as Schema from 'effect/Schema';
 
 import { Obj } from '@dxos/echo';
 import { DEFAULT_LATTICE } from '@dxos/react-ui-canvas/headless';
-import { Scene } from '@dxos/scene';
+import { Scene, upgradeConstraint } from '@dxos/scene';
 
 import { Canvas } from '#types';
 
@@ -30,7 +30,13 @@ const keptConstraints = (props: unknown): readonly Scene.Constraint[] => {
     typeof props === 'object' && props !== null ? Reflect.get(props, 'constrained') : undefined;
   const constraints: unknown =
     typeof constrained === 'object' && constrained !== null ? Reflect.get(constrained, 'constraints') : undefined;
-  return isConstraints(constraints) ? plain(constraints) : [];
+  // Kept there before a relation was a placement (`east`), so each is read in either spelling.
+  const current = Array.isArray(constraints)
+    ? constraints.map((constraint: unknown) =>
+        typeof constraint === 'object' && constraint !== null ? upgradeConstraint({ ...constraint }) : constraint,
+      )
+    : constraints;
+  return isConstraints(current) ? plain(current) : [];
 };
 
 type ModeFields = Pick<Scene.LayoutRecord2D, 'lattice' | 'constraints' | 'arrange' | 'props'>;
@@ -107,6 +113,14 @@ export const openLayout2D = (canvas: Canvas.Canvas): Scene.Layout2D | undefined 
 
 /** Whether the canvas's open 2D scene lays its shapes on a lattice. */
 export const layoutLattice = (canvas: Canvas.Canvas): boolean => openLayout2D(canvas)?.lattice !== undefined;
+
+/** Sets how every 2D layout's Views scale their scenes; `fit`, the default, is stored as none. */
+export const setLayoutViewScale = (canvas: Canvas.Canvas, viewScale: Scene.ViewScale): void => {
+  for (const layout of layouts2D(canvas)) {
+    (layout.viewScale ?? 'fit') !== viewScale &&
+      applyLayoutIntent(layout, { kind: 'layout', patch: { viewScale: viewScale === 'fit' ? undefined : viewScale } });
+  }
+};
 
 /** Puts every 2D layout of the canvas on the default lattice, or takes them off it. */
 export const setLayoutLattice = (canvas: Canvas.Canvas, lattice: boolean): void => {

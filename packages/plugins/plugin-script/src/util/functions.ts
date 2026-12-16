@@ -4,11 +4,9 @@
 
 import { getUserFunctionIdInMetadata } from '@dxos/compute-runtime';
 import { getInvocationUrl } from '@dxos/compute-runtime';
-import type * as Operation from '@dxos/compute/Operation';
 import * as Script from '@dxos/compute/Script';
 import { Obj } from '@dxos/echo';
 import { type PublicKey } from '@dxos/keys';
-import { log } from '@dxos/log';
 import { bufWkt, createBuf, fromDate, fromPublicKey } from '@dxos/protocols/buf';
 import {
   ClaimSchema,
@@ -38,41 +36,6 @@ export const getFunctionUrl = ({
 
   return getInvocationUrl(existingFunctionId, edgeUrl, {
     spaceId,
-  });
-};
-
-export const updateFunctionMetadata = (
-  script: Script.Script,
-  storedFunction: Operation.PersistentOperation,
-  meta: any,
-  functionId: string,
-) => {
-  Obj.update(storedFunction, (storedFunction) => {
-    if (script.description !== undefined && script.description.trim() !== '') {
-      storedFunction.description = script.description;
-    } else if (meta.description) {
-      storedFunction.description = meta.description;
-    } else {
-      log.verbose('no description in function metadata', { functionId });
-    }
-
-    if (meta.inputSchema) {
-      storedFunction.inputSchema = meta.inputSchema;
-    } else {
-      log.verbose('no input schema in function metadata', { functionId });
-    }
-
-    if (meta.outputSchema) {
-      storedFunction.outputSchema = meta.outputSchema;
-    } else {
-      log.verbose('no output schema in function metadata', { functionId });
-    }
-
-    if (meta.key) {
-      Obj.getMeta(storedFunction).key = meta.key;
-    } else {
-      log.verbose('no key in function metadata', { functionId });
-    }
   });
 };
 

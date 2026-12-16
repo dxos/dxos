@@ -23,6 +23,8 @@ import {
   type ActiveTool,
   CREATE_GROUP,
   FLOATING_BAR,
+  FLOATING_PANEL,
+  GROUP_LAYOUTS,
   SceneContextMenu,
   type ToolGroup,
   TOOLS_GROUP,
@@ -40,6 +42,7 @@ import { findLayout } from '@dxos/scene';
 import { mx } from '@dxos/ui-theme';
 
 import {
+  FloatingBar,
   InspectorPanel,
   NavigationToolbar,
   ReadonlyToggle,
@@ -68,8 +71,15 @@ import {
   useSceneTools,
 } from './aspects/index.ts';
 import { ACTION_GROUPS, type Command, MENU_ONLY_COMMANDS } from './commands.ts';
-import { type DimensionConfig, type LibraryItem, type ToolCategory, type ToolDef } from './config.ts';
-import { SceneEditorInspector } from './sections.tsx';
+import {
+  type DimensionConfig,
+  type LibraryItem,
+  type PropertyFormProps,
+  type ToolCategory,
+  type ToolDef,
+} from './config.ts';
+import { type EditorProfile } from './profile.ts';
+import { PropertiesSection, SceneEditorInspector } from './sections.tsx';
 import { keySelection, placementFields } from './timeline.ts';
 
 /** The rail's group for each tool category, as 2D's rail names them. */
@@ -288,7 +298,7 @@ const BottomBarProvider = ({ children }: PropsWithChildren) => {
   const bar = useMemo(
     () =>
       Object.values(parts).some(Boolean) && (
-        <div role='none' className='absolute inset-x-2 bottom-2'>
+        <FloatingBar classNames='inset-x-2 bottom-2'>
           <ActionToolbar
             {...menu}
             alwaysActive
@@ -296,7 +306,7 @@ const BottomBarProvider = ({ children }: PropsWithChildren) => {
             classNames={mx(menuBarClasses, 'w-full overflow-visible')}
             data-testid='scene-bar'
           />
-        </div>
+        </FloatingBar>
       ),
     [menu, parts],
   );
@@ -344,9 +354,9 @@ const useBottomBar = (part: BarPart, graph: ActionGraphProps | undefined): boole
 const OwnBar = ({ graph, classNames }: { graph: ActionGraphProps; classNames: string }) => {
   const menu = useMenuBuilder(() => graph, [graph]);
   return (
-    <div role='none' className={mx('absolute w-max', classNames)}>
+    <FloatingBar classNames={mx('w-max', classNames)}>
       <ActionToolbar {...menu} alwaysActive classNames={menuBarClasses} />
-    </div>
+    </FloatingBar>
   );
 };
 
@@ -379,9 +389,9 @@ const SceneEditorNavigation = ({ classNames = 'top-2 left-2' }: { classNames?: s
     [path, rootLayout, document, scene, open, fit],
   );
   return path.length === 0 ? null : (
-    <div className={mx('absolute w-max max-w-[50%]', classNames)}>
+    <FloatingBar classNames={mx('w-max max-w-[50%]', classNames)}>
       <NavigationToolbar actions={actions} />
-    </div>
+    </FloatingBar>
   );
 };
 
@@ -409,6 +419,7 @@ const SceneEditorTools = ({ classNames = 'top-14 bottom-14 left-2' }: { classNam
     return [...byGroup.entries()].map(([name, { category, defs }]) => ({
       name,
       collapsible: category === 'create',
+      ...(GROUP_LAYOUTS[name] ? { layout: GROUP_LAYOUTS[name] } : {}),
       entries: defs.map((def) => ({
         tool: { id: def.id },
         icon: def.icon,
@@ -437,7 +448,7 @@ const SceneEditorTools = ({ classNames = 'top-14 bottom-14 left-2' }: { classNam
     };
   }, [config]);
   return (
-    <div className={mx('absolute pointer-events-none', classNames)}>
+    <FloatingBar classNames={mx('pointer-events-none', classNames)}>
       <ToolRail
         groups={groups}
         dragData={dragData}
@@ -452,7 +463,7 @@ const SceneEditorTools = ({ classNames = 'top-14 bottom-14 left-2' }: { classNam
         }}
         onToolChange={tools.commands.setTool}
       />
-    </div>
+    </FloatingBar>
   );
 };
 
@@ -544,14 +555,22 @@ const addCommand = (builder: ActionGroupBuilder, command: Command, collapse?: nu
  * The actions bar: the command table's commands in their groups (`ACTION_GROUPS`), then the dimension's others, then
  * undo and redo, which collapse last; locked, it hides, as every one edits the scene but Copy.
  */
-const SceneEditorActions = ({ classNames = 'bottom-2 left-1/2 -translate-x-1/2' }: { classNames?: string }) => {
+const SceneEditorActions = ({
+  classNames = 'bottom-2 left-1/2 -translate-x-1/2',
+  actions,
+}: { classNames?: string } & Pick<EditorProfile, 'actions'>) => {
   const { atoms } = useSceneDocument('SceneEditor.Actions');
   const readonly = useAtomValue(atoms.readonly);
-  return readonly ? null : <ActionsBar classNames={classNames} />;
+  return readonly ? null : <ActionsBar classNames={classNames} actions={actions} />;
 };
 
-const ActionsBar = ({ classNames }: { classNames: string }) => {
-  const table = useAtomValue(useSceneCommands('SceneEditor.Actions').atoms.table);
+const ActionsBar = ({ classNames, actions }: { classNames: string } & Pick<EditorProfile, 'actions'>) => {
+  const all = useAtomValue(useSceneCommands('SceneEditor.Actions').atoms.table);
+  // The bar shows the profile's actions alone; the rest still run from their keys and the context menu.
+  const table = useMemo(
+    () => (actions ? { ...all, commands: all.commands.filter((command) => actions.includes(command.id)) } : all),
+    [all, actions],
+  );
   const graph = useMemo(() => {
     const history = (command: Command) => command.id === 'undo' || command.id === 'redo';
     const named = new Set(ACTION_GROUPS.flat());
@@ -709,6 +728,12 @@ const SceneEditorDisplay = ({ classNames = 'bottom-2 right-2' }: { classNames?: 
       dim: config.dim,
       axes,
       onAxesToggle: setDisplay && toggle('axes', axes),
+      debug: display.debug,
+      // 2D's engine offers its own debug overlay as a command; 3D's hidden geometry is the display's.
+      onDebugToggle: setDisplay && config.dim === '3d' ? () => setDisplay({ debug: !display.debug }) : undefined,
+      cursors: display.cursors,
+      onCursorsToggle:
+        setDisplay && display.cursors !== undefined ? () => setDisplay({ cursors: !display.cursors }) : undefined,
       // A lattice's cells are its guides, so only a lattice has any to show.
       guides: options.guides ? guides : undefined,
       onGuidesToggle: options.guides && setDisplay && (!aids || lattice) ? toggle('guides', guides) : undefined,
@@ -902,9 +927,35 @@ const ShotsBar = ({
   );
 };
 
+/**
+ * The selection's properties in a card of their own over the viewport, for an editor with no inspector panel: it shows
+ * while one element is selected and is gone otherwise.
+ */
+const SceneEditorProperties = ({
+  classNames = 'top-2 right-2',
+  group,
+}: { classNames?: string } & Pick<PropertyFormProps, 'group'>) => (
+  <FloatingBar
+    classNames={mx(
+      // As tall as the form, and never past the bottom toolbars, so they stay reachable.
+      'z-10 w-80 max-w-[calc(100%-1rem)] max-h-[calc(100%-4.25rem)] overflow-y-auto p-2 select-none empty:hidden',
+      FLOATING_PANEL,
+      'bg-base-surface',
+      classNames,
+    )}
+  >
+    <InspectorPanel.Detached>
+      <PropertiesSection group={group} />
+    </InspectorPanel.Detached>
+  </FloatingBar>
+);
+
+SceneEditorProperties.displayName = 'SceneEditor.Properties';
+
 export const SceneEditor = {
   Root: SceneEditorRoot,
   Inspector: SceneEditorInspector,
+  Properties: SceneEditorProperties,
   Viewport: SceneEditorViewport,
   Navigation: SceneEditorNavigation,
   Tools: SceneEditorTools,

@@ -72,6 +72,8 @@ describe('Spaces/invitations (subduction)', { timeout: 30_000 }, () => {
       const space = await alice.spaces.create();
       const [{ invitation: hostInvitation }] = await Promise.all(performInvitation({ host: space, guest: bob.spaces }));
       expect(hostInvitation?.state).to.eq(Invitation_State.SUCCESS);
+      // Alice is the only other holder of the space's documents, so Bob must have them before she leaves.
+      await waitForSpace(bob, space.key, { ready: true });
 
       // Alice creates a delegated invitation.
       const bobInvitations = createInvitationTracker(bob);
@@ -102,6 +104,8 @@ describe('Spaces/invitations (subduction)', { timeout: 30_000 }, () => {
       const space = await alice.spaces.create();
       const [{ invitation: hostInvitation }] = await Promise.all(performInvitation({ host: space, guest: bob.spaces }));
       expect(hostInvitation?.state).to.eq(Invitation_State.SUCCESS);
+      // Alice is the only other holder of the space's documents, so Bob must have them before she leaves.
+      await waitForSpace(bob, space.key, { ready: true });
 
       // Alice creates a delegated invitation.
       const bobInvitations = createInvitationTracker(bob);

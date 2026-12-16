@@ -10,6 +10,13 @@ export const bulletListIndentationWidth = 24;
 export const orderedListIndentationWidth = 36; // TODO(burdon): Make variable length based on number of digits.
 
 /**
+ * How far a list item is indented, by the kind of list: a variable, so an editor whose text scales with its box
+ * (a slide's cell) can set the indent in its own units.
+ */
+export const bulletListIndent = `var(--cm-bullet-list-indent, ${bulletListIndentationWidth}px)`;
+export const orderedListIndent = `var(--cm-ordered-list-indent, ${orderedListIndentationWidth}px)`;
+
+/**
  * EditorView theme with CSS for horizontal rules, lists, blockquotes, code, tasks, tables, and images.
  */
 export const formattingStyles = EditorView.theme({
@@ -46,7 +53,7 @@ export const formattingStyles = EditorView.theme({
     lineHeight: 'inherit',
   },
   '& .cm-list-mark-bullet': {
-    width: `${bulletListIndentationWidth}px`,
+    width: bulletListIndent,
     // Centered (not right-aligned like an ordered marker, whose digits align on the last column) so
     // the glyph lands on the same axis as a task checkbox, which fills the same box from its start.
     textAlign: 'center',
@@ -55,7 +62,7 @@ export const formattingStyles = EditorView.theme({
     fontFamily: fontBody,
   },
   '& .cm-list-mark-ordered': {
-    width: `${orderedListIndentationWidth}px`,
+    width: orderedListIndent,
   },
 
   /**
@@ -121,7 +128,7 @@ export const formattingStyles = EditorView.theme({
    */
   '& .cm-task': {
     display: 'inline-flex',
-    width: `${bulletListIndentationWidth}px`,
+    width: bulletListIndent,
     height: '20px',
   },
   '& .cm-task-checkbox': {

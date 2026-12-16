@@ -1,0 +1,27 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": [
+      "node"
+    ]
+  },
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "src/*.ts"
+  ],
+  "references": [
+    {
+      "path": "../react-primitives/react-hooks"
+    },
+    {
+      "path": "../react-ui"
+    },
+    {
+      "path": "../react-ui-menu"
+    },
+    {
+      "path": "../ui-theme"
+    }
+  ]
+}

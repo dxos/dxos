@@ -1,6 +1,6 @@
 {
   "name": "@dxos/plugin-file",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Inline file (image / PDF) storage plugin for DXOS",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
@@ -163,7 +163,9 @@
     "@dxos/types": "workspace:*",
     "@dxos/ui-editor": "workspace:*",
     "@dxos/util": "workspace:*",
+    "@e965/xlsx": "catalog:",
     "effect": "catalog:",
+    "fflate": "catalog:",
     "pdfjs-dist": "catalog:",
     "react-dropzone": "catalog:"
   },

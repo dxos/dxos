@@ -1,6 +1,6 @@
 {
   "name": "@dxos/app-toolkit",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Composer-specific capabilities, plugin helpers, and playground for building Composer plugins.",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
@@ -80,6 +80,11 @@
       "source": "./src/echo/AppMigrations.ts",
       "types": "./dist/types/src/echo/AppMigrations.d.ts",
       "import": "./dist/lib/echo/AppMigrations.mjs"
+    },
+    "./AppAction": {
+      "source": "./src/app-graph/AppAction.ts",
+      "types": "./dist/types/src/app-graph/AppAction.d.ts",
+      "import": "./dist/lib/app-graph/AppAction.mjs"
     },
     "./AppNode": {
       "source": "./src/app-graph/AppNode.ts",
@@ -170,6 +175,11 @@
       "source": "./src/operations/LayoutOperation.ts",
       "types": "./dist/types/src/operations/LayoutOperation.d.ts",
       "import": "./dist/lib/operations/LayoutOperation.mjs"
+    },
+    "./LinkAction": {
+      "source": "./src/app/LinkAction.ts",
+      "types": "./dist/types/src/app/LinkAction.d.ts",
+      "import": "./dist/lib/app/LinkAction.mjs"
     },
     "./NamePopover": {
       "source": "./src/ui/components/NamePopover/NamePopover.tsx",
@@ -366,6 +376,7 @@
     "@storybook/react-vite": "catalog:",
     "@types/react": "catalog:",
     "effect": "catalog:",
+    "happy-dom": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "typedoc": "catalog:"

@@ -9,7 +9,7 @@
  * @mdl packages/plugins/plugin-inbox/docs/TRIAGE.mdl test QA-2
  * @app composer-app via `DX_PWA=false VITE_DX_DISABLE_ANIMATIONS=true moon run composer-app:serve -- --port 5180`
  *   (EDGE preview, which serves the keyless decision and extraction models through the assistant).
- * @driver `--theme dark --caption-background 0.45`
+ * @driver `--theme dark --caption-background 0.45`; `run` with `"countdown": false`, so the take opens on the inbox
  */
 
 const SUBTITLE = 'plugin-inbox/docs/TRIAGE.mdl · QA-2';
@@ -108,11 +108,6 @@ export const steps = [
     run: async ({ demo, page }) => {
       await page.mouse.move(900, 500);
       await demo.cut();
-      await demo.title({
-        value: 'Inbox triage',
-        subtitle: 'Decision and extraction models, then an agent',
-        hold: 3_600,
-      });
       await caption(demo, 'Start with an unsorted inbox');
       await page.waitForTimeout(BEAT * 2);
     },
@@ -161,11 +156,29 @@ export const steps = [
       await openTreeItem(demo, page, 'Mailboxes', 'Inbox');
       const urgent = `${SECTION}[data-section="priority-urgent"]`;
       await page.locator(urgent).first().waitFor({ timeout: 30_000 });
-      await demo.click({
-        selector: `${PLANK} [data-testid="inbox.mailbox"] :text("Renewal — need your written OK today") >> nth=0`,
-        label: 'Renewal',
-      });
-      await page.locator(TASK).first().waitFor({ timeout: 30_000 });
+      // The extraction model decides which emails get a task; take the first Urgent one that got one. Urgent is the
+      // top section, and its heading's count says how many of the first rows are in it: an email further down with a
+      // task does not count (TRIAGE QA-2 opens the message under Urgent).
+      const ROW = `${PLANK} [data-testid="inbox.mailbox"] [data-testid="inbox.conversation.row"]`;
+      const urgentCount = Number((await page.locator(`${urgent} span`).last().innerText()).trim()) || 0;
+      if (urgentCount === 0) {
+        throw new Error('Open the most urgent email: the Urgent section has no emails');
+      }
+      let opened = false;
+      for (let index = 0; index < urgentCount && !opened; index++) {
+        await demo.click({ selector: `${ROW} >> nth=${index}`, label: 'Email' });
+        opened = await page
+          .locator(TASK)
+          .first()
+          .waitFor({ timeout: index === 0 ? 20_000 : 4_000 })
+          .then(
+            () => true,
+            () => false,
+          );
+      }
+      if (!opened) {
+        throw new Error(`Open the most urgent email: none of the ${urgentCount} Urgent emails has an extracted task`);
+      }
       await caption(demo, 'The task extracted from it sits underneath');
       await page.waitForTimeout(BEAT * 2);
     },
@@ -231,9 +244,10 @@ export const steps = [
     run: async ({ demo, page }) => {
       await caption(demo, 'The reply is threaded under the original email');
       // The conversation's tile lists both messages; open the original so the reply reads beneath it.
+      // The conversation the agent answered is the one with a message from "Me" in it.
       await demo.click({
-        selector: `${PLANK} [data-testid="inbox.mailbox"] :text-is("Dana Ruiz") >> nth=0`,
-        label: 'Dana Ruiz',
+        selector: `${PLANK} [data-testid="inbox.mailbox"] [data-testid="inbox.conversation.row"]:has(:text-is("Me")) >> nth=0`,
+        label: 'Conversation',
       });
       await page.waitForFunction(
         (selector) => document.querySelectorAll(selector).length >= 2,

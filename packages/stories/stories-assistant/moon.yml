@@ -7,6 +7,11 @@ tags:
   - pack
   - storybook
 tasks:
+  test-storybook:
+    # The scripted multi-session play tests (Delegation, SupportAgent) each run 90-180s; together they pass
+    # locally in ~5 minutes but exceed the 600s preset under CI contention, which kills the task mid-run.
+    options:
+      timeout: 1200
   # Agent.stories drives the REAL Claude Agent SDK through the sidecar middleware, so it carries the
   # repo's `manual` tag and is skipped by `test-storybook` until this variable opts in.
   test-storybook-live:

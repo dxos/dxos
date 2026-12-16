@@ -723,6 +723,15 @@ export const QueryOptions = Schema.Struct({
    * none is listed.
    */
   versions: Schema.optional(Schema.Array(Schema.String)),
+
+  /**
+   * How eagerly a reactive query re-runs after a write invalidates it; results are the same either way.
+   * - `normal` (default): with the next batch of invalidated queries.
+   * - `low`: outside the batch, only once no batch is pending, at most once per window
+   *   proportional to what its last run cost. For heavy views (traces, timelines) that may lag
+   *   behind writes rather than slow every other query down.
+   */
+  priority: Schema.optional(Schema.Literals(['normal', 'low'])),
 });
 
 export interface QueryOptions extends Schema.Schema.Type<typeof QueryOptions> {}

@@ -252,6 +252,7 @@ export const recipes = {
   toolbarScroll: () => 'dx-toolbar-scroll',
   toolbarText: () => 'dx-toolbar-text',
   tooltipContent: () => 'dx-tooltip',
+  tooltipPositioner: () => 'dx-tooltip-positioner',
   tourBackdrop: () => 'dx-tour-backdrop',
   tourContent: () => 'dx-tour',
   tourControl: () => 'dx-tour-control',

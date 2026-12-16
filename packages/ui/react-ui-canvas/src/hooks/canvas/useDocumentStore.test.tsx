@@ -9,11 +9,12 @@ import * as Registry from 'effect/reactivity/AtomRegistry';
 import React, { type PropsWithChildren } from 'react';
 import { describe, test, vi } from 'vitest';
 
-import { type LayoutIntent, type Node, type Scene, applyIntent, findLayout } from '@dxos/scene';
+import { type HullNode, type LayoutIntent, type Node, type Scene, applyIntent, findLayout } from '@dxos/scene';
 
 import { type ConstrainIntent, type RenderList2D } from '../../model/index.ts';
-import { createNode, initialKeys } from '../../utils/index.ts';
-import { fromRenderLists2D } from '../../viewport2d/index.ts';
+import { constrain2D } from '../../modes/index.ts';
+import { DEFAULT_LATTICE, cellBounds, collapseHulls, createNode, initialKeys } from '../../utils/index.ts';
+import { drawnLists2D, fromRenderLists2D } from '../../viewport2d/index.ts';
 import { useDocumentStore } from './useDocumentStore.ts';
 
 const COUNT = 200;
@@ -24,7 +25,7 @@ const grid = (count: number): RenderList2D => {
   for (let index = 0; index < count; index++) {
     const id = `n${index}`;
     nodes[id] = createNode({
-      type: 'rect',
+      kind: 'rect',
       id,
       z: keys[index],
       center: { x: (index % 20) * 64, y: Math.floor(index / 20) * 64 },
@@ -33,7 +34,47 @@ const grid = (count: number): RenderList2D => {
   return { id: 'root', nodes, links: {} };
 };
 
-const setup = (document: Scene.SceneDocument, options: { constrain?: ConstrainIntent; host?: boolean } = {}) => {
+/** Two shapes side by side on the default lattice, in one hull, stored as the editor stores a hull: its group. */
+const hullOnLattice = (): Scene.SceneDocument => {
+  const shape = (id: string, col: number, z: string): Node => {
+    const bounds = cellBounds({ col, row: 0, spanX: 1, spanY: 1 }, DEFAULT_LATTICE);
+    return {
+      ...createNode({
+        kind: 'rect',
+        id,
+        z,
+        center: { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 },
+        size: { width: bounds.width, height: bounds.height },
+      }),
+      parent: 'hull',
+    };
+  };
+  const hull: HullNode = {
+    kind: 'hull',
+    id: 'hull',
+    z: 'a0',
+    center: { x: 0, y: 0 },
+    size: { width: 64, height: 64 },
+    shape: 'box',
+  };
+  const root: RenderList2D = {
+    id: 'root',
+    nodes: { hull, a: shape('a', 0, 'a1'), b: shape('b', 1, 'a2') },
+    links: {},
+  };
+  const document = fromRenderLists2D(Object.values(collapseHulls({ root })), { root: 'root' });
+  return {
+    ...document,
+    layouts: document.layouts.map((layout) =>
+      layout.dim === '2d' && layout.id === 'root' ? { ...layout, lattice: DEFAULT_LATTICE } : layout,
+    ),
+  };
+};
+
+const setup = (
+  document: Scene.SceneDocument,
+  options: { constrain?: ConstrainIntent; host?: boolean; snap?: boolean } = {},
+) => {
   const registry = Registry.make();
   const onIntent = vi.fn<(layout: string, intent: LayoutIntent) => void>();
   const wrapper = ({ children }: PropsWithChildren) => (
@@ -43,7 +84,7 @@ const setup = (document: Scene.SceneDocument, options: { constrain?: ConstrainIn
     () =>
       useDocumentStore(registry, {
         document,
-        context: () => ({ snap: false }),
+        context: () => ({ snap: options.snap ?? false }),
         constrain: options.constrain,
         onIntent: options.host === false ? undefined : onIntent,
       }),
@@ -104,6 +145,32 @@ describe('useDocumentStore', () => {
     release(moved);
     expect(onIntent).toHaveBeenCalledTimes(1);
     expect(lists().root.nodes.n0.center).toEqual(before);
+  });
+
+  test('a hull dragged on the lattice writes its shapes onto the cells nearest where they are dropped', ({
+    expect,
+  }) => {
+    const document = hullOnLattice();
+    const { onIntent, lists, release } = setup(document, { constrain: constrain2D, snap: true });
+    // Most of a cell right and a little down: the shapes land one column right, on the same row.
+    const { x: pitchX } = { x: DEFAULT_LATTICE.width + DEFAULT_LATTICE.gutterX };
+    release((node) => ({ ...node, center: { x: node.center.x + 0.7 * pitchX, y: node.center.y + 90 } }));
+    expect(onIntent).toHaveBeenCalled();
+    const stored = onIntent.mock.calls.reduce(
+      (doc, [layout, intent]) => ({
+        ...doc,
+        layouts: doc.layouts.map((next) => (next.id === layout ? applyIntent(next, intent) : next)),
+      }),
+      document,
+    );
+    const drawn = Object.fromEntries(drawnLists2D(stored).lists.map((list) => [list.id, list]));
+    const centerOf = (col: number, row: number) => {
+      const bounds = cellBounds({ col, row, spanX: 1, spanY: 1 }, DEFAULT_LATTICE);
+      return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+    };
+    expect(drawn.root.nodes.a.center).toEqual(centerOf(1, 0));
+    expect(drawn.root.nodes.b.center).toEqual(centerOf(2, 0));
+    expect(lists().root.nodes.a.center).toEqual(centerOf(0, 0));
   });
 
   test('with no host a change is drawn as stored', ({ expect }) => {

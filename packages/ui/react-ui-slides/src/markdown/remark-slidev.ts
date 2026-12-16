@@ -9,6 +9,8 @@ import { EID } from '@dxos/keys';
 
 import * as SlideTheme from '../SlideTheme.ts';
 import { type SlideIssue } from './frontmatter.ts';
+import { MAX_TRACKS, formatTracks, parseTracks } from './grid.ts';
+import { REGION_NAMES } from './split.ts';
 
 /** Content regions of a slide, selected by `::name::` markers. */
 export const SLOTS = ['default', 'left', 'middle', 'right', 'bottom-left', 'bottom-right'] as const;
@@ -26,6 +28,7 @@ export const BOX_VARIANTS = [
   'card',
   'outline',
   'hero',
+  'brand',
   'fill',
   'lockup',
   'spread',
@@ -40,8 +43,64 @@ export const CARD_VARIANTS = ['default', 'outline', 'plain'] as const;
 
 export type CardVariant = (typeof CARD_VARIANTS)[number];
 
-/** The widest grid, and the furthest a cell may span: a slide holds no more legibly. */
-export const MAX_TRACKS = 12;
+/**
+ * Named grid styles a `<Grid>` may request; the first is the bare grid, and `flow` draws an arrow in each gap between
+ * the children of a row, for a progression.
+ */
+export const GRID_VARIANTS = ['default', 'flow'] as const;
+
+export type GridVariant = (typeof GRID_VARIANTS)[number];
+
+/**
+ * Where a `<Grid>` stands in the space left to it; the first fills that space, and each of the others takes the
+ * height of what the grid holds and places it at the start, the middle or the end.
+ */
+export const GRID_ALIGNMENTS = ['stretch', 'start', 'center', 'end'] as const;
+
+export type GridAlignment = (typeof GRID_ALIGNMENTS)[number];
+
+/** Where `<Cell align>` sets a cell's text across its width, as a table cell's `align` does; the first is the default. */
+export const CELL_ALIGNMENTS = ['start', 'center', 'end'] as const;
+
+export type CellAlignment = (typeof CELL_ALIGNMENTS)[number];
+
+/**
+ * What `<Cell role>` says a cell is for, which sets the size its text is drawn at: a slide's title, its content, or
+ * the line at its foot. The first is what a cell is when it says nothing.
+ */
+export const CELL_ROLES = ['body', 'header', 'footer'] as const;
+
+export type CellRole = (typeof CELL_ROLES)[number];
+
+/**
+ * How `<Cell fit>` sizes an image to its cell: `cover` fills the cell and crops what falls outside, `contain` shows
+ * the whole image inside it. A cell that states neither draws the image no larger than it is.
+ */
+export const IMAGE_FITS = ['cover', 'contain'] as const;
+
+export type ImageFit = (typeof IMAGE_FITS)[number];
+
+/** The icon set a bare `<Card icon>` name belongs to, and the weight it is drawn at. */
+const ICON_SET = 'ph';
+const ICON_WEIGHT = 'regular';
+
+/** A glyph's bare name, as Phosphor writes it: `brain`, `shield-check`. */
+const ICON_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** A whole icon symbol (`set--name--weight`), as the icon registry resolves one. */
+const ICON_SYMBOL = /^[a-z0-9]+--[a-z0-9]+(?:-[a-z0-9]+)*--[a-z]+$/;
+
+/**
+ * The icon symbol a `<Card icon>` value names, or `undefined` when it names none: a bare Phosphor name (`brain`) is
+ * the regular glyph, and a whole symbol (`ph--brain--duotone`) is taken as written. Only the form is checked, since
+ * the host's icon registry is what knows which glyphs exist.
+ */
+export const iconSymbol = (value: string): string | undefined => {
+  if (ICON_NAME.test(value)) {
+    return `${ICON_SET}--${value}--${ICON_WEIGHT}`;
+  }
+  return ICON_SYMBOL.test(value) ? value : undefined;
+};
 
 /** Named table styles a `<Table>` may request; the first is the plain markdown table. */
 export const TABLE_VARIANTS = ['default', 'rows', 'cards', 'outline'] as const;
@@ -67,6 +126,16 @@ export type SlidevData = {
   clicks: number;
   issues: SlideIssue[];
   slots: Record<SlotName, Root>;
+  /** The same content by the cells its markers name, for a slide on a template; the first has no keys. */
+  regions: SlideRegionRoot[];
+};
+
+/** What a slide says under one marker, which may name several cells; with no keys, what it says before the first. */
+export type SlideRegionRoot = {
+  keys: readonly string[];
+  content: Root;
+  /** Where its marker starts in the text that was parsed; none for what is said before the first. */
+  marker?: number;
 };
 
 declare module 'mdast' {
@@ -126,6 +195,18 @@ const toneName = (tag: ContainerTag, value: string | undefined, issues: SlideIss
   return SlideTheme.TONES[0];
 };
 
+/** The symbol of the icon a tag asks for, or none when it asks for none or for one that is not an icon's name. */
+const iconName = (tag: ContainerTag, value: string | undefined, issues: SlideIssue[]): string | undefined => {
+  if (value === undefined) {
+    return undefined;
+  }
+  const symbol = iconSymbol(value);
+  if (symbol === undefined) {
+    issues.push({ kind: 'html', message: `Invalid ${tagLabel(tag)} icon "${value}"; ignored.` });
+  }
+  return symbol;
+};
+
 /** A tag's name as it is written, for an issue message. */
 const tagLabel = (tag: ContainerTag): string => `<${tag[0].toUpperCase()}${tag.slice(1)}>`;
 
@@ -162,7 +243,6 @@ const PHRASING_PARENTS = new Set([
 const COMMENT = /^<!--((?:(?!-->)[\s\S])*)-->$/;
 const TAG = /<!--[\s\S]*?-->|<(\/?)([A-Za-z][A-Za-z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
 const ATTRIBUTE = /([A-Za-z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
-export const SLOT_MARKER = /^::([a-z]+(?:-[a-z]+)*)::$/;
 const URL_SCHEME = /^([a-z][a-z0-9+.-]*):/i;
 const SAFE_SCHEMES = new Set(['http', 'https', 'mailto', 'echo']);
 const DATA_IMAGE = /^data:image\//i;
@@ -174,9 +254,22 @@ type Token =
 
 const isContainerTag = (name: string): name is ContainerTag => Object.hasOwn(CONTAINER_TAGS, name);
 
-/** Tags the renderer draws with nothing inside them: a line break, and an embedded object. */
+/** Tags the renderer draws with nothing inside them: a line break, an embedded object, and the deck's counters. */
 const BR_TAG = 'br';
 const SURFACE_TAG = 'surface';
+
+/**
+ * The deck's counters, under Slidev's names: the number of the slide they are drawn on, and how many slides the deck
+ * presents. Each is the element the renderer draws it with.
+ */
+const COUNTER_TAGS = {
+  slidecurrentno: 'slide-current-no',
+  slidestotal: 'slide-total',
+} as const;
+
+type CounterTag = keyof typeof COUNTER_TAGS;
+
+const isCounterTag = (name: string): name is CounterTag => Object.hasOwn(COUNTER_TAGS, name);
 
 /** How a tag is written, which decides whether the renderer draws it at all. */
 export type SlideTagForm = {
@@ -187,12 +280,17 @@ export type SlideTagForm = {
 };
 
 /** What the renderer makes of a tag it draws. */
-export type SlideTag = { kind: 'container'; tag: ContainerTag } | { kind: 'br' } | { kind: 'surface' };
+export type SlideTag =
+  | { kind: 'container'; tag: ContainerTag }
+  | { kind: 'br' }
+  | { kind: 'surface' }
+  | { kind: 'counter'; tag: CounterTag };
 
 /**
  * What the renderer draws for a tag, or `undefined` for one it leaves as literal text — the single rule for which
  * tags the slide dialect allows, shared with the editor's highlighting so the two cannot disagree. A container tag
- * may open or close but never close itself, since it styles what it wraps; `<br>` and `<Surface>` only ever open.
+ * may open or close but never close itself, since it styles what it wraps; `<br>`, `<Surface>` and the counters only
+ * ever open.
  * The name is matched case-insensitively, as a browser matches an HTML tag.
  */
 export const slideTag = (name: string, { closing, selfClosing }: SlideTagForm): SlideTag | undefined => {
@@ -208,6 +306,9 @@ export const slideTag = (name: string, { closing, selfClosing }: SlideTagForm): 
   }
   if (lower === SURFACE_TAG) {
     return { kind: 'surface' };
+  }
+  if (isCounterTag(lower)) {
+    return { kind: 'counter', tag: lower };
   }
   return undefined;
 };
@@ -300,24 +401,33 @@ const transformSlide = (tree: Root): SlidevData => {
     'bottom-right': { type: 'root', children: [] },
   };
   let slot: SlotName = 'default';
+  const regions: SlideRegionRoot[] = [{ keys: [], content: { type: 'root', children: [] } }];
   for (const node of body.children) {
-    const name = slotMarker(node);
+    const keys = regionMarker(node);
+    const name = keys?.length === 1 && isSlotName(keys[0]) ? keys[0] : undefined;
     if (name) {
       slot = name;
     } else {
+      // A marker no layout knows is text to a layout, and a region to a template.
       slots[slot].children.push(node);
+    }
+    if (keys) {
+      regions.push({ keys, content: { type: 'root', children: [] }, marker: node.position?.start.offset });
+    } else {
+      regions[regions.length - 1].content.children.push(node);
     }
   }
 
-  return { frontmatter, notes, clicks, issues, slots };
+  return { frontmatter, notes, clicks, issues, slots, regions };
 };
 
-const slotMarker = (node: RootContent): SlotName | undefined => {
+const regionMarker = (node: RootContent): string[] | undefined => {
   if (node.type !== 'paragraph' || node.children.length !== 1 || node.children[0].type !== 'text') {
     return undefined;
   }
-  const name = SLOT_MARKER.exec(node.children[0].value.trim())?.[1];
-  return name !== undefined && isSlotName(name) ? name : undefined;
+  const text = node.children[0].value.trim();
+  const names = text.startsWith('::') && text.endsWith('::') ? REGION_NAMES.exec(text.slice(2, -2))?.[1] : undefined;
+  return names === undefined ? undefined : [...new Set(names.split('+'))];
 };
 
 const OBJECT_URI = /^(echo|eid):/i;
@@ -454,6 +564,10 @@ const tokenize = (
         tokens.push({ kind: 'node', node: surfaceElement(parseAttributes(attributes ?? ''), issues) });
         break;
       }
+      case 'counter': {
+        tokens.push({ kind: 'node', node: slideElement(COUNTER_TAGS[tag.tag], {}) });
+        break;
+      }
     }
   }
   pending += node.value.slice(index);
@@ -556,11 +670,103 @@ const trackCount = (
   return undefined;
 };
 
-/** The tracks a `<Grid>` lays down. */
+const isGridAlignment = (value: string): value is GridAlignment => GRID_ALIGNMENTS.some((align) => align === value);
+
+/** The alignment a `<Grid>` asks for, or none when it asks for the default, which fills the space it is given. */
+const gridAlignment = (
+  tag: ContainerTag,
+  value: string | undefined,
+  issues: SlideIssue[],
+): GridAlignment | undefined => {
+  if (value === undefined || value === GRID_ALIGNMENTS[0]) {
+    return undefined;
+  }
+  if (isGridAlignment(value)) {
+    return value;
+  }
+  issues.push({
+    kind: 'html',
+    message: `Invalid ${tagLabel(tag)} align "${value}"; using "${GRID_ALIGNMENTS[0]}".`,
+  });
+  return undefined;
+};
+
+/** A value that sizes tracks one by one, as against a count of even ones. */
+const TRACK_LIST = /fr|rem|px|auto/;
+
+/**
+ * The tracks an axis of a `<Grid>` lays down: a count of even tracks, which the theme's classes lay down, or a list
+ * sizing each (`2fr 1fr`, `8rem auto`), which the grid states itself.
+ */
+const gridTracks = (
+  tag: ContainerTag,
+  name: string,
+  value: string | undefined,
+  issues: SlideIssue[],
+): { count?: number; tracks?: string } => {
+  if (value === undefined || !TRACK_LIST.test(value)) {
+    const count = trackCount(tag, name, value, issues);
+    return count ? { count } : {};
+  }
+  const tracks = parseTracks(value);
+  if (!tracks) {
+    issues.push({
+      kind: 'html',
+      message: `Invalid ${tagLabel(tag)} ${name} "${value}"; up to ${MAX_TRACKS} sizes in fr, rem or px, or auto, expected, ignored.`,
+    });
+    return {};
+  }
+  const written = formatTracks(tracks);
+  return written === String(tracks.length) ? { count: tracks.length } : { tracks: written };
+};
+
+/** The tracks a `<Grid>` lays down, and where it stands in the space left to it. */
 const gridProperties = (tag: ContainerTag, attributes: Record<string, string>, issues: SlideIssue[]): Properties => {
-  const cols = trackCount(tag, 'cols', attributes.cols, issues);
-  const rows = trackCount(tag, 'rows', attributes.rows, issues);
-  return { ...(cols && { cols }), ...(rows && { rows }) };
+  const cols = gridTracks(tag, 'cols', attributes.cols, issues);
+  const rows = gridTracks(tag, 'rows', attributes.rows, issues);
+  const align = gridAlignment(tag, attributes.align, issues);
+  return {
+    ...(cols.count && { cols: cols.count }),
+    ...(rows.count && { rows: rows.count }),
+    ...(cols.tracks && { colTracks: cols.tracks }),
+    ...(rows.tracks && { rowTracks: rows.tracks }),
+    ...(align && { align }),
+  };
+};
+
+/** One of `values` a tag asks for by `name`, or none when it asks for none or for something else. */
+const oneOf = <T extends string>(
+  tag: ContainerTag,
+  name: string,
+  value: string | undefined,
+  values: readonly T[],
+  issues: SlideIssue[],
+): T | undefined => {
+  if (value === undefined) {
+    return undefined;
+  }
+  const found = values.find((candidate) => candidate === value);
+  if (found === undefined) {
+    issues.push({
+      kind: 'html',
+      message: `Invalid ${tagLabel(tag)} ${name} "${value}"; ${values.join(', ')} expected, ignored.`,
+    });
+  }
+  return found;
+};
+
+/** What a `<Cell>` is for, where it sets its text across its width, and how an image fills it. */
+const cellProperties = (tag: ContainerTag, attributes: Record<string, string>, issues: SlideIssue[]): Properties => {
+  const align = oneOf(tag, 'align', attributes.align, CELL_ALIGNMENTS, issues);
+  const fit = oneOf(tag, 'fit', attributes.fit, IMAGE_FITS, issues);
+  // Named apart from the ARIA attribute, which the role of a cell is not.
+  const cellRole = oneOf(tag, 'role', attributes.role, CELL_ROLES, issues);
+  // Text starts at the cell's edge unless it says otherwise, so the default is not carried.
+  return {
+    ...(align && align !== CELL_ALIGNMENTS[0] && { align }),
+    ...(fit && { fit }),
+    ...(cellRole && { cellRole }),
+  };
 };
 
 /**
@@ -578,14 +784,17 @@ const containerNodes = (
   children: RootContent[],
   issues: SlideIssue[],
 ): RootContent[] => {
-  if (open.tag === 'grid' || open.tag === 'cell') {
-    // Neither takes a named style, but both carry the only one they have so the renderer finds their classes where
-    // every other tag's live.
-    const tracks =
-      open.tag === 'grid'
-        ? gridProperties(open.tag, open.attributes, issues)
-        : spanProperties(open.tag, open.attributes, issues);
-    return [slideElement(CONTAINER_TAGS[open.tag], { variant: 'default', ...tracks }, children)];
+  if (open.tag === 'grid') {
+    const variant = variantName(open.tag, open.attributes.variant, GRID_VARIANTS, issues);
+    const tracks = gridProperties(open.tag, open.attributes, issues);
+    return [slideElement(CONTAINER_TAGS[open.tag], { variant, ...tracks }, children)];
+  }
+  if (open.tag === 'cell') {
+    // A cell takes no named style, but carries the only one it has so the renderer finds its classes where every
+    // other tag's live.
+    const tracks = spanProperties(open.tag, open.attributes, issues);
+    const placement = cellProperties(open.tag, open.attributes, issues);
+    return [slideElement(CONTAINER_TAGS[open.tag], { variant: 'default', ...tracks, ...placement }, children)];
   }
   if (open.tag === 'box' || open.tag === 'card') {
     const variants = open.tag === 'box' ? BOX_VARIANTS : CARD_VARIANTS;
@@ -593,7 +802,14 @@ const containerNodes = (
     const tone = toneName(open.tag, open.attributes.tone, issues);
     // A card is a grid child as often as not, so it takes a span of its own rather than needing a `<Cell>` around it.
     const tracks = open.tag === 'card' ? spanProperties(open.tag, open.attributes, issues) : {};
-    return [slideElement(CONTAINER_TAGS[open.tag], { variant, ...(tone && { tone }), ...tracks }, children)];
+    const icon = open.tag === 'card' ? iconName(open.tag, open.attributes.icon, issues) : undefined;
+    return [
+      slideElement(
+        CONTAINER_TAGS[open.tag],
+        { variant, ...(tone && { tone }), ...(icon && { icon }), ...tracks },
+        children,
+      ),
+    ];
   }
   if (isStyleTag(open.tag)) {
     return styleBlocks(open.tag, children, open.attributes, issues);

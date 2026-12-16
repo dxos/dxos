@@ -13,4 +13,5 @@ export const RoutineOperationHandlerSet = OperationHandlerSet.lazy([
   ),
   RoutineOperation.CreateRoutine.pipe(Operation.lazyHandler(() => import('./create-routine.ts'))),
   RoutineOperation.RunRoutine.pipe(Operation.lazyHandler(() => import('./run-routine.ts'))),
+  RoutineOperation.ResetRoutine.pipe(Operation.lazyHandler(() => import('./reset-routine.ts'))),
 ]);

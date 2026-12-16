@@ -9,11 +9,11 @@ import * as Effect from 'effect/Effect';
 import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
 
+import { AgentService } from '@dxos/agent-runtime';
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import { AiSession } from '@dxos/assistant';
-import * as Chat from '@dxos/assistant/Chat';
-import * as AgentService from '@dxos/compute/AgentService';
+import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Skill from '@dxos/compute/Skill';
@@ -23,10 +23,10 @@ import { TestHelpers } from '@dxos/effect/testing';
 import { DXN } from '@dxos/keys';
 import { Message } from '@dxos/types';
 
-import { consentGuard } from '../util/consent-guard.ts';
-import { ChatModel } from './chat-model.ts';
+import { getBlockInfo } from './block-info.ts';
+import { LiveChatModel } from './chat-model.ts';
 import { ChatModelRecorder } from './testing/chat-model-recorder.ts';
-import { makeSpaceLayer, makeTestRuntime } from './testing/harness.ts';
+import { makeDecoratedSpaceLayer, makeSpaceLayer, makeTestRuntime } from './testing/harness.ts';
 
 const { text, toolCall, scriptedAiService } = ScriptedLanguageModel;
 
@@ -81,11 +81,11 @@ const GateSkill = Skill.make({
   tools: Skill.toolDefinitions({ operations: [Gate] }),
 });
 
-const gateCall = { parts: [toolCall(Operation.toolName(Gate), { label: 'gate' })] };
+const gateCall = { parts: [toolCall(Skill.toolName(Gate), { label: 'gate' })] };
 
 const testLayer = (script: ScriptedLanguageModel.Script) =>
   AssistantTestLayer({
-    types: [Chat.Chat, Feed.Feed, Message.Message],
+    types: [Agent.Session, Feed.Feed, Message.Message],
     operationHandlers: [GateHandlers],
     skills: [GateSkill],
     aiService: scriptedAiService(script),
@@ -104,9 +104,12 @@ const providerFailure = (description: string) => ({
  * A chat model over the test layer's real agent service, with a recorder attached before anything runs.
  * The chat is named so the first prompt does not schedule a rename, which would draw on the script.
  */
-const setup = Effect.fn(function* ({ skills = [] }: { skills?: Skill.Skill[] } = {}) {
+const setup = Effect.fn(function* ({
+  skills = [],
+  decorateAgent,
+}: { skills?: Skill.Skill[]; decorateAgent?: (service: Agent.ServiceApi) => Agent.ServiceApi } = {}) {
   const feed = yield* Database.add(Feed.make());
-  const chat = yield* Database.add(Chat.make({ name: 'Test', feed: Ref.make(feed) }));
+  const chat = yield* Database.add(Agent.makeSession({ name: 'Test', feed: Ref.make(feed) }));
   const runtime = yield* Effect.context<Database.Service>();
   const session = yield* EffectEx.acquireReleaseResource(() => new AiSession.Session({ feed, runtime }));
   if (skills.length > 0) {
@@ -115,16 +118,21 @@ const setup = Effect.fn(function* ({ skills = [] }: { skills?: Skill.Skill[] } =
 
   // The UI reads the app-wide registry, which is also where the agent process writes its status.
   const registry = yield* AtomRegistry.AtomRegistry;
-  const chatModel = new ChatModel(session, yield* makeTestRuntime, feed, yield* makeSpaceLayer, {
+  const spaceLayer = decorateAgent ? yield* makeDecoratedSpaceLayer(decorateAgent) : yield* makeSpaceLayer;
+  const chatModel = new LiveChatModel(session, yield* makeTestRuntime, feed, spaceLayer, {
     chat: Ref.make(chat),
     observableRegistry: registry,
   });
   // Same options the chat model resolves with, so this is the session it drives rather than a rival.
-  const agent = yield* AgentService.getSession(chat, { location: 'local', guard: yield* consentGuard(chat) });
+  const agent = yield* AgentService.bindSession(chat, { location: 'local' });
   const recorder = new ChatModelRecorder(registry, chatModel, { agentRunning: agent.running });
   yield* Effect.addFinalizer(() => Effect.sync(() => recorder.dispose()));
-  return { chat, feed, chatModel, recorder };
+  return { chat, feed, chatModel, recorder, registry };
 });
+
+/** How many rows of the recorded thread are the prompt `text`. */
+const countPrompt = (thread: string, text: string) =>
+  thread.split(' | ').filter((row) => row.startsWith('user') && row.endsWith(`:"${text}"`)).length;
 
 const awaitPromise = <T>(promise: () => Promise<T>) => Effect.promise(promise);
 
@@ -223,6 +231,28 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
   );
 
   it.live(
+    'every block of a turn that ran here resolves to local, with its time',
+    Effect.fn(
+      function* ({ expect }) {
+        const { chatModel, recorder, registry } = yield* setup({ skills: [GateSkill] });
+        const { release } = yield* makeGate;
+        yield* Deferred.succeed(release, undefined);
+        chatModel.send({ message: 'Use the gate.' });
+        yield* awaitPromise(() => recorder.untilSettled());
+        yield* awaitPromise(() => recorder.until((state) => state.thread.endsWith('assistant:"Gate released."')));
+
+        const rows = registry.get(chatModel.thread).messages;
+        const infos = rows.map((row) => getBlockInfo(row));
+        expect(infos.map((info) => info.length)).toEqual(rows.map((row) => row.blocks.length));
+        expect(infos.flat().map(({ origin }) => origin)).toEqual(infos.flat().map(() => 'local'));
+        expect(infos.at(-1)?.[0].duration).toBeGreaterThanOrEqual(0);
+      },
+      Effect.provide(testLayer([gateCall, { parts: [text('Gate released.')] }])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
     'cancelling mid-tool clears every indicator without reporting an error',
     Effect.fn(
       function* ({ expect }) {
@@ -243,6 +273,120 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
         expect(recorder.violations).toEqual([]);
       },
       Effect.provide(testLayer([gateCall, { parts: [text('unreachable')] }])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
+    'cancelling a turn the agent took up withdraws nothing and keeps the prompt in the thread',
+    Effect.fn(
+      function* ({ expect }) {
+        const { chatModel, recorder } = yield* setup({ skills: [GateSkill] });
+        const { started } = yield* makeGate;
+        chatModel.send({ message: 'Use the gate.' });
+        yield* Deferred.await(started);
+
+        const { withdrawn } = yield* awaitPromise(() => chatModel.cancel());
+        yield* awaitPromise(() => recorder.until((state) => state.agent !== 'running'));
+
+        // Nothing to give back as a draft: the prompt is the cancelled turn's, in the conversation.
+        expect(withdrawn).toBeUndefined();
+        expect(countPrompt(recorder.state.thread, 'Use the gate.')).toBe(1);
+        expect(recorder.state.thread).toContain('user[read]:"Use the gate."');
+      },
+      Effect.provide(testLayer([gateCall, { parts: [text('unreachable')] }])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
+    'cancelling before the agent took the prompt withdraws it and drops its row',
+    Effect.fn(
+      function* ({ expect }) {
+        // The agent is held at the door, so the request is in flight with its prompt still unsent.
+        const door = yield* Deferred.make<void>();
+        const { chatModel, recorder } = yield* setup({
+          decorateAgent: (service) => ({
+            ...service,
+            open: (session, options) => Deferred.await(door).pipe(Effect.andThen(service.open(session, options))),
+          }),
+        });
+        chatModel.send({ message: 'Hello?' });
+        yield* awaitPromise(() => recorder.until((state) => state.active === 'true'));
+        expect(countPrompt(recorder.state.thread, 'Hello?')).toBe(1);
+
+        const cancelling = chatModel.cancel();
+        yield* Deferred.succeed(door, undefined);
+        const { withdrawn } = yield* awaitPromise(() => cancelling);
+
+        // The prompt reached no conversation, so it is the reader's draft again and not a thread row.
+        expect(withdrawn?.message).toBe('Hello?');
+        yield* awaitPromise(() => recorder.until((state) => countPrompt(state.thread, 'Hello?') === 0));
+        expect(recorder.state.active).toBe('false');
+        expect(recorder.values('error')).toEqual(['-']);
+      },
+      Effect.provide(testLayer([{ parts: [text('unreachable')] }])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
+    'send now stops the running turn and sends that queued prompt ahead of the others',
+    Effect.fn(
+      function* ({ expect }) {
+        const { chatModel, recorder, registry } = yield* setup({ skills: [GateSkill] });
+        const { started } = yield* makeGate;
+        chatModel.send({ message: 'First.' });
+        yield* Deferred.await(started);
+
+        chatModel.send({ message: 'Second.' });
+        chatModel.send({ message: 'Third.' });
+        chatModel.send({ message: 'Fourth.' });
+        yield* awaitPromise(() =>
+          recorder.until((state) =>
+            state.thread.endsWith('user[delivered]:"Second." | user[delivered]:"Third." | user[delivered]:"Fourth."'),
+          ),
+        );
+
+        const third = registry
+          .get(chatModel.thread)
+          .messages.find((row) => row.blocks.some((block) => block._tag === 'text' && block.text === 'Third.'));
+        expect(third).toBeDefined();
+        yield* awaitPromise(() => chatModel.sendNow(third?.id ?? ''));
+
+        // The gate is never released: the first turn ends because it was stopped, not because it finished.
+        yield* awaitPromise(() =>
+          recorder.until(
+            (state) =>
+              state.active === 'false' &&
+              state.thread.endsWith(
+                [
+                  'user[read]:"Third."',
+                  'assistant:"Third answer."',
+                  'user[read]:"Second."',
+                  'assistant:"Second answer."',
+                  'user[read]:"Fourth."',
+                  'assistant:"Fourth answer."',
+                ].join(' | '),
+              ),
+          ),
+        );
+
+        // The stopped turn keeps its prompt, and no queued prompt shows twice for having been sent again.
+        const thread = recorder.state.thread;
+        expect(['First.', 'Second.', 'Third.', 'Fourth.'].map((prompt) => countPrompt(thread, prompt))).toEqual([
+          1, 1, 1, 1,
+        ]);
+        expect(recorder.values('error')).toEqual(['-']);
+      },
+      Effect.provide(
+        testLayer([
+          gateCall,
+          { parts: [text('Third answer.')] },
+          { parts: [text('Second answer.')] },
+          { parts: [text('Fourth answer.')] },
+        ]),
+      ),
       TestHelpers.provideTestContext,
     ),
   );
@@ -293,7 +437,7 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
   );
 
   it.live(
-    'a prompt sent mid-turn queues behind it and the chat stays active across both turns',
+    'a prompt sent mid-turn joins the running turn after its tool returns, and the chat stays active throughout',
     Effect.fn(
       function* ({ expect }) {
         const { chatModel, recorder } = yield* setup({ skills: [GateSkill] });
@@ -302,21 +446,22 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
         yield* Deferred.await(started);
 
         chatModel.send({ message: 'Second.' });
-        // Queued, not dispatched: the running turn is left alone.
+        // Queued, not dispatched: the running turn is left alone while its tool runs.
         yield* awaitPromise(() => recorder.until((state) => /user\[[a-z]+\]:"Second\."/.test(state.thread)));
         expect(recorder.state.active).toBe('true');
 
         yield* Deferred.succeed(release, undefined);
         yield* awaitPromise(() => recorder.until((state) => state.active === 'false'));
 
-        // One continuous active span: the queued turn runs inside the first request's wait.
+        // One continuous active span: the queued prompt is taken up inside the first turn.
         expect(recorder.values('active')).toEqual(['false', 'true', 'false']);
         expect(recorder.violations).toEqual([]);
+        // Read at the tool boundary, so the model's next reply answers it.
         yield* awaitPromise(() =>
-          recorder.until((state) => state.thread.endsWith('user[read]:"Second." | assistant:"Second answer."')),
+          recorder.until((state) => state.thread.endsWith('user[read]:"Second." | assistant:"Both answered."')),
         );
       },
-      Effect.provide(testLayer([gateCall, { parts: [text('First answer.')] }, { parts: [text('Second answer.')] }])),
+      Effect.provide(testLayer([gateCall, { parts: [text('Both answered.')] }])),
       TestHelpers.provideTestContext,
     ),
   );
@@ -364,11 +509,11 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
         const runtime = yield* Effect.context<Database.Service>();
         const session = yield* EffectEx.acquireReleaseResource(() => new AiSession.Session({ feed, runtime }));
         const registry = yield* AtomRegistry.AtomRegistry;
-        const remounted = new ChatModel(session, yield* makeTestRuntime, feed, yield* makeSpaceLayer, {
+        const remounted = new LiveChatModel(session, yield* makeTestRuntime, feed, yield* makeSpaceLayer, {
           chat: Ref.make(chat),
           observableRegistry: registry,
         });
-        const agent = yield* AgentService.getSession(chat, { location: 'local' });
+        const agent = yield* AgentService.bindSession(chat, { location: 'local' });
         const adopted = new ChatModelRecorder(registry, remounted, { agentRunning: agent.running });
         const dispose = remounted.adopt();
         yield* Effect.addFinalizer(() =>
@@ -422,7 +567,7 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
           'activity=contacting-provider',
           'activity=generating',
           'streaming=true',
-          `activity=calling-tool(${Operation.toolName(Gate)})`,
+          `activity=calling-tool(${Skill.toolName(Gate)})`,
           // The tool's result goes back to the model as a second request within the same turn.
           'activity=building-toolkit',
           'activity=encoding-prompt',

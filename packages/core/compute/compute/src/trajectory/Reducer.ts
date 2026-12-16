@@ -9,7 +9,7 @@ import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import * as SchemaTransformation from 'effect/SchemaTransformation';
 
-import { type Obj, type Ref } from '@dxos/echo';
+import { Feed, type Obj, type Ref } from '@dxos/echo';
 import { ContentBlock } from '@dxos/types';
 
 import * as Trajectory from './Trajectory.ts';
@@ -215,6 +215,8 @@ export type ThreadItem = {
   readonly thread?: Trajectory.ThreadId;
   /** The lane the message belongs to: the top-level thread or turn its thread nests in; absent outside any. */
   readonly lane?: Trajectory.ThreadId;
+  /** The feed block the message was read from, whose actor wrote it; absent until the store has echoed it. */
+  readonly block?: Feed.BlockId;
   readonly status: ItemStatus;
 };
 
@@ -346,6 +348,11 @@ const openLane = (
 const laneOfThread = (view: MutableView, thread: Trajectory.ThreadId | undefined) =>
   thread === undefined ? undefined : view.laneOf[thread];
 
+const blockOf = (event: Trajectory.Event): Pick<ThreadItem, 'block'> => {
+  const block = Feed.getBlockId(event);
+  return block === undefined ? {} : { block };
+};
+
 /** Applies one event to the view, in place; `false` when the event leaves the view as it was. */
 const applyThread = (view: MutableView, event: Trajectory.Event): boolean => {
   const items = view.items;
@@ -360,6 +367,7 @@ const applyThread = (view: MutableView, event: Trajectory.Event): boolean => {
         created: event.created,
         thread: threadOf(event),
         ...(lane !== undefined ? { lane } : {}),
+        ...blockOf(event),
         status: event.sender.role === 'user' ? 'queued' : 'sent',
       });
       // A message after a wait means the lane is working again.
@@ -409,6 +417,7 @@ const applyThread = (view: MutableView, event: Trajectory.Event): boolean => {
           sender: { role: 'assistant', name: fork.purpose ?? 'fork' },
           blocks: payload.summary ?? [],
           created: event.created,
+          ...blockOf(event),
           status: 'sent',
         });
       }
@@ -735,7 +744,8 @@ const openLight = (state: PromptState, event: Trajectory.Event, payload: Traject
           {
             role: 'event',
             name: 'threads',
-            blocks: [{ _tag: 'text', text: Transcript.snapshot(siblings, id) }],
+            // Synthetic, as the system wrote it: it is context for the thread's prompt, not a prompt of its own.
+            blocks: [{ _tag: 'text', text: Transcript.snapshot(siblings, id), disposition: 'synthetic' }],
             source: [event.id],
             at: state.position,
             ephemeral: true,
@@ -943,6 +953,7 @@ const ThreadViewSchema = Schema.Struct({
       created: Schema.String,
       thread: Schema.optional(Trajectory.ThreadId),
       lane: Schema.optional(Trajectory.ThreadId),
+      block: Schema.optional(Schema.String),
       status: Schema.Literals(['queued', 'consumed', 'cancelled', 'sent', 'rewound']),
     }),
   ),
@@ -1014,7 +1025,7 @@ export const session: Durable<SessionState> = {
   }),
 };
 
-export const thread: Durable<ThreadView> = { ...threadFold, id: 'thread@5', schema: ThreadViewSchema };
+export const thread: Durable<ThreadView> = { ...threadFold, id: 'thread@6', schema: ThreadViewSchema };
 
 export const prompt: Durable<PromptState> = {
   ...promptFold,

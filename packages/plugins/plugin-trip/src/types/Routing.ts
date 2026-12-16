@@ -28,10 +28,6 @@ export type RouteProfile = Schema.Schema.Type<typeof RouteProfile>;
 export const Waypoint = Schema.Union([Place, Schema.String]);
 export type Waypoint = Schema.Schema.Type<typeof Waypoint>;
 
-/** Returns a human label for a waypoint (place name / city / code, or the raw string). */
-export const waypointLabel = (waypoint: Waypoint): string =>
-  typeof waypoint === 'string' ? waypoint : (waypoint.name ?? waypoint.city ?? waypoint.code ?? '');
-
 export const RouteQuery = Schema.Struct({
   /** Ordered stops; at least two are required to produce a leg. */
   waypoints: Schema.Array(Waypoint),

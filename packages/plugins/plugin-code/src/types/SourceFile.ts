@@ -24,9 +24,6 @@ export class SourceFile extends Type.makeObject<SourceFile>(DXN.make('org.dxos.t
   ),
 ) {}
 
-export const isSourceFile = (object: unknown): object is SourceFile =>
-  Schema.is(Type.getSchema(SourceFile) as Schema.Schema<SourceFile>)(object);
-
 export const make = ({ path, content = '', mode }: { path: string; content?: string; mode?: number }) => {
   return Obj.make(SourceFile, {
     path,

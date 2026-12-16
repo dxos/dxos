@@ -51,9 +51,6 @@ const rememberHeight = (scope: string | undefined, id: string, width: number, he
   }
 };
 
-/** Clears the shared height cache. Exported for tests and for callers that recycle ids. */
-export const clearHeightCache = (): void => heightCache.clear();
-
 const allCached = (scope: string | undefined, ids: readonly string[], width: number): boolean =>
   scope !== undefined && ids.every((id) => heightCache.get(scopedKey(scope, id))?.width === width);
 

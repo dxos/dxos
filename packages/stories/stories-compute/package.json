@@ -1,6 +1,6 @@
 {
   "name": "@dxos/stories-compute",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "private": true,
   "description": "Storybook demos for the compute service: spawning and controlling processes locally and on EDGE.",
   "homepage": "https://dxos.org",
@@ -24,6 +24,7 @@
     "@dxos/effect": "workspace:*",
     "@dxos/log": "workspace:*",
     "@dxos/permission": "workspace:*",
+    "@dxos/plugin-compute-samples": "workspace:*",
     "@dxos/react-client": "workspace:*",
     "@dxos/react-ui": "workspace:*",
     "@dxos/react-ui-form": "workspace:*",
@@ -45,7 +46,6 @@
     "@dxos/plugin-space": "workspace:*",
     "@dxos/react-ui-debug": "workspace:*",
     "@dxos/schema": "workspace:*",
-    "@dxos/util": "workspace:*",
     "@effect/vitest": "catalog:",
     "@storybook/react-vite": "catalog:",
     "@types/react": "catalog:",

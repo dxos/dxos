@@ -1,6 +1,6 @@
 {
   "name": "@dxos/plugin-registry",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Braneframe plugin gallery",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
@@ -85,6 +85,11 @@
       "source": "./src/PluginStorage.ts",
       "types": "./dist/types/src/PluginStorage.d.ts",
       "import": "./dist/lib/ns/PluginStorage.mjs"
+    },
+    "./RecommendedServices": {
+      "source": "./src/RecommendedServices.ts",
+      "types": "./dist/types/src/RecommendedServices.d.ts",
+      "import": "./dist/lib/ns/RecommendedServices.mjs"
     },
     "./RegistryOperation": {
       "source": "./src/types/RegistryOperation.ts",

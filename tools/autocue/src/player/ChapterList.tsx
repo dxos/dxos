@@ -51,12 +51,11 @@ export const ChapterList = ({ chapters, current, onSelect }: ChapterListProps) =
           const index = item.value === INTRO ? -1 : Number(item.value);
           return (
             <Listbox.Item key={item.value} item={item} current={item.value === currentValue} highlightOnHover>
-              <span className='text-center font-mono text-sm text-fg-muted tabular-nums'>
-                {index < 0 ? '·' : index + 1}
-              </span>
+              {/* The Intro is step 0; the leading cell sits on the title's line, as Listbox places a block-sized part. */}
+              <Listbox.ItemIcon classNames='font-mono text-sm text-fg-muted tabular-nums'>{index + 1}</Listbox.ItemIcon>
               <Listbox.ItemText />
               {item.description && <Listbox.ItemDescription />}
-              <span className='pe-2 font-mono text-sm text-fg-muted tabular-nums'>
+              <span className='flex h-(--dx-block-size) items-center pe-2 font-mono text-sm text-fg-muted tabular-nums'>
                 {formatClock(index < 0 ? 0 : chapters[index].at)}
               </span>
             </Listbox.Item>

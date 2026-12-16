@@ -14,18 +14,13 @@ import { BaseError } from '@dxos/errors';
 /** A source that did not answer, or answered with something unusable. */
 export class SourceError extends BaseError.extend('SourceError', 'Source request failed') {}
 
+// TODO(burdon): Workaround for feeds that reject non-browser clients; remove per feed once it is read through a keyed API.
 /** Yahoo answers 404 to a request without a browser user agent. */
 export const BROWSER_USER_AGENT =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko)';
 
 /** Names the tool to sites that ask bots to identify themselves (Reddit). */
 export const TOOL_USER_AGENT = 'dxos-finance-research/0.1 (+https://dxos.org)';
-
-/**
- * SEC EDGAR's fair-access policy refuses a user agent without a contact address; this is the DXOS project's public
- * contact (the one plugin-ibkr's EDGAR client already sends), not a person's.
- */
-export const SEC_USER_AGENT = 'dxos-finance-research contact@dxos.org';
 
 const get = (url: string, userAgent: string) =>
   HttpClientRequest.get(url).pipe(

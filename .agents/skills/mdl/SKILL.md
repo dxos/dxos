@@ -23,6 +23,7 @@ A `.mdl` file is the authoritative description of a component: Markdown prose pl
 | `lang/changelog.mdl`               | `decision`, `question` — the attributed changelog                    |
 | `lang/sql.mdl`                     | `table` — a SQL table a component owns                               |
 | `lang/worker.mdl`                  | `binding`, `actor`, `route`, `keyspace` — a worker's surface         |
+| `lang/session.mdl`                 | `goal`, `pr`, `event` — a session's `SESSION.mdl` (`status-board`)   |
 | `lang/PLUGIN-.template.mdl`        | Starting point for a new `PLUGIN.mdl`                                |
 
 Read the dialect file before you use one of its blocks. Copy `ext` definitions from `lang/`; do not
@@ -36,7 +37,7 @@ invent fields.
    Do not leave "previously…" or "changed from…" prose in it; that history belongs in a
    `decision` entry.
 3. **The code is the truth about what exists; the spec is the truth about why.** When code and spec
-   disagree on structure, follow `agents/routines/spec-sync.md`. When they disagree on intent, ask.
+   disagree on structure, follow `.agents/routines/spec-sync.md`. When they disagree on intent, ask.
 4. **Cross-reference by id** — `[F-2.1]`, `type:Scene`, `op:Name` — never by prose paraphrase.
 5. **Name code, never its path.** Refer to code by component or symbol (`FeedStore`, `IndexEngine`) and
    to another spec by its frontmatter `id` (`org.dxos.feed`), not by file path: files move, names stay.
@@ -46,6 +47,20 @@ invent fields.
    for a plugin's runtime dependency, an entry in the `plugin` block's `dependsOn` (`lang/plugin.mdl`),
    which must equal `dx.config.ts`'s. Never list one id in both. Check with
    `pnpm deus lint --only mdl/ref <file.mdl>` and `--only mdl/uses`.
+
+## Designing a spec
+
+[`rules/spec-design.mdl`](rules/spec-design.mdl) holds the rules for what a good design looks like, whatever the
+spec is about. Apply them while you draft, not only when a reviewer runs them: read the file before you write a
+spec's body, and check each new block against it before you commit. The `agentic-review` harness applies the same
+blocks to every `.mdl` file.
+
+| Group       | Rules                                                                                                     |
+| ----------- | --------------------------------------------------------------------------------------------------------- |
+| Structure   | `spec-states-the-target`, `one-list-per-boundary`, `target-names-first`, `apis-in-structured-blocks`      |
+| Each API    | `spec-what-is-served`, `declared-equals-served`, `one-op-per-method`, `name-for-the-role`, `naming-convention-signals-kind` |
+| Across APIs | `one-home-per-capability`, `transport-is-not-an-api`, `reuse-domain-identifiers`, `check-the-platform-first`, `place-by-lifetime`, `scope-of-every-op-is-explicit` |
+| Process     | `usage-shapes-the-api`, `deferred-concern-is-a-decision`, `attribute-every-decision`                      |
 
 ## The changelog
 

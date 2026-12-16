@@ -4,12 +4,13 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React from 'react';
-import { expect } from 'storybook/test';
+import { expect, waitFor } from 'storybook/test';
 
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import { query, slide } from '../../testing/slideStory.tsx';
 import { SlideFrame } from '../canvas.tsx';
+import { AUTOSIZE_MIN, AUTOSIZE_VARIABLE } from './autosize.ts';
 import { MarkdownSlide, type MarkdownSlideProps } from './MarkdownSlide.tsx';
 
 // A one-second 32×18 WebM, inlined so the story needs no network.
@@ -104,5 +105,64 @@ export const Clicks: Story = {
   play: async ({ canvasElement }) => {
     await query(canvasElement, 'li[data-step="1"]');
     await expect(canvasElement.querySelectorAll('li.invisible')).toHaveLength(2);
+  },
+};
+
+const POINTS = Array.from(
+  { length: 14 },
+  (_, index) => `- Point ${index + 1}: a line long enough to say something about the slide it is on.`,
+);
+
+/** `autosize: true` shrinks the body, but not the title, until the slide's one cell holds every point. */
+export const Autosize: Story = {
+  args: {
+    content: slide({ autosize: true }, ['# Autosize', '', ...POINTS].join('\n')),
+  },
+  play: async ({ canvasElement }) => {
+    const element = await query(canvasElement, '[data-slide][data-autosize]');
+    const scale = () => Number(element instanceof HTMLElement ? element.style.getPropertyValue(AUTOSIZE_VARIABLE) : '');
+    await waitFor(() => expect(scale()).toBeGreaterThan(0));
+    await expect(scale()).toBeGreaterThan(AUTOSIZE_MIN);
+    await expect(scale()).toBeLessThan(1);
+    for (const cell of element.querySelectorAll('[data-region]')) {
+      await expect(cell.scrollHeight).toBeLessThanOrEqual(cell.clientHeight + 1);
+    }
+    const sizes = (selector: string) =>
+      [...element.querySelectorAll(selector)].map((node) => node.getBoundingClientRect().height);
+    // The title keeps the size the theme gives it, so it is no smaller than a point that was shrunk.
+    await expect(Math.min(...sizes('h1'))).toBeGreaterThan(Math.max(...sizes('li')));
+  },
+};
+
+/** What a region embeds keeps its size while the points beside it shrink. */
+export const AutosizeEmbed: Story = {
+  args: {
+    content: slide({ autosize: true }, ['# Autosize', '', ...POINTS, '', '<Surface ref="echo:///A" />'].join('\n')),
+  },
+  play: async ({ canvasElement }) => {
+    const element = await query(canvasElement, '[data-slide][data-autosize]');
+    /** The scale an element is drawn at inside the slide: `zoom` multiplies down the tree. */
+    const zoom = (selector: string) => {
+      let scale = 1;
+      for (let node = element.querySelector(selector); node && node !== element; node = node.parentElement) {
+        scale *= Number(getComputedStyle(node).zoom);
+      }
+      return scale;
+    };
+    await waitFor(() => expect(zoom('li')).toBeLessThan(1));
+    await expect(zoom('[data-embed]')).toBe(1);
+    await expect(zoom('h1')).toBe(1);
+  },
+};
+
+/** A body that fits is left at its own size. */
+export const AutosizeFits: Story = {
+  args: {
+    content: slide({ autosize: true }, ['# Autosize', '', ...POINTS.slice(0, 3)].join('\n')),
+  },
+  play: async ({ canvasElement }) => {
+    const element = await query(canvasElement, '[data-slide][data-autosize]');
+    await expect(element instanceof HTMLElement && element.style.getPropertyValue(AUTOSIZE_VARIABLE)).toBe('');
+    await expect(canvasElement.querySelectorAll('li')).toHaveLength(3);
   },
 };

@@ -11,8 +11,16 @@ import { DXN, EID, EntityId, SpaceId } from '@dxos/keys';
 
 import * as Type from '../../Type.ts';
 import { EchoObjectSchema, getObjectEchoUri } from '../Entity/index.ts';
+import { toEffectSchema, toJsonSchema } from '../JsonSchema/index.ts';
 import { createObject } from '../Obj/index.ts';
-import { Ref, StaticRefResolver, getReferenceAst, setRefResolver } from './ref.ts';
+import {
+  Ref,
+  StaticRefResolver,
+  getReferenceAst,
+  getReferenceTargetsAst,
+  getSchemaReferenceTargets,
+  setRefResolver,
+} from './ref.ts';
 
 const Task = Schema.Struct({
   title: Schema.optional(Schema.String),
@@ -54,6 +62,43 @@ describe('Ref', () => {
     expect(ref.ast._tag).toEqual('Declaration');
     const refAst = getReferenceAst(ref.ast);
     expect(refAst).toEqual({ typename: Type.getTypename(Task), version: Type.getVersion(Task) });
+  });
+
+  describe('union', () => {
+    const Note = Type.makeObject(DXN.make('com.example.type.note', '0.1.0'))(Schema.Struct({ text: Schema.String }));
+    const Label = Type.makeObject(DXN.make('com.example.type.label', '0.2.0'))(Schema.Struct({ name: Schema.String }));
+    const NoteOrLabel = Ref(Schema.Union([Type.getSchema(Note), Type.getSchema(Label)]));
+    const targets = [
+      { typename: 'com.example.type.note', version: '0.1.0' },
+      { typename: 'com.example.type.label', version: '0.2.0' },
+    ];
+
+    test('names every member and reads as a reference to any object', ({ expect }) => {
+      expect(getReferenceTargetsAst(NoteOrLabel.ast)).toEqual(targets);
+      expect(getReferenceAst(NoteOrLabel.ast)?.typename).toBe('org.dxos.schema.anyObject');
+    });
+
+    test('decodes a ref to an instance of either member', ({ expect }) => {
+      for (const target of [createObject(Note, { text: 'T' }), createObject(Label, { name: 'L' })]) {
+        const decoded = Schema.decodeUnknownSync(NoteOrLabel)({ '/': Ref.make(target).uri });
+        expect(decoded.uri).toBe(Ref.make(target).uri);
+      }
+    });
+
+    test('survives a JSON schema round trip', ({ expect }) => {
+      const json = toJsonSchema(Schema.Struct({ target: NoteOrLabel }));
+      const property = json.properties?.target;
+      expect(property && getSchemaReferenceTargets(property)?.map(String)).toEqual(
+        targets.map(({ typename, version }) => DXN.make(typename, version)),
+      );
+      const rebuilt = toEffectSchema(json);
+      const field = rebuilt.ast._tag === 'Objects' ? rebuilt.ast.propertySignatures[0].type : undefined;
+      expect(field && getReferenceTargetsAst(field)).toEqual(targets);
+    });
+
+    test('rejects a member that is not an ECHO type', ({ expect }) => {
+      expect(() => Ref(Schema.Union([Type.getSchema(Note), Schema.String]))).toThrow();
+    });
   });
 
   // TODO(dmaretskyi): Figure out how to expose this in the API.

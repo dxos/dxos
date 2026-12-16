@@ -24,13 +24,13 @@ import { HasConnection, HasRelationship, Organization, Person, Pipeline } from '
 import { translations } from '#translations';
 import { Graph } from '#types';
 
-import { ExplorerArticle, type ExplorerArticleVariant } from './ExplorerArticle.tsx';
+import { ExplorerArticle, type ExplorerArticleView } from './ExplorerArticle.tsx';
 
 const generator = random as any as ValueGenerator;
 
 random.seed(7);
 
-type StoryArgs = { variant: ExplorerArticleVariant };
+type StoryArgs = { variant: ExplorerArticleView };
 
 const DefaultStory = ({ variant }: StoryArgs) => {
   const [space] = useSpaces();
@@ -157,5 +157,11 @@ export const Lattice: Story = {
 export const Swarm: Story = {
   args: {
     variant: 'swarm',
+  },
+};
+
+export const Hypercube: Story = {
+  args: {
+    variant: 'hypercube',
   },
 };

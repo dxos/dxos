@@ -35,10 +35,10 @@ globalThis.__STORY_ERROR_FALLBACK__ = StorybookErrorFallback;
  * NOTE: Do not depend on @dxos/storybook-utils in the root storybook config due to circular dependencies.
  */
 export const preview: Preview = {
-  // Under `perfBundlePlugin` automerge does no wasm work at import, so the page realm initializes it
+  // Under `slimWasmPlugin` automerge does no wasm work at import, so the page realm initializes it
   // before any story runs; imported dynamically to keep it out of the `storybook dev` graph.
   beforeAll: async () => {
-    if (typeof __DX_PERF_BUNDLE__ !== 'undefined') {
+    if (typeof __DX_SLIM_WASM__ !== 'undefined') {
       const { initEchoHostWasm } = await import('./automerge-wasm.ts');
       await initEchoHostWasm();
     }
@@ -87,11 +87,24 @@ export const preview: Preview = {
       // https://storybook.js.org/docs/api/parameters#optionsstorysort
       // https://storybook.js.org/docs/writing-stories/naming-components-and-hierarchy#sorting-stories
       // @ts-ignore
-      // Within a folder, subfolders come before components, then each group sorts by name; a component's stories keep
-      // their order in the file, its docs first.
+      // The guides come first, in the order a newcomer reads them. Within a folder, subfolders come before components,
+      // then each group sorts by name; a component's stories keep their order in the file, its docs first.
       storySort: (a, b) => {
         if (a.title === b.title) {
           return a.type === 'docs' && b.type !== 'docs' ? -1 : b.type === 'docs' && a.type !== 'docs' ? 1 : 0;
+        }
+        const guides = [
+          'guides/Starting point',
+          'guides/Emails',
+          'guides/Discord',
+          'guides/Meetings',
+          'guides/Running locally',
+        ];
+        const guideRank = (title) => (title.startsWith('guides/') ? guides.indexOf(title) + 1 || guides.length + 1 : 0);
+        const leftGuide = guideRank(a.title);
+        const rightGuide = guideRank(b.title);
+        if (leftGuide !== rightGuide) {
+          return !leftGuide ? 1 : !rightGuide ? -1 : leftGuide - rightGuide;
         }
         const left = a.title.split('/');
         const right = b.title.split('/');

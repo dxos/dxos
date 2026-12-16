@@ -238,7 +238,7 @@ const MosaicTile = Util.slottable<HTMLDivElement, MosaicTileProps>(
           },
         }),
       );
-    }, [rootRef, forwardedRef, containerId, dragHandle, data, nativeDragPreview]);
+    }, [rootRef, forwardedRef, containerId, draggableProp, dragHandle, data, nativeDragPreview]);
 
     useLayoutEffect(() => {
       const root = rootRef.current;
@@ -290,6 +290,7 @@ const MosaicTile = Util.slottable<HTMLDivElement, MosaicTileProps>(
       rootRef,
       forwardedRef,
       containerId,
+      draggableProp,
       eventHandler,
       data,
       scrolling,
@@ -298,6 +299,22 @@ const MosaicTile = Util.slottable<HTMLDivElement, MosaicTileProps>(
       reorderOnEnter,
       setActiveLocation,
     ]);
+
+    // Unregistering skips the drag's `onDrop` and `onDragLeave`, so a tile made undraggable mid-drag resets itself.
+    const stateRef = useRef(state);
+    stateRef.current = state;
+    useEffect(() => {
+      if (draggableProp) {
+        return;
+      }
+      if (stateRef.current.type === 'target') {
+        const gap = activeLocationRef.current;
+        if (typeof gap === 'number' && Math.abs(gap - data.location) === 0.5) {
+          setActiveLocation(undefined);
+        }
+      }
+      setState((state) => (state.type === 'idle' ? state : { type: 'idle' }));
+    }, [draggableProp]);
 
     const { className, ...rest } = Util.composableProps(props, { classNames: 'relative outline-none' });
 

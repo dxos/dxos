@@ -9,12 +9,7 @@ import * as Schema from 'effect/Schema';
 import * as Credential from '@dxos/compute/Credential';
 
 import { createUrl, makeGoogleApiRequest } from '../google-api.ts';
-import {
-  BatchGetPeopleResponse,
-  ContactGroupResponse,
-  ListConnectionsResponse,
-  ListContactGroupsResponse,
-} from './types.ts';
+import { ContactGroupResponse, ListConnectionsResponse } from './types.ts';
 
 /**
  * Google People API.
@@ -29,19 +24,6 @@ const API_URL = 'https://people.googleapis.com/v1';
 const PERSON_FIELDS = 'names,emailAddresses,phoneNumbers,addresses,birthdays,biographies,photos,organizations,urls';
 
 /**
- * Lists all contact groups for the authenticated user.
- * https://developers.google.com/people/api/rest/v1/contactGroups/list
- */
-export const listContactGroups = Effect.fn(function* (pageToken?: string) {
-  const url = createUrl([API_URL, 'contactGroups'], {
-    pageSize: 200,
-    ...(pageToken ? { pageToken } : {}),
-  }).toString();
-  const response = yield* makeGoogleApiRequest(url);
-  return yield* Schema.decodeUnknownEffect(ListContactGroupsResponse)(response);
-});
-
-/**
  * Fetches a contact group by resource name, including member resource names.
  * https://developers.google.com/people/api/rest/v1/contactGroups/get
  */
@@ -49,20 +31,6 @@ export const getContactGroup = Effect.fn(function* (resourceName: string, maxMem
   const url = createUrl([API_URL, resourceName], { maxMembers }).toString();
   const response = yield* makeGoogleApiRequest(url);
   return yield* Schema.decodeUnknownEffect(ContactGroupResponse)(response);
-});
-
-/**
- * Batch gets up to 200 people by resource names.
- * https://developers.google.com/people/api/rest/v1/people/getBatchGet
- */
-export const batchGetPeople = Effect.fn(function* (resourceNames: readonly string[]) {
-  const url = new URL(`${API_URL}/people:batchGet`);
-  for (const name of resourceNames) {
-    url.searchParams.append('resourceNames', name);
-  }
-  url.searchParams.set('personFields', PERSON_FIELDS);
-  const response = yield* makeGoogleApiRequest(url.toString());
-  return yield* Schema.decodeUnknownEffect(BatchGetPeopleResponse)(response);
 });
 
 /**

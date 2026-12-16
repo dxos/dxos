@@ -61,6 +61,7 @@ import { assertArgument, assertState, invariant } from '@dxos/invariant';
 import { DXN, EID, EntityId, type PublicKey, type SpaceId, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 import {
+  FeedProtocol,
   RpcClosedError,
   type WorkingSetReport,
   type WorkingSetRow,
@@ -91,8 +92,19 @@ import {
   initEchoReactiveObjectRootProxy,
   isEchoObject,
 } from '../echo-handler/index.ts';
+import { FeedItemWriteError } from '../errors.ts';
 import { FeedHandle } from '../feed/feed-handle.ts';
 import { type HypergraphImpl } from '../hypergraph.ts';
+
+/** Whether the entity lives in a feed: its parent is the feed, or it carries the block keys a feed stamps on a read. */
+const isFeedItem = (entity: Entity.Unknown): boolean => {
+  const parent = Obj.isObject(entity) ? Obj.getParent(entity) : undefined;
+  return (
+    Obj.instanceOf(Feed.Feed)(parent) ||
+    Entity.getKeys(entity, FeedProtocol.KEY_FEED_BLOCK).length > 0 ||
+    Entity.getKeys(entity, FeedProtocol.KEY_QUEUE_POSITION).length > 0
+  );
+};
 
 export interface EchoDatabase extends Database.Database {
   /**
@@ -102,9 +114,6 @@ export interface EchoDatabase extends Database.Database {
 
   /** Whether a change exists only in this client, so losing the page would lose it. Synchronous, for `beforeunload`. */
   hasUnsavedChanges(): boolean;
-
-  /** @deprecated */
-  readonly pendingBatch: ReadOnlyEvent<unknown>;
 
   /** @deprecated */
   get spaceKey(): PublicKey;
@@ -403,7 +412,7 @@ const WORKING_SET_TIMEOUT = Duration.seconds(2);
 /** How long loading the working set's objects may stall before the database goes on without them. */
 const WORKING_SET_LOAD_TIMEOUT = Duration.seconds(5);
 
-/** The bytes of documents one working-set snapshot carries. */
+/** The bytes of documents one working-set report carries. */
 const WORKING_SET_MAX_BYTES = 4 * 1024 * 1024;
 
 /** Runs a working-set call, bounded; a failure leaves the database as it would be without a working set. */
@@ -484,6 +493,7 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
       branchStore: params.branchStore,
       documentRetention: params.documentRetention,
       createEntity: (core) => initEchoReactiveObjectRootProxy(core, this),
+      recordWrites: params.workingSet !== undefined,
     });
 
     this.saveStateChanged = this._entityManager.saveStateChanged;
@@ -566,10 +576,10 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
   protected override async _open(): Promise<void> {
     await this._entityManager.open(this._ctx);
 
-    // A seed given directly comes first; the working set seeds only a database given none.
+    // Only a seed given directly is seeded: the working set names its owner's writes, which load from the host.
     const workingSet = this.#seed === undefined ? this.#workingSet : undefined;
     const fromWorkingSet = workingSet && (await bestEffort('get', () => workingSet.get()))?.rows;
-    const seed = this.#seed ?? fromWorkingSet;
+    const seed = this.#seed;
     this.#seed = undefined;
     if (seed) {
       this._entityManager.seedDocuments(seed);
@@ -589,8 +599,9 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
       const preload = this.query(Filter.type(PersistentSchema))
         .run()
         .catch((err) => log.warn('schema preload failed', { spaceId: this.spaceId, err }));
-      // A seeded open is usable from its seed; the preload's answer comes from the host, which may still be starting.
-      if (!seed) {
+      // A seeded open is usable from its seed, as is an open its working set answered; the preload's answer comes
+      // from the host, which may still be starting.
+      if (!seed && !fromWorkingSet) {
         await preload;
       }
     }
@@ -636,7 +647,7 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
     return this._lifecycleState === LifecycleState.OPEN ? this._entityManager.exportWorkingSet(options) : [];
   }
 
-  /** Stores this database's writes and snapshots the documents it holds to its working set, for the owner's next one. */
+  /** Stores this database's writes and reports the documents it wrote to its working set, for the owner's next one. */
   async saveWorkingSet(): Promise<void> {
     const workingSet = this.#workingSet;
     if (!workingSet) {
@@ -647,7 +658,7 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
       .catch((error) => log.warn('writes not stored before the working set snapshot', { error }));
     const base = this.#workingSetBase;
     const rows = this._entityManager
-      .exportWorkingSet({ maxBytes: WORKING_SET_MAX_BYTES })
+      .exportWrites({ maxBytes: WORKING_SET_MAX_BYTES })
       .filter((row) => !sameHeads(base[row.documentId], row.heads));
     if (rows.length === 0) {
       return;
@@ -664,6 +675,8 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
 
   /** Takes the working set again, after a call this database made let another database of its owner change it. */
   async absorbWorkingSet(): Promise<void> {
+    // The re-read the call's documents came in by is integrated in slices; routing reads the space root they update.
+    await this._entityManager.integrated();
     const workingSet = this.#workingSet;
     const fetched = workingSet && (await bestEffort('get', () => workingSet.get()));
     if (fetched && this._lifecycleState === LifecycleState.OPEN) {
@@ -933,7 +946,13 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
   }
 
   remove<T extends Entity.Unknown = Entity.Unknown>(obj: T, opts?: Database.WriteOptions): void {
-    assertArgument(isEchoObject(obj), 'obj');
+    if (!isEchoObject(obj) && isFeedItem(obj)) {
+      throw new FeedItemWriteError(
+        { objectId: obj.id },
+        { message: '`Database.remove` cannot remove a feed item; use `Feed.remove(feed, [item])`.' },
+      );
+    }
+    assertArgument(isEchoObject(obj), 'obj', 'expected an object stored in the database');
     this._entityManager.removeCore(getObjectCore(obj));
     trace.events.emit(Database.TraceEvents.objectRemove, this.#entityAttributes(obj, opts?.origin));
   }
@@ -1707,11 +1726,6 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
   async _loadObjectById(objectId: string, options: LoadObjectOptions = {}): Promise<Entity.Unknown | undefined> {
     return this._entityManager.loadEntityById(objectId, options);
   }
-
-  // ── Deprecated API ───────────────────────────────────────────────────────
-
-  /** @deprecated */
-  readonly pendingBatch = new Event<unknown>();
 }
 
 /**

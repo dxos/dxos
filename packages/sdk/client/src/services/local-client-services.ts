@@ -167,7 +167,7 @@ const sqliteLayerFromParams = ({
     createOpfsWorker: !!createOpfsWorker,
     sqlitePath: sqlitePath,
   });
-  let sqliteLayer: Layer.Layer<SqlClient.SqlClient, unknown>;
+  let sqliteLayer: Layer.Layer<SqlClient.SqlClient | SqlExport.SqlExport, unknown>;
   switch (sqliteMode) {
     case Runtime_Client_Storage_SqliteMode.OPFS: {
       const createWorker = createOpfsWorker;
@@ -176,16 +176,20 @@ const sqliteLayerFromParams = ({
           'LocalClientServices: runtime.client.storage.sqlite_mode=OPFS requires a createOpfsWorker option.',
         );
       }
-      sqliteLayer = Layer.unwrap(
-        Effect.map(OpfsWorker, (worker) => SqliteClient.layer({ worker: Effect.succeed(worker) })),
-      ).pipe(Layer.provide(opfsWorkerLayer(createWorker)));
+      sqliteLayer = sqlExportLayer.pipe(
+        Layer.provideMerge(
+          Layer.unwrap(Effect.map(OpfsWorker, (worker) => SqliteClient.layer({ worker: Effect.succeed(worker) }))).pipe(
+            Layer.provide(opfsWorkerLayer(createWorker)),
+          ),
+        ),
+      );
       log('using sqlite opfs worker');
       break;
     }
     case Runtime_Client_Storage_SqliteMode.FILE: {
       if (!sqlitePath) {
         throw new Error(
-          'LocalClientServices: runtime.client.storage.sqlite_mode=FILE requires sqlitePath (or runtime.client.storage.data_root with persistent=true).',
+          'LocalClientServices: runtime.client.storage.sqlite_mode=FILE requires the sqlitePath option. createClientServices derives it from runtime.client.storage.data_root; code that constructs LocalClientServices directly must pass it.',
         );
       }
       sqliteLayer = layerFile(sqlitePath);
@@ -203,7 +207,7 @@ const sqliteLayerFromParams = ({
     }
   }
 
-  return sqlExportLayer.pipe(Layer.provideMerge(sqliteLayer), Layer.provideMerge(Reactivity.layer));
+  return sqliteLayer.pipe(Layer.provideMerge(Reactivity.layer));
 };
 
 /**
@@ -329,7 +333,7 @@ export class LocalClientServices implements ClientServicesProvider {
       // consumers not yet on the effect surface.
       this._serviceScope = Effect.runSync(Scope.make());
       const router = await EffectEx.runPromise(
-        this.stack.getServiceResolver().resolve(RpcRouter.RpcRouter, {}).pipe(Effect.orDie, Effect.scoped),
+        this.stack.getServiceBroker().resolve(RpcRouter.RpcRouter, {}).pipe(Effect.orDie, Effect.scoped),
       );
       this._rpc = await EffectEx.runPromise(
         makeClientServicesRpcFromRouter.pipe(

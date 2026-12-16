@@ -18,7 +18,7 @@ route answers, `pack.mjs` says so and prints the same bundle's r2.dev URL instea
 A bundle is for other people, so everything it names has to be something they can check out. `pack.mjs` refuses a
 demo unless its flow is:
 
-- inside the repository, as `packages/<package>/autocue/<name>.mjs` (the flow store [DEMOS.md](DEMOS.md) indexes);
+- inside the repository, as `packages/<package>/autocue/<name>.mjs` (the flow store [DEMOS.md](DEMOS.md) indexes; `scripts/index.mjs` regenerates it);
 - committed at the commit the take recorded; and
 - unchanged since that commit (the take ran the file on disk).
 
@@ -49,6 +49,7 @@ node .agents/skills/autocue/scripts/pack.mjs --out /tmp/bundle --title "Chess" -
 | `--prompt <text>` | replaces the generated agent prompt (one-demo bundles only; else use `@prompt` in the flow) |
 | `--script off`    | leaves the flow's source out of the bundle                                                  |
 | `--poster off`    | skips the poster frame, which needs ffmpeg                                                  |
+| `--poster <s>`    | takes the poster from `<s>` seconds into the take; a take on the website shows its result |
 | `--rebuild`       | rebuilds the player page even when its build is newer than its sources                      |
 
 `--out` is replaced whole on a re-pack, so a demo dropped from the reel does not linger. A non-empty folder that is
@@ -72,9 +73,11 @@ the right whose tabs are the demo's data. Drag the panel's edge to resize it.
 
 - **Chapters** (the default tab) lists the steps; click one, or use `←`/`→` and `1`–`9`. Before the first step the
   **Intro** row is current.
-- **Spec** shows the `.mdl` test as source. Each recorded step is a block that seeks to its chapter on a click, the
-  step under the playhead is highlighted, and the same keys step through it. Steps the take did not record (`after`,
-  human-only steps) stay as text.
+- **Spec** shows the `.mdl` test as source, numbered from its header (the file line is the panel's tooltip). Each
+  recorded step is a block that seeks to its chapter on a click, the step under the playhead (or the last one before
+  it, during a chapter no step was recorded as) is highlighted, and the same keys step through it. A step is tied to
+  the chapter titled with its `name` or `do:`, else to the chapter between its neighbours' that shares most of its
+  words. Steps the take did not record (`after`, human-only steps) stay as text.
 - **Recording** is where the take was made: branch and commit, Composer and EDGE environments, flow, spec, serve
   line, date and audio. The header's info button opens it.
 - **Prompt** is the text to copy to an agent to record the demo again; **Script** is the flow's source.

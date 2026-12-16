@@ -23,15 +23,27 @@ import {
   pairLayout,
 } from '@dxos/react-ui-form';
 import * as Icon from '@dxos/react-ui/Icon';
-import { type NodeBase, STYLE_HUES, nodeBase } from '@dxos/scene';
+import { STYLE_HUES, nodeBase } from '@dxos/scene';
 import { mx } from '@dxos/ui-theme';
 
-import { type NodeViewProps } from '../../model/index.ts';
+import { useSceneLook } from '../../hooks/index.ts';
+import { type NodeViewProps, type SceneLook } from '../../model/index.ts';
+import { drawnColor } from '../../utils/index.ts';
 import { TextPart } from '../PartEditor/index.ts';
 import { LINE_ON_GRID, PAD_TO_GRID, PARAGRAPH_ON_GRID } from './text.ts';
 
 /** Every region of a card is half a cell from the next. Spelled out: Tailwind emits only what it can read verbatim. */
 const GAP_ON_GRID = 'gap-[calc(var(--dx-minor-grid)/2)]';
+
+/** Between the header's glyph and its title; a type with its own type scale sets `--dx-card-gap`. */
+const HEADER_GAP = 'gap-[var(--dx-card-gap,calc(var(--dx-minor-grid)/2))]';
+
+/**
+ * The card's content column: where the title starts, past the glyph and its gap. The body and the footer start
+ * there too, so a card reads as a rail of one glyph beside a column of text.
+ */
+const CONTENT_COLUMN =
+  'ps-[calc(var(--dx-card-glyph,calc(var(--dx-minor-grid)*3))+var(--dx-card-gap,calc(var(--dx-minor-grid)/2)))]';
 
 /**
  * The header's glyph: three minor cells, so the row it sets is three cells tall. A type whose own type scale is not
@@ -58,12 +70,12 @@ export const IconSpec = Schema.Struct({
 export type IconSpec = Schema.Schema.Type<typeof IconSpec>;
 
 /**
- * The `card` type's schema: the three regions the prototype draws, and the glyph in its header. Declared here
- * rather than in `@dxos/scene` because it is a type of the 2D editor, not of the scene model — the same place
+ * The `card` kind's schema: the three regions the prototype draws, and the glyph in its header. Declared here
+ * rather than in `@dxos/scene` because it is a kind of the 2D editor, not of the scene model — the same place
  * `image` is declared.
  */
 export const CardNode = Schema.Struct({
-  type: Schema.Literal('card'),
+  kind: Schema.Literal('card'),
   ...nodeBase,
   icon: Schema.optional(IconSpec),
   label: Schema.optional(Schema.String.annotate({ title: 'Title' })),
@@ -72,14 +84,12 @@ export const CardNode = Schema.Struct({
 });
 export type CardNode = Schema.Schema.Type<typeof CardNode>;
 
-export const isCardNode = (node: NodeBase): node is CardNode => node.type === 'card';
-
 /**
- * The `icon` type's schema: a glyph and an optional caption. Declared here rather than in `@dxos/scene` because it
- * is a type of the 2D editor, not of the scene model — the same place `image` is declared.
+ * The `icon` kind's schema: a glyph and an optional caption. Declared here rather than in `@dxos/scene` because it
+ * is a kind of the 2D editor, not of the scene model — the same place `image` is declared.
  */
 export const IconNode = Schema.Struct({
-  type: Schema.Literal('icon'),
+  kind: Schema.Literal('icon'),
   ...nodeBase,
   icon: Schema.optional(IconSpec),
   /** A caption under the glyph. */
@@ -87,11 +97,9 @@ export const IconNode = Schema.Struct({
 });
 export type IconNode = Schema.Schema.Type<typeof IconNode>;
 
-export const isIconNode = (node: NodeBase): node is IconNode => node.type === 'icon';
-
-/** The hue a node's style names, which an icon draws its glyph in (`STYLE_HUES` are theme hues). */
-const hueOf = (node: NodeViewProps['node']): Icon.IconHue | undefined => {
-  const hue = node.style?.hue;
+/** The hue a node's colour resolves to in `look`, which an icon draws its glyph in (`STYLE_HUES` are theme hues). */
+const hueOf = (node: NodeViewProps['node'], look: SceneLook): Icon.IconHue | undefined => {
+  const { hue } = drawnColor(node.overrides?.color, look);
   return STYLE_HUES.find((value) => value === hue);
 };
 
@@ -101,9 +109,23 @@ const stringAt = (value: unknown, field: string): string | undefined => {
   return typeof found === 'string' ? found : undefined;
 };
 
+/**
+ * A field of a node, from the node itself or from the `data` bag a plugin kind keeps its own fields in (as
+ * `parts.ts` addresses them, `data.<field>`). Both are read because a kind that paints itself has historically put
+ * a few fields on the node directly, and only the bag survives being written down as text.
+ */
+const fieldOf = (node: NodeViewProps['node'], field: string): unknown => {
+  const own: unknown = Reflect.get(node, field);
+  if (own !== undefined) {
+    return own;
+  }
+  const bag: unknown = Reflect.get(node, 'data');
+  return typeof bag === 'object' && bag !== null ? Reflect.get(bag, field) : undefined;
+};
+
 /** The glyph a node declares, if it declares one; a bare string is the older spelling and still reads. */
 export const iconOf = (node: NodeViewProps['node']): IconSpec | undefined => {
-  const icon: unknown = Reflect.get(node, 'icon');
+  const icon: unknown = fieldOf(node, 'icon');
   if (typeof icon === 'string') {
     return { type: icon };
   }
@@ -117,9 +139,17 @@ export const iconOf = (node: NodeViewProps['node']): IconSpec | undefined => {
 
 /** A node's text field, which only a type declaring it has. */
 export const textOf = (node: NodeViewProps['node'], field: string): string | undefined => {
-  const value = Reflect.get(node, field);
+  const value = fieldOf(node, field);
   return typeof value === 'string' ? value : undefined;
 };
+
+/**
+ * The part key for a node's text field: its own name where the node carries it, and the kind's bag otherwise.
+ * A part edits the field it names, so a kind keeping its text under `data` needs the part to say `data.<field>`
+ * or editing writes a second copy on the node that nothing reads.
+ */
+export const textPartOf = (node: NodeViewProps['node'], field: string): string =>
+  Reflect.get(node, field) !== undefined ? field : `data.${field}`;
 
 /** The symbol the icon component takes; a name that already names a set and weight is passed through. */
 export const iconSymbol = ({ type, weight }: IconSpec): string | undefined =>
@@ -139,6 +169,7 @@ export type CardFrameProps = PropsWithChildren<{
  * the same frame serves a title-only card and a full one.
  */
 export const CardFrame = ({ node, editing, children, classNames }: CardFrameProps) => {
+  const look = useSceneLook();
   const icon = iconOf(node);
   const symbol = icon && iconSymbol(icon);
   const label = textOf(node, 'label');
@@ -152,8 +183,8 @@ export const CardFrame = ({ node, editing, children, classNames }: CardFrameProp
     >
       {(symbol || label !== undefined) && (
         // The glyph is three cells and sets the row's height: a card is read by its icon before its title.
-        <div className={mx('flex items-center shrink-0', GAP_ON_GRID)} data-part='card-header'>
-          {symbol && <Icon.Icon icon={symbol} hue={hueOf(node)} classNames={mx('shrink-0', HEADER_GLYPH)} />}
+        <div className={mx('flex items-center shrink-0', HEADER_GAP)} data-part='card-header'>
+          {symbol && <Icon.Icon icon={symbol} hue={hueOf(node, look)} classNames={mx('shrink-0', HEADER_GLYPH)} />}
           {label !== undefined && (
             <TextPart part='label' text={label} editing={editing} classNames={mx('grow truncate', LINE_ON_GRID)}>
               {label}
@@ -165,10 +196,14 @@ export const CardFrame = ({ node, editing, children, classNames }: CardFrameProp
       {body !== undefined && (
         // The body takes what the header and the footer leave, its text at the top of it.
         <TextPart
-          part='body'
+          part={textPartOf(node, 'body')}
           text={body}
           editing={editing}
-          classNames={mx('grow overflow-hidden text-sm whitespace-pre-wrap', PARAGRAPH_ON_GRID)}
+          classNames={mx(
+            'grow overflow-hidden text-sm whitespace-pre-wrap',
+            symbol && CONTENT_COLUMN,
+            PARAGRAPH_ON_GRID,
+          )}
         >
           {body}
         </TextPart>
@@ -176,11 +211,12 @@ export const CardFrame = ({ node, editing, children, classNames }: CardFrameProp
       {footer !== undefined && (
         // Half a cell above the text, less the hairline's own pixel, so the whole block is two cells tall.
         <TextPart
-          part='footer'
+          part={textPartOf(node, 'footer')}
           text={footer}
           editing={editing}
           classNames={mx(
             'mt-auto shrink-0 pt-[calc(var(--dx-minor-grid)/2-1px)] border-bs border-separator text-xs text-description truncate',
+            symbol && CONTENT_COLUMN,
             LINE_ON_GRID,
           )}
         >
@@ -197,22 +233,23 @@ export const CardNodeView = ({ node, editing }: NodeViewProps) => (
 );
 
 /**
- * An icon alone, filling the frame, or at its style's `fontSize` where it sets one (a card's glyph is the size of its
+ * An icon alone, filling the frame, or at its look's `fontSize` where it sets one (a card's glyph is the size of its
  * two cells): the glyph a type names in its `icon` field. Any Phosphor name works — the icon
  * registry fetches a symbol it does not have (`providers/ThemeProvider/icon-registry.ts`), so the set is not limited
  * to the ones the UI already draws.
  */
 export const IconNodeView = ({ node, editing }: NodeViewProps) => {
+  const look = useSceneLook();
   const icon = iconOf(node);
   const symbol = icon && iconSymbol(icon);
   const label = textOf(node, 'label');
-  const size = node.style?.fontSize;
+  const size = node.overrides?.fontSize;
   return (
     <div className='dx-cover flex flex-col items-center justify-center gap-1 overflow-hidden' data-part='icon'>
       {symbol && (
         <Icon.Icon
           icon={symbol}
-          hue={hueOf(node)}
+          hue={hueOf(node, look)}
           classNames={mx('min-w-0', size === undefined && 'w-[70%] h-[70%]')}
           style={size === undefined ? undefined : { width: size, height: size }}
         />

@@ -8,7 +8,7 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
-import * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 
 const { reasoning, text, toolCall } = ScriptedLanguageModel;
@@ -16,7 +16,7 @@ const { reasoning, text, toolCall } = ScriptedLanguageModel;
 /** Model calls per user prompt that query the database before the closing answer. */
 export const SCRIPTED_QUERY_TURNS = 20;
 
-const QUERY_TOOL = Operation.toolName(SpaceOperation.QueryObjects);
+const QUERY_TOOL = Skill.toolName(SpaceOperation.QueryObjects);
 
 /** Rotated so successive turns exercise different query paths: by type, full-text, and unfiltered. */
 const QUERIES: readonly { label: string; input: Record<string, unknown> }[] = [

@@ -10,9 +10,15 @@ import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import { describe, expect, it } from 'tstyche';
 
+import { Obj, Ref } from '@dxos/echo';
 import { DXN } from '@dxos/keys';
+import { Text } from '@dxos/schema';
 
+import { type NoHandlerError } from './errors.ts';
 import * as Operation from './Operation.ts';
+import * as Routine from './types/Routine.ts';
+import * as Script from './types/Script.ts';
+import * as Trigger from './types/Trigger.ts';
 
 class DeclaredService extends Context.Service<DeclaredService, { declared: () => void }>()('@test/DeclaredService') {}
 class UndeclaredService extends Context.Service<UndeclaredService, { undeclared: () => void }>()(
@@ -64,5 +70,61 @@ describe('Operation.withHandler service requirements', () => {
         }),
       ),
     ).type.not.toRaiseError();
+  });
+});
+
+const Greet = Operation.make({
+  input: Schema.Struct({ name: Schema.String }),
+  output: Schema.String,
+  meta: { key: DXN.make('com.example.operation.test.greet') },
+});
+
+describe('Operation.Operation', () => {
+  it('is any definition, registry record or Script', () => {
+    expect(Greet).type.toBeAssignableTo<Operation.Operation>();
+    expect<Operation.PersistentOperation>().type.toBeAssignableTo<Operation.Operation>();
+    expect<Script.Script>().type.toBeAssignableTo<Operation.Operation>();
+    expect<string>().type.not.toBeAssignableTo<Operation.Operation>();
+  });
+
+  it('stores only a registry record or a Script', () => {
+    expect<Schema.Schema.Type<typeof Operation.Operation>>().type.toBe<Operation.PersistentOperation | Script.Script>();
+  });
+
+  it('is what a trigger and an operation-action routine reference', () => {
+    expect<NonNullable<Trigger.Trigger['runnable']>>().type.toBe<
+      Ref.Ref<Operation.PersistentOperation | Script.Script>
+    >();
+    expect<NonNullable<ReturnType<typeof Routine.runnableRef>>>().type.toBe<
+      Ref.Ref<Operation.PersistentOperation | Script.Script>
+    >();
+  });
+});
+
+describe('Operation.invoke', () => {
+  it('keeps a definition typed', () => {
+    expect(Operation.invoke(Greet, { name: 'a' })).type.toBe<
+      Effect.Effect<string, NoHandlerError, Operation.Service>
+    >();
+  });
+
+  it('checks a definition input', () => {
+    expect(Operation.invoke).type.not.toBeCallableWith(Greet, { name: 1 });
+  });
+
+  it('takes a stored operation, untyped', () => {
+    expect(Operation.invoke(Obj.make(Script.Script, { source: Ref.make(Text.make()) }))).type.toBe<
+      Effect.Effect<unknown, NoHandlerError, Operation.Service>
+    >();
+    expect(Operation.invoke(Operation.serialize(Greet), { name: 'a' })).type.toBe<
+      Effect.Effect<unknown, NoHandlerError, Operation.Service>
+    >();
+  });
+});
+
+describe('Operation.toDefinition', () => {
+  it('resolves any operation to a definition', () => {
+    expect(Operation.toDefinition).type.toBeCallableWith(Greet);
+    expect(Operation.toDefinition(Operation.serialize(Greet))).type.toBe<Operation.Definition.Any>();
   });
 });

@@ -12,7 +12,7 @@ import * as ActivationEvents from '@dxos/app-framework/ActivationEvents';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
-import * as LayerSpec from '@dxos/compute/LayerSpec';
+import * as Service from '@dxos/compute/Service';
 import { DXN } from '@dxos/keys';
 
 import { TRIP_LEGS } from './trip.ts';
@@ -33,7 +33,7 @@ const resolvePayload = (prompt: string): unknown => {
  * Story `AiService` whose `generateObject` returns a per-message flight payload and `generateText`
  * returns a static summary, so the template-driven TripMessageExtractor runs end-to-end without a
  * real provider. Mutually exclusive with the shared `StoryAiPlugin` (both provide the `AiService`
- * LayerSpec) — a story registers one or the other per variant.
+ * provider) — a story registers one or the other per variant.
  */
 export const StoryTripAiPlugin = Plugin.define(
   Plugin.makeMeta({
@@ -43,27 +43,29 @@ export const StoryTripAiPlugin = Plugin.define(
 ).pipe(
   Plugin.addModule({
     id: 'trip-ai-service',
-    // Restart-scoped: the process manager snapshots LayerSpecs once at boot (see AppCapability.layerSpec).
+    // Restart-scoped: the process manager snapshots providers once at boot (see AppCapability.serviceProvider).
     activatesOn: ActivationEvents.Startup,
-    provides: [Capabilities.LayerSpec],
+    provides: [Capabilities.ServiceProvider],
     activate: () =>
       Effect.succeed([
         Capability.contribute(
-          Capabilities.LayerSpec,
-          LayerSpec.make({ affinity: 'application', requires: [], provides: [AiService.AiService] }, () =>
-            Layer.succeed(
-              AiService.AiService,
-              AiService.make({
-                languageModel: () =>
-                  Layer.succeed(LanguageModel.LanguageModel, {
-                    generateText: () => Effect.succeed({ text: 'Mock summary.', content: [] }),
-                    generateObject: (options: any) =>
-                      Effect.succeed({ value: resolvePayload(String(options?.prompt ?? '')), content: [] }),
-                    streamText: () => Stream.empty,
-                  } as any),
-              }),
-            ),
-          ),
+          Capabilities.ServiceProvider,
+          Service.provide(AiService.AiService, {
+            lifecycle: 'application',
+            make: () =>
+              Layer.succeed(
+                AiService.AiService,
+                AiService.make({
+                  languageModel: () =>
+                    Layer.succeed(LanguageModel.LanguageModel, {
+                      generateText: () => Effect.succeed({ text: 'Mock summary.', content: [] }),
+                      generateObject: (options: any) =>
+                        Effect.succeed({ value: resolvePayload(String(options?.prompt ?? '')), content: [] }),
+                      streamText: () => Stream.empty,
+                    } as any),
+                }),
+              ),
+          }),
         ),
       ]),
   }),

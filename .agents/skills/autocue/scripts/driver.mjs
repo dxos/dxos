@@ -24,7 +24,9 @@
  * `--mode manual` is for a session a person records themselves: a headed window, no recorder, the
  * cursor without the action pills or caption banners (`--pills on` / `--captions on` bring them back),
  * and `stop` leaves the browser open. The driver exits when that window is closed. The browser runs on
- * a persistent profile (`--profile`, default `~/.local/state/dxos/autocue/profile`).
+ * a persistent profile (`--profile`, default `~/.local/state/dxos/autocue/profile`). `--persist on` records from that
+ * profile too, so a take starts signed in to whatever a manual session signed in to (Discord, a Composer identity), and
+ * `--headed on` shows a recording's window.
  *
  * `--target tauri` drives the native desktop app instead of Chromium: `--app` names its binary (the release
  * build under `packages/apps/composer-app/src-tauri/target/release/app` by default). On Linux it runs under
@@ -39,7 +41,8 @@
  * `--theme` sets the emulated color scheme (`dark` by default, `light`). `--action-timeout` (5000 ms)
  * bounds how long a gesture, or a flow script's raw locator, waits for its target. `--cadence` (600 ms)
  * is the least time between two on-camera gestures. The app's `@dxos/log` output streams to `<out>/app.log`
- * (`--log <file>`, or `off`) in the NDJSON shape `scripts/query-logs.mjs` reads.
+ * (`--log <file>`, or `off`) in the NDJSON shape `scripts/query-logs.mjs` reads. After `--idle-timeout` (300000 ms)
+ * with no op in flight the recorder holds its last frame, so a driver left open between takes stops filling the disk.
  */
 
 import { chromium } from '@playwright/test';
@@ -57,6 +60,8 @@ import { createOverlay } from './overlay.mjs';
 import { hasFullFfmpeg, startRecorder } from './recorder.mjs';
 import { recordingInfo } from './recording.mjs';
 import { launchTauri } from './tauri/launch.mjs';
+import { startX11Recorder } from './tauri/recorder.mjs';
+import { CHROME_ALLOWANCE, canGrabX11, locatePage, startScreen } from './x11.mjs';
 
 const parseArgs = () => {
   const args = process.argv.slice(2);
@@ -87,13 +92,18 @@ const parseArgs = () => {
     // `white-on-black` or `black-on-white` for the title and captions; unset, floating panels invert the page's theme.
     'caption-colors': undefined,
     'mode': 'record',
-    // Manual mode only: the app's identity, spaces and dismissed first-run UI survive between sessions,
-    // so the user's recording starts in a prepared app instead of onboarding.
+    // Record mode: `on` records from `--profile` instead of a fresh context.
+    'persist': 'off',
+    // Manual mode, and record mode with `--persist on`: the app's identity, spaces and dismissed first-run UI survive
+    // between sessions, so a recording starts in a prepared app instead of onboarding.
     'profile': path.join(homedir(), '.local/state/dxos/autocue/profile'),
     // Emulated `prefers-color-scheme`; `--theme light` for a light recording.
     'theme': 'dark',
     // Per-gesture wait for its target: a wrong selector should fail in seconds, not stall the demo.
     'action-timeout': 5_000,
+    // With no op in flight this long the recorder holds its last frame; longer than an agent's think time between
+    // ops, so only a driver left open between takes is held. `0` never holds.
+    'idle-timeout': 300_000,
     // Minimum gap between consecutive gestures, the pause a person takes to find the next control.
     'cadence': 600,
     // NDJSON of the app's `@dxos/log` output, `app.log`-shaped; `<out>/app.log` when unset, `off` to skip.
@@ -106,6 +116,7 @@ const parseArgs = () => {
       new URL('../../../../packages/apps/composer-app/src-tauri/target/release/app', import.meta.url),
     ),
     'driver-port': 4444,
+    // `on`: Tauri on Linux uses your `$DISPLAY`; a Chromium recording shows its window.
     'headed': 'off',
     // `on` launches full Chromium's headless mode, which has the GPU, instead of the software-rendered headless shell.
     'gpu': 'off',
@@ -114,6 +125,9 @@ const parseArgs = () => {
     // Extra Chromium flags, comma-separated, e.g. a fake microphone fed from a voice file:
     // `--use-fake-device-for-media-stream,--use-fake-ui-for-media-stream,--use-file-for-fake-audio-capture=/tmp/voice.wav`.
     'chromium-args': '',
+    // `screencast` takes Chromium's screencast frames; `x11` runs Chromium headed on an Xvfb screen and grabs it at a
+    // steady `--fps`, for motion the screencast's few frames a second would stutter through (Linux only).
+    'capture': 'screencast',
   };
   for (let index = 0; index < args.length; index += 2) {
     const key = args[index].replace(/^--/, '');
@@ -161,6 +175,15 @@ if (
 }
 const manual = options.mode === 'manual';
 const tauri = options.target === 'tauri';
+if (!['screencast', 'x11'].includes(options.capture)) {
+  console.error(`--capture must be screencast or x11, not ${JSON.stringify(options.capture)}`);
+  process.exit(1);
+}
+const x11 = !manual && !tauri && options.capture === 'x11';
+if (x11 && !canGrabX11()) {
+  console.error('--capture x11 needs Xvfb and an ffmpeg with x11grab and libx264 on the path');
+  process.exit(1);
+}
 mkdirSync(options.out, { recursive: true });
 
 /**
@@ -183,8 +206,15 @@ if (!manual && !hires) {
 }
 const scale = hires ? options.scale : 1;
 
+// Tall enough for the window's chrome above the page, which the grab leaves out.
+const screenSize = { width: viewport.width * scale, height: (viewport.height + CHROME_ALLOWANCE) * scale };
+const screen = x11 ? await startScreen(screenSize) : undefined;
+// A driver that dies must not leave its Xvfb holding the display for the next take.
+process.on('exit', () => screen?.close());
+
 const launchOptions = {
-  headless: !manual,
+  headless: !manual && options.headed !== 'on' && !x11,
+  ...(screen ? { env: { ...process.env, DISPLAY: screen.display } } : {}),
   // The default headless shell renders WebGL in software (SwiftShader), so a 3D plugin records at a few frames a
   // second and starves the page; full Chromium's headless mode (`--gpu on`) uses the GPU.
   ...(options.gpu === 'on' && !sandbox ? { channel: 'chromium' } : {}),
@@ -192,7 +222,9 @@ const launchOptions = {
   args: [
     // The page follows the window, so a person can resize it for their capture without a fixed viewport
     // leaving dead space or scrollbars.
-    ...(manual ? [`--window-size=${options.width},${options.height}`] : []),
+    ...(manual || options.headed === 'on' ? [`--window-size=${options.width},${options.height}`] : []),
+    // No window manager on Xvfb, so the window is placed and sized here, with room for its chrome above the page.
+    ...(x11 ? ['--window-position=0,0', `--window-size=${options.width},${options.height + CHROME_ALLOWANCE}`] : []),
     ...(sandbox
       ? [
           '--no-sandbox',
@@ -241,12 +273,27 @@ if (native) {
 }
 
 // A persistent context has no separate `Browser`: the context is the browser, and closing it quits.
-const browser = manual || tauri ? undefined : await chromium.launch(launchOptions);
+const persist = !manual && options.persist === 'on';
+const browser = manual || persist || tauri ? undefined : await chromium.launch(launchOptions);
+// A recording's context, fresh or from `--profile`.
+const recordOptions = {
+  viewport,
+  deviceScaleFactor: scale,
+  colorScheme: options.theme,
+  recordVideo: hires ? undefined : { dir: options.out, size: viewport },
+  // The sandbox's egress proxy re-signs some hosts (github.com) with its own CA, which Chromium does not
+  // trust; the proxy itself verifies the upstream certificate.
+  ignoreHTTPSErrors: Boolean(sandbox),
+};
 const context = tauri
   ? undefined
-  : manual
+  : manual || persist
     ? await chromium
-        .launchPersistentContext(options.profile, { ...launchOptions, viewport: null, colorScheme: options.theme })
+        .launchPersistentContext(options.profile, {
+          ...launchOptions,
+          // A manual window's page follows the window.
+          ...(manual ? { viewport: null, colorScheme: options.theme } : recordOptions),
+        })
         .catch((error) => {
           // Chromium locks a profile to one process; the usual cause is the previous session's window.
           if (/already in use/.test(error.message)) {
@@ -255,15 +302,7 @@ const context = tauri
           }
           throw error;
         })
-    : await browser.newContext({
-        viewport,
-        deviceScaleFactor: scale,
-        colorScheme: options.theme,
-        recordVideo: hires ? undefined : { dir: options.out, size: viewport },
-        // The sandbox's egress proxy re-signs some hosts (github.com) with its own CA, which Chromium does not
-        // trust; the proxy itself verifies the upstream certificate.
-        ignoreHTTPSErrors: Boolean(sandbox),
-      });
+    : await browser.newContext(recordOptions);
 // A persistent profile opens with a tab already; driving it avoids leaving a stray blank one beside it.
 const page = native ? native.page : (context.pages()[0] ?? (await context.newPage()));
 page.setDefaultTimeout(options['action-timeout']);
@@ -295,24 +334,43 @@ if (manual && !native) {
   context.on('close', () => process.exit(0));
 }
 
+/**
+ * Idle is no op in flight for `--idle-timeout` (a backgrounded `run` is in flight until its take ends); the recorder
+ * holds one frame while idle, since a driver left open between takes would otherwise record an animated page for hours.
+ */
+let opsInFlight = 0;
+let lastOpAt = Date.now();
+const idle = () => options['idle-timeout'] > 0 && opsInFlight === 0 && Date.now() - lastOpAt > options['idle-timeout'];
+
 const recorder = !hires
   ? undefined
-  : native
-    ? await native.record({
+  : screen
+    ? await startX11Recorder({
+        display: screen.display,
         dir: options.out,
         file: path.join(options.out, 'session.webm'),
         size: { width: viewport.width * scale, height: viewport.height * scale },
         fps: options.fps,
         crf: options.crf,
+        offset: await locatePage(page, { display: screen.display, screen: screenSize }),
       })
-    : await startRecorder(page, {
-        dir: options.out,
-        file: path.join(options.out, 'session.webm'),
-        size: { width: viewport.width * scale, height: viewport.height * scale },
-        fps: options.fps,
-        crf: options.crf,
-        quality: options.quality,
-      });
+    : native
+      ? await native.record({
+          dir: options.out,
+          file: path.join(options.out, 'session.webm'),
+          size: { width: viewport.width * scale, height: viewport.height * scale },
+          fps: options.fps,
+          crf: options.crf,
+        })
+      : await startRecorder(page, {
+          dir: options.out,
+          file: path.join(options.out, 'session.webm'),
+          size: { width: viewport.width * scale, height: viewport.height * scale },
+          fps: options.fps,
+          crf: options.crf,
+          quality: options.quality,
+          idle,
+        });
 
 /**
  * When each caption went up, measured from the first frame of the recording. `trim-static.mjs` remaps
@@ -441,19 +499,33 @@ let lastGesture = 0;
 /**
  * Holds a gesture until `--cadence` has passed since the previous one, so back-to-back clicks read as a
  * person's rather than a script's; a gesture after a long wait goes at once. Off-camera gestures skip it.
+ * A flow's gesture whose run was aborted during the wait throws rather than reach the page.
  */
 const cadence = async (command) => {
-  if (command.hud === false) {
-    return;
-  }
-  const wait = (command.cadence ?? options.cadence) - (Date.now() - lastGesture);
+  const wait = command.hud === false ? 0 : (command.cadence ?? options.cadence) - (Date.now() - lastGesture);
   if (wait > 0) {
     await page.waitForTimeout(wait);
+  }
+  stillLive(command);
+};
+
+/** Throws when a flow's run was aborted or superseded: called right before input reaches the page. */
+const stillLive = (command) => {
+  if (command.live?.() === false) {
+    throw new Aborted('aborted');
   }
 };
 
 const gestured = () => {
   lastGesture = Date.now();
+};
+
+/** Input dispatched to the page and not yet done; a `run` waits for it, so an aborted step's last key is not a retry's. */
+const pendingInput = new Set();
+const dispatch = (input) => {
+  pendingInput.add(input);
+  void input.finally(() => pendingInput.delete(input)).catch(() => {});
+  return input;
 };
 
 /**
@@ -543,6 +615,7 @@ const flow = {
   next: 0,
   aborted: false,
   interrupt: undefined,
+  run: 0,
   state: 'idle',
   step: undefined,
   result: undefined,
@@ -554,15 +627,20 @@ class Aborted extends Error {}
  * Races a step against `abort`, so a step blocked on a long wait (an agent run can take many minutes)
  * stops now rather than when its wait expires; the abandoned wait times out on its own later.
  */
-const interruptible = (promise) =>
-  Promise.race([
+const interruptible = (promise) => {
+  let interrupt;
+  return Promise.race([
     promise,
     new Promise((_, reject) => {
-      flow.interrupt = () => reject(new Aborted('aborted'));
+      interrupt = flow.interrupt = () => reject(new Aborted('aborted'));
     }),
   ]).finally(() => {
-    flow.interrupt = undefined;
+    // A newer run may have installed its own by now; `abort` must still reach it.
+    if (flow.interrupt === interrupt) {
+      flow.interrupt = undefined;
+    }
   });
+};
 
 const slug = (text) =>
   String(text)
@@ -592,14 +670,18 @@ const stepIndex = (steps, ref, fallback) => {
   return index;
 };
 
-/** The body of the `run` op; `run` wraps it to keep `flow.state` current for `status`. */
-const runFlow = async (command) => {
+/**
+ * The body of the `run` op; `run` wraps it to keep `flow.state` current for `status`. `run` is this request's
+ * generation: once a newer `run` starts, this one leaves the shared state to it and only returns its own result.
+ */
+const runFlow = async (command, run) => {
+  const current = () => flow.run === run;
   if (!command.file && !flow.file) {
     throw new Error('no flow script: pass "file"');
   }
   const file = path.resolve(command.file ?? flow.file);
   const steps = await loadFlow(file);
-  if (file !== flow.file) {
+  if (file !== flow.file && current()) {
     flow.file = file;
     flow.next = 0;
   }
@@ -627,19 +709,35 @@ const runFlow = async (command) => {
 
   // Steps call the same handlers as the HTTP ops, so the cursor and pills behave identically. The
   // quiet variant is for replay: no cursor, no pills, no captions, since none of it is the demo.
+  // A step abandoned by `abort` keeps running, so its calls throw once its run is aborted or superseded:
+  // before a call, before a gesture reaches the page, and when a call returns, so input the step sends
+  // after a `sleep` cannot land in a newer run.
+  const live = () => !flow.aborted && current();
   const makeDemo = (quiet) =>
     Object.fromEntries(
       Object.entries(handlers)
         .filter(([op]) => !['run', 'abort', 'steps', 'status', 'stop'].includes(op))
         .map(([op, handler]) => [
           op,
-          quiet && (op === 'caption' || op === 'title')
-            ? async () => ({})
-            : (args = {}) => handler({ op, ...args, ...(quiet ? { hud: false } : {}) }),
+          async (args = {}) => {
+            if (!live()) {
+              throw new Aborted('aborted');
+            }
+            const result =
+              quiet && (op === 'caption' || op === 'title')
+                ? {}
+                : await handler({ op, ...args, ...(quiet ? { hud: false } : {}), live });
+            if (!live()) {
+              throw new Aborted('aborted');
+            }
+            return result;
+          },
         ]),
     );
+  if (!live()) {
+    return { replayed: [], steps: [], aborted: true, next: from + 1, of: steps.length };
+  }
   const demo = makeDemo(false);
-  flow.aborted = false;
 
   const replayed = [];
   if (command.restart || command.replay) {
@@ -659,7 +757,12 @@ const runFlow = async (command) => {
         await step.run({ page, demo: quiet });
         replayed.push({ step: index + 1, name: step.name, ok: true });
       } catch (error) {
-        flow.next = index;
+        if (current()) {
+          flow.next = index;
+        }
+        if (error instanceof Aborted) {
+          return { replayed, steps: [], aborted: true, next: index + 1, of: steps.length };
+        }
         replayed.push({
           step: index + 1,
           name: step.name,
@@ -674,7 +777,7 @@ const runFlow = async (command) => {
 
   const results = [];
   for (let index = from; index <= until; index++) {
-    if (flow.aborted) {
+    if (flow.aborted || !current()) {
       return { replayed, steps: results, aborted: true, next: index + 1, of: steps.length };
     }
     const step = steps[index];
@@ -687,6 +790,9 @@ const runFlow = async (command) => {
       if (opening && index > 0 && command.countdown !== false) {
         flow.state = 'cued';
         await interruptible(overlay.countdown({ wait: command.wait ?? manual }));
+        if (!current()) {
+          return { replayed, steps: results, aborted: true, next: index + 1, of: steps.length };
+        }
         flow.state = 'running';
       }
       // `title` opens the take with the Frame's open: the title alone, centred, held until it hands off. It is a
@@ -714,9 +820,13 @@ const runFlow = async (command) => {
         timeline.push(mark);
       }
       results.push({ step: index + 1, name: step.name, ok: true, screenshot: await screenshot(index) });
-      flow.next = index + 1;
+      if (current()) {
+        flow.next = index + 1;
+      }
     } catch (error) {
-      flow.next = index;
+      if (current()) {
+        flow.next = index;
+      }
       if (error instanceof Aborted) {
         return { replayed, steps: results, aborted: true, next: index + 1, of: steps.length };
       }
@@ -773,7 +883,10 @@ const handlers = {
     const target = locator(command).first();
     await cadence(command);
     await pointAt(target, command, 'click');
-    await target.click({ timeout: command.timeout ?? options['action-timeout'], button: command.button ?? 'left' });
+    stillLive(command);
+    await dispatch(
+      target.click({ timeout: command.timeout ?? options['action-timeout'], button: command.button ?? 'left' }),
+    );
     gestured();
     return {};
   },
@@ -789,7 +902,18 @@ const handlers = {
     const target = locator(command).first();
     await cadence(command);
     await pointAt(target, command, 'type');
-    await target.pressSequentially(command.value, { delay: command.delay ?? 60 });
+    if (command.live) {
+      // A flow's text goes a key at a time, checking its run before each, so an aborted take stops mid-word.
+      stillLive(command);
+      await dispatch(target.focus());
+      for (const key of command.value) {
+        stillLive(command);
+        await dispatch(page.keyboard.type(key));
+        await page.waitForTimeout(command.delay ?? 60);
+      }
+    } else {
+      await dispatch(target.pressSequentially(command.value, { delay: command.delay ?? 60 }));
+    }
     gestured();
     return {};
   },
@@ -799,7 +923,8 @@ const handlers = {
     if (command.hud !== false) {
       await overlay.event({ kind: 'key', label: keyLabel(command.key), keys: true });
     }
-    await page.keyboard.press(command.key);
+    stillLive(command);
+    await dispatch(page.keyboard.press(command.key));
     gestured();
     return {};
   },
@@ -904,9 +1029,10 @@ const handlers = {
   },
   caption: async (command) => {
     if (options.captions !== 'off') {
-      // `position` moves this caption and the ones after it, so it can clear what the step shows.
+      // `position` moves this caption and the ones after it, so it can clear what the step shows. A `quiet` one is
+      // only timed: it clears the banner, and the line still reaches the timeline, the subtitles and the trimmer.
       await updateFrame({
-        caption: { title: command.value, subtitle: command.subtitle },
+        caption: command.quiet ? null : { title: command.value, subtitle: command.subtitle },
         captionPosition: command.position,
       });
     }
@@ -931,16 +1057,24 @@ const handlers = {
    * already holds — so a flow can be picked up at any step after a reload, a crash or a new session.
    */
   run: async (command) => {
+    const run = ++flow.run;
     flow.state = 'running';
     flow.result = undefined;
+    // Cleared before the drain, so an `abort` while earlier input settles still stops this run.
+    flow.aborted = false;
     try {
-      const result = await runFlow(command);
-      flow.state = result.failed ? 'failed' : result.aborted ? 'aborted' : 'done';
-      flow.result = result;
+      await Promise.allSettled([...pendingInput]);
+      const result = await runFlow(command, run);
+      if (flow.run === run) {
+        flow.state = result.failed ? 'failed' : result.aborted ? 'aborted' : 'done';
+        flow.result = result;
+      }
       return result;
     } catch (error) {
-      flow.state = 'failed';
-      flow.result = { error: String(error?.message ?? error) };
+      if (flow.run === run) {
+        flow.state = 'failed';
+        flow.result = { error: String(error?.message ?? error) };
+      }
       throw error;
     }
   },
@@ -1004,16 +1138,17 @@ const handlers = {
   /**
    * Plays what follows at `factor` times speed in the cut (`factor: 1` returns to normal), for stretches
    * that are motion without content, like an agent working. A badge marks them, so the jump is not a lie.
+   * `factor: 0` leaves what follows out of the cut altogether, for a retry that is not part of the story.
    */
   speed: async (command) => {
     // A factor that is not a number would record as null and silently play at 1x under a broken badge.
     const requested = Math.round(Number(command.factor ?? 1));
-    const factor = Number.isFinite(requested) ? Math.max(1, requested) : 1;
+    const factor = Number.isFinite(requested) ? Math.max(0, requested) : 1;
     speedChanges.push({ ms: Date.now() - started, factor });
     await page.evaluate(
       ({ id, factor }) => {
         document.getElementById(id)?.remove();
-        if (factor === 1) {
+        if (factor <= 1) {
           return;
         }
         const badge = document.createElement('div');
@@ -1054,21 +1189,22 @@ const handlers = {
     const timelineFile = path.join(options.out, 'timeline.json');
     // Read while the page is still open: the app's own config is the only record of the EDGE it talked to.
     const recording = await recordingInfo({ page, flowFile: flow.file, appUrl: options.url, target: options.target });
-    // The flow file names the package it exercises, which the trimmer uses to name and place the upload.
-    writeFileSync(
-      timelineFile,
-      JSON.stringify({ started, flow: flow.file, recording, steps: timeline, speed: speedChanges }, null, 2),
-    );
     let recorded;
     try {
+      // The flow file names the package it exercises, which the trimmer uses to name and place the upload.
+      writeFileSync(
+        timelineFile,
+        JSON.stringify({ started, flow: flow.file, recording, steps: timeline, speed: speedChanges }, null, 2),
+      );
       recorded = await recorder?.stop();
     } finally {
-      // Also when the encode fails: the app, browser and log tap must not outlive the session.
+      // Also when the timeline write or the encode fails (a full disk): the app, browser and log tap must not outlive the session.
       // Before the session closes: the polled tap drains once more and stops its timer.
       await logTap?.close();
       await context?.close();
       await browser?.close();
       await native?.close();
+      screen?.close();
     }
     // `recorded.file` already carries the output directory; only the fallback's bare name needs it.
     const fallback = recorded ? undefined : readdirSync(options.out).find((entry) => entry.endsWith('.webm'));
@@ -1078,7 +1214,7 @@ const handlers = {
       size: `${viewport.width * scale}x${viewport.height * scale}`,
       timeline: timelineFile,
       steps: timeline.length,
-      // The recorder kept writing, but what it wrote after this point is not the app.
+      // The video ends on a stale frame: its frames stopped coming (Tauri) or could not be written (a full disk).
       ...(recorded?.lost ? { lost: recorded.lost } : {}),
     };
   },
@@ -1126,6 +1262,7 @@ const server = createServer((request, response) => {
       );
     }
 
+    opsInFlight++;
     try {
       const result = await handler(command);
       // Serialized before the header goes out, so a result that cannot be stringified reaches the catch below.
@@ -1147,6 +1284,9 @@ const server = createServer((request, response) => {
       // the driver would lose the recording of the failure.
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ ok: false, error: error.message?.split('\n').slice(0, 6).join('\n') }));
+    } finally {
+      opsInFlight--;
+      lastOpAt = Date.now();
     }
   });
 });

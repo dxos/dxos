@@ -1,6 +1,6 @@
 {
   "name": "@dxos/plugin-sidekick",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "private": true,
   "description": "Personal companion agent plugin",
   "homepage": "https://dxos.org",
@@ -98,7 +98,6 @@
   "dependencies": {
     "@dxos/app-framework": "workspace:*",
     "@dxos/app-toolkit": "workspace:*",
-    "@dxos/assistant": "workspace:*",
     "@dxos/compute": "workspace:*",
     "@dxos/echo": "workspace:*",
     "@dxos/keys": "workspace:*",

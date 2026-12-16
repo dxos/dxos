@@ -18,9 +18,9 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React from 'react';
-import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
+import { createEvent, expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
-import { type RenderList2D, fromRenderLists2D } from '@dxos/react-ui-canvas';
+import { DRAW_FOLD, EDGE_PAN_ZONE, type RenderList2D, fromRenderLists2D } from '@dxos/react-ui-canvas';
 import { FullEditor, SceneEditorStory } from '@dxos/react-ui-canvas-editor/testing';
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
@@ -49,7 +49,7 @@ const line = (
   points: Point[],
   params: PolylineNode['params'],
 ): PolylineNode => ({
-  type: 'polyline',
+  kind: 'polyline',
   id,
   z: `a-${id}`,
   center: { x, y },
@@ -74,25 +74,26 @@ const BOARD: RenderList2D = {
 
 /** An empty board for Draw shape, with what to try written on it. */
 const HINT: NoteNode = {
-  type: 'note',
+  kind: 'note',
   id: 'hint',
   z: 'a-hint',
   center: { x: 0, y: -264 },
   size: { width: 480, height: 180 },
-  text: 'Press W, then draw a box, a ring, a triangle or a diamond in one stroke.\n\nPause at each corner of anything else: it lands as straight sides and even curves.',
+  label:
+    'Press W, then draw a box, a ring, a triangle or a diamond in one stroke.\n\nPause at each corner of anything else: it lands as straight sides and even curves.',
 };
 
 const SHAPES: RenderList2D = { id: 'board', name: 'Board', links: {}, nodes: { [HINT.id]: HINT } };
 
 const shape = (
   id: string,
-  type: 'rect' | 'ellipse',
+  kind: 'rect' | 'ellipse',
   z: string,
   [x, y]: [number, number],
   [width, height]: [number, number],
   label?: string,
 ): Node & { label?: string } => ({
-  type,
+  kind,
   id,
   z,
   center: { x, y },
@@ -192,41 +193,57 @@ const pointer = async (canvasElement: HTMLElement) => {
   const view = await canvas.findByTestId('scene-view', undefined, { timeout: 30_000 });
   const frame = view.getBoundingClientRect();
   const origin = { x: frame.left + frame.width / 2, y: frame.top + frame.height / 2 };
-  const at = ([dx, dy]: readonly [number, number]) => ({
-    clientX: origin.x + dx,
-    clientY: origin.y + dy,
-    button: 0,
-    pointerId: 1,
-  });
+  const at = ([dx, dy]: readonly [number, number]) => {
+    // A point in the edge-pan zone pans the camera under the stroke, which adds samples and bends its straight legs.
+    if (Math.abs(dx) > frame.width / 2 - EDGE_PAN_ZONE || Math.abs(dy) > frame.height / 2 - EDGE_PAN_ZONE) {
+      throw new Error(
+        `Stroke point (${dx}, ${dy}) is outside the still area of the ${frame.width}x${frame.height} view.`,
+      );
+    }
+    return {
+      clientX: origin.x + dx,
+      clientY: origin.y + dy,
+      button: 0,
+      pointerId: 1,
+    };
+  };
+  // The recognizer reads a stroke's pauses from its events' times. Each event is stamped from a clock of the test's
+  // own, so the waits it reads are the ones the stroke means, however long a busy runner takes to deliver each event.
+  let clock = performance.now();
+  const send = async (
+    type: 'pointerDown' | 'pointerMove' | 'pointerUp',
+    point: readonly [number, number],
+    wait = 0,
+  ) => {
+    clock += wait;
+    const event = createEvent[type](view, at(point));
+    Object.defineProperty(event, 'timeStamp', { value: clock });
+    await fireEvent(view, event);
+  };
   const stroke = async (path: Path) => {
-    await fireEvent.pointerDown(view, at(path[0]));
+    await send('pointerDown', path[0]);
     for (const point of path.slice(1)) {
-      await fireEvent.pointerMove(view, at(point));
+      await send('pointerMove', point, SAMPLE_MS);
     }
     await expect(await canvas.findByTestId('freehand-stroke')).toBeInTheDocument();
-    await fireEvent.pointerUp(view, at(path[path.length - 1]));
+    await send('pointerUp', path[path.length - 1], SAMPLE_MS);
   };
   /** A stroke drawn leg by leg, the hand resting between one and the next: where it rests is read as a corner. */
   const strokeLegs = async (legs: readonly Path[]) => {
-    await fireEvent.pointerDown(view, at(legs[0][0]));
-    for (const leg of legs) {
-      for (const point of leg.slice(1)) {
-        await fireEvent.pointerMove(view, at(point));
-        await rest(SAMPLE_MS);
+    await send('pointerDown', legs[0][0]);
+    for (const [index, leg] of legs.entries()) {
+      for (const [step, point] of leg.slice(1).entries()) {
+        await send('pointerMove', point, index > 0 && step === 0 ? REST_MS : SAMPLE_MS);
       }
-      await rest(REST_MS);
     }
     const last = legs[legs.length - 1];
-    await fireEvent.pointerUp(view, at(last[last.length - 1]));
+    await send('pointerUp', last[last.length - 1], REST_MS);
   };
   return { view, stroke, strokeLegs };
 };
 
 /** How long the hand takes between two samples of a stroke, and how long it rests at a corner, in ms. */
 const [SAMPLE_MS, REST_MS] = [4, 220];
-
-/** Real time passing: a stroke's pauses are read from when its samples were taken. */
-const rest = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** A straight leg of a stroke from `from` to `to`, a sample every twentieth of the way. */
 const side = (from: readonly [number, number], to: readonly [number, number]): Path =>
@@ -267,8 +284,8 @@ export const Test: Story = {
   play: async ({ canvasElement }) => {
     const { view, stroke } = await pointer(canvasElement);
 
-    // Draw and Draw shape share one button in the tools panel, which stands straight after Polyline's and Spline's.
-    const fold = await within(canvasElement).findByTestId('palette-group-Draw');
+    // Freehand and Sketch share one button in the tools panel, which stands straight after Polyline's and Smooth line's.
+    const fold = await within(canvasElement).findByTestId(`palette-group-${DRAW_FOLD}`);
     const polyline = canvasElement.querySelector('[data-testid="canvas.tool.node:polyline"]');
     await expect(
       (polyline?.compareDocumentPosition(fold) ?? 0) & globalThis.Node.DOCUMENT_POSITION_FOLLOWING,
@@ -314,7 +331,7 @@ export const Test: Story = {
 };
 
 /**
- * 1. Press W: the Draw button in the tools panel shows Sketch.
+ * 1. Press W: the freehand button in the tools panel shows Sketch.
  * 2. Draw a rough box in one stroke: a rectangle lands, its frame on the grid.
  * 3. Draw a rough ring: an ellipse lands.
  * 4. Draw a rough triangle: a polygon lands, with three sides.
@@ -336,8 +353,8 @@ export const ShapesTest: Story = {
 
     view.focus();
     await userEvent.keyboard('w');
-    // The one Draw button in the tools panel now shows the tool in hand.
-    const fold = await within(canvasElement).findByTestId('palette-group-Draw');
+    // The one freehand button in the tools panel now shows the tool in hand.
+    const fold = await within(canvasElement).findByTestId(`palette-group-${DRAW_FOLD}`);
     await waitFor(() => expect(within(fold).getByTestId('canvas.tool.node:freehandShape')).toBeInTheDocument());
     await stroke(box(-300, -60));
     await waitFor(() => expect(drawn(canvasElement, 'rect')).toHaveLength(1));
@@ -375,11 +392,11 @@ export const ShapesTest: Story = {
 
     // A house: walls that lean a little as a hand draws them, a floor, and a roof to a point.
     await strokeLegs([
-      side([-560, 330], [-556, 250]),
-      side([-556, 250], [-500, 200]),
-      side([-500, 200], [-440, 252]),
-      side([-440, 252], [-444, 328]),
-      side([-444, 328], [-556, 332]),
+      side([160, 330], [164, 250]),
+      side([164, 250], [220, 200]),
+      side([220, 200], [280, 252]),
+      side([280, 252], [276, 328]),
+      side([276, 328], [164, 332]),
     ]);
     await waitFor(() => expect(drawn(canvasElement, 'polyline')).toHaveLength(2));
     const house = pathOf(drawn(canvasElement, 'polyline')[1]);

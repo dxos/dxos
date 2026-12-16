@@ -171,7 +171,7 @@ describe.skip('Trace timeline', () => {
             Instructions.make({
               name: 'Research',
               text: 'Research the given topic, or object.',
-              skills: [Ref.make(yield* Skill.upsert(WebSearchSkill.key))],
+              skills: [Ref.fromURI(Skill.registryURI(WebSearchSkill.key))],
             }),
           );
           yield* Database.add(

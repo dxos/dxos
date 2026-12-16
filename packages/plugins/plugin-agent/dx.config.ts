@@ -35,7 +35,7 @@ const config: Plugin.PluginConfig = Plugin.config({
   },
   modules: [
     AppCapability.schema(() => import('./src/capabilities/schema.ts', { with: { type: 'module-url' } })),
-    AppCapability.layerSpec(() => import('./src/capabilities/brain.ts', { with: { type: 'module-url' } }), {
+    AppCapability.serviceProvider(() => import('./src/capabilities/brain.ts', { with: { type: 'module-url' } }), {
       name: 'Brain',
       environments: ['browser', 'node', 'tauri'],
     }),
@@ -75,10 +75,13 @@ const config: Plugin.PluginConfig = Plugin.config({
       () => import('./src/capabilities/agent-admin-sync.ts', { with: { type: 'module-url' } }),
     ),
     // EDGE's mailboxes over the client's EDGE HTTP client (`EdgeHttpClientService`), which plugin-client provides.
-    AppCapability.layerSpec(() => import('./src/capabilities/agent-mailbox.ts', { with: { type: 'module-url' } }), {
-      name: 'AgentMailbox',
-      environments: ['browser', 'node', 'tauri'],
-    }),
+    AppCapability.serviceProvider(
+      () => import('./src/capabilities/agent-mailbox.ts', { with: { type: 'module-url' } }),
+      {
+        name: 'AgentMailbox',
+        environments: ['browser', 'node', 'tauri'],
+      },
+    ),
     // Not on EDGE: connecting claims the address through the app's client, and EDGE never connects a channel.
     Capability.lazyModule(
       'EmailChannelBackend',

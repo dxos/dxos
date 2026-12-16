@@ -19,6 +19,7 @@ import * as HttpClientError from 'effect/http/HttpClientError';
 import * as HttpClientRequest from 'effect/http/HttpClientRequest';
 import * as Layer from 'effect/Layer';
 import * as Predicate from 'effect/Predicate';
+import type * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 
 import { log } from '@dxos/log';
@@ -26,7 +27,7 @@ import { log } from '@dxos/log';
 /**
  * Effect 4 reshaped the AI errors the way it reshaped `HttpClientError`: one `AiError` wrapper
  * carrying the module and method, with a semantic `reason` as the payload. `HttpRequestError`
- * became `NetworkError` (and friends); the reasons have no `cause`, so a cause is rendered into
+ * became `NetworkError` (and friends); most reasons have no `cause`, so a cause is also rendered into
  * the reason's `description`.
  */
 const MODULE = 'ChatCompletionsClient';
@@ -34,28 +35,23 @@ const MODULE = 'ChatCompletionsClient';
 const describe = (detail: string, cause?: unknown): string =>
   cause === undefined ? detail : `${detail}: ${cause instanceof Error ? cause.message : String(cause)}`;
 
-/** The request record v4's `NetworkError` carries, projected from an `HttpClientRequest` when there is one. */
-const toErrorRequest = (request?: HttpClientRequest.HttpClientRequest): AiError.NetworkError['request'] => ({
-  method: (request?.method ?? 'POST') as AiError.NetworkError['request']['method'],
-  url: request?.url ?? '',
-  urlParams: [],
-  hash: undefined,
-  headers: {},
-});
-
 const isConnectionRefused = (cause: unknown): boolean =>
   Predicate.hasProperty(cause, 'code') && cause.code === 'ConnectionRefused';
 
-const networkError = (method: string, detail: string, options?: { request?: unknown; cause?: unknown }) =>
-  new AiError.AiError({
+const networkError = (method: string, detail: string, options?: { request?: unknown; cause?: unknown }) => {
+  const request = HttpClientRequest.isHttpClientRequest(options?.request) ? options.request : undefined;
+  return new AiError.AiError({
     module: MODULE,
     method,
     reason: new AiError.NetworkError({
       reason: 'TransportError',
-      request: toErrorRequest(HttpClientRequest.isHttpClientRequest(options?.request) ? options.request : undefined),
+      method: request?.method ?? 'POST',
+      url: request?.url ?? '',
       description: describe(detail, options?.cause),
+      cause: options?.cause,
     }),
   });
+};
 
 const unknownError = (method: string, detail: string, cause?: unknown) =>
   new AiError.AiError({
@@ -102,7 +98,31 @@ type ChatToolCall = {
     name: string;
     arguments: string | Record<string, unknown>;
   };
+  /** Provider extensions to the call; see {@link EXTRA_CONTENT_KEY}. */
+  extra_content?: Schema.JsonObject;
 };
+
+/**
+ * Key under which a tool call's `extra_content` rides the response part's metadata, and so the
+ * prompt part's options when the conversation is replayed. Gemini on Vertex returns its thought
+ * signature there (`extra_content.google.thought_signature`) and rejects the next turn unless the
+ * call comes back with it; it is sent back only when a provider sent it, so other servers never
+ * see the field.
+ */
+export const EXTRA_CONTENT_KEY = 'chatCompletions';
+
+/** The response-part metadata carrying a tool call's `extra_content`, if it had any. */
+const toolCallMetadata = (extraContent: Schema.JsonObject | undefined): Response.ProviderMetadata | undefined =>
+  extraContent ? { [EXTRA_CONTENT_KEY]: { extra_content: extraContent } } : undefined;
+
+/** The `extra_content` recorded by {@link toolCallMetadata} on a prompt part's options. */
+const toolCallExtraContent = (options: Prompt.ProviderOptions): Schema.JsonObject | undefined => {
+  const entry = options[EXTRA_CONTENT_KEY];
+  return isJsonObject(entry) && isJsonObject(entry.extra_content) ? entry.extra_content : undefined;
+};
+
+const isJsonObject = (value: unknown): value is Schema.JsonObject =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
  * Chat message format (OpenAI/Ollama compatible).
@@ -237,6 +257,7 @@ type OpenAiStreamChunk = {
           name?: string;
           arguments?: string;
         };
+        extra_content?: Schema.JsonObject;
       }>;
     };
     finish_reason: string | null;
@@ -400,6 +421,7 @@ const promptToMessages = (prompt: Prompt.Prompt, apiFormat: ApiFormat, replayRea
         } else if (part.type === 'reasoning') {
           reasoningParts.push(part.text);
         } else if (part.type === 'tool-call') {
+          const extraContent = toolCallExtraContent(part.options);
           toolCalls.push({
             id: part.id,
             type: 'function',
@@ -407,6 +429,7 @@ const promptToMessages = (prompt: Prompt.Prompt, apiFormat: ApiFormat, replayRea
               name: part.name,
               arguments: encodeToolParams(part, apiFormat),
             },
+            ...(extraContent ? { extra_content: extraContent } : {}),
           });
         }
       }
@@ -562,6 +585,7 @@ type NormalizedToolCall = {
   name: string;
   /** Raw arguments, either a JSON string (OpenAI) or a parsed object (Ollama). */
   arguments: string | Record<string, unknown>;
+  extraContent?: Schema.JsonObject;
 };
 
 const normalizeToolCalls = (calls: ChatToolCall[] | undefined): NormalizedToolCall[] =>
@@ -569,6 +593,7 @@ const normalizeToolCalls = (calls: ChatToolCall[] | undefined): NormalizedToolCa
     id: c.id,
     name: c.function.name,
     arguments: c.function.arguments ?? {},
+    extraContent: isJsonObject(c.extra_content) ? c.extra_content : undefined,
   }));
 
 const parseToolArguments = (
@@ -670,6 +695,7 @@ type ParsedStreamChunk = {
     id?: string;
     name?: string;
     argsDelta?: string;
+    extraContent?: Schema.JsonObject;
   }>;
 } | null;
 
@@ -714,6 +740,7 @@ const parseStreamChunk = (line: string, apiFormat: ApiFormat): ParsedStreamChunk
           id: tc.id,
           name: tc.function?.name,
           argsDelta: tc.function?.arguments,
+          extraContent: isJsonObject(tc.extra_content) ? tc.extra_content : undefined,
         }));
         return {
           content: choice?.delta?.content ?? undefined,
@@ -831,6 +858,7 @@ export const make = (model: string, requestOptions: RequestOptions = {}) =>
               name: call.name,
               params,
               providerExecuted: false,
+              metadata: toolCallMetadata(call.extraContent),
             });
           }
           parts.push({
@@ -939,6 +967,7 @@ export const make = (model: string, requestOptions: RequestOptions = {}) =>
               id?: string;
               name?: string;
               args: string;
+              extraContent?: Schema.JsonObject;
               emittedId?: string;
               started: boolean;
               flushed: boolean;
@@ -965,6 +994,7 @@ export const make = (model: string, requestOptions: RequestOptions = {}) =>
                     name: call.name,
                     params,
                     providerExecuted: false,
+                    metadata: toolCallMetadata(call.extraContent),
                   });
                 }
               });
@@ -1025,7 +1055,14 @@ export const make = (model: string, requestOptions: RequestOptions = {}) =>
                         const id = call.id ?? (yield* idGen.generateId());
                         const argsJson =
                           typeof call.arguments === 'string' ? call.arguments : JSON.stringify(call.arguments);
-                        parts.push({ type: 'tool-params-start', id, name: call.name, providerExecuted: false });
+                        const metadata = toolCallMetadata(call.extraContent);
+                        parts.push({
+                          type: 'tool-params-start',
+                          id,
+                          name: call.name,
+                          providerExecuted: false,
+                          metadata,
+                        });
                         if (argsJson.length > 0) {
                           parts.push({ type: 'tool-params-delta', id, delta: argsJson });
                         }
@@ -1037,6 +1074,7 @@ export const make = (model: string, requestOptions: RequestOptions = {}) =>
                           name: call.name,
                           params,
                           providerExecuted: false,
+                          metadata,
                         });
                       }
                     }
@@ -1056,6 +1094,9 @@ export const make = (model: string, requestOptions: RequestOptions = {}) =>
                         if (delta.name) {
                           existing.name = delta.name;
                         }
+                        if (delta.extraContent) {
+                          existing.extraContent = delta.extraContent;
+                        }
                         if (!existing.started && existing.name) {
                           // Calls stream one index at a time, so a new index means every earlier call
                           // is complete.
@@ -1067,6 +1108,7 @@ export const make = (model: string, requestOptions: RequestOptions = {}) =>
                             id: existing.emittedId,
                             name: existing.name,
                             providerExecuted: false,
+                            metadata: toolCallMetadata(existing.extraContent),
                           });
                         }
                         if (delta.argsDelta && delta.argsDelta.length > 0) {

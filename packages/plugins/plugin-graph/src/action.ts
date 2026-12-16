@@ -2,13 +2,10 @@
 // Copyright 2025 DXOS.org
 //
 
-import * as Effect from 'effect/Effect';
-import * as Function from 'effect/Function';
-
-import * as Capability from '@dxos/app-framework/Capability';
 import type * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
 import type * as AppGraphNode from '@dxos/app-graph/AppGraphNode';
-import * as Operation from '@dxos/compute/Operation';
+import * as AppAction from '@dxos/app-toolkit/AppAction';
+import type * as Operation from '@dxos/compute/Operation';
 import * as EffectEx from '@dxos/effect/EffectEx';
 
 /**
@@ -23,13 +20,6 @@ export const runAction = async (
   capabilityManager: CapabilityManager.CapabilityManager,
   action: AppGraphNode.Action,
   params: AppGraphNode.InvokeProps = {},
-): Promise<void> =>
-  EffectEx.runAndForwardErrors(
-    action
-      .data(params)
-      .pipe(
-        Effect.provideService(Operation.Service, invoker),
-        Effect.provideService(Capability.Service, capabilityManager),
-        action._actionContext ? Effect.provide(action._actionContext) : Function.identity,
-      ),
-  );
+): Promise<void> => {
+  await EffectEx.runAndForwardErrors(AppAction.provide(action, { invoker, capabilities: capabilityManager }, params));
+};

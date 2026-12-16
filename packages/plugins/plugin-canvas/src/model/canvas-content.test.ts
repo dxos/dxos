@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import * as Capability from '@dxos/app-framework/Capability';
 import * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
-import { Dsl, MermaidEngine } from '@dxos/diagram';
+import { DSL, MermaidEngine } from '@dxos/diagram';
 import { Database, Obj } from '@dxos/echo';
 import { type EchoDatabase } from '@dxos/echo-client';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
@@ -28,6 +28,7 @@ import { frameWithChildren, groupAndRotation } from '../import/testing.ts';
 import { LegacyCanvasBuilder, makeLegacyCanvas } from '../testing/legacy-drawing.ts';
 import { CanvasLayoutBuilder, readCanvasContent } from './canvas-content.ts';
 import { addCanvas, openScene } from './canvas-document.ts';
+import { canvasDsl, rebuildCanvas } from './canvas-dsl.ts';
 import { makeLayoutWriter } from './layout-writer.ts';
 
 const FLOW = 'flowchart LR\n  A[Client] --> B[Server]';
@@ -76,6 +77,65 @@ describe('CanvasLayoutBuilder', () => {
     return layout;
   };
 
+  test('a shape drawn by hand prints as DSL, and a rebuild from that text replaces it rather than adding a copy', async () => {
+    const canvas = await run(addCanvas());
+    const layout = layoutOf(canvas);
+    Obj.update(layout, (layout) => {
+      layout.elements['rect-1'] = {
+        id: 'rect-1',
+        kind: 'rect',
+        layer: 'layer',
+        z: 'V',
+        center: { x: -156, y: -72 },
+        size: { width: 192, height: 96 },
+      };
+    });
+    const { boxes } = canvasDsl(canvas);
+    expect(boxes).toContain('rect rect-1 0,0 192x96');
+    expect(rebuildCanvas(canvas, boxes, 'boxes')).toMatchObject({ errors: [], drawn: 1, cleared: 1 });
+    const rects = Object.values(layout.elements).filter((element) => element.kind === 'rect');
+    expect(rects.map((element) => [element.center, element.dsl?.element])).toEqual([[{ x: -156, y: -72 }, 'rect-1']]);
+  });
+
+  test('a link the text cannot say stays on the shape a rebuild redraws', async () => {
+    const canvas = await run(addCanvas());
+    const layout = layoutOf(canvas);
+    Obj.update(layout, (layout) => {
+      layout.elements['rect-1'] = {
+        id: 'rect-1',
+        kind: 'rect',
+        layer: 'layer',
+        z: 'V',
+        center: { x: 0, y: 0 },
+        size: { width: 192, height: 96 },
+      };
+      layout.elements['free'] = {
+        id: 'free',
+        kind: 'link',
+        path: 'ortho',
+        layer: 'layer',
+        z: 'W',
+        source: { node: 'rect-1' },
+        target: { point: { x: 400, y: 0 } },
+      };
+    });
+    const { boxes } = canvasDsl(canvas);
+    expect(rebuildCanvas(canvas, boxes, 'boxes').errors).toEqual([]);
+    const rect = Object.values(layout.elements).find((element) => element.kind === 'rect');
+    const link = layout.elements['free'];
+    expect(rect?.id).toBeDefined();
+    expect(link?.kind === 'link' ? link.source : undefined).toEqual({ node: rect?.id });
+
+    // A rebuild from text that leaves the shape out takes the link the text cannot say with it.
+    const without = canvasDsl(canvas)
+      .boxes.split('\n')
+      .filter((line) => !line.trim().startsWith('rect '))
+      .join('\n');
+    expect(rebuildCanvas(canvas, without, 'boxes').errors).toEqual([]);
+    expect(Object.values(layout.elements).map((element) => element.kind)).not.toContain('rect');
+    expect(layout.elements['free']).toBeUndefined();
+  });
+
   test('applies the scene DSL to the open layout and reads back the objects the legacy canvas holds', async () => {
     const scene = await MermaidEngine.compile(FLOW);
     const canvas = await run(addCanvas());
@@ -121,7 +181,7 @@ describe('CanvasLayoutBuilder', () => {
 
   test("the Draw path: semantic .dx compiles onto the canvas's Layout2D, and recompiling an edit updates those elements", async () => {
     const source = 'diagram flow=right\nnode A "Alpha"\nnode B "Beta"\nedge A -> B "calls"';
-    const first = await EffectEx.runPromise(Dsl.compile(source));
+    const first = await EffectEx.runPromise(DSL.compile(source));
     expect(first.problems.filter(({ severity }) => severity === 'error')).toEqual([]);
     const canvas = await run(addCanvas());
     CanvasLayoutBuilder.apply(canvas, first.commands);
@@ -131,7 +191,7 @@ describe('CanvasLayoutBuilder', () => {
       .map((element) => element.id)
       .sort();
     expect(managed().map((element) => element.dsl?.object)).toEqual(expect.arrayContaining(['A', 'B']));
-    const second = await EffectEx.runPromise(Dsl.compile(source.replace('"Beta"', '"Gamma"')));
+    const second = await EffectEx.runPromise(DSL.compile(source.replace('"Beta"', '"Gamma"')));
     CanvasLayoutBuilder.apply(canvas, second.commands);
     expect(
       managed()
@@ -155,7 +215,7 @@ describe('CanvasLayoutBuilder', () => {
     const source = db.add(Drawing.makeCanvas({ schema: Canvas.TLDRAW_SCHEMA, content: frameWithChildren() }));
     const { canvas, upserted } = await run(tldrawConverter.convert(source, { from: tldraw, to: canvasVariant }));
     expect(Canvas.isCanvas(canvas)).toBe(true);
-    const nodes = Object.values(layoutOf(canvas).elements).filter((element) => element.type !== 'link');
+    const nodes = Object.values(layoutOf(canvas).elements).filter((element) => element.kind !== 'link');
     expect(nodes.map((element) => element.id).sort()).toEqual([...upserted].sort());
     // The frames sit on their own layer under the content, as the import maps them.
     expect(layoutOf(canvas).layers?.frames).toBeDefined();
@@ -174,8 +234,8 @@ describe('CanvasLayoutBuilder', () => {
       expect.arrayContaining(['member', 'partner', 'pair']),
     );
     const model = layoutOf(canvas).model?.target;
-    expect(Obj.instanceOf(Scene.Model2D, model) && model.objects['instance:group-object']?.parts?.target).toBe(parts);
-    expect(layoutOf(canvas).elements.group).toMatchObject({ object: 'instance:group-object' });
+    expect(Obj.instanceOf(Scene.Model2D, model) && model.objects['group-object']?.parts?.target).toBe(parts);
+    expect(layoutOf(canvas).elements.group).toMatchObject({ object: 'group-object' });
     expect(layoutOf(canvas).elements.tie).toMatchObject({ target: { node: 'group' } });
   });
 

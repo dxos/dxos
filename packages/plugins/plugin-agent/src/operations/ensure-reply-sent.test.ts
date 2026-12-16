@@ -6,16 +6,18 @@ import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
+import * as Schema from 'effect/Schema';
 
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
-import * as Chat from '@dxos/assistant/Chat';
+import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
+import * as Skill from '@dxos/compute/Skill';
 import { Database, Feed, Obj, Ref } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
-import { EntityId } from '@dxos/keys';
+import { DXN, EntityId } from '@dxos/keys';
 import { ContentBlock, Message } from '@dxos/types';
 
 import { AgentOperationHandlerSet } from '#operations';
@@ -33,9 +35,16 @@ manager.contribute({
   implementation: AgentOperationHandlerSet,
 });
 
+/** A send another plugin owns (as plugin-discord owns its send): registered, but with no handler in this bundle. */
+const ForeignSend = Operation.make({
+  meta: { key: DXN.make('com.example.operation.channel.send'), name: 'Send' },
+  input: Schema.Struct({ text: Schema.String }),
+  output: Schema.Struct({ thread: Schema.String }),
+}).pipe(AgentChannels.channelSend('thread'));
+
 const TestLayer = AssistantTestLayer({
   operationHandlers: AgentOperationHandlerSet,
-  types: [Chat.Chat, Feed.Feed, Message.Message],
+  types: [Agent.Session, Feed.Feed, Message.Message],
   extraServices: Layer.succeed(Capability.Service, manager),
   disableLlmMemoization: true,
 });
@@ -184,6 +193,28 @@ describe('EnsureReplySent', () => {
   );
 
   it.effect(
+    'is silent once a send that only the registry knows (another plugin owns it) posted in this conversation',
+    Effect.fnUntraced(
+      function* ({ expect }) {
+        const { db } = yield* Database.Service;
+        db.registry.add([Operation.serialize(ForeignSend)]);
+        for (const messages of [
+          () => [prompt('Hi'), ...call(ForeignSend, 'send', { thread: 'thread' }), reply('Sent.')],
+          () => [prompt('Hi'), ...evalCall('eval', [{ operation: ForeignSend }]), reply('Sent.')],
+        ]) {
+          const conversation = yield* setupChat({ channel: true, messages });
+          const output = yield* Operation.invoke(ConversationSkill.EnsureReplySent, {}).pipe(
+            Effect.provide(conversation),
+          );
+          expect(output).toEqual({});
+        }
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
     'is silent in a Composer chat, where the text is the reply',
     Effect.fnUntraced(
       function* ({ expect }) {
@@ -228,11 +259,11 @@ const setupChat = Effect.fnUntraced(function* ({
   messages,
 }: {
   channel: boolean;
-  messages: (chat: Chat.Chat) => Message.Message[];
+  messages: (chat: Agent.Session) => Message.Message[];
 }) {
   const feed = yield* Database.add(Feed.make());
   const chat = yield* Database.add(
-    Chat.make({
+    Agent.makeSession({
       ...(channel ? { [Obj.Meta]: { keys: [AgentChannels.chatKey('channel', 'thread')] } } : {}),
       feed: Ref.make(feed),
     }),
@@ -251,7 +282,7 @@ const reply = (text: string) => Message.make({ sender: { role: 'assistant' }, bl
 
 /** A tool call the agent made to `operation`, and its successful result carrying `output`. */
 const call = (operation: Operation.Definition.Any, toolCallId: string, output: object = {}) => {
-  const name = Operation.toolName(operation);
+  const name = Skill.toolName(operation);
   return [
     Message.make({
       sender: { role: 'assistant' },

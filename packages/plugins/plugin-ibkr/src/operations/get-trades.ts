@@ -9,7 +9,7 @@ import * as Operation from '@dxos/compute/Operation';
 import { IbkrOperation } from '#types';
 
 import { parseTrades } from '../services/index.ts';
-import { latestReport } from './feed.ts';
+import { latestReport, resolvePortfolio } from './portfolio.ts';
 
 const lastWeekCutoff = (): string => {
   const date = new Date();
@@ -20,8 +20,9 @@ const lastWeekCutoff = (): string => {
 
 const handler: Operation.WithHandler<typeof IbkrOperation.GetTrades> = IbkrOperation.GetTrades.pipe(
   Operation.withHandler(
-    Effect.fn(function* () {
-      const report = yield* latestReport;
+    Effect.fn(function* ({ portfolio: portfolioRef }) {
+      const portfolio = yield* resolvePortfolio(portfolioRef);
+      const report = portfolio ? yield* latestReport(portfolio) : undefined;
       const xml = report?.xml;
       const cutoff = lastWeekCutoff();
       return {

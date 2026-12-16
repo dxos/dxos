@@ -13,4 +13,6 @@ export const FileOperationHandlerSet = OperationHandlerSet.lazy([
   FileOperation.CreateFromUpload.pipe(Operation.lazyHandler(() => import('./create-from-upload.ts'))),
   FileOperation.ResolveDownload.pipe(Operation.lazyHandler(() => import('./resolve-download.ts'))),
   FileOperation.Read.pipe(Operation.lazyHandler(() => import('./read.ts'))),
+  FileOperation.ReadTable.pipe(Operation.lazyHandler(() => import('./read-table.ts'))),
+  FileOperation.ListEntries.pipe(Operation.lazyHandler(() => import('./list-entries.ts'))),
 ]);

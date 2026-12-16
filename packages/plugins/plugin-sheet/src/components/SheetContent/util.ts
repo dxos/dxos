@@ -56,7 +56,7 @@ const createDxGridRows = (model: SheetModel): DxGridAxisMeta => {
   );
 };
 
-const projectCellProps = (model: SheetModel, col: number, row: number): DxGridCellValue => {
+export const projectCellProps = (model: SheetModel, col: number, row: number): DxGridCellValue => {
   const address = { col, row };
   const rawValue = model.getValue(address);
   const ranges = model.sheet.ranges?.filter(({ range }) =>
@@ -79,10 +79,17 @@ const projectCellProps = (model: SheetModel, col: number, row: number): DxGridCe
 
   const value = parseValue({ type, format, value: rawValue });
   const background = ranges && SheetRange.cellBackgroundForRanges(ranges);
+  // A cell that waits on a function call's first result shows that it is loading, rather than a value it does not have.
+  const pending = model.isPending(address);
   return {
     // A plain number reads in the viewer's locale (grouping, decimal mark); a formatted one keeps its format.
-    value: typeof value === 'number' && !format ? value.toLocaleString() : value,
-    className: mx(cellClassesForFieldType({ type, format }), threadRefs && commentedClassName, classNames),
+    value: pending ? '…' : typeof value === 'number' && !format ? value.toLocaleString() : value,
+    className: mx(
+      cellClassesForFieldType({ type, format }),
+      pending && 'text-description',
+      threadRefs && commentedClassName,
+      classNames,
+    ),
     background,
     foreground: highlightForeground(background),
     dataRefs: threadRefs,

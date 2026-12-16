@@ -4,7 +4,14 @@
 
 // @import-as-namespace
 
-import React, { type ComponentPropsWithoutRef, type MouseEvent, type ReactNode, forwardRef, useId } from 'react';
+import React, {
+  Children,
+  type ComponentPropsWithoutRef,
+  type MouseEvent,
+  type ReactNode,
+  forwardRef,
+  useId,
+} from 'react';
 
 import { mx } from '@dxos/ui-theme';
 import { type ThemedClassName } from '@dxos/ui-types';
@@ -94,12 +101,29 @@ CardRoot.displayName = 'Card.Root';
 // Poster
 //
 
-type CardPosterProps = ImageProps;
+type CardPosterPosition = {
+  /** `end` puts the poster at the card's bottom edge instead of its top. */
+  position?: 'start' | 'end';
+};
 
-/** A full-bleed Image across the card's gutters; first in the card, it takes the card's top corners. */
-const CardPoster = forwardRef<HTMLDivElement, CardPosterProps>(({ classNames, ...props }, forwardedRef) => (
-  <Image {...props} data-place='full' classNames={mx(recipes.cardPoster(), classNames)} ref={forwardedRef} />
-));
+type CardPosterProps =
+  | (ImageProps & CardPosterPosition)
+  | (ThemedClassName<ComponentPropsWithoutRef<'div'>> & CardPosterPosition & { alt?: undefined });
+
+/**
+ * A full-bleed Image, or other content (a grid, a chart) without `alt`, across the card's gutters. First in the card it
+ * takes the top corners; with `position='end'` it takes the bottom ones.
+ */
+const CardPoster = forwardRef<HTMLDivElement, CardPosterProps>(
+  ({ classNames, position = 'start', ...props }, forwardedRef) => {
+    const className = mx(recipes.cardPoster(), classNames);
+    return props.alt !== undefined ? (
+      <Image {...props} data-place='full' data-position={position} classNames={className} ref={forwardedRef} />
+    ) : (
+      <div {...props} data-place='full' data-position={position} className={className} ref={forwardedRef} />
+    );
+  },
+);
 
 CardPoster.displayName = 'Card.Poster';
 
@@ -491,7 +515,10 @@ type CardMenuProps = {
   children: ReactNode;
 };
 
-/** A ghost icon-only ⋮ trigger opening a Menu; neither the trigger nor a choice activates a clickable card. */
+/**
+ * A ghost icon-only ⋮ trigger opening a Menu; neither the trigger nor a choice activates a clickable card. With no
+ * items the trigger is disabled, so it neither opens an empty popup nor reads as an action.
+ */
 const CardMenu = ({ label, size, children }: CardMenuProps) => (
   <Menu.Root>
     <Menu.Trigger asChild>
@@ -500,6 +527,7 @@ const CardMenu = ({ label, size, children }: CardMenuProps) => (
         label={label}
         iconOnly
         variant='ghost'
+        disabled={Children.toArray(children).length === 0}
         onClick={stopPropagation}
       />
     </Menu.Trigger>

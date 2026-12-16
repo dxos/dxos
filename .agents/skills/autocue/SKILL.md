@@ -104,8 +104,9 @@ run, edit the script when the user steers, and read the result.
 
 Check for a committed flow first: one that has already run end to end lives in an `autocue/` folder at the
 root of the package it exercises (`packages/apps/composer-app/autocue/`, or a plugin's own), and running it
-in place beats rewriting it. [DEMOS.md](DEMOS.md) lists every committed flow and its published video; add a
-row when you commit one.
+in place beats rewriting it. [DEMOS.md](DEMOS.md) lists every committed flow, its latest video and every
+bundle on dx.pub. It is generated: after you commit a flow, run `node .agents/skills/autocue/scripts/index.mjs` and
+commit DEMOS.md with it. Never add a row by hand; to change a row's Shows text, edit it and run the script again.
 
 **Otherwise the `.mdl` test comes first, and the script second.** A flow binds a spec; it is not one. The
 test carries the intent a reviewer checks — `given`, each step's `do:`/`expect:`, and every product fact the
@@ -476,12 +477,29 @@ encoder is a fixed 1 Mbit realtime VP8, so asking it for a bigger frame only sme
 | `--width`          | `1728`          | CSS viewport (with `--height 1080`); sets the layout, not sharpness — `1280`/`800` for a small-laptop look                        |
 | `--crf`            | `28`            | VP9 quality, lower is better and larger                                                                                           |
 | `--fps`            | `25`            | cap on frames kept during motion; still stretches cost one frame whatever this is                                                 |
+| `--capture`        | `screencast`    | `x11` runs Chromium headed on its own Xvfb screen and grabs it with ffmpeg at a steady `--fps` (Linux; see below)                 |
 | `--quality`        | `92`            | JPEG quality of the screencast frames                                                                                             |
 | `--theme`          | `dark`          | emulated `prefers-color-scheme`; `light` for a light recording                                                                    |
 | `--action-timeout` | `5000`          | ms a gesture (or a flow script's raw locator) waits for its target; a wrong selector fails fast                                   |
 | `--cadence`        | `600`           | least ms between two on-camera gestures, the pause a person takes to find the next control; `cadence` on one command overrides it |
 | `--log`            | `<out>/app.log` | NDJSON of the app's `@dxos/log` output (page and dedicated workers); `off` to skip                                                |
 | `--chromium-args`  | none            | extra Chromium flags, comma-separated — e.g. a fake microphone playing a voice file (see `plugin-meeting-recorder/autocue`)       |
+| `--persist`        | `off`           | `on` records from `--profile`, signed in during a manual session, instead of a fresh browser                                      |
+| `--headed`         | `off`           | `on` shows a recording's window, so a person can watch the take as it is recorded                                                 |
+| `--idle-timeout`   | `300000`        | ms with no op in flight before the recorder holds its last frame; `0` never holds                                                 |
+
+**For smooth motion, capture the screen, not the screencast.** Chromium's screencast sends a frame only after the
+previous one is acknowledged, and each is a JPEG encoded on the browser's own threads, so its rate falls as the frame
+grows: on a 4-core cloud sandbox it measured 34 fps at 1x and 8 fps at 2x, whatever `--fps` asks for. `--capture x11`
+runs Chromium headed on an Xvfb screen, finds the page's rectangle below the window's chrome, and has ffmpeg grab it at
+`--fps` into a fast H.264 file that `stop` transcodes to VP9. Rendering is in software there too, so the frame size
+still sets the rate: `--capture x11 --scale 1 --fps 60` measured 50–60 distinct frames a second through a Composer take
+at 1920x1080, where 2x managed about 3. Trim it with the same `--fps 60`, since `trim-static.mjs` resamples to its own
+`--fps` (15 by default), and check the result with
+`ffprobe -v error -select_streams v -show_entries stream=avg_frame_rate <video>`. That reports the encoded rate,
+repeated frames included; count distinct frames (`ffmpeg -i <video> -vf mpdecimate -f null -`) to judge smoothness.
+It needs Xvfb (`apt-get install -y xvfb`) and an ffmpeg with `x11grab` and `libx264`; the driver refuses
+`--capture x11` without them. Without `libvpx-vp9` it warns and records at 1x through Playwright instead.
 
 **`deviceScaleFactor` alone does not make the video 2x.** The page renders at 2x (`devicePixelRatio`
 reads 2, screenshots are sharp), but Chromium's screencast still captures at CSS size, so the frames
@@ -492,6 +510,11 @@ recording by cropping a frame at 1:1 next to a `screenshot` of the same screen; 
 The recording is variable-frame-rate — Chromium only emits a frame when something paints — so `stop`
 encodes in time proportional to the motion, not the session length. The trimmer resamples on decode and
 re-encodes with the same VP9 settings (`--crf`, default 30), so the resolution survives trimming.
+
+**An idle driver holds still.** With no op in flight for `--idle-timeout` (5 minutes; a backgrounded `run` is in
+flight until its take ends), the recorder keeps replacing one frame, so a driver left open between takes keeps one
+frame on disk and the gap trims away as a still. A frame that cannot be written (a full disk) stops the recording
+until the next `cut`, with a `recorder:` log line and a `lost` reason on `stop`; the driver keeps serving.
 
 ### The action overlay
 
@@ -522,7 +545,9 @@ C '{"op":"caption","value":"Step 2 — Play 1. e4: drag the e2 pawn to e4","subt
 ```
 
 `"position"` (`top`, `middle` or `bottom`) on a caption moves it, and the captions after it, off whatever the
-step shows: `--caption-position` is only where they start.
+step shows: `--caption-position` is only where they start. `"quiet": true` paints nothing and clears the banner,
+but still records the line, with its `hold`, in the timeline: the subtitles and the trimmer's reading windows keep it,
+so a spoken line can pace a take without being shown.
 
 When running a `.mdl` test, the caption is the step's `do:` text verbatim and the subtitle is where it
 came from. A viewer then sees the spec and the app agreeing, which is the whole point of the artifact.
@@ -575,6 +600,9 @@ Motion with no content in it, such as an agent's spinner and scrolling tool call
 the cap cannot remove it. Wrap it in `await demo.speed({ factor: 10 })` … `await demo.speed({ factor: 1 })`:
 the trimmer keeps every tenth frame of that stretch, and a `⏩ 10×` badge is shown while it plays, so
 the viewer knows time was skipped.
+`demo.speed({ factor: 0 })` drops what follows from the cut entirely, with no badge, until the next
+`speed`: use it for a retry that is not part of the story, such as sending a broken build back to the
+agent, so the take carries on instead of being recorded again from the start.
 
 ### Tuning the motion metric
 
@@ -717,6 +745,10 @@ node .agents/skills/autocue/scripts/pack.mjs --out /tmp/bundle --title "Sheets" 
 
 - **Share the dx.pub link it prints**, `https://dx.pub/demo/<date>-<slug>/`. `pack.mjs` checks that the page
   answers before printing it, and prints the bucket's r2.dev URL instead only when dx.pub does not.
+- **Update the index after every upload.** Run `node .agents/skills/autocue/scripts/index.mjs`: it lists the bucket
+  with the same R2 keys, reads each bundle's `autocue.json`, and links the new take from its flow's row in
+  [DEMOS.md](DEMOS.md). Commit the change with the flow's PR, or in a follow-up when the upload came after the merge.
+  After a flow commit in a session without R2 keys, `--offline` skips the bucket and keeps the links DEMOS.md has.
 - **Only committed flows are packed.** Record the take with `run` on the flow's own path
   (`packages/<package>/autocue/<name>.mjs`), committed and unchanged; a take of `/tmp/demo/flow.mjs` is a rehearsal
   and `pack.mjs` refuses it, since no one else can check it out. Push the branch before you share the link: the
@@ -736,6 +768,21 @@ node .agents/skills/autocue/scripts/pack.mjs --out /tmp/bundle --title "Sheets" 
   a bundle.
 
 The trimmer's `<name>.html` viewer is for reviewing a take locally before you pack it, not for sharing.
+
+### Takes the website shows
+
+dxos.org plays a take in a dialog under its title, with a seek bar cut into its chapters and the summary below
+(`docs/src/videos/catalog.ts` picks them; `docs/SPEC.mdl` F-23 is the contract). The page already says what the take
+is, so an intro or outro only takes up seconds and chapters. A take the site links meets all of these:
+
+- **Recorded in Composer**, never in Storybook (§1). The site sells the app.
+- **Dark.** Keep the driver's default `--theme dark` and the default caption colours.
+- **No countdown.** Run the flow with `"countdown": false`.
+- **No intro.** The flow issues no `title` op, so the take opens on the app with the first step's caption.
+- **No outro.** Trim with no `--ident`, `--open` or `--close`. The last chapter is the flow's closing step: the
+  finished result on screen.
+
+A take that misses one of these stays on dx.pub, but the site does not link it until it is recorded again.
 
 ## 5b. Attaching a demo to a PR
 

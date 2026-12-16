@@ -19,10 +19,10 @@ import { ToolExecutionServices } from '@dxos/assistant';
 import { type ClientService, type ConfigService } from '@dxos/client';
 import { getProfilePath } from '@dxos/client-protocol';
 import { DX_DATA } from '@dxos/client-protocol';
-import { ProcessManager } from '@dxos/compute-runtime';
+import { ProcessManager, Verifier } from '@dxos/compute-runtime';
 import { TriggerDispatcher, TriggerStateStore } from '@dxos/compute-runtime';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, type Key } from '@dxos/echo';
 
@@ -85,8 +85,10 @@ export const triggerRuntimeLayer = ({
       // Add trigger-specific services on top
       // Note: Tool services use the merged toolkit, matching how ChatProcessor.execute() does it
       return TriggerDispatcher.layer({ timeControl: 'natural', livePollInterval }).pipe(
-        Layer.provide(ProcessManager.layer({ runtimeName: Trace.CommonRuntimeName.local })),
-        Layer.provide(ServiceResolver.layerRequirements(Database.Service, OpaqueToolkit.OpaqueToolkitProvider)),
+        Layer.provide(
+          ProcessManager.layer({ runtimeName: Trace.CommonRuntimeName.local }).pipe(Layer.provide(Verifier.layer())),
+        ),
+        Layer.provide(ServiceBroker.layerRequirements(Database.Service, OpaqueToolkit.OpaqueToolkitProvider)),
         Layer.provide(Registry.layer),
         Layer.provideMerge(triggerStateStoreLayer),
         Layer.provideMerge(Trace.layerNoop),

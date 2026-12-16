@@ -11,6 +11,6 @@ export const meta = Plugin.makeMeta({
   name: 'Process Manager Plugin',
   author: 'DXOS',
   description:
-    'Hosts the process-manager runtime that composes contributed layer specs into a service resolver, exposes the operation invoker built on top of it, and registers undo/history tracking.',
+    'Hosts the process-manager runtime that composes contributed layer specs into a service broker, exposes the operation invoker built on top of it, and registers undo/history tracking.',
   tags: ['system'],
 });

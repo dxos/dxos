@@ -8,7 +8,7 @@ import { makeIdentityIndex } from '@dxos/extractor';
 import { Organization } from '@dxos/types';
 
 import { identitySpecs } from './identity.ts';
-import { isAutomatedSender, shouldExtractContact } from './selection.ts';
+import { contactRejection, isAutomatedSender, shouldExtractContact } from './selection.ts';
 
 const indexWith = (...organizations: Organization.Organization[]) => {
   const index = makeIdentityIndex(identitySpecs);
@@ -129,5 +129,21 @@ describe('isAutomatedSender', () => {
     expect(shouldExtractContact('invoice+statements+acct_1abc@stripe.com', { outbound: true }, index)).toBe(false);
     expect(shouldExtractContact('billing+eu@dxos.org', { outbound: true }, index)).toBe(false);
     expect(shouldExtractContact('alice@dxos.org', { outbound: true }, index)).toBe(true);
+  });
+});
+
+describe('contactRejection', () => {
+  test('names the reason a sender is turned down', ({ expect }) => {
+    const index = indexWith(Organization.make({ name: 'DXOS', website: 'dxos.org' }));
+    expect(contactRejection(undefined, {}, index)).toBe('no-address');
+    expect(contactRejection('no-reply@dxos.org', {}, index)).toBe('automated');
+    expect(contactRejection('ada@unknown.com', { bulk: true }, index)).toBe('automated');
+    expect(contactRejection('ada@unknown.com', {}, index)).toBe('not-a-correspondent');
+  });
+
+  test('is undefined exactly when shouldExtractContact accepts', ({ expect }) => {
+    const index = indexWith(Organization.make({ name: 'DXOS', website: 'dxos.org' }));
+    expect(contactRejection('ada@dxos.org', {}, index)).toBeUndefined();
+    expect(contactRejection('ada@unknown.com', { outbound: true }, index)).toBeUndefined();
   });
 });

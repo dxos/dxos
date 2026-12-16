@@ -5,13 +5,13 @@
 import { describe, test } from 'vitest';
 
 import { AiService } from '@dxos/ai';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 
 import { isAiServiceUnavailable } from './ai-gate.ts';
 
 describe('isAiServiceUnavailable', () => {
   test('true for a ServiceNotAvailableError naming the AiService tag (structured context)', ({ expect }) => {
-    const error = new ServiceResolver.ServiceNotAvailableError(AiService.key);
+    const error = new ServiceBroker.ServiceNotAvailableError(AiService.key);
     expect(isAiServiceUnavailable(error)).toBe(true);
   });
 
@@ -25,7 +25,7 @@ describe('isAiServiceUnavailable', () => {
   });
 
   test('false for a ServiceNotAvailableError for a different service', ({ expect }) => {
-    const error = new ServiceResolver.ServiceNotAvailableError('@dxos/echo/Database');
+    const error = new ServiceBroker.ServiceNotAvailableError('@dxos/echo/Database');
     expect(isAiServiceUnavailable(error)).toBe(false);
   });
 

@@ -2,6 +2,7 @@
 // Copyright 2025 DXOS.org
 //
 
+export * as AppAction from './AppAction.ts';
 export * as AppNode from './AppNode.ts';
 export * as AppNodeMatcher from './AppNodeMatcher.ts';
 /**

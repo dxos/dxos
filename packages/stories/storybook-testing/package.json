@@ -1,6 +1,6 @@
 {
   "name": "@dxos/storybook-testing",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "private": true,
   "description": "Object-bound surface-grid testbench for driving storybook layouts against real plugin surfaces, plus shared diagnostic panels.",
   "homepage": "https://dxos.org",
@@ -39,10 +39,20 @@
       "types": "./dist/types/src/StoryAiPlugin.d.ts",
       "import": "./dist/lib/ns/StoryAiPlugin.mjs"
     },
+    "./StoryEdge": {
+      "source": "./src/StoryEdge.ts",
+      "types": "./dist/types/src/StoryEdge.d.ts",
+      "import": "./dist/lib/ns/StoryEdge.mjs"
+    },
     "./StoryEmbed": {
       "source": "./src/StoryEmbed.tsx",
       "types": "./dist/types/src/StoryEmbed.d.ts",
       "import": "./dist/lib/ns/StoryEmbed.mjs"
+    },
+    "./StoryGuide": {
+      "source": "./src/StoryGuide.tsx",
+      "types": "./dist/types/src/StoryGuide.d.ts",
+      "import": "./dist/lib/ns/StoryGuide.mjs"
     },
     "./StoryHarness": {
       "source": "./src/StoryHarness.ts",
@@ -92,7 +102,9 @@
     "@dxos/client": "workspace:*",
     "@dxos/compute": "workspace:*",
     "@dxos/compute-runtime": "workspace:*",
+    "@dxos/config": "workspace:*",
     "@dxos/devtools": "workspace:*",
+    "@dxos/diagram": "workspace:*",
     "@dxos/echo": "workspace:*",
     "@dxos/echo-query": "workspace:*",
     "@dxos/effect": "workspace:*",

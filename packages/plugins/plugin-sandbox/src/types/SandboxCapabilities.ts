@@ -8,9 +8,10 @@ import type * as Effect from 'effect/Effect';
 import type * as Atom from 'effect/reactivity/Atom';
 
 import * as Capability from '@dxos/app-framework/Capability';
+import type * as MachineService from '@dxos/compute/MachineService';
 
 import { SandboxNamespace } from '../namespace.ts';
-import type * as SandboxService from './SandboxService.ts';
+import type * as SandboxBackend from './SandboxBackend.ts';
 import type * as SettingsModule from './Settings.ts';
 
 export const Settings = Capability.makeSingleton<Atom.Writable<SettingsModule.Settings>>()(
@@ -23,7 +24,7 @@ export const Settings = Capability.makeSingleton<Atom.Writable<SettingsModule.Se
  * it is safe to run per call.
  */
 export type LocalLauncher = {
-  readonly backend: Effect.Effect<SandboxService.Backend, SandboxService.SandboxError>;
+  readonly backend: Effect.Effect<SandboxBackend.Backend, MachineService.MachineError>;
 };
 
 export const LocalLauncher = Capability.makeSingleton<LocalLauncher>()(

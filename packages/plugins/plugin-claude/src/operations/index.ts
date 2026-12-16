@@ -5,7 +5,7 @@
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 
-import { ClaudeAgentOperation } from '#types';
+import { ClaudeAgentOperation, ClaudeCodeOperation } from '#types';
 
 export const ClaudeAgentOperationHandlerSet = OperationHandlerSet.lazy([
   ClaudeAgentOperation.CreateAgent.pipe(Operation.lazyHandler(() => import('./create-agent.ts'))),
@@ -17,4 +17,5 @@ export const ClaudeAgentOperationHandlerSet = OperationHandlerSet.lazy([
     Operation.lazyHandler(() => import('./update-session-credentials.ts')),
   ),
   ClaudeAgentOperation.GetTranscript.pipe(Operation.lazyHandler(() => import('./get-transcript.ts'))),
+  ClaudeCodeOperation.CreateSetupToken.pipe(Operation.lazyHandler(() => import('./setup-token.ts'))),
 ]);

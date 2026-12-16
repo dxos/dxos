@@ -4,11 +4,14 @@ tags:
   - composer-plugin
   - ts-vite-build
   - ts-test
+  - ts-test-storybook
+  - storybook
 tasks:
-  # Ingest every keyless source (news, press wires, central banks, Reddit, SEC EDGAR, prices, FINRA short volume,
-  # House disclosures) into ECHO feeds under FINANCE_DIR (default ~/.local/share/dxos/finance/echo), deduped on each
-  # item's foreign key, then extract facts from the feeds into FINANCE_DIR/facts.db: text items through the LLM,
-  # structured rows deterministically. Metered into trace.jsonl, logged to run.log. Reruns resume. Needs
+  # Ingest this plugin's keyless sources (news, press wires, central banks, Reddit, FINRA short volume, House
+  # disclosures) into ECHO feeds under FINANCE_DIR (default ~/.local/share/dxos/finance/echo), deduped on each item's
+  # foreign key, then extract facts from the feeds into FINANCE_DIR/facts.db: text items through the LLM, structured
+  # rows deterministically. SEC EDGAR and prices land in the same feeds through `plugin-edgar:ingest` and
+  # `plugin-yahoo:ingest`; run those first. Metered into trace.jsonl, logged to run.log. Reruns resume. Needs
   # DX_ANTHROPIC_API_KEY for text extraction. FINANCE_STEPS=ingest|extract narrows the run.
   # Explore with `DISCORD_FACTS_DB=$HOME/.local/share/dxos/finance/facts.db moon run plugin-discord:fact-server`.
   run:

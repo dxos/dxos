@@ -1,6 +1,6 @@
 {
   "name": "@dxos/react-ui-plot",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Chart, plot and timeline components.",
   "homepage": "https://github.com/dxos",
   "bugs": "https://github.com/dxos/issues",
@@ -41,7 +41,6 @@
     "@dxos/react-ui-geo": "workspace:*",
     "@dxos/ui-types": "workspace:*",
     "@observablehq/plot": "catalog:",
-    "@types/geojson": "catalog:",
     "d3": "catalog:",
     "effect": "catalog:",
     "react-resize-detector": "catalog:",
@@ -52,6 +51,7 @@
     "@dxos/ui-theme": "workspace:*",
     "@storybook/react-vite": "catalog:",
     "@types/d3": "catalog:",
+    "@types/geojson": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@types/topojson-client": "catalog:",

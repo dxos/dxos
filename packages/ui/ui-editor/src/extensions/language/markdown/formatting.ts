@@ -423,13 +423,13 @@ const skipMarkers = (pos: number, tree: SyntaxNode, dir: -1 | 1, limit?: number)
 // TODO(burdon): Define and trigger snippets for codeblock, table, etc.
 const snippets = {
   codeblock: snippet(['```#{}', '', '```'].join('\n')),
+  // Three columns by three rows, the header among them, with a field in each empty cell.
   table: snippet(
     trim`
-      | #{C-1} | #{C-2} | #{C-3} |
-      | ---- | ---- | ---- |
-      | #{A-1} | #{B-1} | #{C-1} |
-      | #{A-2} | #{B-2} | #{C-2} |
-      | #{A-3} | #{B-3} | #{C-3} |
+      | #{} | #{} | #{} |
+      | --- | --- | --- |
+      | #{} | #{} | #{} |
+      | #{} | #{} | #{} |
     ` + '\n',
   ),
 };

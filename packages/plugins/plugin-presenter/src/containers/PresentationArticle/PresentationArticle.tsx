@@ -24,6 +24,7 @@ import { type SlideSource } from '#deck';
 import {
   useGridSize,
   useIsPresenting,
+  useKeptLayouts,
   usePresentationDeck,
   usePresentedIndex,
   usePresentedPositions,
@@ -44,7 +45,9 @@ export const PresentationArticle = ({ role, subject, attendableId }: Presentatio
   const readonly = ToolkitHooks.useReadOnly();
   const { t } = Hooks.useTranslation(PresenterNamespace.key);
   const slides = usePresentationDeck(subject);
+  useKeptLayouts(subject);
   const [theme] = useObject(subject, 'theme');
+  const [footer] = useObject(subject, 'footer');
   const [index, setIndex] = useSlideIndex(Obj.getURI(subject), slides.length);
   const [gridSize, setGridSize] = useGridSize(Obj.getURI(subject));
   const fullscreen = useIsPresenting(subject);
@@ -130,6 +133,9 @@ export const PresentationArticle = ({ role, subject, attendableId }: Presentatio
       attendableId={attendableId}
       autoFocus={hasAttention}
       theme={theme}
+      footer={footer}
+      // The grid shows hidden slides too, and numbers the rest as the presentation will.
+      presented={fullscreen ? undefined : positions}
     >
       <Panel.Root role={role} asChild>
         <Deck.Content>

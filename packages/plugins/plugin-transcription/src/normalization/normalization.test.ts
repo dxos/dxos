@@ -14,10 +14,11 @@ import {
   RemoteProcessManager,
   RemoteTraceMonitor,
   UnifiedProcessManager,
+  Verifier,
 } from '@dxos/compute-runtime';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { Obj } from '@dxos/echo';
 import { log } from '@dxos/log';
@@ -63,12 +64,14 @@ const messages: MessageWithRangeId[] = [
 );
 
 // Local process runtime that resolves and invokes operations through `Operation.Service`.
-// `sentenceNormalization` declares no services, so `ServiceResolver.layerRequirements()` is empty.
+// `sentenceNormalization` declares no services, so `ServiceBroker.layerRequirements()` is empty.
 const operationLayer = ProcessOperationInvoker.layer.pipe(
   Layer.provide(UnifiedProcessManager.layer),
-  Layer.provide(ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator })),
+  Layer.provide(
+    ProcessManager.layer({ idGenerator: ProcessManager.SequentialIdGenerator }).pipe(Layer.provide(Verifier.layer())),
+  ),
   Layer.provide(Layer.mergeAll(RemoteProcessManager.layerNoop, RemoteTraceMonitor.layerNoop)),
-  Layer.provide(ServiceResolver.layerRequirements()),
+  Layer.provide(ServiceBroker.layerRequirements()),
   Layer.provide(OperationHandlerSet.provide(OperationHandlerSet.make(sentenceNormalization))),
   Layer.provide(Registry.layer),
   Layer.provide(Trace.layerNoop),

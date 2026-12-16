@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from 'react';
 
-import { type PeerSyncState, type Space, type SpaceSyncStateMap } from '@dxos/client/echo';
+import { type Space, type SpaceSyncStateMap } from '@dxos/client/echo';
 import { Context } from '@dxos/context';
 import { isEdgePeerId } from '@dxos/echo-protocol';
 
@@ -45,30 +45,6 @@ export const useSyncState = (): SpaceSyncStateMap => {
       void ctx.dispose();
     };
   }, [client]);
-
-  return spaceState;
-};
-
-/**
- * Hook Subscribes to sync state for a single space.
- */
-// TODO(wittjosiah): Reconcile w/ useSyncState.
-export const useSpaceSyncState = (space: Space): PeerSyncState | undefined => {
-  const [spaceState, setSpaceState] = useState<PeerSyncState>();
-
-  useEffect(() => {
-    const ctx = new Context();
-    space.internal.db.subscribeToAutomergeSyncState(ctx, ({ peers = [] }) => {
-      const syncState = peers.find((state) => isEdgePeerId(state.peerId, space.id));
-      if (syncState) {
-        setSpaceState(syncState);
-      }
-    });
-
-    return () => {
-      void ctx.dispose();
-    };
-  }, [space]);
 
   return spaceState;
 };

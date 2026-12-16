@@ -12,7 +12,7 @@ import * as Process from '@dxos/compute/Process';
 import { type Space } from '@dxos/react-client/echo';
 
 import { filterProcessesBySelection, filterTraceMessages } from '../components/TracePanel/trace-filter.ts';
-import { type ExecutionGraph, buildExecutionGraph } from '../execution-graph/index.ts';
+import { type ExecutionGraph, type OperationResolver, buildExecutionGraph } from '../execution-graph/index.ts';
 import { getTraceMessagesAtom } from './useTraceMessages.ts';
 
 // Stable refs.
@@ -29,11 +29,20 @@ const SPAN_TIMEOUT_CHECK_INTERVAL_MS = 60_000;
 // rather than either input's, as `useSessionTimeline` already does.
 const REBUILD_DEBOUNCE = Duration.millis(500);
 
+/**
+ * Newest trace messages the graph is built from. Every rebuild re-reads and re-walks its whole input,
+ * so a window sized for the graph's few thousand events keeps a space with a long trace history from
+ * stalling the page on each append.
+ */
+export const TRACE_MESSAGE_WINDOW = 2_000;
+
 export type UseExecutionGraphOptions = {
   collapseCompletedSpans?: boolean;
   eventLimit?: number;
   /** Pids to narrow the graph to (with their descendants); empty shows everything. */
   selectedPids?: readonly string[];
+  /** Names and icons for operations whose trace events carry only a key; keep it stable across renders. */
+  resolveOperation?: OperationResolver;
 };
 
 /**
@@ -44,7 +53,7 @@ export type UseExecutionGraphOptions = {
 export const useExecutionGraph = (
   space: Space,
   processesAtom: Atom.Atom<readonly Process.Process[]> | undefined,
-  { collapseCompletedSpans, eventLimit, selectedPids = NO_PIDS }: UseExecutionGraphOptions = {},
+  { collapseCompletedSpans, eventLimit, selectedPids = NO_PIDS, resolveOperation }: UseExecutionGraphOptions = {},
 ): ExecutionGraph => {
   // Ticks periodically so spans that are still open purely because no new trace event has
   // arrived (e.g. the runtime crashed before writing its `operationEnd`) eventually get
@@ -58,8 +67,14 @@ export const useExecutionGraph = (
 
   const atom = useMemo(
     () =>
-      getExecutionGraph(space, processesAtom ?? atomEmpty, { collapseCompletedSpans, eventLimit, selectedPids, now }),
-    [space, processesAtom, collapseCompletedSpans, eventLimit, selectedPids, now],
+      getExecutionGraph(space, processesAtom ?? atomEmpty, {
+        collapseCompletedSpans,
+        eventLimit,
+        selectedPids,
+        now,
+        resolveOperation,
+      }),
+    [space, processesAtom, collapseCompletedSpans, eventLimit, selectedPids, now, resolveOperation],
   );
 
   return useAtomValue(atom);
@@ -78,9 +93,10 @@ const getExecutionGraph = (
     eventLimit = 100,
     selectedPids = NO_PIDS,
     now,
+    resolveOperation,
   }: UseExecutionGraphOptions & { now: number },
 ): Atom.Atom<ExecutionGraph> => {
-  const traceMessages = getTraceMessagesAtom(space).pipe(
+  const traceMessages = getTraceMessagesAtom(space, { limit: TRACE_MESSAGE_WINDOW }).pipe(
     Atom.debounce(REBUILD_DEBOUNCE),
     Atom.map((messages) => filterTraceMessages(messages, selectedPids)),
   );
@@ -105,6 +121,7 @@ const getExecutionGraph = (
       collapseCompletedSpans,
       eventLimit,
       now,
+      resolveOperation,
     }),
   );
 };

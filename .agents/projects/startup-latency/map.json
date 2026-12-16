@@ -1265,7 +1265,7 @@
       "requires": [
         "org.dxos.plugin.client.capability.client#single",
         "org.dxos.app-framework.capability.operationInvoker#single",
-        "org.dxos.app-framework.capability.serviceResolver#single"
+        "org.dxos.app-framework.capability.serviceBroker#single"
       ],
       "chunk": true,
       "chunkBytes": 11865,
@@ -7239,7 +7239,7 @@
       "requires": [
         "org.dxos.app-framework.capability.processMonitor#single",
         "org.dxos.app-framework.capability.processManagerRuntime#single",
-        "org.dxos.app-framework.capability.serviceResolver#single"
+        "org.dxos.app-framework.capability.serviceBroker#single"
       ],
       "chunk": true,
       "chunkBytes": 1409,

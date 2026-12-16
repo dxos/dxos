@@ -1,6 +1,6 @@
 {
   "name": "@dxos/app-framework",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "A framework for building applications from composible plugins.",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
@@ -25,6 +25,17 @@
       "node": "./dist/lib/core/environment/node.mjs",
       "tauri": "./dist/lib/core/environment/tauri.mjs",
       "browser": "./dist/lib/core/environment/browser.mjs"
+    },
+    "#host-machine": {
+      "source": {
+        "node": "./src/plugin-process-manager/host-machine/node.ts",
+        "tauri": "./src/plugin-process-manager/host-machine/tauri.ts",
+        "default": "./src/plugin-process-manager/host-machine/none.ts"
+      },
+      "types": "./dist/types/src/plugin-process-manager/host-machine/none.d.ts",
+      "node": "./dist/lib/plugin-process-manager/host-machine/node.mjs",
+      "tauri": "./dist/lib/plugin-process-manager/host-machine/tauri.mjs",
+      "default": "./dist/lib/plugin-process-manager/host-machine/none.mjs"
     }
   },
   "exports": {
@@ -87,6 +98,11 @@
       "source": "./src/Hooks.ts",
       "types": "./dist/types/src/Hooks.d.ts",
       "import": "./dist/lib/ns/Hooks.mjs"
+    },
+    "./ModuleImport": {
+      "source": "./src/core/module-import.ts",
+      "types": "./dist/types/src/core/module-import.d.ts",
+      "import": "./dist/lib/core/module-import.mjs"
     },
     "./package.json": "./package.json",
     "./Plugin": {

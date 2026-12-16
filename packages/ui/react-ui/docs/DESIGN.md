@@ -264,7 +264,9 @@ header, top-level rows, a nested form and a nested scroll pane — all passed (D
     trigger opened the tooltip and closed it on `pointerdown`: a flash. `Tooltip.Trigger` blocks zag's pointer-move
     opening and runs the Root's `openDelay` from `pointerenter`; `pointerdown` cancels it and closes, and the trigger
     stays suppressed until the pointer leaves; a focus that is not `:focus-visible` never opens. The follow-up 20
-    blur deferral is unchanged. Covered by Button `Test`.
+    blur deferral is unchanged. Covered by Button `Test`. A trigger whose own popup is open (`aria-haspopup` with
+    `aria-expanded`) shows no tooltip on hover: a menu's layer coming up gives its trigger a leave and an enter,
+    which had cleared the press and put the tooltip over the menu's first item. Covered by Tooltip `PopupTest`.
 34. **Button variants and valences** follow the current Button (ui-theme `button.css`) on the same tokens, as
     `data-variant`/`data-valence` rules in `theme/control.css`, for `Button` and so `Toggle` (36):
 

@@ -4,7 +4,6 @@
 
 // @import-as-namespace
 
-import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
@@ -26,7 +25,7 @@ const operations = [
   CodeGraphOperation.SetLayout,
 ];
 
-const tool = Operation.toolName;
+const tool = Skill.toolName;
 
 export const make = (): Skill.Skill =>
   Skill.make({

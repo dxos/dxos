@@ -54,10 +54,16 @@ runs:
       shell: bash
       run: git clean -ffdxq -e node_modules -e /.moon/cache
 
-    # `moon setup` installs node and pnpm without proto's bins, which a mounted job puts on PATH.
+    # `moon setup` installs node and pnpm without proto's bins, which a mounted job puts on PATH. moon goes
+    # through proto because `regen --bin` deletes the plain binary setup-toolchain leaves in ~/.proto/bin, and
+    # loses its bins so a job reaches it through the shim, which follows a PR's `.prototools` pin. GitHub
+    # refuses some release downloads with a 618, and one refusal would cost the night's snapshot.
     - name: Link toolchain binaries
       shell: bash
-      run: proto regen --bin
+      run: |
+        for attempt in 1 2 3; do proto install moon && break; [ "$attempt" = 3 ] && exit 1; sleep 10; done
+        proto regen --bin
+        rm -f "$HOME"/.proto/bin/moon*
 
     # Every browser, plus the apt lists and packages for whatever system dependencies this runner image
     # lacks, so `.github/actions/playwright` installs with no network: the Ubuntu mirror has stalled

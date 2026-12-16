@@ -1,0 +1,245 @@
+---
+id: org.dxos.session.2026-12-02-finance
+name: Finance model and portfolio dashboard
+version: 1.0
+extends:
+  - org.dxos.spec.session
+---
+
+# Finance model and portfolio dashboard
+
+One finance model for all sources, a portfolio dashboard, and finance stories, in one pull request.
+
+## Extensions
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `question` | `org.dxos.mdl.question@1.0` |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+| `goal`     | `org.dxos.mdl.goal@1.0`     |
+| `pr`       | `org.dxos.mdl.pr@1.0`       |
+| `event`    | `org.dxos.mdl.event@1.0`    |
+
+## Goals
+
+```mdl
+goal G-1: One finance model in plugin-finance.
+  status: done
+  notes: Instrument, account, portfolio, lot, transaction and valuation types. IBKR types migrate with their ids.
+```
+
+```mdl
+goal G-2: IBKR writes the finance model with correct keys.
+  status: done
+  notes: Real exchange, conid and ISIN keys. Lot keys stay stable after a partial sale. Each portfolio has its own feed.
+```
+
+```mdl
+goal G-3: Portfolio dashboard from the dashboard brief.
+  status: review
+  notes: Value chart, returns, composition, holdings, profit and loss, quarters, fees and ledger. Filters, privacy mode and display currency.
+```
+
+```mdl
+goal G-4: Bank notification emails become transactions.
+  status: done
+  notes: A script reads Gmail directly through a service. The story uses a mock mailbox.
+```
+
+```mdl
+goal G-5: The assistant records a PDF broker statement.
+  status: done
+  notes: The scripted story runs offline. The live story uses the real model.
+```
+
+```mdl
+goal G-6: Record demos of the main scenarios.
+  status: done
+  notes: Seven recordings, T-3 to T-9, are in the pull request.
+```
+
+```mdl
+goal G-7: Fix the review findings and make CI green.
+  status: review
+  notes: All 52 review items are fixed or dismissed with a reason. A type error in plugin-sheet broke CI and is fixed.
+```
+
+```mdl
+goal G-9: Screenshots of the dashboard in Composer.
+  status: done
+  notes: Screenshots show the dashboard in Composer with the tile controls in the headers.
+```
+
+```mdl
+goal G-10: A finance space template shows each feature.
+  status: done
+  notes: The template makes a household portfolio, a statement account and eight instruments.
+```
+
+```mdl
+goal G-11: The stock page shows the position.
+  status: done
+  notes: The page shows quantity, value, profit, income, a value chart and the trades.
+```
+
+```mdl
+goal G-12: Import a statement file into a portfolio.
+  status: done
+  notes: The portfolio toolbar imports a CSV file. A second import of the same rows adds nothing.
+```
+
+```mdl
+goal G-13: The email script runs on real Gmail.
+  status: done
+  notes: The script reads Gmail credentials, has a dry run, and writes a CSV for the import. A real mailbox is not tested.
+```
+
+```mdl
+goal G-14: A company dashboard from filings and prices.
+  status: done
+  notes: The stock page shows ten years of SEC figures and five years of prices, with charts and a table.
+```
+
+```mdl
+goal G-15: SEC EDGAR and Yahoo Finance are separate plugins.
+  status: done
+  notes: The finance plugin keeps the model and the operation contracts. The new plugins supply the data.
+```
+
+```mdl
+goal G-16: A Composer script with a pipeline records bank transfers.
+  status: review
+  notes: The script runs pipeline stages over new mail and records transfers only. A story and a demo show it.
+```
+
+```mdl
+goal G-8: Later items of the dashboard brief.
+  status: backlog
+  notes: Other importers, price history, benchmarks, tax views and reconciliation. The spec has them as F-7.
+```
+
+## Pull requests
+
+```mdl
+pr PR-1: Finance model, portfolio dashboard, IBKR as a connector.
+  ref: dxos/dxos#14740
+  status: landing
+  goals: [G-1, G-2, G-3, G-4, G-5, G-6, G-7, G-9, G-10, G-11, G-12, G-13, G-14, G-15, G-16]
+```
+
+## Changelog
+
+```mdl
+decision D-1: The portfolio dashboard uses the shared board and dashboard components for its tiles, KPI cards, ranges and activity matrix.
+  date: 2026-12-02
+  by: user:dmaretskyi
+```
+
+## Timeline
+
+```mdl
+event T-1: The session started with an audit of the finance plugins.
+  date: 2026-12-02T10:40Z
+```
+
+```mdl
+event T-2: The user asked for all fixes in one pull request, and for portfolio surfaces in plugin-finance.
+  date: 2026-12-02T10:55Z
+  by: user:dmaretskyi
+```
+
+```mdl
+event T-3: The user added the bank email story, the broker statement story and the dashboard brief.
+  date: 2026-12-02T11:20Z
+  by: user:dmaretskyi
+```
+
+```mdl
+event T-4: The IBKR connector work is complete. All 41 IBKR tests pass.
+  date: 2026-12-02T12:00Z
+```
+
+```mdl
+event T-5: The stories-finance package is complete. Its tests and play tests pass.
+  date: 2026-12-02T12:10Z
+```
+
+```mdl
+event T-6: Draft pull request 14740 is open with seven scenario demos.
+  date: 2026-12-02T12:30Z
+```
+
+```mdl
+event T-7: The agentic review found 52 items. An agent fixes or dismisses each item.
+  date: 2026-12-02T12:32Z
+```
+
+```mdl
+event T-8: The review items are fixed or dismissed with reasons. The dashboard panels are now board tiles.
+  date: 2026-12-02T12:45Z
+```
+
+```mdl
+event T-9: Time-weighted return now waits for a measured value. Weekly statements no longer turn deposits into losses.
+  date: 2026-12-02T13:10Z
+```
+
+```mdl
+event T-10: The user asked for work that they can try first, and polish after. The template and the stock page are done.
+  date: 2026-12-02T14:20Z
+```
+
+```mdl
+event T-11: The statement import, the email script and the company dashboard are pushed. The user asked for separate EDGAR and Yahoo plugins.
+  date: 2026-12-02T15:00Z
+```
+
+```mdl
+event T-12: The EDGAR and Yahoo plugins are pushed. The bank email story shows the inbox, the script output and the portfolio.
+  date: 2026-12-02T15:10Z
+```
+
+```mdl
+event T-13: The agentic review of the pull request is resolved. CI passes, and the autonomous run is complete.
+  date: 2026-12-02T15:30Z
+```
+
+```mdl
+event T-14: Main is merged. The email script now keeps transfers only. The user asked for scripts, pipelines and autocue.
+  date: 2026-12-02T15:50Z
+```
+
+```mdl
+event T-15: The bank transfers script runs pipeline stages over new mail. Its story passes, and the demo records now.
+  date: 2026-12-02T16:20Z
+```
+
+```mdl
+event T-16: The bank transfers demo is on dx.pub. It shows nine transfers recorded and no retail transactions.
+  date: 2026-12-02T16:40Z
+```
+
+```mdl
+event T-17: The user asked to put the bank stages in the script and to find the operation by its key.
+  date: 2026-12-02T16:55Z
+```
+
+```mdl
+event T-18: The bank stages are now in the script, and the script finds the operation with Database.resolve. The pull request is ready to merge.
+  date: 2026-12-02T17:20Z
+```
+
+```mdl
+event T-19: The e2e test that deploys a script to dev EDGE fails: dev EDGE does not serve the script runtime. The PR is not the cause.
+  date: 2026-12-02T17:22Z
+```
+
+```mdl
+event T-20: Main changed the script runner, so the PR had a merge conflict. The merge keeps the dxn import from main and Database.resolve for plugin operations.
+  date: 2026-12-02T17:23Z
+```
+
+```mdl
+event T-21: The deploy e2e test now uses preview EDGE when dev EDGE does not serve the script runtime. It passes locally.
+  date: 2026-12-02T18:50Z
+```

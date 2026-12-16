@@ -222,6 +222,18 @@ export type CredentialFormResult =
   | { kind: 'mcp-oauth'; endpoint: Connection.McpEndpoint };
 
 /**
+ * A button beside a credential form that fills it in by running an operation, e.g. one that has a CLI on the
+ * person's computer issue the credential. Its output is merged over the form's values for the person to save.
+ */
+export type CredentialFill<Values = any> = {
+  label: string;
+  /** Shown on the button while the operation runs, e.g. what the person has to do meanwhile. */
+  pendingLabel?: string;
+  icon?: string;
+  operation: Operation.Definition<void, Partial<Values>>;
+};
+
+/**
  * Per-connector form rendered by the generic connector-form dialog. One
  * shape covers both non-OAuth (custom token, IMAP) and OAuth pre-flight
  * (atproto handle) — the discriminator on `onSubmit`'s result tells the
@@ -232,6 +244,8 @@ export type CredentialForm<Values = any> = {
   schema: Schema.Codec<Values, any>;
   /** Optional defaults pre-filled into the form. */
   defaultValues?: Partial<Values>;
+  /** Optional button that fills the form for the person; see {@link CredentialFill}. */
+  fill?: CredentialFill<Values>;
   /**
    * Optional async pre-submit validation. Runs before the dialog closes so
    * errors are shown inline. On failure the dialog stays open with the error

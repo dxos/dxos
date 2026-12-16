@@ -6,7 +6,7 @@ import * as Schema from 'effect/Schema';
 
 import { reseatWrites } from '@dxos/react-ui-canvas';
 import { type FormFieldOverride } from '@dxos/react-ui-form';
-import { DEFAULT_GRID, type LayoutIntent, type Scene } from '@dxos/scene';
+import { DEFAULT_GRID, type LayoutIntent, Scene } from '@dxos/scene';
 import { NumberLayoutAnnotationId, StepAnnotationId, VECTOR_AXIS_LAYOUT, VectorAnnotationId } from '@dxos/ui-types';
 
 /** An axis of the lattice as the form edits it: a whole number of grid cells, so the stepper moves by one. */
@@ -33,6 +33,13 @@ export const drawingSchema = Schema.Struct({
   lattice: Schema.optional(Schema.Boolean.annotate({ title: 'Lattice' })),
   cell: Schema.optional(CELL.annotate({ title: 'Cell' })),
   gutter: Schema.optional(GUTTER.annotate({ title: 'Gutter' })),
+  viewScale: Schema.optional(
+    Scene.ViewScale.annotate({
+      title: 'View scale',
+      description:
+        "How the Views placed here scale their contents: to fit, or by the grid's steps so its lines carry on.",
+    }),
+  ),
 });
 
 export type DrawingValues = Schema.Schema.Type<typeof drawingSchema>;
@@ -106,19 +113,34 @@ const sameLattice = (left: Scene.Lattice | undefined, right: Scene.Lattice | und
 
 /**
  * What a save writes to the open layout. A save of an untouched form is no edit at all; a grid of none or less than
- * one is no pitch, so it is left as it was. The lattice is the form's counts times the grid, so a change of grid
+ * one is no pitch, so it is left as it was. A view scale equal to the host's `fallback` is unset, so the layout keeps
+ * following the host; any other is stored, so it holds against the host's. The lattice is the form's counts times the grid, so a change of grid
  * while the lattice is on rescales it. The grid in force is written with every edit: a layout that stores none takes
  * its pitch from its lattice, and the counts just typed would otherwise be read back against a different grid.
  */
-export const drawingWrites = (current: DrawingValues, next: DrawingValues): LayoutIntent[] => {
+export const drawingWrites = (
+  current: DrawingValues,
+  next: DrawingValues,
+  fallback: Scene.ViewScale = 'fit',
+): LayoutIntent[] => {
   const before = pitch(current) ?? DEFAULT_GRID;
   const grid = pitch(next) ?? before;
   const lattice = latticeOf(next, grid);
   const changed = !sameLattice(latticeOf(current, before), lattice);
-  if (grid === before && !changed) {
+  const sized = grid !== before || changed;
+  const scaled = (next.viewScale ?? fallback) !== (current.viewScale ?? fallback);
+  if (!sized && !scaled) {
     return [];
   }
-  return [{ kind: 'layout', patch: { grid, ...(changed ? { lattice } : {}) } }];
+  return [
+    {
+      kind: 'layout',
+      patch: {
+        ...(sized ? { grid, ...(changed ? { lattice } : {}) } : {}),
+        ...(scaled ? { viewScale: next.viewScale === fallback ? undefined : next.viewScale } : {}),
+      },
+    },
+  ];
 };
 
 /** One intent a save writes, and the layout it is written to. */
@@ -135,8 +157,9 @@ export const drawingSaves = (
   layout: string,
   current: DrawingValues,
   next: DrawingValues,
+  fallback: Scene.ViewScale = 'fit',
 ): DrawingSave[] => {
-  const [intent] = drawingWrites(current, next);
+  const [intent] = drawingWrites(current, next, fallback);
   if (!intent) {
     return [];
   }

@@ -23,6 +23,7 @@ import {
   type Tool,
   type ToolEntry,
   type ToolGroup,
+  type ToolLayout,
   TOOLS_GROUP,
   foldRuns,
   nodeDragData,
@@ -48,7 +49,7 @@ export type ToolRailProps<T> = PanelProps & {
    */
   collapse?: 'auto' | boolean;
   /** How a folded group lists its tools: one per row with its name (the default), or a grid of icons. */
-  flyout?: 'list' | 'grid';
+  flyout?: ToolLayout;
   /** What a tool's button carries when dragged onto the view (e.g. a node type to create where it drops). */
   dragData?: (tool: T) => Record<string, unknown> | undefined;
   /** The test id of a tool's button. */
@@ -152,14 +153,20 @@ export const ToolRail = <T,>({
       {groups.map((group) =>
         group.folded || (collapsed && group.collapsible) ? (
           <Layout.Flex key={group.name} column classNames='gap-1 p-1'>
-            <ToolsFlyout group={group} tool={tool} layout={flyout} {...button} />
+            <ToolsFlyout group={group} tool={tool} layout={group.layout ?? flyout} {...button} />
             {groupEnd?.[group.name]}
           </Layout.Flex>
         ) : (
           <div key={group.name} className='flex flex-col gap-1 p-1'>
             {foldRuns(group.entries).map((run) =>
               'fold' in run ? (
-                <ToolsFlyout key={run.fold.name} group={run.fold} tool={tool} layout={flyout} {...button} />
+                <ToolsFlyout
+                  key={run.fold.name}
+                  group={run.fold}
+                  tool={tool}
+                  layout={group.layout ?? flyout}
+                  {...button}
+                />
               ) : (
                 <ToolButton key={run.entry.label} entry={run.entry} active={same(tool, run.entry.tool)} {...button} />
               ),
@@ -193,7 +200,7 @@ export const ToolsPanel = ({
   // A type drawn point by point or in a stroke has no shape to drop: its tool is picked, not dragged.
   const dragData = useCallback(
     (tool: Tool): Record<string, unknown> | undefined =>
-      tool.kind === 'node' && !nodes[tool.type]?.createFromPoints ? nodeDragData(tool.type) : undefined,
+      tool.kind === 'node' && !nodes[tool.node]?.createFromPoints ? nodeDragData(tool.node) : undefined,
     [nodes],
   );
   // Read-only leaves only select and pan, so the toggle sits with them.
@@ -235,11 +242,14 @@ export const ReadonlyToggle = ({ readonly, onReadonlyChange }: ReadonlyTogglePro
   />
 );
 
-const paletteTestId = (entry: ToolEntry): string =>
-  `palette-${entry.key ?? ('type' in entry.tool ? entry.tool.type : entry.tool.kind)}`;
+const paletteTestId = ({ key, tool }: ToolEntry): string =>
+  `palette-${key ?? (tool.kind === 'node' ? tool.node : tool.kind === 'link' ? tool.path : tool.kind)}`;
 
 /** How long the pointer rests on a folded group before its tools open. */
 const HOVER_OPEN_MS = 500;
+/** The most icons a grid of tools sets in one row. */
+const GRID_COLUMNS = 3;
+
 /** How long the tools stay open after the pointer leaves, so it can cross the gap between the rail and the grid. */
 const HOVER_CLOSE_MS = 250;
 
@@ -298,6 +308,12 @@ const ToolsFlyout = <T,>({ group, tool, layout, same, dragData, testId, onToolCh
     }
   }, [active]);
   const shown = active ?? lastUsed;
+  // A flyout of one tool would only repeat the button beside it; the group's own entry, as the last used may be gone.
+  if (group.entries.length === 1) {
+    return (
+      <ToolButton entry={group.entries[0]} active={active !== undefined} {...button} onToolChange={onToolChange} />
+    );
+  }
   return (
     <Popover.Root
       open={open}
@@ -332,13 +348,19 @@ const ToolsFlyout = <T,>({ group, tool, layout, same, dragData, testId, onToolCh
           </Popover.Trigger>
         </div>
       </Popover.Anchor>
-      <Popover.Content onPointerEnter={hover.keep} onPointerLeave={hover.leave}>
+      {/* The popover's menu-width floor would leave a short grid of icons stranded in an empty panel. */}
+      <Popover.Content
+        classNames={layout === 'grid' && 'min-w-0'}
+        onPointerEnter={hover.keep}
+        onPointerLeave={hover.leave}
+      >
         <div
-          className={mx(
+          className={layout === 'list' ? 'flex flex-col items-stretch gap-1 p-1' : 'grid gap-1 p-1'}
+          style={
             layout === 'list'
-              ? 'flex flex-col items-stretch gap-1 p-1'
-              : 'grid grid-cols-[repeat(3,min-content)] gap-1 p-1',
-          )}
+              ? undefined
+              : { gridTemplateColumns: `repeat(${Math.min(GRID_COLUMNS, group.entries.length)}, min-content)` }
+          }
           data-testid={`palette-group-${group.name}-tools`}
         >
           {group.entries.map((entry) => (

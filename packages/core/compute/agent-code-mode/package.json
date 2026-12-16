@@ -1,6 +1,6 @@
 {
   "name": "@dxos/agent-code-mode",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Code mode for agent turns: the model writes code against the workspace instead of calling a tool per action.",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
@@ -18,6 +18,11 @@
       "types": "./dist/types/src/index.d.ts",
       "import": "./dist/lib/index.mjs"
     },
+    "./testing": {
+      "source": "./src/testing/index.ts",
+      "types": "./dist/types/src/testing/index.d.ts",
+      "import": "./dist/lib/testing.mjs"
+    },
     "./worker-entry": {
       "source": "./src/WorkerSandboxEntry.ts",
       "types": "./dist/types/src/WorkerSandboxEntry.d.ts",
@@ -32,6 +37,11 @@
       "source": "./src/WorkerSandboxBrowserEntry.ts",
       "types": "./dist/types/src/WorkerSandboxBrowserEntry.d.ts",
       "import": "./dist/lib/WorkerSandboxBrowserEntry.mjs"
+    },
+    "./workerd-worker-entry": {
+      "source": "./src/WorkerSandboxWorkerdEntry.ts",
+      "types": "./dist/types/src/WorkerSandboxWorkerdEntry.d.ts",
+      "import": "./dist/lib/WorkerSandboxWorkerdEntry.mjs"
     }
   },
   "types": "dist/types/src/index.d.ts",
@@ -58,11 +68,12 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@cloudflare/vitest-pool-workers": "catalog:",
+    "@cloudflare/vitest-plugin": "catalog:",
     "@dxos/assistant": "workspace:*",
     "@dxos/assistant-toolkit": "workspace:*",
     "@dxos/link": "workspace:*",
     "@dxos/mcp-client": "workspace:*",
+    "@dxos/schema": "workspace:*",
     "@effect/vitest": "catalog:",
     "vitest": "catalog:"
   },

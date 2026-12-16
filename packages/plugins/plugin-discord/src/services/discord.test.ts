@@ -4,6 +4,7 @@
 
 import { DiscordREST } from 'dfx';
 import * as Effect from 'effect/Effect';
+import * as FetchHttpClient from 'effect/http/FetchHttpClient';
 import * as Layer from 'effect/Layer';
 import { describe, test } from 'vitest';
 
@@ -12,16 +13,12 @@ import { Obj } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { AccessToken } from '@dxos/link';
 
-import { DISCORD_SOURCE } from '../constants.ts';
-import {
-  DiscordHttp,
-  type HttpRequest,
-  makeDiscordLayerFromToken,
-  makeDiscordUserLayerFromToken,
-  resolveDiscordToken,
-} from './discord.ts';
+import { DiscordService } from '#types';
 
-describe('DiscordHttp', () => {
+import { DISCORD_SOURCE } from '../constants.ts';
+import { makeDiscordLayerFromToken, makeDiscordUserLayerFromToken, resolveDiscordToken } from './discord.ts';
+
+describe('DiscordService.fetch', () => {
   test('a host that serves it sends the request, by its path below the API base', async ({ expect }) => {
     const http = recordingHttp([]);
     const messages = await EffectEx.runPromise(
@@ -44,6 +41,26 @@ describe('DiscordHttp', () => {
         return yield* rest.listMessages('c1', { limit: 5 });
       }).pipe(Effect.provide(makeDiscordUserLayerFromToken('user-token').pipe(Layer.provide(http.layer)))),
     );
+    expect(http.requests[0].headers.authorization).toBe('Bearer user-token');
+  });
+
+  test("a caller's own fetch does not replace the Discord transport", async ({ expect }) => {
+    const http = recordingHttp([]);
+    const callerFetches: string[] = [];
+    const callerFetch: typeof globalThis.fetch = async (input) => {
+      callerFetches.push(String(input));
+      return new Response('{"message": "401: Unauthorized", "code": 0}', { status: 401 });
+    };
+    await EffectEx.runPromise(
+      Effect.gen(function* () {
+        const rest = yield* DiscordREST;
+        return yield* rest.listMessages('c1', { limit: 5 });
+      }).pipe(
+        Effect.provide(makeDiscordUserLayerFromToken('user-token').pipe(Layer.provide(http.layer))),
+        Effect.provideService(FetchHttpClient.Fetch, callerFetch),
+      ),
+    );
+    expect(callerFetches).toEqual([]);
     expect(http.requests[0].headers.authorization).toBe('Bearer user-token');
   });
 });
@@ -76,12 +93,14 @@ describe('resolveDiscordToken', () => {
   });
 });
 
-/** A {@link DiscordHttp} that records each request and answers it with `body` as JSON. */
+/** A {@link DiscordService.DiscordService} whose `fetch` records each request and answers it with `body` as JSON. */
 const recordingHttp = (body: unknown) => {
-  const requests: HttpRequest[] = [];
+  const requests: DiscordService.HttpRequest[] = [];
   const layer = Layer.succeed(
-    DiscordHttp,
-    DiscordHttp.of({
+    DiscordService.DiscordService,
+    DiscordService.DiscordService.of({
+      listChannels: () => Effect.succeed([]),
+      fetchMessages: () => Effect.succeed([]),
       fetch: (request) =>
         Effect.sync(() => {
           requests.push(request);

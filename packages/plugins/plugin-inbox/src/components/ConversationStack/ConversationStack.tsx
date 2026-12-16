@@ -19,6 +19,7 @@ import type * as Capabilities from '@dxos/app-framework/Capabilities';
 import type * as AppGraph from '@dxos/app-graph/AppGraph';
 import { Database, Filter, Obj, Ref, Tag } from '@dxos/echo';
 import { useObject, useQuery, useResolveRef } from '@dxos/echo-react';
+import { parseAddressList } from '@dxos/extractor-lib';
 import { normalizeText } from '@dxos/markdown';
 import { createContext } from '@dxos/react-hooks';
 import { Avatar, ContactAvatar, Row } from '@dxos/react-ui-card';
@@ -39,7 +40,6 @@ import { useCidResolver, useEmailComposerExtensions, useMessageTags, useSendEmai
 import { InboxCapabilities, Mailbox, SystemTags } from '#types';
 
 import { InboxNamespace } from '../../namespace.ts';
-import { parseAddressList } from '../../operations/correspondents/correspondence.ts';
 import { createDraftMessage, formatAge, getMessageProps } from '../../util/index.ts';
 import { EditMessage } from '../EditMessage/index.ts';
 import { MarkdownViewer } from '../MarkdownViewer/index.ts';

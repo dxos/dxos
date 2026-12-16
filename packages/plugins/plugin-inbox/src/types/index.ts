@@ -16,3 +16,4 @@ export * as Settings from './Settings.ts';
 export * as SyncOptions from './SyncOptions.ts';
 export * as SyncStreamConfig from './SyncStreamConfig.ts';
 export * as SystemTags from './SystemTags.ts';
+export * as Topics from './Topics.ts';

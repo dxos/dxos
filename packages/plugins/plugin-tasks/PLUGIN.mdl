@@ -157,6 +157,21 @@ op quickJournalEntry
   effects: [echo:write, echo:read]
 ```
 
+```mdl
+op updateTask
+  key: org.dxos.operation.tasks.update
+  desc: |
+    Patches a task's fields. Returns the task ref, the fields that changed at their new value
+    (a cleared field is null) and the history entry the edit appended, not the whole task.
+  input:
+    task: Ref<Task>
+  output:
+    task: Ref<Task>
+    changed: object              # only the fields this call changed
+    historyEntry?: object        # the entry this edit appended, if it recorded one
+  effects: [echo:write, echo:read]
+```
+
 ## Features
 
 ```mdl
@@ -232,6 +247,13 @@ feat F-6: Read-only Host
   req F-6.1: When the host contributes `ReadOnly`, outlines, journals, task sets and tasks can be read but not edited: an outline item cannot be typed into or promoted to a task, a task set offers no create pane, row edit controls, checkboxes, drag reordering or row actions, and a task shows its fields, properties, questions and attachments with no way to change, answer, attach or act on them.
   req F-6.2: When the host contributes `ReadOnly`, a reader can still open a task from its set or from an outline link, filter, sort and group a task set, collapse its branches, and toggle a journal's calendar.
   req F-6.3: When the host contributes `ReadOnly`, the plugin offers no quick journal entry action or dialog and no "Start today" button, and a remote session's card falls back to the generic card.
+```
+
+```mdl
+feat F-7: Row Aspects
+
+  req F-7.1: Each task row renders an `ItemAspect` surface slot on its second line, beside its tags, with the task as its subject, so another plugin can show an aspect of the task (its budget) without plugin-tasks knowing about it.
+  req F-7.2: A row whose slot has no contribution and no tags keeps a single line.
 ```
 
 ## Acceptance
@@ -439,6 +461,35 @@ decision D-4: When the host contributes `ReadOnly`, outlines, journals, task set
   why: The host contributes `ReadOnly` at startup with no ordering against the plugin's modules, so the plugin contributes everything and reads it where each piece is used: the containers through `useReadOnly`, the quick-entry graph action in its match, and the remote session card in its surface filter, so the card slot still finds the generic card.
   rejected:
     - Returning nothing from the remote session card: the card slot renders one surface, so the generic card would no longer show.
+```
+
+```mdl
+decision D-5: Updating a task returns the task ref, the fields that changed and the history entry it appended, not the whole task.
+  date: 2026-11-17
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [op:updateTask]
+  why: Over MCP the full task with its history was 2.6 KB for one status change, the largest result in a typical workflow, and it filled an agent's context.
+  rejected:
+    - Returning the whole task and trimming the history: the caller still pays for fields it just sent.
+```
+
+```mdl
+decision D-6: Task budgets are an aspect: plugin-tasks shows one on a task row without the task type or the row knowing about budgets.
+  date: 2026-12-08
+  by: user:dmaretskyi
+  affects: [F-7]
+```
+
+```mdl
+decision D-7: The row exposes the aspect as an `ItemAspect` surface slot on its second line, through `TaskList`'s `renderAspect`. Fills in [D-6].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.1, F-7.2]
+  why: The second line already holds the row's chips and collapses when empty, so an aspect costs no height on rows without one.
+  rejected:
+    - A column on the title line: every row would reserve its width, budgeted or not.
 ```
 
 ## Appendix: Extension Definitions

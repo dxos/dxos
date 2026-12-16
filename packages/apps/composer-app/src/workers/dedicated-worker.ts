@@ -73,7 +73,7 @@ runDedicatedWorker({
     const instance = await observability;
     if (instance) {
       const identityManager = await EffectEx.runPromise(
-        stack.getServiceResolver().resolve(IdentityContract.ManagerService, {}).pipe(Effect.orDie, Effect.scoped),
+        stack.getServiceBroker().resolve(IdentityContract.ManagerService, {}).pipe(Effect.orDie, Effect.scoped),
       );
       await EffectEx.runPromise(
         instance.addDataProvider(ObservabilityClientProvider.Client.identityManagerProvider(identityManager)),

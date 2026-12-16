@@ -1,0 +1,92 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+// @import-as-namespace
+
+import * as Option from 'effect/Option';
+
+import type * as Trajectory from '@dxos/compute/Trajectory';
+import { Annotation } from '@dxos/echo';
+import { type Message } from '@dxos/types';
+
+import * as Addressing from '../process/Addressing.ts';
+
+/**
+ * How far an item's `created` may precede the moment this device began to watch and still be announced: it is
+ * stamped by the host the agent runs on (EDGE), whose clock is not this device's.
+ */
+export const CLOCK_SKEW_MS = 5_000;
+
+/** The longest description a toast shows; the full reply is in the transcript. */
+export const MAX_SUMMARY_LENGTH = 180;
+
+/** Whether the meeting's agent wrote the line through `MeetingOperation.Reply`, as opposed to a speaker's line. */
+export const isAgentReply = (message: Message.Message): boolean => message.properties?.meeting?.agent === true;
+
+/** The reply as one line of text. */
+export const text = (message: Message.Message): string =>
+  message.blocks
+    .flatMap((block) => (block._tag === 'transcript' || block._tag === 'text' ? [block.text] : []))
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/** `value` cut at a word boundary to at most `max` characters, with an ellipsis when it was cut. */
+export const summarize = (value: string, max = MAX_SUMMARY_LENGTH): string => {
+  if (value.length <= max) {
+    return value;
+  }
+  const head = value.slice(0, max - 1);
+  const boundary = head.lastIndexOf(' ');
+  // A single long word has no boundary worth cutting at.
+  return `${(boundary > max / 2 ? head.slice(0, boundary) : head).replace(/[\s.,;:!?-]+$/, '')}…`;
+};
+
+export type SelectOptions = {
+  /** When this device began to watch the feed, in epoch milliseconds. */
+  readonly since: number;
+  /** The ids of the items already announced. */
+  readonly seen: ReadonlySet<string>;
+};
+
+/** A feed's first snapshot holds its whole history, so age, not arrival, is what makes an item new. */
+const isNew = (item: { readonly id: string; readonly created: string }, { since, seen }: SelectOptions): boolean => {
+  const created = Date.parse(item.created);
+  return !seen.has(item.id) && !Number.isNaN(created) && created >= since - CLOCK_SKEW_MS;
+};
+
+const oldestFirst = (first: { readonly created: string }, second: { readonly created: string }) =>
+  first.created.localeCompare(second.created);
+
+/**
+ * The lines of a meeting's transcript feed to announce: the agent's replies written since the watch began and not
+ * announced yet, oldest first.
+ */
+export const selectReplies = (
+  messages: readonly Message.Message[],
+  options: SelectOptions,
+): readonly Message.Message[] =>
+  messages
+    .filter((message) => isAgentReply(message) && text(message).length > 0 && isNew(message, options))
+    .toSorted(oldestFirst);
+
+/**
+ * Whether the event is a turn the participant process handed to the meeting's agent session: the prompt the session
+ * queues in its feed when it takes the hand-off, which carries where in the meeting it came from. A prompt someone
+ * typed into the session's chat carries no such source.
+ */
+export const isHandOff = (event: Trajectory.Event): boolean =>
+  event.payload._tag === 'message' &&
+  event.sender.role === 'user' &&
+  Option.isSome(Annotation.getDictionary(event.payload.properties ?? {}, Addressing.PromptSourceAnnotation));
+
+/**
+ * The events of a meeting's agent session feed to announce as the agent starting to work: the hand-offs queued since
+ * the watch began and not announced yet, oldest first.
+ */
+export const selectHandOffs = (
+  events: readonly Trajectory.Event[],
+  options: SelectOptions,
+): readonly Trajectory.Event[] =>
+  events.filter((event) => isHandOff(event) && isNew(event, options)).toSorted(oldestFirst);

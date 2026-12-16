@@ -80,7 +80,20 @@ const countries = toPlotData(
   { header: true },
 );
 
-type StoryArgs = Pick<PlotOptions, 'type' | 'grid' | 'horizontal' | 'stacked' | 'regression'> & { data?: PlotData };
+const series = toPlotData(
+  [
+    ['Date', 'Value', 'Deposits'],
+    ...Array.from({ length: 120 }, (_, day) => {
+      const date = new Date(Date.UTC(2026, 0, 1 + day)).toISOString().slice(0, 10);
+      return [date, 1000 + day * 8 + Math.round(Math.sin(day / 6) * 60), 1000 + Math.floor(day / 30) * 200];
+    }),
+  ],
+  { header: true },
+);
+
+type StoryArgs = Pick<PlotOptions, 'type' | 'grid' | 'horizontal' | 'stacked' | 'regression' | 'dashed' | 'masked'> & {
+  data?: PlotData;
+};
 
 const DefaultStory = ({ data: storyData = data, ...options }: StoryArgs) => (
   <Plot classNames='h-[24rem]' data={storyData} options={options} />
@@ -117,6 +130,23 @@ export const Stacked: Story = {
 export const Pie: Story = {
   args: {
     type: 'pie',
+  },
+};
+
+export const Line: Story = {
+  args: {
+    type: 'line',
+    data: series,
+    dashed: ['Deposits'],
+  },
+};
+
+export const Masked: Story = {
+  args: {
+    type: 'line',
+    data: series,
+    dashed: ['Deposits'],
+    masked: true,
   },
 };
 

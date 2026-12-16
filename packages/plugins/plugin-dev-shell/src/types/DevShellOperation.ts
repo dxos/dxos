@@ -6,6 +6,7 @@
 
 import * as Schema from 'effect/Schema';
 
+import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
 import { DXN } from '@dxos/echo';
 import { trim } from '@dxos/util';
@@ -79,6 +80,7 @@ export const Bash = Operation.make({
     cwd: Schema.String.annotate({ description: 'Absolute directory the script ran in.' }),
     durationMs: Schema.Number,
   }),
+  services: [MachineService.MachineService],
 });
 
 export const Edits = Operation.make({
@@ -119,4 +121,5 @@ export const Edits = Operation.make({
       description: 'Set iff applied is false; names the failing edit and why it did not match.',
     }),
   }),
+  services: [MachineService.MachineService],
 });

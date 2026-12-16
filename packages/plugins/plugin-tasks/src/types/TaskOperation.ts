@@ -87,6 +87,8 @@ export const UpdateTask = Operation.make({
     description:
       'Patch task fields: title, description, status, priority, estimate, assignee, delegate. Null clears a field. ' +
       'The assignee answers for the task; the delegate is the agent doing the work for them. ' +
+      "`status: done` on a task a person answers for is stored as `review` until they accept it; the result's " +
+      '`changed.status` is the stored status, and is absent when the status did not change. ' +
       'Pass `remoteSession` with a harness session id to delegate the task to that coding-agent session, ' +
       'creating the session record in the space if it is not there yet. A session works for a person: ' +
       'when the task has no person as its assignee, also pass `assignee: { identityDid, name }` with the ' +
@@ -125,11 +127,24 @@ export const UpdateTask = Operation.make({
     /** Re-parent as a sub-task; `null` promotes the task to a root of its set. */
     parentTask: Schema.optional(Schema.NullOr(Ref.Ref(Task.Task))),
   }),
-  // JSON snapshot, not a live object: the handler may run on a remote host (edge
-  // operation-service) where only serializable values cross the wire — same contract as
-  // `database.objectCreate`.
+  // The delta, not the task: a full snapshot carries the whole history, which dwarfs the edit it
+  // reports and fills an agent's context. Read the task for anything else.
   output: Schema.Struct({
-    task: Type.getSchema(Task.Task),
+    task: Ref.Ref(Task.Task),
+    /** Only the fields this call changed, at their new value; a cleared field is `null`. */
+    changed: Schema.Struct({
+      title: Schema.optional(Schema.String),
+      description: Schema.optional(Schema.NullOr(Schema.String)),
+      status: Schema.optional(Task.Status),
+      priority: Schema.optional(Schema.NullOr(Task.Priority)),
+      estimate: Schema.optional(Schema.NullOr(Task.Estimate)),
+      assignee: Schema.optional(Schema.NullOr(Actor.Actor)),
+      delegate: Schema.optional(Schema.NullOr(Actor.Actor)),
+      milestone: Schema.optional(Schema.NullOr(Ref.Ref(Milestone.Milestone))),
+      parentTask: Schema.optional(Schema.NullOr(Ref.Ref(Task.Task))),
+    }),
+    /** The history entry this edit appended; absent when it recorded none. */
+    historyEntry: Schema.optional(Task.HistoryEntry),
   }),
 }).pipe(Operation.mutation('write'));
 
@@ -485,7 +500,9 @@ export const CreateMilestone = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.tasks.createMilestone'),
     name: 'Create Milestone',
-    description: 'Create a milestone in a task set, appended to the milestone sequence.',
+    description:
+      'Create a milestone in a task set, appended to the milestone sequence. ' +
+      'Returns `{ milestone }`, the object itself: pass `Ref.make(milestone)` where a ref is wanted.',
     icon: 'ph--flag-banner--regular',
   },
   services: [Database.Service],

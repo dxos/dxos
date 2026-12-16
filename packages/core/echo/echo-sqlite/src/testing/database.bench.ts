@@ -11,7 +11,7 @@ import type * as SqlClient from 'effect/sql/SqlClient';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { bench, describe } from 'vitest';
+import { describe, test } from 'vitest';
 
 import { Filter, Obj, Order, Query, Ref } from '@dxos/echo';
 import { TestSchema } from '@dxos/echo/testing';
@@ -81,9 +81,8 @@ describe(
   `echo-sqlite (${OBJECTS.toLocaleString()} people, ${ORGANIZATIONS} organizations)`,
   { tags: ['manual'], timeout: 600_000 },
   () => {
-    bench(
-      'open space + first page (limit 10)',
-      async () => {
+    test('open space + first page (limit 10)', async ({ bench }) => {
+      await bench('open space + first page (limit 10)', async () => {
         const { runtime, spaceId } = await ensureState();
         await runtime.runPromise(
           Effect.scoped(
@@ -93,31 +92,25 @@ describe(
             }),
           ),
         );
-      },
-      OPTIONS,
-    );
+      }).run(OPTIONS);
+    });
 
-    bench(
-      'query: type, limit 10',
-      async () => {
+    test('query: type, limit 10', async ({ bench }) => {
+      await bench('query: type, limit 10', async () => {
         const { db } = await ensureState();
         await db.query(Query.select(Filter.type(TestSchema.Person)).limit(10)).run();
-      },
-      OPTIONS,
-    );
+      }).run(OPTIONS);
+    });
 
-    bench(
-      'query: property eq (1 match)',
-      async () => {
+    test('query: property eq (1 match)', async ({ bench }) => {
+      await bench('query: property eq (1 match)', async () => {
         const { db } = await ensureState();
         await db.query(Filter.type(TestSchema.Person, { name: `Person ${counter++ % OBJECTS}` })).run();
-      },
-      OPTIONS,
-    );
+      }).run(OPTIONS);
+    });
 
-    bench(
-      'query: range + orderBy property, limit 20',
-      async () => {
+    test('query: range + orderBy property, limit 20', async ({ bench }) => {
+      await bench('query: range + orderBy property, limit 20', async () => {
         const { db } = await ensureState();
         await db
           .query(
@@ -126,79 +119,63 @@ describe(
               .limit(20),
           )
           .run();
-      },
-      OPTIONS,
-    );
+      }).run(OPTIONS);
+    });
 
-    bench(
-      'query: full-text (trigram), limit 10',
-      async () => {
+    test('query: full-text (trigram), limit 10', async ({ bench }) => {
+      await bench('query: full-text (trigram), limit 10', async () => {
         const { db } = await ensureState();
         await db.query(Query.select(Filter.text(`person${counter++ % OBJECTS}@`)).limit(10)).run();
-      },
-      OPTIONS,
-    );
+      }).run(OPTIONS);
+    });
 
-    bench(
-      'query: reference traversal (10 people → employers)',
-      async () => {
+    test('query: reference traversal (10 people → employers)', async ({ bench }) => {
+      await bench('query: reference traversal (10 people → employers)', async () => {
         const { db } = await ensureState();
         await db.query(Query.select(Filter.type(TestSchema.Person)).limit(10).reference('employer')).run();
-      },
-      OPTIONS,
-    );
+      }).run(OPTIONS);
+    });
 
-    bench(
-      'query: incoming references (org ← its people)',
-      async () => {
+    test('query: incoming references (org ← its people)', async ({ bench }) => {
+      await bench('query: incoming references (org ← its people)', async () => {
         const { db, orgIds } = await ensureState();
         await db.query(Query.select(Filter.id(pick(orgIds))).referencedBy(TestSchema.Person, 'employer')).run();
-      },
-      OPTIONS,
-    );
+      }).run(OPTIONS);
+    });
 
-    bench(
-      `query: hydrate all ${OBJECTS.toLocaleString()} people`,
-      async () => {
+    test(`query: hydrate all ${OBJECTS.toLocaleString()} people`, async ({ bench }) => {
+      await bench(`query: hydrate all ${OBJECTS.toLocaleString()} people`, async () => {
         const { db } = await ensureState();
         await db.query(Filter.type(TestSchema.Person)).run();
-      },
-      { time: 3_000 },
-    );
+      }).run({ time: 3_000 });
+    });
 
     let coldIndex = 0;
-    bench(
-      'ref load, cold (reads + hydrates 1 row)',
-      async () => {
+    test('ref load, cold (reads + hydrates 1 row)', async ({ bench }) => {
+      await bench('ref load, cold (reads + hydrates 1 row)', async () => {
         const { cold, personIds } = await ensureState();
         // Each call loads a person this instance has not loaded before.
         await cold.makeRef(EID.make({ entityId: EntityId.make(personIds[coldIndex++ % personIds.length]) })).load();
-      },
-      { time: 500 },
-    );
+      }).run({ time: 500 });
+    });
 
-    bench(
-      'ref load, resident (working-set hit)',
-      async () => {
+    test('ref load, resident (working-set hit)', async ({ bench }) => {
+      await bench('ref load, resident (working-set hit)', async () => {
         const { db, orgIds } = await ensureState();
         await db.makeRef(EID.make({ entityId: EntityId.make(orgIds[0]) })).load();
-      },
-      OPTIONS,
-    );
+      }).run(OPTIONS);
+    });
 
-    bench(
-      'insert 1 object + flush',
-      async () => {
+    test('insert 1 object + flush', async ({ bench }) => {
+      await bench('insert 1 object + flush', async () => {
         const { db } = await ensureState();
         db.add(Obj.make(TestSchema.Organization, { name: `New ${counter++}` }));
         await db.flush();
-      },
-      OPTIONS,
-    );
+      }).run(OPTIONS);
+    });
 
-    bench(
-      'update 1 resident object + flush',
-      async () => {
+    test('update 1 resident object + flush', async ({ bench }) => {
+      await bench('update 1 resident object + flush', async () => {
         const { db, orgIds } = await ensureState();
         const org = await db
           .makeRef<TestSchema.Organization>(EID.make({ entityId: EntityId.make(pick(orgIds)) }))
@@ -207,8 +184,7 @@ describe(
           org.name = `Renamed ${counter++}`;
         });
         await db.flush();
-      },
-      OPTIONS,
-    );
+      }).run(OPTIONS);
+    });
   },
 );

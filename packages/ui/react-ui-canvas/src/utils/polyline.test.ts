@@ -10,6 +10,7 @@ import {
   bendsAfterDelete,
   bendsAfterInsert,
   bendsWithVertex,
+  canClose,
   cubicPoint,
   polylineBends,
   polylineFrame,
@@ -22,7 +23,7 @@ import {
 } from './polyline.ts';
 
 const polyline = (rotation?: number): PolylineNode => ({
-  type: 'polyline',
+  kind: 'polyline',
   id: 'polyline-1',
   z: 'a0',
   center: { x: 100, y: 50 },
@@ -75,6 +76,19 @@ describe('polylineFrame', () => {
 
   test('has no frame without points', () => {
     expect(polylineFrame([])).toBeUndefined();
+  });
+});
+
+describe('canClose', () => {
+  test('three vertices close; two close only where a bend holds the runs apart', () => {
+    const two = [
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+    ];
+    expect(canClose([...two, { x: 0, y: 1 }])).toBe(true);
+    expect(canClose(two)).toBe(false);
+    expect(canClose(two, [{ segment: 1, control: { x: 0.5, y: 1 } }])).toBe(true);
+    expect(canClose(two.slice(0, 1), [{ segment: 0, control: { x: 0.5, y: 1 } }])).toBe(false);
   });
 });
 
@@ -415,7 +429,7 @@ describe('bends', () => {
 
   test('a refit keeps a bend where it is in the scene', () => {
     const node: PolylineNode = {
-      type: 'polyline',
+      kind: 'polyline',
       id: 'polyline-2',
       z: 'a1',
       center: { x: 100, y: 50 },

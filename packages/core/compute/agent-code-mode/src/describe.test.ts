@@ -11,6 +11,7 @@ import { AgentService } from '@dxos/agent-runtime';
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import type * as Operation from '@dxos/compute/Operation';
+import type * as Process from '@dxos/compute/Process';
 import * as Skill from '@dxos/compute/Skill';
 import { Annotation, Database, Feed, Obj, Ref, Relation, Type } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
@@ -19,10 +20,13 @@ import { DXN, EntityId } from '@dxos/keys';
 import { formatValue } from './describe.ts';
 import { EffectDialect } from './dialect-effect.ts';
 import { PlainDialect } from './dialect-plain.ts';
-import type { Dialect } from './Dialect.ts';
-import { EVAL_TOOL_NAME, evaluate } from './eval-tool.ts';
+import type { Dialect, SandboxOperation } from './Dialect.ts';
+import { EVAL_TOOL_NAME, STATE_TRAILER, evaluate } from './eval-tool.ts';
 import { makeCodeModeTurnProducer } from './producer.ts';
 import * as Sandbox from './Sandbox.ts';
+
+/** What the code printed, without the trailer every result the model reads ends with. */
+const untrailed = (text: string): string => text.replace(`\n\n${STATE_TRAILER}`, '');
 
 EntityId.dangerouslyDisableRandomness();
 
@@ -70,7 +74,8 @@ const lastToolResult = ({ prompt }: ScriptedLanguageModel.ScriptedRequest): stri
       : [],
   );
   const result = results.at(-1);
-  return typeof result === 'string' ? result : JSON.stringify(result);
+  // No result yet on the first request: `JSON.stringify(undefined)` is undefined, which has no trailer to drop.
+  return result === undefined ? '' : untrailed(typeof result === 'string' ? result : JSON.stringify(result));
 };
 
 /** The last tool result each scripted turn was shown, by turn. */
@@ -104,9 +109,14 @@ const seed = Effect.fnUntraced(function* () {
 });
 
 /** Runs `code` exactly as the eval tool does, returning what it printed. */
-const run = Effect.fnUntraced(function* (code: string, dialect: Dialect, skills: readonly string[] = []) {
-  const runtime = yield* Effect.context<Database.Service | Operation.Service>();
-  return yield* evaluate({ code, dialect, sandbox: Sandbox.inProcess, runtime, operations: [], skills });
+const run = Effect.fnUntraced(function* (
+  code: string,
+  dialect: Dialect,
+  skills: readonly string[] = [],
+  operations: readonly SandboxOperation[] = [],
+) {
+  const runtime = yield* Effect.context<Database.Service | Operation.Service | Process.ManagerService>();
+  return yield* evaluate({ code, dialect, sandbox: Sandbox.inProcess, runtime, operations, skills });
 });
 
 describe('describe', () => {
@@ -356,6 +366,7 @@ describe('describe', () => {
                 return {
                   parts: [
                     ScriptedLanguageModel.toolCall(EVAL_TOOL_NAME, () => ({
+                      title: 'Run the program',
                       code: `yield* print((yield* Database.query(Filter.id('${seeded.feature}')).run)[0]);`,
                     })),
                   ],
@@ -365,6 +376,7 @@ describe('describe', () => {
                 return {
                   parts: [
                     ScriptedLanguageModel.toolCall(EVAL_TOOL_NAME, {
+                      title: 'Run the program',
                       code: `const relations = ${fetch}; yield* print(relations.map((relation) => Relation.getSource(relation).title).join(', '));`,
                     }),
                   ],
@@ -380,6 +392,47 @@ describe('describe', () => {
       TestHelpers.provideTestContext,
     ),
   );
+
+  it.effect(
+    "the plain dialect describes an operation's output as the object it names",
+    Effect.fnUntraced(
+      function* (_) {
+        const { feature } = yield* seed();
+        // What the tool path hands the code: the object's JSON, wrapped as an operation that made it returns it.
+        const create: SandboxOperation = {
+          name: 'create',
+          parameters: {},
+          invoke: () => Effect.succeed({ object: JSON.parse(JSON.stringify(feature)) }),
+        };
+        const output = yield* run(
+          `const created = await ops.create({});
+           print(await describe(created));
+           print(await describe(created.object));
+           print(await describe({ id: 'result-1', object: created.object }));
+           print(await describe(created.object.id));
+           print(await describe([created.object]));
+           print(await describe({ count: 1 }));`,
+          PlainDialect,
+          [],
+          [create],
+        );
+        // The wrapper, the JSON, a wrapper whose own id is not an object id, and the bare id are each the stored
+        // object's card, with the counts only a query can tell; an array names no single object, so it prints as JSON.
+        expect(output.split(`await children('${feature.id}')  // 12 children`)).toHaveLength(5);
+        // A value that names no object prints as `print` shows it.
+        expect(output.endsWith('{\n  "count": 1\n}')).toBe(true);
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it('prints a type as its DXN and fields, refs and optional fields marked', () => {
+    const printed = formatValue(Task);
+    expect(printed).toContain('object type dxn:com.example.type.task:0.1.0');
+    expect(printed).toContain('  title: string');
+    expect(printed).toContain('  owner?: Ref<com.example.type.person>');
+  });
 
   it('cuts long arrays and strings inside JSON with a marker', () => {
     const printed = formatValue({ items: Array.from({ length: 15 }, (_, index) => index), text: 'y'.repeat(250) });

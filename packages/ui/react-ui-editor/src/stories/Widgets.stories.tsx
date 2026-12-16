@@ -9,17 +9,13 @@
  */
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import React, { Fragment, type PropsWithChildren, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { expect, userEvent, waitFor } from 'storybook/test';
 
 import { sleep } from '@dxos/async';
 import { random } from '@dxos/random';
-import * as Card from '@dxos/react-ui/Card';
 import * as Hooks from '@dxos/react-ui/Hooks';
-import * as Icon from '@dxos/react-ui/Icon';
-import * as Layout from '@dxos/react-ui/Layout';
-import * as Popover from '@dxos/react-ui/Popover';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import {
   type ObjectLinkProps,
@@ -37,11 +33,10 @@ import {
   widgetHost,
   xmlTags,
 } from '@dxos/ui-editor';
-import { type PreviewLinkRef, type PreviewLinkTarget } from '@dxos/ui-types';
 import { safeParseInt, trim } from '@dxos/util';
 
-import { EditorPreviewProvider, useEditorPreview } from '../components/index.ts';
 import { useTextEditor } from '../hooks/index.ts';
+import { PreviewBlockCard, PreviewProvider } from '../testing/index.ts';
 
 random.seed(123);
 
@@ -70,81 +65,6 @@ const xmlRegistry = {
     },
   },
 } satisfies XmlWidgetRegistry;
-
-//
-// Preview helpers
-//
-
-const PreviewCard = () => {
-  const { target } = useEditorPreview('PreviewCard');
-  if (!target) {
-    return null;
-  }
-  return (
-    <Popover.Content
-      data-testid='preview-card'
-      classNames={[
-        'origin-(--transform-origin)',
-        'data-[state=open]:animate-popover-in',
-        'data-[state=closed]:animate-popover-out',
-      ]}
-    >
-      <Popover.Body>
-        <Card.Root border={false} classNames='dx-card-popover'>
-          <Card.Header>
-            <Layout.Block>
-              <Icon.Icon icon='ph--file-text--regular' />
-            </Layout.Block>
-            <Card.Title>{target.label}</Card.Title>
-            <Popover.CloseTrigger asChild>
-              <Card.Action system='close' />
-            </Popover.CloseTrigger>
-          </Card.Header>
-          <Card.Row>
-            <Card.Text variant='muted'>{target.label}</Card.Text>
-          </Card.Row>
-        </Card.Root>
-      </Popover.Body>
-    </Popover.Content>
-  );
-};
-
-/** The story's stand-in for the app's preview lookup: an object link gets its label back. */
-const handlePreviewLookup = async ({ label }: PreviewLinkRef): Promise<PreviewLinkTarget> => ({ label });
-
-/**
- * Module scope, not inside the story: a component type created per render is a new type each time,
- * and React remounts everything under it on every render — the editor and the preview's own state.
- */
-const PreviewWrapper = ({ children }: PropsWithChildren) => (
-  <EditorPreviewProvider onLookup={handlePreviewLookup}>
-    {children}
-    <PreviewCard />
-  </EditorPreviewProvider>
-);
-
-const PreviewBlockCard = ({ eid, label }: ObjectLinkProps) => {
-  const [text, setText] = useState<string | undefined>();
-  useEffect(() => {
-    random.seed(eid.split('').reduce((acc: number, char: string) => acc + char.charCodeAt(0), 1));
-    setText(Array.from({ length: 2 }, () => random.lorem.paragraphs()).join('\n\n'));
-  }, [eid]);
-  return (
-    <Card.Root>
-      <Card.Header>
-        <Layout.Block>
-          <Icon.Icon icon='ph--arrow-square-up--regular' />
-        </Layout.Block>
-        <Card.Title>{label}</Card.Title>
-      </Card.Header>
-      {text && (
-        <Card.Row>
-          <Card.Text variant='muted'>{text}</Card.Text>
-        </Card.Row>
-      )}
-    </Card.Root>
-  );
-};
 
 /** Obsidian-style height suffix in the image label: `![Sketch|400](echo:///…)`. */
 const parseBlockHeight = (label = ''): number | undefined => {
@@ -241,7 +161,7 @@ const imageWidgets: Record<string, WidgetDef<ObjectLinkProps>> = {
 // A stable default: a fresh `{}` per render would rebuild the editor every render.
 const NO_REGISTRY: XmlWidgetRegistry = {};
 
-type StoryArgs = Pick<ObjectLinksOptions, 'trigger'> & {
+type StoryArgs = Pick<ObjectLinksOptions, 'trigger' | 'resolve'> & {
   text?: string;
   /** XML tags rendered as widgets. */
   registry?: XmlWidgetRegistry;
@@ -251,7 +171,7 @@ type StoryArgs = Pick<ObjectLinksOptions, 'trigger'> & {
   preview?: boolean;
 };
 
-const DefaultStory = ({ text, registry = NO_REGISTRY, image: imageWidget, trigger, preview }: StoryArgs) => {
+const DefaultStory = ({ text, registry = NO_REGISTRY, image: imageWidget, trigger, resolve, preview }: StoryArgs) => {
   const themeMode = Hooks.useThemeMode();
   const [widgets, setWidgets] = useState<WidgetState[]>([]);
   const extensions = useMemo(
@@ -263,9 +183,9 @@ const DefaultStory = ({ text, registry = NO_REGISTRY, image: imageWidget, trigge
       image(),
       widgetHost({ setWidgets }),
       xmlTags({ registry }),
-      objectLinks({ trigger, image: imageWidget ? imageWidgets[imageWidget] : undefined }),
+      objectLinks({ trigger, resolve, image: imageWidget ? imageWidgets[imageWidget] : undefined }),
     ],
-    [themeMode, registry, imageWidget, trigger],
+    [themeMode, registry, imageWidget, trigger, resolve],
   );
   const { parentRef } = useTextEditor({ initialValue: text, extensions }, [extensions]);
 
@@ -278,7 +198,7 @@ const DefaultStory = ({ text, registry = NO_REGISTRY, image: imageWidget, trigge
     </>
   );
 
-  const Wrapper = preview ? PreviewWrapper : Fragment;
+  const Wrapper = preview ? PreviewProvider : Fragment;
   return (
     <div className='dx-expand grid grid-cols-2'>
       <div className='dx-expand'>
@@ -358,6 +278,45 @@ export const Preview: Story = {
     text: previewText,
     image: 'card',
     preview: true,
+  },
+};
+
+const objectIcons: Record<string, string> = {
+  'echo:///tracker': 'ph--bug--regular',
+  'echo:///notes': 'ph--text-aa--regular',
+};
+
+/** Stands in for a database: a known URL answers with its object's icon, and any other with none. */
+const resolveObjectIcon: NonNullable<ObjectLinksOptions['resolve']> = async (eid) => ({ icon: objectIcons[eid] });
+
+/**
+ * A chip leads with the icon of the object it links, once the host's resolver has loaded it; a link
+ * whose object has no icon (or cannot be loaded) keeps the bare label.
+ */
+export const ObjectIcons: Story = {
+  args: {
+    text: trim`
+      # Object icons
+
+      When the build fails, log the issue in [Issue Tracker](echo:///tracker) and summarize it in [Notes](echo:///notes).
+
+      A link to an [unknown object](echo:///missing) has no icon.
+    `,
+    resolve: resolveObjectIcon,
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(
+      async () => {
+        const chips = [...canvasElement.querySelectorAll<HTMLElement>('dx-anchor')];
+        await expect(chips.map((chip) => chip.querySelector('dx-icon')?.getAttribute('icon') ?? null)).toEqual([
+          'ph--bug--regular',
+          'ph--text-aa--regular',
+          null,
+        ]);
+        await expect(chips.map((chip) => chip.textContent)).toEqual(['Issue Tracker', 'Notes', 'unknown object']);
+      },
+      { timeout: 10_000 },
+    );
   },
 };
 

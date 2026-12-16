@@ -33,16 +33,3 @@ export const useSettingsSpaceProperties = (): [
   Obj.Snapshot<SpaceProperties> | undefined,
   ObjectUpdateCallback<SpaceProperties>,
 ] => useSpaceProperties(useSettingsSpace()?.id);
-
-/**
- * Reactive lookup of the space designated as the default target for unscoped content.
- *
- * The designation lives on the settings space properties, so this re-resolves both when the space
- * list changes and when the user picks a different default — on this device or another.
- */
-export const useDefaultSpace = (): Space | undefined => {
-  const client = useClient();
-  const [settingsProperties] = useSettingsSpaceProperties();
-
-  return settingsProperties && AppSpace.getDefaultSpace(client);
-};

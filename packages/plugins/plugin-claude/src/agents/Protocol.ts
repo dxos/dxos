@@ -17,6 +17,20 @@ export const tokenProtocol = (token: string): string => `${TOKEN_PREFIX}${token}
 export const tokenFromProtocols = (protocols: Iterable<string>): string | undefined =>
   [...protocols].find((protocol) => protocol.startsWith(TOKEN_PREFIX))?.slice(TOKEN_PREFIX.length);
 
+const CREDENTIAL_PREFIX = 'credential.';
+
+/**
+ * Offered alongside {@link SUBPROTOCOL}: an account credential the agent runs with, e.g. a Claude subscription token.
+ * A subprotocol rather than a query parameter, so it stays out of URLs that proxies and logs record.
+ */
+export const credentialProtocol = (credential: string): string => `${CREDENTIAL_PREFIX}${credential}`;
+
+export const credentialFromProtocols = (protocols: Iterable<string>): string | undefined =>
+  [...protocols].find((protocol) => protocol.startsWith(CREDENTIAL_PREFIX))?.slice(CREDENTIAL_PREFIX.length);
+
+/** What a credential may hold: a subprotocol value is an HTTP token, and an agent's credential needs nothing more. */
+export const CREDENTIAL = /^[A-Za-z0-9_-]+$/;
+
 /** Lists the agents the helper can launch, with whether each can run on this machine. */
 export const AGENTS_PATH = '/agents';
 

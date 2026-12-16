@@ -9,7 +9,7 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as ReadOnly from '@dxos/app-toolkit/ReadOnly';
 import { TriggerDispatcher } from '@dxos/compute-runtime';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Obj } from '@dxos/echo';
 import { type SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
@@ -61,7 +61,7 @@ export default Capability.makeModule(
           const dispatcher = yield* TriggerDispatcher;
           yield* disabled ? dispatcher.stop() : dispatcher.start();
         }).pipe(
-          Effect.provide(ServiceResolver.provide({ space: spaceId }, TriggerDispatcher)),
+          Effect.provide(ServiceBroker.provide({ space: spaceId }, TriggerDispatcher)),
           Effect.tapCause((cause) =>
             Effect.sync(() => log.warn('trigger dispatcher transition failed', { spaceId, disabled, cause })),
           ),

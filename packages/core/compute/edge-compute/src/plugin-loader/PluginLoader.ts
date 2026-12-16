@@ -6,6 +6,8 @@
 
 import { parse } from 'es-module-lexer/js';
 
+import { PluginProtocol } from '@dxos/protocols';
+
 /** A plugin bundle's files by path relative to its root, with `/` separators. */
 export type Files = Readonly<Record<string, Uint8Array>>;
 
@@ -209,7 +211,7 @@ export type WorkerCode = {
 /**
  * The modules a Dynamic Worker loads for a plugin bundle: its files with every bare import rewritten through its
  * `vendor/` import map, and a main module that builds the plugin from its manifest, starts the vendored `PluginHost`
- * and exports its `describe` and `invoke` as a `PluginProtocol.Entrypoint`. A plugin runs alone on EDGE: another
+ * and exports its `describe`, `invoke` and `callService` as a `PluginProtocol.Entrypoint`. A plugin runs alone on EDGE: another
  * plugin's package it imports is vendored like any other.
  */
 export const workerCode = async (files: Files): Promise<WorkerCode> => {
@@ -217,7 +219,7 @@ export const workerCode = async (files: Files): Promise<WorkerCode> => {
   const host = imports[HOST_SPECIFIER];
   const { source: plugin, paths } = pluginSource(files, '', imports);
   const main = [
-    "import { WorkerEntrypoint } from 'cloudflare:workers';",
+    "import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';",
     'let host;',
     // A host that predates versioning exports no `PROTOCOL_VERSION`.
     'let protocolVersion;',
@@ -244,11 +246,27 @@ export const workerCode = async (files: Files): Promise<WorkerCode> => {
     '    }',
     '  }',
     '  async invoke(request, scope) { return (await getHost()).invoke(request, this.env, scope); }',
+    // EDGE calls it only for a bundle whose catalog lists services, which a host that has the verb wrote.
+    '  async callService(request, scope) { return (await getHost()).callService(request, this.env, scope); }',
     // Starting the host does not activate the plugin: that happens on the first describe or invoke.
     '  async protocolVersion() {',
     '    await getHost();',
     '    return protocolVersion;',
     '  }',
+    '}',
+    // One durable process per instance, which EDGE runs as a facet of the process's supervisor; only a host speaking
+    // `PluginProtocol.PROCESS_SINCE` builds one, and EDGE checks the version before it starts a facet.
+    `export class ${PluginProtocol.PROCESS_CLASS} extends DurableObject {`,
+    '  #facet;',
+    '  async #get() {',
+    '    if (this.#facet === undefined) {',
+    '      this.#facet = (await getHost()).processFacet(this.ctx, this.env);',
+    '    }',
+    '    return this.#facet;',
+    '  }',
+    ...(['start', 'status', 'submitInput', 'readEvents', 'drain', 'terminate', 'rpcFetch', 'runAlarm'] as const).map(
+      (verb) => `  async ${verb}(...args) { return (await this.#get()).${verb}(...args); }`,
+    ),
     '}',
   ].join('\n');
   return {

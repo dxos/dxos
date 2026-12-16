@@ -35,6 +35,8 @@ import * as Position from '@dxos/util/Position';
 // eslint-disable-next-line @dxos/rules/import-as-namespace
 import type * as AppUpdate$ from '../app/AppUpdate.ts';
 // eslint-disable-next-line @dxos/rules/import-as-namespace
+import type * as LinkAction$ from '../app/LinkAction.ts';
+// eslint-disable-next-line @dxos/rules/import-as-namespace
 import type * as Translations$ from '../app/Translations.ts';
 import type * as AppSettings from '../types/AppSettings.ts';
 // eslint-disable-next-line @dxos/rules/import-as-namespace
@@ -42,14 +44,6 @@ import type * as ObservabilityMapping$ from './ObservabilityMapping.ts';
 import type * as TourModule from './Tour.ts';
 
 export const LAYOUT_CAPABILITY_ID = 'org.dxos.app-framework.capability.layout';
-
-// TODO(burdon): See Accept attribute (uses MIME types).
-// E.g., 'image/*': ['.jpg', '.jpeg', '.png', '.gif'],
-export const defaultFileTypes = {
-  images: ['png', 'jpg', 'jpeg', 'gif'],
-  media: ['mp3', 'mp4', 'mov', 'avi'],
-  text: ['pdf', 'txt', 'md'],
-};
 
 export const FileInfoSchema = Schema$.Struct({
   name: Schema$.String,
@@ -655,6 +649,12 @@ export type NavigationHandler = (url: URL) => Effect$.Effect<void>;
 export const NavigationHandler = Capability$.make<NavigationHandler>()(
   'org.dxos.app-toolkit.capability.navigationHandler',
 );
+
+/**
+ * An action a link can run on the object it opens (see {@link LinkAction$}).
+ * @category Capability
+ */
+export const LinkAction = Capability$.make<LinkAction$.LinkAction>()('org.dxos.app-toolkit.capability.linkAction');
 
 /** A transient progress monitor handle — the update side of one registry entry. */
 export type ProgressMonitor = Progress.TaskHandle;

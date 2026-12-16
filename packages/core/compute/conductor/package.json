@@ -1,6 +1,6 @@
 {
   "name": "@dxos/conductor",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Compute graph implementation",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
@@ -45,7 +45,6 @@
     "@dxos/schema": "workspace:*",
     "@dxos/types": "workspace:*",
     "@dxos/util": "workspace:*",
-    "chalk": "catalog:",
     "effect": "catalog:",
     "jsonpath-plus": "catalog:"
   },

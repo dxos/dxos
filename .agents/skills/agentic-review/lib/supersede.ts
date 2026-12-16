@@ -7,18 +7,18 @@
 
 import { readFileSync, writeFileSync } from 'node:fs';
 
-import { type ResolutionEntry, type ResolutionStatus, STATUSES } from './resolution.ts';
+import { type ResolutionEntry, type ResolutionStatus, STATUS_TOKEN, isIgnored } from './resolution.ts';
 
 const fileOf = (location: string): string => location.replace(/(:\d+){1,2}$/, '');
 
 /**
  * Statuses to carry from prior index rows onto `next` rows, keyed by the next row's id: a row
  * matches on rule and exact location, else on rule and file when that pair is unique on both
- * sides (the code above it moved). Only `ignored` carries: a `resolved` row means the code was
+ * sides (the code above it moved). Only an `ignored` status carries, with its reason: a `resolved` row means the code was
  * fixed, so the same finding raised again is a regression to look at, not one already settled.
  */
 export const carryStatuses = (prior: ResolutionEntry[], next: ResolutionEntry[]): Map<string, ResolutionStatus> => {
-  const settled = prior.filter((entry) => entry.status === 'ignored' && entry.ruleId && entry.location);
+  const settled = prior.filter((entry) => isIgnored(entry.status) && entry.ruleId && entry.location);
   const statuses = new Map<string, ResolutionStatus>();
   const used = new Set<ResolutionEntry>();
   for (const entry of next) {
@@ -55,7 +55,7 @@ export const carryStatuses = (prior: ResolutionEntry[], next: ResolutionEntry[])
   return statuses;
 };
 
-const ROW_RE = new RegExp(`^(\\s*-\\s+\`?)([A-Za-z0-9._]+-\\d+)(\`?\\s*-\\s*)(${STATUSES.join('|')})(\\s*-.*)$`, 'i');
+const ROW_RE = new RegExp(`^(\\s*-\\s+\`?)([A-Za-z0-9._]+-\\d+)(\`?\\s*-\\s*)${STATUS_TOKEN}(\\s*-.*)$`, 'i');
 
 /** Set the given rows' statuses in the `## Index` of the REVIEW.md at `path`, leaving every other line alone. */
 export const applyStatuses = (path: string, statuses: Map<string, ResolutionStatus>): void => {

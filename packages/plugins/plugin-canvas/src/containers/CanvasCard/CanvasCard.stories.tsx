@@ -8,7 +8,7 @@ import { expect, waitFor, within } from 'storybook/test';
 
 import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import { Dsl } from '@dxos/diagram';
+import { DSL } from '@dxos/diagram';
 import { EXEMPLARS } from '@dxos/diagram/testing';
 import { Obj, Ref } from '@dxos/echo';
 import * as Drawing from '@dxos/plugin-illustrator/Drawing';
@@ -27,7 +27,7 @@ import { translations } from '#translations';
 import { Canvas as CanvasFormat } from '#types';
 
 import types from '../../capabilities/schema.ts';
-import { addTestCanvas } from '../../testing/canvas.ts';
+import { addTestCanvas, addUnloadedCanvas } from '../../testing/canvas.ts';
 
 // Dispatched through the illustrator's card surface, as a stack or popover shows it, so the story covers the variant
 // dispatch as well as the card.
@@ -37,12 +37,12 @@ const DrawingCard = ({ object }: ModuleContainer.ResolvedCellProps) => (
   </Card.Root>
 );
 
-const node = (scene: string, id: string, type: string, x: number, y: number, label: string) => ({
+const node = (scene: string, id: string, kind: string, x: number, y: number, label: string) => ({
   kind: 'node',
   scene,
   node: {
     id,
-    type,
+    kind,
     z: `a${id}`,
     center: { x, y },
     size: { width: 2 * DEFAULT_CELL, height: DEFAULT_CELL },
@@ -73,7 +73,7 @@ const sceneDrawing = (text: string) =>
     types: [Drawing.Drawing, Drawing.Canvas, ...types],
     plugins: [IllustratorPlugin.make(), CanvasPlugin.make()],
     onInit: async ({ space }) => {
-      const stored = toEcho(Dsl.readScenes(text).document);
+      const stored = toEcho(DSL.readScenes(text).document);
       [...stored.models.values(), ...stored.layouts.values(), ...stored.scenes.values()].forEach((object) =>
         space.db.add(object),
       );
@@ -123,6 +123,45 @@ export const Test: Story = {
   },
 };
 
+// Set by the story's setup, run by its play: the scene's objects reach the database after the card is on screen.
+const unloaded: { arrive?: () => void } = {};
+
+/**
+ * A card shown before its canvas's scene has loaded, as a card in a list drawn straight after the app starts.
+ *
+ * Test:
+ * 1. The card is on screen with nothing to draw.
+ * 2. The scene's objects load: the card draws A, B and C with no other change to the canvas.
+ */
+export const Unloaded: Story = {
+  decorators: StoryHarness.decorators({
+    types: [Drawing.Drawing, Drawing.Canvas, ...types],
+    plugins: [IllustratorPlugin.make(), CanvasPlugin.make()],
+    onInit: async ({ space }) => {
+      const { canvas, arrive } = addUnloadedCanvas(space.db, DSL.readScenes(EXEMPLARS.links).document);
+      const drawing = space.db.add(Drawing.make({ name: 'Canvas', canvas }));
+      await space.db.flush();
+      unloaded.arrive = arrive;
+      return [[Cell.article(drawing, { component: DrawingCard })]];
+    },
+  }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    // 1. The card draws nothing it can be waited on, so it is given time to render over the unloaded scene.
+    await waitFor(() => expect(canvasElement.querySelector('[data-component^="Drawing"]')).not.toBeNull(), {
+      timeout: 30_000,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    await expect(canvas.queryByTestId('scene-view')).toBeNull();
+
+    // 2. Only the references resolve.
+    unloaded.arrive?.();
+    await expect(await canvas.findByTestId('scene-view', undefined, { timeout: 30_000 })).toBeInTheDocument();
+    await waitFor(() => expect(canvasElement.querySelectorAll('[data-node-id]').length).toBe(3), { timeout: 10_000 });
+  },
+};
+
 /** A 2D canvas's card: its open scene (A → B → C) fitted, with no grid, panels or toolbars. */
 export const Scene2D: Story = { decorators: sceneDrawing(EXEMPLARS.links) };
 
@@ -134,7 +173,7 @@ export const Scene3D: Story = {
     }
 
     layout cube dim=3d {
-      element box cube @ 0,1,0 scale=2 hue=blue surface=solid
+      element box cube @ 0,1,0 scale=2 color=blue fill=solid
     }
   `),
 };

@@ -148,9 +148,13 @@ types; `VIEWS.md` keeps the reasoning behind the containers.
   draw no background of their own. The properties panel renders it as a group with the hue picker.
 - **Ports** come from the node's own `ports` when it carries them (how compute nodes with schema-derived
   inputs/outputs will express them, see `MIGRATION.md`), else the type's `NodeDef.ports(node)`, else
-  `portsPerSide` (default 3) ports spread along each side, named `<side><index>` (`e2` is the east centre) and
-  listed centre-first so automatic links prefer the centre. A port is drawn at the major grid line nearest its
-  offset, kept within its side; ports that land on one point collapse to the first, so a small node keeps fewer.
+  `portsPerSide` (default 3) ports along each side, named `<side><index>` (`e2` is the east centre) and
+  listed centre-first so automatic links prefer the centre. A side's ports stand a whole number of half major
+  cells apart about its middle, each on a half line of the major grid and none nearer a corner than half a cell
+  (`portPitch`): of the gaps that do so, the one nearest the side's length over its count, then the one with
+  more ports on whole lines, then the wider. A side with no such gap takes the same rule on the minor grid,
+  then on half of it, and then is shared evenly. Ports that land on one point collapse to
+  the first.
   The ellipse declares one port per side: only the frame's side centres lie on the curve.
 - **Automatic links**: when either endpoint has no `port`, the router picks the port pair with the shortest
   distance; it is recomputed whenever the projection re-emits, so re-arranging the diagram re-attaches links. A
@@ -388,7 +392,7 @@ Pointer Events state machine. The tool is `{kind: 'select'}`, `{kind: 'hand'}`, 
 | Space+drag, hand tool      | Pan. Drag on background in `select` = marquee (intersection); shift adds, alt subtracts.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Click / shift-click        | Select / toggle; cmd+A selects all. Hit testing from the model in scene coordinates, never `getClientRects`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Drag selected nodes        | Transient offset atom, snapped in scene coordinates; on pointer-up one `move` intent (the undo unit). The projection decides what that means (§3).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| **Control frame**          | Shown for the selection: outline, eight resize handles (`resize` intent through `resize.ts`: the moving edge snaps, `minSize` / `maxSize` clamp, shift keeps the centre; handles draw above ports so a handle wins at a side centre). Ports stay out of the way: they show on the hovered node, on the node under a link drag, and on every node with a link tool. Hover is a model hit test with a port-sized margin, not the node element's enter/leave, so it survives the pointer crossing onto a port on the frame edge; the hovered frame shows a faint border and selected nodes paint above their neighbours (paint order only, `z` is untouched).                                                        |
+| **Control frame**          | Shown for the selection: outline, eight resize handles (`resize` intent through `resize.ts`: the moving edge snaps, `minSize` / `maxSize` clamp, Shift keeps the aspect ratio and Alt the centre; handles draw above ports so a handle wins at a side centre). Ports stay out of the way: they show on the hovered node, on the node under a link drag, and on every node with a link tool. Hover is a model hit test with a port-sized margin, not the node element's enter/leave, so it survives the pointer crossing onto a port on the frame edge; the hovered frame shows a faint border and selected nodes paint above their neighbours (paint order only, `z` is untouched).                                                        |
 | Drag from a port           | Rubber band; drop on a node pins the target to the port nearest the pointer (the candidate port fills while hovering; ports also fill on hover as drag sources), drop on empty canvas creates a copy of the source shape (type, size, style, port count; not its text, identity or child scene) and links to it. The link's type is the active link tool's, or the last one picked under `select`. Emits a `link` intent carrying the whole link.                                                                                                                                                                                                                                                                 |
 | Drag a link end            | Re-attach; onto a port pins, onto a body unpins, onto empty canvas frees the end at that (snapped) point.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Link tool on empty canvas  | Draws a free-ended link from the press to the release, previewed as it will land; an end that reaches a node attaches there. A click without a drag draws nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -476,7 +480,8 @@ packages/ui/react-ui-canvas/src/          the SURFACE (2D engine, 3D renderer, r
   kinds/                   ElementKindSpec, kindRegistry, kindNodeDef
   viewport2d/              render lists ↔ Layout2D (toRenderLists2D) and the writes a gesture leaves (layoutWrites)
   lift/                    a 2D layout lifted into 3D (liftScene, camera2DTo3D), type-only on the renderer
-  three/                   `./3d`: the Babylon renderer, manifold solids, Scene3DView; `three/io` is `./io`
+  three/                   `./3d`: the Babylon renderer, manifold solids, Scene3DView, and Interaction3D (3D's
+                           interaction layer, which Scene3DView hosts); `three/io` is `./io`
   components/              Canvas (Root + Viewport, with a `shell` slot), SceneLayer, ControlFrame, Grid, LatticeGrid,
                            PartEditor, Background, FrameHeader, SceneContextMenu, Scene2DView
   hooks/, builder/, generator/ (`./motion`, `./generator-worker`), testing/ (`./testing`)
@@ -484,11 +489,13 @@ packages/ui/react-ui-canvas/src/          the SURFACE (2D engine, 3D renderer, r
 
 packages/ui/react-ui-canvas-editor/src/   the APPLICATION (depends on react-ui-canvas; never the reverse)
   editor/                  SceneEditor, the config contract, store, commands, history, clipboard, timeline, sections
-  dimensions/              config2d / config3d, tools2d / tools3d, Viewport2D / Viewport3D, the canvas bridge, element forms
-  components/              panels, inspectors, Toolbar, Breadcrumbs, StyleGrid, Scene3DEditor, CanvasEditor (the
-                           engine's own chrome over Canvas.Root, for stories and the e2e suites)
+  dimensions/              config2d / config3d, tools2d / tools3d, Viewport2D / Viewport3D, the canvas bridge, element
+                           forms, and Editor2D / Editor3D (SceneEditor.Root over each config, for hosts with no
+                           history or codec: stories, the e2e suites, samples)
+  components/              panels, inspectors, Toolbar, Breadcrumbs, StyleGrid, and the Editor2D, Editor3D and
+                           Interaction3D stories
   views/                   Graph2DView
-  testing/, playwright/    fixtures; e2e over the CanvasEditor stories
+  testing/, playwright/    fixtures; e2e over the Editor2D stories
 ```
 
 `.oxlintrc.json` forbids react-ui-canvas from importing the editor package, and `src/entries.test.ts` checks the same

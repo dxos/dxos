@@ -26,7 +26,8 @@ in `src/commands/plugin-defs.ts` and lives in the plugin package — e.g. `dx re
 
 `dx eval` runs a program against a space in the dialect a code-mode agent writes for its `eval` tool,
 and prints exactly what that tool would return — so an agent driving the CLI writes the same code it
-would write in Composer. `--dialect effect` (the default, and what Composer uses) takes the body of an
+would write in Composer. The program runs as a script process on a worker thread with its own ECHO
+client, as an agent's does in Composer's Web Worker. `--dialect effect` (the default, and what Composer uses) takes the body of an
 `Effect.gen`; `--dialect plain` takes the body of an async function.
 
 ```bash

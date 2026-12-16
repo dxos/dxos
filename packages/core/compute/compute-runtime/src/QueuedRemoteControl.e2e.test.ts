@@ -17,7 +17,7 @@ import * as Scope from 'effect/Scope';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { SpaceId } from '@dxos/keys';
 
@@ -26,6 +26,7 @@ import * as ProcessManager from './ProcessManager.ts';
 import * as QueuedRemoteControl from './QueuedRemoteControl.ts';
 import * as RemoteProcessManager from './RemoteProcessManager.ts';
 import { LocalRemoteHost } from './testing/index.ts';
+import * as Verifier from './Verifier.ts';
 
 /**
  * End-to-end test of the queued remote control, with a SECOND local process manager standing in for
@@ -503,17 +504,18 @@ const withHarness = (
 ) =>
   Effect.gen(function* () {
     const registry = yield* Registry.AtomRegistry;
-    const resolver = yield* ServiceResolver.ServiceResolver;
+    const resolver = yield* ServiceBroker.ServiceBroker;
     const handlerSet = yield* OperationHandlerSet.OperationHandlerProvider;
     const traceSink = yield* Trace.TraceSink;
     const kv = yield* KeyValueStore.KeyValueStore;
 
     // The "remote" runtime: an ordinary manager over its own store.
     const hostManager = new ProcessManager.Impl({
+      verifier: Verifier.make(),
       registry,
       kvStore: KeyValueStore.prefix(kv, 'host/'),
       traceSink,
-      serviceResolver: resolver,
+      serviceBroker: resolver,
       handlerSet,
       idGenerator: ProcessManager.UUIDProcessIdGenerator,
     });
@@ -538,7 +540,7 @@ const withHarness = (
   }).pipe(Effect.provide(TestLayer));
 
 const TestLayer = Layer.mergeAll(
-  Layer.succeed(ServiceResolver.ServiceResolver, ServiceResolver.empty),
+  Layer.succeed(ServiceBroker.ServiceBroker, ServiceBroker.empty),
   KeyValueStore.layerMemory,
   OperationHandlerSet.provide(OperationHandlerSet.empty),
   Registry.layer,

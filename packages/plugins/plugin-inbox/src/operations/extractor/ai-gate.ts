@@ -12,7 +12,7 @@ const AI_MODEL_NOT_AVAILABLE = 'AiModelNotAvailableError';
 /**
  * Recognise a failure caused by `@dxos/ai/AiService` being absent from the process-manager
  * `LayerStack`. The extract operations declare `AiService` in their `services`, so the process
- * invoker resolves it eagerly at spawn time; if the assistant plugin's `AiService` `LayerSpec`
+ * invoker resolves it eagerly at spawn time; if the assistant plugin's `AiService` provider
  * was not contributed before the runtime built its stack, the spawn dies with a
  * `ServiceNotAvailableError` naming the tag — before the handler ever runs.
  *

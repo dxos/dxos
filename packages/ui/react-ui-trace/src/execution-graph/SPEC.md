@@ -80,6 +80,10 @@ Optional input via `activeProcesses` (defaults to `[]`). Fields the builder read
 - `TracePanel`'s `getExecutionGraph` defaults `eventLimit = 300`
   (`TracePanel.tsx#L153`).
 - The cap targets `Timeline` rendering cost, not memory; see §11 for what it bounds.
+- `useExecutionGraph` reads only the newest `TRACE_MESSAGE_WINDOW` (2,000) trace messages
+  (`traceMessagesQuery` with a limit), since it re-reads and rebuilds from its whole input on every
+  append. A span whose begin event is older than the window loses its begin, like one trimmed by
+  `eventLimit` before boundaries were kept (§5.2).
 - `buildSpanTree` defaults `spanTimeoutMs = DEFAULT_SPAN_TIMEOUT_MS` (20 minutes); `now` has
   no default and force-closing is skipped unless a caller passes it. See §5.4.
 

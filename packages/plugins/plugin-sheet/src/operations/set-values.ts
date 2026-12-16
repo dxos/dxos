@@ -14,9 +14,30 @@ const handler: Operation.WithHandler<typeof SheetOperation.SetValues> = SheetOpe
   Operation.withHandler(
     Effect.fn(function* ({ sheet: sheetRef, cells }) {
       const sheet = yield* Database.load(sheetRef);
+      const writes = Object.entries(cells).map(([address, value]) => ({ cell: addressFromA1Notation(address), value }));
+      // A fold rather than a spread, which overflows the stack on a large table.
+      const rows = writes.reduce((most, { cell }) => Math.max(most, cell.row + 1), 0);
+      const columns = writes.reduce((most, { cell }) => Math.max(most, cell.col + 1), 0);
+      if (rows > SheetUtil.MAX_ROWS || columns > SheetUtil.MAX_COLS) {
+        return yield* Effect.die(
+          new Error(`A sheet holds at most ${SheetUtil.MAX_ROWS} rows and ${SheetUtil.MAX_COLS} columns.`),
+        );
+      }
+
       Obj.update(sheet, (sheet) => {
-        for (const [address, value] of Object.entries(cells)) {
-          const cell = addressFromA1Notation(address);
+        // A cell's key is its row and column ids, so the sheet grows to hold every cell written.
+        if (rows > sheet.rows.length) {
+          SheetUtil.insertIndices(sheet.rows, sheet.rows.length, rows - sheet.rows.length, SheetUtil.MAX_ROWS);
+        }
+        if (columns > sheet.columns.length) {
+          SheetUtil.insertIndices(
+            sheet.columns,
+            sheet.columns.length,
+            columns - sheet.columns.length,
+            SheetUtil.MAX_COLS,
+          );
+        }
+        for (const { cell, value } of writes) {
           const idx = SheetUtil.addressToIndex(sheet, cell);
           const stored = isFormula(String(value)) ? SheetUtil.mapFormulaRefsToIndices(sheet, String(value)) : value;
           sheet.cells[idx] = { value: stored };

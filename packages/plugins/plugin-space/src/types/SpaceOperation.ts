@@ -11,7 +11,8 @@ import * as Plugin from '@dxos/app-framework/Plugin';
 import { SpaceMember_Role, SpaceSchema } from '@dxos/client/echo';
 import { CancellableInvitationObservable, Invitation_AuthMethod, Invitation_Type } from '@dxos/client/invitations';
 import * as Operation from '@dxos/compute/Operation';
-import { Collection, Database, DXN, Entity, Obj, QueryAST, Ref, Tag, Type, View } from '@dxos/echo';
+import { Collection, Database, DXN, Entity, Key, Obj, QueryAST, Ref, Tag, Type, View } from '@dxos/echo';
+import { Space } from '@dxos/halo';
 import { SpacesService } from '@dxos/protocols/rpc';
 
 // `Module` suffix because the client's `SpaceSchema` (the Space entity schema) already holds the
@@ -28,14 +29,15 @@ export const Create = Operation.make({
     description: 'Create a new space.',
     icon: 'ph--plus--regular',
   },
-  services: [Capability.Service, Plugin.Service],
+  services: [Capability.Service, Plugin.Service, Space.Service],
   input: SpaceSchemaModule.SpaceForm,
   output: Schema.Struct({
-    id: Schema.String,
+    id: Key.SpaceId,
     subject: Schema.Array(Schema.String),
-    space: SpaceSchema,
+    /** The open space; absent on EDGE, which has no client to open it in. */
+    space: Schema.optional(SpaceSchema),
   }),
-});
+}).pipe(Operation.mutation('write'));
 
 /**
  * Writes a space template's content into a space. Invoked with the space's id, so the template runs in
@@ -104,12 +106,12 @@ export const Delete = Operation.make({
     description: 'Delete a space. The deletion replicates to all of your devices.',
     icon: 'ph--trash--regular',
   },
-  services: [Capability.Service],
+  services: [Capability.Service, Space.Service],
   input: Schema.Struct({
-    space: SpaceSchema,
+    spaceId: Key.SpaceId,
   }),
   output: Schema.Void,
-});
+}).pipe(Operation.mutation('destructive'));
 
 export const Share = Operation.make({
   meta: {
@@ -224,12 +226,38 @@ export const AddObject = Operation.make({
 }).pipe(Operation.mutation('write'));
 
 // TODO(wittjosiah): Rename `objects` to `entities` (covers objects, relations, and persisted types).
+/** Where a removed object was listed by its parent's `ContainerAnnotation` list, so a restore can put it back. */
+export const ContainerSlot = Schema.Struct({
+  id: Schema.String.annotate({ description: 'ID of the removed object.' }),
+  container: Obj.Unknown.annotate({ description: 'The parent that listed the object.' }),
+  property: Schema.String.annotate({ description: 'The ref-array field the parent lists it in.' }),
+  index: Schema.Number.annotate({ description: 'The position it was at, when it was unlinked.' }),
+});
+
+export type ContainerSlot = Schema.Schema.Type<typeof ContainerSlot>;
+
+/** An object removed because its parent was, not because the caller named it. */
+export const CascadedObject = Schema.Struct({
+  id: Schema.String.annotate({ description: 'ID of the object removed by cascade.' }),
+  typename: Schema.optional(Schema.String).annotate({ description: 'Its typename.' }),
+  parent: Schema.String.annotate({ description: 'ID of the removed parent that owned it.' }),
+});
+
+export type CascadedObject = Schema.Schema.Type<typeof CascadedObject>;
+
 export const RemoveObjectsOutput = Schema.Struct({
   objects: Schema.Array(Entity.Unknown).annotate({ description: 'The removed entities.' }),
   parentCollection: Schema.optional(Type.getSchema(Collection.Collection)).annotate({
     description: 'The collection removed from; absent when the space has no root collection.',
   }),
   indices: Schema.Array(Schema.Number).annotate({ description: 'The indices the objects were at.' }),
+  containerSlots: Schema.optional(Schema.Array(ContainerSlot)).annotate({
+    description: 'The container lists the objects were unlinked from, in the order they were unlinked.',
+  }),
+  cascaded: Schema.Array(CascadedObject).annotate({
+    description:
+      'Objects removed along with the named ones because a named object (or one of its descendants) was their parent.',
+  }),
   wasActive: Schema.Array(Schema.String).annotate({
     description: 'IDs of objects that were active before removal.',
   }),
@@ -243,8 +271,9 @@ export const RemoveObjects = Operation.make({
     name: 'Remove Objects',
     description:
       'Deletes entities (objects, relations, or persisted types) from the space and unlinks them ' +
-      'from the collection that held them. Name them with `refs` (as returned by queryObjects) ' +
-      'when the entities themselves are not held.',
+      'from the collection that held them. Every object whose parent is removed is removed with it, ' +
+      'up to ten levels down, and is reported in `cascaded`; move a child to another parent first to keep it. ' +
+      'Name them with `refs` (as returned by queryObjects) when the entities themselves are not held.',
     icon: 'ph--trash--regular',
   },
   services: [Capability.Service, Database.Service],
@@ -574,6 +603,36 @@ export const OpenMembers = Operation.make({
   output: Schema.Void,
 });
 
+/** A peer in a space, by hex identity key. */
+const PeerInput = Schema.Struct({
+  spaceId: Key.SpaceId,
+  identityKey: Schema.String,
+});
+
+export const NavigateToPeer = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.space.navigateToPeer'),
+    name: 'Navigate To Peer',
+    description: 'Open the object a peer is on in a space, where they are in it.',
+    icon: 'ph--arrow-right--regular',
+  },
+  services: [Capability.Service],
+  input: PeerInput,
+  output: Schema.Void,
+});
+
+export const StartFollowingPeer = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.space.startFollowingPeer'),
+    name: 'Start Following Peer',
+    description: 'Follow a peer in a space, opening what they open until the follow stops.',
+    icon: 'ph--eye--regular',
+  },
+  services: [Capability.Service],
+  input: PeerInput,
+  output: Schema.Void,
+});
+
 export const GetShareLink = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.space.getShareLink'),
@@ -725,6 +784,13 @@ export const RestoreObjects = Operation.make({
       description: 'The collection to restore to; omitted when they were in none.',
     }),
     indices: Schema.Array(Schema.Number).annotate({ description: 'The indices to restore at.' }),
+    containerSlots: Schema.optional(Schema.Array(ContainerSlot)).annotate({
+      description: 'The container lists to relink the objects into, as RemoveObjects returned them.',
+    }),
+    // Accepted so RemoveObjects' output can be handed back whole.
+    cascaded: Schema.optional(Schema.Array(CascadedObject)).annotate({
+      description: 'The objects removed by cascade, as RemoveObjects returned them.',
+    }),
     wasActive: Schema.Array(Schema.String).annotate({
       description: 'IDs of objects that were active before deletion.',
     }),
@@ -809,7 +875,7 @@ export const GetObjects = Operation.make({
   output: Schema.Struct({
     objects: Schema.Array(Schema.Unknown),
   }),
-}).pipe(Operation.mutation('none'));
+}).pipe(Operation.mutation('none'), Operation.hiddenInCodeMode);
 
 export const ResolveUrl = Operation.make({
   meta: {
@@ -872,7 +938,7 @@ export const UpdateObject = Operation.make({
   output: Schema.Struct({
     object: Schema.Unknown,
   }),
-}).pipe(Operation.mutation('write'));
+}).pipe(Operation.mutation('write'), Operation.hiddenInCodeMode);
 
 export const QueryObjects = Operation.make({
   meta: {
@@ -894,7 +960,8 @@ export const QueryObjects = Operation.make({
     typename: Schema.optional(typenameParameter),
     text: Schema.optional(Schema.String).annotate({ description: 'Full-text search terms.' }),
     includeContent: Schema.optional(Schema.Boolean).annotate({
-      description: 'Return full object data (default false); false returns id/type/label only.',
+      description:
+        "Also return each object's fields in its result (default false). Every result has `dxn` and `typename`, and `label` when the object has one.",
     }),
     limit: Schema.optional(Schema.Number).annotate({
       description: 'Maximum number of results (default 10). A capped result sets `truncated`.',
@@ -911,7 +978,7 @@ export const QueryObjects = Operation.make({
       description: 'True when `limit` cut the result short, so a caller never reads a capped page as the whole set.',
     }),
   }),
-}).pipe(Operation.mutation('none'));
+}).pipe(Operation.mutation('none'), Operation.hiddenInCodeMode);
 
 export const AddTag = Operation.make({
   meta: {
@@ -978,8 +1045,9 @@ export const QueryTypes = Operation.make({
     name: 'Query Types',
     description:
       'List the types objects in this space can have — those persisted in the space and those the ' +
-      'host itself registers. Returns a summary per type — typename, version, kind, name, ' +
-      'description, field names — or, for the typenames named, their full JSON Schema. Read the ' +
+      'host running this operation registers, which may lack a type another plugin contributes. ' +
+      'Returns a summary per type — typename, version, kind, name, ' +
+      'description, field names — or, for the typenames named, their full JSON Schema and any it did not find. Read the ' +
       "summary first and ask for a type's schema only when about to create or update one of it.",
     icon: 'ph--list--regular',
   },
@@ -992,5 +1060,9 @@ export const QueryTypes = Operation.make({
   }),
   output: Schema.Struct({
     types: Schema.Array(Schema.Unknown),
+    notFound: Schema.optional(Schema.Array(Schema.String)).annotate({
+      description: 'The typenames asked for that neither the space nor this host has.',
+    }),
+    hint: Schema.optional(Schema.String),
   }),
 }).pipe(Operation.mutation('none'));

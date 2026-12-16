@@ -16,3 +16,9 @@ export class SyncDatabaseMissingError extends BaseError.extend(
   'SyncDatabaseMissingError',
   'No database for connection/binding ref.',
 ) {}
+
+/** An action was run where no `OperationInvoker` is contributed, e.g. a story or a test without one. */
+export class NoOperationInvokerError extends BaseError.extend(
+  'NoOperationInvokerError',
+  'No operation invoker is available to run this action.',
+) {}

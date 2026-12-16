@@ -16,11 +16,11 @@ import { TrajectoryStore } from '@dxos/assistant';
 import * as AgentOperation from '@dxos/assistant-toolkit/AgentOperation';
 import * as ChatContextSkill from '@dxos/assistant-toolkit/ChatContextSkill';
 import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
-import * as AgentService from '@dxos/compute/AgentService';
+import * as Agent from '@dxos/compute/Agent';
 import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
 import * as Reducer from '@dxos/compute/Reducer';
-import * as ServiceResolver from '@dxos/compute/ServiceResolver';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Ref, Registry } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
@@ -63,7 +63,6 @@ describe('AssistantPlugin', () => {
         moduleId('schema'),
         moduleId('OperationHandler'),
         moduleId('AiService'),
-        moduleId('AiContext'),
         moduleId('AgentRuntime'),
       ]),
     );
@@ -72,7 +71,7 @@ describe('AssistantPlugin', () => {
     // Skills ride the assistant's start event, which the harness fires post-startup.
     expect(harness.manager.getActive()).toContain(moduleId('SkillDefinition'));
 
-    // Space-affinity LayerSpec — resolution requires a space context.
+    // Space-affinity provider — resolution requires a space context.
     const { defaultSpace } = await EffectEx.runAndForwardErrors(
       initializeIdentity(harness.get(ClientCapabilities.Client)),
     );
@@ -80,7 +79,7 @@ describe('AssistantPlugin', () => {
       Effect.gen(function* () {
         const aiService = yield* AiService.AiService;
         expect(aiService).toBeDefined();
-      }).pipe(Effect.provide(ServiceResolver.provide({ space: defaultSpace.id }, AiService.AiService))),
+      }).pipe(Effect.provide(ServiceBroker.provide({ space: defaultSpace.id }, AiService.AiService))),
     );
   });
 
@@ -128,7 +127,7 @@ describe('AssistantPlugin', () => {
           const feed = yield* Database.load(chat.feed);
           const { state } = yield* TrajectoryStore.load(feed, Reducer.session);
           return state.skills.map((ref) => ref.uri);
-        }).pipe(Effect.provide(ServiceResolver.provide({ space: defaultSpace.id }, Database.Service))),
+        }).pipe(Effect.provide(ServiceBroker.provide({ space: defaultSpace.id }, Database.Service))),
       );
     };
 
@@ -166,7 +165,7 @@ describe('AssistantPlugin', () => {
       }).pipe(
         Effect.provide(
           AiService.languageModel('com.anthropic.model.claude-haiku-4-5.default').pipe(
-            Layer.provideMerge(ServiceResolver.provide({ space: defaultSpace.id }, AiService.AiService)),
+            Layer.provideMerge(ServiceBroker.provide({ space: defaultSpace.id }, AiService.AiService)),
           ),
         ),
       ),
@@ -213,7 +212,7 @@ describe('AssistantPlugin', () => {
           { spaceId: defaultSpace.id },
         );
         expect(result).toEqual({ capital: 'paris' });
-      }).pipe(Effect.provide(ServiceResolver.provide({ space: defaultSpace.id }, Database.Service))),
+      }).pipe(Effect.provide(ServiceBroker.provide({ space: defaultSpace.id }, Database.Service))),
     );
   });
 
@@ -255,12 +254,7 @@ describe('AssistantPlugin', () => {
           yield* agent.waitForCompletion();
         }).pipe(
           Effect.provide(
-            ServiceResolver.provide(
-              { space: defaultSpace.id },
-              Database.Service,
-              AgentService.AgentService,
-              Registry.Service,
-            ),
+            ServiceBroker.provide({ space: defaultSpace.id }, Database.Service, Agent.Service, Registry.Service),
           ),
         ),
       );

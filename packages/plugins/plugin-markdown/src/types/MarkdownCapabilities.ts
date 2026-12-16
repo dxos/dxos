@@ -55,6 +55,14 @@ export const ObjectEmbeds =
 export const ExtensionProvider = MarkdownNamespace.make<MarkdownExtensionProvider[]>()('extensions');
 
 /**
+ * Read-only decorations safe to mount in any rendered markdown, not only in an editing session — an assistant
+ * chat's messages, for one. Unlike {@link ExtensionProvider}, which is handed an edited document and may add
+ * editing affordances, a contribution here is a plain extension that decorates the text it is given, such as
+ * pills for a plugin's links.
+ */
+export const RenderExtension = MarkdownNamespace.make<Extension>()('renderExtension');
+
+/**
  * Hook-shaped contribution computing the editor's subject binding and review affordances (see
  * {@link UseEditorBinding}). Absent, the article binds the object directly with no review
  * affordances. Contributions are app-lifetime: replacing the hook remounts the article (scroll and

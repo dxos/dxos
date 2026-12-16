@@ -1,6 +1,6 @@
 {
   "name": "@dxos/stories-echo",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "private": true,
   "description": "ECHO demos as stories: two peers sharing one space, run in Storybook and embedded on dxos.org.",
   "homepage": "https://dxos.org",
@@ -51,12 +51,12 @@
     "@dxos/schema": "workspace:*",
     "@dxos/storybook-testing": "workspace:*",
     "@dxos/types": "workspace:*",
-    "@storybook/react-vite": "catalog:",
     "effect": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"
   },
   "devDependencies": {
+    "@storybook/react-vite": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "vite": "catalog:"

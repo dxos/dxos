@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { type BackgroundGrid, defaultThemeRegistry, resolveLook } from '@dxos/react-ui-canvas';
-import { CanvasEditor } from '@dxos/react-ui-canvas-editor';
+import { Editor2D } from '@dxos/react-ui-canvas-editor';
 import { fromRenderLists2D } from '@dxos/react-ui-canvas/headless';
 import { useThemeContext } from '@dxos/react-ui/Theme';
 import { type Bounds } from '@dxos/scene';
@@ -212,7 +212,7 @@ export const DataFlowView = ({
   // The containers are drawn by the overlay, in the theme's style set (glass for one the sample has no palette for).
   const overlayLook = LOOKS.find((candidate) => candidate === look.styleSet.id) ?? 'glass';
   return (
-    <CanvasEditor.Root
+    <Editor2D.Root
       document={document}
       readonly
       theme={theme}
@@ -226,7 +226,7 @@ export const DataFlowView = ({
       onThemeChange={setTheme}
       onBackgroundGridChange={setGrid}
     >
-      <CanvasEditor.Viewport
+      <Editor2D.Viewport
         backgroundBounds={field}
         overlay={
           <MoleculeOverlay
@@ -250,11 +250,11 @@ export const DataFlowView = ({
       />
       {chrome && (
         <>
-          <CanvasEditor.Navigation />
-          <CanvasEditor.Camera />
-          <CanvasEditor.Display />
+          <Editor2D.Navigation />
+          <Editor2D.Camera />
+          <Editor2D.Display />
         </>
       )}
-    </CanvasEditor.Root>
+    </Editor2D.Root>
   );
 };
