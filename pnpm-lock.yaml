@@ -9811,9 +9811,6 @@ importers:
       '@dxos/util':
         specifier: workspace:*
         version: link:../../common/util
-      '@effect/ai-anthropic':
-        specifier: 'catalog:'
-        version: 4.1.5(effect@4.1.5)
       '@effect/ai-openai':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)
