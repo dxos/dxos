@@ -8,10 +8,11 @@ import { getEnvString } from '@dxos/config';
 import { log } from '@dxos/log';
 
 import buildSecrets from '../../cli-observability-secrets.json';
-import * as ObservabilityExtension from '../../ObservabilityExtension.ts';
+import { UNKNOWN_MCP_CLIENT } from '../../mcp-client.ts';
+import type * as ObservabilityExtension from '../../ObservabilityExtension.ts';
 import { DXOS_VERSION } from '../../version.ts';
 import { stubExtension } from '../stub.ts';
-import { type ExtensionsOptions } from './extension.ts';
+import type { ExtensionsOptions } from './extension.ts';
 
 const DEFAULT_HOST = 'https://eu.i.posthog.com';
 
@@ -145,7 +146,7 @@ export const extensions: (options: ExtensionsOptions) => Effect.Effect<Observabi
             const who = attribution();
             if (who) {
               client.captureInitialize({
-                clientName: clientName || ObservabilityExtension.UNKNOWN_MCP_CLIENT,
+                clientName: clientName || UNKNOWN_MCP_CLIENT,
                 clientVersion: clientVersion || undefined,
                 sessionId,
                 protocolVersion,
@@ -165,7 +166,7 @@ export const extensions: (options: ExtensionsOptions) => Effect.Effect<Observabi
                 // `captureToolCall` takes no client name, so the calls carry it as a property.
                 properties: properties(who, {
                   ...mcpProperties(),
-                  $mcp_client_name: clientName || ObservabilityExtension.UNKNOWN_MCP_CLIENT,
+                  $mcp_client_name: clientName || UNKNOWN_MCP_CLIENT,
                   ...(clientVersion ? { $mcp_client_version: clientVersion } : {}),
                 }),
               });
