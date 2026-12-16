@@ -6,7 +6,18 @@ import { type CleanupFn, Event } from '@dxos/async';
 import { type BlobBackend } from '@dxos/blob';
 import { Context } from '@dxos/context';
 import { StackTrace } from '@dxos/debug';
-import { type Database, type Entity, Feed, Filter, type Hypergraph, Lens, Query, Ref, type Registry, Type } from '@dxos/echo';
+import {
+  type Database,
+  type Entity,
+  Feed,
+  Filter,
+  type Hypergraph,
+  Lens,
+  Query,
+  Ref,
+  type Registry,
+  Type,
+} from '@dxos/echo';
 import { QueryAST } from '@dxos/echo-protocol';
 import {
   type AnyProperties,
