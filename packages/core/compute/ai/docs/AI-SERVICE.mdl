@@ -662,7 +662,7 @@ decision D-17: Step 3 of [D-10] lands in two parts. First Composer resolves ever
 ```
 
 ```mdl
-decision D-18: A quota or BYOK failure reaches the caller as the `AiError` reason the protocol error maps to, `QuotaExhaustedError` or `AuthenticationError`, not as the `UsageQuotaExceededError` or `ByokError` the EDGE HTTP client attaches. The chat recognizes quota by that reason and shows its own usage-limit message, and shows a BYOK failure's description. Fills in [D-12].
+decision D-18: A quota or BYOK failure reaches the caller as the `AiError` reason the protocol error maps to, `QuotaExhaustedError` or `AuthenticationError`, not as the `UsageQuotaExceededError` or `ByokError` the EDGE HTTP client attaches. The chat recognizes quota by that reason, or by its text once the agent process has rendered the failure as a string, and shows its own usage-limit message; it shows a BYOK failure's description. Fills in [D-12].
   date: 2026-12-16
   by: agent:claude-code
   for: user:dmaretskyi
