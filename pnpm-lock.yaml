@@ -5809,9 +5809,6 @@ importers:
       '@dxos/util':
         specifier: workspace:*
         version: link:../../../common/util
-      '@effect/ai-anthropic':
-        specifier: 'catalog:'
-        version: 4.1.5(effect@4.1.5)
       '@tauri-apps/plugin-fs':
         specifier: 'catalog:'
         version: 2.6.0

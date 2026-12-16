@@ -30,11 +30,12 @@ depend on no provider SDK either [F-4.2].
 | Local models (Ollama, LM Studio) | `OllamaResolver`, `LMStudioResolver` (OpenAI-compatible HTTP, no SDK) | none |
 | Tools and tests that call a provider directly | a provider package's resolver   | that provider's only        |
 
-**Today** (step 3 of [D-10], first half [D-17]): Composer (`plugin-assistant`'s `edge-model-resolver.ts`) resolves
-every EDGE model with `EdgeResolver` over the EDGE HTTP client. Functions (`compute-runtime`'s `edge-services/ai.ts`)
-still resolve Anthropic models with the SDK-backed resolver over the pass-through route, and the provider SDKs are
-still dependencies of `@dxos/ai`, `compute-runtime`, `plugin-assistant`, `agent-claude` and `composer-app`. F-3.3
-holds for Composer only, and F-4 holds only after the SDK split [D-12].
+**Today** (step 3 of [D-10] [D-17] [D-19]): Composer (`plugin-assistant`'s `edge-model-resolver.ts`) resolves every
+EDGE model with `EdgeResolver` over the EDGE HTTP client, and functions and hosted agents (`compute-runtime`'s
+`edge-services/ai.ts`) with `EdgeResolver` over `FUNCTIONS_AI_SERVICE`, which EDGE passes to ai-service's binding
+method `generate`. Neither `compute-runtime` nor the script runtime EDGE serves carries a provider SDK. The SDKs are
+still dependencies of `@dxos/ai` (its `./anthropic`, `./resolvers` and `./testing` subpaths), `plugin-assistant`,
+`agent-claude` and `composer-app`, so F-4 holds only after the SDK split [D-12].
 
 ## Dependencies
 
@@ -668,4 +669,13 @@ decision D-18: A quota or BYOK failure reaches the caller as the `AiError` reaso
   for: user:dmaretskyi
   affects: [F-3.4, AiProtocolClient]
   why: An Effect `AiError` reason carries no cause (only `NetworkError` does), so keeping the HTTP client's typed error would mean reporting the failure as a network error and losing the classification the chat and retries branch on.
+```
+
+```mdl
+decision D-19: Functions and hosted agents on EDGE resolve every model with `EdgeResolver` over `FUNCTIONS_AI_SERVICE`, which EDGE serves through ai-service's binding method `generate`, and the script runtime leaves out `@dxos/ai`'s `./anthropic`, `./resolvers` and `./testing`, the subpaths that carry provider SDKs. Completes [D-17].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [EdgeResolver, F-4.2]
+  why: The binding call carries no client identity, which the HTTP route requires, so EDGE answers it through a method only a bound worker can call; a deployed script reaches models through EDGE, so a provider SDK in its runtime is dead weight.
 ```
