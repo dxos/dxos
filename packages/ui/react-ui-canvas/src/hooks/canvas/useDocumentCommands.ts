@@ -69,7 +69,7 @@ export const useDocumentCommands = ({
     // `dropped`: there is no drawn box, so the kind's default size applies, as for a palette drop.
     const node = createdNode({ kind: 'create', node: kind, from, to: from, dropped: true }, createId(kind));
     if (node) {
-      commitCreated(node);
+      commitCreated(kind, node);
     }
   };
 

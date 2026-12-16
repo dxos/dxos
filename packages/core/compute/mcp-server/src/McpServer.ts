@@ -20,18 +20,17 @@ import * as Sink from 'effect/Sink';
 import * as EffectStdio from 'effect/Stdio';
 
 import {
-  Runner as CodeModeRunner,
   CodeModeSkill,
   EffectDialect,
   type Sandbox,
   type SandboxOperation,
   errorLine,
+  evaluate,
   answer as scriptAnswer,
 } from '@dxos/agent-code-mode';
-import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import * as ScriptRunner from '@dxos/compute-runtime/script-runner';
 import * as Operation from '@dxos/compute/Operation';
-import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Process from '@dxos/compute/Process';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { Annotation, Database, Obj, Registry } from '@dxos/echo';
@@ -629,6 +628,8 @@ export type ScriptOptions = {
   | {
       /** Runs the script here, against the host's `database`; `Sandbox.inProcess` is not a security boundary. */
       readonly sandbox: Sandbox.Sandbox;
+      /** Spawns each script as a process, as a code-mode turn spawns each `eval` call. */
+      readonly processes: Process.Manager;
     }
   | {
       /** Hands the script to a runner that governs its calls itself, as EDGE's compute-service does. */
@@ -707,15 +708,14 @@ export const runScript = (
     if (resolved === undefined) {
       return failed('A script runs against one space: pass spaceId.');
     }
-    const request: ScriptRunner.Request = {
-      source: Operation.inlineScript(code, { dialect: Operation.ScriptDialects.Effect }),
-      spaceId: resolved,
-      skillTokens,
-      timeoutMs: Duration.toMillis(Duration.fromInputUnsafe(timeout)),
-      maxOutput,
-    };
     if ('runner' in options) {
-      return yield* collectScript(options.runner, request);
+      return yield* collectScript(options.runner, {
+        source: Operation.inlineScript(code, { dialect: Operation.ScriptDialects.Effect }),
+        spaceId: resolved,
+        skillTokens,
+        timeoutMs: Duration.toMillis(Duration.fromInputUnsafe(timeout)),
+        maxOutput,
+      });
     }
     const { database } = host;
     if (database === undefined) {
@@ -726,18 +726,28 @@ export const runScript = (
     );
     const stats = { calls: 0, callMs: 0 };
     const operations = yield* scriptOperations(registry, host, gate, { spaceId: resolved, skillTokens, stats });
-    const runner = CodeModeRunner.make({
+    const result = yield* evaluate({
+      code,
+      dialect: EffectDialect,
       sandbox: options.sandbox,
       runtime: Context.make(Database.Service, Database.makeService(db)).pipe(
+        // What the script's `search` and `read` run against: the server's registry, with code mode's own skill over it.
         Context.add(
-          Operation.Service,
-          scriptOperationService(operations, documentationOperations(registry, db, operations)),
+          Registry.Service,
+          makeRegistry({ initial: Skill.registryEntities(CodeModeSkill.make()), upstream: registry }),
         ),
+        Context.add(Operation.Service, scriptOperationService(operations)),
+        Context.add(Process.ManagerService, options.processes),
       ),
       operations,
-      dialects: { effect: EffectDialect },
-    });
-    const result = yield* collectScript(runner, request);
+      timeout,
+      maxOutput,
+    }).pipe(
+      Effect.match({
+        onSuccess: (output): ScriptResult => ({ output }),
+        onFailure: (output): ScriptResult => ({ output, error: errorLine(output) }),
+      }),
+    );
     return { ...result, stats: { ...stats } };
   }).pipe(
     // A failure before the program ran is the script's too: the caller is a model, which reads the message
@@ -746,8 +756,8 @@ export const runScript = (
   );
 
 /**
- * Runs `request` as no process and puts the answer together as a caller of a script process would: the text it
- * printed, with the failure as the last line when it failed.
+ * Runs `request` on a host's own runner, as no process, and puts the answer together as a caller of a script
+ * process would: the text it printed, with the failure as the last line when it failed.
  */
 const collectScript = Effect.fnUntraced(function* (
   runner: ScriptRunner.ScriptRunner,
@@ -836,42 +846,6 @@ const scriptOperations = (
     }),
   );
 
-/**
- * The operations behind a script's `search` and `read`, run here against the script's database and the server's
- * registry, with code mode's own skill over it: they only read, so they pass no skill gate. `search` asks the script's
- * own operations which plugins are disabled.
- */
-const documentationOperations = (
-  upstream: Registry.Registry,
-  db: Database.Database,
-  operations: readonly SandboxOperation[],
-): ReadonlyMap<string, (input: unknown) => Effect.Effect<unknown>> => {
-  const registry = makeRegistry({ initial: Skill.registryEntities(CodeModeSkill.make()), upstream });
-  const context = Context.make(Registry.Service, registry).pipe(
-    Context.add(Database.Service, Database.makeService(db)),
-    Context.add(Operation.Service, scriptOperationService(operations)),
-  );
-  const { Search, ReadSkill } = SkillManagerSkill.Operations;
-  // Through the search itself, not its handler: the handler declares the agent's services, which a script has none of.
-  const search = (input: unknown) =>
-    Schema.decodeUnknownEffect(Search.input)(input).pipe(Effect.flatMap(SkillManagerSkill.searchDocumentation));
-  const read = (input: unknown) =>
-    Effect.gen(function* () {
-      const { handler } = yield* OperationHandlerSet.getHandler(SkillManagerSkill.Handlers, ReadSkill);
-      return yield* handler(yield* Schema.decodeUnknownEffect(ReadSkill.input)(input));
-    });
-  return new Map<string, (input: unknown) => Effect.Effect<unknown>>([
-    [
-      viewInternal.nsid(String(Search.meta.key)),
-      (input: unknown) => search(input).pipe(Effect.provide(context), Effect.orDie),
-    ],
-    [
-      viewInternal.nsid(String(ReadSkill.meta.key)),
-      (input: unknown) => read(input).pipe(Effect.provide(context), Effect.orDie),
-    ],
-  ]);
-};
-
 /** A definition carrying only a record's key, since the real one lives with its handler, which decodes the input. */
 const standInDefinition = (key: DXN.DXN, name: string, description: string | undefined): Operation.Definition.Any =>
   Operation.make({
@@ -916,16 +890,12 @@ const invokeWithTokens = (
  * What `Operation.invoke` resolves inside a script: the script's operations by key, each through the skill gate. An
  * operation the script was not offered fails the program, naming the way it is reached instead.
  */
-const scriptOperationService = (
-  operations: readonly SandboxOperation[],
-  local: ReadonlyMap<string, (input: unknown) => Effect.Effect<unknown>> = new Map(),
-): Operation.OperationService => {
-  const byKey = new Map([
-    ...local,
-    ...operations.flatMap(({ definition, invoke }) =>
+const scriptOperationService = (operations: readonly SandboxOperation[]): Operation.OperationService => {
+  const byKey = new Map(
+    operations.flatMap(({ definition, invoke }) =>
       definition === undefined ? [] : [[viewInternal.nsid(String(definition.meta.key)), invoke] as const],
     ),
-  ]);
+  );
   const run = (op: Operation.Definition.Any, input: unknown): Effect.Effect<unknown> => {
     const key = viewInternal.nsid(String(op.meta.key));
     const invoke = byKey.get(key);

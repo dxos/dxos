@@ -6,7 +6,7 @@ import * as Effect from 'effect/Effect';
 
 import * as Operation from '@dxos/compute/Operation';
 import { Database, Obj } from '@dxos/echo';
-import * as RoutineOperation from '@dxos/plugin-routine/RoutineOperation';
+import * as Wire from '@dxos/plugin-routine/Wire';
 
 import { DeployPipeline } from './definitions.ts';
 
@@ -20,13 +20,14 @@ const handler: Operation.WithHandler<typeof DeployPipeline> = DeployPipeline.pip
       if (routine.triggers.length === 0) {
         return yield* Effect.die(new Error('This pipeline has no trigger to deploy.'));
       }
-      // A remote trigger runs on EDGE, which invokes only a deployed function: publish the script first.
       const triggers = yield* Effect.forEach(routine.triggers, (ref) => Database.load(ref));
-      if (enabled && triggers.some((trigger) => trigger.remote === true)) {
-        yield* Operation.invoke(RoutineOperation.PublishRoutine, { routine: routineRef });
+      // A trigger an earlier deploy left on a published function goes back to the Script, which EDGE reads on every run.
+      if (enabled && routine.spec) {
+        Wire.wireTriggers(routine);
       }
-      for (const ref of routine.triggers) {
-        const trigger = yield* Database.load(ref);
+      // Before the triggers switch on, so their first run already reads from the routine's Cursor.
+      yield* Wire.ensurePipelineCursor(routine);
+      for (const trigger of triggers) {
         Obj.update(trigger, (trigger) => {
           trigger.enabled = enabled;
         });

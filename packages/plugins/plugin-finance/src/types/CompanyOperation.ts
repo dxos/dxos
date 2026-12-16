@@ -7,6 +7,7 @@
 import * as Schema from 'effect/Schema';
 
 import * as Operation from '@dxos/compute/Operation';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database, DXN, Ref } from '@dxos/echo';
 
 import * as Finance from './Finance.ts';
@@ -76,10 +77,18 @@ export const GetCompanyFinancials = Operation.make({
   services: [Database.Service],
 });
 
+/** A listing's closes, oldest first, with the currency they are quoted in and the source that answered. */
+export const PriceHistory = Schema.Struct({
+  currency: Schema.optional(Schema.String),
+  prices: Schema.Array(PricePoint),
+  source: Schema.String,
+});
+export type PriceHistory = Schema.Schema.Type<typeof PriceHistory>;
+
 /**
  * A listing's closing prices: over a range (daily for a year, weekly beyond), or daily from a day on. The listing is an
- * instrument or a bare provider symbol (an FX pair such as `PLNUSD=X`). Contributed by a market-data plugin
- * (plugin-yahoo).
+ * instrument or a bare provider symbol (an FX pair such as `PLNUSD=X`). Answered by whichever `PriceSource` service
+ * quotes the listing's asset class; a market-data plugin (plugin-yahoo) provides one.
  */
 export const GetPriceHistory = Operation.make({
   meta: {
@@ -99,10 +108,6 @@ export const GetPriceHistory = Operation.make({
       description: 'ISO day: daily closes from this day to today, instead of a range.',
     }),
   }),
-  output: Schema.Struct({
-    currency: Schema.optional(Schema.String),
-    prices: Schema.Array(PricePoint),
-    source: Schema.String,
-  }),
-  services: [Database.Service],
+  output: PriceHistory,
+  services: [Database.Service, ServiceBroker.ServiceBroker],
 });

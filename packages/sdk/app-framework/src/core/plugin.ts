@@ -21,6 +21,7 @@ import * as Environment from '#environment';
 import * as ActivationEvent from './activation-event.ts';
 import * as Capability from './capability.ts';
 import * as HotModules from './hot-modules.ts';
+import * as ModuleImport from './module-import.ts';
 import type * as PluginManager from './plugin-manager/index.ts';
 import * as Stylesheet from './stylesheet.ts';
 
@@ -848,10 +849,9 @@ export const resolveLazy = (plugin: Plugin): Effect.Effect<Plugin, LazyPluginErr
     }
     const id = plugin.meta.profile.key;
     const { loader, options } = (plugin as unknown as { [LazyTag]: LazyPayload })[LazyTag];
-    const mod = yield* Effect.tryPromise({
-      try: loader,
-      catch: (error) => new LazyPluginError({ context: { id, reason: 'load-failed' }, cause: error }),
-    });
+    const mod = yield* ModuleImport.load(loader, { id, source: 'plugin' }).pipe(
+      Effect.mapError((error) => new LazyPluginError({ context: { id, reason: 'load-failed' }, cause: error })),
+    );
     if (!mod || typeof mod.default !== 'function') {
       return yield* Effect.fail(new LazyPluginError({ context: { id, reason: 'missing-default' } }));
     }

@@ -13,6 +13,24 @@
 
 (comment) @comment
 
+; Op signatures: `name[?](param?: Type, ...) → Type`.
+(signature name: (name) @function)
+(parameter name: (name) @variable.parameter)
+(record_field name: (name) @property)
+((type_identifier) @type
+  (#not-match? @type "^(string|number|boolean|bool|void|unknown|any|never|null|undefined|bigint|symbol|object)$"))
+((type_identifier) @type.builtin
+  (#match? @type.builtin "^(string|number|boolean|bool|void|unknown|any|never|null|undefined|bigint|symbol|object)$"))
+(arrow) @operator
+(union_type "|" @operator)
+(parameters ["(" ")"] @punctuation.bracket)
+(type_arguments ["<" ">"] @punctuation.bracket)
+(record_type ["{" "}"] @punctuation.bracket)
+(array_type ["[" "]"] @punctuation.bracket)
+(parameters "," @punctuation.delimiter)
+(type_arguments "," @punctuation.delimiter)
+(record_type ["," ";"] @punctuation.delimiter)
+
 (source_key) @link_uri
 (spec_ref) @link_uri
 (actor) @constant

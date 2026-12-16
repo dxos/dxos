@@ -7,7 +7,7 @@ import { EditorView, GutterMarker, ViewPlugin, type ViewUpdate, gutter } from '@
 import { format } from 'date-fns/format';
 import { intervalToDuration } from 'date-fns/intervalToDuration';
 
-import { type CleanupFn, addEventListener, combine } from '@dxos/async';
+import { type CleanupFn } from '@dxos/async';
 import { type Message } from '@dxos/types';
 
 import { EditorChunkDocument, type TranscriptModel } from '../../model/index.ts';
@@ -24,6 +24,8 @@ export type TranscriptionOptions = {
 const transcriptionTheme = EditorView.theme({
   '.cm-gutters': {
     backgroundColor: 'var(--color-base-surface)',
+    // Pairs with the content's right-only auto margin so the timestamps stay beside the text however wide the plank.
+    marginLeft: 'auto',
   },
   '.cm-timestamp-gutter': {
     width: '6rem',
@@ -73,61 +75,16 @@ export const transcription = ({ model, started }: TranscriptionOptions): Extensi
     // Listen for model updates.
     ViewPlugin.fromClass(
       class {
-        private readonly _controls?: HTMLDivElement;
         private readonly _cleanup: CleanupFn;
         private readonly _adapter: EditorChunkDocument;
         private _initialized = false;
 
+        // Following the bottom is left to the editor's `scroller()` extension, whose spring eases each new row in.
         constructor(view: EditorView) {
           this._adapter = new EditorChunkDocument(view);
-
-          const scroller = view.scrollDOM;
-          let isAutoScrolling = false;
-          let hasScrolled = false;
-
-          let timeout: NodeJS.Timeout | undefined;
-          const scrollToBottom = (smooth = false) => {
-            scroller.style.scrollBehavior = smooth ? 'smooth' : '';
-
-            // Temporarily hide scrollbar to prevent flicker.
-            scroller.classList.add('cm-hide-scrollbar');
-            isAutoScrolling = true;
-            clearTimeout(timeout);
-            timeout = setTimeout(() => {
-              this._controls?.classList.add('opacity-0');
-              scroller.classList.remove('cm-hide-scrollbar');
-              isAutoScrolling = false;
-            }, 500);
-
-            // Scroll to bottom.
-            view.dispatch({
-              effects: EditorView.scrollIntoView(view.state.doc.length, { y: 'end' }),
-            });
-          };
-
-          // Event listeners.
-          this._cleanup = combine(
-            addEventListener(view.scrollDOM, 'scroll', () => {
-              if (!isAutoScrolling) {
-                hasScrolled = true;
-                this._controls?.classList.remove('opacity-0');
-              }
-            }),
-
-            model.update.on(() => {
-              // Check if clamped to bottom.
-              const autoScroll =
-                scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight === 0 || !hasScrolled;
-
-              // Sync.
-              model.sync(this._adapter);
-
-              // Scroll.
-              if (autoScroll) {
-                scrollToBottom(true);
-              }
-            }),
-          );
+          this._cleanup = model.update.on(() => {
+            model.sync(this._adapter);
+          });
         }
 
         update(_update: ViewUpdate) {
@@ -141,7 +98,6 @@ export const transcription = ({ model, started }: TranscriptionOptions): Extensi
         }
 
         destroy() {
-          this._controls?.remove();
           this._cleanup();
         }
       },
@@ -169,7 +125,7 @@ class TimestampMarker extends GutterMarker {
 
   override toDOM(view: EditorView) {
     const el = document.createElement('div');
-    el.className = 'text-sm text-fg-subtle hover:bg-hover-surface cursor-pointer';
+    el.className = 'text-sm tabular-nums text-fg-subtle hover:bg-hover-surface cursor-pointer';
     el.textContent = formatTimestamp(this._timestamp, this._started);
     // TODO(burdon): Click to bookmark or copy hyperlink.
     el.onclick = () => {

@@ -7,6 +7,7 @@ import * as Effect from 'effect/Effect';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
+import * as SettingsOperation from '@dxos/app-toolkit/SettingsOperation';
 import * as AgentSkill from '@dxos/assistant-toolkit/AgentSkill';
 import * as AlarmSkill from '@dxos/assistant-toolkit/AlarmSkill';
 import * as AutomationSkill from '@dxos/assistant-toolkit/AutomationSkill';
@@ -18,7 +19,6 @@ import * as PlanningSkill from '@dxos/assistant-toolkit/PlanningSkill';
 import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import * as WebSearchSkill from '@dxos/assistant-toolkit/WebSearchSkill';
 import * as Hook from '@dxos/compute/Hook';
-import * as RegistryPlugin from '@dxos/plugin-registry/RegistryPlugin';
 import * as RoutineCapabilities from '@dxos/plugin-routine/RoutineCapabilities';
 import * as DatabaseSkill from '@dxos/plugin-space/DatabaseSkill';
 
@@ -31,9 +31,10 @@ const skillDefinition = Effect.fnUntraced(function* () {
   // The plugin-manager tools resolve to handlers the registry plugin contributes, and only an
   // extensible host has one: the curated production and mobile sets ship a fixed plugin list, where
   // the skill would advertise verbs that cannot run.
-  const registryPresent = manager
-    .getPlugins()
-    .some((plugin) => plugin.meta.profile.key === RegistryPlugin.meta.profile.key);
+  // Not `RegistryPlugin.meta`: importing the registry's plugin definition pulls its UI modules into the EDGE bundle.
+  const registryPresent = SettingsOperation.isPluginRegistryAvailable(
+    manager.getPlugins().map((plugin) => plugin.meta.profile.key),
+  );
 
   return [
     Capability.contributeAll(AppCapabilities.SkillDefinition, [

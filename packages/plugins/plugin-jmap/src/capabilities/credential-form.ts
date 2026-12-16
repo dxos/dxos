@@ -12,17 +12,23 @@ import { AccessToken, Connection } from '@dxos/link';
 import * as ConnectorSpec from '@dxos/plugin-connector/ConnectorSpec';
 
 import { Jmap } from '#apis';
-import { JmapCredentials } from '#services';
+import { JmapCredentials, encodeSecret } from '#services';
 
 import { JMAP_DEFAULT_HOST } from '../constants.ts';
-import { JmapApiError, JmapCredentialInvalidError } from '../errors.ts';
+import {
+  JmapApiError,
+  JmapAppPasswordRequiredError,
+  JmapCapabilityMissingError,
+  JmapCredentialInvalidError,
+} from '../errors.ts';
 
 /**
- * Manual-credential form for the JMAP connector. JMAP auth is a server-issued Bearer API token
+ * Manual-credential form for the JMAP connectors. JMAP auth is a server-issued Bearer API token
  * (Fastmail: Settings → Privacy & Security → Integrations), outside any OAuth flow, so the host,
- * email, and token are collected directly.
+ * email, and token are collected directly. The calendar connector adds an optional app password,
+ * used only when the account's calendars are served over CalDAV.
  */
-const JmapCredentialFormSchema = Schema.Struct({
+const credentialFields = {
   host: Schema.String.annotate({
     title: 'Server',
     description: 'JMAP server host. The session is discovered at https://<host>/.well-known/jmap.',
@@ -35,13 +41,39 @@ const JmapCredentialFormSchema = Schema.Struct({
     title: 'API token',
     description: 'A JMAP API token, sent as a Bearer credential.',
   }),
+};
+
+const JmapCredentialFormSchema = Schema.Struct(credentialFields);
+
+const JmapCalendarCredentialFormSchema = Schema.Struct({
+  ...credentialFields,
+  appPassword: Schema.optional(
+    Schema.String.pipe(Format.FormatAnnotation.set(Format.TypeFormat.Password)).annotate({
+      title: 'App password',
+      description:
+        'Optional. Needed only when the server offers calendars over CalDAV rather than JMAP (Fastmail: Settings → Privacy & Security → App passwords).',
+    }),
+  ),
 });
 
-type JmapCredentialFormValues = Schema.Schema.Type<typeof JmapCredentialFormSchema>;
+/** The fields every JMAP credential form shares; the calendar form adds `appPassword`. */
+type CredentialValues = {
+  readonly host: string;
+  readonly email: string;
+  readonly token: string;
+  readonly appPassword?: string;
+};
 
-export const jmapCredentialForm: ConnectorSpec.CredentialForm<JmapCredentialFormValues> = {
-  schema: JmapCredentialFormSchema,
-  defaultValues: { host: JMAP_DEFAULT_HOST, email: '', token: '' },
+/** What the token must grant for the connector the form creates. */
+type Requirement = 'mail' | 'calendars' | 'contacts';
+
+const makeCredentialForm = <Values extends CredentialValues>(
+  schema: ConnectorSpec.CredentialForm<Values>['schema'],
+  defaultValues: Partial<Values>,
+  requirement: Requirement,
+): ConnectorSpec.CredentialForm<Values> => ({
+  schema,
+  defaultValues,
   // Validate against the live session before the dialog closes so a wrong host/token fails inline
   // (with a clear 401 message) instead of creating a Connection that errors on every later sync.
   onValidate: ({ values }) =>
@@ -54,7 +86,8 @@ export const jmapCredentialForm: ConnectorSpec.CredentialForm<JmapCredentialForm
       if (token.length === 0) {
         return yield* Effect.fail(new JmapCredentialInvalidError({ message: 'API token is required.' }));
       }
-      yield* fetchSession(host, token);
+      const session = yield* fetchSession(host, token);
+      yield* checkRequirement(session, requirement, values.appPassword?.trim() ?? '');
     }),
   onSubmit: ({ values, connector }) =>
     Effect.gen(function* () {
@@ -62,26 +95,78 @@ export const jmapCredentialForm: ConnectorSpec.CredentialForm<JmapCredentialForm
       const host = values.host.trim();
       const email = values.email.trim();
       const token = values.token.trim();
+      const appPassword = values.appPassword?.trim() ?? '';
       const session = yield* fetchSession(host, token);
-      const { accessToken, connection } = buildJmapCredential({ host, email, token, session, connector });
+      const { accessToken, connection } = buildJmapCredential({
+        host,
+        email,
+        token,
+        appPassword,
+        session,
+        connector,
+      });
       return { kind: 'complete' as const, accessToken, connection };
     }),
+});
+
+/**
+ * Fails when the session lacks what the connector needs: a token without the contacts scope for the
+ * contacts connector, or neither JMAP calendars nor an app password (for CalDAV) for the calendar one.
+ */
+export const checkRequirement = (
+  session: Jmap.Session,
+  requirement: Requirement,
+  appPassword: string,
+): Effect.Effect<void, JmapCapabilityMissingError | JmapAppPasswordRequiredError> => {
+  switch (requirement) {
+    case 'contacts':
+      return Jmap.accountFor(session, Jmap.CONTACTS_CAPABILITY)
+        ? Effect.void
+        : Effect.fail(new JmapCapabilityMissingError('contacts'));
+    case 'calendars':
+      return Jmap.accountFor(session, Jmap.CALENDARS_CAPABILITY) || appPassword.length > 0
+        ? Effect.void
+        : Effect.fail(new JmapAppPasswordRequiredError());
+    case 'mail':
+      return Effect.void;
+  }
 };
+
+/** Credential form for the mail connector. */
+export const jmapCredentialForm: ConnectorSpec.CredentialForm<Schema.Schema.Type<typeof JmapCredentialFormSchema>> =
+  makeCredentialForm(JmapCredentialFormSchema, { host: JMAP_DEFAULT_HOST, email: '', token: '' }, 'mail');
+
+/** Credential form for the contacts connector: the token must grant JMAP Contacts. */
+export const jmapContactsCredentialForm: ConnectorSpec.CredentialForm<
+  Schema.Schema.Type<typeof JmapCredentialFormSchema>
+> = makeCredentialForm(JmapCredentialFormSchema, { host: JMAP_DEFAULT_HOST, email: '', token: '' }, 'contacts');
+
+/** Credential form for the calendar connector, with the optional CalDAV app password. */
+export const jmapCalendarCredentialForm: ConnectorSpec.CredentialForm<
+  Schema.Schema.Type<typeof JmapCalendarCredentialFormSchema>
+> = makeCredentialForm(
+  JmapCalendarCredentialFormSchema,
+  { host: JMAP_DEFAULT_HOST, email: '', token: '', appPassword: '' },
+  'calendars',
+);
 
 /**
  * Builds the `AccessToken` (source = host, account = form email or session username) and `Connection`
- * for a validated JMAP credential. Pure (no DB), so the construction is unit-testable.
+ * for a validated JMAP credential. An app password rides in the token (see `encodeSecret`). Pure (no
+ * DB), so the construction is unit-testable.
  */
 export const buildJmapCredential = ({
   host,
   email,
   token,
+  appPassword,
   session,
   connector,
 }: {
   host: string;
   email: string;
   token: string;
+  appPassword?: string;
   session: Jmap.Session;
   connector: { id?: string; label?: string };
 }) => {
@@ -89,7 +174,7 @@ export const buildJmapCredential = ({
   const accessToken = Obj.make(AccessToken.AccessToken, {
     source: host,
     ...(account ? { account } : {}),
-    token,
+    token: encodeSecret({ token, appPassword }),
   });
   const connection = Connection.make({
     name: connector.label ?? 'JMAP',

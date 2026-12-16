@@ -20,7 +20,7 @@ import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 import * as StoryHarness from '@dxos/storybook-testing/StoryHarness';
 import { Event, Message, Transcript } from '@dxos/types';
 
-import { StoryRole } from '../../modules/index.ts';
+import { type ChatModuleData, StoryRole } from '../../modules/index.ts';
 import {
   config,
   createDecorators,
@@ -73,8 +73,11 @@ export const Default: Story = {
   },
 };
 
+/** {@link WithGmail}'s request. */
+const GMAIL_REQUESTS = ['sync my email'];
+
 /**
- * Prompt: "sync my email".
+ * A mailbox beside the connector settings; pick the suggestion above the prompt to sync it.
  */
 export const WithGmail: Story = {
   decorators: createDecorators({
@@ -90,7 +93,7 @@ export const WithGmail: Story = {
       const mailbox = space.db.add(Mailbox.make({ name: 'Mailbox' }));
       StoryHarness.addToRootCollection(space, [mailbox]);
       return [
-        [StoryRole.Chat],
+        [{ type: StoryRole.Chat, data: { suggestions: GMAIL_REQUESTS } satisfies ChatModuleData }],
         [
           Cell.article(mailbox),
           {
@@ -146,7 +149,7 @@ export const WithConnectorPrompt: Story = {
   },
 };
 
-// Test with prompt: Sync my calendar.
+/** A calendar beside the connector settings; pick the suggestion above the prompt to sync it. */
 export const WithCalendar: Story = {
   decorators: createDecorators({
     lazyPlugins: async () => {
@@ -170,7 +173,7 @@ export const WithCalendar: Story = {
   }),
   args: {
     layout: [
-      [StoryRole.Chat],
+      [{ type: StoryRole.Chat, data: { suggestions: ['Sync my calendar.'] } satisfies ChatModuleData }],
       [{ type: AppSurface.Article, data: { subject: `${ConnectorPlugin.meta.profile.key}.space-settings` } }],
       [StoryRole.Context],
     ],

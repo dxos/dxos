@@ -164,7 +164,8 @@ export const materializeAccount = Effect.fn('materializeAccount')(function* (
   account: Finance.Account,
   instruments: InstrumentResolver = instrumentResolver(),
 ) {
-  const own = new Set(account.addresses ?? []);
+  // Imported accounts can hold checksummed (mixed-case) addresses, and the events are compared lowercased.
+  const own = new Set((account.addresses ?? []).map(Ethereum.normalizeAddress));
   const raws = yield* rawEventsOf(account);
   const byHash = new Map<string, ChainEvent[]>();
   for (const raw of raws) {

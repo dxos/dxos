@@ -62,7 +62,7 @@ type BitcoinAccount
     institution: "Bitcoin"
     kind: "crypto"
     chain: "bitcoin"
-    addresses: string[]          # public addresses: P2PKH 1…, P2SH 3…, Bech32 bc1q…, Taproot bc1p…
+    addresses: string[]          # public addresses (P2PKH 1…, P2SH 3…, Bech32 bc1q…, Taproot bc1p…) or extended public keys (xpub, ypub, zpub)
 ```
 
 ```mdl
@@ -153,8 +153,8 @@ service Esplora
 op AddAccount
   key: org.dxos.operation.bitcoin.addAccount
   desc: |
-    Adds a watch-only Bitcoin account to a portfolio from its public addresses and creates the portfolio's daily sync
-    trigger if it has none. Syncs nothing itself.
+    Adds a watch-only Bitcoin account to a portfolio from its public addresses or extended public keys and creates the
+    portfolio's daily sync trigger if it has none, also when the account already exists. Syncs nothing itself.
   input:
     portfolio: Ref<Finance.Portfolio>
     name?: string                # default "Bitcoin"
@@ -201,7 +201,12 @@ feat F-1: Watch-only accounts
     when: the user chooses "Add Bitcoin account" in a portfolio's toolbar and submits names and addresses
     then: a BitcoinAccount is created as a child of the portfolio, and it syncs at once
   req F-1.2:
-    desc: The plugin reads public chain data only. It never asks for, stores or uses a private key, seed or xpub, and never signs.
+    desc: The plugin reads public chain data only. It never asks for, stores or uses a private key or seed, and never signs; an extended public key is the most it holds.
+  req F-1.4:
+    when: an account holds an extended public key (xpub, ypub or zpub)
+    then: |
+      the sync derives its receiving and change addresses, stops each branch after 20 unused addresses in a row, and
+      reads the used ones like listed addresses; an xpub is scanned as legacy, native SegWit and wrapped SegWit
   req F-1.3:
     when: an address is not a mainnet Bitcoin address
     then: the dialog refuses it at the field, and op:AddAccount fails without creating anything
@@ -220,7 +225,7 @@ feat F-2: Sync
   req F-2.3:
     desc: Unconfirmed (mempool) transactions are not read; they are recorded once a block confirms them.
   req F-2.4:
-    when: op:AddAccount creates the first Bitcoin account of a portfolio
+    when: op:AddAccount adds or finds a Bitcoin account of a portfolio that has no daily sync trigger
     then: |
       a timer trigger on cron 30 6 * * * (06:30 UTC), parented to the portfolio with its serialized
       op:SyncAccounts, runs the sync with the portfolio as input; the local timer fires only while the app is open
@@ -418,6 +423,16 @@ decision D-9: An account's raw chain transactions, its Movements and its balance
   affects: [RawTransaction, SyncAccounts, F-3.1]
   why: The user decided that data belongs to the account and a portfolio only groups accounts (plugin-finance D-49). With everything in the account's feed, moving the account to another portfolio moves its history, and the next sync continues from its newest stored transaction. Raw transactions stored in a portfolio feed before this are not moved: the sync finds none in the account's feed and reads the address history again.
   rejected: Keeping raw transactions in the portfolio feed, which leaves them behind when the account moves and makes the sync refetch or, worse, materialize from another portfolio's feed.
+```
+
+```mdl
+decision D-10: An account may hold extended public keys beside addresses; the sync expands each into its used addresses with a gap limit of 20, and op:AddAccount ensures the daily trigger even when the account exists. Amends [F-1.2].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [BitcoinAccount, AddAccount, SyncAccounts, F-1.2, F-1.4]
+  why: Hardware wallets export an xpub, not a list of addresses, and a wallet spreads its coins over many derived addresses, so a watch-only account of such a wallet showed nothing. An xpub cannot spend; it only reveals the wallet's addresses. Accounts created by an import rather than the dialog had no trigger, so re-adding one is how the trigger is restored.
+  rejected: Asking the user to list every derived address, which misses change and future receipts; storing the derived addresses on the account, which goes stale as the wallet receives more.
 ```
 
 

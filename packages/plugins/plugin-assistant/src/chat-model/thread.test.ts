@@ -51,6 +51,25 @@ describe('projectThread', () => {
     expect(text(messages)).toEqual(['persisted', 'pending']);
   });
 
+  test('a streamed message the feed never records stays where it was written', ({ expect }) => {
+    const before = message('before');
+    const abandoned = message('abandoned');
+    const after = message('after', 'assistant');
+    const streaming = message('streaming');
+    const { messages } = projectThread({
+      feedMessages: [before, after],
+      pendingMessages: [abandoned, streaming],
+    });
+    expect(text(messages)).toEqual(['before', 'abandoned', 'after', 'streaming']);
+  });
+
+  test('a streamed message follows a prompt typed after it', ({ expect }) => {
+    const streaming = message('streaming');
+    const prompt = message('prompt', 'user');
+    const { messages } = projectThread({ feedMessages: [prompt], pendingMessages: [streaming] });
+    expect(text(messages)).toEqual(['prompt', 'streaming']);
+  });
+
   test('lineage hides the turns a fork abandoned', ({ expect }) => {
     const first = message('first');
     const answer = message('answer');
@@ -420,6 +439,18 @@ describe('collapseToolRuns', () => {
     expect(collapsed.map((entry) => entry.id)).toEqual([callA.id, callB.id]);
     expect(collapsed[0].blocks.map((block) => block._tag)).toEqual(['toolCall', 'toolResult']);
     expect(collapsed[1].blocks.map((block) => block._tag)).toEqual(['toolCall']);
+  });
+
+  test("a call still only in the stream joins its turn's run before the feed names its lane", ({ expect }) => {
+    // Every message the feed records carries its turn's lane; the call still streaming has none yet.
+    const prompt = message('prompt');
+    const first = toolCall('tc-1');
+    const recorded = [prompt, first, toolResult('tc-1')];
+    const streaming = toolCall('tc-2');
+    const laneOf = new Map(recorded.map((entry) => [entry.id, 'turn-1']));
+    const { messages } = projectThread({ feedMessages: recorded, pendingMessages: [streaming], laneOf });
+    expect(messages.map((entry) => entry.id)).toEqual([prompt.id, first.id]);
+    expect(messages[1].blocks.map((block) => block._tag)).toEqual(['toolCall', 'toolResult', 'toolCall']);
   });
 
   test('a lone tool message is passed through unchanged', ({ expect }) => {

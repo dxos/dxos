@@ -98,7 +98,7 @@ component Oracle
 
 ```mdl
 component TranscriptionArticle
-  desc: Full-page article panel combining the Transcription editor with a start/stop recording toolbar action.
+  desc: Full-page article panel combining the Transcription editor with a start/stop recording toolbar action; in the section role it renders the editor alone.
   props:
     subject: Transcript
     role: string
@@ -165,16 +165,16 @@ op summarizeTranscript
 ```mdl
 op enrichMessage
   key: org.dxos.operation.transcription.enrichMessage
-  desc: Extracts proper nouns from each transcript block of a Message using a small LLM, full-text-searches the space for matching objects, and rewrites the text with inline `[noun](dxn)` reference links.
+  desc: Finds the proper nouns in each transcript block of a Message, full-text-searches the space's people and organizations for each, and links a noun only when one match out-ranks the rest, rewriting the text with inline `[noun](dxn)` reference links and recording `references`; the other nouns are kept as `candidates`.
   input:
     message: Message
   output:
     message: Message
-  effects: [echo:read, ai:inference]
-  requires: [AiService, Database]
+  effects: [echo:read]
+  requires: [Database]
   note: |
-    Uses Claude Haiku. Falls back to the raw message if extraction fails (e.g. the AI
-    service is unavailable). Gated by the entityExtraction setting.
+    Nouns are found deterministically (capitalized word runs), with no model call. Callers fall
+    back to the raw message if it fails, and gate it by the entityExtraction setting.
 ```
 
 ```mdl
@@ -194,6 +194,7 @@ feat F-1: Recording Lifecycle
   uses: [TranscriptionArticle]
 
   req F-1.1: User can start microphone capture from TranscriptionArticle toolbar.
+  req F-1.4: A transcript embedded as a section (e.g. in a meeting) shows no recording toolbar; the embedding object controls transcription.
   req F-1.2: User can stop microphone capture; the final segment of speech already sent is delivered before the session ends.
   req F-1.3: TranscriptionManager opens a new transcription session when the audio track changes.
 ```
@@ -737,6 +738,35 @@ decision D-24: F-7.7 drops playback: the playback hook and the waveform were use
   affects: [F-7.7]
   why: Nothing outside the deleted story used them, and the repository's unused-code check fails on files no entry point reaches.
   source: https://github.com/dxos/dxos/pull/14495
+```
+
+```mdl
+decision D-25: `op:enrichMessage` finds proper nouns deterministically instead of with Claude Haiku, and needs no AI service.
+  date: 2026-12-08
+  by: user:richburdon
+  affects: [op:enrichMessage]
+```
+
+```mdl
+decision D-26: `op:enrichMessage` links through the pipeline's entity lookup: only the space's people and organizations are searched, a noun is linked only when its top match out-ranks the next, and unlinked nouns are kept as `candidates` on the block. Fills in [D-25].
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [op:enrichMessage]
+  why: The previous search linked a noun to its first full-text hit of any type, so a word that matched the meeting itself or a document was linked to it.
+  rejected:
+    - Search every type: a meeting named "Standup" would link each mention of the word to the meeting.
+```
+
+```mdl
+decision D-27: A transcript embedded as a section shows no recording toolbar ([F-1.4]); only the standalone article offers recording.
+  date: 2026-12-08
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [TranscriptionArticle, F-1.4]
+  why: In a meeting the meeting's own toolbar controls transcription, so the transcript's toggle was a second control that starts a separate recorder writing to the same feed.
+  rejected:
+    - Keep the toolbar in every role: the person asked why a meeting needs the second toolbar, and nothing does.
 ```
 
 ## Appendix: Extension Definitions

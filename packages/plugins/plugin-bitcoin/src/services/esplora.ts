@@ -29,6 +29,8 @@ const getJson = <A, I>(
   HttpClientRequest.get(url).pipe(
     HttpClientRequest.setHeader('accept', 'application/json'),
     HttpClient.execute,
+    // The explorer lists no `b3` or `traceparent` in its CORS allowed headers, so a browser preflight carrying them fails.
+    Effect.provideService(HttpClient.TracerPropagationEnabled, false),
     Effect.flatMap(HttpClientResponse.filterStatusOk),
     Effect.flatMap(HttpClientResponse.schemaBodyJson(schema)),
     Effect.scoped,

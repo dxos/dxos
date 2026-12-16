@@ -17,6 +17,7 @@ import {
   type LayoutRecord2D,
   type LayoutRecord3D,
   Vec3,
+  ViewScale,
 } from './Scene.ts';
 
 type Element = Element2D | Element3D;
@@ -30,6 +31,7 @@ export type LayoutPatch = {
   readonly grid?: number;
   readonly lattice?: Lattice;
   readonly constraints?: readonly Constraint[];
+  readonly viewScale?: ViewScale;
   readonly kind?: LayoutKind;
   readonly name?: string;
   readonly anonymous?: boolean;
@@ -39,6 +41,7 @@ export const LayoutPatch: Schema.Codec<LayoutPatch> = Schema.Struct({
   grid: Schema.optional(GridPitch),
   lattice: Schema.optional(Lattice),
   constraints: Schema.optional(Schema.Array(Constraint)),
+  viewScale: Schema.optional(ViewScale),
   kind: Schema.optional(LayoutKind),
   name: Schema.optional(Schema.String),
   anonymous: Schema.optional(Schema.Boolean),
@@ -49,6 +52,7 @@ export const LAYOUT_PATCH_FIELDS = [
   'grid',
   'lattice',
   'constraints',
+  'viewScale',
   'kind',
   'name',
   'anonymous',

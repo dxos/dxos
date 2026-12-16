@@ -9,12 +9,23 @@ import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
+import type * as Schema from 'effect/Schema';
 import type * as WorkerThreads from 'node:worker_threads';
 
-import { type ClientServicesHandlers, Rpc, makeClientServicesHandlers } from '@dxos/client-protocol';
+import * as Documentation from '@dxos/assistant-toolkit/Documentation';
+import {
+  type ClientServicesHandlers,
+  type ClientServicesRpc,
+  Rpc,
+  makeClientServicesHandlers,
+  makeHandlersFromRpc,
+} from '@dxos/client-protocol';
 import * as Operation from '@dxos/compute/Operation';
+import * as Service from '@dxos/compute/Service';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
-import { Database, JsonSchema, Type } from '@dxos/echo';
+import { Database, Filter, JsonSchema, type QueryAST, Type } from '@dxos/echo';
 import type { EchoClient } from '@dxos/echo-client';
 import { DXN, PublicKey, type SpaceId, URI } from '@dxos/keys';
 import { log } from '@dxos/log';
@@ -23,6 +34,7 @@ import { resolveTypeOf } from './dialect-effect.ts';
 import type { BindingsContext } from './Dialect.ts';
 import { toRefs } from './refs.ts';
 import * as Sandbox from './Sandbox.ts';
+import * as SandboxDocumentation from './SandboxDocumentation.ts';
 import * as Wire from './Wire.ts';
 import { SandboxHostRpcs, type SandboxInit, SandboxRpcs, type SandboxType } from './WorkerSandboxProtocol.ts';
 
@@ -54,6 +66,18 @@ export type WorkerHandle = {
 export type EchoAccess = Pick<ClientServicesHandlers, 'DataService' | 'QueryService'> &
   Partial<Pick<ClientServicesHandlers, 'FeedService'>>;
 
+/**
+ * The {@link EchoAccess} a client's own rpc surface serves, for a host that is itself an ECHO client (a tab, the CLI).
+ * The feed service is what stores the code's writes to feed items, so it is passed whenever the client serves it.
+ */
+export const echoServices = (rpc: ClientServicesRpc): EchoAccess => {
+  const { DataService, QueryService, FeedService } = makeHandlersFromRpc(rpc);
+  if (DataService === undefined || QueryService === undefined) {
+    throw new Error('The client does not serve the data and query services.');
+  }
+  return { DataService, QueryService, ...(FeedService !== undefined && { FeedService }) };
+};
+
 /** A working set a database opens from and reports to, as `EchoClient.constructDatabase` takes it. */
 export type WorkingSet = NonNullable<Parameters<EchoClient['constructDatabase']>[0]['workingSet']>;
 
@@ -66,6 +90,10 @@ export type Options = {
   readonly refresh?: () => Promise<void>;
   /** The host's working set for the space, which the worker's database opens over and reports to. */
   readonly workingSet?: (spaceId: SpaceId) => WorkingSet | undefined;
+  /**
+   * Types the host resolves by DXN and does not hold in its registry (EDGE's published ones), so `search` finds them too.
+   */
+  readonly publishedTypes?: () => Promise<readonly Type.AnyEntity[]>;
   /**
    * Module the worker runs. Defaults to the entry beside this one, under the extension this module
    * was itself loaded under — a worker starts from a real file, not through a bundler.
@@ -123,7 +151,9 @@ export const make = (options: Options): Sandbox.Sandbox => ({
           key: String(operation.definition?.meta.key ?? operation.name),
           name: operation.name,
           description: operation.description,
-          parameters: operation.parameters,
+          // Copied as JSON, which a JSON schema is: a host may hand one read off a live ECHO record, which a port
+          // cannot clone.
+          parameters: operation.parameters === undefined ? undefined : JSON.parse(JSON.stringify(operation.parameters)),
           backed: operation.definition !== undefined,
         })),
       };
@@ -157,6 +187,15 @@ export const make = (options: Options): Sandbox.Sandbox => ({
               workingSet === undefined ? Effect.void : Effect.promise(() => workingSet.put(report)),
             'Sandbox.resolveType': ({ uri }) => resolveType(context, uri),
             'Sandbox.lookupOperation': ({ key }) => lookupOperation(context, key),
+            'Registry.list': () => listRegistry(context, options.publishedTypes),
+            'Sandbox.enabledSkills': () =>
+              documentationOf(context).pipe(
+                Effect.flatMap(({ enabledSkills }) => enabledSkills),
+                Effect.orDie,
+              ),
+            'Sandbox.services': () => listServices(context),
+            'Sandbox.search': (request) => searchServices(context, request),
+            'Sandbox.serviceCall': ({ key, method, payload }) => callService(context, key, method, payload),
             'Sandbox.complete': ({ value, failure, heads }) =>
               Effect.sync(() => {
                 written = heads;
@@ -293,6 +332,39 @@ const resolveType = (context: BindingsContext, uri: string) => {
   );
 };
 
+const documentationOf = (context: BindingsContext) =>
+  context.documentation ?? Effect.succeed(SandboxDocumentation.fromServices(context.runtime));
+
+/** The answer to the worker's `Registry.list`. */
+const listRegistry = (context: BindingsContext, publishedTypes: Options['publishedTypes']) =>
+  documentationOf(context).pipe(
+    Effect.flatMap((documentation) => SandboxDocumentation.list(documentation, publishedTypes)),
+    Effect.match({
+      onSuccess: (listing) => ({ _tag: 'Ok' as const, listing }),
+      onFailure: ({ message }) => {
+        log.warn('registry not listed for the code-mode worker', { message });
+        return { _tag: 'Error' as const, message };
+      },
+    }),
+  );
+
+/**
+ * An operation a registered skill's instructions take an input from, which reading the skill runs whether or not the
+ * conversation has bound it. Only with no input, as a template runs one.
+ */
+const templateOperation = (context: BindingsContext, key: string, input: unknown) =>
+  input !== undefined && input !== null
+    ? Effect.succeed(undefined)
+    : documentationOf(context).pipe(
+        Effect.flatMap(({ services }) =>
+          Documentation.templateOperation(key).pipe(
+            Effect.map((definition) => (definition === undefined ? undefined : { definition, services })),
+            Effect.provideContext(services),
+          ),
+        ),
+        Effect.orDie,
+      );
+
 /** Runs the worker's `Operation.invoke` through the turn's `Operation.Service`, as the Effect dialect does in-process. */
 const invokeDefinition = (
   context: BindingsContext,
@@ -310,11 +382,73 @@ const invokeDefinition = (
   return found.pipe(
     Effect.flatMap((definition) =>
       definition === undefined
-        ? Effect.succeed({ _tag: 'Error' as const, message: `Unknown operation: ${key}` })
-        : invokeFound(context, definition, input, heads, refresh),
+        ? templateOperation(context, key, input).pipe(
+            Effect.flatMap((template) =>
+              template === undefined
+                ? Effect.succeed({ _tag: 'Error' as const, message: `Unknown operation: ${key}` })
+                : invokeFound(template.services, template.definition, input, heads, refresh),
+            ),
+          )
+        : invokeFound(context.runtime, definition, input, heads, refresh),
     ),
   );
 };
+
+/** The broker of the script's process, which the runner merges into the runtime; absent where nothing bound one. */
+const brokerOf = (context: BindingsContext) => Context.getOption(context.runtime, ServiceBroker.ServiceBroker);
+
+/** The answer to the worker's `Sandbox.services`. */
+const listServices = (context: BindingsContext) =>
+  Option.match(brokerOf(context), {
+    onNone: () => Effect.succeed([]),
+    onSome: (broker) => broker.services.get,
+  });
+
+/** The answer to the worker's `Sandbox.search`, with the filter rebuilt from the AST it crossed as. */
+const searchServices = (
+  context: BindingsContext,
+  { filter, ...request }: { text?: string; key?: string; limit?: number; filter?: QueryAST.Filter },
+) =>
+  Option.match(brokerOf(context), {
+    onNone: () => Effect.succeed({ services: [], errors: [] }),
+    onSome: (broker) =>
+      broker.search({ ...request, ...(filter !== undefined ? { filter: Filter.fromAst(filter) } : {}) }, {}),
+  });
+
+/**
+ * The answer to the worker's `Sandbox.serviceCall`: the service resolved through the process's broker by the contract
+ * its listing rebuilds, so its provider decodes the payload by its own schemas in whichever host it runs. A registry's
+ * listing is found by a search for its key, since a broker never lists a registry's services.
+ */
+const callService = (context: BindingsContext, key: string, method: string, payload: Schema.Json) =>
+  Option.match(brokerOf(context), {
+    onNone: () => Effect.succeed({ _tag: 'Error' as const, message: 'No services are reachable from this sandbox.' }),
+    onSome: (broker) =>
+      Effect.gen(function* () {
+        const isListing = (candidate: ServiceBroker.ServiceInfo) =>
+          candidate.key === key && candidate.kind === 'contract';
+        const info =
+          (yield* broker.services.get).find(isListing) ?? (yield* broker.search({ key }, {})).services.find(isListing);
+        if (info === undefined) {
+          return { _tag: 'Error' as const, message: `No service is listed under ${key}.` };
+        }
+        if (!info.methods.includes(method)) {
+          return {
+            _tag: 'Error' as const,
+            message: `${key} has no method ${method}; it has ${info.methods.join(', ')}.`,
+          };
+        }
+        const client = yield* broker.resolve(
+          Service.dynamic({ key: info.key, version: info.version, methods: info.methods }),
+          {},
+        );
+        const value = yield* client[method](payload);
+        return { _tag: 'Ok' as const, value };
+      }).pipe(
+        Effect.scoped,
+        Effect.catch((error) => Effect.succeed({ _tag: 'Error' as const, message: describe(error) })),
+      ),
+  });
 
 /** The answer to the worker's `Sandbox.lookupOperation`: what its stand-in definition carries. */
 const lookupOperation = (context: BindingsContext, key: string) =>
@@ -333,13 +467,13 @@ const lookupOperation = (context: BindingsContext, key: string) =>
       );
 
 const invokeFound = (
-  context: BindingsContext,
+  runtime: BindingsContext['runtime'],
   definition: Operation.Definition.Any,
   input: unknown,
   heads: Wire.Heads,
   refresh: Effect.Effect<void, Wire.WireError> | undefined,
 ) => {
-  const { db } = Context.get(context.runtime, Database.Service);
+  const { db } = Context.get(runtime, Database.Service);
   // The worker's writes are read first, and the operation's are written before the reply.
   const catchUp = refresh === undefined ? Wire.catchUp(db, heads) : refresh;
   const settle = refresh === undefined ? Wire.settle(db) : Wire.flush(db).pipe(Effect.tap(() => refresh));
@@ -354,7 +488,7 @@ const invokeFound = (
     ),
     Effect.flatMap((input) => Operation.invoke(definition, input)),
     Effect.flatMap((value) => settle.pipe(Effect.map((heads) => ({ value: Wire.encode(value, db), heads })))),
-    Effect.provide(context.runtime),
+    Effect.provide(runtime),
     Effect.match({
       onSuccess: ({ value, heads }) => ({ _tag: 'Ok' as const, value, heads }),
       onFailure: (error: unknown) => ({ _tag: 'Error' as const, message: describe(error) }),

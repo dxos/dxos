@@ -23,6 +23,7 @@ import { TestHelpers } from '@dxos/effect/testing';
 import { DXN } from '@dxos/keys';
 import { Message } from '@dxos/types';
 
+import { getBlockInfo } from './block-info.ts';
 import { LiveChatModel } from './chat-model.ts';
 import { ChatModelRecorder } from './testing/chat-model-recorder.ts';
 import { makeDecoratedSpaceLayer, makeSpaceLayer, makeTestRuntime } from './testing/harness.ts';
@@ -230,6 +231,28 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
   );
 
   it.live(
+    'every block of a turn that ran here resolves to local, with its time',
+    Effect.fn(
+      function* ({ expect }) {
+        const { chatModel, recorder, registry } = yield* setup({ skills: [GateSkill] });
+        const { release } = yield* makeGate;
+        yield* Deferred.succeed(release, undefined);
+        chatModel.send({ message: 'Use the gate.' });
+        yield* awaitPromise(() => recorder.untilSettled());
+        yield* awaitPromise(() => recorder.until((state) => state.thread.endsWith('assistant:"Gate released."')));
+
+        const rows = registry.get(chatModel.thread).messages;
+        const infos = rows.map((row) => getBlockInfo(row));
+        expect(infos.map((info) => info.length)).toEqual(rows.map((row) => row.blocks.length));
+        expect(infos.flat().map(({ origin }) => origin)).toEqual(infos.flat().map(() => 'local'));
+        expect(infos.at(-1)?.[0].duration).toBeGreaterThanOrEqual(0);
+      },
+      Effect.provide(testLayer([gateCall, { parts: [text('Gate released.')] }])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
     'cancelling mid-tool clears every indicator without reporting an error',
     Effect.fn(
       function* ({ expect }) {
@@ -414,7 +437,7 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
   );
 
   it.live(
-    'a prompt sent mid-turn queues behind it and the chat stays active across both turns',
+    'a prompt sent mid-turn joins the running turn after its tool returns, and the chat stays active throughout',
     Effect.fn(
       function* ({ expect }) {
         const { chatModel, recorder } = yield* setup({ skills: [GateSkill] });
@@ -423,21 +446,22 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
         yield* Deferred.await(started);
 
         chatModel.send({ message: 'Second.' });
-        // Queued, not dispatched: the running turn is left alone.
+        // Queued, not dispatched: the running turn is left alone while its tool runs.
         yield* awaitPromise(() => recorder.until((state) => /user\[[a-z]+\]:"Second\."/.test(state.thread)));
         expect(recorder.state.active).toBe('true');
 
         yield* Deferred.succeed(release, undefined);
         yield* awaitPromise(() => recorder.until((state) => state.active === 'false'));
 
-        // One continuous active span: the queued turn runs inside the first request's wait.
+        // One continuous active span: the queued prompt is taken up inside the first turn.
         expect(recorder.values('active')).toEqual(['false', 'true', 'false']);
         expect(recorder.violations).toEqual([]);
+        // Read at the tool boundary, so the model's next reply answers it.
         yield* awaitPromise(() =>
-          recorder.until((state) => state.thread.endsWith('user[read]:"Second." | assistant:"Second answer."')),
+          recorder.until((state) => state.thread.endsWith('user[read]:"Second." | assistant:"Both answered."')),
         );
       },
-      Effect.provide(testLayer([gateCall, { parts: [text('First answer.')] }, { parts: [text('Second answer.')] }])),
+      Effect.provide(testLayer([gateCall, { parts: [text('Both answered.')] }])),
       TestHelpers.provideTestContext,
     ),
   );

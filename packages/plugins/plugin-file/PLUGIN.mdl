@@ -159,6 +159,50 @@ op Create
     NoBackendError: no BackendDescriptor capability is registered
 ```
 
+```mdl
+op Read
+  key: org.dxos.operation.file.read
+  desc: |
+    Shows a file the way a model can read it: a PDF or an image as a File content
+    block, everything else as text. One call returns at most 100,000 characters of
+    text. `offset` and `length` select the part, counted in characters of the
+    decoded text (UTF-16 code units, a string's `length`), never bytes; the result
+    echoes the part served and the total as `range`. A read that does not cover
+    the whole text adds a second text block giving the characters served, the
+    total, and the op:Read call (`offset`) that reads on, so the first block is
+    exactly the characters `range` names. The range does not apply to a PDF, an
+    image, or an archive shown entry by entry.
+  input:
+    file: Ref<File>
+    entry?: string           # a path inside a zip archive
+    offset?: number          # first character to return; default 0
+    length?: number          # characters to return; default and maximum 100,000
+  output:
+    content: ContentBlock[]  # text, or the file itself for a PDF or an image
+    range?: { offset: number, length: number, total: number }  # present when the result is one text
+  errors:
+    FileTooLargeToReadError: the file is over the 10 MB read limit
+```
+
+```mdl
+op CreateFromSource
+  key: org.dxos.operation.file.createFromSource
+  desc: |
+    Creates a File from serializable input, so an agent can reach it: base64
+    bytes with their declared type, or an HTTPS URL the host fetches (never a
+    private address). The stored type comes from the declaration or the
+    response's Content-Type, never the URL's extension. The new File is filed
+    into the space via SpaceOperation.AddObject, as an upload is, so it appears
+    in a collection in the navtree.
+  input:
+    source: { type: 'base64', mediaType: string, data: string } | { type: 'http', url: string }
+    name?: string
+  output: { object: File }
+  errors:
+    FileTooLargeError: the base64 arm decodes to more than 1 MB, or the bytes exceed what the space can store
+    FileReadError: the payload does not decode, the URL is refused or does not answer, or a fetch exceeds 10 MB
+```
+
 ## Features
 
 ```mdl
@@ -442,6 +486,39 @@ decision D-1: The create form takes many files in one drop and stores each as it
   why: Users drop a batch of files and expect each in the space; one File per upload keeps preview, download and the agent's createFromSource paths unchanged.
   rejected:
     - Making op:Create take an array: every other caller passes one file, and it would return a list the dialog cannot open.
+```
+
+```mdl
+decision D-2: op:Read takes a character range (`offset`, `length`) and its result states the range served and the total.
+  date: 2026-12-08
+  by: agent:claude
+  for: user:dmaretskyi
+  affects: [Read]
+  why: A text over the 100,000-character cap was cut with a notice that named no way to read the rest, so most of a large JSON file was unreachable and its truncated text did not parse.
+  rejected:
+    - A byte range: the cap is counted in characters of the decoded text, and a byte offset can land inside a multi-byte character.
+    - Appending the notice to the text: a program that joins parts to parse them would have to strip it, so it is a block of its own.
+    - Raising the cap: one read would then fill the model's context, and a file larger than any cap stays unreachable.
+```
+
+```mdl
+decision D-3: op:CreateFromSource files the new File in the space via SpaceOperation.AddObject, as an upload is, instead of only adding it to the database.
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [CreateFromSource]
+  why: A file an agent saved was in the database but in no collection, so the navtree showed it only under Database while the documents the same agent wrote appeared under Collections.
+  rejected:
+    - Filing it from the caller: every agent program would have to repeat the step, and a model that forgets it leaves the file hidden.
+```
+
+```mdl
+decision D-4: op:CreateFromSource reports a fetch over 10 MB as FileReadError, as the handler already does, not FileTooLargeError.
+  date: 2026-12-09
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [CreateFromSource]
+  why: The spec listed the fetch cap under FileTooLargeError, but safeFetchBytes throws on it and the handler wraps every fetch failure as FileReadError; the spec now says what callers receive.
 ```
 
 ## Appendix: Extension Definitions

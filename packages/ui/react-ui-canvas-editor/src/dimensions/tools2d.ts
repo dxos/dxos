@@ -19,7 +19,7 @@ import { LINK_PATHS } from '@dxos/scene';
 import { type ToolDef } from '../editor/index.ts';
 
 /** A 2D engine tool as the editor's tool id: `select`, `hand`, `node:<kind>` or `link:<path>`. */
-const toolId = (tool: Tool): string =>
+export const toolId = (tool: Tool): string =>
   tool.kind === 'node' ? `node:${tool.node}` : tool.kind === 'link' ? `link:${tool.path}` : tool.kind;
 
 /** The editor's tool as the 2D engine's; an id the engine has no tool for selects. */

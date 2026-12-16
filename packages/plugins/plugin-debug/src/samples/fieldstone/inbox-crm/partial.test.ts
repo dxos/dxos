@@ -129,11 +129,11 @@ describe('Alien Labs inbox and CRM', () => {
       expect(messages.filter((message) => staff.includes(message.sender?.email)).length, key).toBeGreaterThan(0);
     }
 
-    // 171 events: 153 from −182d to the reference date, 18 in the three months after it.
+    // 172 events: 153 from −182d to the reference date, 19 in the three months after it.
     const events = ofType(feedEntries, 'type.event:');
-    expect(countOf('type.event:')).toBe(171);
+    expect(countOf('type.event:')).toBe(172);
     // Notes on the one-offs, the team rituals and Hana's first 1:1s.
-    expect(events.filter((event) => event.description)).toHaveLength(99);
+    expect(events.filter((event) => event.description)).toHaveLength(100);
 
     // The 10 most recent events before the reference time carry full meeting notes with a task list.
     const recentEvents = events

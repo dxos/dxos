@@ -72,6 +72,11 @@
       "types": "./dist/types/src/types/CompanyOperation.d.ts",
       "import": "./dist/lib/CompanyOperation.mjs"
     },
+    "./PriceSource": {
+      "source": "./src/types/PriceSource.ts",
+      "types": "./dist/types/src/types/PriceSource.d.ts",
+      "import": "./dist/lib/PriceSource.mjs"
+    },
     "./FinanceOperation": {
       "source": "./src/types/FinanceOperation.ts",
       "types": "./dist/types/src/types/FinanceOperation.d.ts",
@@ -119,6 +124,7 @@
     "@dxos/app-toolkit": "workspace:*",
     "@dxos/client": "workspace:*",
     "@dxos/compute": "workspace:*",
+    "@dxos/config": "workspace:*",
     "@dxos/echo": "workspace:*",
     "@dxos/echo-memory": "workspace:*",
     "@dxos/echo-react": "workspace:*",
@@ -145,7 +151,6 @@
   },
   "devDependencies": {
     "@dxos/agent-runtime": "workspace:*",
-    "@dxos/config": "workspace:*",
     "@dxos/plugin-client": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
     "@dxos/react-client": "workspace:*",

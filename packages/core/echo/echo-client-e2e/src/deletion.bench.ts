@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { afterAll, bench, describe } from 'vitest';
+import { afterAll, describe, test } from 'vitest';
 
 import { Obj, Relation } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
@@ -61,23 +61,19 @@ afterAll(async () => {
 
 describe('deletion', { tags: ['manual'], timeout: 120_000 }, () => {
   // Ten reads per call so tinybench's per-callback overhead does not swamp a short walk.
-  bench(
-    `Obj.isDeleted x${BATCH} (grandchild, 3 ancestors)`,
-    () => {
+  test(`Obj.isDeleted x${BATCH} (grandchild, 3 ancestors)`, async ({ bench }) => {
+    await bench(`Obj.isDeleted x${BATCH} (grandchild, 3 ancestors)`, () => {
       for (let step = 0; step < BATCH; step++) {
         sink += Obj.isDeleted(leaves[cursor++ % leaves.length]) ? 1 : 0;
       }
-    },
-    BENCH_OPTIONS,
-  );
+    }).run(BENCH_OPTIONS);
+  });
 
-  bench(
-    `Relation isDeleted x${BATCH} (grandchild → root endpoints)`,
-    () => {
+  test(`Relation isDeleted x${BATCH} (grandchild → root endpoints)`, async ({ bench }) => {
+    await bench(`Relation isDeleted x${BATCH} (grandchild → root endpoints)`, () => {
       for (let step = 0; step < BATCH; step++) {
         sink += Relation.isDeleted(relations[cursor++ % relations.length]) ? 1 : 0;
       }
-    },
-    BENCH_OPTIONS,
-  );
+    }).run(BENCH_OPTIONS);
+  });
 });

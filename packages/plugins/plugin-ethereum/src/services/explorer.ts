@@ -75,6 +75,8 @@ const getResult = <A, I>(
   HttpClientRequest.get(url).pipe(
     HttpClientRequest.setHeader('accept', 'application/json'),
     HttpClient.execute,
+    // The explorer lists no `b3` or `traceparent` in its CORS allowed headers, so a browser preflight carrying them fails.
+    Effect.provideService(HttpClient.TracerPropagationEnabled, false),
     Effect.delay(SPACING),
     // Blockscout answers its quota with a 429 whose body says so; reading the body tells it from a failure.
     Effect.flatMap((response) =>

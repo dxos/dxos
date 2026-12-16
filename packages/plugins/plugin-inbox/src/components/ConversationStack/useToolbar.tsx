@@ -169,17 +169,15 @@ export const useMessageActions = ({
             }
 
             // Extraction actions (trips, people, …) contributed for this message.
-            if (extractActions.length > 0) {
-              for (const item of extractActions) {
-                builder.action(
-                  `extract-${item.id}`,
-                  {
-                    label: item.label,
-                    icon: 'ph--magic-wand--regular',
-                  },
-                  item.onSelect,
-                );
-              }
+            for (const item of extractActions) {
+              builder.action(
+                `extract-${item.id}`,
+                {
+                  label: item.label,
+                  icon: 'ph--magic-wand--regular',
+                },
+                item.onSelect,
+              );
             }
 
             // Open, plus actions contributed by other plugins.

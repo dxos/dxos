@@ -428,9 +428,13 @@ export const createTauriPage = ({ session, input = 'webdriver' }) => {
       }
     }
 
-    async pressSequentially(value, { delay = 0, timeout } = {}) {
+    async focus({ timeout } = {}) {
       await this.waitFor({ state: 'visible', timeout });
       await run('resolve(arg.steps)[0].focus();', { steps: this.steps });
+    }
+
+    async pressSequentially(value, { delay = 0, timeout } = {}) {
+      await this.focus({ timeout });
       await typeText(value, delay);
     }
 

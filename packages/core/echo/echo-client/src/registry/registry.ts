@@ -97,6 +97,11 @@ export class RegistryImpl implements Registry.Registry {
     return Array.from(this.#entitiesById.values());
   }
 
+  /** Whether {@link resolve} can ask anything beyond what the registry holds. */
+  get hasSources(): boolean {
+    return this.#sources.length > 0;
+  }
+
   add(entities: readonly Entity.Unknown[]): void {
     for (const entity of entities) {
       // An entity added directly is no source's, so removing a source never takes it.

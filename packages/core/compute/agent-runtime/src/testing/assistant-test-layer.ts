@@ -17,6 +17,7 @@ import { type AiServicePreset, TestAiService } from '@dxos/ai/testing';
 import { TrajectoryStore } from '@dxos/assistant';
 import {
   FeedTraceSink,
+  LayerStack,
   ProcessManager,
   ProcessOperationInvoker,
   RemoteProcessManager,
@@ -34,6 +35,7 @@ import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
+import * as Service from '@dxos/compute/Service';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
 import * as Trace from '@dxos/compute/Trace';
@@ -90,6 +92,12 @@ interface TestLayerOptions {
    * (e.g. a service that wakes other conversations), which is served to them once it is built.
    */
   extraServices?: Layer.Layer<never, never, Agent.Service>;
+
+  /**
+   * Providers the service broker lists and builds, as a plugin's `Capabilities.ServiceProvider` are in the app:
+   * what an operation that discovers a service (`ServiceBroker.query`) finds.
+   */
+  serviceProviders?: readonly Service.AnyProvider[];
 }
 
 export type AssistantTestServices =
@@ -233,7 +241,7 @@ const captureProcessManager = (holder: ProcessManagerHolder): Layer.Layer<never,
  * Service broker for testing.
  */
 export const AssistantTestServiceBrokerLayer = (
-  { extraServices = Layer.empty }: Pick<TestLayerOptions, 'extraServices'>,
+  { extraServices = Layer.empty, serviceProviders = [] }: Pick<TestLayerOptions, 'extraServices' | 'serviceProviders'>,
   processManagerHolder: ProcessManagerHolder,
   agentServiceHolder: AgentServiceHolder = {},
 ) =>
@@ -275,6 +283,7 @@ export const AssistantTestServiceBrokerLayer = (
           Credential.CredentialsService,
         ),
         ServiceBroker.fromContext(extraServicesContext),
+        new LayerStack.LayerStack({ layers: [...serviceProviders] }).getServiceBroker(),
       );
     }),
   );

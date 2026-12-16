@@ -20,18 +20,18 @@
     }
   },
   "dependencies": {
-    "react": "catalog:",
-    "react-dom": "catalog:"
-  },
-  "devDependencies": {
     "@dxos/deus": "workspace:*",
-    "@dxos/node-std": "workspace:*",
-    "@dxos/react-ui": "workspace:*",
-    "@dxos/react-ui-form": "workspace:*",
     "@dxos/react-ui-list": "workspace:*",
     "@dxos/react-ui-menu": "workspace:*",
     "@dxos/react-ui-task": "workspace:*",
     "@dxos/types": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@dxos/node-std": "workspace:*",
+    "@dxos/react-ui": "workspace:*",
+    "@dxos/react-ui-form": "workspace:*",
     "@dxos/ui-theme": "workspace:*",
     "@dxos/vite-plugin-import-source": "workspace:*",
     "@phosphor-icons/core": "catalog:",

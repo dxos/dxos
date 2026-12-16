@@ -88,6 +88,52 @@ describe('reading files', () => {
     expect(read).toMatchObject({ content: [{ _tag: 'text' }] });
     expect(JSON.stringify(read)).toContain('2026-10-15\\t12.5');
   });
+
+  test('reads a long text in parts: each states its range and the total, and the next offset', async ({ expect }) => {
+    const { harness, defaultSpace, add } = await setup();
+    await using _harness = harness;
+    const records = Array.from({ length: 9_000 }, (_, index) => ({ index, memo: `checkpoint ${index} · café` }));
+    const source = JSON.stringify(records);
+    const file = add('reference.json', 'application/json', encode(source));
+    const read = (input: { offset?: number; length?: number }) =>
+      harness.runPromise(Operation.invoke(FileOperation.Read, { file, ...input }, { spaceId: defaultSpace.id }));
+
+    const first = await read({});
+    expect(first.range).toEqual({ offset: 0, length: 100_000, total: source.length });
+    expect(first.content).toHaveLength(2);
+    expect(first.content[1]).toMatchObject({
+      _tag: 'text',
+      text: expect.stringContaining(`characters 0-100000 of ${source.length}`),
+    });
+    expect(JSON.stringify(first.content[1])).toContain(`${FileOperation.Read.meta.key}\` and { file, offset: 100000 }`);
+
+    let rebuilt = '';
+    let offset = 0;
+    while (offset < source.length) {
+      const part = await read({ offset });
+      const [block] = part.content;
+      expect(part.range?.offset).toBe(offset);
+      rebuilt += block._tag === 'text' ? block.text : '';
+      offset += part.range?.length ?? source.length;
+    }
+    expect(JSON.parse(rebuilt)).toEqual(records);
+
+    const window = await read({ offset: 10, length: 20 });
+    expect(window.range).toEqual({ offset: 10, length: 20, total: source.length });
+    expect(window.content[0]).toMatchObject({ _tag: 'text', text: source.slice(10, 30) });
+  });
+
+  test('a short text reads whole, with its size and no notice', async ({ expect }) => {
+    const { harness, defaultSpace, add } = await setup();
+    await using _harness = harness;
+    const file = add('note.txt', 'text/plain', encode('hello'));
+    const read = await harness.runPromise(Operation.invoke(FileOperation.Read, { file }, { spaceId: defaultSpace.id }));
+    expect(read).toEqual({
+      _tag: expect.any(String),
+      content: [{ _tag: 'text', text: 'hello' }],
+      range: { offset: 0, length: 5, total: 5 },
+    });
+  });
 });
 
 const setup = async () => {

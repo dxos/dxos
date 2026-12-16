@@ -7,6 +7,7 @@
 import * as Schema from 'effect/Schema';
 
 import { Ref } from '@dxos/echo';
+import { concat } from '@dxos/util';
 
 import * as Mailbox from './Mailbox.ts';
 
@@ -35,3 +36,13 @@ export const Output = Schema.Struct({
 });
 
 export type Output = Schema.Schema.Type<typeof Output>;
+
+/**
+ * How a drafted reply reads, whoever drafts it: the generator and the Inbox skill's `drafts` resource, which a pipeline
+ * script follows, give the model this text.
+ */
+export const INSTRUCTIONS = concat`
+  Match the tone of the thread, be concise, and answer any questions the last message asks.
+  Do not invent commitments or information that is not grounded in the thread or the facts.
+  Respond with ONLY the reply body text — no subject line, no salutation placeholders like [Name].
+`;

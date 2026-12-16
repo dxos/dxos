@@ -171,6 +171,69 @@ describe('SpaceOperation.RemoveObjects', () => {
       TestHelpers.provideTestContext,
     ),
   );
+  // A caller deleting a whole graph names the parent and its children together.
+  it.effect(
+    'removes a parent and a child named in the same call, whichever comes first',
+    Effect.fnUntraced(
+      function* ({ expect }) {
+        for (const order of ['parent first', 'child first']) {
+          const parent = yield* Database.add(Obj.make(TestObject, { name: 'parent' }));
+          const child = Obj.make(TestObject, { name: 'child' });
+          Obj.setParent(child, parent);
+          yield* Database.add(child);
+          yield* Database.flush();
+
+          const output = yield* Operation.invoke(SpaceOperation.RemoveObjects, {
+            objects: order === 'parent first' ? [parent, child] : [child, parent],
+          });
+          yield* Database.flush();
+
+          expect(output.objects).toHaveLength(2);
+          expect(output.cascaded).toEqual([]);
+          expect(yield* Database.query(Query.select(Filter.type(TestObject))).run).toEqual([]);
+        }
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'reports the descendants removed by cascade, and only those the call did not name',
+    Effect.fnUntraced(
+      function* ({ expect }) {
+        const parent = yield* Database.add(Obj.make(TestObject, { name: 'parent' }));
+        const child = Obj.make(TestObject, { name: 'child' });
+        Obj.setParent(child, parent);
+        yield* Database.add(child);
+        const grandchild = Obj.make(TestObject, { name: 'grandchild' });
+        Obj.setParent(grandchild, child);
+        yield* Database.add(grandchild);
+        const kept = yield* Database.add(Obj.make(TestObject, { name: 'kept' }));
+        yield* Database.flush();
+
+        const output = yield* Operation.invoke(SpaceOperation.RemoveObjects, { objects: [parent] });
+        yield* Database.flush();
+
+        expect(output.cascaded).toEqual([
+          { id: child.id, typename: Obj.getTypename(child), parent: parent.id },
+          { id: grandchild.id, typename: Obj.getTypename(grandchild), parent: child.id },
+        ]);
+        const remaining = yield* Database.query(Query.select(Filter.type(TestObject))).run;
+        expect(remaining.map((object) => object.id)).toEqual([kept.id]);
+
+        yield* Operation.invoke(SpaceOperation.RestoreObjects, output);
+        yield* Database.flush();
+        const restored = yield* Database.query(Query.select(Filter.type(TestObject))).run;
+        expect(restored.map((object) => object.id).sort()).toEqual(
+          [parent.id, child.id, grandchild.id, kept.id].sort(),
+        );
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
   // A container lists its owned children in a ref array; removing a child must not leave a dangling ref there.
   it.effect(
     'unlinks an owned child from its container, and restores it to the same place',

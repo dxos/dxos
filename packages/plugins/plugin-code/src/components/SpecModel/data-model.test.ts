@@ -72,9 +72,9 @@ describe('data and API models', () => {
     const startCall = groups.find(({ id }) => id === 'startCall');
     expect(startCall).toMatchObject({ kind: 'op', requires: ['CallsCapabilities.Manager'] });
     expect(startCall?.errors.map(({ name }) => name)).toContain('DisplayNameMissing');
-    const swarm = groups.find(({ id }) => id === 'CallSwarmSynchronizer');
-    expect(swarm?.endpoints.find(({ name }) => name === 'join')).toMatchObject({ output: 'Participant[]' });
-    expect(swarm?.endpoints.find(({ name }) => name === 'onPeerJoin')).toMatchObject({ event: true });
+    const transport = groups.find(({ id }) => id === 'MediaTransport');
+    expect(transport?.endpoints.find(({ name }) => name === 'getStats')).toMatchObject({ output: 'MediaStats' });
+    expect(transport?.endpoints.find(({ name }) => name === 'mediaChanged')).toMatchObject({ event: true });
     expect(effects).toEqual(expect.arrayContaining(['device', 'network', 'echo:write']));
   });
 

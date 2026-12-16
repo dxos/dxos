@@ -75,3 +75,15 @@ describe('Operation consent preview', () => {
     expect(Operation.getConsentPreview(op, { to: 'dana', body: 'Hi Dana' })).toBeUndefined();
   });
 });
+
+describe('Operation positional input', () => {
+  test('binds arguments to the input struct fields in declaration order', ({ expect }) => {
+    const input = Schema.Struct({ from: Schema.String, to: Schema.String, amount: Schema.optional(Schema.Number) });
+    expect(Operation.positionalInput(input, ['USD', 'EUR'])).toEqual({ from: 'USD', to: 'EUR' });
+    expect(Operation.positionalInput(input, ['USD', undefined, 2])).toEqual({ from: 'USD', amount: 2 });
+  });
+
+  test('answers nothing for an input that is not a struct', ({ expect }) => {
+    expect(Operation.positionalInput(Schema.String, ['USD'])).toBeUndefined();
+  });
+});

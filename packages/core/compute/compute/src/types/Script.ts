@@ -16,6 +16,8 @@ export class Script extends Type.makeObject<Script>(DXN.make('org.dxos.type.scri
   Schema.Struct({
     name: Schema.String.pipe(Schema.optional),
     description: Format.Text.pipe(Schema.optional),
+    /** Name a sheet formula calls the script by, e.g. `FX` in `=FX("USD", "EUR")`. */
+    binding: Schema.String.pipe(Annotation.FormInputAnnotation.set(false), Schema.optional),
     // TODO(burdon): Change to hash of deployed content.
     // Whether source has changed since last deploy.
     changed: Schema.Boolean.pipe(Annotation.FormInputAnnotation.set(false), Schema.optional),

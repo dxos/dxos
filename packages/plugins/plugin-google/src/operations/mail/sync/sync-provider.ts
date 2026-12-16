@@ -176,14 +176,14 @@ export const googleMailSyncProvider = (options: {
             const { token: capturedToken, createdIds, reconcileItems, hasMoreDelta } = yield* resolveDelta;
 
             const source: MailSync.MailSyncSource = {
-              buildSource: ({ windows, filter, onEnumerated, onEstimate, onRetrieved }) => {
+              buildSource: ({ windows, filter, onEnumerated, onEstimate, backwardSized, onRetrieved }) => {
                 // Incremental replaces the forward window with the delta's created ids but keeps the
                 // backward backfill window, so each tick still makes backfill progress. When a user filter
                 // is set, the delta's account-wide created ids would bypass it — so fall back to the
                 // filtered forward window scan for additions (the delta still drives reconcile).
                 const forwardIds = filter ? undefined : createdIds;
                 if (forwardIds) {
-                  onEnumerated(forwardIds.length);
+                  onEnumerated(forwardIds.length, 'forward');
                 }
                 const fetchItems = (fetchWindows: Cursor.Windows, ids: readonly string[] | undefined) =>
                   fetchMessages({
@@ -192,7 +192,8 @@ export const googleMailSyncProvider = (options: {
                     windows: fetchWindows,
                     searchFilter: filter,
                     onEnumerated,
-                    onEstimate,
+                    onEstimate: (count) => onEstimate(count, 'backward'),
+                    backwardSized,
                     onRetrieved,
                     forwardIds: ids,
                   }).pipe(

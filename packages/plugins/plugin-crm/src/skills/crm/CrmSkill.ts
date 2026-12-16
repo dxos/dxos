@@ -12,6 +12,8 @@ import { type ResearchSource, defaultResearchSources } from '#sources';
 import { CrmOperation } from '#types';
 
 import { CRM_SKILL_KEY as SKILL_KEY } from '../keys.ts';
+import { FUNNEL } from './resources/funnel.ts';
+import { RESEARCH } from './resources/research.ts';
 
 /**
  * Skill instructions are deliberately thin: entity shapes, dedup, and profile structure are owned
@@ -37,6 +39,10 @@ const INSTRUCTIONS = trim`
   - Attach an avatar or logo with the ${Skill.toolName(CrmOperation.AttachImage)} tool when web research surfaces a good https
     candidate; failures are non-fatal.
   - Reply with a short summary and DXN references to the objects you created or updated.
+  - Before writing a pipeline stage that keeps research documents for organizations, read this skill's
+    \`research\` resource (Read skill with key \`${SKILL_KEY}\` and resource \`research\`).
+  - Before writing a pipeline stage that keeps organizations on a sales-funnel board, read this skill's \`funnel\`
+    resource (Read skill with key \`${SKILL_KEY}\` and resource \`funnel\`).
 `;
 
 /**
@@ -62,6 +68,7 @@ export const makeCrmSkill = (researchSources: ReadonlyArray<ResearchSource> = de
     instructions: Template.make({
       source: INSTRUCTIONS,
     }),
+    resources: { funnel: FUNNEL, research: RESEARCH },
   });
 
 export const key = SKILL_KEY;

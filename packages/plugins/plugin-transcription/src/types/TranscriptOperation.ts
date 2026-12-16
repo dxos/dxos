@@ -89,7 +89,8 @@ export const EnrichMessage = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.transcription.enrichMessage'),
     name: 'Enrich Transcript Message',
-    description: 'Extract proper nouns from a transcript message and link them to objects in the space.',
+    description:
+      'Link the people and organizations a transcript message names to objects in the space, keeping ambiguous names as candidates.',
     icon: 'ph--text-t--regular',
   },
   input: Schema.Struct({
@@ -98,7 +99,7 @@ export const EnrichMessage = Operation.make({
   output: Schema.Struct({
     message: Type.getSchema(Message.Message),
   }),
-  services: [AiService.AiService, Database.Service],
+  services: [Database.Service],
 });
 
 export const SentenceNormalizationInput = Schema.Struct({
