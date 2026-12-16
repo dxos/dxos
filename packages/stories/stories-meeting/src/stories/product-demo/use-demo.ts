@@ -46,6 +46,8 @@ export type DemoState = {
   play: () => Promise<void>;
   /** What the control that plays the call is called, when the call names it. */
   playLabel?: string;
+  /** The meeting the call plays in. */
+  meetingName: string;
 };
 
 export type UseDemoOptions = DemoArgs & {
@@ -111,13 +113,18 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
     started.current = true;
     void (async () => {
       try {
-        const created = await invokePromise(SpaceOperation.Create, { template: demo.templateId });
+        const created = await invokePromise(SpaceOperation.Create, {
+          template: demo.templateId,
+          ...(demo.edgeReplication?.() ? { edgeReplication: true } : {}),
+        });
         const space = created.data && client.spaces.get(created.data.id);
         if (!space) {
           throw created.error ?? new Error('The demo space was not created.');
         }
         await space.waitUntilReady();
-        const [meeting] = await space.db.query(Filter.type(Meeting.Meeting, { name: MEETING_NAME })).run();
+        const [meeting] = await space.db
+          .query(Filter.type(Meeting.Meeting, { name: demo.meetingName ?? MEETING_NAME }))
+          .run();
         const transcript = await meeting.transcript.load();
         const feed = await transcript.feed.load();
         // The scripted model looks its objects up synchronously, which finds only loaded ones; no navtree holds them here.
@@ -135,7 +142,9 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
         // The meeting's agent session, made now rather than on the first line that names Kai, so it has the tools the
         // call's requests need before one arrives.
         const session = await EffectEx.runAndForwardErrors(
-          MeetingSession.ensureSession(meeting).pipe(Effect.provide(Database.layer(space.db))),
+          (demo.session?.(meeting) ?? MeetingSession.ensureSession(meeting)).pipe(
+            Effect.provide(Database.layer(space.db)),
+          ),
         );
         const runtime = await EffectEx.runAndForwardErrors(
           Effect.context<Database.Service>().pipe(Effect.provide(Database.layer(space.db))),
@@ -298,5 +307,13 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
     };
   }, [call]);
 
-  return { status, scene, speaking, speakers, play, playLabel: call?.live?.join };
+  return {
+    status,
+    scene,
+    speaking,
+    speakers,
+    play,
+    playLabel: call?.live?.join,
+    meetingName: demo.meetingName ?? MEETING_NAME,
+  };
 };
