@@ -24,4 +24,7 @@ One agent, Kai, answers on email, Discord and a call from the documents of one s
 - [x] Call chapter: the participant grid in the middle, the simulator as a strip.
 - [ ] Run the email and call turns on the local EDGE's model: its ai-service answers the page with 500 because the
       stack hosts no hub key pair.
-- [ ] The same demo on a real call (`call: real`).
+- [ ] The same demo on a real call (`call: real`). Tried from a cloud session with `&args=call:real;model:real`: the
+      preview EDGE creates the RealtimeKit meeting, then the page fails with "Failed to establish media connection"
+      (`ice connection failed`), because the session has no route for WebRTC media. It needs a machine with open
+      UDP, and voice tracks for the two speakers (the task above), since a real call transcribes what they say.
