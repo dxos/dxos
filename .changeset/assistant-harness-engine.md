@@ -1,10 +1,18 @@
 ---
 '@dxos/assistant': minor
 '@dxos/agent-runtime': minor
+'@dxos/plugin-assistant': minor
 ---
 
 The agent loop is now `Harness` in `@dxos/assistant`: the queue, turns, tool calls, request hooks, delegation and
 wakes of one conversation, stepped by its host through `submit`, `run`, `childExited`, `stop` and `close`.
-`SessionProcess` binds it to the process API.
+`SessionProcess` binds it to the process API, and a session's turns come from a `TurnProducer`.
 
-Breaking: `Delegation` and `DelegationStrategy` moved from `@dxos/agent-runtime` to `@dxos/assistant`.
+Two opt-in extensions build on it: goals the agent keeps for a conversation, and a supervisor turn that plans each
+prompt into goals before the work runs. Experimental assistant settings turn them on, and a chat lists its goals
+above the prompt.
+
+Breaking: `Delegation`, `DelegationStrategy`, `TurnProducer`, `TurnRequest`, `MakeTurnProducer`,
+`MakeTurnProducerOptions`, `makeAiSessionTurnProducer`, `ThreadingOptions`, `Tenant`, `tenantOf`, `LaneRunner`,
+`runLanes` and `DEFAULT_THREAD_LIMIT` moved from `@dxos/agent-runtime` to `@dxos/assistant`. Import them from
+`@dxos/assistant`.
