@@ -9,7 +9,7 @@ wakes of one conversation, stepped by its host through `submit`, `run`, `childEx
 `SessionProcess` binds it to the process API, and a session's turns come from a `TurnProducer`.
 
 Two opt-in extensions build on it: goals the agent keeps for a conversation, and a supervisor turn that plans each
-prompt into goals before the work runs. Experimental assistant settings turn them on, and a chat lists its goals
+prompt into goals and hands over with `start_work`, so the same turn then does them. Experimental assistant settings turn them on, and a chat lists its goals
 above the prompt.
 
 Breaking: `Delegation`, `DelegationStrategy`, `TurnProducer`, `TurnRequest`, `MakeTurnProducer`,

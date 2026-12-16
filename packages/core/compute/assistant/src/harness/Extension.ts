@@ -36,6 +36,8 @@ export interface Extension {
   readonly tools?: OpaqueToolkit.OpaqueToolkit;
   /** The mode of the turn that answers `entry`; the first extension with an opinion decides. */
   readonly route?: (entry: Entry) => Mode | undefined;
+  /** Tools that move the turn that calls them to another mode, by tool name; the call's result is the new prompt. */
+  readonly switches?: Readonly<Record<string, Mode>>;
   /** Said again after a summary replaced the history; placed in the conversation, never in the system prompt. */
   readonly restate?: Effect.Effect<readonly string[], never, Database.Service>;
   /** Called when the request would end; a prompt answered here continues it instead. */

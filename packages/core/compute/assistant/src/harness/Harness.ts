@@ -361,6 +361,10 @@ export const make = (options: HarnessOptions): Effect.Effect<Harness, never, Ser
     const extensions = options.extensions ?? [];
     const extensionToolkits = extensions.flatMap((extension) => (extension.tools ? [extension.tools] : []));
     const extensionTools = extensionToolkits.length > 0 ? OpaqueToolkit.merge(...extensionToolkits) : undefined;
+    const switches: Readonly<Record<string, Mode>> = Object.assign(
+      {},
+      ...extensions.map((extension) => extension.switches ?? {}),
+    );
     // The mode of the last turn: a turn in another one gets the mode's note.
     let lastMode: string | undefined;
     // Whether the extensions were asked to continue the request since the last turn.
@@ -654,14 +658,25 @@ export const make = (options: HarnessOptions): Effect.Effect<Harness, never, Ser
           : Obj.instanceOf(Message.Message, dequeued)
             ? { kind: 'prompt', external: isUserPrompt(dequeued) && !selfQueued.has(dequeued.id), message: dequeued }
             : { kind: 'alarm', external: false };
-      let mode: Mode | undefined;
+      let routed: Mode | undefined;
       for (const extension of extensions) {
         // Every extension is told of the entry; the first with an opinion decides the mode.
-        const routed = extension.route?.(entry);
-        mode ??= routed;
+        const opinion = extension.route?.(entry);
+        routed ??= opinion;
       }
-      const switched = mode !== undefined && mode.name !== lastMode;
+      const switched = routed !== undefined && routed.name !== lastMode;
+      // A switch tool moves the turn to another mode while it runs.
+      let mode = routed;
       lastMode = mode?.name ?? lastMode;
+      const toolGate = (tool: string) => {
+        const refused = refusal(mode, tool);
+        const next = refused === undefined ? switches[tool] : undefined;
+        if (next !== undefined) {
+          mode = next;
+          lastMode = next.name;
+        }
+        return refused;
+      };
       extensionsAsked = false;
       log('begin request', { prompt, mode: mode?.name });
       log('trace agent request begin');
@@ -692,12 +707,12 @@ export const make = (options: HarnessOptions): Effect.Effect<Harness, never, Ser
           delegation,
           steer: steerable ? steer(steered) : undefined,
           ...(extensionTools !== undefined ? { toolkit: extensionTools } : {}),
-          ...(mode !== undefined ? { toolGate: (tool: string) => refusal(mode, tool) } : {}),
+          ...(routed !== undefined ? { toolGate } : {}),
           ...(extensions.length > 0
             ? {
                 notes: (reason: 'began' | 'compacted') =>
                   reason === 'began'
-                    ? Effect.succeed(mode !== undefined && switched ? [modeNote(mode)] : [])
+                    ? Effect.succeed(routed !== undefined && switched ? [modeNote(routed)] : [])
                     : Effect.map(
                         Effect.forEach(extensions, (extension) => extension.restate ?? Effect.succeed([])),
                         (notes) => [...(mode !== undefined ? [modeNote(mode)] : []), ...notes.flat()],

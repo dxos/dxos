@@ -8,7 +8,7 @@ import * as Schema from 'effect/Schema';
 import { expect } from 'vitest';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
-import { Alarm, Goals, TrajectoryStore } from '@dxos/assistant';
+import { Alarm, Goals, Supervisor, TrajectoryStore } from '@dxos/assistant';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Skill from '@dxos/compute/Skill';
@@ -169,7 +169,50 @@ describe('goals extension (scripted)', () => {
 
 describe('supervisor extension (scripted)', () => {
   it.effect(
-    'a prompt is planned into goals by a turn that cannot work, then a worker does them',
+    'the supervisor hands over with start_work, and the same turn does the goals',
+    Effect.fnUntraced(
+      function* (_) {
+        const session = yield* AgentService.createSession({ skills: [EchoSkill] });
+        yield* session.submitPrompt('Say hello to the team.');
+        yield* session.waitForCompletion();
+
+        const { texts, results, goals } = yield* readFeed(session.feed);
+        const echoes = results.filter((result) => result.name === Skill.toolName(Echo));
+        // Before the hand-over the tool is refused; after it, the same turn runs it.
+        expect(echoes).toHaveLength(2);
+        expect(echoes[0].error).toContain('not available in supervisor mode');
+        expect(echoes[0].error).toContain(Supervisor.START_WORK);
+        expect(echoes[1].result).toContain('echo: hello');
+        expect(goals.map((goal) => goal.state)).toEqual(['completed']);
+
+        // The worker's note is the result of the hand-over, so no second turn and no follow-up were needed.
+        const handover = results.find((result) => result.name === Supervisor.START_WORK);
+        expect(handover?.result).toContain('Mode: worker');
+        expect(texts.filter((line) => line.startsWith('Mode:')).map((note) => note.split('.')[0])).toEqual([
+          'Mode: supervisor',
+        ]);
+        expect(followUps(texts)).toHaveLength(0);
+        // The supervisor wrote nothing of its own: the only reply is the worker's.
+        expect(texts).not.toContain('Planned.');
+        expect(texts).toContain('Said hello.');
+      },
+      Effect.provide(
+        layer({ goals: true, supervisor: true }, [
+          { parts: [toolCall(Skill.toolName(Echo), { label: 'hello' })] },
+          { parts: [toolCall(Goals.GOAL_ADD, { title: 'Say hello to the team' })] },
+          { parts: [toolCall(Supervisor.START_WORK, {})] },
+          { parts: [toolCall(Skill.toolName(Echo), { label: 'hello' })] },
+          { parts: [toolCall(Goals.GOAL_UPDATE, { id: 'g1', state: 'completed' })] },
+          { parts: [text('Said hello.')] },
+        ]),
+      ),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.effect(
+    'a supervisor that ends without handing over is followed by a worker turn',
     Effect.fnUntraced(
       function* (_) {
         const session = yield* AgentService.createSession({ skills: [EchoSkill] });
