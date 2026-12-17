@@ -276,6 +276,34 @@ describe('EdgeFeedReplicator', () => {
       return { messenger };
     };
 
+    test('asks again for metadata EDGE dropped without a reply', async () => {
+      const { replica, feedKey, blocksIn, holds } = await setupFeeds(3);
+      let metadataRequests = 0;
+      // As an unbound socket does: the first request is dropped, unanswered.
+      const edge = await createScriptedEdge(async (message) => {
+        if (message.type === 'get-metadata') {
+          return ++metadataRequests === 1 ? undefined : { type: 'metadata', feedKey, length: 3 };
+        }
+        if (message.type === 'request') {
+          return { type: 'data', feedKey, blocks: await blocksIn(message.range) };
+        }
+      });
+      const { messenger } = await createClient(edge.endpoint);
+      const replicator = new EdgeFeedReplicator({ messenger, spaceId: SpaceId.random(), metadataRetryMs: 50 });
+      await replicator.addHypercore(replica);
+      await openAndClose(replicator);
+      edge.admitConnection.wake();
+
+      expect(await edge.next()).toMatchObject({ type: 'get-metadata' });
+      expect(await edge.next()).toMatchObject({ type: 'get-metadata' });
+      expect(await edge.next()).toMatchObject({ type: 'request', range: { from: 0, to: 3 } });
+      await holds([0, 1, 2]);
+
+      // Answered, so no further retries.
+      await sleep(200);
+      expect(edge.received.filter((message) => message.type === 'get-metadata')).toHaveLength(2);
+    });
+
     test('fetches the blocks below a block pushed ahead of the metadata reply', async () => {
       const { replica, feedKey, blockAt, blocksIn, holds } = await setupFeeds(3);
       const edge = await createScriptedEdge(async (message) => {
