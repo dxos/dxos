@@ -1,6 +1,6 @@
 {
   "name": "@dxos/react-ui-explorer",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "description": "Navigates an object graph as columns of ancestors, focused objects and descendants.",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",

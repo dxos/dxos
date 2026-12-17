@@ -1,5 +1,13 @@
 # @dxos/halo-react
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [676fd45]
+  - @dxos/halo@0.18.0
+  - @dxos/keys@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

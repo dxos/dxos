@@ -1,5 +1,18 @@
 # @dxos/assistant-evals
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [8352d6b]
+- Updated dependencies [62415d8]
+- Updated dependencies [b3a4549]
+- Updated dependencies [3f25f94]
+- Updated dependencies [b382ee0]
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/edge-client@0.18.0
+  - @dxos/keys@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

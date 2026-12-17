@@ -1,5 +1,33 @@
 # @dxos/react-ui
 
+## 0.18.0
+
+### Minor Changes
+
+- d3c40db: A routine's article opens on Overview, Pipeline and Script tabs, with Enable as a switch at the end of its toolbar and the script shown as a section, without its own toolbar. Hypercube cards can lay their properties out in two columns, a card title that holds an icon-only button stays level with the header's other controls, and removing a tag now matches its space-relative and absolute keys, so archiving mail in an imported or sample space takes it out of the Inbox.
+- b11bcdc: `Card.Poster` takes content other than an image and a `position='end'` that bleeds it to the card's bottom edge; grids gain `useFitWidth` to fit columns to a card's width by their content. Sheets get a card preview of their first chart or their grid, and the table card shows its grid at the same fitted width.
+
+### Patch Changes
+
+- 695e9c0: New package `@dxos/react-ui-explorer` provides `Hypercube`, which navigates an object graph as columns of linked cards around the focused objects. The explorer article uses it as a new Hypercube view. The query field now searches as you type: objects that do not match are greyed out in every view instead of disappearing, and a list of matches opens the one you pick in the Hypercube view.
+  
+  Typography placed directly in a `Field`, outside its header, now keeps the body text colour instead of the subdued label colour, so read-only values in static form rows (and cards built from `Field`) read as values rather than as a second label. A direct `Label` keeps the subdued colour.
+- 0471a3a: Fix Listbox rows with a description collapsing to one line, title over description, when the list's height is bounded.
+- 5a43453: `Trans` resolves keys in the namespace of the `t` it receives from `useTranslation` again, instead of rendering the raw key.
+- 0d5f1c0: A `Tree` (and so a `TaskList`) that is not height-bound no longer stops the wheel from scrolling the page around it; a tree that overflows its own viewport still contains overscroll.
+- @dxos/async@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/i18n@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/lit-ui@0.18.0
+  - @dxos/react-error-boundary@0.18.0
+  - @dxos/react-focus@0.18.0
+  - @dxos/react-hooks@0.18.0
+  - @dxos/ui-theme@0.18.0
+  - @dxos/ui-types@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes
