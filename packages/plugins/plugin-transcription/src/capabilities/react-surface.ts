@@ -23,7 +23,12 @@ export default Capability.makeModule(() =>
           AppSurface.object(AppSurface.Section, Transcript.Transcript),
         ),
         component: TranscriptionArticle,
-        props: ({ role, data: { subject, attendableId } }) => ({ role, subject, attendableId }),
+        props: ({ role, data }) => ({
+          role,
+          subject: data.subject,
+          attendableId: data.attendableId,
+          companionTo: 'companionTo' in data ? data.companionTo : undefined,
+        }),
       }),
     ]),
   ),

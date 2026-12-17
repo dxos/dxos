@@ -105,6 +105,16 @@ const config: Plugin.PluginConfig = Plugin.config({
       { provides: [TranscriptionCapabilities.RecordingSession] },
       () => import('./src/capabilities/recording-session.ts', { with: { type: 'module-url' } }),
     ),
+    // Eager like RecordingSession: the transcript article reads it through a strict capability hook.
+    Capability.lazyModule(
+      'TranscriptRecorder',
+      {
+        environments: ['browser', 'tauri'],
+        requires: [Capabilities.AtomRegistry],
+        provides: [TranscriptionCapabilities.TranscriptRecorder],
+      },
+      () => import('./src/capabilities/transcript-recorder.ts', { with: { type: 'module-url' } }),
+    ),
     AppCapability.schema(() => import('./src/capabilities/schema.ts', { with: { type: 'module-url' } })),
     AppCapability.skillDefinition(
       () => import('./src/capabilities/skill-definition.ts', { with: { type: 'module-url' } }),
