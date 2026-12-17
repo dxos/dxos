@@ -12,6 +12,13 @@ export default defineConfig({
     'ai/AiObservability': 'src/ai/AiObservability.ts',
     'Observability': 'src/Observability.ts',
     'ObservabilityExtension': 'src/ObservabilityExtension.ts',
+    'PostHogNode': 'src/PostHogNode.ts',
+    // Leaves the posthog-node transport shares with the extensions barrel. As entries they keep chunks of
+    // their own; otherwise the bundler folds them into the barrel's chunk, and a worker importing
+    // `PostHogNode` loads the barrel and every exporter it reaches.
+    'cli-observability-secrets': 'src/cli-observability-secrets.json',
+    'mcp-client': 'src/mcp-client.ts',
+    'version': 'src/version.ts',
     'providers/ObservabilityClientProvider': 'src/providers/ObservabilityClientProvider.ts',
     'providers/ObservabilityProvider': 'src/providers/ObservabilityProvider.ts',
     'extensions/otel/OtelLogSink': 'src/extensions/otel/OtelLogSink.ts',
