@@ -22,7 +22,7 @@ Each extension is defined in the Appendix or resolved via its URI.
 
 | Term       | URI                         |
 | ---------- | --------------------------- |
-| `feat`     | `org.dxos.mdl.feat@1.0`     |
+| `feat`     | `org.dxos.mdl.feat@1.1`     |
 | `scenario` | `org.dxos.mdl.scenario@1.0` |
 | `decision` | `org.dxos.mdl.decision@1.0` |
 
@@ -76,4 +76,47 @@ decision D-2: The plugin's key is `org.dxos.plugin.computeSamples`, it carries t
   affects: [F-1.1]
   why: A DXN allows no hyphen, so a multi-word key is camel case (`codeGraph`); the stories spawn by key, so keeping the process keys leaves them and any stored process unchanged.
   rejected: Renaming the keys under the plugin's namespace, which would orphan processes already stored on EDGE.
+```
+
+```mdl
+decision D-3: The plugin's key is `org.dxos.plugin.computeSamples`. With [D-4] and [D-5], this replaces [D-2], one decision each.
+  date: 2026-12-17
+  by: agent:claude-code
+  for: user:dmaretskyi
+  supersedes: D-2
+  affects: [F-1.3]
+  why: A DXN allows no hyphen, so a multi-word key is camel case, as `codeGraph` is.
+  rejected: `org.dxos.plugin.compute-samples`, which is not a valid DXN.
+  source: https://github.com/dxos/dxos/pull/14849
+```
+
+```mdl
+decision D-4: The plugin carries the `labs` tier.
+  date: 2026-12-17
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.3]
+  why: It exists for the compute stories and for EDGE tests, so it is offered only where experimental plugins are.
+  rejected: The default tier, which would list a development sample beside the plugins people use.
+  source: https://github.com/dxos/dxos/pull/14849
+```
+
+```mdl
+decision D-5: The processes keep the keys they had in the compute stories.
+  date: 2026-12-17
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.1]
+  why: The stories spawn by key, and EDGE has stored processes under those keys, so keeping them leaves both working.
+  rejected: Renaming the keys under the plugin's namespace, which would orphan the processes already stored on EDGE.
+  source: https://github.com/dxos/dxos/pull/14849
+```
+
+```mdl
+decision D-6: The plugin is published to pkg.pr.new with the other private packages EDGE installs, so EDGE can host its processes instead of built-in copies.
+  date: 2026-12-17
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.3]
+  why: EDGE installs dxos packages from pkg.pr.new, which skips a private package unless the publish job lists it.
 ```
