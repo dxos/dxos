@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { asyncTimeout } from '@dxos/async';
 import { invariant } from '@dxos/invariant';
 import { log } from '@dxos/log';
 
@@ -43,8 +44,8 @@ export type EdgeJoinLatencySpec = {
    */
   agents: boolean;
   /**
-   * Ceiling on one joiner's catch-up. Exceeding it fails that joiner rather than the run, so a
-   * single stuck peer still yields timings for the rest.
+   * Ceiling on one joiner, from accepting the invitation to holding every object. Exceeding it fails
+   * that joiner rather than the run, so a single stuck peer still yields timings for the rest.
    */
   joinTimeoutMs: number;
   /** Ceiling on the seeder's own upload before any joiner starts; the measurement is invalid without it. */
@@ -156,22 +157,21 @@ class AgentProvisioningError extends Error {
 const POLL_INTERVAL_MS = 250;
 
 /**
- * Poll until `read` matches `expected`, or the budget runs out.
+ * Poll until `read` matches `expected`, or the deadline passes.
  *
  * Deliberately digest-based rather than `getSyncState`: sync state is unreliable between EDGE and
  * the client (inkandswitch/subduction#286), and a latency number derived from a signal that lies is
- * worse than no number at all.
+ * worse than no number at all. Each read is bounded too, since a stuck peer can hang one indefinitely.
  */
 const awaitDigest = async (
   read: () => Promise<SpaceDigest>,
   expected: string,
-  budgetMs: number,
+  deadline: number,
 ): Promise<{ ok: boolean; elapsedMs: number; last: string }> => {
   const began = Date.now();
-  const deadline = began + budgetMs;
   let last = '';
   for (;;) {
-    last = canonical(await read());
+    last = canonical(await beforeDeadline(read(), deadline, 'digest'));
     if (last === expected) {
       return { ok: true, elapsedMs: Date.now() - began, last };
     }
@@ -179,6 +179,79 @@ const awaitDigest = async (
       return { ok: false, elapsedMs: Date.now() - began, last };
     }
     await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+  }
+};
+
+/** Rejects once `deadline` passes, so a call a stuck peer never answers costs its joiner only. */
+const beforeDeadline = <T>(call: Promise<T>, deadline: number, label: string): Promise<T> => {
+  const remainingMs = Math.max(0, deadline - Date.now());
+  return asyncTimeout(call, remainingMs, new Error(`${label} did not return within the join budget`));
+};
+
+export type JoinerPeer = {
+  joinSpace: () => Promise<{ admittedMs: number; spaceReadyMs: number }>;
+  digest: () => Promise<SpaceDigest>;
+};
+
+/**
+ * Times one joiner against a single deadline covering both the join and the catch-up.
+ *
+ * One deadline rather than one per step: `joinSpace` waits for the space to become ready, and a
+ * peer whose control pipeline never fills waits there forever — the nightly sat on such a joiner
+ * until the job's own timeout killed it, so no joiner's numbers were written at all.
+ */
+export const measureJoiner = async ({
+  joiner,
+  peer,
+  expected,
+  objects,
+  budgetMs,
+}: {
+  joiner: number;
+  peer: JoinerPeer;
+  expected: string;
+  objects: number;
+  budgetMs: number;
+}): Promise<JoinMeasurement> => {
+  const deadline = Date.now() + budgetMs;
+  let admittedMs = 0;
+  let spaceReadyMs: number | undefined;
+  try {
+    const joined = await beforeDeadline(peer.joinSpace(), deadline, 'joinSpace');
+    admittedMs = joined.admittedMs;
+    spaceReadyMs = joined.spaceReadyMs;
+    const settled = await awaitDigest(peer.digest, expected, deadline);
+    // The space loading locally is replication, not invitation, so it belongs on this side of
+    // the split even though `joinSpace` is what waited for it.
+    const replicationMs = settled.ok ? joined.spaceReadyMs + settled.elapsedMs : undefined;
+    return {
+      joiner,
+      admittedMs,
+      spaceReadyMs,
+      replicationMs,
+      syncedMs: replicationMs === undefined ? undefined : admittedMs + replicationMs,
+      objects,
+      msPerObject: replicationMs !== undefined && objects > 0 ? replicationMs / objects : undefined,
+      ok: settled.ok,
+      error: settled.ok ? undefined : `digest still differed after ${budgetMs}ms`,
+      at: new Date().toISOString(),
+    };
+  } catch (err) {
+    return {
+      joiner,
+      admittedMs,
+      spaceReadyMs,
+      replicationMs: undefined,
+      syncedMs: undefined,
+      objects,
+      msPerObject: undefined,
+      ok: false,
+      // Message alone is not enough from CI: `Invalid space id.` named neither the call that
+      // threw nor the cause under it, and the replicant never logged it because the error
+      // crossed the RPC boundary. The artifact has to carry what a local repro would show.
+      error: describeError(err),
+      at: new Date().toISOString(),
+    };
   }
 };
 
@@ -296,38 +369,27 @@ export class EdgeJoinLatency implements TestPlan<EdgeJoinLatencySpec, EdgeJoinLa
       // Joiners are timed independently and sequentially: run in parallel they would contend for
       // the same EDGE connection budget and measure each other rather than the system.
       for (let joiner = 0; joiner < spec.joiners; joiner++) {
-        let admittedMs = 0;
         try {
-          // Spawning and sharing are inside the try because they fail too — a local stack under
-          // load 500s on `/db/spaces/:id/join` — and one joiner's failure must cost only its own
-          // row, not every measurement taken so far. Neither is timed: bringing a peer up and
-          // opening an invitation are the harness's cost, not the system's.
+          // Spawning and sharing fail too — a local stack under load 500s on
+          // `/db/spaces/:id/join` — and one joiner's failure must cost only its own row, not every
+          // measurement taken so far. Neither is timed: bringing a peer up and opening an
+          // invitation are the harness's cost, not the system's.
           const peer = await spawn(`joiner-${joiner}`);
           const { invitationCode } = await seeder.brain.shareSpace({ spaceId: space });
-          const joined = await peer.brain.joinSpace({ invitationCode });
-          admittedMs = joined.admittedMs;
-          // `async`/`await` rather than returning the call: an RPC handle's return is itself a
-          // promise, so passing it through unawaited types as `Promise<Promise<SpaceDigest>>`.
-          const settled = await awaitDigest(
-            async () => await peer.brain.digest({ spaceId: space }),
-            expected,
-            spec.joinTimeoutMs,
+          measurements.push(
+            await measureJoiner({
+              joiner,
+              // `async`/`await` rather than returning the call: an RPC handle's return is itself a
+              // promise, so passing it through unawaited types as `Promise<Promise<...>>`.
+              peer: {
+                joinSpace: async () => await peer.brain.joinSpace({ invitationCode }),
+                digest: async () => await peer.brain.digest({ spaceId: space }),
+              },
+              expected,
+              objects: spec.objects,
+              budgetMs: spec.joinTimeoutMs,
+            }),
           );
-          // The space loading locally is replication, not invitation, so it belongs on this side of
-          // the split even though `joinSpace` is what waited for it.
-          const replicationMs = settled.ok ? joined.spaceReadyMs + settled.elapsedMs : undefined;
-          measurements.push({
-            joiner,
-            admittedMs,
-            spaceReadyMs: joined.spaceReadyMs,
-            replicationMs,
-            syncedMs: replicationMs === undefined ? undefined : admittedMs + replicationMs,
-            objects: spec.objects,
-            msPerObject: replicationMs !== undefined && spec.objects > 0 ? replicationMs / spec.objects : undefined,
-            ok: settled.ok,
-            error: settled.ok ? undefined : `digest still differed after ${spec.joinTimeoutMs}ms`,
-            at: new Date().toISOString(),
-          });
         } catch (err) {
           // The fallback is for a joiner that failed to sync — one bad row, the rest still measured.
           // A missing agent is not that: it is the precondition for every remaining joiner too.
@@ -336,16 +398,13 @@ export class EdgeJoinLatency implements TestPlan<EdgeJoinLatencySpec, EdgeJoinLa
           }
           measurements.push({
             joiner,
-            admittedMs,
+            admittedMs: 0,
             spaceReadyMs: undefined,
             replicationMs: undefined,
             syncedMs: undefined,
             objects: spec.objects,
             msPerObject: undefined,
             ok: false,
-            // Message alone is not enough from CI: `Invalid space id.` named neither the call that
-            // threw nor the cause under it, and the replicant never logged it because the error
-            // crossed the RPC boundary. The artifact has to carry what a local repro would show.
             error: describeError(err),
             at: new Date().toISOString(),
           });
