@@ -6,7 +6,6 @@ import { describe, expect, test } from 'vitest';
 
 import { DXN } from '@dxos/keys';
 
-import * as AiUsage from './AiUsage.ts';
 import * as Model from './Model.ts';
 import * as Provider from './Provider.ts';
 
@@ -27,14 +26,12 @@ describe('Model catalog', () => {
     expect(google.length).toBeGreaterThan(0);
   });
 
-  test('open-weight EDGE models are served from Workers AI and priced', () => {
-    const openWeight = Model.forProvider(Provider.edge.id).filter((model) => model.backend.startsWith('@cf/'));
-    expect(openWeight.length).toBe(3);
-    for (const model of openWeight) {
-      expect(model.pricing).toBeDefined();
-      expect(AiUsage.pricingOf(model.id.toString())).toEqual(model.pricing);
-      expect(AiUsage.backendName(model.id)).toBe(model.backend);
+  test('Workers AI chat models are kept out of the catalog', () => {
+    const ids = new Set(Model.all.map((model) => model.id));
+    for (const model of [Model.gptOss120b, Model.llama4Scout, Model.mistralSmall31]) {
+      expect(ids.has(model.id)).toBe(false);
     }
+    expect(Model.forProvider(Provider.edge.id).some((model) => model.backend.startsWith('@cf/'))).toBe(false);
     expect(Model.servedOverProtocol()).toEqual(Model.forProvider(Provider.edge.id));
   });
 

@@ -305,10 +305,7 @@ export const all: readonly Model[] = [
   gemini35Flash,
   gemini31ProPreview,
 
-  // Edge — open-weight models on Workers AI, through the DXOS edge intermediary (OpenAI-compatible chat completions).
-  gptOss120b,
-  llama4Scout,
-  mistralSmall31,
+  // Workers AI open-weight models (`gptOss120b`, `llama4Scout`, `mistralSmall31`) are left out until EDGE serves them.
 
   // Local models — the same catalog served by the bundled sidecar, an external Ollama server, and
   // LM Studio, each under its own back-end name.
