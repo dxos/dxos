@@ -1,6 +1,6 @@
 {
   "name": "@dxos/stories-finance",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "private": true,
   "description": "Cross-cutting finance stories: bank-transfer import from email as a Script running @dxos/pipeline stages (and as a Gmail CLI), and an assistant that records a broker statement PDF.",
   "homepage": "https://dxos.org",

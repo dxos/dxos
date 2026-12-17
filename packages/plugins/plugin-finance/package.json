@@ -1,6 +1,6 @@
 {
   "name": "@dxos/plugin-finance",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "private": true,
   "description": "Finance: one model for instruments, accounts, portfolios, lots and transactions; a portfolio dashboard; instrument research; and a research pipeline over public market news, filings and market data.",
   "homepage": "https://dxos.org",

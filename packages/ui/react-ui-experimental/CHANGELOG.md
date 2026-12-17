@@ -1,5 +1,32 @@
 # @dxos/react-ui-experimental
 
+## 0.18.0
+
+### Minor Changes
+
+- ed258ce: Add clouds, night lights, flights and a real sun to `Diffusion`.
+  
+  - Clouds: `clouds` (cover) and `cloudOpacity` options and a `cloudMap` prop. The deck draws a supplied cloud image, or procedural weather without one, adds cumulus detail as the camera zooms in, drifts slowly and shadows the ground.
+  - Night lights: `lights` and `lightsColor` options and a `lightsMap` prop. City lights glow where the sun has set, dimmed under cloud.
+  - Flights replace satellites: aircraft fly great-circle routes between 40 major airports, climbing to an arc whose height grows with the route's length, and take another route out of each airport they reach. They fade with distance from the camera, and every flight blinks a red anti-collision beacon. `satellites`, `satelliteColor` and `satelliteSpeed` are renamed `flights`, `flightColor` and `flightSpeed`, and the `SatelliteOptions`, `SatelliteLayer`, `MAX_SATELLITES` and `createSatelliteLayer` exports are removed in favour of `FlightOptions`, `FlightLayer`, `MAX_FLIGHTS` and `createFlightLayer`; `flightSpeed` is a multiple of an airliner's 900 km/h in simulated time, so flights stop with the clock.
+  - Dragging turns the globe about its own centre and polar axis, so a sideways drag spins it along the equator; shift-drag or right-drag moves the globe on screen without changing that pivot. A `loading` prop keeps the globe hidden until its maps arrive, then fades it in. `DiffusionView` drops `target` for an explicit screen `offset`; `DiffusionScene.getView`/`setView` and an `onScene` prop read and set the camera.
+  - Sun and time: the `rotation` option is replaced by `time` (ms since the Unix epoch) and `timeScale` (simulated seconds per real second). The sun's direction follows Earth's place on its orbit for that date, the globe turns to its sidereal angle for that time, and the axis keeps its 23.44° tilt, so seasons and day and night land where they really are; the sun is drawn as a glow in the sky. A `location` option pans the camera over a place whenever it changes, and `pin` turns the camera with the globe so that place stays in view. A new `solar` module exports `solarPosition`, `subsolarPoint`, `zonedTime`, `formatZoned` and `OBLIQUITY`, and `globeDirection` maps latitude and longitude onto the globe; `DiffusionScene.getTime` reads the moment the clock has reached.
+- 04cf4bc: Add `Diffusion`, a three.js globe grown by Gray-Scott reaction-diffusion, with a single-scattering atmosphere and satellites on low orbits. Callers can supply a land mask, a true-colour image and an elevation map; the package's Earth story shows this with NASA imagery, which ships with the story only.
+
+### Patch Changes
+
+- Updated dependencies [695e9c0]
+- Updated dependencies [0471a3a]
+- Updated dependencies [d3c40db]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+  - @dxos/react-ui@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/node-std@0.18.0
+  - @dxos/ui-theme@0.18.0
+  - @dxos/ui-types@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes
