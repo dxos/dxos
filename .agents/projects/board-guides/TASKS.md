@@ -12,8 +12,8 @@ Design: [DESIGN.md](DESIGN.md). Package: `packages/ui/react-ui-board`.
 
 ## Phase 1: Tracks (design §1)
 
-- [ ] **`tracks.ts`** — sparse `TrackAxis`/`Tracks` schema; `trackSize`, `trackOffset`, `trackIndexAt`, `axisExtent`, `setTrackSize`, `insertTrack`, `removeTrack`; unit tests.
-- [ ] **Rewrite `cellRect`/`gridBounds` on tracks** — identical output with no overrides (test against current formulas); update the ~21 call sites.
+- [ ] **`tracks.ts`** — sparse `TrackAxis`/`Tracks` schema; `trackSize`, `trackOffset`, `trackIndexAt`, `axisExtent`, `setTrackSize` (signed indices, `origin`); unit tests.
+- [ ] **Rewrite `cellRect`/`gridBounds` on tracks** — identical output with no overrides (test against current formulas); update the 11 call sites and `BoardCell` resize snapping (`magnetize`, `w`/`h` rounding) via `trackIndexAt`.
 - [ ] **Persist** — `BoardLayout.tracks` optional; Root derives default from `cellSize`.
 - [ ] **Story** — board with mixed track sizes.
 
@@ -27,11 +27,12 @@ Design: [DESIGN.md](DESIGN.md). Package: `packages/ui/react-ui-board`.
 ## Phase 3: Scroll axes and growth (design §3–4)
 
 - [ ] **`scroll: 'x' | 'y' | 'both'`** + hard `bounds.maxRows`; auto-scroll on scrolling axes only.
-- [ ] **`insertTracks`** — grow left/up by inserting tracks, shifting items and overrides; scroll compensation.
+- [ ] **Signed coordinates** — grow left/up with negative indices; `getRowCount`/`getColumnCount` → `{ origin, count }`; scroll compensation when origin moves.
 - [ ] **Story** — `ScrollAxes`.
 
 ## Phase 4: Selection and keyboard (design §5–6)
 
+- [ ] **`keyboard` prop** (opt-in, default false); Delete also needs `onDelete`; focus does not select.
 - [ ] **Focus group** — `useFocusGroup({ axis: 'grid' })` on Container, `Focus.ItemBinding` on cells; scrollIntoView on focus.
 - [ ] **Bindings** — Arrow focus, Shift+Arrow extend, Space toggle, Cmd+A, Enter/Escape, Alt+Arrow move, Alt+Shift+Arrow resize, Delete.
 - [ ] **Adopt `useListSelection`** (after R2).
@@ -39,16 +40,15 @@ Design: [DESIGN.md](DESIGN.md). Package: `packages/ui/react-ui-board`.
 
 ## Phase 5: Surfaces (design §7)
 
-- [ ] **Active tile** — `data-board-active`; wheel/pointer ownership rule; Escape/click-outside deactivates.
+- [ ] **Active tile** — active = focus within; inactive content `inert` under an activation layer; Escape/focus-out deactivates; canvas surfaces use `useWheel({ focusRequired: true })`.
 - [ ] **Story** — `Surfaces` with a markdown document and a canvas diagram.
 
 ## Refactors (separate PRs)
 
-- [ ] **R1** — one `edgeVelocity` + `useEdgeScroll` in `react-ui-dnd`; Board, canvas, list consume it; fix `useReorder`'s unfiltered auto-scroll.
+- [ ] **R1** — one `edgeVelocity` + `useEdgeScroll` in `react-ui-dnd`; Board, canvas, list consume it; decide whether `useReorder` keeps global activation.
 - [ ] **R2** — `useListSelection` `extend`/`selectAll`.
 - [ ] **R3** — drag-preview helper into `react-ui-dnd`.
 - [ ] **R4** — key-binding table extracted from `react-ui-canvas/src/model/keys.ts`.
-- [ ] **R5** — one exported wheel-ownership attribute.
 
 ## Deferred
 

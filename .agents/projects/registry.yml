@@ -966,7 +966,7 @@ projects:
     user: burdon
     host: burdon-mbp-2024
     created: 2026-12-20
-    summary: 'react-ui-board grows into a general grid container: per-track sizes with draggable guides and a uniform gutter, x/y scroll axes, growth in all directions, keyboard focus/selection, and document/diagram surfaces in tiles; plus R1–R5 refactors consolidating auto-scroll, selection, drag preview, key bindings and wheel ownership.'
+    summary: 'react-ui-board grows into a general grid container: per-track sizes with draggable guides and a uniform gutter, x/y scroll axes, growth in all directions, keyboard focus/selection, and document/diagram surfaces in tiles; plus R1–R4 refactors consolidating auto-scroll, selection, drag preview and key bindings.'
     tasks: .agents/projects/board-guides/TASKS.md
     design: .agents/projects/board-guides/DESIGN.md
     prs: []

@@ -55,7 +55,7 @@ closest one instead of adding a fifth.
    rows/columns, a uniform gap, multi-cell tiles, DnD via `react-ui-dnd`, edge auto-scroll for drag and
    resize, single/multi selection, and an overview zoom. Missing: per-track sizes, guides, keyboard.
    Because positions are cell indices, variable tracks change only the cell→pixel mapping.
-   Cost: touches a package with three consumers; ~21 geometry call sites assume a uniform `cellSize`.
+   Cost: touches a package with three consumers; 11 `cellRect`/`gridBounds` call sites and the tile-resize snapping assume a uniform `cellSize`.
 2. **New package** composing `react-ui-grid-layout/model`, `react-ui-dnd` and the focus primitives.
    Rejected: re-implements Board's scroll, growth and DnD — the duplication this work is meant to remove.
 3. **Extend `react-ui-grid-layout`'s `GridEditor`.** Rejected: a 2,195-line template editor with no
@@ -71,7 +71,7 @@ The board is unbounded, so tracks are stored **sparsely**: a default size plus o
 /** Per-axis track sizes in rem; any index without an override has `size`. */
 export const TrackAxis = Schema.Struct({
   size: Schema.Number,                                   // default track size (rem)
-  overrides: Schema.optional(Schema.Record(Schema.String, Schema.Number)), // index -> size (rem)
+  overrides: Schema.optional(Schema.Record(Schema.String, Schema.Number)), // signed index -> size (rem)
 });
 
 export const Tracks = Schema.Struct({ cols: TrackAxis, rows: TrackAxis });
@@ -80,19 +80,22 @@ export const Tracks = Schema.Struct({ cols: TrackAxis, rows: TrackAxis });
 Pure functions (px in, px out; rem conversion happens once at the Root, as `cellSize`/`gap` do today):
 
 - `trackSize(axis, index)`
-- `trackOffset(axis, index, gap, margin)` — left/top edge of track `index`. Prefix sum over overrides only
-  (`index * (size + gap)` plus the sum of `(override - size)` for overridden indices below `index`), so it
-  is O(#overrides), not O(index).
-- `trackIndexAt(axis, offset, gap, margin)` — inverse, for hit-testing a pointer to a cell.
-- `axisExtent(axis, count, gap, margin)` — total length of `count` tracks.
+- `trackOffset(axis, index, origin, gap, margin)` — left/top edge of track `index`, measured from the first
+  rendered track `origin` (indices are signed, §4). Prefix sum over overrides only (`(index - origin) *
+  (size + gap)` plus the sum of `(override - size)` for overridden indices in `[origin, index)`), so it is
+  O(#overrides), not O(index).
+- `trackIndexAt(axis, offset, origin, gap, margin)` — inverse, for hit-testing a pointer to a cell and for
+  snapping a tile resize to whole tracks.
+- `axisExtent(axis, origin, count, gap, margin)` — total length of `count` tracks from `origin`.
 - `setTrackSize(axis, index, size, { min })` — returns a new axis; removes the override when it equals `size`.
-- `insertTrack(axis, index)` / `removeTrack(axis, index)` — shift overrides (used with the layout shift below).
 
-`geometry.ts`'s `cellRect` and `gridBounds` are rewritten on top of these, keeping their signatures
-except that `cellSize: GridCellSize` becomes `tracks: Tracks`. With no overrides the output is identical to
-today's (unit-tested against the current formulas).
+`geometry.ts`'s `cellRect` and `gridBounds` (11 call sites) are rewritten on top of these; their
+`cellSize: GridCellSize` parameter becomes `tracks: Tracks` plus `origin`. The tile-resize code in
+`BoardCell.tsx` (~lines 177–201: the `magnetize` helper and `w`/`h` rounding from a pixel size against a
+uniform `cellSize`) is rewritten on `trackIndexAt`, so a resize snaps to the actual track edges. With no
+overrides and origin 0 the output is identical to today's (unit-tested against the current formulas).
 
-Persistence: `BoardLayout` (`types/index.ts`) gains `tracks: Schema.optional(Tracks)`. When absent, the
+Persistence: `BoardLayout` (`components/Board/types.ts`) gains `tracks: Schema.optional(Tracks)`. When absent, the
 Root builds `{ cols: { size: cellSize.width }, rows: { size: cellSize.height } }` from the existing
 `cellSize` prop, so existing boards are untouched.
 
@@ -127,10 +130,17 @@ API: `Board.Root` gains `tracks?: Tracks` and `onTracksChange?: (tracks: Tracks)
 ### 4. Growth in both directions
 
 Today the board grows right and down (spare columns/rows past the last occupied edge). Growth left and up
-is done by **insertion**: dropping a tile on the leading spare row/column (rendered when `overscroll` is on)
-calls a new pure `insertTracks(layout, tracks, axis, index, count)` that shifts every item's `x`/`y` and the
-track overrides, then places the tile at the freed index. The scroll position is adjusted by the inserted
-extent in the same frame so the view does not jump.
+uses **signed coordinates**: `x`/`y` may be negative, and the rendered range on each axis is
+`[minOccupied - spare, maxOccupied + spare]` (with `bounds` as before). Dropping a tile on a leading spare
+cell simply stores a negative index; no other tile and no track override is rewritten. When the rendered
+origin moves, the scroll position is adjusted by the added extent in the same frame so the view does not
+jump.
+
+Why not shift every tile on insert (my call, over 0-based indices): the layout is a shared, CRDT-merged ECHO
+object. A change that rewrites every tile's `x`/`y` and every override key merges badly with a concurrent
+tile move on another peer; a signed index touches only the moved tile. Older boards already stored signed,
+centre-origin coordinates (`normalizeCells`), so the schema accepts them. `getRowCount`/`getColumnCount`
+become range functions returning `{ origin, count }`.
 
 ### 5. Selection
 
@@ -140,10 +150,14 @@ Selection stays tile-based (`selected: ReadonlySet<string>`, already in `BoardCo
   Cmd/Ctrl+A selects all; click and Shift-click unchanged.
 - Board's own `toggleSelection` is replaced by `useListSelection` from `react-ui-list`, extended with
   range/extend and select-all (see Refactors §R2), so Board and lists share one selection model.
+- **Focus does not select** (`followsFocus: false`): Arrow keys move focus only; Space selects. Click
+  behaviour stays exactly as today (a plain click on the only selected tile clears it).
 
 ### 6. Keyboard navigation
 
-- `Board.Container` becomes a `useFocusGroup({ axis: 'grid', memorizeCurrent: true })` group; each
+- **Opt-in:** `Board.Root` gains `keyboard?: boolean` (default `false`), so the three existing consumers
+  keep today's behaviour until they turn it on. Delete/Backspace additionally requires `onDelete`.
+- With `keyboard`, `Board.Container` becomes a `useFocusGroup({ axis: 'grid', memorizeCurrent: true })` group; each
   `Board.Cell` is an item via `Focus.ItemBinding` (`aria-selected`, roving `tabIndex`).
 - Arrow: focus the nearest tile in that direction (spatial `findNearest`, correct for mixed sizes and
   spans) and `scrollIntoView({ block: 'nearest', inline: 'nearest' })`.
@@ -160,13 +174,19 @@ Selection stays tile-based (`selected: ReadonlySet<string>`, already in `BoardCo
 
 Document and diagram surfaces both want the wheel and pointer. The rule:
 
-- **Inactive tile** (default): the board owns wheel (scrolls the board) and the tile frame owns pointer
-  drag via the existing `DragHandle`. Surface content gets clicks (to activate) but not the wheel.
-- **Active tile** (entered with Enter, double-click, or a click in the content): the surface owns wheel,
-  pointer and keys; the board ignores events from inside it. Escape or clicking outside deactivates.
-- Mechanism: `Board.Cell` sets `data-board-active` on the active tile; Board's wheel handling and
-  `react-ui-canvas`'s `useWheel` both consult the same attribute convention it already uses
-  (`data-scene-overlay`) — generalised to one exported constant in `@dxos/react-ui` (§R5).
+The board scrolls natively (`ScrollArea`) and has no wheel handler, so any scrollable element under the
+pointer takes the wheel first. Ownership is therefore decided by **focus**, and enforced by making inactive
+content inert:
+
+- **Active tile = focus is inside the tile** (`:focus-within`). No new attribute or shared constant.
+- **Inactive tile** (default): the content is rendered with `inert` (no pointer, wheel or focus), under a
+  transparent activation layer. The wheel falls through to the board; the tile frame keeps pointer drag via
+  the existing `DragHandle`. A click on the layer (or Enter on the focused tile) moves focus into the content,
+  which activates it; the first click activates, the next one interacts.
+- **Active tile:** the content owns wheel, pointer and keys. Escape (focus-group groupper) or focus leaving the
+  tile deactivates it.
+- Diagram surfaces built on `react-ui-canvas` additionally pass `useWheel({ focusRequired: true })` (an
+  existing option) so they never zoom or pan from a wheel event while unfocused, even outside a board.
 - Documents scroll inside the tile (fixed tile height); the tile never resizes to content.
 
 ### 8. Rendering
@@ -180,15 +200,14 @@ below tiles. Tile position changes animate as today; guide drags do not animate 
 
 - **R1. One edge auto-scroll.** There are three: Board's custom band (`Board.tsx:711`), canvas
   `edgeVelocity` / `useEdgePan` (`react-ui-canvas/src/utils/edge-pan.ts`), and pragmatic
-  `autoScrollForElements` in Mosaic and `react-ui-list` `useReorder` (the latter unfiltered — it also
-  scrolls during Mosaic tile and resize drags, a bug). Move a single `edgeVelocity` + `useEdgeScroll(el,
-  { axis, isActive })` into `react-ui-dnd`; Board, canvas and list consume it; fix `useReorder`'s filter.
+  `autoScrollForElements` in Mosaic and `react-ui-list` `useReorder` (the latter activates for every drag,
+  which its docblock records as deliberate). Move a single `edgeVelocity` + `useEdgeScroll(el,
+  { axis, isActive })` into `react-ui-dnd`; Board, canvas and list consume it; decide there whether
+  `useReorder` keeps global activation.
 - **R2. Range selection in `useListSelection`.** Add `extend(id)`/`selectAll()`; Board adopts it.
 - **R3. Drag preview helper** into `react-ui-dnd` (duplicated in Mosaic `Tile.tsx` and `useReorder`).
 - **R4. Key-binding table.** Extract `react-ui-canvas`'s `KeyBinding`/`matchesBinding`/`shortcutLabel`
   (generic over the action type) into `@dxos/react-ui` (or `ui-types`); canvas and Board consume it.
-- **R5. Input-ownership attribute.** One exported constant for "this subtree owns the wheel"
-  (`SCENE_OVERLAY_ATTRIBUTE` today) used by canvas and Board.
 - Deferred (not needed here, recorded for later): split grid-layout's `GridEditor.tsx` into a generic
   layer and the template editor; a shared React-free geometry module (`Point`/`Bounds`/`Rect`, `snap.ts`,
   `hit.ts`) so canvas stops depending on `@dxos/scene` for plain types.
@@ -196,7 +215,7 @@ below tiles. Tile position changes animate as today; guide drags do not animate 
 ## Testing
 
 - Unit: `tracks.ts` (offsets/inverse round-trip, override removal, insert/remove), `geometry.ts` identical
-  output with no overrides, `insertTracks` shifting items.
+  output with no overrides and origin 0, signed-range `{ origin, count }` from occupied tiles.
 - Stories (`react-ui-board`): `Guides` (drag + keyboard), `ScrollAxes` (x / y / both), `Keyboard`
   (navigate, enter/leave, move/resize), `Surfaces` (a markdown document and a canvas diagram in tiles,
   verifying wheel ownership). Each with a `play` test where automatable (guide keyboard nudge, arrow
@@ -210,4 +229,4 @@ below tiles. Tile position changes animate as today; guide drags do not animate 
 - Whether `tracks.ts` imports `snapTo` from `@dxos/react-ui-grid-layout/model` or carries its own
   three-line version (prefer not to add the dependency for one function).
 - Guide visual design (follow `composer-ui` tokens; selection is an orange `outline-focus` ring).
-- PR sequencing of R1–R5 against the main work.
+- PR sequencing of R1–R4 against the main work.
