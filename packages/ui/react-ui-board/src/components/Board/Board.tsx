@@ -54,6 +54,7 @@ import {
   gridBounds,
   viewportCenterAnchor,
 } from './geometry.ts';
+import { type Tracks, scaleTracks, uniformTracks } from './tracks.ts';
 
 /** Duration (ms) of the zoom-anchor and recenter scroll animations. */
 const ANIMATION_DURATION = 200;
@@ -113,8 +114,10 @@ type BoardRootProps = PropsWithChildren<{
   /** Uncontrolled initial selection. */
   defaultSelected?: ReadonlySet<string>;
   onSelectedChange?: (selected: ReadonlySet<string>) => void;
-  /** Cell size in rem. */
+  /** Default cell size in rem; ignored when `tracks` is given. */
   cellSize?: GridCellSize;
+  /** Column and row track sizes in rem, for a board whose tracks differ in size. Defaults to uniform `cellSize`. */
+  tracks?: Tracks;
   /** Gap between cells in rem. */
   gap?: number;
   /** Perimeter breathing room around the grid, in cell units, so tiles aren't flush to the board
@@ -170,6 +173,7 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
       defaultSelected,
       onSelectedChange,
       cellSize = defaultCellSize,
+      tracks,
       gap = defaultGap,
       margin = 0,
       debug = false,
@@ -184,9 +188,9 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
     forwardedRef,
   ) => {
     const remInPx = Hooks.usePx(1);
-    const cellSizePx = useMemo<GridCellSize>(
-      () => ({ width: cellSize.width * remInPx, height: cellSize.height * remInPx }),
-      [remInPx, cellSize.width, cellSize.height],
+    const tracksPx = useMemo<Tracks>(
+      () => scaleTracks(tracks ?? uniformTracks(cellSize), remInPx),
+      [remInPx, tracks, cellSize.width, cellSize.height],
     );
     const gapPx = gap * remInPx;
     // Rendered extent = at least the bounds, growing to fit content. A BOUNDED axis gets no growth
@@ -280,14 +284,14 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
         if (position) {
           const rect = cellRect(
             { x: position.x, y: position.y, w: position.w ?? 1, h: position.h ?? 1 },
-            cellSizePx,
+            tracksPx,
             gapPx,
             margin,
           );
           anchorX = rect.left + rect.width / 2;
           anchorY = rect.top + rect.height / 2;
         } else {
-          const board = gridBounds(columns, rows, cellSizePx, gapPx, margin);
+          const board = gridBounds(columns, rows, tracksPx, gapPx, margin);
           anchorX = board.width / 2;
           anchorY = board.height / 2;
         }
@@ -296,7 +300,7 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
         const viewport = { width: el.clientWidth, height: el.clientHeight };
         const pad = boardPad({
           viewport,
-          board: gridBounds(columns, rows, cellSizePx, gapPx, margin),
+          board: gridBounds(columns, rows, tracksPx, gapPx, margin),
           zoom,
           overscroll,
         });
@@ -315,7 +319,7 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
           el.scrollTop = targetTop;
         }
       },
-      [layout, cellSizePx, gapPx, columns, rows, zoom, overscroll, smoothScrollTo],
+      [layout, tracksPx, gapPx, columns, rows, zoom, overscroll, smoothScrollTo],
     );
     useImperativeHandle(forwardedRef, () => ({ center }), [center]);
 
@@ -327,14 +331,14 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
         return;
       }
       const viewport = { width: el.clientWidth, height: el.clientHeight };
-      const pad = boardPad({ viewport, board: gridBounds(columns, rows, cellSizePx, gapPx, margin), zoom, overscroll });
+      const pad = boardPad({ viewport, board: gridBounds(columns, rows, tracksPx, gapPx, margin), zoom, overscroll });
       pendingAnchorRef.current = viewportCenterAnchor({
         scroll: { left: el.scrollLeft, top: el.scrollTop },
         viewport,
         pad,
         zoom,
       });
-    }, [columns, rows, cellSizePx, gapPx, zoom, overscroll]);
+    }, [columns, rows, tracksPx, gapPx, zoom, overscroll]);
 
     // Zoom stepping (clamped to [minZoom, 1]); the scale is controlled by the consumer via onZoomChange.
     // Capture the anchor only when no zoom is in flight (a rapid second zoom reuses the in-flight anchor,
@@ -484,7 +488,7 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
         minZoom={minZoom}
         zoomIn={zoomIn}
         zoomOut={zoomOut}
-        cellSize={cellSizePx}
+        tracks={tracksPx}
         gap={gapPx}
         margin={margin}
         columns={columns}
@@ -523,12 +527,9 @@ const BOARD_VIEWPORT_NAME = 'Board.Viewport';
 type BoardViewportProps = Util.ThemedClassName<PropsWithChildren>;
 
 const BoardViewport = ({ classNames, children }: BoardViewportProps) => {
-  const { cellSize, gap, margin, columns, rows, zoom, overscrollPad, viewportSize } =
+  const { tracks, gap, margin, columns, rows, zoom, overscrollPad, viewportSize } =
     useBoardContext(BOARD_VIEWPORT_NAME);
-  const bounds = useMemo(
-    () => gridBounds(columns, rows, cellSize, gap, margin),
-    [columns, rows, cellSize, gap, margin],
-  );
+  const bounds = useMemo(() => gridBounds(columns, rows, tracks, gap, margin), [columns, rows, tracks, gap, margin]);
   const overscroll = overscrollPad.x > 0 || overscrollPad.y > 0;
 
   // A CSS transform scales the paint but not the layout box, so at zoom < 1 the board keeps its full
@@ -592,7 +593,7 @@ const BoardContainer = Util.composable<HTMLDivElement>(({ children, ...props }, 
     overscroll,
     initialScroll,
     layout,
-    cellSize,
+    tracks,
     gap,
     margin,
   } = useBoardContext(BOARD_CONTAINER_NAME);
@@ -605,8 +606,8 @@ const BoardContainer = Util.composable<HTMLDivElement>(({ children, ...props }, 
 
   // Latest state read from refs so the zoom-anchor effect depends only on `zoom` (so selecting a tile
   // at a constant zoom does NOT move the board).
-  const anchorState = useRef({ selected, overscroll, layout, cellSize, gap, margin });
-  anchorState.current = { selected, overscroll, layout, cellSize, gap, margin };
+  const anchorState = useRef({ selected, overscroll, layout, tracks, gap, margin });
+  anchorState.current = { selected, overscroll, layout, tracks, gap, margin };
 
   // Keep the board anchored while zooming: animate the scale AND the scroll together each frame so the
   // anchor stays at the viewport centre for the whole animation (no post-animation shift). The anchor
@@ -623,7 +624,7 @@ const BoardContainer = Util.composable<HTMLDivElement>(({ children, ...props }, 
       return;
     }
 
-    const { selected, overscroll, layout, cellSize, gap, margin } = anchorState.current;
+    const { selected, overscroll, layout, tracks, gap, margin } = anchorState.current;
     // Capture the viewport size once — stable during the animation in a real pane (and avoids a
     // fluctuating measurement mid-animation).
     const viewport = { width: element.clientWidth, height: element.clientHeight };
@@ -643,7 +644,7 @@ const BoardContainer = Util.composable<HTMLDivElement>(({ children, ...props }, 
         const position = layout.items[id];
         const rect = cellRect(
           { x: position.x, y: position.y, w: position.w ?? 1, h: position.h ?? 1 },
-          cellSize,
+          tracks,
           gap,
           margin,
         );
@@ -847,19 +848,19 @@ const BOARD_BACKDROP_NAME = 'Board.Backdrop';
 type BoardBackdropProps = {};
 
 const BoardBackdrop = (_props: BoardBackdropProps) => {
-  const { cellSize, gap, margin, columns, rows, debug, containerId, readonly, onAdd } =
+  const { tracks, gap, margin, columns, rows, debug, containerId, readonly, onAdd } =
     useBoardContext(BOARD_BACKDROP_NAME);
 
   const cells = useMemo(() => {
     const cells: { position: { x: number; y: number }; rect: Rect }[] = [];
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < columns; x++) {
-        cells.push({ position: { x, y }, rect: cellRect({ x, y, w: 1, h: 1 }, cellSize, gap, margin) });
+        cells.push({ position: { x, y }, rect: cellRect({ x, y, w: 1, h: 1 }, tracks, gap, margin) });
       }
     }
 
     return cells;
-  }, [columns, rows, cellSize, gap]);
+  }, [columns, rows, tracks, gap]);
 
   return (
     <div className='dx-cover'>
@@ -971,13 +972,10 @@ const BOARD_MAP_NAME = 'Board.Map';
 type BoardMapProps = Util.ThemedClassName<{}>;
 
 const BoardMap = ({ classNames }: BoardMapProps) => {
-  const { layout, columns, rows, cellSize, gap, margin, selected, viewportRef } = useBoardContext(BOARD_MAP_NAME);
+  const { layout, columns, rows, tracks, gap, margin, selected, viewportRef } = useBoardContext(BOARD_MAP_NAME);
   // Match the grid's pixel aspect (not the viewport's), and place tiles by their exact rects so the
   // map is a faithful scale model of the board.
-  const bounds = useMemo(
-    () => gridBounds(columns, rows, cellSize, gap, margin),
-    [columns, rows, cellSize, gap, margin],
-  );
+  const bounds = useMemo(() => gridBounds(columns, rows, tracks, gap, margin), [columns, rows, tracks, gap, margin]);
   const tiles = useMemo(() => Object.entries(layout.items), [layout.items]);
 
   // The visible region as a fraction of the board, derived purely from live DOM geometry (the scaled
@@ -1031,7 +1029,7 @@ const BoardMap = ({ classNames }: BoardMapProps) => {
       {tiles.map(([id, position]) => {
         const rect = cellRect(
           { x: position.x, y: position.y, w: position.w ?? 1, h: position.h ?? 1 },
-          cellSize,
+          tracks,
           gap,
           margin,
         );

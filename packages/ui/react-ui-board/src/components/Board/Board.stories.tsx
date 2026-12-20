@@ -335,3 +335,20 @@ export const MultiSelect: Story = {
     selectionMode: 'multi',
   },
 };
+
+/** Tracks of different sizes: a wide second column, a narrow fourth, and a tall second row. */
+export const Tracks: Story = {
+  args: {
+    items: testItems,
+    layout: defaultLayout,
+    mode: 'float' satisfies GridMode,
+    tracks: {
+      cols: {
+        size: cardDefaultInlineSize,
+        overrides: { '1': cardDefaultInlineSize * 2, '3': cardDefaultInlineSize / 2 },
+      },
+      rows: { size: cardDefaultInlineSize, overrides: { '1': cardDefaultInlineSize * 1.5 } },
+    },
+    debug: true,
+  },
+};

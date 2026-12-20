@@ -7,7 +7,7 @@ import { type MutableRefObject } from 'react';
 import * as Hooks from '@dxos/react-ui/Hooks';
 
 import { type GridConstraints, type GridMode, type GridPosition, type Layout } from './engine.ts';
-import { type GridCellSize } from './geometry.ts';
+import { type Tracks } from './tracks.ts';
 
 // Kept out of `Board.tsx`: react-refresh only fast-refreshes a module whose exports are all
 // components, so a context and its hook exported beside them force a full page reload on every edit.
@@ -32,8 +32,8 @@ export type BoardContextValue = {
   /** Step the zoom in/out by `zoomStep`, clamped to [minZoom, 1]. */
   zoomIn: () => void;
   zoomOut: () => void;
-  /** Cell size and gap in px (converted from the `cellSize`/`gap` props, which are in rem). */
-  cellSize: GridCellSize;
+  /** Track sizes and gap in px (converted from the `tracks`/`cellSize`/`gap` props, which are in rem). */
+  tracks: Tracks;
   gap: number;
   /** Perimeter breathing room around the grid, in cell units (see the `margin` prop). */
   margin: number;

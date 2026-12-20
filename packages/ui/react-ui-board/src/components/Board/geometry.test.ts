@@ -4,7 +4,16 @@
 
 import { describe, test } from 'vitest';
 
-import { type Point, type Scroll, anchoredScroll, boardPad, viewportCenterAnchor } from './geometry.ts';
+import {
+  type Point,
+  type Scroll,
+  anchoredScroll,
+  boardPad,
+  cellRect,
+  gridBounds,
+  viewportCenterAnchor,
+} from './geometry.ts';
+import { uniformTracks } from './tracks.ts';
 
 const viewport = { width: 1000, height: 800 };
 const board = { width: 3000, height: 2400 };
@@ -75,3 +84,33 @@ const zoomAnchor = (from: number, to: number, scroll: Scroll): { anchor: Point; 
   const centredAfter = viewportCenterAnchor({ scroll: next, viewport, pad: padTo, zoom: to });
   return { anchor, next, centredAfter };
 };
+
+describe('uniform tracks', () => {
+  // The formulas used before tracks could differ in size; uniform tracks must reproduce them exactly.
+  const cell = { width: 120, height: 80 };
+  const gap = 16;
+  const tracks = uniformTracks(cell);
+
+  test('cellRect matches the uniform formula', ({ expect }) => {
+    for (const margin of [0, 1]) {
+      for (const { x, y, w, h } of [
+        { x: 0, y: 0, w: 1, h: 1 },
+        { x: 3, y: 2, w: 2, h: 3 },
+      ]) {
+        expect(cellRect({ x, y, w, h }, tracks, gap, margin)).toEqual({
+          left: margin * (cell.width + gap) + gap + x * (cell.width + gap),
+          top: margin * (cell.height + gap) + gap + y * (cell.height + gap),
+          width: w * cell.width + (w - 1) * gap,
+          height: h * cell.height + (h - 1) * gap,
+        });
+      }
+    }
+  });
+
+  test('gridBounds matches the uniform formula', ({ expect }) => {
+    expect(gridBounds(7, 5, tracks, gap, 1)).toEqual({
+      width: (7 + 2) * (cell.width + gap) + gap,
+      height: (5 + 2) * (cell.height + gap) + gap,
+    });
+  });
+});

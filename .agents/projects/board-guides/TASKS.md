@@ -1,6 +1,6 @@
 # board-guides — Tasks
 
-_Resume: get the design approved (builder check pending), then start Phase 1. Uncommitted: project files. Last: design drafted._
+_Resume: Phase 2 (`Board.Guides`). Uncommitted: none. Last: Phase 1 — per-track sizes in react-ui-board (draft PR)._
 
 Design: [DESIGN.md](DESIGN.md). Package: `packages/ui/react-ui-board`.
 
@@ -8,14 +8,14 @@ Design: [DESIGN.md](DESIGN.md). Package: `packages/ui/react-ui-board`.
 
 - [x] **Survey** plugin-canvas, react-ui-canvas, react-ui-list, react-ui-grid-layout, react-ui-mosaic, react-ui-dnd, react-ui-board.
 - [x] **Pick approach** — grow `react-ui-board`; scroll only, no zoom on the working canvas.
-- [ ] **Builder check + approval** of DESIGN.md.
+- [x] **Builder check + approval** of DESIGN.md — host is stories only (user, 2026-12-20).
 
 ## Phase 1: Tracks (design §1)
 
-- [ ] **`tracks.ts`** — sparse `TrackAxis`/`Tracks` schema; `trackSize`, `trackOffset`, `trackIndexAt`, `axisExtent`, `setTrackSize` (signed indices, `origin`); unit tests.
-- [ ] **Rewrite `cellRect`/`gridBounds` on tracks** — identical output with no overrides (test against current formulas); update the 11 call sites and `BoardCell` resize snapping (`magnetize`, `w`/`h` rounding) via `trackIndexAt`.
-- [ ] **Persist** — `BoardLayout.tracks` optional; Root derives default from `cellSize`.
-- [ ] **Story** — board with mixed track sizes.
+- [x] **`tracks.ts`** — sparse `TrackAxis`/`Tracks` schema; `trackSize`, `trackOffset`, `trackIndexAt`, `axisExtent`, `setTrackSize` (signed indices, `origin`); unit tests.
+- [x] **Rewrite `cellRect`/`gridBounds` on tracks** — identical output with no overrides (test against current formulas); update the 11 call sites and `BoardCell` resize snapping (`magnetize`, `w`/`h` rounding) via `trackIndexAt`.
+- [x] **Persist** — `BoardLayout.tracks` optional; Root derives default from `cellSize`.
+- [x] **Story** — `Tracks` (mixed track sizes).
 
 ## Phase 2: Guides (design §2)
 

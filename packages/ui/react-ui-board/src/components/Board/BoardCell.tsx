@@ -26,6 +26,7 @@ import { translationKey } from '#translations';
 import { useBoardContext } from './BoardContext.ts';
 import { type GridConstraints, type GridPosition, applyConstraints } from './engine.ts';
 import { cellRect } from './geometry.ts';
+import { type TrackAxis, nearestSpan, spanSize, trackSize } from './tracks.ts';
 
 type DragState = 'idle' | 'dragging';
 
@@ -61,7 +62,7 @@ export const BoardCell = ({
 }: BoardCellProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   const {
-    cellSize,
+    tracks,
     gap,
     margin,
     columns,
@@ -174,8 +175,8 @@ export const BoardCell = ({
       }
       const tile = el.getBoundingClientRect();
       return {
-        width: Math.max(cellSize.width, pointer.x - tile.left),
-        height: Math.max(cellSize.height, pointer.y - tile.top),
+        width: Math.max(trackSize(tracks.cols, layout.x), pointer.x - tile.left),
+        height: Math.max(trackSize(tracks.rows, layout.y), pointer.y - tile.top),
       };
     };
     // Raw px → constrained whole-cell size. Width is capped to the space remaining to the right edge
@@ -184,8 +185,8 @@ export const BoardCell = ({
     const cellsFor = (raw: { width: number; height: number }) => {
       const size = applyConstraints(
         {
-          w: Math.max(1, Math.round((raw.width + gap) / (cellSize.width + gap))),
-          h: Math.max(1, Math.round((raw.height + gap) / (cellSize.height + gap))),
+          w: nearestSpan(tracks.cols, layout.x, raw.width, gap),
+          h: nearestSpan(tracks.rows, layout.y, raw.height, gap),
         },
         constraints,
       );
@@ -197,8 +198,8 @@ export const BoardCell = ({
       const raw = rawSize();
       if (raw) {
         setResizeGhost({
-          width: magnetize(raw.width, cellSize.width, gap),
-          height: magnetize(raw.height, cellSize.height, gap),
+          width: magnetize(raw.width, tracks.cols, layout.x, gap),
+          height: magnetize(raw.height, tracks.rows, layout.y, gap),
         });
         onResizePreview(item.id, cellsFor(raw));
       }
@@ -236,7 +237,20 @@ export const BoardCell = ({
       onResizePreview(item.id, null);
       cleanup();
     };
-  }, [readonly, zoom, cellSize, gap, columns, layout.x, item.id, constraints, onResize, onResizePreview, viewportRef]);
+  }, [
+    readonly,
+    zoom,
+    tracks,
+    gap,
+    columns,
+    layout.x,
+    layout.y,
+    item.id,
+    constraints,
+    onResize,
+    onResizePreview,
+    viewportRef,
+  ]);
 
   // Non-dragged tiles render at their previewed position during a drag (animating out of the way),
   // and spring back to `layout` when the drag ends. The dragged tile itself stays put (its preview
@@ -245,7 +259,7 @@ export const BoardCell = ({
   // to where it will land (cell-to-cell) during the drag and is already there on drop, rather than
   // snapping back from its original cell. The cursor-following clone is the "picked up" copy.
   const effectiveLayout = previewLayout ? (previewLayout.items[item.id] ?? layout) : layout;
-  const rect = cellRect(span(effectiveLayout), cellSize, gap, margin);
+  const rect = cellRect(span(effectiveLayout), tracks, gap, margin);
 
   // While this tile is dragged, outline the FULL w×h footprint it will occupy at the target cell
   // (not just the 1x1 cell under the cursor) so the landing area reads as one blue-bordered region.
@@ -254,7 +268,7 @@ export const BoardCell = ({
       ? dragging.target.data.location
       : undefined;
   const moveGhost = moveTarget
-    ? cellRect({ x: moveTarget.x, y: moveTarget.y, w: layout.w ?? 1, h: layout.h ?? 1 }, cellSize, gap, margin)
+    ? cellRect({ x: moveTarget.x, y: moveTarget.y, w: layout.w ?? 1, h: layout.h ?? 1 }, tracks, gap, margin)
     : undefined;
 
   return (
@@ -370,12 +384,10 @@ const span = (position: GridPosition): { x: number; y: number; w: number; h: num
 });
 
 /**
- * Pull a raw px extent to the nearest whole-cell extent only when it comes within `snapPx` of it,
- * otherwise leave it free — a light "magnetic to the grid" pull near cell boundaries.
+ * Pull a raw px extent (from the start of track `index`) to the nearest whole-track extent only when it
+ * comes within `snapPx` of it, otherwise leave it free — a light "magnetic to the grid" pull near track edges.
  */
-const magnetize = (raw: number, cell: number, gap: number, snapPx = 16): number => {
-  const pitch = cell + gap;
-  const cells = Math.max(1, Math.round((raw + gap) / pitch));
-  const snapped = cells * cell + (cells - 1) * gap;
+const magnetize = (raw: number, axis: TrackAxis, index: number, gap: number, snapPx = 16): number => {
+  const snapped = spanSize(axis, index, nearestSpan(axis, index, raw, gap), gap);
   return Math.abs(raw - snapped) <= snapPx ? snapped : raw;
 };

@@ -13,6 +13,12 @@ The second purpose is consolidation. The repo already has four partial grid cont
 (`react-ui-board`, `react-ui-grid-layout`, `react-ui-canvas`'s lattice, Mosaic). This design grows the
 closest one instead of adding a fifth.
 
+## Host
+
+Decided (user, 2026-12-20): **stories only for now.** The work lands in `react-ui-board` and is proven with
+stories; which plugin or object type hosts the infinite canvas is decided later. Wiring `plugin-board`
+(unbounded mode, full surfaces, persisting `tracks` on the ECHO `Board`) is out of scope.
+
 ## Goals
 
 1. Viewport scrolls natively in x, y, or both (configurable).

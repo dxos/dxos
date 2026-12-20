@@ -2,44 +2,46 @@
 // Copyright 2026 DXOS.org
 //
 
+import { type Tracks, spanSize, trackOffset } from './tracks.ts';
+
 export type Rect = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>;
 
 /** Cell size in px (or any consistent unit, matching whatever unit `gap` is expressed in). */
 export type GridCellSize = { width: number; height: number };
 
 /**
- * Pixel rect for a grid cell/item given its integer cell coordinates and size. Unlike Board (which
- * centers cell (0,0)), Grid coordinates are 0-indexed with a top-left origin. A leading `gap` is
- * included before the first cell so the gutter is symmetric on all four edges (matching the trailing
+ * Pixel rect for a grid cell/item given its integer cell coordinates and the board's track sizes. Unlike
+ * Board (which centers cell (0,0)), Grid coordinates are 0-indexed with a top-left origin. A leading `gap`
+ * is included before the first cell so the gutter is symmetric on all four edges (matching the trailing
  * `gap` in {@link gridBounds}); without it the grid hugs the top-left but has a margin bottom-right.
  */
 export const cellRect = (
   { x, y, w, h }: { x: number; y: number; w: number; h: number },
-  cellSize: GridCellSize,
+  tracks: Tracks,
   gap: number,
-  // Perimeter breathing room around the grid, in cell units (a cell = its size + one gap). Offsets
-  // every cell so the grid isn't flush to the board edges; 0 leaves the grid flush.
+  // Perimeter breathing room around the grid, in default-track units (a track = its size + one gap).
+  // Offsets every cell so the grid isn't flush to the board edges; 0 leaves the grid flush.
   margin = 0,
 ): Rect => ({
-  left: margin * (cellSize.width + gap) + gap + x * (cellSize.width + gap),
-  top: margin * (cellSize.height + gap) + gap + y * (cellSize.height + gap),
-  width: w * cellSize.width + Math.max(0, w - 1) * gap,
-  height: h * cellSize.height + Math.max(0, h - 1) * gap,
+  left: margin * (tracks.cols.size + gap) + gap + trackOffset(tracks.cols, x, gap),
+  top: margin * (tracks.rows.size + gap) + gap + trackOffset(tracks.rows, y, gap),
+  width: spanSize(tracks.cols, x, w, gap),
+  height: spanSize(tracks.rows, y, h, gap),
 });
 
 /**
- * Overall pixel size of a grid with the given column/row count, plus `margin` cells of perimeter
+ * Overall pixel size of a grid with the given column/row count, plus `margin` default tracks of perimeter
  * breathing room on each side (see {@link cellRect}).
  */
 export const gridBounds = (
   columns: number,
   rows: number,
-  cellSize: GridCellSize,
+  tracks: Tracks,
   gap: number,
   margin = 0,
 ): { width: number; height: number } => ({
-  width: (columns + 2 * margin) * (cellSize.width + gap) + gap,
-  height: (rows + 2 * margin) * (cellSize.height + gap) + gap,
+  width: 2 * margin * (tracks.cols.size + gap) + trackOffset(tracks.cols, columns, gap) + gap,
+  height: 2 * margin * (tracks.rows.size + gap) + trackOffset(tracks.rows, rows, gap) + gap,
 });
 
 type Size = { width: number; height: number };
