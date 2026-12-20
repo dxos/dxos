@@ -969,8 +969,8 @@ projects:
     summary: 'react-ui-board grows into a general grid container: per-track sizes with draggable guides and a uniform gutter, x/y scroll axes, growth in all directions, keyboard focus/selection, and document/diagram surfaces in tiles; plus R1–R4 refactors consolidating auto-scroll, selection, drag preview and key bindings.'
     tasks: .agents/projects/board-guides/TASKS.md
     design: .agents/projects/board-guides/DESIGN.md
-    prs: []
-    resume: 'Get DESIGN.md approved (builder check pending), then Phase 1 (tracks.ts) in packages/ui/react-ui-board.'
+    prs: [14879]
+    resume: 'Phase 1 in draft PR #14879. Next: Phase 2 (Board.Guides) in packages/ui/react-ui-board.'
 
 ended:
   - name: task-planning-skill

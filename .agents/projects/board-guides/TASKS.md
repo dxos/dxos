@@ -1,6 +1,6 @@
 # board-guides — Tasks
 
-_Resume: Phase 2 (`Board.Guides`). Uncommitted: none. Last: Phase 1 — per-track sizes in react-ui-board (draft PR)._
+_Resume: Phase 2 (`Board.Guides`). Uncommitted: none. Last: Phase 1 — per-track sizes in react-ui-board (draft PR #14879)._
 
 Design: [DESIGN.md](DESIGN.md). Package: `packages/ui/react-ui-board`.
 
