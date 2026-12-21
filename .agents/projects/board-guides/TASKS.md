@@ -52,6 +52,7 @@ Design: [DESIGN.md](DESIGN.md). Package: `packages/ui/react-ui-board`.
 - [x] **R2** — `useListSelection` `extend`/`selectAll`; landed with Phase 4 in #14879.
 - [ ] **R3** — drag-preview helper into `react-ui-dnd`.
 - [ ] **R4** — key-binding table extracted from `react-ui-canvas/src/model/keys.ts`.
+- [ ] **R5** — one selection model (`selection?: SelectionModel`) and one focus/selection look for every container; proposed, awaiting a decision on what a click does.
 
 ## Deferred
 

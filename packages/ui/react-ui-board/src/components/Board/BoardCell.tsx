@@ -9,6 +9,7 @@ import { setCustomNativeDragPreview } from '@atlaskit/pragmatic-drag-and-drop/el
 import { preventUnhandled } from '@atlaskit/pragmatic-drag-and-drop/prevent-unhandled';
 import React, {
   type CSSProperties,
+  type DragEvent,
   type KeyboardEvent,
   type PropsWithChildren,
   type ReactNode,
@@ -295,6 +296,21 @@ export const BoardCell = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout.x, layout.y, layout.w, layout.h]);
 
+  // A press on the drag handle focuses the handle, a button, where the board's keys do nothing. Its tile takes focus once
+  // the press is over, since moving focus during it stops the browser from starting a drag.
+  const focusFromHandle = () => {
+    if (dragHandleRef.current?.contains(document.activeElement)) {
+      rootRef.current?.focus({ preventScroll: true });
+    }
+  };
+
+  // The browser drops focus when a drag starts; a drag of something in the content also ends here, and is not the tile's.
+  const handleDragEnd = (event: DragEvent<HTMLDivElement>) => {
+    if (event.target === event.currentTarget) {
+      event.currentTarget.focus({ preventScroll: true });
+    }
+  };
+
   /** Act on a key pressed on the tile itself; false leaves it to the board and the browser. */
   const handleTileKey = (event: KeyboardEvent<HTMLDivElement>): boolean => {
     if (isBoardKey(event, 'enter')) {
@@ -394,6 +410,8 @@ export const BoardCell = ({
         // Board.Viewport handles the click when the tile is an option.
         onClick={selectable && !keyboard ? (event) => toggleSelection(item.id, event.shiftKey) : undefined}
         onKeyDown={keyboard ? handleKeyDown : undefined}
+        onPointerUp={keyboard ? focusFromHandle : undefined}
+        onDragEnd={keyboard ? handleDragEnd : undefined}
       >
         <Card.Header>
           <DragHandle.DragHandle ref={dragHandleRef} />

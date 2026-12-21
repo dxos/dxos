@@ -778,6 +778,10 @@ export const KeyboardTest: Story = {
     await expect(tile(canvasElement, '1')).toHaveFocus();
     await waitFor(() => expect(inView(canvasElement, '1')).toBe(true));
     await expect(selectedTiles(canvasElement)).toEqual([]);
+    // The drag handle is a button, but pressing it focuses its tile.
+    const handle = within(tile(canvasElement, '2')!).getByRole('button', { name: /drag/i });
+    await userEvent.click(handle);
+    await expect(tile(canvasElement, '2')).toHaveFocus();
     await fireEvent.click(tile(canvasElement, '1')!, { shiftKey: true });
     await fireEvent.click(tile(canvasElement, '2')!, { shiftKey: true });
     await expect(selectedTiles(canvasElement)).toEqual(['1', '2']);

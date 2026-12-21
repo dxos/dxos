@@ -251,6 +251,24 @@ below tiles. Tile position changes animate as today; guide drags do not animate 
 - Deferred (not needed here, recorded for later): split grid-layout's `GridEditor.tsx` into a generic
   layer and the template editor; a shared React-free geometry module (`Point`/`Bounds`/`Rect`, `snap.ts`,
   `hit.ts`) so canvas stops depending on `@dxos/scene` for plain types.
+- **R5. One selection model for every container** (proposed 2026-12-21, not approved).
+  - _Today:_ the value is a `ReadonlySet` (Board, `useListSelection`), `string[]` (react-ui `Listbox`, `ProcessTree`,
+    table, canvas), `string` (react-ui-list `Listbox`, `OrderedList`) or a tagged object (react-ui-attention). The mode
+    is `multi`, `multiple` or `extended`. The callback is `onSelectedChange`, `onValueChange`, `onSelect` or
+    `onSelectionChanged`. A plain click in a multi selection adds a tile (`useListSelection`), replaces the selection
+    (`extended`) or only focuses (Board with `keyboard`).
+  - _Already shared:_ `Focus.ItemBinding`. Masonry and Mosaic take one per item (`itemProps`), and an item without
+    `aria-selected` is not selectable. The model builds on it.
+  - _Model:_ `useSelectionModel({ mode: 'single' | 'multi', value?, defaultValue?, onSelect? })` returns
+    `{ mode, value: ReadonlySet<string>, select, toggle, extend, clear, bind(id) }`. It sits beside
+    `Focus.ItemBinding` in `react-ui`, since `Listbox` there needs it and `react-ui-list` depends on `react-ui`.
+  - _Containers:_ each takes one optional prop, `selection?: SelectionModel`. Without it, items take focus and nothing
+    else; there is no separate mode, value or callback prop.
+  - _Look:_ focused is grey, selected is orange, never both. `focus.css` has the rule and `data-focus-click` goes, as
+    without it (a kanban card) focus is orange and selected is grey. Dense rows (lists, trees, tables) keep their fill.
+  - _Adapters:_ one for react-ui-attention, so an article and its companions share a selection by context id; one each
+    for the table's `SelectionModel` and the canvas's `onSelect(ids)`, whose own engines stay.
+  - _Order:_ model and CSS rule with Board; then Masonry and Mosaic; then the lists and trees; then the adapters.
 
 ## Testing
 
