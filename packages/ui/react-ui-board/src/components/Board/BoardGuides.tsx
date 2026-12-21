@@ -104,13 +104,13 @@ type BoardGuideProps = {
 
 type GuideDrag = {
   pointerId: number;
-  /** Track sizes (rem) when the drag started; restored on cancel. */
-  tracks: Tracks;
+  /** The track's size (rem) when the drag started. */
+  startSize: number;
   startClient: number;
   startScroll: number;
   client: number;
-  /** Track sizes (rem) the drag currently shows. */
-  next: Tracks;
+  /** The size (rem) the drag currently shows; undefined until it moves. */
+  size?: number;
   onScroll: () => void;
 };
 
@@ -125,6 +125,10 @@ const BoardGuide = ({ axis, index, style, onTracksChange }: BoardGuideProps) => 
   const size = trackSize(tracksRem[axis], index);
   const [dragSize, setDragSize] = useState<number>();
   const drag = useRef<GuideDrag | null>(null);
+
+  // A drag resizes its track in the host's latest sizes, which may change while it is open.
+  const tracksRef = useRef(tracksRem);
+  tracksRef.current = tracksRem;
 
   const scrollOffset = () => {
     const viewport = viewportRef.current;
@@ -143,11 +147,10 @@ const BoardGuide = ({ axis, index, style, onTracksChange }: BoardGuideProps) => 
     }
 
     const delta = (state.client - state.startClient + scrollOffset() - state.startScroll) / remInPx;
-    const start = state.tracks[axis];
-    const nextSize = snapTrackSize(trackSize(start, index) + delta, { targets: axisSizes(start) });
-    state.next = resize(state.tracks, nextSize);
+    const nextSize = snapTrackSize(state.startSize + delta, { targets: axisSizes(tracksRef.current[axis]) });
+    state.size = nextSize;
     setDragSize(nextSize);
-    onTracksPreview(state.next);
+    onTracksPreview(resize(tracksRef.current, nextSize));
   };
 
   const finish = (commit: boolean) => {
@@ -160,8 +163,8 @@ const BoardGuide = ({ axis, index, style, onTracksChange }: BoardGuideProps) => 
     viewportRef.current?.removeEventListener('scroll', state.onScroll);
     setDragSize(undefined);
     onTracksPreview(null);
-    if (commit && state.next !== state.tracks) {
-      onTracksChange(state.next);
+    if (commit && state.size !== undefined) {
+      onTracksChange(resize(tracksRef.current, state.size));
     }
   };
 
@@ -182,11 +185,10 @@ const BoardGuide = ({ axis, index, style, onTracksChange }: BoardGuideProps) => 
     const client = vertical ? event.clientX : event.clientY;
     const state: GuideDrag = {
       pointerId: event.pointerId,
-      tracks: tracksRem,
+      startSize: size,
       startClient: client,
       startScroll: scrollOffset(),
       client,
-      next: tracksRem,
       onScroll: () => update(),
     };
     drag.current = state;

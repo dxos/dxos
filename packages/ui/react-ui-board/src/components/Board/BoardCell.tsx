@@ -388,8 +388,10 @@ export const BoardCell = ({
   };
 
   const handleDoubleClick = (event: MouseEvent<HTMLDivElement>) => {
-    // The tile's own buttons keep their clicks, and content already entered its own double-click.
-    if (event.target instanceof Element && !event.target.closest(`button,[${CONTENT_ATTRIBUTE}]`)) {
+    // The tile's own buttons keep their clicks, and content already entered its own double-click. The tile may itself be
+    // in the content of another board's.
+    const owner = event.target instanceof Element ? event.target.closest(`button,[${CONTENT_ATTRIBUTE}]`) : null;
+    if (!owner || !event.currentTarget.contains(owner)) {
       enterContent({ x: event.clientX, y: event.clientY });
     }
   };
@@ -438,7 +440,9 @@ export const BoardCell = ({
         w: Math.max(1, (layout.w ?? 1) + step.x),
         h: Math.max(1, (layout.h ?? 1) + step.y),
       });
-      revealPending.current = onResize(item.id, size, constraints);
+      // Without a change of layout nothing would clear the flag, and a later push of this tile would scroll to it.
+      const changed = size.w !== (layout.w ?? 1) || size.h !== (layout.h ?? 1);
+      revealPending.current = changed && onResize(item.id, size, constraints);
       return true;
     }
     return false;

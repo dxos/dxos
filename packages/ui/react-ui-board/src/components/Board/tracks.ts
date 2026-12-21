@@ -4,6 +4,8 @@
 
 import * as Schema from 'effect/Schema';
 
+import { invariant } from '@dxos/invariant';
+
 /**
  * Track sizes along one axis of an unbounded board, stored sparsely: every track has `size` unless its
  * (signed) index appears in `overrides`. A full list would never end, since the board grows without bound.
@@ -70,12 +72,19 @@ export const trackOffset = (axis: TrackAxis, index: number, gap: number): number
 export const spanSize = (axis: TrackAxis, index: number, span: number, gap: number): number =>
   trackOffset(axis, index + span, gap) - trackOffset(axis, index, gap) - gap;
 
+/** Default distance from one track to the next; the searches below would never end if it were not positive. */
+const trackStep = (axis: TrackAxis, gap: number): number => {
+  const step = axis.size + gap;
+  invariant(step > 0, 'tracks require a default size or a gap');
+  return step;
+};
+
 /**
  * Index of the track whose extent (the track plus its trailing gap) contains `offset`, measured as for
  * {@link trackOffset}.
  */
 export const trackIndexAt = (axis: TrackAxis, offset: number, gap: number): number => {
-  let index = Math.floor(offset / (axis.size + gap));
+  let index = Math.floor(offset / trackStep(axis, gap));
   while (offset < trackOffset(axis, index, gap)) {
     index--;
   }
@@ -88,6 +97,7 @@ export const trackIndexAt = (axis: TrackAxis, offset: number, gap: number): numb
 
 /** Number of whole tracks (at least one) from `index` whose span is closest to `extent`; ties round up. */
 export const nearestSpan = (axis: TrackAxis, index: number, extent: number, gap: number): number => {
+  trackStep(axis, gap);
   let span = 1;
   while (
     Math.abs(spanSize(axis, index, span + 1, gap) - extent) <= Math.abs(spanSize(axis, index, span, gap) - extent)

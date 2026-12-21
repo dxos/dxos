@@ -43,6 +43,7 @@ import {
   CONTENT_ATTRIBUTE,
   type InitialScroll,
   TILE_ATTRIBUTE,
+  VIEWPORT_ATTRIBUTE,
   useBoardContext,
 } from './BoardContext.ts';
 import { BoardGuides, type BoardGuidesProps } from './BoardGuides.tsx';
@@ -493,6 +494,8 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
       [columns, rows, tracksPx, gapPx, margin, extent, zoom, overscroll, scroll, smoothScrollTo],
     );
 
+    /** Tiles the host was asked to delete and still has, and the tile that had focus then. */
+    const deletingRef = useRef<{ ids: Set<string>; focused: { id: string; position: GridPosition } } | null>(null);
     const onDeleteSelected = useCallback(
       (id: string) => {
         const from = layout.items[id];
@@ -502,27 +505,40 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
         // The host may still hold ids of tiles that are gone.
         const chosen = [...(selection?.value ?? [])].filter((id) => layout.items[id]);
         const ids = new Set(chosen.length > 0 ? chosen : [id]);
-        if (ids.has(id)) {
-          // Focus would fall back to the document when its tile goes.
-          const distance = ({ x, y }: GridPosition) => Math.hypot(x - from.x, y - from.y);
-          const [nearest] = Object.entries(layout.items)
-            .filter(([id]) => !ids.has(id))
-            .sort(([, a], [, b]) => distance(a) - distance(b));
-          if (nearest) {
-            const [nextId, position] = nearest;
-            if (viewportRef.current) {
-              findTile(viewportRef.current, nextId)?.focus({ preventScroll: true });
-            }
-            reveal(position);
-          }
-        }
-        selection?.clear();
+        deletingRef.current = { ids, focused: { id, position: from } };
         for (const id of ids) {
           onDelete(id);
         }
       },
-      [layout, selection, onDelete, reveal],
+      [layout, selection, onDelete],
     );
+
+    // Follows what the host removed rather than what it was asked to, since it may decline, or remove the tiles later.
+    useLayoutEffect(() => {
+      const deleting = deletingRef.current;
+      const removed = new Set([...(deleting?.ids ?? [])].filter((id) => !layout.items[id]));
+      if (!deleting || removed.size === 0) {
+        return;
+      }
+      const ids = new Set([...deleting.ids].filter((id) => !removed.has(id)));
+      let focused = deleting.focused;
+      if (removed.has(focused.id)) {
+        const { x, y } = focused.position;
+        const distance = (position: GridPosition) => Math.hypot(position.x - x, position.y - y);
+        const [nearest] = Object.entries(layout.items).sort(([, a], [, b]) => distance(a) - distance(b));
+        // The browser puts focus on the document when its element goes; anywhere else, the user has moved on.
+        if (nearest && viewportRef.current && document.activeElement === document.body) {
+          const [id, position] = nearest;
+          findTile(viewportRef.current, id)?.focus({ preventScroll: true });
+          reveal(position);
+          focused = { id, position };
+        }
+      }
+      deletingRef.current = ids.size > 0 ? { ids, focused } : null;
+      if (selection && [...selection.value].some((id) => removed.has(id))) {
+        selection.select([...selection.value].filter((id) => !removed.has(id)));
+      }
+    }, [layout, selection, reveal]);
 
     const onMove = useCallback(
       (id: string, to: { x: number; y: number }, constraints?: GridConstraints) => {
@@ -729,7 +745,7 @@ const BoardViewport = ({ classNames, children }: BoardViewportProps) => {
   const tabBetweenGuides = (event: ReactKeyboardEvent<HTMLDivElement>): boolean => {
     const { currentTarget: viewport, target, shiftKey } = event;
     const tile = getCurrentItem(viewport);
-    const position = layout.items[getTileId(tile) ?? ''];
+    const position = layout.items[getTileId(tile, viewport) ?? ''];
     if (!tile || !position || !(target instanceof HTMLElement)) {
       return false;
     }
@@ -753,7 +769,7 @@ const BoardViewport = ({ classNames, children }: BoardViewportProps) => {
       event.preventDefault();
       return;
     }
-    const from = getTileId(event.target);
+    const from = getTileId(event.target, event.currentTarget);
     const extending = isBoardKey(event, 'extend');
     if (keyboard && from !== undefined && (extending || isBoardKey(event, 'navigate'))) {
       // Not left to the focus group, whose up and down stop where no tile is in line.
@@ -780,11 +796,11 @@ const BoardViewport = ({ classNames, children }: BoardViewportProps) => {
   // The browser may leave a tile that Tab enters partly out of view; the arrow keys scroll for themselves.
   const handleFocus = (event: FocusEvent<HTMLDivElement>) => {
     onFocusGroupFocus(event);
-    const position = layout.items[getTileId(event.target) ?? ''];
+    const position = layout.items[getTileId(event.target, event.currentTarget) ?? ''];
     if (
       keyboard &&
       position &&
-      getTileId(event.relatedTarget) === undefined &&
+      getTileId(event.relatedTarget, event.currentTarget) === undefined &&
       event.target.matches(':focus-visible')
     ) {
       reveal(position);
@@ -795,14 +811,11 @@ const BoardViewport = ({ classNames, children }: BoardViewportProps) => {
   // handled here.
   const handleClick = (event: MouseEvent<HTMLDivElement>) => {
     const tile = event.target instanceof Element ? event.target.closest(`[${TILE_ATTRIBUTE}]`) : null;
-    const id = getTileId(tile);
+    const id = getTileId(tile, event.currentTarget);
     const position = layout.items[id ?? ''];
-    // Content takes a click only once it is entered, and then the click is its own.
-    if (
-      id === undefined ||
-      !position ||
-      (event.target instanceof Element && event.target.closest(`[${CONTENT_ATTRIBUTE}]`))
-    ) {
+    // Content takes a click only once it is entered, and then the click is its own. The board may itself be in content.
+    const content = event.target instanceof Element ? event.target.closest(`[${CONTENT_ATTRIBUTE}]`) : null;
+    if (id === undefined || !position || (content && event.currentTarget.contains(content))) {
       return;
     }
     selection?.bind(id).onClick(event);
@@ -830,7 +843,7 @@ const BoardViewport = ({ classNames, children }: BoardViewportProps) => {
     <div
       // `shrink-0`: as a flex item the board must keep its full width, else the row container shrinks
       // it and the right-hand overflow (incl. the overscroll margin) collapses.
-      data-dx-board-viewport='true'
+      {...{ [VIEWPORT_ATTRIBUTE]: 'true' }}
       {...focusGroupProps}
       ref={focusGroupRef}
       role={keyboard ? (selection ? 'listbox' : 'list') : undefined}
@@ -861,12 +874,22 @@ const BoardViewport = ({ classNames, children }: BoardViewportProps) => {
 
 BoardViewport.displayName = BOARD_VIEWPORT_NAME;
 
-const findTile = (container: Element, id: string): HTMLElement | null =>
-  container.querySelector<HTMLElement>(`[${TILE_ATTRIBUTE}="${CSS.escape(id)}"]`);
+/** The element of a board's tile, given the board's viewport or what scrolls it. */
+const findTile = (container: Element, id: string): HTMLElement | null => {
+  const viewport = container.hasAttribute(VIEWPORT_ATTRIBUTE) ? container : findViewport(container);
+  const tiles = container.querySelectorAll<HTMLElement>(`[${TILE_ATTRIBUTE}="${CSS.escape(id)}"]`);
+  // A board in a tile may use the same ids.
+  return [...tiles].find((tile) => tile.closest(`[${VIEWPORT_ATTRIBUTE}]`) === viewport) ?? null;
+};
 
-/** The item id of a tile's own element, not of the content inside it. */
-const getTileId = (target: EventTarget | null): string | undefined =>
-  target instanceof Element ? (target.getAttribute(TILE_ATTRIBUTE) ?? undefined) : undefined;
+const findViewport = (container: Element): HTMLElement | null =>
+  container.querySelector<HTMLElement>(`[${VIEWPORT_ATTRIBUTE}]`);
+
+/** The item id of a tile's own element, not of the content inside it nor of a board in that content. */
+const getTileId = (target: EventTarget | null, viewport: Element): string | undefined =>
+  target instanceof Element && target.closest(`[${VIEWPORT_ATTRIBUTE}]`) === viewport
+    ? (target.getAttribute(TILE_ATTRIBUTE) ?? undefined)
+    : undefined;
 
 //
 // Container
@@ -928,7 +951,7 @@ const BoardContainer = Util.composable<HTMLDivElement>(({ children, ...props }, 
     // Capture the viewport size once — stable during the animation in a real pane (and avoids a
     // fluctuating measurement mid-animation).
     const viewport = { width: element.clientWidth, height: element.clientHeight };
-    const board = element.querySelector<HTMLElement>('[data-dx-board-viewport]');
+    const board = findViewport(element);
     // Reads the extent afresh each frame, so a board that grows during the animation keeps its new size.
     const padOptionsAt = (scale: number) => {
       const { extent, overscroll, scroll } = anchorState.current;
@@ -1030,6 +1053,8 @@ const BoardContainer = Util.composable<HTMLDivElement>(({ children, ...props }, 
     let velocityX = 0;
     let velocityY = 0;
     let frame = 0;
+    // Set while a resize drives the scroll, which then ends with it: Escape ends a resize before the pointer is up.
+    let resizeDriven = false;
 
     const stop = () => {
       velocityX = 0;
@@ -1040,7 +1065,7 @@ const BoardContainer = Util.composable<HTMLDivElement>(({ children, ...props }, 
       }
     };
     const tick = () => {
-      if (!velocityX && !velocityY) {
+      if ((!velocityX && !velocityY) || (resizeDriven && !resizingRef.current)) {
         frame = 0;
         return;
       }
@@ -1076,10 +1101,12 @@ const BoardContainer = Util.composable<HTMLDivElement>(({ children, ...props }, 
       // Mark the drag as handled so the browser's own (fast, jumpy) native autoscroll stays off and
       // only this custom, ramped scroll runs — otherwise the two compound into large uncontrolled jumps.
       event.preventDefault();
+      resizeDriven = false;
       track(event.clientX, event.clientY);
     };
     const onPointerMove = (event: PointerEvent) => {
       if (resizingRef.current) {
+        resizeDriven = true;
         track(event.clientX, event.clientY);
       }
     };
@@ -1342,7 +1369,8 @@ const BoardMap = ({ classNames }: BoardMapProps) => {
       el.removeEventListener('scroll', update);
       observer.disconnect();
     };
-  }, [viewportRef]);
+    // A track before cell 0 that changes size moves the board under the viewport without a scroll.
+  }, [viewportRef, extent]);
 
   const drag = useRef<MapDrag | null>(null);
 
@@ -1437,6 +1465,7 @@ const BoardMap = ({ classNames }: BoardMapProps) => {
       {/* The current viewport, outlined over the board (clips to the map when it extends past bounds). */}
       {view.width > 0 && (
         <div
+          data-dx-board-map-viewport='true'
           className='pointer-events-none absolute rounded-[1px] border border-accent-bg'
           style={{
             left: `${viewport.left}%`,
@@ -1463,7 +1492,7 @@ type MapDrag = {
 
 /** Visible region of the board in unscaled px relative to cell (0,0)'s corner, and the scale it is drawn at. */
 const measureView = (element: HTMLElement): { view: Rect; scale: number } | undefined => {
-  const board = element.querySelector<HTMLElement>('[data-dx-board-viewport]');
+  const board = findViewport(element);
   if (!board) {
     return undefined;
   }

@@ -10,7 +10,7 @@ export type SelectionMode = 'single' | 'multi';
 
 export type UseSelectionModelOptions = {
   mode: SelectionMode;
-  /** The selected ids; omit it to let the hook hold them. */
+  /** The selected ids, of which `single` keeps the last; omit it to let the hook hold them. */
   value?: ReadonlySet<string>;
   defaultValue?: ReadonlySet<string>;
   /** Called with every selected id, only when they change. */
@@ -45,7 +45,9 @@ export const useSelectionModel = ({
   onSelect,
 }: UseSelectionModelOptions): SelectionModel => {
   const [internalValue, setInternalValue] = useState(defaultValue);
-  const value = valueProp ?? internalValue;
+  const held = valueProp ?? internalValue;
+  // The ids may have been given, or chosen while the mode was `multi`.
+  const value = useMemo(() => (mode === 'single' && held.size > 1 ? new Set([...held].slice(-1)) : held), [mode, held]);
 
   const select = useCallback(
     (ids: Iterable<string>) => {

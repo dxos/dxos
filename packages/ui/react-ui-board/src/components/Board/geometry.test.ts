@@ -38,6 +38,11 @@ describe('boardPad', () => {
     // At zoom 0.25 the board is 750×600, smaller than 1000×800.
     expect(boardPad({ viewport, board, zoom: 0.25, overscroll: false })).toEqual({ x: 125, y: 100 });
   });
+
+  test('overscroll pads only the axis that scrolls', ({ expect }) => {
+    const small = { width: 600, height: 2400 };
+    expect(boardPad({ viewport, board: small, zoom: 1, overscroll: true, scroll: 'y' })).toEqual({ x: 200, y: 400 });
+  });
 });
 
 describe('anchor round-trip', () => {
@@ -170,11 +175,6 @@ describe('boardExtent', () => {
     const extent = { ...board, lead: { x: 200, y: 100 } };
     expect(boardOrigin({ viewport, board: extent, zoom: 0.25, overscroll: false })).toEqual({ x: 175, y: 125 });
   });
-});
-
-test('overscroll pads only the axis that scrolls', ({ expect }) => {
-  const small = { width: 600, height: 2400 };
-  expect(boardPad({ viewport, board: small, zoom: 1, overscroll: true, scroll: 'y' })).toEqual({ x: 200, y: 400 });
 });
 
 describe('nextCellScroll', () => {

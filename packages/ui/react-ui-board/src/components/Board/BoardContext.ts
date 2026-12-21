@@ -88,7 +88,10 @@ export type BoardContextValue = {
   revealNextCell: (position: GridPosition, step: { x: number; y: number }) => void;
   onAdd?: (position: GridPosition) => void;
   onDelete?: (id: string) => void;
-  /** Delete the selected tiles, or `id` when none is selected, and focus the nearest tile left. */
+  /**
+   * Ask the host to delete the selected tiles, or `id` when none is selected. Those it removes leave the selection, and
+   * focus moves from `id`, if it is one of them, to the nearest tile left.
+   */
   onDeleteSelected?: (id: string) => void;
   /** Move a tile to a cell through the resolver; false when the resolver rejects it. */
   onMove: (id: string, to: { x: number; y: number }, constraints?: GridConstraints) => boolean;
@@ -110,6 +113,9 @@ export type InitialScroll = 'center' | 'start';
 
 /** Marks a tile's element; the value is the item's id. */
 export const TILE_ATTRIBUTE = 'data-dx-board-tile';
+
+/** Marks a board's viewport, which holds its tiles. */
+export const VIEWPORT_ATTRIBUTE = 'data-dx-board-viewport';
 
 /** Marks a tile's content on a board with `keyboard`. */
 export const CONTENT_ATTRIBUTE = 'data-dx-board-content';

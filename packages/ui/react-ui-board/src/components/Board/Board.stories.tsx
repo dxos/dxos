@@ -103,6 +103,33 @@ const TileContent = ({ item, editable }: { item: TestItem; editable?: boolean })
   </UiLayout.Flex>
 );
 
+const nestedLayout: Layout = { items: { '0': { x: 0, y: 0 }, '1': { x: 1, y: 0 } } };
+
+const NestedBoard = () => {
+  const selection = Hooks.useSelectionModel({ mode: 'multi' });
+  return (
+    <div data-testid='nested' className='size-full'>
+      <Board.Root
+        layout={nestedLayout}
+        bounds={{ columns: 2, rows: 1 }}
+        cellSize={{ width: 8, height: 8 }}
+        selection={selection}
+        keyboard
+      >
+        <Board.Container>
+          <Board.Viewport>
+            <Board.Content>
+              {testItems.slice(0, 2).map((item) => (
+                <Board.Cell key={item.id} item={item} layout={nestedLayout.items[item.id]} title={item.title} />
+              ))}
+            </Board.Content>
+          </Board.Viewport>
+        </Board.Container>
+      </Board.Root>
+    </div>
+  );
+};
+
 type StoryArgs = Omit<BoardRootProps, 'selection'> & {
   /** Give the board a selection model of this mode; without one a tile only takes focus. */
   selectionMode?: Hooks.SelectionMode;
@@ -113,6 +140,10 @@ type StoryArgs = Omit<BoardRootProps, 'selection'> & {
   borders?: boolean;
   /** Put a text field in each tile, for keys that go into a tile's content. */
   editable?: boolean;
+  /** Ids of tiles the story keeps when asked to delete them, as a host that declines would. */
+  undeletable?: string[];
+  /** Put a board of its own, with the same tile ids, in the first tile. */
+  nested?: boolean;
 };
 
 const DefaultStory = ({
@@ -126,6 +157,8 @@ const DefaultStory = ({
   borders,
   editable,
   selectionMode,
+  undeletable,
+  nested,
   ...props
 }: StoryArgs) => {
   const [items, setItems] = useState(itemsProp ?? testItems);
@@ -162,13 +195,19 @@ const DefaultStory = ({
     [items],
   );
 
-  const handleDelete = useCallback<NonNullable<BoardRootProps['onDelete']>>((id: string) => {
-    setItems((items) => items.filter((item) => item.id !== id));
-    setLayout((layout) => {
-      const { [id]: _removed, ...rest } = layout.items;
-      return { ...layout, items: rest };
-    });
-  }, []);
+  const handleDelete = useCallback<NonNullable<BoardRootProps['onDelete']>>(
+    (id: string) => {
+      if (undeletable?.includes(id)) {
+        return;
+      }
+      setItems((items) => items.filter((item) => item.id !== id));
+      setLayout((layout) => {
+        const { [id]: _removed, ...rest } = layout.items;
+        return { ...layout, items: rest };
+      });
+    },
+    [undeletable],
+  );
 
   return (
     <Dnd.Root>
@@ -217,7 +256,9 @@ const DefaultStory = ({
                         key={item.id}
                         title={<Card.Title truncate>{item.title}</Card.Title>}
                       >
-                        {item.image ? (
+                        {nested && item.id === items[0].id ? (
+                          <NestedBoard />
+                        ) : item.image ? (
                           <img src={item.image} alt='' className='size-full object-cover' />
                         ) : (
                           <TileContent item={item} editable={editable} />
@@ -532,7 +573,34 @@ export const GuidesTest: Story = {
     await waitFor(() => expect(guideSize(canvasElement, 'rows', 0)).toBe(cardDefaultInlineSize + 1));
     await userEvent.keyboard('{Shift>}{ArrowUp}{/Shift}');
     await waitFor(() => expect(guideSize(canvasElement, 'rows', 0)).toBe(cardDefaultInlineSize - 3));
+
+    // 4. A drag changes its own track only: a change the host makes to another meanwhile stays.
+    await dragGuide(canvasElement, 'cols', 0, 2 * rem, { release: false });
+    await fireEvent.keyDown(guide(canvasElement, 'rows', 0), { key: 'ArrowDown' });
+    await fireEvent.pointerUp(guide(canvasElement, 'cols', 0), { pointerId: 1, button: 0 });
+    await waitFor(() => expect(guideSize(canvasElement, 'cols', 0)).toBe(cardDefaultInlineSize + 2));
+    await expect(guideSize(canvasElement, 'rows', 0)).toBe(cardDefaultInlineSize - 2);
+
+    // 5. Escape also stops the scrolling that a drag near the edge started.
+    const viewport = boardViewport(canvasElement);
+    viewport.scrollTo({ left: 0, top: 0 });
+    const right = viewport.getBoundingClientRect().right;
+    await dragGuide(canvasElement, 'cols', 0, 2 * rem, { release: false });
+    await fireEvent.pointerMove(guide(canvasElement, 'cols', 0), { pointerId: 1, clientX: right - 5, clientY: 300 });
+    await waitFor(() => expect(viewport.scrollLeft).toBeGreaterThan(20));
+    await fireEvent.keyDown(guide(canvasElement, 'cols', 0), { key: 'Escape' });
+    await frames(3);
+    const stopped = viewport.scrollLeft;
+    await frames(10);
+    await expect(viewport.scrollLeft).toBe(stopped);
+    await fireEvent.pointerUp(guide(canvasElement, 'cols', 0), { pointerId: 1, button: 0 });
   },
+};
+
+const frames = async (count: number) => {
+  for (let frame = 0; frame < count; frame++) {
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  }
 };
 
 const cellAt = (canvasElement: HTMLElement, x: number, y: number): HTMLElement | null =>
@@ -651,6 +719,16 @@ export const MapTest: Story = {
     await expect(Math.abs(viewport.scrollLeft + viewport.clientWidth / 2 - target.x)).toBeLessThanOrEqual(1);
     await expect(Math.abs(viewport.scrollTop + viewport.clientHeight / 2 - target.y)).toBeLessThanOrEqual(1);
     await fireEvent.pointerUp(map, { ...pointer, ...at(target.x, target.y) });
+
+    // 4. The outline still marks the viewport after a track before cell 0 changes size, which scrolls nothing.
+    const outline = map.querySelector<HTMLElement>('[data-dx-board-map-viewport]')!;
+    const expected = () => (viewport.scrollLeft / viewport.scrollWidth) * map.clientWidth;
+    await waitFor(() => expect(Math.abs(outline.offsetLeft - expected())).toBeLessThanOrEqual(1));
+    const width = viewport.scrollWidth;
+    await fireEvent.keyDown(guide(canvasElement, 'cols', -1), { key: 'ArrowRight', shiftKey: true });
+    await waitFor(() => expect(viewport.scrollWidth).toBeGreaterThan(width));
+    await frames(3);
+    await expect(Math.abs(outline.offsetLeft - expected())).toBeLessThanOrEqual(1);
   },
 };
 
@@ -800,6 +878,67 @@ export const KeyboardTest: Story = {
     await waitFor(() => expect(tile(canvasElement, '2')).toBeNull());
     await expect(tile(canvasElement, '1')).toBeNull();
     await expect(tile(canvasElement, '0')).toHaveFocus();
+  },
+};
+
+/** A tile the host keeps stays selected and focused, so that a second Delete asks for it again and for no other. */
+export const DeleteDeclinedTest: Story = {
+  args: { ...Keyboard.args, undeletable: ['1'] },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(tile(canvasElement, '1')).not.toBeNull());
+    await userEvent.click(tile(canvasElement, '1')!);
+    await userEvent.keyboard('{Delete}{Delete}');
+    await frames(3);
+    await expect(tile(canvasElement, '1')).toHaveFocus();
+    await expect(selectedTiles(canvasElement)).toEqual(['1']);
+    await expect(canvasElement.querySelectorAll('[data-dx-board-tile]')).toHaveLength(4);
+
+    // Of a selection, only what the host removed leaves it.
+    await fireEvent.click(tile(canvasElement, '2')!, { shiftKey: true });
+    tile(canvasElement, '2')!.focus();
+    await userEvent.keyboard('{Delete}');
+    await waitFor(() => expect(tile(canvasElement, '2')).toBeNull());
+    await expect(selectedTiles(canvasElement)).toEqual(['1']);
+    await expect(tile(canvasElement, '1')).toHaveFocus();
+  },
+};
+
+/** A board in a tile keeps its keys and clicks, though its tiles have the same ids as the outer board's. */
+export const NestedTest: Story = {
+  args: { ...Keyboard.args, nested: true },
+  play: async ({ canvasElement }) => {
+    const nested = await within(canvasElement).findByTestId('nested');
+    const outer = () => selectedTiles(canvasElement).length - selectedTiles(nested).length;
+    tile(canvasElement, '0')!.focus();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.click(tile(nested, '0')!);
+    await expect(tile(nested, '0')).toHaveFocus();
+    await expect(selectedTiles(nested)).toEqual(['0']);
+    await userEvent.keyboard('{Shift>}{ArrowRight}{/Shift}');
+    await expect(tile(nested, '1')).toHaveFocus();
+    await expect(selectedTiles(nested)).toEqual(['0', '1']);
+    await expect(outer()).toBe(0);
+  },
+};
+
+/** A resize that changes nothing asks for no scroll, so a later push of the tile does not scroll to it. */
+export const RevealTest: Story = {
+  args: Keyboard.args,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(tile(canvasElement, '3')).not.toBeNull());
+    tile(canvasElement, '3')!.focus();
+    // The first press writes down the size of 1 that the layout left out; the second changes nothing at all.
+    await userEvent.keyboard('{Alt>}{Shift>}{ArrowLeft}{ArrowLeft}{/Shift}{/Alt}');
+    const viewport = boardViewport(canvasElement);
+    viewport.scrollTo({ left: 0, top: 0 });
+    await frames(2);
+    // Moving tile 0 down pushes tile 3, which is then below the view.
+    tile(canvasElement, '0')!.focus({ preventScroll: true });
+    await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}');
+    await waitFor(() => expect(cellOf(canvasElement, '3')).toBe('0,3'));
+    await waitFor(() => expect(inView(canvasElement, '0')).toBe(true));
+    await frames(40);
+    await expect(inView(canvasElement, '3')).toBe(false);
   },
 };
 

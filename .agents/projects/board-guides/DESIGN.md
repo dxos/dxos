@@ -202,12 +202,16 @@ _Builder's calls:_
   (zoom, minimap).
 - **One Tab stop.** The backdrop's add buttons, the resize corners and the guides leave the Tab order. Shift+Tab from
   a tile goes to the guide of its last row, then of its last column; Tab comes back.
-- **Delete** acts on the selection, or on the focused tile when nothing is selected, and then focuses the nearest
-  tile left.
+- **Delete** acts on the selection, or on the focused tile when nothing is selected. The board follows what the host
+  then removes, not what it asked for: those tiles leave the selection and focus goes to the nearest tile left, while a
+  tile the host keeps stays selected and focused.
+- **A board in a tile's content** keeps its own keys and clicks: each board acts only on tiles in its own viewport, so
+  the two may use the same ids.
 - **Enter** goes to the first control in the tile's content, never to the header's remove button.
 - **Selection is drawn as in every other collection** (`dx-focus-item`): the selection colour inside the tile's edge
   and a neutral ring for focus, in place of the accent ring. Never both (user, 2026-12-21): a tile that is selected
   and focused shows the selection colour alone. It applies with and without `keyboard`.
+  The neutral is darker (light theme) or lighter (dark) than the neutral border, which is under 3:1 against a tile.
 
 ### 7. Surfaces in tiles: input ownership
 

@@ -60,6 +60,21 @@ describe('useSelectionModel', () => {
     expect(ids()).toEqual([]);
   });
 
+  test('single: keeps the last of several ids it is given or left with by a change of mode', () => {
+    const several = new Set(['a', 'b']);
+    expect(setup({ mode: 'single', defaultValue: several }).ids()).toEqual(['b']);
+    expect(setup({ mode: 'single', value: several }).ids()).toEqual(['b']);
+
+    const initialProps: UseSelectionModelOptions = { mode: 'multi', defaultValue: several };
+    const { result, rerender } = renderHook((options: UseSelectionModelOptions) => useSelectionModel(options), {
+      initialProps,
+    });
+    expect([...result.current.value]).toEqual(['a', 'b']);
+    rerender({ ...initialProps, mode: 'single' });
+    expect([...result.current.value]).toEqual(['b']);
+    expect(result.current.bind('a')['aria-selected']).toBe(false);
+  });
+
   test('does not emit when the selection would not change', () => {
     const { model, onSelect } = setup({ mode: 'multi', defaultValue: new Set(['a', 'b']) });
     act(() => model().select(['b', 'a']));

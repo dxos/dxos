@@ -74,6 +74,13 @@ describe('nearestSpan', () => {
     expect(nearestSpan(mixed, 0, 300, gap)).toBe(2);
     expect(nearestSpan(mixed, 0, 400, gap)).toBe(3);
   });
+
+  test('refuses tracks that take no space, which no search would get past', ({ expect }) => {
+    const empty = { size: 0, overrides: { '0': 20 } };
+    expect(() => nearestSpan(empty, 0, 20, 0)).toThrow();
+    expect(() => trackIndexAt(empty, 30, 0)).toThrow();
+    expect(nearestSpan(empty, 0, 20, gap)).toBe(1);
+  });
 });
 
 describe('setTrackSize', () => {
