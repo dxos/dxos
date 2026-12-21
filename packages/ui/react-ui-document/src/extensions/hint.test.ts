@@ -8,47 +8,38 @@ import { GardState } from 'wordgard/state';
 import { createBasicExtensions } from './basic.ts';
 import { matchLineHint } from './hint.ts';
 
-const createState = (html: string, anchor: number) =>
+const createState = (html: string, anchor = 0) =>
   GardState.create({ doc: html, selection: { anchor }, config: [createBasicExtensions()] });
 
-/** The position inside the paragraph at `index` (each empty paragraph is two positions: its start and end). */
-const start = (state: GardState, index: number) => {
-  let pos: number | undefined;
-  let count = 0;
-  state.doc.iterate(0, state.doc.length, (node, nodePos) => {
+/** The start of each textblock's content, in document order. */
+const textblockStarts = (state: GardState): number[] => {
+  const starts: number[] = [];
+  state.doc.iterate(0, state.doc.length, (node, pos) => {
     if (node.isPlot && node.isTextblock) {
-      if (count === index) {
-        pos ??= nodePos + 1;
-      }
-      count++;
+      starts.push(pos + 1);
     }
   });
-  return pos ?? 0;
+  return starts;
 };
 
 describe('matchLineHint', () => {
-  test('an empty paragraph below an empty paragraph', ({ expect }) => {
-    const html = '<p>Text</p><p></p><p></p>';
-    const state = createState(html, 0);
-    const pos = start(state, 2);
-    expect(matchLineHint(createState(html, pos))).toBe(pos);
+  test('an empty paragraph, wherever it is', ({ expect }) => {
+    const html = '<p></p><p>Text</p><p></p>';
+    const [first, , last] = textblockStarts(createState(html));
+    expect(matchLineHint(createState(html, first))).toBe(first);
+    expect(matchLineHint(createState(html, last))).toBe(last);
   });
 
-  test('not directly below text', ({ expect }) => {
-    const html = '<p>Text</p><p></p>';
-    const pos = start(createState(html, 0), 1);
-    expect(matchLineHint(createState(html, pos))).toBeUndefined();
-    expect(matchLineHint(createState(html, pos), { blankLineAbove: false })).toBe(pos);
-  });
-
-  test('not in a paragraph with text, nor in the first block', ({ expect }) => {
-    const html = '<p></p><p>Text</p>';
-    expect(matchLineHint(createState(html, start(createState(html, 0), 0)))).toBeUndefined();
-    expect(matchLineHint(createState(html, start(createState(html, 0), 1) + 2))).toBeUndefined();
+  test('not in a paragraph with text', ({ expect }) => {
+    const html = '<p>Text</p>';
+    const [start] = textblockStarts(createState(html));
+    expect(matchLineHint(createState(html, start))).toBeUndefined();
+    expect(matchLineHint(createState(html, start + 4))).toBeUndefined();
   });
 
   test('not in a code block', ({ expect }) => {
-    const html = '<p></p><pre><code></code></pre>';
-    expect(matchLineHint(createState(html, start(createState(html, 0), 1)), { blankLineAbove: false })).toBeUndefined();
+    const html = '<p>Text</p><pre><code></code></pre>';
+    const [, code] = textblockStarts(createState(html));
+    expect(matchLineHint(createState(html, code))).toBeUndefined();
   });
 });

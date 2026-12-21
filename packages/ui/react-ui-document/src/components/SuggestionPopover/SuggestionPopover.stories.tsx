@@ -5,10 +5,11 @@
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useCallback, useMemo, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
-import { Command, insertText } from 'wordgard/command';
+import { Command, enter, insertText } from 'wordgard/command';
 import { Leaf } from 'wordgard/doc';
 import { Wordgard } from 'wordgard/editor';
 import { blockquote, bulletList, codeBlock, heading, orderedList } from 'wordgard/schema';
+import { Heading } from 'wordgard/types';
 
 import { translations as editorTranslations } from '@dxos/react-ui-editor/translations';
 import { translations as menuTranslations } from '@dxos/react-ui-menu/translations';
@@ -18,6 +19,8 @@ import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 import { translations } from '#translations';
 
 import {
+  type LineHintContent,
+  type LineHintContext,
   ObjectLink,
   type SuggestionRequest,
   applySuggestion,
@@ -34,13 +37,13 @@ const content = [
   '<h1>Suggestions</h1>',
   '<p>Type <code>/</code> at the start of a word for block commands, or <code>@</code> to mention someone. ',
   'Arrow keys move the highlight; Enter or Tab applies it; Escape closes the list.</p>',
-  '<p>Rest the caret on an empty line below a blank one to see a hint.</p>',
-  '<p></p>',
+  '<p>Rest the caret on an empty line to see a hint; below a heading, the hint is about the heading.</p>',
+  '<h3>Garden</h3>',
   '<p></p>',
 ].join('');
 
 /** "Press / or @ for suggestions", with the keys drawn as key caps. */
-const hintContent = () => {
+const keyHint = () => {
   const keyCap = (key: string) => {
     const element = document.createElement('span');
     element.className = 'border border-separator rounded-xs mx-1 px-1';
@@ -95,11 +98,19 @@ const getItems = ({ trigger, query }: Pick<SuggestionRequest, 'trigger' | 'query
 
 const HINT_DELAY = 500;
 
+/** Reads the document: under a heading the hint proposes writing about it; elsewhere it names the triggers. */
+const getHint = ({ doc, pos }: LineHintContext): LineHintContent => {
+  const above = doc.resolve(pos).textblockParent?.previousSibling;
+  return above?.isPlot && above.type === Heading && above.content.length > 0
+    ? `Write about ${above.textContent()}…`
+    : keyHint;
+};
+
 /** The editor with `/` and `@` suggestion lists on the left, and the document it produces, as HTML, on the right. */
 const DefaultStory = () => {
   const { extension, ...popoverProps } = useSuggestions({ triggers: ['/', '@'], getItems: useCallback(getItems, []) });
   const extensions = useMemo(
-    () => [createBasicExtensions(), objects(), extension, lineHint({ content: hintContent, delay: HINT_DELAY })],
+    () => [createBasicExtensions(), objects(), extension, lineHint({ getHint, delay: HINT_DELAY })],
     [extension],
   );
   const [html, setHtml] = useState<string>();
@@ -215,7 +226,7 @@ const textblockStarts = (editor: Wordgard): number[] => {
   return starts;
 };
 
-/** The hint shows once the caret rests on an empty line below a blank one, and goes as soon as anything is typed. */
+/** The hint shows once the caret rests on an empty line, says what the document suggests, and goes on typing. */
 export const LineHint: Story = {
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelector('wordgard-editor')).not.toBeNull());
@@ -223,16 +234,15 @@ export const LineHint: Story = {
     editor.focus();
     const hint = () => canvasElement.querySelector('.wg-line-hint');
 
-    // The last paragraph is empty, below an empty one.
+    // The last paragraph is empty, below the "Garden" heading.
     editor.dispatch({ selection: { anchor: textblockStarts(editor).at(-1) ?? 0 } });
-    await waitFor(() => expect(hint()).toHaveTextContent('Press/or@for suggestions'), { timeout: HINT_DELAY * 4 });
+    await waitFor(() => expect(hint()).toHaveTextContent('Write about Garden…'), { timeout: HINT_DELAY * 4 });
 
-    type(editor, 'x');
+    type(editor, 'Tomatoes');
     await waitFor(() => expect(hint()).toBeNull());
 
-    // The empty paragraph above it follows text, so it gets no hint.
-    editor.dispatch({ selection: { anchor: textblockStarts(editor).at(-2) ?? 0 } });
-    await new Promise((resolve) => setTimeout(resolve, HINT_DELAY * 2));
-    await expect(hint()).toBeNull();
+    // A new empty line below text gets the trigger hint.
+    Command.dispatch(editor, enter);
+    await waitFor(() => expect(hint()).toHaveTextContent('Press/or@for suggestions'), { timeout: HINT_DELAY * 4 });
   },
 };

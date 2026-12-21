@@ -2,28 +2,32 @@
 // Copyright 2026 DXOS.org
 //
 
-import { Node } from 'wordgard/doc';
+import { Node, type Plot } from 'wordgard/doc';
 import { Decoration, Widget, Wordgard } from 'wordgard/editor';
 import { GardState, Transaction } from 'wordgard/state';
+
+import { type MaybePromise } from '@dxos/util';
 
 /** Text, or an element built each time the hint is drawn (e.g. key caps). */
 export type LineHintContent = string | (() => HTMLElement);
 
+/** Where the caret rests: the document and the caret's position in it. */
+export type LineHintContext = {
+  doc: Plot.Doc;
+  pos: number;
+};
+
 export type LineHintOptions = {
-  content: LineHintContent;
-  /** How long the caret must rest before the hint shows, in ms. Defaults to 1000. */
+  /** The hint for an empty line, or undefined for none; may resolve later (e.g. a model's suggestion). */
+  getHint: (context: LineHintContext) => MaybePromise<LineHintContent | undefined>;
+  /** How long the caret must rest before the hint is requested, in ms. Defaults to 1000. */
   delay?: number;
   /** Shows the hint only while the editor has focus. Defaults to true. */
   focusOnly?: boolean;
-  /** Requires an empty block above the caret's, i.e. the start of a new section. Defaults to true. */
-  blankLineAbove?: boolean;
 };
 
-/**
- * The caret position where the hint belongs: an empty textblock (not code), optionally below another empty one.
- * Undefined while the selection is a range.
- */
-export const matchLineHint = (state: GardState, { blankLineAbove = true } = {}): number | undefined => {
+/** The caret position where a hint belongs: an empty textblock that is not code. Undefined while the selection is a range. */
+export const matchLineHint = (state: GardState): number | undefined => {
   const { selection, sel } = state;
   if (!selection.empty) {
     return undefined;
@@ -34,28 +38,23 @@ export const matchLineHint = (state: GardState, { blankLineAbove = true } = {}):
     return undefined;
   }
 
-  if (blankLineAbove) {
-    const above = block.previousSibling;
-    if (!above || !above.isPlot || !above.isTextblock || above.content.length > 0) {
-      return undefined;
-    }
-  }
-
   return sel.head.pos;
 };
 
-const setHint = Transaction.Effect.define<number | undefined>();
+type Hint = { pos: number; content: LineHintContent };
 
-/** Where the hint is drawn; any edit or caret move clears it until the caret rests again. */
-const hintField = GardState.Field.define<number | undefined>({
-  name: 'lineHint.pos',
+const setHint = Transaction.Effect.define<Hint | undefined>();
+
+/** The hint drawn now; any edit or caret move clears it until the caret rests again. */
+const hintField = GardState.Field.define<Hint | undefined>({
+  name: 'lineHint.hint',
   create: () => undefined,
-  update: (pos, tr) => {
+  update: (hint, tr) => {
     const effect = tr.effects.find((effect) => effect.is(setHint));
     if (effect?.is(setHint)) {
       return effect.value;
     }
-    return tr.docChanged || tr.selection ? undefined : pos;
+    return tr.docChanged || tr.selection ? undefined : hint;
   },
 });
 
@@ -72,20 +71,33 @@ const hintWidget = Widget.define<LineHintContent>({
 });
 
 /**
- * A ghost hint at the start of an empty line, after the caret has rested there (e.g. "Press / for commands"); the
- * Wordgard counterpart of `ui-editor`'s transient `placeholder`. It is not part of the document.
+ * A ghost hint at the start of an empty line, after the caret has rested there; the Wordgard counterpart of
+ * `ui-editor`'s transient `placeholder`. `getHint` is given the document and decides what to show. The hint is not
+ * part of the document.
  */
-export const lineHint = ({
-  content,
-  delay = 1_000,
-  focusOnly = true,
-  blankLineAbove = true,
-}: LineHintOptions): GardState.Extension => {
+export const lineHint = ({ getHint, delay = 1_000, focusOnly = true }: LineHintOptions): GardState.Extension => {
   const scheduler = Wordgard.Plugin.define((editor) => {
     let timeout: ReturnType<typeof setTimeout> | undefined;
+    // Bumped on every cancel, so a hint that resolves after the caret moved is dropped.
+    let request = 0;
     const cancel = () => {
       clearTimeout(timeout);
       timeout = undefined;
+      request++;
+    };
+
+    const show = async (pos: number) => {
+      const current = ++request;
+      const { doc } = editor.state;
+      const content = await getHint({ doc, pos });
+      if (
+        current === request &&
+        content !== undefined &&
+        editor.state.doc === doc &&
+        matchLineHint(editor.state) === pos
+      ) {
+        editor.dispatch({ effects: setHint.of({ pos, content }) });
+      }
     };
 
     return {
@@ -95,21 +107,20 @@ export const lineHint = ({
         }
 
         cancel();
-        const focused = !focusOnly || editor.hasFocus;
-        if (!focused) {
-          // The field keeps its position across a blur; it is cleared outside the update that reported the blur.
+        if (focusOnly && !editor.hasFocus) {
+          // The field keeps its hint across a blur; it is cleared outside the update that reported the blur.
           if (update.state.field(hintField) !== undefined) {
             queueMicrotask(() => editor.dispatch({ effects: setHint.of(undefined) }));
           }
           return;
         }
 
-        const pos = matchLineHint(update.state, { blankLineAbove });
+        const pos = matchLineHint(update.state);
         if (pos !== undefined) {
           timeout = setTimeout(() => {
             timeout = undefined;
-            if (matchLineHint(editor.state, { blankLineAbove }) === pos) {
-              editor.dispatch({ effects: setHint.of(pos) });
+            if (matchLineHint(editor.state) === pos) {
+              void show(pos);
             }
           }, delay);
         }
@@ -123,10 +134,10 @@ export const lineHint = ({
     hintField,
     scheduler,
     Decoration.Point.source.of((state) => {
-      const pos = state.field(hintField);
-      // After the caret, so it stays at the start of the line.
+      const hint = state.field(hintField);
+      // After the caret, so the caret stays at the start of the line.
       return Decoration.Point.set(
-        pos === undefined ? [] : [[Decoration.Point.widget(hintWidget.of(content), { side: 1 }), pos]],
+        hint ? [[Decoration.Point.widget(hintWidget.of(hint.content), { side: 1 }), hint.pos]] : [],
       );
     }),
   ];
