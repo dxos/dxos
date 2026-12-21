@@ -180,6 +180,9 @@ const BoardGuide = ({ axis, index, style, onTracksChange }: BoardGuideProps) => 
     // Keeps the press from starting a text selection or a tile drag underneath.
     event.preventDefault();
     event.stopPropagation();
+    if (drag.current) {
+      return;
+    }
     event.currentTarget.setPointerCapture(event.pointerId);
     event.currentTarget.focus();
     const client = vertical ? event.clientX : event.clientY;
@@ -200,6 +203,13 @@ const BoardGuide = ({ axis, index, style, onTracksChange }: BoardGuideProps) => 
     if (state?.pointerId === event.pointerId) {
       state.client = vertical ? event.clientX : event.clientY;
       update();
+    }
+  };
+
+  /** Only the pointer that started the drag ends it. */
+  const handlePointerEnd = (event: PointerEvent<HTMLDivElement>) => {
+    if (drag.current?.pointerId === event.pointerId) {
+      finish(event.type === 'pointerup');
     }
   };
 
@@ -246,9 +256,9 @@ const BoardGuide = ({ axis, index, style, onTracksChange }: BoardGuideProps) => 
       style={style}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
-      onPointerUp={() => finish(true)}
-      onPointerCancel={() => finish(false)}
-      onLostPointerCapture={() => finish(false)}
+      onPointerUp={handlePointerEnd}
+      onPointerCancel={handlePointerEnd}
+      onLostPointerCapture={handlePointerEnd}
       onKeyDown={handleKeyDown}
     >
       <span

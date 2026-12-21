@@ -183,6 +183,10 @@ type BoardRootProps = PropsWithChildren<{
   readonly?: boolean;
   onChange?: (layout: Layout) => void;
   onAdd?: (position: GridPosition) => void;
+  /**
+   * Asks the host to delete a tile. It may decline or do so later, and is asked again if the user asks again meanwhile;
+   * a host that acts later must check that the id is still of the same tile.
+   */
   onDelete?: (id: string) => void;
 }>;
 

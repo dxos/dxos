@@ -200,7 +200,7 @@ const DefaultStory = ({
     [items],
   );
 
-  const [deferred, setDeferred] = useState<string[]>([]);
+  const [deferred, setDeferred] = useState<TestItem[]>([]);
   const deleteItem = useCallback((id: string) => {
     setItems((items) => items.filter((item) => item.id !== id));
     setLayout((layout) => {
@@ -211,12 +211,13 @@ const DefaultStory = ({
   const handleDelete = useCallback<NonNullable<BoardRootProps['onDelete']>>(
     (id: string) => {
       if (deferDelete) {
-        setDeferred((ids) => [...ids, id]);
+        const item = items.find((item) => item.id === id);
+        setDeferred((deferred) => (!item || deferred.includes(item) ? deferred : [...deferred, item]));
       } else if (!undeletable?.includes(id)) {
         deleteItem(id);
       }
     },
-    [deferDelete, undeletable, deleteItem],
+    [items, deferDelete, undeletable, deleteItem],
   );
 
   return (
@@ -256,7 +257,10 @@ const DefaultStory = ({
                   onClick={() => {
                     const [next, ...rest] = deferred;
                     setDeferred(rest);
-                    deleteItem(next);
+                    // A new tile may have its id by now.
+                    if (items.includes(next)) {
+                      deleteItem(next.id);
+                    }
                   }}
                 >
                   Delete now
@@ -617,6 +621,20 @@ export const GuidesTest: Story = {
     await frames(10);
     await expect(viewport.scrollLeft).toBe(stopped);
     await fireEvent.pointerUp(guide(canvasElement, 'cols', 0), { pointerId: 1, button: 0 });
+
+    // 6. A drag belongs to the pointer that started it: a second one on the guide neither takes it over nor ends it.
+    const size = guideSize(canvasElement, 'cols', 1);
+    await dragGuide(canvasElement, 'cols', 1, 3 * rem, { release: false });
+    const second = { pointerId: 2, button: 0, clientX: 0, clientY: 300 };
+    await fireEvent.pointerDown(guide(canvasElement, 'cols', 1), second);
+    await fireEvent.pointerMove(guide(canvasElement, 'cols', 1), second);
+    await fireEvent.pointerCancel(guide(canvasElement, 'cols', 1), second);
+    await fireEvent.pointerUp(guide(canvasElement, 'cols', 1), second);
+    await expect(guide(canvasElement, 'cols', 1)).toHaveAttribute('data-dragging');
+    await expect(guideSize(canvasElement, 'cols', 1)).toBe(size + 3);
+    await fireEvent.pointerUp(guide(canvasElement, 'cols', 1), { pointerId: 1, button: 0 });
+    await waitFor(() => expect(guide(canvasElement, 'cols', 1)).not.toHaveAttribute('data-dragging'));
+    await expect(guideSize(canvasElement, 'cols', 1)).toBe(size + 3);
   },
 };
 
@@ -935,7 +953,7 @@ export const DeleteLaterTest: Story = {
     await userEvent.click(tile(canvasElement, '1')!);
     await userEvent.keyboard('{Delete}');
     await userEvent.click(tile(canvasElement, '3')!);
-    await userEvent.keyboard('{Delete}');
+    await userEvent.keyboard('{Delete}{Delete}');
     await userEvent.click(tile(canvasElement, '1')!);
 
     // The first tile, selected and focused again meanwhile, goes: neither stays with it.
@@ -949,6 +967,32 @@ export const DeleteLaterTest: Story = {
     await deleteNow();
     await waitFor(() => expect(tile(canvasElement, '3')).toBeNull());
     await expect(tile(canvasElement, '0')).toHaveFocus();
+    // It was asked for twice; the new tile that takes its id is not the one that was meant.
+    await fireEvent.click(within(canvasElement).getAllByRole('button', { name: 'Add object' })[0]);
+    await waitFor(() => expect(tile(canvasElement, '3')).not.toBeNull());
+    await deleteNow();
+    await frames(3);
+    await expect(tile(canvasElement, '3')).not.toBeNull();
+  },
+};
+
+/** Holding Delete asks once: the tile that takes focus next was not chosen. */
+export const DeleteHeldTest: Story = {
+  args: Keyboard.args,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(tile(canvasElement, '3')).not.toBeNull());
+    const press = (repeat: boolean) => fireEvent.keyDown(document.activeElement!, { key: 'Delete', repeat });
+    const count = () => canvasElement.querySelectorAll('[data-dx-board-tile]').length;
+    tile(canvasElement, '1')!.focus();
+    await press(false);
+    await waitFor(() => expect(count()).toBe(3));
+    await press(true);
+    await press(true);
+    await frames(3);
+    await expect(count()).toBe(3);
+    await expect(document.activeElement?.hasAttribute('data-dx-board-tile')).toBe(true);
+    await press(false);
+    await waitFor(() => expect(count()).toBe(2));
   },
 };
 
@@ -996,6 +1040,67 @@ export const RevealTest: Story = {
     await waitFor(() => expect(inView(canvasElement, '0')).toBe(true));
     await frames(40);
     await expect(inView(canvasElement, '3')).toBe(false);
+  },
+};
+
+/** A host that answers every change with its own layout, and moves the tile itself later. */
+const DeclinedStory = () => {
+  const [layout, setLayout] = useState<Layout>({ items: { '0': { x: 0, y: 0 }, '1': { x: 0, y: 4 } } });
+  return (
+    <Dnd.Root>
+      <Board.Root
+        layout={layout}
+        mode='float'
+        bounds={{ columns: 1 }}
+        scroll='y'
+        initialScroll='start'
+        keyboard
+        onChange={() => setLayout((layout) => ({ ...layout }))}
+      >
+        <Panel.Root>
+          <Panel.Header>
+            <Toolbar.Root>
+              <Button.Root onClick={() => setLayout({ items: { ...layout.items, '1': { x: 0, y: 5 } } })}>
+                Move tile
+              </Button.Root>
+            </Toolbar.Root>
+          </Panel.Header>
+          <Panel.Body asChild>
+            <Board.Container>
+              <Board.Viewport>
+                <Board.Backdrop />
+                <Board.Content>
+                  {testItems.slice(0, 2).map((item) => (
+                    <Board.Cell key={item.id} item={item} layout={layout.items[item.id]} title={item.title} />
+                  ))}
+                </Board.Content>
+              </Board.Viewport>
+            </Board.Container>
+          </Panel.Body>
+        </Panel.Root>
+      </Board.Root>
+    </Dnd.Root>
+  );
+};
+
+/** A move the host declined asks for no scroll when the host later puts the tile there by itself. */
+export const RevealDeclinedTest: Story = {
+  args: Keyboard.args,
+  render: DeclinedStory,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(tile(canvasElement, '1')).not.toBeNull());
+    tile(canvasElement, '1')!.focus();
+    await waitFor(() => expect(inView(canvasElement, '1')).toBe(true));
+    await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}');
+    await frames(40);
+    await expect(cellOf(canvasElement, '1')).toBe('0,4');
+    const viewport = boardViewport(canvasElement);
+    viewport.scrollTo({ top: 0 });
+    await frames(2);
+    await fireEvent.click(within(canvasElement).getByRole('button', { name: 'Move tile' }));
+    await waitFor(() => expect(cellOf(canvasElement, '1')).toBe('0,5'));
+    await frames(40);
+    await expect(viewport.scrollTop).toBe(0);
   },
 };
 

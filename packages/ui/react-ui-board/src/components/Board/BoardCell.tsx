@@ -294,8 +294,8 @@ export const BoardCell = ({
   } = useFocusGroup(keyboard ? { tabBehavior: 'unlimited', ignoreKeys: ['Enter'] } : {});
   const composedRef = Hooks.useComposedRefs<HTMLDivElement>(rootRef, focusGroupRef);
 
-  // Where a key put this tile: show it once the new layout, and any growth of the board, has been laid out. The host may
-  // have put it elsewhere, or not have moved it, and then a later change of layout is not the key's.
+  // Where a key put this tile: show it once the new layout, and any growth of the board, has been laid out. The host's
+  // next layout settles it, whether or not it moved this tile, so that a later move is not taken for the key's.
   const revealPending = useRef<GridPosition>(undefined);
   useEffect(() => {
     const pending = revealPending.current;
@@ -304,7 +304,7 @@ export const BoardCell = ({
       reveal(layout);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layout.x, layout.y, layout.w, layout.h]);
+  }, [boardLayout]);
 
   // A press on the drag handle focuses the handle, a button, where the board's keys do nothing. Its tile takes focus once
   // the press is over, since moving focus during it stops the browser from starting a drag.
@@ -424,7 +424,10 @@ export const BoardCell = ({
       return true;
     }
     if (isBoardKey(event, 'delete') && onDeleteSelected) {
-      onDeleteSelected(item.id);
+      // Focus has moved on to a tile that the press was not meant for.
+      if (!event.repeat) {
+        onDeleteSelected(item.id);
+      }
       return true;
     }
 
