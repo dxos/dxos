@@ -198,9 +198,9 @@ export const EditorMenuProvider = ({
       <Popover.Content
         classNames={!search && !menuGroups.length ? 'hidden' : undefined}
         style={{
-          // Rows are block-size tall inside a gap-size inset; the search input shares the box (above the content's
-          // gap), so `numItems` keeps meaning "items visible".
-          maxBlockSize: `calc(var(--dx-block-size) * ${search ? numItems + 1 : numItems} + ${search ? 3 : 2} * var(--dx-gap-size))`,
+          // `numItems` means "items visible", so the cap also holds the labels and separators above the last of them
+          // and the search input, which shares the box above the content's gap.
+          maxBlockSize: menuBlockSize(menuGroups, numItems, !!search),
         }}
       >
         {search && (
@@ -230,6 +230,27 @@ export const EditorMenuProvider = ({
       </div>
     </Popover.Root>
   );
+};
+
+/**
+ * The height that shows `numItems` items: items and group labels are each a block tall, a separator is a 1px rule
+ * between control insets, and the list sits in a gap-size inset.
+ */
+const menuBlockSize = (groups: EditorMenuGroup[], numItems: number, search: boolean): string => {
+  let items = 0;
+  let labels = 0;
+  let separators = 0;
+  for (const [index, group] of groups.entries()) {
+    if (items >= numItems) {
+      break;
+    }
+    separators += index > 0 ? 1 : 0;
+    labels += group.label ? 1 : 0;
+    items += Math.min(group.items.length, numItems - items);
+  }
+
+  const blocks = numItems + labels + (search ? 1 : 0);
+  return `calc(var(--dx-block-size) * ${blocks} + ${separators} * (1px + 2 * var(--dx-control-inset)) + ${search ? 3 : 2} * var(--dx-gap-size))`;
 };
 
 //
@@ -309,7 +330,13 @@ const MenuItem = ({ item, current, onSelect }: MenuItemProps) => {
 
   return (
     // Menu row metrics without a Menu machine: the popover keeps focus in the editor, so `current` is the highlight.
-    <li ref={listRef} className='dx-menu-item' data-highlighted={current ? '' : undefined} onClick={handleSelect}>
+    // The list's inset scrolls with it, so the scroll margin keeps that inset around a row scrolled into view.
+    <li
+      ref={listRef}
+      className='dx-menu-item scroll-my-(--dx-gap-size)'
+      data-highlighted={current ? '' : undefined}
+      onClick={handleSelect}
+    >
       {item.icon && <Icon.Icon icon={item.icon} hue={item.iconHue} />}
       <span className='dx-menu-item-text'>{Theme.toLocalizedString(item.label, t)}</span>
     </li>

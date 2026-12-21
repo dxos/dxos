@@ -57,7 +57,9 @@ Measured on 2026-12-21 with Automerge, Wordgard 0.7.0 and the package's own `spa
 So a missed reader, or a peer on an older version, degrades a rich document instead of destroying it. Whole-string
 assignment is the exception. Three operations do it to documents today: `update-profile` in plugin-agent, `research` in
 plugin-crm and `setDocumentContent` in plugin-projects. They move to a `Markdown.writeMarkdown` that respects the
-format.
+format, one release before the create dialog offers rich text (Order of work, step 5). A peer still on an older build
+can run them on a rich document; its write keeps the text and loses the formatting, as any whole-string write does.
+That is accepted: Composer updates itself, and the window is one release long.
 
 ## Design
 
@@ -94,7 +96,9 @@ size. `toMarkdown` drops them, so it is a view of the document, never its stored
   starts with those 40. The rest mostly read other types that own a `Text` (outlines, slides, specs, code files).
 - `Update` applies its find-and-replace to the markdown view, block by block. Blocks whose markdown is unchanged keep
   their original nodes; only changed blocks are parsed again. An edit can therefore lose colour or alignment only in
-  the block it touched. The result is written with `updateDoc`, which merges with concurrent edits.
+  the block it touched. `updateDoc` writes against the current document, so a peer's edit made after the agent read
+  the view would be overwritten. `Update` therefore keeps the heads it read the view at and writes with
+  `handle.changeAt(heads, …)`, as the editor binding does, so Automerge merges the peer's edit.
 - `Create` keeps producing markdown.
 - `Open` returns the markdown view, so agents see one format.
 - Export and print go through `toMarkdown`. The `serializer` in `util.tsx` would flatten a rich body; no import of it was
@@ -137,6 +141,7 @@ What changes:
 | Part | Change |
 | ---- | ------ |
 | Position mapping | `toCursor` and `fromCursor` move from `awareness.ts` to `positions.ts` in the `model` entry point. A Wordgard position goes through `positionToIndex` to `A.getCursor`, and back through `A.getCursorPosition` and `indexToPosition`. |
+| End of text | A cursor names the character after it, so a range that ends the text is stored as `end`, which later resolves to the new end and takes in appended text. Markdown comments have the same gap (`toCursor` in `echo-client`). The fix goes there, for both formats: an end at the end of the text is stored as the cursor of the range's last character with a `+1` suffix, which `fromCursor` resolves to one past that character. `end` stays for an empty text. |
 | `commentSync` (plugin-review) | Split in two. An editor-agnostic comment source holds the ECHO side: the anchor query, drafts, branch scoping, `getName`, and the create, delete, update, select and activate handlers. The existing CodeMirror `comments()` and a new Wordgard `comments()` both take that source. |
 | Wordgard `comments()` (react-ui-document) | A state field of `{ id, from, to }` mapped through each change; `Decoration.Range` wrappers with `data-current`; the `Mod-'` command and a toolbar button that turn the selection into a cursor range and call `onCreate`; a click on a highlight calls `onActivate`; caret moves call `onSelect` with the nearest thread (debounced, as now); a range that collapses to empty calls `onDelete`. No ECHO import. |
 | Thread name | `getTextInRange` returns the stored text, so a range across blocks holds U+FFFC. The name replaces each marker with a space. |
@@ -151,7 +156,8 @@ review branch is always main.
 Tests:
 
 - Node, no DOM: a cursor range made from a Wordgard selection survives a concurrent edit before it and resolves to the
-  moved text; a range across two blocks names the thread with a space where the marker was.
+  moved text; a range across two blocks names the thread with a space where the marker was; a range that ends the
+  text keeps its end when a paragraph is appended.
 - `Create` with a markdown-view range on a rich document anchors to the same words the agent quoted, including after
   bold text and a link.
 - A story with two editors on one rich document: a comment made in one highlights in the other, and clicking it marks
@@ -201,7 +207,8 @@ the key without a migration, but those plugins held far less saved state.
 ## Tests
 
 - Round trip: markdown to rich and back for every construct the markdown editor supports, and rich to spans and back.
-- `Update` on a rich document: an untouched coloured paragraph is unchanged; a concurrent edit survives.
+- `Update` on a rich document: an untouched coloured paragraph is unchanged; a peer's edit delivered between the
+  read of the view and the write survives.
 - A document stored without `format` opens in CodeMirror and its body is byte-for-byte unchanged.
 - After the rename, a profile saved by the old build keeps its settings and the plugin stays enabled.
 - A story for `DocumentArticle` with two peers.

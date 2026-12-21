@@ -3,8 +3,10 @@
 //
 
 import { Leaf, Node } from 'wordgard/doc';
-import { KeyBinding, Wordgard } from 'wordgard/editor';
-import { GardState } from 'wordgard/state';
+import { Wordgard } from 'wordgard/editor';
+import { type GardState } from 'wordgard/state';
+
+import { keyHandler } from './keys.ts';
 
 /** The trigger typed before the caret and the query typed after it, e.g. `@ali`. */
 export type SuggestionRequest = {
@@ -61,7 +63,9 @@ export const matchSuggestion = (
   // A match at the start of a run that follows other inline content (a chip, an image) is not at a word start.
   const runStart = head.pos - text.length;
   const from = head.pos - length;
-  if (from === runStart && runStart > block.start && !isWordBreak(head.parent.node.content[head.index - 1])) {
+  // Inside a run `index` is the run's own; at its end it is the node after the run.
+  const runIndex = head.inText ? head.index : head.index - 1;
+  if (from === runStart && runStart > block.start && !isWordBreak(head.parent.node.content[runIndex - 1])) {
     return undefined;
   }
 
@@ -123,20 +127,24 @@ export const suggestions = ({ triggers, onChange, onKey }: SuggestionsOptions): 
     }
   };
 
-  const bind = (key: string, action: SuggestionKey) =>
-    KeyBinding.of({
-      key,
-      run: (editor) => {
-        const state = getState(editor);
-        if (!state.open || !onKey(action, editor)) {
-          return false;
-        }
-        if (action === 'cancel') {
-          dismiss(editor);
-        }
-        return true;
-      },
-    }).extension;
+  const actions: Record<string, SuggestionKey> = {
+    ArrowUp: 'up',
+    ArrowDown: 'down',
+    Enter: 'select',
+    Tab: 'select',
+    Escape: 'cancel',
+  };
+
+  const handleKey = (key: string, editor: Wordgard) => {
+    const action = actions[key];
+    if (!getState(editor).open || !onKey(action, editor)) {
+      return false;
+    }
+    if (action === 'cancel') {
+      dismiss(editor);
+    }
+    return true;
+  };
 
   return {
     dismiss,
@@ -149,13 +157,7 @@ export const suggestions = ({ triggers, onChange, onKey }: SuggestionsOptions): 
           dismiss(editorUpdate.editor);
         }
       }),
-      GardState.prec.highest([
-        bind('ArrowUp', 'up'),
-        bind('ArrowDown', 'down'),
-        bind('Enter', 'select'),
-        bind('Tab', 'select'),
-        bind('Escape', 'cancel'),
-      ]),
+      keyHandler(Object.keys(actions), handleKey),
     ],
   };
 };

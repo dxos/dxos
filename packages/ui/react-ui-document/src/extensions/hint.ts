@@ -3,10 +3,13 @@
 //
 
 import { Leaf, Node, type Plot } from 'wordgard/doc';
-import { Decoration, KeyBinding, Widget, Wordgard } from 'wordgard/editor';
+import { Decoration, Widget, Wordgard } from 'wordgard/editor';
 import { GardState, Transaction } from 'wordgard/state';
 
+import { log } from '@dxos/log';
 import { type MaybePromise } from '@dxos/util';
+
+import { keyHandler } from './keys.ts';
 
 /** Text, or an element built each time the hint is drawn (e.g. key caps). */
 export type LineHintContent = string | (() => HTMLElement);
@@ -84,7 +87,8 @@ const hintWidget = Widget.define<{ content: LineHintContent; completion: boolean
 /** Inserts the hint's completion; Tab does its usual work when there is none. */
 const acceptCompletion = (editor: Wordgard): boolean => {
   const hint = editor.state.field(hintField);
-  if (!hint?.completion) {
+  // A hint shown before the editor became read-only stays in the field until the caret moves.
+  if (!hint?.completion || editor.state.readOnly) {
     return false;
   }
 
@@ -146,7 +150,8 @@ export const lineHint = ({ getHint, delay = 1_000, focusOnly = true }: LineHintO
         timeout = setTimeout(() => {
           timeout = undefined;
           if (matchLineHint(editor.state) === pos) {
-            void show(pos);
+            // A hint is optional, so a failed provider leaves none; the next rest on an empty line asks again.
+            show(pos).catch((error) => log.warn('line hint failed', { error }));
           }
         }, delay);
       }
@@ -184,7 +189,6 @@ export const lineHint = ({ getHint, delay = 1_000, focusOnly = true }: LineHintO
           : [],
       );
     }),
-    // Above the editor's own Tab binding, which declines while no completion shows.
-    GardState.prec.highest(KeyBinding.of({ key: 'Tab', run: acceptCompletion }).extension),
+    keyHandler(['Tab'], (_key, editor) => acceptCompletion(editor)),
   ];
 };

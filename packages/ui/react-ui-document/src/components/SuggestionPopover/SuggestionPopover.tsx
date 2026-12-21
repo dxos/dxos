@@ -9,7 +9,7 @@ import { type GardState } from 'wordgard/state';
 import * as Icon from '@dxos/react-ui/Icon';
 import * as Popover from '@dxos/react-ui/Popover';
 
-import { type SuggestionRequest, suggestions } from '../../extensions/index.ts';
+import { type SuggestionRequest, matchSuggestion, suggestions } from '../../extensions/index.ts';
 
 /** One entry of a suggestion list. */
 export type SuggestionItem = {
@@ -25,6 +25,21 @@ export type UseSuggestionsProps = {
   triggers: readonly string[];
   /** The items offered for the trigger and query typed so far. */
   getItems: (request: Pick<SuggestionRequest, 'trigger' | 'query'>) => SuggestionItem[];
+};
+
+/**
+ * The request as the document stands now: the list is refreshed a frame after an edit, so the rendered request may
+ * be stale. A shifted range is followed; a changed trigger or query means the items are stale, so nothing is applied.
+ */
+const currentRequest = (
+  editor: Wordgard,
+  request: SuggestionRequest,
+  triggers: readonly string[],
+): SuggestionRequest | undefined => {
+  const match = matchSuggestion(editor.state, triggers);
+  return match && match.trigger === request.trigger && match.query === request.query
+    ? { ...request, from: match.from, to: match.to }
+    : undefined;
 };
 
 export type UseSuggestions = {
@@ -48,10 +63,11 @@ export const useSuggestions = ({ triggers, getItems }: UseSuggestionsProps): Use
 
   // Content-keyed so an inline `triggers` array does not rebuild the extension (and the editor) every render.
   const triggersKey = triggers.join('\u0000');
+  const triggerList = useMemo(() => triggersKey.split('\u0000'), [triggersKey]);
   const { extension, dismiss } = useMemo(
     () =>
       suggestions({
-        triggers: triggersKey.split('\u0000'),
+        triggers: triggerList,
         onChange: (next, editor) => {
           setEditor(editor);
           setRequest(next);
@@ -71,15 +87,21 @@ export const useSuggestions = ({ triggers, getItems }: UseSuggestionsProps): Use
             case 'down':
               setCurrent(Math.min(items.length - 1, current + 1));
               return true;
-            case 'select':
-              items[Math.min(current, items.length - 1)].apply(editor, request);
+            case 'select': {
+              const resolved = currentRequest(editor, request, triggerList);
+              if (!resolved) {
+                // The list refreshes on the next frame; the key is not the editor's while it is still shown.
+                return matchSuggestion(editor.state, triggerList) !== undefined;
+              }
+              items[Math.min(current, items.length - 1)].apply(editor, resolved);
               return true;
+            }
             case 'cancel':
               return true;
           }
         },
       }),
-    [triggersKey],
+    [triggerList],
   );
 
   // A shorter list after more typing keeps the highlight on a row that exists.
@@ -93,8 +115,9 @@ export const useSuggestions = ({ triggers, getItems }: UseSuggestionsProps): Use
     items,
     current,
     onSelect: (item) => {
-      if (editor && request) {
-        item.apply(editor, request);
+      const resolved = editor && request ? currentRequest(editor, request, triggerList) : undefined;
+      if (editor && resolved) {
+        item.apply(editor, resolved);
       }
     },
     // The popover closes itself on Escape and outside clicks; the editor must know, or the next keystroke reopens it.
