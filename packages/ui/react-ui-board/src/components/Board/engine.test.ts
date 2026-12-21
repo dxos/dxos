@@ -10,6 +10,7 @@ import {
   type ResolveOptions,
   applyConstraints,
   compact,
+  getLimits,
   overlaps,
   pushToFit,
   rejectIfNoFit,
@@ -182,6 +183,73 @@ describe('pushToFit (directional push)', () => {
     const after = pushToFit(before, 'a', pos(0, 1, 2, 1), opts(8))!;
     expect(after.items.a).toEqual(pos(0, 1, 2, 1));
     expect(after.items.b).toEqual(pos(0, 0, 2, 1));
+  });
+});
+
+describe('pushToFit (full column)', () => {
+  test('an upward push blocked at the top moves the tile below instead of looping', ({ expect }) => {
+    const before = layout({ a: pos(0, 2), b: pos(0, 1), c: pos(0, 0) });
+    const after = pushToFit(before, 'a', pos(0, 1), opts(4))!;
+    expect(after.items.a).toEqual(pos(0, 1));
+    expect(after.items.b).toEqual(pos(0, 0));
+    expect(after.items.c).toEqual(pos(0, 2));
+  });
+});
+
+describe('growth in both directions', () => {
+  const both: ResolveOptions = { mode: 'float', growth: 'both' };
+
+  test('only an axis without a bound extends below 0', ({ expect }) => {
+    expect(getLimits()).toEqual({ minX: 0, minY: 0, maxX: Infinity, maxY: Infinity });
+    expect(getLimits(both)).toEqual({ minX: -Infinity, minY: -Infinity, maxX: Infinity, maxY: Infinity });
+    expect(getLimits({ ...both, bounds: { columns: 4 } })).toMatchObject({ minX: 0, minY: -Infinity, maxX: 4 });
+    expect(getLimits({ ...both, bounds: { maxRows: 3 } })).toMatchObject({ minX: -Infinity, minY: 0, maxY: 3 });
+    // Pack compacts tiles up to row 0, so rows never go negative.
+    expect(getLimits({ ...both, mode: 'pack' })).toMatchObject({ minX: -Infinity, minY: 0 });
+  });
+
+  test('a drop keeps negative coordinates and moves nothing else', ({ expect }) => {
+    const before = layout({ a: pos(0, 0), b: pos(1, 0) });
+    expect(pushToFit(before, 'a', pos(-2, -3), both)!.items).toEqual({ a: pos(-2, -3), b: pos(1, 0) });
+    expect(rejectIfNoFit(before, 'a', pos(-2, -3), both)!.items.a).toEqual(pos(-2, -3));
+    expect(resizeToFit(before, 'a', pos(-2, -3), both)!.items.a).toEqual(pos(-2, -3));
+  });
+
+  test('without it, a drop below 0 is clamped or rejected', ({ expect }) => {
+    const before = layout({ a: pos(3, 3) });
+    expect(pushToFit(before, 'a', pos(-2, -3))!.items.a).toEqual(pos(0, 0));
+    expect(rejectIfNoFit(before, 'a', pos(-2, -3))).toBeNull();
+  });
+
+  test('left and up pushes continue past 0', ({ expect }) => {
+    const leftward = layout({ a: pos(1, 0), b: pos(0, 0) });
+    expect(pushToFit(leftward, 'a', pos(0, 0), both)!.items.b).toEqual(pos(-1, 0));
+    const upward = layout({ a: pos(0, 1), b: pos(0, 0) });
+    expect(pushToFit(upward, 'a', pos(0, 0), both)!.items.b).toEqual(pos(0, -1));
+  });
+});
+
+describe('bounded rows', () => {
+  test('a drop past the last row is clamped', ({ expect }) => {
+    const before = layout({ a: pos(0, 0, 1, 2) });
+    expect(pushToFit(before, 'a', pos(5, 9, 1, 2), { bounds: { maxRows: 3 } })!.items.a).toEqual(pos(5, 1, 1, 2));
+  });
+
+  test('a downward push at the last row goes right', ({ expect }) => {
+    const before = layout({ a: pos(0, 0), b: pos(0, 1) });
+    const after = pushToFit(before, 'a', pos(0, 1), { bounds: { maxRows: 2 } })!;
+    expect(after.items).toEqual({ a: pos(0, 1), b: pos(1, 1) });
+  });
+
+  test('a leftward push blocked on both sides goes right without looping', ({ expect }) => {
+    const before = layout({ a: pos(2, 0), b: pos(1, 0), c: pos(0, 0) });
+    const after = pushToFit(before, 'a', pos(1, 0), { bounds: { maxRows: 1 } })!;
+    expect(after.items).toEqual({ a: pos(1, 0), b: pos(0, 0), c: pos(2, 0) });
+  });
+
+  test('rejects when columns and rows are bounded and full', ({ expect }) => {
+    const before = layout({ a: pos(0, 0), b: pos(1, 0) });
+    expect(pushToFit(before, 'a', pos(0, 0, 2, 1), { bounds: { columns: 2, maxRows: 1 } })).toBeNull();
   });
 });
 

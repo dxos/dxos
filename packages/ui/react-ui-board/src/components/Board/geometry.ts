@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+import { type Layout, type ResolveOptions, getLimits } from './engine.ts';
 import { type Tracks, spanSize, trackOffset } from './tracks.ts';
 
 export type Rect = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>;
@@ -10,8 +11,9 @@ export type Rect = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>;
 export type GridCellSize = { width: number; height: number };
 
 /**
- * Pixel rect for a grid cell/item given its integer cell coordinates and the board's track sizes. Unlike
- * Board (which centers cell (0,0)), Grid coordinates are 0-indexed with a top-left origin. A leading `gap`
+ * Pixel rect for a grid cell/item given its integer cell coordinates and the board's track sizes, measured
+ * from cell (0,0): cells with negative coordinates have negative offsets (see {@link boardExtent}), so a
+ * board growing left or up moves no tile. A leading `gap`
  * is included before the first cell so the gutter is symmetric on all four edges (matching the trailing
  * `gap` in {@link gridBounds}); without it the grid hugs the top-left but has a margin bottom-right.
  */
@@ -48,27 +50,37 @@ type Size = { width: number; height: number };
 export type Point = { x: number; y: number };
 export type Scroll = { left: number; top: number };
 
-/**
- * The board's top-left offset (px) within the scroll content. Under overscroll it is half the
- * viewport (so any cell can reach the centre); otherwise it is the margin that centres a board
- * smaller than the viewport, and 0 once the scaled board overflows. Board.Viewport applies this as
- * the board's margin, and the scroll/zoom math below assumes a content point maps to
- * `pad + point * zoom`, so all three must use this single definition to stay consistent.
- */
-export const boardPad = ({
-  viewport,
-  board,
-  zoom,
-  overscroll,
-}: {
+/** Axes along which the viewport scrolls. */
+export type ScrollAxis = 'x' | 'y' | 'both';
+
+type BoardPadOptions = {
   viewport: Size;
   board: Size;
   zoom: number;
   overscroll: boolean;
-}): Point => ({
-  x: overscroll ? viewport.width / 2 : Math.max(0, (viewport.width - board.width * zoom) / 2),
-  y: overscroll ? viewport.height / 2 : Math.max(0, (viewport.height - board.height * zoom) / 2),
+  /** Overscroll pads only an axis that scrolls; the padding of a locked axis could never be scrolled away. */
+  scroll?: ScrollAxis;
+};
+
+/**
+ * The board's top-left offset (px) within the scroll content. Under overscroll it is half the
+ * viewport (so any cell can reach the centre); otherwise it is the margin that centres a board
+ * smaller than the viewport, and 0 once the scaled board overflows.
+ */
+export const boardPad = ({ viewport, board, zoom, overscroll, scroll = 'both' }: BoardPadOptions): Point => ({
+  x: overscroll && scroll !== 'y' ? viewport.width / 2 : Math.max(0, (viewport.width - board.width * zoom) / 2),
+  y: overscroll && scroll !== 'x' ? viewport.height / 2 : Math.max(0, (viewport.height - board.height * zoom) / 2),
 });
+
+/**
+ * Offset (px) of cell (0,0)'s corner of the board within the scroll content: the pad plus the scaled extent
+ * before it. Board.Viewport applies this as the board's margin, and the scroll/zoom math below assumes a
+ * content point maps to `pad + point * zoom` with this as `pad`, so all must use this single definition.
+ */
+export const boardOrigin = ({ board, ...options }: BoardPadOptions & { board: BoardExtent }): Point => {
+  const pad = boardPad({ board, ...options });
+  return { x: pad.x + board.lead.x * options.zoom, y: pad.y + board.lead.y * options.zoom };
+};
 
 /** The unscaled content point currently at the viewport centre (inverse of {@link anchoredScroll}). */
 export const viewportCenterAnchor = ({
@@ -107,23 +119,57 @@ export const anchoredScroll = ({
   top: pad.y + anchor.y * zoom - viewport.height / 2,
 });
 
-/** A tile position (span optional, defaulting to 1×1) as stored in a layout keyed by id. */
-type Position = { x: number; y: number; w?: number; h?: number };
+/** Half-open range of track indices rendered on one axis. */
+export type TrackRange = { start: number; end: number };
 
-/**
- * Number of rows to render: the lowest occupied row edge plus a few spare rows so there's always
- * room to drag/add below the current content.
- */
-export const getRowCount = (layout: { items: Record<string, Position> }, spareRows = 3): number => {
-  const maxBottom = Object.values(layout.items).reduce((bottom, item) => Math.max(bottom, item.y + (item.h ?? 1)), 0);
-  return maxBottom + spareRows;
+/** Overall pixel size of the rendered board, and how much of it lies before cell (0,0). */
+export type BoardExtent = { width: number; height: number; lead: Point };
+
+/** Extent of the board for the rendered ranges; without negative indices `lead` is 0 and this is {@link gridBounds}. */
+export const boardExtent = (
+  columns: TrackRange,
+  rows: TrackRange,
+  tracks: Tracks,
+  gap: number,
+  margin = 0,
+): BoardExtent => {
+  const { width, height } = gridBounds(columns.end, rows.end, tracks, gap, margin);
+  // `0 -` rather than unary minus, which would turn an offset of 0 into -0.
+  const lead = {
+    x: 0 - trackOffset(tracks.cols, columns.start, gap),
+    y: 0 - trackOffset(tracks.rows, rows.start, gap),
+  };
+  return { width: width + lead.x, height: height + lead.y, lead };
 };
 
+/** Spare columns/rows kept beyond the content at each growing edge, so there is room to drag or add there. */
+const SPARE_COLUMNS = 2;
+const SPARE_ROWS = 3;
+
 /**
- * Number of columns to render when no explicit column bound is given: the right-most occupied edge
- * plus a couple of spare columns (used for the backdrop extent of an unbounded board).
+ * Columns to render: at least `bounds.columns`, or without that bound the occupied columns plus spare ones at
+ * each growing edge. Always includes the content and cell 0.
  */
-export const getColumnCount = (layout: { items: Record<string, Position> }, spareColumns = 2): number => {
-  const maxRight = Object.values(layout.items).reduce((right, item) => Math.max(right, item.x + (item.w ?? 1)), 0);
-  return maxRight + spareColumns;
+export const columnRange = (layout: Layout, options: ResolveOptions = {}): TrackRange =>
+  trackRange(
+    Object.values(layout.items).map(({ x, w = 1 }) => ({ start: x, end: x + w })),
+    { bound: options.bounds?.columns, spare: SPARE_COLUMNS, signed: getLimits(options).minX < 0 },
+  );
+
+/** Rows to render, as {@link columnRange}; both `maxRows` and the soft minimum `rows` stop the spare rows. */
+export const rowRange = (layout: Layout, options: ResolveOptions = {}): TrackRange =>
+  trackRange(
+    Object.values(layout.items).map(({ y, h = 1 }) => ({ start: y, end: y + h })),
+    { bound: options.bounds?.maxRows ?? options.bounds?.rows, spare: SPARE_ROWS, signed: getLimits(options).minY < 0 },
+  );
+
+const trackRange = (
+  spans: TrackRange[],
+  { bound, spare, signed }: { bound?: number; spare: number; signed: boolean },
+): TrackRange => {
+  const end = Math.max(0, ...spans.map((span) => span.end));
+  return {
+    start: signed ? Math.min(0, ...spans.map((span) => span.start)) - spare : 0,
+    end: bound === undefined ? end + spare : Math.max(end, bound),
+  };
 };

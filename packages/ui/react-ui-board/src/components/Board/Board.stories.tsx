@@ -4,7 +4,7 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useCallback, useRef, useState } from 'react';
-import { expect, fireEvent, userEvent, waitFor } from 'storybook/test';
+import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
 import { Dnd } from '@dxos/react-ui-dnd';
 import * as Button from '@dxos/react-ui/Button';
@@ -104,6 +104,8 @@ type StoryArgs = BoardRootProps & {
   items: TestItem[];
   /** Hold the track sizes in story state and let the guides change them. */
   guides?: boolean;
+  /** Outline the grid's cells. */
+  borders?: boolean;
 };
 
 const DefaultStory = ({
@@ -112,7 +114,9 @@ const DefaultStory = ({
   mode,
   zoom: zoomProp,
   tracks: tracksProp,
+  bounds = defaultBounds,
   guides,
+  borders,
   ...props
 }: StoryArgs) => {
   const [items, setItems] = useState(itemsProp ?? testItems);
@@ -163,7 +167,7 @@ const DefaultStory = ({
         mode={mode}
         tracks={tracks}
         onTracksChange={guides ? setTracks : undefined}
-        bounds={defaultBounds}
+        bounds={bounds}
         zoom={zoom}
         onZoomChange={setZoom}
         selected={selected}
@@ -190,7 +194,7 @@ const DefaultStory = ({
           <Panel.Body asChild>
             <Board.Container>
               <Board.Viewport>
-                <Board.Backdrop />
+                <Board.Backdrop borders={borders} />
                 <Board.Guides />
                 <Board.Content>
                   {items.map((item) => {
@@ -230,6 +234,14 @@ const meta = {
   title: 'ui/react-ui-board/Board',
   render: DefaultStory,
   decorators: [withTheme(), withLayout({ layout: 'fullscreen' })],
+  args: {
+    readonly: false,
+    borders: true,
+  },
+  argTypes: {
+    readonly: { control: 'boolean', description: 'Hides the guides and the tile handles.' },
+    borders: { control: 'boolean', description: 'Outlines the grid cells.' },
+  },
   parameters: {
     layout: 'fullscreen',
     translations,
@@ -381,6 +393,54 @@ export const Guides: Story = {
   },
 };
 
+/** The working canvas: no bounds, so it grows in all four directions as tiles are dropped near an edge. */
+export const Infinite: Story = {
+  args: {
+    items: testItems.slice(0, 4),
+    layout: {
+      items: {
+        '0': { x: 0, y: 0, w: 2, h: 2 },
+        '1': { x: 2, y: 0 },
+        '2': { x: 3, y: 1, w: 1, h: 2 },
+        '3': { x: 0, y: 2 },
+      },
+    },
+    mode: 'float' satisfies GridMode,
+    bounds: {},
+    growth: 'both',
+    guides: true,
+    debug: true,
+  },
+};
+
+/** Scrolls vertically only: a fixed number of columns, and rows that grow. */
+export const ScrollVertical: Story = {
+  args: {
+    items: testItems.slice(0, 4),
+    layout: { items: { '0': { x: 0, y: 0 }, '1': { x: 1, y: 0 }, '2': { x: 0, y: 1 }, '3': { x: 1, y: 3 } } },
+    mode: 'float' satisfies GridMode,
+    scroll: 'y',
+    initialScroll: 'start',
+    bounds: { columns: 2 },
+    guides: true,
+    debug: true,
+  },
+};
+
+/** Scrolls horizontally only: a fixed number of rows, and columns that grow in both directions. */
+export const ScrollHorizontal: Story = {
+  args: {
+    items: testItems.slice(0, 4),
+    layout: { items: { '0': { x: 0, y: 0 }, '1': { x: 1, y: 1 }, '2': { x: 2, y: 0 }, '3': { x: 4, y: 1 } } },
+    mode: 'float' satisfies GridMode,
+    scroll: 'x',
+    growth: 'both',
+    bounds: { maxRows: 2 },
+    guides: true,
+    debug: true,
+  },
+};
+
 const guide = (canvasElement: HTMLElement, axis: 'cols' | 'rows', index: number): HTMLElement => {
   const element = canvasElement.querySelector<HTMLElement>(
     `[role="separator"][data-axis="${axis}"][data-index="${index}"]`,
@@ -447,5 +507,89 @@ export const GuidesTest: Story = {
     await waitFor(() => expect(guideSize(canvasElement, 'rows', 0)).toBe(cardDefaultInlineSize + 1));
     await userEvent.keyboard('{Shift>}{ArrowUp}{/Shift}');
     await waitFor(() => expect(guideSize(canvasElement, 'rows', 0)).toBe(cardDefaultInlineSize - 3));
+  },
+};
+
+const cellAt = (canvasElement: HTMLElement, x: number, y: number): HTMLElement | null =>
+  canvasElement.querySelector<HTMLElement>(`[data-cell="${x},${y}"]`);
+
+const boardViewport = (canvasElement: HTMLElement): HTMLElement => {
+  const element = canvasElement.querySelector<HTMLElement>('[data-dx-board-viewport]')?.parentElement;
+  if (!element) {
+    throw new Error('No board viewport.');
+  }
+
+  return element;
+};
+
+export const InfiniteTest: Story = {
+  args: Infinite.args,
+  play: async ({ canvasElement }) => {
+    const origin = () => {
+      const { left, top } = cellAt(canvasElement, 0, 0)!.getBoundingClientRect();
+      return { left: Math.round(left), top: Math.round(top) };
+    };
+
+    // 1. Spare cells lie before the content, at negative coordinates.
+    await waitFor(() => expect(cellAt(canvasElement, -2, -3)).not.toBeNull());
+    await expect(cellAt(canvasElement, -3, -3)).toBeNull();
+
+    // 2. Filling the corner cell adds more columns and rows before it, and what was on screen does not move.
+    const viewport = boardViewport(canvasElement);
+    viewport.scrollTo({ left: 40, top: 60 });
+    const before = origin();
+    const width = viewport.scrollWidth;
+    await userEvent.click(within(cellAt(canvasElement, -2, -3)!).getByRole('button'));
+    await waitFor(() => expect(cellAt(canvasElement, -4, -6)).not.toBeNull());
+    await expect(viewport.scrollWidth).toBeGreaterThan(width);
+    await expect(origin()).toEqual(before);
+
+    // 3. Removing that tile keeps the added cells, so the view stays put.
+    // `fireEvent`, because `userEvent` focuses the button and the browser would scroll to it.
+    await fireEvent.click(within(canvasElement).getAllByRole('button', { name: 'Remove object' }).at(-1)!);
+    await waitFor(() => expect(canvasElement).not.toHaveTextContent('Widget 4'));
+    await expect(cellAt(canvasElement, -4, -6)).not.toBeNull();
+    await expect(origin()).toEqual(before);
+
+    // 4. Widening a column before cell 0 moves every later cell right.
+    const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+    await dragGuide(canvasElement, 'cols', -1, 4 * rem);
+    await waitFor(() => expect(guideSize(canvasElement, 'cols', -1)).toBe(cardDefaultInlineSize + 4));
+    await expect(origin()).toEqual({ left: before.left + 4 * rem, top: before.top });
+  },
+};
+
+export const ScrollVerticalTest: Story = {
+  args: ScrollVertical.args,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(cellAt(canvasElement, 1, 6)).not.toBeNull());
+    await expect(cellAt(canvasElement, 2, 0)).toBeNull();
+    await expect(getComputedStyle(boardViewport(canvasElement))).toMatchObject({
+      overflowX: 'hidden',
+      overflowY: 'auto',
+    });
+  },
+};
+
+export const ScrollHorizontalTest: Story = {
+  args: ScrollHorizontal.args,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(cellAt(canvasElement, -2, 1)).not.toBeNull());
+    await expect(cellAt(canvasElement, 0, 2)).toBeNull();
+    await expect(cellAt(canvasElement, 0, -1)).toBeNull();
+    await expect(getComputedStyle(boardViewport(canvasElement))).toMatchObject({
+      overflowX: 'auto',
+      overflowY: 'hidden',
+    });
+  },
+};
+
+export const ReadonlyTest: Story = {
+  args: { ...Guides.args, readonly: true, borders: false },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(cellAt(canvasElement, 0, 0)).not.toBeNull());
+    await expect(canvasElement.querySelectorAll('[role="separator"]')).toHaveLength(0);
+    await expect(within(canvasElement).queryAllByRole('button', { name: /drag|resize/i })).toHaveLength(0);
+    await expect(getComputedStyle(cellAt(canvasElement, 0, 0)!).borderTopWidth).toBe('0px');
   },
 };

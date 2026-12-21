@@ -133,13 +133,16 @@ API: `Board.Root` gains `tracks?: Tracks` and `onTracksChange?: (tracks: Tracks)
 - `'y'`: horizontal extent bounded by `bounds.columns` (required), container `overflow-x: hidden`.
 - `'x'`: vertical extent bounded by a new hard `bounds.maxRows`; `overflow-y: hidden`. (`bounds.rows` stays a
   soft minimum, as today.)
-- Edge auto-scroll only runs on scrolling axes.
+- Edge auto-scroll and overscroll only apply to scrolling axes; a locked axis stays at its start. The host picks
+  a bound that fits the pane: tracks past the edge of a locked axis are clipped.
+- With bounded rows a pushed tile cannot fall back to moving down, so it moves right. When columns and rows are
+  both bounded and there is no room, `pushToFit` rejects the drop.
 
 ### 4. Growth in both directions
 
 Today the board grows right and down (spare columns/rows past the last occupied edge). Growth left and up
 uses **signed coordinates**: `x`/`y` may be negative, and the rendered range on each axis is
-`[minOccupied - spare, maxOccupied + spare]` (with `bounds` as before). Dropping a tile on a leading spare
+`[min(0, minOccupied) - spare, max(0, maxOccupied) + spare]` (with `bounds` as before). Dropping a tile on a leading spare
 cell simply stores a negative index; no other tile and no track override is rewritten. When the rendered
 origin moves, the scroll position is adjusted by the added extent in the same frame so the view does not
 jump.
@@ -148,7 +151,17 @@ Why not shift every tile on insert (my call, over 0-based indices): the layout i
 object. A change that rewrites every tile's `x`/`y` and every override key merges badly with a concurrent
 tile move on another peer; a signed index touches only the moved tile. Older boards already stored signed,
 centre-origin coordinates (`normalizeCells`), so the schema accepts them. `getRowCount`/`getColumnCount`
-become range functions returning `{ origin, count }`.
+became `rowRange`/`columnRange`, returning half-open `{ start, end }`.
+
+_Builder's calls:_
+
+- **Opt-in:** `Board.Root` gains `growth?: 'end' | 'both'` (default `'end'`), so an unbounded board of an existing
+  host does not gain empty columns on the left. An axis with a bound (`columns`, `rows` or `maxRows`) starts at 0,
+  and so do the rows in `pack` mode, which compacts tiles up to row 0.
+- **The range always includes cell 0 and, with `both`, only extends while mounted.** Moving the outermost tile
+  inwards would otherwise remove the cells under the viewport and make the view jump.
+- **Tiles are positioned from cell (0,0), not from the first rendered cell.** The columns and rows before it lie in
+  the board's leading margin, so growth changes one margin and the scroll offset, and no tile animates.
 
 ### 5. Selection
 

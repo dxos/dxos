@@ -65,8 +65,10 @@ export const BoardCell = ({
     tracks,
     gap,
     margin,
+    bounds,
     columns,
     zoom,
+    tracksMoving,
     selectionMode,
     selected,
     toggleSelection,
@@ -135,14 +137,14 @@ export const BoardCell = ({
     });
   }, [isDraggable, readonly, zoom, containerId, item, layout.x, layout.y]);
 
-  // Hide the drag handle while this tile is being dragged, toggling the element's visibility directly
+  // Hide the drag handle on a readonly board and while this tile is being dragged, toggling the element's visibility directly
   // (no wrapper) so the header grid layout is untouched and the drag stays bound to the handle.
   useEffect(() => {
     const handle = dragHandleRef.current;
     if (handle) {
-      handle.style.visibility = dragState === 'dragging' ? 'hidden' : '';
+      handle.style.visibility = readonly || dragState === 'dragging' ? 'hidden' : '';
     }
-  }, [dragState]);
+  }, [readonly, dragState]);
 
   // Hide the resize corner during a move (`dragging`) or an in-progress resize (`resizeGhost`) by
   // toggling visibility only. The handle must stay MOUNTED — the resize draggable binds to it once and
@@ -181,7 +183,7 @@ export const BoardCell = ({
     };
     // Raw px → constrained whole-cell size. Width is capped to the space remaining to the right edge
     // so growing a tile at the edge caps its width rather than shifting it left (which the resolver's
-    // clamp would otherwise do).
+    // clamp would otherwise do); height likewise when the rows are bounded.
     const cellsFor = (raw: { width: number; height: number }) => {
       const size = applyConstraints(
         {
@@ -190,7 +192,10 @@ export const BoardCell = ({
         },
         constraints,
       );
-      return { w: Math.min(size.w, Math.max(1, columns - layout.x)), h: size.h };
+      return {
+        w: Math.min(size.w, Math.max(1, columns.end - layout.x)),
+        h: Math.min(size.h, Math.max(1, (bounds?.maxRows ?? Infinity) - layout.y)),
+      };
     };
     // Update the free (magnetic) outline AND report the snapped size so the engine runs live and the
     // other tiles move out of the way during the resize — the same behaviour as a move.
@@ -242,7 +247,8 @@ export const BoardCell = ({
     zoom,
     tracks,
     gap,
-    columns,
+    bounds?.maxRows,
+    columns.end,
     layout.x,
     layout.y,
     item.id,
@@ -278,7 +284,7 @@ export const BoardCell = ({
           'absolute grid-rows-[auto_1fr]',
           // Animate position/size changes so displaced tiles glide out of the way (and spring back),
           // and a resized tile grows smoothly.
-          'transition-[left,top,width,height] duration-200 ease-out',
+          !tracksMoving && 'transition-[left,top,width,height] duration-200 ease-out',
           dragState === 'dragging' && 'opacity-50',
           // Transparent to pointer events during ANY drag so a tile can be dropped onto an occupied
           // cell (pushing the occupant) or back onto its own footprint.

@@ -1,6 +1,6 @@
 # board-guides — Tasks
 
-_Resume: Phase 3 (scroll axes and growth). Uncommitted: none. Last: Phase 2 — `Board.Guides` (draft PR #14879)._
+_Resume: Phase 4 (selection and keyboard). Uncommitted: none. Last: Phase 3 — scroll axes, growth in both directions (draft PR #14879)._
 
 Design: [DESIGN.md](DESIGN.md). Package: `packages/ui/react-ui-board`.
 
@@ -26,9 +26,10 @@ Design: [DESIGN.md](DESIGN.md). Package: `packages/ui/react-ui-board`.
 
 ## Phase 3: Scroll axes and growth (design §3–4)
 
-- [ ] **`scroll: 'x' | 'y' | 'both'`** + hard `bounds.maxRows`; auto-scroll on scrolling axes only.
-- [ ] **Signed coordinates** — grow left/up with negative indices; `getRowCount`/`getColumnCount` → `{ origin, count }`; scroll compensation when origin moves.
-- [ ] **Story** — `ScrollAxes`.
+- [x] **`scroll: 'x' | 'y' | 'both'`** + hard `bounds.maxRows`; auto-scroll on scrolling axes only; pushes go right when the rows are bounded.
+- [x] **Signed coordinates** — opt-in `growth: 'both'`; `getRowCount`/`getColumnCount` → `rowRange`/`columnRange` (`{ start, end }`); scroll compensation when the start moves.
+- [x] **Stories + play tests** — `Infinite`, `ScrollVertical`, `ScrollHorizontal`; `readonly` and `borders` story args (`ReadonlyTest`).
+- [x] **Fix on the way** — an upward push into a full column looped forever in `resolveCollisions`.
 
 ## Phase 4: Selection and keyboard (design §5–6)
 

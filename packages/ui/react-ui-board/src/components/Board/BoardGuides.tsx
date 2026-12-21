@@ -42,15 +42,15 @@ const BoardGuides = (_props: BoardGuidesProps) => {
   const { tracks, gap, margin, columns, rows, zoom, onTracksChange } = useBoardContext(BOARD_GUIDES_NAME);
 
   const guides = useMemo(() => {
-    if (columns === 0 || rows === 0) {
+    if (columns.start === columns.end || rows.start === rows.end) {
       return [];
     }
 
-    const first = cellRect({ x: 0, y: 0, w: 1, h: 1 }, tracks, gap, margin);
-    const last = cellRect({ x: columns - 1, y: rows - 1, w: 1, h: 1 }, tracks, gap, margin);
+    const first = cellRect({ x: columns.start, y: rows.start, w: 1, h: 1 }, tracks, gap, margin);
+    const last = cellRect({ x: columns.end - 1, y: rows.end - 1, w: 1, h: 1 }, tracks, gap, margin);
     const hit = Math.max(gap, MIN_HIT_SIZE);
     const guides: { axis: Axis; index: number; style: CSSProperties }[] = [];
-    for (let x = 0; x < columns; x++) {
+    for (let x = columns.start; x < columns.end; x++) {
       const rect = cellRect({ x, y: 0, w: 1, h: 1 }, tracks, gap, margin);
       guides.push({
         axis: 'cols',
@@ -63,7 +63,7 @@ const BoardGuides = (_props: BoardGuidesProps) => {
         },
       });
     }
-    for (let y = 0; y < rows; y++) {
+    for (let y = rows.start; y < rows.end; y++) {
       const rect = cellRect({ x: 0, y, w: 1, h: 1 }, tracks, gap, margin);
       guides.push({
         axis: 'rows',

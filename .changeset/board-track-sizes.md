@@ -6,4 +6,8 @@
 
 New `Board.Guides` draws a draggable guide in each gutter when `Board.Root` has `onTracksChange`: dragging a guide (or focusing it and pressing the arrow keys) resizes the track before it, and Escape cancels a drag.
 
-Breaking: `BoardContextValue.cellSize` is replaced by `tracks`, and `cellRect`/`gridBounds` take `Tracks` instead of a cell size.
+`Board.Root` takes `scroll` (`'x'`, `'y'` or `'both'`), a hard `bounds.maxRows`, and `growth: 'both'`, which lets an unbounded board grow left and up by storing negative coordinates; the view stays in place when it does. `Board.Backdrop` takes `borders={false}` to hide the cell outlines, and a readonly board no longer shows drag handles on its tiles.
+
+Fixes an endless loop when a tile was moved up into a full column with the default `pushToFit` resolver.
+
+Breaking: `BoardContextValue.cellSize` is replaced by `tracks`, its `columns`/`rows` are `{ start, end }` ranges, and `overscrollPad` is gone. `cellRect`/`gridBounds` take `Tracks` instead of a cell size, `resolveCollisions` takes `Limits` instead of a column count, and `getColumnCount`/`getRowCount` are replaced by `columnRange`/`rowRange`.

@@ -6,7 +6,15 @@ import { type MutableRefObject } from 'react';
 
 import * as Hooks from '@dxos/react-ui/Hooks';
 
-import { type GridConstraints, type GridMode, type GridPosition, type Layout } from './engine.ts';
+import {
+  type Bounds,
+  type GridConstraints,
+  type GridMode,
+  type GridPosition,
+  type Growth,
+  type Layout,
+} from './engine.ts';
+import { type BoardExtent, type ScrollAxis, type TrackRange } from './geometry.ts';
 import { type Tracks } from './tracks.ts';
 
 // Kept out of `Board.tsx`: react-refresh only fast-refreshes a module whose exports are all
@@ -36,22 +44,30 @@ export type BoardContextValue = {
   tracks: Tracks;
   /** Committed track sizes in rem (the `tracks` prop or uniform `cellSize`), excluding a guide drag in progress. */
   tracksRem: Tracks;
+  /** True while the user changes track sizes; tiles then follow the guide instead of animating. */
+  tracksMoving: boolean;
   /** Pixels per rem. */
   remInPx: number;
   gap: number;
   /** Perimeter breathing room around the grid, in cell units (see the `margin` prop). */
   margin: number;
-  /** Column/row extent to render (the backdrop shows at least this; grows with content). */
-  columns: number;
-  rows: number;
+  /** Board extent in cells, as given to the Root. */
+  bounds?: Bounds;
+  /** Columns/rows to render (the backdrop shows at least these; they grow with content, and may start below 0). */
+  columns: TrackRange;
+  rows: TrackRange;
+  /** Pixel size of the rendered columns and rows. */
+  extent: BoardExtent;
+  /** Axes along which the viewport scrolls. */
+  scroll: ScrollAxis;
+  /** Where an unbounded axis grows. */
+  growth: Growth;
   /** When true, backdrop cells render their `x,y` coordinate (debugging aid). */
   debug: boolean;
   /** When true, the board is padded by half the viewport so any cell can be scrolled to the centre. */
   overscroll: boolean;
   /** Where the viewport starts: centred on the board, or at its top-left corner. */
   initialScroll: InitialScroll;
-  /** Overscroll padding in px (half the viewport on each axis), or 0 when disabled. */
-  overscrollPad: { x: number; y: number };
   /** Scroll viewport size in px (0 until measured); used to centre a board smaller than the viewport. */
   viewportSize: { width: number; height: number };
   containerId: string;

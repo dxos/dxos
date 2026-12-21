@@ -8,12 +8,16 @@ import {
   type Point,
   type Scroll,
   anchoredScroll,
+  boardExtent,
+  boardOrigin,
   boardPad,
   cellRect,
+  columnRange,
   gridBounds,
+  rowRange,
   viewportCenterAnchor,
 } from './geometry.ts';
-import { uniformTracks } from './tracks.ts';
+import { setTrackSize, uniformTracks } from './tracks.ts';
 
 const viewport = { width: 1000, height: 800 };
 const board = { width: 3000, height: 2400 };
@@ -113,4 +117,60 @@ describe('uniform tracks', () => {
       height: (5 + 2) * (cell.height + gap) + gap,
     });
   });
+});
+
+describe('rendered ranges', () => {
+  const layout = { items: { a: { x: 0, y: 0, w: 2, h: 2 }, b: { x: -3, y: 4 } } };
+
+  test('by default an axis starts at 0 and keeps spare tracks only at the end', ({ expect }) => {
+    const content = { items: { a: { x: 1, y: 1, w: 2, h: 2 } } };
+    expect(columnRange(content)).toEqual({ start: 0, end: 5 });
+    expect(rowRange(content)).toEqual({ start: 0, end: 6 });
+  });
+
+  test('growing in both directions keeps spare tracks at each edge', ({ expect }) => {
+    expect(columnRange(layout, { growth: 'both' })).toEqual({ start: -5, end: 4 });
+    expect(rowRange(layout, { growth: 'both' })).toEqual({ start: -3, end: 8 });
+    expect(rowRange(layout, { growth: 'both', mode: 'pack' })).toEqual({ start: 0, end: 8 });
+  });
+
+  test('a bound stops the spare tracks at both ends; content past it still shows', ({ expect }) => {
+    expect(columnRange(layout, { growth: 'both', bounds: { columns: 7 } })).toEqual({ start: 0, end: 7 });
+    expect(rowRange(layout, { growth: 'both', bounds: { rows: 3 } })).toEqual({ start: 0, end: 5 });
+    expect(rowRange(layout, { growth: 'both', bounds: { maxRows: 6 } })).toEqual({ start: 0, end: 6 });
+  });
+
+  test('an empty board shows only the spare tracks', ({ expect }) => {
+    expect(columnRange({ items: {} }, { growth: 'both' })).toEqual({ start: -2, end: 2 });
+  });
+});
+
+describe('boardExtent', () => {
+  const tracks = uniformTracks({ width: 100, height: 50 });
+  const gap = 10;
+
+  test('without negative indices it is gridBounds with no lead', ({ expect }) => {
+    expect(boardExtent({ start: 0, end: 4 }, { start: 0, end: 3 }, tracks, gap, 1)).toEqual({
+      ...gridBounds(4, 3, tracks, gap, 1),
+      lead: { x: 0, y: 0 },
+    });
+  });
+
+  test('the first rendered cell sits one gap inside the board edge', ({ expect }) => {
+    const wide = { ...tracks, cols: setTrackSize(tracks.cols, -1, 300) };
+    const extent = boardExtent({ start: -2, end: 4 }, { start: -1, end: 3 }, wide, gap);
+    expect(extent.lead).toEqual({ x: 110 + 310, y: 60 });
+    const first = cellRect({ x: -2, y: -1, w: 1, h: 1 }, wide, gap);
+    expect({ x: first.left + extent.lead.x, y: first.top + extent.lead.y }).toEqual({ x: gap, y: gap });
+  });
+
+  test('boardOrigin adds the scaled lead to the pad', ({ expect }) => {
+    const extent = { ...board, lead: { x: 200, y: 100 } };
+    expect(boardOrigin({ viewport, board: extent, zoom: 0.25, overscroll: false })).toEqual({ x: 175, y: 125 });
+  });
+});
+
+test('overscroll pads only the axis that scrolls', ({ expect }) => {
+  const small = { width: 600, height: 2400 };
+  expect(boardPad({ viewport, board: small, zoom: 1, overscroll: true, scroll: 'y' })).toEqual({ x: 200, y: 400 });
 });
