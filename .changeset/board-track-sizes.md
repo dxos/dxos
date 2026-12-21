@@ -6,7 +6,7 @@
 
 New `Board.Guides` draws a draggable guide in each gutter when `Board.Root` has `onTracksChange`: dragging a guide (or focusing it and pressing the arrow keys) resizes the track before it, and Escape cancels a drag.
 
-`Board.Root` takes `scroll` (`'x'`, `'y'` or `'both'`), a hard `bounds.maxRows`, and `growth: 'both'`, which lets an unbounded board grow left and up by storing negative coordinates; the view stays in place when it does. `Board.Backdrop` takes `borders={false}` to hide the cell outlines, and a readonly board no longer shows drag handles on its tiles.
+`Board.Root` takes `scroll` (`'x'`, `'y'` or `'both'`), a hard `bounds.maxRows`, and `growth: 'both'`, which lets an unbounded board grow left and up by storing negative coordinates; the view stays in place when it does. `Board.Backdrop` takes `borders={false}` to hide the cell outlines, and a readonly board no longer shows drag handles on its tiles. Dragging in `Board.Map` scrolls the board, and a press outside its viewport outline centers the view there.
 
 Fixes an endless loop when a tile was moved up into a full column with the default `pushToFit` resolver.
 

@@ -6,6 +6,7 @@ import { dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/element
 import React, {
   type ComponentPropsWithoutRef,
   type PropsWithChildren,
+  type PointerEvent as ReactPointerEvent,
   forwardRef,
   useCallback,
   useEffect,
@@ -47,7 +48,9 @@ import {
 } from './engine.ts';
 import {
   type GridCellSize,
+  type Point,
   type Rect,
+  type Scroll,
   type ScrollAxis,
   type TrackRange,
   anchoredScroll,
@@ -277,6 +280,23 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
       };
       scrollFrameRef.current = requestAnimationFrame(step);
     }, []);
+
+    const scrollTo = useCallback(
+      (left: number, top: number) => {
+        const el = viewportRef.current;
+        if (!el) {
+          return;
+        }
+        cancelAnimationFrame(scrollFrameRef.current);
+        if (scroll !== 'y') {
+          el.scrollLeft = left;
+        }
+        if (scroll !== 'x') {
+          el.scrollTop = top;
+        }
+      },
+      [scroll],
+    );
 
     // Track the scroll viewport's size (always — used both for overscroll padding and for centering the
     // board when it is smaller than the viewport, see Board.Viewport / `center`).
@@ -548,6 +568,7 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
         pendingAnchor={pendingAnchorRef}
         zooming={zoomingRef}
         center={center}
+        scrollTo={scrollTo}
         onAdd={readonly ? undefined : onAdd}
         onDelete={readonly ? undefined : onDelete}
         onResize={onResize}
@@ -1075,6 +1096,7 @@ BoardZoom.displayName = BOARD_ZOOM_NAME;
 //
 // Map
 // NOTE: A compact overview: every tile drawn as a proportional rect within the board's column/row extent.
+// Dragging in it scrolls the board; a press outside the viewport outline first centers the viewport there.
 //
 
 const BOARD_MAP_NAME = 'Board.Map';
@@ -1082,7 +1104,7 @@ const BOARD_MAP_NAME = 'Board.Map';
 type BoardMapProps = Util.ThemedClassName<{}>;
 
 const BoardMap = ({ classNames }: BoardMapProps) => {
-  const { layout, extent, tracks, gap, margin, selected, viewportRef } = useBoardContext(BOARD_MAP_NAME);
+  const { layout, extent, tracks, gap, margin, selected, viewportRef, scrollTo } = useBoardContext(BOARD_MAP_NAME);
   // Match the grid's pixel aspect (not the viewport's), and place tiles by their exact rects so the
   // map is a faithful scale model of the board.
   const { width, height, lead } = extent;
@@ -1099,20 +1121,10 @@ const BoardMap = ({ classNames }: BoardMapProps) => {
       return;
     }
     const update = () => {
-      const boardEl = el.querySelector<HTMLElement>('[data-dx-board-viewport]');
-      if (!boardEl) {
-        return;
+      const measured = measureView(el);
+      if (measured) {
+        setView(measured.view);
       }
-      const vr = el.getBoundingClientRect();
-      const br = boardEl.getBoundingClientRect();
-      const scale = br.width / boardEl.offsetWidth || 1;
-      // Visible region in unscaled content coords, relative to cell (0,0)'s corner of the board.
-      setView({
-        left: (vr.left - br.left) / scale,
-        top: (vr.top - br.top) / scale,
-        width: vr.width / scale,
-        height: vr.height / scale,
-      });
     };
     update();
     el.addEventListener('scroll', update, { passive: true });
@@ -1124,6 +1136,54 @@ const BoardMap = ({ classNames }: BoardMapProps) => {
     };
   }, [viewportRef]);
 
+  const drag = useRef<MapDrag | null>(null);
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const el = viewportRef.current;
+    const measured = el && measureView(el);
+    if (event.button !== 0 || !measured) {
+      return;
+    }
+
+    // Keeps the press from starting a text selection.
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const map = event.currentTarget;
+    const box = map.getBoundingClientRect();
+    const { view, scale } = measured;
+    // Board px per map px.
+    const ratio = width / map.clientWidth;
+    const x = (event.clientX - box.left - map.clientLeft) * ratio - lead.x;
+    const y = (event.clientY - box.top - map.clientTop) * ratio - lead.y;
+    const inside = x >= view.left && x <= view.left + view.width && y >= view.top && y <= view.top + view.height;
+    if (!inside) {
+      scrollTo(
+        el.scrollLeft + (x - view.left - view.width / 2) * scale,
+        el.scrollTop + (y - view.top - view.height / 2) * scale,
+      );
+    }
+    drag.current = {
+      pointerId: event.pointerId,
+      client: { x: event.clientX, y: event.clientY },
+      scroll: { left: el.scrollLeft, top: el.scrollTop },
+      ratio: ratio * scale,
+    };
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const state = drag.current;
+    if (state?.pointerId === event.pointerId) {
+      scrollTo(
+        state.scroll.left + (event.clientX - state.client.x) * state.ratio,
+        state.scroll.top + (event.clientY - state.client.y) * state.ratio,
+      );
+    }
+  };
+
+  const handlePointerEnd = () => {
+    drag.current = null;
+  };
+
   const viewport = {
     left: ((view.left + lead.x) / width) * 100,
     top: ((view.top + lead.y) / height) * 100,
@@ -1133,8 +1193,17 @@ const BoardMap = ({ classNames }: BoardMapProps) => {
 
   return (
     <div
-      className={mx('relative overflow-hidden rounded-sm border border-separator dx-modal-surface', classNames)}
+      data-dx-board-map='true'
+      className={mx(
+        'relative cursor-grab touch-none overflow-hidden rounded-sm border border-separator dx-modal-surface active:cursor-grabbing',
+        classNames,
+      )}
       style={{ aspectRatio: `${width} / ${height}` }}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerEnd}
+      onPointerCancel={handlePointerEnd}
+      onLostPointerCapture={handlePointerEnd}
     >
       {tiles.map(([id, position]) => {
         const rect = cellRect(
@@ -1174,6 +1243,36 @@ const BoardMap = ({ classNames }: BoardMapProps) => {
 };
 
 BoardMap.displayName = BOARD_MAP_NAME;
+
+type MapDrag = {
+  pointerId: number;
+  client: Point;
+  /** Scroll offset when the drag started. */
+  scroll: Scroll;
+  /** Scroll px per pointer px. */
+  ratio: number;
+};
+
+/** Visible region of the board in unscaled px relative to cell (0,0)'s corner, and the scale it is drawn at. */
+const measureView = (element: HTMLElement): { view: Rect; scale: number } | undefined => {
+  const board = element.querySelector<HTMLElement>('[data-dx-board-viewport]');
+  if (!board) {
+    return undefined;
+  }
+
+  const outer = element.getBoundingClientRect();
+  const inner = board.getBoundingClientRect();
+  const scale = inner.width / board.offsetWidth || 1;
+  return {
+    view: {
+      left: (outer.left - inner.left) / scale,
+      top: (outer.top - inner.top) / scale,
+      width: outer.width / scale,
+      height: outer.height / scale,
+    },
+    scale,
+  };
+};
 
 //
 // Board

@@ -593,3 +593,38 @@ export const ReadonlyTest: Story = {
     await expect(getComputedStyle(cellAt(canvasElement, 0, 0)!).borderTopWidth).toBe('0px');
   },
 };
+
+export const MapTest: Story = {
+  args: Infinite.args,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(cellAt(canvasElement, -2, -3)).not.toBeNull());
+    const viewport = boardViewport(canvasElement);
+    const map = canvasElement.querySelector<HTMLElement>('[data-dx-board-map]')!;
+    // Board px per map px; the map draws the whole scrollable board.
+    const ratio = viewport.scrollWidth / map.clientWidth;
+    const box = map.getBoundingClientRect();
+    const pointer = { pointerId: 1, button: 0 };
+    const at = (x: number, y: number) => ({ clientX: box.left + 1 + x / ratio, clientY: box.top + 1 + y / ratio });
+    viewport.scrollTo({ left: 0, top: 0 });
+
+    // 1. Dragging the outline moves the viewport by the same distance on the board, from where it was.
+    await fireEvent.pointerDown(map, { ...pointer, ...at(50, 50) });
+    await expect(viewport.scrollLeft).toBe(0);
+    await fireEvent.pointerMove(map, { ...pointer, ...at(250, 350) });
+    await expect(Math.abs(viewport.scrollLeft - 200)).toBeLessThanOrEqual(1);
+    await expect(Math.abs(viewport.scrollTop - 300)).toBeLessThanOrEqual(1);
+
+    // 2. Moving without a press does nothing.
+    await fireEvent.pointerUp(map, { ...pointer, ...at(250, 350) });
+    await fireEvent.pointerMove(map, { ...pointer, ...at(900, 900) });
+    await expect(Math.abs(viewport.scrollLeft - 200)).toBeLessThanOrEqual(1);
+
+    // 3. A press outside the outline centers the viewport there.
+    viewport.scrollTo({ left: 0, top: 0 });
+    const target = { x: viewport.clientWidth + 100, y: viewport.clientHeight + 100 };
+    await fireEvent.pointerDown(map, { ...pointer, ...at(target.x, target.y) });
+    await expect(Math.abs(viewport.scrollLeft + viewport.clientWidth / 2 - target.x)).toBeLessThanOrEqual(1);
+    await expect(Math.abs(viewport.scrollTop + viewport.clientHeight / 2 - target.y)).toBeLessThanOrEqual(1);
+    await fireEvent.pointerUp(map, { ...pointer, ...at(target.x, target.y) });
+  },
+};

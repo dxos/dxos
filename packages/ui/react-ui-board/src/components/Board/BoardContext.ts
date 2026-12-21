@@ -85,6 +85,8 @@ export type BoardContextValue = {
   /** Scroll the viewport to center the board, or a specific cell when its id is given. `smooth`
    * defaults to true; pass false to jump instantly (used for the flicker-free mount centering). */
   center: (cell?: string, smooth?: boolean) => void;
+  /** Scroll the viewport instantly (px), ending any scroll animation; an axis that does not scroll is left alone. */
+  scrollTo: (left: number, top: number) => void;
   onAdd?: (position: GridPosition) => void;
   onDelete?: (id: string) => void;
   onResize: (id: string, size: { w: number; h: number }, constraints?: GridConstraints) => void;

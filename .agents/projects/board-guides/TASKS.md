@@ -29,6 +29,7 @@ Design: [DESIGN.md](DESIGN.md). Package: `packages/ui/react-ui-board`.
 - [x] **`scroll: 'x' | 'y' | 'both'`** + hard `bounds.maxRows`; auto-scroll on scrolling axes only; pushes go right when the rows are bounded.
 - [x] **Signed coordinates** — opt-in `growth: 'both'`; `getRowCount`/`getColumnCount` → `rowRange`/`columnRange` (`{ start, end }`); scroll compensation when the start moves.
 - [x] **Stories + play tests** — `Infinite`, `ScrollVertical`, `ScrollHorizontal`; `readonly` and `borders` story args (`ReadonlyTest`).
+- [x] **Minimap** — dragging in `Board.Map` scrolls the board; a press outside the outline centers the view there (`MapTest`).
 - [x] **Fix on the way** — an upward push into a full column looped forever in `resolveCollisions`.
 
 ## Phase 4: Selection and keyboard (design §5–6)
