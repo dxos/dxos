@@ -254,7 +254,7 @@ const BoardGuide = ({ axis, index, style, onTracksChange }: BoardGuideProps) => 
           vertical ? 'h-full w-0.5' : 'h-0.5 w-full',
           dragging
             ? 'bg-accent-bg'
-            : 'bg-transparent group-hover/guide:bg-separator group-focus-visible/guide:bg-accent-bg',
+            : 'bg-transparent group-hover/guide:bg-accent-bg/50 group-focus-visible/guide:bg-accent-bg',
         )}
       />
     </div>
