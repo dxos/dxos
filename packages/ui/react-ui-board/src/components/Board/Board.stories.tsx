@@ -187,7 +187,7 @@ const DefaultStory = ({
                 onClick={() => controller.current?.center()}
               />
               <Button.Root onClick={() => setZoom(1)} disabled={zoom === 1}>
-                100%
+                {Math.round(zoom * 100)}%
               </Button.Root>
             </Toolbar.Root>
           </Panel.Header>
