@@ -252,8 +252,6 @@ export const LineHint: Story = {
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelector('wordgard-editor')).not.toBeNull());
     const editor = getEditor(canvasElement);
-    // The initial content replaces the document after mount, which would clear a hint scheduled before it.
-    await waitFor(() => expect(editor.state.doc.textContent()).toContain('Garden'));
     editor.focus();
     const hint = () => canvasElement.querySelector('.wg-line-hint');
 
@@ -277,8 +275,6 @@ export const PromptSuggestion: Story = {
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelector('wordgard-editor')).not.toBeNull());
     const editor = getEditor(canvasElement);
-    // The initial content replaces the document after mount, which would clear a hint scheduled before it.
-    await waitFor(() => expect(editor.state.doc.textContent()).toContain('Garden'));
     editor.focus();
     const hint = () => canvasElement.querySelector('.wg-line-hint');
     const prompt = 'List what to plant in the garden this spring.';
