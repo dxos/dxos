@@ -5,6 +5,7 @@
 import { RegistryContext } from '@effect/atom-react/RegistryContext';
 import * as Atom from 'effect/reactivity/Atom';
 import React, {
+  type MouseEvent,
   type PropsWithChildren,
   createContext,
   forwardRef,
@@ -19,6 +20,7 @@ import React, {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Wordgard } from 'wordgard/editor';
+import { GardSelection } from 'wordgard/state';
 
 import * as Hooks from '@dxos/react-ui/Hooks';
 import type * as Util from '@dxos/react-ui/Util';
@@ -182,9 +184,36 @@ const DocumentEditorView = forwardRef<DocumentEditorController, DocumentEditorVi
       [editor],
     );
 
+    // A press outside the text (below it, or in a margin) would leave the focus on the page; it puts the caret at
+    // the nearest position instead, as a press in the text does.
+    const handleMouseDown = useCallback(
+      (event: MouseEvent<HTMLDivElement>) => {
+        const target = event.target;
+        if (!editor || event.button !== 0 || !(target instanceof Element) || editor.contentDOM.contains(target)) {
+          return;
+        }
+        // A press on a scrollbar scrolls.
+        const { offsetX, offsetY } = event.nativeEvent;
+        if (offsetX >= target.clientWidth || offsetY >= target.clientHeight) {
+          return;
+        }
+        event.preventDefault();
+        // Below the text the nearest position is after the last block, where no caret can stand.
+        const { pos, side } = editor.posAtCoords({ x: event.clientX, y: event.clientY });
+        editor.focus();
+        editor.dispatch({ selection: GardSelection.near(editor.state, pos, side), scrollIntoView: true });
+      },
+      [editor],
+    );
+
     return (
       <>
-        <div role='none' className={mx('flex flex-col dx-grow w-full', classNames)} ref={parentRef} />
+        <div
+          role='none'
+          className={mx('flex flex-col dx-grow w-full', classNames)}
+          ref={parentRef}
+          onMouseDown={handleMouseDown}
+        />
         <DialogPopover
           editor={editor}
           request={request}
