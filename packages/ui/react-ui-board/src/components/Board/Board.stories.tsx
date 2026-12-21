@@ -1019,6 +1019,22 @@ export const DeleteLaterTest: Story = {
   },
 };
 
+/** A selected tile removed by its own button leaves the selection, so that a new tile with its id is not selected. */
+export const DeleteButtonTest: Story = {
+  args: Keyboard.args,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(tile(canvasElement, '3')).not.toBeNull());
+    await userEvent.click(tile(canvasElement, '0')!);
+    await fireEvent.click(tile(canvasElement, '3')!, { metaKey: true });
+    await expect(selectedTiles(canvasElement)).toEqual(['0', '3']);
+    await fireEvent.click(within(tile(canvasElement, '3')!).getByRole('button', { name: 'Remove object' }));
+    await waitFor(() => expect(tile(canvasElement, '3')).toBeNull());
+    await fireEvent.click(within(canvasElement).getAllByRole('button', { name: 'Add object' })[0]);
+    await waitFor(() => expect(tile(canvasElement, '3')).not.toBeNull());
+    await expect(selectedTiles(canvasElement)).toEqual(['0']);
+  },
+};
+
 /** Holding Delete asks once: the tile that takes focus next was not chosen. */
 export const DeleteHeldTest: Story = {
   args: Keyboard.args,

@@ -506,8 +506,6 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
       return { ...layout, items: Object.fromEntries(Object.entries(layout.items).filter(([id]) => ids.has(id))) };
     }, [layout]);
 
-    /** Tiles the host was asked to delete and still has. */
-    const deletingRef = useRef(new Set<string>());
     const onDeleteSelected = useCallback(
       (id: string) => {
         if (!onDelete || !layout.items[id]) {
@@ -518,28 +516,27 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
         const chosen = [...(selection?.value ?? [])].filter((id) => items[id]);
         const ids = new Set(chosen.length > 0 ? chosen : [id]);
         for (const id of ids) {
-          deletingRef.current.add(id);
           onDelete(id);
         }
       },
       [layout, selection, onDelete, getRenderedLayout],
     );
 
-    // Follows what the host removed rather than what it was asked to, since it may decline, or remove the tiles later.
-    useLayoutEffect(() => {
-      const removed = new Set([...deletingRef.current].filter((id) => !layout.items[id]));
-      removed.forEach((id) => deletingRef.current.delete(id));
-      if (selection && [...selection.value].some((id) => removed.has(id))) {
-        selection.select([...selection.value].filter((id) => !removed.has(id)));
-      }
-    }, [layout, selection]);
-
-    // A tile removed with focus, by whoever, would leave it on the document, where the board's keys do nothing.
+    // Follows what leaves the layout, whoever removed it: the host may decline to delete a tile, or do so later.
     const focusedTileRef = useRef<string>(undefined);
     const previousItemsRef = useRef(layout.items);
     useLayoutEffect(() => {
-      const from = previousItemsRef.current[focusedTileRef.current ?? ''];
+      const previous = previousItemsRef.current;
       previousItemsRef.current = layout.items;
+      // A new tile may take the id of one that is gone, and nobody selected it.
+      const selected = [...(selection?.value ?? [])];
+      const kept = selected.filter((id) => !previous[id] || layout.items[id]);
+      if (kept.length < selected.length) {
+        selection?.select(kept);
+      }
+
+      // Focus would be left on the document, where the board's keys do nothing.
+      const from = previous[focusedTileRef.current ?? ''];
       if (!keyboard || !from || layout.items[focusedTileRef.current ?? '']) {
         return;
       }
@@ -551,7 +548,7 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
         findTile(viewportRef.current, id)?.focus({ preventScroll: true });
         reveal(position);
       }
-    }, [layout, keyboard, reveal, getRenderedLayout]);
+    }, [layout, selection, keyboard, reveal, getRenderedLayout]);
 
     /** Apply a move or resize; returns the tile's new place, if that changed it. */
     const place = useCallback(
