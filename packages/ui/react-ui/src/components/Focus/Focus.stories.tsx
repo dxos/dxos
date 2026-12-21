@@ -76,6 +76,38 @@ type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
 
+/** An item shows one edge at a time: neutral with focus, however it got it, and the focus colour when selected. */
+export const Selected: Story = {
+  render: () => (
+    <Focus.Group classNames='flex flex-col gap-2 p-2' role='listbox'>
+      <Focus.Item classNames='p-2' selected={false}>
+        Unselected
+      </Focus.Item>
+      <Focus.Item classNames='p-2' selected>
+        Selected
+      </Focus.Item>
+    </Focus.Group>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(sizeRow(canvasElement, 'md'));
+    const edge = (element: HTMLElement) => getComputedStyle(element, '::after').boxShadow;
+    const unselected = canvas.getByRole('option', { name: 'Unselected' });
+    const selected = canvas.getByRole('option', { name: 'Selected' });
+    const selectedEdge = edge(selected);
+    await expect(selectedEdge).toContain('2px');
+    await expect(edge(unselected)).toBe('none');
+
+    await userEvent.click(unselected);
+    await expect(edge(unselected)).toContain('2px');
+    await expect(edge(unselected)).not.toBe(selectedEdge);
+
+    await userEvent.click(selected);
+    await expect(selected).toHaveFocus();
+    await expect(edge(selected)).toBe(selectedEdge);
+    await expect(getComputedStyle(selected).outlineStyle).toBe('none');
+  },
+};
+
 /** The group is one tab stop with arrow navigation; Enter makes an item current; members colour the ring. */
 export const Test: Story = {
   play: async ({ canvasElement }) => {

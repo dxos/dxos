@@ -20,24 +20,12 @@ import { type Tracks } from './tracks.ts';
 // Kept out of `Board.tsx`: react-refresh only fast-refreshes a module whose exports are all
 // components, so a context and its hook exported beside them force a full page reload on every edit.
 
-/** Selection behaviour (mirrors `react-ui-list`'s `ListSelectionMode`). */
-export type SelectionMode = 'single' | 'multi';
-
 export type BoardContextValue = {
   readonly: boolean;
   layout: Layout;
   mode: GridMode;
-  /** Selection mode, or undefined when selection is disabled. */
-  selectionMode?: SelectionMode;
-  /** Currently selected tile ids (empty when nothing is selected / selection disabled). */
-  selected: ReadonlySet<string>;
-  /** Toggle a tile's selection on click; `additive` (shift-click, multi only) preserves the rest. */
-  toggleSelection: (id: string, additive: boolean) => void;
-  /** Add tiles to the selection (`multi` only). */
-  extendSelection: (ids: Iterable<string>) => void;
-  /** Select every tile (`multi` only). */
-  selectAll: () => void;
-  clearSelection: () => void;
+  /** What is selected, or undefined when tiles only take focus. */
+  selection?: Hooks.SelectionModel;
   /** Keys move between, select, move, resize and delete tiles (see `keys.ts`). */
   keyboard: boolean;
   /** Scale factor in (0, 1]: 1 is actual size (draggable); below 1 is an overview (drag/resize off). */

@@ -27,9 +27,6 @@
       "path": "../react-ui-dnd"
     },
     {
-      "path": "../react-ui-list"
-    },
-    {
       "path": "../ui-theme"
     }
   ]

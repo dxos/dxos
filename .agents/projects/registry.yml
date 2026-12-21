@@ -966,11 +966,11 @@ projects:
     user: burdon
     host: burdon-mbp-2024
     created: 2026-12-20
-    summary: 'react-ui-board grows into a general grid container: per-track sizes with draggable guides and a uniform gutter, x/y scroll axes, growth in all directions, keyboard focus/selection, and document/diagram surfaces in tiles; plus R1–R4 refactors consolidating auto-scroll, selection, drag preview and key bindings.'
+    summary: 'react-ui-board grows into a general grid container: per-track sizes with draggable guides and a uniform gutter, x/y scroll axes, growth in all directions, keyboard focus/selection, and document/diagram surfaces in tiles; plus R1–R5 refactors consolidating auto-scroll, selection, drag preview and key bindings.'
     tasks: .agents/projects/board-guides/TASKS.md
     design: .agents/projects/board-guides/DESIGN.md
     prs: [14879]
-    resume: 'Phases 1-4 and R2 in draft PR #14879. Next: Phase 5 (surfaces in tiles), once approved.'
+    resume: 'Phases 1-4 and R5a (shared selection model, Board) in draft PR #14879. Next: R5b (Masonry and Mosaic), then Phase 5.'
 
 ended:
   - name: task-planning-skill

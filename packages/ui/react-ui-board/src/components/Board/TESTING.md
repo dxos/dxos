@@ -63,7 +63,8 @@ Engine logic (collision/push/compact/resolvers/clamp) is covered by the unit sui
 - [ ] **Tab** enters at the last focused tile (the first one initially) and the next Tab leaves for the zoom buttons.
 - [ ] An **arrow** goes to the next column or row that has a tile, past empty cells but never past a tile between.
 - [ ] With no tile ahead, an **arrow** scrolls on by one empty cell per press, and focus stays.
-- [ ] A **click** focuses a tile and scrolls it into view without selecting it; **Shift-click** selects.
+- [ ] A **click** focuses a tile, selects it alone and scrolls it into view; **Shift-click** adds it and **Cmd/Ctrl-click** toggles it.
+- [ ] A selected tile has an orange edge and a focused one a grey edge; a tile that is both has only the orange one.
 - [ ] **Shift+Tab** from a tile goes to its row guide, then its column guide, then out of the board.
 - [ ] Moving a tile past the content with **Alt+Arrow** grows the board and keeps the tile in view.
 

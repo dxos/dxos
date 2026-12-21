@@ -165,15 +165,15 @@ _Builder's calls:_
 
 ### 5. Selection
 
-Selection stays tile-based (`selected: ReadonlySet<string>`, already in `BoardContext`). Added:
+Selection stays tile-based: a set of tile ids.
 
 - Space toggles the focused tile; Shift+Arrow extends the selection to the tile in that direction;
-  Cmd/Ctrl+A selects all; Shift-click or Cmd/Ctrl-click toggles a tile.
-- Board's own `toggleSelection` is replaced by `useListSelection` from `react-ui-list`, extended with
-  range/extend and select-all (see Refactors §R2), so Board and lists share one selection model.
-- **Focus does not select** (`followsFocus: false`): Arrow keys move focus only; Space selects. With
-  `keyboard`, a plain click also only focuses, and scrolls the tile into view (user, 2026-12-21); the selection stays as
-  it was. Without `keyboard`, a click selects as before.
+  Cmd/Ctrl+A selects all.
+- A click selects the tile alone, Cmd/Ctrl-click toggles it and Shift-click adds it (user, 2026-12-21), with or without
+  `keyboard`.
+- `Board.Root` takes `selection`, a model from `Hooks.useSelectionModel` (see Refactors §R5). Without it, a tile only
+  takes focus.
+- **Moving focus does not select:** arrow keys move focus only; Space selects.
 
 ### 6. Keyboard navigation
 
@@ -243,15 +243,14 @@ below tiles. Tile position changes animate as today; guide drags do not animate 
   which its docblock records as deliberate). Move a single `edgeVelocity` + `useEdgeScroll(el,
   { axis, isActive })` into `react-ui-dnd`; Board, canvas and list consume it; decide there whether
   `useReorder` keeps global activation.
-- **R2. Range selection in `useListSelection`.** `extend(ids)`/`selectAll(ids)`; Board adopts it. Done in the same PR
-  as Phase 4 (user, 2026-12-21).
+- **R2. Range selection in `useListSelection`.** Superseded by R5, whose model has `extend` and `select`.
 - **R3. Drag preview helper** into `react-ui-dnd` (duplicated in Mosaic `Tile.tsx` and `useReorder`).
 - **R4. Key-binding table.** Extract `react-ui-canvas`'s `KeyBinding`/`matchesBinding`/`shortcutLabel`
   (generic over the action type) into `@dxos/react-ui` (or `ui-types`); canvas and Board consume it.
 - Deferred (not needed here, recorded for later): split grid-layout's `GridEditor.tsx` into a generic
   layer and the template editor; a shared React-free geometry module (`Point`/`Bounds`/`Rect`, `snap.ts`,
   `hit.ts`) so canvas stops depending on `@dxos/scene` for plain types.
-- **R5. One selection model for every container** (proposed 2026-12-21, not approved).
+- **R5. One selection model for every container** (user, 2026-12-21). The model, the look and Board are done in #14879.
   - _Today:_ the value is a `ReadonlySet` (Board, `useListSelection`), `string[]` (react-ui `Listbox`, `ProcessTree`,
     table, canvas), `string` (react-ui-list `Listbox`, `OrderedList`) or a tagged object (react-ui-attention). The mode
     is `multi`, `multiple` or `extended`. The callback is `onSelectedChange`, `onValueChange`, `onSelect` or
@@ -264,8 +263,10 @@ below tiles. Tile position changes animate as today; guide drags do not animate 
     `Focus.ItemBinding` in `react-ui`, since `Listbox` there needs it and `react-ui-list` depends on `react-ui`.
   - _Containers:_ each takes one optional prop, `selection?: SelectionModel`. Without it, items take focus and nothing
     else; there is no separate mode, value or callback prop.
-  - _Look:_ focused is grey, selected is orange, never both. `focus.css` has the rule and `data-focus-click` goes, as
-    without it (a kanban card) focus is orange and selected is grey. Dense rows (lists, trees, tables) keep their fill.
+  - _Gestures:_ a click selects the item alone, Cmd/Ctrl-click toggles it, Shift-click adds it. Moving focus by key does
+    not select.
+  - _Look:_ focused is grey, selected is orange, never both; one rule in `focus.css` for every `Focus.Item`, which
+    replaces `data-focus-click`. Dense rows (lists, trees, tables) keep their fill.
   - _Adapters:_ one for react-ui-attention, so an article and its companions share a selection by context id; one each
     for the table's `SelectionModel` and the canvas's `onSelect(ids)`, whose own engines stay.
   - _Order:_ model and CSS rule with Board; then Masonry and Mosaic; then the lists and trees; then the adapters.

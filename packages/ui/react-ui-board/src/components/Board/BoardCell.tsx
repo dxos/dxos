@@ -81,11 +81,8 @@ export const BoardCell = ({
     columns,
     zoom,
     tracksMoving,
-    selectionMode,
-    selected,
-    toggleSelection,
-    selectAll,
-    clearSelection,
+    layout: boardLayout,
+    selection,
     keyboard,
     containerId,
     readonly,
@@ -98,8 +95,8 @@ export const BoardCell = ({
     previewLayout,
     viewportRef,
   } = useBoardContext(BOARD_CELL_NAME);
-  const selectable = !!selectionMode;
-  const isSelected = selectable && selected.has(item.id);
+  const selectable = !!selection;
+  const binding = selection?.bind(item.id);
   // Any active drag makes every tile transparent to pointer events so the backdrop drop-target cells
   // beneath them (incl. cells under an occupied tile) receive the drag — required for push-on-drop.
   const { dragging } = useDndRootContext(BOARD_CELL_NAME);
@@ -318,16 +315,16 @@ export const BoardCell = ({
       content?.focus();
       return !!content;
     }
-    if (isBoardKey(event, 'cancel') && selected.size > 0) {
-      clearSelection();
+    if (isBoardKey(event, 'cancel') && selection && selection.value.size > 0) {
+      selection.clear();
       return true;
     }
-    if (isBoardKey(event, 'toggle') && selectable) {
-      toggleSelection(item.id, true);
+    if (isBoardKey(event, 'toggle') && selection) {
+      selection.toggle(item.id);
       return true;
     }
-    if (isBoardKey(event, 'selectAll') && selectionMode === 'multi') {
-      selectAll();
+    if (isBoardKey(event, 'selectAll') && selection?.mode === 'multi') {
+      selection.select(Object.keys(boardLayout.items));
       return true;
     }
     if (isBoardKey(event, 'delete') && onDeleteSelected) {
@@ -394,21 +391,18 @@ export const BoardCell = ({
           // cell (pushing the occupant) or back onto its own footprint.
           !!dragging && 'pointer-events-none',
           selectable && 'cursor-pointer',
-          // The edges every collection's items share, but one at a time: `outline-none` drops the focus ring that
-          // `dx-focus-item` adds outside a selected item's edge.
-          (selectable || keyboard) && 'dx-focus-item outline-none',
+          (selectable || keyboard) && 'dx-focus-item',
           classNames,
         )}
         style={{ ...rect, ...sizeOverride }}
         {...focusGroupProps}
         {...{ [TILE_ATTRIBUTE]: item.id }}
         ref={composedRef}
-        data-focus-click={selectable || keyboard ? '' : undefined}
         role={keyboard ? (selectable ? 'option' : 'listitem') : undefined}
         tabIndex={keyboard ? 0 : undefined}
-        aria-selected={selectable ? isSelected : undefined}
+        aria-selected={binding?.['aria-selected']}
         // Board.Viewport handles the click when the tile is an option.
-        onClick={selectable && !keyboard ? (event) => toggleSelection(item.id, event.shiftKey) : undefined}
+        onClick={keyboard ? undefined : binding?.onClick}
         onKeyDown={keyboard ? handleKeyDown : undefined}
         onPointerUp={keyboard ? focusFromHandle : undefined}
         onDragEnd={keyboard ? handleDragEnd : undefined}

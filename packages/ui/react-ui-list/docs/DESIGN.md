@@ -36,7 +36,7 @@ drag-to-reorder cards, or a kanban board.
 | Hook                   | Owns                                     | Returns                                     |
 | ---------------------- | ---------------------------------------- | ------------------------------------------- |
 | `useListNavigation`    | roving-tabindex keyboard nav + ARIA role | `containerProps`, `itemProps()`             |
-| `useListSelection`     | single/multi selection (`aria-selected`) | `bind(id) → { selected, rowProps, … }`, `clear`, `extend`, `selectAll` |
+| `useListSelection`     | single/multi selection (`aria-selected`) | `bind(id) → { selected, rowProps, … }`      |
 | `useListDisclosure`    | single/multi expand (`aria-expanded`)    | `bind(id) → { expanded, triggerProps, … }`  |
 | `useListGrid`          | row grid template (handle/title/actions) | `rowProps { className, style }`             |
 | `useReorderList`       | drag-reorder controller (pragmatic-dnd)  | `{ controller, active }`                    |

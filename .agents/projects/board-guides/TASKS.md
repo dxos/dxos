@@ -1,6 +1,6 @@
 # board-guides — Tasks
 
-_Resume: Phase 5 (surfaces in tiles), not approved yet. Uncommitted: none. Last: Phase 4 — selection and keyboard, with R2 (draft PR #14879)._
+_Resume: R5 for Masonry and Mosaic (own PR), then Phase 5 (surfaces in tiles), not approved yet. Uncommitted: none. Last: R5 — shared selection model and edge, with Board (draft PR #14879)._
 
 Design: [DESIGN.md](DESIGN.md). Package: `packages/ui/react-ui-board`.
 
@@ -37,7 +37,7 @@ Design: [DESIGN.md](DESIGN.md). Package: `packages/ui/react-ui-board`.
 - [x] **`keyboard` prop** (opt-in, default false); Delete also needs `onDelete`; focus does not select.
 - [x] **Focus group** — `useFocusGroup({ axis: 'grid' })` on `Board.Viewport` (not Container, whose zoom and map controls keep their own Tab stops); each tile is an `unlimited` group, so its content keeps its own keys.
 - [x] **Bindings** (`keys.ts`) — Arrow focus, Shift+Arrow extend, Space toggle, Cmd+A, Enter/Escape, Alt+Arrow move, Alt+Shift+Arrow resize, Delete; Shift+Tab goes to the guides of the tile's row and column.
-- [x] **Adopt `useListSelection`** — with `extend`/`selectAll` (R2); selected tiles take the shared selection edge.
+- [x] **Shared selection** — `selection` prop from `useSelectionModel` (R5); selected tiles take the shared edge.
 - [x] **Stories + play tests** — `Keyboard`, `KeyboardTest`, `PointerSelectTest`.
 - [ ] **Add a tile by key** — with `keyboard`, the backdrop's add buttons are not Tab stops, so adding needs the pointer or a host control.
 
@@ -49,10 +49,13 @@ Design: [DESIGN.md](DESIGN.md). Package: `packages/ui/react-ui-board`.
 ## Refactors (separate PRs)
 
 - [ ] **R1** — one `edgeVelocity` + `useEdgeScroll` in `react-ui-dnd`; Board, canvas, list consume it; decide whether `useReorder` keeps global activation.
-- [x] **R2** — `useListSelection` `extend`/`selectAll`; landed with Phase 4 in #14879.
+- [x] **R2** — superseded by R5: `extend`/`select` are on the shared model, and `useListSelection` is unchanged.
 - [ ] **R3** — drag-preview helper into `react-ui-dnd`.
 - [ ] **R4** — key-binding table extracted from `react-ui-canvas/src/model/keys.ts`.
-- [ ] **R5** — one selection model (`selection?: SelectionModel`) and one focus/selection look for every container; proposed, awaiting a decision on what a click does.
+- [x] **R5a** — `Hooks.useSelectionModel`, one focus/selection edge in `focus.css`, Board's `selection` prop; in #14879.
+- [ ] **R5b** — `selection` on Masonry and Mosaic (stack, kanban) in place of `itemProps` from `useListSelection`; needs follow-focus for `FeatureKanban`.
+- [ ] **R5c** — lists and trees (`Listbox`, `OrderedList`, `Tree`, `ProcessTree`).
+- [ ] **R5d** — adapters for react-ui-attention, the table's `SelectionModel` and the canvas.
 
 ## Deferred
 

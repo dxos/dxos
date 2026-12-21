@@ -131,39 +131,6 @@ describe('useListSelection', () => {
       act(() => result.current.bind('a').rowProps.onFocus?.({} as any));
       expect(onValueChange).toHaveBeenCalled();
     });
-
-    test('extend adds ids, keeps the rest, and does not emit when nothing is added', ({ expect }) => {
-      const onValueChange = vi.fn();
-      const { result } = renderHook(() =>
-        useListSelection({ mode: 'multi', defaultValue: new Set(['a']), onValueChange }),
-      );
-      act(() => result.current.extend(['b', 'c']));
-      expect(onValueChange).toHaveBeenLastCalledWith(new Set(['a', 'b', 'c']));
-      act(() => result.current.extend(['a', 'c']));
-      expect(onValueChange).toHaveBeenCalledTimes(1);
-    });
-
-    test('selectAll replaces the selection and does not emit when it is unchanged', ({ expect }) => {
-      const onValueChange = vi.fn();
-      const { result } = renderHook(() =>
-        useListSelection({ mode: 'multi', defaultValue: new Set(['x']), onValueChange }),
-      );
-      act(() => result.current.selectAll(['a', 'b']));
-      expect(onValueChange).toHaveBeenLastCalledWith(new Set(['a', 'b']));
-      act(() => result.current.selectAll(['b', 'a']));
-      expect(onValueChange).toHaveBeenCalledTimes(1);
-      act(() => result.current.selectAll([]));
-      expect(onValueChange).toHaveBeenLastCalledWith(new Set());
-    });
-  });
-
-  test('single mode: extend selects the last id, and selectAll does nothing', ({ expect }) => {
-    const onValueChange = vi.fn();
-    const { result } = renderHook(() => useListSelection({ mode: 'single', onValueChange }));
-    act(() => result.current.selectAll(['a', 'b']));
-    expect(onValueChange).not.toHaveBeenCalled();
-    act(() => result.current.extend(['a', 'b']));
-    expect(onValueChange).toHaveBeenCalledExactlyOnceWith('b');
   });
 });
 

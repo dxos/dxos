@@ -68,7 +68,7 @@ const FeatureKanbanCard = ({ data: feature, location, draggable, binding }: Mosa
       data-testid='feature-kanban.card'
     >
       {/* The card is the board's arrow-key item, selected as the board's `itemProps` say. */}
-      <Focus.Item asChild data-focus-click selected={binding?.['aria-selected']}>
+      <Focus.Item asChild selected={binding?.['aria-selected']}>
         <FeatureCard.Root
           feature={feature}
           lookup={lookup}
