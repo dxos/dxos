@@ -1,7 +1,6 @@
 //
 // Copyright 2026 DXOS.org
 //
-// @vitest-environment happy-dom
 
 import { afterEach, describe, test } from 'vitest';
 
