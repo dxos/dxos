@@ -110,8 +110,9 @@ export const overlaps = (a: Cell, b: Cell): boolean =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 /**
- * The tile an arrow key goes to from tile `id`, where `step` is one cell in the arrow's direction. The nearest tile in
- * line with it, past any empty cells; with none in line, the tile nearest to it in the next column or row that has one.
+ * The tile an arrow key goes to from tile `id`, where `step` is one cell in the arrow's direction: in the next column or
+ * row that has one, a tile in line with `id`, else the nearest. A tile in line but further on never comes first, since
+ * the arrow would then skip the tiles between.
  */
 export const nextTile = <Pos extends GridPosition>(
   layout: Layout<Pos>,
@@ -144,7 +145,7 @@ export const nextTile = <Pos extends GridPosition>(
       };
     })
     .filter(({ gap }) => gap >= 0)
-    .sort((a, b) => Number(b.inLine) - Number(a.inLine) || a.gap - b.gap || a.offset - b.offset);
+    .sort((a, b) => a.gap - b.gap || Number(b.inLine) - Number(a.inLine) || a.offset - b.offset);
   return next?.id;
 };
 

@@ -355,14 +355,26 @@ describe('nextTile', () => {
   const left = { x: -1, y: 0 };
   const right = { x: 1, y: 0 };
 
-  test('goes past empty cells to the next tile in line', ({ expect }) => {
-    // `near` is in an earlier column, but not in line with `a`.
-    const board = layout({ a: pos(0, 2), near: pos(1, 0), far: pos(4, 2) });
-    expect(nextTile(board, 'a', right)).toBe('far');
-    expect(nextTile(board, 'far', left)).toBe('a');
+  test('goes past empty cells', ({ expect }) => {
+    const board = layout({ a: pos(0, 2), b: pos(4, 2) });
+    expect(nextTile(board, 'a', right)).toBe('b');
+    expect(nextTile(board, 'b', left)).toBe('a');
   });
 
-  test('with none in line, goes to the next column or row that has a tile', ({ expect }) => {
+  test('does not skip a tile between for one in line', ({ expect }) => {
+    const board = layout({ a: pos(0, 2), between: pos(2, 0), b: pos(4, 2) });
+    expect(nextTile(board, 'a', right)).toBe('between');
+    expect(nextTile(board, 'b', left)).toBe('between');
+    expect(nextTile(board, 'between', right)).toBe('b');
+  });
+
+  test('of two tiles as near, takes the one in line', ({ expect }) => {
+    // `tall` is in line with `a`, though its centre is further than that of `level`.
+    const board = layout({ a: pos(0, 4), tall: pos(1, -4, 1, 9), level: pos(1, 5) });
+    expect(nextTile(board, 'a', right)).toBe('tall');
+  });
+
+  test('goes to the next column or row that has a tile', ({ expect }) => {
     const board = layout({ a: pos(0, 0), b: pos(3, 2), c: pos(5, 2), d: pos(1, 4) });
     expect(nextTile(board, 'a', down)).toBe('b');
     expect(nextTile(board, 'a', right)).toBe('d');

@@ -9,7 +9,7 @@ New `Board.Guides` draws a draggable guide in each gutter when `Board.Root` has 
 
 `Board.Root` takes `scroll` (`'x'`, `'y'` or `'both'`), a hard `bounds.maxRows`, and `growth: 'both'`, which lets an unbounded board grow left and up by storing negative coordinates; the view stays in place when it does. `Board.Backdrop` takes `borders={false}` to hide the cell outlines, and a readonly board no longer shows drag handles on its tiles. Dragging in `Board.Map` scrolls the board, and a press outside its viewport outline centers the view there.
 
-`Board.Root` takes `keyboard`, which makes the board one Tab stop: arrow keys move between tiles (past empty cells, or to the next column or row that has a tile) and scroll on where there is none, a click focuses a tile and scrolls it into view without selecting it, Space, Shift-click, Shift+Arrow and Cmd/Ctrl+A select, Enter goes into a tile's content and Escape comes back out, Alt+Arrow moves a tile, Alt+Shift+Arrow resizes it, and Delete calls `onDelete`. Selected tiles now show the shared selection edge instead of an accent ring.
+`Board.Root` takes `keyboard`, which makes the board one Tab stop: arrow keys move between tiles (to the next column or row that has one) and scroll on where there is none, a click focuses a tile and scrolls it into view without selecting it, Space, Shift-click, Shift+Arrow and Cmd/Ctrl+A select, Enter goes into a tile's content and Escape comes back out, Alt+Arrow moves a tile, Alt+Shift+Arrow resizes it, and Delete calls `onDelete`. Selected tiles now show the shared selection edge instead of an accent ring.
 
 `useListSelection` returns `extend(ids)`, which adds to a multi selection, and `selectAll(ids)`, which replaces it. Neither emits when the selection would not change.
 
