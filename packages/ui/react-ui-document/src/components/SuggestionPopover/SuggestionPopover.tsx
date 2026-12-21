@@ -30,13 +30,14 @@ export type UseSuggestionsProps = {
 /**
  * The request as the document stands now: the list is refreshed a frame after an edit, so the rendered request may
  * be stale. A shifted range is followed; a changed trigger or query means the items are stale, so nothing is applied.
+ * A read-only editor takes no suggestion: a reconfiguration alone does not close an open list.
  */
 const currentRequest = (
   editor: Wordgard,
   request: SuggestionRequest,
   triggers: readonly string[],
 ): SuggestionRequest | undefined => {
-  const match = matchSuggestion(editor.state, triggers);
+  const match = editor.state.readOnly ? undefined : matchSuggestion(editor.state, triggers);
   return match && match.trigger === request.trigger && match.query === request.query
     ? { ...request, from: match.from, to: match.to }
     : undefined;
@@ -91,7 +92,7 @@ export const useSuggestions = ({ triggers, getItems }: UseSuggestionsProps): Use
               const resolved = currentRequest(editor, request, triggerList);
               if (!resolved) {
                 // The list refreshes on the next frame; the key is not the editor's while it is still shown.
-                return matchSuggestion(editor.state, triggerList) !== undefined;
+                return !editor.state.readOnly && matchSuggestion(editor.state, triggerList) !== undefined;
               }
               items[Math.min(current, items.length - 1)].apply(editor, resolved);
               return true;
