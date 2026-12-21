@@ -132,7 +132,8 @@ export const SuggestionPopover = ({ request, items, current, onSelect, onClose }
     <Popover.Root open autoFocus={false} onOpenChange={({ open }) => !open && onClose()} positioning={positioning}>
       <Popover.Content arrow={false} data-testid='document.suggestions'>
         <Popover.Body>
-          <ul role='listbox'>
+          {/* The body's gutter insets only the sides; the same inset above and below keeps the rows equally framed. */}
+          <ul role='listbox' className='py-(--dx-gap-size)'>
             {items.map((item, index) => (
               <SuggestionRow key={item.id} item={item} current={index === current} onSelect={() => onSelect(item)} />
             ))}
