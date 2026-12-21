@@ -431,6 +431,7 @@ export const BoardCell = ({
     <>
       <Card.Root
         classNames={mx(
+          CARD_CLASS,
           'absolute',
           // Animate position/size changes so displaced tiles glide out of the way (and spring back),
           // and a resized tile grows smoothly.
@@ -536,7 +537,10 @@ export const BoardCell = ({
       {/* Drag preview: a same-sized clone following the cursor (see onGenerateDragPreview). */}
       {preview &&
         createPortal(
-          <Card.Root classNames={classNames} style={{ width: preview.width, height: preview.height, ...sizeOverride }}>
+          <Card.Root
+            classNames={mx(CARD_CLASS, classNames)}
+            style={{ width: preview.width, height: preview.height, ...sizeOverride }}
+          >
             <Card.Header>
               <DragHandle.DragHandle />
               {title}
@@ -548,6 +552,9 @@ export const BoardCell = ({
     </>
   );
 };
+
+// The same room at a tile's sides as at its top and bottom, so a surface that fills the body has an even frame.
+const CARD_CLASS = '[--dx-card-inset:var(--dx-gap-size)]';
 
 const BODY_CLASS = 'relative grow basis-0 min-h-0 overflow-hidden';
 
