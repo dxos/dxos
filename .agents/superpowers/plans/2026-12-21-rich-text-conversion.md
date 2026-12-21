@@ -24,7 +24,7 @@ text run, where it lands in the output. Nothing in a plugin uses this yet; the F
 - The package's `node` test project runs happy-dom (`vite.config.ts`), so it cannot prove the model is DOM-free. Every
   test written in this plan starts with `// @vitest-environment node` and builds documents with `fromMarkdown` or node
   constructors, never from HTML. The suites moved in Task 1 keep happy-dom: their fixtures are HTML.
-- Typecheck from the package: `npx tsc --noEmit -p packages/ui/react-ui-document/tsconfig.json`.
+- Typecheck from the repository root: `npx tsc --noEmit -p packages/ui/react-ui-document/tsconfig.json`.
 - Going through HTML is not an option: Wordgard's HTML parser needs a browser.
 - Object links map to `[label](echo:…)` and embeds to `![label](echo:…)`, as markdown documents store them; the object
   schemes are `echo:`, `eid:`, `dxn:`.
@@ -62,7 +62,8 @@ text run, where it lands in the output. Nothing in a plugin uses this yet; the F
 - Create: `src/model/schema.ts` (with the block marks `TaskItem` and `Frontmatter`), `src/model/index.ts`
 - Modify: `src/extensions/basic.ts` (register `TaskItem` and `Frontmatter` in the `full` preset, so the editor keeps them)
 - Move: the `spans`, `diff`, `positions` and `merge` suites of `src/extensions/automerge/automerge.test.ts` →
-  `src/model/model.test.ts`
+  `src/model/model.test.ts` (happy-dom)
+- Test: `src/model/model.node.test.ts` (node environment; the schema and labelled-object tests)
 - Modify: `package.json` (`"./model"` export: source/types/import, as `./translations`), `vite.config.ts` (entry
   `model: 'src/model/index.ts'`), `src/index.ts` (re-export what it exported before, from the new paths)
 
@@ -79,7 +80,8 @@ text run, where it lands in the output. Nothing in a plugin uses this yet; the F
   - `docToSpans`, `spansToDoc`, `getMarkExpansion`, `positionToIndex`, `indexToPosition`, `diffDocs`, `ObjectLink`,
     `ObjectEmbed`, `ObjectLabel`, `isObjectUrl`, `toMarkdownTable`, `fromMarkdownTable` (moved, same signatures).
 
-- [ ] **Step 1: Write the failing schema test** in `src/model/model.test.ts`:
+- [ ] **Step 1: Write the failing schema test** in `src/model/model.node.test.ts` (`// @vitest-environment node`;
+      `model.test.ts` holds only the moved HTML-fixture suites, since the environment comment applies to a whole file):
 
   ```ts
   test('the model schema matches the editor', ({ expect }) => {
@@ -91,7 +93,7 @@ text run, where it lands in the output. Nothing in a plugin uses this yet; the F
   });
   ```
 
-  Add, in `src/model/model.node.test.ts` (`// @vitest-environment node`): an `ObjectLink` leaf with an `ObjectLabel`
+  Add, in the same file: an `ObjectLink` leaf with an `ObjectLabel`
   mark, built with node constructors, survives `spansToDoc(documentSchema(), docToSpans(doc))` with its label.
 
   Add: `documentSchema()` has the same node and mark names as the state the editor builds from
@@ -174,8 +176,10 @@ Mapping (mdast → Wordgard):
 
 - Consumes: `fromMarkdown` (Task 2), `TaskItem`, `Frontmatter` (Task 1).
 - Produces:
-  - `type OffsetRun = { view: number; stored: number; length: number }` — `view` is an offset into `markdown`,
-    `stored` an index into the Automerge string (`positionToIndex` space); within a run both advance together.
+  - `type OffsetRun = { view: number; viewLength: number; stored: number; storedLength: number }` — `view` is an
+    offset into `markdown`, `stored` an index into the Automerge string (`positionToIndex` space). A text run has equal
+    lengths and both sides advance together; an object link or embed has `storedLength: 1` and the `viewLength` of its
+    whole `[label](url)`.
   - `type MarkdownView = { markdown: string; runs: OffsetRun[] }`.
   - `toMarkdown(doc: Plot.Doc): MarkdownView`.
 
@@ -221,8 +225,8 @@ row as `toMarkdownTable` writes them); dropped marks per Global Constraints.
 - Consumes: `MarkdownView`, `OffsetRun` (Task 3), `docToSpans` (Task 1).
 - Produces: `viewToStored(view: MarkdownView, range: { from: number; to: number }): { from: number; to: number }`. An
   endpoint inside markdown syntax moves to the nearest text: `from` forward, `to` backward. An object link or embed is
-  one stored character (its leaf marker), so `toMarkdown` emits one `OffsetRun` of length 1 spanning its whole
-  `[label](url)`, and a view range that touches any of it covers that marker whole.
+  one stored character (its leaf marker), so its `OffsetRun` maps its whole view extent to that one character, and a
+  view range that touches any of it covers the marker whole.
 
 - [ ] **Step 1: Write the failing tests** (`// @vitest-environment node`). For each case, build the stored string by
       joining `docToSpans(doc)` text (block and leaf markers count as one character) and assert the mapped range
