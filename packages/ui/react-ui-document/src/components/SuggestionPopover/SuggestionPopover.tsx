@@ -30,14 +30,15 @@ export type UseSuggestionsProps = {
 /**
  * The request as the document stands now: the list is refreshed a frame after an edit, so the rendered request may
  * be stale. A shifted range is followed; a changed trigger or query means the items are stale, so nothing is applied.
- * A read-only editor takes no suggestion: a reconfiguration alone does not close an open list.
+ * A read-only editor takes no suggestion: a reconfiguration alone does not close an open list. Neither does an editor
+ * that was replaced, which a click on a row still showing would otherwise edit.
  */
 const currentRequest = (
   editor: Wordgard,
   request: SuggestionRequest,
   triggers: readonly string[],
 ): SuggestionRequest | undefined => {
-  const match = editor.state.readOnly ? undefined : matchSuggestion(editor.state, triggers);
+  const match = editor.state.readOnly || !editor.dom.isConnected ? undefined : matchSuggestion(editor.state, triggers);
   return match && match.trigger === request.trigger && match.query === request.query
     ? { ...request, from: match.from, to: match.to }
     : undefined;
@@ -64,7 +65,7 @@ export const useSuggestions = ({ triggers, getItems }: UseSuggestionsProps): Use
 
   // Content-keyed so an inline `triggers` array does not rebuild the extension (and the editor) every render.
   const triggersKey = triggers.join('\u0000');
-  const triggerList = useMemo(() => triggersKey.split('\u0000'), [triggersKey]);
+  const triggerList = useMemo(() => (triggersKey ? triggersKey.split('\u0000') : []), [triggersKey]);
   const { extension, dismiss } = useMemo(
     () =>
       suggestions({
@@ -80,6 +81,10 @@ export const useSuggestions = ({ triggers, getItems }: UseSuggestionsProps): Use
           const { request, items, current } = stateRef.current;
           if (!request || items.length === 0) {
             return key === 'cancel';
+          }
+          // A list left open across a switch to read-only does not take the arrows the caret moves with.
+          if (editor.state.readOnly && key !== 'cancel') {
+            return false;
           }
           switch (key) {
             case 'up':

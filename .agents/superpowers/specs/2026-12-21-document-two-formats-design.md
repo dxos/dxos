@@ -59,9 +59,10 @@ assignment is the exception. Three operations do it to documents today: `update-
 plugin-crm and `setDocumentContent` in plugin-projects. They move to a `Markdown.writeMarkdown` that respects the
 format, one release before the create dialog offers rich text (Order of work, step 5). That ordering does not bound
 the risk in time: a build updates only when its user reloads, and no version gate stops an older one. An older build
-that runs one of these operations on a rich document keeps the text and loses the formatting. This is accepted for the
-first release: the loss is formatting only, and the operations run when an agent is asked. If it is seen in practice,
-the follow-up is a gate that opens rich documents read-only on builds that do not know `format`.
+that runs one of these operations on a rich document keeps the text and loses its formatting, link targets and image
+sources. So the same release also adds a gate: a document whose `format` the build does not know opens read-only, and
+its writers refuse it. Only builds older than that release can still do the damage; that is accepted, since the
+operations run only when an agent is asked.
 
 ## Design
 
@@ -143,7 +144,7 @@ What changes:
 | Part | Change |
 | ---- | ------ |
 | Position mapping | `toCursor` and `fromCursor` move from `awareness.ts` to `positions.ts` in the `model` entry point. A Wordgard position goes through `positionToIndex` to `A.getCursor`, and back through `A.getCursorPosition` and `indexToPosition`. |
-| End of text | A cursor names the character after it, so a range that ends the text is stored as `end`, which later resolves to the new end and takes in appended text. Markdown comments have the same gap (`toCursor` in `echo-client`); the fix goes there, for both formats. A range's end is stored as Automerge's own cursor for its last character with `move: 'before'` (`A.getCursor(doc, path, start, 'before')`, where `start` is the last character's first UTF-16 unit; a `-`-prefixed cursor). It resolves to that character's index, or to the previous character's once it is deleted, so `fromCursor` adds the width of the character found there (two UTF-16 units for a surrogate pair). Measured with Automerge 3.5.0 on `abc`: the end stays 3 when text is appended and becomes 2 when `c` is deleted; after `a😀` it is 3, and 1 once the emoji is deleted. `end` stays for an empty range at the start of an empty text. An older `fromCursor` reads the same string natively and lands one character short, so no decoder has to ship first. |
+| End of text | A cursor names the character after it, so a range that ends the text is stored as `end`, which later resolves to the new end and takes in appended text. Markdown comments have the same gap (`toCursor` in `echo-client`); the fix goes there, for both formats. A range's end is stored as Automerge's own cursor for its last character with `move: 'before'` (`A.getCursor(doc, path, start, 'before')`, where `start` is the last character's first UTF-16 unit; a `-`-prefixed cursor). Only a range that ends the text is stored this way; every other end keeps today's cursor, which older peers read correctly. `fromCursor` resolves it to index `i`. If the character is still there (`A.getCursor(doc, path, i, 'before')` returns the same cursor), the end is `i` plus that character's width (two UTF-16 units for a surrogate pair). If it was deleted, the end is where the same cursor without its `-` resolves, which is just after the surviving character before it, or 0 when none survives. Measured with Automerge 3.5.0: `abc` stays 3 when text is appended and becomes 2 when `c` is deleted; `a😀` is 3, and 1 once the emoji is deleted; a comment on `a` collapses to 0 after `b` is appended and `a` deleted; `xa` becomes 1 when `a` is deleted. `end` stays for an empty range at the start of an empty text. An older `fromCursor` reads the cursor natively and lands one character short; for a one-character comment at the end of the text that is an empty range, which an older peer's delete would clear through `commentSync` for everyone. So the decoder ships one release before the writer, and only builds older than the decoder can still clear such an anchor; that is accepted. |
 | `commentSync` (plugin-review) | Split in two. An editor-agnostic comment source holds the ECHO side: the anchor query, drafts, branch scoping, `getName`, and the create, delete, update, select and activate handlers. The existing CodeMirror `comments()` and a new Wordgard `comments()` both take that source. |
 | Wordgard `comments()` (react-ui-document) | A state field of `{ id, from, to }` mapped through each change; `Decoration.Range` wrappers with `data-current`; the `Mod-'` command and a toolbar button that turn the selection into a cursor range and call `onCreate`; a click on a highlight calls `onActivate`; caret moves call `onSelect` with the nearest thread (debounced, as now); a range that collapses to empty calls `onDelete`. No ECHO import. |
 | Thread name | `getTextInRange` returns the stored text, so a range across blocks holds U+FFFC. The name replaces each marker with a space. |
@@ -159,8 +160,8 @@ Tests:
 
 - Node, no DOM: a cursor range made from a Wordgard selection survives a concurrent edit before it and resolves to the
   moved text; a range across two blocks names the thread with a space where the marker was; a range that ends the
-  text keeps its end when a paragraph is appended, ends at the text's end after its last character is deleted, and
-  ends after a final emoji, not inside it.
+  text keeps its end when a paragraph is appended, ends at the text's end after its last character is deleted,
+  ends after a final emoji, not inside it, and collapses when its only character is deleted after text was appended.
 - `Create` with a markdown-view range on a rich document anchors to the same words the agent quoted, including after
   bold text and a link.
 - A story with two editors on one rich document: a comment made in one highlights in the other, and clicking it marks
