@@ -970,7 +970,7 @@ projects:
     tasks: .agents/projects/board-guides/TASKS.md
     design: .agents/projects/board-guides/DESIGN.md
     prs: [14879]
-    resume: 'Phase 1 in draft PR #14879. Next: Phase 2 (Board.Guides) in packages/ui/react-ui-board.'
+    resume: 'Phases 1-4 and R2 in draft PR #14879. Next: Phase 5 (surfaces in tiles), once approved.'
 
 ended:
   - name: task-planning-skill

@@ -14,6 +14,7 @@ import {
   cellRect,
   columnRange,
   gridBounds,
+  revealScroll,
   rowRange,
   viewportCenterAnchor,
 } from './geometry.ts';
@@ -173,4 +174,35 @@ describe('boardExtent', () => {
 test('overscroll pads only the axis that scrolls', ({ expect }) => {
   const small = { width: 600, height: 2400 };
   expect(boardPad({ viewport, board: small, zoom: 1, overscroll: true, scroll: 'y' })).toEqual({ x: 200, y: 400 });
+});
+
+describe('revealScroll', () => {
+  const pad = { x: 100, y: 50 };
+  const options = { viewport, pad, zoom: 1, inset: 10 };
+
+  test('a rect already in view does not scroll', ({ expect }) => {
+    const rect = { left: 300, top: 300, width: 200, height: 200 };
+    expect(revealScroll({ ...options, rect, scroll: { left: 50, top: 60 } })).toEqual({ left: 50, top: 60 });
+  });
+
+  test('scrolls each axis the least distance that shows the rect', ({ expect }) => {
+    // Past the right edge, and above the top edge.
+    const rect = { left: 1500, top: 100, width: 200, height: 200 };
+    expect(revealScroll({ ...options, rect, scroll: { left: 0, top: 400 } })).toEqual({
+      left: 100 + 1500 + 200 + 10 - viewport.width,
+      top: 50 + 100 - 10,
+    });
+  });
+
+  test('a rect larger than the viewport stays put while it fills it', ({ expect }) => {
+    const rect = { left: 0, top: 0, width: 3000, height: 100 };
+    expect(revealScroll({ ...options, rect, scroll: { left: 700, top: 0 } }).left).toBe(700);
+  });
+
+  test('scales the rect by the zoom', ({ expect }) => {
+    const rect = { left: 4000, top: 0, width: 400, height: 100 };
+    expect(revealScroll({ ...options, zoom: 0.5, rect, scroll: { left: 0, top: 0 } }).left).toBe(
+      100 + 2000 + 200 + 10 - viewport.width,
+    );
+  });
 });

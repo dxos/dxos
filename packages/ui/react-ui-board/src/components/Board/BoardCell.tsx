@@ -7,11 +7,21 @@ import { disableNativeDragPreview } from '@atlaskit/pragmatic-drag-and-drop/elem
 import { preserveOffsetOnSource } from '@atlaskit/pragmatic-drag-and-drop/element/preserve-offset-on-source';
 import { setCustomNativeDragPreview } from '@atlaskit/pragmatic-drag-and-drop/element/set-custom-native-drag-preview';
 import { preventUnhandled } from '@atlaskit/pragmatic-drag-and-drop/prevent-unhandled';
-import React, { type CSSProperties, type PropsWithChildren, type ReactNode, useEffect, useRef, useState } from 'react';
+import React, {
+  type CSSProperties,
+  type KeyboardEvent,
+  type PropsWithChildren,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 
 import { type Type } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
+import { findFocusableDescendant, useFocusGroup } from '@dxos/react-focus';
 import { type DndTileData, useDndRootContext } from '@dxos/react-ui-dnd';
 import * as Button from '@dxos/react-ui/Button';
 import * as Card from '@dxos/react-ui/Card';
@@ -23,9 +33,10 @@ import { mx } from '@dxos/ui-theme';
 
 import { translationKey } from '#translations';
 
-import { useBoardContext } from './BoardContext.ts';
+import { TILE_ATTRIBUTE, useBoardContext } from './BoardContext.ts';
 import { type GridConstraints, type GridPosition, applyConstraints } from './engine.ts';
 import { cellRect } from './geometry.ts';
+import { arrowStep, isBoardKey } from './keys.ts';
 import { type TrackAxis, nearestSpan, spanSize, trackSize } from './tracks.ts';
 
 type DragState = 'idle' | 'dragging';
@@ -72,11 +83,17 @@ export const BoardCell = ({
     selectionMode,
     selected,
     toggleSelection,
+    selectAll,
+    clearSelection,
+    keyboard,
     containerId,
     readonly,
+    reveal,
+    onMove,
     onResize,
     onResizePreview,
     onDelete,
+    onDeleteSelected,
     previewLayout,
     viewportRef,
   } = useBoardContext(BOARD_CELL_NAME);
@@ -87,6 +104,7 @@ export const BoardCell = ({
   const { dragging } = useDndRootContext(BOARD_CELL_NAME);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
   const dragHandleRef = useRef<HTMLButtonElement | null>(null);
   const resizeHandleRef = useRef<HTMLButtonElement | null>(null);
   const [dragState, setDragState] = useState<DragState>('idle');
@@ -157,6 +175,19 @@ export const BoardCell = ({
     }
   }, [dragging, resizeGhost, zoom]);
 
+  // Whole-cell size within the constraints. Width is capped to the space remaining to the right edge so growing a tile
+  // at the edge caps its width rather than shifting it left (which the resolver's clamp would otherwise do); height
+  // likewise when the rows are bounded.
+  const maxW = Math.max(1, columns.end - layout.x);
+  const maxH = Math.max(1, (bounds?.maxRows ?? Infinity) - layout.y);
+  const capSize = useCallback(
+    (size: { w: number; h: number }) => {
+      const { w, h } = applyConstraints(size, constraints);
+      return { w: Math.min(w, maxW), h: Math.min(h, maxH) };
+    },
+    [constraints, maxW, maxH],
+  );
+
   // Resize: a plain pointer drag (not a Dnd tile) on a corner handle. The size is derived from the
   // LIVE positions of the tile and the pointer (both viewport coords via getBoundingClientRect), so
   // auto-scroll is accounted for automatically — a `scroll` listener recomputes while scrolling even
@@ -181,22 +212,11 @@ export const BoardCell = ({
         height: Math.max(trackSize(tracks.rows, layout.y), pointer.y - tile.top),
       };
     };
-    // Raw px → constrained whole-cell size. Width is capped to the space remaining to the right edge
-    // so growing a tile at the edge caps its width rather than shifting it left (which the resolver's
-    // clamp would otherwise do); height likewise when the rows are bounded.
-    const cellsFor = (raw: { width: number; height: number }) => {
-      const size = applyConstraints(
-        {
-          w: nearestSpan(tracks.cols, layout.x, raw.width, gap),
-          h: nearestSpan(tracks.rows, layout.y, raw.height, gap),
-        },
-        constraints,
-      );
-      return {
-        w: Math.min(size.w, Math.max(1, columns.end - layout.x)),
-        h: Math.min(size.h, Math.max(1, (bounds?.maxRows ?? Infinity) - layout.y)),
-      };
-    };
+    const cellsFor = (raw: { width: number; height: number }) =>
+      capSize({
+        w: nearestSpan(tracks.cols, layout.x, raw.width, gap),
+        h: nearestSpan(tracks.rows, layout.y, raw.height, gap),
+      });
     // Update the free (magnetic) outline AND report the snapped size so the engine runs live and the
     // other tiles move out of the way during the resize — the same behaviour as a move.
     const update = () => {
@@ -247,8 +267,7 @@ export const BoardCell = ({
     zoom,
     tracks,
     gap,
-    bounds?.maxRows,
-    columns.end,
+    capSize,
     layout.x,
     layout.y,
     item.id,
@@ -257,6 +276,75 @@ export const BoardCell = ({
     onResizePreview,
     viewportRef,
   ]);
+
+  // A tile owns the keys inside it (Escape returns to it), which also keeps the board's arrows out of its content.
+  const {
+    ref: focusGroupRef,
+    onKeyDown: onFocusGroupKeyDown,
+    ...focusGroupProps
+  } = useFocusGroup(keyboard ? { tabBehavior: 'unlimited', ignoreKeys: ['Enter'] } : {});
+  const composedRef = Hooks.useComposedRefs<HTMLDivElement>(rootRef, focusGroupRef);
+
+  // A key moved or resized this tile: show it once the new layout, and any growth of the board, has been laid out.
+  const revealPending = useRef(false);
+  useEffect(() => {
+    if (revealPending.current) {
+      revealPending.current = false;
+      reveal(layout);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layout.x, layout.y, layout.w, layout.h]);
+
+  /** Act on a key pressed on the tile itself; false leaves it to the board and the browser. */
+  const handleTileKey = (event: KeyboardEvent<HTMLDivElement>): boolean => {
+    if (isBoardKey(event, 'enter')) {
+      const content = contentRef.current && findFocusableDescendant(contentRef.current);
+      content?.focus();
+      return !!content;
+    }
+    if (isBoardKey(event, 'cancel') && selected.size > 0) {
+      clearSelection();
+      return true;
+    }
+    if (isBoardKey(event, 'toggle') && selectable) {
+      toggleSelection(item.id, true);
+      return true;
+    }
+    if (isBoardKey(event, 'selectAll') && selectionMode === 'multi') {
+      selectAll();
+      return true;
+    }
+    if (isBoardKey(event, 'delete') && onDeleteSelected) {
+      onDeleteSelected(item.id);
+      return true;
+    }
+
+    // The same conditions as a pointer drag.
+    if (readonly || zoom < 1) {
+      return false;
+    }
+    const step = arrowStep(event.key);
+    if (isBoardKey(event, 'move') && isDraggable !== false) {
+      revealPending.current = onMove(item.id, { x: layout.x + step.x, y: layout.y + step.y }, constraints);
+      return true;
+    }
+    if (isBoardKey(event, 'resize')) {
+      const size = capSize({
+        w: Math.max(1, (layout.w ?? 1) + step.x),
+        h: Math.max(1, (layout.h ?? 1) + step.y),
+      });
+      revealPending.current = onResize(item.id, size, constraints);
+      return true;
+    }
+    return false;
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    onFocusGroupKeyDown(event);
+    if (!event.defaultPrevented && event.target === event.currentTarget && handleTileKey(event)) {
+      event.preventDefault();
+    }
+  };
 
   // Non-dragged tiles render at their previewed position during a drag (animating out of the way),
   // and spring back to `layout` when the drag ends. The dragged tile itself stays put (its preview
@@ -289,15 +377,22 @@ export const BoardCell = ({
           // Transparent to pointer events during ANY drag so a tile can be dropped onto an occupied
           // cell (pushing the occupant) or back onto its own footprint.
           !!dragging && 'pointer-events-none',
-          // Selection is shown as the accent (blue) ring — same as the drag/resize ghost outline.
           selectable && 'cursor-pointer',
-          isSelected && 'ring-2 ring-accent-bg',
+          // The edges every collection's items share: focus on the current tile, and selection.
+          (selectable || keyboard) && 'dx-focus-item',
           classNames,
         )}
         style={{ ...rect, ...sizeOverride }}
-        ref={rootRef}
+        {...focusGroupProps}
+        {...{ [TILE_ATTRIBUTE]: item.id }}
+        ref={composedRef}
+        data-focus-click={selectable || keyboard ? '' : undefined}
+        role={keyboard ? (selectable ? 'option' : 'listitem') : undefined}
+        tabIndex={keyboard ? 0 : undefined}
         aria-selected={selectable ? isSelected : undefined}
-        onClick={selectable ? (event) => toggleSelection(item.id, event.shiftKey) : undefined}
+        // Board.Viewport handles the click when the tile is an option.
+        onClick={selectable && !keyboard ? (event) => toggleSelection(item.id, event.shiftKey) : undefined}
+        onKeyDown={keyboard ? handleKeyDown : undefined}
       >
         <Card.Header>
           <DragHandle.DragHandle ref={dragHandleRef} />
@@ -319,7 +414,11 @@ export const BoardCell = ({
         </Card.Header>
         {/* Body spans all of the card's column tracks (it has gutter columns) so content — e.g. a
             poster image — fills the full tile width, not just the first gutter track. */}
-        {children && <div className='relative col-[1/-1] overflow-hidden'>{children}</div>}
+        {children && (
+          <div className='relative col-[1/-1] overflow-hidden' ref={contentRef}>
+            {children}
+          </div>
+        )}
       </Card.Root>
 
       {/* Resize handle: a sibling (not clipped by the card's overflow/rounding) straddling the
@@ -330,6 +429,7 @@ export const BoardCell = ({
           ref={resizeHandleRef}
           type='button'
           aria-label={t('resize-object.button')}
+          tabIndex={keyboard ? -1 : undefined}
           className='group/resize absolute z-20 size-6 cursor-nwse-resize touch-none'
           style={{ left: rect.left + rect.width - 12, top: rect.top + rect.height - 12 }}
         >

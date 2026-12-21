@@ -5,7 +5,10 @@
 import { dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import React, {
   type ComponentPropsWithoutRef,
+  type FocusEvent,
+  type MouseEvent,
   type PropsWithChildren,
+  type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   forwardRef,
   useCallback,
@@ -18,6 +21,7 @@ import React, {
 } from 'react';
 
 import { invariant } from '@dxos/invariant';
+import { getCurrentItem, useFocusGroup } from '@dxos/react-focus';
 import {
   type DndContainerHandler,
   type DndPlaceholderData,
@@ -25,6 +29,7 @@ import {
   useContainerId,
   useDndRootContext,
 } from '@dxos/react-ui-dnd';
+import { useListSelection } from '@dxos/react-ui-list';
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
@@ -34,7 +39,13 @@ import { cardDefaultInlineSize, mx } from '@dxos/ui-theme';
 import { translationKey } from '#translations';
 
 import { BoardCell, type BoardCellProps } from './BoardCell.tsx';
-import { BoardContextProvider, type InitialScroll, type SelectionMode, useBoardContext } from './BoardContext.ts';
+import {
+  BoardContextProvider,
+  type InitialScroll,
+  type SelectionMode,
+  TILE_ATTRIBUTE,
+  useBoardContext,
+} from './BoardContext.ts';
 import { BoardGuides, type BoardGuidesProps } from './BoardGuides.tsx';
 import {
   type Bounds,
@@ -59,15 +70,16 @@ import {
   boardPad,
   cellRect,
   columnRange,
+  revealScroll,
   rowRange,
   viewportCenterAnchor,
 } from './geometry.ts';
+import { isBoardKey } from './keys.ts';
 import { type Tracks, scaleTracks, trackOffset, uniformTracks } from './tracks.ts';
 
 /** Duration (ms) of the zoom-anchor and recenter scroll animations. */
 const ANIMATION_DURATION = 200;
 
-// TODO(burdon): Multi-select + keyboard move/resize.
 // TODO(burdon): Zoom/overview + toolbar (port from the previous Board — deferred).
 // TODO(burdon): Pluggable coordinate origin (top-left vs centre) as a projection — deferred.
 
@@ -132,6 +144,13 @@ type BoardRootProps = PropsWithChildren<{
   /** Uncontrolled initial selection. */
   defaultSelected?: ReadonlySet<string>;
   onSelectedChange?: (selected: ReadonlySet<string>) => void;
+  /**
+   * Makes the board one Tab stop whose tiles the arrow keys move between (default false). Focus does not select:
+   * Space toggles the focused tile, Shift+Arrow extends the selection, Cmd/Ctrl+A selects all and Escape clears it.
+   * Enter goes into a tile's content and Escape comes back out. Alt+Arrow moves the tile by a cell, Alt+Shift+Arrow
+   * resizes it, and Delete or Backspace calls `onDelete`.
+   */
+  keyboard?: boolean;
   /** Default cell size in rem; ignored when `tracks` is given. */
   cellSize?: GridCellSize;
   /** Column and row track sizes in rem, for a board whose tracks differ in size. Defaults to uniform `cellSize`. */
@@ -194,6 +213,7 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
       selected: selectedProp,
       defaultSelected,
       onSelectedChange,
+      keyboard = false,
       cellSize = defaultCellSize,
       tracks,
       onTracksChange,
@@ -415,51 +435,143 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
       onZoomChange?.(Math.max(minZoom, Math.round((zoom - zoomStep) * 100) / 100));
     }, [captureAnchor, onZoomChange, zoom, zoomStep, minZoom]);
 
-    // Selection (hand-rolled controlled/uncontrolled; `useControllableState` keys on presence and mishandles clearing).
+    const reveal = useCallback(
+      (position: GridPosition) => {
+        const el = viewportRef.current;
+        if (!el) {
+          return;
+        }
+        const viewport = { width: el.clientWidth, height: el.clientHeight };
+        const rect = cellRect(
+          { x: position.x, y: position.y, w: position.w ?? 1, h: position.h ?? 1 },
+          tracksPx,
+          gapPx,
+          margin,
+        );
+        const { left, top } = revealScroll({
+          rect,
+          scroll: { left: el.scrollLeft, top: el.scrollTop },
+          viewport,
+          pad: boardOrigin({ viewport, board: extent, zoom, overscroll, scroll }),
+          zoom,
+          inset: gapPx,
+        });
+        // An axis that does not scroll stays at its start, as in `center`.
+        smoothScrollTo(el, scroll === 'y' ? 0 : left, scroll === 'x' ? 0 : top);
+      },
+      [tracksPx, gapPx, margin, extent, zoom, overscroll, scroll, smoothScrollTo],
+    );
+
+    // Always a set, whatever the mode, since `selected` is one; a `single` board never adds to it.
     const emptySelection = useMemo<ReadonlySet<string>>(() => new Set(), []);
     const [uncontrolledSelected, setUncontrolledSelected] = useState<ReadonlySet<string>>(
       defaultSelected ?? emptySelection,
     );
     const selected = selectionMode ? (selectedProp ?? uncontrolledSelected) : emptySelection;
-    const toggleSelection = useCallback(
-      (id: string, additive: boolean) => {
-        if (!selectionMode) {
-          return;
-        }
-        let next: Set<string>;
-        if (selectionMode === 'multi' && additive) {
-          // Shift-click: add/remove this tile, keeping the rest of the set.
-          next = new Set(selected);
-          next.has(id) ? next.delete(id) : next.add(id);
-        } else {
-          // Plain click: select only this tile, or clear when it is already the sole selection.
-          next = selected.size === 1 && selected.has(id) ? new Set() : new Set([id]);
-        }
+    const {
+      bind: bindSelection,
+      clear: clearSelection,
+      extend,
+      selectAll: selectOnly,
+    } = useListSelection({
+      mode: 'multi',
+      value: selected,
+      onValueChange: (next) => {
         if (selectedProp === undefined) {
           setUncontrolledSelected(next);
         }
         onSelectedChange?.(next);
       },
-      [selectionMode, selected, selectedProp, onSelectedChange],
+    });
+    const toggleSelection = useCallback(
+      (id: string, additive: boolean) => {
+        if (!selectionMode) {
+          return;
+        }
+        if (selectionMode === 'multi' && additive) {
+          bindSelection(id).toggle();
+        } else if (selected.size === 1 && selected.has(id)) {
+          clearSelection();
+        } else {
+          selectOnly([id]);
+        }
+      },
+      [selectionMode, selected, bindSelection, clearSelection, selectOnly],
+    );
+    const extendSelection = useCallback(
+      (ids: Iterable<string>) => {
+        if (selectionMode === 'multi') {
+          extend(ids);
+        }
+      },
+      [selectionMode, extend],
+    );
+    const selectAll = useCallback(() => {
+      if (selectionMode === 'multi') {
+        selectOnly(Object.keys(layout.items));
+      }
+    }, [selectionMode, selectOnly, layout]);
+
+    const onDeleteSelected = useCallback(
+      (id: string) => {
+        const from = layout.items[id];
+        if (!onDelete || !from) {
+          return;
+        }
+        // The host may still hold ids of tiles that are gone.
+        const chosen = [...selected].filter((id) => layout.items[id]);
+        const ids = new Set(chosen.length > 0 ? chosen : [id]);
+        if (ids.has(id)) {
+          // Focus would fall back to the document when its tile goes.
+          const distance = ({ x, y }: GridPosition) => Math.hypot(x - from.x, y - from.y);
+          const [nearest] = Object.entries(layout.items)
+            .filter(([id]) => !ids.has(id))
+            .sort(([, a], [, b]) => distance(a) - distance(b));
+          if (nearest) {
+            const [nextId, position] = nearest;
+            viewportRef.current
+              ?.querySelector<HTMLElement>(`[${TILE_ATTRIBUTE}="${CSS.escape(nextId)}"]`)
+              ?.focus({ preventScroll: true });
+            reveal(position);
+          }
+        }
+        clearSelection();
+        for (const id of ids) {
+          onDelete(id);
+        }
+      },
+      [layout, selected, onDelete, clearSelection, reveal],
+    );
+
+    const onMove = useCallback(
+      (id: string, to: { x: number; y: number }, constraints?: GridConstraints) => {
+        const current = layout.items[id];
+        const next = current && resolve(id, { ...current, x: to.x, y: to.y }, constraints);
+        if (!next) {
+          return false;
+        }
+        onChange?.(next);
+        return true;
+      },
+      [layout, resolve, onChange],
     );
 
     const onResize = useCallback(
       (id: string, size: { w: number; h: number }, constraints?: GridConstraints) => {
         const current = layout.items[id];
-        if (!current) {
-          return;
-        }
         // Resize keeps x/y and applies the new span through the same resolver as a move.
-        const next = resolve(id, { ...current, w: size.w, h: size.h }, constraints);
-        if (next) {
-          onChange?.(next);
+        const next = current && resolve(id, { ...current, w: size.w, h: size.h }, constraints);
+        if (!next) {
+          return false;
         }
+        onChange?.(next);
+        return true;
       },
       [layout, resolve, onChange],
     );
 
     // Register this board's container handler. Re-registers (by the stable `containerId` key) whenever
-    // `resolve`/`onChange` change so `onDrop` always closes over the current layout.
+    // `onMove` changes so `onDrop` always closes over the current layout.
     // NOTE: `addContainer`/`removeContainer` are re-created every `Dnd.Root` render; they are
     // intentionally left out of the deps below (mirroring `Mosaic.Container`) so this effect only
     // reruns when the board's own state changes, not on every drag frame.
@@ -518,20 +630,13 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
           if (target?.type !== 'placeholder') {
             return;
           }
-          const current = layout.items[source.id];
-          if (!current) {
-            return;
-          }
-          const next = resolve(source.id, { ...current, x: target.location.x, y: target.location.y });
-          if (next) {
-            onChange?.(next);
-          }
+          onMove(source.id, target.location);
         },
       };
       addContainer(handler);
       return () => removeContainer(containerId);
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [containerId, resolve, onChange]);
+    }, [containerId, onMove]);
 
     return (
       <BoardContextProvider
@@ -541,6 +646,10 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
         selectionMode={selectionMode}
         selected={selected}
         toggleSelection={toggleSelection}
+        extendSelection={extendSelection}
+        selectAll={selectAll}
+        clearSelection={clearSelection}
+        keyboard={keyboard}
         zoom={zoom}
         minZoom={minZoom}
         zoomIn={zoomIn}
@@ -569,8 +678,11 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
         zooming={zoomingRef}
         center={center}
         scrollTo={scrollTo}
+        reveal={reveal}
         onAdd={readonly ? undefined : onAdd}
         onDelete={readonly ? undefined : onDelete}
+        onDeleteSelected={readonly || !onDelete ? undefined : onDeleteSelected}
+        onMove={onMove}
         onResize={onResize}
         onResizePreview={onResizePreview}
         onTracksChange={readonly ? undefined : onTracksChange}
@@ -624,7 +736,88 @@ const BOARD_VIEWPORT_NAME = 'Board.Viewport';
 type BoardViewportProps = Util.ThemedClassName<PropsWithChildren>;
 
 const BoardViewport = ({ classNames, children }: BoardViewportProps) => {
-  const { extent, zoom, overscroll, scroll, viewportSize } = useBoardContext(BOARD_VIEWPORT_NAME);
+  const {
+    layout,
+    extent,
+    zoom,
+    overscroll,
+    scroll,
+    viewportSize,
+    keyboard,
+    selectionMode,
+    toggleSelection,
+    extendSelection,
+    reveal,
+  } = useBoardContext(BOARD_VIEWPORT_NAME);
+
+  // Here rather than on Board.Container, which may also hold controls that keep their own Tab stops (zoom, map).
+  // Without an axis the group does nothing, so a board without `keyboard` is unchanged.
+  const {
+    ref: focusGroupRef,
+    onKeyDown: onFocusGroupKeyDown,
+    onFocus: onFocusGroupFocus,
+    ...focusGroupProps
+  } = useFocusGroup(keyboard ? { axis: 'grid', memorizeCurrent: true } : {});
+
+  /** Tab between the current tile and the guides that resize it; false when focus should leave the board. */
+  const tabBetweenGuides = (event: ReactKeyboardEvent<HTMLDivElement>): boolean => {
+    const { currentTarget: viewport, target, shiftKey } = event;
+    const tile = getCurrentItem(viewport);
+    const position = layout.items[getTileId(tile) ?? ''];
+    if (!tile || !position || !(target instanceof HTMLElement)) {
+      return false;
+    }
+    const guide = (axis: keyof Tracks, index: number) =>
+      viewport.querySelector<HTMLElement>(`[role="separator"][data-axis="${axis}"][data-index="${index}"]`);
+    const stops = [
+      guide('cols', position.x + (position.w ?? 1) - 1),
+      guide('rows', position.y + (position.h ?? 1) - 1),
+      tile,
+    ].filter((stop) => stop !== null);
+    const index = stops.indexOf(target);
+    // A guide of some other track was focused by a press; Tab returns from it to the tile.
+    const other = index < 0 && target.matches('[role="separator"][data-axis]') && !shiftKey;
+    const next = index < 0 ? (other ? tile : undefined) : stops[index + (shiftKey ? -1 : 1)];
+    next?.focus({ preventScroll: true });
+    return !!next;
+  };
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (keyboard && event.key === 'Tab' && tabBetweenGuides(event)) {
+      event.preventDefault();
+      return;
+    }
+    const from = getTileId(event.target);
+    onFocusGroupKeyDown(event);
+    const to = getTileId(document.activeElement);
+    if (keyboard && from !== undefined && to !== undefined && from !== to && isBoardKey(event, 'extend')) {
+      extendSelection([from, to]);
+    }
+  };
+
+  // The browser may leave a tile that Tab enters partly out of view; the arrow keys scroll for themselves.
+  const handleFocus = (event: FocusEvent<HTMLDivElement>) => {
+    onFocusGroupFocus(event);
+    const position = layout.items[getTileId(event.target) ?? ''];
+    if (
+      keyboard &&
+      position &&
+      getTileId(event.relatedTarget) === undefined &&
+      event.target.matches(':focus-visible')
+    ) {
+      reveal(position);
+    }
+  };
+
+  // A Card with an `onClick` is a button, which cannot be selected; a tile among keys is an option, so its click is
+  // handled here.
+  const handleClick = (event: MouseEvent<HTMLDivElement>) => {
+    const tile = event.target instanceof Element ? event.target.closest(`[${TILE_ATTRIBUTE}]`) : null;
+    const id = getTileId(tile);
+    if (id !== undefined) {
+      toggleSelection(id, event.shiftKey);
+    }
+  };
   // The board's box starts at cell (0,0); the columns and rows before it lie in the leading margin.
   const width = extent.width - extent.lead.x;
   const height = extent.height - extent.lead.y;
@@ -648,6 +841,13 @@ const BoardViewport = ({ classNames, children }: BoardViewportProps) => {
       // `shrink-0`: as a flex item the board must keep its full width, else the row container shrinks
       // it and the right-hand overflow (incl. the overscroll margin) collapses.
       data-dx-board-viewport='true'
+      {...focusGroupProps}
+      ref={focusGroupRef}
+      role={keyboard ? (selectionMode ? 'listbox' : 'list') : undefined}
+      aria-multiselectable={(keyboard && selectionMode === 'multi') || undefined}
+      onKeyDown={handleKeyDown}
+      onFocus={handleFocus}
+      onClick={keyboard && selectionMode ? handleClick : undefined}
       // No CSS transform transition — Board.Container drives the zoom (scale + scroll together) per
       // frame so the focal point stays fixed while zooming.
       className={mx('relative shrink-0', classNames)}
@@ -670,6 +870,10 @@ const BoardViewport = ({ classNames, children }: BoardViewportProps) => {
 };
 
 BoardViewport.displayName = BOARD_VIEWPORT_NAME;
+
+/** The item id of a tile's own element, not of the content inside it. */
+const getTileId = (target: EventTarget | null): string | undefined =>
+  target instanceof Element ? (target.getAttribute(TILE_ATTRIBUTE) ?? undefined) : undefined;
 
 //
 // Container
@@ -973,7 +1177,7 @@ type BoardBackdropProps = {
 };
 
 const BoardBackdrop = ({ borders = true }: BoardBackdropProps) => {
-  const { tracks, gap, margin, columns, rows, debug, containerId, readonly, onAdd } =
+  const { tracks, gap, margin, columns, rows, debug, containerId, keyboard, readonly, onAdd } =
     useBoardContext(BOARD_BACKDROP_NAME);
 
   const cells = useMemo(() => {
@@ -997,6 +1201,7 @@ const BoardBackdrop = ({ borders = true }: BoardBackdropProps) => {
           containerId={containerId}
           borders={borders}
           debug={debug}
+          tabbable={!keyboard}
           onAddClick={readonly ? undefined : () => onAdd?.({ x: position.x, y: position.y, w: 1, h: 1 })}
         />
       ))}
@@ -1012,10 +1217,19 @@ type BoardDropTargetProps = {
   containerId: string;
   borders: boolean;
   debug?: boolean;
+  tabbable: boolean;
   onAddClick?: () => void;
 };
 
-const BoardDropTarget = ({ position, rect, containerId, borders, debug, onAddClick }: BoardDropTargetProps) => {
+const BoardDropTarget = ({
+  position,
+  rect,
+  containerId,
+  borders,
+  debug,
+  tabbable,
+  onAddClick,
+}: BoardDropTargetProps) => {
   const { t } = Hooks.useTranslation(translationKey);
 
   const ref = useRef<HTMLDivElement | null>(null);
@@ -1051,6 +1265,7 @@ const BoardDropTarget = ({ position, rect, containerId, borders, debug, onAddCli
           icon='ph--plus--regular'
           iconOnly
           label={t('add-object.button')}
+          tabIndex={tabbable ? undefined : -1}
           classNames='absolute aspect-square opacity-0 transition-opacity duration-300 group-hover/cell:opacity-100'
           onClick={onAddClick}
         />
@@ -1215,8 +1430,8 @@ const BoardMap = ({ classNames }: BoardMapProps) => {
         return (
           <div
             key={id}
-            // Neutral fill (the separator token, matching the cell borders), accent only when selected.
-            className={mx('absolute rounded-[1px]', selected.has(id) ? 'bg-accent-bg' : 'bg-separator')}
+            // Neutral fill (the separator token, matching the cell borders), the selection colour when selected.
+            className={mx('absolute rounded-[1px]', selected.has(id) ? 'bg-focus' : 'bg-separator')}
             style={{
               left: `${((rect.left + lead.x) / width) * 100}%`,
               top: `${((rect.top + lead.y) / height) * 100}%`,

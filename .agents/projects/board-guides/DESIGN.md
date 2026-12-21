@@ -178,8 +178,9 @@ Selection stays tile-based (`selected: ReadonlySet<string>`, already in `BoardCo
 
 - **Opt-in:** `Board.Root` gains `keyboard?: boolean` (default `false`), so the three existing consumers
   keep today's behaviour until they turn it on. Delete/Backspace additionally requires `onDelete`.
-- With `keyboard`, `Board.Container` becomes a `useFocusGroup({ axis: 'grid', memorizeCurrent: true })` group; each
-  `Board.Cell` is an item via `Focus.ItemBinding` (`aria-selected`, roving `tabIndex`).
+- With `keyboard`, `Board.Viewport` becomes a `useFocusGroup({ axis: 'grid', memorizeCurrent: true })` group, a
+  `listbox` of `option` tiles when tiles are selectable. Each `Board.Cell` is a nested group (`unlimited`), so keys
+  pressed in its content never reach the board.
 - Arrow: focus the nearest tile in that direction (spatial `findNearest`, correct for mixed sizes and
   spans) and `scrollIntoView({ block: 'nearest', inline: 'nearest' })`.
 - Enter: enter the tile's surface (focus-group "groupper" behaviour) — the surface becomes **active**
@@ -190,6 +191,18 @@ Selection stays tile-based (`selected: ReadonlySet<string>`, already in `BoardCo
 - Delete/Backspace: `onDelete` for selected tiles (existing callback).
 - Bindings live in one table (`keys.ts`) using the mechanism from `react-ui-canvas/src/model/keys.ts`
   (see §R4) so toolbar labels come from the same source.
+
+_Builder's calls:_
+
+- **The group is the Viewport, not the Container**, which may also hold controls that keep their own Tab stops
+  (zoom, minimap).
+- **One Tab stop.** The backdrop's add buttons, the resize corners and the guides leave the Tab order. Shift+Tab from
+  a tile goes to the guide of its last row, then of its last column; Tab comes back.
+- **Delete** acts on the selection, or on the focused tile when nothing is selected, and then focuses the nearest
+  tile left.
+- **Enter** goes to the first control in the tile's content, never to the header's remove button.
+- **Selection is drawn as in every other collection** (`dx-focus-item`): the selection colour inside the tile's edge
+  and a neutral ring for focus, in place of the accent ring. It applies with and without `keyboard`.
 
 ### 7. Surfaces in tiles: input ownership
 
@@ -225,7 +238,8 @@ below tiles. Tile position changes animate as today; guide drags do not animate 
   which its docblock records as deliberate). Move a single `edgeVelocity` + `useEdgeScroll(el,
   { axis, isActive })` into `react-ui-dnd`; Board, canvas and list consume it; decide there whether
   `useReorder` keeps global activation.
-- **R2. Range selection in `useListSelection`.** Add `extend(id)`/`selectAll()`; Board adopts it.
+- **R2. Range selection in `useListSelection`.** `extend(ids)`/`selectAll(ids)`; Board adopts it. Done in the same PR
+  as Phase 4 (user, 2026-12-21).
 - **R3. Drag preview helper** into `react-ui-dnd` (duplicated in Mosaic `Tile.tsx` and `useReorder`).
 - **R4. Key-binding table.** Extract `react-ui-canvas`'s `KeyBinding`/`matchesBinding`/`shortcutLabel`
   (generic over the action type) into `@dxos/react-ui` (or `ui-types`); canvas and Board consume it.

@@ -1,6 +1,6 @@
 # board-guides — Tasks
 
-_Resume: Phase 4 (selection and keyboard). Uncommitted: none. Last: Phase 3 — scroll axes, growth in both directions (draft PR #14879)._
+_Resume: Phase 5 (surfaces in tiles), not approved yet. Uncommitted: none. Last: Phase 4 — selection and keyboard, with R2 (draft PR #14879)._
 
 Design: [DESIGN.md](DESIGN.md). Package: `packages/ui/react-ui-board`.
 
@@ -34,11 +34,12 @@ Design: [DESIGN.md](DESIGN.md). Package: `packages/ui/react-ui-board`.
 
 ## Phase 4: Selection and keyboard (design §5–6)
 
-- [ ] **`keyboard` prop** (opt-in, default false); Delete also needs `onDelete`; focus does not select.
-- [ ] **Focus group** — `useFocusGroup({ axis: 'grid' })` on Container, `Focus.ItemBinding` on cells; scrollIntoView on focus.
-- [ ] **Bindings** — Arrow focus, Shift+Arrow extend, Space toggle, Cmd+A, Enter/Escape, Alt+Arrow move, Alt+Shift+Arrow resize, Delete.
-- [ ] **Adopt `useListSelection`** (after R2).
-- [ ] **Story + play test** — `Keyboard`.
+- [x] **`keyboard` prop** (opt-in, default false); Delete also needs `onDelete`; focus does not select.
+- [x] **Focus group** — `useFocusGroup({ axis: 'grid' })` on `Board.Viewport` (not Container, whose zoom and map controls keep their own Tab stops); each tile is an `unlimited` group, so its content keeps its own keys.
+- [x] **Bindings** (`keys.ts`) — Arrow focus, Shift+Arrow extend, Space toggle, Cmd+A, Enter/Escape, Alt+Arrow move, Alt+Shift+Arrow resize, Delete; Shift+Tab goes to the guides of the tile's row and column.
+- [x] **Adopt `useListSelection`** — with `extend`/`selectAll` (R2); selected tiles take the shared selection edge.
+- [x] **Stories + play tests** — `Keyboard`, `KeyboardTest`, `PointerSelectTest`.
+- [ ] **Add a tile by key** — with `keyboard`, the backdrop's add buttons are not Tab stops, so adding needs the pointer or a host control.
 
 ## Phase 5: Surfaces (design §7)
 
@@ -48,7 +49,7 @@ Design: [DESIGN.md](DESIGN.md). Package: `packages/ui/react-ui-board`.
 ## Refactors (separate PRs)
 
 - [ ] **R1** — one `edgeVelocity` + `useEdgeScroll` in `react-ui-dnd`; Board, canvas, list consume it; decide whether `useReorder` keeps global activation.
-- [ ] **R2** — `useListSelection` `extend`/`selectAll`.
+- [x] **R2** — `useListSelection` `extend`/`selectAll`; landed with Phase 4 in #14879.
 - [ ] **R3** — drag-preview helper into `react-ui-dnd`.
 - [ ] **R4** — key-binding table extracted from `react-ui-canvas/src/model/keys.ts`.
 

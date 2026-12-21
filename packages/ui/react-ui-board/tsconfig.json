@@ -18,10 +18,16 @@
       "path": "../../core/echo/echo"
     },
     {
+      "path": "../react-primitives/react-focus"
+    },
+    {
       "path": "../react-ui"
     },
     {
       "path": "../react-ui-dnd"
+    },
+    {
+      "path": "../react-ui-list"
     },
     {
       "path": "../ui-theme"

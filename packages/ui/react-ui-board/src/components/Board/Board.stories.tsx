@@ -9,6 +9,7 @@ import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 import { Dnd } from '@dxos/react-ui-dnd';
 import * as Button from '@dxos/react-ui/Button';
 import * as Card from '@dxos/react-ui/Card';
+import * as Input from '@dxos/react-ui/Input';
 import * as UiLayout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
@@ -89,7 +90,7 @@ const defaultLayout: Layout = {
 const defaultBounds = { columns: 12, rows: 12 };
 
 /** Card content for a tile's body; the cell itself supplies the `Card.Root` and header. */
-const TileContent = ({ item }: { item: TestItem }) => (
+const TileContent = ({ item, editable }: { item: TestItem; editable?: boolean }) => (
   <UiLayout.Flex column gap='xs' classNames='px-2 pb-2 min-w-0'>
     {item.subtitle && <Card.Text truncate>{item.subtitle}</Card.Text>}
     {item.description && (
@@ -97,6 +98,7 @@ const TileContent = ({ item }: { item: TestItem }) => (
         {item.description}
       </Card.Text>
     )}
+    {editable && <Input.Root aria-label='Note' placeholder='Note' />}
   </UiLayout.Flex>
 );
 
@@ -106,6 +108,8 @@ type StoryArgs = BoardRootProps & {
   guides?: boolean;
   /** Outline the grid's cells. */
   borders?: boolean;
+  /** Put a text field in each tile, for keys that go into a tile's content. */
+  editable?: boolean;
 };
 
 const DefaultStory = ({
@@ -117,6 +121,7 @@ const DefaultStory = ({
   bounds = defaultBounds,
   guides,
   borders,
+  editable,
   ...props
 }: StoryArgs) => {
   const [items, setItems] = useState(itemsProp ?? testItems);
@@ -126,14 +131,18 @@ const DefaultStory = ({
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const controller = useRef<BoardController>(null);
 
-  // Center the newly-selected cell (a story-level choice — the component itself doesn't move on select).
-  const handleSelectedChange = useCallback<NonNullable<BoardRootProps['onSelectedChange']>>((next) => {
-    setSelected(next);
-    const id = next.values().next().value;
-    if (id) {
-      controller.current?.center(id);
-    }
-  }, []);
+  // Center the newly-selected cell (a story-level choice — the component itself doesn't move on select). Not among
+  // keys, where the focused tile decides what is in view.
+  const handleSelectedChange = useCallback<NonNullable<BoardRootProps['onSelectedChange']>>(
+    (next) => {
+      setSelected(next);
+      const id = next.values().next().value;
+      if (id && !props.keyboard) {
+        controller.current?.center(id);
+      }
+    },
+    [props.keyboard],
+  );
 
   const handleAdd = useCallback<NonNullable<BoardRootProps['onAdd']>>(
     (position) => {
@@ -209,7 +218,7 @@ const DefaultStory = ({
                         {item.image ? (
                           <img src={item.image} alt='' className='size-full object-cover' />
                         ) : (
-                          <TileContent item={item} />
+                          <TileContent item={item} editable={editable} />
                         )}
                       </Board.Cell>
                     ) : null;
@@ -410,6 +419,20 @@ export const Infinite: Story = {
     growth: 'both',
     guides: true,
     debug: true,
+  },
+};
+
+/**
+ * Keys on the working canvas. Tab to the board, then: arrows move between tiles; Space selects, Shift+Arrow extends and
+ * Cmd/Ctrl+A selects all; Enter goes into a tile and Escape comes back, then clears; Alt+Arrow moves a tile and
+ * Alt+Shift+Arrow resizes it; Delete removes. Shift+Tab goes to the guides of the tile's column and row.
+ */
+export const Keyboard: Story = {
+  args: {
+    ...Infinite.args,
+    selectionMode: 'multi',
+    keyboard: true,
+    editable: true,
   },
 };
 
@@ -626,5 +649,134 @@ export const MapTest: Story = {
     await expect(Math.abs(viewport.scrollLeft + viewport.clientWidth / 2 - target.x)).toBeLessThanOrEqual(1);
     await expect(Math.abs(viewport.scrollTop + viewport.clientHeight / 2 - target.y)).toBeLessThanOrEqual(1);
     await fireEvent.pointerUp(map, { ...pointer, ...at(target.x, target.y) });
+  },
+};
+
+const tile = (canvasElement: HTMLElement, id: string): HTMLElement | null =>
+  canvasElement.querySelector<HTMLElement>(`[data-dx-board-tile="${id}"]`);
+
+const selectedTiles = (canvasElement: HTMLElement): string[] =>
+  [...canvasElement.querySelectorAll('[data-dx-board-tile][aria-selected="true"]')].map(
+    (element) => element.getAttribute('data-dx-board-tile') ?? '',
+  );
+
+/** The tile's place in cells, from the backdrop cell under its top-left corner. */
+const cellOf = (canvasElement: HTMLElement, id: string): string | undefined => {
+  const box = tile(canvasElement, id)?.getBoundingClientRect();
+  return [...canvasElement.querySelectorAll('[data-cell]')]
+    .find((element) => {
+      const cell = element.getBoundingClientRect();
+      return box && Math.abs(cell.left - box.left) < 1 && Math.abs(cell.top - box.top) < 1;
+    })
+    ?.getAttribute('data-cell')
+    ?.toString();
+};
+
+const inView = (canvasElement: HTMLElement, id: string): boolean => {
+  const box = tile(canvasElement, id)!.getBoundingClientRect();
+  const view = boardViewport(canvasElement).getBoundingClientRect();
+  return box.left >= view.left && box.right <= view.right && box.top >= view.top && box.bottom <= view.bottom;
+};
+
+export const KeyboardTest: Story = {
+  args: Keyboard.args,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(tile(canvasElement, '3')).not.toBeNull());
+
+    // 1. Tab enters the board at its first tile, past the backdrop's buttons and the guides. Leaving it cannot be tested
+    // here: `userEvent.tab` moves on from the element that had focus, not from where the board parked it.
+    within(canvasElement).getByRole('button', { name: 'Center board' }).focus();
+    await userEvent.tab();
+    await expect(tile(canvasElement, '0')).toHaveFocus();
+
+    // 2. Arrows move to the tile in that direction, and do not select.
+    await userEvent.keyboard('{ArrowRight}');
+    await expect(tile(canvasElement, '1')).toHaveFocus();
+    await userEvent.keyboard('{ArrowRight}');
+    await expect(tile(canvasElement, '2')).toHaveFocus();
+    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}{ArrowDown}');
+    await expect(tile(canvasElement, '3')).toHaveFocus();
+    await expect(selectedTiles(canvasElement)).toEqual([]);
+
+    // 3. Space toggles, Shift+Arrow extends, the command key with A selects all, and Escape clears.
+    await userEvent.keyboard(' ');
+    await expect(selectedTiles(canvasElement)).toEqual(['3']);
+    await userEvent.keyboard(' ');
+    await expect(selectedTiles(canvasElement)).toEqual([]);
+    await userEvent.keyboard('{Shift>}{ArrowUp}{/Shift}');
+    await expect(tile(canvasElement, '0')).toHaveFocus();
+    await expect(selectedTiles(canvasElement)).toEqual(['0', '3']);
+    await userEvent.keyboard('{Meta>}a{/Meta}');
+    await expect(selectedTiles(canvasElement)).toEqual(['0', '1', '2', '3']);
+    await userEvent.keyboard('{Escape}');
+    await expect(selectedTiles(canvasElement)).toEqual([]);
+
+    // 4. Enter goes into the tile's content, whose keys are then its own, and Escape comes back to the tile.
+    const note = within(tile(canvasElement, '0')!).getByRole('textbox', { name: 'Note' });
+    await userEvent.keyboard('{Enter}');
+    await expect(note).toHaveFocus();
+    await userEvent.keyboard('a b{Backspace}{ArrowRight}');
+    await expect(note).toHaveValue('a ');
+    await expect(note).toHaveFocus();
+    await expect(selectedTiles(canvasElement)).toEqual([]);
+    await userEvent.keyboard('{Escape}');
+    await expect(tile(canvasElement, '0')).toHaveFocus();
+
+    // 5. Alt+Arrow moves the tile by a cell and Alt+Shift+Arrow resizes it; it keeps focus and stays in view.
+    await userEvent.keyboard('{ArrowDown}{Alt>}{ArrowLeft}{ArrowLeft}{ArrowLeft}{/Alt}');
+    await waitFor(() => expect(cellOf(canvasElement, '3')).toBe('-3,2'));
+    await expect(tile(canvasElement, '3')).toHaveFocus();
+    await waitFor(() => expect(inView(canvasElement, '3')).toBe(true));
+    const width = tile(canvasElement, '3')!.getBoundingClientRect().width;
+    await userEvent.keyboard('{Alt>}{Shift>}{ArrowRight}{/Shift}{/Alt}');
+    await waitFor(() => expect(tile(canvasElement, '3')!.getBoundingClientRect().width).toBeGreaterThan(width * 2));
+    await userEvent.keyboard('{Alt>}{Shift>}{ArrowLeft}{ArrowLeft}{/Shift}{/Alt}');
+    await waitFor(() => expect(tile(canvasElement, '3')!.getBoundingClientRect().width).toBe(width));
+
+    // 6. Shift+Tab goes to the guides of the tile's row, then of its column, and Tab comes back.
+    await userEvent.tab({ shift: true });
+    await expect(guide(canvasElement, 'rows', 2)).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    await expect(guide(canvasElement, 'cols', -3)).toHaveFocus();
+    await userEvent.tab();
+    await userEvent.tab();
+    await expect(tile(canvasElement, '3')).toHaveFocus();
+
+    // 7. Delete removes the focused tile, and the nearest one left takes focus.
+    await userEvent.keyboard('{Delete}');
+    await waitFor(() => expect(tile(canvasElement, '3')).toBeNull());
+    await expect(tile(canvasElement, '0')).toHaveFocus();
+
+    // 8. A click focuses and selects, and Shift-click adds.
+    await fireEvent.click(tile(canvasElement, '1')!);
+    await fireEvent.click(tile(canvasElement, '2')!, { shiftKey: true });
+    await expect(selectedTiles(canvasElement)).toEqual(['1', '2']);
+
+    // 9. Delete removes the whole selection.
+    tile(canvasElement, '1')!.focus();
+    await userEvent.keyboard('{Backspace}');
+    await waitFor(() => expect(tile(canvasElement, '2')).toBeNull());
+    await expect(tile(canvasElement, '1')).toBeNull();
+    await expect(tile(canvasElement, '0')).toHaveFocus();
+  },
+};
+
+/** Without `keyboard`, a selectable tile stays a button of its own and the arrow keys do nothing. */
+export const PointerSelectTest: Story = {
+  args: MultiSelect.args,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(tile(canvasElement, '0')).not.toBeNull());
+    await fireEvent.click(tile(canvasElement, '0')!);
+    await expect(selectedTiles(canvasElement)).toEqual(['0']);
+    await fireEvent.click(tile(canvasElement, '1')!, { shiftKey: true });
+    await expect(selectedTiles(canvasElement)).toEqual(['0', '1']);
+    await fireEvent.click(tile(canvasElement, '1')!);
+    await expect(selectedTiles(canvasElement)).toEqual(['1']);
+    await fireEvent.click(tile(canvasElement, '1')!);
+    await expect(selectedTiles(canvasElement)).toEqual([]);
+    tile(canvasElement, '0')!.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    await expect(tile(canvasElement, '0')).toHaveFocus();
+    await expect(tile(canvasElement, '0')).toHaveAttribute('role', 'button');
   },
 };

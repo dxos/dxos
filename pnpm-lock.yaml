@@ -26512,12 +26512,18 @@ importers:
       '@dxos/invariant':
         specifier: workspace:*
         version: link:../../common/invariant
+      '@dxos/react-focus':
+        specifier: workspace:*
+        version: link:../react-primitives/react-focus
       '@dxos/react-ui':
         specifier: workspace:*
         version: link:../react-ui
       '@dxos/react-ui-dnd':
         specifier: workspace:*
         version: link:../react-ui-dnd
+      '@dxos/react-ui-list':
+        specifier: workspace:*
+        version: link:../react-ui-list
       '@xyflow/react':
         specifier: 'catalog:'
         version: 12.8.1(@types/react@19.3.0)(immer@10.1.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

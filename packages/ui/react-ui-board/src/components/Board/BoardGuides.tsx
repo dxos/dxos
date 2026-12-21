@@ -120,7 +120,7 @@ type GuideDrag = {
  */
 const BoardGuide = ({ axis, index, style, onTracksChange }: BoardGuideProps) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { tracksRem, remInPx, viewportRef, onTracksPreview } = useBoardContext(BOARD_GUIDES_NAME);
+  const { keyboard, tracksRem, remInPx, viewportRef, onTracksPreview } = useBoardContext(BOARD_GUIDES_NAME);
   const vertical = axis === 'cols';
   const size = trackSize(tracksRem[axis], index);
   const [dragSize, setDragSize] = useState<number>();
@@ -228,7 +228,8 @@ const BoardGuide = ({ axis, index, style, onTracksChange }: BoardGuideProps) => 
   return (
     <div
       role='separator'
-      tabIndex={0}
+      // On a board with keys the tiles are the one Tab stop; Shift+Tab goes from a tile to its own guides.
+      tabIndex={keyboard ? -1 : 0}
       aria-orientation={vertical ? 'vertical' : 'horizontal'}
       aria-label={t(vertical ? 'column-guide.label' : 'row-guide.label', { index })}
       aria-valuenow={dragSize ?? size}

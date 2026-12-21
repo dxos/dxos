@@ -58,6 +58,12 @@ Engine logic (collision/push/compact/resolvers/clamp) is covered by the unit sui
 
 - [ ] Hovering an empty (dashed) cell shows a **`+` button**; clicking it adds a tile there.
 
+### Keyboard (**Keyboard** story)
+
+- [ ] **Tab** enters at the last focused tile (the first one initially) and the next Tab leaves for the zoom buttons.
+- [ ] **Shift+Tab** from a tile goes to its row guide, then its column guide, then out of the board.
+- [ ] Moving a tile past the content with **Alt+Arrow** grows the board and keeps the tile in view.
+
 ## NOT expected to work yet (logged follow-ups — need live iteration)
 
 - **Resize from any corner/side**: only the bottom-right handle exists (no 8-way handles).

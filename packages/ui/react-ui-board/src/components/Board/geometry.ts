@@ -119,6 +119,37 @@ export const anchoredScroll = ({
   top: pad.y + anchor.y * zoom - viewport.height / 2,
 });
 
+/**
+ * Scroll offset nearest to `current` that shows an unscaled content rect in full, or as much of it as fits, with
+ * `inset` px to spare; `current` itself when it already does.
+ */
+export const revealScroll = ({
+  rect,
+  scroll,
+  viewport,
+  pad,
+  zoom,
+  inset = 0,
+}: {
+  rect: Rect;
+  scroll: Scroll;
+  viewport: Size;
+  pad: Point;
+  zoom: number;
+  inset?: number;
+}): Scroll => {
+  const reveal = (current: number, start: number, extent: number, available: number) => {
+    // The offsets that align the rect's start and its end with the viewport's; every offset between them shows it.
+    const alignStart = start - inset;
+    const alignEnd = start + extent + inset - available;
+    return Math.min(Math.max(current, Math.min(alignStart, alignEnd)), Math.max(alignStart, alignEnd));
+  };
+  return {
+    left: reveal(scroll.left, pad.x + rect.left * zoom, rect.width * zoom, viewport.width),
+    top: reveal(scroll.top, pad.y + rect.top * zoom, rect.height * zoom, viewport.height),
+  };
+};
+
 /** Half-open range of track indices rendered on one axis. */
 export type TrackRange = { start: number; end: number };
 

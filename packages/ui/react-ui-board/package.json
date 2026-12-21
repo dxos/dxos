@@ -47,8 +47,10 @@
     "@atlaskit/pragmatic-drag-and-drop": "catalog:",
     "@dxos/echo": "workspace:*",
     "@dxos/invariant": "workspace:*",
+    "@dxos/react-focus": "workspace:*",
     "@dxos/react-ui": "workspace:*",
     "@dxos/react-ui-dnd": "workspace:*",
+    "@dxos/react-ui-list": "workspace:*",
     "@xyflow/react": "catalog:",
     "effect": "catalog:"
   },

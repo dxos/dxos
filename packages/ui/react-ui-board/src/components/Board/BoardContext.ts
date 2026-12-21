@@ -33,6 +33,13 @@ export type BoardContextValue = {
   selected: ReadonlySet<string>;
   /** Toggle a tile's selection on click; `additive` (shift-click, multi only) preserves the rest. */
   toggleSelection: (id: string, additive: boolean) => void;
+  /** Add tiles to the selection (`multi` only). */
+  extendSelection: (ids: Iterable<string>) => void;
+  /** Select every tile (`multi` only). */
+  selectAll: () => void;
+  clearSelection: () => void;
+  /** Keys move between, select, move, resize and delete tiles (see `keys.ts`). */
+  keyboard: boolean;
   /** Scale factor in (0, 1]: 1 is actual size (draggable); below 1 is an overview (drag/resize off). */
   zoom: number;
   /** Smallest zoom the controls will step down to. */
@@ -87,9 +94,16 @@ export type BoardContextValue = {
   center: (cell?: string, smooth?: boolean) => void;
   /** Scroll the viewport instantly (px), ending any scroll animation; an axis that does not scroll is left alone. */
   scrollTo: (left: number, top: number) => void;
+  /** Scroll the least distance that shows the tile at `position`. */
+  reveal: (position: GridPosition) => void;
   onAdd?: (position: GridPosition) => void;
   onDelete?: (id: string) => void;
-  onResize: (id: string, size: { w: number; h: number }, constraints?: GridConstraints) => void;
+  /** Delete the selected tiles, or `id` when none is selected, and focus the nearest tile left. */
+  onDeleteSelected?: (id: string) => void;
+  /** Move a tile to a cell through the resolver; false when the resolver rejects it. */
+  onMove: (id: string, to: { x: number; y: number }, constraints?: GridConstraints) => boolean;
+  /** Resize a tile through the resolver; false when the resolver rejects it. */
+  onResize: (id: string, size: { w: number; h: number }, constraints?: GridConstraints) => boolean;
   /** Report an in-progress resize (snapped cells) so the engine runs live and other tiles move;
    * pass null on drop/cancel. */
   onResizePreview: (id: string, size: { w: number; h: number } | null) => void;
@@ -103,3 +117,6 @@ export const [BoardContextProvider, useBoardContext] = Hooks.createContext<Board
 
 /** Where a board's viewport starts on mount. */
 export type InitialScroll = 'center' | 'start';
+
+/** Marks a tile's element; the value is the item's id. */
+export const TILE_ATTRIBUTE = 'data-dx-board-tile';
