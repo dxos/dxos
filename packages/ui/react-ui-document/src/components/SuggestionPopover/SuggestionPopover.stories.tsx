@@ -45,8 +45,10 @@ const content = [
 /** "Press / or @ for suggestions", with the keys drawn as key caps. */
 const keyHint = () => {
   const keyCap = (key: string) => {
-    const element = document.createElement('span');
-    element.className = 'border border-separator rounded-xs mx-1 px-1';
+    const element = document.createElement('kbd');
+    // A fixed-height flex box centres the key; an inline span's box is the font's height, with no room above or below.
+    element.className =
+      'inline-flex items-center justify-center h-5 min-w-5 mx-1 px-1 border border-separator rounded-xs text-sm leading-none';
     element.textContent = key;
     return element;
   };
