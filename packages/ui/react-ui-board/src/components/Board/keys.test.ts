@@ -6,7 +6,17 @@ import { describe, test } from 'vitest';
 
 import { type BoardKeyAction, type BoardKeyEvent, arrowStep, isBoardKey } from './keys.ts';
 
-const ACTIONS: BoardKeyAction[] = ['enter', 'cancel', 'toggle', 'extend', 'selectAll', 'move', 'resize', 'delete'];
+const ACTIONS: BoardKeyAction[] = [
+  'navigate',
+  'enter',
+  'cancel',
+  'toggle',
+  'extend',
+  'selectAll',
+  'move',
+  'resize',
+  'delete',
+];
 
 const press = (key: string, modifiers: Partial<BoardKeyEvent> = {}): BoardKeyEvent => ({
   key,
@@ -21,6 +31,7 @@ const actionsFor = (event: BoardKeyEvent): BoardKeyAction[] => ACTIONS.filter((a
 
 describe('board keys', () => {
   test('each chord asks for one action', ({ expect }) => {
+    expect(actionsFor(press('ArrowLeft'))).toEqual(['navigate']);
     expect(actionsFor(press('Enter'))).toEqual(['enter']);
     expect(actionsFor(press('Escape'))).toEqual(['cancel']);
     expect(actionsFor(press(' '))).toEqual(['toggle']);
@@ -28,10 +39,6 @@ describe('board keys', () => {
     expect(actionsFor(press('ArrowLeft', { altKey: true }))).toEqual(['move']);
     expect(actionsFor(press('ArrowLeft', { altKey: true, shiftKey: true }))).toEqual(['resize']);
     expect(actionsFor(press('Backspace'))).toEqual(['delete']);
-  });
-
-  test('a plain arrow is left to the focus group', ({ expect }) => {
-    expect(actionsFor(press('ArrowLeft'))).toEqual([]);
   });
 
   test('select all takes either command key, with Caps Lock on or off, and not the bare letter', ({ expect }) => {

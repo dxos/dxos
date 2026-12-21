@@ -55,6 +55,7 @@ import {
   type GridPosition,
   type Growth,
   type Layout,
+  nextTile,
   pushToFit,
 } from './engine.ts';
 import {
@@ -74,7 +75,7 @@ import {
   rowRange,
   viewportCenterAnchor,
 } from './geometry.ts';
-import { isBoardKey } from './keys.ts';
+import { arrowStep, isBoardKey } from './keys.ts';
 import { type Tracks, scaleTracks, trackOffset, uniformTracks } from './tracks.ts';
 
 /** Duration (ms) of the zoom-anchor and recenter scroll animations. */
@@ -529,9 +530,9 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
             .sort(([, a], [, b]) => distance(a) - distance(b));
           if (nearest) {
             const [nextId, position] = nearest;
-            viewportRef.current
-              ?.querySelector<HTMLElement>(`[${TILE_ATTRIBUTE}="${CSS.escape(nextId)}"]`)
-              ?.focus({ preventScroll: true });
+            if (viewportRef.current) {
+              findTile(viewportRef.current, nextId)?.focus({ preventScroll: true });
+            }
             reveal(position);
           }
         }
@@ -788,11 +789,21 @@ const BoardViewport = ({ classNames, children }: BoardViewportProps) => {
       return;
     }
     const from = getTileId(event.target);
-    onFocusGroupKeyDown(event);
-    const to = getTileId(document.activeElement);
-    if (keyboard && from !== undefined && to !== undefined && from !== to && isBoardKey(event, 'extend')) {
-      extendSelection([from, to]);
+    const extending = isBoardKey(event, 'extend');
+    if (keyboard && from !== undefined && (extending || isBoardKey(event, 'navigate'))) {
+      // Not left to the focus group, whose up and down stop where no tile is in line.
+      const to = nextTile(layout, from, arrowStep(event.key));
+      if (to !== undefined) {
+        event.preventDefault();
+        findTile(event.currentTarget, to)?.focus({ preventScroll: true });
+        reveal(layout.items[to]);
+        if (extending) {
+          extendSelection([from, to]);
+        }
+      }
+      return;
     }
+    onFocusGroupKeyDown(event);
   };
 
   // The browser may leave a tile that Tab enters partly out of view; the arrow keys scroll for themselves.
@@ -870,6 +881,9 @@ const BoardViewport = ({ classNames, children }: BoardViewportProps) => {
 };
 
 BoardViewport.displayName = BOARD_VIEWPORT_NAME;
+
+const findTile = (container: Element, id: string): HTMLElement | null =>
+  container.querySelector<HTMLElement>(`[${TILE_ATTRIBUTE}="${CSS.escape(id)}"]`);
 
 /** The item id of a tile's own element, not of the content inside it. */
 const getTileId = (target: EventTarget | null): string | undefined =>

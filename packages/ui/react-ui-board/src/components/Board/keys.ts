@@ -13,13 +13,23 @@ export type BoardKeyBinding = {
   alt?: boolean;
 };
 
-/** What a key does while a tile has focus. Plain arrows are not here: the focus group moves between tiles. */
-export type BoardKeyAction = 'enter' | 'cancel' | 'toggle' | 'extend' | 'selectAll' | 'move' | 'resize' | 'delete';
+/** What a key does while a tile has focus. */
+export type BoardKeyAction =
+  | 'navigate'
+  | 'enter'
+  | 'cancel'
+  | 'toggle'
+  | 'extend'
+  | 'selectAll'
+  | 'move'
+  | 'resize'
+  | 'delete';
 
 const arrows = (modifiers: Omit<BoardKeyBinding, 'key'>): BoardKeyBinding[] =>
   ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].map((key) => ({ key, ...modifiers }));
 
 export const BOARD_KEY_BINDINGS: Record<BoardKeyAction, BoardKeyBinding[]> = {
+  navigate: arrows({}),
   enter: [{ key: 'Enter' }],
   cancel: [{ key: 'Escape' }],
   toggle: [{ key: ' ' }],

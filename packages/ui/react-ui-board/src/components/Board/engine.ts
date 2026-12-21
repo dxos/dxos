@@ -109,6 +109,45 @@ const fromCells = <Pos extends GridPosition>(layout: Layout<Pos>, cells: Cell[])
 export const overlaps = (a: Cell, b: Cell): boolean =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
+/**
+ * The tile an arrow key goes to from tile `id`, where `step` is one cell in the arrow's direction. The nearest tile in
+ * line with it, past any empty cells; with none in line, the tile nearest to it in the next column or row that has one.
+ */
+export const nextTile = <Pos extends GridPosition>(
+  layout: Layout<Pos>,
+  id: string,
+  step: { x: number; y: number },
+): string | undefined => {
+  const cells = toCells(layout);
+  const from = cells.find((cell) => cell.id === id);
+  if (!from || (step.x === 0 && step.y === 0)) {
+    return undefined;
+  }
+
+  const span = (cell: Cell, horizontal: boolean) =>
+    horizontal ? { start: cell.x, end: cell.x + cell.w } : { start: cell.y, end: cell.y + cell.h };
+  const horizontal = step.x !== 0;
+  const forward = step.x + step.y > 0;
+  const along = span(from, horizontal);
+  const across = span(from, !horizontal);
+
+  const [next] = cells
+    .map((cell) => {
+      const cellAlong = span(cell, horizontal);
+      const cellAcross = span(cell, !horizontal);
+      return {
+        id: cell.id,
+        gap: forward ? cellAlong.start - along.end : along.start - cellAlong.end,
+        inLine: cellAcross.start < across.end && across.start < cellAcross.end,
+        // Twice the distance between the centres, which orders the same as the distance.
+        offset: Math.abs(cellAcross.start + cellAcross.end - across.start - across.end),
+      };
+    })
+    .filter(({ gap }) => gap >= 0)
+    .sort((a, b) => Number(b.inLine) - Number(a.inLine) || a.gap - b.gap || a.offset - b.offset);
+  return next?.id;
+};
+
 /** Clamps a cell's size to the limits, then its position so it never spills past an edge. */
 const clampToLimits = (cell: Cell, { minX, minY, maxX, maxY }: Limits): Cell => {
   const w = clamp(cell.w, 1, maxX - minX);

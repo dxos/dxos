@@ -181,8 +181,9 @@ Selection stays tile-based (`selected: ReadonlySet<string>`, already in `BoardCo
 - With `keyboard`, `Board.Viewport` becomes a `useFocusGroup({ axis: 'grid', memorizeCurrent: true })` group, a
   `listbox` of `option` tiles when tiles are selectable. Each `Board.Cell` is a nested group (`unlimited`), so keys
   pressed in its content never reach the board.
-- Arrow: focus the nearest tile in that direction (spatial `findNearest`, correct for mixed sizes and
-  spans) and `scrollIntoView({ block: 'nearest', inline: 'nearest' })`.
+- Arrow: focus the nearest tile in line in that direction, past any empty cells; with none in line, the nearest tile
+  in the next column or row that has one (user, 2026-12-21). It scrolls into view. The board works this out from its
+  cells (`nextTile`), since the focus group's `findNearest` stops up and down at the end of a column, as a kanban needs.
 - Enter: enter the tile's surface (focus-group "groupper" behaviour) — the surface becomes **active**
   (§7). Escape inside a surface: leave it, focus returns to the tile.
 - Escape on a tile: clear selection; Escape during a drag: cancel (existing `dnd:cancel` path).

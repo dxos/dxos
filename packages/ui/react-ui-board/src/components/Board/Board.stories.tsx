@@ -694,7 +694,15 @@ export const KeyboardTest: Story = {
     await expect(tile(canvasElement, '1')).toHaveFocus();
     await userEvent.keyboard('{ArrowRight}');
     await expect(tile(canvasElement, '2')).toHaveFocus();
-    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}{ArrowDown}');
+    // Past the empty cell between them.
+    await userEvent.keyboard('{ArrowLeft}');
+    await expect(tile(canvasElement, '0')).toHaveFocus();
+    // Nothing is below tile 1, so to the next row that has a tile; nothing is below tile 2 at all.
+    await userEvent.keyboard('{ArrowRight}{ArrowDown}');
+    await expect(tile(canvasElement, '2')).toHaveFocus();
+    await userEvent.keyboard('{ArrowDown}');
+    await expect(tile(canvasElement, '2')).toHaveFocus();
+    await userEvent.keyboard('{ArrowLeft}{ArrowDown}');
     await expect(tile(canvasElement, '3')).toHaveFocus();
     await expect(selectedTiles(canvasElement)).toEqual([]);
 

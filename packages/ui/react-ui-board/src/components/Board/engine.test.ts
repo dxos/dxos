@@ -11,6 +11,7 @@ import {
   applyConstraints,
   compact,
   getLimits,
+  nextTile,
   overlaps,
   pushToFit,
   rejectIfNoFit,
@@ -345,6 +346,42 @@ describe('purity and determinism', () => {
     const first = pushToFit(before, 'a', pos(0, 1), opts(4, 'pack'));
     const second = pushToFit(before, 'a', pos(0, 1), opts(4, 'pack'));
     expect(first).toEqual(second);
+  });
+});
+
+describe('nextTile', () => {
+  const up = { x: 0, y: -1 };
+  const down = { x: 0, y: 1 };
+  const left = { x: -1, y: 0 };
+  const right = { x: 1, y: 0 };
+
+  test('goes past empty cells to the next tile in line', ({ expect }) => {
+    // `near` is in an earlier column, but not in line with `a`.
+    const board = layout({ a: pos(0, 2), near: pos(1, 0), far: pos(4, 2) });
+    expect(nextTile(board, 'a', right)).toBe('far');
+    expect(nextTile(board, 'far', left)).toBe('a');
+  });
+
+  test('with none in line, goes to the next column or row that has a tile', ({ expect }) => {
+    const board = layout({ a: pos(0, 0), b: pos(3, 2), c: pos(5, 2), d: pos(1, 4) });
+    expect(nextTile(board, 'a', down)).toBe('b');
+    expect(nextTile(board, 'a', right)).toBe('d');
+    expect(nextTile(board, 'd', up)).toBe('b');
+    expect(nextTile(board, 'c', up)).toBe('a');
+  });
+
+  test('a tile that spans cells is in line with every row and column it covers', ({ expect }) => {
+    const board = layout({ a: pos(-2, -2, 2, 3), b: pos(1, 0), c: pos(-1, 3) });
+    expect(nextTile(board, 'a', right)).toBe('b');
+    expect(nextTile(board, 'b', left)).toBe('a');
+    expect(nextTile(board, 'a', down)).toBe('c');
+  });
+
+  test('stays where nothing is ahead', ({ expect }) => {
+    const board = layout({ a: pos(0, 0), b: pos(1, 0) });
+    expect(nextTile(board, 'a', left)).toBeUndefined();
+    expect(nextTile(board, 'a', down)).toBeUndefined();
+    expect(nextTile(board, 'gone', right)).toBeUndefined();
   });
 });
 
