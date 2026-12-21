@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Layout, type ResolveOptions, getLimits } from './engine.ts';
+import { type GridPosition, type Layout, type ResolveOptions, getLimits } from './engine.ts';
 import { type Tracks, spanSize, trackOffset } from './tracks.ts';
 
 export type Rect = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>;
@@ -148,6 +148,59 @@ export const revealScroll = ({
     left: reveal(scroll.left, pad.x + rect.left * zoom, rect.width * zoom, viewport.width),
     top: reveal(scroll.top, pad.y + rect.top * zoom, rect.height * zoom, viewport.height),
   };
+};
+
+/**
+ * Scroll offset that brings the next cell past the tile at `position` fully into view, where `step` is one cell in the
+ * direction of travel: the first whose far edge is out of view. Undefined once the last rendered cell is in view.
+ */
+export const nextCellScroll = ({
+  position,
+  step,
+  columns,
+  rows,
+  tracks,
+  gap,
+  margin = 0,
+  scroll,
+  viewport,
+  pad,
+  zoom,
+}: {
+  position: GridPosition;
+  step: Point;
+  columns: TrackRange;
+  rows: TrackRange;
+  tracks: Tracks;
+  gap: number;
+  margin?: number;
+  scroll: Scroll;
+  viewport: Size;
+  pad: Point;
+  zoom: number;
+}): Scroll | undefined => {
+  const horizontal = step.x !== 0;
+  const forward = step.x + step.y > 0;
+  const { x, y, w = 1, h = 1 } = position;
+  const range = horizontal ? columns : rows;
+  const tile = horizontal ? { start: x, end: x + w } : { start: y, end: y + h };
+  const current = horizontal ? scroll.left : scroll.top;
+
+  for (
+    let index = forward ? tile.end : tile.start - 1;
+    index >= range.start && index < range.end;
+    index += forward ? 1 : -1
+  ) {
+    const rect = cellRect({ x: horizontal ? index : x, y: horizontal ? y : index, w: 1, h: 1 }, tracks, gap, margin);
+    const start = (horizontal ? pad.x : pad.y) + (horizontal ? rect.left : rect.top) * zoom;
+    const size = (horizontal ? rect.width : rect.height) * zoom;
+    const target = forward ? start + size + gap - (horizontal ? viewport.width : viewport.height) : start - gap;
+    // A pixel of tolerance, since browsers round scroll offsets.
+    if (forward ? target > current + 1 : target < current - 1) {
+      return horizontal ? { left: target, top: scroll.top } : { left: scroll.left, top: target };
+    }
+  }
+  return undefined;
 };
 
 /** Half-open range of track indices rendered on one axis. */

@@ -423,8 +423,8 @@ export const Infinite: Story = {
 };
 
 /**
- * Keys on the working canvas. Tab to the board, then: arrows move between tiles; Space selects, Shift+Arrow extends and
- * Cmd/Ctrl+A selects all; Enter goes into a tile and Escape comes back, then clears; Alt+Arrow moves a tile and
+ * Keys on the working canvas. Tab to the board or click a tile, then: arrows move between tiles, and scroll on where
+ * there is none; Space or Shift-click selects, Shift+Arrow extends and Cmd/Ctrl+A selects all; Enter goes into a tile and Escape comes back, then clears; Alt+Arrow moves a tile and
  * Alt+Shift+Arrow resizes it; Delete removes. Shift+Tab goes to the guides of the tile's column and row.
  */
 export const Keyboard: Story = {
@@ -757,12 +757,30 @@ export const KeyboardTest: Story = {
     await waitFor(() => expect(tile(canvasElement, '3')).toBeNull());
     await expect(tile(canvasElement, '0')).toHaveFocus();
 
-    // 8. A click focuses and selects, and Shift-click adds.
-    await fireEvent.click(tile(canvasElement, '1')!);
+    // 8. With no tile ahead, an arrow keeps focus and scrolls on by a cell, up to the last one.
+    const viewport = boardViewport(canvasElement);
+    const cellInView = (x: number, y: number) => {
+      const box = cellAt(canvasElement, x, y)!.getBoundingClientRect();
+      const view = viewport.getBoundingClientRect();
+      return box.left >= view.left - 1 && box.right <= view.right + 1;
+    };
+    await waitFor(() => expect(inView(canvasElement, '0')).toBe(true));
+    await expect(cellInView(-2, 0)).toBe(false);
+    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}');
+    await waitFor(() => expect(cellInView(-2, 0)).toBe(true));
+    await expect(tile(canvasElement, '0')).toHaveFocus();
+
+    // 9. A click focuses a tile and scrolls it into view, without selecting it; Shift-click selects.
+    await waitFor(() => expect(inView(canvasElement, '1')).toBe(false));
+    await userEvent.click(tile(canvasElement, '1')!);
+    await expect(tile(canvasElement, '1')).toHaveFocus();
+    await waitFor(() => expect(inView(canvasElement, '1')).toBe(true));
+    await expect(selectedTiles(canvasElement)).toEqual([]);
+    await fireEvent.click(tile(canvasElement, '1')!, { shiftKey: true });
     await fireEvent.click(tile(canvasElement, '2')!, { shiftKey: true });
     await expect(selectedTiles(canvasElement)).toEqual(['1', '2']);
 
-    // 9. Delete removes the whole selection.
+    // 10. Delete removes the whole selection.
     tile(canvasElement, '1')!.focus();
     await userEvent.keyboard('{Backspace}');
     await waitFor(() => expect(tile(canvasElement, '2')).toBeNull());

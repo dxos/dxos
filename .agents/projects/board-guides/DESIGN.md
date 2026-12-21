@@ -168,11 +168,12 @@ _Builder's calls:_
 Selection stays tile-based (`selected: ReadonlySet<string>`, already in `BoardContext`). Added:
 
 - Space toggles the focused tile; Shift+Arrow extends the selection to the tile in that direction;
-  Cmd/Ctrl+A selects all; click and Shift-click unchanged.
+  Cmd/Ctrl+A selects all; Shift-click or Cmd/Ctrl-click toggles a tile.
 - Board's own `toggleSelection` is replaced by `useListSelection` from `react-ui-list`, extended with
   range/extend and select-all (see Refactors §R2), so Board and lists share one selection model.
-- **Focus does not select** (`followsFocus: false`): Arrow keys move focus only; Space selects. Click
-  behaviour stays exactly as today (a plain click on the only selected tile clears it).
+- **Focus does not select** (`followsFocus: false`): Arrow keys move focus only; Space selects. With
+  `keyboard`, a plain click also only focuses, and scrolls the tile into view (user, 2026-12-21); the selection stays as
+  it was. Without `keyboard`, a click selects as before.
 
 ### 6. Keyboard navigation
 
@@ -184,6 +185,8 @@ Selection stays tile-based (`selected: ReadonlySet<string>`, already in `BoardCo
 - Arrow: focus the nearest tile in line in that direction, past any empty cells; with none in line, the nearest tile
   in the next column or row that has one (user, 2026-12-21). It scrolls into view. The board works this out from its
   cells (`nextTile`), since the focus group's `findNearest` stops up and down at the end of a column, as a kanban needs.
+- With no tile ahead at all, an arrow keeps focus and scrolls on until the next empty cell is in view (user,
+  2026-12-21), one more cell per press, up to the last spare one (`nextCellScroll`).
 - Enter: enter the tile's surface (focus-group "groupper" behaviour) — the surface becomes **active**
   (§7). Escape inside a surface: leave it, focus returns to the tile.
 - Escape on a tile: clear selection; Escape during a drag: cancel (existing `dnd:cancel` path).

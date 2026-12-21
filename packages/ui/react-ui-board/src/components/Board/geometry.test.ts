@@ -14,6 +14,7 @@ import {
   cellRect,
   columnRange,
   gridBounds,
+  nextCellScroll,
   revealScroll,
   rowRange,
   viewportCenterAnchor,
@@ -174,6 +175,49 @@ describe('boardExtent', () => {
 test('overscroll pads only the axis that scrolls', ({ expect }) => {
   const small = { width: 600, height: 2400 };
   expect(boardPad({ viewport, board: small, zoom: 1, overscroll: true, scroll: 'y' })).toEqual({ x: 200, y: 400 });
+});
+
+describe('nextCellScroll', () => {
+  // Cells are 400 wide and 300 high with a gap of 20, so column `n` spans 20 + 420n to 420 + 420n.
+  const options = {
+    position: { x: 0, y: 0 },
+    columns: { start: -2, end: 5 },
+    rows: { start: 0, end: 3 },
+    tracks: uniformTracks({ width: 400, height: 300 }),
+    gap: 20,
+    viewport,
+    pad: { x: 840, y: 0 },
+    zoom: 1,
+  };
+  const right = { x: 1, y: 0 };
+  const left = { x: -1, y: 0 };
+
+  test('each step brings one more cell into view, up to the last', ({ expect }) => {
+    const seen: number[] = [];
+    let scroll: Scroll | undefined = { left: 840, top: 0 };
+    while ((scroll = nextCellScroll({ ...options, step: right, scroll }))) {
+      seen.push(scroll.left);
+      expect(scroll.top).toBe(0);
+    }
+    // Column 1 is in view from the start, so the steps show columns 2, 3 and 4.
+    const farEdge = (column: number) => 840 + 420 + 420 * column;
+    expect(seen).toEqual([2, 3, 4].map((column) => farEdge(column) + 20 - viewport.width));
+  });
+
+  test('goes back to the first cell, at negative indices', ({ expect }) => {
+    expect(nextCellScroll({ ...options, step: left, scroll: { left: 840, top: 0 } })).toEqual({ left: 420, top: 0 });
+    expect(nextCellScroll({ ...options, step: left, scroll: { left: 420, top: 0 } })).toEqual({ left: 0, top: 0 });
+    expect(nextCellScroll({ ...options, step: left, scroll: { left: 0, top: 0 } })).toBeUndefined();
+  });
+
+  test('starts past the tile, not at the edge of the view', ({ expect }) => {
+    // The view is far to the left of a tile that spans columns 2 and 3; the next cell is column 4.
+    const scroll = { left: 0, top: 50 };
+    expect(nextCellScroll({ ...options, position: { x: 2, y: 0, w: 2 }, step: right, scroll })).toEqual({
+      left: 840 + 420 + 420 * 4 + 20 - viewport.width,
+      top: 50,
+    });
+  });
 });
 
 describe('revealScroll', () => {

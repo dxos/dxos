@@ -71,6 +71,7 @@ import {
   boardPad,
   cellRect,
   columnRange,
+  nextCellScroll,
   revealScroll,
   rowRange,
   viewportCenterAnchor,
@@ -137,7 +138,7 @@ type BoardRootProps = PropsWithChildren<{
   zoomStep?: number;
   /**
    * Enables tile selection: `single` keeps at most one selected; `multi` allows a set and enables
-   * shift-click to add/remove. Undefined disables selection (clicks do nothing).
+   * shift-click to add/remove. Undefined disables selection. With `keyboard`, a plain click does not select.
    */
   selectionMode?: SelectionMode;
   /** Controlled set of selected tile ids. */
@@ -146,8 +147,9 @@ type BoardRootProps = PropsWithChildren<{
   defaultSelected?: ReadonlySet<string>;
   onSelectedChange?: (selected: ReadonlySet<string>) => void;
   /**
-   * Makes the board one Tab stop whose tiles the arrow keys move between (default false). Focus does not select:
-   * Space toggles the focused tile, Shift+Arrow extends the selection, Cmd/Ctrl+A selects all and Escape clears it.
+   * Makes the board one Tab stop whose tiles the arrow keys move between (default false); with no tile ahead, they
+   * scroll on by a cell. A click focuses a tile and scrolls it into view. Focus does not select: Space or Shift-click
+   * toggles the focused tile, Shift+Arrow extends the selection, Cmd/Ctrl+A selects all and Escape clears it.
    * Enter goes into a tile's content and Escape comes back out. Alt+Arrow moves the tile by a cell, Alt+Shift+Arrow
    * resizes it, and Delete or Backspace calls `onDelete`.
    */
@@ -281,8 +283,11 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
     // Smooth scroll via rAF (instant per-frame assignment): the ScrollArea viewport ignores native
     // `scrollTo({ behavior: 'smooth' })`, so we animate the scroll ourselves.
     const scrollFrameRef = useRef(0);
+    // Where the running animation ends, so that a second step within it counts from there and not from mid-way.
+    const scrollTargetRef = useRef<Scroll | null>(null);
     const smoothScrollTo = useCallback((el: HTMLElement, left: number, top: number) => {
       cancelAnimationFrame(scrollFrameRef.current);
+      scrollTargetRef.current = { left, top };
       const startLeft = el.scrollLeft;
       const startTop = el.scrollTop;
       const deltaLeft = left - startLeft;
@@ -297,9 +302,15 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
         el.scrollTop = startTop + deltaTop * eased;
         if (t < 1) {
           scrollFrameRef.current = requestAnimationFrame(step);
+        } else {
+          scrollTargetRef.current = null;
         }
       };
       scrollFrameRef.current = requestAnimationFrame(step);
+    }, []);
+    const cancelSmoothScroll = useCallback(() => {
+      cancelAnimationFrame(scrollFrameRef.current);
+      scrollTargetRef.current = null;
     }, []);
 
     const scrollTo = useCallback(
@@ -308,7 +319,7 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
         if (!el) {
           return;
         }
-        cancelAnimationFrame(scrollFrameRef.current);
+        cancelSmoothScroll();
         if (scroll !== 'y') {
           el.scrollLeft = left;
         }
@@ -351,7 +362,7 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
       const added = (axis: keyof Tracks, from: TrackRange, to: TrackRange) =>
         trackOffset(tracksPx[axis], from.start, gapPx) - trackOffset(tracksPx[axis], to.start, gapPx);
       // An animation in flight would overwrite this with a target measured before the shift.
-      cancelAnimationFrame(scrollFrameRef.current);
+      cancelSmoothScroll();
       el.scrollLeft += added('cols', previous.columns, columns) * zoom + padTo.x - padFrom.x;
       el.scrollTop += added('rows', previous.rows, rows) * zoom + padTo.y - padFrom.y;
     }, [columns, rows, extent, tracksPx, gapPx, zoom, overscroll, scroll]);
@@ -392,7 +403,7 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
           smoothScrollTo(el, targetLeft, targetTop);
         } else {
           // Instant jump (no rAF animation) — the board must already be centered on the first paint.
-          cancelAnimationFrame(scrollFrameRef.current);
+          cancelSmoothScroll();
           el.scrollLeft = targetLeft;
           el.scrollTop = targetTop;
         }
@@ -461,6 +472,33 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
         smoothScrollTo(el, scroll === 'y' ? 0 : left, scroll === 'x' ? 0 : top);
       },
       [tracksPx, gapPx, margin, extent, zoom, overscroll, scroll, smoothScrollTo],
+    );
+
+    const revealNextCell = useCallback(
+      (position: GridPosition, step: { x: number; y: number }) => {
+        const el = viewportRef.current;
+        if (!el || scroll === (step.x !== 0 ? 'y' : 'x')) {
+          return;
+        }
+        const viewport = { width: el.clientWidth, height: el.clientHeight };
+        const next = nextCellScroll({
+          position,
+          step,
+          columns,
+          rows,
+          tracks: tracksPx,
+          gap: gapPx,
+          margin,
+          scroll: scrollTargetRef.current ?? { left: el.scrollLeft, top: el.scrollTop },
+          viewport,
+          pad: boardOrigin({ viewport, board: extent, zoom, overscroll, scroll }),
+          zoom,
+        });
+        if (next) {
+          smoothScrollTo(el, next.left, next.top);
+        }
+      },
+      [columns, rows, tracksPx, gapPx, margin, extent, zoom, overscroll, scroll, smoothScrollTo],
     );
 
     // Always a set, whatever the mode, since `selected` is one; a `single` board never adds to it.
@@ -680,6 +718,7 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
         center={center}
         scrollTo={scrollTo}
         reveal={reveal}
+        revealNextCell={revealNextCell}
         onAdd={readonly ? undefined : onAdd}
         onDelete={readonly ? undefined : onDelete}
         onDeleteSelected={readonly || !onDelete ? undefined : onDeleteSelected}
@@ -749,6 +788,7 @@ const BoardViewport = ({ classNames, children }: BoardViewportProps) => {
     toggleSelection,
     extendSelection,
     reveal,
+    revealNextCell,
   } = useBoardContext(BOARD_VIEWPORT_NAME);
 
   // Here rather than on Board.Container, which may also hold controls that keep their own Tab stops (zoom, map).
@@ -792,9 +832,15 @@ const BoardViewport = ({ classNames, children }: BoardViewportProps) => {
     const extending = isBoardKey(event, 'extend');
     if (keyboard && from !== undefined && (extending || isBoardKey(event, 'navigate'))) {
       // Not left to the focus group, whose up and down stop where no tile is in line.
-      const to = nextTile(layout, from, arrowStep(event.key));
-      if (to !== undefined) {
-        event.preventDefault();
+      event.preventDefault();
+      const step = arrowStep(event.key);
+      const to = nextTile(layout, from, step);
+      if (to === undefined) {
+        const position = layout.items[from];
+        if (position) {
+          revealNextCell(position, step);
+        }
+      } else {
         findTile(event.currentTarget, to)?.focus({ preventScroll: true });
         reveal(layout.items[to]);
         if (extending) {
@@ -825,9 +871,14 @@ const BoardViewport = ({ classNames, children }: BoardViewportProps) => {
   const handleClick = (event: MouseEvent<HTMLDivElement>) => {
     const tile = event.target instanceof Element ? event.target.closest(`[${TILE_ATTRIBUTE}]`) : null;
     const id = getTileId(tile);
-    if (id !== undefined) {
-      toggleSelection(id, event.shiftKey);
+    const position = layout.items[id ?? ''];
+    if (id === undefined || !position) {
+      return;
     }
+    if (selectionMode && (event.shiftKey || event.metaKey || event.ctrlKey)) {
+      toggleSelection(id, true);
+    }
+    reveal(position);
   };
   // The board's box starts at cell (0,0); the columns and rows before it lie in the leading margin.
   const width = extent.width - extent.lead.x;
@@ -858,7 +909,7 @@ const BoardViewport = ({ classNames, children }: BoardViewportProps) => {
       aria-multiselectable={(keyboard && selectionMode === 'multi') || undefined}
       onKeyDown={handleKeyDown}
       onFocus={handleFocus}
-      onClick={keyboard && selectionMode ? handleClick : undefined}
+      onClick={keyboard ? handleClick : undefined}
       // No CSS transform transition — Board.Container drives the zoom (scale + scroll together) per
       // frame so the focal point stays fixed while zooming.
       className={mx('relative shrink-0', classNames)}

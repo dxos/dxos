@@ -96,6 +96,8 @@ export type BoardContextValue = {
   scrollTo: (left: number, top: number) => void;
   /** Scroll the least distance that shows the tile at `position`. */
   reveal: (position: GridPosition) => void;
+  /** Scroll on to the next cell past the tile at `position`, where `step` is one cell in the direction of travel. */
+  revealNextCell: (position: GridPosition, step: { x: number; y: number }) => void;
   onAdd?: (position: GridPosition) => void;
   onDelete?: (id: string) => void;
   /** Delete the selected tiles, or `id` when none is selected, and focus the nearest tile left. */
