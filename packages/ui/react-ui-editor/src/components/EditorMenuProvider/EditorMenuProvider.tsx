@@ -198,16 +198,17 @@ export const EditorMenuProvider = ({
       <Popover.Content
         classNames={!search && !menuGroups.length ? 'hidden' : undefined}
         style={{
-          // The search input shares the box, so `numItems` keeps meaning "items visible".
-          maxBlockSize: 36 * numItems + 10 + (search ? 36 : 0),
+          // Rows are block-size tall inside a gap-size inset; the search input shares the box (above the content's
+          // gap), so `numItems` keeps meaning "items visible".
+          maxBlockSize: `calc(var(--dx-block-size) * ${search ? numItems + 1 : numItems} + ${search ? 3 : 2} * var(--dx-gap-size))`,
         }}
       >
         {search && (
-          <Field.Root>
+          // Inset like the list's rows; the content's gap separates it from the list.
+          <Field.Root classNames='shrink-0 px-(--dx-gap-size) pt-(--dx-gap-size)'>
             <Input.Root
               ref={searchInputRef}
               variant='subdued'
-              classNames='shrink-0 mb-1'
               value={query}
               placeholder={searchPlaceholder}
               // Placeholder text is not a persistent accessible name, and it is optional — fall
@@ -219,7 +220,7 @@ export const EditorMenuProvider = ({
           </Field.Root>
         )}
         <Popover.Body>
-          <Menu groups={menuGroups} currentItem={currentItem} onSelect={handleSelect} />
+          <Menu groups={menuGroups} currentItem={currentItem} search={search} onSelect={handleSelect} />
         </Popover.Body>
       </Popover.Content>
 
@@ -237,11 +238,14 @@ export const EditorMenuProvider = ({
 
 type MenuProps = {
   groups: EditorMenuGroup[];
+  /** A search input sits above the list, separated by the content's gap. */
+  search?: boolean;
 } & Pick<MenuGroupProps, 'currentItem' | 'onSelect'>;
 
-const Menu = ({ groups, currentItem, onSelect }: MenuProps) => {
+const Menu = ({ groups, currentItem, search, onSelect }: MenuProps) => {
   return (
-    <ul>
+    // The popover body's gutter insets only the sides; the same inset above and below keeps the rows equally framed.
+    <ul className={search ? 'pb-(--dx-gap-size)' : 'py-(--dx-gap-size)'}>
       {groups.map((group, index) => (
         <Fragment key={group.id}>
           <MenuGroup group={group} currentItem={currentItem} onSelect={onSelect} />
