@@ -701,6 +701,8 @@ export const KeyboardTest: Story = {
     // 3. Space toggles, Shift+Arrow extends, the command key with A selects all, and Escape clears.
     await userEvent.keyboard(' ');
     await expect(selectedTiles(canvasElement)).toEqual(['3']);
+    // A tile both selected and focused shows the selected edge alone.
+    await expect(getComputedStyle(tile(canvasElement, '3')!).outlineStyle).toBe('none');
     await userEvent.keyboard(' ');
     await expect(selectedTiles(canvasElement)).toEqual([]);
     await userEvent.keyboard('{Shift>}{ArrowUp}{/Shift}');

@@ -378,8 +378,9 @@ export const BoardCell = ({
           // cell (pushing the occupant) or back onto its own footprint.
           !!dragging && 'pointer-events-none',
           selectable && 'cursor-pointer',
-          // The edges every collection's items share: focus on the current tile, and selection.
-          (selectable || keyboard) && 'dx-focus-item',
+          // The edges every collection's items share, but one at a time: `outline-none` drops the focus ring that
+          // `dx-focus-item` adds outside a selected item's edge.
+          (selectable || keyboard) && 'dx-focus-item outline-none',
           classNames,
         )}
         style={{ ...rect, ...sizeOverride }}

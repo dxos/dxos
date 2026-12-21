@@ -202,7 +202,8 @@ _Builder's calls:_
   tile left.
 - **Enter** goes to the first control in the tile's content, never to the header's remove button.
 - **Selection is drawn as in every other collection** (`dx-focus-item`): the selection colour inside the tile's edge
-  and a neutral ring for focus, in place of the accent ring. It applies with and without `keyboard`.
+  and a neutral ring for focus, in place of the accent ring. Never both (user, 2026-12-21): a tile that is selected
+  and focused shows the selection colour alone. It applies with and without `keyboard`.
 
 ### 7. Surfaces in tiles: input ownership
 
