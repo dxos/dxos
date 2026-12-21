@@ -26531,9 +26531,9 @@ importers:
       '@dxos/diagram':
         specifier: workspace:*
         version: link:../../common/diagram
-      '@dxos/react-ui-canvas':
+      '@dxos/react-ui-canvas-editor':
         specifier: workspace:*
-        version: link:../react-ui-canvas
+        version: link:../react-ui-canvas-editor
       '@dxos/react-ui-editor':
         specifier: workspace:*
         version: link:../react-ui-editor

@@ -24,7 +24,7 @@ import { createPortal, flushSync } from 'react-dom';
 
 import { type Type } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
-import { INITIAL_FOCUS_ATTRIBUTE, findControl, findFocusableDescendant, useFocusGroup } from '@dxos/react-focus';
+import { INITIAL_FOCUS_ATTRIBUTE, findFocusableAt, findFocusableDescendant, useFocusGroup } from '@dxos/react-focus';
 import { type DndTileData, useDndRootContext } from '@dxos/react-ui-dnd';
 import * as Button from '@dxos/react-ui/Button';
 import * as Card from '@dxos/react-ui/Card';
@@ -36,7 +36,7 @@ import { mx } from '@dxos/ui-theme';
 
 import { translationKey } from '#translations';
 
-import { CONTENT_ATTRIBUTE, TILE_ATTRIBUTE, useBoardContext } from './BoardContext.ts';
+import { BoardTileContextProvider, CONTENT_ATTRIBUTE, TILE_ATTRIBUTE, useBoardContext } from './BoardContext.ts';
 import { type GridConstraints, type GridPosition, applyConstraints } from './engine.ts';
 import { cellRect } from './geometry.ts';
 import { arrowStep, isBoardKey } from './keys.ts';
@@ -323,8 +323,50 @@ export const BoardCell = ({
   // diagram are the board's; it is entered while it has focus.
   const [entered, setEntered] = useState(false);
 
+  // Content that removes its focused element (a label's editor, once done) drops focus on the page, with no blur React
+  // reports, so the tile would stay entered and deaf to its keys: focus goes back to what the element was in.
+  const focusPath = useRef<HTMLElement[]>([]);
+  useEffect(() => {
+    const content = contentRef.current;
+    if (!entered || !content) {
+      return;
+    }
+    const observer = new MutationObserver(() => {
+      const [focused, ...ancestors] = focusPath.current;
+      if (focused && !focused.isConnected && document.activeElement === document.body) {
+        (ancestors.find((element) => element.isConnected && element.tabIndex >= 0) ?? content).focus({
+          preventScroll: true,
+        });
+      }
+    });
+    observer.observe(content, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [entered]);
+
+  // Leaving waits for the focus that follows a blur: one that lands in a menu the content opened is still in the content,
+  // and closing the content first would take the menu with it.
+  const leaving = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(leaving.current), []);
+
+  const handleContentFocus = (event: FocusEvent<HTMLDivElement>) => {
+    clearTimeout(leaving.current);
+    const path: HTMLElement[] = [];
+    for (
+      let element: Element | null = event.target;
+      element && element !== event.currentTarget;
+      element = element.parentElement
+    ) {
+      if (element instanceof HTMLElement) {
+        path.push(element);
+      }
+    }
+    // Focus in a menu the content opened, which is outside it in the document, counts as in the content.
+    focusPath.current = event.currentTarget.contains(event.target) ? path : [];
+    setEntered(true);
+  };
+
   /**
-   * Focus the content: the control at `point`, else the first one in what the content marks for initial focus or in all
+   * Focus the content: the control or tab stop at `point`, else the first control in what the content marks for initial focus or in all
    * of it, else the content itself, which may only scroll.
    */
   const enterContent = (point?: { x: number; y: number }): boolean => {
@@ -335,7 +377,7 @@ export const BoardCell = ({
     // Inert content cannot take focus.
     flushSync(() => setEntered(true));
     const target =
-      (point && findControl(document.elementFromPoint(point.x, point.y), content)) ??
+      (point && findFocusableAt(document.elementFromPoint(point.x, point.y), content)) ??
       findFocusableDescendant(content.querySelector(`[${INITIAL_FOCUS_ATTRIBUTE}]`) ?? content) ??
       content;
     target.focus({ preventScroll: true });
@@ -355,7 +397,8 @@ export const BoardCell = ({
   const handleContentBlur = (event: FocusEvent<HTMLDivElement>) => {
     // The window losing focus blurs the content too, but leaves it the active element.
     if (event.target !== document.activeElement && !event.currentTarget.contains(event.relatedTarget)) {
-      setEntered(false);
+      clearTimeout(leaving.current);
+      leaving.current = setTimeout(() => setEntered(false));
     }
   };
 
@@ -493,13 +536,12 @@ export const BoardCell = ({
               inert: !entered,
               // A press on content that takes no focus of its own stays in the content.
               tabIndex: -1,
-              // Focus in a menu the content opened, which is outside it in the document, counts as in the content.
-              onFocus: () => setEntered(true),
+              onFocus: handleContentFocus,
               onBlur: handleContentBlur,
             })}
             ref={contentRef}
           >
-            {children}
+            <BoardTileContextProvider active={!keyboard || entered}>{children}</BoardTileContextProvider>
           </div>
         )}
       </Card.Root>

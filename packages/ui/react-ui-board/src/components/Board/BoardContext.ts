@@ -113,3 +113,16 @@ export const TILE_ATTRIBUTE = 'data-dx-board-tile';
 
 /** Marks a tile's content on a board with `keyboard`. */
 export const CONTENT_ATTRIBUTE = 'data-dx-board-content';
+
+export type BoardTileContextValue = {
+  /**
+   * Whether the tile's content has the pointer, the wheel and the keys: always, but on a board with `keyboard` only once
+   * it is entered. A surface can draw itself without its controls until then.
+   */
+  active: boolean;
+};
+
+/** The tile a surface is in; content outside a board, or in a drag preview, is not active. */
+export const [BoardTileContextProvider, useBoardTile] = Hooks.createContext<BoardTileContextValue>('BoardTileContext', {
+  active: false,
+});

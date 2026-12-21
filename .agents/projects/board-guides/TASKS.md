@@ -1,6 +1,6 @@
 # board-guides — Tasks
 
-_Resume: R5b — `selection` on Masonry and Mosaic (own PR). Uncommitted: none. Last: Phase 5 — tile content is inert until a double-click or Enter; `Surfaces` story._
+_Resume: R5b — `selection` on Masonry and Mosaic (own PR). Uncommitted: none. Last: Phase 5 — diagrams in tiles are pictures until entered, then editable; `Surfaces` story._
 
 Design: [DESIGN.md](DESIGN.md). Package: `packages/ui/react-ui-board`.
 
@@ -45,8 +45,9 @@ Design: [DESIGN.md](DESIGN.md). Package: `packages/ui/react-ui-board`.
 
 - [x] **Active tile** — content is `inert` until a double-click or Enter; Escape or focus leaving comes back out; no canvas option needed.
 - [x] **Tile body fills the tile** — the card's rows had stopped applying; removed plugin-finance's workaround.
+- [x] **Editable diagrams** — the scene editor in the tile: a plain picture until entered (`useBoardTile`), then its grid and tool bars.
 - [x] **Story + play test** — `Surfaces` with a markdown document and two canvas diagrams.
-- [ ] **Enter on a canvas** — focuses the first button in the drawing, if it has one; `Canvas.Root` could mark its view with `data-initial-focus`, which also changes where a deck pane puts focus.
+- [ ] **Enter on a canvas** — focuses the first button in its tool bars, not the canvas; `Canvas.Root` could mark its view with `data-initial-focus`, which also changes where a deck pane puts focus.
 
 ## Refactors (separate PRs)
 

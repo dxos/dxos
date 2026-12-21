@@ -226,8 +226,12 @@ content inert:
   otherwise focus goes to what the content marks with `data-initial-focus`, then to its first control, then to the
   content itself. The tile's own buttons keep their double-clicks.
 - **Entered tile:** the content owns wheel, pointer and keys, and keeps the wheel at the end of its scroll
-  (`overscroll-contain`). Escape, or focus leaving, comes back out.
-- Diagram surfaces need no option of their own: a canvas in inert content gets no wheel events.
+  (`overscroll-contain`). Escape, or focus leaving, comes back out; an Escape the content acts on (a canvas clearing its
+  selection) stays in the content. Focus in a menu the content opened counts as inside, and focus goes back into the
+  content when it removes its focused element (a label's editor).
+- **How a surface looks follows the same state** (user, 2026-12-21): `useBoardTile().active` is false until the tile is
+  entered. A diagram draws as a plain picture until then (the scene editor's `section` role: no grid, no tool bars), and
+  as its editor after (`article`).
 - Documents scroll inside the tile (fixed tile height); the tile never resizes to content.
 
 ### 8. Rendering

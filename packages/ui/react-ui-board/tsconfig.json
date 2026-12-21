@@ -27,7 +27,7 @@
       "path": "../react-ui"
     },
     {
-      "path": "../react-ui-canvas"
+      "path": "../react-ui-canvas-editor"
     },
     {
       "path": "../react-ui-dnd"

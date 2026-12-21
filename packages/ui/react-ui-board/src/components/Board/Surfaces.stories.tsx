@@ -8,13 +8,15 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { DSL } from '@dxos/diagram';
 import { EXEMPLARS } from '@dxos/diagram/testing';
-import { Scene2DView } from '@dxos/react-ui-canvas';
+import { SceneEditor } from '@dxos/react-ui-canvas-editor';
+import { SceneEditorStory } from '@dxos/react-ui-canvas-editor/testing';
 import { Dnd } from '@dxos/react-ui-dnd';
 import { Editor } from '@dxos/react-ui-editor';
 import * as Card from '@dxos/react-ui/Card';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
+import { translations as uiTranslations } from '@dxos/react-ui/translations';
 import {
   createBasicExtensions,
   createMarkdownExtensions,
@@ -25,6 +27,7 @@ import {
 import { translations } from '#translations';
 
 import { Board } from './Board.tsx';
+import { useBoardTile } from './BoardContext.ts';
 import { type Layout } from './engine.ts';
 import { type Tracks } from './tracks.ts';
 
@@ -56,10 +59,21 @@ const DocumentSurface = () => {
   );
 };
 
-/** A diagram that pans and zooms by wheel. */
+/** A diagram: a plain picture until its tile is entered, then its editor, with the grid and the tool bars. */
 const DiagramSurface = ({ exemplar }: { exemplar: 'links' | 'subscene' }) => {
   const document = useMemo(() => DSL.readScenes(EXEMPLARS[exemplar]).document, [exemplar]);
-  return <Scene2DView classNames='h-full' document={document} />;
+  const { active } = useBoardTile('DiagramSurface');
+  return (
+    <SceneEditorStory document={document} role={active ? 'article' : 'section'}>
+      <SceneEditor.Viewport>
+        <SceneEditor.Navigation />
+        <SceneEditor.Tools />
+        <SceneEditor.Actions />
+        <SceneEditor.ContextMenu />
+        <SceneEditor.Notice />
+      </SceneEditor.Viewport>
+    </SceneEditorStory>
+  );
 };
 
 const surfaces: { id: string; title: string; content: ReactNode }[] = [
@@ -123,7 +137,7 @@ const meta = {
   title: 'ui/react-ui-board/Surfaces',
   render: DefaultStory,
   decorators: [withRegistry, withTheme(), withLayout({ layout: 'fullscreen' })],
-  parameters: { layout: 'fullscreen', translations },
+  parameters: { layout: 'fullscreen', translations: [...translations, ...uiTranslations] },
 } satisfies Meta;
 
 export default meta;
@@ -147,9 +161,27 @@ const tile = (canvasElement: HTMLElement, id: string): HTMLElement => {
 const content = (canvasElement: HTMLElement, id: string): HTMLElement | null =>
   tile(canvasElement, id).querySelector<HTMLElement>('[data-dx-board-content]');
 
+const focused = (): HTMLElement | null =>
+  document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
 const centre = (element: HTMLElement): [number, number] => {
   const { left, top, width, height } = element.getBoundingClientRect();
   return [left + width / 2, top + height / 2];
+};
+
+/** Where `element` is once the board has stopped scrolling. */
+const restingPosition = async (element: HTMLElement): Promise<number[]> => {
+  let position: number[] = [];
+  await waitFor(
+    () => {
+      const last = position;
+      const { left, top } = element.getBoundingClientRect();
+      position = [left, top];
+      return expect(position).toEqual(last);
+    },
+    { interval: 100 },
+  );
+  return position;
 };
 
 export const Test: Story = {
@@ -174,6 +206,7 @@ export const Test: Story = {
     await expect(content(canvasElement, 'document')).toHaveAttribute('inert');
 
     // 2. A double-click goes into the document with the caret at the pointer, and its keys are then its own.
+    await restingPosition(documentTile);
     const step = within(documentTile).getByText(/Step 3:/);
     const { left, top } = step.getBoundingClientRect();
     await userEvent.pointer({
@@ -199,12 +232,53 @@ export const Test: Story = {
     await expect(content(canvasElement, 'diagram')).not.toHaveAttribute('inert');
     await expect(content(canvasElement, 'diagram')?.contains(document.activeElement)).toBe(true);
     await userEvent.dblClick(documentTile);
-    await expect(content(canvasElement, 'diagram')).toHaveAttribute('inert');
+    await waitFor(() => expect(content(canvasElement, 'diagram')).toHaveAttribute('inert'));
     await expect(editor()).toHaveFocus();
 
     // 5. A double-click on one of the tile's own buttons does not go in.
     await userEvent.keyboard('{Escape}');
     await userEvent.dblClick(within(diagramTile).getByRole('button', { name: /drag/i }));
     await expect(content(canvasElement, 'diagram')).toHaveAttribute('inert');
+
+    // 6. A diagram is a plain picture until it is entered, then an editor with its tools.
+    const tools = () => within(diagramTile).queryByTestId('palette');
+    await expect(tools()).toBeNull();
+    await userEvent.dblClick(diagramTile);
+    await waitFor(() => expect(tools()).not.toBeNull());
+    const view = within(diagramTile).getByTestId('scene-view');
+
+    // 7. A shape's label is edited in place, and focus is back on the canvas after.
+    const shape = () => diagramTile.querySelector<HTMLElement>('[data-node-id="b"]');
+    const label = shape()?.querySelector<HTMLElement>('[data-part="label"] *');
+    if (!label) {
+      throw new Error('No label');
+    }
+    await restingPosition(label);
+    const [clientX, clientY] = centre(label);
+    await userEvent.pointer({ target: label, keys: '[MouseLeft][MouseLeft]', coords: { clientX, clientY } });
+    await waitFor(() => expect(within(diagramTile).getByTestId('part-editor')).toContainElement(focused()));
+    await userEvent.keyboard('ub{Enter}');
+    await waitFor(() => expect(shape()).toHaveTextContent('Bub'));
+    await waitFor(() => expect(view).toHaveFocus());
+
+    // 8. Escape first clears the selected shape, then leaves the tile, which is a picture of the edited diagram again.
+    await userEvent.keyboard('{Escape}');
+    await expect(view).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(diagramTile).toHaveFocus());
+    await waitFor(() => expect(tools()).toBeNull());
+    await expect(shape()).toHaveTextContent('Bub');
+
+    // 9. A tool picked from a flyout, which opens outside the tile, leaves the tile entered; the editor's own bars
+    //    scroll only themselves as they open, never the board.
+    const position = await restingPosition(diagramTile);
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(tools()).not.toBeNull());
+    await userEvent.click(within(diagramTile).getByTestId('palette-group-Shapes-open'));
+    const flyout = await within(document.body).findByTestId('palette-group-Shapes-tools');
+    await userEvent.click(within(flyout).getAllByRole('button')[1]);
+    await waitFor(() => expect(flyout).not.toBeInTheDocument());
+    await expect(content(canvasElement, 'diagram')).not.toHaveAttribute('inert');
+    await expect(await restingPosition(diagramTile)).toEqual(position);
   },
 };

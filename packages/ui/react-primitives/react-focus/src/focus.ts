@@ -163,10 +163,17 @@ export const findFocusableDescendant = (parent: Element): HTMLElement | null =>
   searchBy(parent, (element) => element.tabIndex >= -1 && element.matches(CONTROL_SELECTOR) && isRendered(element)) ??
   searchBy(parent, (element) => element.tabIndex >= -1 && element.matches(FOCUSABLE_SELECTOR) && isRendered(element));
 
-/** The control `element` is or is in, no further out than `container`: a button around an icon, an editor around its text. */
-export const findControl = (element: Element | null, container: Element): HTMLElement | null => {
-  const control = element?.closest<HTMLElement>(CONTROL_SELECTOR);
-  return control && control !== container && container.contains(control) ? control : null;
+/**
+ * Where a press on `element` should put focus, no further out than `container`: the nearest control or tab stop it is in.
+ * An element that only scripts focus (`tabindex=-1`) stands for the first control inside it, as an editor's scroll
+ * container does for its text.
+ */
+export const findFocusableAt = (element: Element | null, container: Element): HTMLElement | null => {
+  const target = element?.closest<HTMLElement>(FOCUSABLE_SELECTOR);
+  if (!target || target === container || !container.contains(target)) {
+    return null;
+  }
+  return target.tabIndex >= 0 || target.matches(CONTROL_SELECTOR) ? target : findFocusableDescendant(target);
 };
 
 /** Last tabbable descendant of `container`, in DOM order. */

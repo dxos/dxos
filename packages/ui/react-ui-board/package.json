@@ -55,7 +55,7 @@
   },
   "devDependencies": {
     "@dxos/diagram": "workspace:*",
-    "@dxos/react-ui-canvas": "workspace:*",
+    "@dxos/react-ui-canvas-editor": "workspace:*",
     "@dxos/react-ui-editor": "workspace:*",
     "@dxos/ui-editor": "workspace:*",
     "@dxos/ui-theme": "workspace:*",

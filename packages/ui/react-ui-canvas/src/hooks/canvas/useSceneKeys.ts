@@ -155,6 +155,17 @@ export const useSceneKeys = ({
       }
       switch (action) {
         case 'cancel':
+          // An Escape that backs out of something here is used up; one with nothing left to back out of is the host's.
+          if (
+            registry.get(atoms.drag) ||
+            point ||
+            selected.length > 0 ||
+            registry.get(atoms.inside) ||
+            registry.get(atoms.isolation) ||
+            registry.get(atoms.path).length > 1
+          ) {
+            event.preventDefault();
+          }
           if (registry.get(atoms.drag)) {
             cancelDrag();
           } else if (point) {
