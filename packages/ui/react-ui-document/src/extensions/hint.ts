@@ -2,14 +2,17 @@
 // Copyright 2026 DXOS.org
 //
 
-import { Node, type Plot } from 'wordgard/doc';
-import { Decoration, Widget, Wordgard } from 'wordgard/editor';
+import { Leaf, Node, type Plot } from 'wordgard/doc';
+import { Decoration, KeyBinding, Widget, Wordgard } from 'wordgard/editor';
 import { GardState, Transaction } from 'wordgard/state';
 
 import { type MaybePromise } from '@dxos/util';
 
 /** Text, or an element built each time the hint is drawn (e.g. key caps). */
 export type LineHintContent = string | (() => HTMLElement);
+
+/** Text that Tab inserts at the caret, drawn as ghost text with a Tab key (e.g. a suggested prompt). */
+export type LineHintCompletion = { completion: string };
 
 /** Where the caret rests: the document and the caret's position in it. */
 export type LineHintContext = {
@@ -18,8 +21,11 @@ export type LineHintContext = {
 };
 
 export type LineHintOptions = {
-  /** The hint for an empty line, or undefined for none; may resolve later (e.g. a model's suggestion). */
-  getHint: (context: LineHintContext) => MaybePromise<LineHintContent | undefined>;
+  /**
+   * The hint for an empty line, or undefined for none; may resolve later (e.g. a model's suggestion). A completion
+   * invites Tab to insert it; other content is only a hint.
+   */
+  getHint: (context: LineHintContext) => MaybePromise<LineHintContent | LineHintCompletion | undefined>;
   /** How long the caret must rest before the hint is requested, in ms. Defaults to 1000. */
   delay?: number;
   /** Shows the hint only while the editor has focus. Defaults to true. */
@@ -41,7 +47,7 @@ export const matchLineHint = (state: GardState): number | undefined => {
   return sel.head.pos;
 };
 
-type Hint = { pos: number; content: LineHintContent };
+type Hint = { pos: number; content: LineHintContent; completion?: string };
 
 const setHint = Transaction.Effect.define<Hint | undefined>();
 
@@ -58,17 +64,38 @@ const hintField = GardState.Field.define<Hint | undefined>({
   },
 });
 
-const hintWidget = Widget.define<LineHintContent>({
-  render: (content) => {
+const hintWidget = Widget.define<{ content: LineHintContent; completion: boolean }>({
+  render: ({ content, completion }) => {
     const hint = document.createElement('span');
     hint.className = 'wg-line-hint';
     hint.setAttribute('aria-hidden', 'true');
     hint.append(typeof content === 'string' ? content : content());
+    if (completion) {
+      const key = document.createElement('kbd');
+      key.textContent = 'Tab';
+      hint.append(key);
+    }
     return hint;
   },
   // Only text is known to draw the same; a builder may draw differently each time.
-  eq: (a, b) => typeof a === 'string' && a === b,
+  eq: (a, b) => typeof a.content === 'string' && a.content === b.content && a.completion === b.completion,
 });
+
+/** Inserts the hint's completion; Tab does its usual work when there is none. */
+const acceptCompletion = (editor: Wordgard): boolean => {
+  const hint = editor.state.field(hintField);
+  if (!hint?.completion) {
+    return false;
+  }
+
+  const { pos, completion } = hint;
+  editor.dispatch({
+    changes: { from: pos, to: pos, insert: [Leaf.text(completion, editor.state.sel.activeMarks)] },
+    selection: { anchor: pos + completion.length },
+    userEvent: 'input.complete',
+  });
+  return true;
+};
 
 /**
  * A ghost hint at the start of an empty line, after the caret has rested there; the Wordgard counterpart of
@@ -89,42 +116,50 @@ export const lineHint = ({ getHint, delay = 1_000, focusOnly = true }: LineHintO
     const show = async (pos: number) => {
       const current = ++request;
       const { doc } = editor.state;
-      const content = await getHint({ doc, pos });
+      const result = await getHint({ doc, pos });
       if (
         current === request &&
-        content !== undefined &&
+        result !== undefined &&
         editor.state.doc === doc &&
         matchLineHint(editor.state) === pos
       ) {
-        editor.dispatch({ effects: setHint.of({ pos, content }) });
+        const hint: Hint =
+          typeof result === 'object'
+            ? { pos, content: result.completion, completion: result.completion }
+            : { pos, content: result };
+        editor.dispatch({ effects: setHint.of(hint) });
+      }
+    };
+
+    const schedule = (state: GardState) => {
+      cancel();
+      if (focusOnly && !editor.hasFocus) {
+        // The field keeps its hint across a blur; it is cleared outside the update that reported the blur.
+        if (state.field(hintField) !== undefined) {
+          queueMicrotask(() => editor.dispatch({ effects: setHint.of(undefined) }));
+        }
+        return;
+      }
+
+      const pos = matchLineHint(state);
+      if (pos !== undefined) {
+        timeout = setTimeout(() => {
+          timeout = undefined;
+          if (matchLineHint(editor.state) === pos) {
+            void show(pos);
+          }
+        }, delay);
       }
     };
 
     return {
       update: (update) => {
-        if (!update.docChanged && !update.selectionSet && !update.focusChanged) {
-          return;
-        }
-
-        cancel();
-        if (focusOnly && !editor.hasFocus) {
-          // The field keeps its hint across a blur; it is cleared outside the update that reported the blur.
-          if (update.state.field(hintField) !== undefined) {
-            queueMicrotask(() => editor.dispatch({ effects: setHint.of(undefined) }));
-          }
-          return;
-        }
-
-        const pos = matchLineHint(update.state);
-        if (pos !== undefined) {
-          timeout = setTimeout(() => {
-            timeout = undefined;
-            if (matchLineHint(editor.state) === pos) {
-              void show(pos);
-            }
-          }, delay);
+        if (update.docChanged || update.selectionSet || update.focusChanged) {
+          schedule(update.state);
         }
       },
+      // A reconfigured editor replaces this plugin while the caret may already rest on an empty line.
+      connect: () => schedule(editor.state),
       disconnect: cancel,
       remove: cancel,
     };
@@ -137,8 +172,19 @@ export const lineHint = ({ getHint, delay = 1_000, focusOnly = true }: LineHintO
       const hint = state.field(hintField);
       // After the caret, so the caret stays at the start of the line.
       return Decoration.Point.set(
-        hint ? [[Decoration.Point.widget(hintWidget.of(hint.content), { side: 1 }), hint.pos]] : [],
+        hint
+          ? [
+              [
+                Decoration.Point.widget(hintWidget.of({ content: hint.content, completion: !!hint.completion }), {
+                  side: 1,
+                }),
+                hint.pos,
+              ],
+            ]
+          : [],
       );
     }),
+    // Above the editor's own Tab binding, which declines while no completion shows.
+    GardState.prec.highest(KeyBinding.of({ key: 'Tab', run: acceptCompletion }).extension),
   ];
 };

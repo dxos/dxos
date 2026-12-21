@@ -19,8 +19,7 @@ import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 import { translations } from '#translations';
 
 import {
-  type LineHintContent,
-  type LineHintContext,
+  type LineHintOptions,
   ObjectLink,
   type SuggestionRequest,
   applySuggestion,
@@ -46,9 +45,6 @@ const content = [
 const keyHint = () => {
   const keyCap = (key: string) => {
     const element = document.createElement('kbd');
-    // A fixed-height flex box centres the key; an inline span's box is the font's height, with no room above or below.
-    element.className =
-      'inline-flex items-center justify-center h-5 min-w-5 mx-1 px-1 border border-separator rounded-xs text-sm leading-none';
     element.textContent = key;
     return element;
   };
@@ -100,20 +96,40 @@ const getItems = ({ trigger, query }: Pick<SuggestionRequest, 'trigger' | 'query
 
 const HINT_DELAY = 500;
 
+type GetHint = LineHintOptions['getHint'];
+
 /** Reads the document: under a heading the hint proposes writing about it; elsewhere it names the triggers. */
-const getHint = ({ doc, pos }: LineHintContext): LineHintContent => {
+const getHint: GetHint = ({ doc, pos }) => {
   const above = doc.resolve(pos).textblockParent?.previousSibling;
   return above?.isPlot && above.type === Heading && above.content.length > 0
     ? `Write about ${above.textContent()}…`
     : keyHint;
 };
 
+/** Suggests a prompt to complete with Tab: about the heading above, or a summary of what precedes it. */
+const getPrompt: GetHint = ({ doc, pos }) => {
+  const above = doc.resolve(pos).textblockParent?.previousSibling;
+  return above?.isPlot && above.type === Heading && above.content.length > 0
+    ? { completion: `List what to plant in the ${above.textContent().toLowerCase()} this spring.` }
+    : { completion: 'Summarize the notes above in three bullet points.' };
+};
+
+const hints = { keys: getHint, prompt: getPrompt } satisfies Record<string, GetHint>;
+
+/** Args stay serializable: the manager echoes them back, and a function that cannot make the trip re-renders the story. */
+type StoryProps = Pick<LineHintOptions, 'focusOnly'> & { hint?: keyof typeof hints };
+
 /** The editor with `/` and `@` suggestion lists on the left, and the document it produces, as HTML, on the right. */
-const DefaultStory = () => {
+const DefaultStory = ({ hint = 'keys', focusOnly }: StoryProps) => {
   const { extension, ...popoverProps } = useSuggestions({ triggers: ['/', '@'], getItems: useCallback(getItems, []) });
   const extensions = useMemo(
-    () => [createBasicExtensions(), objects(), extension, lineHint({ getHint, delay: HINT_DELAY })],
-    [extension],
+    () => [
+      createBasicExtensions(),
+      objects(),
+      extension,
+      lineHint({ getHint: hints[hint], focusOnly, delay: HINT_DELAY }),
+    ],
+    [extension, hint, focusOnly],
   );
   const [html, setHtml] = useState<string>();
 
@@ -143,12 +159,13 @@ const DefaultStory = () => {
 const meta = {
   title: 'ui/react-ui-document/Suggestions',
   render: DefaultStory,
+  args: { hint: 'keys' },
   decorators: [withTheme(), withRegistry, withLayout({ layout: 'fullscreen' })],
   parameters: {
     layout: 'fullscreen',
     translations: [...translations, ...menuTranslations, ...editorTranslations],
   },
-} satisfies Meta;
+} satisfies Meta<StoryProps>;
 
 export default meta;
 
@@ -230,9 +247,13 @@ const textblockStarts = (editor: Wordgard): number[] => {
 
 /** The hint shows once the caret rests on an empty line, says what the document suggests, and goes on typing. */
 export const LineHint: Story = {
+  // A story opened from the sidebar leaves focus outside its frame, so the editor never has it.
+  args: { focusOnly: false },
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelector('wordgard-editor')).not.toBeNull());
     const editor = getEditor(canvasElement);
+    // The initial content replaces the document after mount, which would clear a hint scheduled before it.
+    await waitFor(() => expect(editor.state.doc.textContent()).toContain('Garden'));
     editor.focus();
     const hint = () => canvasElement.querySelector('.wg-line-hint');
 
@@ -246,5 +267,29 @@ export const LineHint: Story = {
     // A new empty line below text gets the trigger hint.
     Command.dispatch(editor, enter);
     await waitFor(() => expect(hint()).toHaveTextContent('Press/or@for suggestions'), { timeout: HINT_DELAY * 4 });
+  },
+};
+
+/** The hint is a suggested prompt: Tab inserts it, and typing anything else dismisses it. */
+export const PromptSuggestion: Story = {
+  // A story opened from the sidebar leaves focus outside its frame, so the editor never has it.
+  args: { hint: 'prompt', focusOnly: false },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('wordgard-editor')).not.toBeNull());
+    const editor = getEditor(canvasElement);
+    // The initial content replaces the document after mount, which would clear a hint scheduled before it.
+    await waitFor(() => expect(editor.state.doc.textContent()).toContain('Garden'));
+    editor.focus();
+    const hint = () => canvasElement.querySelector('.wg-line-hint');
+    const prompt = 'List what to plant in the garden this spring.';
+
+    const start = textblockStarts(editor).at(-1) ?? 0;
+    editor.dispatch({ selection: { anchor: start } });
+    await waitFor(() => expect(hint()).toHaveTextContent(`${prompt}Tab`), { timeout: HINT_DELAY * 4 });
+
+    await userEvent.keyboard('{Tab}');
+    await waitFor(() => expect(hint()).toBeNull());
+    await expect(editor.state.doc.textContent()).toContain(prompt);
+    await expect(editor.state.selection.head).toBe(start + prompt.length);
   },
 };
