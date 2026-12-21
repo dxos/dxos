@@ -24,7 +24,7 @@ import { createPortal, flushSync } from 'react-dom';
 
 import { type Type } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
-import { INITIAL_FOCUS_ATTRIBUTE, findFocusableAt, findFocusableDescendant, useFocusGroup } from '@dxos/react-focus';
+import { INITIAL_FOCUS_ATTRIBUTE, findFocusableAt, findFocusableIn, useFocusGroup } from '@dxos/react-focus';
 import { type DndTileData, useDndRootContext } from '@dxos/react-ui-dnd';
 import * as Button from '@dxos/react-ui/Button';
 import * as Card from '@dxos/react-ui/Card';
@@ -37,7 +37,7 @@ import { mx } from '@dxos/ui-theme';
 import { translationKey } from '#translations';
 
 import { BoardTileContextProvider, CONTENT_ATTRIBUTE, TILE_ATTRIBUTE, useBoardContext } from './BoardContext.ts';
-import { type GridConstraints, type GridPosition, applyConstraints } from './engine.ts';
+import { type GridConstraints, type GridPosition, applyConstraints, isSamePosition } from './engine.ts';
 import { cellRect } from './geometry.ts';
 import { arrowStep, isBoardKey } from './keys.ts';
 import { type TrackAxis, nearestSpan, spanSize, trackSize } from './tracks.ts';
@@ -294,11 +294,13 @@ export const BoardCell = ({
   } = useFocusGroup(keyboard ? { tabBehavior: 'unlimited', ignoreKeys: ['Enter'] } : {});
   const composedRef = Hooks.useComposedRefs<HTMLDivElement>(rootRef, focusGroupRef);
 
-  // A key moved or resized this tile: show it once the new layout, and any growth of the board, has been laid out.
-  const revealPending = useRef(false);
+  // Where a key put this tile: show it once the new layout, and any growth of the board, has been laid out. The host may
+  // have put it elsewhere, or not have moved it, and then a later change of layout is not the key's.
+  const revealPending = useRef<GridPosition>(undefined);
   useEffect(() => {
-    if (revealPending.current) {
-      revealPending.current = false;
+    const pending = revealPending.current;
+    revealPending.current = undefined;
+    if (pending && isSamePosition(pending, layout)) {
       reveal(layout);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -378,7 +380,7 @@ export const BoardCell = ({
     flushSync(() => setEntered(true));
     const target =
       (point && findFocusableAt(document.elementFromPoint(point.x, point.y), content)) ??
-      findFocusableDescendant(content.querySelector(`[${INITIAL_FOCUS_ATTRIBUTE}]`) ?? content) ??
+      findFocusableIn(content.querySelector<HTMLElement>(`[${INITIAL_FOCUS_ATTRIBUTE}]`) ?? content) ??
       content;
     target.focus({ preventScroll: true });
     if (point && target.isContentEditable) {
@@ -440,9 +442,7 @@ export const BoardCell = ({
         w: Math.max(1, (layout.w ?? 1) + step.x),
         h: Math.max(1, (layout.h ?? 1) + step.y),
       });
-      // Without a change of layout nothing would clear the flag, and a later push of this tile would scroll to it.
-      const changed = size.w !== (layout.w ?? 1) || size.h !== (layout.h ?? 1);
-      revealPending.current = changed && onResize(item.id, size, constraints);
+      revealPending.current = onResize(item.id, size, constraints);
       return true;
     }
     return false;

@@ -92,6 +92,12 @@ const rectOf = (position: GridPosition): { x: number; y: number; w: number; h: n
   h: position.h ?? 1,
 });
 
+/** Whether two tiles take up the same cells. */
+export const isSamePosition = (a: GridPosition, b: GridPosition): boolean => {
+  const [from, to] = [rectOf(a), rectOf(b)];
+  return from.x === to.x && from.y === to.y && from.w === to.w && from.h === to.h;
+};
+
 const toCells = <Pos extends GridPosition>(layout: Layout<Pos>): Cell[] =>
   Object.entries(layout.items).map(([id, position]) => ({ id, ...rectOf(position) }));
 

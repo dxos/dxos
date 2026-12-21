@@ -22,15 +22,17 @@ export const Breadcrumbs = ({ path, nameOf, onSelect }: BreadcrumbsProps) => {
   const navRef = useRef<HTMLElement>(null);
   const last = path.at(-1);
   // A deep path overflows its bar, so the open scene, the last crumb, is scrolled into view as the path changes; only the
-  // bar scrolls, as `scrollIntoView` would also scroll whatever the canvas sits in.
+  // bar scrolls, as `scrollIntoView` would also scroll whatever the canvas sits in. A toolbar need not be in an overlay.
   useEffect(() => {
     const nav = navRef.current;
     const crumb = nav?.lastElementChild;
-    const bar = nav?.closest(`[${SCENE_OVERLAY_ATTRIBUTE}]`);
+    const bar = nav?.closest(`[${SCENE_OVERLAY_ATTRIBUTE}]`) ?? nav?.closest('[role="toolbar"]');
     const scroller = nav && bar ? sidewaysScroller(nav, bar) : undefined;
-    if (crumb && scroller) {
+    if (nav && crumb && scroller) {
       const left = crumb.getBoundingClientRect().right - scroller.getBoundingClientRect().right;
-      scroller.scrollBy({ left, behavior: 'smooth' });
+      // What the canvas sits in may be drawn scaled, which scroll offsets are not.
+      const scale = nav.getBoundingClientRect().width / nav.offsetWidth || 1;
+      scroller.scrollBy({ left: left / scale, behavior: 'smooth' });
     }
   }, [path.length, last]);
   return (

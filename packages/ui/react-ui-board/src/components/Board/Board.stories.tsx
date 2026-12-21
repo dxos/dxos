@@ -115,9 +115,11 @@ const NestedBoard = () => {
         cellSize={{ width: 8, height: 8 }}
         selection={selection}
         keyboard
+        onTracksChange={() => {}}
       >
         <Board.Container>
           <Board.Viewport>
+            <Board.Guides />
             <Board.Content>
               {testItems.slice(0, 2).map((item) => (
                 <Board.Cell key={item.id} item={item} layout={nestedLayout.items[item.id]} title={item.title} />
@@ -142,6 +144,8 @@ type StoryArgs = Omit<BoardRootProps, 'selection'> & {
   editable?: boolean;
   /** Ids of tiles the story keeps when asked to delete them, as a host that declines would. */
   undeletable?: string[];
+  /** Delete only once `Delete now` is pressed, as a host that asks or writes elsewhere first would. */
+  deferDelete?: boolean;
   /** Put a board of its own, with the same tile ids, in the first tile. */
   nested?: boolean;
 };
@@ -158,6 +162,7 @@ const DefaultStory = ({
   editable,
   selectionMode,
   undeletable,
+  deferDelete,
   nested,
   ...props
 }: StoryArgs) => {
@@ -195,18 +200,23 @@ const DefaultStory = ({
     [items],
   );
 
+  const [deferred, setDeferred] = useState<string[]>([]);
+  const deleteItem = useCallback((id: string) => {
+    setItems((items) => items.filter((item) => item.id !== id));
+    setLayout((layout) => {
+      const { [id]: _removed, ...rest } = layout.items;
+      return { ...layout, items: rest };
+    });
+  }, []);
   const handleDelete = useCallback<NonNullable<BoardRootProps['onDelete']>>(
     (id: string) => {
-      if (undeletable?.includes(id)) {
-        return;
+      if (deferDelete) {
+        setDeferred((ids) => [...ids, id]);
+      } else if (!undeletable?.includes(id)) {
+        deleteItem(id);
       }
-      setItems((items) => items.filter((item) => item.id !== id));
-      setLayout((layout) => {
-        const { [id]: _removed, ...rest } = layout.items;
-        return { ...layout, items: rest };
-      });
     },
-    [undeletable],
+    [deferDelete, undeletable, deleteItem],
   );
 
   return (
@@ -239,6 +249,19 @@ const DefaultStory = ({
               <Button.Root onClick={() => setZoom(1)} disabled={zoom === 1}>
                 {Math.round(zoom * 100)}%
               </Button.Root>
+              {deferDelete && (
+                <Button.Root
+                  // Leaves focus where it is.
+                  onPointerDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    const [next, ...rest] = deferred;
+                    setDeferred(rest);
+                    deleteItem(next);
+                  }}
+                >
+                  Delete now
+                </Button.Root>
+              )}
             </Toolbar.Root>
           </Panel.Header>
           <Panel.Body asChild>
@@ -903,6 +926,32 @@ export const DeleteDeclinedTest: Story = {
   },
 };
 
+/** Requests a host completes later, one by one, are each followed up, whichever tile has focus by then. */
+export const DeleteLaterTest: Story = {
+  args: { ...Keyboard.args, deferDelete: true },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(tile(canvasElement, '3')).not.toBeNull());
+    const deleteNow = () => fireEvent.click(within(canvasElement).getByRole('button', { name: 'Delete now' }));
+    await userEvent.click(tile(canvasElement, '1')!);
+    await userEvent.keyboard('{Delete}');
+    await userEvent.click(tile(canvasElement, '3')!);
+    await userEvent.keyboard('{Delete}');
+    await userEvent.click(tile(canvasElement, '1')!);
+
+    // The first tile, selected and focused again meanwhile, goes: neither stays with it.
+    await deleteNow();
+    await waitFor(() => expect(tile(canvasElement, '1')).toBeNull());
+    await expect(document.activeElement?.hasAttribute('data-dx-board-tile')).toBe(true);
+    await fireEvent.click(tile(canvasElement, '3')!, { metaKey: true });
+    await expect(selectedTiles(canvasElement)).toEqual(['3']);
+    // Tile 3 goes without focus, which stays.
+    tile(canvasElement, '0')!.focus();
+    await deleteNow();
+    await waitFor(() => expect(tile(canvasElement, '3')).toBeNull());
+    await expect(tile(canvasElement, '0')).toHaveFocus();
+  },
+};
+
 /** A board in a tile keeps its keys and clicks, though its tiles have the same ids as the outer board's. */
 export const NestedTest: Story = {
   args: { ...Keyboard.args, nested: true },
@@ -918,17 +967,25 @@ export const NestedTest: Story = {
     await expect(tile(nested, '1')).toHaveFocus();
     await expect(selectedTiles(nested)).toEqual(['0', '1']);
     await expect(outer()).toBe(0);
+    // Tab goes between the inner tile and its guides, and the outer board does not take it back.
+    await userEvent.tab({ shift: true });
+    await expect(guide(nested, 'rows', 0)).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    await expect(guide(nested, 'cols', 1)).toHaveFocus();
+    await userEvent.tab();
+    await userEvent.tab();
+    await expect(tile(nested, '1')).toHaveFocus();
   },
 };
 
-/** A resize that changes nothing asks for no scroll, so a later push of the tile does not scroll to it. */
+/** A resize or a move that changes nothing asks for no scroll, so a later push of the tile does not scroll to it. */
 export const RevealTest: Story = {
-  args: Keyboard.args,
+  args: { ...Keyboard.args, growth: 'end' },
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(tile(canvasElement, '3')).not.toBeNull());
     tile(canvasElement, '3')!.focus();
     // The first press writes down the size of 1 that the layout left out; the second changes nothing at all.
-    await userEvent.keyboard('{Alt>}{Shift>}{ArrowLeft}{ArrowLeft}{/Shift}{/Alt}');
+    await userEvent.keyboard('{Alt>}{Shift>}{ArrowLeft}{ArrowLeft}{/Shift}{ArrowLeft}{ArrowLeft}{/Alt}');
     const viewport = boardViewport(canvasElement);
     viewport.scrollTo({ left: 0, top: 0 });
     await frames(2);

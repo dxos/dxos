@@ -155,26 +155,17 @@ export const useSceneKeys = ({
       }
       switch (action) {
         case 'cancel':
-          // An Escape that backs out of something here is used up; one with nothing left to back out of is the host's.
-          if (
-            registry.get(atoms.drag) ||
-            point ||
-            selected.length > 0 ||
-            registry.get(atoms.inside) ||
-            registry.get(atoms.isolation) ||
-            registry.get(atoms.path).length > 1
-          ) {
-            event.preventDefault();
-          }
           if (registry.get(atoms.drag)) {
             cancelDrag();
           } else if (point) {
             registry.set(atoms.point, undefined);
           } else if (selected.length > 0) {
             select([]);
-          } else {
-            navigation.back();
+          } else if (!navigation.back()) {
+            // With nothing left to back out of, the Escape is the host's.
+            break;
           }
+          event.preventDefault();
           break;
         case 'delete':
           if (point) {

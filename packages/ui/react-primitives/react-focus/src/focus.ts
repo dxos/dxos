@@ -61,7 +61,7 @@ const CONTROL_SELECTORS = [
 ];
 
 const CONTROL_SELECTOR = CONTROL_SELECTORS.join(',');
-const FOCUSABLE_SELECTOR = [...CONTROL_SELECTORS, '[tabindex]'].join(',');
+const FOCUSABLE_SELECTOR = [...CONTROL_SELECTORS, '[tabindex]:not(:disabled)'].join(',');
 
 const isSentinel = (element: Element): boolean => element.hasAttribute(FOCUS_SENTINEL_ATTR);
 
@@ -162,6 +162,15 @@ const searchBy = (parent: Element, matches: (element: HTMLElement) => boolean): 
 export const findFocusableDescendant = (parent: Element): HTMLElement | null =>
   searchBy(parent, (element) => element.tabIndex >= -1 && element.matches(CONTROL_SELECTOR) && isRendered(element)) ??
   searchBy(parent, (element) => element.tabIndex >= -1 && element.matches(FOCUSABLE_SELECTOR) && isRendered(element));
+
+/**
+ * What takes focus for `element`, such as one marked with {@link INITIAL_FOCUS_ATTRIBUTE}: itself when it is a control,
+ * else the first control inside it, else itself when it is a tab stop.
+ */
+export const findFocusableIn = (element: HTMLElement): HTMLElement | null =>
+  element.matches(CONTROL_SELECTOR) && isRendered(element)
+    ? element
+    : (findFocusableDescendant(element) ?? (isTabbable(element) ? element : null));
 
 /**
  * Where a press on `element` should put focus, no further out than `container`: the nearest control or tab stop it is in.

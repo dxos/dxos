@@ -71,6 +71,8 @@ export type BoardContextValue = {
   previewLayout?: Layout;
   /** True while a tile or a guide is being resized (a pointer drag, not a Dnd drag); gates the resize auto-scroll. */
   resizing: boolean;
+  /** The tile that has focus, itself or in its content, or had it when it was removed. */
+  focusedTileRef: MutableRefObject<string | undefined>;
   /** Scroll viewport element; set by `Board.Container`, used by the controller to center. */
   viewportRef: MutableRefObject<HTMLDivElement | null>;
   /** Anchor captured before an incremental zoom (consumed by the zoom-anchor animation). */
@@ -89,14 +91,13 @@ export type BoardContextValue = {
   onAdd?: (position: GridPosition) => void;
   onDelete?: (id: string) => void;
   /**
-   * Ask the host to delete the selected tiles, or `id` when none is selected. Those it removes leave the selection, and
-   * focus moves from `id`, if it is one of them, to the nearest tile left.
+   * Ask the host to delete the selected tiles, or `id` when none is selected. Those it removes leave the selection.
    */
   onDeleteSelected?: (id: string) => void;
-  /** Move a tile to a cell through the resolver; false when the resolver rejects it. */
-  onMove: (id: string, to: { x: number; y: number }, constraints?: GridConstraints) => boolean;
-  /** Resize a tile through the resolver; false when the resolver rejects it. */
-  onResize: (id: string, size: { w: number; h: number }, constraints?: GridConstraints) => boolean;
+  /** Move a tile to a cell through the resolver; returns its new place, if the resolver changed it. */
+  onMove: (id: string, to: { x: number; y: number }, constraints?: GridConstraints) => GridPosition | undefined;
+  /** Resize a tile through the resolver; returns its new place, if the resolver changed it. */
+  onResize: (id: string, size: { w: number; h: number }, constraints?: GridConstraints) => GridPosition | undefined;
   /** Report an in-progress resize (snapped cells) so the engine runs live and other tiles move;
    * pass null on drop/cancel. */
   onResizePreview: (id: string, size: { w: number; h: number } | null) => void;

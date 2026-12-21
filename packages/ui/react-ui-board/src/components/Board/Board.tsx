@@ -55,6 +55,7 @@ import {
   type GridPosition,
   type Growth,
   type Layout,
+  isSamePosition,
   nextTile,
   pushToFit,
 } from './engine.ts';
@@ -494,19 +495,18 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
       [columns, rows, tracksPx, gapPx, margin, extent, zoom, overscroll, scroll, smoothScrollTo],
     );
 
-    /** Tiles the host was asked to delete and still has, and the tile that had focus then. */
-    const deletingRef = useRef<{ ids: Set<string>; focused: { id: string; position: GridPosition } } | null>(null);
+    /** Tiles the host was asked to delete and still has. */
+    const deletingRef = useRef(new Set<string>());
     const onDeleteSelected = useCallback(
       (id: string) => {
-        const from = layout.items[id];
-        if (!onDelete || !from) {
+        if (!onDelete || !layout.items[id]) {
           return;
         }
         // The host may still hold ids of tiles that are gone.
         const chosen = [...(selection?.value ?? [])].filter((id) => layout.items[id]);
         const ids = new Set(chosen.length > 0 ? chosen : [id]);
-        deletingRef.current = { ids, focused: { id, position: from } };
         for (const id of ids) {
+          deletingRef.current.add(id);
           onDelete(id);
         }
       },
@@ -515,56 +515,56 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
 
     // Follows what the host removed rather than what it was asked to, since it may decline, or remove the tiles later.
     useLayoutEffect(() => {
-      const deleting = deletingRef.current;
-      const removed = new Set([...(deleting?.ids ?? [])].filter((id) => !layout.items[id]));
-      if (!deleting || removed.size === 0) {
-        return;
-      }
-      const ids = new Set([...deleting.ids].filter((id) => !removed.has(id)));
-      let focused = deleting.focused;
-      if (removed.has(focused.id)) {
-        const { x, y } = focused.position;
-        const distance = (position: GridPosition) => Math.hypot(position.x - x, position.y - y);
-        const [nearest] = Object.entries(layout.items).sort(([, a], [, b]) => distance(a) - distance(b));
-        // The browser puts focus on the document when its element goes; anywhere else, the user has moved on.
-        if (nearest && viewportRef.current && document.activeElement === document.body) {
-          const [id, position] = nearest;
-          findTile(viewportRef.current, id)?.focus({ preventScroll: true });
-          reveal(position);
-          focused = { id, position };
-        }
-      }
-      deletingRef.current = ids.size > 0 ? { ids, focused } : null;
+      const removed = new Set([...deletingRef.current].filter((id) => !layout.items[id]));
+      removed.forEach((id) => deletingRef.current.delete(id));
       if (selection && [...selection.value].some((id) => removed.has(id))) {
         selection.select([...selection.value].filter((id) => !removed.has(id)));
       }
-    }, [layout, selection, reveal]);
+    }, [layout, selection]);
 
-    const onMove = useCallback(
-      (id: string, to: { x: number; y: number }, constraints?: GridConstraints) => {
+    // A tile removed with focus, by whoever, would leave it on the document, where the board's keys do nothing.
+    const focusedTileRef = useRef<string>(undefined);
+    const previousItemsRef = useRef(layout.items);
+    useLayoutEffect(() => {
+      const from = previousItemsRef.current[focusedTileRef.current ?? ''];
+      previousItemsRef.current = layout.items;
+      if (!keyboard || !from || layout.items[focusedTileRef.current ?? '']) {
+        return;
+      }
+      focusedTileRef.current = undefined;
+      const distance = ({ x, y }: GridPosition) => Math.hypot(x - from.x, y - from.y);
+      const [nearest] = Object.entries(layout.items).sort(([, a], [, b]) => distance(a) - distance(b));
+      if (nearest && viewportRef.current && document.activeElement === document.body) {
+        const [id, position] = nearest;
+        findTile(viewportRef.current, id)?.focus({ preventScroll: true });
+        reveal(position);
+      }
+    }, [layout, keyboard, reveal]);
+
+    /** Apply a move or resize; returns the tile's new place, if that changed it. */
+    const place = useCallback(
+      (id: string, to: Partial<GridPosition>, constraints?: GridConstraints): GridPosition | undefined => {
         const current = layout.items[id];
-        const next = current && resolve(id, { ...current, x: to.x, y: to.y }, constraints);
+        const next = current && resolve(id, { ...current, ...to }, constraints);
         if (!next) {
-          return false;
+          return undefined;
         }
         onChange?.(next);
-        return true;
+        const position = next.items[id];
+        return position && !isSamePosition(position, current) ? position : undefined;
       },
       [layout, resolve, onChange],
     );
-
+    const onMove = useCallback(
+      (id: string, { x, y }: { x: number; y: number }, constraints?: GridConstraints) =>
+        place(id, { x, y }, constraints),
+      [place],
+    );
+    // Resize keeps x/y and applies the new span through the same resolver as a move.
     const onResize = useCallback(
-      (id: string, size: { w: number; h: number }, constraints?: GridConstraints) => {
-        const current = layout.items[id];
-        // Resize keeps x/y and applies the new span through the same resolver as a move.
-        const next = current && resolve(id, { ...current, w: size.w, h: size.h }, constraints);
-        if (!next) {
-          return false;
-        }
-        onChange?.(next);
-        return true;
-      },
-      [layout, resolve, onChange],
+      (id: string, { w, h }: { w: number; h: number }, constraints?: GridConstraints) =>
+        place(id, { w, h }, constraints),
+      [place],
     );
 
     // Register this board's container handler. Re-registers (by the stable `containerId` key) whenever
@@ -665,6 +665,7 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
         containerId={containerId}
         previewLayout={previewLayout}
         resizing={!!resizePreview || !!tracksPreview}
+        focusedTileRef={focusedTileRef}
         viewportRef={viewportRef}
         pendingAnchor={pendingAnchorRef}
         zooming={zoomingRef}
@@ -729,8 +730,19 @@ const BOARD_VIEWPORT_NAME = 'Board.Viewport';
 type BoardViewportProps = Util.ThemedClassName<PropsWithChildren>;
 
 const BoardViewport = ({ classNames, children }: BoardViewportProps) => {
-  const { layout, extent, zoom, overscroll, scroll, viewportSize, keyboard, selection, reveal, revealNextCell } =
-    useBoardContext(BOARD_VIEWPORT_NAME);
+  const {
+    layout,
+    extent,
+    zoom,
+    overscroll,
+    scroll,
+    viewportSize,
+    keyboard,
+    selection,
+    focusedTileRef,
+    reveal,
+    revealNextCell,
+  } = useBoardContext(BOARD_VIEWPORT_NAME);
 
   // Here rather than on Board.Container, which may also hold controls that keep their own Tab stops (zoom, map).
   // Without an axis the group does nothing, so a board without `keyboard` is unchanged.
@@ -746,16 +758,19 @@ const BoardViewport = ({ classNames, children }: BoardViewportProps) => {
     const { currentTarget: viewport, target, shiftKey } = event;
     const tile = getCurrentItem(viewport);
     const position = layout.items[getTileId(tile, viewport) ?? ''];
-    if (!tile || !position || !(target instanceof HTMLElement)) {
+    // The guides and tiles of a board in a tile are that board's.
+    if (!tile || !position || !(target instanceof HTMLElement) || !isOnBoard(target, viewport)) {
       return false;
     }
     const guide = (axis: keyof Tracks, index: number) =>
-      viewport.querySelector<HTMLElement>(`[role="separator"][data-axis="${axis}"][data-index="${index}"]`);
+      [
+        ...viewport.querySelectorAll<HTMLElement>(`[role="separator"][data-axis="${axis}"][data-index="${index}"]`),
+      ].find((element) => isOnBoard(element, viewport));
     const stops = [
       guide('cols', position.x + (position.w ?? 1) - 1),
       guide('rows', position.y + (position.h ?? 1) - 1),
       tile,
-    ].filter((stop) => stop !== null);
+    ].filter((stop) => stop !== undefined);
     const index = stops.indexOf(target);
     // A guide of some other track was focused by a press; Tab returns from it to the tile.
     const other = index < 0 && target.matches('[role="separator"][data-axis]') && !shiftKey;
@@ -796,6 +811,7 @@ const BoardViewport = ({ classNames, children }: BoardViewportProps) => {
   // The browser may leave a tile that Tab enters partly out of view; the arrow keys scroll for themselves.
   const handleFocus = (event: FocusEvent<HTMLDivElement>) => {
     onFocusGroupFocus(event);
+    focusedTileRef.current = getEnclosingTileId(event.target, event.currentTarget);
     const position = layout.items[getTileId(event.target, event.currentTarget) ?? ''];
     if (
       keyboard &&
@@ -804,6 +820,13 @@ const BoardViewport = ({ classNames, children }: BoardViewportProps) => {
       event.target.matches(':focus-visible')
     ) {
       reveal(position);
+    }
+  };
+
+  const handleBlur = (event: FocusEvent<HTMLDivElement>) => {
+    // The window losing focus leaves the active element as it is. An element that is removed reports no blur at all.
+    if (event.target !== document.activeElement) {
+      focusedTileRef.current = undefined;
     }
   };
 
@@ -850,6 +873,7 @@ const BoardViewport = ({ classNames, children }: BoardViewportProps) => {
       aria-multiselectable={(keyboard && selection?.mode === 'multi') || undefined}
       onKeyDown={handleKeyDown}
       onFocus={handleFocus}
+      onBlur={handleBlur}
       onClick={keyboard ? handleClick : undefined}
       // No CSS transform transition — Board.Container drives the zoom (scale + scroll together) per
       // frame so the focal point stays fixed while zooming.
@@ -879,17 +903,33 @@ const findTile = (container: Element, id: string): HTMLElement | null => {
   const viewport = container.hasAttribute(VIEWPORT_ATTRIBUTE) ? container : findViewport(container);
   const tiles = container.querySelectorAll<HTMLElement>(`[${TILE_ATTRIBUTE}="${CSS.escape(id)}"]`);
   // A board in a tile may use the same ids.
-  return [...tiles].find((tile) => tile.closest(`[${VIEWPORT_ATTRIBUTE}]`) === viewport) ?? null;
+  return [...tiles].find((tile) => viewport && isOnBoard(tile, viewport)) ?? null;
 };
+
+/** Whether the element is of the board with this viewport itself, not of a board in one of its tiles. */
+const isOnBoard = (element: Element, viewport: Element): boolean =>
+  element.closest(`[${VIEWPORT_ATTRIBUTE}]`) === viewport;
 
 const findViewport = (container: Element): HTMLElement | null =>
   container.querySelector<HTMLElement>(`[${VIEWPORT_ATTRIBUTE}]`);
 
 /** The item id of a tile's own element, not of the content inside it nor of a board in that content. */
 const getTileId = (target: EventTarget | null, viewport: Element): string | undefined =>
-  target instanceof Element && target.closest(`[${VIEWPORT_ATTRIBUTE}]`) === viewport
+  target instanceof Element && isOnBoard(target, viewport)
     ? (target.getAttribute(TILE_ATTRIBUTE) ?? undefined)
     : undefined;
+
+/** The item id of the board's tile that the element is, or is anywhere in. */
+const getEnclosingTileId = (element: Element, viewport: Element): string | undefined => {
+  const selector = `[${TILE_ATTRIBUTE}]`;
+  for (let tile = element.closest(selector); tile; tile = tile.parentElement?.closest(selector) ?? null) {
+    const id = getTileId(tile, viewport);
+    if (id) {
+      return id;
+    }
+  }
+  return undefined;
+};
 
 //
 // Container
