@@ -1,6 +1,6 @@
 # board-guides — Tasks
 
-_Resume: Phase 2 (`Board.Guides`). Uncommitted: none. Last: Phase 1 — per-track sizes in react-ui-board (draft PR #14879)._
+_Resume: Phase 3 (scroll axes and growth). Uncommitted: none. Last: Phase 2 — `Board.Guides` (draft PR #14879)._
 
 Design: [DESIGN.md](DESIGN.md). Package: `packages/ui/react-ui-board`.
 
@@ -19,10 +19,10 @@ Design: [DESIGN.md](DESIGN.md). Package: `packages/ui/react-ui-board`.
 
 ## Phase 2: Guides (design §2)
 
-- [ ] **`Board.Guides`** — separator per line in the gutter; pointer drag with preview/commit/cancel; snap; min size.
-- [ ] **Keyboard on guides** — Arrow ±1 rem, Shift+Arrow ±4 rem, Escape cancels.
-- [ ] **`tracks`/`onTracksChange` props**; guides hidden when readonly or zoom < 1; drive edge auto-scroll.
-- [ ] **Story + play test** — `Guides`.
+- [x] **`Board.Guides`** — `BoardGuides.tsx`; separator per line in the gutter; pointer drag previews via Root's `tracksPreview`, commits on release; snaps to whole rem or another track's size; min 3 rem.
+- [x] **Keyboard on guides** — Arrow ±1 rem, Shift+Arrow ±4 rem, Escape cancels a drag.
+- [x] **`tracks`/`onTracksChange` props**; guides hidden when readonly or zoom < 1; a drag sets `resizing`, so edge auto-scroll runs and the scroll offset feeds the drag.
+- [x] **Story + play test** — `Guides`, `GuidesTest` (drag, Escape, arrow nudges).
 
 ## Phase 3: Scroll axes and growth (design §3–4)
 

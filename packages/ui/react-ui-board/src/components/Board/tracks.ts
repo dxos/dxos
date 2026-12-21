@@ -105,3 +105,42 @@ export const setTrackSize = (axis: TrackAxis, index: number, size: number, { min
   const overrides = next === axis.size ? rest : { ...rest, [String(index)]: next };
   return Object.keys(overrides).length > 0 ? { size: axis.size, overrides } : { size: axis.size };
 };
+
+/** Smallest track size in rem a guide can shrink a track to (grid-layout's 48px minimum at 16px/rem). */
+export const MIN_TRACK_SIZE = 3;
+
+/**
+ * Snap a dragged track size (rem): pull it to the nearest of `targets` within `distance`, else round it to
+ * a whole `step`; never below `min`.
+ */
+export const snapTrackSize = (
+  size: number,
+  { step = 1, min = MIN_TRACK_SIZE, targets = [], distance = 0.5 }: SnapTrackSizeOptions = {},
+): number => {
+  let nearest: number | undefined;
+  for (const target of targets) {
+    if (
+      Math.abs(target - size) <= distance &&
+      (nearest === undefined || Math.abs(target - size) < Math.abs(nearest - size))
+    ) {
+      nearest = target;
+    }
+  }
+
+  return Math.max(nearest ?? Math.round(size / step) * step, min);
+};
+
+export type SnapTrackSizeOptions = {
+  /** Size increment when no target is in reach. */
+  step?: number;
+  min?: number;
+  /** Sizes to snap to, e.g. the axis default and the other tracks' sizes. */
+  targets?: readonly number[];
+  /** Reach of a target. */
+  distance?: number;
+};
+
+/** The distinct track sizes on an axis (the default and every override), for {@link snapTrackSize}. */
+export const axisSizes = (axis: TrackAxis): number[] => [
+  ...new Set([axis.size, ...Object.values(axis.overrides ?? {})]),
+];

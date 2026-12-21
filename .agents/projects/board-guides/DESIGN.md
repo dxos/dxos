@@ -113,7 +113,9 @@ Root builds `{ cols: { size: cellSize.width }, rows: { size: cellSize.height } }
   overview zoom (< 1) and when `readonly`.
 - **Drag semantics: dragging the line after track `i` resizes track `i`; everything after it moves.**
   (Neighbour-trading, as in grid-layout, makes no sense on an unbounded canvas.) Clamped to a minimum
-  track size; snaps to rem steps and to other guides' positions within `SNAP_DISTANCE`.
+  track size of 3 rem (48px); snaps to whole rem, or to the size of another track on the same axis within
+  0.5 rem. _Builder's call:_ snapping to another guide's position is meaningless here, since every later
+  guide moves with the drag; matching another track's size is the useful target.
 - Pointer drag uses pointer capture (pattern from grid-layout `GuideHandles`, `GridEditor.tsx:1754`) with a
   preview/commit/cancel transaction (grid-layout's `GridDrag`): live preview during the drag, one
   `onTracksChange` on release, Escape restores the original.

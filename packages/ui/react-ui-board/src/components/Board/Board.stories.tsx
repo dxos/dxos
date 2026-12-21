@@ -4,6 +4,7 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useCallback, useRef, useState } from 'react';
+import { expect, fireEvent, userEvent, waitFor } from 'storybook/test';
 
 import { Dnd } from '@dxos/react-ui-dnd';
 import * as Button from '@dxos/react-ui/Button';
@@ -18,6 +19,7 @@ import { translations } from '#translations';
 
 import { Board, type BoardController, type BoardRootProps } from './Board.tsx';
 import { type GridMode, type GridPosition, type Layout, rejectIfNoFit, resizeToFit } from './engine.ts';
+import { type Tracks as TrackSizes } from './tracks.ts';
 
 type TestItem = {
   id: string;
@@ -98,11 +100,24 @@ const TileContent = ({ item }: { item: TestItem }) => (
   </UiLayout.Flex>
 );
 
-type StoryArgs = BoardRootProps & { items: TestItem[] };
+type StoryArgs = BoardRootProps & {
+  items: TestItem[];
+  /** Hold the track sizes in story state and let the guides change them. */
+  guides?: boolean;
+};
 
-const DefaultStory = ({ layout: layoutProp, items: itemsProp, mode, zoom: zoomProp, ...props }: StoryArgs) => {
+const DefaultStory = ({
+  layout: layoutProp,
+  items: itemsProp,
+  mode,
+  zoom: zoomProp,
+  tracks: tracksProp,
+  guides,
+  ...props
+}: StoryArgs) => {
   const [items, setItems] = useState(itemsProp ?? testItems);
   const [layout, setLayout] = useState<Layout>(layoutProp ?? defaultLayout);
+  const [tracks, setTracks] = useState<TrackSizes | undefined>(tracksProp);
   const [zoom, setZoom] = useState(zoomProp ?? 1);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const controller = useRef<BoardController>(null);
@@ -146,6 +161,8 @@ const DefaultStory = ({ layout: layoutProp, items: itemsProp, mode, zoom: zoomPr
         ref={controller}
         layout={layout}
         mode={mode}
+        tracks={tracks}
+        onTracksChange={guides ? setTracks : undefined}
         bounds={defaultBounds}
         zoom={zoom}
         onZoomChange={setZoom}
@@ -174,6 +191,7 @@ const DefaultStory = ({ layout: layoutProp, items: itemsProp, mode, zoom: zoomPr
             <Board.Container>
               <Board.Viewport>
                 <Board.Backdrop />
+                <Board.Guides />
                 <Board.Content>
                   {items.map((item) => {
                     const itemLayout = layout.items[item.id];
@@ -350,5 +368,84 @@ export const Tracks: Story = {
       rows: { size: cardDefaultInlineSize, overrides: { '1': cardDefaultInlineSize * 1.5 } },
     },
     debug: true,
+  },
+};
+
+/** Draggable guides: drag a gutter line (or focus it and use the arrow keys) to resize the track before it. */
+export const Guides: Story = {
+  args: {
+    items: testItems,
+    layout: defaultLayout,
+    mode: 'float' satisfies GridMode,
+    guides: true,
+  },
+};
+
+const guide = (canvasElement: HTMLElement, axis: 'cols' | 'rows', index: number): HTMLElement => {
+  const element = canvasElement.querySelector<HTMLElement>(
+    `[role="separator"][data-axis="${axis}"][data-index="${index}"]`,
+  );
+  if (!element) {
+    throw new Error(`No ${axis} guide ${index}.`);
+  }
+
+  return element;
+};
+
+const guideSize = (canvasElement: HTMLElement, axis: 'cols' | 'rows', index: number): number =>
+  Number(guide(canvasElement, axis, index).getAttribute('aria-valuenow'));
+
+/** Press on the middle of a guide and move it by `distance` px along its axis; release unless told not to. */
+const dragGuide = async (
+  canvasElement: HTMLElement,
+  axis: 'cols' | 'rows',
+  index: number,
+  distance: number,
+  { release = true } = {},
+) => {
+  const element = guide(canvasElement, axis, index);
+  const box = element.getBoundingClientRect();
+  const from = { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
+  const to =
+    axis === 'cols' ? { ...from, clientX: from.clientX + distance } : { ...from, clientY: from.clientY + distance };
+  const pointer = { pointerId: 1, button: 0 };
+  await fireEvent.pointerDown(element, { ...pointer, ...from });
+  await fireEvent.pointerMove(element, { ...pointer, ...to });
+  if (release) {
+    await fireEvent.pointerUp(element, { ...pointer, ...to });
+  }
+};
+
+export const GuidesTest: Story = {
+  args: Guides.args,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(guideSize(canvasElement, 'cols', 1)).toBe(cardDefaultInlineSize));
+    const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+    // Distance from the guide before column 1 to the guide after it: the column's width plus one gap.
+    const columnExtent = () =>
+      guide(canvasElement, 'cols', 1).getBoundingClientRect().left -
+      guide(canvasElement, 'cols', 0).getBoundingClientRect().left;
+    const initial = columnExtent();
+
+    // 1. Dragging a column guide by 4rem widens that column by 4rem, and its guide moves with it.
+    await dragGuide(canvasElement, 'cols', 1, 4 * rem);
+    await waitFor(() => expect(guideSize(canvasElement, 'cols', 1)).toBe(cardDefaultInlineSize + 4));
+    await expect(guideSize(canvasElement, 'cols', 0)).toBe(cardDefaultInlineSize);
+    await expect(columnExtent()).toBe(initial + 4 * rem);
+    const before = columnExtent();
+
+    // 2. A drag that ends with Escape restores the size it started from.
+    await dragGuide(canvasElement, 'cols', 1, -6 * rem, { release: false });
+    await waitFor(() => expect(guideSize(canvasElement, 'cols', 1)).toBe(cardDefaultInlineSize - 2));
+    await fireEvent.keyDown(guide(canvasElement, 'cols', 1), { key: 'Escape' });
+    await waitFor(() => expect(guideSize(canvasElement, 'cols', 1)).toBe(cardDefaultInlineSize + 4));
+    await expect(columnExtent()).toBe(before);
+
+    // 3. Arrow keys on a focused row guide nudge by 1rem, or by 4rem with Shift; size never drops below the minimum.
+    guide(canvasElement, 'rows', 0).focus();
+    await userEvent.keyboard('{ArrowDown}');
+    await waitFor(() => expect(guideSize(canvasElement, 'rows', 0)).toBe(cardDefaultInlineSize + 1));
+    await userEvent.keyboard('{Shift>}{ArrowUp}{/Shift}');
+    await waitFor(() => expect(guideSize(canvasElement, 'rows', 0)).toBe(cardDefaultInlineSize - 3));
   },
 };

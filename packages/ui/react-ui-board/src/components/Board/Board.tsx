@@ -34,6 +34,7 @@ import { translationKey } from '#translations';
 
 import { BoardCell, type BoardCellProps } from './BoardCell.tsx';
 import { BoardContextProvider, type InitialScroll, type SelectionMode, useBoardContext } from './BoardContext.ts';
+import { BoardGuides, type BoardGuidesProps } from './BoardGuides.tsx';
 import {
   type Bounds,
   type DropResolver,
@@ -118,6 +119,8 @@ type BoardRootProps = PropsWithChildren<{
   cellSize?: GridCellSize;
   /** Column and row track sizes in rem, for a board whose tracks differ in size. Defaults to uniform `cellSize`. */
   tracks?: Tracks;
+  /** Called with the next track sizes (rem) when a guide is dragged or nudged; `Board.Guides` renders only when set. */
+  onTracksChange?: (tracks: Tracks) => void;
   /** Gap between cells in rem. */
   gap?: number;
   /** Perimeter breathing room around the grid, in cell units, so tiles aren't flush to the board
@@ -174,6 +177,7 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
       onSelectedChange,
       cellSize = defaultCellSize,
       tracks,
+      onTracksChange,
       gap = defaultGap,
       margin = 0,
       debug = false,
@@ -188,9 +192,15 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
     forwardedRef,
   ) => {
     const remInPx = Hooks.usePx(1);
+    const tracksRem = useMemo<Tracks>(
+      () => tracks ?? uniformTracks(cellSize),
+      [tracks, cellSize.width, cellSize.height],
+    );
+    // Track sizes a guide drag would commit; laid out live until the drag ends.
+    const [tracksPreview, setTracksPreview] = useState<Tracks | null>(null);
     const tracksPx = useMemo<Tracks>(
-      () => scaleTracks(tracks ?? uniformTracks(cellSize), remInPx),
-      [remInPx, tracks, cellSize.width, cellSize.height],
+      () => scaleTracks(tracksPreview ?? tracksRem, remInPx),
+      [remInPx, tracksRem, tracksPreview],
     );
     const gapPx = gap * remInPx;
     // Rendered extent = at least the bounds, growing to fit content. A BOUNDED axis gets no growth
@@ -489,6 +499,8 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
         zoomIn={zoomIn}
         zoomOut={zoomOut}
         tracks={tracksPx}
+        tracksRem={tracksRem}
+        remInPx={remInPx}
         gap={gapPx}
         margin={margin}
         columns={columns}
@@ -500,7 +512,7 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
         viewportSize={viewportSize}
         containerId={containerId}
         previewLayout={previewLayout}
-        resizing={!!resizePreview}
+        resizing={!!resizePreview || !!tracksPreview}
         viewportRef={viewportRef}
         pendingAnchor={pendingAnchorRef}
         zooming={zoomingRef}
@@ -509,6 +521,8 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
         onDelete={readonly ? undefined : onDelete}
         onResize={onResize}
         onResizePreview={onResizePreview}
+        onTracksChange={readonly ? undefined : onTracksChange}
+        onTracksPreview={setTracksPreview}
       >
         {children}
       </BoardContextProvider>
@@ -1075,6 +1089,7 @@ export const Board = {
   Viewport: BoardViewport,
   Content: BoardContent,
   Backdrop: BoardBackdrop,
+  Guides: BoardGuides,
   Cell: BoardCell,
   Zoom: BoardZoom,
   Map: BoardMap,
@@ -1085,6 +1100,7 @@ export type {
   BoardCellProps,
   BoardContainerProps,
   BoardContentProps,
+  BoardGuidesProps,
   BoardMapProps,
   BoardRootProps,
   BoardViewportProps,

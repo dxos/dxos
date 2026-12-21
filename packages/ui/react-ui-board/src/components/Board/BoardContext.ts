@@ -34,6 +34,10 @@ export type BoardContextValue = {
   zoomOut: () => void;
   /** Track sizes and gap in px (converted from the `tracks`/`cellSize`/`gap` props, which are in rem). */
   tracks: Tracks;
+  /** Committed track sizes in rem (the `tracks` prop or uniform `cellSize`), excluding a guide drag in progress. */
+  tracksRem: Tracks;
+  /** Pixels per rem. */
+  remInPx: number;
   gap: number;
   /** Perimeter breathing room around the grid, in cell units (see the `margin` prop). */
   margin: number;
@@ -54,7 +58,7 @@ export type BoardContextValue = {
   /** During an active drag, the layout the board would settle into — tiles animate to these
    * positions and spring back to `layout` when the drag ends without a drop. Undefined when idle. */
   previewLayout?: Layout;
-  /** True while a tile is being resized (a pointer drag, not a Dnd drag); gates the resize auto-scroll. */
+  /** True while a tile or a guide is being resized (a pointer drag, not a Dnd drag); gates the resize auto-scroll. */
   resizing: boolean;
   /** Scroll viewport element; set by `Board.Container`, used by the controller to center. */
   viewportRef: MutableRefObject<HTMLDivElement | null>;
@@ -71,6 +75,10 @@ export type BoardContextValue = {
   /** Report an in-progress resize (snapped cells) so the engine runs live and other tiles move;
    * pass null on drop/cancel. */
   onResizePreview: (id: string, size: { w: number; h: number } | null) => void;
+  /** Commit new track sizes (rem); undefined when the board is readonly or the host does not handle them. */
+  onTracksChange?: (tracks: Tracks) => void;
+  /** Lay out track sizes (rem) during a guide drag without committing them; pass null on release/cancel. */
+  onTracksPreview: (tracks: Tracks | null) => void;
 };
 
 export const [BoardContextProvider, useBoardContext] = Hooks.createContext<BoardContextValue>('BoardContext');

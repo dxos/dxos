@@ -6,9 +6,11 @@ import { describe, test } from 'vitest';
 
 import {
   type TrackAxis,
+  axisSizes,
   nearestSpan,
   scaleTracks,
   setTrackSize,
+  snapTrackSize,
   spanSize,
   trackIndexAt,
   trackOffset,
@@ -89,5 +91,26 @@ describe('scaleTracks', () => {
       cols: { size: 200, overrides: { '1': 400, '-2': 100 } },
       rows: { size: 200 },
     });
+  });
+});
+
+describe('snapTrackSize', () => {
+  test('rounds to the step and clamps to the minimum', ({ expect }) => {
+    expect(snapTrackSize(10.4)).toBe(10);
+    expect(snapTrackSize(10.6)).toBe(11);
+    expect(snapTrackSize(1, { min: 3 })).toBe(3);
+  });
+
+  test('prefers a target within reach over the step', ({ expect }) => {
+    expect(snapTrackSize(19.8, { targets: [20.25] })).toBe(20.25);
+    expect(snapTrackSize(19, { targets: [20.25] })).toBe(19);
+    expect(snapTrackSize(10.2, { targets: [10.4, 10.1] })).toBe(10.1);
+  });
+});
+
+describe('axisSizes', () => {
+  test('lists the default and each distinct override', ({ expect }) => {
+    expect(axisSizes(mixed)).toEqual([100, 200, 50]);
+    expect(axisSizes(uniform)).toEqual([100]);
   });
 });
