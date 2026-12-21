@@ -6,6 +6,7 @@ export * from './automerge/index.ts';
 export * from './basic.ts';
 export * from './dialogs.ts';
 export * from './escape.ts';
+export * from './hint.ts';
 export * from './images.ts';
 export * from './objects.ts';
 export * from './suggestions.ts';

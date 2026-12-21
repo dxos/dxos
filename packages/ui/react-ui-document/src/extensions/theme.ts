@@ -95,6 +95,12 @@ export const defaultTheme = Wordgard.theme({
     color: 'var(--color-placeholder)',
     opacity: '1',
   },
+  // A ghost hint (`lineHint`) reads as the placeholder does, and never takes a click or a selection.
+  '.wg-line-hint': {
+    color: 'var(--color-placeholder)',
+    pointerEvents: 'none',
+    userSelect: 'none',
+  },
   'wg-dropcursor.wg-vertical, wg-dropcursor.wg-horizontal': {
     borderColor: 'var(--color-fg)',
   },

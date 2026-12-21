@@ -23,6 +23,7 @@ import {
   applySuggestion,
   createBasicExtensions,
   createObjectNode,
+  lineHint,
   objects,
 } from '../../extensions/index.ts';
 import { DocumentEditor } from '../DocumentEditor/DocumentEditor.tsx';
@@ -33,8 +34,23 @@ const content = [
   '<h1>Suggestions</h1>',
   '<p>Type <code>/</code> at the start of a word for block commands, or <code>@</code> to mention someone. ',
   'Arrow keys move the highlight; Enter or Tab applies it; Escape closes the list.</p>',
+  '<p>Rest the caret on an empty line below a blank one to see a hint.</p>',
+  '<p></p>',
   '<p></p>',
 ].join('');
+
+/** "Press / or @ for suggestions", with the keys drawn as key caps. */
+const hintContent = () => {
+  const keyCap = (key: string) => {
+    const element = document.createElement('span');
+    element.className = 'border border-separator rounded-xs mx-1 px-1';
+    element.textContent = key;
+    return element;
+  };
+  const hint = document.createElement('span');
+  hint.append('Press', keyCap('/'), 'or', keyCap('@'), 'for suggestions');
+  return hint;
+};
 
 /** Block commands: the trigger and query are removed, then the current block is converted. */
 const commands: { id: string; label: string; icon: string; run: Command.Bound | Command }[] = [
@@ -77,10 +93,15 @@ const getItems = ({ trigger, query }: Pick<SuggestionRequest, 'trigger' | 'query
   }));
 };
 
+const HINT_DELAY = 500;
+
 /** The editor with `/` and `@` suggestion lists on the left, and the document it produces, as HTML, on the right. */
 const DefaultStory = () => {
   const { extension, ...popoverProps } = useSuggestions({ triggers: ['/', '@'], getItems: useCallback(getItems, []) });
-  const extensions = useMemo(() => [createBasicExtensions(), objects(), extension], [extension]);
+  const extensions = useMemo(
+    () => [createBasicExtensions(), objects(), extension, lineHint({ content: hintContent, delay: HINT_DELAY })],
+    [extension],
+  );
   const [html, setHtml] = useState<string>();
 
   return (
@@ -180,5 +201,38 @@ export const Keyboard: Story = {
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(body.queryByTestId('document.suggestions')).toBeNull());
     await expect(canvasElement.querySelector('wg-content h2')).toHaveTextContent('@x @b');
+  },
+};
+
+/** The start of each textblock's content, in document order. */
+const textblockStarts = (editor: Wordgard): number[] => {
+  const starts: number[] = [];
+  editor.state.doc.iterate(0, editor.state.doc.length, (node, pos) => {
+    if (node.isPlot && node.isTextblock) {
+      starts.push(pos + 1);
+    }
+  });
+  return starts;
+};
+
+/** The hint shows once the caret rests on an empty line below a blank one, and goes as soon as anything is typed. */
+export const LineHint: Story = {
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('wordgard-editor')).not.toBeNull());
+    const editor = getEditor(canvasElement);
+    editor.focus();
+    const hint = () => canvasElement.querySelector('.wg-line-hint');
+
+    // The last paragraph is empty, below an empty one.
+    editor.dispatch({ selection: { anchor: textblockStarts(editor).at(-1) ?? 0 } });
+    await waitFor(() => expect(hint()).toHaveTextContent('Press/or@for suggestions'), { timeout: HINT_DELAY * 4 });
+
+    type(editor, 'x');
+    await waitFor(() => expect(hint()).toBeNull());
+
+    // The empty paragraph above it follows text, so it gets no hint.
+    editor.dispatch({ selection: { anchor: textblockStarts(editor).at(-2) ?? 0 } });
+    await new Promise((resolve) => setTimeout(resolve, HINT_DELAY * 2));
+    await expect(hint()).toBeNull();
   },
 };
