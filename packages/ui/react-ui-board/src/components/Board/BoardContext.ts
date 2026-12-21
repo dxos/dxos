@@ -110,3 +110,6 @@ export type InitialScroll = 'center' | 'start';
 
 /** Marks a tile's element; the value is the item's id. */
 export const TILE_ATTRIBUTE = 'data-dx-board-tile';
+
+/** Marks a tile's content on a board with `keyboard`. */
+export const CONTENT_ATTRIBUTE = 'data-dx-board-content';

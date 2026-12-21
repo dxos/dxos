@@ -54,6 +54,10 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@dxos/diagram": "workspace:*",
+    "@dxos/react-ui-canvas": "workspace:*",
+    "@dxos/react-ui-editor": "workspace:*",
+    "@dxos/ui-editor": "workspace:*",
     "@dxos/ui-theme": "workspace:*",
     "@storybook/react-vite": "catalog:",
     "@types/react": "catalog:",

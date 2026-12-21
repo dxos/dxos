@@ -38,7 +38,13 @@ import { cardDefaultInlineSize, mx } from '@dxos/ui-theme';
 import { translationKey } from '#translations';
 
 import { BoardCell, type BoardCellProps } from './BoardCell.tsx';
-import { BoardContextProvider, type InitialScroll, TILE_ATTRIBUTE, useBoardContext } from './BoardContext.ts';
+import {
+  BoardContextProvider,
+  CONTENT_ATTRIBUTE,
+  type InitialScroll,
+  TILE_ATTRIBUTE,
+  useBoardContext,
+} from './BoardContext.ts';
 import { BoardGuides, type BoardGuidesProps } from './BoardGuides.tsx';
 import {
   type Bounds,
@@ -138,7 +144,8 @@ type BoardRootProps = PropsWithChildren<{
    * Makes the board one Tab stop whose tiles the arrow keys move between (default false); with no tile ahead, they
    * scroll on by a cell. A click focuses a tile and scrolls it into view. Moving focus does not select: Space toggles
    * the focused tile, Shift+Arrow extends the selection, Cmd/Ctrl+A selects all and Escape clears it.
-   * Enter goes into a tile's content and Escape comes back out. Alt+Arrow moves the tile by a cell, Alt+Shift+Arrow
+   * A tile's content is inert, so the wheel over it scrolls the board, until Enter or a double-click goes into it;
+   * Escape or a click elsewhere comes back out. Alt+Arrow moves the tile by a cell, Alt+Shift+Arrow
    * resizes it, and Delete or Backspace calls `onDelete`.
    */
   keyboard?: boolean;
@@ -790,7 +797,12 @@ const BoardViewport = ({ classNames, children }: BoardViewportProps) => {
     const tile = event.target instanceof Element ? event.target.closest(`[${TILE_ATTRIBUTE}]`) : null;
     const id = getTileId(tile);
     const position = layout.items[id ?? ''];
-    if (id === undefined || !position) {
+    // Content takes a click only once it is entered, and then the click is its own.
+    if (
+      id === undefined ||
+      !position ||
+      (event.target instanceof Element && event.target.closest(`[${CONTENT_ATTRIBUTE}]`))
+    ) {
       return;
     }
     selection?.bind(id).onClick(event);

@@ -217,15 +217,17 @@ The board scrolls natively (`ScrollArea`) and has no wheel handler, so any scrol
 pointer takes the wheel first. Ownership is therefore decided by **focus**, and enforced by making inactive
 content inert:
 
-- **Active tile = focus is inside the tile** (`:focus-within`). No new attribute or shared constant.
-- **Inactive tile** (default): the content is rendered with `inert` (no pointer, wheel or focus), under a
-  transparent activation layer. The wheel falls through to the board; the tile frame keeps pointer drag via
-  the existing `DragHandle`. A click on the layer (or Enter on the focused tile) moves focus into the content,
-  which activates it; the first click activates, the next one interacts.
-- **Active tile:** the content owns wheel, pointer and keys. Escape (focus-group groupper) or focus leaving the
-  tile deactivates it.
-- Diagram surfaces built on `react-ui-canvas` additionally pass `useWheel({ focusRequired: true })` (an
-  existing option) so they never zoom or pan from a wheel event while unfocused, even outside a board.
+- **Entered tile = focus is inside its content**, on a board with `keyboard`. The tile carries `data-entered`, which
+  keeps its focus edge.
+- **Inactive tile** (default): the content is `inert`, so the wheel scrolls the board and a click focuses and selects
+  the tile. No layer is needed: the browser gives an inert element's events to the tile behind it.
+- **Going in:** a double-click (user, 2026-12-21), or Enter on the focused tile. A single click would open a document
+  by accident while arranging tiles. A double-click focuses the control under the pointer and puts a text caret there;
+  otherwise focus goes to what the content marks with `data-initial-focus`, then to its first control, then to the
+  content itself. The tile's own buttons keep their double-clicks.
+- **Entered tile:** the content owns wheel, pointer and keys, and keeps the wheel at the end of its scroll
+  (`overscroll-contain`). Escape, or focus leaving, comes back out.
+- Diagram surfaces need no option of their own: a canvas in inert content gets no wheel events.
 - Documents scroll inside the tile (fixed tile height); the tile never resizes to content.
 
 ### 8. Rendering

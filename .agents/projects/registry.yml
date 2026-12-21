@@ -970,7 +970,7 @@ projects:
     tasks: .agents/projects/board-guides/TASKS.md
     design: .agents/projects/board-guides/DESIGN.md
     prs: [14879]
-    resume: 'Phases 1-4 and R5a (shared selection model, Board) in draft PR #14879. Next: R5b (Masonry and Mosaic), then Phase 5.'
+    resume: 'Phases 1-5 and R5a (shared selection model, Board) done; draft PR #14879. Next: R5b (Masonry and Mosaic).'
 
 ended:
   - name: task-planning-skill

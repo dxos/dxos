@@ -426,7 +426,7 @@ export const Infinite: Story = {
 
 /**
  * Keys on the working canvas. Tab to the board or click a tile, then: arrows move between tiles, and scroll on where
- * there is none; a click selects, Space or Cmd/Ctrl-click toggles, Shift-click or Shift+Arrow extends and Cmd/Ctrl+A selects all; Enter goes into a tile and Escape comes back, then clears; Alt+Arrow moves a tile and
+ * there is none; a click selects, Space or Cmd/Ctrl-click toggles, Shift-click or Shift+Arrow extends and Cmd/Ctrl+A selects all; Enter or a double-click goes into a tile and Escape comes back, then clears; Alt+Arrow moves a tile and
  * Alt+Shift+Arrow resizes it; Delete removes. Shift+Tab goes to the guides of the tile's column and row.
  */
 export const Keyboard: Story = {

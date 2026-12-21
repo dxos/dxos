@@ -1,6 +1,6 @@
 # board-guides — Tasks
 
-_Resume: R5 for Masonry and Mosaic (own PR), then Phase 5 (surfaces in tiles), not approved yet. Uncommitted: none. Last: R5 — shared selection model and edge, with Board (draft PR #14879)._
+_Resume: R5b — `selection` on Masonry and Mosaic (own PR). Uncommitted: none. Last: Phase 5 — tile content is inert until a double-click or Enter; `Surfaces` story._
 
 Design: [DESIGN.md](DESIGN.md). Package: `packages/ui/react-ui-board`.
 
@@ -43,8 +43,10 @@ Design: [DESIGN.md](DESIGN.md). Package: `packages/ui/react-ui-board`.
 
 ## Phase 5: Surfaces (design §7)
 
-- [ ] **Active tile** — active = focus within; inactive content `inert` under an activation layer; Escape/focus-out deactivates; canvas surfaces use `useWheel({ focusRequired: true })`.
-- [ ] **Story** — `Surfaces` with a markdown document and a canvas diagram.
+- [x] **Active tile** — content is `inert` until a double-click or Enter; Escape or focus leaving comes back out; no canvas option needed.
+- [x] **Tile body fills the tile** — the card's rows had stopped applying; removed plugin-finance's workaround.
+- [x] **Story + play test** — `Surfaces` with a markdown document and two canvas diagrams.
+- [ ] **Enter on a canvas** — focuses the first button in the drawing, if it has one; `Canvas.Root` could mark its view with `data-initial-focus`, which also changes where a deck pane puts focus.
 
 ## Refactors (separate PRs)
 

@@ -498,9 +498,6 @@ export const PortfolioDashboard = Util.composable<HTMLDivElement, PortfolioDashb
                         layout={position}
                         draggable={editable}
                         constraints={{ minW: fit.stacked ? 1 : 3, minH: 2 }}
-                        // The card's `auto 1fr` rows apply only as a grid, so the body gets the tile's height;
-                        // one `full` column keeps the header, which spans that named line, above the body.
-                        classNames='grid grid-cols-[[full-start]_minmax(0,1fr)_[full-end]]'
                         title={
                           <>
                             <Card.Title truncate>{tiles[id].title}</Card.Title>

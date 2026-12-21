@@ -12,6 +12,9 @@
   ],
   "references": [
     {
+      "path": "../../common/diagram"
+    },
+    {
       "path": "../../common/invariant"
     },
     {
@@ -24,7 +27,16 @@
       "path": "../react-ui"
     },
     {
+      "path": "../react-ui-canvas"
+    },
+    {
       "path": "../react-ui-dnd"
+    },
+    {
+      "path": "../react-ui-editor"
+    },
+    {
+      "path": "../ui-editor"
     },
     {
       "path": "../ui-theme"

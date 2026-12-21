@@ -10,7 +10,9 @@ import { preventUnhandled } from '@atlaskit/pragmatic-drag-and-drop/prevent-unha
 import React, {
   type CSSProperties,
   type DragEvent,
+  type FocusEvent,
   type KeyboardEvent,
+  type MouseEvent,
   type PropsWithChildren,
   type ReactNode,
   useCallback,
@@ -18,11 +20,11 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 
 import { type Type } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
-import { findFocusableDescendant, useFocusGroup } from '@dxos/react-focus';
+import { INITIAL_FOCUS_ATTRIBUTE, findControl, findFocusableDescendant, useFocusGroup } from '@dxos/react-focus';
 import { type DndTileData, useDndRootContext } from '@dxos/react-ui-dnd';
 import * as Button from '@dxos/react-ui/Button';
 import * as Card from '@dxos/react-ui/Card';
@@ -34,7 +36,7 @@ import { mx } from '@dxos/ui-theme';
 
 import { translationKey } from '#translations';
 
-import { TILE_ATTRIBUTE, useBoardContext } from './BoardContext.ts';
+import { CONTENT_ATTRIBUTE, TILE_ATTRIBUTE, useBoardContext } from './BoardContext.ts';
 import { type GridConstraints, type GridPosition, applyConstraints } from './engine.ts';
 import { cellRect } from './geometry.ts';
 import { arrowStep, isBoardKey } from './keys.ts';
@@ -56,6 +58,15 @@ export type BoardCellProps<T extends Type.AnyObj = any> = Util.ThemedClassName<
     constraints?: GridConstraints;
   }>
 >;
+
+/** Put the caret of the text being edited at a point on the screen, where a click would have put it. */
+const setCaret = (editor: HTMLElement, { x, y }: { x: number; y: number }) => {
+  // Older Safari has no `caretPositionFromPoint`; the caret stays where the editor had it.
+  const caret = 'caretPositionFromPoint' in document ? document.caretPositionFromPoint(x, y) : null;
+  if (caret && editor.contains(caret.offsetNode)) {
+    document.getSelection()?.collapse(caret.offsetNode, caret.offset);
+  }
+};
 
 /**
  * A single draggable, resizable tile positioned by absolute pixel rect derived from its grid cell.
@@ -308,12 +319,50 @@ export const BoardCell = ({
     }
   };
 
+  // Among keys the content is inert until it is entered, so that the wheel, a click and a drag over a document or a
+  // diagram are the board's; it is entered while it has focus.
+  const [entered, setEntered] = useState(false);
+
+  /**
+   * Focus the content: the control at `point`, else the first one in what the content marks for initial focus or in all
+   * of it, else the content itself, which may only scroll.
+   */
+  const enterContent = (point?: { x: number; y: number }): boolean => {
+    const content = contentRef.current;
+    if (!content) {
+      return false;
+    }
+    // Inert content cannot take focus.
+    flushSync(() => setEntered(true));
+    const target =
+      (point && findControl(document.elementFromPoint(point.x, point.y), content)) ??
+      findFocusableDescendant(content.querySelector(`[${INITIAL_FOCUS_ATTRIBUTE}]`) ?? content) ??
+      content;
+    target.focus({ preventScroll: true });
+    if (point && target.isContentEditable) {
+      setCaret(target, point);
+    }
+    return true;
+  };
+
+  const handleDoubleClick = (event: MouseEvent<HTMLDivElement>) => {
+    // The tile's own buttons keep their clicks, and content already entered its own double-click.
+    if (event.target instanceof Element && !event.target.closest(`button,[${CONTENT_ATTRIBUTE}]`)) {
+      enterContent({ x: event.clientX, y: event.clientY });
+    }
+  };
+
+  const handleContentBlur = (event: FocusEvent<HTMLDivElement>) => {
+    // The window losing focus blurs the content too, but leaves it the active element.
+    if (event.target !== document.activeElement && !event.currentTarget.contains(event.relatedTarget)) {
+      setEntered(false);
+    }
+  };
+
   /** Act on a key pressed on the tile itself; false leaves it to the board and the browser. */
   const handleTileKey = (event: KeyboardEvent<HTMLDivElement>): boolean => {
     if (isBoardKey(event, 'enter')) {
-      const content = contentRef.current && findFocusableDescendant(contentRef.current);
-      content?.focus();
-      return !!content;
+      return enterContent();
     }
     if (isBoardKey(event, 'cancel') && selection && selection.value.size > 0) {
       selection.clear();
@@ -382,7 +431,7 @@ export const BoardCell = ({
     <>
       <Card.Root
         classNames={mx(
-          'absolute grid-rows-[auto_1fr]',
+          'absolute',
           // Animate position/size changes so displaced tiles glide out of the way (and spring back),
           // and a resized tile grows smoothly.
           !tracksMoving && 'transition-[left,top,width,height] duration-200 ease-out',
@@ -391,6 +440,8 @@ export const BoardCell = ({
           // cell (pushing the occupant) or back onto its own footprint.
           !!dragging && 'pointer-events-none',
           selectable && 'cursor-pointer',
+          // A double-click or a Shift-click would otherwise select the tile's text.
+          keyboard && 'select-none',
           (selectable || keyboard) && 'dx-focus-item',
           classNames,
         )}
@@ -404,6 +455,8 @@ export const BoardCell = ({
         // Board.Viewport handles the click when the tile is an option.
         onClick={keyboard ? undefined : binding?.onClick}
         onKeyDown={keyboard ? handleKeyDown : undefined}
+        data-entered={entered ? '' : undefined}
+        onDoubleClick={keyboard ? handleDoubleClick : undefined}
         onPointerUp={keyboard ? focusFromHandle : undefined}
         onDragEnd={keyboard ? handleDragEnd : undefined}
       >
@@ -425,10 +478,26 @@ export const BoardCell = ({
             </Layout.Block>
           )}
         </Card.Header>
-        {/* Body spans all of the card's column tracks (it has gutter columns) so content — e.g. a
-            poster image — fills the full tile width, not just the first gutter track. */}
+        {/* The body takes the height the header leaves, so content that fills its parent fills the tile. */}
         {children && (
-          <div className='relative col-[1/-1] overflow-hidden' ref={contentRef}>
+          <div
+            className={mx(
+              BODY_CLASS,
+              'outline-none',
+              // Content at the end of its scroll keeps the wheel, rather than handing it on to the board.
+              entered && 'cursor-auto select-text overscroll-contain',
+            )}
+            {...(keyboard && {
+              [CONTENT_ATTRIBUTE]: '',
+              inert: !entered,
+              // A press on content that takes no focus of its own stays in the content.
+              tabIndex: -1,
+              // Focus in a menu the content opened, which is outside it in the document, counts as in the content.
+              onFocus: () => setEntered(true),
+              onBlur: handleContentBlur,
+            })}
+            ref={contentRef}
+          >
             {children}
           </div>
         )}
@@ -467,21 +536,20 @@ export const BoardCell = ({
       {/* Drag preview: a same-sized clone following the cursor (see onGenerateDragPreview). */}
       {preview &&
         createPortal(
-          <Card.Root
-            classNames={mx('grid-rows-[auto_1fr]', classNames)}
-            style={{ width: preview.width, height: preview.height, ...sizeOverride }}
-          >
+          <Card.Root classNames={classNames} style={{ width: preview.width, height: preview.height, ...sizeOverride }}>
             <Card.Header>
               <DragHandle.DragHandle />
               {title}
             </Card.Header>
-            {children && <div className='relative col-[1/-1] overflow-hidden'>{children}</div>}
+            {children && <div className={BODY_CLASS}>{children}</div>}
           </Card.Root>,
           preview.container,
         )}
     </>
   );
 };
+
+const BODY_CLASS = 'relative grow basis-0 min-h-0 overflow-hidden';
 
 // The grid controls tile size via an explicit px rect; neutralize `Card.Root`'s readable-width
 // (min/max inline-size) and min-height defaults so a multi-cell tile isn't clamped to a single card.
