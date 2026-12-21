@@ -1,6 +1,7 @@
 # One document plugin, two formats
 
-Status: draft, not yet approved. Nothing is built.
+Status: approved by Rich on 2026-12-21, with two changes: rich text is not experimental, and comments are designed
+below. Nothing is built yet, apart from the suggestion list (see Order of work).
 
 ## Intent
 
@@ -22,7 +23,8 @@ matching editor.
 
 - Replacing CodeMirror. Markdown documents, outlines, slides, specs and code keep it.
 - Changing a document's format in place. Comments, branches and checkpoints are anchored to the stored text.
-- Comments, suggestions, branches or plugin-contributed editor extensions in rich documents, in the first release.
+- Suggestions (tracked changes), branches, checkpoints or plugin-contributed editor extensions other than comments in
+  rich documents, in the first release.
 
 ## Anti-goals
 
@@ -111,8 +113,49 @@ rich document does not show controls that do nothing.
 
 ### Creating one
 
-The create dialog offers the format when the plugin's existing `experimental` setting is on. The default is markdown.
+Rich text is not experimental (Rich, 2026-12-21): the create dialog always offers the format. The default stays
+markdown, so agents, specs and existing workflows are unchanged (our call; a per-user default setting can follow).
 A "Copy as rich text" action makes a new document from a markdown one and leaves the original alone.
+
+Because every user can create a rich document from the first release, that release includes comments (below) and the
+`/` and `@` lists. A rich document without them would look broken next to a markdown one.
+
+### Comments
+
+Rich documents keep the anchor that markdown documents use: `from:to`, two Automerge cursors into `Text.content`.
+The rich body lives in that same string (each block marker is one character of it), so a cursor into it is as stable
+as one into markdown. What stays unchanged:
+
+- `AnchoredTo` relations, threads, `CommentOperation.*`, the comments companion, notifications and the `Locator`
+  contract.
+- `CommentConfig` for `org.dxos.type.document` (`anchored`, `multi-range`).
+- Anchor preservation across an agent's turn (`anchor-preservation.ts`), which diffs the stored string before and
+  after; it works on the rich string as it is.
+
+What changes:
+
+| Part | Change |
+| ---- | ------ |
+| Position mapping | `toCursor` and `fromCursor` move from `awareness.ts` to `positions.ts` in the `model` entry point. A Wordgard position goes through `positionToIndex` to `A.getCursor`, and back through `A.getCursorPosition` and `indexToPosition`. |
+| `commentSync` (plugin-review) | Split in two. An editor-agnostic comment source holds the ECHO side: the anchor query, drafts, branch scoping, `getName`, and the create, delete, update, select and activate handlers. The existing CodeMirror `comments()` and a new Wordgard `comments()` both take that source. |
+| Wordgard `comments()` (react-ui-document) | A state field of `{ id, from, to }` mapped through each change; `Decoration.Range` wrappers with `data-current`; the `Mod-'` command and a toolbar button that turn the selection into a cursor range and call `onCreate`; a click on a highlight calls `onActivate`; caret moves call `onSelect` with the nearest thread (debounced, as now); a range that collapses to empty calls `onDelete`. No ECHO import. |
+| Thread name | `getTextInRange` returns the stored text, so a range across blocks holds U+FFFC. The name replaces each marker with a space. |
+| `CommentOperation.Create` with `range` | Agents read the markdown view, whose offsets are not stored indexes. `toMarkdown` returns a map from view offsets to stored indexes for each text run, and `Create` maps the range through it. A range that starts or ends inside markdown syntax (`**`, `[`) moves to the nearest text. |
+| Extension slot | Rich documents get their own `ExtensionProvider` capability, given the document and its accessor. Comments are its first user; the slot other plugins use later (Order of work, step 6). |
+| Locator | The rich article's `reveal` maps the anchor with `fromCursor` and `indexToPosition`, selects it and scrolls it into view. |
+| Toolbar state | The rich article publishes "selection overlaps a comment" to `CommentState.toolbar`, as the markdown extension does. |
+
+Not in the first release: suggestion mode and branch-scoped comments, since rich documents have no branches. The
+review branch is always main.
+
+Tests:
+
+- Node, no DOM: a cursor range made from a Wordgard selection survives a concurrent edit before it and resolves to the
+  moved text; a range across two blocks names the thread with a space where the marker was.
+- `Create` with a markdown-view range on a rich document anchors to the same words the agent quoted, including after
+  bold text and a link.
+- A story with two editors on one rich document: a comment made in one highlights in the other, and clicking it marks
+  the thread current.
 
 ### Rename
 
@@ -144,10 +187,16 @@ the key without a migration, but those plugins held far less saved state.
 ## Order of work
 
 1. **Rename.** Mechanical, no behaviour change, its own PR: 549 files mention the package and 233 import it.
-2. **Conversion.** `react-ui-document/model` with round-trip tests. Independent of the rename.
-3. **Format.** The schema field, reader audit, operations, `DocumentArticle`, creation behind the setting.
-4. **Parity.** Comments first (`positions.ts` already maps editor positions to text indexes), then slash and `@`
-   menus, search, and a contribution slot for other plugins. Each is its own change.
+2. **Conversion.** `react-ui-document/model` with round-trip tests and the view-to-stored offset map. Independent of
+   the rename.
+3. **Comments.** The `commentSync` split, Wordgard `comments()`, and the rich extension slot. Independent of the format
+   field: it can be built against the `react-ui-document` stories first.
+4. **Suggestions.** The `/` and `@` lists. `suggestions()` and `SuggestionPopover` exist in `react-ui-document`, with a
+   story (`ui/react-ui-document/Suggestions`); the plugin supplies the block commands and the object search that the
+   markdown editor's menus use.
+5. **Format.** The schema field, reader audit, operations, `DocumentArticle`, and the format in the create dialog.
+   Rich text reaches users only with this step, so 3 and 4 land before it.
+6. **Later.** Search, and other plugins' extensions through the slot. Each is its own change.
 
 ## Tests
 
@@ -156,8 +205,10 @@ the key without a migration, but those plugins held far less saved state.
 - A document stored without `format` opens in CodeMirror and its body is byte-for-byte unchanged.
 - After the rename, a profile saved by the old build keeps its settings and the plugin stays enabled.
 - A story for `DocumentArticle` with two peers.
+- Comment tests are listed under Comments.
 
 ## Left to the builder
 
 - How the block-level diff in `Update` pairs old and new blocks.
 - Whether the comment and history checks become a predicate on the existing capability or a new one.
+- The shape of the view-to-stored offset map (per text run is enough for comments and `Update`).
