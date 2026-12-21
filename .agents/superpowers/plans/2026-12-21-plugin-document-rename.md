@@ -25,6 +25,7 @@ step 1).
 - `MarkdownPlugin` → `DocumentPlugin`; display name `'Markdown'` → `'Documents'`.
 - No compatibility re-exports and no `@dxos/plugin-markdown` alias package (AGENTS.md).
 - Workspace deps use `workspace:*`; peer deps `workspace:^`.
+- Published asset URLs keep their names; the rename moves no remote file.
 - History is not rewritten: `CHANGELOG.md` files, dated `.agents/reviews/**`, `.agents/superpowers/{specs,plans,handoffs}/**`
   and `plans/**` keep the old name.
 - Text replacements use `perl -pi -e`, not BSD `sed` (no `\b` on macOS).
@@ -143,7 +144,9 @@ step 1).
 - [ ] **Step 1: Replace mechanically.** `@dxos/plugin-markdown/MarkdownPlugin` first, then `@dxos/plugin-markdown`,
       then `plugins/plugin-markdown`, then the bare `plugin-markdown` in config and docs, then the `MarkdownPlugin`
       identifier in the composer-app files. Use `perl -pi -e` over `git grep -l` output with the history pathspecs
-      excluded.
+      excluded. The bare-name pass skips published asset URLs (`https://assets.composer.space/…`,
+      `https://media.dxos.network/…`, e.g. the demo video in `dx.config.ts`): the files keep their names, so the links
+      do too. The GitHub `source` URL does change, since the folder moves.
 
 - [ ] **Step 2: Reinstall**
 
@@ -155,7 +158,8 @@ step 1).
   ```bash
   git grep -n "plugin-markdown\|MarkdownPlugin" -- ':!**/CHANGELOG.md' ':!pnpm-lock.yaml' ':!.agents/reviews/**' ':!.agents/superpowers/**' ':!plans/**'
   ```
-  Expected: only the `DOMAIN_OVERRIDES` comment, if any. Every other hit is fixed.
+  Expected: only the `DOMAIN_OVERRIDES` comment, if any, and published asset URLs
+  (`assets.composer.space/demos/2026-10-09-plugin-markdown.mp4`). Every other hit is fixed.
 
 - [ ] **Step 4: Commit**
 
