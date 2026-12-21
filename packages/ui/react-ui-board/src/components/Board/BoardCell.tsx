@@ -95,6 +95,7 @@ export const BoardCell = ({
     layout: boardLayout,
     selection,
     keyboard,
+    getRenderedLayout,
     containerId,
     readonly,
     reveal,
@@ -420,7 +421,7 @@ export const BoardCell = ({
       return true;
     }
     if (isBoardKey(event, 'selectAll') && selection?.mode === 'multi') {
-      selection.select(Object.keys(boardLayout.items));
+      selection.select(Object.keys(getRenderedLayout().items));
       return true;
     }
     if (isBoardKey(event, 'delete') && onDeleteSelected) {

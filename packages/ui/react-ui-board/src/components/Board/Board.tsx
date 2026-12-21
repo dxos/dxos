@@ -499,6 +499,13 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
       [columns, rows, tracksPx, gapPx, margin, extent, zoom, overscroll, scroll, smoothScrollTo],
     );
 
+    const getRenderedLayout = useCallback(() => {
+      const viewport = viewportRef.current && findViewport(viewportRef.current);
+      const tiles = viewport ? [...viewport.querySelectorAll(`[${TILE_ATTRIBUTE}]`)] : [];
+      const ids = new Set(viewport ? tiles.map((tile) => getTileId(tile, viewport)) : []);
+      return { ...layout, items: Object.fromEntries(Object.entries(layout.items).filter(([id]) => ids.has(id))) };
+    }, [layout]);
+
     /** Tiles the host was asked to delete and still has. */
     const deletingRef = useRef(new Set<string>());
     const onDeleteSelected = useCallback(
@@ -506,15 +513,16 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
         if (!onDelete || !layout.items[id]) {
           return;
         }
-        // The host may still hold ids of tiles that are gone.
-        const chosen = [...(selection?.value ?? [])].filter((id) => layout.items[id]);
+        // The selection may still hold ids of tiles that are gone, or that the user cannot see.
+        const { items } = getRenderedLayout();
+        const chosen = [...(selection?.value ?? [])].filter((id) => items[id]);
         const ids = new Set(chosen.length > 0 ? chosen : [id]);
         for (const id of ids) {
           deletingRef.current.add(id);
           onDelete(id);
         }
       },
-      [layout, selection, onDelete],
+      [layout, selection, onDelete, getRenderedLayout],
     );
 
     // Follows what the host removed rather than what it was asked to, since it may decline, or remove the tiles later.
@@ -537,13 +545,13 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
       }
       focusedTileRef.current = undefined;
       const distance = ({ x, y }: GridPosition) => Math.hypot(x - from.x, y - from.y);
-      const [nearest] = Object.entries(layout.items).sort(([, a], [, b]) => distance(a) - distance(b));
+      const [nearest] = Object.entries(getRenderedLayout().items).sort(([, a], [, b]) => distance(a) - distance(b));
       if (nearest && viewportRef.current && document.activeElement === document.body) {
         const [id, position] = nearest;
         findTile(viewportRef.current, id)?.focus({ preventScroll: true });
         reveal(position);
       }
-    }, [layout, keyboard, reveal]);
+    }, [layout, keyboard, reveal, getRenderedLayout]);
 
     /** Apply a move or resize; returns the tile's new place, if that changed it. */
     const place = useCallback(
@@ -669,6 +677,7 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
         containerId={containerId}
         previewLayout={previewLayout}
         resizing={!!resizePreview || !!tracksPreview}
+        getRenderedLayout={getRenderedLayout}
         focusedTileRef={focusedTileRef}
         viewportRef={viewportRef}
         pendingAnchor={pendingAnchorRef}
@@ -743,6 +752,7 @@ const BoardViewport = ({ classNames, children }: BoardViewportProps) => {
     viewportSize,
     keyboard,
     selection,
+    getRenderedLayout,
     focusedTileRef,
     reveal,
     revealNextCell,
@@ -794,7 +804,7 @@ const BoardViewport = ({ classNames, children }: BoardViewportProps) => {
       // Not left to the focus group, whose up and down stop where no tile is in line.
       event.preventDefault();
       const step = arrowStep(event.key);
-      const to = nextTile(layout, from, step);
+      const to = nextTile(getRenderedLayout(), from, step);
       if (to === undefined) {
         const position = layout.items[from];
         if (position) {
@@ -1421,7 +1431,7 @@ const BoardMap = ({ classNames }: BoardMapProps) => {
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     const el = viewportRef.current;
     const measured = el && measureView(el);
-    if (event.button !== 0 || !measured) {
+    if (event.button !== 0 || !measured || drag.current) {
       return;
     }
 
@@ -1460,8 +1470,11 @@ const BoardMap = ({ classNames }: BoardMapProps) => {
     }
   };
 
-  const handlePointerEnd = () => {
-    drag.current = null;
+  /** Only the pointer that started the drag ends it. */
+  const handlePointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (drag.current?.pointerId === event.pointerId) {
+      drag.current = null;
+    }
   };
 
   const viewport = {

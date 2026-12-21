@@ -71,6 +71,8 @@ export type BoardContextValue = {
   previewLayout?: Layout;
   /** True while a tile or a guide is being resized (a pointer drag, not a Dnd drag); gates the resize auto-scroll. */
   resizing: boolean;
+  /** The layout of the tiles that the host renders now; it may place items that it does not, which no key acts on. */
+  getRenderedLayout: () => Layout;
   /** The tile that has focus, itself or in its content, or had it when it was removed. */
   focusedTileRef: MutableRefObject<string | undefined>;
   /** Scroll viewport element; set by `Board.Container`, used by the controller to center. */

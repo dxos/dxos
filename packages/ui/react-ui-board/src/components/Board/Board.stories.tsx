@@ -635,6 +635,22 @@ export const GuidesTest: Story = {
     await fireEvent.pointerUp(guide(canvasElement, 'cols', 1), { pointerId: 1, button: 0 });
     await waitFor(() => expect(guide(canvasElement, 'cols', 1)).not.toHaveAttribute('data-dragging'));
     await expect(guideSize(canvasElement, 'cols', 1)).toBe(size + 3);
+
+    // 7. One drag at a time on the board: a second pointer on another guide leaves the first one's preview in place.
+    const extent = columnExtent();
+    const otherSize = guideSize(canvasElement, 'cols', 0);
+    await dragGuide(canvasElement, 'cols', 1, 2 * rem, { release: false });
+    const other = guide(canvasElement, 'cols', 0);
+    // The browser knows no pointer 2 to capture.
+    other.setPointerCapture = () => {};
+    await fireEvent.pointerDown(other, second);
+    await fireEvent.pointerMove(other, { ...second, clientX: 3 * rem });
+    await expect(columnExtent()).toBe(extent + 2 * rem);
+    await fireEvent.pointerUp(other, { ...second, clientX: 3 * rem });
+    await expect(columnExtent()).toBe(extent + 2 * rem);
+    await expect(guideSize(canvasElement, 'cols', 0)).toBe(otherSize);
+    await fireEvent.pointerUp(guide(canvasElement, 'cols', 1), { pointerId: 1, button: 0 });
+    await waitFor(() => expect(guideSize(canvasElement, 'cols', 1)).toBe(size + 5));
   },
 };
 
@@ -744,6 +760,8 @@ export const MapTest: Story = {
     // 1. Dragging the outline moves the viewport by the same distance on the board, from where it was.
     await fireEvent.pointerDown(map, { ...pointer, ...at(50, 50) });
     await expect(viewport.scrollLeft).toBe(0);
+    // Another pointer on the map neither takes the drag over nor ends it.
+    await fireEvent.pointerUp(map, { pointerId: 2, button: 0, ...at(900, 900) });
     await fireEvent.pointerMove(map, { ...pointer, ...at(250, 350) });
     await expect(Math.abs(viewport.scrollLeft - 200)).toBeLessThanOrEqual(1);
     await expect(Math.abs(viewport.scrollTop - 300)).toBeLessThanOrEqual(1);
@@ -941,6 +959,31 @@ export const DeleteDeclinedTest: Story = {
     await waitFor(() => expect(tile(canvasElement, '2')).toBeNull());
     await expect(selectedTiles(canvasElement)).toEqual(['1']);
     await expect(tile(canvasElement, '1')).toHaveFocus();
+  },
+};
+
+/** An item that the layout places but the host does not render cannot be seen, so no key acts on it. */
+export const UnrenderedTest: Story = {
+  args: {
+    ...Keyboard.args,
+    layout: { items: { ...Keyboard.args.layout.items, unrendered: { x: 2, y: 1 } } },
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(tile(canvasElement, '3')).not.toBeNull());
+    // The map draws the layout: a box for each item, and the outline.
+    const map = canvasElement.querySelector<HTMLElement>('[data-dx-board-map]')!;
+    await expect(map.children).toHaveLength(6);
+
+    // It is right below tile 1; the arrow goes on to the next tile there is.
+    tile(canvasElement, '1')!.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    await expect(tile(canvasElement, '2')).toHaveFocus();
+
+    // Selecting and deleting everything leaves it.
+    await userEvent.keyboard('{Meta>}a{/Meta}{Delete}');
+    await waitFor(() => expect(canvasElement.querySelectorAll('[data-dx-board-tile]')).toHaveLength(0));
+    await frames(3);
+    await expect(map.children).toHaveLength(2);
   },
 };
 

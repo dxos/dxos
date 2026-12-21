@@ -5,6 +5,7 @@
 import React, {
   type CSSProperties,
   type KeyboardEvent,
+  type MutableRefObject,
   type PointerEvent,
   useEffect,
   useMemo,
@@ -40,6 +41,8 @@ type BoardGuidesProps = {};
  */
 const BoardGuides = (_props: BoardGuidesProps) => {
   const { tracks, gap, margin, columns, rows, zoom, onTracksChange } = useBoardContext(BOARD_GUIDES_NAME);
+  // One drag at a time, since the board shows one preview.
+  const activeDrag = useRef<GuideDrag | null>(null);
 
   const guides = useMemo(() => {
     if (columns.start === columns.end || rows.start === rows.end) {
@@ -87,7 +90,14 @@ const BoardGuides = (_props: BoardGuidesProps) => {
   return (
     <div className='dx-cover pointer-events-none'>
       {guides.map(({ axis, index, style }) => (
-        <BoardGuide key={`${axis}-${index}`} axis={axis} index={index} style={style} onTracksChange={onTracksChange} />
+        <BoardGuide
+          key={`${axis}-${index}`}
+          axis={axis}
+          index={index}
+          style={style}
+          activeDrag={activeDrag}
+          onTracksChange={onTracksChange}
+        />
       ))}
     </div>
   );
@@ -99,6 +109,8 @@ type BoardGuideProps = {
   axis: Axis;
   index: number;
   style: CSSProperties;
+  /** The drag in progress on any of the board's guides. */
+  activeDrag: MutableRefObject<GuideDrag | null>;
   onTracksChange: (tracks: Tracks) => void;
 };
 
@@ -118,7 +130,7 @@ type GuideDrag = {
  * One guide. A pointer drag previews the new size live and commits once on release; Escape cancels it.
  * The drag position includes the viewport's scroll, so edge auto-scroll keeps resizing while the pointer rests.
  */
-const BoardGuide = ({ axis, index, style, onTracksChange }: BoardGuideProps) => {
+const BoardGuide = ({ axis, index, style, activeDrag, onTracksChange }: BoardGuideProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   const { keyboard, tracksRem, remInPx, viewportRef, onTracksPreview } = useBoardContext(BOARD_GUIDES_NAME);
   const vertical = axis === 'cols';
@@ -160,6 +172,7 @@ const BoardGuide = ({ axis, index, style, onTracksChange }: BoardGuideProps) => 
     }
 
     drag.current = null;
+    activeDrag.current = null;
     viewportRef.current?.removeEventListener('scroll', state.onScroll);
     setDragSize(undefined);
     onTracksPreview(null);
@@ -180,7 +193,7 @@ const BoardGuide = ({ axis, index, style, onTracksChange }: BoardGuideProps) => 
     // Keeps the press from starting a text selection or a tile drag underneath.
     event.preventDefault();
     event.stopPropagation();
-    if (drag.current) {
+    if (activeDrag.current) {
       return;
     }
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -195,6 +208,7 @@ const BoardGuide = ({ axis, index, style, onTracksChange }: BoardGuideProps) => 
       onScroll: () => update(),
     };
     drag.current = state;
+    activeDrag.current = state;
     viewportRef.current?.addEventListener('scroll', state.onScroll);
   };
 
