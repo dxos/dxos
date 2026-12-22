@@ -3,3 +3,4 @@
 //
 
 export * from './parse.ts';
+export * from './serialize.ts';
