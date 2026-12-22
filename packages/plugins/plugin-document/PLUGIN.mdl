@@ -1,0 +1,821 @@
+---
+id: org.dxos.plugin.markdown
+name: DocumentPlugin
+version: 0.1.0
+---
+
+Collaborative markdown editor plugin for `DXOS` Composer. Beyond editing, it hosts the document
+**review model**: checkpoints, branches and merge (`@dxos/versioning`), the version toolbar/banner
+UI, and the ambient Google-Docs-style review surface (Editing / Suggesting / Viewing) that overlays
+every author's suggestions and comments on the live editor.
+
+## Dependencies
+
+```mdl
+uses org.dxos.plugin.space: Following a peer reveals their place in a document without moving the caret or focus.
+```
+
+## Extensions
+
+The following extension dialects are used in this document.
+Each extension is defined in the Appendix or resolved via its URI.
+
+| Term        | URI                            |
+|-------------|--------------------------------|
+| `type`      | `org.dxos.mdl.type@1.0`        |
+| `feat`      | `org.dxos.mdl.feat@1.0`        |
+| `scenario`  | `org.dxos.mdl.scenario@1.0`    |
+| `component` | `org.dxos.mdl.component@1.0`   |
+| `op`        | `org.dxos.mdl.op@1.1`          |
+| `service`   | `org.dxos.mdl.service@1.0`     |
+| `test`      | `org.dxos.mdl.test@1.0`        |
+| `decision`  | `org.dxos.mdl.decision@1.0`    |
+| `step`      | `org.dxos.mdl.step@1.0`        |
+| `uses`      | `dxos.spec.core/uses`         |
+
+## External types & capabilities
+
+The review model composes primitives owned elsewhere:
+
+- `Version`, `Branch`, `History`, `BranchBinding` (`@dxos/versioning`) — named checkpoints, per-object
+  branches (`kind: 'draft' | 'suggestion'`), CRDT merge, and the writable per-surface branch binding.
+- `VersioningCapabilities.VersioningState` / `ReviewMode` / `ReviewRenderPolicy` / `HistoryProvider`
+  (`@dxos/plugin-versioning`) — the per-user selection + review-mode state, the mode→visibility policy, and
+  the generic history-companion gate. This plugin contributes a `HistoryProvider` and consumes the rest.
+- `trackChanges`, `suggestions({ base })`, `suggestionsOverlay`, `rebaseHunks`, `diffView`,
+  `mergeConflicts` (`@dxos/ui-editor`) — the inline tracked-change / diff / overlay extensions.
+- `MarkdownCapabilities.SuggestionSourcesProvider` — the slot plugin-comments contributes to; this
+  plugin consumes it to overlay other authors' suggestions without a dependency cycle.
+- `CollaborationOperation.AcceptChange` / `RejectChange` (`@dxos/app-toolkit`) — the durable
+  cherry-pick/revert ops the ambient accept/reject controls route through.
+
+## Types
+
+```mdl
+type ViewMode
+  literals: source | preview | readonly
+```
+
+```mdl
+type DiffView
+  literals: inline | sideBySide | gutter | suggest
+  desc: How a selected branch is compared against its parent (default `suggest`).
+```
+
+```mdl
+type Document
+  fields:
+    name?: string
+    fallbackName?: string
+    description?: string
+    content: Ref<Text>          # collaborative text payload
+    history?: History           # checkpoints + branches (@dxos/versioning)
+```
+
+```mdl
+type Settings
+  fields:
+    defaultViewMode: ViewMode
+    toolbar?: boolean
+    numberedHeadings?: boolean
+    folding?: boolean
+    editorInputMode?: string    # default | vim | vscode
+    diffView?: DiffView         # branch compare variant (default suggest)
+    experimental?: boolean
+    debug?: boolean
+```
+
+## Services
+
+```mdl
+service HistoryProvider
+  desc: |
+    Contributes VersioningCapabilities.HistoryProvider for Markdown.Document, so plugin-versioning
+    renders the generic version-history companion (timeline of checkpoints/branches/merges) for markdown docs.
+    Resolves the versioned root Text from a document.
+  methods:
+    getTarget(object: Obj.Unknown) -> Text?
+```
+
+```mdl
+service SuggestionSourcesConsumer
+  desc: |
+    MarkdownArticle consumes MarkdownCapabilities.SuggestionSourcesProvider (contributed by
+    plugin-comments) to enumerate every active suggestion branch and overlay them, diffed against
+    main, on the ambient editor. plugin-document never imports plugin-comments (capability only).
+```
+
+## Components
+
+```mdl
+component MarkdownArticle
+  desc: |
+    Full-surface markdown editor for a Document or Text subject. Beyond editing it drives the review
+    model: an advanced path (explicit branch/checkpoint/fork selection via the version toolbar) and
+    the ambient default path (selection === current) that overlays all authors' suggestions + comments
+    per the per-user review mode. Suggesting mode binds the editor to the user's own suggestion branch
+    (edits accrue there, never to main) and renders them as character-level tracked changes.
+  props:
+    subject: Document | Text
+    viewMode: ViewMode
+    settings: Settings
+  state:
+    selection?: range           # current editor selection
+    mode: ReviewMode            # editing | suggesting | viewing (per-user, per-doc)
+  slots:
+    toolbar?: ReactNode         # formatting toolbar + version toolbar
+  actions:
+    setViewMode(mode: ViewMode)
+    setMode(mode: ReviewMode)
+    uploadFile(file: File) → Ref<Image>
+  emits:
+    onSelectObject(id: string)  # follow @ref or link
+```
+
+```mdl
+component VersionToolbar
+  desc: |
+    The version-review banner row shown above the editor while off "main @ now": a slim strip for the
+    active checkpoint / branch / fork (at most one selected). Owns restore / branch-from / merge /
+    view-select / close handlers. (Renamed from VersionBanners.)
+  props:
+    versioning: UseVersioningResult
+```
+
+```mdl
+component VersionBanner
+  desc: |
+    A single banner (checkpoint | branch | fork). Branch mode carries the Base/Diff/Branch view
+    selector; suggestion branches show the author's name + hue.
+  props:
+    mode: checkpoint | branch | fork
+    name: string
+    view?: BranchView
+  emits:
+    restore, branchFrom, viewChange, close
+```
+
+```mdl
+component MarkdownCard
+  desc: Read-only preview card for embedding a Document in other surfaces.
+  props:
+    subject: Document | Text
+```
+
+```mdl
+component EditableMarkdownCard
+  desc: Inline-editable card variant used when data.editable is true.
+  props:
+    subject: Document | Text
+```
+
+## Operations
+
+```mdl
+op create
+  key: org.dxos.operation.markdown.create
+  desc: Creates a new markdown Document and adds it to the active space. Agent-facing (skill tool).
+  input: { name: string, content: string }
+  output: { id: string }        # DXN of created Document
+  effects: [echo:write]
+  requires: [Database.Service]
+```
+
+```mdl
+op createDraft
+  key: org.dxos.operation.markdown.createDraft
+  desc: |
+    UI-facing factory invoked by the navtree create action. Returns a DETACHED Document —
+    placement is a separate `space.addObject` call. Distinct from [op:create], which is the
+    agent-facing tool and writes through the Database service.
+  input: { name?: string, content?: string }
+  output: { object: Document }
+  requires: [Capability.Service]
+```
+
+```mdl
+op open
+  key: org.dxos.operation.markdown.open
+  desc: Reads the current contents of a markdown Document.
+  input: { doc: Ref<Document> }
+  output: { content: string }
+  effects: [echo:read]
+  requires: [Database.Service]
+```
+
+```mdl
+op update
+  key: org.dxos.operation.markdown.update
+  desc: Applies a set of find/replace edits to a markdown Document (optionally on a branch).
+  input: { doc: Ref<Document>, edits: Edit[], branchId?: string }
+  output: { newContent: string }
+  errors: { NotFound: oldString not present in document }
+  effects: [echo:write]
+  requires: [Database.Service]
+```
+
+```mdl
+op CreateBranch
+  desc: Fork a core branch off main (or a checkpoint), returning the branch's canonical content DXN.
+  input: { doc: Ref<Document>, name?: string, from?: { target, heads } }
+  effects: [echo:write]
+```
+
+```mdl
+op MergeBranch
+  desc: CRDT-merge a branch back into main and archive its registry entry.
+  input: { doc: Ref<Document>, branchId: string }
+  effects: [echo:write]
+```
+
+```mdl
+op CreateCheckpoint
+  desc: Record a named checkpoint (Version) of main or the selected branch's heads.
+  input: { doc: Ref<Document>, name?: string, target?: Ref<Text> }
+  effects: [echo:write]
+```
+
+```mdl
+op SuggestEdit
+  desc: |
+    Find-or-create the caller's per-author `kind:'suggestion'` branch and apply edits to it, so the
+    proposal accrues for review rather than mutating main. Creator defaults from the ambient agent
+    identity when absent.
+  input: { doc: Ref<Document>, edits: Edit[], creator?: string }
+  effects: [echo:write]
+```
+
+```mdl
+op scrollToAnchor
+  desc: Reveals an anchor in the editor for the attendable surface; it is the document type's `Locator` reveal, used for comments and peers alike.
+  input: { subject: string, anchor: string, focus?: boolean, thread?: Ref<Thread> }
+```
+
+## Features
+
+```mdl
+feat F-1: Edit Document
+  uses: [Document]
+
+  req F-1.1: Editor opens Document.content as a collaborative CodeMirror surface.
+  req F-1.2: Edits replicate to all peers via ECHO Text.
+  req F-1.3: Document.name renders as the surface title; fallbackName used when name is empty.
+```
+
+```mdl
+feat F-2: View Modes
+  uses: [Document]
+
+  req F-2.1: Document opens in settings.defaultViewMode (source | preview | readonly).
+  req F-2.2:
+    when: user toggles view mode
+    then: editor switches between source and preview; state persists per Document
+  req F-2.3:
+    when: viewMode is readonly
+    then: editor is non-editable; toolbar hidden
+  req F-2.4:
+    when: the host contributes `ReadOnly`
+    then: every Document opens readonly and its view mode cannot be changed
+```
+
+```mdl
+feat F-3: Formatting Toolbar
+
+  req F-3.1:
+    when: settings.toolbar is true
+    then: formatting toolbar shown above editor with bold, italic, headings, lists, links
+  req F-3.2: Toolbar surfaces toolbar-disposition actions from the app graph for the current attendable.
+  req F-3.3: Headings and marks form a Format group, and lists, blocks and image an Insert group. Each shows its
+             buttons while the toolbar has room and folds into a menu under its name when it does not, Insert first.
+             Insert then moves into More, before the other tools; Format moves last.
+```
+
+```mdl
+feat F-4: Inline References
+
+  req F-4.1:
+    when: user types `@` in the editor
+    then: link query opens with objects from the active space
+  req F-4.2:
+    when: user selects a reference
+    then: a link to the object DXN is inserted at the cursor
+  req F-4.3:
+    when: user clicks a reference
+    then: LayoutOperation.Open invoked for the linked object
+```
+
+```mdl
+feat F-5: File Upload
+
+  req F-5.1:
+    when: user drops an image onto the editor
+    then: file uploaded via AppCapabilities.FileUploader and inserted as a markdown image
+```
+
+```mdl
+feat F-6: AI Editing
+  uses: [create, Document, open, update]
+
+  req F-6.1: Plugin contributes a Skill exposing op:create, op:open, op:update as tools.
+  req F-6.2:
+    when: agent invokes op:update
+    then: edits applied as ordered oldString → newString diffs against Document.content
+```
+
+```mdl
+feat F-7: Comments
+
+  req F-7.1: Editor supports anchored comment threads on text ranges (via plugin-comments'
+    ExtensionProvider).
+  req F-7.2: Whether the comment agent answers a thread follows plugin-review's `commentAgentMode`
+    setting, which applies to comment threads on every subject.
+```
+
+```mdl
+feat F-8: Versioning (checkpoints, branches, merge)
+  uses: [CreateBranch, CreateCheckpoint, Document, HistoryProvider, MergeBranch, VersionToolbar]
+
+  req F-8.1: The plugin MUST support named checkpoints (CreateCheckpoint), per-object branches
+    (CreateBranch), and CRDT merge-back (MergeBranch) over Document.history (@dxos/versioning).
+  req F-8.2: The plugin MUST contribute a HistoryProvider for Markdown.Document so plugin-versioning
+    renders the generic history companion (checkpoint/branch/merge timeline).
+  req F-8.3: The VersionToolbar MUST let the user select main / a branch / a checkpoint / a fork,
+    with a Base/Diff/Branch view selector for a selected branch (default Diff on toolbar switch).
+  req F-8.4: Selecting a branch/checkpoint/fork MUST NOT mutate main; edits on a branch accrue to
+    that branch's Text via a per-surface BranchBinding.
+```
+
+```mdl
+feat F-9: Ambient review (Editing / Viewing)
+
+  req F-9.1: In the default view (selection === current) the editor MUST overlay every active
+    suggestion branch (via the SuggestionSourcesProvider capability), diffed against main, plus
+    comments — gated by ReviewRenderPolicy(mode).
+  req F-9.2: Editing overlays suggestions + comments and is editable; Viewing hides suggestions,
+    keeps comments, and is read-only. The mapping is a product-configurable policy.
+  req F-9.3: The advanced (explicit-selection) path MUST be unaffected by the ambient overlay.
+  req F-9.4: Accept/reject of a suggestion MUST route through the durable CollaborationOperation
+    AcceptChange / RejectChange (diffed against main), never a direct splice.
+```
+
+```mdl
+feat F-10: Suggesting mode (authoring)
+
+  req F-10.1:
+    when: mode === 'suggesting' (ambient path)
+    then: the editor binds to the current user's own `kind:'suggestion'` branch (find-or-create) so
+      typed edits accrue there and render as character-level tracked changes vs main; edits MUST
+      never touch main (the mount is guarded until the branch binding resolves).
+  req F-10.2: Other authors' suggestions MUST overlay against main (base-decoupled), excluding the
+    current user's own branch (shown as tracked changes, not doubled).
+  req F-10.3: A multi-line/block deletion MUST render its removed text with line breaks preserved;
+    undo MUST re-instate a deleted region (no bespoke un-delete affordance).
+```
+
+```mdl
+feat F-11: Independence
+
+  req F-11.1: plugin-document MUST NOT import plugin-comments source; the comment + suggestion-source
+    wiring is via MarkdownCapabilities slots only.
+```
+
+## Acceptance
+
+```mdl
+scenario T-1: Create document
+  given: user has an open space
+  when: op:create invoked with { name: "Notes", content: "# Hello" }
+  then:
+    - new Document persisted to ECHO
+    - Document.name === "Notes"
+    - Document.content target contains "# Hello"
+```
+
+```mdl
+scenario T-2: Apply edit
+  given: Document.content is "There is a tyop."
+  when: op:update invoked with edits [{ oldString: "tyop", newString: "typo" }]
+  then:
+    - Document.content becomes "There is a typo."
+```
+
+```mdl
+scenario T-3: Toggle view mode
+  given: Document open, settings.defaultViewMode === source
+  when: user toggles view mode
+  then:
+    - editor renders preview
+    - reload restores preview mode for this Document
+```
+
+```mdl
+scenario T-4: Reference autocomplete
+  given: Document open, space contains object "ProjectX"
+  when: user types `@Proj`
+  then:
+    - link query shows ProjectX
+    - selecting it inserts a DXN link at the cursor
+```
+
+```mdl
+scenario T-5: Branch, edit, merge
+  given: A document on main
+  when: A branch is created, edited, and merged back
+  then:
+    - the branch edit lands on main after merge; a `merge:` checkpoint is recorded
+    - the branch edit never appeared on main before merge
+```
+
+```mdl
+scenario T-6: Ambient overlay + mode
+  given: A document with two seeded suggestion branches, selection === current
+  when: mode is Editing
+  then:
+    - both authors' suggestions overlay the editor and comments are shown
+  when: mode switches to Viewing
+  then:
+    - suggestions are hidden, comments remain, the editor is read-only
+```
+
+```mdl
+scenario T-7: Suggesting mode authors on the user's branch
+  given: A document, selection === current, mode === suggesting
+  when: the user types
+  then:
+    - the edit renders as a self tracked-change
+    - main/root content is unchanged; the user's suggestion branch gained the edit
+    - a second author's suggestion still renders vs main and does not strike the user's new text
+```
+
+## QA
+
+Executable tests. Each step carries a human instruction (`do`) and, where the step maps to an
+invocable operation, an agent binding (`invoke`). `expect` is the success criterion both actors
+judge; `assert` is an optional deterministic check evaluated in the debug port. Report failures
+by test and step number (e.g. `QA-1.3`).
+
+```mdl
+test QA-1: Create, place, open and edit a document
+  desc: The core markdown round-trip through the running app.
+  actors: both
+  covers: [F-1.1, F-1.3, T-1, T-2]
+  status: passing            # 2026-08-27, re-run through the recording driver
+  note: |
+    `doc` is a `Ref`, not the live object. The invoker does not decode input through the
+    operation schema, so a bare `$created.object` fails with `ref.tryLoad is not a function`.
+  given:
+    - an identity exists
+    - space: a space is open
+    - collection: a collection in that space, to create into
+    - no document named "QA Notes" exists — ABORT rather than deleting one this test did not create
+  steps:
+    - name: Create the document
+      do: In the navtree, click + on a collection and choose Markdown. Name it "QA Notes".
+      invoke: [op:createDraft] { name: "QA Notes", content: "# QA Notes\n\nThere is a tyop.\n" }
+      capture: created
+      expect: a Document named "QA Notes" now exists with that body
+      assert: return !!$created.object
+
+    - name: Place it in the collection
+      do: (no separate gesture — the navtree create action places it; the agent path splits the
+        one gesture into a factory call and a placement)
+      invoke: org.dxos.operation.space.addObject { object: $created.object, target: $given.collection }
+      capture: added
+      expect: "QA Notes" appears as a row under the collection in the navtree
+      assert: |
+        return $given.collection.objects.some((ref) => ref.target?.id === $created.object.id);
+      note: |
+        Coalesced with the previous step — `created.object` is live and cannot cross a snippet
+        boundary. Only serializable values survive one; `$created.object.id` is a scalar and does.
+
+    - name: Open it
+      id: open
+      do: Click "QA Notes" in the navtree.
+      invoke: org.dxos.operation.appToolkit.open { subject: ["root/$spaceId/content/collections/$created.object.id"] }
+      expect: the editor renders "# QA Notes" and the navtree row is selected
+      note: |
+        `subject` is a navigation-path array and must be BUILT — `addObject` does not return one.
+        This step was briefly blocked: `appToolkit.open` was declared twice (LayoutOperation's
+        "Open" and SettingsOperation's "Open Settings"), so resolving by key found two. The
+        Settings one is now `openSettings`.
+      assert: |
+        return Array.from(document.querySelectorAll('[aria-current], [aria-selected="true"]'))
+          .some((el) => el.textContent?.includes('QA Notes'));
+
+    - name: Fix the typo
+      do: In the editor, change "tyop" to "typo".
+      invoke: [op:update] { doc: Ref.make($created.object), edits: [{ oldString: "tyop", newString: "typo" }] }
+      expect: the document body reads "There is a typo." and the editor re-renders
+      assert: return $result.newContent.includes('There is a typo.') && !document.body.innerText.includes('tyop');
+  after:
+    - name: Delete the document
+      do: Right-click "QA Notes" in the navtree and choose Delete.
+      invoke: org.dxos.operation.space.removeObjects { objects: [$created.object], target: $given.collection }
+      expect: the row leaves the navtree AND the open plank closes
+      assert: |
+        return !(await space.db.query(dxos.Filter.everything()).run()).objects.some((o) => o.id === $created.object.id) &&
+          !document.body.innerText.includes('QA Notes');
+      note: |
+        NOT `space.db.remove` — that unlinks nothing and leaves a plank pointing at a deleted
+        object, which the user cannot close. The operation reports what it closed as `wasActive`.
+```
+
+
+```mdl
+test QA-2: Link one page to another
+  desc: Two documents and a reference between them — the `@` link path end to end.
+  actors: both
+  covers: [F-4.1, F-4.2, F-4.3, T-4]
+  status: passing
+  given:
+    - an identity exists
+    - space: a space is open
+    - collection: a collection in that space, to create into
+    - no documents named "Page 1" or "Page 2" exist — ABORT rather than deleting ones this test
+      did not create
+  steps:
+    - name: Create Page 1
+      do: In the navtree, click + on a collection and choose Markdown. Name it "Page 1" and type a heading and a sentence.
+      invoke: [op:createDraft] { name: "Page 1", content: "# Page 1\n\nThe first page.\n" }
+      capture: page1
+      expect: a Document named "Page 1" is returned, its body reading "The first page."
+      assert: return !!$page1.object
+      note: Coalesce with the placement step — `object` is live and cannot cross a snippet boundary.
+    - name: Place Page 1
+      do: (the navtree create action places it for you)
+      invoke: org.dxos.operation.space.addObject { object: $page1.object, target: $given.collection }
+      expect: "Page 1" appears as a row under the collection
+    - name: Open Page 1
+      id: open-page-1
+      do: Click "Page 1" in the navtree.
+      invoke: org.dxos.operation.appToolkit.open { subject: ["root/$given.space.id/content/collections/$page1.object.id"] }
+      expect: Page 1 opens in the editor and its navtree row is selected
+      assert: |
+        return Array.from(document.querySelectorAll('[aria-current], [aria-selected="true"]'))
+          .some((el) => el.textContent?.includes('Page 1'));
+      note: |
+        The later edit binds to whichever document the editor holds, so Page 1 must be the open
+        plank before it — an edit invoked against an unopened document lands in the database
+        without the surface the human is watching ever showing it.
+
+    - name: Create Page 2
+      do: Repeat for a second document named "Page 2" with its own heading and sentence.
+      invoke: [op:createDraft] { name: "Page 2", content: "# Page 2\n\nThe second page.\n" }
+      capture: page2
+      expect: a Document named "Page 2" is returned, its body reading "The second page."
+      assert: return !!$page2.object
+    - name: Place Page 2
+      do: (as above)
+      invoke: org.dxos.operation.space.addObject { object: $page2.object, target: $given.collection }
+      expect: "Page 2" appears as a row alongside "Page 1"
+    - name: Link Page 1 to Page 2
+      id: link
+      do: |
+        With Page 1 open (previous steps), put the caret at the end, then type `/` and choose
+        "Inline link" (or type `@Page 2` directly) and pick Page 2 from the query.
+      invoke: [op:update] { doc: Ref.make($page1.object), edits: [{ newString: "\nSee [Page 2]($page2.uri).\n" }] }
+      expect: the end of Page 1 shows an internal reference to Page 2, not a plain web hyperlink
+      assert: |
+        return /\]\(echo:\/\//.test($result.newContent);
+      note: |
+        The target MUST be the object's DXN — `Obj.getURI(object)`, of the form
+        `echo://<spaceId>/<objectId>` — which is exactly what the link query and the "Inline link"
+        command write (see `useLinkQuery.insertLink`). A root-relative `/<objectId>` renders as an
+        ordinary http hyperlink and resolves to nothing; asserting only that the label appears does
+        not catch it, which is why the assert matches the scheme.
+    - name: Follow the link
+      do: Click the "Page 2" link in Page 1.
+      expect: Page 2 opens and its navtree row is selected
+      note: |
+        NO `invoke` — opening Page 2 by path would pass without the link being involved at all, so
+        it would assert nothing about the previous step. Following the reference is a click; leave
+        it to the human rather than substituting an operation that tests something else.
+  after:
+    - name: Delete both pages
+      do: Right-click each of "Page 1" and "Page 2" in the navtree and choose Delete.
+      invoke: org.dxos.operation.space.removeObjects { objects: [$page1.object, $page2.object], target: $given.collection }
+      expect: both rows leave the navtree and any open planks close
+```
+
+```mdl
+test QA-3: A contributed slash-command runs
+  desc: The MenuExtension capability end to end, using plugin-debug's Lorem ipsum command.
+  actors: both
+  covers: [F-1.1]
+  status: unverified
+  given:
+    - a space is open and contains at least one collection
+    - plugin-debug is enabled
+    - attendableId: the id of an empty document already open in the editor, the attention target
+      `insertLoremIpsum` inserts into
+  steps:
+    - name: Open the command menu
+      do: With the caret on an empty line, type `/`.
+      expect: the popup lists a "Debug" group containing "Lorem ipsum", below the built-in groups
+      note: |
+        NO `invoke` — opening the popup is a real keystroke, and CodeMirror does not observe
+        synthetic input events. This step is human-only; an agent runs the test from the next step
+        and reports this one as unverified rather than asserting it passed.
+    - name: Insert a paragraph
+      do: Select "Lorem ipsum".
+      invoke: org.dxos.operation.debug.insertLoremIpsum { subject: $given.attendableId, head: 0 }
+      expect: a paragraph of placeholder prose appears at the caret
+      assert: return view.state.doc.length > 0;
+    - name: Insert a second paragraph
+      do: Repeat.
+      invoke: org.dxos.operation.debug.insertLoremIpsum { subject: $given.attendableId, head: 0 }
+      expect: the second paragraph differs from the first — the text is generated, not a fixed string
+  after:
+    - name: Clear the document
+      do: Select all and delete.
+```
+
+The recorded demo flows (QA-4, QA-5) live in [autocue/AUTOCUE.mdl](autocue/AUTOCUE.mdl).
+
+## Changelog
+
+```mdl
+decision D-1: The recorded demo flows QA-4 and QA-5 move out of this spec into their own `autocue` spec, which holds only the flow tests.
+  date: 2026-10-19
+  by: user:richburdon
+  affects: [QA-4, QA-5]
+```
+
+```mdl
+decision D-2: The flow spec is `autocue/AUTOCUE.mdl`, beside the flows that record it, and keeps the test ids QA-4 and QA-5. Fills in [D-1].
+  date: 2026-10-19
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [QA-4, QA-5]
+  why: Upper case matches the repo's other spec files (SPEC.mdl, STORIES.mdl); keeping the ids leaves `markdown QA-4` and the flows' `@mdl` headers addressing the same tests.
+  rejected: A lower-case `autocue.mdl` at the plugin root.
+```
+
+```mdl
+decision D-3: The `commentAgentMode` setting moves to plugin-review, which applies it to comment threads on every subject; the default stays `mention`.
+  date: 2026-10-25
+  by: user:richburdon
+  affects: [F-7.2]
+```
+
+```mdl
+decision D-4: The toolbar's tools sit in a Format group and an Insert group that fold into menus as it narrows, rather than lists, blocks and headings moving into More one by one. A spec in a project's Specs tab shows the same toolbar.
+  date: 2026-11-13
+  by: user:wittjosiah
+  affects: [F-3.3]
+  why: The Specs tab put a second arrangement of the same tools beside the tabs, with its own separators.
+  rejected:
+    - A separate grouped layout for the Specs tab only.
+```
+
+---
+
+```mdl
+decision D-5: Revealing an anchor moves out of the comment config into a per-type `Locator`, which comments and peer presence both use.
+  date: 2026-11-04
+  by: user:wittjosiah
+  affects: [op:scrollToAnchor]
+```
+
+```mdl
+decision D-6: The editor publishes its selection and the top of its viewport, as cursors, to the `ViewLocation` view-state aspect for the document. Fills in [D-5].
+  date: 2026-11-04
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [op:scrollToAnchor]
+  why: Peers need a location to reveal; an aspect keeps the editor ignorant of presence.
+  rejected: Have plugin-space read editor state directly; it would couple presence to CodeMirror.
+```
+
+```mdl
+decision D-7: With `follow`, the reveal scrolls the anchor to the top of the view and leaves the selection and focus alone, for following a peer (org.dxos.plugin.space#F-8.20). The editor reports its location every 100 ms rather than 250 ms, so a followed peer's moves go out at the follow rate. Fills in [D-6].
+  date: 2026-11-04
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [op:scrollToAnchor]
+  why: The person who follows did not ask to move their caret, and their keys stay where they left them.
+  rejected: A separate follow reveal operation.
+```
+
+```mdl
+decision D-8: The reveal's flag is `focus`, true by default; `focus: false` is what [D-7] called `follow`.
+  date: 2026-11-16
+  by: user:wittjosiah
+  affects: [op:scrollToAnchor]
+  why: What the flag decides is whether the reveal takes the caret and focus; following is only one reason not to.
+```
+
+```mdl
+decision D-9: A read-only host shows documents but never edits them; the plugin decides how.
+  date: 2026-11-16
+  by: user:wittjosiah
+  affects: [F-2.4]
+```
+
+```mdl
+decision D-10: A `readOnly` plugin option forces the readonly view mode and withholds the view-mode toggle. Fills in [D-9].
+  date: 2026-11-16
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-2.4]
+  why: The readonly view mode already makes the editor non-editable, so the option only has to pin it.
+```
+
+```mdl
+decision D-11: Read-only is an app-wide singleton capability the host contributes, which any plugin reads.
+  date: 2026-11-17
+  by: user:wittjosiah
+  affects: [F-2.4]
+  supersedes: D-9
+```
+
+```mdl
+decision D-12: When the host contributes `ReadOnly`, every Document opens in the readonly view mode and the view-mode toggle is withheld. The document surface reads it with `useReadOnly`. Fills in [D-11].
+  date: 2026-11-17
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-2.4]
+  supersedes: D-10
+  why: The readonly view mode already makes the editor non-editable, so read-only only has to pin it; the capability lands at startup with no order against module activation, so it is read when the surface renders.
+```
+
+```mdl
+decision D-13: The package is `@dxos/plugin-document` and the plugin `DocumentPlugin`, named "Documents"; the article, cards, settings and container are `DocumentArticle`, `DocumentCard`, `EditableDocumentCard`, `DocumentSettings` and `DocumentContainer`. The plugin key, operation keys, skill key, typename, the `Markdown*` namespaces and `MarkdownEditor` keep their names.
+  date: 2026-12-22
+  by: user:richburdon
+  why: The plugin will hold rich text documents as well as markdown ones; the keys are saved in profiles and agents, so renaming them would reset settings and break saved tools.
+```
+
+## Appendix: Extension Definitions
+
+```mdl
+ext type
+  uri: org.dxos.mdl.type@1.0
+  desc: A named data structure with typed fields and optional literals.
+  fields:
+    desc?: Prose
+    fields?: FieldMap
+    literals?: UnionList
+    extends?: TypeRef[]
+```
+
+```mdl
+ext feat
+  uri: org.dxos.mdl.feat@1.0
+  desc: A named feature grouping one or more requirements.
+  fields:
+    desc?: Prose
+    req: RequirementList
+  nesting: self
+```
+
+```mdl
+ext scenario
+  uri: org.dxos.mdl.scenario@1.0
+  desc: An acceptance scenario expressed as given / when / then steps.
+  fields:
+    given?: Step | Step[]
+    when?: Step | Step[]
+    then: Step | Step[]
+    tags?: TagList
+```
+
+```mdl
+ext component
+  uri: org.dxos.mdl.component@1.0
+  desc: A UI component with props, internal state, slots, actions, and events.
+  fields:
+    desc?: Prose
+    props?: FieldMap
+    state?: FieldMap
+    slots?: FieldMap
+    actions?: ActionMap
+    emits?: EventMap
+    layout?: CodeBlock
+```
+
+```mdl
+ext op
+  uri: org.dxos.mdl.op@1.1
+  desc: |
+    A named operation with typed inputs, outputs, and declared errors.
+    Pure ops have no effects or requires. Effectful ops declare both.
+  fields:
+    key?: NSID                  # runtime operation key — what the invoker receives
+    desc?: Prose
+    input?: FieldMap
+    output?: TypeExpr
+    errors?: ErrorMap
+    effects?: EffectList
+    requires?: ServiceList
+    note?: Prose
+```
+
+```mdl
+ext service
+  uri: org.dxos.mdl.service@1.0
+  desc: A capability/service contract with named methods.
+  fields:
+    desc?: Prose
+    methods?: MethodMap
+```
