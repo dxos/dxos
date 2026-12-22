@@ -12,19 +12,17 @@ import { TableEditor, TableEditorFrame } from '@dxos/react-ui-editor';
 import { type TableCrossing, type TableEdit } from '@dxos/ui-editor';
 import { mx } from '@dxos/ui-theme';
 
+import { type WidgetComponentProps, getWidgetHost, reactWidget } from '../../extensions/index.ts';
 import {
   MAX_GRID_COLUMNS,
   MAX_GRID_ROWS,
-  type WidgetComponentProps,
   diffDocs,
   fitsGrid,
   fromMarkdownTable,
-  getWidgetHost,
   hasSpans,
-  reactWidget,
   tableCells,
   toMarkdownTable,
-} from '../../extensions/index.ts';
+} from '../../model/index.ts';
 
 /** The table plot the widget draws in `doc`: the widget keeps its element while the table changes. */
 const locate = (editor: Wordgard, dom: HTMLElement, doc: Plot.Doc) => {

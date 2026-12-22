@@ -18,14 +18,9 @@ import { type ThemeMode } from '@dxos/ui-types';
 
 import { translations } from '#translations';
 
-import {
-  type BasicExtensionsOptions,
-  MAX_GRID_COLUMNS,
-  MAX_GRID_ROWS,
-  createBasicExtensions,
-  fromMarkdownTable,
-} from '../../extensions/index.ts';
+import { type BasicExtensionsOptions, createBasicExtensions } from '../../extensions/index.ts';
 import { useDocumentEditor } from '../../hooks/index.ts';
+import { MAX_GRID_COLUMNS, MAX_GRID_ROWS, fromMarkdownTable } from '../../model/index.ts';
 import { toHtml } from '../../util/index.ts';
 import { type DocumentToolbarFeatures } from '../DocumentToolbar/index.ts';
 import { tableEditor } from '../TableWidget/index.ts';
