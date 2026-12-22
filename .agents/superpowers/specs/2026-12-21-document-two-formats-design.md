@@ -57,13 +57,13 @@ Measured on 2026-12-21 with Automerge, Wordgard 0.7.0 and the package's own `spa
 
 So a missed reader, or a peer on an older version, degrades a rich document instead of destroying it. Whole-string
 assignment is the exception. Three operations do it to documents today: `update-profile` in plugin-agent, `research` in
-plugin-crm and `setDocumentContent` in plugin-projects. They move to a `Markdown.writeMarkdown` that respects the
-format, one release before the create dialog offers rich text (Order of work, step 5). That ordering does not bound
-the risk in time: a build updates only when its user reloads, and no version gate stops an older one. An older build
-that runs one of these operations on a rich document keeps the text and loses its formatting, link targets and image
-sources. So the same release also adds a gate: a document whose `format` the build does not know opens read-only, and
-its writers refuse it. Only builds older than that release can still do the damage; that is accepted, since the
-operations run only when an agent is asked.
+plugin-crm and `setDocumentContent` in plugin-projects. They move to a `MarkdownContent.writeMarkdown` that respects the
+format, in the same release that lets the create dialog offer rich text (Order of work, step 5). The same release adds
+a gate: a document whose `format` the build does not know opens read-only, and its writers refuse it. Builds older than
+that release still treat a rich document as markdown, and one that runs these operations on it keeps the text and loses
+its formatting, link targets and image sources. Rich decided on 2026-12-22 to ship both in one release with no feature
+flag, because no app has rich documents yet, so only rich documents made after the release are exposed, and only until
+older builds reload.
 
 ## Design
 
