@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from 'react';
 
-import { subscribeEdgeStatus } from '@dxos/client';
+import { subscribeEdgeStatus } from '@dxos/client/edge';
 import { buf } from '@dxos/protocols/buf';
 import {
   type EdgeStatus,

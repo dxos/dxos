@@ -4,7 +4,6 @@
 
 export { type CreateClientServicesOptions, createClientServices } from './client-services-factory.tsx';
 // TODO(wittjosiah): Remove this once this is internal to shell manager.
-export { subscribeEdgeStatus } from './edge-status.ts';
 export { IFrameManager } from './iframe-manager.ts';
 // `LocalClientServices` / `fromHost` are NOT re-exported here — see `./local.ts`. Only the type
 // crosses, which erases.
