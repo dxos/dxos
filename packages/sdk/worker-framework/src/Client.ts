@@ -352,7 +352,10 @@ export class Connection extends Resource {
   override async _open(): Promise<void> {
     log('worker-connection: opening', { clientId: this.#clientId });
     this.#lastLeaderHeartbeat = Date.now();
-    this.#coordinator = await this.#createCoordinator();
+    const coordinator = await this.#createCoordinator();
+    this.#coordinator = coordinator;
+    // On dispose, which a failed boot reaches although it never reaches `_close`.
+    this._ctx.onDispose(() => coordinator.close?.());
     this.#coordinator.onMessage.on(this._ctx, (message) => {
       // `new-leader` is proof of life too, and it is the first thing a freshly elected leader sends —
       // counting it avoids a steal in the window before its first heartbeat lands.

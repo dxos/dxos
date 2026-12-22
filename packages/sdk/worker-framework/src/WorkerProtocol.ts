@@ -247,6 +247,13 @@ export type CoordinatorMessage =
       clientId: string;
       attempt?: number;
       error: SerializedError;
+    }
+  | {
+      // Sent by a tab to check that its coordinator port still carries messages; answered with `pong`.
+      type: 'ping';
+    }
+  | {
+      type: 'pong';
     };
 
 export type WorkerOrPort = Worker | MessagePort;
@@ -335,4 +342,6 @@ export interface WorkerCoordinator {
    */
   readonly onError?: Event<Error>;
   sendMessage(message: CoordinatorMessage): void;
+  /** Releases the link; called once when the connection that created it ends. */
+  close?(): void;
 }

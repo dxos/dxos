@@ -1126,6 +1126,9 @@ export class RepoProxy extends Resource {
           error: err,
         });
         this._scheduleSendRetry();
+      } else if (isAbandoned) {
+        // The pass that replaced this one may already be done, and would leave the ids re-queued above waiting.
+        this._sendUpdatesJob?.trigger();
       }
     } finally {
       // Settled either way: acknowledged, or re-queued into `_pendingUpdateIds` by the catch above.

@@ -329,6 +329,12 @@ feat F-3: Worker lifecycle and displacement
     then: the leader reports a `WorkerTransportError`, terminates the worker and re-enters
           election, so a new worker with new ports and storage handles takes over; a worker
           that answers neither probe is left alone
+
+  req F-3.13:
+    when: the SharedWorker coordinator has answered before and then leaves several consecutive
+          probes unanswered
+    then: the tab closes the port and connects to the coordinator again, so a leader can still
+          hand out worker ports; a coordinator that never answered is not reopened
 ```
 
 ```mdl
@@ -489,6 +495,13 @@ decision D-3: The leader replaces a worker whose ports died, rather than opening
   date: 2026-12-22
   by: agent:claude
   affects: [F-3.12]
+```
+
+```mdl
+decision D-4: A tab reopens its link to the SharedWorker coordinator when the link stops answering. The death that closes the worker's ports closes the coordinator's port too, silently; a tab that replaced only the worker elected itself leader and then waited forever for its own worker's port. The probe is a plain unanswered-count, unlike D-3, because reopening a live link costs one connection and loses no work.
+  date: 2026-12-22
+  by: agent:claude
+  affects: [F-3.13]
 ```
 
 ## Appendix: Extension Definitions

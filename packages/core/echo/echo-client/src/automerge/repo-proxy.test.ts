@@ -1035,6 +1035,39 @@ describe('RepoProxy', () => {
     expect(clientRepo.hasUnsavedChanges()).toBe(false);
   });
 
+  test('a send the old host fails after the reconnect leaves nothing unsaved', { timeout: 5_000 }, async () => {
+    const storage = createTestSqliteRuntime();
+    onTestFinished(() => storage.dispose());
+    let stuck: FailingUpdateDataService | undefined;
+    const first = await setup(storage.runtime, (props) => (stuck = new FailingUpdateDataService(props)));
+    invariant(stuck);
+    const service = stuck;
+    const [clientRepo] = createProxyRepos(first.dataService);
+    await openAndClose(clientRepo);
+    const handle = clientRepo.create<{ text: string }>();
+    await handle.whenReady();
+    await clientRepo.flush();
+
+    const hold = new Trigger();
+    service.hold = hold;
+    service.fail = true;
+    handle.change((doc: { text: string }) => {
+      doc.text = 'kept';
+    });
+    await expect.poll(() => service.held).toBe(1);
+
+    const second = await setup(storage.runtime);
+    clientRepo._updateDataService(second.dataService);
+    await clientRepo._onReconnect();
+    expect(clientRepo.hasUnsavedChanges()).toBe(false);
+
+    const failures = service.failures;
+    hold.wake();
+    await expect.poll(() => service.failures).toBeGreaterThan(failures);
+    await yieldToEventLoop();
+    await expect.poll(() => clientRepo.hasUnsavedChanges(), { timeout: 2_000 }).toBe(false);
+  });
+
   test('a failed pass that carried no changes is not reported as failing', { timeout: 5_000 }, async () => {
     let failing: FailingUpdateDataService | undefined;
     const { dataService } = await setup(undefined, (props) => (failing = new FailingUpdateDataService(props)));

@@ -53,9 +53,11 @@ export default Capability.makeModule(
     const monitors = createReplicationMonitors(registry);
 
     // Offline, a backlog cannot shrink, so its meter would spin until the connection returned.
-    const unsubscribeEdgeStatus = subscribeEdgeStatus(client.services, (status) =>
-      monitors.setOnline(status?.state === EdgeStatus_ConnectionState.CONNECTED),
-    );
+    const unsubscribeEdgeStatus = subscribeEdgeStatus(client.services, (status) => {
+      const online = status?.state === EdgeStatus_ConnectionState.CONNECTED;
+      monitors.setOnline(online);
+      registry.setOnline(online);
+    });
     yield* Effect.addFinalizer(() => Effect.sync(unsubscribeEdgeStatus));
 
     // A space that has not finished initializing throws from its `properties` getter, and the
