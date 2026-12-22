@@ -783,25 +783,250 @@ describe('Feed', () => {
       expect(db._tryGetFeedHandle(feedUri)?.error?.message).toEqual('alice refused');
     });
 
-    test('the flush after a feed service swap throws for writes the retired handle could not send', async ({
-      expect,
-    }) => {
-      await using peer = await builder.createPeer({ types: [Feed.Feed, TestSchema.Person] });
-      const db = await peer.createDatabase();
-      const feed = db.add(Feed.make({ name: 'swapped' }));
-      await db.flush();
+    describe('feed service replaced', () => {
+      const setupSwap = async (handlers: (real: FeedService.Handlers) => Partial<FeedService.Handlers>) => {
+        const peer = await builder.createPeer({ types: [Feed.Feed, TestSchema.Person] });
+        onTestFinished(() => peer.close().then(() => undefined));
+        const db = await peer.createDatabase();
+        const feed = db.add(Feed.make({ name: 'swapped' }));
+        await db.flush();
+        const real = peer.host.feedService;
+        db._updateServices(
+          await makeServiceClients(peer, {
+            'FeedService.queryFeed': (...args) => real['FeedService.queryFeed'](...args),
+            'FeedService.subscribeFeed': (...args) => real['FeedService.subscribeFeed'](...args),
+            'FeedService.insertIntoFeed': (...args) => real['FeedService.insertIntoFeed'](...args),
+            'FeedService.deleteFromFeed': (...args) => real['FeedService.deleteFromFeed'](...args),
+            'FeedService.syncFeed': (...args) => real['FeedService.syncFeed'](...args),
+            'FeedService.getSyncState': (...args) => real['FeedService.getSyncState'](...args),
+            'FeedService.subscribeSyncState': (...args) => real['FeedService.subscribeSyncState'](...args),
+            ...handlers(real),
+          }),
+        );
+        const feedUri = Feed.getFeedUri(feed);
+        const feedId = feedUri && EID.getEntityId(feedUri);
+        invariant(feedId);
+        return {
+          db,
+          feed,
+          replace: async () => db._updateServices(await makeServiceClients(peer, real)),
+          // Read from the store, so an object only this client holds does not count.
+          stored: async () => {
+            const client = await makeFeedClient(real);
+            const { objects } = await EffectEx.runPromise(
+              client['FeedService.queryFeed']({
+                query: { feedNamespace: 'data', spaceId: db.spaceId, feedIds: [feedId] },
+              }),
+            );
+            return (objects ?? []).map((json) => JSON.parse(json));
+          },
+        };
+      };
 
-      db._updateServices(
-        await makeServiceClients(peer, {
-          ...peer.host.feedService,
+      test('a write the closed endpoint refused is stored by the replacement', async ({ expect }) => {
+        const { db, feed, replace, stored } = await setupSwap(() => ({
           'FeedService.insertIntoFeed': () => Effect.fail(new RpcClosedError()),
-        }),
-      );
-      db.add(Obj.make(TestSchema.Person, { name: 'john' }), { to: feed });
-      db._updateServices(await makeServiceClients(peer, peer.host.feedService));
+        }));
+        db.add(Obj.make(TestSchema.Person, { name: 'john' }), { to: feed });
+        await expect(db.flush()).rejects.toThrow();
+        expect(db.hasUnsavedChanges()).toBe(true);
 
-      await expect(db.flush()).rejects.toThrow('disposed with 1 unsent writes');
-      await db.flush();
+        await replace();
+        await db.flush();
+        expect((await stored()).map(({ name }) => name)).toEqual(['john']);
+        expect(db.hasUnsavedChanges()).toBe(false);
+      });
+
+      test(
+        'a write the old service never answers does not hold the flush after the swap',
+        { timeout: 5_000 },
+        async ({ expect }) => {
+          const sent = Promise.withResolvers<void>();
+          const { db, feed, replace, stored } = await setupSwap(() => ({
+            'FeedService.insertIntoFeed': () => {
+              sent.resolve();
+              return Effect.never;
+            },
+          }));
+          db.add(Obj.make(TestSchema.Person, { name: 'john' }), { to: feed });
+          await sent.promise;
+
+          await replace();
+          await db.flush();
+          expect((await stored()).map(({ name }) => name)).toEqual(['john']);
+        },
+      );
+
+      test(
+        'a write the old service stored but never acknowledged is read once',
+        { timeout: 5_000 },
+        async ({ expect }) => {
+          const committed = Promise.withResolvers<void>();
+          const { db, feed, replace } = await setupSwap((real) => ({
+            'FeedService.insertIntoFeed': (...args) =>
+              Rpc.wrapMap(real['FeedService.insertIntoFeed'](...args), (insert) =>
+                insert.pipe(
+                  Effect.tap(() => Effect.sync(() => committed.resolve())),
+                  Effect.andThen(Effect.never),
+                ),
+              ),
+          }));
+          db.add(Obj.make(TestSchema.Person, { name: 'john' }), { to: feed });
+          await committed.promise;
+
+          await replace();
+          await db.flush();
+          const people = await db.query(Query.select(Filter.type(TestSchema.Person)).from(feed)).run();
+          expect(people.map(({ name }) => name)).toEqual(['john']);
+        },
+      );
+
+      test('an object held across the swap still saves its edits', async ({ expect }) => {
+        const { db, feed, replace, stored } = await setupSwap(() => ({}));
+        const john = db.add(Obj.make(TestSchema.Person, { name: 'john' }), { to: feed });
+        await db.flush();
+
+        await replace();
+        Obj.update(john, (john) => {
+          john.name = 'johnny';
+        });
+        await db.flush();
+        expect((await stored()).at(-1).name).toEqual('johnny');
+      });
+
+      test('writes keep their order across the swap', { timeout: 5_000 }, async ({ expect }) => {
+        const sent = Promise.withResolvers<void>();
+        const { db, feed, replace, stored } = await setupSwap(() => ({
+          'FeedService.insertIntoFeed': () => {
+            sent.resolve();
+            return Effect.never;
+          },
+        }));
+        const john = db.add(Obj.make(TestSchema.Person, { name: 'john' }), { to: feed });
+        await sent.promise;
+        Obj.update(john, (john) => {
+          john.name = 'john v2';
+        });
+        await replace();
+        Obj.update(john, (john) => {
+          john.name = 'john v3';
+        });
+        await db.flush();
+        expect((await stored()).at(-1).name).toEqual('john v3');
+      });
+
+      test(
+        'an append awaited across the swap resolves once the replacement stored it',
+        { timeout: 5_000 },
+        async ({ expect }) => {
+          const sent = Promise.withResolvers<void>();
+          const { db, feed, replace, stored } = await setupSwap(() => ({
+            'FeedService.insertIntoFeed': () => {
+              sent.resolve();
+              return Effect.never;
+            },
+          }));
+          const append = db.appendToFeed(feed, [Obj.make(TestSchema.Person, { name: 'john' })]);
+          await sent.promise;
+          await replace();
+          await append;
+          expect((await stored()).map(({ name }) => name)).toEqual(['john']);
+        },
+      );
+
+      test(
+        'a fork awaited across the swap gives the branch the replacement stored',
+        { timeout: 5_000 },
+        async ({ expect }) => {
+          const sent = Promise.withResolvers<void>();
+          let held = false;
+          const { db, feed, replace } = await setupSwap((real) => ({
+            'FeedService.insertIntoFeed': (...args) => {
+              if (!held) {
+                return real['FeedService.insertIntoFeed'](...args);
+              }
+              sent.resolve();
+              return Effect.never;
+            },
+          }));
+          const root = Obj.make(TestSchema.Person, { name: 'root' });
+          await db.appendToFeed(feed, [root]);
+          held = true;
+          const base = Obj.make(TestSchema.Person, { name: 'base' });
+          const fork = db.forkFeed(feed, base, { at: root });
+          await sent.promise;
+          await replace();
+          const branch = await fork;
+          expect(Feed.getBranch(base)).toEqual(branch);
+        },
+      );
+
+      test(
+        'a fork the old service stored but never acknowledged reads as one item',
+        { timeout: 5_000 },
+        async ({ expect }) => {
+          const committed = Promise.withResolvers<void>();
+          let held = false;
+          const { db, feed, replace } = await setupSwap((real) => ({
+            'FeedService.insertIntoFeed': (...args) =>
+              held
+                ? Rpc.wrapMap(real['FeedService.insertIntoFeed'](...args), (insert) =>
+                    insert.pipe(
+                      Effect.tap(() => Effect.sync(() => committed.resolve())),
+                      Effect.andThen(Effect.never),
+                    ),
+                  )
+                : real['FeedService.insertIntoFeed'](...args),
+          }));
+          const root = Obj.make(TestSchema.Person, { name: 'root' });
+          await db.appendToFeed(feed, [root]);
+          held = true;
+          const fork = db.forkFeed(feed, Obj.make(TestSchema.Person, { name: 'base' }), { at: root });
+          await committed.promise;
+          await replace();
+          const branch = await fork;
+          await db.flush();
+
+          const feedUri = Feed.getFeedUri(feed);
+          invariant(feedUri);
+          const people = await db
+            .query(Query.select(Filter.type(TestSchema.Person)).from(FeedScope.feed(feedUri, { branches: [branch] })))
+            .run();
+          expect(people.map(({ name }) => name)).toEqual(['base']);
+        },
+      );
+
+      test('an object added again while its delete was unanswered is kept', { timeout: 5_000 }, async ({ expect }) => {
+        const { db, feed, replace, stored } = await setupSwap(() => ({
+          'FeedService.deleteFromFeed': () => Effect.never,
+        }));
+        const john = db.add(Obj.make(TestSchema.Person, { name: 'john' }), { to: feed });
+        await db.flush();
+        const removal = db.removeFeedItemsByIds(feed, [john.id]);
+        await replace();
+        db.add(Obj.make(TestSchema.Person, { id: john.id, name: 'john again' }), { to: feed });
+        await removal;
+        await db.flush();
+        expect((await stored()).at(-1).name).toEqual('john again');
+      });
+
+      test(
+        'a delete the old service never took is applied by the replacement',
+        { timeout: 5_000 },
+        async ({ expect }) => {
+          const { db, feed, replace } = await setupSwap(() => ({
+            'FeedService.deleteFromFeed': () => Effect.fail(new RpcClosedError()),
+          }));
+          const john = db.add(Obj.make(TestSchema.Person, { name: 'john' }), { to: feed });
+          await db.flush();
+          await db.removeFeedItemsByIds(feed, [john.id]);
+
+          await replace();
+          await db.flush();
+          const people = await db.query(Query.select(Filter.type(TestSchema.Person)).from(feed)).run();
+          expect(people).toEqual([]);
+        },
+      );
     });
 
     test('a write made while an append notifies is stored after that append', async ({ expect }) => {

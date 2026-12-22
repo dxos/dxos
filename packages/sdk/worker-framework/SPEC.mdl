@@ -493,14 +493,16 @@ decision D-2: Tabs never take the worker from each other without the user. A tab
 ```mdl
 decision D-3: The leader replaces a worker whose ports died, rather than opening a new session on it. When WebKit's network process dies, the worker, its Web Locks and `Worker.postMessage` survive, but every transferred port and every OPFS access handle is closed; a new session would connect to a worker that cannot write. The probe compares two replies from the same event loop instead of using a timeout, so a slow worker is never mistaken for an unreachable one.
   date: 2026-12-22
-  by: agent:claude
+  by: agent:claude-code
+  for: user:richburdon
   affects: [F-3.12]
 ```
 
 ```mdl
 decision D-4: A tab reopens its link to the SharedWorker coordinator when the link stops answering. The death that closes the worker's ports closes the coordinator's port too, silently; a tab that replaced only the worker elected itself leader and then waited forever for its own worker's port. The probe is a plain unanswered-count, unlike D-3, because reopening a live link costs one connection and loses no work.
   date: 2026-12-22
-  by: agent:claude
+  by: agent:claude-code
+  for: user:richburdon
   affects: [F-3.13]
 ```
 

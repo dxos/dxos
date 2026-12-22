@@ -429,10 +429,6 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
    * EDGE queue addressed by the feed object's URI; this map caches the per-feed client handle.
    */
   readonly #feeds = new Map<EID.EID, FeedHandle>();
-  /**
-   * Disposals of handles retired by a service swap. A disposal that lost writes is kept until {@link flush} raises it.
-   */
-  readonly #retiredFeeds = new Set<Promise<void>>();
 
   constructor(params: EchoDatabaseProps) {
     super();
@@ -583,8 +579,6 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
       }
     }
     this.#feeds.clear();
-    await Promise.allSettled([...this.#retiredFeeds]);
-    this.#retiredFeeds.clear();
     await this._entityManager.close(ctx);
   }
 
@@ -1093,18 +1087,13 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
 
   hasUnsavedChanges(): boolean {
     return (
-      this._entityManager.hasUnsavedChanges() ||
-      this.#retiredFeeds.size > 0 ||
-      [...this.#feeds.values()].some((handle) => handle.hasPendingWrites())
+      this._entityManager.hasUnsavedChanges() || [...this.#feeds.values()].some((handle) => handle.hasPendingWrites())
     );
   }
 
   async flush(opts?: Database.FlushOptions): Promise<void> {
     await this._entityManager.flush(opts);
-    await Promise.all([
-      ...[...this.#feeds.values()].map((handle) => handle.waitForPendingWrites()),
-      ...[...this.#retiredFeeds].map((disposal) => disposal.finally(() => this.#retiredFeeds.delete(disposal))),
-    ]);
+    await Promise.all([...this.#feeds.values()].map((handle) => handle.waitForPendingWrites()));
   }
 
   async runMigrations(migrations: Migration.Migration[]): Promise<void> {
@@ -1551,16 +1540,8 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
   }): void {
     this._entityManager._updateServices({ dataService, queryService });
     if (feedService !== undefined && feedService !== this.#feedService) {
-      const stale = [...this.#feeds.values()];
-      this.#feeds.clear();
-      for (const handle of stale) {
-        // Tracked because `dispose` drains pending writes: dropping the handle from `#feeds` alone would let `flush()`
-        // resolve while that drain is still running, or after it lost the writes.
-        const disposal = handle.dispose().then(() => {
-          this.#retiredFeeds.delete(disposal);
-        });
-        disposal.catch((err) => log.warn('retired feed handle lost writes', { err }));
-        this.#retiredFeeds.add(disposal);
+      for (const handle of this.#feeds.values()) {
+        handle.setService(feedService);
       }
       this.#feedService = feedService;
     }

@@ -206,6 +206,10 @@ type Block
   [live-objects.md](./feeds/live-objects.md). Stage 3 of its roadmap adds versions for writes.)
 - **Delete.** `Feed.remove` appends a tombstone. The index merges the tombstone onto the previous
   snapshot.
+- **Replaced host.** The client keeps every write that its host did not acknowledge, and sends it to
+  the host that replaces it [D-77]. The host may already have stored the write, so the feed can hold
+  two equal blocks of one item. A read gives the item once. A repeated fork leaves a branch that has
+  only its base block [D-78].
 - **Options.** `Feed.indexing` (on or off, with no partial mode) and `Feed.retention` (`maxLength`,
   `maxAge`) apply to one full feed (#14199, `org.dxos.echo` [F-7]).
 - **Sync.** A client pulls the full feed. (Refer to live-objects.md. Stage 2 of its roadmap is a
@@ -1345,6 +1349,25 @@ decision D-76: `Feed.branchKey` gives the key that puts an item on a branch, so 
   for: user:dmaretskyi
   affects: [F-1.2]
   why: A change on each new item cost about 110 µs; a writer that records every event of a turn on its branch paid it for every event.
+```
+
+```mdl
+decision D-77: Feed writes are kept when the worker that hosts the feed service is replaced.
+  date: 2026-12-22
+  by: user:richburdon
+  affects: [F-1.1]
+```
+
+```mdl
+decision D-78: The client sends each append and delete that the old host did not acknowledge again, in the original order, and does not ask whether the old host stored it. Fills in [D-77].
+  date: 2026-12-22
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.1, F-1.3]
+  why: An update already appends a full block under the id of its item, and a read keeps the latest one, so a repeat of an append costs one block and changes no read. A repeat of a fork starts a second branch: `Feed.fork` returns the second one, and the first keeps only its base block.
+  rejected:
+    - A write id that the host checks for a repeat: it adds a field to the protocol and a lookup to each append, for a repeat that is rare and that a read of the item hides.
+    - Report the loss and drop the write: the edit exists only in the client, so nothing can recover it.
 ```
 
 ## Appendix: Extension Definitions
