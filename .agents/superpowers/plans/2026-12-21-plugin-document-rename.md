@@ -6,8 +6,9 @@
 **Goal:** Rename the `@dxos/plugin-markdown` package to `@dxos/plugin-document` with no change in behaviour and no
 change to any saved key.
 
-**Architecture:** A mechanical move: the folder, package, moon project, plugin entry module and display name change;
-the plugin key, operation keys, skill key, typename and the `Markdown*` namespaces stay. One lint rule learns that this
+**Architecture:** A mechanical move: the folder, package, moon project, plugin entry module, display name and the
+containers that show a document change; the plugin key, operation keys, skill key, typename, the `Markdown*` namespaces
+and `MarkdownEditor` stay. One lint rule learns that this
 package's operation domain is `markdown`, not its short name. Every dependent is updated in the same PR, with no
 re-export shim.
 
@@ -23,6 +24,9 @@ step 1).
 - `Markdown`, `MarkdownOperation`, `MarkdownCapabilities`, `MarkdownEvents` and the typename `org.dxos.type.document`
   are kept.
 - `MarkdownPlugin` → `DocumentPlugin`; display name `'Markdown'` → `'Documents'`.
+- Containers: `MarkdownArticle` → `DocumentArticle`, `MarkdownCard` → `DocumentCard`, `EditableMarkdownCard` →
+  `EditableDocumentCard`, `MarkdownSettings` → `DocumentSettings`, and the capability module `MarkdownContainer` →
+  `DocumentContainer`. `MarkdownEditor` is kept: it is the CodeMirror markdown editor.
 - No compatibility re-exports and no `@dxos/plugin-markdown` alias package (AGENTS.md).
 - Workspace deps use `workspace:*`; peer deps `workspace:^`.
 - Published asset URLs keep their names; the rename moves no remote file.
@@ -39,11 +43,12 @@ step 1).
 2. An agent, skill or project that stored `org.dxos.operation.markdown.*` or `org.dxos.skill.markdown` keeps working.
    Pinned by the lint fixture in Task 1 and the key test in Task 2.
 3. The EDGE bundle: its entry files become `DocumentPlugin.*.mjs`; anything that loads them by name must follow.
-   Pinned by `moon run :check-edge-release` in Task 4.
-4. Story ids change from `plugins-plugin-markdown-…` to `plugins-plugin-document-…`; links in docs and autocue flows
-   must follow. Pinned by the residue grep in Task 3.
+   Pinned by `moon run :check-edge-release` in Task 5.
+4. Story ids change from `plugins-plugin-markdown-containers-markdownarticle-…` to
+   `plugins-plugin-document-containers-documentarticle-…` (and likewise for the cards and settings); links in docs and
+   autocue flows must follow. Pinned by the residue greps in Tasks 3 and 4.
 5. A stale `dist/` or `node_modules` link to the old path makes a build pass locally and fail in CI. Pinned by the
-   clean `pnpm install` and full build in Task 4.
+   clean `pnpm install` and full build in Task 5.
 
 ---
 
@@ -124,9 +129,67 @@ step 1).
   Expected: PASS.
 
 - [ ] **Step 4: Commit** the move and the package's own edits (dependents are still broken; the PR is not pushed
-      until Task 3).
+      until Task 4).
 
-### Task 3: Update every dependent
+### Task 3: Rename the containers
+
+**Files** (all under `packages/plugins/plugin-document/`, after Task 2's move):
+
+- Move (`git mv`, folder and every file in it, stories included):
+  `src/containers/MarkdownArticle/` → `src/containers/DocumentArticle/`,
+  `src/containers/MarkdownCard/` → `src/containers/DocumentCard/`,
+  `src/containers/EditableMarkdownCard/` → `src/containers/EditableDocumentCard/`,
+  `src/containers/MarkdownSettings/` → `src/containers/DocumentSettings/`,
+  `src/capabilities/MarkdownContainer.tsx` → `src/capabilities/DocumentContainer.tsx`
+- Modify: `src/containers/index.ts`, `src/capabilities/react-surface.ts` (lazy imports and identifiers)
+- Modify: each moved file's identifiers, `displayName`s, props types (`MarkdownArticleProps` → `DocumentArticleProps`,
+  and so on), `useEditorContext('MarkdownArticle.…')` labels, and story `title`s
+  (`plugins/plugin-document/containers/DocumentArticle`, …)
+- Modify: `PLUGIN.mdl`, `PLUGIN.review.mdl` (component names; one `## Changelog` entry covers Tasks 2 and 3)
+- Modify, outside the package: `plugin-viewport/src/introspect/surfaces.test.ts` (the `component` fixture value), and
+  the comments that name `MarkdownArticle` in `plugin-assistant` (`ChatActions.tsx`), `plugin-blogger`
+  (`PublicationArticle.tsx`), `plugin-meeting` (`MeetingArticle.tsx`), `plugin-review` (`useMarkdownEditorBinding.tsx`,
+  `useVersionedEditor.test.tsx`), `plugin-tasks` (`useMarkdownExtensions.ts`) and `ui-editor`
+  (`suggestions-overlay.ts`)
+- Modify: living docs that name them (`.agents/skills/composer-plugins/MEMORY.md`, `packages/plugins/AUDIT-ui-classnames.md`,
+  `packages/ui/react-ui/docs/AUDIT.md`, `packages/ui/react-ui-menu/docs/TOOLBAR.md`, open `TASKS.md` files)
+
+Not changed: surface ids (`surface.document`, `surface.text`, `surface.pluginSettings`, `surface.editable`,
+`surface.preview`) do not contain these names, so no saved state moves; `packages/ui/react-ui/docs/archive/**` and
+`.idea/markdown.xml` (a JetBrains component of the same name) are left alone.
+
+**Interfaces:**
+
+- Consumes: Task 2's package at `packages/plugins/plugin-document/`.
+- Produces: `DocumentArticle`, `DocumentCard`, `EditableDocumentCard` (lazy, from `src/containers/index.ts`),
+  `DocumentArticleProps`, `DocumentSettings`, and the `DocumentContainer` capability module. No other package imports
+  any of them, so no export path outside the package changes.
+
+- [ ] **Step 1: Move the folders and file** with `git mv`, then rename the identifiers with `perl -pi -e` using word
+      boundaries, longest name first (`EditableMarkdownCard` before `MarkdownCard`), over `git grep -lw` output with the
+      history pathspecs and the two exclusions above.
+
+- [ ] **Step 2: Typecheck and test the package**
+
+  Run: `npx tsc --noEmit -p packages/plugins/plugin-document/tsconfig.json` and
+  `pnpm --filter @dxos/plugin-document exec vitest run --project=storybook src/containers`
+  Expected: no type errors; every container story passes, including `DocumentArticle` › `Rich Text`.
+
+- [ ] **Step 3: Check the residue**
+
+  Run:
+  ```bash
+  git grep -nwE "MarkdownArticle|MarkdownCard|EditableMarkdownCard|MarkdownSettings|MarkdownContainer" -- ':!**/CHANGELOG.md' ':!.agents/reviews/**' ':!.agents/superpowers/**' ':!plans/**' ':!packages/ui/react-ui/docs/archive/**' ':!.idea/**'
+  ```
+  Expected: nothing.
+
+- [ ] **Step 4: Commit**
+
+  ```bash
+  git add -A && git commit -m "plugin-document: rename the Markdown containers to Document"
+  ```
+
+### Task 4: Update every dependent
 
 **Files:** every match of the residue grep below. Known groups:
 
@@ -167,7 +230,7 @@ step 1).
   git add -A && git commit -m "plugin-document: rename from plugin-markdown"
   ```
 
-### Task 4: Verify and ship
+### Task 5: Verify and ship
 
 **Files:**
 
@@ -178,12 +241,13 @@ step 1).
 - [ ] **Step 1: Build everything** (background): `moon exec --on-failure continue --quiet :build`. Expected: no
       failures.
 - [ ] **Step 2: Test the renamed plugin and its heaviest dependents**:
-      `moon run plugin-document:test plugin-review:test plugin-presenter:test`. Expected: PASS, including
+      `moon run plugin-document:test plugin-review:test plugin-presenter:test plugin-viewport:test`. Expected: PASS, including
       `edge-bundle.test.ts`.
 - [ ] **Step 3: EDGE release check**: `moon run :check-edge-release`. Expected: PASS.
 - [ ] **Step 4: Lint and format**: `moon run :lint -- --fix`, then `pnpm format`. Expected: clean.
 - [ ] **Step 5: Run Composer** (own dev server, free port) on a profile created by `main`: open a document, check the
-      plugin is enabled, its settings are unchanged, and `Markdown` operations run from the assistant.
+      plugin is enabled, its settings are unchanged, the settings panel and cards render, and `Markdown` operations run
+      from the assistant.
 - [ ] **Step 6: Commit, push, open the PR** (submit-pr and pr-description skills). The Safety section states that no
       key changed and that `@dxos/plugin-document` needs its npm bootstrap before the next release.
 - [ ] **Step 7: Hand the user the npm bootstrap** (npm-publishing skill): dry run

@@ -175,6 +175,9 @@ Tests:
 | Folder, package, moon project                               | `plugin-markdown` to `plugin-document`               |
 | `MarkdownPlugin`                                            | `DocumentPlugin`                                     |
 | Display name                                                | "Documents"                                          |
+| `MarkdownArticle`, `MarkdownCard`, `EditableMarkdownCard`   | `DocumentArticle`, `DocumentCard`, `EditableDocumentCard` |
+| `MarkdownSettings`, capability `MarkdownContainer`          | `DocumentSettings`, `DocumentContainer`              |
+| `MarkdownEditor`                                            | Kept: it is the CodeMirror markdown editor           |
 | `Markdown`, `MarkdownOperation`, `MarkdownCapabilities`     | Kept: they describe markdown, and `Document` is a DOM global |
 | Plugin key `org.dxos.plugin.markdown`                       | Kept                                                 |
 | `org.dxos.operation.markdown.*`, `org.dxos.skill.markdown`  | Kept                                                 |
