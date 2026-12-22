@@ -4,20 +4,16 @@
 
 import { isNode } from '@dxos/util';
 
+import { createMessageTasks } from './message-tasks.ts';
+
 type HostScheduler = { yield?: () => Promise<void> };
 
-/** One channel for every yield: a port per call would leave an open handle behind each one. */
-let channel: MessageChannel | undefined;
-const waiting: Array<() => void> = [];
+let postMessageTask: ((callback: () => void) => void) | undefined;
 
 const yieldViaMessageChannel = (): Promise<void> =>
   new Promise((resolve) => {
-    if (!channel) {
-      channel = new MessageChannel();
-      channel.port1.onmessage = () => waiting.shift()?.();
-    }
-    waiting.push(resolve);
-    channel.port2.postMessage(undefined);
+    postMessageTask ??= createMessageTasks();
+    postMessageTask(resolve);
   });
 
 /**
