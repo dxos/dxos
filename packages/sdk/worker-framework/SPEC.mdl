@@ -322,6 +322,13 @@ feat F-3: Worker lifecycle and displacement
   req F-3.11:
     when: a `start-session` arrives while the worker is shutting down
     then: it is ignored rather than forked from the closing runtime scope
+
+  req F-3.12:
+    when: the worker answers `ping` directly but several consecutive probes over a port
+          transferred to it go unanswered, after that port has worked once
+    then: the leader reports a `WorkerTransportError`, terminates the worker and re-enters
+          election, so a new worker with new ports and storage handles takes over; a worker
+          that answers neither probe is left alone
 ```
 
 ```mdl
@@ -475,6 +482,13 @@ decision D-2: Tabs never take the worker from each other without the user. A tab
   date: 2026-11-19
   by: user:dmaretskyi
   affects: [F-1.10, F-1.11, F-1.12, F-1.13]
+```
+
+```mdl
+decision D-3: The leader replaces a worker whose ports died, rather than opening a new session on it. When WebKit's network process dies, the worker, its Web Locks and `Worker.postMessage` survive, but every transferred port and every OPFS access handle is closed; a new session would connect to a worker that cannot write. The probe compares two replies from the same event loop instead of using a timeout, so a slow worker is never mistaken for an unreachable one.
+  date: 2026-12-22
+  by: agent:claude
+  affects: [F-3.12]
 ```
 
 ## Appendix: Extension Definitions

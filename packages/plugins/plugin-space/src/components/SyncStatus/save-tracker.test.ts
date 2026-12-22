@@ -69,6 +69,24 @@ describe('createSpaceSaveTracker', () => {
     await saved;
   });
 
+  test('reports how many objects are unsaved, and none once they are', async ({ expect }) => {
+    const saveStateChanged = new Event<SaveStateChangedEvent>();
+    const counts = new Event<number>();
+    const dispose = createSpaceSaveTracker(
+      { waitUntilReady: async () => {}, db: { saveStateChanged, flush: async () => {} } },
+      (_, unsaved) => counts.emit(unsaved),
+    );
+    onTestFinished(dispose);
+    await new Promise((resolve) => setTimeout(resolve));
+
+    const unsaved = counts.waitForCount(1);
+    saveStateChanged.emit({ unsavedDocuments: [], pendingCreations: 3, failing: true });
+    expect(await unsaved).toBe(3);
+    const saved = counts.waitFor((count) => count === 0);
+    saveStateChanged.emit({ unsavedDocuments: [], pendingCreations: 0, failing: false });
+    await saved;
+  });
+
   test('a change reads as saving as soon as it is made, and saved once the worker takes it', async ({ expect }) => {
     const builder = await new EchoTestBuilder().open();
     onTestFinished(async () => {

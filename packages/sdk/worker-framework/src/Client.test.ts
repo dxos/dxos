@@ -25,6 +25,7 @@ import {
   createBrokenCoordinator,
   createHub,
   createRecordingWorker,
+  createSeverableWorker,
   createWorkerFactory,
   diagnosticsOf,
   makeConnection,
@@ -921,6 +922,52 @@ describe('Worker session lifetime', () => {
     });
     shutdowns[0]();
     await asyncTimeout(reconnected.wait(), 10_000);
+  });
+});
+
+describe('Transport loss', () => {
+  const TIMEOUTS: Client.LeaderTimeouts = {
+    heartbeatInterval: 50,
+    staleTimeout: 1_000,
+    portTimeout: 3_000,
+    retryBackoff: 10,
+    transportProbeInterval: 30,
+  };
+
+  test('a worker whose ports died while it kept running is replaced and the tab reconnects', async () => {
+    const keys = uniqueKeys();
+    const severable = createSeverableWorker(createWorkerFactory(keys.storageLockKey));
+    const { connection } = makeConnection(createHub(), keys, TIMEOUTS, { createWorker: severable.createWorker });
+    await asyncTimeout(connection.open(), 5_000);
+    onTestFinished(async () => {
+      await connection.close();
+    });
+    // Several rounds first, so the probe is known to be answered while the ports work.
+    await sleep(200);
+    expect(severable.created).toBe(1);
+
+    const reconnected = connection.reconnected.waitForCount(1);
+    severable.sever();
+    await asyncTimeout(reconnected, 5_000);
+    expect(severable.created).toBe(2);
+  });
+
+  test('a worker too busy to answer at all is not mistaken for one whose ports died', async () => {
+    const keys = uniqueKeys();
+    let handle: WorkerHandle | undefined;
+    const severable = createSeverableWorker(
+      createWorkerFactory(keys.storageLockKey, { onCreate: (created) => (handle = created) }),
+    );
+    const { connection } = makeConnection(createHub(), keys, TIMEOUTS, { createWorker: severable.createWorker });
+    await asyncTimeout(connection.open(), 5_000);
+    onTestFinished(async () => {
+      await connection.close();
+    });
+    await sleep(100);
+    handle?.pause();
+    severable.sever();
+    await sleep(400);
+    expect(severable.created).toBe(1);
   });
 });
 

@@ -14,6 +14,7 @@ import {
   WorkerNotTerminableError,
   WorkerStoppedError,
   WorkerTerminationError,
+  WorkerTransportError,
 } from './errors.ts';
 import { DisplaceChannel, type TerminateRequest } from './internal/displace-channel.ts';
 import {
@@ -107,6 +108,10 @@ export interface LeaderTimeouts {
    * escalates, before accepting that the worker is wedged and terminating it.
    */
   workerProbeTimeout?: number;
+  /**
+   * Interval at which the leader checks that the ports it transfers to its worker still carry messages.
+   */
+  transportProbeInterval?: number;
 }
 
 /** Identifies the build of the app running in a tab; the later `time` is the newer build. */
@@ -202,6 +207,10 @@ const DEFAULT_MAX_LEADER_FAILURES = 4;
 // for a main-thread round trip, and small against the ~5s the escalating worker's own leader session
 // has left after its grace period, which is what the terminate still has to fit inside.
 const DEFAULT_WORKER_PROBE_TIMEOUT = 1_000;
+const DEFAULT_TRANSPORT_PROBE_INTERVAL = 2_000;
+// Consecutive probes the worker answers directly but not over its port before the ports count as dead:
+// both replies come from the same event loop, so one round apart is ordering and several are not.
+const TRANSPORT_PROBE_LIMIT = 3;
 // Thefts by an unreachable tab before this tab stops stealing back: a reachable thief hands over its
 // port and resets the count, so two in a row already rule out a slow leader, and each cycle costs ~15s.
 const LEADER_CONTENTION_LIMIT = 2;
@@ -229,6 +238,7 @@ export class Connection extends Resource {
   readonly #leaderPortTimeout: number;
   readonly #leaderRetryBackoff: number;
   readonly #workerProbeTimeout: number;
+  readonly #transportProbeInterval: number;
   readonly #maxLeaderFailures: number;
   readonly #onPersistentFailure: ((error: unknown) => void) | undefined;
   readonly #generation: Generation | undefined;
@@ -315,6 +325,7 @@ export class Connection extends Resource {
     this.#leaderPortTimeout = options.leaderTimeouts?.portTimeout ?? DEFAULT_LEADER_PORT_TIMEOUT;
     this.#leaderRetryBackoff = options.leaderTimeouts?.retryBackoff ?? DEFAULT_LEADER_RETRY_BACKOFF;
     this.#workerProbeTimeout = options.leaderTimeouts?.workerProbeTimeout ?? DEFAULT_WORKER_PROBE_TIMEOUT;
+    this.#transportProbeInterval = options.leaderTimeouts?.transportProbeInterval ?? DEFAULT_TRANSPORT_PROBE_INTERVAL;
     this.#maxLeaderFailures = options.maxLeaderFailures ?? DEFAULT_MAX_LEADER_FAILURES;
     // The escalation fires on exact equality with the failure count, so any non-positive-integer
     // value would silently disable it.
@@ -540,6 +551,7 @@ export class Connection extends Resource {
             this.#config,
             this.#clientId,
             this.#workerProbeTimeout,
+            this.#transportProbeInterval,
           );
           const isCurrent = () => this.#leaderSession === session;
           try {
@@ -1071,6 +1083,7 @@ class LeaderSession extends Resource {
   readonly #config: Record<string, any> | undefined;
   readonly #ownerClientId: string;
   readonly #workerProbeTimeout: number;
+  readonly #transportProbeInterval: number;
   readonly #leaderId = `leader-${crypto.randomUUID()}`;
   /** Nonces the worker has echoed back, matched against the probe that is waiting for one. */
   readonly #probeReplies = new Event<string>();
@@ -1089,6 +1102,7 @@ class LeaderSession extends Resource {
     config: Record<string, any> | undefined,
     ownerClientId: string,
     workerProbeTimeout: number,
+    transportProbeInterval: number,
   ) {
     super();
     this.#createWorker = createWorker;
@@ -1096,6 +1110,7 @@ class LeaderSession extends Resource {
     this.#config = config;
     this.#ownerClientId = ownerClientId;
     this.#workerProbeTimeout = workerProbeTimeout;
+    this.#transportProbeInterval = transportProbeInterval;
   }
 
   readonly onClose = new Event<Error | undefined>();
@@ -1251,6 +1266,8 @@ class LeaderSession extends Resource {
       });
     }
 
+    this.#monitorTransport();
+
     void navigator.locks.request(this.#livenessLockKey, () => {
       log('leader-session: worker terminated');
       if (this.isOpen) {
@@ -1361,6 +1378,52 @@ class LeaderSession extends Resource {
     }
   }
 
+  /**
+   * Ends the session once the worker's ports are dead while the worker itself still answers. WebKit does
+   * this when its network process dies: every transferred port, and every OPFS handle the worker's storage
+   * writes through, is gone for good, yet the worker and its locks live on. Only a new worker recovers.
+   */
+  #monitorTransport(): void {
+    const { port1: port, port2 } = new MessageChannel();
+    // Until the first reply a silent port proves nothing: a worker that predates the probe never answers.
+    let armed = false;
+    let missed = 0;
+    let nonce: string | undefined;
+    let repliedDirectly = false;
+    port.onmessage = () => {
+      armed = true;
+      missed = 0;
+      // This round is answered, so a direct reply still on its way does not count against the port.
+      nonce = undefined;
+    };
+    const unsubscribe = this.#probeReplies.on((received) => {
+      if (received === nonce) {
+        repliedDirectly = true;
+      }
+    });
+    const probe = () => {
+      if (armed && repliedDirectly && nonce !== undefined && ++missed >= TRANSPORT_PROBE_LIMIT) {
+        clearInterval(timer);
+        const error = new WorkerTransportError({ context: { leaderId: this.#leaderId, workerId: this.#workerId } });
+        log.error('leader-session: worker ports are dead, replacing the worker', { error });
+        this.onClose.emit(error);
+        return;
+      }
+      nonce = crypto.randomUUID();
+      repliedDirectly = false;
+      port.postMessage(nonce);
+      this.#sendMessage({ type: 'ping', nonce });
+    };
+    const timer = setInterval(probe, this.#transportProbeInterval);
+    this._ctx.onDispose(() => {
+      clearInterval(timer);
+      unsubscribe();
+      port.close();
+    });
+    this.#sendMessage({ type: 'monitor-transport', port: port2 }, [port2]);
+    probe();
+  }
+
   /** Whether the worker still drains its message queue; a wedged one never answers. */
   async #isWorkerResponsive(): Promise<boolean> {
     const nonce = crypto.randomUUID();
@@ -1397,8 +1460,8 @@ class LeaderSession extends Resource {
     }
   }
 
-  #sendMessage(msg: WorkerProtocol.DedicatedWorkerMessage) {
-    this.#worker.postMessage(msg);
+  #sendMessage(msg: WorkerProtocol.DedicatedWorkerMessage, transfer: Transferable[] = []) {
+    this.#worker.postMessage(msg, transfer);
   }
 }
 

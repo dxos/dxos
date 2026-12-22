@@ -3,7 +3,7 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import { expect, within } from 'storybook/test';
+import { expect, userEvent, within } from 'storybook/test';
 
 import { SpaceId } from '@dxos/keys';
 import { buf } from '@dxos/protocols/buf';
@@ -82,6 +82,25 @@ export const SaveFailed: Story = {
     state: createSyncState(),
     save: 'failing',
     edgeStatus: createEdgeStatus(),
+  },
+};
+
+/** Changes that exist only in this page, listed by space in the popover. */
+export const OfflineUnsaved: Story = {
+  args: {
+    state: {},
+    save: 'failing',
+    unsaved: [
+      { spaceId: SpaceId.random(), objects: 3 },
+      { spaceId: SpaceId.random(), objects: 1 },
+    ],
+    edgeStatus: createEdgeStatus({ state: EdgeStatus_ConnectionState.NOT_CONNECTED }),
+  },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Error saving changes.' }));
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(await body.findByText('3 objects with changes')).toBeVisible();
+    await expect(await body.findByText('1 object with changes')).toBeVisible();
   },
 };
 

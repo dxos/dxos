@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from 'react';
 
-import { log } from '@dxos/log';
+import { subscribeEdgeStatus } from '@dxos/client';
 import { buf } from '@dxos/protocols/buf';
 import {
   type EdgeStatus,
@@ -29,17 +29,7 @@ const NOT_CONNECTED: EdgeStatus = buf.create(EdgeStatusSchema, {
 export const useEdgeStatus = (): EdgeStatus => {
   const client = useClient();
   const [status, setStatus] = useState<EdgeStatus>(NOT_CONNECTED);
-  useEffect(() => {
-    const stream = client.services.services.EdgeAgentService?.queryEdgeStatus();
-    stream?.subscribe(
-      ({ status }) => setStatus(status ?? NOT_CONNECTED),
-      (err) => err && log.catch(err),
-    );
-
-    return () => {
-      void stream?.close();
-    };
-  }, [client]);
+  useEffect(() => subscribeEdgeStatus(client.services, (status) => setStatus(status ?? NOT_CONNECTED)), [client]);
 
   return status;
 };

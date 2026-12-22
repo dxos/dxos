@@ -13,15 +13,17 @@ import * as Stream from 'effect/Stream';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
+import { subscribeEdgeStatus } from '@dxos/client';
 import { type Space, SpaceState } from '@dxos/client/echo';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database } from '@dxos/echo';
 import { type SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
+import { EdgeStatus_ConnectionState } from '@dxos/protocols/buf/dxos/client/services_pb';
 
 import { ClientCapabilities } from '#types';
 
-import { type MonitorUpdate, createSpaceReplicationProgressKey, toSpaceUpdate } from '../progress/index.ts';
+import { createReplicationMonitors } from '../progress/index.ts';
 
 /**
  * Reconciliation interval. The sync-state streams are the primary signal; a periodic re-read
@@ -33,7 +35,7 @@ const RECONCILE_INTERVAL = Duration.seconds(10);
 /**
  * Publishes per-space replication backlog — automerge documents and ECHO feed blocks combined into a
  * single monitor per space — into the {@link AppCapabilities.ProgressRegistry}. Subscribes to the
- * combined sync-state stream and drops a space's monitor once it catches up.
+ * combined sync-state stream and drops a space's monitor once it catches up or the connection is lost.
  */
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
@@ -48,28 +50,13 @@ export default Capability.makeModule(
     }
     const registry = registryOption.value;
 
-    const monitors = new Map<string, AppCapabilities.ProgressMonitor>();
-    // The absolute synced count when each monitor opened: the run's baseline, so the meter and its
-    // ETA count what this run has done rather than everything the space had synced before it.
-    const baselines = new Map<string, number>();
+    const monitors = createReplicationMonitors(registry);
 
-    const applyMonitor = (key: string, update: MonitorUpdate | undefined): void => {
-      if (update === undefined) {
-        monitors.get(key)?.remove();
-        monitors.delete(key);
-        baselines.delete(key);
-        return;
-      }
-
-      let monitor = monitors.get(key);
-      if (!monitor) {
-        monitor = registry.register(key, { label: update.label, total: update.total });
-        monitors.set(key, monitor);
-        baselines.set(key, update.synced);
-      }
-      monitor.set(update.current);
-      monitor.total(update.total);
-    };
+    // Offline, a backlog cannot shrink, so its meter would spin until the connection returned.
+    const unsubscribeEdgeStatus = subscribeEdgeStatus(client.services, (status) =>
+      monitors.setOnline(status?.state === EdgeStatus_ConnectionState.CONNECTED),
+    );
+    yield* Effect.addFinalizer(() => Effect.sync(unsubscribeEdgeStatus));
 
     // A space that has not finished initializing throws from its `properties` getter, and the
     // spaces subscription fires before initialization completes (startup, space creation) —
@@ -85,9 +72,7 @@ export default Capability.makeModule(
         return;
       }
 
-      const key = createSpaceReplicationProgressKey(space.id);
-      const apply = (state: Database.SyncState) =>
-        applyMonitor(key, toSpaceUpdate(getSpaceName(space), state, baselines.get(key)));
+      const apply = (state: Database.SyncState) => monitors.update(space.id, getSpaceName(space), state);
       const provide = ServiceBroker.provide({ space: space.id }, Database.Service);
 
       subscriptions.set(space.id, [
@@ -100,10 +85,15 @@ export default Capability.makeModule(
         ),
         processManagerRuntime.runFork(
           Effect.suspend(() =>
-            monitors.has(key)
+            monitors.isActive(space.id)
               ? Database.getSyncState().pipe(
                   Effect.map(apply),
-                  Effect.catchCause((cause) => reportSyncFailure('sync state read failed', space.id, cause)),
+                  // An unanswered read means the meter's state is unknown; the next update reopens it.
+                  Effect.catchCause((cause) =>
+                    Effect.sync(() => monitors.remove(space.id)).pipe(
+                      Effect.andThen(reportSyncFailure('sync state read failed', space.id, cause)),
+                    ),
+                  ),
                 )
               : Effect.void,
           ).pipe(Effect.repeat(Schedule.spaced(RECONCILE_INTERVAL)), Effect.provide(provide)),
@@ -117,7 +107,7 @@ export default Capability.makeModule(
         return;
       }
       subscriptions.delete(spaceId);
-      applyMonitor(createSpaceReplicationProgressKey(spaceId), undefined);
+      monitors.remove(spaceId);
       Effect.runFork(Effect.all(fibers.map(Fiber.interrupt), { discard: true }));
     };
 
