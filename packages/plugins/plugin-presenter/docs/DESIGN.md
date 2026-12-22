@@ -260,7 +260,7 @@ read.
 
 ### 8. Slide editor _(user, 2026-10-23)_
 
-`SlideEditorArticle` edits one owned slide of a Presentation. Markdown documents keep plugin-markdown's editor
+`SlideEditorArticle` edits one owned slide of a Presentation. Markdown documents keep plugin-document's editor
 and the deck preview in their companion (Q11); the slide tools may move into that toolbar later.
 
 - **Toolbar** (Q10), in the panel header. _Agent call:_ two rows, slide tools above formatting, since each
@@ -693,7 +693,7 @@ Each phase updates `PLUGIN.mdl` (features, scenarios, QA, `## Changelog`) and sh
 | Q13 | Generic grid package name?   | `@dxos/react-ui-grid-layout`; `@dxos/react-ui-grid` keeps its name                      | user |
 | Q14 | Editors in the app?          | Region editor replaces the slide preview; a template opens in its own plank            | user |
 | Q10 | Slide editor toolbar?        | Formatting, slide tools (layout, clicks, slots, objects, background, notes), view      | user |
-| Q11 | Editor for markdown docs?    | No; Presentation slides only, slide tools may join plugin-markdown's toolbar later     | user |
+| Q11 | Editor for markdown docs?    | No; Presentation slides only, slide tools may join plugin-document's toolbar later     | user |
 | Q12 | Cursor sync?                 | Both ways: cursor reveals click steps; clicking the slide moves the cursor             | user |
 | Q13 | Template to DOM?             | Inline grid styles at run time, plus an export of nested elements with Tailwind classes | user |
 | Q14 | Nested templates?            | ~~No: one track list per axis~~ Superseded by the first Q10, "Do templates nest?"      | user |
@@ -715,7 +715,7 @@ Each phase updates `PLUGIN.mdl` (features, scenarios, QA, `## Changelog`) and sh
 - `packages/sdk/app-toolkit/src/ui/components/AppSurface/AppSurface.ts:379` — `AppSurface.Slide`.
 - `packages/ui/react-ui/src/components/Carousel/Carousel.tsx` — Carousel.
 - `packages/ui/react-ui-attention/src/types/ViewState.ts` — view-state aspects.
-- `packages/plugins/plugin-markdown/src/skills/MarkdownSkill.ts` — skill pattern.
+- `packages/plugins/plugin-document/src/skills/MarkdownSkill.ts` — skill pattern.
 - Slidev https://sli.dev (syntax https://sli.dev/guide/syntax, layouts https://sli.dev/builtin/layouts) · Marp https://github.com/marp-team/marp-core · Quarto revealjs
   https://quarto.org/docs/presentations/revealjs/ · Presenterm https://github.com/mfontanini/presenterm ·
   hast-util-to-jsx-runtime https://github.com/syntax-tree/hast-util-to-jsx-runtime

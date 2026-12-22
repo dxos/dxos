@@ -10,7 +10,7 @@ import { Doc, applyEdits } from '@dxos/echo-doc';
 import { invariant } from '@dxos/invariant';
 import { editDrawingContent, loadDrawingCanvas } from '@dxos/plugin-canvas/Architecture';
 import * as Drawing from '@dxos/plugin-illustrator/Drawing';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as Sheet from '@dxos/plugin-sheet/Sheet';
 import * as SheetUtil from '@dxos/plugin-sheet/SheetUtil';
 import { Cursor } from '@dxos/ui-editor';

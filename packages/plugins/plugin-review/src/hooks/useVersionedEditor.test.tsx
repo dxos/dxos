@@ -14,7 +14,7 @@ import { fromHost } from '@dxos/client/local';
 import { Text as EchoText, Obj } from '@dxos/echo';
 import { Identity } from '@dxos/halo';
 import { invariant } from '@dxos/invariant';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { Client, ClientProvider } from '@dxos/react-client';
 import { type Space } from '@dxos/react-client/echo';
 import { ViewStateProvider } from '@dxos/react-ui-attention';

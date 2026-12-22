@@ -30,8 +30,8 @@ import * as InboxOperation from '@dxos/plugin-inbox/InboxOperation';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import { InboxPlugin } from '@dxos/plugin-inbox/testing';
 import { translations as inboxTranslations } from '@dxos/plugin-inbox/translations';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import { MarkdownPlugin } from '@dxos/plugin-markdown/testing';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import { DocumentPlugin } from '@dxos/plugin-document/testing';
 import { PreviewPlugin } from '@dxos/plugin-preview/testing';
 import * as Booking from '@dxos/plugin-trip/Booking';
 import * as Segment from '@dxos/plugin-trip/Segment';
@@ -298,7 +298,7 @@ const meta = {
     },
     plugins: [
       InboxPlugin.make(),
-      MarkdownPlugin.make(),
+      DocumentPlugin.make(),
       TripPlugin.make(),
       PreviewPlugin.make(),
       MockDeckOperationsPlugin(),

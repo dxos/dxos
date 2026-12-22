@@ -4,7 +4,7 @@
 
 import { EID, Obj } from '@dxos/echo';
 import type * as Drawing from '@dxos/plugin-illustrator/Drawing';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as Sheet from '@dxos/plugin-sheet/Sheet';
 import * as SheetRange from '@dxos/plugin-sheet/SheetRange';
 

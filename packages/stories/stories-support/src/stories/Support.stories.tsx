@@ -9,7 +9,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { Blob, Feed, Tag } from '@dxos/echo';
 import * as BrainPlugin from '@dxos/plugin-brain/BrainPlugin';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { SpacePlugin } from '@dxos/plugin-space/testing';
 import { TagIndex, Text } from '@dxos/schema';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';

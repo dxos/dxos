@@ -9,7 +9,7 @@ import { Ref } from '@dxos/echo';
 import * as Architecture from '@dxos/plugin-canvas/Architecture';
 import * as Drawing from '@dxos/plugin-illustrator/Drawing';
 import type * as Kanban from '@dxos/plugin-kanban/Kanban';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as Sheet from '@dxos/plugin-sheet/Sheet';
 
 import { type Provides as TeamProvides } from '../team/index.ts';

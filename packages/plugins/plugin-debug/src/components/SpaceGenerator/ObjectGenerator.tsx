@@ -12,7 +12,7 @@ import { EID, Filter, Key, Type, View } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { OperationInvoker } from '@dxos/operation';
 import * as Drawing from '@dxos/plugin-illustrator/Drawing';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as Sheet from '@dxos/plugin-sheet/Sheet';
 import * as SpaceCapabilities from '@dxos/plugin-space/SpaceCapabilities';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';

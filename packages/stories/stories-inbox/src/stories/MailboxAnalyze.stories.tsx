@@ -38,8 +38,8 @@ import * as InboxOperation from '@dxos/plugin-inbox/InboxOperation';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import * as MessageExtractor from '@dxos/plugin-inbox/MessageExtractor';
 import { InboxPlugin } from '@dxos/plugin-inbox/testing';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import { MarkdownPlugin } from '@dxos/plugin-markdown/testing';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import { DocumentPlugin } from '@dxos/plugin-document/testing';
 import { PreviewPlugin } from '@dxos/plugin-preview/testing';
 import * as ProgressPlugin from '@dxos/plugin-progress/ProgressPlugin';
 import * as ProjectMailboxOperation from '@dxos/plugin-projects/ProjectMailboxOperation';
@@ -670,7 +670,7 @@ const meta = {
       BrainPlugin.make(),
       ConnectorPlugin.make(),
       CrmPlugin.make(),
-      MarkdownPlugin.make(),
+      DocumentPlugin.make(),
       PreviewPlugin.make(),
       ProgressPlugin.make(),
       TripPlugin.make(),

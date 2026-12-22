@@ -7,7 +7,7 @@ Status: stage 1 IMPLEMENTED; stages 2 and 3 are direction, not yet designed in d
 The comment agent only understands Markdown. A comment on a diagram gets the reply "my tools only
 let me edit the markdown document", because plugin-review runs its own one-shot LLM call
 (`src/capabilities/agent-runner.ts`) with a Markdown prompt, two text-edit tools, and no context
-for any other subject type. It also imports `@dxos/plugin-markdown`, which `PLUGIN.mdl` F-7.1
+for any other subject type. It also imports `@dxos/plugin-document`, which `PLUGIN.mdl` F-7.1
 forbids.
 
 The assistant already does everything the comment agent needs: it binds a subject to a `Chat`, pulls

@@ -18,7 +18,7 @@ import * as FilePlugin from '@dxos/plugin-file/FilePlugin';
 import * as GitHubPlugin from '@dxos/plugin-github/GitHubPlugin';
 import { FixtureLinkSourcePlugin } from '@dxos/plugin-github/testing';
 import { translations as githubTranslations } from '@dxos/plugin-github/translations';
-import * as MarkdownEvents from '@dxos/plugin-markdown/MarkdownEvents';
+import * as MarkdownEvents from '@dxos/plugin-document/MarkdownEvents';
 import * as PreviewEvents from '@dxos/plugin-preview/PreviewEvents';
 import { PreviewPlugin } from '@dxos/plugin-preview/testing';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';

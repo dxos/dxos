@@ -10,7 +10,7 @@ import * as Operation from '@dxos/compute/Operation';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, DXN, Obj, Ref } from '@dxos/echo';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { Organization, Person, ProfileOf } from '@dxos/types';
 import { trim } from '@dxos/util';
 

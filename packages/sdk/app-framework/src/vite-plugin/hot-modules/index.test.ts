@@ -23,7 +23,7 @@ describe('findModuleLoaders', () => {
 
   test('finds plugin definitions loaded by Plugin.lazy', ({ expect }) => {
     const code = `export const make = Plugin.lazy(meta, () => import('#plugin'));`;
-    expect(findModuleLoaders('/src/MarkdownPlugin.ts', code).map(({ specifier }) => specifier)).toEqual(['#plugin']);
+    expect(findModuleLoaders('/src/DocumentPlugin.ts', code).map(({ specifier }) => specifier)).toEqual(['#plugin']);
   });
 
   test('finds loaders in a loader map passed to Plugin.fromManifest', ({ expect }) => {

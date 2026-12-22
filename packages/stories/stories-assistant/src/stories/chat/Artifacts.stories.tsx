@@ -10,7 +10,7 @@ import * as BrainSkill from '@dxos/plugin-brain/BrainSkill';
 import * as RemoteFactStorePlugin from '@dxos/plugin-brain/RemoteFactStorePlugin';
 import * as ChessSkill from '@dxos/plugin-chess/ChessSkill';
 import * as MapSkill from '@dxos/plugin-map/MapSkill';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as Presentation from '@dxos/plugin-presenter/Presentation';
 import * as Sheet from '@dxos/plugin-sheet/Sheet';
 import { ViewModel } from '@dxos/schema';
@@ -133,13 +133,13 @@ export const WithMap: Story = {
 export const WithTrip: Story = {
   decorators: createDecorators({
     lazyPlugins: async () => {
-      const [MarkdownPlugin, { Map }, MapPlugin] = await Promise.all([
-        import('@dxos/plugin-markdown/MarkdownPlugin'),
+      const [DocumentPlugin, { Map }, MapPlugin] = await Promise.all([
+        import('@dxos/plugin-document/DocumentPlugin'),
         import('@dxos/plugin-map'),
         import('@dxos/plugin-map/MapPlugin'),
       ]);
       return {
-        plugins: [MarkdownPlugin.make(), MapPlugin.make()],
+        plugins: [DocumentPlugin.make(), MapPlugin.make()],
         types: [Map.Map],
       };
     },
@@ -229,10 +229,10 @@ const FACT_SERVER_URL = String(import.meta.env.VITE_FACT_SERVER_URL ?? RemoteFac
 export const FromMemory: Story = {
   decorators: createDecorators({
     lazyPlugins: async () => {
-      const [SheetPlugin, PresenterPlugin, MarkdownPlugin, SpacePlugin] = await Promise.all([
+      const [SheetPlugin, PresenterPlugin, DocumentPlugin, SpacePlugin] = await Promise.all([
         import('@dxos/plugin-sheet/SheetPlugin'),
         import('@dxos/plugin-presenter/PresenterPlugin'),
-        import('@dxos/plugin-markdown/MarkdownPlugin'),
+        import('@dxos/plugin-document/DocumentPlugin'),
         import('@dxos/plugin-space/SpacePlugin'),
       ]);
       return {
@@ -240,7 +240,7 @@ export const FromMemory: Story = {
         plugins: [
           SheetPlugin.make(),
           PresenterPlugin.make(),
-          MarkdownPlugin.make(),
+          DocumentPlugin.make(),
           SpacePlugin.make({}),
           RemoteFactStorePlugin.make(FACT_SERVER_URL),
         ],

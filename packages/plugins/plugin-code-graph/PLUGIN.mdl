@@ -203,8 +203,8 @@ feat F-5: Single commands
 ```mdl
 scenario T-1: Draw package dependencies
   given: an index of this repository, and composer-app under `vite dev`
-  when: the assistant is asked to draw the @dxos packages plugin-markdown depends on
-  then: a code graph shows plugin-markdown with an arrow to each dependency, laid out by the illustrator
+  when: the assistant is asked to draw the @dxos packages plugin-document depends on
+  then: a code graph shows plugin-document with an arrow to each dependency, laid out by the illustrator
 ```
 
 ```mdl
@@ -249,9 +249,9 @@ test QA-1: Draw and reshape a package graph
       capture: graph
       expect: an empty Code Graph article opens with the message asking the assistant to draw here
     - name: Draw a package's dependencies
-      do: Ask the assistant to draw the @dxos packages that @dxos/plugin-markdown depends on.
-      invoke: [op:addFromQuery] { graph: $graph.object, sparql: "SELECT ?from ?to WHERE { BIND(<https://dxos.org/deus/package/@dxos/plugin-markdown> AS ?from) ?from deus:usesPackage ?to . ?to deus:name ?name . FILTER(STRSTARTS(?name, \"@dxos/\")) }" }
-      expect: boxes for plugin-markdown and its @dxos dependencies, with arrows from plugin-markdown, placed on a grid
+      do: Ask the assistant to draw the @dxos packages that @dxos/plugin-document depends on.
+      invoke: [op:addFromQuery] { graph: $graph.object, sparql: "SELECT ?from ?to WHERE { BIND(<https://dxos.org/deus/package/@dxos/plugin-document> AS ?from) ?from deus:usesPackage ?to . ?to deus:name ?name . FILTER(STRSTARTS(?name, \"@dxos/\")) }" }
+      expect: boxes for plugin-document and its @dxos dependencies, with arrows from plugin-document, placed on a grid
       assert: return $result.addedEdges > 0 && $result.nodes === $result.addedNodes;
     - name: Expand a dependency
       do: Double-click the @dxos/echo box and choose Expand dependencies.

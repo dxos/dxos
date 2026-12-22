@@ -9,7 +9,7 @@ import type * as Project from '@dxos/compute/Project';
 import { Database, EID, type Obj } from '@dxos/echo';
 import type * as Drawing from '@dxos/plugin-illustrator/Drawing';
 import type * as Kanban from '@dxos/plugin-kanban/Kanban';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { type Event, type Message, type Organization, type Person, type Task, type TaskSet } from '@dxos/types';
 
 import { type People } from '../team/index.ts';

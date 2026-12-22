@@ -8,8 +8,8 @@ import React from 'react';
 
 import { Filter, Ref } from '@dxos/echo';
 import * as AssistantSkill from '@dxos/plugin-assistant/AssistantSkill';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownSkill from '@dxos/plugin-markdown/MarkdownSkill';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownSkill from '@dxos/plugin-document/MarkdownSkill';
 import * as UmlSkill from '@dxos/plugin-uml/UmlSkill';
 import { type Space } from '@dxos/react-client/echo';
 import * as Cell from '@dxos/storybook-testing/Cell';
@@ -100,10 +100,10 @@ const decorators = createDecorators<StoryArgs>(({ args }) => ({
   skills: [AssistantSkill.key, MarkdownSkill.key, UmlSkill.key],
   lazyPlugins: async () => {
     // SpacePlugin contributes the `versioning-state` capability the markdown article reads.
-    const [{ Drawing }, IllustratorPlugin, MarkdownPlugin, SpacePlugin, TldrawPlugin, UmlPlugin] = await Promise.all([
+    const [{ Drawing }, IllustratorPlugin, DocumentPlugin, SpacePlugin, TldrawPlugin, UmlPlugin] = await Promise.all([
       import('@dxos/plugin-illustrator'),
       import('@dxos/plugin-illustrator/IllustratorPlugin'),
-      import('@dxos/plugin-markdown/MarkdownPlugin'),
+      import('@dxos/plugin-document/DocumentPlugin'),
       import('@dxos/plugin-space/SpacePlugin'),
       import('@dxos/plugin-tldraw/TldrawPlugin'),
       import('@dxos/plugin-uml/UmlPlugin'),
@@ -111,7 +111,7 @@ const decorators = createDecorators<StoryArgs>(({ args }) => ({
     return {
       plugins: [
         IllustratorPlugin.make(),
-        MarkdownPlugin.make(),
+        DocumentPlugin.make(),
         SpacePlugin.make({}),
         TldrawPlugin.make(),
         UmlPlugin.make(),

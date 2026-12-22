@@ -12,7 +12,7 @@ import * as Routine from '@dxos/compute/Routine';
 import * as Trace from '@dxos/compute/Trace';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Feed, Obj, Ref } from '@dxos/echo';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { Message, Milestone, Outline, Repo, Task, TaskSet } from '@dxos/types';
 
 import { type Provides as TeamProvides } from '../team/index.ts';

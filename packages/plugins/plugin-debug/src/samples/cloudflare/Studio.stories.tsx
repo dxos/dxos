@@ -25,7 +25,7 @@ import * as CanvasPlugin from '@dxos/plugin-canvas/CanvasPlugin';
 import * as Drawing from '@dxos/plugin-illustrator/Drawing';
 import * as IllustratorEvents from '@dxos/plugin-illustrator/IllustratorEvents';
 import * as IllustratorPlugin from '@dxos/plugin-illustrator/IllustratorPlugin';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
 import * as Presentation from '@dxos/plugin-presenter/Presentation';
 import * as PresenterPlugin from '@dxos/plugin-presenter/PresenterPlugin';
 import { PresenterStoryPlugin } from '@dxos/plugin-presenter/testing';
@@ -75,7 +75,7 @@ const decorators = (slide?: string) =>
     plugins: [
       IllustratorPlugin.make(),
       CanvasPlugin.make(),
-      MarkdownPlugin.make(),
+      DocumentPlugin.make(),
       PresenterPlugin.make(),
       // Present sets the deck's fullscreen plank, which only plugin-deck holds; this stands in for it.
       PresenterStoryPlugin.createPresenterStoryPlugin()(),

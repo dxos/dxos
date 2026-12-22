@@ -10,7 +10,7 @@ import * as Project from '@dxos/compute/Project';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Ref } from '@dxos/echo';
 import * as DrawingSkill from '@dxos/plugin-illustrator/DrawingSkill';
-import * as MarkdownSkill from '@dxos/plugin-markdown/MarkdownSkill';
+import * as MarkdownSkill from '@dxos/plugin-document/MarkdownSkill';
 import { Text } from '@dxos/schema';
 import { Outline } from '@dxos/types';
 

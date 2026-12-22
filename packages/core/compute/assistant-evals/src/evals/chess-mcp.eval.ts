@@ -21,9 +21,9 @@ import { Blob, Collection, Database, Feed, Obj, Ref } from '@dxos/echo';
 import { AccessToken, Connection } from '@dxos/link';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as StockfishSpace from '@dxos/plugin-debug/StockfishSpace';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
-import * as MarkdownSkill from '@dxos/plugin-markdown/MarkdownSkill';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
+import * as MarkdownSkill from '@dxos/plugin-document/MarkdownSkill';
 import * as ProjectSkill from '@dxos/plugin-projects/ProjectSkill';
 import * as ProjectsPlugin from '@dxos/plugin-projects/ProjectsPlugin';
 import * as Sandbox from '@dxos/plugin-sandbox/Sandbox';
@@ -376,7 +376,7 @@ const task = createEvalRunner({
     Ref.make(ProjectSkill.make()),
     Ref.make(SandboxSkill.make()),
   ],
-  plugins: [ProjectsPlugin.make(), TasksPlugin.make(), MarkdownPlugin.make(), SandboxPlugin.make()],
+  plugins: [ProjectsPlugin.make(), TasksPlugin.make(), DocumentPlugin.make(), SandboxPlugin.make()],
   types: [
     ...StockfishSpace.make().schemas,
     Collection.Collection,

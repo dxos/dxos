@@ -10,7 +10,7 @@ import * as Spec from '@dxos/compute/Spec';
 import { Database, Filter, Obj, Query, Ref } from '@dxos/echo';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import * as Showcase from '@dxos/plugin-code/Showcase';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { Text } from '@dxos/schema';
 import { PullRequest, Task } from '@dxos/types';
 

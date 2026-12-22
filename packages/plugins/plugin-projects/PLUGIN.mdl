@@ -2420,7 +2420,7 @@ decision D-197: A task's estimate with no value shows the estimate's ruler glyph
 ```
 
 ```mdl
-decision D-198: The spec editor draws object embeds with plugin-markdown's extension, `MarkdownCapabilities.ObjectEmbeds`, and takes every `MarkdownCapabilities.ExtensionProvider`, so a spec is Markdown with what other plugins add to it, plus its packages' editing. The software package no longer draws feature embeds itself.
+decision D-198: The spec editor draws object embeds with plugin-document's extension, `MarkdownCapabilities.ObjectEmbeds`, and takes every `MarkdownCapabilities.ExtensionProvider`, so a spec is Markdown with what other plugins add to it, plus its packages' editing. The software package no longer draws feature embeds itself.
   date: 2026-11-04
   by: user:wittjosiah
   affects: [F-4.12]

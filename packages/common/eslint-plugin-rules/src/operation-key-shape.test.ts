@@ -8,10 +8,10 @@ import { describe, it } from 'vitest';
 import rule from '../rules/operation-key-shape.js';
 
 // The rule derives the expected domain from the package containing the linted file, so the fixture
-// is a package on disk named `@dxos/plugin-markdown` — its domain is therefore `markdown`.
+// is a package on disk named `@dxos/plugin-document` — its domain is therefore `markdown`.
 const filename = new URL('./__fixtures__/operation-keys/src/MarkdownOperation.ts', import.meta.url).pathname;
 const testFile = new URL('./__fixtures__/operation-keys/src/MarkdownOperation.test.ts', import.meta.url).pathname;
-// `@dxos/plugin-document` was renamed from `@dxos/plugin-markdown` and keeps its saved `markdown` domain.
+// `@dxos/plugin-document` was renamed from `@dxos/plugin-document` and keeps its saved `markdown` domain.
 const renamedFile = new URL('./__fixtures__/operation-keys-override/src/MarkdownOperation.ts', import.meta.url).pathname;
 
 const operation = (key: string) => `Operation.make({ meta: { key: DXN.make('${key}') }, input: 1, output: 2 });`;

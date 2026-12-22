@@ -16,7 +16,7 @@ import * as GraphPlugin from '@dxos/plugin-graph/GraphPlugin';
 import * as IllustratorPlugin from '@dxos/plugin-illustrator/IllustratorPlugin';
 import * as KanbanPlugin from '@dxos/plugin-kanban/KanbanPlugin';
 import * as MapPlugin from '@dxos/plugin-map/MapPlugin';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
 import * as MermaidPlugin from '@dxos/plugin-mermaid/MermaidPlugin';
 import * as NavTreePlugin from '@dxos/plugin-navtree/NavTreePlugin';
 import * as ObservabilityPlugin from '@dxos/plugin-observability/ObservabilityPlugin';
@@ -70,7 +70,7 @@ export const getPlugins = ({
   IllustratorPlugin.make(),
   KanbanPlugin.make(),
   MapPlugin.make(),
-  MarkdownPlugin.make(),
+  DocumentPlugin.make(),
   MermaidPlugin.make(),
   PresenterPlugin.make(),
   ProjectsPlugin.make(),

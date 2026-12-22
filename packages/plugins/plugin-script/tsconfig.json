@@ -197,6 +197,9 @@
       "path": "../plugin-crm"
     },
     {
+      "path": "../plugin-document"
+    },
+    {
       "path": "../plugin-explorer"
     },
     {
@@ -207,9 +210,6 @@
     },
     {
       "path": "../plugin-kanban"
-    },
-    {
-      "path": "../plugin-markdown"
     },
     {
       "path": "../plugin-routine"

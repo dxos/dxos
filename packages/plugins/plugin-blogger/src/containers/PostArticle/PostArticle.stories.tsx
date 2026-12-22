@@ -14,8 +14,8 @@ import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import { Obj } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
 import { PreviewPlugin } from '@dxos/plugin-preview/testing';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import * as StorybookPlugin from '@dxos/plugin-testing/StorybookPlugin';
@@ -68,7 +68,7 @@ const meta = {
               yield* initializeIdentity(client);
             }),
         }),
-        MarkdownPlugin.make(),
+        DocumentPlugin.make(),
       ],
     }),
   ],

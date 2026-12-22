@@ -22,7 +22,7 @@ import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as CrmPlugin from '@dxos/plugin-crm/CrmPlugin';
 import * as TriageSpace from '@dxos/plugin-debug/TriageSpace';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
 import * as PipelineSkill from '@dxos/plugin-script/PipelineSkill';
 import * as ScriptPlugin from '@dxos/plugin-script/ScriptPlugin';
 import * as TasksPlugin from '@dxos/plugin-tasks/TasksPlugin';
@@ -164,7 +164,7 @@ const task = createEvalRunner({
   input: Schema.Null,
   output: Schema.Unknown,
   skills: () => [...getDefaultSkills(), Ref.make(PipelineSkill.make())],
-  plugins: [ScriptPlugin.make(), TasksPlugin.make(), CrmPlugin.make(), MarkdownPlugin.make()],
+  plugins: [ScriptPlugin.make(), TasksPlugin.make(), CrmPlugin.make(), DocumentPlugin.make()],
   types: [Routine.Routine, Trigger.Trigger, Script.Script, Task.Task, Message.Message, ...TriageSpace.make().schemas],
   makeTurnProducer: makeCodeModeTurnProducer(),
   agentSession: true,

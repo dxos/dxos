@@ -5,7 +5,7 @@
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import { expect, waitFor } from 'storybook/test';
 
-import { translations as markdownTranslations } from '@dxos/plugin-markdown/translations';
+import { translations as markdownTranslations } from '@dxos/plugin-document/translations';
 import { translations as reviewTranslations } from '@dxos/plugin-review/translations';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 

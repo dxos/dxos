@@ -6,7 +6,7 @@ import React, { useMemo } from 'react';
 
 import { Filter } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { Organization, Person } from '@dxos/types';
 
 import { ListModule, type ListRow } from './ListModule.tsx';

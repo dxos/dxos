@@ -7,8 +7,8 @@ import * as Effect from 'effect/Effect';
 
 import * as SampleSpace from '@dxos/app-toolkit/SampleSpace';
 import { Database } from '@dxos/echo';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
 import * as MermaidPlugin from '@dxos/plugin-mermaid/MermaidPlugin';
 import { Text } from '@dxos/schema';
 import * as Cell from '@dxos/storybook-testing/Cell';
@@ -55,7 +55,7 @@ export default meta;
 export const Editor: StoryObj = {
   decorators: decorators({
     title: 'Collaborative editor',
-    plugins: [MarkdownPlugin.make(), MermaidPlugin.make()],
+    plugins: [DocumentPlugin.make(), MermaidPlugin.make()],
     onInit: async ({ run }) => {
       const { document } = await run(editor);
       return [[Cell.article(document)]];

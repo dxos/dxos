@@ -21,7 +21,7 @@ import * as AssistantOperation from '@dxos/plugin-assistant/AssistantOperation';
 import { AssistantPlugin } from '@dxos/plugin-assistant/testing';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
 import * as FilePlugin from '@dxos/plugin-file/FilePlugin';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { PreviewPlugin } from '@dxos/plugin-preview/testing';
 import * as ProjectsPlugin from '@dxos/plugin-projects/ProjectsPlugin';
 import { RoutinePlugin } from '@dxos/plugin-routine/testing';

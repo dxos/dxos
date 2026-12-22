@@ -246,7 +246,7 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
 - [x] **Markdown table editor on the grid editor** — user todo, 2026-12-03: "use the grid editor to create a
   react-ui-editor markdown table editor". Built 2026-12-03 as `TableEditor` and the `tableEditor()` extension in
   `@dxos/react-ui-editor`, over a table model in `@dxos/ui-editor` and two generic options of `GridEditor`
-  (`omit`, `fitted`); wired into plugin-markdown. As built, and the default taken while the user was away (in
+  (`omit`, `fitted`); wired into plugin-document. As built, and the default taken while the user was away (in
   place, limited to what GFM can store): DESIGN.md §10, "The markdown table editor".
   - [x] `@dxos/react-ui-editor` is published and depends on `@dxos/react-ui-grid-layout`, so the grid layout package
     is public (user, 2026-12-03): `0.0.0` holds its place on npm, with `publish-all.yml` as its trusted publisher.

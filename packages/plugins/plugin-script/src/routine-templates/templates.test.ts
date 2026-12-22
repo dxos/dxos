@@ -23,7 +23,7 @@ import * as CrmOperationHandlers from '@dxos/plugin-crm/CrmOperationHandlers';
 import * as InboxOperationHandlerSet from '@dxos/plugin-inbox/InboxOperationHandlerSet';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import * as Kanban from '@dxos/plugin-kanban/Kanban';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as Wire from '@dxos/plugin-routine/Wire';
 import * as Sheet from '@dxos/plugin-sheet/Sheet';
 import * as SheetOperation from '@dxos/plugin-sheet/SheetOperation';

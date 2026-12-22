@@ -38,7 +38,7 @@ import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import { translations as assistantTranslations } from '@dxos/plugin-assistant/translations';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ClientEvents from '@dxos/plugin-client/ClientEvents';
-import { MarkdownPlugin } from '@dxos/plugin-markdown/testing';
+import { DocumentPlugin } from '@dxos/plugin-document/testing';
 import { PreviewPlugin } from '@dxos/plugin-preview/testing';
 import * as RoutinePlugin from '@dxos/plugin-routine/RoutinePlugin';
 import { Config } from '@dxos/react-client';
@@ -247,7 +247,7 @@ const toStoryHarnessOptions = ({
     ...types,
   ],
   plugins: [
-    MarkdownPlugin.make(),
+    DocumentPlugin.make(),
     PreviewPlugin.make(),
     RoutinePlugin.make(),
     AssistantPlugin.make(

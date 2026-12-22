@@ -6,6 +6,7 @@ import { describe, test } from 'vitest';
 
 import * as ClientPlugin from '@dxos/plugin-client/ClientPlugin';
 import * as Operation from '@dxos/compute/Operation';
+import { DXN } from '@dxos/echo';
 import * as Harness from '@dxos/plugin-testing/Harness';
 
 import { meta } from '#meta';
@@ -32,7 +33,7 @@ describe('DocumentPlugin', () => {
     expect(DocumentPlugin.meta.profile.name).toBe('Documents');
     expect(Markdown.SKILL_KEY).toBe('org.dxos.skill.markdown');
     const keys = Object.values(MarkdownOperation).flatMap((value) =>
-      Operation.isOperationDefinition(value) ? [String(value.meta.key)] : [],
+      Operation.isOperationDefinition(value) ? [DXN.getName(value.meta.key)] : [],
     );
     expect(keys.length).toBeGreaterThan(0);
     for (const key of keys) {

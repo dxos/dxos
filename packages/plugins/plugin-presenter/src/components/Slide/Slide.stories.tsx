@@ -21,7 +21,7 @@ import { DXN, EID, EntityId } from '@dxos/keys';
 import { log } from '@dxos/log';
 import * as Drawing from '@dxos/plugin-illustrator/Drawing';
 import * as SceneSvg from '@dxos/plugin-illustrator/SceneSvg';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { type Space, useQuery } from '@dxos/react-client/echo';
 import { useClientStory, withClientProvider } from '@dxos/react-client/testing';
 import { MarkdownSlide } from '@dxos/react-ui-slides';

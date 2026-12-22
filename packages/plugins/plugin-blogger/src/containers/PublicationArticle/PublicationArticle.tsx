@@ -45,7 +45,7 @@ export type PublicationArticleProps = AppSurface.ObjectArticleProps<Blog.Publica
  * (name) on top, and below it a toolbar toggle that swaps between a Masonry gallery of `PostCard`
  * tiles (one per `subject.posts`) and the publication's shared instructions document, embedded via
  * the markdown article Surface (`AppSurface.Article` matched against `Markdown.Document` by
- * `plugin-markdown`'s `surface.document`).
+ * `plugin-document`'s `surface.document`).
  */
 export const PublicationArticle = ({ role, attendableId, subject }: PublicationArticleProps) => {
   const { t } = UiHooks.useTranslation(BloggerNamespace.key);

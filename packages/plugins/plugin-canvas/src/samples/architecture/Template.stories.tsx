@@ -14,8 +14,8 @@ import { type URI } from '@dxos/keys';
 import * as AttentionCapabilities from '@dxos/plugin-attention/AttentionCapabilities';
 import * as Drawing from '@dxos/plugin-illustrator/Drawing';
 import * as IllustratorPlugin from '@dxos/plugin-illustrator/IllustratorPlugin';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
 import * as MermaidPlugin from '@dxos/plugin-mermaid/MermaidPlugin';
 import * as SheetPlugin from '@dxos/plugin-sheet/SheetPlugin';
 import * as Cell from '@dxos/storybook-testing/Cell';
@@ -55,7 +55,7 @@ const withTemplate = StoryHarness.decorators<StoryArgs>(({ args }) => ({
   plugins: [
     IllustratorPlugin.make(),
     CanvasPlugin.make(),
-    MarkdownPlugin.make(),
+    DocumentPlugin.make(),
     MermaidPlugin.make(),
     SheetPlugin.make(),
   ],

@@ -37,7 +37,7 @@ import * as AgentPlugin from '@dxos/plugin-agent/AgentPlugin';
 import * as ConnectorPlugin from '@dxos/plugin-connector/ConnectorPlugin';
 import * as DiscordPlugin from '@dxos/plugin-discord/DiscordPlugin';
 import * as InboxPlugin from '@dxos/plugin-inbox/InboxPlugin';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import type * as Meeting from '@dxos/plugin-meeting/Meeting';
 import * as MeetingSession from '@dxos/plugin-meeting/MeetingSession';
 import * as ThreadPlugin from '@dxos/plugin-thread/ThreadPlugin';

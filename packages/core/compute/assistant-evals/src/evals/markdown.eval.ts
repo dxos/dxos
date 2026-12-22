@@ -7,8 +7,8 @@ import * as Schema from 'effect/Schema';
 import { evalite } from 'evalite';
 
 import { Database, Filter, Query } from '@dxos/echo';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
 import { trim } from '@dxos/util';
 
 import { findObject } from '../assertions.ts';
@@ -34,7 +34,7 @@ const draftTask = createEvalRunner({
   `,
   input: Schema.Unknown,
   output: Schema.Unknown,
-  plugins: [MarkdownPlugin.make()],
+  plugins: [DocumentPlugin.make()],
   scored: true,
 });
 
@@ -80,7 +80,7 @@ const appendTask = createEvalRunner({
   `,
   input: Schema.Unknown,
   output: Schema.Unknown,
-  plugins: [MarkdownPlugin.make()],
+  plugins: [DocumentPlugin.make()],
   scored: true,
 });
 

@@ -174,7 +174,7 @@ linked `Meeting`, a richer Meeting-aware companion takes precedence (see below).
 | Event companion (meeting) | `plugin-meeting`                            | `Event` + `Meeting`                 | Companion        | Higher priority; filter gated on "Event has a linked `Meeting`". Adds tabs (below).               |
 | `TranscriptionArticle`    | `plugin-transcription`                      | `Transcript` (`Meeting.transcript`) | tab / companion  | Live transcript feed.                                                                             |
 | `SummaryArticle`          | `plugin-transcription`                      | `Text` (`Meeting.summary`)          | tab / companion  | AI summary.                                                                                       |
-| Notes                     | `plugin-markdown` editor on `Meeting.notes` | `Text`                              | tab              | Meeting notes doc (tied to `Meeting`, not a loose `Text` on the Event).                           |
+| Notes                     | `plugin-document` editor on `Meeting.notes` | `Text`                              | tab              | Meeting notes doc (tied to `Meeting`, not a loose `Text` on the Event).                           |
 
 ### Companion precedence (vanilla vs meeting)
 

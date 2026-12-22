@@ -310,7 +310,7 @@ this repo does not unit-test. One entry is worth acting on rather than dismissin
       (`getAttachmentKind`) has 6 tests; the EFFECT is untested, and it is where the real risk lives:
       the url must be revoked on unmount, on ref change, AND when resolution lands after unmount — a
       leak that nothing would surface at runtime. Needs a DOM test env; copy the `renderHook` pattern
-      from `plugin-markdown/src/hooks/useExtensions.test.tsx`, or the `.browser.test.ts` convention
+      from `plugin-document/src/hooks/useExtensions.test.tsx`, or the `.browser.test.ts` convention
       `plugin-kanban` uses. Deliberately NOT done at the end of a long session: adding a test
       environment unverified is how the last CI break happened.
 

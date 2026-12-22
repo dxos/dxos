@@ -60,7 +60,7 @@ export const SCRIPT_RUNTIME_PACKAGES = [
   '@dxos/plugin-chess/Chess',
   '@dxos/plugin-game/Game',
   '@dxos/plugin-game/GameUtil',
-  '@dxos/plugin-markdown/Markdown',
+  '@dxos/plugin-document/Markdown',
 ] as const;
 
 /**

@@ -8,7 +8,7 @@ import { useMemo } from 'react';
 import * as Hooks from '@dxos/app-framework/Hooks';
 import { type Obj } from '@dxos/echo';
 import { type Doc } from '@dxos/echo-doc';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
 
 /**
  * Editor extensions other plugins contribute (e.g. plugin-github's `#123` decoration and link

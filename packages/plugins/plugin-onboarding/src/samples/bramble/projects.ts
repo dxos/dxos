@@ -12,7 +12,7 @@ import * as Skill from '@dxos/compute/Skill';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Database, Obj, Ref } from '@dxos/echo';
 import type * as Mailbox from '@dxos/plugin-inbox/Mailbox';
-import type * as Markdown from '@dxos/plugin-markdown/Markdown';
+import type * as Markdown from '@dxos/plugin-document/Markdown';
 import * as Wire from '@dxos/plugin-routine/Wire';
 import { Outline, type TaskSet } from '@dxos/types';
 

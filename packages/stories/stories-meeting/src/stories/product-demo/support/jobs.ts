@@ -8,8 +8,8 @@ import { type Database, Filter, Obj } from '@dxos/echo';
 import * as DiscordAgentOperation from '@dxos/plugin-discord/DiscordAgentOperation';
 import * as InboxOperation from '@dxos/plugin-inbox/InboxOperation';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownOperation from '@dxos/plugin-markdown/MarkdownOperation';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownOperation from '@dxos/plugin-document/MarkdownOperation';
 import * as MeetingOperation from '@dxos/plugin-meeting/MeetingOperation';
 
 import { type ScriptedResponder } from '../demo.ts';

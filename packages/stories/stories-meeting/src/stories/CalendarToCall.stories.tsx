@@ -12,7 +12,7 @@ import * as CallsPlugin from '@dxos/plugin-calls/CallsPlugin';
 import { useTestAccount } from '@dxos/plugin-client/testing';
 import * as Calendar from '@dxos/plugin-inbox/Calendar';
 import * as InboxPlugin from '@dxos/plugin-inbox/InboxPlugin';
-import { MarkdownPlugin } from '@dxos/plugin-markdown/testing';
+import { DocumentPlugin } from '@dxos/plugin-document/testing';
 import * as Meeting from '@dxos/plugin-meeting/Meeting';
 import * as MeetingPlugin from '@dxos/plugin-meeting/MeetingPlugin';
 import { PreviewPlugin } from '@dxos/plugin-preview/testing';
@@ -95,7 +95,7 @@ const meta = {
     plugins: [
       CallsPlugin.make(),
       InboxPlugin.make(),
-      MarkdownPlugin.make(),
+      DocumentPlugin.make(),
       MeetingPlugin.make(),
       PreviewPlugin.make(),
       // Builds the space and object nodes of the app graph, under which the event's meeting actions hang.

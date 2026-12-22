@@ -16,7 +16,7 @@ import * as AgentChannels from '@dxos/plugin-agent/AgentChannels';
 import * as ArchitectureSpace from '@dxos/plugin-debug/ArchitectureSpace';
 import * as DiscordChannel from '@dxos/plugin-discord/DiscordChannel';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as Meeting from '@dxos/plugin-meeting/Meeting';
 import * as Wire from '@dxos/plugin-routine/Wire';
 import { TagIndex, Text } from '@dxos/schema';

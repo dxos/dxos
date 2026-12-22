@@ -6,7 +6,7 @@ import * as Effect from 'effect/Effect';
 
 import { type Database, Filter, Obj } from '@dxos/echo';
 import { Documents, StageError, type SupportStage } from '@dxos/pipeline-support';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 
 import { topicsOf } from '../generators/topics.ts';
 

@@ -13,7 +13,7 @@ import { Database, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as ComposerPluginTemplate from '@dxos/plugin-dev-shell/ComposerPluginTemplate';
 import * as DrawingSkill from '@dxos/plugin-illustrator/DrawingSkill';
-import * as MarkdownSkill from '@dxos/plugin-markdown/MarkdownSkill';
+import * as MarkdownSkill from '@dxos/plugin-document/MarkdownSkill';
 import * as Templates from '@dxos/plugin-projects/Templates';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 import { Task, TaskSet } from '@dxos/types';

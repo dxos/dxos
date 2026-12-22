@@ -49,7 +49,7 @@ import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import * as CallsPlugin from '@dxos/plugin-calls/CallsPlugin';
 import { ClientPlugin, type TestAccountState, initializeIdentity, useTestAccount } from '@dxos/plugin-client/testing';
 import * as InboxPlugin from '@dxos/plugin-inbox/InboxPlugin';
-import { MarkdownPlugin } from '@dxos/plugin-markdown/testing';
+import { DocumentPlugin } from '@dxos/plugin-document/testing';
 import { PreviewPlugin } from '@dxos/plugin-preview/testing';
 import { RoutinePlugin } from '@dxos/plugin-routine/testing';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
@@ -362,7 +362,7 @@ const meta = {
         CallsPlugin.make(),
         TranscriptionPlugin.make(),
         MeetingPlugin.make(),
-        MarkdownPlugin.make(),
+        DocumentPlugin.make(),
         PreviewPlugin.make(),
         RoutinePlugin.make(),
         // Serves `Agent.Service` and the model, through EDGE's AI service, to the participant process in this tab.

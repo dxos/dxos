@@ -13,7 +13,7 @@ import * as Calendar from '@dxos/plugin-inbox/Calendar';
 import * as CalendarSkill from '@dxos/plugin-inbox/CalendarSkill';
 import * as InboxSkill from '@dxos/plugin-inbox/InboxSkill';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
-import * as MarkdownSkill from '@dxos/plugin-markdown/MarkdownSkill';
+import * as MarkdownSkill from '@dxos/plugin-document/MarkdownSkill';
 import * as TranscriptionSkill from '@dxos/plugin-transcription/TranscriptionSkill';
 import * as Cell from '@dxos/storybook-testing/Cell';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
@@ -42,13 +42,13 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   decorators: createDecorators({
     lazyPlugins: async () => {
-      const [InboxPlugin, MarkdownPlugin, ThreadPlugin] = await Promise.all([
+      const [InboxPlugin, DocumentPlugin, ThreadPlugin] = await Promise.all([
         import('@dxos/plugin-inbox/InboxPlugin'),
-        import('@dxos/plugin-markdown/MarkdownPlugin'),
+        import('@dxos/plugin-document/DocumentPlugin'),
         import('@dxos/plugin-thread/ThreadPlugin'),
       ]);
       return {
-        plugins: [InboxPlugin.make(), MarkdownPlugin.make(), ThreadPlugin.make()],
+        plugins: [InboxPlugin.make(), DocumentPlugin.make(), ThreadPlugin.make()],
       };
     },
     onInit: async ({ space }) => {

@@ -6,7 +6,7 @@ import { useMemo } from 'react';
 
 import { Obj } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
-import type * as Markdown from '@dxos/plugin-markdown/Markdown';
+import type * as Markdown from '@dxos/plugin-document/Markdown';
 import { splitSlides } from '@dxos/react-ui-slides';
 
 import { type SlideSource } from '#deck';

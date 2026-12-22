@@ -7,7 +7,7 @@
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import * as InboxOperation from '@dxos/plugin-inbox/InboxOperation';
-import * as MarkdownOperation from '@dxos/plugin-markdown/MarkdownOperation';
+import * as MarkdownOperation from '@dxos/plugin-document/MarkdownOperation';
 import { trim } from '@dxos/util';
 
 export const key = 'com.example.skill.supportInbox';

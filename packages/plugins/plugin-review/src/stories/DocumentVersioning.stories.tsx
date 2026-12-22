@@ -32,10 +32,10 @@ import { Text as EchoText, Obj } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
 import { DXN } from '@dxos/keys';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
-import { translations as markdownTranslations } from '@dxos/plugin-markdown/translations';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
+import { translations as markdownTranslations } from '@dxos/plugin-document/translations';
 import { SpacePlugin } from '@dxos/plugin-space/testing';
 import { translations as spaceTranslations } from '@dxos/plugin-space/translations';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
@@ -313,7 +313,7 @@ const meta = {
           }),
           SpacePlugin.make({}),
           ReviewPlugin.make(),
-          MarkdownPlugin.make(),
+          DocumentPlugin.make(),
         ],
       };
     }),
@@ -770,7 +770,7 @@ const editorReadOnly = (canvasElement: HTMLElement): boolean | undefined => {
  * - Editing: both authors' suggestions overlay inline and the comment highlight shows; editor editable.
  * - Viewing: suggestions hide, the comment stays, the editor goes read-only.
  * - Suggestion sources + comments are stood in by story-local `@dxos/ui-editor` fixtures
- *   (plugin-markdown cannot depend on plugin-review).
+ *   (plugin-document cannot depend on plugin-review).
  */
 export const AmbientReviewTest: Story = {
   args: {

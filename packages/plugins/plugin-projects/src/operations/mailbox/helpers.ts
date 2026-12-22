@@ -8,7 +8,7 @@ import type * as Project from '@dxos/compute/Project';
 import { Database, Filter, Obj, Ref } from '@dxos/echo';
 import { normalizeEmail } from '@dxos/extractor-lib';
 import { invariant } from '@dxos/invariant';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { Message, Task } from '@dxos/types';
 
 import { ProjectsNamespace } from '../../namespace.ts';

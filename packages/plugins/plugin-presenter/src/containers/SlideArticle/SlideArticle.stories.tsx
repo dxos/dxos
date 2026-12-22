@@ -8,7 +8,7 @@ import { expect, within } from 'storybook/test';
 
 import { Filter } from '@dxos/echo';
 import { useResolveRef } from '@dxos/echo-react';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { useQuery } from '@dxos/react-client/echo';
 import { useClientStory } from '@dxos/react-client/testing';
 import { Loading } from '@dxos/react-ui/testing';

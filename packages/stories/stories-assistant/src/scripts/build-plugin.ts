@@ -8,7 +8,7 @@ import * as Skill from '@dxos/compute/Skill';
 import * as ComposerPluginTemplate from '@dxos/plugin-dev-shell/ComposerPluginTemplate';
 import * as DevShellOperation from '@dxos/plugin-dev-shell/DevShellOperation';
 import * as DrawingOperation from '@dxos/plugin-illustrator/DrawingOperation';
-import * as MarkdownOperation from '@dxos/plugin-markdown/MarkdownOperation';
+import * as MarkdownOperation from '@dxos/plugin-document/MarkdownOperation';
 
 import DX_CONFIG from '../../fixtures/world-clock/dx.config.ts?raw';
 import SPEC from '../../fixtures/world-clock/PLUGIN.mdl?raw';

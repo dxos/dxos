@@ -7,7 +7,7 @@ import React, { forwardRef, useCallback, useMemo, useRef, useState } from 'react
 
 import { Obj } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { CardTile } from '@dxos/react-ui-card';
 import { type MosaicTileProps, useMosaicContainer } from '@dxos/react-ui-mosaic';
 import * as Button from '@dxos/react-ui/Button';

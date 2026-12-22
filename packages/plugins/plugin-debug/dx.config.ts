@@ -13,7 +13,7 @@ import * as CanvasCapabilities from '@dxos/plugin-canvas/CanvasCapabilities';
 import * as IllustratorEvents from '@dxos/plugin-illustrator/IllustratorEvents';
 import * as InboxCapabilities from '@dxos/plugin-inbox/InboxCapabilities';
 import * as InboxEvents from '@dxos/plugin-inbox/InboxEvents';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
 import { trim } from '@dxos/util';
 
 import { DebugNamespace } from './src/namespace.ts';

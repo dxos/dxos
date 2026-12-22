@@ -73,7 +73,7 @@ import * as LingoPlugin from '@dxos/plugin-lingo/LingoPlugin';
 import * as MagazinePlugin from '@dxos/plugin-magazine/MagazinePlugin';
 import * as MapSolidMapPlugin from '@dxos/plugin-map-solid/MapPlugin';
 import * as MapPlugin from '@dxos/plugin-map/MapPlugin';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
 import * as MeetingRecorderPlugin from '@dxos/plugin-meeting-recorder/MeetingRecorderPlugin';
 import * as MeetingPlugin from '@dxos/plugin-meeting/MeetingPlugin';
 import * as MermaidPlugin from '@dxos/plugin-mermaid/MermaidPlugin';
@@ -149,7 +149,7 @@ export const getDefaults = ({ isDev, isLocal, isMobile, scriptedModel }: PluginC
     GooglePlugin.meta.profile.key,
     JmapPlugin.meta.profile.key,
     KanbanPlugin.meta.profile.key,
-    MarkdownPlugin.meta.profile.key,
+    DocumentPlugin.meta.profile.key,
     ProjectsPlugin.meta.profile.key,
     TasksPlugin.meta.profile.key,
     SheetPlugin.meta.profile.key,
@@ -340,7 +340,7 @@ export const getPlugins = (config: PluginConfig): Plugin.Plugin[] => {
     MagazinePlugin.make(),
     MapPlugin.make(),
     isLocal && MapSolidMapPlugin.make(),
-    MarkdownPlugin.make(),
+    DocumentPlugin.make(),
     MeetingPlugin.make(),
     // Records meetings held in other apps; detection and system audio need the desktop host.
     MeetingRecorderPlugin.make(),

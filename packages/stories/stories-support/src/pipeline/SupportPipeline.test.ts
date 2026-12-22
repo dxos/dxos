@@ -14,7 +14,7 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
 import { Support } from '@dxos/pipeline-support';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { TagIndex, Text } from '@dxos/schema';
 import { DraftMessage, Message, Organization, Person, Task, TaskSet } from '@dxos/types';
 
