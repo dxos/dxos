@@ -6967,9 +6967,6 @@ importers:
       '@dxos/echo-host':
         specifier: workspace:*
         version: link:../echo-host
-      '@dxos/echo-panproto':
-        specifier: workspace:*
-        version: link:../echo-panproto
       '@dxos/echo-protocol':
         specifier: workspace:*
         version: link:../echo-protocol
@@ -7157,6 +7154,9 @@ importers:
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)
+      '@noble/hashes':
+        specifier: 'catalog:'
+        version: 1.8.0
       bs58check:
         specifier: 'catalog:'
         version: 4.0.0
@@ -7281,9 +7281,6 @@ importers:
       '@dxos/echo':
         specifier: workspace:*
         version: link:../echo
-      '@dxos/effect':
-        specifier: workspace:*
-        version: link:../../../common/effect
       '@dxos/invariant':
         specifier: workspace:*
         version: link:../../../common/invariant

@@ -6,7 +6,7 @@ import * as Array from 'effect/Array';
 import * as EffectContext from 'effect/Context';
 
 import { type CleanupFn, Event, type ReadOnlyEvent, TimeoutError, yieldOrContinue } from '@dxos/async';
-import { Context, ContextDisposedError } from '@dxos/context';
+import { Context, ContextDisposedError, cancelWithContext } from '@dxos/context';
 import { Entity, Feed, type Hypergraph, Obj, Query } from '@dxos/echo';
 import { QueryAST } from '@dxos/echo-protocol';
 import { ATTR_TYPE, makeDecodedEntityLive, setChangeGuard } from '@dxos/echo/internal';
@@ -24,6 +24,7 @@ import { FeedItemWriteError } from '../errors.ts';
 import { type FeedHandle } from '../feed/feed-handle.ts';
 import { type QuerySourceProvider, recordObjectDiagnostic } from '../hypergraph.ts';
 import { DatabaseImpl } from '../proxy-db/index.ts';
+import { toDeclaredVersion } from '../proxy-db/version-documents/declared-version.ts';
 import {
   type RemoteQuerySource,
   type RemoteRunOptions,
@@ -68,6 +69,11 @@ export type IndexQueryProviderProps = {
   runtime: EffectContext.Context<never>;
   objectLoader: ObjectLoader;
   graph: Hypergraph.Hypergraph;
+  /**
+   * Type URIs of the schema versions the client reads in a space, or in every space it has open when none is
+   * named, oldest first; none when absent.
+   */
+  versionsFor?: (spaceId?: SpaceId) => readonly string[];
   /** Overrides {@link QUERY_SERVICE_TIMEOUT}; tests drive the budget rather than waiting it out. */
   queryTimeout?: number;
   /** Fires as the host's index makes progress; each restarts a one-shot query's index budget. */
@@ -102,6 +108,7 @@ export class IndexQuerySourceProvider implements QuerySourceProvider {
       runtime: this._params.runtime,
       objectLoader: this._params.objectLoader,
       graph: this._params.graph,
+      versionsFor: this._params.versionsFor,
       queryTimeout: this._params.queryTimeout,
       hydrationTimeout: this._params.hydrationTimeout,
       indexProgress: this._params.indexProgress,
@@ -114,6 +121,11 @@ export type IndexQuerySourceProps = {
   runtime: EffectContext.Context<never>;
   objectLoader: ObjectLoader;
   graph: Hypergraph.Hypergraph;
+  /**
+   * Type URIs of the schema versions the client reads in a space, or in every space it has open when none is
+   * named, oldest first; none when absent.
+   */
+  versionsFor?: (spaceId?: SpaceId) => readonly string[];
   /** Overrides {@link QUERY_SERVICE_TIMEOUT}; tests drive the budget rather than waiting it out. */
   queryTimeout?: number;
   /** Fires as the host's index makes progress; each restarts a one-shot query's index budget. */
@@ -334,7 +346,7 @@ export class IndexQuerySource implements RemoteQuerySource {
     cleanup = subscribeStream(
       this._params.runtime,
       this._params.service['QueryService.execQuery']({
-        query: JSON.stringify(query),
+        query: JSON.stringify(this._withVersions(query)),
         queryId: String(queryId),
         reactivity: QueryReactivity.ONE_SHOT,
         subscriptionIds: this._subscriptionIds(query),
@@ -407,7 +419,7 @@ export class IndexQuerySource implements RemoteQuerySource {
     this._streamCleanup = subscribeStream(
       this._params.runtime,
       this._params.service['QueryService.execQuery']({
-        query: JSON.stringify(query),
+        query: JSON.stringify(this._withVersions(query)),
         queryId: String(queryId),
         reactivity: QueryReactivity.REACTIVE,
         subscriptionIds: this._subscriptionIds(query),
@@ -569,7 +581,8 @@ export class IndexQuerySource implements RemoteQuerySource {
       length: records.length,
     });
 
-    const load = await this._placeRows(ctx, records);
+    const kept = await this._oneRecordPerObject(ctx, records);
+    const load = await this._placeRows(ctx, kept);
     const hydratedIntoFeedHandle = new Set<string>();
     // One timer per pass, not per record: per-record timers cost ~1s of main thread per 30s on large
     // reactive results. Each chunk restarts the budget, as its records' own timers would have.
@@ -587,7 +600,7 @@ export class IndexQuerySource implements RemoteQuerySource {
     // Chunked so hydrating a large local result set is not one uninterrupted run of microtasks.
     const processedResults: (SourceEntry | null | typeof STALLED)[] = [];
     try {
-      for (const chunk of chunkArray([...records], HYDRATE_RECORDS_PER_YIELD_CHECK)) {
+      for (const chunk of chunkArray(kept, HYDRATE_RECORDS_PER_YIELD_CHECK)) {
         await yieldOrContinue('smooth');
         deadline = performance.now() + budget;
         const stall = new Promise<typeof STALLED>((resolve) => {
@@ -603,7 +616,7 @@ export class IndexQuerySource implements RemoteQuerySource {
     } finally {
       clearTimeout(timer);
     }
-    const stalled = records.filter((_, index) => processedResults[index] === STALLED).map((record) => record.id);
+    const stalled = kept.filter((_, index) => processedResults[index] === STALLED).map((record) => record.id);
     const results = processedResults.filter((entry) => entry !== STALLED).filter(isNonNullable);
 
     // Only rewrite the set we just hydrated — a newer host response may have replaced it meanwhile.
@@ -714,6 +727,63 @@ export class IndexQuerySource implements RemoteQuerySource {
   private _subscriptionIds(query: QueryAST.Query): string[] | undefined {
     const ids = this._params.objectLoader.subscriptionIds?.(getTargetSpacesForQuery(query));
     return ids?.length ? ids : undefined;
+  }
+
+  /**
+   * One record per object: an object stored once per schema version matches in each version's document when the
+   * host could not resolve its versions, so of those the document the database reads it from is kept.
+   */
+  private async _oneRecordPerObject(
+    ctx: Context,
+    records: readonly QueryService.QueryResult[],
+  ): Promise<QueryService.QueryResult[]> {
+    const byObject = new Map<string, QueryService.QueryResult[]>();
+    for (const record of records) {
+      if (record.documentId !== undefined && !record.queueId) {
+        const key = `${record.spaceId}:${record.id}`;
+        byObject.set(key, [...(byObject.get(key) ?? []), record]);
+      }
+    }
+    const dropped = new Set<QueryService.QueryResult>();
+    for (const group of byObject.values()) {
+      const [{ spaceId, id }] = group;
+      const database = group.length > 1 ? this._params.graph.getDatabase(SpaceId.make(spaceId)) : undefined;
+      if (!(database instanceof DatabaseImpl)) {
+        continue;
+      }
+      // The choice reads the registry an open database holds; the rows' loads wait for the open too.
+      try {
+        await cancelWithContext(ctx, database.opened.wait());
+      } catch (err) {
+        if (err instanceof ContextDisposedError) {
+          continue;
+        }
+        throw err;
+      }
+      const preferred = database._entityManager.preferredDocument(
+        id,
+        group.flatMap(({ documentId }) => (documentId === undefined ? [] : [documentId])),
+      );
+      if (preferred === undefined) {
+        continue;
+      }
+      for (const record of group) {
+        if (record.documentId !== preferred) {
+          dropped.add(record);
+        }
+      }
+    }
+    return dropped.size === 0 ? [...records] : records.filter((record) => !dropped.has(record));
+  }
+
+  /** Names the schema versions this client reads, so the host returns an object stored per version once. */
+  private _withVersions(query: QueryAST.Query): QueryAST.Query {
+    const versionsFor = this._params.versionsFor;
+    const spaceIds = getTargetSpacesForQuery(query);
+    const versions = versionsFor
+      ? [...new Set(spaceIds.length > 0 ? spaceIds.flatMap((spaceId) => versionsFor(spaceId)) : versionsFor())]
+      : [];
+    return versions.length === 0 ? query : { type: 'options', query, options: { versions } };
   }
 
   private _assertResultSpaces(query: QueryAST.Query, response: QueryService.QueryResponse): void {
@@ -868,7 +938,8 @@ export class IndexQuerySource implements RemoteQuerySource {
       return queryResult;
     }
 
-    const object = await load(result);
+    const resolved = await load(result);
+    const object = resolved ? await toDeclaredVersion(resolved, query) : resolved;
     if (!object) {
       return null;
     }

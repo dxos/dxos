@@ -718,6 +718,13 @@ export const QueryOptions = Schema.Struct({
   debugLabel: Schema.optional(Schema.String),
 
   /**
+   * Type URIs of the schema versions the reader reads, oldest first. An object stored as one document
+   * per version is returned once, from its newest version listed here, or from every document when
+   * none is listed.
+   */
+  versions: Schema.optional(Schema.Array(Schema.String)),
+
+  /**
    * How eagerly a reactive query re-runs after a write invalidates it; results are the same either way.
    * - `normal` (default): with the next batch of invalidated queries.
    * - `low`: outside the batch, only once no batch is pending, at most once per window
