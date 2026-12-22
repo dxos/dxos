@@ -5,8 +5,13 @@
 import { EditorView } from '@codemirror/view';
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { Command, insertText } from 'wordgard/command';
+import { Leaf } from 'wordgard/doc';
+import { Wordgard } from 'wordgard/editor';
+import { bulletList, heading, orderedList } from 'wordgard/schema';
+import { GardState } from 'wordgard/state';
 
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Hooks from '@dxos/app-framework/Hooks';
@@ -16,7 +21,8 @@ import { withPluginManager } from '@dxos/app-framework/testing';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { Obj, Query, Ref } from '@dxos/echo';
-import { useQuery } from '@dxos/echo-react';
+import { Doc } from '@dxos/echo-doc';
+import { useQuery, useResolveRef } from '@dxos/echo-react';
 import { invariant } from '@dxos/invariant';
 import { DXN, EID, EntityId } from '@dxos/keys';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
@@ -28,6 +34,23 @@ import * as StorybookPlugin from '@dxos/plugin-testing/StorybookPlugin';
 import { random } from '@dxos/random';
 import { useSpaces } from '@dxos/react-client/echo';
 import { useAttentionAttributes } from '@dxos/react-ui-attention';
+import {
+  DocumentEditor,
+  ObjectLink,
+  type SuggestionItem,
+  SuggestionPopover,
+  type SuggestionRequest,
+  applySuggestion,
+  automerge,
+  automergeDoc,
+  createBasicExtensions,
+  createObjectNode,
+  lineHint,
+  objects as objectExtensions,
+  updateDoc,
+  useSuggestions,
+} from '@dxos/react-ui-document';
+import { translations as documentTranslations } from '@dxos/react-ui-document/translations';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import { withLayout } from '@dxos/react-ui/testing';
 import { Text } from '@dxos/schema';
@@ -68,6 +91,93 @@ type StoryArgs = {
   deleted?: boolean;
   /** Leave the document without a content binding: its Text deleted, or never present. */
   contentState?: 'deleted' | 'missing';
+  /** Store the content as rich text, from this HTML, instead of as markdown. */
+  richText?: string;
+};
+
+/** Block commands for `/`: the trigger and query are removed, then the current block is converted. */
+const blockCommands: { id: string; label: string; icon: string; run: Command.Bound | Command }[] = [
+  { id: 'heading1', label: 'Heading 1', icon: 'ph--text-h-one--regular', run: heading.button1.run },
+  { id: 'heading2', label: 'Heading 2', icon: 'ph--text-h-two--regular', run: heading.button2.run },
+  { id: 'bullet', label: 'Bullet list', icon: 'ph--list-bullets--regular', run: bulletList.toggleButton.run },
+  { id: 'ordered', label: 'Numbered list', icon: 'ph--list-numbers--regular', run: orderedList.toggleButton.run },
+];
+
+/**
+ * The rich-text variant the plugin will offer: the document's content edited with Wordgard, `/` for block commands
+ * and `@` to link the space's people and organizations. Not yet wired to the plugin's surface.
+ */
+const RichTextStory = () => {
+  const [space] = useSpaces();
+  const docs = useQuery(space?.db, Query.type(Markdown.Document));
+  const doc = docs.find((candidate) => candidate.name !== EMBEDDED_NOTES);
+  const text = useResolveRef(doc?.content);
+  const people = useQuery(space?.db, Query.type(Person.Person));
+  const organizations = useQuery(space?.db, Query.type(Organization.Organization));
+  const attentionAttrs = useAttentionAttributes(doc && Obj.getURI(doc));
+
+  const getItems = useCallback(
+    ({ trigger, query }: Pick<SuggestionRequest, 'trigger' | 'query'>): SuggestionItem[] => {
+      const match = (label: string) => label.toLowerCase().includes(query.toLowerCase());
+      if (trigger === '/') {
+        return blockCommands
+          .filter(({ label }) => match(label))
+          .map(({ id, label, icon, run }) => ({
+            id,
+            label,
+            icon,
+            apply: (editor: Wordgard, request: SuggestionRequest) => {
+              applySuggestion(editor, request, '');
+              Command.dispatch(editor, run);
+            },
+          }));
+      }
+
+      return [...people, ...organizations]
+        .map((object) => ({ object, label: Obj.getLabel(object) ?? '' }))
+        .filter(({ label }) => label && match(label))
+        .map(({ object, label }) => ({
+          id: object.id,
+          label,
+          icon: Obj.instanceOf(Person.Person, object) ? 'ph--user--regular' : 'ph--buildings--regular',
+          apply: (editor: Wordgard, request: SuggestionRequest) =>
+            applySuggestion(editor, request, [
+              createObjectNode(ObjectLink, { url: Obj.getURI(object), label }),
+              Leaf.text(' '),
+            ]),
+        }));
+    },
+    [people, organizations],
+  );
+
+  const { extension, ...popoverProps } = useSuggestions({ triggers: ['/', '@'], getItems });
+  const accessor = useMemo(() => text && Doc.createAccessor(text, ['content']), [text]);
+  const extensions = useMemo(
+    () =>
+      accessor
+        ? [
+            createBasicExtensions(),
+            objectExtensions(),
+            automerge(accessor),
+            extension,
+            lineHint({ getHint: () => 'Type / for blocks or @ to link a person' }),
+          ]
+        : [],
+    [accessor, extension],
+  );
+  const initialValue = useMemo(() => accessor && automergeDoc(accessor), [accessor]);
+
+  return (
+    <div className='flex flex-col size-full overflow-hidden bg-base-surface' {...attentionAttrs}>
+      {accessor && (
+        <DocumentEditor.Root>
+          <DocumentEditor.Toolbar alwaysActive classNames='border-b border-separator' />
+          <DocumentEditor.View extensions={extensions} initialValue={initialValue} autoFocus />
+          <SuggestionPopover {...popoverProps} />
+        </DocumentEditor.Root>
+      )}
+    </div>
+  );
 };
 
 const DefaultStory = () => {
@@ -98,7 +208,16 @@ const meta = {
   decorators: [
     withLayout({ layout: 'fullscreen' }),
     withPluginManager<StoryArgs>(
-      ({ args: { title = 'Testing', content = '', objects: showObjects = false, deleted = false, contentState } }) => ({
+      ({
+        args: {
+          title = 'Testing',
+          content = '',
+          objects: showObjects = false,
+          deleted = false,
+          contentState,
+          richText,
+        },
+      }) => ({
         plugins: [
           ...CorePlugins.make(),
           StorybookPlugin.make({}),
@@ -137,6 +256,22 @@ const meta = {
 
                   objects.forEach((object) => defaultSpace.db.add(object));
                   yield* Effect.promise(() => defaultSpace.db.flush());
+                }
+
+                // The content is rich before the document exists, so the story never renders it as markdown first.
+                if (richText !== undefined) {
+                  const text = defaultSpace.db.add(Text.make({ content: '' }));
+                  const state = GardState.create({ doc: richText, config: createBasicExtensions() });
+                  updateDoc(Doc.createAccessor(text, ['content']), state.doc);
+                  defaultSpace.db.add(
+                    Obj.make(Markdown.Document, {
+                      name: title,
+                      content: Ref.make(text),
+                      history: { branches: [], versions: [] },
+                    }),
+                  );
+                  yield* Effect.promise(() => defaultSpace.db.flush({ indexes: true }));
+                  return;
                 }
 
                 if (contentState === 'missing') {
@@ -208,6 +343,47 @@ export const Default: Story = {
   args: {
     title: 'Testing',
     content: 'Hello, world!',
+  },
+};
+
+/**
+ * Test:
+ * 1. Type `@` and part of a name: the space's people and organizations are offered; Enter links one.
+ * 2. Type `/` at the start of a line: block commands are offered.
+ * 3. Rest the caret on an empty line: a hint names both triggers.
+ */
+export const RichText: Story = {
+  render: RichTextStory,
+  args: {
+    title: 'Rich text',
+    objects: true,
+    richText: [
+      '<h1>Rich text</h1>',
+      '<p>This document is stored as <strong>rich text</strong>: blocks and <em>marks</em>, not markdown.</p>',
+      '<p>Type <code>@</code> to link someone from this space, or <code>/</code> for a block.</p>',
+      '<p></p>',
+    ].join(''),
+  },
+  parameters: {
+    translations: [...translations, ...spaceTranslations, ...documentTranslations],
+  },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    // The client and space initialize well past testing-library's default timeout.
+    await waitFor(() => expect(canvasElement.querySelector('wordgard-editor')).not.toBeNull(), { timeout: 15_000 });
+    const root = canvasElement.querySelector('wordgard-editor');
+    const editor = root && Wordgard.findFromDOM(root);
+    invariant(editor, 'Missing editor.');
+    editor.focus();
+    const end = editor.state.doc.length - 1;
+    // Typed through the editor: synthetic key events do not reach Wordgard's input handling.
+    Command.dispatch(editor, insertText, { from: end, to: end, insert: '@', userEvent: 'input.type' });
+    const list = await body.findByTestId('document.suggestions', {}, { timeout: 5_000 });
+    const [option] = await within(list).findAllByRole('option');
+    const label = option.textContent ?? '';
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(canvasElement.querySelector(`wg-content [data-label="${label}"]`)).not.toBeNull());
+    await expect(canvasElement.querySelector('wg-content p:last-child')?.textContent?.includes('@')).toBe(false);
   },
 };
 
