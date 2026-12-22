@@ -4,10 +4,8 @@
 
 import * as Effect from 'effect/Effect';
 
-import { TrajectoryStore } from '@dxos/assistant';
+import { type MakeTurnProducer, TrajectoryStore, type TurnRequest } from '@dxos/assistant';
 import { type ContentBlock, Message } from '@dxos/types';
-
-import { type MakeTurnProducer, type TurnRequest } from '../agent-service/index.ts';
 
 export type ScriptedTenantOptions = {
   /** The name the tenant answers as. */

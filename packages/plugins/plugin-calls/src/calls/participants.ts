@@ -62,6 +62,19 @@ export const findMemberIdentityKey = (
 ): string | undefined =>
   toPublicKey(members.find(({ identity }) => identity?.did === did)?.identity?.identityKey)?.toHex();
 
+/** The hue and emoji a space member chose for their avatar, by hex identity key. */
+export const findMemberAvatar = (
+  members: readonly Pick<SpaceMember, 'identity'>[],
+  identityKey: string,
+): { hue?: string; emoji?: string } => {
+  const data = members.find(({ identity }) => toPublicKey(identity?.identityKey)?.toHex() === identityKey)?.identity
+    ?.profile?.data;
+  return {
+    hue: typeof data?.hue === 'string' ? data.hue : undefined,
+    emoji: typeof data?.emoji === 'string' ? data.emoji : undefined,
+  };
+};
+
 /** The display name of the space member whose DID the call verified. */
 const findMemberName = (members: readonly Pick<SpaceMember, 'identity'>[], did: string): string | undefined =>
   members.find(({ identity }) => identity?.did === did)?.identity?.profile?.displayName || undefined;

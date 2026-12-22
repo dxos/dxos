@@ -102,7 +102,6 @@
     "PLUGIN.mdl"
   ],
   "dependencies": {
-    "@dxos/agent-runtime": "workspace:*",
     "@dxos/app-framework": "workspace:*",
     "@dxos/app-toolkit": "workspace:*",
     "@dxos/assistant": "workspace:*",

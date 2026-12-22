@@ -53,6 +53,44 @@ describe('mdl lint', () => {
     ).toEqual([]);
   });
 
+  describe('service op names', () => {
+    const lint = (text: string) =>
+      lintMdl(text)
+        .filter(({ source }) => source === 'mdl/op-name')
+        .map(({ from, severity, message }) => ({ line: text.slice(0, from).split('\n').length, severity, message }));
+
+    test('an op that carries its service name passes', ({ expect }) => {
+      expect(
+        lint(block('service Queue\n  desc: Entries.\n  ops:\n    Queue.add(entry: Entry) → void\n  note: add(x)')),
+      ).toEqual([]);
+    });
+
+    test('a bare op, and one prefixed with another name, are reported on their own lines', ({ expect }) => {
+      expect(
+        lint(block('service Queue\n  ops:\n    add(entry: Entry) → void  # a comment\n    Feed.pending() → Entry[]')),
+      ).toEqual([
+        { line: 4, severity: 'warning', message: 'Op `add` of service `Queue` must be written `Queue.add`.' },
+        {
+          line: 5,
+          severity: 'warning',
+          message: 'Op `Feed.pending` of service `Queue` must be written `Queue.pending`.',
+        },
+      ]);
+    });
+
+    test('an `ops:` inside prose is skipped, and the field after it is checked', ({ expect }) => {
+      expect(
+        lint(block('service Queue\n  desc: |\n    Example:\n    ops:\n      add(x)\n  ops:\n    remove(x) → void')),
+      ).toEqual([
+        { line: 8, severity: 'warning', message: 'Op `remove` of service `Queue` must be written `Queue.remove`.' },
+      ]);
+    });
+
+    test('an op block outside a service is not checked', ({ expect }) => {
+      expect(lint(block('op create: Create.\n  input: A'))).toEqual([]);
+    });
+  });
+
   describe('one block per fence', () => {
     const lint = (text: string) =>
       lintMdl(text)

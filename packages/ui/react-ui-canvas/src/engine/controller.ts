@@ -139,9 +139,9 @@ export type NavigationCommands = {
   /** Opens a node: an instance's composite in isolation, a frame's scene by drilling in, or the host's own view of it. */
   drillIn: (node: Node, animate?: boolean) => void;
   /** Backs out `levels` scenes, each through the frame it was entered with. */
-  drillOut: (levels?: number, animate?: boolean) => void;
-  /** Backs out a level: out of isolation first. */
-  back: () => void;
+  drillOut: (levels?: number, animate?: boolean) => boolean;
+  /** Backs out a level: out of isolation first. False when there is nothing it can back out of. */
+  back: () => boolean;
   goHistory: (offset: number) => void;
   /**
    * Opens the View at `path` (root first) from wherever the view is: out to the shared ancestor, then in through each
@@ -577,10 +577,10 @@ export const createCanvasController = ({
     }
   };
 
-  const drillOut = (levels = 1, animate = true) => {
+  const drillOut = (levels = 1, animate = true): boolean => {
     const current = registry.get(atoms.path);
     if (current.length < 2 || levels < 1) {
-      return;
+      return false;
     }
     const scenes = registry.get(store.views);
     let next = current;
@@ -596,6 +596,9 @@ export const createCanvasController = ({
       exited = exitPortal(exited, portal, frames.get(next.join(' ')) ?? frameIn(portal, child, next[next.length - 2]));
       next = next.slice(0, -1);
     }
+    if (next === current) {
+      return false;
+    }
     registry.set(atoms.path, next);
     select([]);
     setCamera(exited);
@@ -604,6 +607,7 @@ export const createCanvasController = ({
       camera().animateTo(fitBounds(fitFrame(parent), viewport(), inset(), NOMINAL_ZOOM), undefined, DRILL_ANIMATION_MS);
     }
     pushHistory({ path: next, camera: exited });
+    return true;
   };
 
   const isolate = (composite: ViewId) => {
@@ -743,8 +747,17 @@ export const createCanvasController = ({
     // An Object is edited where it stands; its definition is still opened on its own from the Objects panel.
     drillIn: (node, animate) => (isInstanceNode(node) ? enter(node) : drillInto(node, animate)),
     drillOut,
-    back: () =>
-      registry.get(atoms.inside) ? exitInside() : registry.get(atoms.isolation) ? exitIsolation() : drillOut(),
+    back: () => {
+      if (registry.get(atoms.inside)) {
+        exitInside();
+        return true;
+      }
+      if (registry.get(atoms.isolation)) {
+        exitIsolation();
+        return true;
+      }
+      return drillOut();
+    },
     enter,
     exitInside,
     goHistory: (offset) => {

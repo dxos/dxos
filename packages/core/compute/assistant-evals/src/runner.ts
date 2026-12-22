@@ -11,7 +11,7 @@ import * as Schema from 'effect/Schema';
 import type { Evalite } from 'evalite';
 import { afterAll } from 'vitest';
 
-import { AgentService as AgentSessions, type MakeTurnProducer } from '@dxos/agent-runtime';
+import { AgentService as AgentSessions } from '@dxos/agent-runtime';
 import { AiService, AiUsage, Model } from '@dxos/ai';
 import { AiServiceTestingPreset } from '@dxos/ai/testing';
 import * as ActivationEvents from '@dxos/app-framework/ActivationEvents';
@@ -19,7 +19,7 @@ import type * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import { type TestHarness } from '@dxos/app-framework/testing';
-import { AiContext, TrajectoryStore } from '@dxos/assistant';
+import { AiContext, type MakeTurnProducer, TrajectoryStore } from '@dxos/assistant';
 import * as AgentOperation from '@dxos/assistant-toolkit/AgentOperation';
 import { Config } from '@dxos/client';
 import { FeedTraceSink } from '@dxos/compute-runtime';

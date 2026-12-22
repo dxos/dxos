@@ -51,6 +51,7 @@ feat F-3: Linting
   req F-3.3: `.agents/skills/mdl/scripts/check-decisions.ts` asks TypeSafe System One whether each decision a branch adds breaks F-1.8, giving it the spec's name and introduction so a spec whose system is itself a process is judged on that system. A probability of 0.8 or more fails. It runs in CI as "Check spec decisions" and passes with a notice when `TYPESAFE_API_KEY` is not set.
   req F-3.4: Each block has its own ```` ```mdl ```` fence. The editor linter and `deus lint` report a second block header inside one fence as an `mdl/block` error: a line after the fence's first line, at column 0, whose first word is a built-in block type or a term in the document's `## Extensions` table.
   req F-3.5: A block type is known when it is built in, listed in the document's `## Extensions` table, or declared by an `ext` block in it; any other is an `mdl/block-type` error.
+  req F-3.6: Each op in a `service` block's `ops:` list is written `<Service>.<op>(…)`, with the block's own name as the prefix. The editor linter and `deus lint` report a bare op, or one with another prefix, as an `mdl/op-name` warning on the op's line.
 ```
 
 ```mdl
@@ -799,4 +800,22 @@ decision D-79: A spec is strict where a wrong guess is costly or visible beyond 
 decision D-80: Approve [D-79].
   date: 2026-12-11
   by: user:dmaretskyi
+```
+
+```mdl
+decision D-81: An op in a `service` block carries the service's name as a prefix, and the linter checks it.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [F-3.6]
+```
+
+```mdl
+decision D-82: A wrong or missing prefix is an `mdl/op-name` warning, not an error. Fills in [D-81].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.6]
+  why: Most existing specs write bare ops, and an error would fail `deus lint` on each of them before it is edited.
+  rejected:
+    - An agentic-review `rule`: the check is exact, so a model's judgment adds cost and nothing else.
 ```

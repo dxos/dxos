@@ -964,6 +964,38 @@ test QA-15: On a real call, a realtime avatar answers what the user says
       expect: the user and the avatar leave the room's meeting, and the avatar's HeyGen session is stopped
 ```
 
+```mdl
+test QA-16: One agent answers on email, Discord and a call from the space's documents
+  desc: |
+    The Support demo story. The space is the DXOS Architecture space with Kai, a support inbox with a "Draft replies"
+    routine, a Discord channel and a meeting. Each channel asks one question, and Kai answers it from a document of
+    the space. The call is simulated, and so is Discord: EDGE's bot host is replaced in the page, both the hand-off of
+    a message to Kai's chat for the channel and the bot service Kai's reply posts through. With the story's `discord`
+    arg set to `edge`, the bot host is a local EDGE instead, Discord itself is edge's FakeDiscord, and Kai's turn for
+    the channel runs on that EDGE. The model is scripted by default and real with the story's `model` arg set to
+    `real`; the routine, the agent's sessions, the tools and what they write are the app's own under either. The
+    routine's instructions are a skill bound to its chat, and the call chapter shows the call's participants between
+    the transcript and Kai's chat.
+  actors: human
+  covers: [F-3.5]
+  status: unverified
+  given:
+    - storybook serves `stories/stories-meeting/demos/Support` `Default` in isolation mode
+  steps:
+    - name: Deliver an email
+      do: Click Deliver the email.
+      expect: the message appears in the support inbox, and Kai's chat for the inbox opens the HALO document
+    - name: Read the draft
+      do: Wait for the draft.
+      expect: a reply to the sender is in the drafts, answers how an identity is recovered, and nothing was sent
+    - name: Ask on Discord
+      do: Open the Discord chapter and send the message that names Kai.
+      expect: Kai's reply appears in the channel under the question, and Kai's chat for the channel opened the MESH document
+    - name: Ask on the call
+      do: Open the Call chapter and click Play the call.
+      expect: Kai's line in the transcript says a module has 30 seconds to activate, and the control reads "The call has ended."
+```
+
 ---
 
 ## Changelog
@@ -1581,6 +1613,28 @@ decision D-65: The expectation lives in plugin-calls' CallManager (`expectAgent`
   rejected:
     - Showing joining on every device from the call's transcription activity: it is written only once the start succeeded, so it would not show the join any earlier, and a shared flag would need its own clean-up when the starter leaves.
     - Keeping the expectation in plugin-meeting's state and passing it through `ParticipantStatus`: a status cannot add a tile that the roster does not list.
+```
+
+```mdl
+decision D-66: QA-16 plays the Support story: one agent, Kai, answers one question on each of three channels (the support inbox's routine, a Discord channel, a call) from the documents of the space. A space that holds an agent routes a call's line to that agent's session for the meeting, so the story's harness binds its skills and documents there.
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-16]
+  why: The other demo stories show one piece of work on a call; this one shows that the same agent and the same documents serve every channel.
+  rejected:
+    - Running the Discord chapter against a local EDGE stack with edge's FakeDiscord: the stack needs edge's dev environment and plugin bundles, which a cloud session cannot set up reliably, so the bot host is replaced at `DiscordBotService` in the page instead.
+```
+
+```mdl
+decision D-67: QA-16's Discord chapter can run over a local EDGE with edge's FakeDiscord (`discord: edge`), which replaces the rejection in D-66. The email routine's standing instructions move to a skill bound to its chat, and the prompt a trigger writes is a synthetic block. The call chapter shows the call's participant grid in the middle and the simulator as a strip.
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-16]
+  why: The user asked for the demo to run on a local EDGE with a fake Discord, for the email not to appear as a raw user block, and for the call to read as a call.
+  rejected:
+    - Running the email and call turns on the local EDGE's model too: its ai-service refuses the page's requests without the hub's key pair, which the local stack does not host.
 ```
 
 ## Appendix: Extension Definitions

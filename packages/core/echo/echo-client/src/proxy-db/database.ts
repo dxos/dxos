@@ -376,7 +376,7 @@ const WORKING_SET_TIMEOUT = Duration.seconds(2);
 /** How long loading the working set's objects may stall before the database goes on without them. */
 const WORKING_SET_LOAD_TIMEOUT = Duration.seconds(5);
 
-/** The bytes of documents one working-set snapshot carries. */
+/** The bytes of documents one working-set report carries. */
 const WORKING_SET_MAX_BYTES = 4 * 1024 * 1024;
 
 /** Runs a working-set call, bounded; a failure leaves the database as it would be without a working set. */
@@ -454,6 +454,7 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
       branchStore: params.branchStore,
       documentRetention: params.documentRetention,
       createEntity: (core) => initEchoReactiveObjectRootProxy(core, this),
+      recordWrites: params.workingSet !== undefined,
     });
 
     this.saveStateChanged = this._entityManager.saveStateChanged;
@@ -536,10 +537,10 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
   protected override async _open(): Promise<void> {
     await this._entityManager.open(this._ctx);
 
-    // A seed given directly comes first; the working set seeds only a database given none.
+    // Only a seed given directly is seeded: the working set names its owner's writes, which load from the host.
     const workingSet = this.#seed === undefined ? this.#workingSet : undefined;
     const fromWorkingSet = workingSet && (await bestEffort('get', () => workingSet.get()))?.rows;
-    const seed = this.#seed ?? fromWorkingSet;
+    const seed = this.#seed;
     this.#seed = undefined;
     if (seed) {
       this._entityManager.seedDocuments(seed);
@@ -556,8 +557,9 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
       const preload = this.query(Filter.type(PersistentSchema))
         .run()
         .catch((err) => log.warn('schema preload failed', { spaceId: this.spaceId, err }));
-      // A seeded open is usable from its seed; the preload's answer comes from the host, which may still be starting.
-      if (!seed) {
+      // A seeded open is usable from its seed, as is an open its working set answered; the preload's answer comes
+      // from the host, which may still be starting.
+      if (!seed && !fromWorkingSet) {
         await preload;
       }
     }
@@ -602,7 +604,7 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
     return this._lifecycleState === LifecycleState.OPEN ? this._entityManager.exportWorkingSet(options) : [];
   }
 
-  /** Stores this database's writes and snapshots the documents it holds to its working set, for the owner's next one. */
+  /** Stores this database's writes and reports the documents it wrote to its working set, for the owner's next one. */
   async saveWorkingSet(): Promise<void> {
     const workingSet = this.#workingSet;
     if (!workingSet) {
@@ -613,7 +615,7 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
       .catch((error) => log.warn('writes not stored before the working set snapshot', { error }));
     const base = this.#workingSetBase;
     const rows = this._entityManager
-      .exportWorkingSet({ maxBytes: WORKING_SET_MAX_BYTES })
+      .exportWrites({ maxBytes: WORKING_SET_MAX_BYTES })
       .filter((row) => !sameHeads(base[row.documentId], row.heads));
     if (rows.length === 0) {
       return;

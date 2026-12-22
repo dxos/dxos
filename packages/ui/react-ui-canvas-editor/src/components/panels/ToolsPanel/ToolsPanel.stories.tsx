@@ -129,6 +129,10 @@ export const Short: Story = {
     const rect = lock.getBoundingClientRect();
     const hit = canvasElement.ownerDocument.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
     await expect(hit !== null && lock.contains(hit)).toBe(true);
+    // 3. It scrolls under the overlay bar, so no native one takes room from the buttons or covers them.
+    const rail = canvas.getByTestId('palette');
+    await expect(rail.scrollHeight).toBeGreaterThan(rail.clientHeight);
+    await expect(getComputedStyle(rail).scrollbarWidth).toBe('none');
   },
 };
 

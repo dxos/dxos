@@ -7,9 +7,9 @@ import * as Schema from 'effect/Schema';
 import { evalite } from 'evalite';
 
 import { PlainDialect, makeCodeModeTurnProducer } from '@dxos/agent-code-mode';
-import { type MakeTurnProducer } from '@dxos/agent-runtime';
 import { Model } from '@dxos/ai';
 import * as Capability from '@dxos/app-framework/Capability';
+import { type MakeTurnProducer } from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
 import * as Project from '@dxos/compute/Project';
 import { Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';

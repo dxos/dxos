@@ -15,7 +15,13 @@ import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 
 import { SessionConfig } from '@dxos/ai';
-import { AiContext, TrajectoryStore } from '@dxos/assistant';
+import {
+  AiContext,
+  type DelegationStrategy,
+  type MakeTurnProducer,
+  type ThreadingOptions,
+  TrajectoryStore,
+} from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
 import type * as Hook from '@dxos/compute/Hook';
 import type * as Instructions from '@dxos/compute/Instructions';
@@ -30,17 +36,15 @@ import { DXN, EID, type SpaceId, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { type ContentBlock } from '@dxos/types';
 
-import { type DelegationStrategy } from './delegation-strategy.ts';
 import { prepareAgentDelegation, prepareSessionDelegation } from './delegation.ts';
 import { type McpEndpointOf } from './mcp-servers.ts';
 import {
   type AgentInput,
+  type ExtensionOptions,
   SESSION_PROCESS_KEY,
   SessionProcess,
   type SessionProcessDefinition,
 } from './session-process.ts';
-import { type ThreadingOptions } from './thread-scheduler.ts';
-import { type MakeTurnProducer } from './turn-producer.ts';
 
 /** Live handle to a spawned agent process, carrying its `Agent.SessionControlRpcs`. */
 type AgentHandle = Process.Process<AgentInput, void, Agent.SessionControlRpc>;
@@ -203,6 +207,8 @@ export interface Options {
   resident?: boolean;
   /** Light threads for processes spawned from now on (see `SessionProcessOptions.threading`). */
   threading?: () => ThreadingOptions | undefined;
+  /** The opt-in extensions of processes spawned from now on (see `SessionProcessOptions.extensions`). */
+  extensions?: () => ExtensionOptions | undefined;
   /** The MCP server a connection exposes (see `SessionProcessOptions.mcpEndpoint`). */
   mcpEndpoint?: McpEndpointOf;
   /** Lifecycle hooks the agent process can run (see `SessionProcessOptions.hooks`). */
@@ -320,6 +326,7 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
           delegationStrategy: opts?.delegationStrategy,
           resident: opts?.resident,
           threading: opts?.threading,
+          extensions: opts?.extensions,
           mcpEndpoint: opts?.mcpEndpoint,
           hooks: opts?.hooks,
         });

@@ -4,11 +4,10 @@
 
 import * as Effect from 'effect/Effect';
 
-import { type MakeTurnProducer, makeAiSessionTurnProducer } from '@dxos/agent-runtime';
 import { SessionConfig } from '@dxos/ai';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import type * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
-import { AiAssistantError } from '@dxos/assistant';
+import { AiAssistantError, type MakeTurnProducer, makeAiSessionTurnProducer } from '@dxos/assistant';
 
 import { AssistantCapabilities } from '#types';
 

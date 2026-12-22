@@ -118,11 +118,11 @@ const GuideCard = ({ guide, index }: { guide: GuideLink; index: number }) => {
   );
 };
 
-const StartingPointPage = () => (
+const GettingStartedPage = () => (
   <StoryGuide.Page>
     <StoryGuide.Hero
       eyebrow='Guides'
-      title='Starting point'
+      title='Getting started'
       lead='This Storybook has a story for nearly every component and flow in DXOS. Three guides pick out the ones that show what its agents do, in the order to watch and open them.'
     />
 
@@ -138,16 +138,16 @@ const StartingPointPage = () => (
 
 const meta = {
   // Storybook indexes the title statically.
-  title: 'guides/Starting point',
-  component: StartingPointPage,
+  title: 'guides/Getting started',
+  component: GettingStartedPage,
   decorators: [withTheme(), withLayout({ layout: 'fullscreen', scroll: true })],
   parameters: { controls: { disable: true } },
-} satisfies Meta<typeof StartingPointPage>;
+} satisfies Meta<typeof GettingStartedPage>;
 
 export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-export const StartingPoint: Story = {
-  name: 'Starting point',
+export const GettingStarted: Story = {
+  name: 'Getting started',
 };

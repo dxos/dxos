@@ -91,10 +91,10 @@
       "path": "../../core/compute/agent-code-mode"
     },
     {
-      "path": "../../core/compute/agent-runtime"
+      "path": "../../core/compute/ai"
     },
     {
-      "path": "../../core/compute/ai"
+      "path": "../../core/compute/assistant"
     },
     {
       "path": "../../core/compute/compute"

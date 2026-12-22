@@ -7,13 +7,13 @@ export * as AgentService from './AgentService.ts';
 // process registry, so it has to be able to name it.
 export {
   AgentInput,
+  type ExtensionOptions,
   SESSION_PROCESS_KEY,
   SessionProcess,
   type SessionProcessDefinition,
   type SessionProcessOptions,
   makeInputMessage,
 } from './session-process.ts';
-export { type Delegation, type DelegationStrategy } from './delegation-strategy.ts';
 export {
   type AgentDelegationPlan,
   type DelegationPlan,
@@ -22,6 +22,4 @@ export {
 } from './delegation.ts';
 export { type McpEndpointOf, loadMcpServers } from './mcp-servers.ts';
 export { mcpServerTypes } from '../mcp-server-types.ts';
-export * from './turn-producer.ts';
 export { agentProgressKey, withTurnStatus } from './turn-status.ts';
-export * from './thread-scheduler.ts';
