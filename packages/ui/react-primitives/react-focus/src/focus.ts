@@ -61,7 +61,7 @@ const CONTROL_SELECTORS = [
 ];
 
 const CONTROL_SELECTOR = CONTROL_SELECTORS.join(',');
-const FOCUSABLE_SELECTOR = [...CONTROL_SELECTORS, '[tabindex]'].join(',');
+const FOCUSABLE_SELECTOR = [...CONTROL_SELECTORS, '[tabindex]:not(:disabled)'].join(',');
 
 const isSentinel = (element: Element): boolean => element.hasAttribute(FOCUS_SENTINEL_ATTR);
 
@@ -162,6 +162,28 @@ const searchBy = (parent: Element, matches: (element: HTMLElement) => boolean): 
 export const findFocusableDescendant = (parent: Element): HTMLElement | null =>
   searchBy(parent, (element) => element.tabIndex >= -1 && element.matches(CONTROL_SELECTOR) && isRendered(element)) ??
   searchBy(parent, (element) => element.tabIndex >= -1 && element.matches(FOCUSABLE_SELECTOR) && isRendered(element));
+
+/**
+ * What takes focus for `element`, such as one marked with {@link INITIAL_FOCUS_ATTRIBUTE}: itself when it is a control,
+ * else the first control inside it, else itself when it is a tab stop.
+ */
+export const findFocusableIn = (element: HTMLElement): HTMLElement | null =>
+  element.matches(CONTROL_SELECTOR) && isRendered(element)
+    ? element
+    : (findFocusableDescendant(element) ?? (isTabbable(element) ? element : null));
+
+/**
+ * Where a press on `element` should put focus, no further out than `container`: the nearest control or tab stop it is in.
+ * An element that only scripts focus (`tabindex=-1`) stands for the first control inside it, as an editor's scroll
+ * container does for its text.
+ */
+export const findFocusableAt = (element: Element | null, container: Element): HTMLElement | null => {
+  const target = element?.closest<HTMLElement>(FOCUSABLE_SELECTOR);
+  if (!target || target === container || !container.contains(target)) {
+    return null;
+  }
+  return target.tabIndex >= 0 || target.matches(CONTROL_SELECTOR) ? target : findFocusableDescendant(target);
+};
 
 /** Last tabbable descendant of `container`, in DOM order. */
 export const findLastFocusable = (container: HTMLElement | null | undefined): HTMLElement | null =>

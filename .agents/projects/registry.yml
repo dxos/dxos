@@ -961,6 +961,17 @@ projects:
     design: .agents/superpowers/specs/2026-12-09-meetings-architecture.mdl
     prs: [14813, 14818]
     resume: 'Milestone 1 (#14813) MERGED 2026-12-09. Milestone 2 (#14818, branch claude/meeting-participant-process-f507cd) has auto-merge on; companion dxos/edge#1633 (branch claude/meeting-participant-edge) waits for a dxos build with #14818 to pin its catalog. Dev EDGE runs calls-service 5aa1df97 and compute-service 0a052613, but answers the participant spawn with HTTP 500 (cause not found; dev compute logs are not readable), so the stories fall back to the tab. Prod hosts no participant process until its RealtimeKit app has the dxos_call_agent preset. Open items in TASKS.md.'
+  - name: board-guides
+    status: active
+    user: burdon
+    host: burdon-mbp-2024
+    created: 2026-12-20
+    summary: 'react-ui-board grows into a general grid container: per-track sizes with draggable guides and a uniform gutter, x/y scroll axes, growth in all directions, keyboard focus/selection, and document/diagram surfaces in tiles; plus R1–R5 refactors consolidating auto-scroll, selection, drag preview and key bindings.'
+    tasks: .agents/projects/board-guides/TASKS.md
+    design: .agents/projects/board-guides/DESIGN.md
+    prs: [14879]
+    resume: 'Phases 1-5 and R5a (shared selection model, Board) done, diagrams editable in tiles; draft PR #14879. Next: R5b (Masonry and Mosaic).'
+
 ended:
   - name: task-planning-skill
     user: burdon

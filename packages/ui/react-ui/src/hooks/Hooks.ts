@@ -55,4 +55,5 @@ export * from '../util/usePx.ts';
 export * from './usePositioning.ts';
 export * from './useSafeArea.ts';
 export * from './useSafeCollisionPadding.ts';
+export * from './useSelectionModel.ts';
 export * from './useVisualViewport.ts';

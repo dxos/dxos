@@ -1881,6 +1881,21 @@ export const Interaction3D = ({
         if (action === 'cancel' && renderer?.dragging) {
           return;
         }
+        // An Escape that backs out of something here is used up; one with nothing left to back out of is the host's.
+        if (
+          action === 'cancel' &&
+          (sizing.current ||
+            marquee.current?.sweeping ||
+            lining.current ||
+            chain.current ||
+            moving.current ||
+            extruding.current ||
+            parts ||
+            selection.length > 0 ||
+            (drilled && scene))
+        ) {
+          event.preventDefault();
+        }
         // Escape backs out of whatever is innermost, as in 2D: a gesture, then an opened element, the selection, the composite.
         if (action === 'cancel' && sizing.current) {
           cancelSizing();
