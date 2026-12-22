@@ -53,6 +53,7 @@ import {
 } from '@dxos/react-ui-document';
 import { translations as documentTranslations } from '@dxos/react-ui-document/translations';
 import * as UiHooks from '@dxos/react-ui/Hooks';
+import * as Panel from '@dxos/react-ui/Panel';
 import { withLayout } from '@dxos/react-ui/testing';
 import { Text } from '@dxos/schema';
 import { type ValueGenerator, createObjectFactory } from '@dxos/schema/testing';
@@ -173,8 +174,14 @@ const RichTextStory = () => {
     <div className='flex flex-col size-full overflow-hidden bg-base-surface' {...attentionAttrs}>
       {accessor && (
         <DocumentEditor.Root>
-          <DocumentEditor.Toolbar alwaysActive classNames='border-b border-separator' />
-          <DocumentEditor.View extensions={extensions} initialValue={initialValue} autoFocus />
+          <Panel.Root>
+            <Panel.Header>
+              <DocumentEditor.Toolbar alwaysActive classNames='dx-document' />
+            </Panel.Header>
+            <Panel.Body classNames='flex flex-col'>
+              <DocumentEditor.View extensions={extensions} initialValue={initialValue} autoFocus />
+            </Panel.Body>
+          </Panel.Root>
           <SuggestionPopover {...popoverProps} />
         </DocumentEditor.Root>
       )}
