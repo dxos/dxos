@@ -36,7 +36,9 @@ import {
 import { ObjectEmbed, ObjectLink, createObjectNode, isObjectUrl } from '../objects.ts';
 import { Frontmatter, TaskItem, documentSchema } from '../schema.ts';
 
-const processor = unified().use(remarkParse).use(remarkGfm).use(remarkFrontmatter, ['yaml']);
+// Built on first use, so importing the model costs nothing until markdown is parsed.
+let processor: ReturnType<typeof createProcessor> | undefined;
+const createProcessor = () => unified().use(remarkParse).use(remarkGfm).use(remarkFrontmatter, ['yaml']);
 
 const codeMarks = Code.addToSet(Mark.none);
 
@@ -80,7 +82,7 @@ const embedOf = (paragraph: Mdast.Paragraph): Mdast.Image | undefined => {
  * Constructs Wordgard cannot hold (raw HTML, footnotes, definitions) are kept as their source text.
  */
 export const fromMarkdown = (markdown: string, schema: Schema = documentSchema()): Plot.Doc => {
-  const root = processor.parse(markdown);
+  const root = (processor ??= createProcessor()).parse(markdown);
   const source = (node: Mdast.Node): string =>
     markdown.slice(node.position?.start.offset ?? 0, node.position?.end.offset ?? 0);
 

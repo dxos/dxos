@@ -15,6 +15,7 @@ export default defineConfig({
     testing: 'src/testing.ts',
     translations: 'src/translations.ts',
     Markdown: 'src/types/Markdown.ts',
+    MarkdownContent: 'src/types/MarkdownContent.ts',
     MarkdownOperationHandlerSet: 'src/operations/MarkdownOperationHandlerSet.ts',
     MarkdownSkill: 'src/skills/MarkdownSkill.ts',
     MarkdownCapabilities: 'src/types/MarkdownCapabilities.ts',

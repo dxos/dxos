@@ -12,7 +12,7 @@ import { Doc } from '@dxos/echo-doc';
 import { Text } from '@dxos/schema';
 import { Branch } from '@dxos/versioning';
 
-import { Markdown } from '#types';
+import { Markdown, MarkdownContent } from '#types';
 
 /** Splice `insert` over `[from, from+del)` on a Text and dispose any branch binding. */
 const splice = (text: Text.Text, from: number, del: number, insert: string) => {
@@ -31,6 +31,9 @@ const handler: Operation.WithHandler<typeof CollaborationOperation.RestoreText> 
     Operation.withHandler(
       Effect.fnUntraced(function* ({ subject, branch, from, del, insert }) {
         const document = Obj.instanceOf(Markdown.Document, subject) ? subject : undefined;
+        if (document) {
+          MarkdownContent.assertMarkdown(document, 'restore text in');
+        }
         const content = document
           ? yield* Effect.promise(() => document.content.load())
           : Obj.instanceOf(Text.Text, subject)

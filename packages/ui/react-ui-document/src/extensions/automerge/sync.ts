@@ -2,25 +2,17 @@
 // Copyright 2026 DXOS.org
 //
 
-import { next as A, type Heads, type Span } from '@automerge/automerge';
+import { next as A, type Heads } from '@automerge/automerge';
 import { type Plot, type Schema } from 'wordgard/doc';
 import { Wordgard } from 'wordgard/editor';
 import { type GardState, Transaction } from 'wordgard/state';
 
 import { type Doc } from '@dxos/echo-doc';
-import { getDeep } from '@dxos/util';
 
-import { applySpans, diffDocs, docToSpans, spansToDoc } from '../../model/index.ts';
+import { applySpans, diffDocs, docToSpans, readSpans, spansToDoc } from '../../model/index.ts';
 
 /** Marks transactions that apply the shared document to the editor, so they are not written back. */
 const syncAnnotation = Transaction.Annotation.define<boolean>('automerge.sync');
-
-/** The rich-text spans stored at the accessor's path, or `undefined` when the field holds no text yet. */
-const readSpans = (accessor: Doc.Accessor): Span[] | undefined => {
-  const doc = accessor.handle.doc();
-  const path = accessor.path.slice();
-  return typeof getDeep(doc, path) === 'string' ? A.spans(doc, path) : undefined;
-};
 
 /**
  * Returns a document source for `GardState.create` that starts the editor from the shared document,

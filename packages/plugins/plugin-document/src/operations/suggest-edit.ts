@@ -9,7 +9,7 @@ import * as Operation from '@dxos/compute/Operation';
 import { Database, Obj } from '@dxos/echo';
 import { Branch } from '@dxos/versioning';
 
-import { MarkdownOperation } from '#types';
+import { MarkdownContent, MarkdownOperation } from '#types';
 
 const handler: Operation.WithHandler<typeof MarkdownOperation.SuggestEdit> = MarkdownOperation.SuggestEdit.pipe(
   Operation.withHandler(
@@ -21,6 +21,7 @@ const handler: Operation.WithHandler<typeof MarkdownOperation.SuggestEdit> = Mar
         return yield* Effect.die(new Error('SuggestEdit requires a creator or an agent identity in scope.'));
       }
       const document = yield* Database.load(doc);
+      MarkdownContent.assertMarkdown(document, 'suggest an edit to');
       const parent = yield* Database.load(document.content);
       // Find-or-create the caller's suggestion branch (idempotent per author); edits routed to it
       // accrue a single reviewable set of changes rather than a branch per edit.

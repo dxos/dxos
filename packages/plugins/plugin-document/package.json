@@ -83,6 +83,11 @@
       "types": "./dist/types/src/types/Markdown.d.ts",
       "import": "./dist/lib/Markdown.mjs"
     },
+    "./MarkdownContent": {
+      "source": "./src/types/MarkdownContent.ts",
+      "types": "./dist/types/src/types/MarkdownContent.d.ts",
+      "import": "./dist/lib/MarkdownContent.mjs"
+    },
     "./MarkdownCapabilities": {
       "source": "./src/types/MarkdownCapabilities.ts",
       "types": "./dist/types/src/types/MarkdownCapabilities.d.ts",
@@ -152,6 +157,7 @@
     "@codemirror/state": "catalog:",
     "@codemirror/view": "catalog:",
     "@dxos/app-framework": "workspace:*",
+    "@dxos/app-graph": "workspace:*",
     "@dxos/app-toolkit": "workspace:*",
     "@dxos/assistant": "workspace:*",
     "@dxos/async": "workspace:*",

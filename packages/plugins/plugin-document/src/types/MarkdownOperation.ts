@@ -59,6 +59,24 @@ export const Create = Operation.make({
   }),
 });
 
+export const CopyAsRichText = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.markdown.copyAsRichText'),
+    name: 'Copy as rich text',
+    description: 'Creates a rich text copy of a markdown document and adds it to the space; the original is unchanged.',
+    icon: 'ph--copy--regular',
+  },
+  services: [Database.Service],
+  input: Schema.Struct({
+    doc: Ref.Ref(Markdown.Document).annotate({ description: 'The markdown document to copy.' }),
+  }),
+  output: Schema.Struct({
+    id: Schema.String.annotate({
+      description: 'The DXN of the rich text copy.',
+    }),
+  }),
+});
+
 // TODO(burdon): Remove or disambiguate from create.
 export const CreateMarkdown = Operation.make({
   meta: {

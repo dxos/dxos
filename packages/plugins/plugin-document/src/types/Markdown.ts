@@ -18,6 +18,10 @@ import * as SettingsModule from './Settings.ts';
 export const Settings = SettingsModule.Settings;
 export type Settings = SettingsModule.Settings;
 
+/** How a document's body is stored: markdown text, or Automerge rich text edited with Wordgard. */
+export const DocumentFormat = Schema.Literals(['markdown', 'richtext']);
+export type DocumentFormat = Schema.Schema.Type<typeof DocumentFormat>;
+
 /**
  * Document Item type.
  */
@@ -29,6 +33,8 @@ export class Document extends Type.makeObject<Document>(DXN.make('org.dxos.type.
     /** Owned body: `SetParent` cascades it with the document. */
     content: Ref.Ref(Text.Text).pipe(Annotation.SetParent.set(), Annotation.FormInputAnnotation.set(false)),
     history: History.History.pipe(Annotation.FormInputAnnotation.set(false), Schema.optional),
+    /** Set when the document is made and never changed: comments and history are anchored to the stored text. */
+    format: DocumentFormat.pipe(Annotation.FormInputAnnotation.set(false), Schema.optional),
   }).pipe(
     Annotation.LabelAnnotation.set(['name', 'fallbackName']),
     Annotation.DescriptionAnnotation.set('description'),
@@ -50,11 +56,23 @@ export class Document extends Type.makeObject<Document>(DXN.make('org.dxos.type.
  */
 export const make = ({
   content = '',
+  format,
   ...props
-}: Partial<{ name: string; fallbackName: string; content: string }> = {}) => {
+}: Partial<{ name: string; fallbackName: string; content: string; format: DocumentFormat }> = {}) => {
   return Obj.make(Document, {
     ...props,
-    content: Ref.make(Text.make({ content })),
+    // A rich body starts empty: its blocks are written once the text is in a database (`writeMarkdown`).
+    content: Ref.make(Text.make({ content: format === 'richtext' ? '' : content })),
     history: { branches: [], versions: [] },
+    ...(format === 'richtext' ? { format } : {}),
   });
+};
+
+/**
+ * The document's format. Absent is markdown, so documents stored before formats existed need no migration;
+ * `unknown` is a format written by a newer build, which this build must neither edit nor overwrite.
+ */
+export const getFormat = (document: Document): DocumentFormat | 'unknown' => {
+  const format: unknown = document.format;
+  return format === undefined || format === 'markdown' ? 'markdown' : format === 'richtext' ? format : 'unknown';
 };

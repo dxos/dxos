@@ -27,6 +27,7 @@ export const translations = [
       },
       [MarkdownNamespace.key]: {
         'plugin.name': 'Documents',
+        'copy-as-rich-text.label': 'Copy as rich text',
         'document-tour.label': 'Take the document tour',
         'add-object.label': 'Add object',
         'choose-markdown-from-space-dialog.title': 'Choose one or more documents to add',

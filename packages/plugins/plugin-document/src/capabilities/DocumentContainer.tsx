@@ -7,12 +7,13 @@ import React, { forwardRef, useCallback } from 'react';
 import * as Hooks from '@dxos/app-framework/Hooks';
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
+import { Obj } from '@dxos/echo';
 import { AttentionCapabilities } from '@dxos/plugin-attention';
 import { useViewState, useViewStateActions } from '@dxos/react-ui-attention';
 import { type Text } from '@dxos/schema';
 import { type EditorViewMode } from '@dxos/ui-editor/types';
 
-import { DocumentArticle, type DocumentArticleProps } from '#containers';
+import { DocumentArticle, type DocumentArticleProps, RichDocumentArticle } from '#containers';
 import { Markdown, MarkdownCapabilities } from '#types';
 
 import { editorViewModeAspect } from './editor-view-state.ts';
@@ -25,7 +26,9 @@ export type DocumentContainerProps = AppSurface.ObjectArticleProps<Markdown.Docu
  */
 export const DocumentContainer = forwardRef<HTMLDivElement, DocumentContainerProps>(
   ({ id, attendableId, subject, role }, forwardedRef) => {
-    const readOnly = ToolkitHooks.useReadOnly();
+    // A format from a newer build is shown, never edited: this build could not write it back faithfully.
+    const format = Obj.instanceOf(Markdown.Document, subject) ? Markdown.getFormat(subject) : 'markdown';
+    const readOnly = ToolkitHooks.useReadOnly() || format === 'unknown';
     const viewState = Hooks.useCapability(AttentionCapabilities.ViewState);
     const settings = Hooks.useAtomCapability(MarkdownCapabilities.Settings);
     const editorState = Hooks.useCapability(MarkdownCapabilities.EditorState);
@@ -41,6 +44,18 @@ export const DocumentContainer = forwardRef<HTMLDivElement, DocumentContainerPro
       (mode) => setViewMode(mode),
       [setViewMode],
     );
+
+    if (format === 'richtext') {
+      return (
+        <RichDocumentArticle
+          role={role}
+          subject={subject}
+          readOnly={readOnly}
+          toolbar={settings?.toolbar ?? true}
+          ref={forwardedRef}
+        />
+      );
+    }
 
     return (
       <DocumentArticle

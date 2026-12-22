@@ -8,7 +8,19 @@ import { type Plot, type Schema } from 'wordgard/doc';
 import { type Doc } from '@dxos/echo-doc';
 import { getDeep } from '@dxos/util';
 
-import { docToSpans, getMarkExpansion } from './spans.ts';
+import { documentSchema } from './schema.ts';
+import { docToSpans, getMarkExpansion, spansToDoc } from './spans.ts';
+
+/** The rich-text spans stored at the accessor's path, or `undefined` when the field holds no text yet. */
+export const readSpans = (accessor: Doc.Accessor): Span[] | undefined => {
+  const doc = accessor.handle.doc();
+  const path = accessor.path.slice();
+  return typeof getDeep(doc, path) === 'string' ? A.spans(doc, path) : undefined;
+};
+
+/** The rich document stored at the accessor's path; empty when the field holds no text yet. */
+export const readDoc = (accessor: Doc.Accessor, schema: Schema = documentSchema()): Plot.Doc =>
+  spansToDoc(schema, readSpans(accessor) ?? []);
 
 /**
  * Writes spans to the field at `path`; Automerge diffs them against the stored spans.

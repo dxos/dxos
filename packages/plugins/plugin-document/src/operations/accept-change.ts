@@ -13,7 +13,7 @@ import { Doc } from '@dxos/echo-doc';
 import { Text } from '@dxos/schema';
 import { cherryPickHunk } from '@dxos/ui-editor/hunks';
 
-import { Markdown } from '#types';
+import { Markdown, MarkdownContent } from '#types';
 
 /** Narrow a decoded automerge value to a keyed record so string fields can be read without a cast. */
 const isRecord = (value: unknown): value is { readonly [key: string]: DecodedAutomergePrimaryValue } =>
@@ -29,6 +29,9 @@ const handler: Operation.WithHandler<typeof CollaborationOperation.AcceptChange>
   CollaborationOperation.AcceptChange.pipe(
     Operation.withHandler(
       Effect.fnUntraced(function* ({ subject, anchor, branch }) {
+        if (Obj.instanceOf(Markdown.Document, subject)) {
+          MarkdownContent.assertMarkdown(subject, 'accept a change in');
+        }
         // The editable Text (a document's content child, or a bare Text subject).
         const content = Obj.instanceOf(Markdown.Document, subject)
           ? yield* Effect.promise(() => subject.content.load())

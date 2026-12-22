@@ -13,7 +13,7 @@ import { Doc } from '@dxos/echo-doc';
 import { revertHunk } from '@dxos/ui-editor/hunks';
 import { Branch } from '@dxos/versioning';
 
-import { Markdown } from '#types';
+import { Markdown, MarkdownContent } from '#types';
 
 /**
  * Reject an individual change from `branch` at an anchored region — revert that hunk on the author's
@@ -33,6 +33,7 @@ const handler: Operation.WithHandler<typeof CollaborationOperation.RejectChange>
         if (!document) {
           return {};
         }
+        MarkdownContent.assertMarkdown(document, 'reject a change in');
         const content = yield* Effect.promise(() => document.content.load());
 
         // The anchor is expressed against the base (main) content.

@@ -18,6 +18,10 @@ import { Markdown } from '#types';
 import { MarkdownNamespace } from '../namespace.ts';
 import { DocumentContainer } from './DocumentContainer.tsx';
 
+/** A document whose body is not markdown text, so only the read-only card can show it. */
+const isNotMarkdown = (subject: Markdown.Document | Text.Text): boolean =>
+  Obj.instanceOf(Markdown.Document, subject) && Markdown.getFormat(subject) !== 'markdown';
+
 export default Capability.makeModule(() =>
   Effect.succeed(
     Capability.contribute(Capabilities.ReactSurface, [
@@ -68,7 +72,8 @@ export default Capability.makeModule(() =>
         filter: AppSurface.object(
           AppSurface.CardContent,
           [Markdown.Document, Text.Text],
-          (data) => data.editable === true,
+          // The card edits the stored string as markdown, which would flatten a rich body.
+          (data) => data.editable === true && !isNotMarkdown(data.subject),
         ),
         component: EditableDocumentCard,
         props: ({ data: { subject } }) => ({ subject }),
@@ -78,7 +83,7 @@ export default Capability.makeModule(() =>
         filter: AppSurface.object(
           AppSurface.CardContent,
           [Markdown.Document, Text.Text],
-          (data) => data.editable !== true,
+          (data) => data.editable !== true || isNotMarkdown(data.subject),
         ),
         component: DocumentCard,
         props: ({ data }) => ({ ...data }),

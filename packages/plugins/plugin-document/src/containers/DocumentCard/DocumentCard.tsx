@@ -32,7 +32,9 @@ export const DocumentCard = ({ subject }: DocumentCardProps) => {
   const [document] = useObject(Obj.instanceOf(Markdown.Document, subject) ? subject : undefined);
   const [docContent] = useObject(document?.content, 'content');
   const [textContent] = useObject(Obj.instanceOf(Text.Text, subject) ? subject : undefined, 'content');
-  const content = docContent ?? textContent ?? '';
+  // A rich body holds one U+FFFC marker per block; as line breaks, the snippet reads as plain paragraphs.
+  const stored = docContent ?? textContent ?? '';
+  const content = document?.format === 'richtext' ? stored.replaceAll('\uFFFC', '\n') : stored;
   // NOTE: Newline is added so that the mask does not obscure the last line.
   // An empty document has no snippet at all, so it renders no preview box rather than an empty one
   // (concatenating the newline unconditionally made this always truthy).

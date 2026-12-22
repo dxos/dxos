@@ -7,6 +7,7 @@ import * as Effect from 'effect/Effect';
 import { Database, Filter, Obj, Query, Ref, Relation } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
 import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownContent from '@dxos/plugin-document/MarkdownContent';
 import { Text } from '@dxos/schema';
 import { type Organization, type Person, ProfileOf } from '@dxos/types';
 
@@ -63,9 +64,11 @@ export const upsertProfile = (
       invariant(Obj.instanceOf(Markdown.Document, source), 'ProfileOf source must be a markdown document.');
       if (sections.length > 0) {
         const text = yield* Database.load(source.content);
-        Obj.update(text, (text) => {
-          text.content = applyProfileSections(text.content, sections);
-        });
+        MarkdownContent.writeMarkdown(
+          source,
+          text,
+          applyProfileSections(MarkdownContent.readMarkdown(source, text), sections),
+        );
       }
       Relation.update(existing, (existing) => {
         existing.lastResearchedAt = new Date().toISOString();

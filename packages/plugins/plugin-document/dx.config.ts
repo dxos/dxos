@@ -57,6 +57,9 @@ const config: Plugin.PluginConfig = Plugin.config({
       },
       () => import('./src/capabilities/anchor-resolver.ts', { with: { type: 'module-url' } }),
     ),
+    AppCapability.appGraphBuilder(
+      () => import('./src/capabilities/app-graph-builder.ts', { with: { type: 'module-url' } }),
+    ),
     AppCapability.anchorSort(() => import('./src/capabilities/anchor-sort.ts', { with: { type: 'module-url' } }), {
       requires: [AppCapabilities.AppGraph],
       activatesOn: MarkdownEvents.Start,

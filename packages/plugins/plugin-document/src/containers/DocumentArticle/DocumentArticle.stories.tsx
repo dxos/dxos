@@ -5,13 +5,10 @@
 import { EditorView } from '@codemirror/view';
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
-import React, { useCallback, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { Command, insertText } from 'wordgard/command';
-import { Leaf } from 'wordgard/doc';
 import { Wordgard } from 'wordgard/editor';
-import { bulletList, heading, orderedList } from 'wordgard/schema';
-import { GardState } from 'wordgard/state';
 
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Hooks from '@dxos/app-framework/Hooks';
@@ -21,8 +18,7 @@ import { withPluginManager } from '@dxos/app-framework/testing';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { Obj, Query, Ref } from '@dxos/echo';
-import { Doc } from '@dxos/echo-doc';
-import { useQuery, useResolveRef } from '@dxos/echo-react';
+import { useQuery } from '@dxos/echo-react';
 import { invariant } from '@dxos/invariant';
 import { DXN, EID, EntityId } from '@dxos/keys';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
@@ -34,26 +30,8 @@ import * as StorybookPlugin from '@dxos/plugin-testing/StorybookPlugin';
 import { random } from '@dxos/random';
 import { useSpaces } from '@dxos/react-client/echo';
 import { useAttentionAttributes } from '@dxos/react-ui-attention';
-import {
-  DocumentEditor,
-  ObjectLink,
-  type SuggestionItem,
-  SuggestionPopover,
-  type SuggestionRequest,
-  applySuggestion,
-  automerge,
-  automergeDoc,
-  createBasicExtensions,
-  createObjectNode,
-  documentLayout,
-  lineHint,
-  objects as objectExtensions,
-  updateDoc,
-  useSuggestions,
-} from '@dxos/react-ui-document';
 import { translations as documentTranslations } from '@dxos/react-ui-document/translations';
 import * as UiHooks from '@dxos/react-ui/Hooks';
-import * as Panel from '@dxos/react-ui/Panel';
 import { withLayout } from '@dxos/react-ui/testing';
 import { Text } from '@dxos/schema';
 import { type ValueGenerator, createObjectFactory } from '@dxos/schema/testing';
@@ -61,7 +39,7 @@ import { Organization, Person } from '@dxos/types';
 
 import * as DocumentPlugin from '#meta';
 import { translations } from '#translations';
-import { Markdown, MarkdownCapabilities } from '#types';
+import { Markdown, MarkdownCapabilities, MarkdownContent } from '#types';
 
 random.seed(1);
 
@@ -93,100 +71,8 @@ type StoryArgs = {
   deleted?: boolean;
   /** Leave the document without a content binding: its Text deleted, or never present. */
   contentState?: 'deleted' | 'missing';
-  /** Store the content as rich text, from this HTML, instead of as markdown. */
+  /** Make a rich text document, its body converted from this markdown. */
   richText?: string;
-};
-
-/** Block commands for `/`: the trigger and query are removed, then the current block is converted. */
-const blockCommands: { id: string; label: string; icon: string; run: Command.Bound | Command }[] = [
-  { id: 'heading1', label: 'Heading 1', icon: 'ph--text-h-one--regular', run: heading.button1.run },
-  { id: 'heading2', label: 'Heading 2', icon: 'ph--text-h-two--regular', run: heading.button2.run },
-  { id: 'bullet', label: 'Bullet list', icon: 'ph--list-bullets--regular', run: bulletList.toggleButton.run },
-  { id: 'ordered', label: 'Numbered list', icon: 'ph--list-numbers--regular', run: orderedList.toggleButton.run },
-];
-
-/**
- * The rich-text variant the plugin will offer: the document's content edited with Wordgard, `/` for block commands
- * and `@` to link the space's people and organizations. Not yet wired to the plugin's surface.
- */
-const RichTextStory = () => {
-  const [space] = useSpaces();
-  const docs = useQuery(space?.db, Query.type(Markdown.Document));
-  const doc = docs.find((candidate) => candidate.name !== EMBEDDED_NOTES);
-  const text = useResolveRef(doc?.content);
-  const people = useQuery(space?.db, Query.type(Person.Person));
-  const organizations = useQuery(space?.db, Query.type(Organization.Organization));
-  const attentionAttrs = useAttentionAttributes(doc && Obj.getURI(doc));
-
-  const getItems = useCallback(
-    ({ trigger, query }: Pick<SuggestionRequest, 'trigger' | 'query'>): SuggestionItem[] => {
-      const match = (label: string) => label.toLowerCase().includes(query.toLowerCase());
-      if (trigger === '/') {
-        return blockCommands
-          .filter(({ label }) => match(label))
-          .map(({ id, label, icon, run }) => ({
-            id,
-            label,
-            icon,
-            apply: (editor: Wordgard, request: SuggestionRequest) => {
-              applySuggestion(editor, request, '');
-              Command.dispatch(editor, run);
-            },
-          }));
-      }
-
-      return [...people, ...organizations]
-        .map((object) => ({ object, label: Obj.getLabel(object) ?? '' }))
-        .filter(({ label }) => label && match(label))
-        .map(({ object, label }) => ({
-          id: object.id,
-          label,
-          icon: Obj.instanceOf(Person.Person, object) ? 'ph--user--regular' : 'ph--buildings--regular',
-          apply: (editor: Wordgard, request: SuggestionRequest) =>
-            applySuggestion(editor, request, [
-              createObjectNode(ObjectLink, { url: Obj.getURI(object), label }),
-              Leaf.text(' '),
-            ]),
-        }));
-    },
-    [people, organizations],
-  );
-
-  const { extension, ...popoverProps } = useSuggestions({ triggers: ['/', '@'], getItems });
-  const accessor = useMemo(() => text && Doc.createAccessor(text, ['content']), [text]);
-  const extensions = useMemo(
-    () =>
-      accessor
-        ? [
-            createBasicExtensions(),
-            documentLayout(),
-            objectExtensions(),
-            automerge(accessor),
-            extension,
-            lineHint({ getHint: () => 'Type / for blocks or @ to link a person' }),
-          ]
-        : [],
-    [accessor, extension],
-  );
-  const initialValue = useMemo(() => accessor && automergeDoc(accessor), [accessor]);
-
-  return (
-    <div className='flex flex-col size-full overflow-hidden bg-base-surface' {...attentionAttrs}>
-      {accessor && (
-        <DocumentEditor.Root>
-          <Panel.Root>
-            <Panel.Header>
-              <DocumentEditor.Toolbar alwaysActive classNames='dx-document' />
-            </Panel.Header>
-            <Panel.Body classNames='flex flex-col'>
-              <DocumentEditor.View extensions={extensions} initialValue={initialValue} autoFocus />
-            </Panel.Body>
-          </Panel.Root>
-          <SuggestionPopover {...popoverProps} />
-        </DocumentEditor.Root>
-      )}
-    </div>
-  );
 };
 
 const DefaultStory = () => {
@@ -267,18 +153,11 @@ const meta = {
                   yield* Effect.promise(() => defaultSpace.db.flush());
                 }
 
-                // The content is rich before the document exists, so the story never renders it as markdown first.
+                // Made as the create dialog makes a rich document, then given its body as an import would.
                 if (richText !== undefined) {
-                  const text = defaultSpace.db.add(Text.make({ content: '' }));
-                  const state = GardState.create({ doc: richText, config: createBasicExtensions() });
-                  updateDoc(Doc.createAccessor(text, ['content']), state.doc);
-                  defaultSpace.db.add(
-                    Obj.make(Markdown.Document, {
-                      name: title,
-                      content: Ref.make(text),
-                      history: { branches: [], versions: [] },
-                    }),
-                  );
+                  const doc = defaultSpace.db.add(Markdown.make({ name: title, format: 'richtext' }));
+                  const text = yield* Effect.promise(() => doc.content.load());
+                  MarkdownContent.initRichText(text, richText);
                   yield* Effect.promise(() => defaultSpace.db.flush({ indexes: true }));
                   return;
                 }
@@ -362,16 +241,14 @@ export const Default: Story = {
  * 3. Rest the caret on an empty line: a hint names both triggers.
  */
 export const RichText: Story = {
-  render: RichTextStory,
   args: {
     title: 'Rich text',
     objects: true,
     richText: [
-      '<h1>Rich text</h1>',
-      '<p>This document is stored as <strong>rich text</strong>: blocks and <em>marks</em>, not markdown.</p>',
-      '<p>Type <code>@</code> to link someone from this space, or <code>/</code> for a block.</p>',
-      '<p></p>',
-    ].join(''),
+      '# Rich text',
+      'This document is stored as **rich text**: blocks and _marks_, not markdown.',
+      'Type `@` to link someone from this space, or `/` for a block.',
+    ].join('\n\n'),
   },
   parameters: {
     translations: [...translations, ...spaceTranslations, ...documentTranslations],
@@ -386,13 +263,14 @@ export const RichText: Story = {
     editor.focus();
     const end = editor.state.doc.length - 1;
     // Typed through the editor: synthetic key events do not reach Wordgard's input handling.
-    Command.dispatch(editor, insertText, { from: end, to: end, insert: '@', userEvent: 'input.type' });
+    Command.dispatch(editor, insertText, { from: end, to: end, insert: ' @', userEvent: 'input.type' });
     const list = await body.findByTestId('document.suggestions', {}, { timeout: 5_000 });
     const [option] = await within(list).findAllByRole('option');
     const label = option.textContent ?? '';
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(canvasElement.querySelector(`wg-content [data-label="${label}"]`)).not.toBeNull());
-    await expect(canvasElement.querySelector('wg-content p:last-child')?.textContent?.includes('@')).toBe(false);
+    // Only the paragraph's own code `@` is left: the typed trigger was replaced by the link.
+    await expect(canvasElement.querySelector('wg-content p:last-child')?.textContent?.split('@').length).toBe(2);
   },
 };
 
