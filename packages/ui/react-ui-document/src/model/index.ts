@@ -3,6 +3,7 @@
 //
 
 export * from './diff.ts';
+export * from './markdown/index.ts';
 export * from './objects.ts';
 export * from './positions.ts';
 export * from './schema.ts';
