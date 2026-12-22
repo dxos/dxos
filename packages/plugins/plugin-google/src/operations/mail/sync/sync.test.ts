@@ -132,6 +132,36 @@ const roughEstimateGmailApi = (dataset: GmailDataset): Layer.Layer<GoogleMailApi
     }),
   ).pipe(Layer.provide(GoogleMailApi.mock(dataset)));
 
+/**
+ * A mock {@link GoogleMailApi} that lists `late` ahead of `before`, though its `internalDate` is older: Gmail lists
+ * messages received together in an order that can differ from their `internalDate`. The dataset must fit one page.
+ */
+const invertedListingGmailApi = (
+  dataset: GmailDataset,
+  { late, before }: { late: string; before: string },
+): Layer.Layer<GoogleMailApi> =>
+  Layer.effect(
+    GoogleMailApi,
+    Effect.gen(function* () {
+      const inner = yield* GoogleMailApi;
+      return GoogleMailApi.of({
+        ...inner,
+        listMessages: (userId, query, pageSize, pageToken) =>
+          inner.listMessages(userId, query, pageSize, pageToken).pipe(
+            Effect.map((page) => {
+              const messages = page.messages ?? [];
+              const moved = messages.find(({ id }) => id === late);
+              const rest = messages.filter(({ id }) => id !== late);
+              const index = rest.findIndex(({ id }) => id === before);
+              return moved && index >= 0
+                ? { ...page, messages: [...rest.slice(0, index), moved, ...rest.slice(index)] }
+                : page;
+            }),
+          ),
+      });
+    }),
+  ).pipe(Layer.provide(GoogleMailApi.mock(dataset)));
+
 /** Wraps a mock {@link GoogleMailApi} recording every `getMessage` id, so a test can assert which
  *  messages were downloaded (vs skipped as already-synced before fetch). */
 const countingGmailApi = (dataset: GmailDataset): { layer: Layer.Layer<GoogleMailApi>; fetched: string[] } => {
@@ -782,6 +812,46 @@ describe('runGoogleSync against a mock Gmail API', () => {
       expect(finalIds).toHaveLength(dataset.messages.length);
     },
   );
+
+  test('a run capped inside messages Gmail lists out of date order still leaves the rest to the next run', async ({
+    expect,
+  }) => {
+    const now = new Date('2026-07-16T12:00:00.000Z');
+    // Ten messages received 100 ms apart, `burst-9` the newest, then older mail.
+    const burst = generateGmailDataset({
+      count: 10,
+      seed: 32,
+      start: subDays(now, 3),
+      end: new Date(subDays(now, 3).getTime() + 1_000),
+      idPrefix: 'burst',
+    });
+    const older = generateGmailDataset({
+      count: 10,
+      seed: 33,
+      start: subDays(now, 10),
+      end: subDays(now, 5),
+      idPrefix: 'older',
+    });
+    const dataset = { ...burst, messages: [...older.messages, ...burst.messages] };
+    // Listed 9, 8, 7, 6, 0, 5, 4, ...: a cap of five commits `burst-0`, the oldest, before `burst-1` to `burst-5`.
+    const api = invertedListingGmailApi(dataset, { late: 'burst-0', before: 'burst-5' });
+    const { db, mailbox, binding } = await seedGmailBinding(builder);
+
+    let runs = 0;
+    let exit: Exit.Exit<unknown, unknown>;
+    do {
+      exit = await EffectEx.runPromise(
+        Effect.exit(runGoogleSync({ binding: Ref.make(binding), maxMessages: 5, now })).pipe(
+          Effect.provide(Layer.mergeAll(api, ambientSyncServices(db))),
+        ),
+      );
+      runs += 1;
+    } while (Exit.isFailure(exit) && runs < 10);
+
+    expect(Exit.isSuccess(exit)).toBe(true);
+    const ids = await syncedIdsOf(db, mailbox);
+    expect([...ids].sort()).toEqual(dataset.messages.map(({ id }) => id).sort());
+  });
 
   test('attachments land as Blobs on the feed with resolvable attachment refs', async ({ expect }) => {
     const end = subDays(new Date(), 3);
