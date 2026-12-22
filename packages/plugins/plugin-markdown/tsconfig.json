@@ -116,6 +116,9 @@
       "path": "../../ui/react-ui-dnd"
     },
     {
+      "path": "../../ui/react-ui-document"
+    },
+    {
       "path": "../../ui/react-ui-editor"
     },
     {

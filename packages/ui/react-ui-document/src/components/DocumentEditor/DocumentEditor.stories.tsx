@@ -705,6 +705,32 @@ export const ScrollerFocusTest: Story = {
 
 /**
  * Test:
+ * 1. A press below the text focuses the editor and puts the caret at the end of the document.
+ */
+export const ClickBelowTextTest: Story = {
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('wg-content')).not.toBeNull());
+    const content = canvasElement.querySelector<HTMLElement>('wg-content');
+    const root = content?.closest('wordgard-editor');
+    const editor = root && Wordgard.findFromDOM(root);
+    if (!content || !editor) {
+      return;
+    }
+    const scroller = canvasElement.querySelector<HTMLElement>('wg-scroller');
+    const { left, bottom } = content.getBoundingClientRect();
+    await expect(scroller && scroller.getBoundingClientRect().bottom > bottom + 40).toBe(true);
+    await userEvent.pointer({
+      keys: '[MouseLeft]',
+      target: scroller ?? content,
+      coords: { clientX: left + 20, clientY: bottom + 20 },
+    });
+    await waitFor(() => expect(content.ownerDocument.activeElement).toBe(content));
+    await expect(editor.state.selection.head).toBe(editor.state.doc.length - 1);
+  },
+};
+
+/**
+ * Test:
  * 1. A table as large as the grid allows, wider and taller than the document, is drawn at its own size and scrolls in
  *    its own box: its columns are not squeezed, and the document does not grow sideways.
  */
