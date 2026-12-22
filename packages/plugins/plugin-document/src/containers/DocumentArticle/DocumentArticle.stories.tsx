@@ -45,6 +45,7 @@ import {
   automergeDoc,
   createBasicExtensions,
   createObjectNode,
+  documentLayout,
   lineHint,
   objects as objectExtensions,
   updateDoc,
@@ -157,6 +158,7 @@ const RichTextStory = () => {
       accessor
         ? [
             createBasicExtensions(),
+            documentLayout(),
             objectExtensions(),
             automerge(accessor),
             extension,
