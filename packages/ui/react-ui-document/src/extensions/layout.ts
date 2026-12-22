@@ -9,7 +9,6 @@ import { mx } from '@dxos/ui-theme';
 
 /**
  * Lays the text out as a markdown document is: a centred column at most 50rem wide with a margin either side.
- * The theme's own inline padding is cleared so the column is as wide as the markdown editor's.
+ * The theme's 1rem inline padding is kept so the text starts under the toolbar's first icon, as CodeMirror's does.
  */
-export const documentLayout = () =>
-  Wordgard.contentAttributes.of({ class: mx(documentSlots?.content?.className, 'px-0!') });
+export const documentLayout = () => Wordgard.contentAttributes.of({ class: mx(documentSlots?.content?.className) });
