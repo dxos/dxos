@@ -10,7 +10,7 @@ import { Obj, Type } from '@dxos/echo';
 import { URI } from '@dxos/keys';
 import { escapeHtml } from '@dxos/util';
 
-import { Markdown } from '#types';
+import { Markdown, MarkdownContent } from '#types';
 
 import { parseEmbedLabel } from '../components/PreviewComponent/parse-embed-label.ts';
 import { findEmbeds, removeEmbeds, renderWithEmbeds } from './print-embeds.ts';
@@ -19,7 +19,7 @@ const loadContent = (document: Markdown.Document) =>
   Effect.tryPromise({
     try: () => document.content.load(),
     catch: AppCapabilities.ExportError.wrap(),
-  }).pipe(Effect.map((text) => text.content ?? ''));
+  }).pipe(Effect.map((text) => MarkdownContent.readMarkdown(document, text)));
 
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {

@@ -15,6 +15,7 @@ import { type Space } from '@dxos/halo';
 import { EID } from '@dxos/keys';
 import { type SemanticIndexError, extractDocFacts, normalizeEntityId } from '@dxos/pipeline-rdf';
 import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownContent from '@dxos/plugin-document/MarkdownContent';
 import { Text } from '@dxos/schema';
 import { Message } from '@dxos/types';
 
@@ -239,7 +240,7 @@ const readObject = Effect.fnUntraced(function* (
   source: Obj.Unknown,
 ) {
   if (Obj.instanceOf(Markdown.Document, source)) {
-    const { content } = yield* Database.load(source.content);
+    const content = MarkdownContent.readMarkdown(source, yield* Database.load(source.content));
     return { text: content, segments: segmentMarkdown(members, content) };
   }
   if (Obj.instanceOf(Text.Text, source)) {

@@ -1,7 +1,8 @@
 # One document plugin, two formats
 
 Status: approved by Rich on 2026-12-21, with two changes: rich text is not experimental, and comments are designed
-below. Nothing is built yet, apart from the suggestion list (see Order of work).
+below. Built so far (2026-12-22): the rename (step 1), conversion (step 2), the suggestion lists (step 4) and the
+format (step 5). Comments (step 3) are not built, so step 5 must not ship before them.
 
 ## Intent
 
@@ -94,14 +95,17 @@ size. `toMarkdown` drops them, so it is a view of the document, never its stored
 
 ### Reading and editing
 
-- `Markdown.readMarkdown(document)` returns markdown for either format. Every direct read of a document's body moves
+- `MarkdownContent.readMarkdown(document, text)` returns markdown for either format. The readers and writers live in
+  their own `@dxos/plugin-document/MarkdownContent` module, not in `Markdown`, so the many modules that import only
+  the type do not load remark. Every direct read of a document's body moves
   to it. By grep, 88 non-test files follow some `content` ref and 40 of them also name `Markdown.Document`; the audit
   starts with those 40. The rest mostly read other types that own a `Text` (outlines, slides, specs, code files).
 - `Update` applies its find-and-replace to the markdown view, block by block. Blocks whose markdown is unchanged keep
   their original nodes; only changed blocks are parsed again. An edit can therefore lose colour or alignment only in
-  the block it touched. `updateDoc` writes against the current document, so a peer's edit made after the agent read
-  the view would be overwritten. `Update` therefore keeps the heads it read the view at and writes with
-  `handle.changeAt(heads, …)`, as the editor binding does, so Automerge merges the peer's edit.
+  the block it touched. `Update` reads the view and writes it back in one synchronous step, so no peer edit can land
+  in between, and `updateSpans` diffs against the current text, so peer edits made before the read are kept. Writing
+  at older heads is not needed, and Automerge 3.5's `updateSpans` throws inside `changeAt` once the text has grown
+  since those heads (measured 2026-12-22).
 - `Create` keeps producing markdown.
 - `Open` returns the markdown view, so agents see one format.
 - Export and print go through `toMarkdown`. The `serializer` in `util.tsx` would flatten a rich body; no import of it was

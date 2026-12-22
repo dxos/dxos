@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
@@ -10,6 +10,7 @@ import { Obj, type Ref } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
 import { log } from '@dxos/log';
 import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownContent from '@dxos/plugin-document/MarkdownContent';
 import { Text } from '@dxos/schema';
 
 export type Source = {
@@ -33,6 +34,11 @@ export const useSourceText = (subject: Obj.Unknown | undefined): Source => {
   const extractors = Hooks.useCapabilities(AppCapabilities.TextContent);
   const document = Obj.instanceOf(Markdown.Document, subject) ? subject : undefined;
   const [content] = useObject(document?.content);
+  const body = content?.content;
+  const markdown = useMemo(() => {
+    const text = document?.content.target;
+    return document && body !== undefined && text ? MarkdownContent.readMarkdown(document, text) : undefined;
+  }, [document, body]);
   const [extracted, setExtracted] = useState<string | undefined>();
 
   const typename = subject ? Obj.getTypename(subject) : undefined;
@@ -62,7 +68,7 @@ export const useSourceText = (subject: Obj.Unknown | undefined): Source => {
   }, [subject, typename, direct, extractors]);
 
   if (document) {
-    return { text: content?.content, textRef: document.content };
+    return { text: markdown, textRef: document.content };
   }
   if (Obj.instanceOf(Text.Text, subject)) {
     return { text: subject.content };

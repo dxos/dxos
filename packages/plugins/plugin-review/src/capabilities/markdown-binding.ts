@@ -18,10 +18,13 @@ export default Capability.makeModule(
       // The markdown editor's version-aware subject binding + review affordances — markdown owns the
       // socket, versioning owns the behaviour (same inversion as the comment-sync extension).
       Capability.contribute(MarkdownCapabilities.EditorBindingHook, useMarkdownEditorBinding),
-      // Gates the History companion for markdown documents.
+      // Gates the History companion for markdown documents: versions are anchored to markdown text.
       Capability.contribute(ReviewCapabilities.HistoryProvider, {
         id: Type.getTypename(Markdown.Document),
-        getTarget: (object) => (Obj.instanceOf(Markdown.Document, object) ? object.content.target : undefined),
+        getTarget: (object) =>
+          Obj.instanceOf(Markdown.Document, object) && Markdown.getFormat(object) === 'markdown'
+            ? object.content.target
+            : undefined,
       }),
     ];
   }),

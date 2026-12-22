@@ -56,7 +56,9 @@ export type UseVersioningResult = {
  * Selection is session-local: collaborators each view their own version.
  */
 export const useVersioning = (subject?: unknown): UseVersioningResult => {
-  const document = Obj.instanceOf(Markdown.Document, subject) ? (subject as Markdown.Document) : undefined;
+  // Versions, branches and suggestions are anchored to markdown text, so other formats get none.
+  const document =
+    Obj.instanceOf(Markdown.Document, subject) && Markdown.getFormat(subject) === 'markdown' ? subject : undefined;
   // Version view state is a per-object ViewState aspect (contributed by plugin-attention's manager).
   // A markdown editor can render standalone without a provider (e.g. plugin-blogger, cards, previews),
   // so the hooks fall back to the aspect default and the version UI simply does not engage.

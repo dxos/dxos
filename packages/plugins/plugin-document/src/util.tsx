@@ -6,7 +6,7 @@ import { debounce } from '@dxos/async';
 import { Obj } from '@dxos/echo';
 import * as SpaceSchema from '@dxos/plugin-space/SpaceSchema';
 
-import { Markdown } from '#types';
+import { Markdown, MarkdownContent } from '#types';
 
 export type MarkdownProperties = Record<string, any>;
 
@@ -100,7 +100,7 @@ export const setFallbackName = debounce((doc: Markdown.Document, content = '') =
 
 export const serializer: SpaceSchema.TypedObjectSerializer<Markdown.Document> = {
   serialize: async ({ object }): Promise<string> => {
-    const { content } = await object.content.load();
+    const content = MarkdownContent.readMarkdown(object, await object.content.load());
     return JSON.stringify({ name: object.name, fallbackName: object.fallbackName, content });
   },
 
