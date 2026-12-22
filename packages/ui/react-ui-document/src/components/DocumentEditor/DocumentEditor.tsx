@@ -188,8 +188,10 @@ const DocumentEditorView = forwardRef<DocumentEditorController, DocumentEditorVi
     // the nearest position instead, as a press in the text does.
     const handleMouseDown = useCallback(
       (event: MouseEvent<HTMLDivElement>) => {
+        // Only the bare background: the text, menus and panels handle their own presses.
         const target = event.target;
-        if (!editor || event.button !== 0 || !(target instanceof Element) || editor.contentDOM.contains(target)) {
+        const background = target === event.currentTarget || target === editor?.dom || target === editor?.scrollDOM;
+        if (!editor || !(target instanceof Element) || event.button !== 0 || event.defaultPrevented || !background) {
           return;
         }
         // A press on a scrollbar scrolls.

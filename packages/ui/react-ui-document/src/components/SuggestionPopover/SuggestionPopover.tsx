@@ -110,6 +110,11 @@ export const useSuggestions = ({ triggers, getItems }: UseSuggestionsProps): Use
     [triggerList],
   );
 
+  // A new trigger set means a new extension, which knows nothing of the list the old one opened.
+  useEffect(() => {
+    setRequest(undefined);
+  }, [extension]);
+
   // A shorter list after more typing keeps the highlight on a row that exists.
   useEffect(() => {
     setCurrent((current) => Math.min(current, Math.max(0, items.length - 1)));
@@ -130,9 +135,9 @@ export const useSuggestions = ({ triggers, getItems }: UseSuggestionsProps): Use
     onClose: () => {
       if (editor) {
         dismiss(editor);
-      } else {
-        setRequest(undefined);
       }
+      // The extension that opened the list may have been replaced, and then the dismissal reports nothing.
+      setRequest(undefined);
     },
   };
 };
