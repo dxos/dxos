@@ -79,7 +79,7 @@ test QA-5: Showcase clip
 ## Changelog
 
 ```mdl
-decision D-1: This spec holds plugin-document's recorded demo flows, QA-4 and QA-5, moved from PLUGIN.mdl; see PLUGIN.mdl [D-1] and [D-2].
+decision D-1: This spec holds plugin-markdown's recorded demo flows, QA-4 and QA-5, moved from PLUGIN.mdl; see PLUGIN.mdl [D-1] and [D-2].
   date: 2026-10-19
   by: user:richburdon
   affects: [QA-4, QA-5]

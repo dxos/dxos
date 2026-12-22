@@ -878,7 +878,7 @@ test QA-3: A comment reaches the other subscribers' notifications
 ## Changelog
 
 ```mdl
-decision D-1: The `commentAgentMode` setting moves here from plugin-document and applies to comment threads on every subject, not only Markdown documents; the default is `mention`.
+decision D-1: The `commentAgentMode` setting moves here from plugin-markdown and applies to comment threads on every subject, not only Markdown documents; the default is `mention`.
   date: 2026-10-25
   by: user:richburdon
   affects: [F-6.2]

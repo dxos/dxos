@@ -1348,7 +1348,7 @@ decision D-45: The slide editor toolbar carries formatting, slide tools (layout,
 ```
 
 ```mdl
-decision D-46: The new slide editor serves Presentation slides only; markdown documents keep plugin-document's editor and the companion deck preview.
+decision D-46: The new slide editor serves Presentation slides only; markdown documents keep plugin-markdown's editor and the companion deck preview.
   date: 2026-10-23
   by: user:richburdon
   affects: [SlideEditorArticle, DocumentArticle]
