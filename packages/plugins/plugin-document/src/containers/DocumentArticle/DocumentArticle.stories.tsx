@@ -203,7 +203,7 @@ const DefaultStory = () => {
 };
 
 const meta = {
-  title: 'plugins/plugin-document/containers/MarkdownArticle',
+  title: 'plugins/plugin-document/containers/DocumentArticle',
   render: DefaultStory,
   decorators: [
     withLayout({ layout: 'fullscreen' }),

@@ -113,7 +113,7 @@ const bindingKeyOf = (hook: MarkdownCapabilities.UseEditorBinding): string => {
   return `binding-${key}`;
 };
 
-export type MarkdownArticleProps = AppSurface.ObjectArticleProps<
+export type DocumentArticleProps = AppSurface.ObjectArticleProps<
   Markdown.Document | Text.Text,
   Merge<
     {
@@ -128,7 +128,7 @@ export type MarkdownArticleProps = AppSurface.ObjectArticleProps<
   >
 >;
 
-export const MarkdownArticle = forwardRef<HTMLDivElement, MarkdownArticleProps>((props, forwardedRef) => {
+export const DocumentArticle = forwardRef<HTMLDivElement, DocumentArticleProps>((props, forwardedRef) => {
   const { subject: object, id, settings, viewMode } = props;
   // At most one contributed binding hook is honored; the boundary key remounts the subtree
   // whenever the effective hook's identity changes, keeping hook order legal.
@@ -147,16 +147,16 @@ export const MarkdownArticle = forwardRef<HTMLDivElement, MarkdownArticleProps>(
 
   return (
     <BindingBoundary key={bindingKeyOf(useBinding)} useBinding={useBinding} props={bindingProps}>
-      {(binding) => <MarkdownArticleImpl {...props} binding={binding} ref={forwardedRef} />}
+      {(binding) => <DocumentArticleImpl {...props} binding={binding} ref={forwardedRef} />}
     </BindingBoundary>
   );
 });
 
-MarkdownArticle.displayName = 'MarkdownArticle';
+DocumentArticle.displayName = 'DocumentArticle';
 
-const MarkdownArticleImpl = forwardRef<
+const DocumentArticleImpl = forwardRef<
   HTMLDivElement,
-  MarkdownArticleProps & { binding: MarkdownCapabilities.EditorBinding }
+  DocumentArticleProps & { binding: MarkdownCapabilities.EditorBinding }
 >(
   (
     {
@@ -406,7 +406,7 @@ const MarkdownArticleImpl = forwardRef<
   },
 );
 
-MarkdownArticleImpl.displayName = 'MarkdownArticleImpl';
+DocumentArticleImpl.displayName = 'DocumentArticleImpl';
 
 /**
  * Registers the mounted editor view in the shared `EditorViews` registry so operations (e.g.
@@ -420,7 +420,7 @@ MarkdownArticleImpl.displayName = 'MarkdownArticleImpl';
  * Gated on the explicit selection counter so the editor never steals focus on ambient changes.
  */
 const RefocusEditor = ({ request }: { request: number }) => {
-  const { controller } = useEditorContext('MarkdownArticle.RefocusEditor');
+  const { controller } = useEditorContext('DocumentArticle.RefocusEditor');
   const view = controller?.view;
   useEffect(() => {
     if (request === 0 || !view) {
@@ -441,7 +441,7 @@ const RefocusEditor = ({ request }: { request: number }) => {
 };
 
 const RegisterEditorView = ({ id, attendableId }: { id: string; attendableId?: string }) => {
-  const { controller } = useEditorContext('MarkdownArticle.RegisterEditorView');
+  const { controller } = useEditorContext('DocumentArticle.RegisterEditorView');
   const [editorViews] = Hooks.useCapabilities(MarkdownCapabilities.EditorViews);
   const view = controller?.view;
   useEffect(() => {

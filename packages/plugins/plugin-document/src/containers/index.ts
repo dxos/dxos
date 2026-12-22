@@ -4,9 +4,9 @@
 
 import { type ComponentType, lazy } from 'react';
 
-export type { MarkdownArticleProps } from './MarkdownArticle/index.ts';
+export type { DocumentArticleProps } from './DocumentArticle/index.ts';
 
-export const MarkdownCard: ComponentType<any> = lazy(() => import('./MarkdownCard/index.ts'));
-export const EditableMarkdownCard: ComponentType<any> = lazy(() => import('./EditableMarkdownCard/index.ts'));
-export const MarkdownArticle: ComponentType<any> = lazy(() => import('./MarkdownArticle/index.ts'));
-export const MarkdownSettings: ComponentType<any> = lazy(() => import('./MarkdownSettings/index.ts'));
+export const DocumentCard: ComponentType<any> = lazy(() => import('./DocumentCard/index.ts'));
+export const EditableDocumentCard: ComponentType<any> = lazy(() => import('./EditableDocumentCard/index.ts'));
+export const DocumentArticle: ComponentType<any> = lazy(() => import('./DocumentArticle/index.ts'));
+export const DocumentSettings: ComponentType<any> = lazy(() => import('./DocumentSettings/index.ts'));

@@ -19,11 +19,11 @@ import { withTheme } from '@dxos/react-ui/testing';
 
 import { translations } from '#translations';
 
-import { MarkdownCard, type MarkdownCardProps } from './MarkdownCard.tsx';
+import { DocumentCard, type DocumentCardProps } from './DocumentCard.tsx';
 
 random.seed(1234);
 
-const MarkdownCardStory = ({ ...args }: Omit<MarkdownCardProps, 'subject'>) => {
+const DocumentCardStory = ({ ...args }: Omit<DocumentCardProps, 'subject'>) => {
   const subject = useMemo(
     () =>
       Markdown.make({
@@ -38,15 +38,15 @@ const MarkdownCardStory = ({ ...args }: Omit<MarkdownCardProps, 'subject'>) => {
       {/* The host the app uses (a grid card with rails), so the story lays the card out as the app does. */}
       <ObjectCard.Root border={false}>
         <ObjectCard.Header subject={subject} />
-        <MarkdownCard subject={subject} {...args} />
+        <DocumentCard subject={subject} {...args} />
       </ObjectCard.Root>
     </CardContainer>
   );
 };
 
-const meta: Meta<typeof MarkdownCardStory> = {
-  title: 'plugins/plugin-document/containers/MarkdownCard',
-  component: MarkdownCardStory,
+const meta: Meta<typeof DocumentCardStory> = {
+  title: 'plugins/plugin-document/containers/DocumentCard',
+  component: DocumentCardStory,
   decorators: [
     withTheme(),
     withPluginManager({
@@ -90,7 +90,7 @@ const ComparisonStory = () => {
             <Card.Header>
               <Card.Title>{Obj.getLabel(subject)}</Card.Title>
             </Card.Header>
-            <MarkdownCard subject={subject} />
+            <DocumentCard subject={subject} />
           </Card.Root>
         </CardContainer>
       ))}

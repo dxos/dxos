@@ -14,7 +14,7 @@ all have tests. View modes persist per document through a ViewState aspect, the 
 toolbar-disposition actions from the app graph, and `@` link queries and link-following exist, though
 none of the UI paths is tested.
 
-The biggest divergence is ownership. The spec describes `MarkdownArticle` driving the review model and
+The biggest divergence is ownership. The spec describes `DocumentArticle` driving the review model and
 plugin-document contributing the `HistoryProvider`; in the code plugin-document only exposes an
 `EditorBindingHook` socket, and plugin-review contributes the binding (version toolbar, ambient
 suggestion overlay, Suggesting mode) and the `HistoryProvider`. The spec still names
@@ -73,22 +73,22 @@ verdict HistoryProvider: The markdown HistoryProvider exists, but plugin-review 
 ```
 
 ```mdl
-verdict SuggestionSourcesConsumer: Suggestion sources are consumed inside plugin-review's binding, not by MarkdownArticle.
+verdict SuggestionSourcesConsumer: Suggestion sources are consumed inside plugin-review's binding, not by DocumentArticle.
   status: diverged
   evidence: [github:dxos/dxos/packages/plugins/plugin-document/src/types/MarkdownCapabilities.ts#EditorBindingHook, github:dxos/dxos/packages/plugins/plugin-review/src/hooks/useMarkdownEditorBinding.tsx#useMarkdownEditorBinding]
   note: |
-    There is no `MarkdownCapabilities.SuggestionSourcesProvider`. MarkdownArticle calls the first
+    There is no `MarkdownCapabilities.SuggestionSourcesProvider`. DocumentArticle calls the first
     contributed `EditorBindingHook`; plugin-review's hook mounts its own `SuggestionSourcesProvider` and overlay.
 ```
 
 ```mdl
-verdict MarkdownArticle: The article edits Document/Text with toolbar, view modes and upload, delegating review to a binding hook.
+verdict DocumentArticle: The article edits Document/Text with toolbar, view modes and upload, delegating review to a binding hook.
   status: partial
-  evidence: [github:dxos/dxos/packages/plugins/plugin-document/src/containers/MarkdownArticle/MarkdownArticle.tsx#MarkdownArticle, github:dxos/dxos/packages/plugins/plugin-document/src/capabilities/MarkdownContainer.tsx#MarkdownContainer]
-  tests: [github:dxos/dxos/packages/plugins/plugin-document/src/containers/MarkdownArticle/MarkdownArticle.stories.tsx, github:dxos/dxos/packages/plugins/plugin-document/src/hooks/useExtensions.test.tsx]
+  evidence: [github:dxos/dxos/packages/plugins/plugin-document/src/containers/DocumentArticle/DocumentArticle.tsx#DocumentArticle, github:dxos/dxos/packages/plugins/plugin-document/src/capabilities/DocumentContainer.tsx#DocumentContainer]
+  tests: [github:dxos/dxos/packages/plugins/plugin-document/src/containers/DocumentArticle/DocumentArticle.stories.tsx, github:dxos/dxos/packages/plugins/plugin-document/src/hooks/useExtensions.test.tsx]
   walkthrough:
-    - The container resolves the per-document view mode and settings. github:dxos/dxos/packages/plugins/plugin-document/src/capabilities/MarkdownContainer.tsx#MarkdownContainer
-    - The article mounts the editor, toolbar, link query, upload and the contributed binding. github:dxos/dxos/packages/plugins/plugin-document/src/containers/MarkdownArticle/MarkdownArticle.tsx#MarkdownArticle
+    - The container resolves the per-document view mode and settings. github:dxos/dxos/packages/plugins/plugin-document/src/capabilities/DocumentContainer.tsx#DocumentContainer
+    - The article mounts the editor, toolbar, link query, upload and the contributed binding. github:dxos/dxos/packages/plugins/plugin-document/src/containers/DocumentArticle/DocumentArticle.tsx#DocumentArticle
   note: |
     The review mode state, Suggesting binding and version toolbar live in plugin-review's
     `useMarkdownEditorBinding`, not in this component; without plugin-review the default binding has no review model.
@@ -128,14 +128,14 @@ verdict F-1.3: The label annotation falls back from name to fallbackName.
 ```mdl
 verdict F-2.1: A document opens in its per-document mode, else settings.defaultViewMode.
   status: untested
-  evidence: [github:dxos/dxos/packages/plugins/plugin-document/src/capabilities/MarkdownContainer.tsx#MarkdownContainer]
+  evidence: [github:dxos/dxos/packages/plugins/plugin-document/src/capabilities/DocumentContainer.tsx#DocumentContainer]
   note: No test checks the default.
 ```
 
 ```mdl
 verdict F-2.2: View mode changes persist per document in a local ViewState aspect.
   status: untested
-  evidence: [github:dxos/dxos/packages/plugins/plugin-document/src/capabilities/editor-view-state.ts#editorViewModeAspect, github:dxos/dxos/packages/plugins/plugin-document/src/capabilities/MarkdownContainer.tsx#MarkdownContainer]
+  evidence: [github:dxos/dxos/packages/plugins/plugin-document/src/capabilities/editor-view-state.ts#editorViewModeAspect, github:dxos/dxos/packages/plugins/plugin-document/src/capabilities/DocumentContainer.tsx#DocumentContainer]
   note: Persistence is per device (localStorage backend); no test toggles and reloads.
 ```
 
@@ -156,7 +156,7 @@ verdict F-3.1: The formatting toolbar renders above the editor when settings.too
 ```mdl
 verdict F-3.2: Toolbar custom actions come from app-graph actions filtered by `isToolbarAction`.
   status: untested
-  evidence: [github:dxos/dxos/packages/plugins/plugin-document/src/containers/MarkdownArticle/MarkdownArticle.tsx#MarkdownArticle]
+  evidence: [github:dxos/dxos/packages/plugins/plugin-document/src/containers/DocumentArticle/DocumentArticle.tsx#DocumentArticle]
   note: No test.
 ```
 
@@ -177,7 +177,7 @@ verdict F-4.2: Selecting a result inserts a markdown link to the object URI.
 ```mdl
 verdict F-4.3: Clicking a reference invokes LayoutOperation.Open.
   status: untested
-  evidence: [github:dxos/dxos/packages/plugins/plugin-document/src/containers/MarkdownArticle/MarkdownArticle.tsx#MarkdownArticle]
+  evidence: [github:dxos/dxos/packages/plugins/plugin-document/src/containers/DocumentArticle/DocumentArticle.tsx#DocumentArticle]
   note: Internal links resolve through the graph first; no test.
 ```
 

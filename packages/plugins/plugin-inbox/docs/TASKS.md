@@ -54,7 +54,7 @@ the PR.
       built on the menu idiom (`MenuBuilder` + `useMenuActions` + `Menu.Root`, threading `attendableId`).
 - [x] **Decide how enrich actions are injected** — ANSWERED: graph-contributed actions. The toolbar reads
       the subject's own app-graph node via `graphActions`, so plugin-crm donates `Enrich` for Person /
-      Organization without plugin-space depending on it. Matches `ProviderArticle`/`MarkdownArticle`.
+      Organization without plugin-space depending on it. Matches `ProviderArticle`/`DocumentArticle`.
       Found en route: the record surface never forwarded `attendableId`, so the toolbar had no node to
       read — fixed. Originally: — the open design question. Candidates: a
       `Capabilities`-contributed action provider keyed by typename (so plugin-crm donates "enrich

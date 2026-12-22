@@ -25,9 +25,9 @@ const SNIPPET_MAX_HEIGHT = '100cqi';
 
 const countWords = (text: string): number => text.split(/\s+/).filter(Boolean).length;
 
-export type MarkdownCardProps = { subject: Markdown.Document | Text.Text };
+export type DocumentCardProps = { subject: Markdown.Document | Text.Text };
 
-export const MarkdownCard = ({ subject }: MarkdownCardProps) => {
+export const DocumentCard = ({ subject }: DocumentCardProps) => {
   const { t } = Hooks.useTranslation(MarkdownNamespace.key);
   const [document] = useObject(Obj.instanceOf(Markdown.Document, subject) ? subject : undefined);
   const [docContent] = useObject(document?.content, 'content');
@@ -83,4 +83,4 @@ export const MarkdownCard = ({ subject }: MarkdownCardProps) => {
   );
 };
 
-MarkdownCard.displayName = 'MarkdownCard';
+DocumentCard.displayName = 'DocumentCard';

@@ -61,7 +61,7 @@ export const useMarkdownEditorBinding: MarkdownCapabilities.UseEditorBinding = (
   const { document } = versioning;
   const { ambient, policy } = editor;
 
-  // Stable identity is load-bearing: `MarkdownArticle` derives the editor's extension list from these
+  // Stable identity is load-bearing: `DocumentArticle` derives the editor's extension list from these
   // props, so a fresh object each render would rebuild the extensions and recreate the editor view,
   // dropping focus and the caret on every keystroke.
   const extensionProps = useMemo(

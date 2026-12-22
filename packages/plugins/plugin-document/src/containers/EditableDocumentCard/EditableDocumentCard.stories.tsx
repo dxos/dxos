@@ -24,11 +24,11 @@ import { Text } from '@dxos/schema';
 import { translations } from '#translations';
 import { Markdown } from '#types';
 
-import { EditableMarkdownCard, type EditableMarkdownCardProps } from './EditableMarkdownCard.tsx';
+import { EditableDocumentCard, type EditableDocumentCardProps } from './EditableDocumentCard.tsx';
 
 random.seed(1234);
 
-const EditableMarkdownCardStory = ({ ...args }: Omit<EditableMarkdownCardProps, 'subject'>) => {
+const EditableDocumentCardStory = ({ ...args }: Omit<EditableDocumentCardProps, 'subject'>) => {
   const [space] = useSpaces();
   const [doc] = useQuery(space?.db, Filter.type(Markdown.Document));
   if (!doc) {
@@ -42,15 +42,15 @@ const EditableMarkdownCardStory = ({ ...args }: Omit<EditableMarkdownCardProps, 
           <DragHandle.DragHandle />
           <Card.Title>{Obj.getLabel(doc)}</Card.Title>
         </Card.Header>
-        <EditableMarkdownCard subject={doc} {...args} />
+        <EditableDocumentCard subject={doc} {...args} />
       </Card.Root>
     </CardContainer>
   );
 };
 
-const meta: Meta<typeof EditableMarkdownCardStory> = {
-  title: 'plugins/plugin-document/containers/EditableMarkdownCard',
-  component: EditableMarkdownCardStory,
+const meta: Meta<typeof EditableDocumentCardStory> = {
+  title: 'plugins/plugin-document/containers/EditableDocumentCard',
+  component: EditableDocumentCardStory,
   decorators: [
     withTheme(),
     withPluginManager({

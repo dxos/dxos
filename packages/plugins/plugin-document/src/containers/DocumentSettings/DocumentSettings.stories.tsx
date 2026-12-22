@@ -13,7 +13,7 @@ import { meta as pluginMeta } from '#meta';
 import { translations } from '#translations';
 import { Markdown } from '#types';
 
-import { MarkdownSettings } from './MarkdownSettings.tsx';
+import { DocumentSettings } from './DocumentSettings.tsx';
 
 type StoryArgs = {
   settings: Markdown.Settings;
@@ -30,11 +30,11 @@ const DefaultStory = ({ settings }: StoryArgs) => {
     [settings],
   );
 
-  return <MarkdownSettings subject={subject} />;
+  return <DocumentSettings subject={subject} />;
 };
 
 const meta = {
-  title: 'plugins/plugin-document/containers/MarkdownSettings',
+  title: 'plugins/plugin-document/containers/DocumentSettings',
   tags: ['settings'],
   component: DefaultStory,
   decorators: [withTheme(), withLayout({ layout: 'fullscreen' }), withPluginManager()],

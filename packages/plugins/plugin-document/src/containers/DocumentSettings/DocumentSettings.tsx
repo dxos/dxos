@@ -13,9 +13,9 @@ import * as Input from '@dxos/react-ui/Input';
 import { meta } from '#meta';
 import { Markdown } from '#types';
 
-export type MarkdownSettingsProps = AppSurface.SettingsData;
+export type DocumentSettingsProps = AppSurface.SettingsData;
 
-export const MarkdownSettings = ({ subject }: MarkdownSettingsProps) => {
+export const DocumentSettings = ({ subject }: DocumentSettingsProps) => {
   const { settings, updateSettings } = Hooks.useSettingsState<Markdown.Settings>(subject.atom);
 
   return (
@@ -63,4 +63,4 @@ const SnippetsField = ({
   </Form.Field>
 );
 
-MarkdownSettings.displayName = 'MarkdownSettings';
+DocumentSettings.displayName = 'DocumentSettings';

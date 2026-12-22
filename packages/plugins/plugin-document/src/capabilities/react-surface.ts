@@ -12,11 +12,11 @@ import { Obj } from '@dxos/echo';
 import { Text } from '@dxos/schema';
 import * as Position from '@dxos/util/Position';
 
-import { EditableMarkdownCard, MarkdownCard, MarkdownSettings } from '#containers';
+import { EditableDocumentCard, DocumentCard, DocumentSettings } from '#containers';
 import { Markdown } from '#types';
 
 import { MarkdownNamespace } from '../namespace.ts';
-import { MarkdownContainer } from './MarkdownContainer.tsx';
+import { DocumentContainer } from './DocumentContainer.tsx';
 
 export default Capability.makeModule(() =>
   Effect.succeed(
@@ -29,7 +29,7 @@ export default Capability.makeModule(() =>
           AppSurface.object(AppSurface.Section, Markdown.Document),
           AppSurface.object(AppSurface.Tabpanel, Markdown.Document, (data) => !data.variant),
         ),
-        component: MarkdownContainer,
+        component: DocumentContainer,
         props: ({ role, ref, data: { subject, attendableId } }) => ({
           id: Obj.getURI(subject),
           attendableId,
@@ -47,7 +47,7 @@ export default Capability.makeModule(() =>
           AppSurface.object(AppSurface.Section, Text.Text),
           AppSurface.object(AppSurface.Tabpanel, Text.Text),
         ),
-        component: MarkdownContainer,
+        component: DocumentContainer,
         props: ({ role, ref, data: { subject, attendableId } }) => ({
           id: Obj.getURI(subject),
           attendableId,
@@ -59,7 +59,7 @@ export default Capability.makeModule(() =>
       Surface.create({
         id: 'surface.pluginSettings',
         filter: AppSurface.settings(AppSurface.Article, MarkdownNamespace.key),
-        component: MarkdownSettings,
+        component: DocumentSettings,
         props: ({ data: { subject } }) => ({ subject }),
       }),
       Surface.create({
@@ -70,7 +70,7 @@ export default Capability.makeModule(() =>
           [Markdown.Document, Text.Text],
           (data) => data.editable === true,
         ),
-        component: EditableMarkdownCard,
+        component: EditableDocumentCard,
         props: ({ data: { subject } }) => ({ subject }),
       }),
       Surface.create({
@@ -80,7 +80,7 @@ export default Capability.makeModule(() =>
           [Markdown.Document, Text.Text],
           (data) => data.editable !== true,
         ),
-        component: MarkdownCard,
+        component: DocumentCard,
         props: ({ data }) => ({ ...data }),
       }),
     ]),

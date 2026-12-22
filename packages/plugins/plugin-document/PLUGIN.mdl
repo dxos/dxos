@@ -100,7 +100,7 @@ service HistoryProvider
 ```mdl
 service SuggestionSourcesConsumer
   desc: |
-    MarkdownArticle consumes MarkdownCapabilities.SuggestionSourcesProvider (contributed by
+    DocumentArticle consumes MarkdownCapabilities.SuggestionSourcesProvider (contributed by
     plugin-comments) to enumerate every active suggestion branch and overlay them, diffed against
     main, on the ambient editor. plugin-document never imports plugin-comments (capability only).
 ```
@@ -108,7 +108,7 @@ service SuggestionSourcesConsumer
 ## Components
 
 ```mdl
-component MarkdownArticle
+component DocumentArticle
   desc: |
     Full-surface markdown editor for a Document or Text subject. Beyond editing it drives the review
     model: an advanced path (explicit branch/checkpoint/fork selection via the version toolbar) and
@@ -156,14 +156,14 @@ component VersionBanner
 ```
 
 ```mdl
-component MarkdownCard
+component DocumentCard
   desc: Read-only preview card for embedding a Document in other surfaces.
   props:
     subject: Document | Text
 ```
 
 ```mdl
-component EditableMarkdownCard
+component EditableDocumentCard
   desc: Inline-editable card variant used when data.editable is true.
   props:
     subject: Document | Text

@@ -12,18 +12,18 @@ import { useViewState, useViewStateActions } from '@dxos/react-ui-attention';
 import { type Text } from '@dxos/schema';
 import { type EditorViewMode } from '@dxos/ui-editor/types';
 
-import { MarkdownArticle, type MarkdownArticleProps } from '#containers';
+import { DocumentArticle, type DocumentArticleProps } from '#containers';
 import { Markdown, MarkdownCapabilities } from '#types';
 
 import { editorViewModeAspect } from './editor-view-state.ts';
 
-export type MarkdownContainerProps = AppSurface.ObjectArticleProps<Markdown.Document | Text.Text, { id: string }>;
+export type DocumentContainerProps = AppSurface.ObjectArticleProps<Markdown.Document | Text.Text, { id: string }>;
 
 /**
  * Resolves the editor's ambient state (attention, settings, per-document view mode) for both the
  * document and plain-text surfaces, so neither surface's `props` mapper has to.
  */
-export const MarkdownContainer = forwardRef<HTMLDivElement, MarkdownContainerProps>(
+export const DocumentContainer = forwardRef<HTMLDivElement, DocumentContainerProps>(
   ({ id, attendableId, subject, role }, forwardedRef) => {
     const readOnly = ToolkitHooks.useReadOnly();
     const viewState = Hooks.useCapability(AttentionCapabilities.ViewState);
@@ -37,13 +37,13 @@ export const MarkdownContainer = forwardRef<HTMLDivElement, MarkdownContainerPro
     const viewMode: EditorViewMode = readOnly
       ? 'readonly'
       : (perDocumentViewMode ?? settings?.defaultViewMode ?? 'source');
-    const handleViewModeChange = useCallback<NonNullable<MarkdownArticleProps['onViewModeChange']>>(
+    const handleViewModeChange = useCallback<NonNullable<DocumentArticleProps['onViewModeChange']>>(
       (mode) => setViewMode(mode),
       [setViewMode],
     );
 
     return (
-      <MarkdownArticle
+      <DocumentArticle
         role={role}
         subject={subject}
         id={id}

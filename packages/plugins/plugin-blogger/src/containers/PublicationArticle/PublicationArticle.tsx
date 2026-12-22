@@ -143,7 +143,7 @@ export const PublicationArticle = ({ role, attendableId, subject }: PublicationA
   // Reactive resolution trigger: `useObject` on a `Ref` subscribes via `Obj.atom(ref)` — the
   // `org.dxos.echo-react.useObjectReactive` idiom — and calls `ref.load()` internally, re-rendering
   // this component once the target resolves. The returned snapshot is discarded; we re-read the
-  // live `.target` below because `MarkdownArticle` needs the live object (`Obj.isObject` /
+  // live `.target` below because `DocumentArticle` needs the live object (`Obj.isObject` /
   // `Obj.getDatabase`, used for file upload and `@`-link queries), not a snapshot.
   useObject(instructionsRef);
   const instructions = instructionsRef.target;
