@@ -7,8 +7,8 @@ import * as Effect from 'effect/Effect';
 
 import * as SampleSpace from '@dxos/app-toolkit/SampleSpace';
 import { Database } from '@dxos/echo';
-import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as MermaidPlugin from '@dxos/plugin-mermaid/MermaidPlugin';
 import { Text } from '@dxos/schema';
 import * as Cell from '@dxos/storybook-testing/Cell';

@@ -12,10 +12,10 @@ import * as AnimatorCapabilities from '@dxos/plugin-animator/AnimatorCapabilitie
 import * as AnimatorEvents from '@dxos/plugin-animator/AnimatorEvents';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ClientEvents from '@dxos/plugin-client/ClientEvents';
-import * as IllustratorCapabilities from '@dxos/plugin-illustrator/IllustratorCapabilities';
-import * as IllustratorEvents from '@dxos/plugin-illustrator/IllustratorEvents';
 import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
 import * as MarkdownEvents from '@dxos/plugin-document/MarkdownEvents';
+import * as IllustratorCapabilities from '@dxos/plugin-illustrator/IllustratorCapabilities';
+import * as IllustratorEvents from '@dxos/plugin-illustrator/IllustratorEvents';
 import * as MeetingCapabilities from '@dxos/plugin-meeting/MeetingCapabilities';
 import * as MeetingEvents from '@dxos/plugin-meeting/MeetingEvents';
 import { trim } from '@dxos/util';

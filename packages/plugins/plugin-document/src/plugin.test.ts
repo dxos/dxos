@@ -4,9 +4,9 @@
 
 import { describe, test } from 'vitest';
 
-import * as ClientPlugin from '@dxos/plugin-client/ClientPlugin';
 import * as Operation from '@dxos/compute/Operation';
 import { DXN } from '@dxos/echo';
+import * as ClientPlugin from '@dxos/plugin-client/ClientPlugin';
 import * as Harness from '@dxos/plugin-testing/Harness';
 
 import { meta } from '#meta';

@@ -3,8 +3,8 @@
 //
 
 import { EID, Obj } from '@dxos/echo';
-import type * as Drawing from '@dxos/plugin-illustrator/Drawing';
 import * as Markdown from '@dxos/plugin-document/Markdown';
+import type * as Drawing from '@dxos/plugin-illustrator/Drawing';
 import * as Sheet from '@dxos/plugin-sheet/Sheet';
 import * as SheetRange from '@dxos/plugin-sheet/SheetRange';
 

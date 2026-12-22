@@ -3,8 +3,8 @@
 //
 
 import { EID, type Obj } from '@dxos/echo';
-import type * as Drawing from '@dxos/plugin-illustrator/Drawing';
 import * as Markdown from '@dxos/plugin-document/Markdown';
+import type * as Drawing from '@dxos/plugin-illustrator/Drawing';
 import { trim } from '@dxos/util';
 
 import { FENCE, code, dxosPage } from './dxos-page.ts';

@@ -5,8 +5,8 @@
 import type * as Plugin from '@dxos/app-framework/Plugin';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import * as CanvasPlugin from '@dxos/plugin-canvas/CanvasPlugin';
-import * as IllustratorPlugin from '@dxos/plugin-illustrator/IllustratorPlugin';
 import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
+import * as IllustratorPlugin from '@dxos/plugin-illustrator/IllustratorPlugin';
 import * as MermaidPlugin from '@dxos/plugin-mermaid/MermaidPlugin';
 import * as PresenterPlugin from '@dxos/plugin-presenter/PresenterPlugin';
 import * as ProjectsPlugin from '@dxos/plugin-projects/ProjectsPlugin';

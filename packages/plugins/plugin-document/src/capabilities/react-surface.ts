@@ -12,7 +12,7 @@ import { Obj } from '@dxos/echo';
 import { Text } from '@dxos/schema';
 import * as Position from '@dxos/util/Position';
 
-import { EditableDocumentCard, DocumentCard, DocumentSettings } from '#containers';
+import { DocumentCard, DocumentSettings, EditableDocumentCard } from '#containers';
 import { Markdown } from '#types';
 
 import { MarkdownNamespace } from '../namespace.ts';

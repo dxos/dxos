@@ -12,7 +12,8 @@ import rule from '../rules/operation-key-shape.js';
 const filename = new URL('./__fixtures__/operation-keys/src/MarkdownOperation.ts', import.meta.url).pathname;
 const testFile = new URL('./__fixtures__/operation-keys/src/MarkdownOperation.test.ts', import.meta.url).pathname;
 // `@dxos/plugin-document` was renamed from `@dxos/plugin-document` and keeps its saved `markdown` domain.
-const renamedFile = new URL('./__fixtures__/operation-keys-override/src/MarkdownOperation.ts', import.meta.url).pathname;
+const renamedFile = new URL('./__fixtures__/operation-keys-override/src/MarkdownOperation.ts', import.meta.url)
+  .pathname;
 
 const operation = (key: string) => `Operation.make({ meta: { key: DXN.make('${key}') }, input: 1, output: 2 });`;
 
@@ -128,7 +129,9 @@ describe('operation-key-shape', () => {
         {
           filename: renamedFile,
           code: operation('org.dxos.operation.document.create'),
-          errors: [{ messageId: 'wrongDomain', data: { key: 'org.dxos.operation.document.create', domain: 'markdown' } }],
+          errors: [
+            { messageId: 'wrongDomain', data: { key: 'org.dxos.operation.document.create', domain: 'markdown' } },
+          ],
         },
       ],
     });

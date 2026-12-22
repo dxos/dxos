@@ -17,10 +17,10 @@ import { Feed, Filter, JsonSchema, Obj, Query, Ref, Tag, View } from '@dxos/echo
 import { AccessToken } from '@dxos/link';
 import * as AssistantSkill from '@dxos/plugin-assistant/AssistantSkill';
 import * as CrmSkill from '@dxos/plugin-crm/CrmSkill';
-import * as InboxSkill from '@dxos/plugin-inbox/InboxSkill';
-import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as MarkdownSkill from '@dxos/plugin-document/MarkdownSkill';
+import * as InboxSkill from '@dxos/plugin-inbox/InboxSkill';
+import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import * as RoutinePlugin from '@dxos/plugin-routine/RoutinePlugin';
 import * as DatabaseSkill from '@dxos/plugin-space/DatabaseSkill';
 import { ViewModel } from '@dxos/schema';

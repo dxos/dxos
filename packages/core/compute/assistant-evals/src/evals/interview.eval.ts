@@ -18,8 +18,8 @@ import * as Goal from '@dxos/plugin-agent/Goal';
 import * as InterviewSkill from '@dxos/plugin-agent/InterviewSkill';
 import * as MemoryOperation from '@dxos/plugin-agent/MemoryOperation';
 import * as Profile from '@dxos/plugin-agent/Profile';
-import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { HasSubject, Organization, Person, ProfileOf } from '@dxos/types';
 import { trim } from '@dxos/util';
 

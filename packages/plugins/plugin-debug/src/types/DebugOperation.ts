@@ -14,9 +14,9 @@ import { Database, DXN, Ref } from '@dxos/echo';
 // lets TypeScript name them in the emitted .d.ts.
 // eslint-disable-next-line unused-imports/no-unused-imports
 import { type Connection } from '@dxos/link';
+import * as MarkdownOperation from '@dxos/plugin-document/MarkdownOperation';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import * as MailSend from '@dxos/plugin-inbox/MailSend';
-import * as MarkdownOperation from '@dxos/plugin-document/MarkdownOperation';
 // eslint-disable-next-line unused-imports/no-unused-imports
 import { type Message } from '@dxos/types';
 

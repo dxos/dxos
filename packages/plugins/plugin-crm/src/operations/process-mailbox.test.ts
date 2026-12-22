@@ -10,8 +10,8 @@ import * as Operation from '@dxos/compute/Operation';
 import { Database, Feed, Filter, Obj, Ref, Relation } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 import { Cursor } from '@dxos/link';
-import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import { TagIndex, Text } from '@dxos/schema';
 import { Message, Organization, Person, ProfileOf } from '@dxos/types';
 

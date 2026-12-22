@@ -7,8 +7,8 @@ import * as Schema from 'effect/Schema';
 import { evalite } from 'evalite';
 
 import { Database, Filter, Query } from '@dxos/echo';
-import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { trim } from '@dxos/util';
 
 import { findObject } from '../assertions.ts';

@@ -9,8 +9,8 @@ import * as Instructions from '@dxos/compute/Instructions';
 import * as Project from '@dxos/compute/Project';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Ref } from '@dxos/echo';
-import * as DrawingSkill from '@dxos/plugin-illustrator/DrawingSkill';
 import * as MarkdownSkill from '@dxos/plugin-document/MarkdownSkill';
+import * as DrawingSkill from '@dxos/plugin-illustrator/DrawingSkill';
 import { Text } from '@dxos/schema';
 import { Outline } from '@dxos/types';
 
