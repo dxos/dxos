@@ -32,8 +32,10 @@ export type ChatComposerProps = Util.ThemedClassName<
     EditorProps & {
       /** `field` has a background, and a ring while focused; `plain` has neither, for an input that reads as part of a list. */
       variant?: 'field' | 'plain';
-      /** Emoji button and `:` shortcodes. */
+      /** `:` shortcodes, and the emoji button unless `emojiButton` says otherwise. */
       emoji?: boolean;
+      /** The button that opens the emoji picker; follows `emoji` by default. */
+      emojiButton?: boolean;
       /** Above the text, e.g. the files attached to the message. */
       header?: ReactNode;
       /** Before the text, e.g. a status indicator or an avatar. */
@@ -53,6 +55,7 @@ export const ChatComposer = forwardRef<ChatEditorController, ChatComposerProps>(
       classNames,
       autoFocus,
       emoji = true,
+      emojiButton = emoji,
       extensions: extensionsProp,
       header,
       leading,
@@ -123,7 +126,7 @@ export const ChatComposer = forwardRef<ChatEditorController, ChatComposerProps>(
             onSubmit={onSubmit}
             ref={editorRef}
           />
-          {emoji && (
+          {emojiButton && (
             <div className='flex shrink-0 items-center h-(--dx-line-height)'>
               <EmojiPickerToolbarButton
                 // Fixed, so that picking the same emoji twice inserts it twice.

@@ -444,7 +444,7 @@ ThreadMessages.displayName = 'Thread.Messages';
 
 export type ThreadTextboxProps = MessageMetadata &
   Pick<ChatComposerProps, 'autoFocus' | 'extensions' | 'menu' | 'placeholder'> & {
-    /** `message` lines up with the messages above it, behind the author's avatar and without a frame; `field` stands on its own, for a chat. */
+    /** `message` lines up with the messages above it, behind the author's avatar and without a frame or an emoji button; `field` stands on its own, for a chat. */
     variant?: 'message' | 'field';
     /** Return `true` to accept the message, which clears the text; the composer keeps focus either way. */
     onSend?: (text: string) => boolean;
@@ -557,6 +557,7 @@ const ThreadTextbox = ({
       // Addressable: without it a test can only tell the composer from a message body by editor order.
       data-testid='thread.reply'
       variant={variant === 'field' ? 'field' : 'plain'}
+      emojiButton={variant === 'field'}
       classNames={variant === 'field' ? 'shrink-0 mx-2 mt-4 mb-2' : 'shrink-0 me-2 my-1'}
       autoFocus={autoFocus}
       extensions={editorExtensions}
