@@ -131,7 +131,9 @@ export const decorateMarkdown = (options: DecorateOptions = {}) => {
     ...(!options.nodes || options.nodes.includes('Image')
       ? [image({ skip: options.skip ? (node) => !!options.skip?.(node) : undefined })]
       : []),
-    ...(!options.nodes || options.nodes.includes('Table') ? [table()] : []),
+    ...(!options.nodes || options.nodes.includes('Table')
+      ? [table({ skipLink: options.skip ? (url) => !!options.skip?.({ name: 'Link', url }) : undefined })]
+      : []),
     adjustChanges(),
     formattingStyles,
   ];

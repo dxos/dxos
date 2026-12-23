@@ -94,4 +94,24 @@ describe('autolinks', () => {
     expect(anchors(view)).toEqual([]);
     view.destroy();
   });
+
+  test('skip suppresses a link in a drawn table, and only that one', ({ expect }) => {
+    const parent = document.createElement('div');
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: '| A | B |\n| --- | --- |\n| [x](https://example.com/x) | [y](https://dxos.org/y) |',
+        extensions: [
+          createMarkdownExtensions(),
+          decorateMarkdown({ skip: ({ url }) => url.startsWith('https://example.com') }),
+          EditorState.readOnly.of(true),
+        ],
+      }),
+      parent,
+    });
+    expect(Array.from(view.dom.querySelectorAll('td')).map((cell) => cell.textContent)).toEqual(['x', 'y']);
+    expect(Array.from(view.dom.querySelectorAll('td a')).map((link) => link.getAttribute('href'))).toEqual([
+      'https://dxos.org/y',
+    ]);
+    view.destroy();
+  });
 });

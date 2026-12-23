@@ -23,7 +23,10 @@ import { type MarkdownTable, type TableAlign, parseTable } from './table-model.t
 // TODO(burdon): Snippet to create basic table.
 //  https://codemirror.net/docs/ref/#autocomplete.snippet
 
-export type TableOptions = {};
+export type TableOptions = {
+  /** Whether the host leaves a link undecorated; its text is then drawn with no link. */
+  skipLink?: (url: string) => boolean;
+};
 
 /** A table's place in the document. */
 export type TableRange = { from: number; to: number };
@@ -125,7 +128,7 @@ export const isTableSourceShown = (state: EditorState, { from, to }: TableRange)
   overlaps(getTableSource(state), from, to) ||
   state.facet(tableSourceRanges).some((range) => overlaps(range, from, to));
 
-const update = (state: EditorState, _options: TableOptions) => {
+const update = (state: EditorState, options: TableOptions) => {
   const builder = new RangeSetBuilder<Decoration>();
   const cursor = state.selection.main.head;
   const editing = state.facet(tableEditing) && !state.readOnly;
@@ -144,7 +147,7 @@ const update = (state: EditorState, _options: TableOptions) => {
         if (asSource) {
           builder.add(from, to, Decoration.mark({ class: 'cm-table-editor' }));
         } else if (!claimed) {
-          builder.add(from, to, Decoration.replace({ block: true, widget: new TableWidget(table) }));
+          builder.add(from, to, Decoration.replace({ block: true, widget: new TableWidget(table, options) }));
         }
       }
       return false;
@@ -158,12 +161,12 @@ const update = (state: EditorState, _options: TableOptions) => {
 const WEB_LINK = /^(https?:\/\/|mailto:)/i;
 
 /** Renders cell text into el as its inline markdown formats it. */
-const renderCellContent = (el: HTMLElement, text: string): void => {
+const renderCellContent = (el: HTMLElement, text: string, { skipLink }: TableOptions): void => {
   for (const { text: content, bold, italic, strike, code, url } of parseTableCell(text)) {
     const wrap = (tag: 'strong' | 'em' | 's' | 'code', parent: HTMLElement) =>
       parent.appendChild(document.createElement(tag));
     let parent = el;
-    if (url && WEB_LINK.test(url)) {
+    if (url && WEB_LINK.test(url) && !skipLink?.(url)) {
       const link = document.createElement('a');
       link.className = 'cm-link';
       link.href = url;
@@ -182,7 +185,10 @@ const renderCellContent = (el: HTMLElement, text: string): void => {
 const TEXT_ALIGN: Record<TableAlign, string> = { left: 'left', center: 'center', right: 'right' };
 
 class TableWidget extends WidgetType {
-  constructor(readonly _table: MarkdownTable) {
+  constructor(
+    readonly _table: MarkdownTable,
+    readonly _options: TableOptions,
+  ) {
     super();
   }
 
@@ -205,7 +211,7 @@ class TableWidget extends WidgetType {
       if (align) {
         el.style.textAlign = TEXT_ALIGN[align];
       }
-      renderCellContent(el, text);
+      renderCellContent(el, text, this._options);
     };
 
     const header = table.appendChild(document.createElement('thead'));

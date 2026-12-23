@@ -16,8 +16,13 @@ const isSingleLineInput = (target: EventTarget | null): target is HTMLInputEleme
   !target.hasAttribute('aria-autocomplete') &&
   target.getAttribute('role') !== 'combobox';
 
+/** Marks a group whose fields edit another object, each change written to it as it is made. */
+export const FOREIGN_FIELDS_ATTRIBUTE = 'data-foreign-fields';
+
 export type SubmitOnEnterOptions = {
   disabled?: boolean;
+  /** Leaves Enter alone in a field of another object drawn inside this form (an inline reference's). */
+  ownFieldsOnly?: boolean;
 };
 
 /**
@@ -27,7 +32,7 @@ export type SubmitOnEnterOptions = {
 export const useSubmitOnEnter = (
   elRef: RefObject<HTMLElement | null>,
   onSubmit: () => void,
-  { disabled }: SubmitOnEnterOptions = {},
+  { disabled, ownFieldsOnly }: SubmitOnEnterOptions = {},
 ) => {
   const onSubmitRef = useRef(onSubmit);
   onSubmitRef.current = onSubmit;
@@ -52,7 +57,8 @@ export const useSubmitOnEnter = (
         event.metaKey ||
         event.ctrlKey ||
         !isSingleLineInput(event.target) ||
-        !el.contains(event.target)
+        !el.contains(event.target) ||
+        (ownFieldsOnly && el.contains(event.target.closest(`[${FOREIGN_FIELDS_ATTRIBUTE}]`)))
       ) {
         return;
       }
@@ -60,5 +66,5 @@ export const useSubmitOnEnter = (
       event.preventDefault();
       onSubmitRef.current();
     });
-  }, [elRef, disabled]);
+  }, [elRef, disabled, ownFieldsOnly]);
 };

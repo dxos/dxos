@@ -38,6 +38,18 @@ describe('parseTableCell', () => {
     expect(parseTableCell('https://dxos.org')).toEqual([{ text: 'https://dxos.org', url: 'https://dxos.org' }]);
   });
 
+  test('a link leads where its markdown says, without the markdown', ({ expect }) => {
+    for (const [destination, url] of [
+      ['<https://dxos.org>', 'https://dxos.org'],
+      ['https://dxos.org/?a=1&amp;b=2', 'https://dxos.org/?a=1&b=2'],
+      ['https://dxos.org/?a=1&b=2', 'https://dxos.org/?a=1&b=2'],
+      ['https://dxos.org/a\\_b&#x2F;&#99;', 'https://dxos.org/a_b/c'],
+      ['https://dxos.org/?a&copy=1', 'https://dxos.org/?a&copy=1'],
+    ]) {
+      expect(parseTableCell(`[docs](${destination})`)).toEqual([{ text: 'docs', url }]);
+    }
+  });
+
   test('what is no inline formatting stays as written', ({ expect }) => {
     for (const text of ['2 * 3 * 4', 'snake_case_name', '**open', '[x]', '# a_b', '- a_b', '> a_b', '![a](b.png)']) {
       expect(

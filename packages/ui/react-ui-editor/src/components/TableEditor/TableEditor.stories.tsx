@@ -1124,7 +1124,7 @@ export const FormattedTest: Story = {
   args: Formatted.args,
   play: async ({ canvasElement }) => {
     const user = userEvent.setup();
-    const { editors, cell, handle, point, tables } = harness(canvasElement);
+    const { body, editors, cell, handle, point, tables } = harness(canvasElement);
     await waitFor(() => expect(editors()).toHaveLength(1));
     const drawn = (id: string) =>
       required(cell(0, id).parentElement).querySelector<HTMLElement>('[data-testid="table-editor.formatted"]');
@@ -1173,6 +1173,26 @@ export const FormattedTest: Story = {
     await expect(thumb('vertical')).toBeNull();
     const { scrollbarWidth, overscrollBehaviorX, overscrollBehaviorY } = getComputedStyle(content);
     await expect([scrollbarWidth, overscrollBehaviorX, overscrollBehaviorY]).toEqual(['none', 'auto', 'auto']);
+    // 6. A press on any cell closes a handle's menu, also one as far down the page as the table is tall, which zag
+    //    took for the table's own scrollbar (`patches/README.md`).
+    await point(user, cell(0, 'r1c0'));
+    await user.click(handle(0, 'cols', 0));
+    const item = await body.findByRole('menuitem', { name: 'Insert column left' });
+    const clientX = cell(0, 'r1c1').getBoundingClientRect().left + 40;
+    const clientY = content.clientHeight + 8;
+    const target = required(canvasElement.ownerDocument.elementFromPoint(clientX, clientY));
+    await expect(target.matches('[data-table-cell]')).toBe(true);
+    await user.pointer({ keys: '[MouseLeft]', target, coords: { clientX, clientY } });
+    await waitFor(() => expect(item).not.toBeVisible());
+    // 7. The toolbar's controls are as far from its edge on every side.
+    const bar = within(editors()[0]).getByRole('toolbar');
+    const controls = within(bar).getAllByRole('button');
+    const frame = bar.getBoundingClientRect();
+    const [start, end] = [controls[0], controls[controls.length - 1]].map((part) => part.getBoundingClientRect());
+    const insets = [start.left - frame.left, start.top - frame.top, frame.right - end.right, frame.bottom - end.bottom];
+    for (const inset of insets) {
+      await expect(Math.abs(inset - insets[0])).toBeLessThanOrEqual(1);
+    }
   },
 };
 

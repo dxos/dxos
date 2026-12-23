@@ -194,7 +194,7 @@ const ObjectPropertiesContent = ({ children, submitOnEnter }: ObjectPropertiesCo
     form: { canSave, onSave },
   } = useFormContext(ObjectPropertiesContent.displayName);
   const contentRef = useRef<HTMLDivElement>(null);
-  useSubmitOnEnter(contentRef, () => canSave && onSave(), { disabled: !submitOnEnter });
+  useSubmitOnEnter(contentRef, () => canSave && onSave(), { disabled: !submitOnEnter, ownFieldsOnly: true });
   return <Form.Content ref={contentRef}>{children}</Form.Content>;
 };
 

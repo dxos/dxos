@@ -1836,6 +1836,7 @@ patchedDependencies:
   '@automerge/automerge-subduction@0.21.0': 2faca23c0b6c3b7cd22bfbfeb8a85419307be0d8daab8e0230d542ae8057af48
   '@vitest/browser@5.1.2': 9787b00792ab2aa1690d4107ec6d0543bc0d385eaf2d6224c2722a5d56856ab4
   '@zag-js/combobox@1.43.3': 4ccbf617d5f103328400ac8e06fb4f2595ead7ac83b8b2e29cb4bcd84505f3f7
+  '@zag-js/interact-outside@1.43.3': 0b72739f108f1f1867ebfb20ae51542b0477108cc75d2acba2916ad714ea91e2
   '@zag-js/number-input@1.43.3': 116a2ea31dbc671bec305f6dc0ceab22b0a87536d5d837c6977c5757f442a4ac
   '@zag-js/presence@1.43.3': 724f6c5627fd9aad233fda4bfddc2accd0c9751bd1395affac5beee6b05e9f58
   dfx@1.0.15: 4897179d9f91b09100d74728fdca0db2f7d33a64e06f2b3dbd2fa4fb061b5325
@@ -63705,7 +63706,7 @@ snapshots:
   '@zag-js/dismissable@1.43.3':
     dependencies:
       '@zag-js/dom-query': 1.43.3
-      '@zag-js/interact-outside': 1.43.3
+      '@zag-js/interact-outside': 1.43.3(patch_hash=0b72739f108f1f1867ebfb20ae51542b0477108cc75d2acba2916ad714ea91e2)
       '@zag-js/utils': 1.43.3
 
   '@zag-js/dom-query@1.43.3':
@@ -63729,7 +63730,7 @@ snapshots:
       '@zag-js/anatomy': 1.43.3
       '@zag-js/core': 1.43.3
       '@zag-js/dom-query': 1.43.3
-      '@zag-js/interact-outside': 1.43.3
+      '@zag-js/interact-outside': 1.43.3(patch_hash=0b72739f108f1f1867ebfb20ae51542b0477108cc75d2acba2916ad714ea91e2)
       '@zag-js/types': 1.43.3
       '@zag-js/utils': 1.43.3
 
@@ -63792,7 +63793,7 @@ snapshots:
       '@zag-js/types': 1.43.3
       '@zag-js/utils': 1.43.3
 
-  '@zag-js/interact-outside@1.43.3':
+  '@zag-js/interact-outside@1.43.3(patch_hash=0b72739f108f1f1867ebfb20ae51542b0477108cc75d2acba2916ad714ea91e2)':
     dependencies:
       '@zag-js/dom-query': 1.43.3
       '@zag-js/utils': 1.43.3
@@ -64032,7 +64033,7 @@ snapshots:
       '@zag-js/auto-resize': 1.43.3
       '@zag-js/core': 1.43.3
       '@zag-js/dom-query': 1.43.3
-      '@zag-js/interact-outside': 1.43.3
+      '@zag-js/interact-outside': 1.43.3(patch_hash=0b72739f108f1f1867ebfb20ae51542b0477108cc75d2acba2916ad714ea91e2)
       '@zag-js/live-region': 1.43.3
       '@zag-js/types': 1.43.3
       '@zag-js/utils': 1.43.3
@@ -64095,7 +64096,7 @@ snapshots:
       '@zag-js/dismissable': 1.43.3
       '@zag-js/dom-query': 1.43.3
       '@zag-js/focus-trap': 1.43.3
-      '@zag-js/interact-outside': 1.43.3
+      '@zag-js/interact-outside': 1.43.3(patch_hash=0b72739f108f1f1867ebfb20ae51542b0477108cc75d2acba2916ad714ea91e2)
       '@zag-js/popper': 1.43.3
       '@zag-js/types': 1.43.3
       '@zag-js/utils': 1.43.3

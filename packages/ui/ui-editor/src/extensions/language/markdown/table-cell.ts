@@ -31,6 +31,26 @@ const FORMATS: Record<string, Omit<TableCellRun, 'text'>> = {
 
 const MARKS = ['EmphasisMark', 'CodeMark', 'StrikethroughMark'];
 
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
+/** Where a link leads, of its destination as markdown writes it: in angle brackets, with escapes and entities. */
+const parseDestination = (text: string): string =>
+  text
+    .replace(/^<(.*)>$/, '$1')
+    .replace(
+      /\\([!-/:-@[-`{-~])|&(?:#(\d{1,7})|#x([\da-f]{1,6})|(amp|lt|gt|quot|apos));/gi,
+      (match, escaped?: string, decimal?: string, hex?: string, name?: string) => {
+        if (escaped) {
+          return escaped;
+        }
+        if (name) {
+          return ENTITIES[name] ?? match;
+        }
+        const code = decimal ? parseInt(decimal, 10) : parseInt(hex ?? '', 16);
+        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+      },
+    );
+
 /** The text of a table's cell as its inline markdown formats it, without the marks that say so. */
 export const parseTableCell = (text: string): TableCellRun[] => {
   if (!MARKUP.test(text)) {
@@ -67,7 +87,7 @@ export const parseTableCell = (text: string): TableCellRun[] => {
         const url = node.getChild('URL');
         const [open, close] = node.getChildren('LinkMark');
         if (url && open && close) {
-          visit(node, open.to, close.from, { ...format, url: source.slice(url.from, url.to) });
+          visit(node, open.to, close.from, { ...format, url: parseDestination(source.slice(url.from, url.to)) });
         } else {
           add(node.from, node.to, format);
         }

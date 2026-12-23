@@ -132,7 +132,8 @@ export const TableEditorFrame = ({ first = false, actions, enter = false }: Tabl
         )}
         {...toolbarKeys}
       >
-        <TableEditor.Toolbar classNames='border border-separator rounded-md bg-base-surface' actions={actions} />
+        {/* The same inset on every side, as the controls bring their own. */}
+        <TableEditor.Toolbar classNames='p-1 border border-separator rounded-sm bg-base-surface' actions={actions} />
       </div>
     </div>
   );

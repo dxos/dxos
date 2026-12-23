@@ -117,6 +117,14 @@ export const useNumberFieldInput = (
         if (event.key === 'Escape') {
           dispatch({ kind: 'revert' });
         }
+        // Ark clamps on blur alone, so a form that submits on Enter would drop a value out of bounds unseen: the
+        // first Enter shows the value it is clamped to, and the next submits.
+        const typed = edit.text.trim() === '' ? NaN : Number(edit.text);
+        if (event.key === 'Enter' && !Number.isNaN(typed) && !inBounds(typed)) {
+          event.preventDefault();
+          const value = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, typed));
+          dispatch({ kind: 'step', text: String(value), value });
+        }
       },
     },
   };
