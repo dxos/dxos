@@ -65,6 +65,8 @@
   },
   "devDependencies": {
     "@dxos/compute-runtime": "workspace:*",
+    "@dxos/pipeline": "workspace:*",
+    "@dxos/pipeline-transcription": "workspace:*",
     "@dxos/plugin-attention": "workspace:*",
     "@dxos/plugin-canvas": "workspace:*",
     "@dxos/plugin-connector": "workspace:*",

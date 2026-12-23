@@ -12,6 +12,8 @@ import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
 import * as CallsEvents from '@dxos/plugin-calls/CallsEvents';
 import * as ClientEvents from '@dxos/plugin-client/ClientEvents';
+import * as RoutineCapabilities from '@dxos/plugin-routine/RoutineCapabilities';
+import * as RoutineEvents from '@dxos/plugin-routine/RoutineEvents';
 import { trim } from '@dxos/util';
 
 import { MeetingNamespace } from './src/namespace.ts';
@@ -109,6 +111,11 @@ const config: Plugin.PluginConfig = Plugin.config({
       {
         activatesOn: ActivationEvents.Idle,
       },
+    ),
+    Capability.lazyModule(
+      'RoutineTemplates',
+      { provides: [RoutineCapabilities.Template], activatesOn: RoutineEvents.Start },
+      () => import('./src/capabilities/routine-templates.ts', { with: { type: 'module-url' } }),
     ),
     AppCapability.pluginAsset({
       pluginId: MeetingNamespace.key,

@@ -14,12 +14,15 @@ import * as ParticipantControl from '@dxos/plugin-meeting/ParticipantControl';
 import { type DemoCall, type Scene, stopListening } from './call.ts';
 import { NO_TRACK, makeCast } from './cast.ts';
 import type * as FakeSpeakerProcess from './FakeSpeakerProcess.ts';
+import { type Script } from './script.ts';
 
 export type RealCallOptions = {
   callManager: CallManager.CallManager;
   processManager: Process.Manager;
   /** The device's own `CallsService`: it joins each speaker and resolves the room's RealtimeKit meeting. */
   calls: CallsService.Client;
+  /** Says who speaks on the call. */
+  script: Pick<Script, 'speakers'>;
 };
 
 /** What a speaker says about itself when calls-service named it by the user's DID alone. */
@@ -34,7 +37,7 @@ export const UNLABELLED =
  * lines say and when they arrive is whatever the service heard. Kai has no voice here: an agent participant is one
  * only calls-service may add.
  */
-export const makeRealCall = ({ callManager, processManager, calls }: RealCallOptions): DemoCall => {
+export const makeRealCall = ({ callManager, processManager, calls, script }: RealCallOptions): DemoCall => {
   const stage: FakeSpeakerProcess.Stage = {
     enter: async ({ roomId, id, name, src }) => {
       if (!src) {
@@ -55,7 +58,7 @@ export const makeRealCall = ({ callManager, processManager, calls }: RealCallOpt
       };
     },
   };
-  const cast = makeCast({ processManager, stage, withoutTrack: 'failed' });
+  const cast = makeCast({ processManager, script, stage, withoutTrack: 'failed' });
 
   let listening: Scene['meeting'] | undefined;
 

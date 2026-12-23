@@ -24,7 +24,7 @@ import { Message } from '@dxos/types';
 import { type DemoCall, type Scene, type SpeakerState } from './call.ts';
 import { type Demo, type DemoArgs, HUB_URL, isOnline } from './demo.ts';
 import { makeRealCall } from './real-call.ts';
-import { AGENT_NAME, type Job, MEETING_NAME, SPEAKERS } from './script.ts';
+import { AGENT_NAME, type Job, MEETING_NAME, PEOPLE } from './script.ts';
 import { makeSimulatedCall } from './simulated-call.ts';
 import { loadTimeline } from './timeline.ts';
 
@@ -88,11 +88,16 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
       return undefined;
     }
     if (demo.makeCall) {
-      return demo.makeCall({ callManager, processManager: manager, calls });
+      return demo.makeCall({ callManager, processManager: manager, calls, script: demo.script });
     }
     return kind === 'real'
-      ? makeRealCall({ callManager, processManager: manager, calls })
-      : makeSimulatedCall({ callManager, processManager: manager, requireTracks: demo.requireTracks });
+      ? makeRealCall({ callManager, processManager: manager, calls, script: demo.script })
+      : makeSimulatedCall({
+          callManager,
+          processManager: manager,
+          script: demo.script,
+          requireTracks: demo.requireTracks,
+        });
   }, [kind, demo, callManager, calls, manager]);
   const [status, setStatus] = useState<DemoStatus>('seeding');
   const [scene, setScene] = useState<Scene>();
@@ -266,7 +271,7 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
             throw new Error(`${AGENT_NAME} did not reply to the ${line.job} request.`);
           }
         } else {
-          const speaker = SPEAKERS[line.speaker];
+          const speaker = PEOPLE[line.speaker];
           setSpeaking(`${speaker} is speaking`);
           await until(line.end);
           if (signal.aborted) {

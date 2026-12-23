@@ -18,6 +18,11 @@
       "types": "./dist/types/src/index.d.ts",
       "import": "./dist/lib/index.mjs"
     },
+    "./meeting": {
+      "source": "./src/meeting/index.ts",
+      "types": "./dist/types/src/meeting/index.d.ts",
+      "import": "./dist/lib/meeting.mjs"
+    },
     "./testing": {
       "source": "./src/testing/index.ts",
       "types": "./dist/types/src/testing/index.d.ts",
@@ -33,15 +38,23 @@
     "@dxos/ai": "workspace:*",
     "@dxos/assistant": "workspace:*",
     "@dxos/async": "workspace:*",
+    "@dxos/compute": "workspace:*",
     "@dxos/echo": "workspace:*",
+    "@dxos/echo-memory": "workspace:*",
     "@dxos/effect": "workspace:*",
     "@dxos/errors": "workspace:*",
+    "@dxos/link": "workspace:*",
     "@dxos/log": "workspace:*",
+    "@dxos/nlp": "workspace:*",
     "@dxos/pipeline": "workspace:*",
+    "@dxos/pipeline-rdf": "workspace:*",
+    "@dxos/schema": "workspace:*",
     "@dxos/types": "workspace:*"
   },
   "devDependencies": {
+    "@dxos/compute-runtime": "workspace:*",
     "@dxos/echo-client": "workspace:*",
+    "@dxos/echo-memory-sqlite": "workspace:*",
     "effect": "catalog:"
   },
   "peerDependencies": {

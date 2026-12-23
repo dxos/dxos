@@ -19,6 +19,9 @@
       "path": "../../../common/log"
     },
     {
+      "path": "../../../sdk/schema"
+    },
+    {
       "path": "../../../sdk/types"
     },
     {
@@ -28,13 +31,34 @@
       "path": "../../echo/echo-client"
     },
     {
+      "path": "../../echo/echo-memory"
+    },
+    {
+      "path": "../../echo/echo-memory-sqlite"
+    },
+    {
       "path": "../ai"
     },
     {
       "path": "../assistant"
     },
     {
+      "path": "../compute"
+    },
+    {
+      "path": "../compute-runtime"
+    },
+    {
+      "path": "../link"
+    },
+    {
+      "path": "../nlp"
+    },
+    {
       "path": "../pipeline"
+    },
+    {
+      "path": "../pipeline-rdf"
     }
   ]
 }

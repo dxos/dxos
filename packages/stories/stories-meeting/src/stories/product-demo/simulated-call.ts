@@ -21,7 +21,7 @@ import * as ParticipantControl from '@dxos/plugin-meeting/ParticipantControl';
 import { type DemoCall, type Scene, stopListening } from './call.ts';
 import { SILENT, makeCast } from './cast.ts';
 import type * as FakeSpeakerProcess from './FakeSpeakerProcess.ts';
-import { AGENT_NAME, SPEAKERS } from './script.ts';
+import { AGENT_NAME, PEOPLE, type Script } from './script.ts';
 
 /** The call the participant process listens to; no RealtimeKit meeting is behind it. */
 const CALL_ID = CallsService.MeetingId.make('product-demo');
@@ -51,6 +51,7 @@ export const scriptedCallsProvider = Capability.contribute(
 export type SimulatedCallOptions = {
   callManager: CallManager.CallManager;
   processManager: Process.Manager;
+  script: Pick<Script, 'speakers'>;
   /** A scene with no tracks is not played silent: its speakers fail, each saying what is missing. */
   requireTracks?: boolean;
 };
@@ -65,7 +66,12 @@ const silentSeat = { detail: SILENT, play: async () => {}, pause: () => {}, leav
  * arrive on every run. A scene with no tracks has no participants to show, since a simulated participant is its file:
  * the local user is alone in the call, and the lines still arrive.
  */
-export const makeSimulatedCall = ({ callManager, processManager, requireTracks }: SimulatedCallOptions): DemoCall => {
+export const makeSimulatedCall = ({
+  callManager,
+  processManager,
+  script,
+  requireTracks,
+}: SimulatedCallOptions): DemoCall => {
   const stage: FakeSpeakerProcess.Stage = {
     enter: async ({ name, src }) => {
       if (!src) {
@@ -75,7 +81,7 @@ export const makeSimulatedCall = ({ callManager, processManager, requireTracks }
       return { play: participant.play, pause: participant.pause, leave: participant.remove };
     },
   };
-  const cast = makeCast({ processManager, stage, withoutTrack: requireTracks ? 'failed' : 'silent' });
+  const cast = makeCast({ processManager, script, stage, withoutTrack: requireTracks ? 'failed' : 'silent' });
 
   let listening: Scene['meeting'] | undefined;
 
@@ -115,7 +121,7 @@ export const makeSimulatedCall = ({ callManager, processManager, requireTracks }
       }
       Effect.runSync(
         Queue.offer(segments, {
-          speaker: SPEAKERS[line.speaker],
+          speaker: PEOPLE[line.speaker],
           text: line.text,
           started: new Date(Date.now() - (line.end - line.start) * 1_000).toISOString(),
         }),
