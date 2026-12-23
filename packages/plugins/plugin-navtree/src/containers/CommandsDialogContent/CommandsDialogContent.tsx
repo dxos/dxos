@@ -77,7 +77,8 @@ export const CommandsDialogContent = forwardRef<HTMLDivElement, CommandsDialogCo
       <Dialog.Content ref={forwardedRef}>
         <Dialog.Title srOnly>{t('commands-dialog.title', { ns: NavTreeNamespace.key })}</Dialog.Title>
         <Dialog.Body>
-          <SearchList.Root onSearch={handleSearch} resetSelectionOnChange>
+          {/* Keyed by group, so entering one starts with an empty input to match its unfiltered list. */}
+          <SearchList.Root key={group?.id} onSearch={handleSearch} resetSelectionOnChange>
             {/* Focused on mount, and marked so the dialog's own focus pass agrees: without either, the
                 caret stays outside the palette and Enter reaches the action bar's close button
                 instead of running the highlighted command. */}
@@ -104,6 +105,7 @@ export const CommandsDialogContent = forwardRef<HTMLDivElement, CommandsDialogCo
                       }
 
                       if (AppGraphNode.isActionGroup(action)) {
+                        handleSearch('');
                         setSelected(action.id);
                         return;
                       }

@@ -37,6 +37,7 @@ export type UseEventHandlerProps<TItem = any, TObject extends Obj.Unknown = Obj.
    * Optional change callback for wrapping mutations in Obj.update style.
    * When provided, all array mutations will be wrapped in this callback.
    * When not provided, mutations happen directly on the items array.
+   * Must run the mutator before it returns: a drop counts as accepted only once the item is in the array.
    */
   onChange?: (mutator: (items: TItem[]) => void) => void;
 };

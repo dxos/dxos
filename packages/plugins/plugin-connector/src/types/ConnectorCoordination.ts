@@ -88,14 +88,15 @@ export type ConnectorCoordinator = {
   /**
    * Reconcile a connection's sync cursors against the chosen remote targets:
    * materialize + bind newly-selected targets (binding the first to
-   * `existingTarget` when supplied), remove deselected cursors. Owns the
+   * `existingTarget` when supplied), remove deselected cursors. A selection marked
+   * `keep` holds on to a binding that exists and creates none. Owns the
    * connector-registry lookup + `materializeTarget` call, so it lives on the
    * coordinator rather than as a standalone operation.
    */
   setCursors: (input: {
     db: Database.Database;
     connection: Ref.Ref<Connection.Connection>;
-    selected: ReadonlyArray<{ externalId: string; name?: string }>;
+    selected: ReadonlyArray<{ externalId: string; name?: string; keep?: boolean }>;
     existingTarget?: Ref.Ref<Obj.Unknown>;
   }) => Effect.Effect<{ added: number; removed: number }, Error>;
 };

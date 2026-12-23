@@ -24,9 +24,18 @@ export const getBoundTargets = (
     ),
   );
 
+/** Bound targets that the service does not list, so that the user can still see and stop them. */
+export const getUnlistedTargets = (
+  availableTargets: readonly ConnectorSpec.RemoteTarget[],
+  bound: ReadonlyMap<string, string | undefined>,
+): ConnectorSpec.RemoteTarget[] => {
+  const available = new Set(availableTargets.map(({ id }) => id));
+  return [...bound].filter(([id]) => !available.has(id)).map(([id, name]) => ({ id, name: name ?? id }));
+};
+
 /**
- * The complete selection to save. A bound target that the service no longer lists is kept, because the user was
- * not shown it and so did not choose to remove it.
+ * The complete selection to save. A bound target that the user did not touch is only kept, so that saving never
+ * brings back a binding that was removed in the meantime.
  */
 export const resolveTargets = ({
   availableTargets,
@@ -36,12 +45,11 @@ export const resolveTargets = ({
   availableTargets: readonly ConnectorSpec.RemoteTarget[];
   bound: ReadonlyMap<string, string | undefined>;
   edits: TargetEdits;
-}): { externalId: string; name?: string }[] => {
-  const available = new Set(availableTargets.map(({ id }) => id));
-  return [
-    ...availableTargets
-      .filter(({ id }) => edits.get(id) ?? bound.has(id))
-      .map(({ id, name }) => ({ externalId: id, name })),
-    ...[...bound].filter(([id]) => !available.has(id)).map(([externalId, name]) => ({ externalId, name })),
-  ];
-};
+}): { externalId: string; name?: string; keep?: boolean }[] =>
+  [...availableTargets, ...getUnlistedTargets(availableTargets, bound)].flatMap(({ id, name }) => {
+    const edit = edits.get(id);
+    if (edit === undefined) {
+      return bound.has(id) ? [{ externalId: id, name, keep: true }] : [];
+    }
+    return edit ? [{ externalId: id, name }] : [];
+  });

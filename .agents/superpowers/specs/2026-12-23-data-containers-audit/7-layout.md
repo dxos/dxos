@@ -84,7 +84,7 @@ Heuristic line split over all 59,799 lines: layout 25%, uncategorised logic 23%,
 
 ## 2. Shapes
 
-**Method.** A script printed each unit's shared-library tags, following the plugin's own components. I assigned one shape per unit by hand from that signature and the name, and printed the JSX skeleton for about 55 unclear ones. I then checked a seeded random sample of 30 by skeleton: 3 were wrong and were corrected. The other assignments were not all opened, so expect up to about 10% error, mostly between `widget`, `detail`, `tabs` and `form`. Full assignment: `7-shapes.txt`.
+**Method.** A script printed each unit's shared-library tags, following the plugin's own components. I assigned one shape per unit by hand from that signature and the name, and printed the JSX skeleton for about 55 unclear ones. I then checked a seeded random sample of 30 by skeleton: 3 were wrong and were corrected. The other assignments were not all opened, so expect up to about 10% error, mostly between `widget`, `detail`, `tabs` and `form`. The full assignment was not kept.
 
 | Shape | Units | LOC (sum / median) | Examples |
 | --- | --- | --- | --- |
@@ -240,5 +240,7 @@ By shape, on the evidence above:
 - **Poor candidates:** shell chrome (`deck/Deck`, `mobile/MobileLayout`, `navtree/NavTreeContainer`).
 
 ## Bug found while reading
+
+Fixed on this branch; the text describes the code before.
 
 `plugin-connector/src/containers/SyncTargetsDialog/SyncTargetsDialog.tsx:59` seeds `selected` once, with `useState(() => new Set(initiallySelected))`. `initiallySelected` comes from `useQuery`, which returns an empty array until it has subscribed (`packages/core/echo/echo-react/src/useQuery.ts`, `getObjects`). On a fresh mount the dialog therefore opens with nothing ticked, even when targets are already synced. Save passes that set to `setCursors`, whose `reconcileCursors` removes cursors (`reconcile-cursors.ts:73`), so saving unchanged would unlink existing targets. Established from code; not reproduced in the app.

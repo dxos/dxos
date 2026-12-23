@@ -1,6 +1,6 @@
 ---
-'@dxos/echo': patch
+'@dxos/echo': minor
 '@dxos/plugin-connector': patch
 ---
 
-Reordering an ECHO array that holds refs no longer deletes the moved element, and a drop that the target does not accept leaves the item where it was. Tables escape stored text, ignore edits aimed at a header, and validate the row they write when sorted. Lists clear a controlled selection, keep the search query when items refresh, and announce the highlighted option to screen readers. Saving the sync-targets dialog no longer removes targets that had not loaded. Drop targets must now return `true` from `onDrop` once they have placed the item.
+Reordering an ECHO array that holds refs no longer deletes the moved element, and a drop that the target does not accept leaves the item where it was. Tables escape stored text, ignore edits aimed at a header, and validate the row they write when sorted. Lists clear a controlled selection, keep the search query when items refresh, and announce the highlighted option to screen readers. Saving the sync-targets dialog no longer removes targets that had not loaded. That dialog also shows synced targets that the service no longer lists, so they can be stopped. Drop targets must now return `true` from `onDrop` once they have placed the item.

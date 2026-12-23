@@ -8,6 +8,17 @@ import { describe, expect, test } from 'vitest';
 
 import { Listbox } from './Listbox.tsx';
 
+describe('Listbox', () => {
+  test('a host clears the selection by passing undefined', async () => {
+    const { rerender } = render(<List value='a' />);
+    await waitFor(() => expect(selected()).toEqual(['A']));
+    rerender(<List value={undefined} />);
+    await waitFor(() => expect(selected()).toEqual([]));
+    rerender(<List value='b' />);
+    await waitFor(() => expect(selected()).toEqual(['B']));
+  });
+});
+
 const items = [
   { value: 'a', label: 'A' },
   { value: 'b', label: 'B' },
@@ -27,14 +38,3 @@ const selected = () =>
   screen
     .getAllByRole('option')
     .flatMap((option) => (option.getAttribute('aria-selected') === 'true' ? [option.textContent] : []));
-
-describe('Listbox', () => {
-  test('a host clears the selection by passing undefined', async () => {
-    const { rerender } = render(<List value='a' />);
-    await waitFor(() => expect(selected()).toEqual(['A']));
-    rerender(<List value={undefined} />);
-    await waitFor(() => expect(selected()).toEqual([]));
-    rerender(<List value='b' />);
-    await waitFor(() => expect(selected()).toEqual(['B']));
-  });
-});

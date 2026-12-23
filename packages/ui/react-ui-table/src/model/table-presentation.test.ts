@@ -4,7 +4,7 @@
 
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, test } from 'vitest';
 
 import { DXN, Filter, Query, Type } from '@dxos/echo';
 import { Format, TypeEnum } from '@dxos/echo/Format';
@@ -91,7 +91,7 @@ describe('TablePresentation', () => {
   describe('untrusted text', () => {
     const PAYLOAD = '<img src=x onerror="alert(1)">';
 
-    it('is escaped in column titles, array values and select options', async () => {
+    test('is escaped in column titles, array values and select options', async () => {
       const registry = Registry.make();
       const Unsafe = Type.makeObject(DXN.make('com.example.type.unsafe', '0.1.0'))(
         Schema.Struct({

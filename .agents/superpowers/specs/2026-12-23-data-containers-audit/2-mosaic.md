@@ -1,6 +1,6 @@
 # Audit 2: mosaic, dnd, masonry, board, card, grid-layout, gameboard, dashboard
 
-Repo root: `/Users/burdon/Code/dxos/dxos/.claude/worktrees/quirky-borg-2d9acd`. Paths below are relative to `packages/`; bare paths in a section are relative to the package's `src/`.
+Paths below are relative to `packages/`; bare paths in a section are relative to the package's `src/`.
 
 How counted: consumers = files matching `git grep -lE` for the named import or JSX usage in `*.ts`/`*.tsx`, less `*.stories.*`, `*.test.*` and the owning package. LOC = `wc -l` of `.ts/.tsx` in the component dir, less stories and tests. Source was read; nothing was built or run, so every hazard below is from reading, not reproduction.
 
@@ -18,7 +18,7 @@ Three layers, two packages:
 
     { id; payload?; canDrop?({source}); onDrag?({source, position}); onDrop?({source, target?}); onTake?({source}, cb); onCancel?() }
 
-- `resolveDrop` (`ui/react-ui-dnd/src/dnd/resolve-drop.ts:18`): same handler: `target.onDrop({source, target})`. Different handlers: `source.onTake({source}, cb)`, and `cb(object)` runs `target.onDrop`. The source therefore acts first.
+- `resolveDrop` (`ui/react-ui-dnd/src/dnd/resolve-drop.ts:18`): same handler: `target.onDrop({source, target})`. Different handlers: `source.onTake({source}, cb)`, and `cb(object)` runs `target.onDrop`. The source is asked first, but removes its item only once the target's `onDrop` has returned `true`. (Before the fixes on this branch the source removed it at once.)
 - Payloads (`types.ts`): `DndTileData {type:'tile', containerId, id, data, location, bounds?}` :27; `DndPlaceholderData {type:'placeholder', containerId, location}` :39; `DndContainerData {type:'container', id}` :48. `DndLocation = string | number` :12. In a stack a location is numeric: tiles 1, 2, 3; gaps 0.5, 1.5. In `react-ui-board` it is `{x, y}`.
 - With no `eventHandler` a container gets an id-only handler (`Container.tsx:113-119`), which has no `canDrop`, so it rejects every drop.
 - The container does not compute or commit order. It reports source and target; the host turns the target into an index and mutates its own data.
@@ -250,7 +250,7 @@ Exported and unused: `useDefaultColumnEventHandler` (0), `Mosaic.DropIndicator` 
 
 ## Bugs/hazards
 
-Data loss
+Data loss (1 and 2 are fixed on this branch; the text describes the code before)
 1. **A cross-container drop can delete the item.** `useEventHandlerAdapter.ts:59-75` splices the item out in `onTake`, before the target has inserted it, and nothing restores it. `resolve-drop.ts:36` calls `targetHandler.onDrop?.()`, so a target without `onDrop` drops it. A live pair exists: `plugins/plugin-space/src/containers/ObjectCardStack/ObjectCardStack.tsx:45` accepts everything (`canDrop: () => true`) and has no `onDrop`; `plugins/plugin-pipeline/src/components/PipelineComponent/PipelineComponent.tsx:87` uses the adapter over `pipeline.columns`. Dragging a pipeline column onto that stack in the same deck would remove the column. Not reproduced.
 2. `types.ts` says the source may remove the item if the callback resolves true. The adapter ignores the result (`void cb(...)`) and `resolveDrop` always returns true.
 

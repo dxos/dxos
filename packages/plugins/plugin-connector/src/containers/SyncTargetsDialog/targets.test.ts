@@ -4,7 +4,40 @@
 
 import { describe, test } from 'vitest';
 
-import { resolveTargets } from './targets.ts';
+import { getUnlistedTargets, resolveTargets } from './targets.ts';
+
+describe('resolveTargets', () => {
+  test('saving without changes only keeps what is bound', ({ expect }) => {
+    expect(resolve(['a', 'c'])).toEqual([
+      { externalId: 'a', name: 'A', keep: true },
+      { externalId: 'c', name: 'C', keep: true },
+    ]);
+  });
+
+  test('applies the changes over the bound targets', ({ expect }) => {
+    const edits: [string, boolean][] = [
+      ['a', false],
+      ['b', true],
+    ];
+    expect(resolve(['a', 'c'], edits)).toEqual([
+      { externalId: 'b', name: 'B' },
+      { externalId: 'c', name: 'C', keep: true },
+    ]);
+  });
+
+  test('keeps a bound target that is no longer listed, until the user stops it', ({ expect }) => {
+    expect(resolve(['archived'])).toEqual([{ externalId: 'archived', name: 'archived', keep: true }]);
+    expect(resolve(['archived'], [['archived', false]])).toEqual([]);
+  });
+});
+
+test('getUnlistedTargets names a target by its recorded label', ({ expect }) => {
+  const bound = new Map([
+    ['a', 'A'],
+    ['archived', 'Old board'],
+  ]);
+  expect(getUnlistedTargets(availableTargets, bound)).toEqual([{ id: 'archived', name: 'Old board' }]);
+});
 
 const availableTargets = ['a', 'b', 'c'].map((id) => ({ id, name: id.toUpperCase() }));
 
@@ -13,26 +46,4 @@ const resolve = (bound: string[], edits: [string, boolean][] = []) =>
     availableTargets,
     bound: new Map(bound.map((id) => [id, undefined])),
     edits: new Map(edits),
-  }).map(({ externalId }) => externalId);
-
-describe('resolveTargets', () => {
-  test('saving without changes keeps every bound target', ({ expect }) => {
-    expect(resolve(['a', 'c'])).toEqual(['a', 'c']);
   });
-
-  test('applies the changes over the bound targets', ({ expect }) => {
-    expect(
-      resolve(
-        ['a', 'c'],
-        [
-          ['a', false],
-          ['b', true],
-        ],
-      ),
-    ).toEqual(['b', 'c']);
-  });
-
-  test('keeps a bound target that is no longer listed', ({ expect }) => {
-    expect(resolve(['a', 'archived'], [['a', false]])).toEqual(['archived']);
-  });
-});

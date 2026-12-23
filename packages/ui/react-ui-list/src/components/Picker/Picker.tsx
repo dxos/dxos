@@ -113,10 +113,16 @@ const PickerRoot = ({ children, resetSelectionOnChange = false }: PickerRootProp
   // Focus stays on the input, so a screen reader learns of the highlight only from the ids the input points at.
   const pickerId = useId();
   const itemCountRef = useRef(0);
+  const listboxRef = useRef<Element | null>(null);
   const [highlight, setHighlight] = useState<PickerHighlight>({});
   useEffect(() => {
     const element = selectedValue !== undefined ? itemsRef.current.get(selectedValue)?.element : undefined;
-    const listbox = element?.closest('[role="listbox"]');
+    // Remembered, because a list filtered down to nothing has no item left to find it by.
+    const [item] = itemsRef.current.values();
+    if (item) {
+      listboxRef.current = item.element.closest('[role="listbox"]');
+    }
+    const listbox = listboxRef.current?.isConnected ? listboxRef.current : undefined;
     if (listbox && !listbox.id) {
       listbox.id = `${pickerId}-listbox`;
     }
@@ -348,7 +354,7 @@ const PickerInput = forwardRef<HTMLInputElement, PickerInputProps>(
         <Input.Root
           role='combobox'
           aria-autocomplete='list'
-          aria-expanded={highlight.itemId !== undefined}
+          aria-expanded={highlight.listboxId !== undefined}
           aria-controls={highlight.listboxId}
           aria-activedescendant={highlight.itemId}
           {...props}

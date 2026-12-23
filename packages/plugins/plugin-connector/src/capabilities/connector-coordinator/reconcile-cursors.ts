@@ -15,7 +15,12 @@ import { ConnectorSpec } from '#types';
 import * as Binding from '../../Binding.ts';
 
 /** A user-chosen remote target to bind. */
-export type SyncTargetSelection = { externalId: string; name?: string };
+export type SyncTargetSelection = {
+  externalId: string;
+  name?: string;
+  /** Keep the binding if there is one, and create none, so a binding removed since the choice was made stays removed. */
+  keep?: boolean;
+};
 
 export type ReconcileCursorsInput = {
   /** Resolves the connector's `materializeTarget` operation against the connection's space. */
@@ -77,9 +82,11 @@ export const reconcileCursors = ({
 
     // The first newly-selected target binds the supplied `existingTarget`
     // (init-from-object flow); the rest materialize fresh local roots.
-    const firstNew = existingTarget ? selected.find((sel) => !existingByRemote.has(sel.externalId)) : undefined;
+    const firstNew = existingTarget
+      ? selected.find((sel) => !sel.keep && !existingByRemote.has(sel.externalId))
+      : undefined;
     for (const sel of selected) {
-      if (existingByRemote.has(sel.externalId)) {
+      if (sel.keep || existingByRemote.has(sel.externalId)) {
         continue;
       }
       let target: Obj.Unknown;

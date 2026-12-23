@@ -280,6 +280,8 @@ A23 exists only as `ViewState`. No container in this scope reads or writes it; p
 
 ## Bugs/hazards
 
+Items 1, 2 and 5 are fixed on this branch; the text describes the code before.
+
 1. **react-ui-list Listbox cannot be cleared through `value`.** `Listbox.tsx:57` passes `undefined` on, and zag treats that as uncontrolled (`bindable.mjs:13`, `value !== void 0`), so it falls back to its internal value. A parent that goes from an id to `undefined` shows the internal value instead of nothing. Call sites differ: `value={selected ?? ''}` avoids it (echo-sqlite-demo ListView.tsx:46, RecordingList.tsx:113, TelemetryPanel.tsx:65); `?? undefined` does not (react-ui-mcp ToolList.tsx:65, react-ui-introspect ToolList.tsx:59, ui-template renderer.tsx:277). `useListSelection.ts:67-70` documents this same trap.
 2. **`useSearchListResults` drops the query when `items` changes identity.** Effect at :51-54. The input's text is separate state in `SearchList.Root` (:68), so it keeps showing the query while the list is unfiltered. Reachable from live data: CollectionArticle.tsx:145-167 builds `items` from an atom.
 3. **`defaultValue` is wiped on mount in PickerButton and HuePicker.** `useEffect(() => setValue(valueProp), [valueProp])` (PickerButton.tsx:54, and the same line in HuePicker.tsx) sets an uncontrolled value to `undefined`. No production call found passes `defaultValue`, so it is latent.

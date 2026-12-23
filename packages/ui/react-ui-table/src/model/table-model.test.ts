@@ -118,22 +118,6 @@ describe('TableModel', () => {
 });
 
 describe('TableModel cell writes', () => {
-  const setup = async (props: Partial<TableModelProps> = {}) => {
-    const registry = Registry.make();
-    const model = createTableModel(registry, {
-      features: { selection: { enabled: false }, pinColumns: 1 },
-      onInsertRow: () => 'draft',
-      ...props,
-    });
-    await model.open();
-    const rows: any[] = [
-      { id: '1', title: 'A', completed: false },
-      { id: '2', title: 'B', completed: false },
-    ];
-    model.setRows(rows);
-    return { model, rows };
-  };
-
   test.for([
     { plane: 'frozenRowsStart', col: 0, row: 0 },
     { plane: 'fixedStartStart', col: 0, row: 0 },
@@ -302,4 +286,20 @@ const createTableModel = (registry: Registry.AtomRegistry, props: Partial<TableM
     change: createTableDirectChangeCallback(object),
     ...props,
   });
+};
+
+const setup = async (props: Partial<TableModelProps> = {}) => {
+  const registry = Registry.make();
+  const model = createTableModel(registry, {
+    features: { selection: { enabled: false }, pinColumns: 1 },
+    onInsertRow: () => 'draft',
+    ...props,
+  });
+  await model.open();
+  const rows: any[] = [
+    { id: '1', title: 'A', completed: false },
+    { id: '2', title: 'B', completed: false },
+  ];
+  model.setRows(rows);
+  return { model, rows };
 };
