@@ -11,7 +11,7 @@ import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import { type Obj } from '@dxos/echo';
 import * as Companion from '@dxos/plugin-deck/Companion';
-import * as DeckHooks from '@dxos/plugin-deck/Hooks';
+import * as Hooks from '@dxos/plugin-deck/Hooks';
 import { Attention, useAttentionAttributes } from '@dxos/react-ui-attention';
 import type * as Util from '@dxos/react-ui/Util';
 import { mx } from '@dxos/ui-theme';
@@ -43,7 +43,7 @@ export const CompanionLayout = ({
     AppGraph.expandPath(graph, attendableId);
   }, [graph, attendableId]);
 
-  const available = DeckHooks.useCompanions(attendableId);
+  const available = Hooks.useCompanions(attendableId);
   const companions = useMemo(
     () => available?.filter(({ id }) => !variants || variants.includes(Attention.getLinkedVariant(id))) ?? [],
     [available, variants],

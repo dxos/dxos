@@ -24755,9 +24755,6 @@ importers:
       '@dxos/plugin-brain':
         specifier: workspace:*
         version: link:../../plugins/plugin-brain
-      '@dxos/plugin-calls':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-calls
       '@dxos/plugin-discord':
         specifier: workspace:*
         version: link:../../plugins/plugin-discord
@@ -24837,6 +24834,9 @@ importers:
       '@dxos/pipeline-transcription':
         specifier: workspace:*
         version: link:../../core/compute/pipeline-transcription
+      '@dxos/plugin-calls':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-calls
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../../plugins/plugin-client
