@@ -104,7 +104,11 @@ const config: Plugin.PluginConfig<ReviewPluginOptions> = Plugin.config<ReviewPlu
       {
         environments: ['browser', 'tauri'],
         requires: [CommentCapabilities.State],
-        provides: [MarkdownCapabilities.ExtensionProvider, MarkdownCapabilities.ViewModeExtension],
+        provides: [
+          MarkdownCapabilities.ExtensionProvider,
+          MarkdownCapabilities.RichExtensionProvider,
+          MarkdownCapabilities.ViewModeExtension,
+        ],
         activatesOn: MarkdownEvents.Start,
       },
       () => import('./src/capabilities/markdown-extension.ts', { with: { type: 'module-url' } }),

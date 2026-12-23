@@ -50,6 +50,8 @@ export const DocumentContainer = forwardRef<HTMLDivElement, DocumentContainerPro
         <RichDocumentArticle
           role={role}
           subject={subject}
+          id={id}
+          attendableId={attendableId}
           readOnly={readOnly}
           toolbar={settings?.toolbar ?? true}
           proofing={settings?.proofing ?? true}
