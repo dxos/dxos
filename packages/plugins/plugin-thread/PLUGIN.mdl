@@ -58,6 +58,7 @@ op AppendChannelMessage
     channel: Channel
     sender: Actor
     text: String
+    parentMessage?: ObjectId
 ```
 
 ```mdl
@@ -131,7 +132,8 @@ feat F-1: Channel chat
   req F-1.4: The composer MUST be a field of its own, without an avatar, that keeps focus after Enter sends, with a
     button that inserts an emoji at the caret.
   req F-1.5: Each message's heading MUST end in its time, right-aligned and relative ("5 minutes ago"), with the full
-    date in a tooltip. The message's buttons sit before the time.
+    date in a tooltip. The message's buttons MUST float in a toolbar above the row's top right corner while the message
+    is hovered, tapped or holds focus.
   req F-1.6: In a chat's composer, `@` MUST offer the space's other members and insert `@name`; `+` MUST offer the
     space's objects and insert a link, shown as a chip there and in the sent message; and `/` at the start MUST offer
     the channel's commands and run the one picked. `+` and a digit (`+1`) offers nothing.
@@ -149,6 +151,10 @@ feat F-1: Channel chat
     between messages.
   req F-1.12: Where messages can be edited or deleted, only the author MUST be offered it. A host that does not
     handle an edit or a deletion MUST NOT show its button; a channel handles neither.
+  req F-1.13: Every message MUST offer a reply where the channel's backend keeps the link (`replies`), as the feed
+    backend does. The composer names the author it replies to, keeps the draft, and drops the reply on Escape or its
+    cancel button. The sent message shows the author and the start of the original, which a click scrolls to; an
+    original that is gone is named as unavailable.
 ```
 
 ```mdl
@@ -395,4 +401,20 @@ decision D-19: A message's buttons sit just before its time; a message without a
   for: user:richburdon
   affects: [F-1.5]
   why: The times then line up on every message, and the buttons cover nothing, also on a touch screen, where they always show.
+```
+
+```mdl
+decision D-20: A message's buttons float in a toolbar above the top right of its row, and a message can be replied to. Replaces [D-19].
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.5, F-1.13]
+```
+
+```mdl
+decision D-21: A reply is stored as the message's `parentMessage` and offered only where the backend keeps it. The author replied to is not alerted. Comments offer no reply button, and the toolbar of a comment thread's first message sits inside its row. Fills in [D-20].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.5, F-1.13, AppendChannelMessage]
+  why: A synced network would drop the link in silence. A comment thread is itself a reply, and its own buttons are right above its first message.
 ```

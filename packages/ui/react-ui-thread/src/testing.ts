@@ -50,6 +50,10 @@ export const updateMessageText = (messages: readonly Message.Message[], messageI
   }
 };
 
+/** Sample reply, as a host makes one on `onMessageReply`. */
+export const createReply = (sender: Message.Message['sender'], parentMessage: string, text: string): Message.Message =>
+  Message.make({ sender, parentMessage, blocks: [{ _tag: 'text', text }] });
+
 /** Story metadata resolver mapping a message's sender to presentational fields. */
 export const getStoryMetadata = (message: Message.Message): MessageMetadata => {
   const did = message.sender.identityDid ?? '0';

@@ -18,11 +18,12 @@ import { MarkdownBlock } from '@dxos/react-ui-feed';
 import * as Avatar from '@dxos/react-ui/Avatar';
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
+import * as Icon from '@dxos/react-ui/Icon';
 import * as Typography from '@dxos/react-ui/Typography';
 import type * as Util from '@dxos/react-ui/Util';
 import { type ContentBlock, type Message as MessageType } from '@dxos/types';
 import { objectLinks } from '@dxos/ui-editor';
-import { hoverableControlItem, hoverableControls, hoverableFocusedWithinControls, mx } from '@dxos/ui-theme';
+import { mx } from '@dxos/ui-theme';
 import { hexToEmoji, hexToHue } from '@dxos/util';
 
 import { translationKey } from '#translations';
@@ -30,12 +31,12 @@ import { translationKey } from '#translations';
 import { command } from '../command.ts';
 import { useThreadContext } from '../context.ts';
 import { markdownOptions } from '../markdown.ts';
+import { getMessageSummary } from '../text.ts';
 import { type MessageMetadata } from '../types.ts';
 
 const avatarSize = 'md';
 
-const buttonGroupClassNames = 'flex flex-row items-center';
-const buttonClassNames = 'p-1! m-0! transition-opacity';
+const buttonClassNames = 'p-1! m-0!';
 
 //
 // Avatar
@@ -78,7 +79,17 @@ export type MessageGrouping = {
 export type MessageRootProps = Util.ThemedClassName<
   ComponentPropsWithRef<'div'> &
     MessageMetadata &
-    Partial<{ continues: boolean; controls: ReactNode } & MessageGrouping>
+    Partial<
+      {
+        continues: boolean;
+        /** What the message replies to, on a line above the author. */
+        quote: ReactNode;
+        /** Actions on the message, floating at its top right while it is hovered or holds focus. */
+        controls: ReactNode;
+        /** Whether the actions float above the row, or inside it where something above must stay in reach. */
+        controlsPosition: 'above' | 'inside';
+      } & MessageGrouping
+    >
 >;
 
 // TODO(burdon): Show authorName on tooltip.
@@ -92,7 +103,9 @@ const MessageRoot = forwardRef<HTMLDivElement, MessageRootProps>(
       continues = true,
       grouped = false,
       groupContinues = false,
+      quote,
       controls,
+      controlsPosition = 'above',
       children,
       classNames,
       ...rootProps
@@ -101,14 +114,16 @@ const MessageRoot = forwardRef<HTMLDivElement, MessageRootProps>(
   ) => {
     const line = continues && <div className={mx('w-px bg-separator', !grouped && 'grow')} />;
 
-    // Columns mirror Thread.Header (avatar/rail · content · controls), so that the two share a content edge.
+    // The rail is as wide as Thread.Header's, so that the two share a content edge.
     return (
       <div
         data-testid='thread.message'
         {...rootProps}
-        className={mx('grid grid-cols-[var(--dx-rail-size)_1fr_min-content] w-full', classNames)}
+        className={mx('group/message relative grid grid-cols-[var(--dx-rail-size)_1fr] w-full', classNames)}
         ref={forwardedRef}
       >
+        {controls && <MessageToolbar position={controlsPosition}>{controls}</MessageToolbar>}
+        {quote && <div className='col-start-2 min-w-0 pe-2 pt-1'>{quote}</div>}
         {grouped ? (
           <div className='flex justify-center w-(--dx-rail-size)'>{line}</div>
         ) : (
@@ -117,14 +132,90 @@ const MessageRoot = forwardRef<HTMLDivElement, MessageRootProps>(
           </MessageAvatar>
         )}
         <div className={mx('min-w-0', !grouped && 'pt-1', !groupContinues && 'pb-1')}>{children}</div>
-        {/* As tall as a line of text, so that a message under a heading's keeps its one-line height. */}
-        {controls && <div className='self-start flex items-center h-6 pe-2'>{controls}</div>}
       </div>
     );
   },
 );
 
 MessageRoot.displayName = 'Message.Root';
+
+//
+// Toolbar
+//
+
+type MessageToolbarProps = PropsWithChildren<{ position: NonNullable<MessageRootProps['controlsPosition']> }>;
+
+/**
+ * The message's actions, above its top right corner. While hidden it lets the pointer through, since it lies over the
+ * message above; `[:hover]` rather than `hover:`, so that a tap reveals it on a touch screen. Sticky, so that it stays
+ * in view on a message whose top is scrolled out.
+ */
+const MessageToolbar = ({ position, children }: MessageToolbarProps) => {
+  const { t } = Hooks.useTranslation(translationKey);
+  return (
+    <div
+      className={mx('absolute z-10 right-2 bottom-0 pointer-events-none', position === 'above' ? '-top-6.5' : 'top-0')}
+    >
+      <div
+        role='group'
+        aria-label={t('message-toolbar.label')}
+        data-testid='thread.message.toolbar'
+        className={mx(
+          'sticky top-1 flex items-center rounded-sm border border-separator bg-modal-surface shadow-sm',
+          // Lingers, since the way to it from the text can cross the message above.
+          'opacity-0 transition-[opacity,pointer-events] transition-discrete duration-100 delay-300',
+          'group-[:hover]/message:opacity-100 group-[:hover]/message:pointer-events-auto group-[:hover]/message:delay-0 group-[:hover]/message:duration-0',
+          'group-focus-within/message:opacity-100 group-focus-within/message:pointer-events-auto group-focus-within/message:delay-0 group-focus-within/message:duration-0',
+        )}
+      >
+        {children}
+      </div>
+    </div>
+  );
+};
+
+MessageToolbar.displayName = 'Message.Toolbar';
+
+//
+// Quote
+//
+
+export type MessageQuoteProps = {
+  /** The message replied to; undefined when it can no longer be found. */
+  message?: MessageType.Message;
+  /** Goes to the message (omit where it cannot be reached). */
+  onSelect?: () => void;
+};
+
+/** One line naming the message that another one replies to. */
+const MessageQuote = ({ message, onSelect }: MessageQuoteProps) => {
+  const { t } = Hooks.useTranslation(translationKey);
+  if (!message) {
+    return <p className='truncate text-xs italic text-fg-subtle'>{t('original-unavailable.message')}</p>;
+  }
+  return <MessageQuoteText message={message} onSelect={onSelect} />;
+};
+
+MessageQuote.displayName = 'Message.Quote';
+
+const MessageQuoteText = ({ message, onSelect }: MessageQuoteProps & { message: MessageType.Message }) => {
+  const { t } = Hooks.useTranslation(translationKey);
+  const { getMetadata } = useThreadContext('Message.Quote');
+  useObject(message, 'blocks');
+  return (
+    <button
+      type='button'
+      data-testid='thread.message.quote'
+      className='flex items-center gap-1 max-w-full text-start text-xs text-fg-muted hover:text-fg'
+      disabled={!onSelect}
+      onClick={onSelect}
+    >
+      <Icon.Icon icon='ph--arrow-bend-up-left--regular' classNames='shrink-0 size-3' />
+      <span className='shrink-0 font-medium'>{getMetadata(message).authorName ?? t('anonymous.label')}</span>
+      <span className='truncate min-w-0'>{getMessageSummary(message)}</span>
+    </button>
+  );
+};
 
 //
 // Heading
@@ -137,9 +228,8 @@ const MessageHeading = ({ children, classNames, timestamp, authorName, ...props 
   return (
     <div {...props} className={mx('flex items-center gap-2 min-w-0 pe-2', classNames)}>
       <MessageAuthorName authorName={authorName} />
-      {/* Taller than the heading's text, which they must not push apart. */}
-      {children && <div className='shrink-0 -my-1'>{children}</div>}
       {timestamp && <MessageTime timestamp={timestamp} />}
+      {children}
     </div>
   );
 };
@@ -239,29 +329,41 @@ export type MessageTileProps = {
   classNames?: MessageRootProps['classNames'];
   /** Whether the avatar-rail continuation line is drawn below the tile; false for the last tile. */
   continues?: boolean;
-} & MessageGrouping;
+} & Pick<MessageRootProps, 'quote' | 'controlsPosition'> &
+  MessageGrouping;
 
 /**
  * Full message tile (frame + heading + controls + body). Reads `Thread.Root`
  * context for metadata resolution, injected renderers, and callbacks. This is
  * the unit rendered by `Thread.Messages`.
  */
-const MessageTile = ({ message, classNames, continues = true, grouped, groupContinues }: MessageTileProps) => {
+const MessageTile = ({
+  message,
+  classNames,
+  continues = true,
+  grouped,
+  groupContinues,
+  quote,
+  controlsPosition,
+}: MessageTileProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   const {
     getMetadata,
     identityDid,
     onMessageUpdate,
+    onMessageReply,
     onMessageDelete,
     onAcceptProposal,
     onAcceptChange,
     onRejectChange,
     onMessageSelect,
     currentMessageId,
-    editingMessage,
-    onMessageEdit,
+    target,
+    onTargetChange,
   } = useThreadContext('Message.Tile');
-  const editing = editingMessage?.id === message.id;
+  const targeted = target?.message.id === message.id;
+  const editing = targeted && target.mode === 'edit';
+  const replying = targeted && target.mode === 'reply';
 
   const [blocks] = useObject(message, 'blocks');
   const metadata = getMetadata(message);
@@ -270,28 +372,44 @@ const MessageTile = ({ message, classNames, continues = true, grouped, groupCont
   const hasProposal = blocks.some((block) => block._tag === 'proposal');
   const hasChange = blocks.some((block) => block._tag === 'change');
 
+  const handleReply = useCallback(
+    () => onTargetChange?.(replying ? undefined : { mode: 'reply', message }),
+    [onTargetChange, replying, message],
+  );
   const handleEdit = useCallback(
-    () => onMessageEdit?.(editing ? undefined : message),
-    [onMessageEdit, editing, message],
+    () => onTargetChange?.(editing ? undefined : { mode: 'edit', message }),
+    [onTargetChange, editing, message],
   );
   const handleDelete = useCallback(() => {
-    if (editing) {
-      onMessageEdit?.(undefined);
+    if (targeted) {
+      onTargetChange?.(undefined);
     }
     onMessageDelete?.(message.id);
-  }, [onMessageDelete, onMessageEdit, editing, message.id]);
+  }, [onMessageDelete, onTargetChange, targeted, message.id]);
   const handleAcceptProposal = useCallback(() => onAcceptProposal?.(message.id), [onAcceptProposal, message.id]);
   const handleAcceptChange = useCallback(() => onAcceptChange?.(message.id), [onAcceptChange, message.id]);
   const handleRejectChange = useCallback(() => onRejectChange?.(message.id), [onRejectChange, message.id]);
   const handleSelect = useCallback(() => onMessageSelect?.(message.id), [onMessageSelect, message.id]);
-  const showEdit = isAuthor && hasText && !!onMessageUpdate && !!onMessageEdit;
+  const showEdit = isAuthor && hasText && !!onMessageUpdate && !!onTargetChange;
+  const showReply = !!onMessageReply && !!onTargetChange;
   const showAccept = hasProposal && !!onAcceptProposal;
   const showAcceptChange = hasChange && !!onAcceptChange;
   const showRejectChange = hasChange && !!onRejectChange;
   const showDelete = isAuthor && !!onMessageDelete;
   const controls =
-    showEdit || showAccept || showAcceptChange || showRejectChange || showDelete ? (
-      <div className={buttonGroupClassNames}>
+    showReply || showEdit || showAccept || showAcceptChange || showRejectChange || showDelete ? (
+      <>
+        {showReply && (
+          <Button.Root
+            data-testid='thread.message.reply'
+            variant='ghost'
+            icon='ph--arrow-bend-up-left--regular'
+            iconOnly
+            label={t('reply-message.label')}
+            classNames={buttonClassNames}
+            onClick={handleReply}
+          />
+        )}
         {showEdit && (
           <Button.Root
             data-testid='thread.message.edit'
@@ -299,7 +417,7 @@ const MessageTile = ({ message, classNames, continues = true, grouped, groupCont
             icon='ph--pencil-simple--regular'
             iconOnly
             label={t('edit-message.label')}
-            classNames={[buttonClassNames, hoverableControlItem]}
+            classNames={buttonClassNames}
             onClick={handleEdit}
           />
         )}
@@ -310,7 +428,7 @@ const MessageTile = ({ message, classNames, continues = true, grouped, groupCont
             icon='ph--check--regular'
             iconOnly
             label={t('accept-proposal.label')}
-            classNames={[buttonClassNames, hoverableControlItem]}
+            classNames={buttonClassNames}
             onClick={handleAcceptProposal}
           />
         )}
@@ -321,7 +439,7 @@ const MessageTile = ({ message, classNames, continues = true, grouped, groupCont
             icon='ph--check--regular'
             iconOnly
             label={t('accept-change.label')}
-            classNames={[buttonClassNames, hoverableControlItem]}
+            classNames={buttonClassNames}
             onClick={handleAcceptChange}
           />
         )}
@@ -332,7 +450,7 @@ const MessageTile = ({ message, classNames, continues = true, grouped, groupCont
             icon='ph--x--regular'
             iconOnly
             label={t('reject-change.label')}
-            classNames={[buttonClassNames, hoverableControlItem]}
+            classNames={buttonClassNames}
             onClick={handleRejectChange}
           />
         )}
@@ -343,11 +461,11 @@ const MessageTile = ({ message, classNames, continues = true, grouped, groupCont
             icon='ph--x--regular'
             iconOnly
             label={t('delete-message.label')}
-            classNames={[buttonClassNames, hoverableControlItem]}
+            classNames={buttonClassNames}
             onClick={handleDelete}
           />
         )}
-      </div>
+      </>
     ) : undefined;
 
   return (
@@ -356,24 +474,20 @@ const MessageTile = ({ message, classNames, continues = true, grouped, groupCont
       continues={continues}
       grouped={grouped}
       groupContinues={groupContinues}
-      controls={grouped && controls}
+      quote={quote}
+      controls={controls}
+      controlsPosition={controlsPosition}
       // Selecting a tile is how the host reveals what it refers to (a suggestion's range in the
       // document), so the whole tile is the target — the accent marks which one is showing.
       onClick={onMessageSelect ? handleSelect : undefined}
       aria-current={currentMessageId === message.id ? 'location' : undefined}
       classNames={[
-        hoverableControls,
-        hoverableFocusedWithinControls,
         onMessageSelect && 'cursor-pointer',
-        (editing || currentMessageId === message.id) && 'bg-current-surface',
+        (targeted || currentMessageId === message.id) && 'bg-current-surface',
         classNames,
       ]}
     >
-      {!grouped && (
-        <MessageHeading authorName={metadata.authorName} timestamp={metadata.timestamp}>
-          {controls}
-        </MessageHeading>
-      )}
+      {!grouped && <MessageHeading authorName={metadata.authorName} timestamp={metadata.timestamp} />}
       <MessageBody message={message} />
     </MessageRoot>
   );
@@ -391,5 +505,6 @@ export const Message = {
   AuthorName: MessageAuthorName,
   Time: MessageTime,
   Body: MessageBody,
+  Quote: MessageQuote,
   Tile: MessageTile,
 };

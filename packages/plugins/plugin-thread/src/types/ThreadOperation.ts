@@ -44,6 +44,7 @@ export const AppendChannelMessage = Operation.make({
     channel: Type.getSchema(Channel.Channel),
     sender: Actor.Actor,
     text: Schema.String,
+    parentMessage: Schema.optional(Obj.ID).annotate({ description: 'The message this one replies to.' }),
   }),
   output: Schema.Void,
 });

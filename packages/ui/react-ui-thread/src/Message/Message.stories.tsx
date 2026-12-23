@@ -105,10 +105,14 @@ export const WithChange: Story = {
     await canvas.findByText('quick brown fox');
     await canvas.findByText('nimble auburn fox');
 
-    // Accept then reject fire the respective callbacks.
-    await userEvent.click(await canvas.findByTestId('thread.message.accept-change'));
+    // Accept then reject fire the respective callbacks. Focus reveals the toolbar, which otherwise lets the pointer by.
+    const accept = await canvas.findByTestId('thread.message.accept-change');
+    accept.focus();
+    await userEvent.click(accept);
     await waitFor(() => expect(onAcceptChange).toHaveBeenCalledTimes(1));
-    await userEvent.click(await canvas.findByTestId('thread.message.reject-change'));
+    const reject = await canvas.findByTestId('thread.message.reject-change');
+    reject.focus();
+    await userEvent.click(reject);
     await waitFor(() => expect(onRejectChange).toHaveBeenCalledTimes(1));
   },
 };

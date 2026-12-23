@@ -325,3 +325,27 @@ export const CommandTest: Story = {
     await expect(canvas.queryByText('/ca')).toBeNull();
   },
 };
+
+/** A reply goes through the channel's backend, and comes back naming the message it answers. */
+export const ReplyTest: Story = {
+  decorators: simulated,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const field = await canvas.findByTestId('thread.reply', undefined, { timeout: 30_000 });
+    const question = await canvas.findByText(/Can someone start a call/, undefined, { timeout: 10_000 });
+    const original = question.closest<HTMLElement>('[data-testid="thread.message"]');
+    invariant(original);
+    // Focus reveals the message's toolbar, which otherwise lets the pointer through.
+    const reply = within(original).getByTestId('thread.message.reply');
+    reply.focus();
+    await userEvent.click(reply);
+    await within(field).findByText(/^Replying to /);
+    await waitFor(() => expect(within(field).getByRole('textbox')).toHaveFocus());
+    await userEvent.keyboard('On my way{Enter}');
+
+    const quote = await canvas.findByTestId('thread.message.quote', undefined, { timeout: 10_000 });
+    await expect(quote).toHaveTextContent(/Can someone start a call/);
+    await expect(quote.closest('[data-testid="thread.message"]')).toHaveTextContent(/On my way$/);
+    await expect(within(field).queryByText(/^Replying to /)).toBeNull();
+  },
+};

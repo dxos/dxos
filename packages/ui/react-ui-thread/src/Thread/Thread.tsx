@@ -24,6 +24,7 @@ import React, {
 import { ChatComposer, type ChatComposerProps, type ChatEditorController } from '@dxos/react-ui-chat';
 import {
   MessageList,
+  type MessageListController,
   type MessageRenderer,
   SelectionGroupContext,
   createSelectionGroup,
@@ -42,9 +43,10 @@ import { type ComposableProps } from '@dxos/ui-types';
 import { translationKey } from '#translations';
 
 import { command } from '../command.ts';
-import { ThreadContextProvider, useThreadContext } from '../context.ts';
+import { type ComposerTarget, ThreadContextProvider, useThreadContext } from '../context.ts';
 import { markdownOptions } from '../markdown.ts';
 import { Message, MessageAvatar, type MessageGrouping } from '../Message/index.ts';
+import { getMessageText } from '../text.ts';
 import { type MessageMetadata, type ThreadContextValue } from '../types.ts';
 
 //
@@ -69,6 +71,7 @@ const ThreadRoot = ({
   strictMentions,
   resolveLink,
   onMessageUpdate,
+  onMessageReply,
   onMessageDelete,
   onAcceptProposal,
   onAcceptChange,
@@ -81,7 +84,7 @@ const ThreadRoot = ({
   const registerComposerFocus = useCallback((focus: (() => void) | undefined) => setComposer(focus && { focus }), []);
   const focusComposer = useCallback(() => composer?.focus(), [composer]);
 
-  const [editingMessage, setEditingMessage] = useState<MessageType.Message>();
+  const [target, setTarget] = useState<ComposerTarget>();
 
   // Each message is its own editor; the group keeps the thread to one selection.
   const selectionGroup = useMemo(createSelectionGroup, []);
@@ -96,9 +99,10 @@ const ThreadRoot = ({
       resolveLink={resolveLink}
       registerComposerFocus={registerComposerFocus}
       focusComposer={focusComposer}
-      editingMessage={editingMessage}
-      onMessageEdit={composer && setEditingMessage}
+      target={target}
+      onTargetChange={composer && setTarget}
       onMessageUpdate={onMessageUpdate}
+      onMessageReply={onMessageReply}
       onMessageDelete={onMessageDelete}
       onAcceptProposal={onAcceptProposal}
       onAcceptChange={onAcceptChange}
@@ -162,7 +166,7 @@ export type ThreadHeaderProps = Omit<
     detached?: boolean;
     /** Whether this is the current/selected thread; accents the title. */
     current?: boolean;
-    /** Trailing controls rendered in the right column (aligns with message-tile controls). */
+    /** Trailing controls rendered in the right column. */
     controls?: ReactNode;
     /** Invoked when the caret affordance is activated to select/focus this thread. */
     onSelect?: () => void;
@@ -172,8 +176,7 @@ export type ThreadHeaderProps = Omit<
 
 /**
  * Thread header row: caret (rail) · snippet (content) · controls. Owns its own
- * `[rail · 1fr · controls]` grid so the trailing controls align with message-tile
- * controls (which use the same template) — no grid is leaked in from the caller.
+ * `[rail · 1fr · controls]` grid, whose rail is as wide as a message's — no grid is leaked in from the caller.
  */
 const ThreadHeader = Util.composable<HTMLDivElement, ThreadHeaderProps>(
   ({ title, timestamp, detached, current, controls, onSelect, ...props }, forwardedRef) => {
@@ -235,6 +238,8 @@ ThreadHeader.displayName = 'Thread.Header';
 type MessagePlace = MessageGrouping & {
   /** Drawn above the message: labeled with the date (a new calendar day), or plain (a long gap in the same day). */
   divider?: { label?: string };
+  /** What the message replies to; `message` is missing when the thread no longer holds it. */
+  reply?: { message?: MessageType.Message };
   /** Whether the avatar rail runs on below the message; false for the last run. */
   continues: boolean;
 };
@@ -256,7 +261,7 @@ const messageTime = (message: MessageType.Message): number => {
  * - A plain divider (no label) marks a same-day gap exceeding `gapDividerMs`.
  * - When both would fall on the same message, only the day divider is drawn.
  * - A message from the same sender within `groupWindowMs` of the previous one
- *   joins its group; a divider always starts a new group.
+ *   joins its group; a divider or a reply always starts a new group.
  */
 const placeMessages = (
   messages: readonly MessageType.Message[],
@@ -268,6 +273,7 @@ const placeMessages = (
   }: { groupWindowMs: number; dayDivider: boolean; gapDividerMs: number; dtLocale?: Locale },
 ): ReadonlyMap<string, MessagePlace> => {
   const places = new Map<string, MessagePlace>();
+  const byId = new Map(messages.map((message) => [message.id, message]));
   let group: MessagePlace[] = [];
   let previous: { message: MessageType.Message; place: MessagePlace; time: number; day: number } | undefined;
 
@@ -282,10 +288,12 @@ const placeMessages = (
       divider = {};
     }
 
-    const place: MessagePlace = { divider, continues: true };
+    const reply = message.parentMessage ? { message: byId.get(message.parentMessage) } : undefined;
+    const place: MessagePlace = { divider, reply, continues: true };
     if (
       previous &&
       !divider &&
+      !reply &&
       senderKey(previous.message) === senderKey(message) &&
       time - previous.time <= groupWindowMs
     ) {
@@ -326,16 +334,26 @@ const ThreadDivider = ({ label }: { label?: string }) =>
 
 ThreadDivider.displayName = 'Thread.Divider';
 
-const PlacesContext = createContext<ReadonlyMap<string, MessagePlace>>(new Map());
+const PlacesContext = createContext<{
+  places: ReadonlyMap<string, MessagePlace>;
+  /** Scrolls to a message of the thread. */
+  onJump?: (message: MessageType.Message) => void;
+}>({ places: new Map() });
 
 /** One row of the list: the message with whatever its place among the others calls for. */
 const ThreadRow = ({ message }: { message: MessageType.Message }) => {
   // Undefined for the frame between a message leaving `messages` and the list hearing of it.
-  const { divider, ...place } = useContext(PlacesContext).get(message.id) ?? { continues: true };
+  const { places, onJump } = useContext(PlacesContext);
+  const { divider, reply, ...place } = places.get(message.id) ?? { continues: true };
+  const original = reply?.message;
   return (
     <>
       {divider && <ThreadDivider label={divider.label} />}
-      <Message.Tile message={message} {...place} />
+      <Message.Tile
+        message={message}
+        quote={reply && <Message.Quote message={original} onSelect={original && onJump && (() => onJump(original))} />}
+        {...place}
+      />
     </>
   );
 };
@@ -380,9 +398,23 @@ const ThreadMessages = ({
     [messages, groupWindowMs, dayDivider, gapDividerMs, dtLocale],
   );
 
+  const controllerRef = useRef<MessageListController>(null);
+  const messagesRef = Hooks.useDynamicRef(messages);
+  const handleJump = useCallback(
+    ({ id }: MessageType.Message) => {
+      const index = messagesRef.current.findIndex((message) => message.id === id);
+      if (index !== -1) {
+        controllerRef.current?.scrollToIndex(index, { align: 'start' });
+      }
+    },
+    [messagesRef],
+  );
+  const placesContext = useMemo(() => ({ places, onJump: handleJump }), [places, handleJump]);
+
   return (
-    <PlacesContext.Provider value={places}>
+    <PlacesContext.Provider value={placesContext}>
       <MessageList.Root
+        controllerRef={controllerRef}
         key={id}
         model={model}
         renderer={renderMessage}
@@ -418,10 +450,6 @@ export type ThreadTextboxProps = MessageMetadata &
     onSend?: (text: string) => boolean;
   };
 
-/** The text of a message, which is what the composer edits. */
-const getMessageText = (message: MessageType.Message) =>
-  message.blocks.flatMap((block) => (block._tag === 'text' ? [block.text] : [])).at(0) ?? '';
-
 /** Message composer pinned at the foot of a thread. It also edits a sent message, which it holds in place of the draft. */
 const ThreadTextbox = ({
   placeholder,
@@ -438,10 +466,14 @@ const ThreadTextbox = ({
     mentions,
     strictMentions,
     resolveLink,
-    editingMessage,
-    onMessageEdit,
+    getMetadata,
+    target,
+    onTargetChange,
     onMessageUpdate,
+    onMessageReply,
   } = useThreadContext('Thread.Textbox');
+  const editingMessage = target?.mode === 'edit' ? target.message : undefined;
+  const replyingTo = target?.mode === 'reply' ? target.message : undefined;
   const composerRef = useRef<ChatEditorController>(null);
   // A rebuild of the editor (a new mention list, a theme change) starts from the draft rather than dropping it.
   const [draft, setDraft] = useState('');
@@ -463,21 +495,41 @@ const ThreadTextbox = ({
     return () => composerRef.current?.setText(draft, true);
   }, [editingMessage]);
 
-  const handleCancel = useCallback(() => onMessageEdit?.(undefined), [onMessageEdit]);
+  // A reply takes the draft as it is, so there is only the caret to place.
+  useEffect(() => {
+    if (replyingTo) {
+      composerRef.current?.focus();
+    }
+  }, [replyingTo]);
+
+  const handleCancel = useCallback(() => {
+    onTargetChange?.(undefined);
+    composerRef.current?.focus();
+  }, [onTargetChange]);
   const handleSave = useCallback(
     (text: string) => {
       // An emptied message is kept as it was: removing it is what delete is for.
       if (editingMessage && text.trim()) {
         onMessageUpdate?.(editingMessage.id, text);
-        onMessageEdit?.(undefined);
+        onTargetChange?.(undefined);
       }
       // Not accepted, since accepting clears the text that ending the edit restores.
       return false;
     },
-    [editingMessage, onMessageEdit, onMessageUpdate],
+    [editingMessage, onTargetChange, onMessageUpdate],
+  );
+  const handleReply = useCallback(
+    (text: string) => {
+      const accepted = !!replyingTo && !!onMessageReply?.(replyingTo.id, text);
+      if (accepted) {
+        onTargetChange?.(undefined);
+      }
+      return accepted;
+    },
+    [replyingTo, onTargetChange, onMessageReply],
   );
 
-  const cancelRef = Hooks.useDynamicRef(editingMessage && handleCancel);
+  const cancelRef = Hooks.useDynamicRef(target && handleCancel);
 
   const editorExtensions = useMemo(
     () => [
@@ -508,25 +560,31 @@ const ThreadTextbox = ({
       autoFocus={autoFocus}
       extensions={editorExtensions}
       header={
-        editingMessage && (
+        target && (
           <div className='flex items-center ps-3 pe-1 pt-1 text-xs text-fg-muted'>
-            <span className='grow truncate'>{t('editing-message.label')}</span>
-            <Button.Root
-              data-testid='thread.message.save'
-              variant='ghost'
-              icon='ph--check--regular'
-              iconOnly
-              classNames='mx-0!'
-              label={t('save-message.label')}
-              onClick={() => handleSave(composerRef.current?.getText() ?? '')}
-            />
+            <span className='grow truncate'>
+              {editingMessage
+                ? t('editing-message.label')
+                : t('replying-to.label', { name: getMetadata(target.message).authorName ?? t('anonymous.label') })}
+            </span>
+            {editingMessage && (
+              <Button.Root
+                data-testid='thread.message.save'
+                variant='ghost'
+                icon='ph--check--regular'
+                iconOnly
+                classNames='mx-0!'
+                label={t('save-message.label')}
+                onClick={() => handleSave(composerRef.current?.getText() ?? '')}
+              />
+            )}
             <Button.Root
               data-testid='thread.message.cancel'
               variant='ghost'
               icon='ph--x--regular'
               iconOnly
               classNames='mx-0!'
-              label={t('cancel-edit.label')}
+              label={t(editingMessage ? 'cancel-edit.label' : 'cancel-reply.label')}
               onClick={handleCancel}
             />
           </div>
@@ -539,7 +597,7 @@ const ThreadTextbox = ({
       selectionEnd
       value={draft}
       onChange={setDraft}
-      onSubmit={editingMessage ? handleSave : onSend}
+      onSubmit={editingMessage ? handleSave : replyingTo ? handleReply : onSend}
       ref={composerRef}
     />
   );

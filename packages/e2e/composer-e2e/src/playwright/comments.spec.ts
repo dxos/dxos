@@ -58,8 +58,7 @@ test.describe('Comments tests', () => {
 
     await expect(messageTextbox).toContainText(messageText);
 
-    const editButton = host.page.getByTestId('thread.message.edit');
-    await editButton.click();
+    await Thread.pressMessageButton(message, 'edit');
 
     const editedText = 'Edited';
 

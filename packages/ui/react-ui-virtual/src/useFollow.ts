@@ -357,6 +357,36 @@ export const useFollow = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, count, extent, placement, axis, glide, follower, endTarget, scrollerRef.current]);
 
+  // A viewport that gets shorter (a composer below it grows) hides the tail without moving the content, so neither the
+  // correction above nor a scroll event hears of it.
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller || !enabled) {
+      return;
+    }
+
+    const read = () => (axis === 'block' ? scroller.clientHeight : scroller.clientWidth);
+    let size = read();
+    const observer = new ResizeObserver(() => {
+      const previous = size;
+      size = read();
+      if (size >= previous || !following.current) {
+        return;
+      }
+
+      const target = endTarget();
+      const current = axis === 'block' ? scroller.scrollTop : scroller.scrollLeft;
+      if (target - current > 1 && !readerLeft(current)) {
+        placement.scrollTo(target);
+        lastOffset.current = target;
+        scroller.scrollTo(axis === 'block' ? { top: target } : { left: target });
+      }
+    });
+    observer.observe(scroller);
+    return () => observer.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrollerRef.current, enabled, axis, placement, endTarget, readerLeft]);
+
   const onNavigate = useCallback(
     (index: number) => {
       const wants = index >= countRef.current - 1;

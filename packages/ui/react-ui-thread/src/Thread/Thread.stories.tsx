@@ -11,7 +11,7 @@ import { Message as MessageType } from '@dxos/types';
 
 import { translations } from '#translations';
 
-import { createMessages, getStoryMetadata, updateMessageText } from '../testing.ts';
+import { createMessages, createReply, getStoryMetadata, updateMessageText } from '../testing.ts';
 import { Thread, type ThreadTextboxProps } from './Thread.tsx';
 
 const IDENTITY = { role: 'user' as const, identityDid: 'did:key:alice', name: 'Alice' };
@@ -31,6 +31,10 @@ const DefaultStory = ({ count = 12, variant }: StoryProps) => {
       getMetadata={getStoryMetadata}
       identityDid={IDENTITY.identityDid}
       onMessageUpdate={(messageId, text) => updateMessageText(messages, messageId, text)}
+      onMessageReply={(messageId, text) => {
+        setMessages((prev) => [...prev, createReply(IDENTITY, messageId, text)]);
+        return true;
+      }}
       onMessageDelete={(messageId) => setMessages((prev) => prev.filter(({ id }) => id !== messageId))}
     >
       <Thread.Content classNames='dx-grow'>
@@ -159,6 +163,12 @@ const getSpaceBelow = (viewport: HTMLElement) => {
   return viewport.getBoundingClientRect().bottom - Math.max(...bottoms);
 };
 
+/** Presses a button of a message's toolbar, which takes the pointer only while the message is hovered or holds focus. */
+const press = async (button: HTMLElement) => {
+  button.focus();
+  await userEvent.click(button);
+};
+
 const expectAtEnd = (viewport: HTMLElement) =>
   waitFor(() => expect(Math.abs(getSpaceBelow(viewport))).toBeLessThanOrEqual(2), { timeout: 5_000 });
 
@@ -246,7 +256,7 @@ export const EditTest: Story = {
     await userEvent.keyboard('my draft');
 
     const edit = async (keys: string) => {
-      await userEvent.click(within(message).getByTestId('thread.message.edit'));
+      await press(within(message).getByTestId('thread.message.edit'));
       await within(reply).findByText('Editing message');
       await waitFor(() => expect(input).toHaveFocus());
       await expect(input).not.toHaveTextContent('my draft');
@@ -282,6 +292,47 @@ export const EditTest: Story = {
   },
 };
 
+/** A reply keeps what was typed, names the message it answers, and leads back to it. */
+export const ReplyTest: Story = {
+  tags: ['test'],
+  args: { count: 60, variant: 'field' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const composer = await canvas.findByTestId('thread.reply', undefined, { timeout: 10_000 });
+    const input = await within(composer).findByRole('textbox');
+    await canvas.findAllByTestId('thread.message');
+    const viewport = getViewport(canvasElement);
+    await waitFor(() => expect(viewport.scrollTop).toBeGreaterThan(0));
+    await expectAtEnd(viewport);
+    const original = canvas.getAllByTestId('thread.message').at(-1);
+    if (!original) {
+      throw new Error('The thread is empty');
+    }
+    await userEvent.click(input);
+    await userEvent.keyboard('Agreed');
+
+    await press(within(original).getByTestId('thread.message.reply'));
+    await within(composer).findByText('Replying to Bob');
+    await waitFor(() => expect(input).toHaveFocus());
+    // The composer has grown by a line, which must not hide the newest message.
+    await expectAtEnd(viewport);
+    await userEvent.click(within(composer).getByTestId('thread.message.cancel'));
+    await waitFor(() => expect(within(composer).queryByText('Replying to Bob')).toBeNull());
+    await expect(input).toHaveTextContent(/^Agreed$/);
+
+    await press(within(original).getByTestId('thread.message.reply'));
+    await within(composer).findByText('Replying to Bob');
+    await waitFor(() => expect(input).toHaveFocus());
+    await userEvent.keyboard('{Enter}');
+    const quote = await canvas.findByTestId('thread.message.quote');
+    await expect(quote).toHaveTextContent(/^Bob\w/);
+    await expect(within(composer).queryByText('Replying to Bob')).toBeNull();
+    await expect(input).not.toHaveTextContent('Agreed');
+    await expect(input).toHaveFocus();
+    await expectAtEnd(viewport);
+  },
+};
+
 /** Without a callback to handle it, a button is not offered, on the author's messages either. */
 export const ReadOnlyTest: Story = {
   tags: ['test'],
@@ -291,6 +342,8 @@ export const ReadOnlyTest: Story = {
     await expect(await canvas.findAllByTestId('thread.message', undefined, { timeout: 10_000 })).toHaveLength(3);
     await expect(canvas.queryByTestId('thread.message.edit')).toBeNull();
     await expect(canvas.queryByTestId('thread.message.delete')).toBeNull();
+    await expect(canvas.queryByTestId('thread.message.reply')).toBeNull();
+    await expect(canvas.queryByTestId('thread.message.toolbar')).toBeNull();
   },
 };
 
@@ -304,12 +357,12 @@ export const DeleteTest: Story = {
     await expect(within(theirs).queryByTestId('thread.message.delete')).toBeNull();
     await expect(within(theirs).queryByTestId('thread.message.edit')).toBeNull();
 
-    await userEvent.click(within(mine).getByTestId('thread.message.edit'));
+    await press(within(mine).getByTestId('thread.message.edit'));
     await canvas.findByText('Editing message');
-    await userEvent.click(within(mine).getByTestId('thread.message.delete'));
+    await press(within(mine).getByTestId('thread.message.delete'));
     await waitFor(() => expect(canvas.getAllByTestId('thread.message')).toHaveLength(1));
     await expect(canvas.queryByText('Editing message')).toBeNull();
-    await expect(within(canvas.getByTestId('thread.reply')).getByRole('textbox')).not.toHaveTextContent(/\w{20}/);
+    await expect(within(canvas.getByTestId('thread.reply')).getByRole('textbox')).toHaveTextContent(/^Enter message/);
   },
 };
 

@@ -119,7 +119,7 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
     return builder.build();
   }, [canStartCall, handleStartCall]);
 
-  const handleSend = (text: string) => {
+  const handleSend = (text: string, parentMessage?: string) => {
     if (!channel || !identity || readOnly) {
       return false;
     }
@@ -128,6 +128,7 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
       channel,
       sender: { identityDid: identity.did },
       text,
+      parentMessage,
     });
 
     return true;
@@ -159,6 +160,7 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
             messages={messages}
             activity={activity}
             onSend={handleSend}
+            onMessageReply={provider?.replies ? (messageId, text) => handleSend(text, messageId) : undefined}
             readOnly={readOnly}
           />
         </Panel.Body>

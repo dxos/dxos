@@ -9,6 +9,9 @@ import { type Message } from '@dxos/types';
 
 import { type ThreadContextValue } from './types.ts';
 
+/** The message the composer acts on: its text is edited in place of a new message, or the new message replies to it. */
+export type ComposerTarget = { mode: 'edit' | 'reply'; message: Message.Message };
+
 /**
  * Context provided by `Thread.Root` and consumed by its parts. Extends the
  * consumer-facing {@link ThreadContextValue} with internal coordination (e.g.
@@ -19,10 +22,10 @@ export type ThreadContext = ThreadContextValue & {
   registerComposerFocus: (focus: (() => void) | undefined) => void;
   /** Focus the thread composer (used by `Thread.Header`'s select affordance). */
   focusComposer: () => void;
-  /** The message whose text the composer holds, in place of a new message. */
-  editingMessage?: Message.Message;
-  /** Edit a message in the composer, or stop (undefined); absent while the thread has no composer. */
-  onMessageEdit?: (message: Message.Message | undefined) => void;
+  /** The message the composer edits or replies to; absent while it holds a plain new message. */
+  target?: ComposerTarget;
+  /** Edit or reply to a message in the composer, or stop (undefined); absent while the thread has no composer. */
+  onTargetChange?: (target: ComposerTarget | undefined) => void;
 };
 
 export const [ThreadContextProvider, useThreadContext]: readonly [

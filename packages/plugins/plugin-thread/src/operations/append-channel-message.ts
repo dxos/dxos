@@ -13,11 +13,12 @@ import { ChannelBackend, ThreadOperation } from '#types';
 const handler: Operation.WithHandler<typeof ThreadOperation.AppendChannelMessage> =
   ThreadOperation.AppendChannelMessage.pipe(
     Operation.withHandler(
-      Effect.fnUntraced(function* ({ channel, sender, text }) {
+      Effect.fnUntraced(function* ({ channel, sender, text, parentMessage }) {
         const provider = yield* ChannelBackend.getProvider(channel);
 
         const message = Message.make({
           sender,
+          ...(parentMessage && { parentMessage }),
           blocks: [{ _tag: 'text', text }],
         });
         yield* provider.send(channel, message);

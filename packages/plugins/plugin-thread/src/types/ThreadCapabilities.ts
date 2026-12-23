@@ -64,6 +64,8 @@ export interface ChannelBackendProvider {
   subscribe: (channel: Channel.Channel, onMessages: (messages: readonly Message.Message[]) => void) => () => void;
   /** Sends a message through the backend; fails with a reason a person can act on. */
   send: (channel: Channel.Channel, message: Message.Message) => Effect.Effect<SendResult, Error, Capability.Service>;
+  /** Whether a sent message keeps its `parentMessage`; replies are offered only where it does. */
+  replies?: boolean;
   /** Whether the channel is read-only. Defaults to "channel has foreign-key Obj.Meta". */
   readOnly?: (channel: Channel.Channel) => boolean;
   /**

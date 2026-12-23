@@ -98,11 +98,14 @@ export const AcceptReject: Story = {
 
     // Accept the first (offset then author ⇒ Alice's "quick"→"fast"): it merges and re-diffs away, and
     // Bob's overlapping "quick"→"swift" re-expresses against the new base as "fast"→"swift".
+    // Focus reveals the toolbar, which otherwise lets the pointer through.
+    accepts()[0].focus();
     await userEvent.click(accepts()[0]);
     await waitFor(() => expect(accepts()).toHaveLength(3));
     await waitFor(() => expect(text()).toContain('swift'));
 
     // Reject the next suggestion: it disappears from the list.
+    rejects()[0].focus();
     await userEvent.click(rejects()[0]);
     await waitFor(() => expect(accepts()).toHaveLength(2));
   },

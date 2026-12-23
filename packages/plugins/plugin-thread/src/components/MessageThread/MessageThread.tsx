@@ -45,7 +45,7 @@ export type MessageThreadProps = Util.ThemedClassName<
      * Returning `true` signals the message was accepted; the textbox is then cleared.
      */
     onSend: (text: string) => boolean;
-  } & Pick<ThreadRootProps, 'mentions' | 'resolveLink'> &
+  } & Pick<ThreadRootProps, 'mentions' | 'resolveLink' | 'onMessageReply'> &
     Pick<ThreadTextboxProps, 'menu'>
 >;
 
@@ -69,6 +69,7 @@ export const MessageThread = Util.composable<HTMLDivElement, MessageThreadProps>
       readOnly,
       mentions,
       resolveLink,
+      onMessageReply,
       menu,
       ...props
     },
@@ -105,6 +106,7 @@ export const MessageThread = Util.composable<HTMLDivElement, MessageThreadProps>
         mentions={mentions}
         strictMentions
         resolveLink={resolveLink}
+        onMessageReply={onMessageReply}
       >
         <Thread.Content
           {...Util.composableProps(props, { classNames: 'dx-expand' })}

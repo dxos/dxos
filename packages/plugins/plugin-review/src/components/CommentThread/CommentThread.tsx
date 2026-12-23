@@ -261,14 +261,19 @@ export const CommentThread = ({
         {/*
           Comment threads have few messages and live inside the companion's outer
           scroll area, so render tiles inline (not the virtual stack) — this keeps
-          them at full width so their controls align with the header's controls.
+          them at full width.
         */}
         {/*
           Keyed by the object id, not the URI (see `CommentState`): a URI's spelling changes as the
           thread persists, remounting the tile and destroying an editor holding in-progress text.
         */}
-        {loadedMessages.map((message) => (
-          <MessageComponent.Tile key={message.id} message={message} />
+        {loadedMessages.map((message, index) => (
+          <MessageComponent.Tile
+            key={message.id}
+            message={message}
+            // The thread's own buttons are right above the first message.
+            controlsPosition={index === 0 ? 'inside' : 'above'}
+          />
         ))}
 
         {/*

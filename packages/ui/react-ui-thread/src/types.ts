@@ -38,6 +38,11 @@ export type ThreadComponents = {
 export type MessageCallbacks = {
   /** Save the text of a message its author edited in the composer; offered to its author only (omit to hide the affordance). */
   onMessageUpdate?: (messageId: string, text: string) => void;
+  /**
+   * Send `text` as a reply to a message, returning `true` to accept it as a new message is accepted; offered on every
+   * message (omit to hide the affordance).
+   */
+  onMessageReply?: (messageId: string, text: string) => boolean;
   /** Delete a message by id; offered to its author only (omit to hide the affordance). */
   onMessageDelete?: (messageId: string) => void;
   /** Accept an assistant proposal block on a message (omit to hide the affordance). */

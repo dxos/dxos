@@ -44,6 +44,7 @@ export const feedChannelBackend: ThreadCapabilities.ChannelBackendProvider = {
       invariant(Obj.instanceOf(Feed.Feed, feed), 'Channel is not feed-backed');
       yield* Feed.append(feed, [message]).pipe(Effect.provide(Database.layer(db)));
     }),
+  replies: true,
   readOnly: (channel) => Obj.getMeta(channel).keys.length > 0,
 };
 
