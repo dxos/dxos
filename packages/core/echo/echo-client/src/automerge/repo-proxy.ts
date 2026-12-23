@@ -832,6 +832,10 @@ export class RepoProxy extends Resource {
             this._unflushedIds.add(documentId);
             this._pendingAddIds.add(documentId);
             this._handles[documentId] = handle;
+            // From here the document is reported by id, so it must not also count as a creation.
+            if (this._pendingCreations.get(handle._internalId) === creation) {
+              this._pendingCreations.delete(handle._internalId);
+            }
             update();
             handle._wakeReady();
           },

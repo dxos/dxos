@@ -205,7 +205,8 @@ type Block
   the latest block for each id. For concurrent writers, the last flush wins for each object. (Refer to
   [live-objects.md](./feeds/live-objects.md). Stage 3 of its roadmap adds versions for writes.)
 - **Delete.** `Feed.remove` appends a tombstone. The index merges the tombstone onto the previous
-  snapshot.
+  snapshot. The client sends its writes to one feed in the order they were made, deletes included,
+  and keeps a delete that failed until the host stores it [D-79].
 - **Replaced host.** The client keeps every write that its host did not acknowledge, and sends it to
   the host that replaces it [D-77]. The host may already have stored the write, so the feed can hold
   two equal blocks of one item. A read gives the item once. A repeated fork leaves a branch that has
@@ -1368,6 +1369,15 @@ decision D-78: The client sends each append and delete that the old host did not
   rejected:
     - A write id that the host checks for a repeat: it adds a field to the protocol and a lookup to each append, for a repeat that is rare and that a read of the item hides.
     - Report the loss and drop the write: the edit exists only in the client, so nothing can recover it.
+```
+
+```mdl
+decision D-79: A client sends its deletes in one order with its appends, and keeps a failed delete for a retry. An append of the same item on the same branch replaces the failed delete. Fills in [D-77].
+  date: 2026-12-22
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.1, F-1.3]
+  why: A delete that passes the append of its item removes nothing, and a delete that is forgotten after a timeout reads as saved while the item stays in the feed. The order holds for one client only. If a second client writes the same item between a write and its repeat, the repeat wins, because the feed keeps the block that arrives last.
 ```
 
 ## Appendix: Extension Definitions

@@ -93,10 +93,14 @@ impl ExitState {
         Some(id)
     }
 
-    fn cancel(&mut self) {
-        if self.phase != Phase::Confirmed {
-            self.phase = Phase::Idle;
+    /// Returns whether AppKit is owed the news. An exit already confirmed cannot be cancelled, and keeps
+    /// its reply for [`leave`].
+    fn cancel(&mut self) -> bool {
+        if self.phase == Phase::Confirmed {
+            return false;
         }
+        self.phase = Phase::Idle;
+        self.take_reply()
     }
 
     fn confirm(&mut self) {
@@ -291,8 +295,8 @@ pub fn confirm_exit<R: Runtime>(app: AppHandle<R>) {
 /// The page could not save and the user stays: forget the request.
 #[tauri::command]
 pub fn cancel_exit<R: Runtime>(app: AppHandle<R>) {
-    state().cancel();
-    if state().take_reply() {
+    let reply_owed = state().cancel();
+    if reply_owed {
         reply_to_terminate(&app, false);
     }
 }
@@ -346,6 +350,27 @@ mod tests {
         assert_eq!(state.answer_terminate(true, true), TerminateReply::Later);
         assert!(state.take_reply());
         assert!(!state.take_reply());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn cancelling_a_held_logout_takes_its_reply() {
+        let mut state = ExitState::new();
+        assert_eq!(state.request(), Decision::Ask(1));
+        assert_eq!(state.answer_terminate(true, true), TerminateReply::Later);
+        assert!(state.cancel());
+        assert!(!state.take_reply());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_cancel_after_the_deadline_leaves_the_logout_its_reply() {
+        let mut state = ExitState::new();
+        assert_eq!(state.request(), Decision::Ask(1));
+        assert_eq!(state.answer_terminate(true, true), TerminateReply::Later);
+        assert!(state.expire(1, false));
+        assert!(!state.cancel());
+        assert!(state.take_reply());
     }
 
     #[cfg(target_os = "macos")]

@@ -62,6 +62,13 @@ const FLUSH_RETRY_DELAY_MS = 50;
 
 const SERVICE_REPLACED = Symbol('SERVICE_REPLACED');
 
+export type PendingFeedWrites = {
+  /** How many objects have a write or a deletion that is not stored. */
+  readonly objects: number;
+  /** Whether the last attempt to store one failed. */
+  readonly failing: boolean;
+};
+
 /**
  * Client-side handle for a single feed, backed by an EDGE queue.
  * Internal to echo-client — feed operations are exposed through {@link DatabaseImpl}.
@@ -76,6 +83,9 @@ export class FeedHandle {
    * only those rather than every object in {@link localWrites}.
    */
   public readonly localWrite = new Event<readonly Entity.Unknown[]>();
+
+  /** Fires when {@link pendingWrites} changes. */
+  public readonly pendingWritesChanged = new Event<void>();
 
   /**
    * Debounces `Obj.update` mutations on live feed objects into a single background append per
@@ -159,8 +169,13 @@ export class FeedHandle {
   #endpointClosed: Error | null = null;
   /** Wakes each call awaiting the current service, which may never answer once it is replaced. */
   readonly #serviceReplaced = new Event<void>();
-  /** Deletions the service closed on, by object id with the branch each tombstone lands on. */
+  /** Deletions whose last send failed, by object id with the branch each tombstone lands on. */
   readonly #unsentDeletes = new Map<string, string | null>();
+  /** Deletions queued or sent and not yet settled. */
+  #deletesInFlight = 0;
+  /** Whether the last send failed; held until one succeeds, so a retry under way still reads as failing. */
+  #sendFailed = false;
+  #pendingWrites: PendingFeedWrites = { objects: 0, failing: false };
 
   constructor(
     private _service: FeedService.Client,
@@ -193,13 +208,7 @@ export class FeedHandle {
     this.#serviceReplaced.emit();
 
     // Queued ahead of the appends, so an object added again after its deletion stays.
-    if (this.#unsentDeletes.size > 0) {
-      const deletes = [...this.#unsentDeletes];
-      this.#unsentDeletes.clear();
-      const send = this.#sendTail.then(() => this.#sendDeletes(deletes));
-      this.#sendTail = send;
-      void this.#track(send);
-    }
+    void this.#resendDeletes();
     if (this.#retryAppendNow) {
       void this.#retryAppendNow();
     } else if (this.#dirtyCores.size > 0) {
@@ -458,6 +467,7 @@ export class FeedHandle {
     if (core.forkPending) {
       // Still held strongly, since only this handle carries the unsent write.
       this.#unacknowledged.add(core);
+      this.#updatePendingWrites();
       return;
     }
     const id = EntityId.make(core.entity.id);
@@ -465,6 +475,7 @@ export class FeedHandle {
       this.#writtenHere.set(id, new WeakRef(core));
     }
     this.#unacknowledged.add(core);
+    this.#updatePendingWrites();
   }
 
   /** The object written through this handle under `id`, if there is one. */
@@ -506,10 +517,28 @@ export class FeedHandle {
       this.localWrite.emit(deleted);
     }
 
-    await this.#track(this.#sendDeletes(ids.map((id, index) => [id, tombstoneBranches[index]])));
+    await this.#queueDeletes(ids.map((id, index) => [id, tombstoneBranches[index]]));
   }
 
-  /** Sends tombstones, each an object id with its branch; a closed endpoint keeps them for its replacement. */
+  /** Sends tombstones once every earlier write has settled: one overtaking the append of its item would not remove it. */
+  #queueDeletes(deletes: [id: string, branch: string | null][]): Promise<void> {
+    this.#deletesInFlight += deletes.length;
+    this.#updatePendingWrites();
+    const send = this.#sendTail.then(() => this.#sendDeletes(deletes));
+    this.#sendTail = send;
+    return this.#track(send);
+  }
+
+  /** Queues again the tombstones whose last send failed. */
+  async #resendDeletes(): Promise<void> {
+    if (this.#unsentDeletes.size > 0) {
+      const deletes = [...this.#unsentDeletes];
+      this.#unsentDeletes.clear();
+      await this.#queueDeletes(deletes);
+    }
+  }
+
+  /** Sends tombstones, each an object id with its branch, keeping them for a retry or a new service if that fails. */
   async #sendDeletes(deletes: [id: string, branch: string | null][]): Promise<void> {
     try {
       await this.#callService((service) =>
@@ -527,13 +556,13 @@ export class FeedHandle {
           { timeout: RPC_TIMEOUT },
         ),
       );
+      this.#onSendSucceeded();
     } catch (err) {
-      if (isEndpointClosedError(err)) {
-        this.#endpointClosed = err;
-        deletes.forEach(([id, branch]) => this.#unsentDeletes.set(id, branch));
-      }
-      this._error = err as Error;
-      this.updated.emit();
+      deletes.forEach(([id, branch]) => this.#unsentDeletes.set(id, branch));
+      this.#onSendFailed(err);
+    } finally {
+      this.#deletesInFlight -= deletes.length;
+      this.#updatePendingWrites();
     }
   }
 
@@ -566,6 +595,12 @@ export class FeedHandle {
   }
 
   async #sendAppendBatches(batch: AppendCapture[]): Promise<void> {
+    // An object added again replaces its failed deletion, which sent later would remove it.
+    for (const { core } of batch) {
+      if (this.#unsentDeletes.get(core.entity.id) === (core.branch ?? null)) {
+        this.#unsentDeletes.delete(core.entity.id);
+      }
+    }
     for (let i = 0; i < batch.length; i += FEED_APPEND_BATCH_SIZE) {
       const chunk = batch.slice(i, i + FEED_APPEND_BATCH_SIZE);
       try {
@@ -597,6 +632,7 @@ export class FeedHandle {
             this.#unacknowledged.delete(core);
           }
         });
+        this.#updatePendingWrites();
       } catch (err) {
         this.#onAppendFailed(err, batch.slice(i));
         // A closed endpoint retries only if it is replaced, so the caller must hear that the write did not land.
@@ -606,33 +642,45 @@ export class FeedHandle {
         return;
       }
     }
+    this.#onSendSucceeded();
+  }
+
+  #onSendSucceeded(): void {
     this.#appendRetryDelay = APPEND_RETRY_INITIAL_DELAY;
-    // Sends run concurrently, so this one succeeding says nothing of a failed batch still awaiting its retry.
-    if (this.#dirtyCores.size === 0) {
+    // One send succeeding says nothing of a failed one still awaiting its retry.
+    if (this.#dirtyCores.size === 0 && this.#unsentDeletes.size === 0) {
       this._error = null;
+      this.#sendFailed = false;
+      this.#updatePendingWrites();
     }
   }
 
   #onAppendFailed(err: unknown, batch: AppendCapture[]): void {
-    const endpointClosed = isEndpointClosedError(err);
-    if (!endpointClosed) {
-      log.catch(err);
-    }
-    this._error = err as Error;
-    this.updated.emit();
-
     for (const { core, token } of batch) {
       core.revertCapture(token);
       if (!core.deleted) {
         this.#dirtyCores.add(core);
       }
     }
+    this.#onSendFailed(err);
+  }
+
+  /** Records a failed send and schedules the retry of everything unsent, which a closed endpoint has to be replaced for. */
+  #onSendFailed(err: unknown): void {
+    const endpointClosed = isEndpointClosedError(err);
+    if (!endpointClosed) {
+      log.catch(err);
+    }
+    this._error = err as Error;
+    this.#sendFailed = true;
+    this.updated.emit();
+    this.#updatePendingWrites();
 
     if (endpointClosed) {
       this.#endpointClosed = err;
-      log.verbose('feed append abandoned; rpc endpoint closed', {
+      log.verbose('feed write abandoned; rpc endpoint closed', {
         feedId: this._feedId,
-        pending: this.#dirtyCores.size,
+        pending: this.#dirtyCores.size + this.#unsentDeletes.size,
       });
       return;
     }
@@ -666,13 +714,13 @@ export class FeedHandle {
   }
 
   /**
-   * Flush every dirty core's pending `Obj.update`(s) as a single feed append per core (coalescing).
+   * Flush failed deletions, then every dirty core's pending `Obj.update`(s) as a single feed append per core (coalescing).
    * Scheduled via `#appendScheduler`; also runs synchronously (via `runBlocking`) from
    * {@link waitForPendingWrites}.
    */
   async #flushDirty(): Promise<void> {
-    // The scheduled retry sends every dirty core, so sending sooner would defeat the backoff.
-    if (this.#dirtyCores.size === 0 || (this.#appendRetry && !this.#disposing)) {
+    // The scheduled retry sends everything unsent, so sending sooner would defeat the backoff.
+    if (!this.#hasUnsent() || (this.#appendRetry && !this.#disposing)) {
       return;
     }
     if (this.#endpointClosed) {
@@ -683,6 +731,7 @@ export class FeedHandle {
       this.updated.emit();
       return;
     }
+    await this.#resendDeletes();
     // An edit of a fork base waits for the fork's confirmation, which names the branch the edit continues.
     const ready = [...this.#dirtyCores].filter((core) => !core.forkInFlight);
     if (ready.length === 0) {
@@ -711,9 +760,28 @@ export class FeedHandle {
     }
   }
 
-  /** Whether an append exists only in this client: not yet sent, or sent and not yet acknowledged. */
+  /** Whether a write is waiting for its first send or for a retry. */
+  #hasUnsent(): boolean {
+    return this.#dirtyCores.size > 0 || this.#unsentDeletes.size > 0;
+  }
+
+  /** Whether a write exists only in this client: not yet sent, or sent and not yet acknowledged. */
   hasPendingWrites(): boolean {
-    return this.#dirtyCores.size > 0 || this.#inFlight.size > 0 || this.#unsentDeletes.size > 0;
+    return this.#hasUnsent() || this.#inFlight.size > 0;
+  }
+
+  /** The objects whose latest write or deletion the feed service has not acknowledged. */
+  get pendingWrites(): PendingFeedWrites {
+    return this.#pendingWrites;
+  }
+
+  #updatePendingWrites(): void {
+    const objects = this.#unacknowledged.size + this.#unsentDeletes.size + this.#deletesInFlight;
+    const failing = this.#sendFailed && objects > 0;
+    if (objects !== this.#pendingWrites.objects || failing !== this.#pendingWrites.failing) {
+      this.#pendingWrites = { objects, failing };
+      this.pendingWritesChanged.emit();
+    }
   }
 
   /**
@@ -731,11 +799,11 @@ export class FeedHandle {
       const retry = this.#disposing ? null : this.#appendRetry;
       if (retry) {
         await retry;
-      } else if (this.#dirtyCores.size > 0) {
+      } else if (this.#hasUnsent()) {
         await this.#appendScheduler.runBlocking();
       }
       await Promise.allSettled([...this.#inFlight]);
-      if (this.#dirtyCores.size === 0 && this.#unsentDeletes.size === 0) {
+      if (!this.#hasUnsent()) {
         return;
       }
       if (this.#endpointClosed) {

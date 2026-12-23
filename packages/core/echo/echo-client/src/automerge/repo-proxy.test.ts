@@ -1152,6 +1152,20 @@ describe('RepoProxy', () => {
     expect(clientRepo.hasUnsavedChanges()).toBe(false);
   });
 
+  test('a document being created is never counted twice', { timeout: 5_000 }, async () => {
+    const { dataService } = await setup();
+    const [clientRepo] = createProxyRepos(dataService);
+    await openAndClose(clientRepo);
+    const counts: number[] = [];
+    clientRepo.saveStateChanged.on(({ unsavedDocuments, pendingCreations }) => {
+      counts.push(unsavedDocuments.length + pendingCreations);
+    });
+    await clientRepo.create<{ text: string }>().whenReady();
+    await clientRepo.flush();
+    await expect.poll(() => counts.at(-1)).toBe(0);
+    expect(Math.max(...counts)).toBe(1);
+  });
+
   test('a change the host has not taken stays unsaved, and a failed send is reported', { timeout: 5_000 }, async () => {
     let failing: FailingUpdateDataService | undefined;
     const { dataService } = await setup(undefined, (props) => (failing = new FailingUpdateDataService(props)));

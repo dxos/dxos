@@ -6,7 +6,7 @@ import { type CleanupFn } from '@dxos/async';
 import { type Client } from '@dxos/client';
 import { type Space } from '@dxos/client/echo';
 import { Context } from '@dxos/context';
-import { type EchoDatabase, type SaveStateChangedEvent } from '@dxos/echo-client';
+import { type DatabaseSaveState, type EchoDatabase } from '@dxos/echo-client';
 import { type SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 
@@ -73,8 +73,13 @@ export const createSpaceSaveTracker = (
       let unsaved = 0;
       let failing = false;
       let lastFlushPromise: Promise<void> | undefined;
-      const reportUnsaved = ({ unsavedDocuments, pendingCreations, failing: sendFailing }: SaveStateChangedEvent) => {
-        unsaved = unsavedDocuments.length + pendingCreations;
+      const reportUnsaved = ({
+        unsavedDocuments,
+        pendingCreations,
+        pendingFeedObjects,
+        failing: sendFailing,
+      }: DatabaseSaveState) => {
+        unsaved = unsavedDocuments.length + pendingCreations + pendingFeedObjects;
         failing = sendFailing;
         if (failing) {
           lastFlushPromise = undefined;

@@ -24,6 +24,7 @@ import { FeedProtocol, RpcClosedError, makeInProcessClient } from '@dxos/protoco
 import { DataService, FeedService, QueryService } from '@dxos/protocols/rpc';
 
 import { EchoClientError, FeedItemWriteError } from '../errors.ts';
+import { type DatabaseSaveState } from '../proxy-db/index.ts';
 import { EchoTestBuilder, type EchoTestPeer } from '../testing/index.ts';
 import { FeedHandle } from './feed-handle.ts';
 
@@ -762,8 +763,10 @@ describe('Feed', () => {
       await sent.promise;
       const feedUri = Feed.getFeedUri(feed);
       invariant(feedUri);
-      await db._tryGetFeedHandle(feedUri)?.delete([john.id]);
+      // Settles only after the append it follows.
+      const removal = db._tryGetFeedHandle(feedUri)?.delete([john.id]);
       release.resolve();
+      await removal;
 
       await db.flush();
       expect(inserts).toEqual(1);
@@ -1027,6 +1030,114 @@ describe('Feed', () => {
           expect(people).toEqual([]);
         },
       );
+    });
+
+    describe('feed deletes', () => {
+      const setupFeed = async (handlers: (real: FeedService.Handlers) => Partial<FeedService.Handlers>) => {
+        const peer = await builder.createPeer({ types: [Feed.Feed, TestSchema.Person] });
+        onTestFinished(() => peer.close().then(() => undefined));
+        const db = await peer.createDatabase();
+        const feed = db.add(Feed.make({ name: 'people' }));
+        const john = db.add(Obj.make(TestSchema.Person, { name: 'john' }), { to: feed });
+        await db.flush();
+        const real = peer.host.feedService;
+        db._updateServices(
+          await makeServiceClients(peer, {
+            'FeedService.queryFeed': (...args) => real['FeedService.queryFeed'](...args),
+            'FeedService.subscribeFeed': (...args) => real['FeedService.subscribeFeed'](...args),
+            'FeedService.insertIntoFeed': (...args) => real['FeedService.insertIntoFeed'](...args),
+            'FeedService.deleteFromFeed': (...args) => real['FeedService.deleteFromFeed'](...args),
+            'FeedService.syncFeed': (...args) => real['FeedService.syncFeed'](...args),
+            'FeedService.getSyncState': (...args) => real['FeedService.getSyncState'](...args),
+            'FeedService.subscribeSyncState': (...args) => real['FeedService.subscribeSyncState'](...args),
+            ...handlers(real),
+          }),
+        );
+        const names = async () => {
+          await db.evictFeedHandle(feed);
+          const people = await db.query(Query.select(Filter.type(TestSchema.Person)).from(feed)).run();
+          return people.map(({ name }) => name);
+        };
+        return { db, feed, john, names };
+      };
+
+      test('a failed delete stays unsaved and is sent again', { timeout: 10_000 }, async ({ expect }) => {
+        let failures = 1;
+        const { db, feed, john, names } = await setupFeed((real) => ({
+          'FeedService.deleteFromFeed': (...args) =>
+            failures-- > 0
+              ? Effect.fail(new EchoClientError({ message: 'delete timed out' }))
+              : real['FeedService.deleteFromFeed'](...args),
+        }));
+        await db.removeFeedItemsByIds(feed, [john.id]);
+        expect(db.hasUnsavedChanges()).toBe(true);
+        await db.flush();
+        expect(db.hasUnsavedChanges()).toBe(false);
+        expect(await names()).toEqual([]);
+      });
+
+      test('an object added again after its delete failed is kept', { timeout: 10_000 }, async ({ expect }) => {
+        let failures = 1;
+        const { db, feed, john, names } = await setupFeed((real) => ({
+          'FeedService.deleteFromFeed': (...args) =>
+            failures-- > 0
+              ? Effect.fail(new EchoClientError({ message: 'delete timed out' }))
+              : real['FeedService.deleteFromFeed'](...args),
+        }));
+        await db.removeFeedItemsByIds(feed, [john.id]);
+        db.add(Obj.make(TestSchema.Person, { id: john.id, name: 'john again' }), { to: feed });
+        await db.flush();
+        expect(db.hasUnsavedChanges()).toBe(false);
+        expect(await names()).toEqual(['john again']);
+      });
+
+      test('a delete is stored after the append it follows', { timeout: 5_000 }, async ({ expect }) => {
+        const release = Promise.withResolvers<void>();
+        const sent = Promise.withResolvers<void>();
+        const { db, feed, john, names } = await setupFeed((real) => ({
+          'FeedService.insertIntoFeed': (...args) =>
+            Rpc.wrapMap(real['FeedService.insertIntoFeed'](...args), (insert) =>
+              Effect.sync(() => sent.resolve()).pipe(
+                Effect.andThen(Effect.promise(() => release.promise)),
+                Effect.andThen(insert),
+              ),
+            ),
+        }));
+        Obj.update(john, (john) => {
+          john.name = 'john v2';
+        });
+        await sent.promise;
+        const removal = db.removeFeedItemsByIds(feed, [john.id]);
+        // Lets a delete that does not wait reach the store ahead of the append.
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        release.resolve();
+        await removal;
+        await db.flush();
+        expect(await names()).toEqual([]);
+      });
+
+      test('feed writes are part of the save state', { timeout: 10_000 }, async ({ expect }) => {
+        const release = Promise.withResolvers<void>();
+        const { db, feed, john } = await setupFeed((real) => ({
+          'FeedService.insertIntoFeed': (...args) =>
+            Rpc.wrapMap(real['FeedService.insertIntoFeed'](...args), (insert) =>
+              Effect.promise(() => release.promise).pipe(Effect.andThen(insert)),
+            ),
+          'FeedService.deleteFromFeed': () => Effect.fail(new EchoClientError({ message: 'delete refused' })),
+        }));
+        const states: DatabaseSaveState[] = [];
+        db.saveStateChanged.on((state) => {
+          states.push(state);
+        });
+        db.add(Obj.make(TestSchema.Person, { name: 'jane' }), { to: feed });
+        expect(states.at(-1)).toMatchObject({ unsavedDocuments: [], pendingFeedObjects: 1, failing: false });
+        release.resolve();
+        await db.flush();
+        expect(states.at(-1)).toMatchObject({ pendingFeedObjects: 0, failing: false });
+
+        await db.removeFeedItemsByIds(feed, [john.id]);
+        expect(states.at(-1)).toMatchObject({ pendingFeedObjects: 1, failing: true });
+      });
     });
 
     test('a write made while an append notifies is stored after that append', async ({ expect }) => {

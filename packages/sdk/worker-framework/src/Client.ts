@@ -1405,7 +1405,9 @@ class LeaderSession extends Resource {
       }
     });
     const probe = () => {
-      if (armed && repliedDirectly && nonce !== undefined && ++missed >= TRANSPORT_PROBE_LIMIT) {
+      const missedPort = armed && repliedDirectly && nonce !== undefined;
+      missed = missedPort ? missed + 1 : 0;
+      if (missed >= TRANSPORT_PROBE_LIMIT) {
         clearInterval(timer);
         const error = new WorkerTransportError({ context: { leaderId: this.#leaderId, workerId: this.#workerId } });
         log.error('leader-session: worker ports are dead, replacing the worker', { error });

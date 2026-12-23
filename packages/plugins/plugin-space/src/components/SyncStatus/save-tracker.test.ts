@@ -6,7 +6,7 @@ import { describe, onTestFinished, test } from 'vitest';
 
 import { Event, Trigger } from '@dxos/async';
 import { Obj } from '@dxos/echo';
-import { type SaveStateChangedEvent } from '@dxos/echo-client';
+import { type DatabaseSaveState } from '@dxos/echo-client';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import { Expando } from '@dxos/schema';
 
@@ -21,7 +21,7 @@ describe('createSpaceSaveTracker', () => {
       process.off('unhandledRejection', onUnhandled);
     });
 
-    const saveStateChanged = new Event<SaveStateChangedEvent>();
+    const saveStateChanged = new Event<DatabaseSaveState>();
     const flushed = new Trigger<{ flush: Promise<void> }>();
     const failure = new Error('Failed to execute statement', { cause: new RangeError('Bad value') });
     const states: string[] = [];
@@ -42,7 +42,7 @@ describe('createSpaceSaveTracker', () => {
     onTestFinished(dispose);
 
     await new Promise((resolve) => setTimeout(resolve));
-    saveStateChanged.emit({ unsavedDocuments: [], pendingCreations: 0, failing: false });
+    saveStateChanged.emit({ unsavedDocuments: [], pendingCreations: 0, pendingFeedObjects: 0, failing: false });
     await expect((await flushed.wait()).flush).rejects.toBe(failure);
     // Unhandled rejections are reported after the microtask queue drains, so give it one macrotask.
     await new Promise((resolve) => setImmediate(resolve));
@@ -52,7 +52,7 @@ describe('createSpaceSaveTracker', () => {
   });
 
   test('a change the worker would not take is failing, and saved once it does', async ({ expect }) => {
-    const saveStateChanged = new Event<SaveStateChangedEvent>();
+    const saveStateChanged = new Event<DatabaseSaveState>();
     const states = new Event<string>();
     const dispose = createSpaceSaveTracker(
       { waitUntilReady: async () => {}, db: { saveStateChanged, flush: async () => {} } },
@@ -62,15 +62,15 @@ describe('createSpaceSaveTracker', () => {
     await new Promise((resolve) => setTimeout(resolve));
 
     const failing = states.waitForCount(1);
-    saveStateChanged.emit({ unsavedDocuments: [], pendingCreations: 1, failing: true });
+    saveStateChanged.emit({ unsavedDocuments: [], pendingCreations: 1, pendingFeedObjects: 0, failing: true });
     expect(await failing).toBe('failing');
     const saved = states.waitFor((state) => state === 'saved');
-    saveStateChanged.emit({ unsavedDocuments: [], pendingCreations: 0, failing: false });
+    saveStateChanged.emit({ unsavedDocuments: [], pendingCreations: 0, pendingFeedObjects: 0, failing: false });
     await saved;
   });
 
   test('reports how many objects are unsaved, and none once they are', async ({ expect }) => {
-    const saveStateChanged = new Event<SaveStateChangedEvent>();
+    const saveStateChanged = new Event<DatabaseSaveState>();
     const counts = new Event<number>();
     const dispose = createSpaceSaveTracker(
       { waitUntilReady: async () => {}, db: { saveStateChanged, flush: async () => {} } },
@@ -80,10 +80,10 @@ describe('createSpaceSaveTracker', () => {
     await new Promise((resolve) => setTimeout(resolve));
 
     const unsaved = counts.waitForCount(1);
-    saveStateChanged.emit({ unsavedDocuments: [], pendingCreations: 3, failing: true });
+    saveStateChanged.emit({ unsavedDocuments: [], pendingCreations: 1, pendingFeedObjects: 2, failing: true });
     expect(await unsaved).toBe(3);
     const saved = counts.waitFor((count) => count === 0);
-    saveStateChanged.emit({ unsavedDocuments: [], pendingCreations: 0, failing: false });
+    saveStateChanged.emit({ unsavedDocuments: [], pendingCreations: 0, pendingFeedObjects: 0, failing: false });
     await saved;
   });
 

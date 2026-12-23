@@ -94,6 +94,12 @@ import { FeedItemWriteError } from '../errors.ts';
 import { FeedHandle } from '../feed/feed-handle.ts';
 import { type HypergraphImpl } from '../hypergraph.ts';
 
+/** The changes of a database that its host has not stored. */
+export type DatabaseSaveState = SaveStateChangedEvent & {
+  /** Feed objects with a write or a deletion the host has not acknowledged. */
+  pendingFeedObjects: number;
+};
+
 /** Whether the entity lives in a feed: its parent is the feed, or it carries the block keys a feed stamps on a read. */
 const isFeedItem = (entity: Entity.Unknown): boolean => {
   const parent = Obj.isObject(entity) ? Obj.getParent(entity) : undefined;
@@ -108,7 +114,7 @@ export interface EchoDatabase extends Database.Database {
   /**
    * Get notification about the data being saved to disk.
    */
-  readonly saveStateChanged: ReadOnlyEvent<SaveStateChangedEvent>;
+  readonly saveStateChanged: ReadOnlyEvent<DatabaseSaveState>;
 
   /** Whether a change exists only in this client, so losing the page would lose it. Synchronous, for `beforeunload`. */
   hasUnsavedChanges(): boolean;
@@ -404,7 +410,8 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
    */
   readonly _entityManager: EntityManager;
 
-  readonly saveStateChanged: ReadOnlyEvent<SaveStateChangedEvent>;
+  readonly saveStateChanged = new Event<DatabaseSaveState>();
+  #documentSaveState: SaveStateChangedEvent = { unsavedDocuments: [], pendingCreations: 0, failing: false };
 
   private readonly _hypergraph: HypergraphImpl;
   private _rootUrl: string | undefined = undefined;
@@ -453,7 +460,10 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
       recordWrites: params.workingSet !== undefined,
     });
 
-    this.saveStateChanged = this._entityManager.saveStateChanged;
+    this._entityManager.saveStateChanged.on((state) => {
+      this.#documentSaveState = state;
+      this.#emitSaveState();
+    });
     this.#workingSet = params.workingSet;
 
     // Effect hashes an unmarked object structurally, walking its prototype chain — on a database
@@ -996,6 +1006,7 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
       namespace,
     );
     this.#feeds.set(feedUri, handle);
+    handle.pendingWritesChanged.on(() => this.#emitSaveState());
     this._feedHandleCreated.emit(handle);
     return handle;
   }
@@ -1049,8 +1060,21 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
     const handle = this.#feeds.get(feedUri);
     if (handle) {
       this.#feeds.delete(feedUri);
-      await handle.dispose();
+      try {
+        await handle.dispose();
+      } finally {
+        this.#emitSaveState();
+      }
     }
+  }
+
+  #emitSaveState(): void {
+    const feeds = [...this.#feeds.values()].map((handle) => handle.pendingWrites);
+    this.saveStateChanged.emit({
+      ...this.#documentSaveState,
+      pendingFeedObjects: feeds.reduce((total, { objects }) => total + objects, 0),
+      failing: this.#documentSaveState.failing || feeds.some(({ failing }) => failing),
+    });
   }
 
   #getFeedHandle(feed: Feed.Feed): FeedHandle {

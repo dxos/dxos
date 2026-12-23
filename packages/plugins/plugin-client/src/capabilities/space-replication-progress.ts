@@ -19,11 +19,10 @@ import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Database } from '@dxos/echo';
 import { type SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
-import { EdgeStatus_ConnectionState } from '@dxos/protocols/buf/dxos/client/services_pb';
 
 import { ClientCapabilities } from '#types';
 
-import { createReplicationMonitors } from '../progress/index.ts';
+import { createReplicationMonitors, isReplicationOnline } from '../progress/index.ts';
 
 /**
  * Reconciliation interval. The sync-state streams are the primary signal; a periodic re-read
@@ -54,7 +53,7 @@ export default Capability.makeModule(
 
     // Offline, a backlog cannot shrink, so its meter would spin until the connection returned.
     const unsubscribeEdgeStatus = subscribeEdgeStatus(client.services, (status) => {
-      const online = status?.state === EdgeStatus_ConnectionState.CONNECTED;
+      const online = isReplicationOnline(status);
       monitors.setOnline(online);
       registry.setOnline(online);
     });
@@ -87,12 +86,12 @@ export default Capability.makeModule(
         ),
         processManagerRuntime.runFork(
           Effect.suspend(() =>
-            monitors.isActive(space.id)
+            monitors.needsRead(space.id)
               ? Database.getSyncState().pipe(
                   Effect.map(apply),
-                  // An unanswered read means the meter's state is unknown; the next update reopens it.
+                  // An unanswered read means the meter's state is unknown; a later read or update reopens it.
                   Effect.catchCause((cause) =>
-                    Effect.sync(() => monitors.remove(space.id)).pipe(
+                    Effect.sync(() => monitors.markUnknown(space.id)).pipe(
                       Effect.andThen(reportSyncFailure('sync state read failed', space.id, cause)),
                     ),
                   ),
