@@ -47,6 +47,9 @@ export const EditorCommandInput = Schema.Struct({
  */
 export const EditorContextInput = Schema.Struct({
   subject: Schema.String.annotate({ description: 'Attendable id (or document id) of the editor surface.' }),
+  document: Schema.optional(
+    Schema.String.annotate({ description: 'URI of the document the editor shows, for actions that act on it.' }),
+  ),
   text: Schema.String.annotate({ description: 'The word under the pointer, or the selected text.' }),
   selection: Schema.Boolean.annotate({ description: 'True when the text is a selection rather than one word.' }),
   paragraph: Schema.optional(

@@ -89,3 +89,7 @@ export const factLines = (facts: readonly Fact.Fact[]): string =>
         ` (${fact.factuality.value}${fact.factuality.confidence === undefined ? '' : ` ${fact.factuality.confidence}`})`,
     )
     .join('\n');
+
+/** The comment a fact check leaves: the sentence the facts support, and the facts, most certain first. */
+export const factComment = ({ text, facts }: { text: string; facts: readonly Fact.Fact[] }): string =>
+  `The facts suggest: “${text}”\n\n${factLines(facts)}`;

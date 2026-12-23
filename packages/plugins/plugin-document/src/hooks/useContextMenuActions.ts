@@ -22,11 +22,21 @@ export type ContextMenuAction = Omit<MarkdownCapabilities.ContextMenuExtension, 
   run: (target: MenuTarget) => Promise<{ text: string; range?: ParagraphRange } | undefined>;
 };
 
-/**
- * The right-click actions other plugins contribute, ordered, for the editor surface `subject`. Actions run in the
- * document's space, whose services (the AI service among them) exist only per space.
- */
-export const useContextMenuActions = (subject: string, spaceId?: SpaceId): ContextMenuAction[] => {
+export type UseContextMenuActionsProps = {
+  /** The editor surface the menu opens on. */
+  subject: string;
+  /** The URI of the document the editor shows. */
+  document?: string;
+  /** The document's space: its services (the AI service among them) exist only per space. */
+  spaceId?: SpaceId;
+};
+
+/** The right-click actions other plugins contribute, ordered, run in the document's space. */
+export const useContextMenuActions = ({
+  subject,
+  document,
+  spaceId,
+}: UseContextMenuActionsProps): ContextMenuAction[] => {
   const extensions = Hooks.useCapabilities(MarkdownCapabilities.ContextMenuExtension);
   const { invokePromise } = Hooks.useOperationInvoker();
   return useMemo(
@@ -40,6 +50,7 @@ export const useContextMenuActions = (subject: string, spaceId?: SpaceId): Conte
               operation,
               {
                 subject,
+                document,
                 text,
                 selection,
                 paragraph: paragraph.text,
@@ -56,6 +67,6 @@ export const useContextMenuActions = (subject: string, spaceId?: SpaceId): Conte
             return output?.replace === undefined ? undefined : { text: output.replace, range: output.range };
           },
         })),
-    [extensions, invokePromise, subject, spaceId],
+    [extensions, invokePromise, subject, document, spaceId],
   );
 };

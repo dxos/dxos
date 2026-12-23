@@ -13,6 +13,7 @@ export const translations = [
         'plugin.name': 'Brain',
         'memory-section.label': 'Memory',
         'pipeline-companion.label': 'Pipeline',
+        'facts-companion.label': 'Facts',
         'pipeline-none.message': 'No pipeline run is recorded in this memory.',
         'pipeline-run.label': 'Run',
         'pipeline-time.label': 'Time',

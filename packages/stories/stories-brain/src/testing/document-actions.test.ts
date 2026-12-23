@@ -4,7 +4,7 @@
 
 import { describe, test } from 'vitest';
 
-import { factCheck, sentenceAt } from './document-actions.ts';
+import { factCheck, factComment, sentenceAt } from './document-actions.ts';
 import { SAMPLE_FACTS } from './semantic-facts.ts';
 
 describe('sentenceAt', () => {
@@ -40,5 +40,17 @@ describe('factCheck', () => {
 
   test('leaves a sentence about nobody the facts know', ({ expect }) => {
     expect(factCheck('Bob is flying to Paris next week.', SAMPLE_FACTS)).toBeUndefined();
+  });
+});
+
+describe('factComment', () => {
+  test('quotes the supported sentence above the facts it rests on', ({ expect }) => {
+    const result = factCheck('Alice is flying to Paris next week.', SAMPLE_FACTS);
+    expect(result && factComment(result).split('\n')).toEqual([
+      'The facts suggest: “Alice is flying to Rome next week.”',
+      '',
+      'alice — travelsTo — rome (CT+ 0.95)',
+      'alice — travelsTo — paris (PR+ 0.6)',
+    ]);
   });
 });

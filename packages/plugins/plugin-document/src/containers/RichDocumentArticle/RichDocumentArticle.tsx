@@ -119,7 +119,11 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
     // The proofing prop turns off the checks, not the right-click menu.
     const grammar = useGrammarChecker(grammarEngine, db?.spaceId);
     const proofingState = useProofing({ db, enabled: proofing, grammar });
-    const contextMenuActions = useContextMenuActions(Obj.getURI(subject), db?.spaceId);
+    const contextMenuActions = useContextMenuActions({
+      subject: Obj.getURI(subject),
+      document: Obj.getURI(subject),
+      spaceId: db?.spaceId,
+    });
     const menuEnabled = !readOnly && role === AppSurface.Article.role;
     const accessor = useMemo(() => text && Doc.createAccessor(text, ['content']), [text]);
     const providers = Hooks.useCapabilities(MarkdownCapabilities.RichExtensionProvider);

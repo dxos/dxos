@@ -16,40 +16,52 @@ import * as Capability from '@dxos/app-framework/Capability';
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as Surface from '@dxos/app-framework/Surface';
+import * as AppGraph from '@dxos/app-graph/AppGraph';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
+import * as GraphPath from '@dxos/app-toolkit/GraphPath';
+import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import { Obj, Query } from '@dxos/echo';
+import { Database, Filter, Obj, Query } from '@dxos/echo';
 import { MemoryQuery, MemoryService } from '@dxos/echo-memory';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { DXN } from '@dxos/keys';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import * as BrainCapabilities from '@dxos/plugin-brain/BrainCapabilities';
 import * as BrainPlugin from '@dxos/plugin-brain/BrainPlugin';
-import * as BrainSurface from '@dxos/plugin-brain/BrainSurface';
+import { translations as brainTranslations } from '@dxos/plugin-brain/translations';
+import * as Companion from '@dxos/plugin-deck/Companion';
+import * as DeckHooks from '@dxos/plugin-deck/Hooks';
+import { translations as deckTranslations } from '@dxos/plugin-deck/translations';
 import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
 import * as MarkdownOperation from '@dxos/plugin-document/MarkdownOperation';
 import { DocumentPlugin } from '@dxos/plugin-document/testing';
 import { translations as markdownTranslations } from '@dxos/plugin-document/translations';
+import * as CommentOperation from '@dxos/plugin-review/CommentOperation';
+import * as ReviewPlugin from '@dxos/plugin-review/ReviewPlugin';
+import { translations as reviewTranslations } from '@dxos/plugin-review/translations';
 import { SpacePlugin } from '@dxos/plugin-space/testing';
 import { translations as spaceTranslations } from '@dxos/plugin-space/translations';
 import { Config } from '@dxos/react-client';
 import { useQuery, useSpaces } from '@dxos/react-client/echo';
 import { translations as documentTranslations } from '@dxos/react-ui-document/translations';
+import { Loading } from '@dxos/react-ui/testing';
 import { Text } from '@dxos/schema';
 import * as StoryHarness from '@dxos/storybook-testing/StoryHarness';
+import * as StoryStagePlugin from '@dxos/storybook-testing/StoryStagePlugin';
+import { AnchoredTo, Message, Thread } from '@dxos/types';
 import { trim } from '@dxos/util';
 
-import { SAMPLE_FACTS, factCheck, factLines, sentenceAt } from '../testing/index.ts';
+import { SAMPLE_FACTS, factCheck, factComment, factLines, sentenceAt } from '../testing/index.ts';
 
 /** Every call is a single short sentence, so the cheapest model does. */
 const MODEL = 'com.anthropic.model.claude-haiku-4-5.default';
 
 const CheckFacts = Operation.make({
   meta: { key: DXN.make('com.example.operation.story.checkFacts'), name: 'Fact check' },
-  services: [MemoryService.MemoryService],
+  services: [MemoryService.MemoryService, Database.Service],
   input: MarkdownOperation.EditorContextInput,
   output: MarkdownOperation.EditorContextOutput,
 });
@@ -98,13 +110,32 @@ const allFacts = Effect.gen(function* () {
 });
 
 const handlers = OperationHandlerSet.make(
-  // The RDF check needs no model: the facts' confidences decide which object a sentence should name.
+  // The RDF check needs no model: the facts' confidences decide which object a sentence should name. It leaves a comment
+  // on the sentence rather than editing it, since the writer may know better than the facts.
   CheckFacts.pipe(
-    Operation.withHandler(({ paragraph = '', offset = 0 }) =>
+    Operation.withHandler(({ document, paragraph = '', offset = 0 }) =>
       Effect.gen(function* () {
         const sentence = sentenceAt(paragraph, offset);
         const result = factCheck(sentence.text, yield* allFacts);
-        return result ? { replace: result.text, range: { from: sentence.from, to: sentence.to } } : {};
+        const docs = yield* Database.query(Filter.type(Markdown.Document)).run;
+        const doc = docs.find((candidate) => Obj.getURI(candidate) === document);
+        if (!result || !doc) {
+          return {};
+        }
+
+        const { content } = yield* Database.load(doc.content).pipe(Effect.orDie);
+        const start = content.indexOf(paragraph);
+        if (start < 0) {
+          return {};
+        }
+
+        yield* Operation.invoke(CommentOperation.Create, {
+          subject: doc,
+          range: { from: start + sentence.from, to: start + sentence.to },
+          text: factComment(result),
+          sender: { name: 'Fact check' },
+        });
+        return {};
       }),
     ),
   ),
@@ -194,6 +225,9 @@ const SCRIPT: ScriptedLanguageModel.ScriptedTurnGenerator = (request) => ({
   ],
 });
 
+/** The companions the story shows of those the document has, by their data. */
+const COMPANIONS = ['facts', 'comments'];
+
 type StoryProps = {
   /** Turns on grammar checking, which sends changed paragraphs to the model. */
   grammar?: boolean;
@@ -204,9 +238,24 @@ const DefaultStory = ({ grammar = false }: StoryProps) => {
   const atoms = Hooks.useCapability(Capabilities.AtomRegistry);
   const settings = Hooks.useCapability(MarkdownCapabilities.Settings);
   const registry = Hooks.useCapability(BrainCapabilities.FactStoreRegistry);
+  const { graph } = ToolkitHooks.useAppGraph();
   const [space] = useSpaces();
   const [doc] = useQuery(space?.db, Query.type(Markdown.Document));
-  const data = useMemo(() => doc && { subject: doc, attendableId: Obj.getURI(doc) }, [doc]);
+
+  // The document's graph node, whose companions (Comments, Facts) Composer shows beside its plank.
+  const nodeId = space && doc ? GraphPath.getCollectionsPath(space.id, doc.id) : undefined;
+  useEffect(() => {
+    if (nodeId) {
+      AppGraph.expandPath(graph, nodeId);
+    }
+  }, [graph, nodeId]);
+  const allCompanions = DeckHooks.useCompanions(nodeId);
+  const companions = useMemo(
+    () => allCompanions?.filter((node) => COMPANIONS.includes(String(node.data))),
+    [allCompanions],
+  );
+  const [companion, setCompanion] = useState<string>();
+  const data = useMemo(() => doc && nodeId && { subject: doc, attendableId: nodeId }, [doc, nodeId]);
 
   // The actions read the facts as soon as the menu opens, so the document waits until they are stored.
   const [seeded, setSeeded] = useState(false);
@@ -222,12 +271,21 @@ const DefaultStory = ({ grammar = false }: StoryProps) => {
     atoms.set(settings, { ...atoms.get(settings), grammar: grammar ? 'model' : 'off' });
   }, [atoms, settings, grammar]);
 
+  if (!seeded || !data) {
+    return <Loading data={{ seeded, data: !!data }} />;
+  }
+
   return (
     <div className='grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] dx-fill'>
-      {seeded && data && <Surface.Surface type={AppSurface.Article} data={data} limit={1} />}
-      <div className='border-l border-separator min-h-0' data-testid='facts'>
-        {seeded && <Surface.Surface type={BrainSurface.Facts} data={{}} limit={1} />}
-      </div>
+      <Surface.Surface type={AppSurface.Article} data={data} limit={1} />
+      <Companion.Root
+        classNames='border-l border-separator'
+        companions={companions}
+        value={companion}
+        onValueChange={setCompanion}
+        attendableId={nodeId}
+        companionTo={doc}
+      />
     </div>
   );
 };
@@ -235,15 +293,18 @@ const DefaultStory = ({ grammar = false }: StoryProps) => {
 const decorators = (live: boolean) =>
   StoryHarness.decorators({
     ...(live ? { config: new Config({ runtime: { services: SERVICES_CONFIG.REMOTE } }) } : {}),
-    types: [Markdown.Document, Text.Text],
+    types: [Markdown.Document, Text.Text, Thread.Thread, Message.Message, AnchoredTo.AnchoredTo],
     onInit: async ({ space }) => {
-      space.db.add(Markdown.make({ name: 'Trip notes', content: CONTENT }));
+      // Filed in the root collection, so the document has the graph node its companions hang from.
+      StoryHarness.addToRootCollection(space, [space.db.add(Markdown.make({ name: 'Trip notes', content: CONTENT }))]);
       await space.db.flush({ indexes: true });
     },
     plugins: [
       SpacePlugin.make({}),
       DocumentPlugin.make(),
       BrainPlugin.make(),
+      ReviewPlugin.make(),
+      StoryStagePlugin.make(),
       // The actions reach the model through the assistant's AI service; offline it plays a script instead.
       AssistantPlugin.make(
         live ? undefined : { aiServiceMiddleware: ScriptedLanguageModel.scriptedAiServiceMiddleware(SCRIPT) },
@@ -258,7 +319,14 @@ const meta = {
   parameters: {
     layout: 'fullscreen',
     controls: { disable: true },
-    translations: [...markdownTranslations, ...spaceTranslations, ...documentTranslations],
+    translations: [
+      ...markdownTranslations,
+      ...spaceTranslations,
+      ...documentTranslations,
+      ...reviewTranslations,
+      ...brainTranslations,
+      ...deckTranslations,
+    ],
   },
 } satisfies Meta<typeof DefaultStory>;
 
@@ -317,7 +385,8 @@ export const Default: Story = {
 
 /**
  * Offline, with a scripted model. Test:
- * 1. Right-click "Paris", choose Fact check: the more certain fact (Alice travels to Rome) corrects it.
+ * 1. Right-click "Paris", choose Fact check: a comment on the sentence quotes the more certain fact (Rome), and the
+ *    text is unchanged.
  * 2. Right-click "is" at the end of the unfinished sentence, choose Complete sentence: the facts finish it.
  * 3. Right-click "moved", choose Rewrite sentence: the whole sentence is replaced.
  */
@@ -329,7 +398,9 @@ export const ScriptedActions: Story = {
     await waitFor(() => expect(editorText()).toContain('Alice is flying to Paris'), { timeout: 20_000 });
 
     await choose(await rightClick(canvasElement, 'Paris'), 'Fact check');
-    await waitFor(() => expect(editorText()).toContain('Alice is flying to Rome next week.'));
+    const companion = within(canvasElement.ownerDocument.body).getByTestId('deck.companion');
+    await waitFor(() => expect(companion).toHaveTextContent('The facts suggest: “Alice is flying to Rome next week.”'));
+    await expect(editorText()).toContain('Alice is flying to Paris next week.');
 
     await choose(await rightClick(canvasElement, 'meeting is', 'is'), 'Complete sentence');
     await waitFor(() => expect(editorText()).toContain('The Q3 board meeting is confirmed for July 15 in London.'));

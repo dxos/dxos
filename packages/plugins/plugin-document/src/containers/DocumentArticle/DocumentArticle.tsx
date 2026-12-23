@@ -230,7 +230,11 @@ const DocumentArticleImpl = forwardRef<
     // the proofing setting turns off the checks, not the right-click menu.
     const grammar = useGrammarChecker(settings.grammar, db?.spaceId);
     const proofingState = useProofing({ db, enabled: settings.proofing ?? true, grammar });
-    const contextMenuActions = useContextMenuActions(attendableId ?? id, db?.spaceId);
+    const contextMenuActions = useContextMenuActions({
+      subject: attendableId ?? id,
+      document: Obj.isObject(object) ? Obj.getURI(object) : undefined,
+      spaceId: db?.spaceId,
+    });
     const menuEnabled = role === AppSurface.Article.role && (binding.viewMode ?? viewMode) !== 'readonly';
     const proofingExtension = useMemo<Extension>(
       () => (menuEnabled ? proofing(proofingState.options) : []),
