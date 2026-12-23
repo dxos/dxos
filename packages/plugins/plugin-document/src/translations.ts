@@ -4,6 +4,7 @@
 
 import { Type } from '@dxos/echo';
 import { translations as componentsTranslations } from '@dxos/react-ui-components/translations';
+import { translations as documentTranslations } from '@dxos/react-ui-document/translations';
 import { translations as editorTranslations } from '@dxos/react-ui-editor/translations';
 import type * as Theme from '@dxos/react-ui/Theme';
 
@@ -95,5 +96,6 @@ export const translations = [
     },
   },
   ...editorTranslations,
+  ...documentTranslations,
   ...componentsTranslations,
 ] as const satisfies Theme.Resource[];
