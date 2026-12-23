@@ -14,12 +14,14 @@ import { Organization, Person } from '@dxos/types';
 import { type EditorMenu, type ProofingOptions } from '../extensions/proofing/index.ts';
 import {
   type Finding,
+  type GrammarChecker,
   MAX_SUGGESTIONS,
   type NameIndex,
   ProofingController,
   type SpellChecker,
   createNameIndex,
   getSpellChecker,
+  grammarRule,
   linkRule,
   spellingRule,
 } from '../proofing/index.ts';
@@ -29,7 +31,7 @@ import {
 const MAX_PREFETCH = 20;
 
 const ignored = new Set<string>();
-const KINDS: readonly Finding['kind'][] = ['spelling', 'link'];
+const KINDS: readonly Finding['kind'][] = ['spelling', 'link', 'grammar'];
 const ignoreKey = ({ kind, text }: Pick<Finding, 'kind' | 'text'>) => `${kind}:${text}`;
 
 /** The names a mention of the object may use. */
@@ -55,6 +57,8 @@ export type UseProofingProps = {
   delay?: number;
   /** When false nothing is checked, but the editor's menus still open (the `proofing` setting). */
   enabled?: boolean;
+  /** Checks grammar too (the `grammar` setting); see `useGrammarChecker`. */
+  grammar?: GrammarChecker;
 };
 
 export type UseProofing = {
@@ -74,7 +78,13 @@ export type UseProofing = {
  * The proofing state of one open document: its controller (spelling and object links), the session's dismissed
  * findings, and the menu the user opened. Findings are kept in memory and never written to the document.
  */
-export const useProofing = ({ db, checker: checkerProp, delay, enabled = true }: UseProofingProps): UseProofing => {
+export const useProofing = ({
+  db,
+  checker: checkerProp,
+  delay,
+  enabled = true,
+  grammar,
+}: UseProofingProps): UseProofing => {
   const checker = useMemo(() => checkerProp ?? getSpellChecker(), [checkerProp]);
   const people = useQuery(enabled ? db : undefined, Query.type(Person.Person));
   const organizations = useQuery(enabled ? db : undefined, Query.type(Organization.Organization));
@@ -83,8 +93,14 @@ export const useProofing = ({ db, checker: checkerProp, delay, enabled = true }:
   const indexRef = useRef<NameIndex>([]);
   const refresh = useMemo(() => new Event(), []);
   const controller = useMemo(
-    () => new ProofingController(enabled ? [spellingRule(checker), linkRule(() => indexRef.current)] : []),
-    [checker, enabled],
+    () =>
+      new ProofingController(
+        enabled
+          ? [spellingRule(checker), linkRule(() => indexRef.current), ...(grammar ? [grammarRule(grammar)] : [])]
+          : [],
+        { onDeferred: () => refresh.emit() },
+      ),
+    [checker, enabled, grammar, refresh],
   );
 
   useEffect(() => {

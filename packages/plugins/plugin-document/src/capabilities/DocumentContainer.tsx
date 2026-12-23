@@ -53,6 +53,7 @@ export const DocumentContainer = forwardRef<HTMLDivElement, DocumentContainerPro
           readOnly={readOnly}
           toolbar={settings?.toolbar ?? true}
           proofing={settings?.proofing ?? true}
+          grammar={settings?.grammar}
           ref={forwardedRef}
         />
       );

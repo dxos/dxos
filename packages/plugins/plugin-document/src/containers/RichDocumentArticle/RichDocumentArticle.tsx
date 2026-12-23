@@ -32,8 +32,8 @@ import * as Panel from '@dxos/react-ui/Panel';
 import { Organization, Person } from '@dxos/types';
 
 import { DocumentMenu } from '#components';
-import { useContextMenuActions, useProofing } from '#hooks';
-import { Markdown } from '#types';
+import { useContextMenuActions, useGrammarChecker, useProofing } from '#hooks';
+import { Markdown, type Settings } from '#types';
 
 import { proofingDocument } from '../../extensions/proofing/index.ts';
 
@@ -57,6 +57,8 @@ export type RichDocumentArticleProps = AppSurface.ObjectArticleProps<Markdown.Do
   toolbar?: boolean;
   /** Underlines misspellings and linkable mentions while the document is edited. */
   proofing?: boolean;
+  /** Which engine underlines grammar mistakes; off by default. */
+  grammar?: Settings.GrammarEngine;
 };
 
 /**
@@ -64,7 +66,7 @@ export type RichDocumentArticleProps = AppSurface.ObjectArticleProps<Markdown.Do
  * commands and `@` to link the space's people, organizations and documents.
  */
 export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticleProps>(
-  ({ role, subject, readOnly = false, toolbar = true, proofing = true }, forwardedRef) => {
+  ({ role, subject, readOnly = false, toolbar = true, proofing = true, grammar: grammarEngine }, forwardedRef) => {
     const text = useResolveRef(subject.content);
     const db = Obj.getDatabase(subject);
     const people = useQuery(db, Query.type(Person.Person));
@@ -107,7 +109,8 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
 
     const { extension, ...popoverProps } = useSuggestions({ triggers: ['/', '@'], getItems });
     // The proofing prop turns off the checks, not the right-click menu.
-    const proofingState = useProofing({ db, enabled: proofing });
+    const grammar = useGrammarChecker(grammarEngine);
+    const proofingState = useProofing({ db, enabled: proofing, grammar });
     const contextMenuActions = useContextMenuActions(Obj.getURI(subject));
     const menuEnabled = !readOnly && role === AppSurface.Article.role;
     const accessor = useMemo(() => text && Doc.createAccessor(text, ['content']), [text]);

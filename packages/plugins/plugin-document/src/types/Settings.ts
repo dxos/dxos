@@ -21,6 +21,13 @@ export const DiffViewMode = Schema.Union([
 export type DiffViewMode = Schema.Schema.Type<typeof DiffViewMode>;
 
 /**
+ * Which engine checks grammar. `model` is a cheap LLM reached through `MarkdownOperation.CheckGrammar`; a local
+ * engine (Harper, compiled to WASM) is the planned alternative.
+ */
+export const GrammarEngine = Schema.Union([Schema.Literal('off'), Schema.Literal('model')]);
+export type GrammarEngine = Schema.Schema.Type<typeof GrammarEngine>;
+
+/**
  * Plugin settings.
  */
 export const Settings = Schema.Struct({
@@ -63,6 +70,12 @@ export const Settings = Schema.Struct({
     Schema.Boolean.annotate({
       title: 'Proofing',
       description: 'Underline misspellings, and mentions of people and organizations that can be linked.',
+    }),
+  ),
+  grammar: Schema.optional(
+    GrammarEngine.annotate({
+      title: 'Grammar',
+      description: "Underline grammar mistakes: 'model' sends changed paragraphs to a small, cheap model.",
     }),
   ),
   experimental: Schema.optional(

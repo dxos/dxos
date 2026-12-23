@@ -98,6 +98,7 @@ export const findingIn = (findings: readonly PlacedFinding[], { from, to }: Menu
 const UNDERLINE: Record<Finding['kind'], string> = {
   spelling: 'underline decoration-wavy decoration-error-text',
   link: 'underline decoration-dotted decoration-accent-text underline-offset-3',
+  grammar: 'underline decoration-wavy decoration-warning-text',
 };
 
 /** Classes of a finding's underline; `dx-proofing-<kind>` names the kind for tests. */

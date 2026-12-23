@@ -88,21 +88,23 @@ export const DocumentMenu = ({ menu, checker, actions = [], isIgnored, onUnignor
     if (finding) {
       const words = suggestions?.id === finding.id ? suggestions.words : undefined;
       const fixes: Menu.Option[] =
-        finding.kind === 'link' && finding.target
-          ? [
-              {
-                value: LINK,
-                label: t('proofing-link.label', { label: finding.target.label }),
-                icon: finding.target.icon ?? 'ph--link--regular',
-              },
-            ]
-          : words === undefined
-            ? [{ value: 'menu.loading', label: t('proofing-suggestions-loading.label'), disabled: true }]
-            : words.length === 0
-              ? [{ value: 'menu.none', label: t('proofing-no-suggestions.label'), disabled: true }]
-              : words.map((word) => ({ value: `${REPLACE}${word}`, label: word }));
+        finding.kind === 'grammar'
+          ? (finding.replacements ?? []).map((text) => ({ value: `${REPLACE}${text}`, label: text }))
+          : finding.kind === 'link' && finding.target
+            ? [
+                {
+                  value: LINK,
+                  label: t('proofing-link.label', { label: finding.target.label }),
+                  icon: finding.target.icon ?? 'ph--link--regular',
+                },
+              ]
+            : words === undefined
+              ? [{ value: 'menu.loading', label: t('proofing-suggestions-loading.label'), disabled: true }]
+              : words.length === 0
+                ? [{ value: 'menu.none', label: t('proofing-no-suggestions.label'), disabled: true }]
+                : words.map((word) => ({ value: `${REPLACE}${word}`, label: word }));
       sections.push(
-        { id: 'fixes', items: fixes },
+        { id: 'fixes', label: finding.kind === 'grammar' ? finding.message : undefined, items: fixes },
         { id: 'ignore', items: [{ value: IGNORE, label: t('proofing-ignore.label'), icon: 'ph--eye-slash--regular' }] },
       );
     }

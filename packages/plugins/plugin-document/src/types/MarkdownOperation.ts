@@ -6,6 +6,7 @@
 
 import * as Schema from 'effect/Schema';
 
+import { AiService } from '@dxos/ai';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Operation from '@dxos/compute/Operation';
 import { Database, DXN, Obj, Ref, Type } from '@dxos/echo';
@@ -54,6 +55,38 @@ export const EditorContextInput = Schema.Struct({
 export const EditorContextOutput = Schema.Struct({
   replace: Schema.optional(Schema.String).annotate({
     description: 'Text to put in place of the word or selection; omit to leave the document unchanged.',
+  }),
+});
+
+/** A grammar problem, located by its exact text so a model need not count characters. */
+export const GrammarIssue = Schema.Struct({
+  id: Schema.String.annotate({ description: 'The id of the block the problem is in.' }),
+  text: Schema.String.annotate({
+    description: 'The exact text of the block that is wrong, copied character for character.',
+  }),
+  replacement: Schema.String.annotate({ description: 'The corrected text to put in its place.' }),
+  message: Schema.String.annotate({ description: 'What is wrong, in at most six words.' }),
+});
+
+export const CheckGrammar = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.markdown.checkGrammar'),
+    name: 'Check Grammar',
+    description:
+      'Finds grammar mistakes in blocks of prose with a small, cheap model; spelling is left to the spell checker.',
+    icon: 'ph--text-aa--regular',
+  },
+  services: [AiService.AiService],
+  input: Schema.Struct({
+    blocks: Schema.Array(
+      Schema.Struct({
+        id: Schema.String.annotate({ description: 'Identifies the block in the result.' }),
+        text: Schema.String.annotate({ description: 'A paragraph or line of prose.' }),
+      }),
+    ),
+  }),
+  output: Schema.Struct({
+    issues: Schema.Array(GrammarIssue),
   }),
 });
 

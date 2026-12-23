@@ -37,7 +37,7 @@ import { Text } from '@dxos/schema';
 import { Merge } from '@dxos/util';
 
 import { DocumentMenu, MarkdownEditor, MarkdownEditorProvider, type MarkdownEditorProviderProps } from '#components';
-import { useContextMenuActions, useLinkQuery, useProofing } from '#hooks';
+import { useContextMenuActions, useGrammarChecker, useLinkQuery, useProofing } from '#hooks';
 import { Markdown, MarkdownCapabilities } from '#types';
 
 import { mergeConflicts, pluginFences } from '../../extensions/index.ts';
@@ -228,7 +228,8 @@ const DocumentArticleImpl = forwardRef<
 
     // The menus open only in the article, while the document is editable: a card or a preview has nothing to edit;
     // the proofing setting turns off the checks, not the right-click menu.
-    const proofingState = useProofing({ db, enabled: settings.proofing ?? true });
+    const grammar = useGrammarChecker(settings.grammar);
+    const proofingState = useProofing({ db, enabled: settings.proofing ?? true, grammar });
     const contextMenuActions = useContextMenuActions(attendableId ?? id);
     const menuEnabled = role === AppSurface.Article.role && (binding.viewMode ?? viewMode) !== 'readonly';
     const proofingExtension = useMemo<Extension>(

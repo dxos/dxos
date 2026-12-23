@@ -4,6 +4,8 @@
 
 import * as Effect from 'effect/Effect';
 
+import { log } from '@dxos/log';
+
 import { extractBlocks } from './blocks.ts';
 import { type Block, type Finding, type FindingKind, type Rule } from './types.ts';
 
@@ -48,11 +50,18 @@ const overlaps = (a: Finding, b: Finding): boolean => a.from < b.to && b.from < 
  * Runs proofing rules over a document's markdown. Each rule's findings are cached per block, so a check after an edit
  * runs the rules only on the blocks the edit changed.
  */
-export class ProofingController {
-  readonly #rules: readonly { rule: Rule; cache: FindingCache }[];
+export type ProofingControllerOptions = {
+  /** Called when a deferred rule finishes, so the editor checks again and picks up its findings from the cache. */
+  onDeferred?: () => void;
+};
 
-  constructor(rules: readonly Rule[]) {
-    this.#rules = rules.map((rule) => ({ rule, cache: new FindingCache() }));
+export class ProofingController {
+  readonly #rules: readonly { rule: Rule; cache: FindingCache; inflight: Set<string> }[];
+  readonly #onDeferred?: () => void;
+
+  constructor(rules: readonly Rule[], { onDeferred }: ProofingControllerOptions = {}) {
+    this.#rules = rules.map((rule) => ({ rule, cache: new FindingCache(), inflight: new Set<string>() }));
+    this.#onDeferred = onDeferred;
   }
 
   /** Forgets cached findings, e.g. for the link rule when the space's people change. */
@@ -67,10 +76,11 @@ export class ProofingController {
   /** The findings for the markdown, in its offsets, sorted by position. */
   check(markdown: string): Effect.Effect<Finding[]> {
     const rules = this.#rules;
+    const onDeferred = this.#onDeferred;
     return Effect.gen(function* () {
       const blocks = extractBlocks(markdown);
       const results = new Map<FindingKind, Map<string, Finding[]>>();
-      for (const { rule, cache } of rules) {
+      for (const { rule, cache, inflight } of rules) {
         const resolved = new Map<string, Finding[]>();
         const pending = new Map<string, Block>();
         for (const block of blocks) {
@@ -82,7 +92,28 @@ export class ProofingController {
           }
         }
 
-        if (pending.size > 0) {
+        if (rule.deferred) {
+          const blocks = [...pending.values()].filter((block) => !inflight.has(block.key));
+          if (blocks.length > 0) {
+            const generation = cache.generation;
+            blocks.forEach((block) => inflight.add(block.key));
+            yield* rule.check(blocks).pipe(
+              Effect.tap((checked) =>
+                Effect.sync(() => {
+                  if (cache.generation === generation) {
+                    blocks.forEach((block) => cache.set(block.key, checked.get(block.key) ?? []));
+                  }
+                  onDeferred?.();
+                }),
+              ),
+              Effect.catchCause((cause) =>
+                Effect.sync(() => log.warn('proofing rule failed', { rule: rule.id, cause })),
+              ),
+              Effect.ensuring(Effect.sync(() => blocks.forEach((block) => inflight.delete(block.key)))),
+              Effect.forkDetach,
+            );
+          }
+        } else if (pending.size > 0) {
           const generation = cache.generation;
           const checked = yield* rule.check([...pending.values()]);
           for (const key of pending.keys()) {
@@ -98,11 +129,11 @@ export class ProofingController {
       }
 
       const links: Finding[] = [];
-      const spelling: Finding[] = [];
+      const others: Finding[] = [];
       for (const block of blocks) {
         for (const [kind, resolved] of results) {
           for (const finding of resolved.get(block.key) ?? []) {
-            (kind === 'link' ? links : spelling).push({
+            (kind === 'link' ? links : others).push({
               ...finding,
               from: block.from + finding.from,
               to: block.from + finding.to,
@@ -112,7 +143,7 @@ export class ProofingController {
       }
 
       // A name that matches an object is a mention to link, not a misspelling.
-      return [...links, ...spelling.filter((finding) => !links.some((link) => overlaps(link, finding)))].sort(
+      return [...links, ...others.filter((finding) => !links.some((link) => overlaps(link, finding)))].sort(
         (a, b) => a.from - b.from,
       );
     });

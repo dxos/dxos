@@ -14,6 +14,7 @@ export const handlers = OperationHandlerSet.lazy([
   CollaborationOperation.AcceptChange.pipe(Operation.lazyHandler(() => import('./accept-change.ts'))),
   CollaborationOperation.RejectChange.pipe(Operation.lazyHandler(() => import('./reject-change.ts'))),
   CollaborationOperation.RestoreText.pipe(Operation.lazyHandler(() => import('./restore-text.ts'))),
+  MarkdownOperation.CheckGrammar.pipe(Operation.lazyHandler(() => import('./check-grammar.ts'))),
   MarkdownOperation.CopyAsRichText.pipe(Operation.lazyHandler(() => import('./copy-as-rich-text.ts'))),
   MarkdownOperation.Create.pipe(Operation.lazyHandler(() => import('./create.ts'))),
   MarkdownOperation.CreateMarkdown.pipe(Operation.lazyHandler(() => import('./create-markdown.ts'))),

@@ -12,7 +12,7 @@ export type LinkTarget = {
   icon?: string;
 };
 
-export type FindingKind = 'spelling' | 'link';
+export type FindingKind = 'spelling' | 'link' | 'grammar';
 
 /** Something the proofing pass noticed in a range of the text; offsets are relative to the text that was checked. */
 export type Finding = {
@@ -23,6 +23,10 @@ export type Finding = {
   text: string;
   /** For a link finding: the object the mention can link to. */
   target?: LinkTarget;
+  /** For a grammar finding: what is wrong, in a few words. */
+  message?: string;
+  /** For a grammar finding: the text that would replace the range. */
+  replacements?: readonly string[];
 };
 
 /**
@@ -47,5 +51,10 @@ export type Word = {
 /** A check over blocks; its findings are relative to each block's start. */
 export interface Rule {
   readonly id: FindingKind;
+  /**
+   * A slow rule (one that calls a model) is not awaited: blocks it has not seen show no findings from it until its
+   * check finishes and the controller asks the editor to check again.
+   */
+  readonly deferred?: boolean;
   check(blocks: readonly Block[]): Effect.Effect<Map<string, Finding[]>>;
 }

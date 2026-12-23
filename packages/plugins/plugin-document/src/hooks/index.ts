@@ -8,3 +8,4 @@ export * from './useEditorMenuOptions.ts';
 export * from './useExtensions.tsx';
 export * from './useLinkQuery.ts';
 export * from './useProofing.ts';
+export * from './useGrammarChecker.ts';
