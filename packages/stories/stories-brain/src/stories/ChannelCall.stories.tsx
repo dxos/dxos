@@ -35,8 +35,17 @@ const COMPANIONS = ['chat'];
 const LUCIA = { name: 'Lucía Ferreira', email: 'lucia@example.com' };
 const BEN = { name: 'Ben Achterberg', email: 'ben@example.com' };
 
-/** What the channel said before the call. */
-const CONVERSATION: { sender: { name: string; email: string }; text: string }[] = [
+type Line = { sender: { name: string; email: string }; text: string };
+
+/** What the channel said the day before. */
+const YESTERDAY: Line[] = [
+  { sender: BEN, text: 'The new importer is on staging. Please try it with your own mailboxes.' },
+  { sender: LUCIA, text: 'Mine came through in about four minutes, labels included.' },
+  { sender: BEN, text: 'Good. I will turn it on for the first ten customers tonight.' },
+];
+
+/** What the channel said just before the call. */
+const TODAY: Line[] = [
   { sender: LUCIA, text: 'The importer drops attachments over 10 MB. Two customers hit it this week.' },
   { sender: BEN, text: 'I can raise the limit, but the upload then blocks the sync worker for about a minute.' },
   { sender: LUCIA, text: 'Could we move uploads to their own queue? Sync should never wait for a file.' },
@@ -44,19 +53,28 @@ const CONVERSATION: { sender: { name: string; email: string }; text: string }[] 
   { sender: LUCIA, text: 'Quicker to talk it through. Can someone start a call?' },
 ];
 
-const seed = async ({ space }: StoryHarness.InitProps) => {
-  const channel = space.db.add(Channel.make({ name: 'engineering' }));
-  await channel.backend.config.load();
-  const feed = Channel.getFeed(channel);
-  invariant(feed, 'Channel is not feed-backed');
-  const start = Date.now() - CONVERSATION.length * 60_000;
-  const messages = CONVERSATION.map(({ sender, text }, index) =>
+/** One message a minute from `start`. */
+const createMessages = (lines: Line[], start: number) =>
+  lines.map(({ sender, text }, index) =>
     Message.make({
       created: new Date(start + index * 60_000).toISOString(),
       sender: { role: 'user', ...sender },
       blocks: [{ _tag: 'text', text }],
     }),
   );
+
+const seed = async ({ space }: StoryHarness.InitProps) => {
+  const channel = space.db.add(Channel.make({ name: 'engineering' }));
+  await channel.backend.config.load();
+  const feed = Channel.getFeed(channel);
+  invariant(feed, 'Channel is not feed-backed');
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  yesterday.setHours(10, 0, 0, 0);
+  const messages = [
+    ...createMessages(YESTERDAY, yesterday.getTime()),
+    ...createMessages(TODAY, Date.now() - TODAY.length * 60_000),
+  ];
   await EffectEx.runPromise(Feed.append(feed, messages).pipe(Effect.provide(Database.layer(space.db))));
 };
 

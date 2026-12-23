@@ -362,7 +362,8 @@ const MessageTextbox = forwardRef<MessageTextboxHandle, MessageTextboxProps>(
         <Input.Frame
           rows={1}
           disabled={disabled}
-          classNames='self-stretch w-auto shrink-0 m-2'
+          // The composer has focus most of the time, so its ring is the neutral one.
+          classNames='self-stretch w-auto shrink-0 mx-2 mt-4 mb-2 [--dx-focus-ring-color:var(--dx-focused-color)]'
           data-testid='thread.reply'
           end={
             <EmojiPickerToolbarButton
