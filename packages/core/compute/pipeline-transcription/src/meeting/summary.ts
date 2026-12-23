@@ -60,11 +60,11 @@ export const OUTLINE_INSTRUCTIONS = [
   '- Write what was said that matters: facts, numbers, dates, reasons, open questions. Leave out greetings, small talk, who spoke when, and that something is on the agenda. A point is one short line, not a sentence of the transcript.',
   '- Say what holds, not who said it: "Reads are solid", not "Omar: reads are solid". Name a person where the point is about them, or an action item is theirs.',
   '- Read a short answer with the question it answers: "Does it block the launch?" "The launch, yes" means that it does.',
-  '- Keep it short enough to take in at a glance: about five points a topic. Put facts that belong together in one point, such as a problem with its size and who is fixing it.',
+  '- People take the outline in at a glance, so a topic has five points at most. Put facts that belong together in one point, such as a problem with its size and who is fixing it, and when a sixth would come up, join two or drop the one that matters least.',
   '- Write numbers in digits: "16 November", "$400", "88%".',
   '- File a point under the topic it affects, not the one it was mentioned next to.',
   '- Never add what nobody said. An owner or a date that was not said is left out, not guessed.',
-  "- A decision is something the group settled, and one person's view is not one: it is a point of its topic until others agree. An action item is something a person took on or was given. Put each in its own list, not also under its topic.",
+  "- A decision is something the group settled, and one person's view is not one: it is a point of its topic until others agree. An action item is something a person took on or was given. Each stands only in its own list: when a point of a topic is settled or taken on, it moves there and leaves the topic.",
   '- When the talk corrects, changes or settles something already noted, change that point, decision or action item in place; never keep both versions or tell the history: when a launch in May moves to June, "Launch in May" becomes "Launch in June", with no word of May or of a move. A worry or question that has been answered, and a proposal that was turned down, goes. Move a point that was filed under the wrong topic.',
   '- Tick an action item ("- [x]") when somebody says it is done.',
   '- Keep the wording and order of what is still right: people are reading it. Never drop a point that still holds only because the talk moved on.',
@@ -123,7 +123,8 @@ export const makeSummaryStage = <E>(
                 yield* update(due, document).pipe(
                   Effect.timeout(TIMEOUT),
                   Effect.retry({ times: 1 }),
-                  Effect.provide(languageModel(ai.value)),
+                  // Without thinking the small model leaves done work open, loses points and adds what nobody said.
+                  Effect.provide(languageModel(ai.value, { thinking: true })),
                   Effect.mapError((cause) => new SummaryError({ cause })),
                 );
                 yield* Database.flush();

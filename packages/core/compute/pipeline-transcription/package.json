@@ -54,7 +54,6 @@
   "devDependencies": {
     "@dxos/compute-runtime": "workspace:*",
     "@dxos/echo-client": "workspace:*",
-    "@dxos/echo-memory-sqlite": "workspace:*",
     "effect": "catalog:"
   },
   "peerDependencies": {

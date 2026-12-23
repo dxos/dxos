@@ -6613,9 +6613,6 @@ importers:
       '@dxos/echo-client':
         specifier: workspace:*
         version: link:../../echo/echo-client
-      '@dxos/echo-memory-sqlite':
-        specifier: workspace:*
-        version: link:../../echo/echo-memory-sqlite
       effect:
         specifier: 4.1.5
         version: 4.1.5

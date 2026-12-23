@@ -32,11 +32,9 @@ export const optionalService = <Tag extends Context.Key<any, any>>(tag: Tag) =>
         );
   });
 
-/** The transcript's language model, served by `ai`. */
-export const languageModel = (ai: AiService.Service) =>
-  AiService.languageModel(MEETING_MODEL, { thinking: false }).pipe(
-    Layer.provide(Layer.succeed(AiService.AiService, ai)),
-  );
+/** The transcript's language model, served by `ai`; it answers without thinking unless `thinking` is set. */
+export const languageModel = (ai: AiService.Service, { thinking = false }: { readonly thinking?: boolean } = {}) =>
+  AiService.languageModel(MEETING_MODEL, { thinking }).pipe(Layer.provide(Layer.succeed(AiService.AiService, ai)));
 
 /** A line as a model reads it: `"Astrid Holm": "Thanks for joining."`, quoted so its text cannot pose as another line. */
 export const describeLine = (message: Message.Message, text = TranscriptFeed.textOf(message)): string =>

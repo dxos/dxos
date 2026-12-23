@@ -1095,7 +1095,7 @@ test QA-17: An outline of a call is kept up to date while people speak
       expect: the outline shows the later date and the corrected amount, and not the earlier ones
     - name: Work is tracked
       do: Wait for the call to end.
-      expect: Decisions and Action items close the outline, each action item names its owner, and Meridian is noted as switched on
+      expect: Decisions and Action items close the outline, each action item names its owner, and Meridian is noted as switched on, in words or as a ticked item
 ```
 
 ---
@@ -1757,6 +1757,17 @@ decision D-69: The transcript's feed is the buffer of the `rewrite` strategy: ea
     - A history object beside the outline: one more thing to create, bind and delete, holding what the transcript's feed already orders.
     - A second pass that links the outline's names, as the transcript's are: another request per batch, and names in a summary are often not the words that were said.
     - Turning the outline on for every transcribed meeting now: it would spend on a model in every meeting before anyone compared the two strategies.
+```
+
+```mdl
+decision D-70: The model that keeps the outline thinks before it answers. The model that finds the names in the transcript still does not [D-63].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10]
+  why: On the call of QA-17 the outline without thinking left finished work open and repeated points under two headings. With thinking it was shorter and correct, about four seconds after a line instead of two.
+  rejected:
+    - Thinking off for both: half the delay, for an outline a person has to correct.
 ```
 
 ## Appendix: Extension Definitions

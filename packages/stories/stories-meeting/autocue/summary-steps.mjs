@@ -98,7 +98,14 @@ export const makeSteps = ({ label, how }) => [
     run: async ({ demo, page }) => {
       await shows(page, OUTLINE, /Kofi Mensah[\s\S]*Nadia Petrov/);
       await page.locator(`${CONTROL}[data-status="done"]`).waitFor({ state: 'visible', timeout: 60_000 });
-      await shows(page, OUTLINE, /Meridian[\s\S]*switched on|switched on[\s\S]*Meridian/i);
+      // The model either says that it is done or ticks the action item.
+      await page
+        .locator(`${OUTLINE} .cm-line`)
+        .filter({ hasText: /Meridian/ })
+        .filter({ hasText: /switched on|is on\b/i })
+        .or(page.locator(`${OUTLINE} .cm-line:has(input:checked)`).filter({ hasText: /Meridian/ }))
+        .first()
+        .waitFor({ state: 'visible', timeout: 60_000 });
       await demo.caption({ value: 'The notes are ready', subtitle: SOURCE, position: 'bottom' });
       await demo.sleep({ ms: 8_000 });
     },
