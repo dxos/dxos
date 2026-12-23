@@ -60,14 +60,13 @@ class WorkerSpellChecker implements SpellChecker {
     return this.#worker;
   }
 
-  check(words: readonly string[]): Effect.Effect<boolean[]> {
+  check(words: readonly string[]): Effect.Effect<boolean[] | undefined> {
     if (words.length === 0) {
       return Effect.succeed([]);
     }
 
-    // A word the worker could not judge is treated as known, so a failure never underlines the document.
     return this.#request({ type: 'check', words }).pipe(
-      Effect.map((result) => (result.type === 'check' ? result.known : words.map(() => true))),
+      Effect.map((result) => (result.type === 'check' ? result.known : undefined)),
     );
   }
 
@@ -80,15 +79,17 @@ class WorkerSpellChecker implements SpellChecker {
     }
 
     return this.#request({ type: 'suggest', word, limit }).pipe(
-      Effect.map((result) => (result.type === 'suggest' ? result.suggestions : [])),
-      Effect.tap((suggestions) =>
-        Effect.sync(() => {
-          if (this.#suggestions.size >= MAX_CACHED_SUGGESTIONS) {
-            this.#suggestions.clear();
-          }
-          this.#suggestions.set(key, suggestions);
-        }),
-      ),
+      Effect.map((result) => {
+        if (result.type !== 'suggest') {
+          // A failure is not cached, so the restarted worker is asked again.
+          return [];
+        }
+        if (this.#suggestions.size >= MAX_CACHED_SUGGESTIONS) {
+          this.#suggestions.clear();
+        }
+        this.#suggestions.set(key, result.suggestions);
+        return result.suggestions;
+      }),
     );
   }
 }

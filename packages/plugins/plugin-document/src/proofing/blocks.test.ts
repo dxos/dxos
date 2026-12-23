@@ -65,6 +65,17 @@ describe('masking', () => {
   test('records the masked ranges of a block', ({ expect }) => {
     expect(extractBlocks('They `x` was.')[0].masks).toEqual([{ from: 5, to: 8 }]);
   });
+
+  test('blocks with the same text but different masks have different keys', ({ expect }) => {
+    const [masked, plain] = extractBlocks('They `x` was here.\n\nThey     was here.');
+    expect(masked.text).toBe(plain.text);
+    expect(masked.key).not.toBe(plain.key);
+  });
+
+  test('a definition inside a code example does not mask a reference', ({ expect }) => {
+    const markdown = 'Ask [Alice].\n\n```\n[Alice]: echo:///alice\n```';
+    expect(extractBlocks(markdown)[0].text).toBe('Ask [Alice].');
+  });
 });
 
 describe('extractWords', () => {

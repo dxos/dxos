@@ -12,7 +12,7 @@ import { type Block, type Finding, type FindingKind, type Rule } from './types.t
 /** Blocks remembered per rule; a long document fits, and the least recently seen are dropped first. */
 const CACHE_SIZE = 2_000;
 
-/** Block keys a deferred rule has answered, kept apart from the cache so an evicted block is not sent again. */
+/** The findings a deferred rule answered, kept apart from the cache so an evicted block is not sent again. */
 const SETTLED_SIZE = 20_000;
 
 /** A least-recently-used cache of a rule's findings by block key. */
@@ -59,7 +59,12 @@ export type ProofingControllerOptions = {
 };
 
 export class ProofingController {
-  readonly #rules: readonly { rule: Rule; cache: FindingCache; inflight: Set<string>; settled: Set<string> }[];
+  readonly #rules: readonly {
+    rule: Rule;
+    cache: FindingCache;
+    inflight: Set<string>;
+    settled: Map<string, Finding[]>;
+  }[];
   readonly #onDeferred?: () => void;
 
   constructor(rules: readonly Rule[], { onDeferred }: ProofingControllerOptions = {}) {
@@ -67,7 +72,7 @@ export class ProofingController {
       rule,
       cache: new FindingCache(),
       inflight: new Set<string>(),
-      settled: new Set<string>(),
+      settled: new Map<string, Finding[]>(),
     }));
     this.#onDeferred = onDeferred;
   }
@@ -93,7 +98,8 @@ export class ProofingController {
         const resolved = new Map<string, Finding[]>();
         const pending = new Map<string, Block>();
         for (const block of blocks) {
-          const cached = cache.get(block.key);
+          // A deferred rule's answer outlives the reuse cache, so an evicted block still shows its findings.
+          const cached = cache.get(block.key) ?? settled.get(block.key);
           if (cached) {
             resolved.set(block.key, cached);
           } else {
@@ -102,8 +108,7 @@ export class ProofingController {
         }
 
         if (rule.deferred) {
-          // A block answered before but evicted since shows no findings rather than costing another request.
-          const blocks = [...pending.values()].filter((block) => !inflight.has(block.key) && !settled.has(block.key));
+          const blocks = [...pending.values()].filter((block) => !inflight.has(block.key));
           if (blocks.length > 0) {
             const generation = cache.generation;
             blocks.forEach((block) => inflight.add(block.key));
@@ -115,8 +120,9 @@ export class ProofingController {
                       settled.clear();
                     }
                     blocks.forEach((block) => {
-                      cache.set(block.key, checked.get(block.key) ?? []);
-                      settled.add(block.key);
+                      const findings = checked.get(block.key) ?? [];
+                      cache.set(block.key, findings);
+                      settled.set(block.key, findings);
                     });
                   }
                   onDeferred?.();
@@ -133,11 +139,12 @@ export class ProofingController {
           const generation = cache.generation;
           const checked = yield* rule.check([...pending.values()]);
           for (const key of pending.keys()) {
-            const findings = checked.get(key) ?? [];
-            if (cache.generation === generation) {
+            // A block the rule could not judge shows no findings and is not cached, so it is checked again.
+            const findings = checked.get(key);
+            if (findings && cache.generation === generation) {
               cache.set(key, findings);
             }
-            resolved.set(key, findings);
+            resolved.set(key, findings ?? []);
           }
         }
 

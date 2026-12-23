@@ -14,8 +14,8 @@ export const MAX_SUGGESTIONS = 5;
 
 /** A dictionary: which words are known, and what a misspelled word may have meant. */
 export interface SpellChecker {
-  /** Whether each word is spelled correctly. */
-  check(words: readonly string[]): Effect.Effect<boolean[]>;
+  /** Whether each word is spelled correctly, or `undefined` when the dictionary could not judge them. */
+  check(words: readonly string[]): Effect.Effect<boolean[] | undefined>;
   /** Corrections for a misspelled word, best first. */
   suggest(word: string, limit?: number): Effect.Effect<string[]>;
 }
@@ -74,6 +74,10 @@ export const spellingRule = (checker: SpellChecker, { ignore }: SpellingRuleOpti
       // One round trip for the distinct words of every block.
       const distinct = [...new Set(candidates.map(({ lookup }) => lookup))];
       const known = yield* checker.check(distinct);
+      if (!known) {
+        // No entry for a block leaves it uncached, so it is checked again once the dictionary answers.
+        return new Map<string, Finding[]>();
+      }
       const misspelled = new Set(distinct.filter((_, index) => !known[index]));
 
       const results = new Map<string, Finding[]>(blocks.map((block) => [block.key, []]));

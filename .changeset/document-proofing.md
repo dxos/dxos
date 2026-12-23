@@ -1,4 +1,5 @@
 ---
+# multiple-changesets: rich-text-comments.md belongs to the stacked comments PR (#14884); proofing is a separate feature a reader looks up on its own
 '@dxos/plugin-document': minor
 '@dxos/plugin-brain': minor
 '@dxos/plugin-deck': minor

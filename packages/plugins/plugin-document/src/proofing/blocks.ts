@@ -131,9 +131,10 @@ const maskCodeSpans = (lines: Line[]): string[] => {
  */
 export const extractBlocks = (markdown: string): Block[] => {
   const lines = classifyLines(markdown);
+  // Only prose defines a reference: a definition inside a code example is not one.
   const definitions = new Set(
     lines.flatMap((line) => {
-      const match = DEFINITION.exec(line.text);
+      const match = line.prose ? DEFINITION.exec(line.text) : null;
       return match ? [label(match[1])] : [];
     }),
   );
@@ -151,7 +152,12 @@ export const extractBlocks = (markdown: string): Block[] => {
       return [];
     }
     const masks = maskedRanges(line.text, text);
-    return [{ key: text, from: line.from, text, ...(masks.length > 0 ? { masks } : {}) }];
+    if (masks.length === 0) {
+      return [{ key: text, from: line.from, text }];
+    }
+    // Blocks with the same text but different masks share no findings, since a fix must not reach into a mask.
+    const key = `${text}\u0000${masks.map(({ from, to }) => `${from}-${to}`).join(',')}`;
+    return [{ key, from: line.from, text, masks }];
   });
 };
 

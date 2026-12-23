@@ -267,9 +267,10 @@ export const proofing = (options: ProofingOptions): Extension => {
     };
   });
 
-  // Lowest precedence draws underlines inside other marks (a comment's highlight), so they do not split those marks.
+  // Highest precedence draws underlines inside other marks (CodeMirror nests a higher-precedence mark innermost), so they
+  // do not split a comment's mark.
   return [
-    Prec.lowest(findingsField),
+    Prec.highest(findingsField),
     scheduler,
     Prec.highest(EditorView.domEventHandlers({ mousedown: (event) => isControlClick(event) })),
   ];

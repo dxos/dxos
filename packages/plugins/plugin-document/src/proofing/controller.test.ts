@@ -100,6 +100,25 @@ describe('ProofingController', () => {
     expect(findings.map((finding) => finding.kind).sort()).toEqual(['grammar', 'link']);
   });
 
+  test('a block the rule could not judge is checked again', async ({ expect }) => {
+    let answer = false;
+    const checked: string[] = [];
+    const rule: Rule = {
+      id: 'spelling',
+      check: (blocks) =>
+        Effect.sync(() => {
+          checked.push(...blocks.map((block) => block.text));
+          return answer ? new Map(blocks.map((block) => [block.key, []])) : new Map();
+        }),
+    };
+    const controller = new ProofingController([rule]);
+    await EffectEx.runPromise(controller.check('Hello there.'));
+    answer = true;
+    await EffectEx.runPromise(controller.check('Hello there.'));
+    await EffectEx.runPromise(controller.check('Hello there.'));
+    expect(checked).toEqual(['Hello there.', 'Hello there.']);
+  });
+
   test('a deferred rule settles on a document longer than its cache', async ({ expect }) => {
     let requests = 0;
     let refreshes = 0;
@@ -109,7 +128,9 @@ describe('ProofingController', () => {
       check: (blocks) =>
         Effect.sync(() => {
           requests++;
-          return new Map(blocks.map((block) => [block.key, []]));
+          return new Map(
+            blocks.map((block) => [block.key, [{ kind: 'grammar', from: 0, to: 4, text: block.text.slice(0, 4) }]]),
+          );
         }),
     };
     const controller = new ProofingController([rule], { onDeferred: () => refreshes++ });
@@ -117,7 +138,10 @@ describe('ProofingController', () => {
     await EffectEx.runPromise(controller.check(markdown));
     await expect.poll(() => refreshes).toBe(1);
     await EffectEx.runPromise(controller.check(markdown));
-    await EffectEx.runPromise(controller.check(markdown));
+    const findings = await EffectEx.runPromise(controller.check(markdown));
     expect(requests).toBe(1);
+    // The first line was evicted from the cache, and its finding still shows.
+    expect(findings[0]).toMatchObject({ kind: 'grammar', from: 0, to: 4 });
+    expect(findings).toHaveLength(2_001);
   });
 });
