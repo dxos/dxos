@@ -14,7 +14,7 @@ import { AnchoredTo, Message, Thread } from '@dxos/types';
 
 import { AgentIdentity, CommentOperation } from '#types';
 
-import { anchorFromRange } from '../anchor-range.ts';
+import { markdownAnchor } from '../anchor-range.ts';
 import { CommentNotPersistedError, SuggestionSubjectError } from '../errors.ts';
 
 const handler: Operation.WithHandler<typeof CommentOperation.Suggest> = CommentOperation.Suggest.pipe(
@@ -28,8 +28,8 @@ const handler: Operation.WithHandler<typeof CommentOperation.Suggest> = CommentO
         return yield* Effect.fail(new CommentNotPersistedError());
       }
 
-      const anchor = yield* anchorFromRange(subject, range);
       const content = yield* Effect.promise(() => subject.content.load());
+      const anchor = yield* markdownAnchor(content, range);
       const before = content.content.slice(range.from, range.to);
 
       // The suggestion is the assistant's, so it carries the identity the comment agent replies under.

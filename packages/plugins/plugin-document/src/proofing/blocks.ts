@@ -25,6 +25,8 @@ const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
 const DEFINITION = /^\s{0,3}\[([^\]\n]+)\]:/;
 const SHORTCUT_REFERENCE = /!?\[([^\]\n]+)\](?![[(])/g;
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/;
+// A heading, quote or thematic break: it can start without a blank line before it, and ends a paragraph.
+const INTERRUPT = /^\s*(?:#{1,6}(?:\s|$)|>|([-*_])(?:\s*\1){2,}\s*$)/;
 
 /** The visual column after `text`, a tab advancing to the next multiple of four. */
 const columnAfter = (text: string): number => {
@@ -88,6 +90,13 @@ const classifyLines = (markdown: string): Line[] => {
       return;
     }
 
+    const indent = indentOf(text);
+    const leave = () => {
+      while (lists.length > 0 && (lists.at(-1) ?? 0) > indent) {
+        lists.pop();
+      }
+    };
+
     const match = FENCE.exec(text);
     if (fence) {
       if (match && match[1][0] === fence[0] && match[1].length >= fence.length) {
@@ -96,18 +105,16 @@ const classifyLines = (markdown: string): Line[] => {
       return;
     }
     if (match) {
+      // A fence indented less than an item's text ends that item, as a heading does.
+      leave();
       fence = match[1];
+      previous = { blank: false, code: false };
       return;
     }
 
-    const indent = indentOf(text);
-    const leave = () => {
-      while (lists.length > 0 && (lists.at(-1) ?? 0) > indent) {
-        lists.pop();
-      }
-    };
-    // After a blank line, a line indented less than an item's text has left that item; a lazy line has not.
-    if (!isBlank && previous.blank) {
+    // A line indented less than an item's text leaves that item after a blank line or when it starts its own block;
+    // a lazy paragraph line does not.
+    if (!isBlank && (previous.blank || INTERRUPT.test(text))) {
       leave();
     }
     const code = !isBlank && indent >= (lists.at(-1) ?? 0) + 4 && (previous.blank || previous.code);

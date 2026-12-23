@@ -9,6 +9,7 @@ import { toCursorRange } from '@dxos/echo-client';
 import { Doc } from '@dxos/echo-doc';
 import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as MarkdownContent from '@dxos/plugin-document/MarkdownContent';
+import { Text } from '@dxos/schema';
 
 import { InvalidCommentRangeError, RangeAnchorSubjectError } from './errors.ts';
 
@@ -21,16 +22,23 @@ export const anchorFromRange = Effect.fnUntraced(function* (subject: Obj.Unknown
     return yield* Effect.fail(new RangeAnchorSubjectError());
   }
   const content = yield* Effect.promise(() => subject.content.load());
-  const accessor = Doc.createAccessor(content, ['content']);
   if (Markdown.getFormat(subject) === 'richtext') {
     const anchor = MarkdownContent.richRangeToAnchor(content, range);
     return anchor ?? (yield* Effect.fail(new InvalidCommentRangeError()));
   }
 
+  return yield* markdownAnchor(content, range);
+});
+
+/**
+ * The cursor anchor for a character range of loaded markdown content, read in the same synchronous step as any text
+ * the caller slices from it, so a concurrent edit cannot fall between the two.
+ */
+export const markdownAnchor = (content: Text.Text, range: { from: number; to: number }) => {
   const { from, to } = range;
   const length = content.content.length;
   if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from > to || to > length) {
-    return yield* Effect.fail(new InvalidCommentRangeError());
+    return Effect.fail(new InvalidCommentRangeError());
   }
-  return toCursorRange(accessor, from, to);
-});
+  return Effect.succeed(toCursorRange(Doc.createAccessor(content, ['content']), from, to));
+};

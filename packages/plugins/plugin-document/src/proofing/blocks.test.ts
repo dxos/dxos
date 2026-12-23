@@ -75,6 +75,14 @@ describe('masking', () => {
     expect(words(markdown).map((word) => word.text)).toEqual(['parent', 'child', 'continued', 'recieve']);
   });
 
+  test('a heading ends a list without a blank line before it', ({ expect }) => {
+    expect(words('- item\n# Heading\n\n    recieve').map((word) => word.text)).toEqual(['item', 'Heading']);
+  });
+
+  test('a lazy line stays in its list item', ({ expect }) => {
+    expect(words('- item\nlazy\n\n    more').map((word) => word.text)).toEqual(['item', 'lazy', 'more']);
+  });
+
   test('records the masked ranges of a block', ({ expect }) => {
     expect(extractBlocks('They `x` was.')[0].masks).toEqual([{ from: 5, to: 8 }]);
   });

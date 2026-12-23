@@ -164,4 +164,27 @@ describe('ProofingController', () => {
     expect(findings[0]).toMatchObject({ kind: 'grammar', from: 0, to: 4 });
     expect(findings).toHaveLength(2_001);
   });
+
+  test('a deferred rule checks at most the blocks it can remember, once each', async ({ expect }) => {
+    const sent: number[] = [];
+    let refreshes = 0;
+    const rule: Rule = {
+      id: 'grammar',
+      deferred: true,
+      check: (blocks) =>
+        Effect.sync(() => {
+          sent.push(blocks.length);
+          return new Map(blocks.map((block) => [block.key, []]));
+        }),
+    };
+    const controller = new ProofingController([rule], { onDeferred: () => refreshes++ });
+    const lines = Array.from({ length: 20_001 }, (_, index) => `Line number ${index} here.`);
+    await EffectEx.runPromise(controller.check(lines.join('\n')));
+    await expect.poll(() => refreshes).toBe(1);
+    lines[0] = 'An edited first line.';
+    await EffectEx.runPromise(controller.check(lines.join('\n')));
+    await expect.poll(() => refreshes).toBe(2);
+    await EffectEx.runPromise(controller.check(lines.join('\n')));
+    expect(sent).toEqual([20_000, 1]);
+  });
 });

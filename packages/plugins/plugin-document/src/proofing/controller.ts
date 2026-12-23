@@ -12,7 +12,10 @@ import { type Block, type Finding, type FindingKind, type Rule } from './types.t
 /** Blocks remembered per rule; a long document fits, and the least recently seen are dropped first. */
 const CACHE_SIZE = 2_000;
 
-/** The findings a deferred rule answered, kept apart from the cache so an evicted block is not sent again. */
+/**
+ * The findings a deferred rule answered, kept apart from the cache so an evicted block is not sent again; a document's
+ * first blocks up to this many are the ones it checks, so every answer it needs fits and none is sent twice.
+ */
 const SETTLED_SIZE = 20_000;
 
 /** A least-recently-used cache of a rule's findings by block key. */
@@ -99,10 +102,16 @@ export class ProofingController {
         const pending = new Map<string, Block>();
         for (const block of blocks) {
           // A deferred rule's answer outlives the reuse cache, so an evicted block still shows its findings.
-          const cached = cache.get(block.key) ?? settled.get(block.key);
+          const answer = settled.get(block.key);
+          if (answer) {
+            // Seen again, so it is the last to be dropped.
+            settled.delete(block.key);
+            settled.set(block.key, answer);
+          }
+          const cached = cache.get(block.key) ?? answer;
           if (cached) {
             resolved.set(block.key, cached);
-          } else {
+          } else if (!rule.deferred || resolved.size + pending.size < SETTLED_SIZE) {
             pending.set(block.key, block);
           }
         }
@@ -116,14 +125,18 @@ export class ProofingController {
               Effect.tap((checked) =>
                 Effect.sync(() => {
                   if (cache.generation === generation) {
-                    if (settled.size + blocks.length > SETTLED_SIZE) {
-                      settled.clear();
-                    }
                     blocks.forEach((block) => {
                       const findings = checked.get(block.key) ?? [];
                       cache.set(block.key, findings);
                       settled.set(block.key, findings);
                     });
+                    // The least recently seen answers go first; those for this document were all just seen.
+                    for (const key of settled.keys()) {
+                      if (settled.size <= SETTLED_SIZE) {
+                        break;
+                      }
+                      settled.delete(key);
+                    }
                   }
                   onDeferred?.();
                 }),
