@@ -112,15 +112,27 @@ Attachments and voice for the message chat become possible here, and are separat
 
 ### Step 3: one list
 
-Move `Thread.Messages` onto `MessageList`, with react-ui-thread's avatar rail, name, time and edit controls as its
-`Chrome`. The list lacks four things the message chat has today:
+Checked against the code 2026-12-23: `ChatThread` is already only a configuration of `MessageList` (a renderer, a widget
+registry and a `Chrome`), and `react-ui-feed` has no agent or ECHO dependency. The message chat becomes a second
+configuration. Comments cannot use the list, because a comment thread sits inside the companion's scroll area and the
+list owns its own, so they share the message body and the row chrome instead.
 
-| Gap                                   | Proposed change to `react-ui-feed`                                                     |
-| ------------------------------------- | -------------------------------------------------------------------------------------- |
-| Rows cannot see their neighbours      | A host function returns each row's position in its group and its divider. It has to be a row prop: rows are memoized, so a row would not notice a new neighbour otherwise |
-| A short thread starts at the top      | An `anchor='end'` option, as `Mosaic.VirtualStack` now has                             |
-| A message cannot be edited in place   | The chrome swaps the body for a `ChatComposer` while editing; the list only re-measures |
-| Objects are not tiles                 | A block that is not text renders through the existing `Custom` kind, or as a card link |
+| Layer                    | Assistant           | Message chat          | Comments              |
+| ------------------------ | ------------------- | --------------------- | --------------------- |
+| Input (`ChatComposer`)   | shared, built       | shared, built         | shared, built         |
+| Body (`MarkdownBlock`)   | today               | replaces `TextBlock`  | replaces `TextBlock`  |
+| List (`MessageList`)     | today               | replaces `Mosaic`     | none: drawn inline    |
+| Row chrome               | `MessageChrome`     | react-ui-thread's row | react-ui-thread's row |
+
+What has to change:
+
+| Need                               | Where           | Change                                                                                  |
+| ---------------------------------- | --------------- | --------------------------------------------------------------------------------------- |
+| Message rules for images and links | `react-ui-feed` | `MarkdownBlock` takes the decoration options; it calls `decorateMarkdown()` with none    |
+| A short thread starts at the top   | `react-ui-feed` | An `anchor='end'` option, as `Mosaic.VirtualStack` now has                              |
+| A message is edited in its row     | `react-ui-feed` | The list's arrow keys must ignore an editor in a row; they take every arrow today       |
+| Groups and day dividers            | the chrome      | None in the list: the chrome reads its place from context, as `getLane` does            |
+| Proposals, changes, objects        | the chrome      | None in the list: the chrome draws them below the body                                  |
 
 Main risk: the list's scrolling took many rounds to stabilise. Every change to it runs the feed's scroll stories
 as well as the message chat's.
