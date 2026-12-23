@@ -33,6 +33,40 @@ describe('createCommentSource', () => {
     await builder.close();
   });
 
+  test('resolving a thread removes its comment from the editor', async ({ expect }) => {
+    const { db } = await builder.createDatabase({
+      types: [Markdown.Document, Text.Text, Thread.Thread, Message.Message, Feed.Feed, AnchoredTo.AnchoredTo],
+    });
+    const doc = db.add(Markdown.make({ name: 'Notes', content: CONTENT }));
+    const text = await doc.content.load();
+    const accessor = Doc.createAccessor(text, ['content']);
+    const start = CONTENT.indexOf(PHRASE);
+    const thread = db.add(Thread.make({ status: 'active' }));
+    db.add(
+      Relation.make(AnchoredTo.AnchoredTo, {
+        [Relation.Source]: thread,
+        [Relation.Target]: doc,
+        anchor: toCursorRange(accessor, start, start + PHRASE.length),
+      }),
+    );
+    await db.flush({ indexes: true });
+
+    const registry = AtomRegistry.make();
+    const stateAtom = Atom.make<ReviewCapabilities.CommentState>({ toolbar: {}, drafts: {} }).pipe(Atom.keepAlive);
+    const source = createCommentSource({ registry, stateAtom }, { subject: doc, accessor }, vi.fn());
+    invariant(source, 'a document in a database has a comment source');
+    const sink = vi.fn();
+    onTestFinished(source.subscribe(sink));
+    await expect.poll(() => source.getComments().length).toBe(1);
+
+    sink.mockClear();
+    Obj.update(thread, (thread) => {
+      thread.status = 'resolved';
+    });
+    await expect.poll(() => sink.mock.calls.length).toBeGreaterThan(0);
+    expect(source.getComments()).toEqual([]);
+  });
+
   test('undoing the deletion of a draft’s text brings the draft back with its anchor', async ({ expect }) => {
     const { db } = await builder.createDatabase({
       types: [Markdown.Document, Text.Text, Thread.Thread, Message.Message, Feed.Feed, AnchoredTo.AnchoredTo],

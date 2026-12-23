@@ -201,25 +201,35 @@ export const comments = (options: CommentsOptions): GardState.Extension => {
           task();
         }
       });
-    // A caret move reported after the editor disconnects would select a thread for an editor no longer shown.
-    const select = debounce((state: GardState) => {
-      if (!unsubscribe) {
+    // Read when it fires: the caret may have moved since (a thread revealed from the list), and once the editor has lost
+    // focus or disconnected the report would select a thread for a caret the user has left.
+    const select = debounce(() => {
+      if (!unsubscribe || !editor.hasFocus) {
         return;
       }
-      const { comments } = state.field(commentsField);
-      const pos = state.selection.head;
+      const { comments } = editor.state.field(commentsField);
+      const pos = editor.state.selection.head;
       onSelect?.({ current: commentAt(comments, pos)?.id, closest: closestTo(comments, pos)?.id });
     }, 200);
 
-    return {
-      connect: () => {
+    const start = () => {
+      if (!unsubscribe) {
         unsubscribe = subscribe(refresh);
-        refresh();
-      },
-      disconnect: () => {
-        unsubscribe?.();
-        unsubscribe = undefined;
-      },
+        // Creation and connection happen inside an update, where the plugin may not dispatch.
+        defer(refresh);
+      }
+    };
+    const stop = () => {
+      unsubscribe?.();
+      unsubscribe = undefined;
+    };
+    // Wordgard connects a plugin added by reconfiguring before it creates it, so that plugin never sees `connect`.
+    start();
+
+    return {
+      connect: start,
+      disconnect: stop,
+      remove: stop,
       update: (update) => {
         // A comment whose text was deleted has nothing left to anchor to.
         const reported = update.startState.field(commentsField).collapsed;
@@ -251,7 +261,7 @@ export const comments = (options: CommentsOptions): GardState.Extension => {
           defer(() => onChange?.());
         }
         if (update.selectionSet && editor.hasFocus) {
-          select(update.state);
+          select();
         }
       },
     };
