@@ -8,7 +8,7 @@ import * as Effect from 'effect/Effect';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as DeckCapabilities from '@dxos/plugin-deck/DeckCapabilities';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
 import { keymap } from '@dxos/ui-editor';
 
 import { PresenterOperation } from '#types';

@@ -13,7 +13,7 @@ import { toCursorRange } from '@dxos/echo-client';
 import { Doc } from '@dxos/echo-doc';
 import { type Identity } from '@dxos/halo';
 import { useMembers } from '@dxos/halo-react';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { useViewState, useViewStateActions } from '@dxos/react-ui-attention';
 import { Text } from '@dxos/schema';
 import {
@@ -60,7 +60,7 @@ export type ReviewExtensions = {
 /**
  * Review affordances over the versioned editor: routes inline suggestion Accept/Reject through the
  * durable collaboration ops, overlays other authors' suggestion branches, tracks the user's own
- * changes in Suggesting mode, and builds the compare/diff overlay. Concentrates plugin-markdown's
+ * changes in Suggesting mode, and builds the compare/diff overlay. Concentrates plugin-document's
  * dependency on the versioning model for the review concern.
  */
 export const useReviewExtensions = ({

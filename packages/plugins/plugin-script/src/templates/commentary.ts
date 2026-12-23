@@ -21,9 +21,9 @@ import { Doc } from '@dxos/echo-doc';
 import { registryLayerNoop } from '@dxos/echo/testing';
 import { log } from '@dxos/log';
 import * as Chess from '@dxos/plugin-chess/Chess';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as Game from '@dxos/plugin-game/Game';
 import * as GameUtil from '@dxos/plugin-game/GameUtil';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
 import { Text } from '@dxos/schema';
 import { HasSubject } from '@dxos/types';
 import { trim } from '@dxos/util';
@@ -150,7 +150,12 @@ export default Commentary.pipe(
               .filter((source) => source !== undefined),
           ),
           Effect.map((sources) => {
-            const docs = sources.filter((source) => Obj.instanceOf(Markdown.Document, source));
+            // Appends splice the stored string, so only markdown bodies qualify; the field is read directly because
+            // EDGE's pinned build may predate `Markdown.getFormat`.
+            const docs = sources.filter(
+              (source): source is Markdown.Document =>
+                Obj.instanceOf(Markdown.Document, source) && (source.format ?? 'markdown') === 'markdown',
+            );
             log.info('docs', { sources, docs });
             return docs;
           }),

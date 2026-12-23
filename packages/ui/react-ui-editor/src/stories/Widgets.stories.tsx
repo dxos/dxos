@@ -73,7 +73,7 @@ const parseBlockHeight = (label = ''): number | undefined => {
 };
 
 /**
- * Fixed-height block that mirrors the plugin-markdown sketch embed: it renders at exactly the height
+ * Fixed-height block that mirrors the plugin-document sketch embed: it renders at exactly the height
  * encoded in the label, so CM's reserved `estimatedHeight` and the measured height match — the setup
  * that exercises the scroll/cull path (jitter, blank, flash, jump) without needing ECHO.
  */
@@ -90,7 +90,7 @@ const FixedHeightPreview = ({ label, eid }: ObjectLinkProps) => {
 };
 
 /**
- * Faithfully mimics a Surface-backed embed (the real plugin-markdown block): the content mounts
+ * Faithfully mimics a Surface-backed embed (the real plugin-document block): the content mounts
  * asynchronously (like a Surface resolving) and runs an inner ResizeObserver (like the sketch's
  * auto-fit) that re-lays-out whenever the container size changes — including the 0↔height blips that
  * CM's scroll-culling produces as the node is detached and re-parented.
@@ -402,7 +402,7 @@ const previewScrollText = [
 
 /**
  * A fixed-height (400px) `echo:` block embed in a long scrollable document. Sets `estimatedHeight`
- * from the label so CM reserves the right space, matching the plugin-markdown sketch embed. Use this
+ * from the label so CM reserves the right space, matching the plugin-document sketch embed. Use this
  * to reproduce scroll behavior: scroll the block off-screen and back, and past the viewport edges.
  */
 export const PreviewScroll: Story = {

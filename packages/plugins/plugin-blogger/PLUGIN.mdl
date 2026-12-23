@@ -39,7 +39,7 @@ Each extension is defined in the Appendix or resolved via its URI.
 | Type                 | Source                      | Notes                                                                 |
 | -------------------- | --------------------------- | ---------------------------------------------------------------------- |
 | `Text.Text`          | `@dxos/schema`              | Backs `Publication.instructions` and `Post.outline`.                  |
-| `Markdown.Document`  | `@dxos/plugin-markdown`     | Backs `Post.content` (the commentable body).                          |
+| `Markdown.Document`  | `@dxos/plugin-document`     | Backs `Post.content` (the commentable body).                          |
 | `Connection`         | `@dxos/plugin-connector`    | Provider-neutral credential handle passed to every `PublisherService` call. |
 
 ## Types

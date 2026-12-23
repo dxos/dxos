@@ -12,7 +12,7 @@ import { popoverRangeEffect } from './popover.ts';
 /**
  * Re-open the popover in link-query ("@") mode at the cursor, seeding the same query shape the user
  * would get by typing the trigger manually: a single "@" for an inline link, "@@" for a block embed.
- * The consumer's `@` handler (e.g. plugin-markdown's link query) renders the object picker and, on
+ * The consumer's `@` handler (e.g. plugin-document's link query) renders the object picker and, on
  * selection, replaces this range with the corresponding markdown link.
  *
  * Deferred to the next frame: selecting a slash-menu item deletes the "/" range, which closes the

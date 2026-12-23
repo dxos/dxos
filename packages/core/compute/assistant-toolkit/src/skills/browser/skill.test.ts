@@ -16,9 +16,9 @@ import { Collection, Database, Feed, Query } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 import { EntityId } from '@dxos/keys';
 import { log } from '@dxos/log';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownOperationHandlerSet from '@dxos/plugin-markdown/MarkdownOperationHandlerSet';
-import * as MarkdownSkill from '@dxos/plugin-markdown/MarkdownSkill';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownOperationHandlerSet from '@dxos/plugin-document/MarkdownOperationHandlerSet';
+import * as MarkdownSkill from '@dxos/plugin-document/MarkdownSkill';
 import { Person } from '@dxos/types';
 
 import * as ChatContextSkill from '../chat-context/ChatContextSkill.ts';

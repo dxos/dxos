@@ -9,7 +9,7 @@ import { image, link } from 'wordgard/schema';
 import { GardSelection, GardState } from 'wordgard/state';
 import { Alignment, Figure, Image, ImageAlt, ImageSize, Link } from 'wordgard/types';
 
-import { ObjectLabel, ObjectLink, createObjectNode, isObjectUrl } from './objects.ts';
+import { ObjectLabel, ObjectLink, createObjectNode, isObjectUrl } from '../model/index.ts';
 
 //
 // Requests.

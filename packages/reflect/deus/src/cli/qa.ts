@@ -81,7 +81,7 @@ const countStages = (body: string): StageCounts => {
   return counts;
 };
 
-/** The short name a test or suite is addressed by: `markdown` for plugin-markdown, `app` for APP.mdl. */
+/** The short name a test or suite is addressed by: `markdown` for plugin-document, `app` for APP.mdl. */
 export const shortName = (file: string): string =>
   file.match(/plugin-([\w-]+)\//)?.[1] ?? (file.endsWith('APP.mdl') ? 'app' : file.replace(/\.mdl$/, ''));
 

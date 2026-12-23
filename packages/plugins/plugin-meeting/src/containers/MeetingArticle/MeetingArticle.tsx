@@ -83,7 +83,7 @@ export const MeetingArticle = ({ role, subject: meeting, attendableId, companion
   );
 
   // Subscribed to their own refs (not a plain `useObject(meeting)` snapshot) because these values are
-  // handed to child surfaces (e.g. MarkdownArticle) which call `useObject` themselves and need the
+  // handed to child surfaces (e.g. DocumentArticle) which call `useObject` themselves and need the
   // live object.
   const notes = useResolveRef(meeting.notes);
   const transcript = useResolveRef(meeting.transcript);

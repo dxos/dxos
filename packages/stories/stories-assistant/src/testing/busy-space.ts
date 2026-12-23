@@ -7,7 +7,7 @@ import { FeedTraceSink } from '@dxos/compute-runtime';
 import * as Agent from '@dxos/compute/Agent';
 import * as Trace from '@dxos/compute/Trace';
 import { type Database, Feed, Obj, Ref } from '@dxos/echo';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { type Client } from '@dxos/react-client';
 import { type Space } from '@dxos/react-client/echo';
 import { type ContentBlock, Message, Task, TaskSet } from '@dxos/types';

@@ -18,10 +18,10 @@ import { useQuery } from '@dxos/echo-react';
 import { DXN } from '@dxos/keys';
 import * as Extensions from '@dxos/plugin-assistant/Extensions';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
-import { translations as markdownTranslations } from '@dxos/plugin-markdown/translations';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
+import { translations as markdownTranslations } from '@dxos/plugin-document/translations';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import * as StorybookPlugin from '@dxos/plugin-testing/StorybookPlugin';
 import { useSpaces } from '@dxos/react-client/echo';
@@ -94,7 +94,7 @@ const meta = {
               yield* Effect.promise(() => defaultSpace.db.flush({ indexes: true }));
             }),
         }),
-        MarkdownPlugin.make(),
+        DocumentPlugin.make(),
       ],
     }),
   ],

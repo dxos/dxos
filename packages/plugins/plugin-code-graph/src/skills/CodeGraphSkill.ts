@@ -57,9 +57,9 @@ export const make = (): Skill.Skill =>
 
         Examples:
         \`\`\`sparql
-        # The @dxos packages plugin-markdown depends on.
+        # The @dxos packages plugin-document depends on.
         SELECT ?from ?to WHERE {
-          BIND(<https://dxos.org/deus/package/@dxos/plugin-markdown> AS ?from)
+          BIND(<https://dxos.org/deus/package/@dxos/plugin-document> AS ?from)
           ?from deus:usesPackage ?to . ?to deus:name ?name . FILTER(STRSTARTS(?name, "@dxos/"))
         }
         # Imports between the files of one package.

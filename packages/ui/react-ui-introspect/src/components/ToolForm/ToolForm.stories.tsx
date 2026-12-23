@@ -32,7 +32,7 @@ const PLUGIN_IDS = [
   'org.dxos.plugin.sheet',
 ];
 
-const PACKAGE_NAMES = ['@dxos/echo', '@dxos/react-ui', '@dxos/plugin-markdown', '@dxos/plugin-chess'];
+const PACKAGE_NAMES = ['@dxos/echo', '@dxos/react-ui', '@dxos/plugin-document', '@dxos/plugin-chess'];
 
 // `list_surfaces` has a single optional plugin-id field — the Combobox
 // should appear; clicking it opens a list of the IDs above.

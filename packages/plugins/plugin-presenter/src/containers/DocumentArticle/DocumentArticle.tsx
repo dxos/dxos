@@ -6,7 +6,7 @@ import React, { useCallback, useMemo } from 'react';
 
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { Obj } from '@dxos/echo';
-import type * as Markdown from '@dxos/plugin-markdown/Markdown';
+import type * as Markdown from '@dxos/plugin-document/Markdown';
 import { useAttention } from '@dxos/react-ui-attention';
 import { isHiddenSlide } from '@dxos/react-ui-slides';
 import * as Panel from '@dxos/react-ui/Panel';

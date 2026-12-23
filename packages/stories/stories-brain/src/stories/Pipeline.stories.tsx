@@ -51,8 +51,8 @@ import {
 } from '@dxos/pipeline-transcription';
 import * as BrainCapabilities from '@dxos/plugin-brain/BrainCapabilities';
 import * as BrainPlugin from '@dxos/plugin-brain/BrainPlugin';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import { MarkdownPlugin } from '@dxos/plugin-markdown/testing';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import { DocumentPlugin } from '@dxos/plugin-document/testing';
 import * as ProgressPlugin from '@dxos/plugin-progress/ProgressPlugin';
 import { SpacePlugin } from '@dxos/plugin-space/testing';
 import * as TranscriptionPlugin from '@dxos/plugin-transcription/TranscriptionPlugin';
@@ -537,7 +537,7 @@ const meta = {
     },
     plugins: [
       SpacePlugin.make({}),
-      MarkdownPlugin.make(),
+      DocumentPlugin.make(),
       TranscriptionPlugin.make(),
       BrainPlugin.make(),
       ProgressPlugin.make(),

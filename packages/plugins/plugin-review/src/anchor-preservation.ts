@@ -5,7 +5,7 @@
 import { Filter, Obj, Query, Relation } from '@dxos/echo';
 import { getRangeFromCursor, toCursorRange } from '@dxos/echo-client';
 import { Doc } from '@dxos/echo-doc';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { type Text } from '@dxos/schema';
 import { AnchoredTo, type Thread } from '@dxos/types';
 

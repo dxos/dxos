@@ -6,7 +6,7 @@ import * as Effect from 'effect/Effect';
 
 import * as SampleSpace from '@dxos/app-toolkit/SampleSpace';
 import { Database, EID, Obj } from '@dxos/echo';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { type Organization, type Person, type TaskSet } from '@dxos/types';
 
 import { type OrgKey, type OrgMap } from './organizations.ts';

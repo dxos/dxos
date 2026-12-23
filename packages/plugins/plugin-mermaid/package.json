@@ -49,7 +49,7 @@
     "@codemirror/view": "catalog:",
     "@dxos/app-framework": "workspace:*",
     "@dxos/app-toolkit": "workspace:*",
-    "@dxos/plugin-markdown": "workspace:*",
+    "@dxos/plugin-document": "workspace:*",
     "@dxos/util": "workspace:*",
     "mermaid": "catalog:"
   },

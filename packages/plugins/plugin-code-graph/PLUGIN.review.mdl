@@ -157,7 +157,7 @@ verdict F-4.2: The panel's expand-out, expand-in and remove buttons call AddNeig
 ```
 
 ```mdl
-verdict T-1: No automated test asks the assistant to draw plugin-markdown's dependencies.
+verdict T-1: No automated test asks the assistant to draw plugin-document's dependencies.
   status: missing
   note: The chat assistant was not exercised in QA-1 (no model key), and no test drives the skill. `Command.e2e.test.ts` covers the separate command loop, not the assistant.
 ```
