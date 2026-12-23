@@ -104,6 +104,24 @@ Text (ECHO) ──change──▶ ProofingController (per open article, debounce
 9. **Settings.** "Check spelling" and "Suggest links" toggles (default on). Personal dictionary in the plugin's local
    settings store (per device).
 
+## As built (changes since the design was approved)
+
+- **One setting.** `proofing` (default on) turns spelling and link checks on and off; there is no personal dictionary.
+  Ignore lasts for the session, in every document, and "Stop ignoring" undoes it.
+- **Worker URL.** The spelling worker loads from `new URL('./spell-worker.ts', import.meta.url)`, not a package
+  export, so Storybook and the library build resolve it the same way.
+- **Menus, not a popover.** Clicking an underline opens a react-ui `Menu` with its fixes. Right-click (or ⌘./Ctrl+.,
+  Shift+F10, the menu key) opens the same menu on the selection, the word or the caret, with Stop ignoring,
+  Cut/Copy/Paste and actions other plugins contribute through `MarkdownCapabilities.ContextMenuExtension`. An action is
+  an Operation from `MarkdownOperation.EditorContextInput` (`text`, `selection`, `paragraph`, `offset`) to
+  `EditorContextOutput` (`replace`, optional paragraph `range`); the menu applies the edit, so one action works in both
+  editors. Shift+right-click keeps the browser's menu.
+- **Grammar.** A third finding kind with an amber underline. The `grammar` setting picks the engine: `off` (default)
+  or `model`, which sends changed paragraphs to `MarkdownOperation.CheckGrammar` (Haiku 4.5). The model reports the
+  wrong text, not offsets; `locateIssues` places it. The grammar rule is *deferred*: the controller does not await it,
+  so spelling and links appear at once, and grammar findings arrive on the check its completion triggers.
+  `GrammarChecker` is the slot for Harper: a WASM engine in the spelling worker whose lints map to `GrammarIssue`.
+
 ## Where code goes (builder's call, stated)
 
 - `plugin-document/src/proofing/`: controller, block extraction, cache, rules, `DictionaryChecker` + worker.
@@ -124,6 +142,4 @@ Text (ECHO) ──change──▶ ProofingController (per open article, debounce
 
 - "Comment" action: promote a finding to a proposal comment (needs rich-text comments and an `AcceptProposal`
   handler).
-- `ModelChecker`: `DocumentOperation.Proofread` on EDGE, opt-in, real-word errors and grammar, delivered as proposal
-  comments.
-- Harper as a local grammar tier; dictionaries per document language.
+- Harper as a local grammar engine (`grammar: 'harper'`); dictionaries per document language.
