@@ -20,6 +20,22 @@ describe('resolveDrop', () => {
     expect(onTake).not.toHaveBeenCalled();
   });
 
+  test('two views of one list → the target reorders, and the source is not asked to give the item up', () => {
+    const onDrop = vi.fn();
+    const onTake = vi.fn();
+    resolveDrop({ id: 'c1', listId: 'list', onTake }, { id: 'c2', listId: 'list', onDrop }, source, target);
+    expect(onDrop).toHaveBeenCalledWith({ source, target });
+    expect(onTake).not.toHaveBeenCalled();
+  });
+
+  test('different lists → the source is asked to give the item up', () => {
+    const onDrop = vi.fn();
+    const onTake = vi.fn();
+    resolveDrop({ id: 'c1', listId: 'list-1', onTake }, { id: 'c2', listId: 'list-2', onDrop }, source, target);
+    expect(onTake).toHaveBeenCalled();
+    expect(onDrop).not.toHaveBeenCalled();
+  });
+
   test('different handlers → source.onTake then target.onDrop with transferred object', async () => {
     const transferred = { id: 'a', moved: true };
     const sourceHandler: DndContainerHandler = {
