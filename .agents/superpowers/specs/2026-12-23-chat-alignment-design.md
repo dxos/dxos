@@ -1,6 +1,6 @@
 # Aligning the assistant chat with the message chat — design
 
-Status: draft for review. Extends the `chat-ui` project (phases 3 and 4 of its `TASKS.md`); nothing here is built.
+Status: draft for review. Extends the `chat-ui` project (phases 3 and 4 of its `TASKS.md`). The object half of step 1 is built.
 
 ## Answer
 
@@ -16,8 +16,8 @@ and its own data. Do the composer first: it is the smaller change, and it is whe
 
 | Aspect                | Assistant (`ChatPrompt` on `ChatEditor`) | Messages (`Message.Textbox`, `field`)   |
 | --------------------- | ---------------------------------------- | --------------------------------------- |
-| `@`                   | objects                                  | people                                  |
-| `+`                   | nothing                                  | objects                                 |
+| `@`                   | nothing                                  | people                                  |
+| `+`                   | objects                                  | objects                                 |
 | `/`                   | commands, drawn by `CommandPopover`      | commands, drawn by the editor menu      |
 | `$`                   | instructions                             | nothing                                 |
 | Emoji                 | none                                     | button, and `:` shortcodes              |
@@ -73,9 +73,8 @@ giving the message chat an agent; changing how comments are laid out.
 `+`, which matches the `+` button already beside its input. `@` there then offers the agents, and later the people, in
 the conversation; until there is somebody to offer, it opens nothing.
 
-- The object half of `useChatMenu` and `useObjectMentions` is the same code. Extract one `useObjectMenu`; it needs both
-  `ObjectCombobox` (app-toolkit) and the editor menu types, and app-toolkit does not depend on the editor today, so where it lives
-  is settled in this step.
+- Built: both chats take their rows from `getLinkMenuItems` in `react-ui-editor`, which opens on `LINK_TRIGGER`. Each
+  host passes in its own search, so the editor package stays free of ECHO.
 - Sending from the assistant chat still binds the linked objects into the context: `bindMentions` reads the links in the
   text, and does not care which key inserted them.
 - Visible change: `@` in the assistant chat no longer lists objects.
@@ -145,7 +144,6 @@ Each step is one PR. Step 2 needs step 1's menu; step 3 needs only the composer,
 
 ## Decisions needed
 
-1. **Does `@` stop meaning objects in the assistant chat?** Recommended: yes, moving to `+`. The cost is relearning one
-   key. The alternative is `@` listing people and objects together in both chats.
+1. **Does `@` stop meaning objects in the assistant chat?** Decided 2026-12-23: yes, objects moved to `+`.
 2. **Should messages between people render markdown?** Recommended: yes. Typed `*` and `_` would then format.
 3. **Does step 3 follow directly?** Recommended: ship steps 1 and 2, then decide.

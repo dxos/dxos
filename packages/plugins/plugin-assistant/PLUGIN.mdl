@@ -546,7 +546,7 @@ test QA-2: Companion chat is provisioned and bound
 test QA-3: The prompt carries context, commands and the agent's settings
   desc: |
     The chat prompt: the task and context drawers above it, the "+" menu (objects and connectors),
-    `@` mentions, `/` commands and skills, and the agent picker (agent, where it runs, model).
+    `+` links to objects, `/` commands and skills, and the agent picker (agent, where it runs, model).
   actors: human
   status: unverified
   given:
@@ -574,7 +574,7 @@ test QA-3: The prompt carries context, commands and the agent's settings
       expect: the trigger names the new model, and its icon is a cloud while the agent runs on EDGE
     - name: Compose a message with mentions
       do: Add "Rich Burdon" with "+" > "Add an object…", then mention "Prompt redesign spec" and
-        "Q4 roadmap" with "@".
+        "Q4 roadmap" by typing "+" and part of the name.
       expect: each object shows in the prompt as a chip that leads with the object's icon; Context does
         not change while composing
     - name: Attach a file
@@ -1446,6 +1446,22 @@ decision D-66: [QA-11] runs against the scripted model of the `Goals` story, whi
   for: user:dmaretskyi
   affects: [QA-11]
   why: A real model need not plan a price or a webinar, so the later steps and "3 of 3 done" would fail with no defect.
+```
+
+```mdl
+decision D-67: In the chat prompt `+` links an object; `@` no longer does, and is kept for people, as in the message chat. Replaces the `@` of [D-1], [D-3] and [D-4], whose search and Enter behaviour now belong to `+`.
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [QA-3]
+```
+
+```mdl
+decision D-68: `+` followed by a digit offers nothing, so `+1` is sent as typed; `@` opens no menu until there are people or agents to offer. Fills in [D-67].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [QA-3]
+  why: Enter picks the row on screen, so a menu opened by `+1` would replace the reply with a link.
 ```
 
 ## Appendix: Extension Definitions

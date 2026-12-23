@@ -19,7 +19,7 @@ export interface ChatEditorController extends EditorController {}
 export type ChatEditorProps = Util.ThemedClassName<
   {
     extensions?: Extension;
-    /** A popover menu opened by trigger characters (e.g. `@` to mention an object). */
+    /** A popover menu opened by trigger characters (e.g. `+` to link an object). */
     menu?: Omit<UseEditorMenuProps, 'viewRef'>;
     /** Enable inline markdown formatting (decoration, syntax highlighting, and formatting shortcuts). */
     markdown?: boolean;
