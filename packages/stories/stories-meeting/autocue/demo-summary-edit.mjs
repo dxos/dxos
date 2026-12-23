@@ -21,4 +21,7 @@
 
 import { makeSteps } from './summary-steps.mjs';
 
-export const steps = makeSteps('the model edits the outline with a find-and-replace tool');
+export const steps = makeSteps({
+  label: 'edited with a tool',
+  how: 'the model edits the outline with a find-and-replace tool',
+});

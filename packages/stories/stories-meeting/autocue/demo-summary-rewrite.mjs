@@ -21,4 +21,7 @@
 
 import { makeSteps } from './summary-steps.mjs';
 
-export const steps = makeSteps('the model rewrites the whole outline on every batch of lines');
+export const steps = makeSteps({
+  label: 'rewritten on every batch',
+  how: 'the model rewrites the whole outline on every batch of lines',
+});

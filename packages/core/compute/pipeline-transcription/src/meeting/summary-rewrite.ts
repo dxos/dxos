@@ -28,6 +28,7 @@ const TURN_LINES = 40;
 
 const REWRITE_INSTRUCTIONS = [
   'Each message brings the lines said since your last outline. Answer with the whole outline as it stands after them: every bullet that still holds, copied word for word from your last outline, with the new lines worked in.',
+  'Work in every new line that settles, corrects, reports or hands out something, also a short one near the end of the meeting. Then check each old bullet against the new lines: an open question they answer and a suggestion they settle are left out, and a plan they report as done is changed to say so.',
   'The answer is the document people read, so it is only the outline: no preamble, no comment, no code fence. When the new lines change nothing, answer with the last outline unchanged. Until there is anything to note, answer "-".',
 ].join('\n');
 

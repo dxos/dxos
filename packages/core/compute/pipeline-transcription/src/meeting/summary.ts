@@ -65,7 +65,7 @@ export const OUTLINE_INSTRUCTIONS = [
   '- File a point under the topic it affects, not the one it was mentioned next to.',
   '- Never add what nobody said. An owner or a date that was not said is left out, not guessed.',
   "- A decision is something the group settled, and one person's view is not one: it is a point of its topic until others agree. An action item is something a person took on or was given. Put each in its own list, not also under its topic.",
-  '- When the talk corrects, changes or settles something already noted, change that point, decision or action item in place; never keep both versions or tell the history. A worry or question that has been answered, and a proposal that was turned down, goes. Move a point that was filed under the wrong topic.',
+  '- When the talk corrects, changes or settles something already noted, change that point, decision or action item in place; never keep both versions or tell the history: when a launch in May moves to June, "Launch in May" becomes "Launch in June", with no word of May or of a move. A worry or question that has been answered, and a proposal that was turned down, goes. Move a point that was filed under the wrong topic.',
   '- Tick an action item ("- [x]") when somebody says it is done.',
   '- Keep the wording and order of what is still right: people are reading it. Never drop a point that still holds only because the talk moved on.',
   '- Text you did not write was put there by a person at the meeting; keep it.',
