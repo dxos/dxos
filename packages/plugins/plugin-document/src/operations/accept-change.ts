@@ -20,15 +20,16 @@ const isRecord = (value: unknown): value is { readonly [key: string]: DecodedAut
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
- * Accept an individual change from `branch` at an anchored region — a partial cherry-pick into the
- * current branch, without merging the whole branch. Recomputes the LATEST diff between the current
+ * Accept an individual change at an anchored region. From `branch`: a partial cherry-pick into the
+ * current branch, without merging the whole branch — recomputes the LATEST diff between the current
  * (bound) content and the compare branch, finds the hunk overlapping the anchor, and splices the
- * compare branch's current text in. No-op if the anchor no longer maps to a changed hunk.
+ * compare branch's current text in. No-op if the anchor no longer maps to a changed hunk. Without a
+ * branch: replaces the anchored text with `change.after`, no-op if it no longer reads `change.before`.
  */
 const handler: Operation.WithHandler<typeof CollaborationOperation.AcceptChange> =
   CollaborationOperation.AcceptChange.pipe(
     Operation.withHandler(
-      Effect.fnUntraced(function* ({ subject, anchor, branch }) {
+      Effect.fnUntraced(function* ({ subject, anchor, branch, change }) {
         if (Obj.instanceOf(Markdown.Document, subject)) {
           MarkdownContent.assertMarkdown(subject, 'accept a change in');
         }
@@ -46,6 +47,21 @@ const handler: Operation.WithHandler<typeof CollaborationOperation.AcceptChange>
         const range = getRangeFromCursor(accessor, anchor);
         if (!range) {
           return {};
+        }
+
+        if (!branch) {
+          // A suggestion is applied only to the text it was made against. A range that ended the text ends at the
+          // live end, so text typed after it since is not part of what it replaces.
+          const end = anchor.endsWith(':end') ? range.start + (change?.before.length ?? 0) : range.end;
+          const before = content.content.slice(range.start, end);
+          if (!change || before !== change.before) {
+            return {};
+          }
+          const insert = change.after;
+          accessor.handle.change((doc) => {
+            A.splice(doc, accessor.path.slice(), range.start, end - range.start, insert);
+          });
+          return { undo: { from: range.start, del: insert.length, insert: before } };
         }
 
         // Pull the LATEST compare-branch text and recompute the diff (not a stored snapshot). Widen to

@@ -38,7 +38,11 @@ import {
 import * as Panel from '@dxos/react-ui/Panel';
 import { Organization, Person } from '@dxos/types';
 
-import { Markdown, MarkdownCapabilities } from '#types';
+import { DocumentMenu } from '#components';
+import { useContextMenuActions, useGrammarChecker, useProofing } from '#hooks';
+import { Markdown, MarkdownCapabilities, type Settings } from '#types';
+
+import { proofingDocument } from '../../extensions/proofing/index.ts';
 
 /** Block commands for `/`: the trigger and query are removed, then the current block is converted. */
 const blockCommands: { id: string; label: string; icon: string; run: Command.Bound | Command }[] = [
@@ -58,6 +62,10 @@ const iconOf = (object: Obj.Unknown): string =>
 export type RichDocumentArticleProps = AppSurface.ObjectArticleProps<Markdown.Document, { id?: string }> & {
   readOnly?: boolean;
   toolbar?: boolean;
+  /** Underlines misspellings and linkable mentions while the document is edited. */
+  proofing?: boolean;
+  /** Which engine underlines grammar mistakes; off by default. */
+  grammar?: Settings.GrammarEngine;
 };
 
 /**
@@ -65,7 +73,10 @@ export type RichDocumentArticleProps = AppSurface.ObjectArticleProps<Markdown.Do
  * commands and `@` to link the space's people, organizations and documents.
  */
 export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticleProps>(
-  ({ role, subject, id, attendableId, readOnly = false, toolbar = true }, forwardedRef) => {
+  (
+    { role, subject, id, attendableId, readOnly = false, toolbar = true, proofing = true, grammar: grammarEngine },
+    forwardedRef,
+  ) => {
     const text = useResolveRef(subject.content);
     const db = Obj.getDatabase(subject);
     const people = useQuery(db, Query.type(Person.Person));
@@ -107,6 +118,15 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
     );
 
     const { extension, ...popoverProps } = useSuggestions({ triggers: ['/', '@'], getItems });
+    // The proofing prop turns off the checks, not the right-click menu.
+    const grammar = useGrammarChecker(grammarEngine, db?.spaceId);
+    const proofingState = useProofing({ db, enabled: proofing, grammar });
+    const contextMenuActions = useContextMenuActions({
+      subject: Obj.getURI(subject),
+      document: Obj.getURI(subject),
+      spaceId: db?.spaceId,
+    });
+    const menuEnabled = !readOnly && role === AppSurface.Article.role;
     const accessor = useMemo(() => text && Doc.createAccessor(text, ['content']), [text]);
     const providers = Hooks.useCapabilities(MarkdownCapabilities.RichCommentProvider);
     // Contributed comments change when a plugin is enabled or disabled; reconfiguring them keeps the editor, its
@@ -133,10 +153,11 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
               objectExtensions(),
               automerge(accessor),
               extension,
+              menuEnabled ? proofingDocument(proofingState.options) : [],
               lineHint({ getHint: () => 'Type / for blocks or @ to link' }),
             ]
           : [],
-      [accessor, extension, commentsCompartment],
+      [accessor, extension, commentsCompartment, menuEnabled, proofingState.options],
     );
 
     // The locator reveals anchors (comment threads, changes) through the registered editor.
@@ -185,6 +206,14 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
           </Panel.Body>
         </Panel.Root>
         <SuggestionPopover {...popoverProps} />
+        <DocumentMenu
+          menu={proofingState.menu}
+          checker={proofingState.checker}
+          actions={contextMenuActions}
+          isIgnored={proofingState.isIgnored}
+          onUnignore={proofingState.unignore}
+          onClose={proofingState.onClose}
+        />
       </DocumentEditor.Root>
     );
   },

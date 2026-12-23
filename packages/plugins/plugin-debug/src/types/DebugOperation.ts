@@ -39,6 +39,21 @@ export const InsertLoremIpsum = Operation.make({
 });
 
 /**
+ * Upper-cases the word or selection the editor's right-click menu was opened on; the reference contribution for
+ * `MarkdownCapabilities.ContextMenuExtension`. It returns the replacement, so it works in either editor.
+ */
+export const Uppercase = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.debug.convertToUppercase'),
+    name: 'Uppercase',
+    description: 'Returns the given word or selection in upper case.',
+    icon: 'ph--text-aa--regular',
+  },
+  input: MarkdownOperation.EditorContextInput,
+  output: MarkdownOperation.EditorContextOutput,
+});
+
+/**
  * Shows a page of the debug panel — a node under `root/debug`, which has no URL for
  * `LayoutOperation.Open` — opening the docked drawer when the panel is docked.
  */

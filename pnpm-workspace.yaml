@@ -682,6 +682,7 @@ catalog:
   typedoc: 0.28.1
   types-package-json: ^2.0.39
   typescript: ^7.0.2
+  typo-js: ^2.0.0
   ua-parser-js: ^1.0.39
   uint8arrays: ^5.1.0
   ulidx: ^2.3.0

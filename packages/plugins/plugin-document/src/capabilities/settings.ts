@@ -22,6 +22,7 @@ export default Capability.makeModule(() =>
         toolbar: true,
         numberedHeadings: true,
         folding: true,
+        proofing: true,
         experimental: false,
       }),
     });

@@ -6,6 +6,7 @@
 
 import * as Schema from 'effect/Schema';
 
+import { AiService } from '@dxos/ai';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Operation from '@dxos/compute/Operation';
 import { Database, DXN, Obj, Ref, Type } from '@dxos/echo';
@@ -38,6 +39,71 @@ const Edit = Schema.Struct({
 export const EditorCommandInput = Schema.Struct({
   subject: Schema.String.annotate({ description: 'Attendable id (or document id) of the editor surface.' }),
   head: Schema.Number.annotate({ description: 'Document offset the command should insert at.' }),
+});
+
+/**
+ * What a right-click menu action receives: the surface it was opened on, and the word under the pointer or the
+ * selection it was opened inside. Positions are left out because the two editors count them differently.
+ */
+export const EditorContextInput = Schema.Struct({
+  subject: Schema.String.annotate({ description: 'Attendable id (or document id) of the editor surface.' }),
+  document: Schema.optional(
+    Schema.String.annotate({ description: 'URI of the document the editor shows, for actions that act on it.' }),
+  ),
+  text: Schema.String.annotate({ description: 'The word under the pointer, or the selected text.' }),
+  selection: Schema.Boolean.annotate({ description: 'True when the text is a selection rather than one word.' }),
+  paragraph: Schema.optional(
+    Schema.String.annotate({ description: 'The paragraph the text starts in, for the sentence around it.' }),
+  ),
+  offset: Schema.optional(
+    Schema.Number.annotate({
+      description: 'Where the text starts in the paragraph; the caret when the text is empty.',
+    }),
+  ),
+});
+
+/** What a right-click menu action may return: the menu applies the edit, so the action works in either editor. */
+export const EditorContextOutput = Schema.Struct({
+  replace: Schema.optional(Schema.String).annotate({
+    description: 'Text to put in place of the word or selection; omit to leave the document unchanged.',
+  }),
+  range: Schema.optional(
+    Schema.Struct({ from: Schema.Number, to: Schema.Number }).annotate({
+      description: 'Replace this range of the paragraph (offsets into it) instead of the word or selection.',
+    }),
+  ),
+});
+
+/** A grammar problem, located by its exact text so a model need not count characters. */
+export const GrammarIssue = Schema.Struct({
+  id: Schema.String.annotate({ description: 'The id of the block the problem is in.' }),
+  text: Schema.String.annotate({
+    description: 'The exact text of the block that is wrong, copied character for character.',
+  }),
+  replacement: Schema.String.annotate({ description: 'The corrected text to put in its place.' }),
+  message: Schema.String.annotate({ description: 'What is wrong, in at most six words.' }),
+});
+
+export const CheckGrammar = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.markdown.checkGrammar'),
+    name: 'Check Grammar',
+    description:
+      'Finds grammar mistakes in blocks of prose with a small, cheap model; spelling is left to the spell checker.',
+    icon: 'ph--text-aa--regular',
+  },
+  services: [AiService.AiService],
+  input: Schema.Struct({
+    blocks: Schema.Array(
+      Schema.Struct({
+        id: Schema.String.annotate({ description: 'Identifies the block in the result.' }),
+        text: Schema.String.annotate({ description: 'A paragraph or line of prose.' }),
+      }),
+    ),
+  }),
+  output: Schema.Struct({
+    issues: Schema.Array(GrammarIssue),
+  }),
 });
 
 export const Create = Operation.make({
