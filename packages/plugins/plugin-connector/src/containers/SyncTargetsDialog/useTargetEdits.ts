@@ -39,8 +39,7 @@ export const useTargetEdits = (
 
   // A save reads the bindings again, and may find some that have not been passed here yet.
   const getEdits = useCallback(
-    (bound: ReadonlyMap<string, string | undefined>) =>
-      applyChanges(edits, bound, new Map([...getStopped(bound), ...edits])),
+    (bound: ReadonlyMap<string, string | undefined>): TargetEdits => new Map([...getStopped(bound), ...edits]),
     [edits, getStopped],
   );
 
@@ -64,7 +63,8 @@ export const useTargetEdits = (
 
   const selectNone = useCallback(() => {
     clearedRef.current = true;
-    setEdits(new Map(targets.map(({ id }) => [id, false])));
+    // Over the earlier edits, which may stop a target whose binding, and so its row, is gone for now.
+    setEdits((edits) => new Map([...edits, ...targets.map(({ id }) => [id, false] as const)]));
   }, [targets]);
 
   return { getEdits, selected, select, selectAll, selectNone };
