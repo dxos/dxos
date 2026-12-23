@@ -12,8 +12,8 @@ import { Filter, Obj, Query, Relation } from '@dxos/echo';
 import { toCursorRange } from '@dxos/echo-client';
 import { Doc } from '@dxos/echo-doc';
 import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownContent from '@dxos/plugin-document/MarkdownContent';
 import { Attention } from '@dxos/react-ui-attention/types';
-import { viewRangeToCursorRange } from '@dxos/react-ui-document/model';
 import { AnchoredTo, Thread } from '@dxos/types';
 
 import { CommentCapabilities, CommentOperation } from '#types';
@@ -94,7 +94,7 @@ const anchorFromRange = Effect.fnUntraced(function* (subject: Obj.Unknown, range
   const content = yield* Effect.promise(() => subject.content.load());
   const accessor = Doc.createAccessor(content, ['content']);
   if (Markdown.getFormat(subject) === 'richtext') {
-    const anchor = viewRangeToCursorRange(accessor, range);
+    const anchor = MarkdownContent.richRangeToAnchor(content, range);
     return anchor ?? (yield* Effect.fail(new InvalidCommentRangeError()));
   }
 

@@ -3,7 +3,7 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import React, { useMemo, useSyncExternalStore } from 'react';
+import React, { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { Leaf } from 'wordgard/doc';
 import { Wordgard } from 'wordgard/editor';
@@ -40,6 +40,8 @@ const initialContent = [
 class AnchorStore {
   #anchors: CommentAnchor[] = [];
   #sinks = new Set<() => void>();
+  // Counts up so a deleted thread's id is never given to a new one.
+  #next = 1;
 
   getComments = (): CommentAnchor[] => this.#anchors;
 
@@ -49,7 +51,7 @@ class AnchorStore {
   };
 
   onCreate = ({ cursor }: { cursor: string }) => {
-    this.#set([...this.#anchors, { id: `thread-${this.#anchors.length + 1}`, cursor }]);
+    this.#set([...this.#anchors, { id: `thread-${this.#next++}`, cursor }]);
   };
 
   onDelete = ({ id }: { id: string }) => {
@@ -83,6 +85,15 @@ const EditorColumn = ({ accessor, store, autoFocus }: EditorColumnProps) => {
 /** The threads, each named after the text its anchor covers. */
 const ThreadList = ({ accessor, store }: { accessor: Doc.Accessor; store: AnchorStore }) => {
   const anchors = useSyncExternalStore(store.subscribe, store.getComments);
+  // A quote changes with the text as well as with the anchors.
+  const subscribeText = useCallback(
+    (sink: () => void) => {
+      accessor.handle.addListener('change', sink);
+      return () => accessor.handle.removeListener('change', sink);
+    },
+    [accessor],
+  );
+  useSyncExternalStore(subscribeText, () => accessor.handle.doc());
   return (
     <ul className='flex flex-col gap-2 p-2 overflow-auto' data-testid='document.threads'>
       {anchors.map(({ id, cursor }) => (
@@ -150,13 +161,16 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
+/** Select text in either editor and press Comment. */
+export const Default: Story = {};
+
 /**
  * Test:
  * 1. A comment made in one editor highlights the same words in the other.
  * 2. Its thread is named after those words.
  * 3. Text typed before the comment in the other editor leaves the highlight on the same words.
  */
-export const Default: Story = {
+export const Lifecycle: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const [left, right] = await canvas.findAllByTestId('document.column');

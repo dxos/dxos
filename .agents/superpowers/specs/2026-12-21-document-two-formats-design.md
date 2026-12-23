@@ -172,7 +172,16 @@ As built, where it differs from the table:
   CodeMirror command for markdown; the formatting toolbar gets no button of its own.
 - Toolbar state: not published. Nothing reads `CommentState.toolbar`; the markdown extension's writer is the only use.
 - `Create` with `range`: `viewRangeToCursorRange` in `react-ui-document/model` reads the stored spans, builds the
-  markdown view and maps the range through `viewToStored`.
+  markdown view and maps the range through `viewToStored`. plugin-review reaches it as `richRangeToAnchor` in
+  `plugin-document/MarkdownContent`.
+- Wiring: plugin-review contributes `MarkdownCapabilities.RichCommentProvider`, the thread source without the editor
+  extension, and the rich article builds `comments()` from it. A published plugin cannot depend on the private
+  `react-ui-document`, so plugin-review imports nothing from it or from Wordgard.
+- Range edges: text typed at a comment's start stays outside it and text typed at its end joins it, which is where its
+  stored cursors resolve, and the markdown editor does the same.
+- Deletion: only a local edit reports a comment deleted. A peer's edit is applied as one reconciled replacement that can
+  span words it did not touch, so after one the editor resolves every anchor from its cursors again; an anchor whose
+  text has not arrived yet resolves then too. Undoing a deletion restores the comment and stores its anchor again.
 
 Tests:
 

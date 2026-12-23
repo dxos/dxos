@@ -8,11 +8,11 @@ import type { Extension } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import type * as Atom from 'effect/reactivity/Atom';
 import type { ReactNode } from 'react';
-import type { GardState } from 'wordgard/state';
 
 import type * as Operation from '@dxos/compute/Operation';
 import type { Database, Obj } from '@dxos/echo';
 import type { Doc } from '@dxos/echo-doc';
+import type { CommentsOptions } from '@dxos/react-ui-document';
 import type { ViewModeItem } from '@dxos/react-ui-editor';
 import type * as Theme from '@dxos/react-ui/Theme';
 import type { Text } from '@dxos/schema';
@@ -60,14 +60,16 @@ export type RichEditorRegistry = {
 /** Registry of the rich text editors open, keyed by attendable ID, as {@link EditorViews} is for markdown. */
 export const RichEditors = MarkdownNamespace.makeSingleton<RichEditorRegistry>()('richEditors');
 
-/** Adds Wordgard extensions to a rich text document's editor; anchors such as comments are cursors into `accessor`. */
-export type RichExtensionProvider = (props: {
+/** A rich text document's comments, which its editor draws; anchors are cursors into `accessor`. */
+export type RichCommentSource = Omit<CommentsOptions, 'accessor'>;
+
+export type RichCommentProvider = (props: {
   document: Markdown.Document;
   accessor: Doc.Accessor;
-}) => GardState.Extension | undefined;
+}) => RichCommentSource | undefined;
 
-// Multi capability: each contributing plugin provides one batch (array) of extension providers.
-export const RichExtensionProvider = MarkdownNamespace.make<RichExtensionProvider[]>()('richExtensions');
+// Multi capability: each contributing plugin provides one batch (array) of comment providers.
+export const RichCommentProvider = MarkdownNamespace.make<RichCommentProvider[]>()('richComments');
 
 export type ObjectEmbedsOptions = {
   /** The database the links resolve against. */
