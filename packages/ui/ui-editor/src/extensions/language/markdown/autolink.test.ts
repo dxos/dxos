@@ -135,6 +135,22 @@ describe('autolinks', () => {
     view.destroy();
   });
 
+  test('skip suppresses a link in a drawn table by the address it opens', ({ expect }) => {
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: '| A | B |\n| --- | --- |\n| [x](https://dxos.org/&#112;rivate) | [y](https://dxos.org/&#112;ublic) |',
+        extensions: [
+          createMarkdownExtensions(),
+          decorateMarkdown({ skip: ({ url }) => url.includes('/private') }),
+          EditorState.readOnly.of(true),
+        ],
+      }),
+      parent: document.createElement('div'),
+    });
+    expect(anchors(view)).toEqual([{ text: 'y', href: 'https://dxos.org/public' }]);
+    view.destroy();
+  });
+
   test('a drawn table has the links its host selects, and follows a change of them', ({ expect }) => {
     const decoration = new Compartment();
     const view = new EditorView({

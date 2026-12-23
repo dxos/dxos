@@ -26,7 +26,8 @@ import { type MarkdownTable, type TableAlign, parseTable } from './table-model.t
 export type TableOptions = {
   /**
    * Whether the host leaves a link undecorated; its text is then drawn with no link. Given the syntax node that holds
-   * the link and its destination as the cell's markdown writes it, as the rest of the document's links are.
+   * the link and its destination as the cell's markdown writes it, as the rest of the document's links are, and asked
+   * again of the address the link opens where decoding makes that another.
    */
   skipLink?: (node: 'Link' | 'URL', url: string) => boolean;
 };
@@ -169,7 +170,8 @@ const renderCellContent = (el: HTMLElement, text: string, { skipLink }: TableOpt
     const wrap = (tag: 'strong' | 'em' | 's' | 'code', parent: HTMLElement) =>
       parent.appendChild(document.createElement(tag));
     let parent = el;
-    if (url && WEB_LINK.test(url) && !skipLink?.(source === undefined ? 'URL' : 'Link', source ?? url)) {
+    const node = source === undefined ? 'URL' : 'Link';
+    if (url && WEB_LINK.test(url) && !skipLink?.(node, source ?? url) && !skipLink?.(node, url)) {
       const link = document.createElement('a');
       link.className = 'cm-link';
       link.href = url;

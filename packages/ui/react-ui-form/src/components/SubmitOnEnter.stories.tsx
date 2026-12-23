@@ -51,11 +51,15 @@ const DefaultStory = (_: PaneArgs) => {
     () => ({ title: 'Cook', hours: 20, salary: 1000, employer: Ref.make(Obj.make(Organization, { name: 'Acme' })) }),
     [],
   );
-  const [saved, setSaved] = useState<(number | undefined)[]>([]);
+  const [saved, setSaved] = useState<{ hours?: number; salary?: number }[]>([]);
   return (
     <Panel.Root>
       <Panel.Body>
-        <Form.Root schema={Job} values={values} onSave={({ hours }) => setSaved((saved) => [...saved, hours])}>
+        <Form.Root
+          schema={Job}
+          values={values}
+          onSave={({ hours, salary }) => setSaved((saved) => [...saved, { hours, salary }])}
+        >
           <Content />
         </Form.Root>
       </Panel.Body>
@@ -84,7 +88,10 @@ export const Default: Story = {};
 export const Test: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const saved = () => JSON.parse(canvas.getByTestId('saved').textContent ?? '[]');
+    const history = (): { hours: number; salary: number }[] =>
+      JSON.parse(canvas.getByTestId('saved').textContent ?? '[]');
+    const saved = () => history().map(({ hours }) => hours);
+    const salaries = () => history().map(({ salary }) => salary);
     // 1. Enter in a field of the object an inline reference leads to does not submit this form.
     await userEvent.click(await canvas.findByDisplayValue('Acme'));
     await userEvent.keyboard('{Enter}');
@@ -128,11 +135,13 @@ export const Test: Story = {
     };
     await type('2,000');
     await userEvent.keyboard('{Enter}');
-    await waitFor(() => expect(saved()).toHaveLength(4));
+    await waitFor(() => expect(salaries()).toEqual([1000, 1000, 1000, 2000]));
     await type('9,000');
     await expect(salary).toHaveValue('9,000');
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(salary).toHaveValue('5000'));
-    await expect(saved()).toHaveLength(4);
+    await expect(salaries()).toHaveLength(4);
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(salaries()).toEqual([1000, 1000, 1000, 2000, 5000]));
   },
 };
