@@ -39,7 +39,7 @@ export type CallTransportProvider = {
   kind: string;
   /** Human-readable label. */
   label: string;
-  /** Establish a live session for the given room id. */
+  /** Establish a live session for the given room id; a failure is shown to the user, and rejects. */
   join: (roomId: string) => Promise<void>;
   /** Tear down the current live session. */
   leave: () => Promise<void>;

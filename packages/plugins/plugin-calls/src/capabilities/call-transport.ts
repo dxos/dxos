@@ -4,12 +4,16 @@
 
 import * as Effect from 'effect/Effect';
 
+import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
+import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { EdgeServiceName, getEdgeServiceEndpoint } from '@dxos/config';
 import { log } from '@dxos/log';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 
 import { CallsCapabilities } from '#types';
+
+import { CallsNamespace } from '../namespace.ts';
 
 const CLOUDFLARE_TRANSPORT_KIND = 'org.dxos.call.transport.cloudflare';
 
@@ -39,7 +43,18 @@ export default Capability.makeModule(
           await callManager.leave();
         }
         callManager.setRoomId(roomId);
-        await callManager.join();
+        try {
+          await callManager.join();
+        } catch (error) {
+          // Shown here, so that no control that starts a call can fail in silence.
+          await capabilities.get(Capabilities.OperationInvoker).invokePromise(LayoutOperation.AddToast, {
+            id: `${CallsNamespace.key}.join-failed`,
+            icon: 'ph--warning--regular',
+            title: ['join-failed.title', { ns: CallsNamespace.key }],
+            description: error instanceof Error ? error.message : String(error),
+          });
+          throw error;
+        }
       },
       leave: async () => {
         const callManager = capabilities.get(CallsCapabilities.Manager);

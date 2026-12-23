@@ -392,7 +392,7 @@ const MessageTile = ({
   const handleRejectChange = useCallback(() => onRejectChange?.(message.id), [onRejectChange, message.id]);
   const handleSelect = useCallback(() => onMessageSelect?.(message.id), [onMessageSelect, message.id]);
   const showEdit = isAuthor && hasText && !!onMessageUpdate && !!onTargetChange;
-  const showReply = !!onMessageReply && !!onTargetChange;
+  const showReply = !isAuthor && !!onMessageReply && !!onTargetChange;
   const showAccept = hasProposal && !!onAcceptProposal;
   const showAcceptChange = hasChange && !!onAcceptChange;
   const showRejectChange = hasChange && !!onRejectChange;
@@ -484,8 +484,9 @@ const MessageTile = ({
       aria-current={currentMessageId === message.id ? 'location' : undefined}
       classNames={[
         onMessageSelect && 'cursor-pointer',
-        (targeted || currentMessageId === message.id) && 'bg-current-surface',
         classNames,
+        // Last, so that it also holds under the pointer.
+        (targeted || currentMessageId === message.id) && 'bg-current-surface hover:bg-current-surface',
       ]}
     >
       {!grouped && <MessageHeading authorName={metadata.authorName} timestamp={metadata.timestamp} />}

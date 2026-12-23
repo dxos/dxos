@@ -351,6 +351,7 @@ const ThreadRow = ({ message }: { message: MessageType.Message }) => {
       {divider && <ThreadDivider label={divider.label} />}
       <Message.Tile
         message={message}
+        classNames='hover:bg-hover-surface-subtle'
         quote={reply && <Message.Quote message={original} onSelect={original && onJump && (() => onJump(original))} />}
         {...place}
       />

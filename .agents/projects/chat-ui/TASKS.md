@@ -296,6 +296,9 @@ Deciding criterion: **scroll smoothness**. If it is not good, track C is dropped
       Cloudflare.** Parked here from the rewrite session; not part of chat-ui's scope. Candidate
       for `/dxos:project new` when picked up.
 
+- [ ] Emoji reactions: add an emoji (e.g. `+1`) to an earlier message. A reaction is posted as a new message that
+      refers to the original, and the list reduces it into the original instead of showing a row of its own.
+
 ## Rewrite plan (2026-08-17, approved; user offline until morning)
 
 Decisions: MessageList name kept; @effect/atom with plain-subscribe fallback; PR at the end;

@@ -715,6 +715,8 @@ feat F-10: Pluggable Call Transport
   req F-10.4: A Call persists enough transport config to be re-joined after the
               live session ends (resumable), without re-deriving room id from a
               host object.
+
+  req F-10.5: A join that fails MUST show the reason in a toast, whichever control started it.
 ```
 
 ```mdl
@@ -1229,6 +1231,22 @@ decision D-32: A plugin attaches a status to a participant's tile through `Calls
   rejected:
     - A per-participant status set on `CallManager`, as "Mute for me" is: the contributor would have to push every change and clear it on leave, where an atom is derived and cannot go stale.
     - The call's shared presence or activity: the status is each device's reading of the same feed, so writing it to the call adds a writer and nothing a device does not already know.
+```
+
+```mdl
+decision D-33: A call that cannot be joined shows its error to the user. Adds [F-10.5].
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-10.5, capability:CallsCapabilities.CallTransportProvider]
+```
+
+```mdl
+decision D-34: The transport provider shows the join error, not the control that started the call. Fills in [D-33].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-10.5]
+  why: The channel's button, its `/call` command and the lobby all join through the provider, and the lobby caught nothing.
 ```
 
 ## Appendix: Extension Definitions

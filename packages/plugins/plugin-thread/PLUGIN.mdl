@@ -131,8 +131,9 @@ feat F-1: Channel chat
     render read-only — the composer is suppressed.
   req F-1.3: The messages MUST grow up from the composer: a short chat sits on it, a long one opens at its newest
     message, and a new message is followed unless the reader has scrolled up.
-  req F-1.4: The composer MUST be a field of its own, without an avatar, that keeps focus after Enter sends, with a
-    button that inserts an emoji at the caret. In comments it MUST instead read as the thread's next message: behind
+  req F-1.4: The composer MUST be a field of its own, without an avatar, that has focus when the channel opens
+    and keeps it after Enter sends, with a button that inserts an emoji at the caret. The chat beside a call MUST NOT
+    take focus. In comments it MUST instead read as the thread's next message: behind
     the author's avatar, with neither border, background nor emoji button.
   req F-1.5: Each message's heading MUST end in its time, right-aligned and relative ("5 minutes ago"), with the full
     date in a tooltip. The message's buttons MUST float in a toolbar above the row's top right corner while the message
@@ -154,10 +155,12 @@ feat F-1: Channel chat
     between messages.
   req F-1.12: Where messages can be edited or deleted, only the author MUST be offered it. A host that does not
     handle an edit or a deletion MUST NOT show its button; a channel handles neither.
-  req F-1.13: Every message MUST offer a reply where the channel's backend keeps the link (`replies`), as the feed
+  req F-1.13: Every message of another author MUST offer a reply where the channel's backend keeps the link (`replies`), as the feed
     backend does. The composer names the author it replies to, keeps the draft, and drops the reply on Escape or its
     cancel button. The sent message shows the author and the start of the original, which a click scrolls to; an
     original that is gone is named as unavailable.
+  req F-1.14: A channel MUST show its toolbar at all times, also when it holds no action.
+  req F-1.15: A chat message under the pointer MUST be highlighted.
 ```
 
 ```mdl
@@ -441,4 +444,41 @@ decision D-24: The input of a comment thread has no emoji button. Its `:` shortc
   date: 2026-12-23
   by: user:richburdon
   affects: [F-1.4, F-1.8]
+```
+
+```mdl
+decision D-25: Opening a channel puts the caret in its input.
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.4]
+```
+
+```mdl
+decision D-26: The chat beside a call does not take focus when it opens. Fills in [D-25].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.4]
+  why: The person has just started a call, and its controls are what they use next.
+```
+
+```mdl
+decision D-27: A channel always shows its toolbar, even an empty one. Adds [F-1.14].
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.14]
+```
+
+```mdl
+decision D-28: A chat message is highlighted under the pointer. Adds [F-1.15].
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.15]
+```
+
+```mdl
+decision D-29: A person cannot reply to their own message. Replaces the rule in [D-20] that any message can be replied to.
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.13]
 ```

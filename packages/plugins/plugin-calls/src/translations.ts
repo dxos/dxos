@@ -24,6 +24,8 @@ export const translations = [
         'share-meeting-link.label': 'Share meeting',
         'show-webrtc-stats.title': 'WebRTC Stats',
 
+        'join-failed.title': 'Could not join the call',
+
         'self-name.label': '{{name}} (You)',
 
         'icon-pin.label': 'Pin video',

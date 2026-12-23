@@ -77,8 +77,7 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
     try {
       await callProvider.join(id);
     } catch (err) {
-      // The menu action fires this without awaiting, so a failed join (e.g. the transport rejects
-      // the room) must be reported here rather than surface as an unhandled rejection.
+      // The provider shows the error; the menu action does not await this, so it must not reject.
       log.catch(err);
     }
   }, [callProvider, id]);
@@ -147,11 +146,9 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
 
   return (
     <Panel.Root role={role}>
-      {canStartCall && (
-        <Panel.Header>
-          <ActionToolbar {...menuActions} classNames='dx-document' attendableId={attendableId} />
-        </Panel.Header>
-      )}
+      <Panel.Header>
+        <ActionToolbar {...menuActions} classNames='dx-document' attendableId={attendableId} />
+      </Panel.Header>
       {showCall ? (
         <Panel.Body>
           <Surface.Surface type={AppSurface.Article} data={{ subject: { roomId: id }, attendableId }} limit={1} />
@@ -160,7 +157,10 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
         <Panel.Body asChild>
           <MessageThread
             {...chatMenu}
+            // Remounted per channel, as autofocus applies on mount and a draft belongs to its channel.
+            key={id}
             id={id}
+            autoFocus={!chatOnly}
             classNames='dx-document'
             identity={identity ?? undefined}
             members={members}

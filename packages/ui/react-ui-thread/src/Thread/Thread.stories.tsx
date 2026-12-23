@@ -347,7 +347,7 @@ export const ReadOnlyTest: Story = {
   },
 };
 
-/** Only the author can delete a message; deleting the one being edited ends the edit. */
+/** Only the author can delete a message, and only others can reply to it; deleting the one being edited ends the edit. */
 export const DeleteTest: Story = {
   tags: ['test'],
   args: { count: 2, variant: 'field' },
@@ -356,6 +356,8 @@ export const DeleteTest: Story = {
     const [mine, theirs] = await canvas.findAllByTestId('thread.message', undefined, { timeout: 10_000 });
     await expect(within(theirs).queryByTestId('thread.message.delete')).toBeNull();
     await expect(within(theirs).queryByTestId('thread.message.edit')).toBeNull();
+    await expect(within(theirs).getByTestId('thread.message.reply')).toBeInTheDocument();
+    await expect(within(mine).queryByTestId('thread.message.reply')).toBeNull();
 
     await press(within(mine).getByTestId('thread.message.edit'));
     await canvas.findByText('Editing message');

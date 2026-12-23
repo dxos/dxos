@@ -222,6 +222,16 @@ export const Live: Story = {
   tags: ['!test'],
 };
 
+/** A channel opens with the caret in its input. */
+export const FocusTest: Story = {
+  decorators: simulated,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const field = await canvas.findByTestId('thread.reply', undefined, { timeout: 30_000 });
+    await waitFor(() => expect(within(field).getByRole('textbox')).toHaveFocus());
+  },
+};
+
 /** The chat moves beside the call when it starts, and back when it ends. */
 export const Test: Story = {
   decorators: simulated,

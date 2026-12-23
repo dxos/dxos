@@ -35,7 +35,8 @@ export const CallArticle = ({ roomId }: CallArticleProps) => {
   const leaveSound = useSoundEffect('LeaveCall');
 
   const handleJoin = useCallback(() => {
-    void provider?.join(roomId);
+    // The provider shows the error.
+    provider?.join(roomId).catch((err) => log.catch(err));
   }, [provider, roomId]);
 
   const handleLeave = useCallback(() => {
