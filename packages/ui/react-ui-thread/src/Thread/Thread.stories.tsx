@@ -6,7 +6,6 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
-import { withMosaic } from '@dxos/react-ui-mosaic/testing';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import { Message as MessageType } from '@dxos/types';
 
@@ -120,7 +119,7 @@ const GroupedStory = () => {
 const meta = {
   title: 'ui/react-ui-thread/Thread',
   render: DefaultStory,
-  decorators: [withTheme(), withLayout({ layout: 'column' }), withMosaic()],
+  decorators: [withTheme(), withLayout({ layout: 'column' })],
   parameters: {
     layout: 'fullscreen',
     translations,
@@ -192,11 +191,52 @@ export const LongTest: Story = {
 
     // Following takes a few frames to settle, and a reader scrolls after them.
     await new Promise((resolve) => setTimeout(resolve, 200));
+    const newest = canvas.getByTestId('thread.scroll-to-bottom');
+    await expect(newest).toBeDisabled();
+    viewport.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
     viewport.scrollTop = 0;
     await waitFor(() => expect(canvas.queryByText('Appended 61')).toBeNull());
     canvas.getByTestId('append').click();
     await new Promise((resolve) => setTimeout(resolve, 500));
     await expect(viewport.scrollTop).toBeLessThan(100);
+
+    await waitFor(() => expect(newest).toBeEnabled());
+    await userEvent.click(newest);
+    await canvas.findByText('Appended 62');
+    await expectAtEnd(viewport);
+    await waitFor(() => expect(newest).toBeDisabled());
+  },
+};
+
+/** Arrow keys step between messages, but move the caret in a message that is being edited. */
+export const ArrowsTest: Story = {
+  tags: ['test'],
+  args: { count: 60 },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findAllByTestId('thread.message', undefined, { timeout: 10_000 });
+    const viewport = getViewport(canvasElement);
+    await waitFor(() => expect(viewport.scrollTop).toBeGreaterThan(0));
+    await expectAtEnd(viewport);
+    canvas.getByTestId('append').click();
+    const message = (await canvas.findByText('Appended 61')).closest<HTMLElement>('[data-testid="thread.message"]');
+    if (!message) {
+      throw new Error('The text is outside a message');
+    }
+    await expectAtEnd(viewport);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    await userEvent.click(within(message).getByTestId('thread.message.edit'));
+    await waitFor(() => expect(message.contains(canvasElement.ownerDocument.activeElement)).toBe(true));
+    const scrollTop = viewport.scrollTop;
+    await userEvent.keyboard('{ArrowUp}{ArrowUp}');
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await expect(Math.abs(viewport.scrollTop - scrollTop)).toBeLessThanOrEqual(2);
+    await userEvent.keyboard('{Enter}');
+
+    viewport.focus();
+    await userEvent.keyboard('{ArrowUp}');
+    await waitFor(() => expect(viewport.scrollTop).toBeLessThan(scrollTop - 10));
   },
 };
 

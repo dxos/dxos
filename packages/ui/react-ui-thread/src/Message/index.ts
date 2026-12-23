@@ -6,7 +6,7 @@ export { Message, MessageAvatar } from './Message.tsx';
 export type {
   MessageAuthorNameProps,
   MessageBodyProps,
-  MessageGroupProps,
+  MessageGrouping,
   MessageHeadingProps,
   MessageRootProps,
   MessageTileProps,

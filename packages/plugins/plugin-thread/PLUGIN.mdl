@@ -143,6 +143,8 @@ feat F-1: Channel chat
     image MUST load and show, one that fails to load MUST become a link to its address, and only a web, mail or phone
     address MUST become a link. In an input an image MUST stay as source.
   req F-1.10: While the author edits a message in place, the check button and Enter MUST both save it.
+  req F-1.11: Once the reader scrolls up, a button MUST offer the way back to the newest message. Up and Down MUST step
+    between messages, except in a message being edited, where they move the caret.
 ```
 
 ```mdl
@@ -342,4 +344,12 @@ decision D-13: An image that fails to load becomes a link, and an image stays as
   for: user:richburdon
   affects: [F-1.9]
   why: A message holding only a broken image would look empty, and an input would request each half-typed address.
+```
+
+```mdl
+decision D-14: A chat's messages are drawn by the assistant's list (`MessageList`), which adds a button back to the newest message and arrow keys that step between messages. Comments stay outside it.
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.3, F-1.11]
+  why: A feature added to the list then reaches both chats. A comment thread sits in the panel's own scroll area, and the list needs its own.
 ```

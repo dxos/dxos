@@ -425,7 +425,8 @@ Design for this and the human-chat half of phase 4:
 ## Phase 4 — engine adoption (track C, gated on phase 1)
 
 - [ ] Migrate email (`ConversationStack`) — gains virtualization it lacks today.
-- [ ] Migrate human chat + comments (`react-ui-thread` keeps its chrome).
+- [x] Migrate human chat (`react-ui-thread` keeps its chrome). Comments stay inline and share the body and the row.
+- [ ] `ui/react-ui-feed/stories/tail` Varied rests 16px short of its tail; it does so on `main` too.
 - [ ] Migrate transcription.
 - [ ] Migrate the AI thread (last — most behaviour rides on the current syncer). Plan and seam map
       in [`DESIGN.md`](DESIGN.md); blocked on widget state surviving virtualization.

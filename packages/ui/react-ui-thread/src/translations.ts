@@ -30,6 +30,7 @@ export const translations = [
         'accept-proposal.label': 'Accept proposal',
         'accept-change.label': 'Accept change',
         'reject-change.label': 'Reject change',
+        'scroll-to-bottom.label': 'Go to the newest message',
       },
     },
   },

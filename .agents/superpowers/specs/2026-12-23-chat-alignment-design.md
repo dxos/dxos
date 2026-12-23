@@ -1,6 +1,6 @@
 # Aligning the assistant chat with the message chat — design
 
-Status: step 2, the object half of step 1 and the message body of step 3 are built; the list and step 4 are for review. Extends the `chat-ui` project (phases 3 and 4 of its
+Status: steps 2 and 3 and the object half of step 1 are built; step 4 is for review. Extends the `chat-ui` project (phases 3 and 4 of its
 `TASKS.md`).
 
 ## Answer
@@ -121,7 +121,7 @@ list owns its own, so they share the message body and the row chrome instead.
 | ------------------------ | ------------------- | --------------------- | --------------------- |
 | Input (`ChatComposer`)   | shared, built       | shared, built         | shared, built         |
 | Body (`MarkdownBlock`)   | today               | shared, built         | shared, built         |
-| List (`MessageList`)     | today               | replaces `Mosaic`     | none: drawn inline    |
+| List (`MessageList`)     | today               | shared, built         | none: drawn inline    |
 | Row chrome               | `MessageChrome`     | react-ui-thread's row | react-ui-thread's row |
 
 What has to change:
@@ -129,10 +129,14 @@ What has to change:
 | Need                               | Where           | Change                                                                                  |
 | ---------------------------------- | --------------- | --------------------------------------------------------------------------------------- |
 | Message rules for images and links | `react-ui-feed` | Built: `MarkdownBlock` takes a `markdown` option                                        |
-| A short thread starts at the top   | `react-ui-feed` | An `anchor='end'` option, as `Mosaic.VirtualStack` now has                              |
-| A message is edited in its row     | `react-ui-feed` | The list's arrow keys must ignore an editor in a row; they take every arrow today       |
-| Groups and day dividers            | the chrome      | None in the list: the chrome reads its place from context, as `getLane` does            |
-| Proposals, changes, objects        | the chrome      | None in the list: the chrome draws them below the body                                  |
+| A short thread starts at the top   | `react-ui-feed` | Built: `anchor='end'`, which moves the drawn rows only                                  |
+| A message is edited in its row     | `react-ui-feed` | Built: the list's arrow keys ignore a field in a row                                    |
+| Groups and day dividers            | the chrome      | Built: each row reads its place from context; nothing in the list                       |
+| Proposals, changes, objects        | the chrome      | Built: the row draws them below the body; nothing in the list                           |
+
+Two needs came up while building. An image that loads late grows a message long after the model changed, which the list did
+not follow: `followGrowth='any'` does. And a jump to the top of a long chat stopped short of the first message, because the
+list held its place while the estimates above were corrected: a jump to the very start now lands on row 0, in both chats.
 
 Main risk: the list's scrolling took many rounds to stabilise. Every change to it runs the feed's scroll stories
 as well as the message chat's.

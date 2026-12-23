@@ -72,8 +72,17 @@ export const MessageAvatar = ({
 // Root
 //
 
+export type MessageGrouping = {
+  /** Another message of the same author's run is above this one, which then shows neither avatar nor heading. */
+  grouped?: boolean;
+  /** Another message of the same author's run is below this one. */
+  groupContinues?: boolean;
+};
+
 export type MessageRootProps = Util.ThemedClassName<
-  ComponentPropsWithRef<'div'> & MessageMetadata & Partial<{ continues: boolean; controls: ReactNode }>
+  ComponentPropsWithRef<'div'> &
+    MessageMetadata &
+    Partial<{ continues: boolean; controls: ReactNode } & MessageGrouping>
 >;
 
 // TODO(burdon): Show authorName on tooltip.
@@ -85,6 +94,8 @@ const MessageRoot = forwardRef<HTMLDivElement, MessageRootProps>(
       authorName,
       authorAvatarProps,
       continues = true,
+      grouped = false,
+      groupContinues = false,
       controls,
       children,
       classNames,
@@ -92,6 +103,8 @@ const MessageRoot = forwardRef<HTMLDivElement, MessageRootProps>(
     },
     forwardedRef,
   ) => {
+    const line = continues && <div className={mx('w-px bg-separator', !grouped && 'grow')} />;
+
     // Columns mirror Thread.Header (avatar/rail · content · controls) so trailing
     // controls align with the thread header's controls.
     return (
@@ -101,11 +114,16 @@ const MessageRoot = forwardRef<HTMLDivElement, MessageRootProps>(
         className={mx('grid grid-cols-[var(--dx-rail-size)_1fr_min-content] w-full', classNames)}
         ref={forwardedRef}
       >
-        <MessageAvatar {...{ authorImgSrc, authorId, authorName, authorAvatarProps }} classNames='pt-1'>
-          {continues && <div className='w-px grow bg-separator' />}
-        </MessageAvatar>
-        <div className='py-1 min-w-0'>{children}</div>
-        {controls && <div className='self-start'>{controls}</div>}
+        {grouped ? (
+          <div className='flex justify-center w-(--dx-rail-size)'>{line}</div>
+        ) : (
+          <MessageAvatar {...{ authorImgSrc, authorId, authorName, authorAvatarProps }} classNames='pt-1'>
+            {line}
+          </MessageAvatar>
+        )}
+        <div className={mx('min-w-0', !grouped && 'pt-1', !groupContinues && 'pb-1')}>{children}</div>
+        {/* As tall as a line of text, so that a message under a heading's keeps its one-line height. */}
+        {controls && <div className={mx('self-start', grouped && 'flex items-center h-6')}>{controls}</div>}
       </div>
     );
   },
@@ -282,14 +300,14 @@ export type MessageTileProps = {
   classNames?: MessageRootProps['classNames'];
   /** Whether the avatar-rail continuation line is drawn below the tile; false for the last tile. */
   continues?: boolean;
-};
+} & MessageGrouping;
 
 /**
  * Full message tile (frame + heading + controls + body). Reads `Thread.Root`
  * context for metadata resolution, injected renderers, and callbacks. This is
  * the unit rendered by `Thread.Messages`.
  */
-const MessageTile = ({ message, classNames, continues = true }: MessageTileProps) => {
+const MessageTile = ({ message, classNames, continues = true, grouped, groupContinues }: MessageTileProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   const {
     getMetadata,
@@ -398,6 +416,8 @@ const MessageTile = ({ message, classNames, continues = true }: MessageTileProps
     <MessageRoot
       {...metadata}
       continues={continues}
+      grouped={grouped}
+      groupContinues={groupContinues}
       controls={controls}
       // Selecting a tile is how the host reveals what it refers to (a suggestion's range in the
       // document), so the whole tile is the target — the accent marks which one is showing.
@@ -411,124 +431,13 @@ const MessageTile = ({ message, classNames, continues = true }: MessageTileProps
         classNames,
       ]}
     >
-      <MessageHeading authorName={metadata.authorName} timestamp={metadata.timestamp} />
+      {!grouped && <MessageHeading authorName={metadata.authorName} timestamp={metadata.timestamp} />}
       <MessageBody message={message} editing={editing} onSave={handleSave} onSubmit={handleEdit} />
     </MessageRoot>
   );
 };
 
 MessageTile.displayName = 'Message.Tile';
-
-//
-// Group
-//
-
-export type MessageGroupProps = {
-  /** Consecutive same-sender messages, in ascending time order, rendered as one tile. */
-  messages: readonly MessageType.Message[];
-  /** Whether the avatar-rail continuation line is drawn below the tile; false for the last tile. */
-  continues?: boolean;
-  classNames?: MessageRootProps['classNames'];
-};
-
-/**
- * Groups consecutive same-sender messages (see `Thread.Messages`'s grouping
- * window) into a single tile: one heading (author + first message's
- * timestamp) followed by one body per message, stacked in order. Per-message
- * edit/delete controls are not shown per-row in a group — v1 shows them for
- * the group's first message only, since the heading/controls layout is keyed
- * to a single message.
- */
-const MessageGroup = ({ messages, continues = true, classNames }: MessageGroupProps) => {
-  const { t } = Hooks.useTranslation(translationKey);
-  const { getMetadata, identityDid, editable, onMessageDelete, onAcceptProposal } = useThreadContext('Message.Group');
-  const [editing, setEditing] = useState(false);
-
-  const first = messages[0];
-  const [blocks] = useObject(first, 'blocks');
-  const metadata = getMetadata(first);
-  const isAuthor = !!identityDid && identityDid === metadata.authorId;
-  const hasProposal = blocks.some((block) => block._tag === 'proposal');
-
-  const handleEdit = useCallback(() => setEditing((value) => !value), []);
-  const handleDelete = useCallback(() => onMessageDelete?.(first.id), [onMessageDelete, first.id]);
-  const handleAcceptProposal = useCallback(() => onAcceptProposal?.(first.id), [onAcceptProposal, first.id]);
-  const handleSave = useCallback(
-    (text: string) => {
-      Obj.update(first, (first) => {
-        const block = first.blocks.find((block) => block._tag === 'text');
-        if (block && block._tag === 'text') {
-          block.text = text;
-        }
-      });
-    },
-    [first],
-  );
-
-  const showEdit = isAuthor && editable;
-  const showAccept = hasProposal && !!onAcceptProposal;
-  const showDelete = !!onMessageDelete;
-  const controls =
-    showEdit || showAccept || showDelete ? (
-      <div className={buttonGroupClassNames}>
-        {showEdit && (
-          <Button.Root
-            data-testid={editing ? 'thread.message.save' : 'thread.message.edit'}
-            variant='ghost'
-            icon={editing ? 'ph--check--regular' : 'ph--pencil-simple--regular'}
-            iconOnly
-            label={t(editing ? 'save-message.label' : 'edit-message.label')}
-            classNames={[buttonClassNames, hoverableControlItem]}
-            onClick={handleEdit}
-          />
-        )}
-        {showAccept && (
-          <Button.Root
-            data-testid='thread.message.accept'
-            variant='ghost'
-            icon='ph--check--regular'
-            iconOnly
-            label={t('accept-proposal.label')}
-            classNames={[buttonClassNames, hoverableControlItem]}
-            onClick={handleAcceptProposal}
-          />
-        )}
-        {showDelete && (
-          <Button.Root
-            data-testid='thread.message.delete'
-            variant='ghost'
-            icon='ph--x--regular'
-            iconOnly
-            label={t('delete-message.label')}
-            classNames={[buttonClassNames, hoverableControlItem]}
-            onClick={handleDelete}
-          />
-        )}
-      </div>
-    ) : undefined;
-
-  return (
-    <MessageRoot
-      {...metadata}
-      continues={continues}
-      controls={controls}
-      classNames={[hoverableControls, hoverableFocusedWithinControls, classNames]}
-    >
-      <MessageHeading authorName={metadata.authorName} timestamp={metadata.timestamp} />
-      {messages.map((message) => (
-        <MessageBody
-          key={message.id}
-          message={message}
-          editing={editing && message === first}
-          onSave={handleSave}
-          onSubmit={handleEdit}
-        />
-      ))}
-    </MessageRoot>
-  );
-};
-
-MessageGroup.displayName = 'Message.Group';
 
 //
 // Message
@@ -541,5 +450,4 @@ export const Message = {
   Time: MessageTime,
   Body: MessageBody,
   Tile: MessageTile,
-  Group: MessageGroup,
 };
