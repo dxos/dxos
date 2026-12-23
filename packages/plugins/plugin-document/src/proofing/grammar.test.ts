@@ -7,6 +7,7 @@ import { describe, test } from 'vitest';
 
 import * as EffectEx from '@dxos/effect/EffectEx';
 
+import { extractBlocks } from './blocks.ts';
 import { ProofingController } from './controller.ts';
 import { type GrammarChecker, type GrammarIssue, grammarRule, locateIssues } from './grammar.ts';
 
@@ -18,8 +19,8 @@ const issue = (text: string, replacement: string): GrammarIssue => ({
 });
 
 describe('locateIssues', () => {
-  test('places issues by their text, in order', ({ expect }) => {
-    const findings = locateIssues('They was here and they was there.', [
+  test('places issues by their text', ({ expect }) => {
+    const findings = locateIssues({ text: 'They was here and they was there.' }, [
       issue('They was', 'They were'),
       issue('they was', 'they were'),
     ]);
@@ -30,13 +31,24 @@ describe('locateIssues', () => {
   });
 
   test('drops text the block does not contain, unchanged replacements and overlaps', ({ expect }) => {
-    const findings = locateIssues('She go to school.', [
+    const findings = locateIssues({ text: 'She go to school.' }, [
       issue('He go', 'He goes'),
       issue('She go', 'She go'),
       issue('She go', 'She goes'),
       issue('go to', 'goes to'),
     ]);
     expect(findings.map(({ text }) => text)).toEqual(['She go']);
+  });
+
+  test('drops text that occurs more than once, since its fix could land on the wrong one', ({ expect }) => {
+    const findings = locateIssues({ text: 'The dog runs and the dogs runs.' }, [issue('runs', 'run')]);
+    expect(findings).toEqual([]);
+  });
+
+  test('drops an issue that reaches into a masked span', ({ expect }) => {
+    const block = extractBlocks('They `x` was here.')[0];
+    expect(locateIssues(block, [issue('They     was', 'They     were')])).toEqual([]);
+    expect(locateIssues(block, [issue('was here', 'were here')]).map(({ text }) => text)).toEqual(['was here']);
   });
 });
 

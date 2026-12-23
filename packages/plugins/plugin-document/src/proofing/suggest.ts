@@ -4,6 +4,9 @@
 
 import type Typo from 'typo-js';
 
+/** Suggesting grows steeply with length (seconds by 48 letters); no English word needs more than this. */
+const MAX_SUGGEST_LENGTH = 24;
+
 const capitalize = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
@@ -12,6 +15,10 @@ const capitalize = (text: string): string => text.charAt(0).toUpperCase() + text
  * lower-case word keeps a capital only where the dictionary has no lower-case form (a proper noun).
  */
 export const suggestCorrections = (typo: Typo, word: string, limit: number): string[] => {
+  if (word.length > MAX_SUGGEST_LENGTH) {
+    return [];
+  }
+
   const upper = word.length > 1 && word === word.toUpperCase();
   const capital = !upper && word.charAt(0) === word.charAt(0).toUpperCase();
   const corrections = new Map<string, string>();

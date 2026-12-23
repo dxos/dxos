@@ -34,7 +34,7 @@ export const createNameIndex = (entries: readonly { names: readonly string[]; ta
     .map(([name, targets]) => ({
       name,
       // Whole words only: a name inside a longer word is not a mention.
-      pattern: new RegExp(`(?<![\\p{L}\\p{N}])${escape(name)}(?![\\p{L}\\p{N}])`, 'gu'),
+      pattern: new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escape(name)}(?![\\p{L}\\p{M}\\p{N}])`, 'gu'),
       targets,
     }));
 };

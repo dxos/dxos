@@ -26,11 +26,13 @@ import {
   spellingRule,
 } from '../proofing/index.ts';
 
-/** Findings dismissed this session, in every document. */
 /** Misspellings whose suggestions are prepared after a check; the rest are found when opened. */
 const MAX_PREFETCH = 20;
 
+/** Findings dismissed this session, in every document. */
 const ignored = new Set<string>();
+/** Fires when {@link ignored} changes, so every open document redraws its underlines. */
+const ignoredChanged = new Event();
 const KINDS: readonly Finding['kind'][] = ['spelling', 'link', 'grammar'];
 const ignoreKey = ({ kind, text }: Pick<Finding, 'kind' | 'text'>) => `${kind}:${text}`;
 
@@ -103,16 +105,29 @@ export const useProofing = ({
     [checker, enabled, grammar, refresh],
   );
 
+  // A query reports objects joining and leaving, not a rename, so each object is watched for its names too.
   useEffect(() => {
-    indexRef.current = createNameIndex(
-      [...people, ...organizations].map((object) => ({
+    const objects = [...people, ...organizations];
+    let names = '';
+    const rebuild = () => {
+      const entries = objects.map((object) => ({
         names: namesOf(object),
         target: { uri: Obj.getURI(object), label: Obj.getLabel(object) ?? '', icon: iconOf(object) },
-      })),
-    );
-    controller.invalidate('link');
-    refresh.emit();
+      }));
+      const next = JSON.stringify(entries);
+      if (next !== names) {
+        names = next;
+        indexRef.current = createNameIndex(entries);
+        controller.invalidate('link');
+        refresh.emit();
+      }
+    };
+    rebuild();
+    const unsubscribes = objects.map((object) => Obj.subscribe(object, rebuild));
+    return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
   }, [controller, refresh, people, organizations]);
+
+  useEffect(() => ignoredChanged.on(() => refresh.emit()), [refresh]);
 
   const [menu, setMenu] = useState<EditorMenu>();
   const prefetchRef = useRef<Fiber.Fiber<void>>(undefined);
@@ -132,6 +147,7 @@ export const useProofing = ({
       isIgnored: (finding) => ignored.has(ignoreKey(finding)),
       ignore: (finding) => {
         ignored.add(ignoreKey(finding));
+        ignoredChanged.emit();
       },
       onMenu: setMenu,
       // Suggesting a word takes up to half a second, so they are prepared one at a time before the user asks.
@@ -157,7 +173,7 @@ export const useProofing = ({
     isIgnored: (text) => KINDS.some((kind) => ignored.has(ignoreKey({ kind, text }))),
     unignore: (text) => {
       KINDS.forEach((kind) => ignored.delete(ignoreKey({ kind, text })));
-      refresh.emit();
+      ignoredChanged.emit();
     },
     onClose: () => setMenu(undefined),
   };

@@ -10,6 +10,12 @@ import { SAMPLE_FACTS } from './semantic-facts.ts';
 describe('sentenceAt', () => {
   const paragraph = 'First one. Second one! Third';
 
+  test('keeps closing quotes and brackets with their sentence', ({ expect }) => {
+    const text = 'She said "Go." Then (he left.) Done';
+    expect(sentenceAt(text, 2).text).toBe('She said "Go."');
+    expect(sentenceAt(text, 17).text).toBe('Then (he left.)');
+  });
+
   test('finds the sentence around an offset', ({ expect }) => {
     expect(sentenceAt(paragraph, 0)).toEqual({ from: 0, to: 10, text: 'First one.' });
     expect(sentenceAt(paragraph, 14)).toEqual({ from: 11, to: 22, text: 'Second one!' });

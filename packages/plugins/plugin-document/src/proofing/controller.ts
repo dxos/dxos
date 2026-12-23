@@ -12,6 +12,9 @@ import { type Block, type Finding, type FindingKind, type Rule } from './types.t
 /** Blocks remembered per rule; a long document fits, and the least recently seen are dropped first. */
 const CACHE_SIZE = 2_000;
 
+/** Block keys a deferred rule has answered, kept apart from the cache so an evicted block is not sent again. */
+const SETTLED_SIZE = 20_000;
+
 /** A least-recently-used cache of a rule's findings by block key. */
 class FindingCache {
   readonly #entries = new Map<string, Finding[]>();
@@ -56,19 +59,25 @@ export type ProofingControllerOptions = {
 };
 
 export class ProofingController {
-  readonly #rules: readonly { rule: Rule; cache: FindingCache; inflight: Set<string> }[];
+  readonly #rules: readonly { rule: Rule; cache: FindingCache; inflight: Set<string>; settled: Set<string> }[];
   readonly #onDeferred?: () => void;
 
   constructor(rules: readonly Rule[], { onDeferred }: ProofingControllerOptions = {}) {
-    this.#rules = rules.map((rule) => ({ rule, cache: new FindingCache(), inflight: new Set<string>() }));
+    this.#rules = rules.map((rule) => ({
+      rule,
+      cache: new FindingCache(),
+      inflight: new Set<string>(),
+      settled: new Set<string>(),
+    }));
     this.#onDeferred = onDeferred;
   }
 
   /** Forgets cached findings, e.g. for the link rule when the space's people change. */
   invalidate(ruleId?: FindingKind): void {
-    for (const { rule, cache } of this.#rules) {
+    for (const { rule, cache, settled } of this.#rules) {
       if (!ruleId || rule.id === ruleId) {
         cache.clear();
+        settled.clear();
       }
     }
   }
@@ -80,7 +89,7 @@ export class ProofingController {
     return Effect.gen(function* () {
       const blocks = extractBlocks(markdown);
       const results = new Map<FindingKind, Map<string, Finding[]>>();
-      for (const { rule, cache, inflight } of rules) {
+      for (const { rule, cache, inflight, settled } of rules) {
         const resolved = new Map<string, Finding[]>();
         const pending = new Map<string, Block>();
         for (const block of blocks) {
@@ -93,7 +102,8 @@ export class ProofingController {
         }
 
         if (rule.deferred) {
-          const blocks = [...pending.values()].filter((block) => !inflight.has(block.key));
+          // A block answered before but evicted since shows no findings rather than costing another request.
+          const blocks = [...pending.values()].filter((block) => !inflight.has(block.key) && !settled.has(block.key));
           if (blocks.length > 0) {
             const generation = cache.generation;
             blocks.forEach((block) => inflight.add(block.key));
@@ -101,7 +111,13 @@ export class ProofingController {
               Effect.tap((checked) =>
                 Effect.sync(() => {
                   if (cache.generation === generation) {
-                    blocks.forEach((block) => cache.set(block.key, checked.get(block.key) ?? []));
+                    if (settled.size + blocks.length > SETTLED_SIZE) {
+                      settled.clear();
+                    }
+                    blocks.forEach((block) => {
+                      cache.set(block.key, checked.get(block.key) ?? []);
+                      settled.add(block.key);
+                    });
                   }
                   onDeferred?.();
                 }),
@@ -142,10 +158,11 @@ export class ProofingController {
         }
       }
 
-      // A name that matches an object is a mention to link, not a misspelling.
-      return [...links, ...others.filter((finding) => !links.some((link) => overlaps(link, finding)))].sort(
-        (a, b) => a.from - b.from,
-      );
+      // A name that matches an object is a mention to link, not a misspelling; a grammar problem stays.
+      return [
+        ...links,
+        ...others.filter((finding) => finding.kind !== 'spelling' || !links.some((link) => overlaps(link, finding))),
+      ].sort((a, b) => a.from - b.from);
     });
   }
 }

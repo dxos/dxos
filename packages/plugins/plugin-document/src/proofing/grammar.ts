@@ -29,31 +29,44 @@ export interface GrammarChecker {
   check(blocks: readonly Pick<Block, 'key' | 'text'>[]): Effect.Effect<readonly GrammarIssue[]>;
 }
 
-/** Places each issue at its text in the block, in order, so a phrase that occurs twice is matched once each. */
-export const locateIssues = (text: string, issues: readonly GrammarIssue[]): Finding[] => {
+const occurrences = (text: string, search: string): number[] => {
+  const indexes: number[] = [];
+  for (let index = text.indexOf(search); index >= 0; index = text.indexOf(search, index + 1)) {
+    indexes.push(index);
+  }
+  return indexes;
+};
+
+/**
+ * Places each issue at its text in the block. An issue whose text occurs more than once is dropped, since its fix could
+ * land on the wrong occurrence; so is one that reaches into a masked span, since its fix would overwrite the code or
+ * link the mask hides.
+ */
+export const locateIssues = (block: Pick<Block, 'text' | 'masks'>, issues: readonly GrammarIssue[]): Finding[] => {
   const findings: Finding[] = [];
-  let from = 0;
   for (const issue of issues) {
     if (!issue.text || issue.text === issue.replacement) {
       continue;
     }
-    let index = text.indexOf(issue.text, from);
-    if (index < 0) {
-      index = text.indexOf(issue.text);
+    const indexes = occurrences(block.text, issue.text);
+    if (indexes.length !== 1) {
+      continue;
     }
-    if (index < 0 || findings.some((finding) => finding.from < index + issue.text.length && index < finding.to)) {
+    const from = indexes[0];
+    const to = from + issue.text.length;
+    const overlaps = (range: { from: number; to: number }) => range.from < to && from < range.to;
+    if (findings.some(overlaps) || block.masks?.some(overlaps)) {
       continue;
     }
 
     findings.push({
       kind: 'grammar',
-      from: index,
-      to: index + issue.text.length,
+      from,
+      to,
       text: issue.text,
       message: issue.message,
       replacements: [issue.replacement],
     });
-    from = index + issue.text.length;
   }
 
   return findings.sort((a, b) => a.from - b.from);
@@ -74,7 +87,7 @@ export const grammarRule = (checker: GrammarChecker): Rule => ({
         blocks.map((block) => [
           block.key,
           locateIssues(
-            block.text,
+            block,
             issues.filter((issue) => issue.key === block.key),
           ),
         ]),

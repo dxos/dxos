@@ -16,6 +16,7 @@ import {
   DEFAULT_DELAY,
   type EditorMenu,
   type MenuTarget,
+  type Paragraph,
   type PlacedFinding,
   type ProofingFix,
   type ProofingOptions,
@@ -61,10 +62,13 @@ const applyFix = (editor: Wordgard, id: number, fix: ProofingFix) => {
     return;
   }
 
+  // An empty text node is invalid, so a deletion inserts nothing.
   const insert: Node[] =
-    fix.kind === 'replace'
-      ? [Leaf.text(fix.text, editor.state.sel.activeMarks)]
-      : [createObjectNode(ObjectLink, { url: fix.target.uri, label: finding.text })];
+    fix.kind === 'link'
+      ? [createObjectNode(ObjectLink, { url: fix.target.uri, label: finding.text })]
+      : fix.text
+        ? [Leaf.text(fix.text, editor.state.sel.activeMarks)]
+        : [];
   const length = insert.reduce((sum, node) => sum + node.length, 0);
   editor.dispatch({
     changes: { from: finding.from, to: finding.to, insert },
@@ -86,10 +90,26 @@ export const targetAt = (state: GardState, pos: number): MenuTarget => {
     to: range?.to ?? pos,
     text: range ? state.doc.textContent({ from: range.from, to: range.to }) : '',
     selection: inside,
-    paragraph: block
-      ? { from: block.start, text: state.doc.textContent({ from: block.start, to: block.end }) }
-      : { from: pos, text: '' },
+    paragraph: block ? paragraphAt(state.doc, block.start, block.end) : { from: pos, text: '' },
   };
+};
+
+/**
+ * A paragraph's text with the editor position of each offset: an inline object is one position but reads as its label,
+ * so an action's offsets into the text would otherwise drift from the editor's after one.
+ */
+export const paragraphAt = (doc: Plot.Doc, start: number, end: number): Paragraph => {
+  let text = '';
+  const positions: number[] = [];
+  for (let pos = start; pos < end; pos++) {
+    const piece = doc.textContent({ from: pos, to: pos + 1 });
+    text += piece;
+    for (let index = 0; index < piece.length; index++) {
+      positions.push(pos);
+    }
+  }
+  positions.push(end);
+  return { from: start, text, positions };
 };
 
 const replaceTarget = (editor: Wordgard, target: Pick<MenuTarget, 'from' | 'to'>, text: string) => {
@@ -114,6 +134,9 @@ export const proofingDocument = (options: ProofingOptions): GardState.Extension 
     let timeout: ReturnType<typeof setTimeout> | undefined;
     let sequence = 0;
     let open = false;
+    // Counts menus opened, so a click's deferred handler does not close a menu opened after it (a quick right-click).
+    let opened = 0;
+    let stopped = false;
 
     const check = () => {
       const { doc } = editor.state;
@@ -150,13 +173,25 @@ export const proofingDocument = (options: ProofingOptions): GardState.Extension 
 
     const report = (menu: Omit<EditorMenu, 'apply' | 'replace' | 'insert' | 'ignore' | 'close'>, pos?: number) => {
       open = true;
+      opened++;
+      // An action or a clipboard write can finish after an edit moved the target, so an edit is made only to the
+      // document the menu was opened on.
+      const { doc } = editor.state;
+      const current = () => {
+        if (stopped || editor.state.doc !== doc) {
+          log.info('menu edit dropped: the document changed');
+          return false;
+        }
+        return true;
+      };
       onMenu({
         ...menu,
         apply: (fix) => menu.finding && applyFix(editor, menu.finding.id, fix),
-        replace: (text, range) => menu.target && replaceTarget(editor, inParagraph(menu.target, range), text),
+        replace: (text, range) =>
+          menu.target && current() && replaceTarget(editor, inParagraph(menu.target, range), text),
         insert: (text) => {
           const at = menu.target?.selection ? menu.target : pos === undefined ? undefined : { from: pos, to: pos };
-          if (at) {
+          if (at && current()) {
             replaceTarget(editor, at, text);
           }
         },
@@ -171,10 +206,21 @@ export const proofingDocument = (options: ProofingOptions): GardState.Extension 
     };
 
     // Opened by a click, not by the caret: a menu takes the focus, which would interrupt typing.
-    const handleClick = () =>
+    const handleClick = (event: MouseEvent) => {
+      if (event.button !== 0 || event.ctrlKey) {
+        return;
+      }
+      const clicked = opened;
+      const underline = event.target instanceof Element ? event.target.closest('.dx-proofing') : null;
+      const underlineStart = underline ? editor.posAtDOM(underline) : undefined;
       requestAnimationFrame(() => {
+        if (opened !== clicked) {
+          return;
+        }
         const { selection } = editor.state;
-        const finding = selection.empty ? findingAt(editor.state.field(findingsField), selection.head) : undefined;
+        const finding = selection.empty
+          ? findingAt(editor.state.field(findingsField), selection.head, underlineStart)
+          : undefined;
         if (!finding) {
           close();
           return;
@@ -188,6 +234,7 @@ export const proofingDocument = (options: ProofingOptions): GardState.Extension 
           anchor: new DOMRect(start.left, start.top, end.right - start.left, start.height),
         });
       });
+    };
 
     const openContext = (pos: number, anchor: DOMRect) => {
       const target = targetAt(editor.state, pos);
@@ -227,6 +274,7 @@ export const proofingDocument = (options: ProofingOptions): GardState.Extension 
 
     let unsubscribe: (() => void) | undefined;
     const stop = () => {
+      stopped = true;
       clearTimeout(timeout);
       editor.dom.removeEventListener('click', handleClick);
       editor.dom.removeEventListener('contextmenu', handleContextMenu);
@@ -244,6 +292,7 @@ export const proofingDocument = (options: ProofingOptions): GardState.Extension 
         }
       },
       connect: () => {
+        stopped = false;
         editor.dom.addEventListener('click', handleClick);
         editor.dom.addEventListener('contextmenu', handleContextMenu);
         editor.dom.addEventListener('keydown', handleKeyDown);

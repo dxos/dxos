@@ -47,7 +47,31 @@ describe('extractBlocks', () => {
   });
 });
 
+describe('masking', () => {
+  test('a code span closes only on a run of its own length, across a line break', ({ expect }) => {
+    expect(words('A ``recieve ` x`` and `multi\nline wrd` end.').map((word) => word.text)).toEqual(['A', 'and', 'end']);
+  });
+
+  test('a shortcut reference is masked when the document defines it', ({ expect }) => {
+    const markdown = 'See [Alice] and [Bobb].\n\n[Alice]: echo:///alice';
+    expect(words(markdown).map((word) => word.text)).toEqual(['See', 'and', 'Bobb']);
+  });
+
+  test('an indented block is code, but a list continuation is prose', ({ expect }) => {
+    const markdown = 'Para.\n\n    recieve code\n\n- item\n\n    continued prose';
+    expect(words(markdown).map((word) => word.text)).toEqual(['Para', 'item', 'continued', 'prose']);
+  });
+
+  test('records the masked ranges of a block', ({ expect }) => {
+    expect(extractBlocks('They `x` was.')[0].masks).toEqual([{ from: 5, to: 8 }]);
+  });
+});
+
 describe('extractWords', () => {
+  test('leaves out tokens with digits whole', () => {
+    expect(extractWords({ text: 'recieve2 v2 2nd ok' }).map((word) => word.text)).toEqual(['ok']);
+  });
+
   test('splits hyphenated words', () => {
     expect(extractWords({ text: 'well-known' }).map((word) => word.text)).toEqual(['well', 'known']);
   });

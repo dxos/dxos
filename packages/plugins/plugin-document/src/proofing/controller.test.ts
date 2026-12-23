@@ -93,4 +93,31 @@ describe('ProofingController', () => {
     const findings = await EffectEx.runPromise(controller.check('Ask Burdon.'));
     expect(findings.map((finding) => finding.kind)).toEqual(['link']);
   });
+
+  test('a link finding leaves an overlapping grammar finding', async ({ expect }) => {
+    const controller = new ProofingController([wordRule('grammar', 'Burdon'), wordRule('link', 'Burdon')]);
+    const findings = await EffectEx.runPromise(controller.check('Ask Burdon.'));
+    expect(findings.map((finding) => finding.kind).sort()).toEqual(['grammar', 'link']);
+  });
+
+  test('a deferred rule settles on a document longer than its cache', async ({ expect }) => {
+    let requests = 0;
+    let refreshes = 0;
+    const rule: Rule = {
+      id: 'grammar',
+      deferred: true,
+      check: (blocks) =>
+        Effect.sync(() => {
+          requests++;
+          return new Map(blocks.map((block) => [block.key, []]));
+        }),
+    };
+    const controller = new ProofingController([rule], { onDeferred: () => refreshes++ });
+    const markdown = Array.from({ length: 2_001 }, (_, index) => `Line number ${index} here.`).join('\n');
+    await EffectEx.runPromise(controller.check(markdown));
+    await expect.poll(() => refreshes).toBe(1);
+    await EffectEx.runPromise(controller.check(markdown));
+    await EffectEx.runPromise(controller.check(markdown));
+    expect(requests).toBe(1);
+  });
 });

@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Extension, StateEffect, StateField, type Text } from '@codemirror/state';
+import { type Extension, Prec, StateEffect, StateField, type Text } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 
 import * as EffectEx from '@dxos/effect/EffectEx';
@@ -102,6 +102,9 @@ export const proofing = (options: ProofingOptions): Extension => {
     let timeout: ReturnType<typeof setTimeout> | undefined;
     let sequence = 0;
     let open = false;
+    // Counts menus opened, so a click's deferred handler does not close a menu opened after it (a quick right-click).
+    let opened = 0;
+    let destroyed = false;
 
     const check = () => {
       const doc = view.state.doc;
@@ -134,13 +137,25 @@ export const proofing = (options: ProofingOptions): Extension => {
 
     const report = (menu: Omit<EditorMenu, 'apply' | 'replace' | 'insert' | 'ignore' | 'close'>, pos?: number) => {
       open = true;
+      opened++;
+      // An action or a clipboard write can finish after an edit moved the target, so an edit is made only to the
+      // document the menu was opened on.
+      const doc = view.state.doc;
+      const current = () => {
+        if (destroyed || view.state.doc !== doc) {
+          log.info('menu edit dropped: the document changed');
+          return false;
+        }
+        return true;
+      };
       onMenu({
         ...menu,
         apply: (fix) => menu.finding && applyFix(view, menu.finding.id, fix),
-        replace: (text, range) => menu.target && replaceTarget(view, inParagraph(menu.target, range), text),
+        replace: (text, range) =>
+          menu.target && current() && replaceTarget(view, inParagraph(menu.target, range), text),
         insert: (text) => {
           const at = menu.target?.selection ? menu.target : pos === undefined ? undefined : { from: pos, to: pos };
-          if (at) {
+          if (at && current()) {
             replaceTarget(view, at, text);
           }
         },
@@ -155,10 +170,19 @@ export const proofing = (options: ProofingOptions): Extension => {
     };
 
     // Opened by a click, not by the caret: a menu takes the focus, which would interrupt typing.
-    const handleClick = () =>
+    const handleClick = (event: MouseEvent) => {
+      if (event.button !== 0 || event.ctrlKey) {
+        return;
+      }
+      const clicked = opened;
+      const underline = event.target instanceof Element ? event.target.closest('.dx-proofing') : null;
+      const underlineStart = underline ? view.posAtDOM(underline) : undefined;
       requestAnimationFrame(() => {
+        if (opened !== clicked) {
+          return;
+        }
         const { main } = view.state.selection;
-        const finding = main.empty ? findingAt(view.state.field(findingsField), main.head) : undefined;
+        const finding = main.empty ? findingAt(view.state.field(findingsField), main.head, underlineStart) : undefined;
         if (!finding) {
           close();
           return;
@@ -177,6 +201,7 @@ export const proofing = (options: ProofingOptions): Extension => {
           ),
         });
       });
+    };
 
     const openContext = (pos: number, anchor: DOMRect) => {
       const target = targetAt(view, pos);
@@ -229,6 +254,7 @@ export const proofing = (options: ProofingOptions): Extension => {
         }
       },
       destroy: () => {
+        destroyed = true;
         clearTimeout(timeout);
         view.contentDOM.removeEventListener('click', handleClick);
         view.contentDOM.removeEventListener('contextmenu', handleContextMenu);
@@ -239,5 +265,6 @@ export const proofing = (options: ProofingOptions): Extension => {
     };
   });
 
-  return [findingsField, scheduler];
+  // Lowest precedence draws underlines inside other marks (a comment's highlight), so they do not split those marks.
+  return [Prec.lowest(findingsField), scheduler];
 };

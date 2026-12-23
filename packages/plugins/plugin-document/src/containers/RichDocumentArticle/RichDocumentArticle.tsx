@@ -38,7 +38,7 @@ import { Organization, Person } from '@dxos/types';
 
 import { DocumentMenu } from '#components';
 import { useContextMenuActions, useGrammarChecker, useProofing } from '#hooks';
-import { Markdown, type Settings, MarkdownCapabilities } from '#types';
+import { Markdown, MarkdownCapabilities, type Settings } from '#types';
 
 import { proofingDocument } from '../../extensions/proofing/index.ts';
 
@@ -71,7 +71,10 @@ export type RichDocumentArticleProps = AppSurface.ObjectArticleProps<Markdown.Do
  * commands and `@` to link the space's people, organizations and documents.
  */
 export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticleProps>(
-  ({ role, subject, id, attendableId, readOnly = false, toolbar = true, proofing = true, grammar: grammarEngine }, forwardedRef) => {
+  (
+    { role, subject, id, attendableId, readOnly = false, toolbar = true, proofing = true, grammar: grammarEngine },
+    forwardedRef,
+  ) => {
     const text = useResolveRef(subject.content);
     const db = Obj.getDatabase(subject);
     const people = useQuery(db, Query.type(Person.Person));

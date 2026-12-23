@@ -22,8 +22,9 @@ const prompt = (blocks: readonly { id: string; text: string }[]) => trim`
   You are a proofreader. Find grammar mistakes in the blocks below: agreement, tense, articles, missing or doubled
   words, wrong word forms, and confused words (their/there, its/it's, affect/effect).
   Do not report spelling mistakes, style preferences, punctuation choices, or anything in names or code.
-  For each mistake give the block id, the shortest exact text that is wrong (copied character for character), its
-  correction, and what is wrong in at most six words. Report nothing for a correct block.
+  For each mistake give the block id, the shortest exact text that is wrong (copied character for character) and
+  occurs only once in its block (add neighbouring words until it does), its correction, and what is wrong in at most
+  six words. Report nothing for a correct block.
 
   ${blocks.map(({ id, text }) => `<block id="${id}">${text}</block>`).join('\n')}
 `;

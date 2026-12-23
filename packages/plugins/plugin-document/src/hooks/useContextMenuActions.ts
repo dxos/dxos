@@ -12,7 +12,7 @@ import { log } from '@dxos/log';
 
 import { MarkdownCapabilities, MarkdownOperation } from '#types';
 
-import { type MenuTarget, type ParagraphRange } from '../extensions/proofing/index.ts';
+import { type MenuTarget, type ParagraphRange, paragraphOffset } from '../extensions/proofing/index.ts';
 
 const decodeOutput = Schema.decodeUnknownOption(MarkdownOperation.EditorContextOutput);
 
@@ -43,7 +43,7 @@ export const useContextMenuActions = (subject: string, spaceId?: SpaceId): Conte
                 text,
                 selection,
                 paragraph: paragraph.text,
-                offset: from - paragraph.from,
+                offset: paragraphOffset(paragraph, from),
               },
               { spaceId },
             );

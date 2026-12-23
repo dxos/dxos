@@ -4,6 +4,8 @@
 
 import * as Effect from 'effect/Effect';
 
+import { log } from '@dxos/log';
+
 import { type SpellQuery, type SpellRequest, type SpellResponse, type SpellResult } from './spell-protocol.ts';
 import { MAX_SUGGESTIONS, type SpellChecker } from './spelling.ts';
 
@@ -39,6 +41,19 @@ class WorkerSpellChecker implements SpellChecker {
         this.#pending.delete(id);
         pending?.(result);
       });
+      // A worker that fails to load never answers: settle what waits on it, and start a new one on the next request.
+      const fail = (message: string) => {
+        log.warn('spelling worker failed', { message });
+        worker.terminate();
+        if (this.#worker === worker) {
+          this.#worker = undefined;
+        }
+        const pending = [...this.#pending.values()];
+        this.#pending.clear();
+        pending.forEach((settle) => settle({ type: 'error', message }));
+      };
+      worker.addEventListener('error', (event: ErrorEvent) => fail(event.message));
+      worker.addEventListener('messageerror', () => fail('message could not be read'));
       this.#worker = worker;
     }
 

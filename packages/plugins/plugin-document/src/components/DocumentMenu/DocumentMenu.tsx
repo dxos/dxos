@@ -169,9 +169,15 @@ export const DocumentMenu = ({ menu, checker, actions = [], isIgnored, onUnignor
     } else if (value === PASTE && clipboard !== undefined) {
       menu.insert(clipboard);
     } else if ((value === CUT || value === COPY) && target) {
-      clipboard = target.text;
-      void navigator.clipboard.writeText(target.text).then(
-        () => value === CUT && menu.replace(''),
+      // Paste offers only text the system clipboard took, so a refused write leaves nothing to paste.
+      const text = target.text;
+      void navigator.clipboard.writeText(text).then(
+        () => {
+          clipboard = text;
+          if (value === CUT) {
+            menu.replace('');
+          }
+        },
         (error) => log.warn('clipboard write failed', { error }),
       );
     } else if (value.startsWith(ACTION) && target) {

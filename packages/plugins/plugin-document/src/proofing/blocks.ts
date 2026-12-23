@@ -2,15 +2,16 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Block, type Word } from './types.ts';
+import { type Block, type Range, type Word } from './types.ts';
+
+// A code span: a run of backticks closed by a run of the same length, within one paragraph.
+const CODE_SPAN = /(?<!`)(`+)(?!`)[\s\S]*?[^`]\1(?!`)/g;
 
 // Inline spans whose text is not prose. Order matters: links are masked before the URLs inside them.
 const INLINE_MASKS: readonly RegExp[] = [
-  // Code spans, with any run of backticks as the fence.
-  /(`+)[^`]*?\1/g,
   // Inline links and images, label included: a linked label is already resolved.
   /!?\[[^\]\n]*\]\([^)\n]*\)/g,
-  // Reference links and link definitions.
+  // Full and collapsed reference links, and link definitions.
   /!?\[[^\]\n]*\]\[[^\]\n]*\]/g,
   /^\s{0,3}\[[^\]\n]+\]:.*$/g,
   // Autolinks and HTML tags.
@@ -21,33 +22,60 @@ const INLINE_MASKS: readonly RegExp[] = [
 ];
 
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
+const DEFINITION = /^\s{0,3}\[([^\]\n]+)\]:/;
+const SHORTCUT_REFERENCE = /!?\[([^\]\n]+)\](?![[(])/g;
+const INDENTED = /^(?: {4}|\t)/;
+const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s/;
 
-const WORD = /\p{L}[\p{L}\p{M}'’]*/gu;
+// A token that starts with a letter; letters, marks, digits and inner apostrophes continue it.
+const TOKEN = /(?<![\p{L}\p{M}\p{N}])\p{L}[\p{L}\p{M}\p{N}'’]*/gu;
+const DIGIT = /\p{N}/u;
 
-const mask = (text: string): string =>
-  INLINE_MASKS.reduce((masked, pattern) => masked.replace(pattern, (match) => ' '.repeat(match.length)), text);
+const blank = (match: string): string => match.replace(/[^\n]/g, ' ');
+
+const label = (text: string): string => text.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** The ranges where the masked text no longer reads the original. */
+const maskedRanges = (original: string, masked: string): Range[] => {
+  const ranges: Range[] = [];
+  for (let index = 0; index < original.length; index++) {
+    if (original[index] !== masked[index]) {
+      const last = ranges.at(-1);
+      if (last && last.to === index) {
+        last.to = index + 1;
+      } else {
+        ranges.push({ from: index, to: index + 1 });
+      }
+    }
+  }
+  return ranges;
+};
+
+type Line = { from: number; text: string; prose: boolean };
 
 /**
- * Splits markdown into the lines that hold prose, with non-prose spans masked. Fenced code and front matter are left
- * out; a line is the unit the proofing pass caches, so an edit re-checks only the lines it touched.
+ * Marks the lines that can hold prose. Fenced code, indented code and front matter cannot; an indented line is code
+ * only where it does not continue a paragraph or a list item.
  */
-export const extractBlocks = (markdown: string): Block[] => {
-  const blocks: Block[] = [];
-  const lines = markdown.split('\n');
+const classifyLines = (markdown: string): Line[] => {
+  const lines: Line[] = [];
   let offset = 0;
   let fence: string | undefined;
-  let frontMatter = lines[0]?.trim() === '---';
-  lines.forEach((line, index) => {
-    const from = offset;
-    offset += line.length + 1;
+  let frontMatter = markdown.split('\n', 1)[0]?.trim() === '---';
+  let previous: { blank: boolean; code: boolean; list: boolean } = { blank: true, code: false, list: false };
+  markdown.split('\n').forEach((text, index) => {
+    const line: Line = { from: offset, text, prose: false };
+    offset += text.length + 1;
+    lines.push(line);
+    const isBlank = text.trim().length === 0;
     if (frontMatter) {
-      if (index > 0 && /^(---|\.\.\.)\s*$/.test(line)) {
+      if (index > 0 && /^(---|\.\.\.)\s*$/.test(text)) {
         frontMatter = false;
       }
       return;
     }
 
-    const match = FENCE.exec(line);
+    const match = FENCE.exec(text);
     if (fence) {
       if (match && match[1][0] === fence[0] && match[1].length >= fence.length) {
         fence = undefined;
@@ -59,18 +87,82 @@ export const extractBlocks = (markdown: string): Block[] => {
       return;
     }
 
-    const text = mask(line);
-    if (text.trim().length > 0) {
-      blocks.push({ key: text, from, text });
-    }
+    const code = !isBlank && INDENTED.test(text) && (previous.blank || previous.code) && !previous.list;
+    line.prose = !isBlank && !code;
+    previous = {
+      blank: isBlank,
+      code: code || (isBlank && previous.code),
+      // A list's indented continuation stays part of the list, across blank lines too.
+      list: LIST_ITEM.test(text) || (previous.list && (isBlank || /^\s{2,}/.test(text))),
+    };
   });
 
-  return blocks;
+  return lines;
 };
 
-/** The words of a block; apostrophes inside a word are kept (`don't`), trailing ones are not. */
-export const extractWords = (block: Pick<Block, 'text'>): Word[] =>
-  Array.from(block.text.matchAll(WORD), (match) => {
-    const text = match[0].replace(/['’]+$/, '');
-    return { from: match.index, to: match.index + text.length, text };
+/** Masks code spans paragraph by paragraph, since a span may cross a line break but not a blank line. */
+const maskCodeSpans = (lines: Line[]): string[] => {
+  const masked = lines.map((line) => line.text);
+  let start = 0;
+  while (start < lines.length) {
+    if (!lines[start].prose) {
+      start++;
+      continue;
+    }
+    let end = start;
+    while (end < lines.length && lines[end].prose) {
+      end++;
+    }
+    const paragraph = lines
+      .slice(start, end)
+      .map((line) => line.text)
+      .join('\n')
+      .replace(CODE_SPAN, blank);
+    paragraph.split('\n').forEach((text, index) => (masked[start + index] = text));
+    start = end;
+  }
+
+  return masked;
+};
+
+/**
+ * Splits markdown into the lines that hold prose, with non-prose spans masked. Code and front matter are left out; a
+ * line is the unit the proofing pass caches, so an edit re-checks only the lines it touched.
+ */
+export const extractBlocks = (markdown: string): Block[] => {
+  const lines = classifyLines(markdown);
+  const definitions = new Set(
+    lines.flatMap((line) => {
+      const match = DEFINITION.exec(line.text);
+      return match ? [label(match[1])] : [];
+    }),
+  );
+
+  const withoutCode = maskCodeSpans(lines);
+  return lines.flatMap((line, index): Block[] => {
+    if (!line.prose) {
+      return [];
+    }
+    const text = INLINE_MASKS.reduce((masked, pattern) => masked.replace(pattern, blank), withoutCode[index]).replace(
+      SHORTCUT_REFERENCE,
+      (match, name: string) => (definitions.has(label(name)) ? blank(match) : match),
+    );
+    if (text.trim().length === 0) {
+      return [];
+    }
+    const masks = maskedRanges(line.text, text);
+    return [{ key: text, from: line.from, text, ...(masks.length > 0 ? { masks } : {}) }];
   });
+};
+
+/**
+ * The words of a block; apostrophes inside a word are kept (`don't`), trailing ones are not. A token with a digit in it
+ * (`v2`, `mp3s`) is an identifier, not a word, so it is left out whole.
+ */
+export const extractWords = (block: Pick<Block, 'text'>): Word[] =>
+  Array.from(block.text.matchAll(TOKEN))
+    .filter((match) => !DIGIT.test(match[0]))
+    .map((match) => {
+      const text = match[0].replace(/['’]+$/, '');
+      return { from: match.index, to: match.index + text.length, text };
+    });

@@ -7,7 +7,8 @@ import { type Fact } from '@dxos/echo-memory';
 /** A range of a paragraph, in offsets into its text. */
 export type Span = { from: number; to: number; text: string };
 
-const SENTENCE_END = /[.!?]+(?:\s+|$)/g;
+// Closing quotes and brackets after the punctuation belong to the sentence they close.
+const SENTENCE_END = /[.!?]+["'’”)\]]*(?:\s+|$)/g;
 
 /** The sentence of `paragraph` that contains `offset`, without the space after it. */
 export const sentenceAt = (paragraph: string, offset: number): Span => {

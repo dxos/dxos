@@ -6,7 +6,7 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as LanguageModel from 'effect/ai/LanguageModel';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
 import { AiService } from '@dxos/ai';
@@ -27,6 +27,7 @@ import { DXN } from '@dxos/keys';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import * as BrainCapabilities from '@dxos/plugin-brain/BrainCapabilities';
 import * as BrainPlugin from '@dxos/plugin-brain/BrainPlugin';
+import * as BrainSurface from '@dxos/plugin-brain/BrainSurface';
 import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
 import * as MarkdownOperation from '@dxos/plugin-document/MarkdownOperation';
@@ -207,11 +208,14 @@ const DefaultStory = ({ grammar = false }: StoryProps) => {
   const [doc] = useQuery(space?.db, Query.type(Markdown.Document));
   const data = useMemo(() => doc && { subject: doc, attendableId: Obj.getURI(doc) }, [doc]);
 
+  // The actions read the facts as soon as the menu opens, so the document waits until they are stored.
+  const [seeded, setSeeded] = useState(false);
   useEffect(() => {
-    if (space) {
-      void invokePromise(LayoutOperation.SwitchWorkspace, { subject: space.id });
-      void EffectEx.runPromise(registry.forSpace(space.id).putFacts(SAMPLE_FACTS));
+    if (!space) {
+      return;
     }
+    void invokePromise(LayoutOperation.SwitchWorkspace, { subject: space.id });
+    void EffectEx.runPromise(registry.forSpace(space.id).putFacts(SAMPLE_FACTS)).then(() => setSeeded(true));
   }, [space, registry, invokePromise]);
 
   useEffect(() => {
@@ -219,11 +223,11 @@ const DefaultStory = ({ grammar = false }: StoryProps) => {
   }, [atoms, settings, grammar]);
 
   return (
-    <div className='grid grid-cols-[2fr_1fr] h-full'>
-      {data && <Surface.Surface type={AppSurface.Article} data={data} limit={1} />}
-      <pre className='p-4 text-sm whitespace-pre-wrap border-l border-separator' data-testid='facts'>
-        {factLines(SAMPLE_FACTS)}
-      </pre>
+    <div className='grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] dx-fill'>
+      {seeded && data && <Surface.Surface type={AppSurface.Article} data={data} limit={1} />}
+      <div className='border-l border-separator min-h-0' data-testid='facts'>
+        {seeded && <Surface.Surface type={BrainSurface.Facts} data={{}} limit={1} />}
+      </div>
     </div>
   );
 };
@@ -304,13 +308,20 @@ const choose = async (body: ReturnType<typeof within>, name: string) => {
   await userEvent.keyboard('{Enter}');
 };
 
+/** The actions against the live model on EDGE, with grammar checking on. Not run in CI. */
+export const Default: Story = {
+  tags: ['!test'],
+  decorators: decorators(true),
+  args: { grammar: true },
+};
+
 /**
  * Offline, with a scripted model. Test:
  * 1. Right-click "Paris", choose Fact check: the more certain fact (Alice travels to Rome) corrects it.
  * 2. Right-click "is" at the end of the unfinished sentence, choose Complete sentence: the facts finish it.
  * 3. Right-click "moved", choose Rewrite sentence: the whole sentence is replaced.
  */
-export const Default: Story = {
+export const ScriptedActions: Story = {
   decorators: decorators(false),
   play: async ({ canvasElement }) => {
     const editorText = () => canvasElement.querySelector('.cm-content')?.textContent ?? '';
@@ -328,11 +339,4 @@ export const Default: Story = {
       expect(editorText()).toContain('The board meeting has moved, and everyone is invited to attend.'),
     );
   },
-};
-
-/** The same actions against the live model on EDGE, with grammar checking on. Not run in CI. */
-export const Live: Story = {
-  tags: ['!test'],
-  decorators: decorators(true),
-  args: { grammar: true },
 };

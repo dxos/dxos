@@ -19,8 +19,27 @@ export type MenuTarget = {
   text: string;
   selection: boolean;
   /** The paragraph the target starts in, for actions that read or rewrite the sentence around it. */
-  paragraph: { from: number; text: string };
+  paragraph: Paragraph;
 };
+
+/**
+ * A paragraph's text and where it starts. Rich text writes an inline object as its label, so its text and its editor
+ * positions diverge: `positions` then gives the editor position of each text offset, and of the end.
+ */
+export type Paragraph = { from: number; text: string; positions?: readonly number[] };
+
+/** The offset into the paragraph's text of an editor position. */
+export const paragraphOffset = ({ from, text, positions }: Paragraph, pos: number): number => {
+  if (!positions) {
+    return pos - from;
+  }
+  const index = positions.findIndex((position) => position >= pos);
+  return index < 0 ? text.length : index;
+};
+
+/** The editor position of an offset into the paragraph's text. */
+export const paragraphPosition = ({ from, text, positions }: Paragraph, offset: number): number =>
+  positions ? positions[Math.max(0, Math.min(offset, text.length))] : from + offset;
 
 /** A range of {@link MenuTarget.paragraph}, in offsets into its text. */
 export type ParagraphRange = { from: number; to: number };
@@ -97,16 +116,22 @@ export const placeFindings = (
   return findings.map((finding) => ({ ...finding, id: ids.get(findingKey(finding)) ?? ++nextId }));
 };
 
-/** The finding the caret is strictly inside; a caret at a word's edge belongs to the text beside it too. */
-export const findingAt = (findings: readonly PlacedFinding[], pos: number): PlacedFinding | undefined =>
+/**
+ * The finding a click selects: the one whose underline was clicked (`start` is where that underline begins), else the
+ * one the caret is strictly inside, since a caret at a word's edge belongs to the text beside it too. The underline
+ * decides a one-character finding, which no caret is strictly inside.
+ */
+export const findingAt = (findings: readonly PlacedFinding[], pos: number, start?: number): PlacedFinding | undefined =>
+  (start === undefined
+    ? undefined
+    : findings.find((finding) => finding.from === start && start <= pos && pos <= finding.to)) ??
   findings.find((finding) => finding.from < pos && pos < finding.to);
 
-/**
- * The editor range a paragraph range covers, or the target itself. Rich text counts an inline object as one position,
- * so a range after one in the paragraph lands that many characters early.
- */
+/** The editor range a paragraph range covers, or the target itself. */
 export const inParagraph = (target: MenuTarget, range?: ParagraphRange): Pick<MenuTarget, 'from' | 'to'> =>
-  range ? { from: target.paragraph.from + range.from, to: target.paragraph.from + range.to } : target;
+  range
+    ? { from: paragraphPosition(target.paragraph, range.from), to: paragraphPosition(target.paragraph, range.to) }
+    : target;
 
 /** The first finding that overlaps a menu's target. */
 export const findingIn = (findings: readonly PlacedFinding[], { from, to }: MenuTarget): PlacedFinding | undefined =>

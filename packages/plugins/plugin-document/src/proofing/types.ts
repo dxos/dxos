@@ -39,7 +39,12 @@ export type Block = {
   /** Offset of the block in the document text. */
   from: number;
   text: string;
+  /** The masked spans of `text`; a fix that reaches into one would overwrite the code or link it hides. */
+  masks?: readonly Range[];
 };
+
+/** A range of a block, in offsets relative to it. */
+export type Range = { from: number; to: number };
 
 /** A word of a block, in offsets relative to the block. */
 export type Word = {
