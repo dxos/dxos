@@ -117,7 +117,7 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
     <Panel.Root role={role}>
       {canStartCall && (
         <Panel.Header>
-          <ActionToolbar {...menuActions} attendableId={attendableId} />
+          <ActionToolbar {...menuActions} classNames='dx-document' attendableId={attendableId} />
         </Panel.Header>
       )}
       {showCall ? (
