@@ -210,7 +210,7 @@ type Block
 - **Replaced host.** The client keeps every write that its host did not acknowledge, and sends it to
   the host that replaces it [D-77]. The host may already have stored the write, so the feed can hold
   two equal blocks of one item. A read gives the item once. A repeated fork leaves a branch that has
-  only its base block, and what another client wrote on it before the repeat [D-78].
+  only its base block, and what another client wrote on it before the repeat [D-78], [D-80].
 - **Options.** `Feed.indexing` (on or off, with no partial mode) and `Feed.retention` (`maxLength`,
   `maxAge`) apply to one full feed (#14199, `org.dxos.echo` [F-7]).
 - **Sync.** A client pulls the full feed. (Refer to live-objects.md. Stage 2 of its roadmap is a
@@ -1365,7 +1365,7 @@ decision D-78: The client sends each append and delete that the old host did not
   by: agent:claude-code
   for: user:richburdon
   affects: [F-1.1, F-1.3]
-  why: An update already appends a full block under the id of its item, and a read keeps the latest one, so a repeat of an append costs one block and changes no read. A repeat of a fork starts a second branch: `Feed.fork` returns the second one, and the first keeps only its base block. Another client that saw the first branch before the repeat can have written on it, and a read of the second branch does not show that work.
+  why: An update already appends a full block under the id of its item, and a read keeps the latest one, so a repeat of an append costs one block and changes no read. A repeat of a fork starts a second branch: `Feed.fork` returns the second one, and the first keeps only its base block.
   rejected:
     - A write id that the host checks for a repeat: it adds a field to the protocol and a lookup to each append, for a repeat that is rare and that a read of the item hides.
     - Report the loss and drop the write: the edit exists only in the client, so nothing can recover it.
@@ -1378,6 +1378,16 @@ decision D-79: A client sends its deletes in one order with its appends, and kee
   for: user:richburdon
   affects: [F-1.1, F-1.3]
   why: A delete that passes the append of its item removes nothing, and a delete that is forgotten after a timeout reads as saved while the item stays in the feed. The order holds for one client only. If a second client writes the same item between a write and its repeat, the repeat wins, because the feed keeps the block that arrives last.
+```
+
+```mdl
+decision D-80: The first branch of a repeated fork keeps its base block and all that another client wrote on it before the repeat. A read of the branch that `Feed.fork` returns does not show that work. Refines [D-78], which stays in force for all else.
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.3]
+  supersedes: D-78
+  why: Another client can see the first branch as soon as the host stores it, before the client that made the fork gets an answer. To prevent the second branch, the host must recognize a repeat by a write id, which [D-78] rejects.
 ```
 
 ## Appendix: Extension Definitions
