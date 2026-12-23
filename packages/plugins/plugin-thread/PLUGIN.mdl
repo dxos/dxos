@@ -141,6 +141,7 @@ feat F-1: Channel chat
     a closing colon.
   req F-1.9: Markdown MUST format as it is typed and in the sent message, in chats and comments. In a sent message an
     image MUST stay as source, and only a web, mail or phone address MUST become a link.
+  req F-1.10: While the author edits a message in place, the check button and Enter MUST both save it.
 ```
 
 ```mdl
@@ -307,4 +308,20 @@ decision D-9: A comment's composer is the same field with the author's avatar in
   for: user:richburdon
   affects: [F-1.4, F-1.9]
   why: Loading an image from an address in a message tells that server who read it, and when.
+```
+
+```mdl
+decision D-10: Chats and comments draw a message's text with the assistant's block (`MarkdownBlock`), which takes each chat's rules for images, links and heading size.
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.9]
+```
+
+```mdl
+decision D-11: A message is edited in the chats' own input, so Enter saves the edit and Shift-Enter adds a line; Enter used to add a line. Fills in [D-10].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.10]
+  why: Enter then means the same thing when a message is edited as when it is written.
 ```

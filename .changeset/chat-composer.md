@@ -8,7 +8,8 @@
 '@dxos/plugin-assistant': minor
 '@dxos/react-ui-editor': minor
 '@dxos/react-ui-chat': minor
+'@dxos/react-ui-feed': minor
 '@dxos/plugin-review': minor
 ---
 
-Chat messages grow up from the composer, which is a field with an emoji button and keeps focus after a message is sent. In it, `@` mentions a person and alerts them through their inbox, `+` links an object, `/` runs a command such as `/call`, and `:` completes an emoji. The assistant's prompt links objects with `+` too, instead of `@`. A message's time is relative and right-aligned. `Mosaic.VirtualStack` takes `anchor='end'`, and plugin-deck exports its `Companion` panel. The assistant, chats and comments share one input, `ChatComposer` in `@dxos/react-ui-chat`, which replaces `Message.Textbox`: the assistant gains emojis, and chats and comments format markdown as it is typed and in the sent message. Tab leaves the input.
+Chat messages grow up from the composer, which is a field with an emoji button and keeps focus after a message is sent. In it, `@` mentions a person and alerts them through their inbox, `+` links an object, `/` runs a command such as `/call`, and `:` completes an emoji. The assistant's prompt links objects with `+` too, instead of `@`. A message's time is relative and right-aligned. `Mosaic.VirtualStack` takes `anchor='end'`, and plugin-deck exports its `Companion` panel. The assistant, chats and comments share one input, `ChatComposer` in `@dxos/react-ui-chat`, which replaces `Message.Textbox`: the assistant gains emojis, and chats and comments format markdown as it is typed and in the sent message. Tab leaves the input. Chats and comments draw a message's text with `MarkdownBlock` from `@dxos/react-ui-feed`, as the assistant does; it takes a `markdown` option that sets which links and images stay as source. Enter saves a message being edited.

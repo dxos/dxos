@@ -60,6 +60,28 @@ export const NonEditable: Story = {
   },
 };
 
+/** The author edits in place: the check button saves, and so does Enter. */
+export const EditTest: Story = {
+  tags: ['test'],
+  args: { editable: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const message = await canvas.findByTestId('thread.message');
+    await userEvent.click(await canvas.findByTestId('thread.message.edit'));
+    await waitFor(() => expect(canvas.getByRole('textbox')).toHaveFocus());
+    await userEvent.keyboard('**first** ');
+    await userEvent.click(canvas.getByTestId('thread.message.save'));
+    await waitFor(() => expect(message).toHaveTextContent('first'));
+
+    await userEvent.click(await canvas.findByTestId('thread.message.edit'));
+    await waitFor(() => expect(canvas.getByRole('textbox')).toHaveFocus());
+    await userEvent.keyboard('second{Enter}');
+    await canvas.findByTestId('thread.message.edit');
+    await expect(message).toHaveTextContent('second');
+    await expect(message).toHaveTextContent('first');
+  },
+};
+
 /**
  * A message carrying a `change` content-block — the reusable tile for a document suggestion (struck
  * original → proposed text) with Accept/Reject controls, driven by `onAcceptChange`/`onRejectChange`.

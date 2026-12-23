@@ -418,6 +418,7 @@ Design for this and the human-chat half of phase 4:
 [`2026-12-23-chat-alignment-design.md`](../../superpowers/specs/2026-12-23-chat-alignment-design.md).
 
 - [x] One `ChatComposer` (react-ui-chat) for the assistant, chats and comments; `Message.Textbox` is gone.
+- [x] One `MarkdownBlock` (react-ui-feed) for message text in the assistant, chats and comments.
 - [ ] Re-base plugin-inbox's `Editor` on it.
 - [ ] Move `command` (slash/mention) alongside `commands` (sentinel) as peer extension packs.
 

@@ -44,7 +44,7 @@
     "@dxos/react-hooks": "workspace:*",
     "@dxos/react-ui-chat": "workspace:*",
     "@dxos/react-ui-dnd": "workspace:*",
-    "@dxos/react-ui-editor": "workspace:*",
+    "@dxos/react-ui-feed": "workspace:*",
     "@dxos/react-ui-mosaic": "workspace:*",
     "@dxos/types": "workspace:*",
     "@dxos/ui-editor": "workspace:*",

@@ -29440,9 +29440,9 @@ importers:
       '@dxos/react-ui-dnd':
         specifier: workspace:*
         version: link:../react-ui-dnd
-      '@dxos/react-ui-editor':
+      '@dxos/react-ui-feed':
         specifier: workspace:*
-        version: link:../react-ui-editor
+        version: link:../react-ui-feed
       '@dxos/react-ui-mosaic':
         specifier: workspace:*
         version: link:../react-ui-mosaic

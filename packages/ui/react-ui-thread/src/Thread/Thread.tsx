@@ -21,6 +21,7 @@ import React, {
 import { Obj } from '@dxos/echo';
 import { ChatComposer, type ChatComposerProps, type ChatEditorController } from '@dxos/react-ui-chat';
 import { type DndContainerHandler } from '@dxos/react-ui-dnd';
+import { SelectionGroupContext, createSelectionGroup } from '@dxos/react-ui-feed';
 import { Mosaic, type MosaicTileProps } from '@dxos/react-ui-mosaic';
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
@@ -80,6 +81,9 @@ const ThreadRoot = ({
 
   const focusComposer = useCallback(() => composerFocus.current?.(), []);
 
+  // Each message is its own editor; the group keeps the thread to one selection.
+  const selectionGroup = useMemo(createSelectionGroup, []);
+
   return (
     <ThreadContextProvider
       getMetadata={getMetadata}
@@ -98,7 +102,7 @@ const ThreadRoot = ({
       onMessageSelect={onMessageSelect}
       currentMessageId={currentMessageId}
     >
-      {children}
+      <SelectionGroupContext.Provider value={selectionGroup}>{children}</SelectionGroupContext.Provider>
     </ThreadContextProvider>
   );
 };

@@ -1,6 +1,6 @@
 # Aligning the assistant chat with the message chat — design
 
-Status: step 2 and the object half of step 1 are built; steps 3 and 4 are for review. Extends the `chat-ui` project (phases 3 and 4 of its
+Status: step 2, the object half of step 1 and the message body of step 3 are built; the list and step 4 are for review. Extends the `chat-ui` project (phases 3 and 4 of its
 `TASKS.md`).
 
 ## Answer
@@ -120,7 +120,7 @@ list owns its own, so they share the message body and the row chrome instead.
 | Layer                    | Assistant           | Message chat          | Comments              |
 | ------------------------ | ------------------- | --------------------- | --------------------- |
 | Input (`ChatComposer`)   | shared, built       | shared, built         | shared, built         |
-| Body (`MarkdownBlock`)   | today               | replaces `TextBlock`  | replaces `TextBlock`  |
+| Body (`MarkdownBlock`)   | today               | shared, built         | shared, built         |
 | List (`MessageList`)     | today               | replaces `Mosaic`     | none: drawn inline    |
 | Row chrome               | `MessageChrome`     | react-ui-thread's row | react-ui-thread's row |
 
@@ -128,7 +128,7 @@ What has to change:
 
 | Need                               | Where           | Change                                                                                  |
 | ---------------------------------- | --------------- | --------------------------------------------------------------------------------------- |
-| Message rules for images and links | `react-ui-feed` | `MarkdownBlock` takes the decoration options; it calls `decorateMarkdown()` with none    |
+| Message rules for images and links | `react-ui-feed` | Built: `MarkdownBlock` takes a `markdown` option                                        |
 | A short thread starts at the top   | `react-ui-feed` | An `anchor='end'` option, as `Mosaic.VirtualStack` now has                              |
 | A message is edited in its row     | `react-ui-feed` | The list's arrow keys must ignore an editor in a row; they take every arrow today       |
 | Groups and day dividers            | the chrome      | None in the list: the chrome reads its place from context, as `getLane` does            |

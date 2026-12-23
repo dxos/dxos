@@ -2,7 +2,7 @@
 // Copyright 2023 DXOS.org
 //
 
-import { EditorView } from '@codemirror/view';
+import { type Extension } from '@codemirror/state';
 import React, {
   type ComponentPropsWithoutRef,
   type ComponentPropsWithRef,
@@ -10,27 +10,22 @@ import React, {
   type ReactNode,
   forwardRef,
   useCallback,
-  useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
 
 import { Obj, Ref } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
-import { useTextEditor } from '@dxos/react-ui-editor';
+import { ChatEditor } from '@dxos/react-ui-chat';
+import { MarkdownBlock } from '@dxos/react-ui-feed';
 import * as Avatar from '@dxos/react-ui/Avatar';
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Typography from '@dxos/react-ui/Typography';
 import type * as Util from '@dxos/react-ui/Util';
 import { type ContentBlock, type Message as MessageType } from '@dxos/types';
-import {
-  createBasicExtensions,
-  createMarkdownExtensions,
-  createThemeExtensions,
-  decorateMarkdown,
-  objectLinks,
-} from '@dxos/ui-editor';
+import { objectLinks } from '@dxos/ui-editor';
 import { hoverableControlItem, hoverableControls, hoverableFocusedWithinControls, mx } from '@dxos/ui-theme';
 import { hexToEmoji, hexToHue } from '@dxos/util';
 
@@ -173,19 +168,19 @@ MessageTime.displayName = 'Message.Time';
 export type MessageBodyProps = {
   /** The message whose content blocks are rendered. */
   message: MessageType.Message;
-  /** When true, the local user authored this message. */
-  isAuthor?: boolean;
   /** When true, the text block is editable. */
   editing?: boolean;
   /** Persist an edited text block. */
   onSave?: (text: string) => void;
+  /** Enter was pressed while editing; the host ends the edit, which saves it. */
+  onSubmit?: () => void;
 };
 
 /**
  * Renders a message's content blocks: text (via editor), proposal, and
  * object/reference tiles (delegated to the injected `Object` component).
  */
-const MessageBody = ({ message, isAuthor, editing, onSave }: MessageBodyProps) => {
+const MessageBody = ({ message, editing, onSave, onSubmit }: MessageBodyProps) => {
   const { components } = useThreadContext('Message.Body');
   const [{ blocks }] = useObject(message);
   const textBlockIndex = blocks.findIndex((block) => block._tag === 'text');
@@ -199,7 +194,7 @@ const MessageBody = ({ message, isAuthor, editing, onSave }: MessageBodyProps) =
 
   return (
     <>
-      {textBlock && <TextBlock text={textBlock.text} isAuthor={isAuthor} editing={editing} onSave={onSave} />}
+      {textBlock && <TextBlock text={textBlock.text} editing={editing} onSave={onSave} onSubmit={onSubmit} />}
       {proposalBlock && <div className='me-4 italic'>{proposalBlock.text}</div>}
       {changeBlock && (
         <p className='me-4 text-sm break-words'>
@@ -218,73 +213,64 @@ const MessageBody = ({ message, isAuthor, editing, onSave }: MessageBodyProps) =
 
 MessageBody.displayName = 'Message.Body';
 
-/** Shared by every message, as each call mints its own stylesheet. */
-const markdownExtensions = [createMarkdownExtensions({ fixedHeight: true }), decorateMarkdown(markdownOptions)];
-
-const TextBlock = ({
-  text,
-  isAuthor,
-  editing,
-  onSave,
-}: {
+type TextBlockProps = {
   text: string;
-  isAuthor?: boolean;
   editing?: boolean;
   onSave?: (text: string) => void;
-}) => {
-  const themeMode = Hooks.useThemeMode();
+  onSubmit?: () => void;
+};
+
+/** A message's text: the feed's markdown block, or the chat editor while its author edits it. */
+const TextBlock = ({ text, editing, onSave, onSubmit }: TextBlockProps) => {
   const { mentions, strictMentions, resolveLink } = useThreadContext('Message.Text');
-  const inMemoryContentRef = useRef(text);
-
-  const handleDocumentChange = useCallback((next: string) => {
-    inMemoryContentRef.current = next;
-  }, []);
-
-  const saveDocumentChange = useCallback(() => {
-    onSave?.(inMemoryContentRef.current);
-  }, [onSave]);
-
-  Hooks.useOnTransition(editing, true, false, saveDocumentChange);
-
-  const { parentRef, focusAttributes, view } = useTextEditor(
-    () => ({
-      initialValue: text,
-      extensions: [
-        // Edit mode is authorisation enough — the control that gets here is already gated on
-        // `isAuthor` — and a mid-edit flip to read-only makes the editor drop input silently.
-        createBasicExtensions({ readOnly: !editing }),
-        createThemeExtensions({ themeMode, syntaxHighlighting: true }),
-        markdownExtensions,
-        command({ mentions, strictMentions }),
-        resolveLink ? objectLinks({ resolve: resolveLink }) : [],
-        EditorView.updateListener.of((update) => {
-          if (update.docChanged) {
-            handleDocumentChange(update.state.doc.toString());
-          }
-        }),
-      ],
-    }),
-    // While editing, the editor owns its content and its authorisation: pinning both keeps an incoming
-    // `text` update or member-list refresh from rebuilding the view being typed in. `editing` is
-    // itself a dep, so the flip still rebuilds.
-    [
-      editing,
-      editing ? undefined : text,
-      editing ? undefined : isAuthor,
-      themeMode,
-      handleDocumentChange,
-      editing ? undefined : mentions,
-      editing ? undefined : resolveLink,
-    ],
+  const draftRef = useRef<string | undefined>(undefined);
+  const extensions = useMemo(
+    () => [command({ mentions, strictMentions }), resolveLink ? objectLinks({ resolve: resolveLink }) : []],
+    [mentions, strictMentions, resolveLink],
   );
 
-  useEffect(() => {
-    if (editing) {
-      view?.focus();
-    }
-  }, [editing, view]);
+  const handleChange = useCallback((next: string) => {
+    draftRef.current = next;
+  }, []);
 
-  return <div ref={parentRef} className='me-4' {...focusAttributes} />;
+  const handleSave = useCallback(() => {
+    if (draftRef.current !== undefined) {
+      onSave?.(draftRef.current);
+      draftRef.current = undefined;
+    }
+  }, [onSave]);
+
+  Hooks.useOnTransition(editing, true, false, handleSave);
+
+  return editing ? (
+    <TextEditor text={text} extensions={extensions} onChange={handleChange} onSubmit={onSubmit} />
+  ) : (
+    <MarkdownBlock classNames='me-4' text={text} markdown={markdownOptions} extensions={extensions} />
+  );
+};
+
+type TextEditorProps = {
+  text: string;
+  extensions: Extension;
+  onChange: (text: string) => void;
+  onSubmit?: () => void;
+};
+
+/** Holds the text and extensions it opened with, as a change to either would rebuild the view being typed in. */
+const TextEditor = ({ onChange, onSubmit, ...props }: TextEditorProps) => {
+  const [{ text, extensions }] = useState(props);
+  return (
+    <ChatEditor
+      classNames='me-4'
+      autoFocus
+      lineWrapping
+      markdown={markdownOptions}
+      extensions={extensions}
+      value={text}
+      onChange={onChange}
+      onSubmit={() => onSubmit?.()}
+    />
+  );
 };
 
 //
@@ -426,7 +412,7 @@ const MessageTile = ({ message, classNames, continues = true }: MessageTileProps
       ]}
     >
       <MessageHeading authorName={metadata.authorName} timestamp={metadata.timestamp} />
-      <MessageBody message={message} isAuthor={isAuthor} editing={editing} onSave={handleSave} />
+      <MessageBody message={message} editing={editing} onSave={handleSave} onSubmit={handleEdit} />
     </MessageRoot>
   );
 };
@@ -533,9 +519,9 @@ const MessageGroup = ({ messages, continues = true, classNames }: MessageGroupPr
         <MessageBody
           key={message.id}
           message={message}
-          isAuthor={isAuthor}
           editing={editing && message === first}
           onSave={handleSave}
+          onSubmit={handleEdit}
         />
       ))}
     </MessageRoot>

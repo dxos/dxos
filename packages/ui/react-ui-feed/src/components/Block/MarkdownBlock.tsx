@@ -19,7 +19,7 @@ import {
 import { mx } from '@dxos/ui-theme';
 
 import { diffRange, syncChange } from './diff-range.ts';
-import { createBlockExtensions } from './extensions.ts';
+import { type BlockMarkdownOptions, createBlockExtensions } from './extensions.ts';
 import { type HighlightRange, setHighlights } from './highlight.ts';
 import { useSelectionGroup } from './selection-group.ts';
 
@@ -38,6 +38,8 @@ export type MarkdownBlockProps = Util.ThemedClassName<{
    * is what decides whether a drag can span adjacent items.
    */
   editable?: boolean;
+  /** How markdown is decorated, e.g. which links and images stay as source; keep the identity stable. */
+  markdown?: BlockMarkdownOptions;
   registry?: XmlWidgetRegistry;
   /** The block widget for an object embedded as a card (`![label](echo://…)`). */
   objectImage?: WidgetDef<ObjectLinkProps>;
@@ -62,6 +64,7 @@ export const MarkdownBlock = memo(
     text: textProp,
     stream,
     editable = false,
+    markdown,
     registry,
     objectImage,
     resolveObjectLink,
@@ -87,7 +90,15 @@ export const MarkdownBlock = memo(
 
     const extensions = useMemo<Extension[]>(
       () => [
-        ...createBlockExtensions({ registry, objectImage, resolveObjectLink, editable, themeMode, setWidgets }),
+        ...createBlockExtensions({
+          markdown,
+          registry,
+          objectImage,
+          resolveObjectLink,
+          editable,
+          themeMode,
+          setWidgets,
+        }),
         hostExtensions ?? [],
         EditorView.updateListener.of((update) => {
           if (update.selectionSet && !update.state.selection.main.empty) {
@@ -95,7 +106,7 @@ export const MarkdownBlock = memo(
           }
         }),
       ],
-      [editable, themeMode, registry, objectImage, resolveObjectLink, hostExtensions],
+      [markdown, editable, themeMode, registry, objectImage, resolveObjectLink, hostExtensions],
     );
 
     // Deliberately NOT `useTextEditor`, which builds the view in a passive effect — i.e. after paint.
