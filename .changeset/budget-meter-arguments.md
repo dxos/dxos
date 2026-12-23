@@ -1,4 +1,5 @@
 ---
+# multiple-changesets: a bug fix in `@dxos/compute` that affects every budgeted script, not only meetings
 '@dxos/compute': patch
 ---
 
