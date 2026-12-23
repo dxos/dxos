@@ -190,12 +190,6 @@ export const comments = (options: CommentsOptions): GardState.Extension => {
       return range ? [{ id, ...range }] : [];
     });
 
-  const select = debounce((state: GardState) => {
-    const { comments } = state.field(commentsField);
-    const pos = state.selection.head;
-    onSelect?.({ current: commentAt(comments, pos)?.id, closest: closestTo(comments, pos)?.id });
-  }, 200);
-
   const sync = Wordgard.Plugin.define((editor) => {
     let unsubscribe: (() => void) | undefined;
     const refresh = () => editor.dispatch({ effects: setComments.of(resolve(editor.state)) });
@@ -207,16 +201,35 @@ export const comments = (options: CommentsOptions): GardState.Extension => {
           task();
         }
       });
+    // Read when it fires: the caret may have moved since (a thread revealed from the list), and once the editor has lost
+    // focus or disconnected the report would select a thread for a caret the user has left.
+    const select = debounce(() => {
+      if (!unsubscribe || !editor.hasFocus) {
+        return;
+      }
+      const { comments } = editor.state.field(commentsField);
+      const pos = editor.state.selection.head;
+      onSelect?.({ current: commentAt(comments, pos)?.id, closest: closestTo(comments, pos)?.id });
+    }, 200);
+
+    const start = () => {
+      if (!unsubscribe) {
+        unsubscribe = subscribe(refresh);
+        // Creation and connection happen inside an update, where the plugin may not dispatch.
+        defer(refresh);
+      }
+    };
+    const stop = () => {
+      unsubscribe?.();
+      unsubscribe = undefined;
+    };
+    // Wordgard connects a plugin added by reconfiguring before it creates it, so that plugin never sees `connect`.
+    start();
 
     return {
-      connect: () => {
-        unsubscribe = subscribe(refresh);
-        refresh();
-      },
-      disconnect: () => {
-        unsubscribe?.();
-        unsubscribe = undefined;
-      },
+      connect: start,
+      disconnect: stop,
+      remove: stop,
       update: (update) => {
         // A comment whose text was deleted has nothing left to anchor to.
         const reported = update.startState.field(commentsField).collapsed;
@@ -245,10 +258,10 @@ export const comments = (options: CommentsOptions): GardState.Extension => {
           defer(refresh);
         }
         if (update.docChanged) {
-          onChange?.();
+          defer(() => onChange?.());
         }
         if (update.selectionSet && editor.hasFocus) {
-          select(update.state);
+          select();
         }
       },
     };

@@ -7,6 +7,7 @@ import { Command } from 'wordgard/command';
 import { Leaf } from 'wordgard/doc';
 import { type Wordgard } from 'wordgard/editor';
 import { bulletList, heading, orderedList } from 'wordgard/schema';
+import { GardState } from 'wordgard/state';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
@@ -128,30 +129,42 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
     const menuEnabled = !readOnly && role === AppSurface.Article.role;
     const accessor = useMemo(() => text && Doc.createAccessor(text, ['content']), [text]);
     const providers = Hooks.useCapabilities(MarkdownCapabilities.RichCommentProvider);
+    // Contributed comments change when a plugin is enabled or disabled; reconfiguring them keeps the editor, its
+    // selection and its undo history.
+    const commentsCompartment = useMemo(() => GardState.Compartment.define('comments'), []);
+    const commentExtensions = useMemo(
+      () =>
+        accessor
+          ? providers.flat().flatMap((provider) => {
+              const source = provider({ document: subject, accessor });
+              return source ? [comments({ ...source, accessor })] : [];
+            })
+          : [],
+      [accessor, providers, subject, menuEnabled, proofingState.options],
+    );
     const extensions = useMemo(
       () =>
         accessor
           ? [
-              ...providers.flat().flatMap((provider) => {
-                const source = provider({ document: subject, accessor });
-                return source ? [comments({ ...source, accessor })] : [];
-              }),
+              commentsCompartment.of([]),
               createBasicExtensions(),
               documentLayout(),
               objectExtensions(),
               automerge(accessor),
               extension,
               lineHint({ getHint: () => 'Type / for blocks or @ to link' }),
-              menuEnabled ? proofingDocument(proofingState.options) : [],
             ]
           : [],
-      [accessor, extension, providers, subject, menuEnabled, proofingState.options],
+      [accessor, extension, commentsCompartment],
     );
 
     // The locator reveals anchors (comment threads, changes) through the registered editor.
     const [controller, setController] = useState<DocumentEditorController | null>(null);
     const richEditors = Hooks.useCapabilities(MarkdownCapabilities.RichEditors)[0];
     const editor = controller?.editor;
+    useEffect(() => {
+      editor?.dispatch({ effects: commentsCompartment.reconfigure(commentExtensions) });
+    }, [editor, commentsCompartment, commentExtensions]);
     const documentId = id ?? Obj.getURI(subject);
     useEffect(() => {
       if (editor && accessor && richEditors) {

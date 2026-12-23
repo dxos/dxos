@@ -7,7 +7,7 @@ import { describe, onTestFinished, test } from 'vitest';
 import { Leaf, Slice } from 'wordgard/doc';
 import { Wordgard } from 'wordgard/editor';
 import { undo } from 'wordgard/history';
-import { type GardState } from 'wordgard/state';
+import { GardState } from 'wordgard/state';
 
 import { getRangeText, readDoc, toCursorRange } from '../model/index.ts';
 import { type TestHandle, accessorOf, createHandle, path } from '../model/testing.ts';
@@ -225,6 +225,73 @@ describe('comments', () => {
     await settle();
 
     expect(textOf(editor, 'b')).toBe('there');
+  });
+
+  test('onChange runs once the edit is in the shared text', async ({ expect }) => {
+    const handle = createHandle();
+    const store = createStore();
+    const seen: (string | undefined)[] = [];
+    const parent = window.document.createElement('div');
+    window.document.body.appendChild(parent);
+    // Listed before the sync, as the rich article lists them, so the comments update runs first.
+    const editor = Wordgard.create({
+      parent,
+      doc: '<p>Hello</p>',
+      config: [
+        config,
+        comments({ ...store.options(handle), onChange: () => seen.push(handle.doc().content) }),
+        automerge(accessorOf(handle)),
+      ],
+    });
+    onTestFinished(() => editor.dom.remove());
+    await settle();
+
+    editor.dispatch({ changes: { from: 6, insert: [Leaf.text('!')] } });
+    await settle();
+
+    expect(seen.at(-1)?.endsWith('Hello!')).toBe(true);
+  });
+
+  test('a caret move is reported only while the editor keeps focus', async ({ expect }) => {
+    const handle = createHandle();
+    const store = createStore();
+    const selected: (string | undefined)[] = [];
+    const editor = createEditor(
+      handle,
+      comments({ ...store.options(handle), onSelect: ({ current }) => selected.push(current) }),
+      '<p>Hello world</p>',
+    );
+    await settle();
+    store.add({ id: 'a', cursor: toCursorRange(accessorOf(handle), editor.state.doc, 7, 12) });
+    const other = window.document.createElement('button');
+    window.document.body.appendChild(other);
+    onTestFinished(() => other.remove());
+
+    editor.focus();
+    editor.dispatch({ selection: { anchor: 8 } });
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(selected).toEqual(['a']);
+
+    editor.dispatch({ selection: { anchor: 2 } });
+    await settle();
+    other.focus();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(selected).toEqual(['a']);
+  });
+
+  test('comments added to a running editor through a compartment highlight their anchors', async ({ expect }) => {
+    const handle = createHandle();
+    const store = createStore();
+    const compartment = GardState.Compartment.define('comments');
+    const editor = createEditor(handle, compartment.of([]), '<p>Hello world</p>');
+    await settle();
+    store.add({ id: 'a', cursor: toCursorRange(accessorOf(handle), editor.state.doc, 7, 12) });
+
+    editor.dispatch({ effects: compartment.reconfigure(comments(store.options(handle))) });
+    await settle();
+
+    expect(textOf(editor, 'a')).toBe('world');
+    await expect.poll(() => editor.dom.querySelector('[data-comment-id="a"]')?.textContent).toBe('world');
   });
 
   test('reveal keeps a selection the user made', async ({ expect }) => {
