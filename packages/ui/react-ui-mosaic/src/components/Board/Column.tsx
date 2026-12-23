@@ -14,6 +14,7 @@ import React, {
 
 import { Obj, Ref } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
+import { moveItems, useContainerId, useMove } from '@dxos/react-ui-dnd';
 import { ActionMenu, createMenuAction } from '@dxos/react-ui-menu';
 import * as Button from '@dxos/react-ui/Button';
 import * as DragHandle from '@dxos/react-ui/DragHandle';
@@ -27,7 +28,7 @@ import { mx } from '@dxos/ui-theme';
 
 import { translationKey } from '#translations';
 
-import { useContainerDebug, useEventHandlerAdapter } from '../../hooks/index.ts';
+import { useContainerDebug } from '../../hooks/index.ts';
 import { Mosaic, type MosaicContainerProps, type MosaicStackProps, type MosaicTileProps } from '../Mosaic/index.ts';
 import { BoardColumnProvider, useBoardColumn } from './BoardColumnContext.ts';
 import { useBoard } from './BoardContext.ts';
@@ -258,6 +259,9 @@ const BOARD_DEFAULT_COLUMN_NAME = 'Board.DefaultColumn';
 
 type DefaultBoardColumnProps = BoardColumnProps & Pick<BoardColumnBodyProps, 'Tile'>;
 
+/** Undefined for a ref that has not loaded, which has no card. */
+const getRefId = (ref: Ref.Unknown): string | undefined => ref.target?.id;
+
 const DefaultBoardColumn = forwardRef<HTMLDivElement, DefaultBoardColumnProps>(
   ({ classNames, location, data, debug, draggable, Tile = BoardItem }, forwardedRef) => {
     const { model } = useBoard(BOARD_DEFAULT_COLUMN_NAME);
@@ -265,17 +269,35 @@ const DefaultBoardColumn = forwardRef<HTMLDivElement, DefaultBoardColumnProps>(
     const [dragHandle, setDragHandle] = useState<HTMLButtonElement | null>(null);
     const [column, updateColumn] = useObject(data);
 
-    const eventHandler = useEventHandlerAdapter<Ref.Unknown>({
-      id: model.getColumnId(data),
-      items: column?.items ?? [],
-      getId: (ref) => ref.target?.id ?? ref.uri,
-      get: (refOrObj) => (Ref.isRef(refOrObj) ? refOrObj.target! : refOrObj),
-      make: (object) => Ref.make(object),
+    const cards = useAtomValue(model.items(data));
+
+    const columnId = model.getColumnId(data);
+    const eventHandler = useMove<Ref.Unknown | Obj.Unknown>({
+      id: useContainerId(columnId),
+      listId: columnId,
+      ids: cards.map(model.getItemId),
       canDrop: ({ source }) => {
         const item = Ref.isRef(source.data) ? source.data.target : source.data;
         return item != null && Obj.isObject(item) && model.isItem(item);
       },
-      onChange: (mutator) => updateColumn((col) => mutator(col.items)),
+      onMove: (move, source) => {
+        let moved = false;
+        updateColumn((column) => {
+          moved = moveItems<Ref.Unknown>(column.items, {
+            getId: getRefId,
+            move,
+            insert: () => (Ref.isRef(source.data) ? source.data : Ref.make(source.data)),
+          });
+        });
+        return moved;
+      },
+      onRelease: (id) =>
+        updateColumn((column) => {
+          const index = column.items.findIndex((ref: Ref.Unknown) => getRefId(ref) === id);
+          if (index !== -1) {
+            column.items.splice(index, 1);
+          }
+        }),
     });
 
     return (
