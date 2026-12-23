@@ -253,6 +253,9 @@ export const EmojiTest: Story = {
         const { top, bottom } = picker?.getBoundingClientRect() ?? { top: -1, bottom: Infinity };
         return expect(top >= 0 && bottom <= window.innerHeight).toBe(true);
       });
+      // Settled, since the popover can take focus back from the search field a few frames after opening.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await expect(picker?.shadowRoot?.activeElement).toHaveAttribute('type', 'search');
       thumb.click();
       await waitFor(() => expect(input).toHaveTextContent(expected));
       await waitFor(() => expect(input).toHaveFocus());

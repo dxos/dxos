@@ -4,7 +4,7 @@
 
 import './emoji.css';
 
-import React, { Suspense, lazy, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useRef, useState } from 'react';
 
 import { useControllableState } from '@dxos/react-hooks';
 import * as Button from '@dxos/react-ui/Button';
@@ -19,6 +19,19 @@ import { osTranslations } from '@dxos/ui-theme';
  * tab's boot graph, so the panel loads on first open instead.
  */
 const EmojiMartPanel = lazy(() => import('./EmojiMartPanel.tsx'));
+
+/**
+ * Opens the popover on the picker's search field. emoji-mart focuses it too, but once the panel has loaded it does so
+ * before the popover, which would then take focus for itself.
+ */
+const useSearchFocus = () => {
+  const contentRef = useRef<HTMLDivElement>(null);
+  const initialFocusEl = useCallback(
+    () => contentRef.current?.querySelector('em-emoji-picker')?.shadowRoot?.querySelector<HTMLElement>('input') ?? null,
+    [],
+  );
+  return { contentRef, initialFocusEl };
+};
 
 export type EmojiPickerProps = Util.ThemedClassName<{
   disabled?: boolean;
@@ -63,6 +76,7 @@ export const EmojiPickerToolbarButton = ({
   });
 
   const [emojiPickerOpen, setEmojiPickerOpen] = useState<boolean>(false);
+  const { contentRef, initialFocusEl } = useSearchFocus();
 
   return (
     <Popover.Root
@@ -71,6 +85,7 @@ export const EmojiPickerToolbarButton = ({
         setEmojiPickerOpen(nextOpen);
       }}
       positioning={{ placement }}
+      initialFocusEl={initialFocusEl}
       finalFocusEl={finalFocusEl}
     >
       <Popover.Trigger asChild>
@@ -85,6 +100,7 @@ export const EmojiPickerToolbarButton = ({
         />
       </Popover.Trigger>
       <Popover.Content
+        ref={contentRef}
         onKeyDownCapture={(event) => {
           if (event.key === 'Escape') {
             event.stopPropagation();
@@ -130,6 +146,7 @@ export const EmojiPickerBlock = ({
   });
 
   const [emojiPickerOpen, setEmojiPickerOpen] = useState<boolean>(false);
+  const { contentRef, initialFocusEl } = useSearchFocus();
 
   return (
     <Button.Group classNames={classNames}>
@@ -137,6 +154,7 @@ export const EmojiPickerBlock = ({
         open={emojiPickerOpen}
         onOpenChange={({ open }) => setEmojiPickerOpen(open)}
         positioning={{ placement: 'right', gutter: isMd ? 0 : -310, overflowPadding: 8 }}
+        initialFocusEl={initialFocusEl}
       >
         <Popover.Trigger asChild>
           <Button.Root variant={triggerVariant} classNames='text-xl' disabled={disabled}>
@@ -150,6 +168,7 @@ export const EmojiPickerBlock = ({
             scrolling ancestor — in the profile page, the settings panel's own overflow. */}
         <Popover.Content
           classNames='p-0'
+          ref={contentRef}
           onKeyDownCapture={(event) => {
             if (event.key === 'Escape') {
               event.stopPropagation();
