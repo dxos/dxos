@@ -17,6 +17,7 @@ import { Decoration, EditorView, WidgetType } from '@codemirror/view';
 import { type SyntaxNodeRef } from '@lezer/common';
 
 import { widgetRebuildEffect } from '../../widgets/index.ts';
+import { parseTableCell } from './table-cell.ts';
 import { type MarkdownTable, type TableAlign, parseTable } from './table-model.ts';
 
 // TODO(burdon): Snippet to create basic table.
@@ -153,25 +154,28 @@ const update = (state: EditorState, _options: TableOptions) => {
   return builder.finish();
 };
 
-/** Renders cell text into el, processing inline markdown (bold, italic, code). */
+/** The links a read-only table follows; any other (e.g., `javascript:`) is only its text. */
+const WEB_LINK = /^(https?:\/\/|mailto:)/i;
+
+/** Renders cell text into el as its inline markdown formats it. */
 const renderCellContent = (el: HTMLElement, text: string): void => {
-  const parts = text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_)/);
-  for (const part of parts) {
-    if (part.length > 2 && part.startsWith('`') && part.endsWith('`')) {
-      const code = document.createElement('code');
-      code.textContent = part.slice(1, -1);
-      el.appendChild(code);
-    } else if ((part.startsWith('**') && part.endsWith('**')) || (part.startsWith('__') && part.endsWith('__'))) {
-      const strong = document.createElement('strong');
-      strong.textContent = part.slice(2, -2);
-      el.appendChild(strong);
-    } else if ((part.startsWith('*') && part.endsWith('*')) || (part.startsWith('_') && part.endsWith('_'))) {
-      const em = document.createElement('em');
-      em.textContent = part.slice(1, -1);
-      el.appendChild(em);
-    } else {
-      el.appendChild(document.createTextNode(part));
+  for (const { text: content, bold, italic, strike, code, url } of parseTableCell(text)) {
+    const wrap = (tag: 'strong' | 'em' | 's' | 'code', parent: HTMLElement) =>
+      parent.appendChild(document.createElement(tag));
+    let parent = el;
+    if (url && WEB_LINK.test(url)) {
+      const link = document.createElement('a');
+      link.className = 'cm-link';
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noreferrer';
+      parent = parent.appendChild(link);
     }
+    parent = bold ? wrap('strong', parent) : parent;
+    parent = italic ? wrap('em', parent) : parent;
+    parent = strike ? wrap('s', parent) : parent;
+    parent = code ? wrap('code', parent) : parent;
+    parent.appendChild(document.createTextNode(content));
   }
 };
 

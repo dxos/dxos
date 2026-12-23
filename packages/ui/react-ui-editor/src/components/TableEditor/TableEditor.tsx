@@ -42,6 +42,7 @@ import {
   insertTableRow,
   moveTableColumn,
   moveTableRow,
+  parseTableCell,
   removeTableColumn,
   removeTableRow,
   setTableCell,
@@ -127,6 +128,8 @@ type TableEditorContextValue = {
   /** Whether a row may be added, and a column: neither once the table has as many as its holder allows. */
   growRows: boolean;
   growColumns: boolean;
+  /** Whether a cell's text is markdown, drawn formatted until the cell has the focus. */
+  formatted: boolean;
 };
 
 const [TableEditorProvider, useTableEditorContext] = createContext<TableEditorContextValue>('TableEditor');
@@ -137,7 +140,7 @@ const [TableEditorProvider, useTableEditorContext] = createContext<TableEditorCo
  */
 type TableCellContextValue = Pick<
   TableEditorContextValue,
-  'store' | 'awaited' | 'release' | 'toolbar' | 'focused' | 'onEdit' | 'onLeave' | 'readOnly' | 'growRows'
+  'store' | 'awaited' | 'release' | 'toolbar' | 'focused' | 'onEdit' | 'onLeave' | 'readOnly' | 'growRows' | 'formatted'
 > & {
   block: Store<Block | undefined>;
   onSelect: Dispatch<SetStateAction<GridEditor.Selection>>;
@@ -227,6 +230,11 @@ type TableEditorRootProps = PropsWithChildren<{
   maxRows?: number;
   /** The most columns the table may be given here; none is added past it. */
   maxColumns?: number;
+  /**
+   * The cells' text is inline markdown: a cell is drawn as that formats it, and shows the markdown while it has the
+   * focus. Without it the text is plain, and a mark in it is only a character.
+   */
+  formatted?: boolean;
 }>;
 
 /**
@@ -242,6 +250,7 @@ const TableEditorRoot = ({
   readOnly = false,
   maxRows = Infinity,
   maxColumns = Infinity,
+  formatted = false,
 }: TableEditorRootProps) => {
   const shape = tableShape(value);
   // The grid says nothing of the text, so it is the same grid while only text changes.
@@ -274,6 +283,7 @@ const TableEditorRoot = ({
       readOnly={readOnly}
       growRows={!readOnly && tableRowCount(value) < maxRows}
       growColumns={!readOnly && value.header.length < maxColumns}
+      formatted={formatted}
     >
       <GridEditor.Root value={grid} omit={OMITTED} fitted rulers='hover'>
         {children}
@@ -728,7 +738,7 @@ const focusEdge = (root: Element, { edge, x }: TableCrossing): boolean => {
  */
 const TableEditorCell = memo(function TableEditorCell({ cell }: { cell: GridCell }) {
   const { t } = Hooks.useTranslation(translationKey);
-  const { store, block, awaited, release, toolbar, focused, onEdit, onLeave, readOnly, growRows, onSelect } =
+  const { store, block, awaited, release, toolbar, focused, onEdit, onLeave, readOnly, growRows, formatted, onSelect } =
     useTableCellContext('TableEditor.Cell');
   const { row, col } = cell;
   // The block of more than one cell that grew from this cell; none while this cell is not where one started.
@@ -743,6 +753,9 @@ const TableEditorCell = memo(function TableEditorCell({ cell }: { cell: GridCell
   // What is typed and not yet written; none while the cell shows the table's own text.
   const [draft, setDraft] = useState<string>();
   const text = draft ?? value;
+  const runs = useMemo(() => (formatted ? parseTableCell(text) : []), [formatted, text]);
+  // Text that no markdown formats is drawn by the input itself.
+  const drawn = runs.some((run) => run.text !== text || Object.keys(run).length > 1);
   // Read through a ref: Escape drops the text and moves the focus in one tick, and the blur must not write it.
   const pending = useRef<Draft | undefined>(undefined);
   // Whether the arrows are the table's and not the text's: so once a key has grown a block from this cell, and
@@ -990,11 +1003,13 @@ const TableEditorCell = memo(function TableEditorCell({ cell }: { cell: GridCell
 
   return (
     // The text is written twice: once unseen, which is what makes the column as wide as it, and once to be typed in.
+    // Markdown is also drawn as it is formatted, over the input until that has the focus; the column is as wide as
+    // the wider of the two, so nothing moves under the pointer as the focus goes from one cell to the next.
     <div
-      className={mx('relative w-full', cell.role === TABLE_HEADER_ROLE && 'bg-group-alt-surface')}
+      className={mx('group/table-cell relative grid w-full', cell.role === TABLE_HEADER_ROLE && 'bg-group-alt-surface')}
       onPointerEnter={handlePointerEnter}
     >
-      <span aria-hidden className='invisible block min-w-12 px-3 py-1 whitespace-pre'>
+      <span aria-hidden className='invisible col-start-1 row-start-1 min-w-12 px-3 py-1 whitespace-pre'>
         {text || ' '}
       </span>
       <Input.Root
@@ -1015,6 +1030,7 @@ const TableEditorCell = memo(function TableEditorCell({ cell }: { cell: GridCell
           cell.role === TABLE_HEADER_ROLE && 'font-medium',
           // A press dragged to another cell selects text here until it is let go, which is not shown.
           range && 'selection:bg-transparent',
+          drawn && 'not-focus:text-transparent',
         )}
         value={text}
         readOnly={readOnly}
@@ -1027,6 +1043,35 @@ const TableEditorCell = memo(function TableEditorCell({ cell }: { cell: GridCell
         onCopy={handleCopy}
         onKeyDown={handleKeyDown}
       />
+      {drawn && (
+        // A press goes through to the input, which also says the text to a screen reader.
+        <span
+          aria-hidden
+          data-testid='table-editor.formatted'
+          className={mx(
+            // The input's own padding, so the text stays where it is as the focus comes and goes.
+            'relative col-start-1 row-start-1 px-2 py-1 whitespace-pre pointer-events-none',
+            'group-focus-within/table-cell:invisible',
+            align && TEXT_ALIGN[align],
+            cell.role === TABLE_HEADER_ROLE && 'font-medium',
+          )}
+        >
+          {runs.map(({ text, bold, italic, strike, code, url }, index) => (
+            <span
+              key={index}
+              className={mx(
+                bold && 'font-bold',
+                italic && 'italic',
+                strike && 'line-through',
+                code && 'font-mono text-(--color-cm-code-inline)',
+                url && 'text-accent-text underline underline-offset-2',
+              )}
+            >
+              {text}
+            </span>
+          ))}
+        </span>
+      )}
     </div>
   );
 });
@@ -1038,7 +1083,7 @@ type TableEditorContentProps = Util.ThemedClassName<{}>;
  * pointer is over, where a press selects it and opens its menu.
  */
 const TableEditorContent = ({ classNames }: TableEditorContentProps) => {
-  const { store, awaited, release, toolbar, focused, onEdit, onLeave, readOnly, growRows } =
+  const { store, awaited, release, toolbar, focused, onEdit, onLeave, readOnly, growRows, formatted } =
     useTableEditorContext('TableEditor.Content');
   const { selection, onSelect } = GridEditor.useGridEditor('TableEditor.Content');
   const { columnActions, rowActions } = useTableActions();
@@ -1068,6 +1113,7 @@ const TableEditorContent = ({ classNames }: TableEditorContentProps) => {
       onLeave={onLeave}
       readOnly={readOnly}
       growRows={growRows}
+      formatted={formatted}
       onSelect={onSelect}
     >
       <GridEditor.Content

@@ -167,7 +167,7 @@ const TableEditorWidget = ({ view, tableId, table, range }: TableEditorWidgetPro
   const [created] = useState(() => !!view && isTableCreated(view.state, tableId));
 
   return (
-    <TableEditor.Root value={table} onEdit={handleEdit} onLeave={handleLeave}>
+    <TableEditor.Root value={table} formatted onEdit={handleEdit} onLeave={handleLeave}>
       <TableEditorFrame first={range.from === 0} actions={sourceAction} enter={created} />
     </TableEditor.Root>
   );

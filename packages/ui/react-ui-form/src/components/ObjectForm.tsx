@@ -5,7 +5,7 @@
 import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Option from 'effect/Option';
 import type * as Schema from 'effect/Schema';
-import React, { type PropsWithChildren, useCallback, useMemo } from 'react';
+import React, { type PropsWithChildren, useCallback, useMemo, useRef } from 'react';
 
 import { type Database, Obj, Ref, Tag, Type } from '@dxos/echo';
 import { useObject, useType } from '@dxos/echo-react';
@@ -17,6 +17,7 @@ import { FactoryAnnotation } from '@dxos/schema';
 import { translationKey } from '#translations';
 import { type CreateOptions, type FormFieldMap, type RefFieldDataProps } from '#types';
 
+import { useFormContext, useSubmitOnEnter } from '../hooks/index.ts';
 import { omitId } from '../util/index.ts';
 import { HueField } from './fields/index.ts';
 import { Form } from './Form.tsx';
@@ -176,7 +177,8 @@ export type ObjectPropertiesProps = PropsWithChildren<
     showTags?: boolean;
     /**
      * Makes the form a transient editor rather than a live pane: edits are held until Save, which writes them and
-     * calls this, while Cancel discards them and calls this. A host that dismisses on either (a popover) passes its
+     * calls this, while Cancel discards them and calls this. The field that names the object takes the focus, and
+     * Enter in a single-line field saves. A host that dismisses on either (a popover) passes its
      * close; a pane that stays open leaves it unset, and every change writes as it is made.
      */
     onClose?: () => void;
@@ -184,6 +186,19 @@ export type ObjectPropertiesProps = PropsWithChildren<
     readonly?: boolean;
   } & Pick<RefFieldDataProps, 'getCreateDefaults' | 'resolveCreateEntry'>
 >;
+
+type ObjectPropertiesContentProps = PropsWithChildren<{ submitOnEnter: boolean }>;
+
+const ObjectPropertiesContent = ({ children, submitOnEnter }: ObjectPropertiesContentProps) => {
+  const {
+    form: { canSave, onSave },
+  } = useFormContext(ObjectPropertiesContent.displayName);
+  const contentRef = useRef<HTMLDivElement>(null);
+  useSubmitOnEnter(contentRef, () => canSave && onSave(), { disabled: !submitOnEnter });
+  return <Form.Content ref={contentRef}>{children}</Form.Content>;
+};
+
+ObjectPropertiesContent.displayName = 'ObjectProperties.Content';
 
 /**
  * An object's properties pane: its type's fields and meta tags in a scrolling form, then `children` (e.g. a plugin's
@@ -212,6 +227,12 @@ export const ObjectProperties = Util.composable<HTMLDivElement, ObjectProperties
       () => (type ? (showTags ? withMetaTags(Type.getSchema(type)) : omitId(Type.getSchema(type))) : undefined),
       [type, showTags],
     );
+    const transient = !!onClose && !readonly;
+    const labelProperty = Obj.labelProperty(object);
+    const fieldOverrides = useMemo(
+      () => (transient ? { [labelProperty]: { autoFocus: true } } : undefined),
+      [transient, labelProperty],
+    );
     if (!formSchema) {
       return null;
     }
@@ -220,6 +241,7 @@ export const ObjectProperties = Util.composable<HTMLDivElement, ObjectProperties
       <Form.Root
         schema={formSchema}
         values={values}
+        fieldOverrides={fieldOverrides}
         db={db}
         createTypename={Type.getTypename(Tag.Tag)}
         createOptionLabel={CREATE_TAG_LABEL}
@@ -234,10 +256,10 @@ export const ObjectProperties = Util.composable<HTMLDivElement, ObjectProperties
       >
         {/* The actions sit in the pane's footer, so Save stays put while a form longer than the pane scrolls. */}
         <Form.Viewport {...props} scroll footer={onClose && <Form.Actions />} ref={forwardedRef}>
-          <Form.Content>
+          <ObjectPropertiesContent submitOnEnter={transient}>
             <Form.Fields />
             {children && <Form.FieldSet>{children}</Form.FieldSet>}
-          </Form.Content>
+          </ObjectPropertiesContent>
         </Form.Viewport>
       </Form.Root>
     );
