@@ -97,7 +97,10 @@ export const OfflineUnsaved: Story = {
     edgeStatus: createEdgeStatus({ state: EdgeStatus_ConnectionState.NOT_CONNECTED }),
   },
   play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Error saving changes.' }));
+    // The story's providers start first, which can take longer than the default second on a slow runner.
+    await userEvent.click(
+      await within(canvasElement).findByRole('button', { name: 'Error saving changes.' }, { timeout: 10_000 }),
+    );
     const body = within(canvasElement.ownerDocument.body);
     await expect(await body.findByText('3 objects with changes')).toBeVisible();
     await expect(await body.findByText('1 object with changes')).toBeVisible();
