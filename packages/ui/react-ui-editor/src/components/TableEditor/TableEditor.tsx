@@ -29,7 +29,7 @@ import { createMenuAction } from '@dxos/react-ui-menu';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Input from '@dxos/react-ui/Input';
 import type * as Theme from '@dxos/react-ui/Theme';
-import type * as Util from '@dxos/react-ui/Util';
+import * as Util from '@dxos/react-ui/Util';
 import {
   type MarkdownTable,
   type TableAlign,
@@ -1076,13 +1076,13 @@ const TableEditorCell = memo(function TableEditorCell({ cell }: { cell: GridCell
   );
 });
 
-type TableEditorContentProps = Util.ThemedClassName<{}>;
+type TableEditorContentProps = {};
 
 /**
  * The table: a cell to type in on every crossing, and a handle over the column and at the right of the row the
  * pointer is over, where a press selects it and opens its menu.
  */
-const TableEditorContent = ({ classNames }: TableEditorContentProps) => {
+const TableEditorContent = Util.composable<HTMLDivElement, TableEditorContentProps>((props, forwardedRef) => {
   const { store, awaited, release, toolbar, focused, onEdit, onLeave, readOnly, growRows, formatted } =
     useTableEditorContext('TableEditor.Content');
   const { selection, onSelect } = GridEditor.useGridEditor('TableEditor.Content');
@@ -1117,15 +1117,18 @@ const TableEditorContent = ({ classNames }: TableEditorContentProps) => {
       onSelect={onSelect}
     >
       <GridEditor.Content
+        {...Util.composableProps(props)}
         {...{ [CONTENT_ATTRIBUTE]: true }}
-        classNames={classNames}
         data-testid='table-editor.content'
         renderCell={renderCell}
         trackActions={trackActions}
+        ref={forwardedRef}
       />
     </TableCellProvider>
   );
-};
+});
+
+TableEditorContent.displayName = 'TableEditor.Content';
 
 export {
   TableEditorContent as Content,

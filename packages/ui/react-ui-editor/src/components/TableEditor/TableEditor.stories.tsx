@@ -1163,6 +1163,16 @@ export const FormattedTest: Story = {
     await waitFor(() => expect(button).toBeVisible());
     const offset = button.getBoundingClientRect().left - cell(0, 'r0c1').getBoundingClientRect().left;
     await expect(Math.abs(offset)).toBeLessThan(2);
+    // 5. The table, wider than its document, has the overlay scrollbar along it and none beside it; the native ones
+    //    are hidden, and the wheel goes on to the document at the table's edge.
+    const content = within(canvasElement).getByTestId('grid-editor.content');
+    const thumb = (axis: string) =>
+      content.parentElement?.querySelector<HTMLElement>(`[data-scroll-thumb="${axis}"]`) ?? null;
+    await expect(content.scrollWidth).toBeGreaterThan(content.clientWidth);
+    await waitFor(() => expect(thumb('horizontal')).not.toBeNull());
+    await expect(thumb('vertical')).toBeNull();
+    const { scrollbarWidth, overscrollBehaviorX, overscrollBehaviorY } = getComputedStyle(content);
+    await expect([scrollbarWidth, overscrollBehaviorX, overscrollBehaviorY]).toEqual(['none', 'auto', 'auto']);
   },
 };
 
