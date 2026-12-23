@@ -52,6 +52,14 @@ so the routine's links show in it; the avatar's row carries how long its last an
 process starts the next when one ends); `--paid` mints an unlimited one, which needs a funded wallet. Without tokens the
 story loads and the avatar's row says what to run. Test id: `product-demo.avatar-transcript`.
 
+## The Summary stories
+
+`DemoSummary.stories.tsx` shows the transcript, the call and the outline side by side while the meeting-notes routine
+keeps the outline. Nobody asks Kai for it, so the scripted model here plays the summarizer (`summary/summarizer.ts`).
+`Rewrite` and `Edit` are the routine's two strategies on that model; `RewriteRealModel` and `EditRealModel` are the same
+on EDGE preview, where the words of the outline differ from run to run. `autocue/demo-summary-rewrite.mjs` and
+`autocue/demo-summary-edit.mjs` record the real ones.
+
 ## Writing a narrow story
 
 ```tsx
