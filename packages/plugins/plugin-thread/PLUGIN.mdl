@@ -130,8 +130,8 @@ feat F-1: Channel chat
     message, and a new message is followed unless the reader has scrolled up.
   req F-1.4: The composer MUST be a field of its own, without an avatar, that keeps focus after Enter sends, with a
     button that inserts an emoji at the caret.
-  req F-1.5: Each message's heading MUST show its time after the author's name, relative ("5 minutes ago"), with the
-    full date in a tooltip.
+  req F-1.5: Each message's heading MUST end in its time, right-aligned and relative ("5 minutes ago"), with the full
+    date in a tooltip. The message's buttons sit before the time.
   req F-1.6: In a chat's composer, `@` MUST offer the space's other members and insert `@name`; `+` MUST offer the
     space's objects and insert a link, shown as a chip there and in the sent message; and `/` at the start MUST offer
     the channel's commands and run the one picked. `+` and a digit (`+1`) offers nothing.
@@ -379,4 +379,20 @@ decision D-17: Editing and deleting are each optional: a thread shows a button o
   date: 2026-12-23
   by: user:richburdon
   affects: [F-1.10, F-1.12]
+```
+
+```mdl
+decision D-18: A message's time is right-aligned at the end of its row. Replaces the rule on time in [D-15].
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.5]
+```
+
+```mdl
+decision D-19: A message's buttons sit just before its time; a message without a heading keeps them at the end of its line. Fills in [D-18].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.5]
+  why: The times then line up on every message, and the buttons cover nothing, also on a touch screen, where they always show.
 ```

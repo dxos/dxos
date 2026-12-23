@@ -101,7 +101,7 @@ export const ChatComposer = forwardRef<ChatEditorController, ChatComposerProps>(
         )}
       >
         {header}
-        <div className={mx('flex items-start min-w-0 py-2 pe-1', !leading && 'ps-3')}>
+        <div className={mx('flex items-start min-w-0 py-3 pe-1', !leading && 'ps-3')}>
           {leading}
           <ChatEditor
             autoFocus={autoFocus}

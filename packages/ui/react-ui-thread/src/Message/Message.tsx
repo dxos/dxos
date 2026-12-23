@@ -34,8 +34,8 @@ import { type MessageMetadata } from '../types.ts';
 
 const avatarSize = 'md';
 
-const buttonGroupClassNames = 'flex flex-row items-center pe-2';
-const buttonClassNames = 'p-1! mx-0! transition-opacity';
+const buttonGroupClassNames = 'flex flex-row items-center';
+const buttonClassNames = 'p-1! m-0! transition-opacity';
 
 //
 // Avatar
@@ -101,8 +101,7 @@ const MessageRoot = forwardRef<HTMLDivElement, MessageRootProps>(
   ) => {
     const line = continues && <div className={mx('w-px bg-separator', !grouped && 'grow')} />;
 
-    // Columns mirror Thread.Header (avatar/rail · content · controls) so trailing
-    // controls align with the thread header's controls.
+    // Columns mirror Thread.Header (avatar/rail · content · controls), so that the two share a content edge.
     return (
       <div
         data-testid='thread.message'
@@ -119,7 +118,7 @@ const MessageRoot = forwardRef<HTMLDivElement, MessageRootProps>(
         )}
         <div className={mx('min-w-0', !grouped && 'pt-1', !groupContinues && 'pb-1')}>{children}</div>
         {/* As tall as a line of text, so that a message under a heading's keeps its one-line height. */}
-        {controls && <div className={mx('self-start', grouped && 'flex items-center h-6')}>{controls}</div>}
+        {controls && <div className='self-start flex items-center h-6 pe-2'>{controls}</div>}
       </div>
     );
   },
@@ -136,12 +135,11 @@ export type MessageHeadingProps = Util.ThemedClassName<ComponentPropsWithoutRef<
 
 const MessageHeading = ({ children, classNames, timestamp, authorName, ...props }: MessageHeadingProps) => {
   return (
-    <div {...props} className={mx('flex gap-2 items-start', classNames)}>
-      <p className='grow flex items-baseline gap-2 min-w-0 pe-2'>
-        <MessageAuthorName authorName={authorName} />
-        {timestamp && <MessageTime timestamp={timestamp} />}
-      </p>
-      {children}
+    <div {...props} className={mx('flex items-center gap-2 min-w-0 pe-2', classNames)}>
+      <MessageAuthorName authorName={authorName} />
+      {/* Taller than the heading's text, which they must not push apart. */}
+      {children && <div className='shrink-0 -my-1'>{children}</div>}
+      {timestamp && <MessageTime timestamp={timestamp} />}
     </div>
   );
 };
@@ -153,7 +151,7 @@ export type MessageAuthorNameProps = Pick<MessageMetadata, 'authorName'>;
 const MessageAuthorName = ({ authorName }: MessageAuthorNameProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   return (
-    <span className='block truncate min-w-0 shrink text-sm text-fg-subtle'>{authorName ?? t('anonymous.label')}</span>
+    <span className='block truncate min-w-0 grow text-sm text-fg-subtle'>{authorName ?? t('anonymous.label')}</span>
   );
 };
 
@@ -358,7 +356,7 @@ const MessageTile = ({ message, classNames, continues = true, grouped, groupCont
       continues={continues}
       grouped={grouped}
       groupContinues={groupContinues}
-      controls={controls}
+      controls={grouped && controls}
       // Selecting a tile is how the host reveals what it refers to (a suggestion's range in the
       // document), so the whole tile is the target — the accent marks which one is showing.
       onClick={onMessageSelect ? handleSelect : undefined}
@@ -371,7 +369,11 @@ const MessageTile = ({ message, classNames, continues = true, grouped, groupCont
         classNames,
       ]}
     >
-      {!grouped && <MessageHeading authorName={metadata.authorName} timestamp={metadata.timestamp} />}
+      {!grouped && (
+        <MessageHeading authorName={metadata.authorName} timestamp={metadata.timestamp}>
+          {controls}
+        </MessageHeading>
+      )}
       <MessageBody message={message} />
     </MessageRoot>
   );
