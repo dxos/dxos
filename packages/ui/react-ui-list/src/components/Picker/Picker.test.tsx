@@ -16,10 +16,10 @@ describe('Picker', () => {
     render(
       <Picker.Root>
         <Picker.Input />
-        <div role='listbox'>
+        <Picker.List>
           <Picker.Item value='a'>A</Picker.Item>
           <Picker.Item value='b'>B</Picker.Item>
-        </div>
+        </Picker.List>
       </Picker.Root>,
     );
 
@@ -34,28 +34,31 @@ describe('Picker', () => {
     expect(input.getAttribute('aria-activedescendant')).toBe(second.id);
   });
 
-  test('the input keeps its listbox when no option can be highlighted', () => {
+  test('the input names its listbox while that is mounted, with or without an option to highlight', () => {
     Element.prototype.scrollIntoView ??= () => {};
-    const picker = (children?: ReactNode) => (
+    const picker = (list?: ReactNode) => (
       <Picker.Root>
         <Picker.Input />
-        <div role='listbox'>{children}</div>
+        {list}
       </Picker.Root>
     );
-    const { rerender } = render(picker(<Picker.Item value='a'>A</Picker.Item>));
+    const disabled = (
+      <Picker.Item value='a' disabled>
+        A
+      </Picker.Item>
+    );
+    const { rerender } = render(picker(<Picker.List />));
     const input = screen.getByRole('combobox');
-    const listbox = screen.getByRole('listbox');
 
-    for (const children of [
-      undefined,
-      <Picker.Item key='b' value='b' disabled>
-        B
-      </Picker.Item>,
-    ]) {
-      rerender(picker(children));
-      expect(input.getAttribute('aria-activedescendant')).toBeNull();
-      expect(input.getAttribute('aria-controls')).toBe(listbox.id);
+    for (const children of [undefined, <Picker.Item value='a'>A</Picker.Item>, disabled, undefined]) {
+      rerender(picker(<Picker.List>{children}</Picker.List>));
+      expect(input.getAttribute('aria-controls')).toBe(screen.getByRole('listbox').id);
       expect(input.getAttribute('aria-expanded')).toBe('true');
+      expect(input.hasAttribute('aria-activedescendant')).toBe(children !== undefined && children !== disabled);
     }
+
+    rerender(picker());
+    expect(input.hasAttribute('aria-controls')).toBe(false);
+    expect(input.getAttribute('aria-expanded')).toBe('false');
   });
 });

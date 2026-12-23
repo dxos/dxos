@@ -175,6 +175,29 @@ describe('reconcileCursors', () => {
     expect(cursors.map((cursor) => cursor.spec.kind === 'external' && cursor.spec.externalId)).toEqual(['a']);
   });
 
+  test('a kept selection does not take the place of the existing target', async ({ expect }) => {
+    const { db, connection } = await setup();
+    const existing = db.add(Obj.make(Expando.Expando, { name: 'existing' }));
+
+    await reconcile(
+      db,
+      connection,
+      makeConnector(),
+      [
+        { externalId: 'gone', name: 'Gone', keep: true },
+        { externalId: 'new', name: 'New' },
+      ],
+      Ref.make(existing),
+    );
+
+    const cursors = await queryCursors(db, connection);
+    expect(cursors.length).toBe(1);
+    const [cursor] = cursors;
+    invariant(Cursor.isExternal(cursor));
+    expect(cursor.spec.externalId).toBe('new');
+    expect((await loadTarget(db, cursor.spec.target)).id).toBe(existing.id);
+  });
+
   test('preserves an already-bound target (and its sync state) when re-selected', async ({ expect }) => {
     const { db, connection } = await setup();
     const obj = db.add(Obj.make(Expando.Expando, { name: 'kept' }));

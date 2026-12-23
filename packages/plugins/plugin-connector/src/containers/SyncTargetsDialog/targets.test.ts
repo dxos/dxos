@@ -25,18 +25,30 @@ describe('resolveTargets', () => {
     ]);
   });
 
+  test('selecting everything adds only what is not bound yet', ({ expect }) => {
+    const edits = ['a', 'b', 'c', 'archived'].map((id): [string, boolean] => [id, true]);
+    expect(resolve(['a', 'archived'], edits)).toEqual([
+      { externalId: 'a', name: 'A', keep: true },
+      { externalId: 'b', name: 'B' },
+      { externalId: 'c', name: 'C' },
+      { externalId: 'archived', name: 'archived', keep: true },
+    ]);
+  });
+
   test('keeps a bound target that is no longer listed, until the user stops it', ({ expect }) => {
     expect(resolve(['archived'])).toEqual([{ externalId: 'archived', name: 'archived', keep: true }]);
     expect(resolve(['archived'], [['archived', false]])).toEqual([]);
   });
 });
 
-test('getUnlistedTargets names a target by its recorded label', ({ expect }) => {
-  const bound = new Map([
-    ['a', 'A'],
-    ['archived', 'Old board'],
-  ]);
-  expect(getUnlistedTargets(availableTargets, bound)).toEqual([{ id: 'archived', name: 'Old board' }]);
+describe('getUnlistedTargets', () => {
+  test('names a target by its recorded label', ({ expect }) => {
+    const bound = new Map([
+      ['a', 'A'],
+      ['archived', 'Old board'],
+    ]);
+    expect(getUnlistedTargets(availableTargets, bound)).toEqual([{ id: 'archived', name: 'Old board' }]);
+  });
 });
 
 const availableTargets = ['a', 'b', 'c'].map((id) => ({ id, name: id.toUpperCase() }));

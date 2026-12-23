@@ -27,6 +27,8 @@ export type PickerItemContextValue = {
   ) => void;
   /** Unregister an item. */
   unregisterItem: (value: string) => void;
+  /** Set the element that holds the items, or clear it with `null`. */
+  registerListbox: (element: HTMLElement | null) => void;
 };
 
 /** DOM ids of the highlighted item and of the listbox that holds it. */

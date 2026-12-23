@@ -34,8 +34,8 @@ export const getUnlistedTargets = (
 };
 
 /**
- * The complete selection to save. A bound target that the user did not touch is only kept, so that saving never
- * brings back a binding that was removed in the meantime.
+ * The complete selection to save. A target that is already bound is only kept, so that saving never brings back
+ * a binding that was removed in the meantime.
  */
 export const resolveTargets = ({
   availableTargets,
@@ -46,10 +46,6 @@ export const resolveTargets = ({
   bound: ReadonlyMap<string, string | undefined>;
   edits: TargetEdits;
 }): { externalId: string; name?: string; keep?: boolean }[] =>
-  [...availableTargets, ...getUnlistedTargets(availableTargets, bound)].flatMap(({ id, name }) => {
-    const edit = edits.get(id);
-    if (edit === undefined) {
-      return bound.has(id) ? [{ externalId: id, name, keep: true }] : [];
-    }
-    return edit ? [{ externalId: id, name }] : [];
-  });
+  [...availableTargets, ...getUnlistedTargets(availableTargets, bound)]
+    .filter(({ id }) => edits.get(id) ?? bound.has(id))
+    .map(({ id, name }) => ({ externalId: id, name, ...(bound.has(id) && { keep: true }) }));

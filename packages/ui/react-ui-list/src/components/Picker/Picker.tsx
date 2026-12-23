@@ -34,7 +34,6 @@ import { mx } from '@dxos/ui-theme';
 
 import { listTheme } from '../List.theme.ts';
 import {
-  type PickerHighlight,
   PickerInputContextProvider,
   PickerItemContextProvider,
   usePickerInputContext,
@@ -113,24 +112,21 @@ const PickerRoot = ({ children, resetSelectionOnChange = false }: PickerRootProp
   // Focus stays on the input, so a screen reader learns of the highlight only from the ids the input points at.
   const pickerId = useId();
   const itemCountRef = useRef(0);
-  const listboxRef = useRef<Element | null>(null);
-  const [highlight, setHighlight] = useState<PickerHighlight>({});
+  const [listboxId, setListboxId] = useState<string>();
+  const [itemId, setItemId] = useState<string>();
   useEffect(() => {
-    const element = selectedValue !== undefined ? itemsRef.current.get(selectedValue)?.element : undefined;
-    // Remembered, because a list filtered down to nothing has no item left to find it by.
-    const [item] = itemsRef.current.values();
-    if (item) {
-      listboxRef.current = item.element.closest('[role="listbox"]');
-    }
-    const listbox = listboxRef.current?.isConnected ? listboxRef.current : undefined;
-    if (listbox && !listbox.id) {
-      listbox.id = `${pickerId}-listbox`;
-    }
-    const next = { itemId: element?.id, listboxId: listbox?.id };
-    setHighlight((current) =>
-      current.itemId === next.itemId && current.listboxId === next.listboxId ? current : next,
-    );
-  }, [selectedValue, itemVersion, pickerId]);
+    setItemId(selectedValue !== undefined ? itemsRef.current.get(selectedValue)?.element.id : undefined);
+  }, [selectedValue, itemVersion]);
+
+  const registerListbox = useCallback(
+    (element: HTMLElement | null) => {
+      if (element) {
+        element.id ||= `${pickerId}-listbox`;
+      }
+      setListboxId(element?.id);
+    },
+    [pickerId],
+  );
 
   const registerItem = useCallback(
     (value: string, element: HTMLElement | null, onSelect: (() => void) | undefined, disabled?: boolean) => {
@@ -174,8 +170,9 @@ const PickerRoot = ({ children, resetSelectionOnChange = false }: PickerRootProp
       onSelectedValueChange: setSelectedValue,
       registerItem,
       unregisterItem,
+      registerListbox,
     }),
-    [selectedValue, registerItem, unregisterItem],
+    [selectedValue, registerItem, unregisterItem, registerListbox],
   );
 
   // Volatile values the input subscribes to (keyboard helpers).
@@ -185,9 +182,9 @@ const PickerRoot = ({ children, resetSelectionOnChange = false }: PickerRootProp
       onSelectedValueChange: setSelectedValue,
       getItemValues,
       triggerSelect,
-      highlight,
+      highlight: { itemId, listboxId },
     }),
-    [selectedValue, getItemValues, triggerSelect, highlight],
+    [selectedValue, getItemValues, triggerSelect, itemId, listboxId],
   );
 
   return (
@@ -379,6 +376,41 @@ const PickerInput = forwardRef<HTMLInputElement, PickerInputProps>(
 PickerInput.displayName = 'Picker.Input';
 
 //
+// List
+//
+
+type PickerListProps = Util.ThemedClassName<{ asChild?: boolean; children?: ReactNode }>;
+
+/** The listbox that holds the items. It registers itself, so the input can name it while it has no items. */
+const PickerList = Util.slottable<HTMLDivElement, PickerListProps>(({ asChild, children, ...props }, forwardedRef) => {
+  const { registerListbox } = usePickerItemContext('Picker.List');
+  const internalRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    registerListbox(internalRef.current);
+    return () => registerListbox(null);
+  }, [registerListbox]);
+
+  return (
+    <ark.div
+      asChild={asChild}
+      {...Util.composableProps<HTMLDivElement>(props, { role: 'listbox' })}
+      ref={(node: HTMLDivElement | null) => {
+        internalRef.current = node;
+        if (typeof forwardedRef === 'function') {
+          forwardedRef(node);
+        } else if (forwardedRef) {
+          forwardedRef.current = node;
+        }
+      }}
+    >
+      {children}
+    </ark.div>
+  );
+});
+
+PickerList.displayName = 'Picker.List';
+
+//
 // Item
 //
 
@@ -458,7 +490,8 @@ PickerItem.displayName = 'Picker.Item';
 export const Picker = {
   Root: PickerRoot,
   Input: PickerInput,
+  List: PickerList,
   Item: PickerItem,
 };
 
-export type { EscapeBehavior, PickerInputProps, PickerItemProps, PickerRootProps };
+export type { EscapeBehavior, PickerInputProps, PickerItemProps, PickerListProps, PickerRootProps };
