@@ -54,8 +54,9 @@ export const getUnlistedTargets = (
 };
 
 /**
- * The complete selection to save. A target that is already bound is only kept, so that saving never brings back
- * a binding that was removed in the meantime.
+ * The selection to save: every target but those the user stopped, because the coordinator removes a binding that is
+ * left out. Only a target that the user added creates a binding; the rest are kept as they are, so that saving neither
+ * brings back nor removes a binding that changed in the meantime.
  */
 export const resolveTargets = ({
   availableTargets,
@@ -67,5 +68,5 @@ export const resolveTargets = ({
   edits: TargetEdits;
 }): { externalId: string; name?: string; keep?: boolean }[] =>
   [...availableTargets, ...getUnlistedTargets(availableTargets, bound)]
-    .filter(({ id }) => edits.get(id) ?? bound.has(id))
-    .map(({ id, name }) => ({ externalId: id, name, ...(bound.has(id) && { keep: true }) }));
+    .filter(({ id }) => edits.get(id) !== false)
+    .map(({ id, name }) => ({ externalId: id, name, ...((bound.has(id) || !edits.has(id)) && { keep: true }) }));

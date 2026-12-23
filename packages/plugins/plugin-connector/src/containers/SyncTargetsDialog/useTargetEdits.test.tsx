@@ -6,7 +6,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, test } from 'vitest';
 
-import { resolveTargets } from './targets.ts';
+import { getUnlistedTargets, resolveTargets } from './targets.ts';
 import { useTargetEdits } from './useTargetEdits.ts';
 
 describe('useTargetEdits', () => {
@@ -17,23 +17,44 @@ describe('useTargetEdits', () => {
     expect(result.current.selected).toEqual(['a', 'b']);
 
     rerender({ bound: new Map() });
-    expect(save(result.current.edits, new Map())).toEqual(['b']);
+    expect(save(result.current.edits, new Map())).toEqual([
+      { externalId: 'a', name: 'A', keep: true },
+      { externalId: 'b', name: 'B' },
+    ]);
   });
 
-  test('selecting none before the bindings load stops them', ({ expect }) => {
+  test('selecting none before the bindings load stops them, listed or not', ({ expect }) => {
     const { result, rerender } = render(new Map());
     act(() => result.current.selectNone());
-    const bound = new Map([['a', 'A']]);
+    const bound = new Map([
+      ['a', 'A'],
+      ['archived', 'Archived'],
+    ]);
     rerender({ bound });
     expect(result.current.selected).toEqual([]);
     expect(save(result.current.edits, bound)).toEqual([]);
+  });
+
+  test('a target selected again after selecting none stays selected as bindings change', ({ expect }) => {
+    const { result, rerender } = render(new Map([['archived', 'Archived']]));
+    act(() => result.current.selectNone());
+    act(() => result.current.select(['archived']));
+    rerender({
+      bound: new Map([
+        ['archived', 'Archived'],
+        ['b', 'B'],
+      ]),
+    });
+    expect(result.current.selected).toEqual(['archived']);
   });
 });
 
 const targets = ['a', 'b'].map((id) => ({ id, name: id.toUpperCase() }));
 
 const render = (bound: ReadonlyMap<string, string>) =>
-  renderHook(({ bound }) => useTargetEdits(targets, bound), { initialProps: { bound } });
+  renderHook(({ bound }) => useTargetEdits([...targets, ...getUnlistedTargets(targets, bound)], bound), {
+    initialProps: { bound },
+  });
 
 const save = (edits: ReadonlyMap<string, boolean>, bound: ReadonlyMap<string, string>) =>
-  resolveTargets({ availableTargets: targets, bound, edits }).map(({ externalId }) => externalId);
+  resolveTargets({ availableTargets: targets, bound, edits });

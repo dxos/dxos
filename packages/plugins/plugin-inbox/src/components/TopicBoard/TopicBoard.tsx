@@ -89,13 +89,11 @@ export type TopicBoardProps = Util.ThemedClassName<
 
 type TopicBoardContextValue = Pick<
   TopicBoardProps,
-  'hasMore' | 'onLoadMore' | 'atHead' | 'onJumpToHead' | 'onColumnDelete'
+  'onMove' | 'onDocumentMove' | 'hasMore' | 'onLoadMore' | 'atHead' | 'onJumpToHead' | 'onColumnDelete'
 > & {
   boardId: string;
   /** The stack entry a card stands for, by tile id. */
   getItem: (tileId: string) => InboxStackItem | undefined;
-  onMove: (item: InboxStackItem, column: TopicColumn) => void;
-  onDocumentMove: (document: Markdown.Document, column: TopicColumn) => void;
 };
 
 const [TopicBoardContextProvider, useTopicBoardContext] = createContext<TopicBoardContextValue>('TopicBoard');
@@ -217,11 +215,6 @@ export const TopicBoard = Util.composable<HTMLDivElement, TopicBoardProps>(
       [columns],
     );
     const getItem = useCallback((tileId: string) => items.get(tileId), [items]);
-    const handleMove = useCallback((item: InboxStackItem, column: TopicColumn) => onMove?.(item, column), [onMove]);
-    const handleDocumentMove = useCallback(
-      (document: Markdown.Document, column: TopicColumn) => onDocumentMove?.(document, column),
-      [onDocumentMove],
-    );
 
     // Opening a card opens its message (a conversation's latest), as clicking it in the list does.
     const itemProps = useCallback(
@@ -242,6 +235,9 @@ export const TopicBoard = Util.composable<HTMLDivElement, TopicBoardProps>(
         id: `${id}/columns`,
         canDrop: ({ source }) => isTopicColumn(source.data) && source.data.kind === 'topic',
         onDrop: ({ source, target }) => {
+          if (!onColumnMove) {
+            return false;
+          }
           // Drop locations count the columns without the dragged one; the unsorted column is always first.
           const rest = columns.filter((column) => column.id !== source.id);
           const at =
@@ -250,7 +246,7 @@ export const TopicBoard = Util.composable<HTMLDivElement, TopicBoardProps>(
               : target?.type === 'placeholder'
                 ? Math.floor(Number(target.location))
                 : rest.length;
-          onColumnMove?.(source.id, at - 1);
+          onColumnMove(source.id, at - 1);
           return true;
         },
       }),
@@ -261,15 +257,15 @@ export const TopicBoard = Util.composable<HTMLDivElement, TopicBoardProps>(
       () => ({
         boardId: id,
         getItem,
-        onMove: handleMove,
-        onDocumentMove: handleDocumentMove,
+        onMove,
+        onDocumentMove,
         hasMore,
         onLoadMore,
         atHead,
         onJumpToHead,
         onColumnDelete,
       }),
-      [id, getItem, handleMove, handleDocumentMove, hasMore, onLoadMore, atHead, onJumpToHead, onColumnDelete],
+      [id, getItem, onMove, onDocumentMove, hasMore, onLoadMore, atHead, onJumpToHead, onColumnDelete],
     );
 
     return (
@@ -313,7 +309,7 @@ const TopicBoardColumn = ({ data: column, location, draggable }: MosaicTileProps
       onDrop: ({ source }) => {
         if (isDocumentTileData(source.data)) {
           const { document } = source.data;
-          if (column.documents?.some((candidate) => candidate.id === document.id)) {
+          if (!onDocumentMove || column.documents?.some((candidate) => candidate.id === document.id)) {
             return false;
           }
           onDocumentMove(document, column);
@@ -324,7 +320,7 @@ const TopicBoardColumn = ({ data: column, location, draggable }: MosaicTileProps
           return false;
         }
         const item = getItem(source.id);
-        if (!item) {
+        if (!item || !onMove) {
           return false;
         }
         onMove(item, column);

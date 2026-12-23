@@ -636,8 +636,7 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
           if (target?.type !== 'placeholder') {
             return false;
           }
-          onMove(source.id, target.location);
-          return true;
+          return onMove(source.id, target.location) !== undefined;
         },
       };
       addContainer(handler);

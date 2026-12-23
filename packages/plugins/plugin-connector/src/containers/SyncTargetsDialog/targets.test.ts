@@ -7,9 +7,10 @@ import { describe, test } from 'vitest';
 import { applyChanges, getUnlistedTargets, resolveTargets } from './targets.ts';
 
 describe('resolveTargets', () => {
-  test('saving without changes only keeps what is bound', ({ expect }) => {
-    expect(resolve(['a', 'c'])).toEqual([
+  test('saving without changes adds nothing, and leaves out nothing that could be bound by then', ({ expect }) => {
+    expect(resolve(['a'])).toEqual([
       { externalId: 'a', name: 'A', keep: true },
+      { externalId: 'b', name: 'B', keep: true },
       { externalId: 'c', name: 'C', keep: true },
     ]);
   });
@@ -36,8 +37,9 @@ describe('resolveTargets', () => {
   });
 
   test('keeps a bound target that is no longer listed, until the user stops it', ({ expect }) => {
-    expect(resolve(['archived'])).toEqual([{ externalId: 'archived', name: 'archived', keep: true }]);
-    expect(resolve(['archived'], [['archived', false]])).toEqual([]);
+    const archived = { externalId: 'archived', name: 'archived', keep: true };
+    expect(resolve(['archived'])).toContainEqual(archived);
+    expect(resolve(['archived'], [['archived', false]])).not.toContainEqual(archived);
   });
 });
 
@@ -47,9 +49,10 @@ describe('applyChanges', () => {
     const all = new Map(availableTargets.map(({ id }) => [id, true]));
     const edits = applyChanges(new Map([['a', false]]), bound, all);
     expect([...edits.keys()]).toEqual(['b', 'c']);
-    expect(resolveTargets({ availableTargets, bound: new Map(), edits }).map(({ externalId }) => externalId)).toEqual([
-      'b',
-      'c',
+    expect(resolveTargets({ availableTargets, bound: new Map(), edits })).toEqual([
+      { externalId: 'a', name: 'A', keep: true },
+      { externalId: 'b', name: 'B' },
+      { externalId: 'c', name: 'C' },
     ]);
   });
 });
