@@ -15,7 +15,10 @@ export type TableCellRun = {
   code?: boolean;
   /** Where a link's text leads. */
   url?: string;
-  /** The destination as the markdown writes it, of a bracketed link; a bare address has none. */
+  /**
+   * The destination as the cell's markdown writes it, of a bracketed link; a bare address has none. The `\|` by which a
+   * row holds a pipe is the table's escape and not the cell's, so it is already undone.
+   */
   source?: string;
 };
 

@@ -22,6 +22,14 @@ const Job = Schema.Struct({
   hours: Schema.optional(
     Schema.Number.pipe(Schema.check(Schema.isBetween({ minimum: 10, maximum: 60 }))).annotate({ title: 'Hours' }),
   ),
+  salary: Schema.optional(
+    Schema.Number.pipe(
+      Schema.check(Schema.isInt()),
+      Schema.check(Schema.isBetween({ minimum: 0, maximum: 5000 })),
+    ).annotate({
+      title: 'Salary',
+    }),
+  ),
   employer: Schema.optional(
     Ref.Ref(Organization).pipe(Annotation.FormInlineAnnotation.set(true)).annotate({ title: 'Employer' }),
   ),
@@ -40,7 +48,7 @@ const Content = () => {
 
 const DefaultStory = (_: PaneArgs) => {
   const values = useMemo(
-    () => ({ title: 'Cook', hours: 20, employer: Ref.make(Obj.make(Organization, { name: 'Acme' })) }),
+    () => ({ title: 'Cook', hours: 20, salary: 1000, employer: Ref.make(Obj.make(Organization, { name: 'Acme' })) }),
     [],
   );
   const [saved, setSaved] = useState<(number | undefined)[]>([]);
@@ -91,6 +99,7 @@ export const Test: Story = {
     //    An Enter that ends an IME composition leaves it as typed, by either way a browser marks one.
     await fireEvent.keyDown(hours, { key: 'Enter', isComposing: true });
     await fireEvent.keyDown(hours, { key: 'Enter', keyCode: 229 });
+    await fireEvent.keyDown(hours, { key: 'Enter', repeat: true });
     await expect(hours).toHaveValue('1');
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(hours).toHaveValue('10'));
@@ -99,5 +108,31 @@ export const Test: Story = {
     await expect(saved()).toEqual([20]);
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(saved()).toEqual([20, 10]));
+    // 4. Text that is no number is likewise first replaced by the value that would be saved.
+    await userEvent.clear(hours);
+    await expect(hours).toHaveValue('');
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(hours).toHaveValue('10'));
+    await expect(saved()).toEqual([20, 10]);
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(saved()).toEqual([20, 10, 10]));
+    // 5. Digits typed in groups are a number: one in bounds submits at once, and one out of bounds is clamped.
+    const salary = canvas.getByLabelText<HTMLInputElement>('Salary');
+    const digits = (text: string) => text.replaceAll(',', '');
+    const type = async (text: string) => {
+      await userEvent.clear(salary);
+      for (const [index, key] of [...text].entries()) {
+        await userEvent.keyboard(key);
+        await waitFor(() => expect(digits(salary.value)).toBe(digits(text.slice(0, index + 1))));
+      }
+    };
+    await type('2,000');
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(saved()).toHaveLength(4));
+    await type('9,000');
+    await expect(salary).toHaveValue('9,000');
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(salary).toHaveValue('5000'));
+    await expect(saved()).toHaveLength(4);
   },
 };

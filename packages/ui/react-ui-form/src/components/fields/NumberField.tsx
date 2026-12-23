@@ -3,7 +3,7 @@
 //
 
 import * as Option from 'effect/Option';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 import * as Input from '@dxos/react-ui/Input';
 import { type NumberLayout } from '@dxos/ui-types';
@@ -74,6 +74,8 @@ export const useNumberFieldInput = (
   // The text is kept locally so a partial edit ("1.", "-") survives until it parses, and a value typed into a form that
   // commits on blur waits here until the field blurs.
   const [edit, setEdit] = useState<NumberEditState>({ text: committed === undefined ? '' : String(committed) });
+  // The number the input read in its text, which may group digits ("9,000") as `Number` does not read them.
+  const parsedRef = useRef<{ text: string; value: number }>(undefined);
   useEffect(() => {
     // An outside change (a drag, a peer) shows, unless the user is mid-edit with a value not yet committed.
     if (committed !== undefined && Number(edit.text) !== committed && edit.pending === undefined) {
@@ -110,6 +112,7 @@ export const useNumberFieldInput = (
         const rounded = Number.isNaN(valueAsNumber) ? valueAsNumber : round(valueAsNumber);
         // A digit past the step's precision is dropped as it is typed, so the text is what commits.
         const text = rounded === valueAsNumber || Number.isNaN(rounded) ? next : String(rounded);
+        parsedRef.current = { text, value: rounded };
         dispatch({ kind: source, text, value: rounded });
       },
       onValueCommit: () => dispatch({ kind: 'commit' }),
@@ -117,12 +120,20 @@ export const useNumberFieldInput = (
         if (event.key === 'Escape') {
           dispatch({ kind: 'revert' });
         }
-        // Ark clamps on blur alone, so a form that submits on Enter would drop a value out of bounds unseen: the
-        // first Enter shows the value it is clamped to, and the next submits.
-        const typed = edit.text.trim() === '' ? NaN : Number(edit.text);
+        // A form that submits on Enter saves what is committed, which text out of bounds or not a number never is: the
+        // first Enter shows the value that would be saved, and the next submits.
+        const parsed = parsedRef.current;
+        const typed = parsed?.text === edit.text ? parsed.value : edit.text.trim() === '' ? NaN : Number(edit.text);
         // An Enter that ends an IME composition is not the field's; Safari marks it by `keyCode` alone.
         const composing = event.nativeEvent.isComposing || event.keyCode === 229;
-        if (event.key === 'Enter' && !composing && !Number.isNaN(typed) && !inBounds(typed)) {
+        if (event.key !== 'Enter' || composing || event.repeat) {
+          return;
+        }
+        const saved = committed === undefined ? '' : String(committed);
+        if (Number.isNaN(typed) && edit.text !== saved) {
+          event.preventDefault();
+          setEdit({ text: saved });
+        } else if (!Number.isNaN(typed) && !inBounds(typed)) {
           event.preventDefault();
           const value = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, typed));
           dispatch({ kind: 'step', text: String(value), value });

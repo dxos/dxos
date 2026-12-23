@@ -116,11 +116,11 @@ describe('autolinks', () => {
   });
 
   test('a drawn table asks skip of a link as the rest of the document does', ({ expect }) => {
-    const link = '[x](https://example.com/?a=1&amp;b=2)';
+    const link = '[x](https://example.com/?a=1&amp;b=2|3)';
     const asked: string[] = [];
     const view = new EditorView({
       state: EditorState.create({
-        doc: `${link}\n\n| A |\n| --- |\n| ${link} |`,
+        doc: `${link}\n\n| A |\n| --- |\n| ${link.replace('|', '\\|')} |`,
         extensions: [
           createMarkdownExtensions(),
           decorateMarkdown({ skip: ({ url }) => asked.push(url) > 0 }),
@@ -130,7 +130,7 @@ describe('autolinks', () => {
       parent: document.createElement('div'),
     });
     expect(asked.length).toBeGreaterThan(1);
-    expect(new Set(asked)).toEqual(new Set(['https://example.com/?a=1&amp;b=2']));
+    expect(new Set(asked)).toEqual(new Set(['https://example.com/?a=1&amp;b=2|3']));
     expect(anchors(view)).toEqual([]);
     view.destroy();
   });

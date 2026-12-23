@@ -26,7 +26,7 @@ import { type MarkdownTable, type TableAlign, parseTable } from './table-model.t
 export type TableOptions = {
   /**
    * Whether the host leaves a link undecorated; its text is then drawn with no link. Given the syntax node that holds
-   * the link and its destination as the markdown writes it, as the rest of the document's links are.
+   * the link and its destination as the cell's markdown writes it, as the rest of the document's links are.
    */
   skipLink?: (node: 'Link' | 'URL', url: string) => boolean;
 };
