@@ -6,7 +6,7 @@ import type * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import type * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { log } from '@dxos/log';
 
-import { saveBeforeLeaving, unsavedChangesToast } from './unsaved-changes.ts';
+import { leaveAnyway, saveBeforeLeaving, unsavedChangesToast } from './unsaved-changes.ts';
 
 export type ExitCommand = 'defer_exit' | 'confirm_exit' | 'cancel_exit';
 
@@ -25,9 +25,14 @@ export const createExitResponder = ({ guards, answer, showToast }: ExitResponder
   let answering = 0;
   // A prompt left from an earlier request says nothing about the changes this one is saving, and this one either
   // exits or raises the prompt again.
-  const quitAnyway = () => {
+  const quitAnyway = async () => {
     if (answering === 0) {
-      void answer('confirm_exit');
+      await leaveAnyway(guards(), async () => {
+        // Checked again, because a request can arrive during the save.
+        if (answering === 0) {
+          await answer('confirm_exit');
+        }
+      });
     }
   };
 
@@ -42,7 +47,7 @@ export const createExitResponder = ({ guards, answer, showToast }: ExitResponder
         deferred = true;
         if (!(await saveBeforeLeaving(current))) {
           await answer('cancel_exit');
-          await showToast(unsavedChangesToast('quit', quitAnyway));
+          await showToast(unsavedChangesToast('quit', () => void quitAnyway()));
           return;
         }
       }
