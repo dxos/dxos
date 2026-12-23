@@ -6,7 +6,7 @@ import { EditorState } from '@codemirror/state';
 import { describe, test } from 'vitest';
 
 import { findingsField, setFindings } from './codemirror.ts';
-import { type PlacedFinding, isMenuShortcut, placeFindings } from './types.ts';
+import { type PlacedFinding, isMenuShortcut, isPointerContextMenu, placeFindings } from './types.ts';
 
 const finding = (from: number, to: number, text: string): PlacedFinding => ({
   kind: 'spelling',
@@ -81,5 +81,12 @@ describe('isMenuShortcut', () => {
     expect(isMenuShortcut(key({ key: '.' }))).toBe(false);
     expect(isMenuShortcut(key({ key: 'F10' }))).toBe(false);
     expect(isMenuShortcut(key({ key: '.', metaKey: true, shiftKey: true }))).toBe(false);
+  });
+});
+
+describe('isPointerContextMenu', () => {
+  test('the right button raises a pointer menu, a plain primary-button event the keyboard menu', ({ expect }) => {
+    expect(isPointerContextMenu({ button: 2, ctrlKey: false })).toBe(true);
+    expect(isPointerContextMenu({ button: 0, ctrlKey: false })).toBe(false);
   });
 });

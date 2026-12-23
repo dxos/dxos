@@ -46,6 +46,7 @@ import { SpacePlugin } from '@dxos/plugin-space/testing';
 import { translations as spaceTranslations } from '@dxos/plugin-space/translations';
 import { Config } from '@dxos/react-client';
 import { useQuery, useSpaces } from '@dxos/react-client/echo';
+import { useAttentionAttributes } from '@dxos/react-ui-attention';
 import { translations as documentTranslations } from '@dxos/react-ui-document/translations';
 import { Loading } from '@dxos/react-ui/testing';
 import { Text } from '@dxos/schema';
@@ -250,6 +251,8 @@ const DefaultStory = ({ grammar = false }: StoryProps) => {
     }
   }, [graph, nodeId]);
   const allCompanions = DeckHooks.useCompanions(nodeId);
+  // The document and its companions share one attention, as a plank and its companion do, so the open tab reads as active.
+  const attentionAttrs = useAttentionAttributes(nodeId);
   const companions = useMemo(
     () => allCompanions?.filter((node) => COMPANIONS.includes(String(node.data))),
     [allCompanions],
@@ -276,7 +279,7 @@ const DefaultStory = ({ grammar = false }: StoryProps) => {
   }
 
   return (
-    <div className='grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] dx-fill'>
+    <div className='grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] dx-fill' {...attentionAttrs}>
       <Surface.Surface type={AppSurface.Article} data={data} limit={1} />
       <Companion.Root
         classNames='border-l border-separator'

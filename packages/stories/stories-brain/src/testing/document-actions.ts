@@ -42,7 +42,8 @@ const confidenceOf = (fact: Fact.Fact): number => fact.factuality.confidence ?? 
 /**
  * Checks a sentence against facts without a model: where the sentence names a subject and an object that a less
  * certain fact gives for one of the subject's predicates, the object is replaced by the most certain fact's object.
- * Returns the corrected sentence and the facts it relied on, or undefined when the facts do not contradict it.
+ * Returns the corrected sentence and the facts it relied on, each most certain fact followed by the one it outweighs,
+ * or undefined when the facts do not contradict it.
  */
 export const factCheck = (
   sentence: string,
@@ -90,6 +91,30 @@ export const factLines = (facts: readonly Fact.Fact[]): string =>
     )
     .join('\n');
 
-/** The comment a fact check leaves: the sentence the facts support, and the facts, most certain first. */
-export const factComment = ({ text, facts }: { text: string; facts: readonly Fact.Fact[] }): string =>
-  `The facts suggest: “${text}”\n\n${factLines(facts)}`;
+/** Where a fact came from: its quote, or the triple when it has none, then who said it, where and when. */
+export const citeFact = (fact: Fact.Fact): string => {
+  const { assertion, attribution, factuality } = fact;
+  const text = assertion.quote ?? `${nameOf(assertion.subject)} — ${assertion.predicate} — ${nameOf(assertion.object)}`;
+  const origin = [
+    attribution.agentLabel ?? attribution.agent,
+    attribution.source,
+    attribution.generatedAtTime.slice(0, 10),
+  ].filter(Boolean);
+  const certainty = `${factuality.value}${factuality.confidence === undefined ? '' : ` ${factuality.confidence}`}`;
+  return `“${text}” (${origin.join(', ')}; ${certainty})`;
+};
+
+/**
+ * The comment a fact check leaves: the sentence the facts support, then each source fact cited beside the less certain
+ * fact it outweighs, so the writer can check the sources before accepting it.
+ */
+export const factComment = ({ text, facts }: { text: string; facts: readonly Fact.Fact[] }): string => {
+  const citations = [];
+  for (let index = 0; index < facts.length; index += 2) {
+    citations.push(`Source: ${citeFact(facts[index])}`);
+    if (facts[index + 1]) {
+      citations.push(`Outweighs: ${citeFact(facts[index + 1])}`);
+    }
+  }
+  return [`The facts suggest: “${text}”`, '', ...citations].join('\n');
+};

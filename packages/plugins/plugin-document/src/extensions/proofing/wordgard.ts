@@ -24,7 +24,9 @@ import {
   findingClass,
   findingIn,
   inParagraph,
+  isControlClick,
   isMenuShortcut,
+  isPointerContextMenu,
   mapFindings,
   placeFindings,
 } from './types.ts';
@@ -255,8 +257,8 @@ export const proofingDocument = (options: ProofingOptions): GardState.Extension 
       }
 
       event.preventDefault();
-      // A context menu not raised by the right button came from the keyboard, so it belongs at the caret.
-      if (event.button !== 2) {
+      // A context menu not raised by the pointer came from the keyboard, so it belongs at the caret.
+      if (!isPointerContextMenu(event)) {
         openAtCaret();
         return;
       }
@@ -307,6 +309,7 @@ export const proofingDocument = (options: ProofingOptions): GardState.Extension 
   return [
     findingsField,
     scheduler,
+    Wordgard.domEventHandler('mousedown', (event) => isControlClick(event)),
     Decoration.Range.source.of((state) =>
       Decoration.Range.set(
         state

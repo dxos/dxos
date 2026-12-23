@@ -20,7 +20,9 @@ import {
   findingClass,
   findingIn,
   inParagraph,
+  isControlClick,
   isMenuShortcut,
+  isPointerContextMenu,
   mapFindings,
   placeFindings,
 } from './types.ts';
@@ -222,8 +224,8 @@ export const proofing = (options: ProofingOptions): Extension => {
       }
 
       event.preventDefault();
-      // A context menu not raised by the right button came from the keyboard, so it belongs at the caret.
-      if (event.button !== 2) {
+      // A context menu not raised by the pointer came from the keyboard, so it belongs at the caret.
+      if (!isPointerContextMenu(event)) {
         openAtCaret();
         return;
       }
@@ -266,5 +268,9 @@ export const proofing = (options: ProofingOptions): Extension => {
   });
 
   // Lowest precedence draws underlines inside other marks (a comment's highlight), so they do not split those marks.
-  return [Prec.lowest(findingsField), scheduler];
+  return [
+    Prec.lowest(findingsField),
+    scheduler,
+    Prec.highest(EditorView.domEventHandlers({ mousedown: (event) => isControlClick(event) })),
+  ];
 };

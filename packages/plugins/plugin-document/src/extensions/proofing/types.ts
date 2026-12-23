@@ -3,6 +3,7 @@
 //
 
 import { type Event } from '@dxos/async';
+import { getHostPlatform } from '@dxos/util';
 
 import { type Finding, type LinkTarget, type ProofingController } from '../../proofing/index.ts';
 
@@ -146,6 +147,17 @@ const UNDERLINE: Record<Finding['kind'], string> = {
 /** Classes of a finding's underline; `dx-proofing-<kind>` names the kind for tests. */
 export const findingClass = (finding: Finding): string =>
   `dx-proofing dx-proofing-${finding.kind} ${UNDERLINE[finding.kind]}`;
+
+/**
+ * Whether a press is a Mac's Control-click: it raises the context menu, but reaches an editor as a primary-button press
+ * that would move the caret (collapsing the selection the menu is for) and take the focus back from the menu.
+ */
+export const isControlClick = (event: Pick<MouseEvent, 'button' | 'ctrlKey'>): boolean =>
+  event.button === 0 && event.ctrlKey && getHostPlatform() === 'macos';
+
+/** Whether a context menu came from the pointer (the right button or a Control-click) rather than the keyboard. */
+export const isPointerContextMenu = (event: Pick<MouseEvent, 'button' | 'ctrlKey'>): boolean =>
+  event.button === 2 || isControlClick(event);
 
 /**
  * Whether a key opens the editor's menu at the caret: the platform keys (Shift+F10, the menu key) and Mod+., which
