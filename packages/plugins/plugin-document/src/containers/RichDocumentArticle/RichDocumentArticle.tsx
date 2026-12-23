@@ -109,9 +109,9 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
 
     const { extension, ...popoverProps } = useSuggestions({ triggers: ['/', '@'], getItems });
     // The proofing prop turns off the checks, not the right-click menu.
-    const grammar = useGrammarChecker(grammarEngine);
+    const grammar = useGrammarChecker(grammarEngine, db?.spaceId);
     const proofingState = useProofing({ db, enabled: proofing, grammar });
-    const contextMenuActions = useContextMenuActions(Obj.getURI(subject));
+    const contextMenuActions = useContextMenuActions(Obj.getURI(subject), db?.spaceId);
     const menuEnabled = !readOnly && role === AppSurface.Article.role;
     const accessor = useMemo(() => text && Doc.createAccessor(text, ['content']), [text]);
     const extensions = useMemo(

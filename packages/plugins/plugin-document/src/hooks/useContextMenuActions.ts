@@ -7,6 +7,7 @@ import * as Schema from 'effect/Schema';
 import { useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
+import { type SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 
 import { MarkdownCapabilities, MarkdownOperation } from '#types';
@@ -21,8 +22,11 @@ export type ContextMenuAction = Omit<MarkdownCapabilities.ContextMenuExtension, 
   run: (target: MenuTarget) => Promise<{ text: string; range?: ParagraphRange } | undefined>;
 };
 
-/** The right-click actions other plugins contribute, ordered, for the editor surface `subject`. */
-export const useContextMenuActions = (subject: string): ContextMenuAction[] => {
+/**
+ * The right-click actions other plugins contribute, ordered, for the editor surface `subject`. Actions run in the
+ * document's space, whose services (the AI service among them) exist only per space.
+ */
+export const useContextMenuActions = (subject: string, spaceId?: SpaceId): ContextMenuAction[] => {
   const extensions = Hooks.useCapabilities(MarkdownCapabilities.ContextMenuExtension);
   const { invokePromise } = Hooks.useOperationInvoker();
   return useMemo(
@@ -32,13 +36,17 @@ export const useContextMenuActions = (subject: string): ContextMenuAction[] => {
         .map(({ operation, order: _order, ...extension }) => ({
           ...extension,
           run: async ({ from, text, selection, paragraph }) => {
-            const { data, error } = await invokePromise(operation, {
-              subject,
-              text,
-              selection,
-              paragraph: paragraph.text,
-              offset: from - paragraph.from,
-            });
+            const { data, error } = await invokePromise(
+              operation,
+              {
+                subject,
+                text,
+                selection,
+                paragraph: paragraph.text,
+                offset: from - paragraph.from,
+              },
+              { spaceId },
+            );
             if (error) {
               log.warn('context menu action failed', { id: extension.id, error });
               return undefined;
@@ -48,6 +56,6 @@ export const useContextMenuActions = (subject: string): ContextMenuAction[] => {
             return output?.replace === undefined ? undefined : { text: output.replace, range: output.range };
           },
         })),
-    [extensions, invokePromise, subject],
+    [extensions, invokePromise, subject, spaceId],
   );
 };

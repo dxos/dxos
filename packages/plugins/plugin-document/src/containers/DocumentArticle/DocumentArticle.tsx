@@ -228,9 +228,9 @@ const DocumentArticleImpl = forwardRef<
 
     // The menus open only in the article, while the document is editable: a card or a preview has nothing to edit;
     // the proofing setting turns off the checks, not the right-click menu.
-    const grammar = useGrammarChecker(settings.grammar);
+    const grammar = useGrammarChecker(settings.grammar, db?.spaceId);
     const proofingState = useProofing({ db, enabled: settings.proofing ?? true, grammar });
-    const contextMenuActions = useContextMenuActions(attendableId ?? id);
+    const contextMenuActions = useContextMenuActions(attendableId ?? id, db?.spaceId);
     const menuEnabled = role === AppSurface.Article.role && (binding.viewMode ?? viewMode) !== 'readonly';
     const proofingExtension = useMemo<Extension>(
       () => (menuEnabled ? proofing(proofingState.options) : []),
