@@ -24,8 +24,22 @@ const INLINE_MASKS: readonly RegExp[] = [
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
 const DEFINITION = /^\s{0,3}\[([^\]\n]+)\]:/;
 const SHORTCUT_REFERENCE = /!?\[([^\]\n]+)\](?![[(])/g;
-const INDENTED = /^(?: {4}|\t)/;
-const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s/;
+const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/;
+
+/** The column a line's text starts at, a tab counting four. */
+const indentOf = (text: string): number => {
+  let column = 0;
+  for (const char of text) {
+    if (char === ' ') {
+      column++;
+    } else if (char === '\t') {
+      column += 4 - (column % 4);
+    } else {
+      break;
+    }
+  }
+  return column;
+};
 
 // A token that starts with a letter; letters, marks, digits and inner apostrophes continue it.
 const TOKEN = /(?<![\p{L}\p{M}\p{N}])\p{L}[\p{L}\p{M}\p{N}'’]*/gu;
@@ -55,14 +69,15 @@ type Line = { from: number; text: string; prose: boolean };
 
 /**
  * Marks the lines that can hold prose. Fenced code, indented code and front matter cannot; an indented line is code
- * only where it does not continue a paragraph or a list item.
+ * only where it does not continue a paragraph, and inside a list item only when indented four past the item's text.
  */
 const classifyLines = (markdown: string): Line[] => {
   const lines: Line[] = [];
   let offset = 0;
   let fence: string | undefined;
   let frontMatter = markdown.split('\n', 1)[0]?.trim() === '---';
-  let previous: { blank: boolean; code: boolean; list: boolean } = { blank: true, code: false, list: false };
+  // `list` is the column the enclosing list item's text starts at.
+  let previous: { blank: boolean; code: boolean; list?: number } = { blank: true, code: false };
   markdown.split('\n').forEach((text, index) => {
     const line: Line = { from: offset, text, prose: false };
     offset += text.length + 1;
@@ -87,13 +102,19 @@ const classifyLines = (markdown: string): Line[] => {
       return;
     }
 
-    const code = !isBlank && INDENTED.test(text) && (previous.blank || previous.code) && !previous.list;
+    const indent = indentOf(text);
+    const code = !isBlank && indent >= (previous.list ?? 0) + 4 && (previous.blank || previous.code);
+    const item = code ? null : LIST_ITEM.exec(text);
     line.prose = !isBlank && !code;
     previous = {
       blank: isBlank,
       code: code || (isBlank && previous.code),
-      // A list's indented continuation stays part of the list, across blank lines too.
-      list: LIST_ITEM.test(text) || (previous.list && (isBlank || /^\s{2,}/.test(text))),
+      // A list item's indented continuation stays part of it, across blank lines too.
+      list: item
+        ? item[0].length
+        : previous.list !== undefined && (isBlank || indent >= previous.list)
+          ? previous.list
+          : undefined,
     };
   });
 

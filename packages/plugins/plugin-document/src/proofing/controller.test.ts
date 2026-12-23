@@ -100,6 +100,26 @@ describe('ProofingController', () => {
     expect(findings.map((finding) => finding.kind).sort()).toEqual(['grammar', 'link']);
   });
 
+  test('a finding is not reused for a block whose masks it would cross', async ({ expect }) => {
+    const rule: Rule = {
+      id: 'grammar',
+      check: (blocks) =>
+        Effect.sync(
+          () =>
+            new Map(
+              blocks
+                .filter((block) => !block.masks)
+                .map((block) => [block.key, [{ kind: 'grammar', from: 0, to: 12, text: block.text.slice(0, 12) }]]),
+            ),
+        ),
+    };
+    for (const markdown of ['They `x` was here.\n\nThey     was here.', 'They     was here.\n\nThey `x` was here.']) {
+      const findings = await EffectEx.runPromise(new ProofingController([rule]).check(markdown));
+      expect(findings).toHaveLength(1);
+      expect(markdown.slice(findings[0].from, findings[0].to)).toBe('They     was');
+    }
+  });
+
   test('a block the rule could not judge is checked again', async ({ expect }) => {
     let answer = false;
     const checked: string[] = [];
