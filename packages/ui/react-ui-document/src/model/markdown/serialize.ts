@@ -21,14 +21,17 @@ export type MarkdownView = { markdown: string; runs: OffsetRun[] };
 const raw = (markdown: string): MarkdownView => ({ markdown, runs: [] });
 
 /** The chunks one after another. */
-const concat = (chunks: readonly MarkdownView[]): MarkdownView =>
-  chunks.reduce<MarkdownView>(
-    (result, chunk) => ({
-      markdown: result.markdown + chunk.markdown,
-      runs: [...result.runs, ...chunk.runs.map((run) => ({ ...run, view: run.view + result.markdown.length }))],
-    }),
-    raw(''),
-  );
+const concat = (chunks: readonly MarkdownView[]): MarkdownView => {
+  let markdown = '';
+  const runs: OffsetRun[] = [];
+  for (const chunk of chunks) {
+    for (const run of chunk.runs) {
+      runs.push({ ...run, view: run.view + markdown.length });
+    }
+    markdown += chunk.markdown;
+  }
+  return { markdown, runs };
+};
 
 /** The chunks with a separator between each pair; `separator` sees the chunks either side. */
 const join = (chunks: readonly MarkdownView[], separator: string | ((index: number) => string)): MarkdownView =>

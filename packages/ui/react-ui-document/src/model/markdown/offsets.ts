@@ -2,7 +2,11 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type MarkdownView, type OffsetRun } from './serialize.ts';
+import { toCursor } from '@dxos/echo-client';
+import { type Doc } from '@dxos/echo-doc';
+
+import { readDoc } from '../update.ts';
+import { type MarkdownView, type OffsetRun, toMarkdown } from './serialize.ts';
 
 export type OffsetRange = { from: number; to: number };
 
@@ -54,4 +58,17 @@ export const viewToStored = ({ runs }: MarkdownView, { from, to }: OffsetRange):
   })();
 
   return start <= finish ? { from: start, to: finish } : { from: start, to: start };
+};
+
+/**
+ * The `from:to` Automerge cursor range for a range of a rich text's markdown view, as a comment made by an agent that
+ * read the markdown names it. Undefined when the range is not inside the view.
+ */
+export const viewRangeToCursorRange = (accessor: Doc.Accessor, { from, to }: OffsetRange): string | undefined => {
+  const view = toMarkdown(readDoc(accessor));
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from > to || to > view.markdown.length) {
+    return undefined;
+  }
+  const stored = viewToStored(view, { from, to });
+  return `${toCursor(accessor, stored.from)}:${toCursor(accessor, stored.to)}`;
 };

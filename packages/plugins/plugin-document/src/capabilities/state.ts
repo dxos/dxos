@@ -11,24 +11,33 @@ import { MarkdownCapabilities } from '#types';
 
 import { createEditorViewStateStore } from './editor-view-state.ts';
 
-const createEditorViewRegistry = (): MarkdownCapabilities.EditorViewRegistry => {
-  const views = new Map<string, MarkdownCapabilities.EditorViewEntry>();
+/** Entries keyed by attendable id, also found by the document they show. */
+const createRegistry = <Entry extends { documentId: string }>() => {
+  const entries = new Map<string, Entry>();
   return {
-    register: (attendableId, view, documentId) => {
-      views.set(attendableId, { view, documentId });
+    register: (attendableId: string, entry: Entry) => {
+      entries.set(attendableId, entry);
     },
-    unregister: (attendableId) => {
-      views.delete(attendableId);
+    unregister: (attendableId: string) => {
+      entries.delete(attendableId);
     },
-    get: (attendableId) => views.get(attendableId),
-    getByDocumentId: (documentId) => {
-      for (const entry of views.values()) {
+    get: (attendableId: string) => entries.get(attendableId),
+    getByDocumentId: (documentId: string) => {
+      for (const entry of entries.values()) {
         if (entry.documentId === documentId) {
           return entry;
         }
       }
       return undefined;
     },
+  };
+};
+
+const createEditorViewRegistry = (): MarkdownCapabilities.EditorViewRegistry => {
+  const registry = createRegistry<MarkdownCapabilities.EditorViewEntry>();
+  return {
+    ...registry,
+    register: (attendableId, view, documentId) => registry.register(attendableId, { view, documentId }),
   };
 };
 
@@ -40,10 +49,12 @@ export default Capability.makeModule(
     const editorState = createEditorViewStateStore(viewState);
 
     const editorViews = createEditorViewRegistry();
+    const richEditors: MarkdownCapabilities.RichEditorRegistry = createRegistry<MarkdownCapabilities.RichEditorEntry>();
 
     return [
       Capability.contribute(MarkdownCapabilities.EditorState, editorState),
       Capability.contribute(MarkdownCapabilities.EditorViews, editorViews),
+      Capability.contribute(MarkdownCapabilities.RichEditors, richEditors),
     ];
   }),
 );

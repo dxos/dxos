@@ -14,7 +14,7 @@ import { type EditorState, commentsState, documentId, overlap } from '@dxos/ui-e
 
 import { CommentCapabilities } from '#types';
 
-import { commentSync } from '../extensions/index.ts';
+import { commentSync, createCommentSource } from '../extensions/index.ts';
 import { ReviewNamespace } from '../namespace.ts';
 import { findCommentConfig } from '../util/commentable.ts';
 
@@ -82,7 +82,18 @@ export default Capability.makeModule(
       },
     ]);
 
-    return [extensions, suggestingViewMode];
+    // Rich text documents: the same threads, drawn by the Wordgard editor; no suggestion mode or branches yet.
+    const richComments = Capability.contribute(MarkdownCapabilities.RichCommentProvider, [
+      ({ document, accessor }) => {
+        const { invokePromise } = capabilities.get(Capabilities.OperationInvoker);
+        const registry = capabilities.get(Capabilities.AtomRegistry);
+        const stateAtom = capabilities.get(CommentCapabilities.State);
+        const source = createCommentSource({ registry, stateAtom }, { subject: document, accessor }, invokePromise);
+        return source && { ...source, onChange: () => source.updateNames() };
+      },
+    ]);
+
+    return [extensions, richComments, suggestingViewMode];
   }),
 );
 

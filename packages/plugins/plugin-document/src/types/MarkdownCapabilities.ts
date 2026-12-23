@@ -12,6 +12,7 @@ import type { ReactNode } from 'react';
 import type * as Operation from '@dxos/compute/Operation';
 import type { Database, Obj } from '@dxos/echo';
 import type { Doc } from '@dxos/echo-doc';
+import type { CommentsOptions } from '@dxos/react-ui-document';
 import type { ViewModeItem } from '@dxos/react-ui-editor';
 import type * as Theme from '@dxos/react-ui/Theme';
 import type { Text } from '@dxos/schema';
@@ -38,6 +39,37 @@ export const EditorState = MarkdownNamespace.makeSingleton<EditorStateStore>()('
 
 /** Registry of active EditorView instances keyed by attendable ID. */
 export const EditorViews = MarkdownNamespace.makeSingleton<EditorViewRegistry>()('editorViews');
+
+/** A rich text document's live editor; it acts on itself so callers (operations bundled for EDGE) need no editor code. */
+export type RichEditorEntry = {
+  documentId: string;
+  /** Reveals a comment thread's range (by the thread's object id), else the `from:to` cursor anchor. */
+  reveal: (target: { anchor: string; thread?: string }, options: { focus: boolean }) => boolean;
+  /** Comments on the selection; false when nothing is selected or comments are unavailable. */
+  createComment: () => boolean;
+};
+
+export type RichEditorRegistry = {
+  register: (attendableId: string, entry: RichEditorEntry) => void;
+  unregister: (attendableId: string) => void;
+  get: (attendableId: string) => RichEditorEntry | undefined;
+  /** Look up by document id (the object URI), independent of the attendable-id key used to register. */
+  getByDocumentId: (documentId: string) => RichEditorEntry | undefined;
+};
+
+/** Registry of the rich text editors open, keyed by attendable ID, as {@link EditorViews} is for markdown. */
+export const RichEditors = MarkdownNamespace.makeSingleton<RichEditorRegistry>()('richEditors');
+
+/** A rich text document's comments, which its editor draws; anchors are cursors into `accessor`. */
+export type RichCommentSource = Omit<CommentsOptions, 'accessor'>;
+
+export type RichCommentProvider = (props: {
+  document: Markdown.Document;
+  accessor: Doc.Accessor;
+}) => RichCommentSource | undefined;
+
+// Multi capability: each contributing plugin provides one batch (array) of comment providers.
+export const RichCommentProvider = MarkdownNamespace.make<RichCommentProvider[]>()('richComments');
 
 export type ObjectEmbedsOptions = {
   /** The database the links resolve against. */
