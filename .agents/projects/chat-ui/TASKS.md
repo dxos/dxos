@@ -414,6 +414,9 @@ Independent of phase 1's outcome.
 
 Independent of everything else; three consumers, no AI involvement.
 
+Design for this and the human-chat half of phase 4:
+[`2026-12-23-chat-alignment-design.md`](../../superpowers/specs/2026-12-23-chat-alignment-design.md) (draft).
+
 - [ ] Re-base `Message.Textbox` (react-ui-thread) and plugin-inbox's `Editor` on `ChatEditor`.
 - [ ] Move `command` (slash/mention) alongside `commands` (sentinel) as peer extension packs.
 
