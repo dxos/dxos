@@ -5,7 +5,7 @@
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Schema from 'effect/Schema';
 import React, { useMemo, useRef, useState } from 'react';
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
 import { Annotation, Obj, Ref } from '@dxos/echo';
 import * as Panel from '@dxos/react-ui/Panel';
@@ -87,8 +87,15 @@ export const Test: Story = {
     // 3. A number out of bounds is first shown as the value it is clamped to, and only then submitted.
     const hours = canvas.getByDisplayValue('20');
     await userEvent.clear(hours);
-    await userEvent.type(hours, '1{Enter}');
+    await userEvent.type(hours, '1');
+    //    An Enter that ends an IME composition leaves it as typed, by either way a browser marks one.
+    await fireEvent.keyDown(hours, { key: 'Enter', isComposing: true });
+    await fireEvent.keyDown(hours, { key: 'Enter', keyCode: 229 });
+    await expect(hours).toHaveValue('1');
+    await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(hours).toHaveValue('10'));
+    //    The same press, held, does not submit it.
+    await fireEvent.keyDown(hours, { key: 'Enter', repeat: true });
     await expect(saved()).toEqual([20]);
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(saved()).toEqual([20, 10]));

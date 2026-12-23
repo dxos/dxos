@@ -32,8 +32,8 @@ describe('parseTableCell', () => {
   test('a link is its text', ({ expect }) => {
     expect(parseTableCell('see [the **docs**](https://dxos.org "Docs")')).toEqual([
       { text: 'see ' },
-      { text: 'the ', url: 'https://dxos.org' },
-      { text: 'docs', bold: true, url: 'https://dxos.org' },
+      { text: 'the ', url: 'https://dxos.org', source: 'https://dxos.org' },
+      { text: 'docs', bold: true, url: 'https://dxos.org', source: 'https://dxos.org' },
     ]);
     expect(parseTableCell('https://dxos.org')).toEqual([{ text: 'https://dxos.org', url: 'https://dxos.org' }]);
   });
@@ -46,7 +46,7 @@ describe('parseTableCell', () => {
       ['https://dxos.org/a\\_b&#x2F;&#99;', 'https://dxos.org/a_b/c'],
       ['https://dxos.org/?a&copy=1', 'https://dxos.org/?a&copy=1'],
     ]) {
-      expect(parseTableCell(`[docs](${destination})`)).toEqual([{ text: 'docs', url }]);
+      expect(parseTableCell(`[docs](${destination})`)).toEqual([{ text: 'docs', url, source: destination }]);
     }
   });
 

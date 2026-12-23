@@ -24,8 +24,11 @@ import { type MarkdownTable, type TableAlign, parseTable } from './table-model.t
 //  https://codemirror.net/docs/ref/#autocomplete.snippet
 
 export type TableOptions = {
-  /** Whether the host leaves a link undecorated; its text is then drawn with no link. */
-  skipLink?: (url: string) => boolean;
+  /**
+   * Whether the host leaves a link undecorated; its text is then drawn with no link. Given the syntax node that holds
+   * the link and its destination as the markdown writes it, as the rest of the document's links are.
+   */
+  skipLink?: (node: 'Link' | 'URL', url: string) => boolean;
 };
 
 /** A table's place in the document. */
@@ -162,11 +165,11 @@ const WEB_LINK = /^(https?:\/\/|mailto:)/i;
 
 /** Renders cell text into el as its inline markdown formats it. */
 const renderCellContent = (el: HTMLElement, text: string, { skipLink }: TableOptions): void => {
-  for (const { text: content, bold, italic, strike, code, url } of parseTableCell(text)) {
+  for (const { text: content, bold, italic, strike, code, url, source } of parseTableCell(text)) {
     const wrap = (tag: 'strong' | 'em' | 's' | 'code', parent: HTMLElement) =>
       parent.appendChild(document.createElement(tag));
     let parent = el;
-    if (url && WEB_LINK.test(url) && !skipLink?.(url)) {
+    if (url && WEB_LINK.test(url) && !skipLink?.(source === undefined ? 'URL' : 'Link', source ?? url)) {
       const link = document.createElement('a');
       link.className = 'cm-link';
       link.href = url;
@@ -193,7 +196,9 @@ class TableWidget extends WidgetType {
   }
 
   override eq(other: this) {
-    return JSON.stringify(this._table) === JSON.stringify(other._table);
+    return (
+      this._options.skipLink === other._options.skipLink && JSON.stringify(this._table) === JSON.stringify(other._table)
+    );
   }
 
   override ignoreEvent(e: Event): boolean {

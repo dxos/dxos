@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { EditorState } from '@codemirror/state';
+import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { describe, test } from 'vitest';
 
@@ -112,6 +112,48 @@ describe('autolinks', () => {
     expect(Array.from(view.dom.querySelectorAll('td a')).map((link) => link.getAttribute('href'))).toEqual([
       'https://dxos.org/y',
     ]);
+    view.destroy();
+  });
+
+  test('a drawn table asks skip of a link as the rest of the document does', ({ expect }) => {
+    const link = '[x](https://example.com/?a=1&amp;b=2)';
+    const asked: string[] = [];
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: `${link}\n\n| A |\n| --- |\n| ${link} |`,
+        extensions: [
+          createMarkdownExtensions(),
+          decorateMarkdown({ skip: ({ url }) => asked.push(url) > 0 }),
+          EditorState.readOnly.of(true),
+        ],
+      }),
+      parent: document.createElement('div'),
+    });
+    expect(asked.length).toBeGreaterThan(1);
+    expect(new Set(asked)).toEqual(new Set(['https://example.com/?a=1&amp;b=2']));
+    expect(anchors(view)).toEqual([]);
+    view.destroy();
+  });
+
+  test('a drawn table has the links its host selects, and follows a change of them', ({ expect }) => {
+    const decoration = new Compartment();
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: '| A | B |\n| --- | --- |\n| [x](https://example.com/x) | https://dxos.org/y |',
+        extensions: [
+          createMarkdownExtensions(),
+          decoration.of(decorateMarkdown({ nodes: ['Table'] })),
+          EditorState.readOnly.of(true),
+        ],
+      }),
+      parent: document.createElement('div'),
+    });
+    expect(view.dom.querySelectorAll('td')).toHaveLength(2);
+    expect(anchors(view)).toEqual([]);
+    view.dispatch({ effects: decoration.reconfigure(decorateMarkdown({ nodes: ['Table', 'Link'] })) });
+    expect(anchors(view)).toEqual([{ text: 'x', href: 'https://example.com/x' }]);
+    view.dispatch({ effects: decoration.reconfigure(decorateMarkdown()) });
+    expect(anchors(view).map(({ href }) => href)).toEqual(['https://example.com/x', 'https://dxos.org/y']);
     view.destroy();
   });
 });

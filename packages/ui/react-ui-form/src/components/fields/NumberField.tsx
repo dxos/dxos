@@ -120,7 +120,9 @@ export const useNumberFieldInput = (
         // Ark clamps on blur alone, so a form that submits on Enter would drop a value out of bounds unseen: the
         // first Enter shows the value it is clamped to, and the next submits.
         const typed = edit.text.trim() === '' ? NaN : Number(edit.text);
-        if (event.key === 'Enter' && !Number.isNaN(typed) && !inBounds(typed)) {
+        // An Enter that ends an IME composition is not the field's; Safari marks it by `keyCode` alone.
+        const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+        if (event.key === 'Enter' && !composing && !Number.isNaN(typed) && !inBounds(typed)) {
           event.preventDefault();
           const value = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, typed));
           dispatch({ kind: 'step', text: String(value), value });

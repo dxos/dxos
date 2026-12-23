@@ -16,7 +16,7 @@ import { isWidgetLink } from '../../widgets/link-widgets.ts';
 import { adjustChanges } from './changes.ts';
 import { image } from './image.ts';
 import { bulletListIndent, formattingStyles, orderedListIndent } from './styles.ts';
-import { table } from './table.ts';
+import { type TableOptions, table } from './table.ts';
 
 /** The anchor every link form renders as, so a bare address is styled like a bracketed one. */
 const linkMark = (url: string, withButton = false) =>
@@ -70,6 +70,12 @@ export interface DecorateOptions {
  * bundles image, table, adjustChanges, and formattingStyles.
  */
 export const decorateMarkdown = (options: DecorateOptions = {}) => {
+  const { skip, nodes } = options;
+  const skipLink: TableOptions['skipLink'] =
+    skip || nodes
+      ? (node, url) => (nodes !== undefined && !nodes.includes(node)) || !!skip?.({ name: 'Link', url })
+      : undefined;
+
   return [
     ViewPlugin.fromClass(
       class {
@@ -131,9 +137,7 @@ export const decorateMarkdown = (options: DecorateOptions = {}) => {
     ...(!options.nodes || options.nodes.includes('Image')
       ? [image({ skip: options.skip ? (node) => !!options.skip?.(node) : undefined })]
       : []),
-    ...(!options.nodes || options.nodes.includes('Table')
-      ? [table({ skipLink: options.skip ? (url) => !!options.skip?.({ name: 'Link', url }) : undefined })]
-      : []),
+    ...(!options.nodes || options.nodes.includes('Table') ? [table({ skipLink })] : []),
     adjustChanges(),
     formattingStyles,
   ];

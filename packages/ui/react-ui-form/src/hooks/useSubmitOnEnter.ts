@@ -49,6 +49,8 @@ export const useSubmitOnEnter = (
       if (
         event.key !== 'Enter' ||
         event.defaultPrevented ||
+        // A held key repeats: what its first press did (clamp a number, open this form) is not yet a wish to submit.
+        event.repeat ||
         event.isComposing ||
         // Safari ends an IME composition with an Enter whose `isComposing` is false but `keyCode` is 229.
         event.keyCode === 229 ||

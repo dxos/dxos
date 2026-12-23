@@ -14,6 +14,8 @@ export type TableCellRun = {
   code?: boolean;
   /** Where a link's text leads. */
   url?: string;
+  /** The destination as the markdown writes it, of a bracketed link; a bare address has none. */
+  source?: string;
 };
 
 /** What no formatted text is without, so most cells are never parsed. */
@@ -87,7 +89,8 @@ export const parseTableCell = (text: string): TableCellRun[] => {
         const url = node.getChild('URL');
         const [open, close] = node.getChildren('LinkMark');
         if (url && open && close) {
-          visit(node, open.to, close.from, { ...format, url: parseDestination(source.slice(url.from, url.to)) });
+          const destination = source.slice(url.from, url.to);
+          visit(node, open.to, close.from, { ...format, url: parseDestination(destination), source: destination });
         } else {
           add(node.from, node.to, format);
         }
