@@ -54,19 +54,15 @@ export const getUnlistedTargets = (
 };
 
 /**
- * The selection to save: every target but those the user stopped, because the coordinator removes a binding that is
- * left out. Only a target that the user added creates a binding; the rest are kept as they are, so that saving neither
- * brings back nor removes a binding that changed in the meantime.
+ * What to save: only what the user changed. The coordinator leaves every other binding alone, so one that someone else
+ * adds or removes during the save is not undone.
  */
-export const resolveTargets = ({
-  availableTargets,
-  bound,
-  edits,
-}: {
-  availableTargets: readonly ConnectorSpec.RemoteTarget[];
-  bound: ReadonlyMap<string, string | undefined>;
-  edits: TargetEdits;
-}): { externalId: string; name?: string; keep?: boolean }[] =>
-  [...availableTargets, ...getUnlistedTargets(availableTargets, bound)]
-    .filter(({ id }) => edits.get(id) !== false)
-    .map(({ id, name }) => ({ externalId: id, name, ...((bound.has(id) || !edits.has(id)) && { keep: true }) }));
+export const resolveChanges = (
+  availableTargets: readonly ConnectorSpec.RemoteTarget[],
+  edits: TargetEdits,
+): { selected: { externalId: string; name?: string }[]; stopped: string[] } => ({
+  selected: availableTargets
+    .filter(({ id }) => edits.get(id) === true)
+    .map(({ id, name }) => ({ externalId: id, name })),
+  stopped: [...edits].filter(([, selected]) => !selected).map(([id]) => id),
+});

@@ -6,7 +6,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, test } from 'vitest';
 
-import { getUnlistedTargets, resolveTargets } from './targets.ts';
+import { getUnlistedTargets, resolveChanges } from './targets.ts';
 import { useTargetEdits } from './useTargetEdits.ts';
 
 describe('useTargetEdits', () => {
@@ -17,10 +17,10 @@ describe('useTargetEdits', () => {
     expect(result.current.selected).toEqual(['a', 'b']);
 
     rerender({ bound: new Map() });
-    expect(save(result.current, new Map())).toEqual([
-      { externalId: 'a', name: 'A', keep: true },
-      { externalId: 'b', name: 'B' },
-    ]);
+    expect(save(result.current, new Map())).toEqual({
+      selected: [{ externalId: 'b', name: 'B' }],
+      stopped: [],
+    });
   });
 
   test('selecting none before the bindings load stops them, listed or not', ({ expect }) => {
@@ -32,13 +32,30 @@ describe('useTargetEdits', () => {
     ]);
     rerender({ bound });
     expect(result.current.selected).toEqual([]);
-    expect(save(result.current, bound)).toEqual([]);
+    expect(save(result.current, bound)).toEqual({ selected: [], stopped: ['a', 'b', 'archived'] });
   });
 
   test('selecting none stops a binding that only the save has seen', ({ expect }) => {
     const { result } = render(new Map());
     act(() => result.current.selectNone());
-    expect(save(result.current, new Map([['archived', 'Archived']]))).toEqual([]);
+    expect(save(result.current, new Map([['archived', 'Archived']])).stopped).toContain('archived');
+  });
+
+  test('selecting none keeps an earlier stop of a target whose row is gone', ({ expect }) => {
+    const bound = new Map([['archived', 'Archived']]);
+    const { result, rerender } = render(bound);
+    act(() => result.current.select([]));
+    rerender({ bound: new Map() });
+    act(() => result.current.selectNone());
+    rerender({ bound });
+    expect(result.current.selected).toEqual([]);
+    expect(save(result.current, bound).stopped).toContain('archived');
+  });
+
+  test('a target selected before someone else binds it is still selected at the save', ({ expect }) => {
+    const { result } = render(new Map());
+    act(() => result.current.select(['b']));
+    expect(save(result.current, new Map([['b', 'B']])).selected).toEqual([{ externalId: 'b', name: 'B' }]);
   });
 
   test('a target selected again after selecting none stays selected as bindings change', ({ expect }) => {
@@ -63,4 +80,4 @@ const render = (bound: ReadonlyMap<string, string>) =>
   });
 
 const save = ({ getEdits }: ReturnType<typeof useTargetEdits>, bound: ReadonlyMap<string, string>) =>
-  resolveTargets({ availableTargets: targets, bound, edits: getEdits(bound) });
+  resolveChanges(targets, getEdits(bound));

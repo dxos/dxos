@@ -25,7 +25,7 @@ import { osTranslations } from '@dxos/ui-theme';
 import { ConnectorCoordination, ConnectorSpec } from '#types';
 
 import { ConnectorNamespace } from '../../namespace.ts';
-import { getBoundTargets, getUnlistedTargets, resolveTargets } from './targets.ts';
+import { getBoundTargets, getUnlistedTargets, resolveChanges } from './targets.ts';
 import { useTargetEdits } from './useTargetEdits.ts';
 
 export type SyncTargetsDialogProps = {
@@ -81,13 +81,14 @@ export const SyncTargetsDialog = ({ connection, availableTargets, existingTarget
       // Read again rather than taken from the hook, which may not have loaded yet.
       const cursors = await db.query(Filter.type(Cursor.Cursor)).run();
       const bound = getBoundTargets(cursors, connection);
-      const chosen = resolveTargets({ availableTargets, bound, edits: getEdits(bound) });
+      const { selected, stopped } = resolveChanges(availableTargets, getEdits(bound));
       const coordinator = manager.capabilities.get(ConnectorCoordination.ConnectorCoordinator);
       await EffectEx.runAndForwardErrors(
         coordinator.setCursors({
           db,
           connection: Ref.make(connection),
-          selected: chosen,
+          selected,
+          stopped,
           existingTarget,
         }),
       );
