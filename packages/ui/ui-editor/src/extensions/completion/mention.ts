@@ -3,7 +3,7 @@
 //
 
 import { type CompletionContext, type CompletionResult, autocompletion } from '@codemirror/autocomplete';
-import { type Extension } from '@codemirror/state';
+import { EditorState, type Extension } from '@codemirror/state';
 import {
   Decoration,
   type DecorationSet,
@@ -22,33 +22,32 @@ export type MentionOptions = {
   names: string[];
 };
 
-// TODO(burdon): Can only have a single autocompletion. Merge configuration with autocomplete.
 /**
  * `@`-mention completion: offers the known `names` after `@` and inserts `@name ` with a trailing space. Pair with
  * {@link mentionPills} to render mentions as atomic pills.
  */
-export const mention = ({ debug, names }: MentionOptions): Extension =>
-  autocompletion({
-    activateOnTyping: true,
-    closeOnBlur: !debug,
-    icons: false,
-    override: [
-      (context: CompletionContext): CompletionResult | null => {
-        const match = context.matchBefore(MENTION_START);
-        if (!match || (match.from === match.to && !context.explicit)) {
-          return null;
-        }
+export const mention = ({ debug, names }: MentionOptions): Extension => {
+  const source = (context: CompletionContext): CompletionResult | null => {
+    const match = context.matchBefore(MENTION_START);
+    if (!match || (match.from === match.to && !context.explicit)) {
+      return null;
+    }
 
-        const text = match.text.slice(1).toLowerCase();
-        return {
-          from: match.from,
-          options: names
-            .filter((name) => name.toLowerCase().startsWith(text))
-            .map((name) => ({ label: `@${name}`, apply: `@${name} ` })),
-        };
-      },
-    ],
-  });
+    const text = match.text.slice(1).toLowerCase();
+    return {
+      from: match.from,
+      options: names
+        .filter((name) => name.toLowerCase().startsWith(text))
+        .map((name) => ({ label: `@${name}`, apply: `@${name} ` })),
+    };
+  };
+
+  return [
+    // Language data rather than `override`, so other completions (emojis) work in the same editor.
+    EditorState.languageData.of(() => [{ autocomplete: source }]),
+    autocompletion({ activateOnTyping: true, closeOnBlur: !debug, icons: false }),
+  ];
+};
 
 export type MentionPillsOptions = {
   /** Names a mention may span, so a completed `@Jane Doe` is one pill; any other `@word` is matched up to the word. */

@@ -28,7 +28,13 @@ import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Typography from '@dxos/react-ui/Typography';
 import * as Util from '@dxos/react-ui/Util';
 import { type Message as MessageType } from '@dxos/types';
-import { type Extension, createBasicExtensions, createThemeExtensions, listener } from '@dxos/ui-editor';
+import {
+  type Extension,
+  createBasicExtensions,
+  createThemeExtensions,
+  emojiCompletion,
+  listener,
+} from '@dxos/ui-editor';
 import { hoverableControlItem, hoverableControls, hoverableFocusedWithinControls, mx } from '@dxos/ui-theme';
 import { type ComposableProps } from '@dxos/ui-types';
 
@@ -462,6 +468,7 @@ const ThreadTextbox = ({
         createThemeExtensions({ themeMode }),
         listener({ onChange: ({ text }) => (messageRef.current = text) }),
         command({ mentions }),
+        emojiCompletion(),
         extensions,
       ].filter(Boolean) as Extension[],
     [themeMode, placeholder, t, extensions, mentions],

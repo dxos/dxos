@@ -1,0 +1,94 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { acceptCompletion, completionStatus, currentCompletions } from '@codemirror/autocomplete';
+import { type Extension } from '@codemirror/state';
+import { EditorView, runScopeHandlers } from '@codemirror/view';
+import { describe, onTestFinished, test } from 'vitest';
+
+import { commonEmojis, emojiCompletion } from './emoji.ts';
+import { mention } from './mention.ts';
+
+describe('emojiCompletion', () => {
+  test('every name is unique and can be typed as a shortcode', ({ expect }) => {
+    const names = commonEmojis.flatMap(({ names }) => names);
+    expect(new Set(names).size).to.eq(names.length);
+    expect(names.filter((name) => !/^[\w+-]{2,}$/.test(name))).to.deep.eq([]);
+  });
+
+  test('narrows as the name is typed and inserts the emoji', async ({ expect }) => {
+    const view = createView(emojiCompletion());
+    type(view, 'ok :lo');
+    await expect.poll(() => labels(view)).to.deep.eq([':looking', ':love', ':lol']);
+
+    type(view, 'l');
+    expect(labels(view)).to.deep.eq([':lol']);
+    expect(acceptCompletion(view)).to.eq(true);
+    expect(view.state.doc.toString()).to.eq('ok 😂');
+    expect(view.state.selection.main.head).to.eq(view.state.doc.length);
+  });
+
+  test('offers +1', async ({ expect }) => {
+    const view = createView(emojiCompletion());
+    type(view, ':+1');
+    await expect.poll(() => labels(view)).to.deep.eq([':+1']);
+  });
+
+  test('leaves times, emoticons and words alone', async ({ expect }) => {
+    for (const text of ['10:30', ':p', ':D', 'note:done', 'love', '::ok']) {
+      const view = createView(emojiCompletion());
+      type(view, text);
+      // Longer than the delay before a source is queried.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(completionStatus(view.state), text).to.eq(null);
+    }
+  });
+
+  test('a closing colon replaces a known name', ({ expect }) => {
+    const view = createView(emojiCompletion());
+    type(view, 'great :lgtm');
+    type(view, ':');
+    expect(view.state.doc.toString()).to.eq('great 👍');
+
+    type(view, ' :nothing');
+    type(view, ':');
+    expect(view.state.doc.toString()).to.eq('great 👍 :nothing:');
+  });
+
+  test('Enter picks a complete name before the list has opened', ({ expect }) => {
+    const view = createView(emojiCompletion());
+    type(view, ':lgtm');
+    expect(completionStatus(view.state)).to.eq('pending');
+    expect(runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'Enter' }), 'editor')).to.eq(true);
+    expect(view.state.doc.toString()).to.eq('👍');
+  });
+
+  test('works beside mentions', async ({ expect }) => {
+    const view = createView([mention({ names: ['Jane'] }), emojiCompletion()]);
+    type(view, '@Ja');
+    await expect.poll(() => labels(view)).to.deep.eq(['@Jane']);
+    acceptCompletion(view);
+    type(view, ':lg');
+    await expect.poll(() => labels(view)).to.deep.eq([':lgtm']);
+    acceptCompletion(view);
+    expect(view.state.doc.toString()).to.eq('@Jane 👍');
+  });
+});
+
+const createView = (extensions: Extension) => {
+  const view = new EditorView({ parent: document.body, extensions });
+  onTestFinished(() => view.destroy());
+  return view;
+};
+
+/** As typed: offered to the input handlers first, then inserted. */
+const type = (view: EditorView, text: string) => {
+  const { from, to } = view.state.selection.main;
+  const insert = () => view.state.update({ ...view.state.replaceSelection(text), userEvent: 'input.type' });
+  if (!view.state.facet(EditorView.inputHandler).some((handler) => handler(view, from, to, text, insert))) {
+    view.dispatch(insert());
+  }
+};
+
+const labels = (view: EditorView) => currentCompletions(view.state).map(({ label }) => label);

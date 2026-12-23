@@ -270,6 +270,10 @@ export const baseTheme = EditorView.baseTheme({
     border: '2px solid var(--color-separator)',
     borderRadius: '4px',
   },
+  // Above the line (an input at the foot of the page), the same gap on the other side.
+  '.cm-tooltip.cm-tooltip-autocomplete.cm-tooltip-above': {
+    marginTop: '-6px',
+  },
   '.cm-tooltip.cm-tooltip-autocomplete > ul': {
     maxHeight: '20em',
   },

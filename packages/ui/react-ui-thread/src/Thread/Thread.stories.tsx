@@ -262,3 +262,25 @@ export const EmojiTest: Story = {
     }
   },
 };
+
+/** Enter picks the emoji a shortcode offers, and only the next Enter sends. */
+export const ShortcodeTest: Story = {
+  tags: ['test'],
+  args: { count: 2, variant: 'field' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const reply = await canvas.findByTestId('thread.reply', undefined, { timeout: 10_000 });
+    const input = await within(reply).findByRole('textbox');
+    await userEvent.click(input);
+    await userEvent.keyboard('Ship it :lgt');
+    await within(canvasElement.ownerDocument.body).findByRole('option', { name: /lgtm/ });
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(input).toHaveTextContent('Ship it 👍'));
+    await expect(canvas.getAllByTestId('thread.message')).toHaveLength(2);
+
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(canvas.getAllByTestId('thread.message')).toHaveLength(3));
+    await expect(input).not.toHaveTextContent('👍');
+    await expect(input).toHaveFocus();
+  },
+};
