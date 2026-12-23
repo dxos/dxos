@@ -265,7 +265,9 @@ export const RichText: Story = {
     // Typed through the editor: synthetic key events do not reach Wordgard's input handling.
     Command.dispatch(editor, insertText, { from: end, to: end, insert: ' @', userEvent: 'input.type' });
     const list = await body.findByTestId('document.suggestions', {}, { timeout: 5_000 });
-    const [option] = await within(list).findAllByRole('option');
+    // The person, organization and notes come from separate queries, and a late one reorders the list under Enter.
+    await waitFor(() => expect(within(list).getAllByRole('option')).toHaveLength(3), { timeout: 5_000 });
+    const [option] = within(list).getAllByRole('option');
     const label = option.textContent ?? '';
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(canvasElement.querySelector(`wg-content [data-label="${label}"]`)).not.toBeNull());
