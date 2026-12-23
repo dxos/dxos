@@ -1,0 +1,439 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+// A long-running local stack for a browser page: EDGE (Miniflare) with discord-service, a `FakeDiscord` in this
+// process, and an HTTP control surface (CORS open) over the fake. Not a test: it runs only with DX_LOCAL_DISCORD=1 and
+// holds the stack up until `POST /shutdown` or the process is killed.
+//
+// `start.sh` beside this file copies it to `<edge>/packages/e2e/compute-e2e/test/local/local-discord.node.test.ts`
+// (untracked there) and runs it with vitest; see README.md.
+
+import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
+import { writeFileSync } from 'node:fs';
+
+import { describe, test } from 'vitest';
+
+import { type ScriptedLanguageModel } from '@dxos/ai/testing';
+import { Config } from '@dxos/client';
+import { Agent } from '@dxos/compute';
+import * as Instructions from '@dxos/compute/Instructions';
+import * as Skill from '@dxos/compute/Skill';
+import { Context } from '@dxos/context';
+import { Feed, Filter, Obj, Query, Ref, Scope } from '@dxos/echo';
+import { EID, EntityId } from '@dxos/keys';
+import { AccessToken } from '@dxos/link';
+import * as AgentChannels from '@dxos/plugin-agent/AgentChannels';
+import * as Mode from '@dxos/plugin-agent/Mode';
+import * as DiscordChannel from '@dxos/plugin-discord/DiscordChannel';
+import { EdgeReplicationSetting } from '@dxos/protocols/buf/dxos/echo/metadata_pb';
+import { Channel, Message, Organization, Person } from '@dxos/types';
+
+import { discordServiceWorker } from '@dxos/discord-service/testing';
+import { FakeDiscord } from '@dxos/edge-test-harness/fake-discord.ts';
+import { TestHarness } from '@dxos/edge-test-harness/test-harness.ts';
+import { defaultStack } from '@dxos/edge-test-harness/test-worker.ts';
+import { createClientsWithServicesInContext } from '@dxos/edge-test-harness/util.ts';
+
+import { deployedRouting } from '../deployed-routing.ts';
+
+import { PLACEHOLDER_TEXT, type RestCall } from '@dxos/edge-test-harness/fake-discord.ts';
+import { evalCode, installScript, liveModel, scriptedMissLog } from '@dxos/edge-test-harness/scripted-model.ts';
+
+import { type DiscordUser, hasPluginBundles, useDiscordAgent } from '../discord-agent/stack.ts';
+
+EntityId.dangerouslyDisableRandomness();
+
+const ENABLED = process.env.DX_LOCAL_DISCORD === '1';
+const CONTROL_PORT = Number(process.env.DX_LOCAL_DISCORD_PORT ?? 8911);
+const READY_FILE = process.env.DX_LOCAL_DISCORD_READY_FILE;
+
+// The story's ids (`stories-meeting/.../support/script.ts`); Discord gives a bot the id of its application.
+const APPLICATION_ID = process.env.DX_LOCAL_DISCORD_APPLICATION_ID ?? '1300000000000000001';
+const CHANNEL = { id: process.env.DX_LOCAL_DISCORD_CHANNEL_ID ?? '1300000000000000003', name: 'help' };
+const GUILD_ID = process.env.DX_LOCAL_DISCORD_GUILD_ID ?? '1300000000000000002';
+const DEFAULT_AUTHOR: DiscordUser = { id: '1300000000000000011', username: 'mira.k', global_name: 'mira.k' };
+
+type TimelineMessage = {
+  id: string;
+  /** The channel or thread the message is in. */
+  channelId: string;
+  /** The bound channel a thread hangs off. */
+  parentChannelId?: string;
+  author: { id: string; name: string; bot?: boolean };
+  text: string;
+  placeholder?: boolean;
+  reactions?: string[];
+  at: number;
+};
+
+/** The replies the scripted model gives, by the id of the Discord message it answers. */
+const scriptedReplies = new Map<string, string>();
+
+const textOf = (message: { content: unknown }): string =>
+  typeof message.content === 'string'
+    ? message.content
+    : (message.content as { type: string; text?: string }[])
+        .flatMap((part) => (part.type === 'text' && part.text !== undefined ? [part.text] : []))
+        .join('\n');
+
+/**
+ * The model, scripted: a turn posts the reply the page gave for the message (plugin-discord's `sendMessage`, from an
+ * `eval` program, as a code-mode turn does), then closes. The brain's side calls are answered empty.
+ */
+const scriptedKai: ScriptedLanguageModel.ScriptedTurnGenerator = (request) => {
+  if (request.system.startsWith('You extract atomic propositions')) {
+    return { parts: [{ _tag: 'text', text: JSON.stringify({ facts: [] }) }] };
+  }
+  const messages = request.prompt.content;
+  const lastUser = messages.findLast((message) => message.role === 'user');
+  const prompt = lastUser ? textOf(lastUser) : request.text;
+  if (prompt.startsWith('Name and summarize the topic')) {
+    return {
+      parts: [{ _tag: 'text', text: JSON.stringify({ name: 'Discord #help', summary: 'A question for Kai.' }) }],
+    };
+  }
+  if (/^Your reply was not sent:/.test(prompt)) {
+    return { parts: [{ _tag: 'text', text: 'The reply was already sent.' }] };
+  }
+  if (messages.at(-1)?.role === 'tool') {
+    return { parts: [{ _tag: 'text', text: 'Done.' }] };
+  }
+  const messageId = [...prompt.matchAll(/\bmessage ([^;\]\s]+)/g)].at(-1)?.[1];
+  const thread = [...prompt.matchAll(/\bthread ([^;\]\s]+)/g)].at(-1)?.[1] ?? messageId;
+  if (!messageId || !thread) {
+    return { parts: [{ _tag: 'text', text: 'Done.' }] };
+  }
+  const reply = scriptedReplies.get(messageId) ?? `(scripted Kai on local EDGE) I got message ${messageId}.`;
+  return {
+    parts: [
+      evalCode(`
+const SendMessage = yield* Database.resolve('dxn:org.dxos.operation.discord.sendMessage');
+yield* print(yield* Operation.invoke(SendMessage, { channel: ${JSON.stringify(thread)}, text: ${JSON.stringify(reply)} }));
+`),
+    ],
+  };
+};
+
+describe.runIf(ENABLED && hasPluginBundles())('local discord stack', () => {
+  const agent = useDiscordAgent({ applicationId: APPLICATION_ID, channels: [CHANNEL] });
+  if (!liveModel) {
+    installScript(scriptedKai);
+  }
+
+  test('serves until shut down', { timeout: 7 * 24 * 3_600_000 }, async () => {
+    const { discord, harness } = agent;
+    const said: TimelineMessage[] = [];
+    // Past the last id an earlier run of this stack could have used, so a restarted page never repeats a thread id.
+    let nextId = BigInt(Date.now()) * 1_000_000n;
+    let resetAt = 0;
+
+    /** The channel as a person sees it: what was said, and what the bot's REST calls made of it. */
+    const timeline = (): TimelineMessage[] => {
+      const messages: TimelineMessage[] = [...said];
+      const threads = new Map<string, string>();
+      const posted = new Map<string, number>();
+      let placeholders = 0;
+      const bot = { id: discord.botUser.id, name: discord.botUser.username, bot: true };
+      let match: RegExpMatchArray | null;
+      discord.rest.forEach((call: RestCall) => {
+        const at = discord.restAt(call) ?? 0;
+        if (call.method === 'POST' && (match = call.path.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/threads$/))) {
+          threads.set(match[2], match[1]);
+        } else if (call.method === 'POST' && (match = call.path.match(/^\/channels\/([^/]+)\/messages$/))) {
+          // The ids `FakeDiscord` answers with, which later edits name.
+          const placeholder = call.body?.content === PLACEHOLDER_TEXT;
+          const count = (posted.get(match[1]) ?? 0) + 1;
+          if (!placeholder) {
+            posted.set(match[1], count);
+          }
+          messages.push({
+            id: placeholder ? `placeholder-${++placeholders}` : `reply-${count}`,
+            channelId: match[1],
+            author: bot,
+            text: String(call.body?.content ?? ''),
+            ...(placeholder ? { placeholder: true } : {}),
+            at,
+          });
+        } else if (call.method === 'PATCH' && (match = call.path.match(/^\/channels\/([^/]+)\/messages\/([^/]+)$/))) {
+          const [, channelId, id] = match;
+          const edited = messages.findLast((message) => message.id === id && message.channelId === channelId);
+          if (edited) {
+            edited.text = String(call.body?.content ?? '');
+            delete edited.placeholder;
+          }
+        } else if (call.method === 'DELETE' && (match = call.path.match(/^\/channels\/([^/]+)\/messages\/([^/]+)$/))) {
+          const [, channelId, id] = match;
+          const index = messages.findLastIndex((message) => message.id === id && message.channelId === channelId);
+          if (index >= 0) {
+            messages.splice(index, 1);
+          }
+        } else if (
+          call.method === 'PUT' &&
+          (match = call.path.match(/^\/channels\/[^/]+\/messages\/([^/]+)\/reactions\/([^/]+)\/@me$/))
+        ) {
+          const [, id, emoji] = match;
+          const reacted = messages.find((message) => message.id === id);
+          if (reacted) {
+            reacted.reactions = [...(reacted.reactions ?? []), decodeURIComponent(emoji)];
+          }
+        }
+      });
+      return messages
+        .filter((message) => message.at >= resetAt)
+        .map((message) => ({
+          ...message,
+          ...(threads.has(message.channelId) ? { parentChannelId: threads.get(message.channelId) } : {}),
+        }))
+        .sort((left, right) => left.at - right.at);
+    };
+
+    let shutdown: () => void = () => {};
+    const stopped = new Promise<void>((resolve) => {
+      shutdown = resolve;
+    });
+
+    const status = () => ({
+      edge: `http://${harness.worker.address}:${harness.worker.port}`,
+      edgeWs: `ws://${harness.worker.address}:${harness.worker.port}`,
+      discordApi: discord.apiUrl,
+      model: liveModel ? 'live (Anthropic)' : 'scripted',
+      spaceId: agent.spaceId,
+      agentId: agent.agentId,
+      agent: `echo://${agent.spaceId}/${agent.agentId}`,
+      applicationId: APPLICATION_ID,
+      botUser: discord.botUser,
+      channel: CHANNEL,
+      gatewayConnections: discord.connections,
+      modelMisses: scriptedMissLog.map(({ reason }) => reason),
+    });
+
+    const readBody = async (request: IncomingMessage): Promise<any> => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) {
+        chunks.push(chunk as Buffer);
+      }
+      const raw = Buffer.concat(chunks).toString();
+      return raw ? JSON.parse(raw) : {};
+    };
+
+    const handle = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+      const cors = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type',
+        // A page on http://localhost may call a loopback address only with this (Chromium's private network access).
+        'Access-Control-Allow-Private-Network': 'true',
+      };
+      const json = (code: number, body: unknown) => {
+        response.writeHead(code, { ...cors, 'Content-Type': 'application/json' });
+        response.end(JSON.stringify(body));
+      };
+      const url = new URL(request.url ?? '/', 'http://local');
+      if (request.method === 'OPTIONS') {
+        response.writeHead(204, cors);
+        response.end();
+        return;
+      }
+      if (request.method === 'GET' && url.pathname === '/status') {
+        return json(200, status());
+      }
+      if (request.method === 'GET' && url.pathname === '/messages') {
+        return json(200, { messages: timeline() });
+      }
+      if (request.method === 'GET' && url.pathname === '/rest') {
+        return json(200, { rest: discord.rest });
+      }
+      if (request.method === 'POST' && url.pathname === '/messages') {
+        const body = await readBody(request);
+        const author: DiscordUser = body.author ?? DEFAULT_AUTHOR;
+        const id = String(body.id ?? nextId++);
+        const addressed = body.addressed !== false;
+        if (typeof body.reply === 'string') {
+          scriptedReplies.set(id, body.reply);
+        }
+        said.push({
+          id,
+          channelId: body.thread ?? CHANNEL.id,
+          author: { id: author.id, name: author.global_name ?? author.username },
+          text: String(body.text ?? ''),
+          at: Date.now(),
+        });
+        if (!discord.members.some((member) => member.user.id === author.id)) {
+          discord.members.push({ user: author });
+        }
+        // Dispatched here rather than through the stack's `say`, so the guild is the one the page bound.
+        discord.dispatch('MESSAGE_CREATE', {
+          id,
+          channel_id: body.thread ?? CHANNEL.id,
+          guild_id: String(body.guildId ?? GUILD_ID),
+          type: 0,
+          content: addressed ? `<@${discord.botUser.id}> ${String(body.text ?? '')}` : String(body.text ?? ''),
+          mentions: addressed ? [discord.botUser] : [],
+          author,
+        });
+        return json(200, { id, thread: body.thread ?? id });
+      }
+      if (request.method === 'POST' && url.pathname === '/reset') {
+        // A page that reloads starts from an empty channel; the bot's threads and chats stay on EDGE.
+        said.length = 0;
+        resetAt = Date.now();
+        return json(200, { ok: true });
+      }
+      if (request.method === 'POST' && url.pathname === '/shutdown') {
+        json(200, { ok: true });
+        shutdown();
+        return;
+      }
+      return json(404, { error: 'unknown route' });
+    };
+
+    const server = createServer((request, response) => {
+      handle(request, response).catch((error) => {
+        response.writeHead(500, { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' });
+        response.end(JSON.stringify({ error: String(error) }));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(CONTROL_PORT, '127.0.0.1', resolve));
+    const ready = { control: `http://127.0.0.1:${CONTROL_PORT}`, ...status() };
+    console.log(`LOCAL DISCORD STACK READY ${JSON.stringify(ready)}`);
+    if (READY_FILE) {
+      writeFileSync(READY_FILE, JSON.stringify(ready, null, 2));
+    }
+
+    process.once('SIGTERM', shutdown);
+    process.once('SIGINT', shutdown);
+    await stopped;
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+});
+
+//
+// Proof for a page with its own DXOS client: a full client (not the harness's automerge peer) makes the space and the
+// agent as the story's seed does, replicates them to this EDGE, binds the channel, and gets the reply; the agent's
+// chat, written on EDGE, replicates back to the client. Run with DX_LOCAL_DISCORD_CLIENT=1.
+//
+describe.runIf(process.env.DX_LOCAL_DISCORD_CLIENT === '1' && hasPluginBundles())('client-owned space', () => {
+  test('a client-seeded agent answers through the local discord-service', { timeout: 600_000 }, async ({ expect }) => {
+    installScript(scriptedKai);
+    const GUILD = GUILD_ID;
+    const discord = new FakeDiscord({
+      botUser: { id: APPLICATION_ID, username: 'Kai', bot: true },
+      applicationName: 'Kai',
+    });
+    await discord.open();
+    discord.members.push({ user: DEFAULT_AUTHOR });
+    discord.channels.set(CHANNEL.id, { id: CHANNEL.id, type: 0, name: CHANNEL.name });
+    const routing = deployedRouting('dev', { functions: { noAuth: true }, subductionReplicator: { noAuth: true } });
+    const harness = new TestHarness({
+      workers: [...defaultStack(), discordServiceWorker],
+      edgeConfig: routing.edgeConfig,
+      env: {
+        DISCORD_KAI_APPLICATION_ID: APPLICATION_ID,
+        DISCORD_KAI_BOT_TOKEN: 'test-bot-token',
+        DISCORD_API_URL: discord.apiUrl,
+        DISCORD_GATEWAY_URL: discord.gatewayUrl,
+      },
+    });
+    await harness.open();
+    const ctx = Context.default();
+    try {
+      const config = new Config({
+        runtime: {
+          client: {
+            disableP2pReplication: true,
+            edgeFeatures: { feedReplicator: true, subductionReplicator: true },
+          },
+          services: { edge: { url: `ws://${harness.worker.address}:${harness.worker.port}` } },
+        },
+      });
+      const [{ client }] = await createClientsWithServicesInContext(ctx, config, 1);
+      await client.addTypes([
+        Agent.Agent,
+        Instructions.Instructions,
+        Skill.Skill,
+        Channel.Channel,
+        Agent.Session,
+        Feed.Feed,
+        Message.Message,
+        Mode.Mode,
+        Person.Person,
+        Organization.Organization,
+        AccessToken.AccessToken,
+        DiscordChannel.DiscordChannel,
+        AgentChannels.AgentChannels,
+      ]);
+      const space = await client.spaces.create();
+      const instructions = space.db.add(Instructions.make({ name: 'Kai', text: 'You are Kai, the support agent.' }));
+      const agent = space.db.add(
+        Obj.make(Agent.Agent, { name: 'Kai', enabled: true, instructions: Ref.make(instructions) }),
+      );
+      const discordConfig = DiscordChannel.make({
+        applicationId: APPLICATION_ID,
+        guildId: GUILD,
+        channels: [CHANNEL.id],
+      });
+      const channel = space.db.add(
+        Channel.make({
+          name: 'Discord #help',
+          backend: { kind: DiscordChannel.BACKEND_KIND, config: discordConfig },
+        }),
+      );
+      space.db.add(AgentChannels.make({ agent, channels: [channel] }));
+      await space.db.flush();
+      await space.internal.setEdgeReplicationPreference(EdgeReplicationSetting.ENABLED);
+      await space.internal.syncToEdge({ onProgress: () => {} });
+      await harness.waitForQueryExactObjects(
+        space.id,
+        Query.select(Filter.id(channel.id)).from(Scope.space({ id: space.id })),
+        1,
+      );
+      console.log('CLIENT SPACE ON EDGE', space.id);
+
+      const bound = await harness.bindDiscordChannel(APPLICATION_ID, CHANNEL.id, {
+        spaceId: space.id,
+        guildId: GUILD,
+        binding: EID.make({ spaceId: space.id, entityId: discordConfig.id }),
+        channel: EID.make({ spaceId: space.id, entityId: channel.id }),
+      });
+      console.log('BIND', bound.status, await bound.text());
+      expect(bound.status).toBe(200);
+      await discord.waitForFrame((frame) => frame.op === 2, 30_000);
+
+      const messageId = '1300000000000002000';
+      scriptedReplies.set(messageId, 'Yes: EDGE keeps a copy and passes it on.');
+      discord.dispatch('MESSAGE_CREATE', {
+        id: messageId,
+        channel_id: CHANNEL.id,
+        guild_id: GUILD,
+        type: 0,
+        content: `<@${APPLICATION_ID}> do two devices still sync?`,
+        mentions: [discord.botUser],
+        author: DEFAULT_AUTHOR,
+      });
+      const reply = await discord.waitForRest(
+        (call) =>
+          (call.method === 'PATCH' || call.method === 'POST') &&
+          call.path.startsWith(`/channels/${messageId}/messages`) &&
+          call.body?.content !== PLACEHOLDER_TEXT,
+        150_000,
+      );
+      console.log('REPLY', reply.method, reply.path, reply.body?.content);
+      expect(String(reply.body?.content)).toMatch(/EDGE keeps a copy/);
+
+      // The agent's chat for the thread is made on EDGE; the client sees it once it replicates back.
+      await expect
+        .poll(async () => (await space.db.query(Filter.type(Agent.Session)).run()).length, { timeout: 60_000 })
+        .toBeGreaterThan(0);
+      const sessions = await space.db.query(Filter.type(Agent.Session)).run();
+      console.log('CLIENT SEES SESSIONS', sessions.map((session) => ({ id: session.id, name: session.name })));
+      console.log('MODEL MISSES', scriptedMissLog.map(({ reason }) => reason));
+    } finally {
+      await ctx.dispose();
+      await harness.fetch(`/discord/bots/${APPLICATION_ID}`, { method: 'DELETE' });
+      await harness.close();
+      await discord.close();
+    }
+  });
+});

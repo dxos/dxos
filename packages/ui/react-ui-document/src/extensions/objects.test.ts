@@ -5,9 +5,9 @@
 import { describe, test } from 'vitest';
 import { GardState } from 'wordgard/state';
 
-import { docToSpans, spansToDoc } from './automerge/index.ts';
+import { ObjectEmbed, ObjectLabel, ObjectLink, docToSpans, spansToDoc } from '../model/index.ts';
 import { createBasicExtensions } from './basic.ts';
-import { ObjectEmbed, ObjectLabel, ObjectLink, objects } from './objects.ts';
+import { objects } from './objects.ts';
 
 const html = [
   '<p>Part of <a href="echo:///dxos" data-object="link" data-label="DXOS"></a>.</p>',

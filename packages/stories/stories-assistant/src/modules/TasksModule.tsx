@@ -10,7 +10,7 @@ import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import * as Project from '@dxos/compute/Project';
 import { Filter, Obj } from '@dxos/echo';
 import { Doc } from '@dxos/echo-doc';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { type Space, useObject, useQuery, useResolveRef } from '@dxos/react-client/echo';
 import { Editor } from '@dxos/react-ui-editor';
 import * as Hooks from '@dxos/react-ui/Hooks';

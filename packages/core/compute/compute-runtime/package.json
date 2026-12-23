@@ -81,7 +81,6 @@
     "@dxos/protocols": "workspace:*",
     "@dxos/rpc": "workspace:*",
     "@dxos/util": "workspace:*",
-    "@effect/ai-anthropic": "catalog:",
     "@tauri-apps/plugin-fs": "catalog:",
     "@tauri-apps/plugin-shell": "catalog:",
     "effect": "catalog:",

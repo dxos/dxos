@@ -20,7 +20,11 @@
     },
     "preview": {
       "name": "storybook-react-preview",
-      "routes": [{ "pattern": "preview.storybook-react.dxos.network", "custom_domain": true }],
+      // storybook.dxos.network is the public link (docs' Storybook pages); preview tracks main daily.
+      "routes": [
+        { "pattern": "preview.storybook-react.dxos.network", "custom_domain": true },
+        { "pattern": "storybook.dxos.network", "custom_domain": true },
+      ],
     },
     "dev": {
       "name": "storybook-react-dev",

@@ -367,7 +367,7 @@ export const SpaceTemplate = Capability$.make<SpaceTemplate>()('org.dxos.app-fra
 /**
  * Plugins can contribute model resolvers. The `Credential.CredentialsService` requirement is
  * supplied by the active-space resolver — BYOK-aware resolvers wrap their HTTP client with
- * `Header.byokLayer(...)`; the rest carry it through unused.
+ * the space's key lookup; the rest carry it through unused.
  */
 export const AiModelResolver = Capability$.make<
   Layer$.Layer<AiModelResolver$.AiModelResolver, never, Credential.CredentialsService>
@@ -680,6 +680,9 @@ export type ProgressRegistry = Readonly<{
   cancel: (name: string) => void;
   /** Non-reactive read of the current snapshot. */
   snapshot: () => Progress.Snapshot;
+  /** Whether there is a connection for remote work to progress over; true until a host reports otherwise. */
+  onlineAtom: Atom.Atom<boolean>;
+  setOnline: (online: boolean) => void;
 }>;
 
 /**

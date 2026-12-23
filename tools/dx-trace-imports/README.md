@@ -55,7 +55,7 @@ dx-trace-imports \
 
 # Find import paths from a file to a package.
 dx-trace-imports \
-  --from packages/plugins/plugin-markdown/src/operations/index.ts \
+  --from packages/plugins/plugin-document/src/operations/index.ts \
   --to "@dxos/react-ui" \
   --packages-only
 

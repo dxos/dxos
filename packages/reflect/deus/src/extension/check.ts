@@ -149,12 +149,56 @@ const lintReferences = (text: string, index: SpecIndex, selfId: string | undefin
   return diagnostics;
 };
 
+/** The name an op line of a service's `ops:` list declares: the text before its parameter list. */
+const OP_LINE = /^(\s*)([\w.]+)\(/;
+
+/**
+ * Checks that each op of a `service` block is written `<Service>.<op>(…)`, so an op named in prose, in a
+ * requirement or in another spec reads the same as its declaration and says which service serves it.
+ */
+const lintServiceOps = ({ id, to, body }: BlockHeader): Diagnostic[] => {
+  const diagnostics: Diagnostic[] = [];
+  let offset = to + 1;
+  let opsIndent: number | undefined;
+  const lines = body.split('\n');
+  // Fields sit at the block's first indent; an `ops:` deeper in is prose inside another field.
+  const fieldIndent = lines
+    .map((line) => (line.trim() === '' ? 0 : line.length - line.trimStart().length))
+    .find((indent) => indent > 0);
+  for (const line of lines) {
+    const indent = line.length - line.trimStart().length;
+    if (opsIndent === undefined) {
+      if (indent === fieldIndent && /^\s+ops:\s*(?:#.*)?$/.test(line)) {
+        opsIndent = indent;
+      }
+    } else if (line.trim() !== '' && indent <= opsIndent) {
+      break;
+    } else {
+      const match = line.match(OP_LINE);
+      if (match && !match[2].startsWith(`${id}.`)) {
+        const from = offset + match[1].length;
+        const name = match[2].slice(match[2].lastIndexOf('.') + 1);
+        diagnostics.push({
+          from,
+          to: from + match[2].length,
+          severity: 'warning',
+          source: 'mdl/op-name',
+          message: `Op \`${match[2]}\` of service \`${id}\` must be written \`${id}.${name}\`.`,
+        });
+      }
+    }
+    offset += line.length + 1;
+  }
+  return diagnostics;
+};
+
 /**
  * Lints the text of a Spec .mdl document.
  *
  * Checks:
  *   - Block types that are not built in, in the `## Extensions` table, declared by an `ext` block, or in `types` → error
  *   - `decision` and `question` attribution (`by:` / `for:` actor prefixes) → error
+ *   - `mdl/op-name`: an op of a `service` block not written `<Service>.<op>` → warning
  *   - `mdl/block`: a second block header inside one fence, which every tool reads as body → error
  *   - `mdl/ref` and `mdl/uses`: spec references and dependencies, when an index is given → error
  */
@@ -165,7 +209,11 @@ export const lintMdl = (
   const diagnostics: Diagnostic[] = [];
   const declared = parseMdlBlocks(text).flatMap(({ type, id }) => (type === 'ext' && id ? [id] : []));
   const types = new Set<string>([...BLOCK_TYPES, ...extensionTerms(text), ...declared, ...dialectTypes]);
-  for (const { type, from, to, body } of parseBlockHeaders(text)) {
+  for (const header of parseBlockHeaders(text)) {
+    const { type, from, to, body } = header;
+    if (type === 'service' && header.id) {
+      diagnostics.push(...lintServiceOps(header));
+    }
     if (type && !types.has(type)) {
       diagnostics.push({
         from,

@@ -631,15 +631,15 @@ type LazyPayload = { loader: LazyLoader<any>; options: unknown };
  *
  * @example
  * ```ts
- * // plugin-markdown/src/index.ts
+ * // plugin-document/src/index.ts
  * import * as Plugin from '@dxos/app-framework/Plugin';
  * import { meta } from './meta';
  *
- * export const MarkdownPlugin = Plugin.lazy(meta, () => import('./MarkdownPlugin'));
+ * export const DocumentPlugin = Plugin.lazy(meta, () => import('./DocumentPlugin'));
  *
- * // plugin-markdown/src/MarkdownPlugin.tsx
- * export const MarkdownPlugin = Plugin.define(meta).pipe(...heavy modules..., Plugin.make);
- * export default MarkdownPlugin;
+ * // plugin-document/src/DocumentPlugin.tsx
+ * export const DocumentPlugin = Plugin.define(meta).pipe(...heavy modules..., Plugin.make);
+ * export default DocumentPlugin;
  * ```
  */
 export function lazy<T = void>(meta: Meta, loader: LazyLoader<T>): PluginFactory<T>;

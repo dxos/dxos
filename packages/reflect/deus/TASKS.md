@@ -161,7 +161,7 @@ Design agreed (see DESIGN.md §Deus.QA once written). Decisions:
 
 ### Spike — DONE 2026-08-23
 
-- [x] One flow authored in `plugin-markdown/PLUGIN.mdl` `## QA`.
+- [x] One flow authored in `plugin-document/PLUGIN.mdl` `## QA`.
 - [x] Agent-startable debug port (`DX_DEBUG_PORT` → `serve-qa` → `temp/debug-port.json`).
 - [x] `QA-1` executed end to end against a live dev server. **All 4 steps pass**, no human in the
       loop: the agent started the server, read the session from the sidecar, and drove the port.
@@ -267,7 +267,7 @@ Schema: org.dxos.type.document`. Not blocking (the default space and identity ar
       `fences.ts` has a regex that tolerates it, and it forces hand-renumbering. `flow` moved to a
       `steps:` list; `req` should follow. Deliberately NOT done here: it appears across all 92
       `PLUGIN.mdl` files, so it is its own change with its own risk.
-- [ ] Lint the Extensions table against the block types a document actually uses. `plugin-markdown`
+- [ ] Lint the Extensions table against the block types a document actually uses. `plugin-document`
       used `flow` for a full day without declaring it, and pinned `op@1.0` while depending on
       `op@1.1`'s `key:` — core calls both a lint error, and nothing caught either.
 - [ ] Grammar + lint for nested sub-blocks — `step 1:` and the existing `req F-1.1:` are both

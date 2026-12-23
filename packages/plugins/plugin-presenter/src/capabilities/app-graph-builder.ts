@@ -23,7 +23,7 @@ import { type Database, Filter, Obj } from '@dxos/echo';
 import { EntityId, SpaceId } from '@dxos/keys';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as DeckCapabilities from '@dxos/plugin-deck/DeckCapabilities';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { makeTemplate } from '@dxos/react-ui-slides/dialect';
 import { isNonNullable } from '@dxos/util';
 import * as Position from '@dxos/util/Position';

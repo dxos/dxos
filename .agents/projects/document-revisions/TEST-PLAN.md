@@ -193,13 +193,13 @@ Notes: revisit the cohort percentage after the first week.
 - Own tracked edits + phantom + restore → `track-changes.ts`.
 - Foreign overlay + Accept/Reject popover → `suggest.ts` (+ `suggestions-overlay.ts`).
 - View-mode dropdown + Suggesting entry → `react-ui-editor` `view-mode.ts`; `plugin-markdown`
-  `MarkdownArticle` (assembly) + `MarkdownCapabilities.ViewModeExtension`; `plugin-comments`
+  `DocumentArticle` (assembly) + `MarkdownCapabilities.ViewModeExtension`; `plugin-comments`
   `markdown-extension.ts` (contributes "Suggesting").
 - Dropdown check indicator → `react-ui-menu` `DropdownMenu.tsx`.
 - Comment flash → `plugin-comments` `add-message.ts` (order) + `CommentsArticle.tsx` (dedupe).
 - History companion (timeline/branches/checkpoints) → `plugin-versioning` `ObjectHistory.tsx`.
 - Review posture ↔ render policy → `plugin-versioning` `VersioningCapabilities` (`viewAspect`,
-  `defaultReviewRenderPolicy`); consumed in `MarkdownArticle`.
+  `defaultReviewRenderPolicy`); consumed in `DocumentArticle`.
 
 ---
 

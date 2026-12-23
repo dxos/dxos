@@ -10,7 +10,7 @@ import * as Struct from 'effect/Struct';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Operation from '@dxos/compute/Operation';
 import { Database, DXN, Obj, Ref, Type } from '@dxos/echo';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 // Person is referenced in Actor.Actor's inferred type; importing it allows TypeScript to name
 // it in the emitted .d.ts for AddMessage.
 // eslint-disable-next-line unused-imports/no-unused-imports
@@ -26,8 +26,8 @@ export const Create = Operation.make({
   input: Schema.Struct({
     name: Schema.optional(Schema.String),
     anchor: Schema.optional(Schema.String),
-    // Character offsets into a markdown document's text, converted to the cursor anchor the editor
-    // uses; a caller without an editor (an agent) cannot mint cursors itself.
+    // Character offsets into a markdown document's text (a rich text document's markdown view), converted to
+    // the cursor anchor the editor uses; a caller without an editor (an agent) cannot mint cursors itself.
     range: Schema.optional(Schema.Struct({ from: Schema.Number, to: Schema.Number })),
     subject: Obj.Unknown,
     // A first message submits the thread at once, as the composer's send does; without it the thread

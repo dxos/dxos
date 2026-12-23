@@ -17,9 +17,9 @@ import * as Project from '@dxos/compute/Project';
 import * as Skill from '@dxos/compute/Skill';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, Filter, Obj, Ref } from '@dxos/echo';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownOperation from '@dxos/plugin-markdown/MarkdownOperation';
-import * as MarkdownSkill from '@dxos/plugin-markdown/MarkdownSkill';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownOperation from '@dxos/plugin-document/MarkdownOperation';
+import * as MarkdownSkill from '@dxos/plugin-document/MarkdownSkill';
 import { type Space } from '@dxos/react-client/echo';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 import { Message, Outline, Task, TaskSet } from '@dxos/types';
@@ -187,9 +187,9 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   decorators: createDecorators({
     lazyPlugins: async () => {
-      const MarkdownPlugin = await import('@dxos/plugin-markdown/MarkdownPlugin');
+      const DocumentPlugin = await import('@dxos/plugin-document/DocumentPlugin');
       return {
-        plugins: [MarkdownPlugin.make()],
+        plugins: [DocumentPlugin.make()],
       };
     },
   }),
@@ -285,9 +285,9 @@ export const WithSubAgents: Story = {
       project: 'Delegation',
     },
     lazyPlugins: async () => {
-      const MarkdownPlugin = await import('@dxos/plugin-markdown/MarkdownPlugin');
+      const DocumentPlugin = await import('@dxos/plugin-document/DocumentPlugin');
       return {
-        plugins: [MarkdownPlugin.make()],
+        plugins: [DocumentPlugin.make()],
       };
     },
     skills: [DelegationSkill.key, PlanningSkill.key, MarkdownSkill.key],
@@ -305,9 +305,9 @@ export const WithExecutionGraph: Story = {
   decorators: createDecorators({
     config: config.remote,
     lazyPlugins: async () => {
-      const MarkdownPlugin = await import('@dxos/plugin-markdown/MarkdownPlugin');
+      const DocumentPlugin = await import('@dxos/plugin-document/DocumentPlugin');
       return {
-        plugins: [MarkdownPlugin.make()],
+        plugins: [DocumentPlugin.make()],
       };
     },
     skills: [MarkdownSkill.key],
@@ -320,9 +320,9 @@ export const WithExecutionGraph: Story = {
 export const WithWebSearch: Story = {
   decorators: createDecorators({
     lazyPlugins: async () => {
-      const MarkdownPlugin = await import('@dxos/plugin-markdown/MarkdownPlugin');
+      const DocumentPlugin = await import('@dxos/plugin-document/DocumentPlugin');
       return {
-        plugins: [MarkdownPlugin.make()],
+        plugins: [DocumentPlugin.make()],
       };
     },
     config: config.remote,
@@ -431,9 +431,9 @@ export const WithTaskDrain: Story = {
 export const TestPlanning: Story = {
   decorators: createDecorators({
     lazyPlugins: async () => {
-      const MarkdownPlugin = await import('@dxos/plugin-markdown/MarkdownPlugin');
+      const DocumentPlugin = await import('@dxos/plugin-document/DocumentPlugin');
       return {
-        plugins: [MarkdownPlugin.make()],
+        plugins: [DocumentPlugin.make()],
       };
     },
     skills: [MarkdownSkill.key, PlanningSkill.key],
@@ -573,9 +573,9 @@ export const TestDelegationScripted: Story = {
       project: 'Delegation',
     },
     lazyPlugins: async () => {
-      const MarkdownPlugin = await import('@dxos/plugin-markdown/MarkdownPlugin');
+      const DocumentPlugin = await import('@dxos/plugin-document/DocumentPlugin');
       return {
-        plugins: [MarkdownPlugin.make()],
+        plugins: [DocumentPlugin.make()],
       };
     },
     skills: [DelegationSkill.key, PlanningSkill.key, MarkdownSkill.key],
@@ -824,15 +824,15 @@ const POEM_CONTENT = '# Ode to a Coffee Bean\n\nSmall dark seed,\nthe morning ow
 export const TestProjectTaskDelegationScripted: Story = {
   decorators: createDecorators({
     lazyPlugins: async () => {
-      const [MarkdownPlugin, ProjectsPlugin, TasksPlugin, SpacePlugin] = await Promise.all([
-        import('@dxos/plugin-markdown/MarkdownPlugin'),
+      const [DocumentPlugin, ProjectsPlugin, TasksPlugin, SpacePlugin] = await Promise.all([
+        import('@dxos/plugin-document/DocumentPlugin'),
         import('@dxos/plugin-projects/ProjectsPlugin'),
         import('@dxos/plugin-tasks/TasksPlugin'),
         import('@dxos/plugin-space/SpacePlugin'),
       ]);
       return {
         // Tasks is declared in Projects' `dependsOn`, so the manager refuses to resolve it alone.
-        plugins: [MarkdownPlugin.make(), TasksPlugin.make(), ProjectsPlugin.make(), SpacePlugin.make({})],
+        plugins: [DocumentPlugin.make(), TasksPlugin.make(), ProjectsPlugin.make(), SpacePlugin.make({})],
         types: [Project.Project, TaskSet.TaskSet, Task.Task, Markdown.Document],
       };
     },

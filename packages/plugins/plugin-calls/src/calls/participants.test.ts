@@ -13,6 +13,7 @@ import { CallsService } from '#types';
 import {
   AGENT_JOINING_ID,
   AGENT_NAME,
+  findMemberAvatar,
   findMemberIdentityKey,
   fromLiveParticipants,
   toCallUsers,
@@ -216,6 +217,31 @@ describe('toCallUsers: the agent this device expects', () => {
 
     const gone = toCallUsers({ participants: [participant('bob')], presence: {}, agent: 'leaving' });
     expect(gone.map(({ id }) => id)).toEqual(['bob']);
+  });
+});
+
+describe('findMemberAvatar', () => {
+  test('takes the hue and emoji the member with that identity key chose, and nothing for anyone else', ({ expect }) => {
+    const identityKey = PublicKey.random();
+    const members = [
+      {
+        identity: createBuf(IdentitySchema, {
+          did: IdentityDid.random(),
+          identityKey: fromPublicKey(identityKey),
+          profile: { data: { hue: 'teal', emoji: '🦘' } },
+        }),
+      },
+      {
+        identity: createBuf(IdentitySchema, {
+          did: IdentityDid.random(),
+          identityKey: fromPublicKey(PublicKey.random()),
+          profile: { data: { hue: 7 } },
+        }),
+      },
+    ];
+
+    expect(findMemberAvatar(members, identityKey.toHex())).toEqual({ hue: 'teal', emoji: '🦘' });
+    expect(findMemberAvatar(members, PublicKey.random().toHex())).toEqual({ hue: undefined, emoji: undefined });
   });
 });
 

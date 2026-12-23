@@ -6,8 +6,8 @@ import * as ActivationEvents from '@dxos/app-framework/ActivationEvents';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
-import * as MarkdownEvents from '@dxos/plugin-markdown/MarkdownEvents';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
+import * as MarkdownEvents from '@dxos/plugin-document/MarkdownEvents';
 import { trim } from '@dxos/util';
 
 import { MermaidNamespace } from './src/namespace.ts';

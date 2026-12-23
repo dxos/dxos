@@ -298,7 +298,7 @@ test QA-1: Render a collection as a stack, add, collapse, and remove a section
       note: |
         Coalesce the "Add Section" click with the object creation it triggers — `OpenObjectForm`
         opens a dialog and the resulting object is added via `AddObject`, which is the same
-        pattern as `plugin-markdown`'s create+place split.
+        pattern as `plugin-document`'s create+place split.
     - name: Add the section object
       do: (the Add Section dialog places it for you on confirm)
       invoke: org.dxos.operation.markdown.create { name: "QA Section" }

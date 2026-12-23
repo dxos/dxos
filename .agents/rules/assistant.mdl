@@ -43,6 +43,40 @@ rule machine-written-prompt-text-is-synthetic: Text the reader did not write goe
 ```
 
 ```mdl
+rule standing-instructions-live-in-skills: What an agent is told to do every time is a skill, not text in the prompt
+  A prompt that code builds for an agent (a routine's or trigger's run, a channel message handed
+  to an agent, a delegation, a resumed turn) holds what happened: the event and its data, as a
+  synthetic block (see `machine-written-prompt-text-is-synthetic`). How the agent handles it (its
+  role, the steps to follow, the tools to use, what to answer from, the output format) is a skill
+  bound to the session before the turn: a `Skill` whose `instructions` template says it, listed
+  in the routine's `Instructions.skills`, the agent's instructions, or the session's context.
+  The procedure is then in the system prompt, cached across turns, drawn in the chat as a bound
+  skill and not as a message, and shared by every run instead of being pasted into each one.
+  Flag code that builds prompt text containing a procedure or role ("You are ...", numbered
+  steps, "use the ... tool", "always/never ...") and submits it with `submitPrompt`,
+  `enqueueMessage`, `RunPromptInChat`, `createRequest`, `Agent.delegate` or a feed append. Flag a
+  routine or trigger seed whose `Instructions.text` is such a procedure when the same change
+  could put it in a skill, and a template that interpolates the event's data into a paragraph of
+  instructions. Do not flag a one-line statement of what happened ("A message has arrived in the
+  support inbox."), text the reader typed or chose, a skill's own `instructions` template, a
+  system prompt assembled by the session from bound skills, the fixed protocol text of a runner
+  (`RunInstructions`' completion contract), or an eval or test fixture that stands in for a
+  reader. Fix: move the procedure into a skill (see
+  `packages/stories/stories-meeting/src/stories/product-demo/support/SupportInboxSkill.ts`),
+  bind it where the run's context is set up, and leave the prompt the event and its data.
+  scope: repo
+  files:
+    - packages/**/src/**/*.ts
+    - packages/**/src/**/*.tsx
+  grep: submitPrompt|enqueueMessage|RunPromptInChat|createRequest|delegate\(|Instructions\.make\(|makeRoutine\(
+  unit: file
+  context: diff
+  system-one: on
+  severity: warn
+  question: Does this change put standing instructions for an agent (its role, steps, tools or format) into a prompt or a routine's text instead of a skill bound to the session?
+```
+
+```mdl
 rule assistant-stories-offer-prompt-suggestions: A story with a live assistant chat offers the prompts it is meant to be driven with
   A reader opening a story should be able to drive it with a click rather than retype the
   request its doc comment describes. Flag a story that renders an assistant chat the reader

@@ -12,12 +12,12 @@ import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { type Database, type Obj, Ref } from '@dxos/echo';
 import { addCanvasDrawing, canvasDrawingSchemas } from '@dxos/plugin-canvas/Architecture';
 import * as CanvasPlugin from '@dxos/plugin-canvas/CanvasPlugin';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
+import * as MarkdownType from '@dxos/plugin-document/Markdown';
+import { translations as markdownTranslations } from '@dxos/plugin-document/translations';
 import * as DrawingOperation from '@dxos/plugin-illustrator/DrawingOperation';
 import * as IllustratorPlugin from '@dxos/plugin-illustrator/IllustratorPlugin';
 import { translations as illustratorTranslations } from '@dxos/plugin-illustrator/translations';
-import * as MarkdownType from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
-import { translations as markdownTranslations } from '@dxos/plugin-markdown/translations';
 import * as CommentOperation from '@dxos/plugin-review/CommentOperation';
 import * as ReviewPlugin from '@dxos/plugin-review/ReviewPlugin';
 import { translations as reviewTranslations } from '@dxos/plugin-review/translations';
@@ -84,7 +84,7 @@ type Story = StoryObj<StoryArgs>;
  */
 const commentPlugins = (agentRunner?: AppCapabilities.CommentAgentRunner) => [
   SpacePlugin.make({}),
-  MarkdownPlugin.make(),
+  DocumentPlugin.make(),
   IllustratorPlugin.make(),
   CanvasPlugin.make(),
   ReviewPlugin.make({ agentRunner }),

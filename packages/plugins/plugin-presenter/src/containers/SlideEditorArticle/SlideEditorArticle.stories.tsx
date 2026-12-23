@@ -10,7 +10,7 @@ import * as ProcessManagerPlugin from '@dxos/app-framework/ProcessManagerPlugin'
 import { withPluginManager } from '@dxos/app-framework/testing';
 import { Filter, Obj } from '@dxos/echo';
 import { useObject, useResolveRef } from '@dxos/echo-react';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { useQuery } from '@dxos/react-client/echo';
 import { useClientStory, withClientProvider } from '@dxos/react-client/testing';
 import { useAttentionAttributes, useViewStateActions } from '@dxos/react-ui-attention';

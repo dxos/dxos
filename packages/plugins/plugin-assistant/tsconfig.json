@@ -211,6 +211,9 @@
       "path": "../plugin-deck"
     },
     {
+      "path": "../plugin-document"
+    },
+    {
       "path": "../plugin-file"
     },
     {
@@ -218,9 +221,6 @@
     },
     {
       "path": "../plugin-map"
-    },
-    {
-      "path": "../plugin-markdown"
     },
     {
       "path": "../plugin-observability"

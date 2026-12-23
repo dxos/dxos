@@ -45,7 +45,7 @@ own members onto it as they activate:
 | `manager`, `plugins`, `operations`, `invoke` | `@dxos/app-framework` `setupDevtools` |
 | `graph`                                      | `plugin-graph`                        |
 | `attention`                                  | `plugin-attention`                    |
-| `editorView`                                 | `plugin-markdown`                     |
+| `editorView`                                 | `plugin-document`                     |
 | `changeStorageVersionInMetadata`             | `plugin-devtools`                     |
 
 Because membership follows which plugins activated, `Object.keys(composer)` is authoritative at

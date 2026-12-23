@@ -161,6 +161,7 @@
     "@dxos/app-framework": "workspace:*",
     "@dxos/app-graph": "workspace:*",
     "@dxos/app-toolkit": "workspace:*",
+    "@dxos/assistant": "workspace:*",
     "@dxos/assistant-toolkit": "workspace:*",
     "@dxos/async": "workspace:*",
     "@dxos/cli-util": "workspace:*",
@@ -202,7 +203,6 @@
     "cronstrue": "catalog:"
   },
   "devDependencies": {
-    "@dxos/assistant": "workspace:*",
     "@dxos/credentials": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
     "@dxos/protocols": "workspace:*",

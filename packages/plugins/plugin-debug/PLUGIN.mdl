@@ -191,7 +191,7 @@ plugin-debug is a dev-only utility plugin: it defaults on in `isDev` builds (see
 
 ```mdl
 test QA-1: Insert Lorem ipsum from the slash menu
-  desc: The one debug feature with a real operation behind it — the MenuExtension contribution used as the worked example in plugin-markdown's QA-3.
+  desc: The one debug feature with a real operation behind it — the MenuExtension contribution used as the worked example in plugin-document's QA-3.
   actors: both
   status: unverified
   given:

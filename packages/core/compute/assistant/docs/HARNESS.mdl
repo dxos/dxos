@@ -1,0 +1,1201 @@
+---
+id: org.dxos.assistant.harness
+name: Harness
+version: 0.1.0
+---
+
+The harness is the agent loop of one conversation. It takes events in, decides what runs next, runs turns, and writes
+what they produce to the conversation's trajectory. It lives in `@dxos/assistant` and knows nothing of processes.
+
+A **host** runs a harness: it delivers events, keeps the timer that outlives the harness and starts child work. `SessionProcess` is the host that
+binds a harness to the process API. A **turn producer** runs one turn. An **extension** adds behaviour around turns.
+The harness takes its host, its storage, its configuration, its producers and its extensions from outside, so a test
+runs one with an in-memory store, a test clock and a scripted producer.
+
+Every interface below is declared in `@dxos/assistant`, and what serves one exposes nothing beyond the ops listed for
+it. Each is bound to one conversation when the host builds the harness: no op takes a conversation, a space or a
+caller as an argument.
+
+## Dependencies
+
+```mdl
+uses org.dxos.trajectory.light-threads: The lanes a harness runs turns in, and when a thread joins main.
+```
+
+```mdl
+uses org.dxos.agent-delegation: The delegation strategy, which the harness runs as an extension.
+```
+
+```mdl
+uses org.dxos.agent-code-mode: A turn producer the harness runs without knowing how it differs from the default.
+```
+
+```mdl
+uses org.dxos.plugin.assistant: Chooses the agent profiles and settings a host configures its harness with.
+```
+
+## Extensions
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `uses`     | `dxos.spec.core/uses`       |
+| `type`     | `org.dxos.mdl.type@1.0`     |
+| `service`  | `org.dxos.mdl.service@1.0`  |
+| `feat`     | `org.dxos.mdl.feat@1.0`     |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+| `question` | `org.dxos.mdl.question@1.0` |
+
+## Parts
+
+| Part          | Lifetime            | What it is                                                                     |
+| ------------- | ------------------- | ------------------------------------------------------------------------------ |
+| Harness       | one host incarnation | The loop: queue, lanes, turns, completion                                      |
+| Queue         | the conversation    | The events waiting for a turn, kept in durable storage                         |
+| Trajectory    | the conversation    | The events turns wrote, and the reducer checkpoints that fold them             |
+| Turn producer | the harness         | Runs one turn and appends its events                                           |
+| Agent profile | the harness         | Who answers: a name, a producer, a model and instructions                      |
+| Extension     | the harness         | Behaviour run at a request's begin, end and failure, and when a child exits    |
+| Goal          | the conversation    | A piece of work the agent has planned; kept in the trajectory, shared by lanes |
+| Supervisor    | one event           | A turn that plans an incoming event into goals and lanes before work starts    |
+| Host          | outlives the harness | Delivers events, keeps the timer for the next wake, starts children            |
+
+## Agent profiles and turn producers
+
+An agent profile says who answers a prompt: a name, a model, instructions and a turn producer. A turn producer is
+one field of a profile: the engine that runs the turn, such as Composer's tool-calling loop, code mode or an external
+agent. Nothing else in this spec selects a producer.
+
+A harness has one profile of its own, `Config.agent`, which answers every prompt not addressed to someone else. It may
+have guests, `Config.guests`: more profiles sharing the conversation. A prompt that starts with `@<name>` of a guest
+is answered by that guest. The two differ only in what the harness lets them do:
+
+| Question                                  | The harness's own profile   | A guest                                        |
+| ----------------------------------------- | --------------------------- | ---------------------------------------------- |
+| What selects it for a turn                | nothing: it is the default  | a leading `@<name>` in the prompt              |
+| Needs parallel lanes                      | no                          | yes: every prompt runs in a lane with an owner |
+| May delegate to subagents                 | yes                         | no                                             |
+| Takes up prompts queued during its turn   | yes, on main with lanes off | no                                             |
+| Answers an input the agent queued itself  | yes                         | never                                          |
+
+```mdl
+type AgentProfile
+  fields:
+    name?:      string                              # what its lanes show and what `@<name>` addresses; a guest must have one
+    producer:   (context: ProducerContext) → TurnProducer
+    model?:     DXN                                 # the host's default when absent
+    provider?:  DXN
+    system?:    string
+  note: |
+    Today the harness's own profile is spread over `SessionProcessOptions` (`makeTurnProducer`, `defaultModel`,
+    `provider`, `systemPrompt`) and `ThreadingOptions.owner`, and a guest is a `Tenant`.
+```
+
+## The harness
+
+```mdl
+service Harness
+  desc: The loop of one conversation. Served by the harness, called by its host. The host steps the loop: nothing
+        runs between calls, and each call but `stop` and `close` answers with the `Wake` that says when to call
+        `run` next.
+  ops:
+    Harness.submit(input: Input) → Wake                       # queues the input durably; runs no turn
+    Harness.run(limits?: RunLimits) → Wake                    # runs what is due, until none is left or a limit is reached
+    Harness.childExited(child: ChildId) → Wake                # a child the harness started has ended
+    Harness.stop() → EventId[]                                # ends the running turns; answers with the inputs it withdrew
+    Harness.close() → void                                    # releases what the harness holds, stopping nothing; every later call fails
+  note: |
+    `SessionProcess` builds a harness and binds the process callbacks to it: `onInput` and the `enqueueMessage`
+    control call are `submit`, `onAlarm` is `run`, and `onChildEvent` is `childExited`. The binding arms the process
+    alarm from the `Wake` it gets back and completes the process when the wake is settled. Callers: the process host
+    calls each op from the process callback of the same purpose; a test calls `submit` and then `run` until
+    `Wake.at` is absent.
+```
+
+```mdl
+type RunLimits
+  desc: How much one `Harness.run` may do. The host sets them from what its own callback is allowed.
+  fields:
+    steps?:  number      # entries taken from the queue; absent: no limit
+    time?:   Duration    # no entry is taken once this has passed since the call; absent: no limit
+  note: |
+    A limit is checked between entries. It never cuts a turn short: only `Harness.stop` does that. With lanes on,
+    each prompt a lane takes counts as one step.
+```
+
+```mdl
+type Input
+  fields:
+    content:      ContentBlock[]
+    sender?:      Sender
+    properties?:  Record          # source metadata copied onto the message
+    thread?:      ThreadId        # the fork the input goes into; main when absent
+    self:         boolean         # the agent's own work queued it: a hook's follow-up, a tool's report
+  note: |
+    `self` is the only difference between a person's prompt and one the agent queues for itself. An input with
+    `self` set never goes to a guest ([F-4.3]) or to the supervisor ([F-7.6]), and it does not reset the self-wake
+    budget ([F-2.5]).
+```
+
+```mdl
+type Wake
+  desc: When the host calls `Harness.run` next.
+  fields:
+    at?:      Time       # call `run` then; a time not after now means at once; absent: no call is needed
+    settled:  boolean    # the work the harness was given is finished: the host may end
+  note: |
+    A harness cannot bring itself back after its host has dropped it, so the host keeps one durable timer from the
+    last `Wake`. `settled` is false while a child runs, while an input the harness wrote is not yet read back, and
+    before the harness has run its first turn, so a host that waits for a prompt does not end before it arrives.
+```
+
+```mdl
+service Alarms
+  desc: The wakes the agent sets for itself. Served by the harness as tools, to every turn.
+  ops:
+    Alarms.set(at: Time, message?: string) → EventId    # a queue entry of kind `alarm`
+    Alarms.cancel(id: EventId) → void
+  note: |
+    Today the tool is the `set-alarm` operation of the alarm skill. It runs as a child process, so it reaches the
+    queue through the `setAlarm` control call of `Agent.SessionControlRpcs`, which `SessionProcess` serves. Nothing
+    cancels an alarm today except `SessionStore.cancelAlarm` in tests.
+```
+
+```mdl
+type Config
+  fields:
+    agent:         AgentProfile       # answers every prompt not addressed to a guest
+    guests:        AgentProfile[]
+    lanes?:        LaneConfig         # absent: one turn at a time, on main
+    mcpEndpoint?:  McpEndpointOf
+```
+
+```mdl
+type LaneConfig
+  fields:
+    limit:   number          # light threads that run at once, besides the turn on main
+    policy:  ThreadPolicy    # when each kind of thread joins main
+```
+
+## The event queue
+
+The queue holds what is waiting for a turn. The harness owns it: nothing else adds, takes or acknowledges an entry.
+
+```mdl
+type QueueEntry
+  fields:
+    id:      EventId
+    kind:    prompt | alarm | toolResult
+    thread?: ThreadId        # the fork or subagent thread the entry was sent into
+    self:    boolean         # the harness queued it for itself
+    dueAt?:  Time            # an alarm's wake time
+```
+
+```mdl
+service Queue
+  desc: The events waiting for a turn. Served by the harness over `Storage`; no host and no extension calls storage
+        for queue entries directly.
+  ops:
+    Queue.add(entry: QueueEntry) → void             # visible to the next `pending` of this harness at once
+    Queue.pending() → QueueEntry[]                  # oldest first; never an entry already acknowledged
+    Queue.acknowledge(id: EventId) → void           # the turn that answered the entry has ended
+    Queue.cancel(id: EventId) → void                # an entry withdrawn before a turn took it
+    Queue.discardInherited() → void                 # on a fresh start: drop what an earlier harness left
+  note: |
+    The queue is a part of the harness, not an interface others call. `Harness.submit`, `Alarms.set`, a tool
+    result that outlived its turn and an extension's follow-up are the four ways an entry is added; the loop is the
+    one caller of `pending` and `acknowledge`; `Alarms.cancel` and `Harness.stop` call `cancel`; the harness calls
+    `discardInherited` when it is built for a conversation it does not resume.
+    Today the entries are split: prompts and alarms are on the feed (`SessionStore`), undelivered tool results are in
+    a process storage cell, and `SessionProcess` keeps the sets (`ackedEntries`, `unseenWriteIds`, `unseenAlarms`)
+    that hide the lag of the feed's index.
+```
+
+## The trajectory
+
+The harness owns the conversation's trajectory: the store that turns write to, and the checkpoints its reducers fold
+from. A producer and an extension read and write the trajectory through the harness.
+
+```mdl
+service Trajectory
+  desc: The conversation's events and the views folded from them. Served by the harness over `Storage`.
+  ops:
+    Trajectory.view(reducer: Reducer) → Checkpoint            # folds only what came after the reducer's checkpoint
+    Trajectory.history(thread?: ThreadId) → Message[]         # what a turn in the thread sends the model
+    Trajectory.beginTurn(source?: EventId, thread?: ThreadId, model?: DXN) → ThreadId
+    Trajectory.append(turn: ThreadId, messages: Message[]) → void
+    Trajectory.endTurn(turn: ThreadId, exit: Exit) → void
+    Trajectory.openThread(mode: ThreadMode, purpose?: string, owner?: Sender) → ThreadId
+    Trajectory.mergeThread(thread: ThreadId) → void           # only where the thread's policy is `auto`
+    Trajectory.waitForThread(turn: ThreadId, on: ThreadId) → string
+  note: |
+    Callers: a producer calls `history`, `beginTurn`, `append` and `endTurn` once for each turn; the loop calls
+    `openThread` and `mergeThread` for each lane; the thread tools of org.dxos.trajectory.light-threads call
+    `waitForThread`; the goals extension and the chat's views call `view`.
+    Today these are the functions of `TrajectoryStore`, called with a feed by `SessionProcess`, `AiSession`, the
+    code-mode producer and `ThreadToolkit` alike. `TrajectoryCache` keeps the checkpoints per database, in memory and
+    in the host's SQL service where it has one.
+```
+
+## Turn producers
+
+```mdl
+service TurnProducer
+  desc: Runs one turn. Served by a producer, called by the harness.
+  ops:
+    TurnProducer.runTurn(request: TurnRequest) → void    # the turn's output is the events it appended
+    TurnProducer.skills() → Skill[]                      # the conversation's skills, for the request's hooks
+  note: |
+    Today `runTurn` answers with the turn's messages and fails with `AiRequest`'s errors, though no caller of a
+    producer reads the messages.
+```
+
+```mdl
+type ProducerContext
+  desc: What a producer is given once, when the harness builds it from a profile.
+  fields:
+    trajectory:  Trajectory
+    tools:       Toolkit           # what the extensions add; the same in every turn of the conversation
+    model?:      DXN
+    system?:     string
+    restated:    () → Message[]    # what the extensions keep in view; asked at a turn's start and after a compaction
+  note: |
+    Today `MakeTurnProducerOptions` gives a producer the chat, the feed, the runtime and the instructions, and the
+    model and the system prompt arrive with each request.
+```
+
+```mdl
+type TurnRequest
+  fields:
+    prompt:      ContentBlock[]
+    sender?:     Sender
+    source?:     EventId           # the queue entry the turn answers and consumes
+    thread?:     ThreadId          # absent: main
+    delegation:  boolean           # the turn may start subagents
+    steer?:      () → Message[]    # the prompts queued since the turn began, taken up at a step boundary
+    mode?:       Mode              # absent: the turn may call every tool it has
+```
+
+## What the harness is given
+
+```mdl
+service Storage
+  desc: Durable state. Served by the host, called by the harness only.
+  ops:
+    Storage.appendEvents(events: Event[]) → void
+    Storage.readEvents(after?: Cursor) → Event[]         # in the conversation's local order
+    Storage.cell(name: string, schema: Schema) → Cell    # a named value that outlives a harness
+    Storage.checkpoint(reducer: string) → Cell | null    # null: the host keeps no checkpoints between harnesses
+  note: |
+    The process host serves `cell` with the cells of `StorageService` in `@dxos/compute`, the events with the
+    conversation's feed, and `checkpoint` with its SQL service where it has one. The port exists so that the harness
+    names one store, and a test passes one in-memory object.
+```
+
+```mdl
+service Host
+  desc: What the harness asks of whatever runs it. Served by the host.
+  ops:
+    Host.now() → Time
+    Host.spawnChild(work: Operation, input: unknown) → ChildId   # its exit reaches `Harness.childExited`
+    Host.awaitChild(child: ChildId) → Exit
+    Host.stopChild(child: ChildId) → void
+  note: |
+    A child runs in the conversation's space with the authority the host gave the harness; the harness passes
+    neither. Callers: tool calls and background request hooks call `spawnChild`; an
+    inline request hook and a tool call inside its turn call `awaitChild`; a failed-request hook past its deadline
+    and `Harness.stop` call `stopChild`. Stopping is the platform's own: the harness interrupts the fiber of a turn,
+    and the process host ends a child with `Process` termination. The harness adds no cancellation protocol.
+```
+
+```mdl
+service Extension
+  desc: Behaviour around turns. Served by each extension the host passes, called by the harness in the order given.
+  ops:
+    Extension.requestBegan(request: RequestId) → void
+    Extension.turnEnded(request: RequestId, turn: ThreadId) → void
+    Extension.requestEnded(request: RequestId) → FollowUp | null    # a follow-up continues the request
+    Extension.requestFailed(request: RequestId, cause: Cause) → void
+    Extension.childExited(child: ChildId, exit: Exit) → boolean     # true: the child was this extension's
+    Extension.owesWork() → boolean                                  # true: `Wake.settled` stays false
+    Extension.route(entry: QueueEntry) → Route | null               # where a new entry runs first; null: no opinion
+    Extension.tools() → Toolkit | null                              # tools every turn's list carries; a mode says who may call them
+    Extension.restate(turn: TurnInfo, reason: began | compacted) → Message[]   # placed in the conversation, never in the system prompt
+    Extension.switches() → Map<string, Mode>                        # tools that move the turn that calls them to a mode ([F-8.6])
+  note: |
+    Today each of the first six is inline in `SessionProcess`: the request hooks of `Hook`, the delegation strategy,
+    tool backgrounding (`ToolCallManager`) and the self-wake budget. Nothing today routes an entry, gives a turn
+    tools or restates anything from outside a producer.
+```
+
+```mdl
+type Route
+  fields:
+    thread:  main | fork          # fork: a thread forked from main at the entry, merged when its turn ends
+    mode:    Mode
+```
+
+```mdl
+type Mode
+  desc: What a turn is for and which of its tools it may call. The tool list sent to the model does not depend on it.
+  fields:
+    name:         string          # shown as the lane's owner, e.g. `supervisor`
+    instruction:  string          # one or two sentences, printed when the conversation switches to the mode
+    allowed:      string[]        # names of the tools a turn in this mode may call
+```
+
+```mdl
+type TurnInfo
+  fields:
+    request:  RequestId
+    thread?:  ThreadId
+    mode?:    string              # the name of the `Mode` the turn runs in
+```
+
+```mdl
+service Lanes
+  desc: The turns now running. Served by the harness to extensions; an extension's tools are how the model reaches it.
+  ops:
+    Lanes.list() → Lane[]
+    Lanes.start(prompt: ContentBlock[], purpose?: string) → ThreadId    # a new worker lane, as a queued prompt would get
+    Lanes.steer(lane: ThreadId, content: ContentBlock[]) → void         # taken up at the lane's next step boundary
+    Lanes.stop(lane: ThreadId) → void                                   # ends the lane's turn as stopped, not failed
+```
+
+```mdl
+type Lane
+  fields:
+    thread:   ThreadId | main
+    purpose?: string
+    owner?:   string
+    goals:    GoalId[]            # the goals the lane is working on
+```
+
+## Goals
+
+Goals are an opt-in extension. A goal is a light task that belongs to one conversation: the agent writes its plan as
+goals, and the goals stay in front of the model for as long as they are open. A goal is not an ECHO object and cannot
+move to another conversation. It may point at ECHO objects, such as a Task it carries out.
+
+```mdl
+type Goal
+  fields:
+    id:     GoalId
+    title:  string
+    state:  GoalState
+    refs:   DXN[]               # ECHO objects the goal is about; the harness prints them and never opens them
+    note?:  string              # why it is blocked or cancelled, or what completed it
+    lane?:  ThreadId            # the lane working on it
+```
+
+| State       | Meaning                                                        | Keeps the agent running | Restated |
+| ----------- | -------------------------------------------------------------- | ----------------------- | -------- |
+| `backlog`   | stated, and the agent does not do it unless told to            | no                      | yes      |
+| `todo`      | the agent will do it and has not started                       | yes                     | yes      |
+| `active`    | the agent is working on it now                                 | yes                     | yes      |
+| `blocked`   | waiting on a person or on something outside the agent          | no                      | yes      |
+| `completed` | done                                                           | no                      | no       |
+| `cancelled` | withdrawn                                                      | no                      | no       |
+| `failed`    | the agent tried and could not do it                            | no                      | no       |
+
+```mdl
+type GoalState
+  desc: One of the states in the table above.
+  fields:
+    value: backlog | todo | active | blocked | completed | cancelled | failed
+```
+
+```mdl
+service Goals
+  desc: The conversation's goals. Served by the goals extension as tools, to every turn it gives tools to.
+  ops:
+    Goals.add(title: string, state?: GoalState, refs?: DXN[]) → Goal[]       # answers with every goal, as all three do
+    Goals.update(id: GoalId, state?: GoalState, title?: string, note?: string, lane?: ThreadId) → Goal[]
+    Goals.list() → Goal[]
+```
+
+```mdl
+feat F-9: Lifecycle
+  req F-9.1:
+    when: `Harness.stop` is called
+    then: every running turn ends as stopped, not failed, every child the harness started is stopped, and every
+          input no turn has taken is withdrawn from the queue and named in the answer
+  req F-9.2:
+    when: `Harness.stop` has answered
+    then: no turn is running, no `Extension.requestFailed` ran for the stopped turns, and the harness takes the next
+          `Harness.submit` as it would any other
+  req F-9.3:
+    when: `Harness.stop` is called while `Harness.run` is in progress
+    then: that `run` answers a `Wake` with no `at`
+  req F-9.4:
+    when: `Harness.close` is called
+    then: the harness ends its producers and releases its checkpoints ([F-3.3]); what is queued and every child
+          stay as they are, for the harness that resumes the conversation
+  req F-9.5:
+    when: any op is called after `Harness.close`
+    then: it fails with `HarnessClosed`
+```
+
+```mdl
+feat F-6: Goals
+  req F-6.1:
+    when: the goals extension is not among a harness's extensions
+    then: no turn has goal tools, nothing is restated, and the harness stops as [F-1.3] says
+  req F-6.2:
+    when: a goal is added or changed in one lane
+    then: it is an event of the trajectory, and every other lane's next `Goals.list` and next restatement has it
+  req F-6.3:
+    when: a turn begins after a compaction, or its conversation is compacted while it runs
+    then: the goals in `backlog`, `todo`, `active` and `blocked` are placed in the conversation after the summary
+  req F-6.4:
+    when: goals are placed in front of the model
+    then: they are a message of the conversation, and the system prompt is the same with and without goals
+  req F-6.5:
+    when: a request would end and a goal is `todo` or `active`
+    then: `Extension.owesWork` is true and `Extension.requestEnded` answers with a follow-up that lists those goals
+  req F-6.6:
+    when: `Goals.maxIdle` follow-ups in a row have ended with no goal changing state
+    then: the extension stops answering with a follow-up, and the harness stops as [F-1.3] says
+  req F-6.7:
+    when: a goal is `blocked` or `backlog`
+    then: it is restated, and it does not keep the harness from stopping
+  req F-6.8:
+    when: a conversation is forked into a new one
+    then: the new conversation has no goals
+```
+
+## The supervisor
+
+The supervisor is an opt-in extension that needs the goals extension. Every event from outside reaches a supervisor
+turn before any work starts. That turn can change goals and direct lanes, and nothing else, so the model has to plan
+the event into goals. The supervisor reads the same conversation the workers do and writes into it, so neither side
+repeats the event to the other.
+
+```mdl
+feat F-7: The supervisor
+  req F-7.1:
+    when: an input without `self` is taken from the queue
+    then: `Extension.route` sends it to a thread forked from main at that prompt, in the mode `supervisor`
+  req F-7.2:
+    when: a supervisor turn calls the model
+    then: the request carries the same tool list a worker's does, and the mode allows the tools of [Goals], of
+          [Lanes] and `start_work` only
+  req F-7.3:
+    when: a supervisor turn ends
+    then: its thread is merged into main whatever the thread policy says, so a worker's next model call has the
+          prompt and what the supervisor did with it
+  req F-7.4:
+    when: a supervisor turn ends, no worker lane is running and a goal is `todo` or `active`
+    then: the harness starts a worker turn on main, whose prompt is the goals and not the event again
+  req F-7.5:
+    when: a prompt arrives while workers run
+    then: the supervisor turn runs beside them, and may start, steer or stop a lane through [Lanes]
+  req F-7.6:
+    when: a tool result, an alarm or an input with `self` set is taken from the queue
+    then: it goes to a worker and no supervisor turn runs
+  req F-7.7:
+    when: a worker turn runs under the supervisor extension
+    then: its mode `worker` allows every tool but those of [Lanes], so the lane that finishes a goal marks it
+  req F-7.8:
+    when: a supervisor turn calls `start_work`
+    then: the same turn goes on in the mode `worker`: the call's result is the note of [F-8.2] for that mode, and
+          no worker turn of [F-7.4] follows it
+  req F-7.9:
+    when: a supervisor turn is told its mode
+    then: the instruction says to call `start_work` when the goals are recorded, and to write no reply before it
+```
+
+```mdl
+feat F-8: Modes
+  req F-8.1:
+    when: a turn in a mode calls a tool the mode does not allow
+    then: the tool does not run, and the call's result says the tool is not available in this mode and names the
+          tools that are
+  req F-8.2:
+    when: a turn begins in a mode other than that of the turn before it in the same context
+    then: a note is placed in the conversation before the model is called: the mode's instruction, and the names of
+          the tools available now
+  req F-8.3:
+    when: the note of [F-8.2] is written
+    then: it is one short message of the conversation, and the system prompt and the tool list are unchanged
+  req F-8.4:
+    when: a conversation is compacted
+    then: the note of the mode now running is restated after the summary, with the goals
+  req F-8.5:
+    when: no extension gives a turn a mode
+    then: no note is written and every tool call runs
+  req F-8.6:
+    when: a turn calls a tool that its mode allows and that an extension lists in `switches`
+    then: the turn is in the listed mode from that call on, and the tool's result is all the model is told of it
+```
+
+## Features
+
+```mdl
+feat F-1: The loop
+  req F-1.1:
+    when: the host calls `Harness.run`
+    then: the harness takes the oldest work in this order: an undelivered tool result, a queued prompt, an alarm
+          that is due, and goes on until none is left or a limit of `RunLimits` is reached
+  req F-1.2:
+    when: a turn ends, however it ends
+    then: the harness acknowledges the entry it answered, and every prompt the turn took up while it ran
+  req F-1.3:
+    when: the queue is empty, no child is running and no extension owes work
+    then: the harness runs `Extension.requestEnded` once for the request, and the `Wake` it answers has `settled`
+          true
+  req F-1.4:
+    when: an extension's `requestEnded` answers with a follow-up
+    then: the harness queues it as an input with `self` set, and takes it as the next entry
+  req F-1.5:
+    when: `Harness.run` reaches a limit with work still due
+    then: it answers a `Wake` whose `at` is not after now, and no turn is running when it answers
+  req F-1.6:
+    when: `Harness.submit`, `Harness.run` or `Harness.childExited` answers
+    then: the `Wake` has `at` not after now when work is due, and the earliest alarm's time otherwise when there is
+          one
+  req F-1.7:
+    when: a turn fails for a reason other than being stopped
+    then: the harness runs `Extension.requestFailed` before the failure reaches the host
+```
+
+```mdl
+feat F-2: The event queue
+  req F-2.1:
+    when: the harness adds an entry and then reads the queue
+    then: the entry is in what it reads, however far the storage's index is behind
+  req F-2.2:
+    when: an entry has been acknowledged
+    then: no later read hands it out, in this harness or in the next
+  req F-2.3:
+    when: a harness starts fresh, not resumed
+    then: it discards the prompts an earlier harness left, so a prompt the person stopped never runs
+  req F-2.4:
+    when: a harness resumes
+    then: it reads its queue from storage, and its first `Wake` has `at` not after now if anything is waiting
+  req F-2.5:
+    when: alarms the agent set for itself have fired `MAX_SELF_WAKES` times with no prompt from a person between
+    then: the next one is acknowledged without a turn
+  req F-2.6:
+    when: a tool result was already reported inside the turn that called the tool
+    then: the queue drops it
+```
+
+```mdl
+feat F-3: The trajectory
+  req F-3.1:
+    when: a producer or an extension reads or writes the conversation
+    then: it does so through [Trajectory], and never holds the feed
+  req F-3.2:
+    when: `Trajectory.view` is asked for a reducer the harness has already folded
+    then: only the events after its checkpoint are read and folded
+  req F-3.3:
+    when: the harness ends
+    then: the checkpoints it holds in memory are released, and those the host keeps stay for the next harness
+  req F-3.4:
+    when: two turns run at once in different lanes
+    then: each appends to its own thread, and both see one consistent view
+```
+
+```mdl
+feat F-4: Lanes and guests
+  req F-4.1:
+    when: `Config.lanes` is absent
+    then: one turn runs at a time on main, and a prompt queued meanwhile is offered to the running turn through
+          `TurnRequest.steer`
+  req F-4.2:
+    when: `Config.lanes` is set
+    then: each queued prompt runs in a lane as org.dxos.trajectory.light-threads says, and `steer` is not offered
+  req F-4.3:
+    when: an input starts with `@<name>` of a guest and `self` is not set
+    then: the turn runs on that guest's producer and model, with `delegation` false
+  req F-4.4:
+    when: a subagent's task runs
+    then: it runs on the producer of `Config.agent` with `delegation` false
+```
+
+```mdl
+feat F-5: The process host
+  req F-5.1:
+    when: `SessionProcess` starts
+    then: it resolves the conversation, builds `Config`, `Storage`, `Host`, the producers and the extensions, and
+          makes one harness
+  req F-5.2:
+    when: the process gets an input, an alarm, a child event or a control call
+    then: it calls the one [Harness] or [Alarms] op for it, `Harness.run` for an alarm
+  req F-5.3:
+    when: a [Harness] op answers a `Wake`
+    then: the process arms its alarm at `at`; with no `at` and `settled` true it completes, or stays when the
+          process is resident
+  req F-5.5:
+    when: the process's scope ends, at termination or at hibernation
+    then: it calls `Harness.close` and not `Harness.stop`, so a resumed process finds its queue and its children
+  req F-5.4:
+    when: a behaviour is added to the agent
+    then: it is an extension or a producer, and `SessionProcess` changes only in what it passes
+```
+
+## Changelog
+
+```mdl
+decision D-1: One harness in `@dxos/assistant` owns the whole agent loop. It takes its storage, its configuration and its behaviour as injected dependencies and hooks.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [Harness, Storage, Config, Extension]
+```
+
+```mdl
+decision D-2: `SessionProcess` holds mostly configuration and the bindings of the harness to the process API.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [F-5]
+```
+
+```mdl
+decision D-3: The harness owns the trajectory store and the reducer caches.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [Trajectory, F-3]
+```
+
+```mdl
+decision D-4: The harness supports the management of the event queue.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [Queue, F-2]
+```
+
+```mdl
+decision D-5: Every harness call answers with an `Outcome`, and the host arms the wake or completes. Fills in [D-2].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Harness, Outcome, F-1.6, F-5.2]
+  why: The harness then calls nothing of the process API, and a test reads the decision as a value.
+  rejected:
+    - `Host.setAlarm` and `Host.complete`: closer to the code as it is, but the loop would still drive its host.
+```
+
+```mdl
+decision D-6: The harness is given three services: `Storage` for durable state, `Host` for time and children, and `Config` as a value resolved when the host builds it. Fills in [D-1].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Storage, Host, Config]
+  why: These are the three things that differ between Composer, EDGE and a test.
+```
+
+```mdl
+decision D-7: Behaviour is an ordered list of extensions. Request hooks, the delegation supervisor, tool backgrounding and the self-wake budget are each one. Fills in [D-1].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Extension, F-1.3, F-1.4, F-1.7, F-5.3]
+  why: Each of them needs the same few moments of a request and a say in whether the harness is done.
+  rejected:
+    - A named optional field for each behaviour: easier to order, but every new behaviour changes the harness.
+```
+
+```mdl
+decision D-8: The queue is one service over prompts, alarms and tool results, and it alone hides the lag of the storage's index. Fills in [D-4].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Queue, QueueEntry, F-2.1, F-2.2]
+  why: The loop then reads a queue that is always current, and the lag is handled in one place.
+```
+
+```mdl
+decision D-9: A producer and an extension reach the conversation only through the harness's `Trajectory`. Fills in [D-3].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Trajectory, TurnRequest, F-3.1]
+  why: Owning the store means nothing else writes to the feed beside it.
+```
+
+```mdl
+decision D-10: `TurnProducer.runTurn` answers with nothing; a turn's output is the events it appended. Fills in [D-3].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [TurnProducer]
+  why: The store holds trajectory events, and no caller of a producer reads the messages it returns.
+```
+
+```mdl
+decision D-11: A tenant is a name, a producer and a model, routed to by the harness; a producer knows nothing of tenants. Fills in [D-1].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Tenant, F-4.3]
+  why: Who is addressed is a question about the queue, and how a turn runs is not.
+```
+
+```mdl
+decision D-12: Goals and the supervisor thread are opt-in, and each is an extension.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [F-6, F-7, Extension]
+```
+
+```mdl
+decision D-13: Goals are managed within the session and shared across lanes, as light tasks for that session. They are not ECHO objects and cannot be moved from session to session. A goal can reference external ECHO objects, such as Tasks.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [Goal, F-6.2, F-6.8]
+```
+
+```mdl
+decision D-14: Goals are always visible to the model, so they are printed again after a compaction. They are not part of the system prompt.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [F-6.3, F-6.4]
+  why: A changed system prompt breaks the prompt cache.
+```
+
+```mdl
+decision D-15: A goal's state is one of todo, pending, cancelled, blocked, completed and backlog.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [Goal]
+```
+
+```mdl
+decision D-16: Every new external event reaches the supervisor thread first. The supervisor cannot use any existing tool: it can only manage goals and manage the other running threads and lanes.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [F-7.1, F-7.2, F-7.5]
+  why: It forces the model to plan its work as goals. Asked to do A, B and C, a model whose work on A passes the compaction point may forget B and C; goals stay in the context.
+```
+
+```mdl
+decision D-17: The supervisor shares its context with the worker thread, forked and merged automatically, so the event or message is not stated again each time.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [F-7.1, F-7.3, F-7.4]
+  why: It saves tokens.
+```
+
+```mdl
+decision D-18: Open goals prevent the agent from stopping.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [F-6.5]
+```
+
+```mdl
+decision D-19: An extension can also route a queue entry, give a turn tools and restate messages into the conversation, and it reaches the running turns through `Lanes`. Fills in [D-12].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Extension, Route, TurnInfo, Lanes, TurnRequest]
+  why: Goals and the supervisor need exactly these four things, and none of the moments of [D-7] gives them.
+  rejected:
+    - Build the supervisor into the lane scheduler: it would not be opt-in, and the next such idea would change the harness again.
+```
+
+```mdl
+decision D-20: A goal is an event of the trajectory, and the goals are a view folded from those events. Fills in [D-13].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Goal, F-6.2, Trajectory]
+  why: The trajectory is already shared by every lane, kept with the session and left behind by a fork to a new one.
+  rejected:
+    - A storage cell: lanes would race on one value, and the chat could not show when a goal changed.
+```
+
+```mdl
+decision D-21: Goals are restated once after each compaction, and every goal tool answers with the whole list; they are not printed at every turn. Fills in [D-14].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.3, Goals]
+  why: The latest list is then always after the last summary, at the cost of one message per compaction.
+```
+
+```mdl
+decision D-22: The open goals of [D-18] are those in `todo` and `pending`. A `blocked` or `backlog` goal is restated and does not keep the agent running. Fills in [D-18].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.5, F-6.7]
+  why: The agent cannot advance a blocked goal by itself, so one would hold it open for ever.
+```
+
+```mdl
+decision D-23: Open goals continue the request through a follow-up prompt, and stop doing so after `Goals.maxIdle` follow-ups in a row that changed no goal. Fills in [D-18].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.5, F-6.6]
+  why: A model that never closes a goal would otherwise run until its budget is spent.
+```
+
+```mdl
+decision D-24: The external events of [D-16] are the prompts the harness did not queue itself. Tool results, alarms and the harness's own follow-ups go to a worker. Fills in [D-16].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.1, F-7.6]
+  why: Those three continue work that is already planned, and a supervisor turn for each would cost a model call and plan nothing.
+```
+
+```mdl
+decision D-25: A supervisor turn runs in a thread forked from main at the event and merged when the turn ends, and the worker it leaves work for runs on main with the goals as its prompt. Fills in [D-17].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Route, F-7.1, F-7.3, F-7.4]
+  why: The fork gives the supervisor the whole conversation and the event; the merge gives the worker both without a copy.
+```
+
+```mdl
+decision D-26: Under the supervisor, a worker turn has the goal tools as well. Fills in [D-16].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.7]
+  why: The lane that finishes a goal knows it first; a supervisor turn only to mark it would cost a model call.
+```
+
+```mdl
+decision D-27: A goal has a state for each of these: stated, and the agent will not do it unless told; the agent will do it and has not started; the agent is working on it now; blocked, waiting on a person or on something external; cancelled; failed. The states may be renamed, and the set may be pared down later.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [Goal, GoalState]
+  supersedes: D-15
+  answers: Q-3
+```
+
+```mdl
+decision D-28: The states are named `backlog`, `todo`, `active`, `blocked`, `cancelled` and `failed`, in the order of [D-27], and `completed` stays from [D-15]. Fills in [D-27].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [GoalState]
+  why: `active` says a lane is on it now, which `pending` did not.
+```
+
+```mdl
+decision D-29: The open goals of [D-18] are those in `todo` and `active`. A `failed` goal is closed like a cancelled one: it does not keep the agent running and is not restated. Fills in [D-27].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.3, F-6.5, F-6.7, F-7.4]
+  supersedes: D-22
+  why: A failed goal has nothing left for the agent to do, and its note says why it failed.
+```
+
+```mdl
+decision D-30: A supervisor turn is sent the full tool list, and the calls it may not make are refused.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [F-7.2, F-8.1, Mode]
+  answers: Q-4
+```
+
+```mdl
+decision D-31: When the mode switches, a brief note is printed: an instruction for the mode and the list of tools that are available now. The model sees the modes as one context.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [F-8.2, F-8.3]
+```
+
+```mdl
+decision D-32: A `Mode` is a name, an instruction and the names of the tools it allows; a route and a turn carry one in place of `toolsOnly`. Every turn's tool list holds every extension's tools, the goal and lane tools among them. Fills in [D-30].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Mode, Route, TurnRequest, TurnInfo, Extension]
+  why: The list is the same in every mode only if the tools of every mode are always in it.
+```
+
+```mdl
+decision D-33: A refused call is answered with a tool result that names the tools available in the mode; it does not fail the turn. Fills in [D-30].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.1]
+  why: The model corrects itself in the next step, and a provider rejects a call left with no result.
+```
+
+```mdl
+decision D-34: The mode `worker` allows every tool but those of `Lanes`. Fills in [D-16].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.7]
+  supersedes: D-26
+  why: With one tool list a worker sees the lane tools, and directing lanes is the supervisor's.
+```
+
+```mdl
+decision D-35: The mode note is written only when the mode differs from that of the turn before, and again after a compaction. Fills in [D-31].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.2, F-8.4, F-8.5]
+  why: A note at every turn would repeat itself through a run of worker turns, and a compaction removes the last one.
+```
+
+```mdl
+decision D-36: `Harness.submit` is the one way an input enters; `Input.self` marks one the agent queued for itself. Supersedes the separate `enqueue` of [D-5].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Harness, Input, F-4.3, F-7.6]
+  why: The two ops queued the same entry and differed in one flag. `@earendil-works/pi-durable` has one `submit` with a policy, and the Claude Agent SDK has one input stream with a field on each message.
+  rejected:
+    - `whenBusy: steer | reject` on the input, as pi-durable has: the lane configuration already decides what a busy harness does.
+```
+
+```mdl
+decision D-37: Alarms are the service `Alarms`, served by the harness as tools; the host has no alarm op. Fills in [D-2].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Alarms, Harness]
+  why: Only the model sets an alarm. `Harness.setAlarm` existed because today's tool runs in a child process and calls back through the process's control channel, which is transport.
+```
+
+```mdl
+decision D-38: The harness runs its own loop: `submit` and `resume` start it, and `settled` waits for it. It tells its host a `Wake` through `Host.wakeChanged`, and no call answers with what the host does next. Supersedes [D-5].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  supersedes: D-5
+  affects: [Harness, Wake, Host, F-1.1, F-1.5, F-1.6, F-5.2, F-5.3]
+  why: Under [D-5] the host stepped the loop one entry at a time, which is how a process alarm works and not what a harness needs. A harness cannot revive itself once its host has dropped it, so the host still owns one durable timer; `Wake` is the state that timer is kept from.
+  rejected:
+    - Answering every call with the `Wake`: a turn the loop runs on its own changes it with no call to answer.
+    - `Host.setAlarm` and `Host.complete`: commands, where `Wake` is a state the host may apply late or twice.
+```
+
+```mdl
+decision D-39: Whether the process stays when nothing is owed is the host's choice; `Config.resident` is removed. Fills in [D-38].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Config, F-1.3, F-5.3]
+  why: With `Wake`, the harness says only that nothing is owed. Ending or staying is a property of the process.
+```
+
+```mdl
+decision D-40: `AgentProfile` replaces `Tenant`: a name, a producer, a model and instructions. `Config.agent` is the harness's own and `Config.guests` are the rest. Supersedes [D-11].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  supersedes: D-11
+  affects: [AgentProfile, Config, LaneConfig, F-4.3, F-4.4]
+  why: A tenant and the harness's own configuration held the same four things under different names, so the two read as different kinds. The Claude Agent SDK describes its main agent and its subagents with one `AgentDefinition`.
+```
+
+```mdl
+decision D-41: A producer is built from a `ProducerContext` holding what does not change between turns: the trajectory, the tools, the model, the instructions and `restated`. `TurnRequest` keeps what one turn has. Fills in [D-1].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ProducerContext, TurnRequest, AgentProfile]
+```
+
+```mdl
+decision D-42: `Harness.stop` ends the running turns and answers with the inputs it withdrew. Fills in [D-2].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Harness, Queue]
+  why: A person stopping the agent is a host event like the others, and today it is the process being terminated, which leaves the queue to be discarded by the next process ([F-2.3]).
+```
+
+```mdl
+decision D-43: Every interface is bound to one conversation when the harness is built, and a goal's `refs` are printed and never opened by the harness. Fills in [D-1] and [D-14].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Goal, Storage, Host]
+  why: No op then needs a scope argument, and a reference the model wrote cannot make the harness read outside the conversation's space.
+```
+
+```mdl
+decision D-44: The host steps the loop. Nothing runs between calls, and each call answers with when to call next.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  supersedes: D-38
+  affects: [Harness, Wake, F-1.1, F-1.5, F-1.6]
+```
+
+```mdl
+decision D-45: The harness has a proper lifecycle and can be terminated.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [Harness, F-9]
+```
+
+```mdl
+decision D-46: `Harness.run` takes `RunLimits`, a number of steps and a time, set by the host. Fills in [D-44].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [RunLimits, F-1.1, F-1.5]
+  why: A host's callback has a budget of its own, such as a Durable Object's alarm handler; the host knows it and the harness does not. A limit is checked between entries so that a turn is never cut by it.
+  rejected:
+    - One entry for each call, as today: the host then pays a timer round trip for every queued prompt.
+```
+
+```mdl
+decision D-47: The call that steps the loop is `Harness.run`, and `submit`, `run` and `childExited` answer a `Wake`. `Harness.settled` and `Host.wakeChanged` are removed. Fills in [D-44].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Harness, Wake, Host, F-5.2, F-5.3]
+  why: With the host stepping, every change to the wake happens inside a call, so the answer carries it and no push is needed.
+```
+
+```mdl
+decision D-48: A `Wake` is a time to call `run` and whether the harness is settled. Fills in [D-44].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Wake, F-1.3, F-1.6, F-5.3]
+  why: "Nothing is due" and "the host may end" are different: a harness waiting on a child, or one that has not had its first prompt yet, has nothing to run and must not be ended.
+```
+
+```mdl
+decision D-49: `Harness.stop` leaves the harness usable and `Harness.close` ends it; a call after `close` fails with `HarnessClosed`. Fills in [D-45] and [D-42].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Harness, F-9]
+  why: A person stopping the agent goes on talking to it, while a host that ends must release the producers and checkpoints.
+```
+
+```mdl
+decision D-50: `Harness.close` stops nothing, and the process host calls only `close` when its scope ends. Supersedes part of [D-49].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Harness, F-9.4, F-5.5]
+  supersedes: D-49
+  why: A durable process's scope ends at hibernation as well as at termination. A `close` that stopped would withdraw the queue and end the children of a conversation that is about to resume.
+  rejected: A termination callback on the process API; it has none, and children of a terminated process end with it.
+```
+
+```mdl
+decision D-51: `Harness.childExited` and `Host.spawnChild` take the child alone; the harness reads the exit with `Host.awaitChild`. Fills in [D-47].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Harness, Host]
+  why: The process API reports an exit without the child's output, so the harness has to ask for it either way, and every child the harness starts is one whose exit it needs.
+```
+
+```mdl
+question Q-1: `SessionConfig.harness` names which turn producer runs a conversation. What is that field called once "harness" means the loop?
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Harness, TurnProducer]
+  options:
+    - Rename to `engine`: the field then says what it selects, and stored conversations need a migration.
+    - Keep `harness`: no migration, and the word means two things.
+    - Name the loop something else: the field stays, and this spec's subject takes another name.
+```
+
+```mdl
+question Q-2: Does the queue also hold the exits of children, or do they stay a direct call from the host?
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Queue, Harness]
+  options:
+    - Direct call: as specified, `Harness.childExited`; an exit is handled when it happens.
+    - Queue entry: every event takes one path and one order, and a child's result waits behind queued prompts.
+```
+
+```mdl
+question Q-3: What is the difference between a `todo` goal and a `pending` one?
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Goal, F-6.5]
+  options:
+    - Pending is in progress: `todo` is planned and not started, `pending` has a lane working on it.
+    - Pending is waiting: `pending` waits on something the agent started, such as a subagent or an alarm, and `blocked` waits on a person.
+```
+
+```mdl
+question Q-4: How is a supervisor turn kept from the existing tools?
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.2, TurnRequest]
+  options:
+    - Leave them out of the request: as specified. The model cannot call them, and a provider that caches the tool list ahead of the conversation caches the supervisor's prefix apart from the workers'.
+    - Send them and refuse the calls: the supervisor and the workers share one cached prefix, and the model can still try a tool it is told not to use.
+```
+
+```mdl
+decision D-52: The first cut of the supervisor runs its turn on main, before the worker's and not beside it: [F-7.1]'s fork, [F-7.3]'s merge, [F-7.5] and the `Lanes` tools of [F-7.2] and [F-7.7] are deferred. Until then a supervisor turn may call the goal tools only, and a prompt that arrives while a worker runs waits for it.
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.1, F-7.2, F-7.3, F-7.5, F-7.7, Lanes]
+  why: On one context the worker already reads what the supervisor did, so planning into goals, [F-7.4], [F-7.6] and the modes of [F-8] can be tried before threads carry a second writer.
+  rejected: Holding the supervisor back until fork and merge are in the harness.
+```
+
+```mdl
+decision D-53: The first cut of `Extension` has `tools`, `route`, `restate` and `requestEnded`; `requestBegan`, `turnEnded`, `requestFailed`, `childExited` and `owesWork` are deferred. A goal that is owed is carried by the follow-up of `requestEnded` alone ([F-6.5]), so `Wake.settled` is not held false by an extension.
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Extension, F-6.5, Wake]
+  why: Goals and the supervisor need only those four, and a follow-up already keeps the harness running.
+```
+
+```mdl
+decision D-54: The supervisor ends its planning by calling a tool. The tool switches the turn to the worker mode at once and prompts the model again, so the supervisor has no chance to write a reply.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [F-7.8, F-7.9]
+  why: Run against a model, the supervisor wrote a one-line reply both times although its note said to stop without one.
+```
+
+```mdl
+decision D-55: The tool of [D-54] is `start_work`, with no parameters, and the supervisor mode allows it beside the goal tools. Its result is the worker mode's note, which is the new prompt; no second note is written. Fills in [D-54].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.8, F-7.9]
+  why: A tool result is the one place a turn can be told something between two model calls, so the switch costs no extra message and no extra model call.
+  rejected: Ending the supervisor turn at the call and starting a worker turn, which pays for a second request to say the same thing.
+```
+
+```mdl
+decision D-56: An extension names the tools that switch a turn's mode in `Extension.switches`, a map from tool name to `Mode`, and the harness makes the switch when a call the current mode allows goes through its gate. Fills in [D-54].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Extension, F-8.6]
+  why: The harness already decides whether each call runs, so it is where the mode of the calls after it is known.
+  rejected: Letting a tool handler set the mode through `Lanes`, which the first cut does not serve.
+```
+
+```mdl
+decision D-57: A supervisor turn that ends without calling `start_work` is still followed by the worker turn of [F-7.4]. Fills in [D-54].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.4, F-7.8]
+  why: A model that skips the call must not leave recorded goals undone.
+```
+
+```mdl
+decision D-58: The `Harness` note describes `SessionProcess` as a binding over a built harness, and [F-7.2] lists `start_work` among the supervisor's tools. Fills in [D-55].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Harness, F-7.2]
+  why: The note still described the loop as a closure of `SessionProcess` with no `stop`, and [F-7.2] predated `start_work`.
+```

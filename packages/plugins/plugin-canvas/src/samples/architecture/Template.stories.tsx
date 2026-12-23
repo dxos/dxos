@@ -12,10 +12,10 @@ import { Entity, Filter, Obj } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { type URI } from '@dxos/keys';
 import * as AttentionCapabilities from '@dxos/plugin-attention/AttentionCapabilities';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as Drawing from '@dxos/plugin-illustrator/Drawing';
 import * as IllustratorPlugin from '@dxos/plugin-illustrator/IllustratorPlugin';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
 import * as MermaidPlugin from '@dxos/plugin-mermaid/MermaidPlugin';
 import * as SheetPlugin from '@dxos/plugin-sheet/SheetPlugin';
 import * as Cell from '@dxos/storybook-testing/Cell';
@@ -38,7 +38,7 @@ import { Partial } from './partial.ts';
 
 type StoryArgs = {
   /** The template document opened as the article. */
-  document?: 'Composer' | 'DXOS' | 'EDGE' | 'ECHO design';
+  document?: 'Composer' | 'DXOS' | 'EDGE' | 'HALO' | 'MESH' | 'Plugins' | 'Agents' | 'ECHO design';
   /** The diagram stories' drawings open read-only: nothing is selected, and no tool, handle, port or panel edits them. */
   readonly?: boolean;
 };
@@ -55,7 +55,7 @@ const withTemplate = StoryHarness.decorators<StoryArgs>(({ args }) => ({
   plugins: [
     IllustratorPlugin.make(),
     CanvasPlugin.make(),
-    MarkdownPlugin.make(),
+    DocumentPlugin.make(),
     MermaidPlugin.make(),
     SheetPlugin.make(),
   ],
@@ -117,7 +117,12 @@ type Story = StoryObj<typeof meta>;
 
 const documentArgs: Pick<Story, 'decorators' | 'argTypes'> = {
   decorators: withTemplate,
-  argTypes: { document: { control: 'inline-radio', options: ['Composer', 'DXOS', 'EDGE', 'ECHO design'] } },
+  argTypes: {
+    document: {
+      control: 'inline-radio',
+      options: ['Composer', 'DXOS', 'EDGE', 'HALO', 'MESH', 'Plugins', 'Agents', 'ECHO design'],
+    },
+  },
 };
 
 /** The Composer document, which links DXOS and EDGE and embeds the Composer architecture. */

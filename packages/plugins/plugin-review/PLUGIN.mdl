@@ -16,7 +16,7 @@ attributed review mechanisms and the surfaces that operate them:
 - **Version history** — named checkpoints, draft branches, time travel, compare/merge, and the
   git-graph Timeline companion.
 
-The editor integration is inverted: `@dxos/plugin-markdown` owns neutral sockets
+The editor integration is inverted: `@dxos/plugin-document` owns neutral sockets
 (`EditorBindingHook`, `ExtensionProvider`, `ViewModeExtension`) and this plugin contributes the
 behaviour — the version-aware editor binding, the comment-sync extension, and the "Suggesting" view
 mode. It depends on no other plugin: message/thread UI comes from `@dxos/react-ui-thread`,
@@ -60,7 +60,7 @@ redefining them:
   hunks are minimized (an insert adjacent to identical text never strikes it), markdown delimiter
   pairs coalesce into one atomic hunk, and accept/reject merge every hunk a range spans.
 - `MarkdownCapabilities.EditorBindingHook` / `ExtensionProvider` / `ViewModeExtension`
-  (`@dxos/plugin-markdown`) — the sockets this plugin contributes to.
+  (`@dxos/plugin-document`) — the sockets this plugin contributes to.
 - `CollaborationOperation.AcceptChange` / `RejectChange` / `AcceptProposal` (`@dxos/app-toolkit`) —
   the durable cherry-pick/revert ops every review surface routes accept/reject through.
 - `ViewState` (`@dxos/react-ui-attention`) — the per-session, per-object state backend for the
@@ -728,7 +728,7 @@ test QA-1: Comment on a document, reply, and resolve
     - space: a space is open
     - collection: a collection in that space, to create into
     - doc: a Markdown document named "QA Review Doc" exists in the collection (created via
-      plugin-markdown's [op:createDraft] and placed with `space.addObject`, per its own QA-1)
+      plugin-document's [op:createDraft] and placed with `space.addObject`, per its own QA-1)
     - no comment thread anchored to "QA Review Doc" exists — ABORT rather than reusing one this
       test did not create
   steps:
@@ -776,7 +776,7 @@ test QA-2: Commenting subscribes you, and the bell turns notifications off and o
     - space: a space is open
     - collection: a collection in that space, to create into
     - doc: a Markdown document named "QA Subscriptions Doc" exists in the collection (created via
-      plugin-markdown's [op:createDraft], placed with `space.addObject` and opened with
+      plugin-document's [op:createDraft], placed with `space.addObject` and opened with
       `appToolkit.open`, per its own QA-1), open in a plank with its Comments companion showing
     - the document has no `org.dxos.annotation.subscription` entries and no comment thread — ABORT
       rather than reusing one this test did not create

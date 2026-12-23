@@ -95,6 +95,27 @@ export const defaultTheme = Wordgard.theme({
     color: 'var(--color-placeholder)',
     opacity: '1',
   },
+  // A ghost hint (`lineHint`) reads as the placeholder does, and never takes a click or a selection.
+  '.wg-line-hint': {
+    color: 'var(--color-placeholder)',
+    pointerEvents: 'none',
+    userSelect: 'none',
+  },
+  // A key named in a hint; a fixed-height flex box centres it, as an inline box leaves no room above or below the glyph.
+  '.wg-line-hint kbd': {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: '1.25rem',
+    minWidth: '1.25rem',
+    margin: '0 0.25rem',
+    padding: '0 0.25rem',
+    border: '1px solid var(--color-separator)',
+    borderRadius: 'var(--radius-xs, 0.125rem)',
+    fontFamily: 'var(--font-body)',
+    fontSize: 'var(--text-sm)',
+    lineHeight: '1',
+  },
   'wg-dropcursor.wg-vertical, wg-dropcursor.wg-horizontal': {
     borderColor: 'var(--color-fg)',
   },

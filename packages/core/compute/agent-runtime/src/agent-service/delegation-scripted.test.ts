@@ -9,6 +9,7 @@ import * as Schema from 'effect/Schema';
 import { expect } from 'vitest';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
+import { type DelegationStrategy } from '@dxos/assistant';
 import { OperationProcess } from '@dxos/compute-runtime';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
@@ -18,7 +19,6 @@ import { DXN, EntityId } from '@dxos/keys';
 
 import { AssistantTestLayer } from '../testing/index.ts';
 import * as AgentService from './AgentService.ts';
-import { type DelegationStrategy } from './delegation-strategy.ts';
 
 const { text, scriptedAiService } = ScriptedLanguageModel;
 

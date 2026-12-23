@@ -7,8 +7,8 @@ import * as Effect from 'effect/Effect';
 import * as SampleSpace from '@dxos/app-toolkit/SampleSpace';
 import { Database, EID, type Obj } from '@dxos/echo';
 import * as Architecture from '@dxos/plugin-canvas/Architecture';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import type * as Drawing from '@dxos/plugin-illustrator/Drawing';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
 
 import { DIAGRAM_COMMANDS, DIAGRAM_NAMES, type DiagramKey } from './diagrams.ts';
 

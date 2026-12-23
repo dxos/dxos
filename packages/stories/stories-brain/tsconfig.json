@@ -101,10 +101,10 @@
       "path": "../../plugins/plugin-discord"
     },
     {
-      "path": "../../plugins/plugin-inbox"
+      "path": "../../plugins/plugin-document"
     },
     {
-      "path": "../../plugins/plugin-markdown"
+      "path": "../../plugins/plugin-inbox"
     },
     {
       "path": "../../plugins/plugin-progress"

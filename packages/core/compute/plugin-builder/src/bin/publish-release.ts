@@ -8,6 +8,7 @@
 import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 import * as Schedule from 'effect/Schedule';
+import { existsSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -81,6 +82,10 @@ const main = async () => {
     },
   });
   const bundleDir = join(resolve(values.package ?? process.cwd()), BUNDLE_DIR);
+  if (!existsSync(join(bundleDir, PluginLoader.MANIFEST_FILE))) {
+    console.error(`✗ ${bundleDir} not published: no checked bundle (its check-edge-release failed or did not run)`);
+    process.exit(1);
+  }
   const manifest = await readManifest(bundleDir);
   const { key } = manifest;
   const build = values.build ?? process.env.DX_PLUGIN_BUILD;

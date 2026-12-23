@@ -7,7 +7,7 @@ import { type Client } from '@dxos/client';
 import { type Space } from '@dxos/client/echo';
 import { type Type } from '@dxos/echo';
 import { log } from '@dxos/log';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 
 import { type Actor, type ActorSpec, type QuietWindows } from './actor.ts';
 import { type VirtualClock } from './clock.ts';

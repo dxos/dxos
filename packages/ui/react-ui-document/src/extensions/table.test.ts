@@ -7,7 +7,6 @@ import { Leaf, Plot } from 'wordgard/doc';
 import { GardState } from 'wordgard/state';
 import { Alignment, BlockCell, BlockHeaderCell, Paragraph, Strong, Table, TableRow } from 'wordgard/types';
 
-import { createBasicExtensions } from './basic.ts';
 import {
   MAX_GRID_COLUMNS,
   MAX_GRID_ROWS,
@@ -16,7 +15,8 @@ import {
   hasSpans,
   tableCells,
   toMarkdownTable,
-} from './table.ts';
+} from '../model/index.ts';
+import { createBasicExtensions } from './basic.ts';
 
 const firstTable = (html: string): Plot => {
   const state = GardState.create({ doc: html, config: createBasicExtensions({ tables: true }) });

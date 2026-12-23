@@ -18,14 +18,9 @@ import { type ThemeMode } from '@dxos/ui-types';
 
 import { translations } from '#translations';
 
-import {
-  type BasicExtensionsOptions,
-  MAX_GRID_COLUMNS,
-  MAX_GRID_ROWS,
-  createBasicExtensions,
-  fromMarkdownTable,
-} from '../../extensions/index.ts';
+import { type BasicExtensionsOptions, createBasicExtensions } from '../../extensions/index.ts';
 import { useDocumentEditor } from '../../hooks/index.ts';
+import { MAX_GRID_COLUMNS, MAX_GRID_ROWS, fromMarkdownTable } from '../../model/index.ts';
 import { toHtml } from '../../util/index.ts';
 import { type DocumentToolbarFeatures } from '../DocumentToolbar/index.ts';
 import { tableEditor } from '../TableWidget/index.ts';
@@ -700,6 +695,32 @@ export const ScrollerFocusTest: Story = {
     await expect(editor.state.selection.eq(selection)).toBe(true);
     // The Enter that returned the focus splits no block.
     await expect(toHtml(editor.state)).toBe(html);
+  },
+};
+
+/**
+ * Test:
+ * 1. A press below the text focuses the editor and puts the caret at the end of the document.
+ */
+export const ClickBelowTextTest: Story = {
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('wg-content')).not.toBeNull());
+    const content = canvasElement.querySelector<HTMLElement>('wg-content');
+    const root = content?.closest('wordgard-editor');
+    const editor = root && Wordgard.findFromDOM(root);
+    if (!content || !editor) {
+      return;
+    }
+    const scroller = canvasElement.querySelector<HTMLElement>('wg-scroller');
+    const { left, bottom } = content.getBoundingClientRect();
+    await expect(scroller && scroller.getBoundingClientRect().bottom > bottom + 40).toBe(true);
+    await userEvent.pointer({
+      keys: '[MouseLeft]',
+      target: scroller ?? content,
+      coords: { clientX: left + 20, clientY: bottom + 20 },
+    });
+    await waitFor(() => expect(content.ownerDocument.activeElement).toBe(content));
+    await expect(editor.state.selection.head).toBe(editor.state.doc.length - 1);
   },
 };
 

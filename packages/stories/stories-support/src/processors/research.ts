@@ -6,7 +6,7 @@ import * as Effect from 'effect/Effect';
 
 import { Filter, Obj } from '@dxos/echo';
 import { Confidence, Documents, type Support } from '@dxos/pipeline-support';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 
 import { Contract, Researcher } from '../contracts/index.ts';
 import { topicsOf } from '../generators/topics.ts';

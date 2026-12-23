@@ -176,10 +176,10 @@
       "path": "../plugin-connector"
     },
     {
-      "path": "../plugin-graph"
+      "path": "../plugin-document"
     },
     {
-      "path": "../plugin-markdown"
+      "path": "../plugin-graph"
     },
     {
       "path": "../plugin-preview"

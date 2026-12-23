@@ -53,6 +53,9 @@
       "path": "../../core/echo/echo-react"
     },
     {
+      "path": "../../plugins/plugin-agent"
+    },
+    {
       "path": "../../plugins/plugin-assistant"
     },
     {
@@ -80,6 +83,12 @@
       "path": "../../plugins/plugin-deck"
     },
     {
+      "path": "../../plugins/plugin-discord"
+    },
+    {
+      "path": "../../plugins/plugin-document"
+    },
+    {
       "path": "../../plugins/plugin-graph"
     },
     {
@@ -90,9 +99,6 @@
     },
     {
       "path": "../../plugins/plugin-kanban"
-    },
-    {
-      "path": "../../plugins/plugin-markdown"
     },
     {
       "path": "../../plugins/plugin-meeting"

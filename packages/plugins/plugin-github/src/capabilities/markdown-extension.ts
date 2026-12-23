@@ -8,7 +8,7 @@ import * as Effect from 'effect/Effect';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Project from '@dxos/compute/Project';
 import { type Database, Filter, Obj, Query } from '@dxos/echo';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
 import { Repo, TaskSet } from '@dxos/types';
 
 import { GITHUB_SOURCE } from '../constants.ts';

@@ -60,7 +60,7 @@ export const SCRIPT_RUNTIME_PACKAGES = [
   '@dxos/plugin-chess/Chess',
   '@dxos/plugin-game/Game',
   '@dxos/plugin-game/GameUtil',
-  '@dxos/plugin-markdown/Markdown',
+  '@dxos/plugin-document/Markdown',
 ] as const;
 
 /**
@@ -68,10 +68,14 @@ export const SCRIPT_RUNTIME_PACKAGES = [
  * `effect/schema` is a barrel of modules vendored on their own, and its output path differs from `effect/Schema` only
  * in case, which a case-insensitive disk (macOS) cannot hold. `@dxos/pipeline-email/testing` imports `hyparquet`, a
  * devDependency, so it does not resolve outside dxos. `@dxos/pipeline-rdf/testing` holds model stand-ins and a Node
- * fact server, which no deployed script may run.
+ * fact server, which no deployed script may run. `@dxos/ai`'s provider resolvers and test layers carry the provider
+ * SDKs, which a deployed script never needs: it reaches every model through EDGE's AI protocol.
  */
 export const SCRIPT_RUNTIME_EXCLUDED: ReadonlySet<string> = new Set([
   'effect/schema',
+  '@dxos/ai/anthropic',
+  '@dxos/ai/resolvers',
+  '@dxos/ai/testing',
   '@dxos/pipeline-email/testing',
   '@dxos/pipeline-rdf/testing',
 ]);
