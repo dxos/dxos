@@ -55,7 +55,7 @@ import * as StoryStagePlugin from '@dxos/storybook-testing/StoryStagePlugin';
 import { AnchoredTo, Message, Thread } from '@dxos/types';
 import { trim } from '@dxos/util';
 
-import { SAMPLE_FACTS, factCheck, factComment, factLines, sentenceAt } from '../testing/index.ts';
+import { SAMPLE_FACTS, factCheck, factExplanation, factLines, sentenceAt } from '../testing/index.ts';
 
 /** Every call is a single short sentence, so the cheapest model does. */
 const MODEL = 'com.anthropic.model.claude-haiku-4-5.default';
@@ -111,8 +111,8 @@ const allFacts = Effect.gen(function* () {
 });
 
 const handlers = OperationHandlerSet.make(
-  // The RDF check needs no model: the facts' confidences decide which object a sentence should name. It leaves a comment
-  // on the sentence rather than editing it, since the writer may know better than the facts.
+  // The RDF check needs no model: the facts' confidences decide which object a sentence should name. It suggests the
+  // change in a comment, from the assistant, rather than editing the text, since the writer may know better.
   CheckFacts.pipe(
     Operation.withHandler(({ document, paragraph = '', offset = 0 }) =>
       Effect.gen(function* () {
@@ -125,16 +125,17 @@ const handlers = OperationHandlerSet.make(
         }
 
         const { content } = yield* Database.load(doc.content).pipe(Effect.orDie);
+        // The menu names the paragraph by its text, so one that occurs twice cannot be placed.
         const start = content.indexOf(paragraph);
-        if (start < 0) {
+        if (start < 0 || content.indexOf(paragraph, start + 1) >= 0) {
           return {};
         }
 
-        yield* Operation.invoke(CommentOperation.Create, {
+        yield* Operation.invoke(CommentOperation.Suggest, {
           subject: doc,
           range: { from: start + sentence.from, to: start + sentence.to },
-          text: factComment(result),
-          sender: { name: 'Fact check' },
+          text: result.text,
+          explanation: factExplanation(result.facts),
         });
         return {};
       }),
@@ -388,8 +389,8 @@ export const Default: Story = {
 
 /**
  * Offline, with a scripted model. Test:
- * 1. Right-click "Paris", choose Fact check: a comment on the sentence quotes the more certain fact (Rome), and the
- *    text is unchanged.
+ * 1. Right-click "Paris", choose Fact check: the assistant suggests the sentence the more certain fact (Rome) supports,
+ *    citing it, and the text is unchanged until the suggestion is applied.
  * 2. Right-click "is" at the end of the unfinished sentence, choose Complete sentence: the facts finish it.
  * 3. Right-click "moved", choose Rewrite sentence: the whole sentence is replaced.
  */
@@ -402,8 +403,11 @@ export const ScriptedActions: Story = {
 
     await choose(await rightClick(canvasElement, 'Paris'), 'Fact check');
     const companion = within(canvasElement.ownerDocument.body).getByTestId('deck.companion');
-    await waitFor(() => expect(companion).toHaveTextContent('The facts suggest: “Alice is flying to Rome next week.”'));
+    await waitFor(() => expect(companion).toHaveTextContent('Alice is flying to Rome next week.'));
+    await expect(companion).toHaveTextContent('Source: “Alice told me she');
     await expect(editorText()).toContain('Alice is flying to Paris next week.');
+    await userEvent.click(within(companion).getByTestId('thread.message.accept-change'));
+    await waitFor(() => expect(editorText()).toContain('Alice is flying to Rome next week.'));
 
     await choose(await rightClick(canvasElement, 'meeting is', 'is'), 'Complete sentence');
     await waitFor(() => expect(editorText()).toContain('The Q3 board meeting is confirmed for July 15 in London.'));

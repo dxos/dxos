@@ -80,4 +80,39 @@ describe('accept-change operation', () => {
       TestHelpers.provideTestContext,
     ),
   );
+
+  it.effect(
+    'applies a suggested change in place, only to the text it was made against',
+    Effect.fnUntraced(
+      function* (_) {
+        const doc = Markdown.make({ name: 'Doc', content: 'Alice flies to Paris.\n' });
+        yield* Database.add(doc);
+        const text = yield* Database.load(doc.content);
+        const anchor = toCursorRange(Doc.createAccessor(text, ['content']), 15, 20);
+
+        // A suggestion made against other text is not applied.
+        const stale = yield* Operation.invoke(CollaborationOperation.AcceptChange, {
+          subject: doc,
+          anchor,
+          change: { _tag: 'change', before: 'Berlin', after: 'Rome' },
+        });
+        expect(stale.undo).toBeUndefined();
+        expect(text.content).toBe('Alice flies to Paris.\n');
+
+        const { undo } = yield* Operation.invoke(CollaborationOperation.AcceptChange, {
+          subject: doc,
+          anchor,
+          change: { _tag: 'change', before: 'Paris', after: 'Rome' },
+        });
+        expect(text.content).toBe('Alice flies to Rome.\n');
+
+        invariant(undo);
+        yield* Operation.invoke(CollaborationOperation.RestoreText, { subject: doc, ...undo });
+        expect(text.content).toBe('Alice flies to Paris.\n');
+      },
+      WithProperties,
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
 });

@@ -170,8 +170,7 @@ const MessageBody = ({ message, isAuthor, editing, onSave }: MessageBodyProps) =
 
   return (
     <>
-      {textBlock && <TextBlock text={textBlock.text} isAuthor={isAuthor} editing={editing} onSave={onSave} />}
-      {proposalBlock && <div className='me-4 italic'>{proposalBlock.text}</div>}
+      {/* A suggested change leads, so its explanation reads as the reason for it. */}
       {changeBlock && (
         <p className='me-4 text-sm break-words'>
           {changeBlock.before && <span className='line-through opacity-60'>{changeBlock.before}</span>}
@@ -179,6 +178,8 @@ const MessageBody = ({ message, isAuthor, editing, onSave }: MessageBodyProps) =
           {changeBlock.after && <span>{changeBlock.after}</span>}
         </p>
       )}
+      {textBlock && <TextBlock text={textBlock.text} isAuthor={isAuthor} editing={editing} onSave={onSave} />}
+      {proposalBlock && <div className='me-4 italic'>{proposalBlock.text}</div>}
       {Object &&
         Ref.Array.targets(references).map((reference, index) => (
           <Object key={index} subject={reference as Obj.Unknown} />

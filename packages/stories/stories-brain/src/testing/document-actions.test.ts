@@ -4,7 +4,7 @@
 
 import { describe, test } from 'vitest';
 
-import { factCheck, factComment, sentenceAt } from './document-actions.ts';
+import { factCheck, factExplanation, sentenceAt } from './document-actions.ts';
 import { SAMPLE_FACTS } from './semantic-facts.ts';
 
 describe('sentenceAt', () => {
@@ -43,12 +43,10 @@ describe('factCheck', () => {
   });
 });
 
-describe('factComment', () => {
+describe('factExplanation', () => {
   test('cites the source fact and the fact it outweighs', ({ expect }) => {
     const result = factCheck('Alice is flying to Paris next week.', SAMPLE_FACTS);
-    expect(result && factComment(result).split('\n')).toEqual([
-      'The facts suggest: “Alice is flying to Rome next week.”',
-      '',
+    expect(result && factExplanation(result.facts).split('\n')).toEqual([
       "Source: “Alice told me she's definitely going to Rome, not Paris.” (bob, dxn:gmail:msg-2, 2026-06-07; CT+ 0.95)",
       "Outweighs: “I think I'm probably going to Paris next week” (alice, dxn:gmail:msg-1, 2026-06-06; PR+ 0.6)",
     ]);

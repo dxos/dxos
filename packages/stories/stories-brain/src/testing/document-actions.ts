@@ -105,10 +105,10 @@ export const citeFact = (fact: Fact.Fact): string => {
 };
 
 /**
- * The comment a fact check leaves: the sentence the facts support, then each source fact cited beside the less certain
- * fact it outweighs, so the writer can check the sources before accepting it.
+ * Why a fact check suggests its change: each source fact cited beside the less certain fact it outweighs, so the
+ * writer can check the sources before applying it.
  */
-export const factComment = ({ text, facts }: { text: string; facts: readonly Fact.Fact[] }): string => {
+export const factExplanation = (facts: readonly Fact.Fact[]): string => {
   const citations = [];
   for (let index = 0; index < facts.length; index += 2) {
     citations.push(`Source: ${citeFact(facts[index])}`);
@@ -116,5 +116,5 @@ export const factComment = ({ text, facts }: { text: string; facts: readonly Fac
       citations.push(`Outweighs: ${citeFact(facts[index + 1])}`);
     }
   }
-  return [`The facts suggest: “${text}”`, '', ...citations].join('\n');
+  return citations.join('\n');
 };
