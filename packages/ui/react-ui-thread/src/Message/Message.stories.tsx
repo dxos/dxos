@@ -12,21 +12,21 @@ import { Message as MessageType } from '@dxos/types';
 
 import { translations } from '#translations';
 
-import { createMessages, getStoryMetadata } from '../testing.ts';
+import { createMessages, getStoryMetadata, updateMessageText } from '../testing.ts';
 import { Thread } from '../Thread/index.ts';
 import { Message } from './Message.tsx';
 
 type StoryArgs = { editable: boolean };
 
 // Sample messages are authored by 'did:key:alice'; the local identity matches,
-// so `editable` toggles whether the author's own message shows the edit affordance.
+// so `editable`, which passes the callback that saves an edit, toggles whether the author's own message shows the edit affordance.
 const DefaultStory = ({ editable }: StoryArgs) => {
   const [messages, setMessages] = useState(() => createMessages(1));
   return (
     <Thread.Root
       getMetadata={getStoryMetadata}
       identityDid='did:key:alice'
-      editable={editable}
+      onMessageUpdate={editable ? (messageId, text) => updateMessageText(messages, messageId, text) : undefined}
       onMessageDelete={(messageId) => setMessages((prev) => prev.filter(({ id }) => id !== messageId))}
     >
       {messages.map((message) => (

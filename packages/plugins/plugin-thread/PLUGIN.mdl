@@ -147,7 +147,8 @@ feat F-1: Channel chat
     An emptied message MUST NOT be saved.
   req F-1.11: Once the reader scrolls up, a button MUST offer the way back to the newest message. Up and Down MUST step
     between messages.
-  req F-1.12: Where messages can be edited or deleted, only the author MUST be offered it.
+  req F-1.12: Where messages can be edited or deleted, only the author MUST be offered it. A host that does not
+    handle an edit or a deletion MUST NOT show its button; a channel handles neither.
 ```
 
 ```mdl
@@ -371,4 +372,11 @@ decision D-16: An unsent draft steps aside while a message is edited and comes b
   for: user:richburdon
   affects: [F-1.10, F-1.12]
   why: The composer holds one text at a time, and removing a message is what delete is for.
+```
+
+```mdl
+decision D-17: Editing and deleting are each optional: a thread shows a button only when its host passes the callback that handles it. A channel passes neither for now.
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.10, F-1.12]
 ```

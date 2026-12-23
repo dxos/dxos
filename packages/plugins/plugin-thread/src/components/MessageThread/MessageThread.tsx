@@ -102,7 +102,6 @@ export const MessageThread = Util.composable<HTMLDivElement, MessageThreadProps>
         getMetadata={getMetadata}
         components={components}
         identityDid={identity?.did}
-        editable={false}
         mentions={mentions}
         strictMentions
         resolveLink={resolveLink}

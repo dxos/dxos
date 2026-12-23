@@ -11,7 +11,7 @@ import { Message as MessageType } from '@dxos/types';
 
 import { translations } from '#translations';
 
-import { createMessages, getStoryMetadata } from '../testing.ts';
+import { createMessages, getStoryMetadata, updateMessageText } from '../testing.ts';
 import { Thread, type ThreadTextboxProps } from './Thread.tsx';
 
 const IDENTITY = { role: 'user' as const, identityDid: 'did:key:alice', name: 'Alice' };
@@ -30,7 +30,7 @@ const DefaultStory = ({ count = 12, variant }: StoryProps) => {
     <Thread.Root
       getMetadata={getStoryMetadata}
       identityDid={IDENTITY.identityDid}
-      editable
+      onMessageUpdate={(messageId, text) => updateMessageText(messages, messageId, text)}
       onMessageDelete={(messageId) => setMessages((prev) => prev.filter(({ id }) => id !== messageId))}
     >
       <Thread.Content classNames='dx-grow'>
@@ -76,7 +76,7 @@ const MixedSendersStory = () => {
   ];
 
   return (
-    <Thread.Root getMetadata={getStoryMetadata} identityDid={IDENTITY.identityDid} editable={false}>
+    <Thread.Root getMetadata={getStoryMetadata} identityDid={IDENTITY.identityDid}>
       <Thread.Content classNames='dx-grow'>
         <Thread.Messages messages={messages} />
       </Thread.Content>
@@ -113,7 +113,7 @@ const GroupedStory = () => {
   ];
 
   return (
-    <Thread.Root getMetadata={getStoryMetadata} identityDid={IDENTITY.identityDid} editable={false}>
+    <Thread.Root getMetadata={getStoryMetadata} identityDid={IDENTITY.identityDid}>
       <Thread.Content classNames='dx-grow'>
         <Thread.Messages messages={messages} />
       </Thread.Content>
@@ -279,6 +279,18 @@ export const EditTest: Story = {
     await expectDraft();
     await waitFor(() => expect(message).toHaveTextContent(/ first second$/));
     await expect(canvas.getAllByTestId('thread.message')).toHaveLength(2);
+  },
+};
+
+/** Without a callback to handle it, a button is not offered, on the author's messages either. */
+export const ReadOnlyTest: Story = {
+  tags: ['test'],
+  render: MixedSendersStory,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findAllByTestId('thread.message', undefined, { timeout: 10_000 })).toHaveLength(3);
+    await expect(canvas.queryByTestId('thread.message.edit')).toBeNull();
+    await expect(canvas.queryByTestId('thread.message.delete')).toBeNull();
   },
 };
 

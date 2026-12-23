@@ -21,7 +21,6 @@ import React, {
   useState,
 } from 'react';
 
-import { Obj } from '@dxos/echo';
 import { ChatComposer, type ChatComposerProps, type ChatEditorController } from '@dxos/react-ui-chat';
 import {
   MessageList,
@@ -66,10 +65,10 @@ const ThreadRoot = ({
   getMetadata,
   components,
   identityDid,
-  editable,
   mentions,
   strictMentions,
   resolveLink,
+  onMessageUpdate,
   onMessageDelete,
   onAcceptProposal,
   onAcceptChange,
@@ -92,7 +91,6 @@ const ThreadRoot = ({
       getMetadata={getMetadata}
       components={components ?? {}}
       identityDid={identityDid}
-      editable={editable}
       mentions={mentions}
       strictMentions={strictMentions}
       resolveLink={resolveLink}
@@ -100,6 +98,7 @@ const ThreadRoot = ({
       focusComposer={focusComposer}
       editingMessage={editingMessage}
       onMessageEdit={composer && setEditingMessage}
+      onMessageUpdate={onMessageUpdate}
       onMessageDelete={onMessageDelete}
       onAcceptProposal={onAcceptProposal}
       onAcceptChange={onAcceptChange}
@@ -434,8 +433,15 @@ const ThreadTextbox = ({
   ...metadata
 }: ThreadTextboxProps) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { registerComposerFocus, mentions, strictMentions, resolveLink, editingMessage, onMessageEdit } =
-    useThreadContext('Thread.Textbox');
+  const {
+    registerComposerFocus,
+    mentions,
+    strictMentions,
+    resolveLink,
+    editingMessage,
+    onMessageEdit,
+    onMessageUpdate,
+  } = useThreadContext('Thread.Textbox');
   const composerRef = useRef<ChatEditorController>(null);
   // A rebuild of the editor (a new mention list, a theme change) starts from the draft rather than dropping it.
   const [draft, setDraft] = useState('');
@@ -462,18 +468,13 @@ const ThreadTextbox = ({
     (text: string) => {
       // An emptied message is kept as it was: removing it is what delete is for.
       if (editingMessage && text.trim()) {
-        Obj.update(editingMessage, (editingMessage) => {
-          const block = editingMessage.blocks.find((block) => block._tag === 'text');
-          if (block?._tag === 'text') {
-            block.text = text;
-          }
-        });
+        onMessageUpdate?.(editingMessage.id, text);
         onMessageEdit?.(undefined);
       }
       // Not accepted, since accepting clears the text that ending the edit restores.
       return false;
     },
-    [editingMessage, onMessageEdit],
+    [editingMessage, onMessageEdit, onMessageUpdate],
   );
 
   const cancelRef = Hooks.useDynamicRef(editingMessage && handleCancel);

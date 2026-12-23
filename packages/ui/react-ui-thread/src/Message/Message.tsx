@@ -253,7 +253,7 @@ const MessageTile = ({ message, classNames, continues = true, grouped, groupCont
   const {
     getMetadata,
     identityDid,
-    editable,
+    onMessageUpdate,
     onMessageDelete,
     onAcceptProposal,
     onAcceptChange,
@@ -286,7 +286,7 @@ const MessageTile = ({ message, classNames, continues = true, grouped, groupCont
   const handleAcceptChange = useCallback(() => onAcceptChange?.(message.id), [onAcceptChange, message.id]);
   const handleRejectChange = useCallback(() => onRejectChange?.(message.id), [onRejectChange, message.id]);
   const handleSelect = useCallback(() => onMessageSelect?.(message.id), [onMessageSelect, message.id]);
-  const showEdit = isAuthor && editable && hasText && !!onMessageEdit;
+  const showEdit = isAuthor && hasText && !!onMessageUpdate && !!onMessageEdit;
   const showAccept = hasProposal && !!onAcceptProposal;
   const showAcceptChange = hasChange && !!onAcceptChange;
   const showRejectChange = hasChange && !!onRejectChange;

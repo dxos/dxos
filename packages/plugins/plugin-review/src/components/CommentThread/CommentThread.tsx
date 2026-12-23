@@ -127,6 +127,20 @@ export const CommentThread = ({
     [handleActivate],
   );
   const handleResolve = useCallback(() => onResolve?.(anchor), [onResolve, anchor]);
+  const handleMessageUpdate = useCallback(
+    (messageId: string, text: string) => {
+      const message = loadedMessages.find(({ id }) => id === messageId);
+      if (message) {
+        Obj.update(message, (message) => {
+          const block = message.blocks.find((block) => block._tag === 'text');
+          if (block?._tag === 'text') {
+            block.text = text;
+          }
+        });
+      }
+    },
+    [loadedMessages],
+  );
   const handleMessageDelete = useCallback(
     (messageId: string) => {
       // `Thread.Root` (react-ui-thread) hands back the bare entity id it renders each tile under.
@@ -227,11 +241,11 @@ export const CommentThread = ({
 
   return (
     <Thread.Root
-      editable
       components={components}
       identityDid={identityDid}
       getMetadata={getMetadata}
       mentions={mentions}
+      onMessageUpdate={handleMessageUpdate}
       onMessageDelete={onMessageDelete ? handleMessageDelete : undefined}
       onAcceptProposal={onAcceptProposal ? handleAcceptProposal : undefined}
     >

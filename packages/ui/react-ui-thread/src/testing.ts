@@ -37,6 +37,19 @@ export const createMessages = (count = 8): Message.Message[] => {
   });
 };
 
+/** Replaces the text of one of `messages`, as a host does on `onMessageUpdate`. */
+export const updateMessageText = (messages: readonly Message.Message[], messageId: string, text: string) => {
+  const message = messages.find(({ id }) => id === messageId);
+  if (message) {
+    Obj.update(message, (message) => {
+      const block = message.blocks.find((block) => block._tag === 'text');
+      if (block?._tag === 'text') {
+        block.text = text;
+      }
+    });
+  }
+};
+
 /** Story metadata resolver mapping a message's sender to presentational fields. */
 export const getStoryMetadata = (message: Message.Message): MessageMetadata => {
   const did = message.sender.identityDid ?? '0';
