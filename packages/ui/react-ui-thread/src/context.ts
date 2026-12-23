@@ -5,8 +5,6 @@
 import { type FC, type ReactNode } from 'react';
 
 import { createContext } from '@dxos/react-hooks';
-// Imported so TypeScript can name this type in the emitted .d.ts (ThreadContext → Message).
-// eslint-disable-next-line unused-imports/no-unused-imports
 import { type Message } from '@dxos/types';
 
 import { type ThreadContextValue } from './types.ts';
@@ -21,6 +19,10 @@ export type ThreadContext = ThreadContextValue & {
   registerComposerFocus: (focus: (() => void) | undefined) => void;
   /** Focus the thread composer (used by `Thread.Header`'s select affordance). */
   focusComposer: () => void;
+  /** The message whose text the composer holds, in place of a new message. */
+  editingMessage?: Message.Message;
+  /** Edit a message in the composer, or stop (undefined); absent while the thread has no composer. */
+  onMessageEdit?: (message: Message.Message | undefined) => void;
 };
 
 export const [ThreadContextProvider, useThreadContext]: readonly [

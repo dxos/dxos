@@ -27,7 +27,12 @@ const DefaultStory = ({ count = 12, variant }: StoryProps) => {
   };
 
   return (
-    <Thread.Root getMetadata={getStoryMetadata} identityDid={IDENTITY.identityDid} editable onMessageDelete={() => {}}>
+    <Thread.Root
+      getMetadata={getStoryMetadata}
+      identityDid={IDENTITY.identityDid}
+      editable
+      onMessageDelete={(messageId) => setMessages((prev) => prev.filter(({ id }) => id !== messageId))}
+    >
       <Thread.Content classNames='dx-grow'>
         <button
           className='sr-only'
@@ -208,7 +213,7 @@ export const LongTest: Story = {
   },
 };
 
-/** Arrow keys step between messages, but move the caret in a message that is being edited. */
+/** Arrow keys step between messages. */
 export const ArrowsTest: Story = {
   tags: ['test'],
   args: { count: 60 },
@@ -218,25 +223,81 @@ export const ArrowsTest: Story = {
     const viewport = getViewport(canvasElement);
     await waitFor(() => expect(viewport.scrollTop).toBeGreaterThan(0));
     await expectAtEnd(viewport);
-    canvas.getByTestId('append').click();
-    const message = (await canvas.findByText('Appended 61')).closest<HTMLElement>('[data-testid="thread.message"]');
-    if (!message) {
-      throw new Error('The text is outside a message');
-    }
-    await expectAtEnd(viewport);
     await new Promise((resolve) => setTimeout(resolve, 200));
 
-    await userEvent.click(within(message).getByTestId('thread.message.edit'));
-    await waitFor(() => expect(message.contains(canvasElement.ownerDocument.activeElement)).toBe(true));
     const scrollTop = viewport.scrollTop;
-    await userEvent.keyboard('{ArrowUp}{ArrowUp}');
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    await expect(Math.abs(viewport.scrollTop - scrollTop)).toBeLessThanOrEqual(2);
-    await userEvent.keyboard('{Enter}');
-
     viewport.focus();
     await userEvent.keyboard('{ArrowUp}');
     await waitFor(() => expect(viewport.scrollTop).toBeLessThan(scrollTop - 10));
+  },
+};
+
+/** The author edits a message in the composer, which gives the draft back however the edit ends. */
+export const EditTest: Story = {
+  tags: ['test'],
+  args: { count: 2, variant: 'field' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const reply = await canvas.findByTestId('thread.reply', undefined, { timeout: 10_000 });
+    const input = await within(reply).findByRole('textbox');
+    const message = (await canvas.findAllByTestId('thread.message'))[0];
+    const original = message.textContent;
+    await userEvent.click(input);
+    await userEvent.keyboard('my draft');
+
+    const edit = async (keys: string) => {
+      await userEvent.click(within(message).getByTestId('thread.message.edit'));
+      await within(reply).findByText('Editing message');
+      await waitFor(() => expect(input).toHaveFocus());
+      await expect(input).not.toHaveTextContent('my draft');
+      await userEvent.keyboard(keys);
+    };
+    const expectDraft = async () => {
+      await waitFor(() => expect(input).toHaveTextContent(/^my draft$/));
+      await expect(within(reply).queryByText('Editing message')).toBeNull();
+      await expect(input).toHaveFocus();
+    };
+
+    await edit(' dropped');
+    // Escape belongs to the emoji completion until it has looked at what was typed.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await userEvent.keyboard('{Escape}');
+    await expectDraft();
+    await expect(message.textContent).toBe(original);
+
+    await edit(' dropped');
+    await userEvent.click(within(reply).getByTestId('thread.message.cancel'));
+    await expectDraft();
+    await expect(message.textContent).toBe(original);
+
+    await edit(' first{Enter}');
+    await expectDraft();
+    await waitFor(() => expect(message).toHaveTextContent(/ first$/));
+
+    await edit(' second');
+    await userEvent.click(within(reply).getByTestId('thread.message.save'));
+    await expectDraft();
+    await waitFor(() => expect(message).toHaveTextContent(/ first second$/));
+    await expect(canvas.getAllByTestId('thread.message')).toHaveLength(2);
+  },
+};
+
+/** Only the author can delete a message; deleting the one being edited ends the edit. */
+export const DeleteTest: Story = {
+  tags: ['test'],
+  args: { count: 2, variant: 'field' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const [mine, theirs] = await canvas.findAllByTestId('thread.message', undefined, { timeout: 10_000 });
+    await expect(within(theirs).queryByTestId('thread.message.delete')).toBeNull();
+    await expect(within(theirs).queryByTestId('thread.message.edit')).toBeNull();
+
+    await userEvent.click(within(mine).getByTestId('thread.message.edit'));
+    await canvas.findByText('Editing message');
+    await userEvent.click(within(mine).getByTestId('thread.message.delete'));
+    await waitFor(() => expect(canvas.getAllByTestId('thread.message')).toHaveLength(1));
+    await expect(canvas.queryByText('Editing message')).toBeNull();
+    await expect(within(canvas.getByTestId('thread.reply')).getByRole('textbox')).not.toHaveTextContent(/\w{20}/);
   },
 };
 

@@ -36,7 +36,7 @@ export type ThreadComponents = {
 
 /** Callbacks raised by message tiles, handled by the host. */
 export type MessageCallbacks = {
-  /** Delete a message by id (omit to hide the affordance). */
+  /** Delete a message by id; offered to its author only (omit to hide the affordance). */
   onMessageDelete?: (messageId: string) => void;
   /** Accept an assistant proposal block on a message (omit to hide the affordance). */
   onAcceptProposal?: (messageId: string) => void;
@@ -59,9 +59,9 @@ export type ThreadContextValue = {
   getMetadata: (message: Message.Message) => MessageMetadata;
   /** Injected renderers (e.g. object/reference tiles). */
   components: ThreadComponents;
-  /** DID of the local identity; used to decide message editability. */
+  /** DID of the local identity; its own messages are the ones it may edit and delete. */
   identityDid?: string;
-  /** When true, the author may edit their own text messages in place. */
+  /** When true, the author may edit their own text messages, in the thread's composer. */
   editable?: boolean;
   /** Actors an `@name` can refer to: a mention of one renders as a single pill in their avatar's hue. */
   mentions?: readonly Mention[];

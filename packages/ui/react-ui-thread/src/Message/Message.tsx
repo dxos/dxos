@@ -2,7 +2,6 @@
 // Copyright 2023 DXOS.org
 //
 
-import { type Extension } from '@codemirror/state';
 import React, {
   type ComponentPropsWithoutRef,
   type ComponentPropsWithRef,
@@ -11,13 +10,10 @@ import React, {
   forwardRef,
   useCallback,
   useMemo,
-  useRef,
-  useState,
 } from 'react';
 
 import { Obj, Ref } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
-import { ChatEditor } from '@dxos/react-ui-chat';
 import { MarkdownBlock } from '@dxos/react-ui-feed';
 import * as Avatar from '@dxos/react-ui/Avatar';
 import * as Button from '@dxos/react-ui/Button';
@@ -38,8 +34,8 @@ import { type MessageMetadata } from '../types.ts';
 
 const avatarSize = 'md';
 
-const buttonGroupClassNames = 'flex flex-row items-center gap-0.5 pe-2';
-const buttonClassNames = 'p-1! transition-opacity';
+const buttonGroupClassNames = 'flex flex-row items-center pe-2';
+const buttonClassNames = 'p-1! mx-0! transition-opacity';
 
 //
 // Avatar
@@ -141,7 +137,7 @@ export type MessageHeadingProps = Util.ThemedClassName<ComponentPropsWithoutRef<
 const MessageHeading = ({ children, classNames, timestamp, authorName, ...props }: MessageHeadingProps) => {
   return (
     <div {...props} className={mx('flex gap-2 items-start', classNames)}>
-      <p className='grow flex items-baseline justify-between gap-2 min-w-0 pe-2'>
+      <p className='grow flex items-baseline gap-2 min-w-0 pe-2'>
         <MessageAuthorName authorName={authorName} />
         {timestamp && <MessageTime timestamp={timestamp} />}
       </p>
@@ -186,19 +182,13 @@ MessageTime.displayName = 'Message.Time';
 export type MessageBodyProps = {
   /** The message whose content blocks are rendered. */
   message: MessageType.Message;
-  /** When true, the text block is editable. */
-  editing?: boolean;
-  /** Persist an edited text block. */
-  onSave?: (text: string) => void;
-  /** Enter was pressed while editing; the host ends the edit, which saves it. */
-  onSubmit?: () => void;
 };
 
 /**
- * Renders a message's content blocks: text (via editor), proposal, and
+ * Renders a message's content blocks: text, proposal, and
  * object/reference tiles (delegated to the injected `Object` component).
  */
-const MessageBody = ({ message, editing, onSave, onSubmit }: MessageBodyProps) => {
+const MessageBody = ({ message }: MessageBodyProps) => {
   const { components } = useThreadContext('Message.Body');
   const [{ blocks }] = useObject(message);
   const textBlockIndex = blocks.findIndex((block) => block._tag === 'text');
@@ -212,7 +202,7 @@ const MessageBody = ({ message, editing, onSave, onSubmit }: MessageBodyProps) =
 
   return (
     <>
-      {textBlock && <TextBlock text={textBlock.text} editing={editing} onSave={onSave} onSubmit={onSubmit} />}
+      {textBlock && <TextBlock text={textBlock.text} />}
       {proposalBlock && <div className='me-4 italic'>{proposalBlock.text}</div>}
       {changeBlock && (
         <p className='me-4 text-sm break-words'>
@@ -231,64 +221,15 @@ const MessageBody = ({ message, editing, onSave, onSubmit }: MessageBodyProps) =
 
 MessageBody.displayName = 'Message.Body';
 
-type TextBlockProps = {
-  text: string;
-  editing?: boolean;
-  onSave?: (text: string) => void;
-  onSubmit?: () => void;
-};
-
-/** A message's text: the feed's markdown block, or the chat editor while its author edits it. */
-const TextBlock = ({ text, editing, onSave, onSubmit }: TextBlockProps) => {
+/** A message's text, drawn by the feed's markdown block. */
+const TextBlock = ({ text }: { text: string }) => {
   const { mentions, strictMentions, resolveLink } = useThreadContext('Message.Text');
-  const draftRef = useRef<string | undefined>(undefined);
   const extensions = useMemo(
     () => [command({ mentions, strictMentions }), resolveLink ? objectLinks({ resolve: resolveLink }) : []],
     [mentions, strictMentions, resolveLink],
   );
 
-  const handleChange = useCallback((next: string) => {
-    draftRef.current = next;
-  }, []);
-
-  const handleSave = useCallback(() => {
-    if (draftRef.current !== undefined) {
-      onSave?.(draftRef.current);
-      draftRef.current = undefined;
-    }
-  }, [onSave]);
-
-  Hooks.useOnTransition(editing, true, false, handleSave);
-
-  return editing ? (
-    <TextEditor text={text} extensions={extensions} onChange={handleChange} onSubmit={onSubmit} />
-  ) : (
-    <MarkdownBlock classNames='me-4' text={text} markdown={markdownOptions} extensions={extensions} />
-  );
-};
-
-type TextEditorProps = {
-  text: string;
-  extensions: Extension;
-  onChange: (text: string) => void;
-  onSubmit?: () => void;
-};
-
-/** Holds the text and extensions it opened with, as a change to either would rebuild the view being typed in. */
-const TextEditor = ({ onChange, onSubmit, ...props }: TextEditorProps) => {
-  const [{ text, extensions }] = useState(props);
-  return (
-    <ChatEditor
-      classNames='me-4'
-      autoFocus
-      lineWrapping
-      markdown={markdownOptions}
-      extensions={extensions}
-      value={text}
-      onChange={onChange}
-      onSubmit={() => onSubmit?.()}
-    />
-  );
+  return <MarkdownBlock classNames='me-4' text={text} markdown={markdownOptions} extensions={extensions} />;
 };
 
 //
@@ -319,48 +260,47 @@ const MessageTile = ({ message, classNames, continues = true, grouped, groupCont
     onRejectChange,
     onMessageSelect,
     currentMessageId,
+    editingMessage,
+    onMessageEdit,
   } = useThreadContext('Message.Tile');
-  const [editing, setEditing] = useState(false);
+  const editing = editingMessage?.id === message.id;
 
   const [blocks] = useObject(message, 'blocks');
   const metadata = getMetadata(message);
   const isAuthor = !!identityDid && identityDid === metadata.authorId;
+  const hasText = blocks.some((block) => block._tag === 'text');
   const hasProposal = blocks.some((block) => block._tag === 'proposal');
   const hasChange = blocks.some((block) => block._tag === 'change');
 
-  const handleEdit = useCallback(() => setEditing((value) => !value), []);
-  const handleDelete = useCallback(() => onMessageDelete?.(message.id), [onMessageDelete, message.id]);
+  const handleEdit = useCallback(
+    () => onMessageEdit?.(editing ? undefined : message),
+    [onMessageEdit, editing, message],
+  );
+  const handleDelete = useCallback(() => {
+    if (editing) {
+      onMessageEdit?.(undefined);
+    }
+    onMessageDelete?.(message.id);
+  }, [onMessageDelete, onMessageEdit, editing, message.id]);
   const handleAcceptProposal = useCallback(() => onAcceptProposal?.(message.id), [onAcceptProposal, message.id]);
   const handleAcceptChange = useCallback(() => onAcceptChange?.(message.id), [onAcceptChange, message.id]);
   const handleRejectChange = useCallback(() => onRejectChange?.(message.id), [onRejectChange, message.id]);
   const handleSelect = useCallback(() => onMessageSelect?.(message.id), [onMessageSelect, message.id]);
-  const handleSave = useCallback(
-    (text: string) => {
-      Obj.update(message, (message) => {
-        const block = message.blocks.find((block) => block._tag === 'text');
-        if (block && block._tag === 'text') {
-          block.text = text;
-        }
-      });
-    },
-    [message],
-  );
-
-  const showEdit = isAuthor && editable;
+  const showEdit = isAuthor && editable && hasText && !!onMessageEdit;
   const showAccept = hasProposal && !!onAcceptProposal;
   const showAcceptChange = hasChange && !!onAcceptChange;
   const showRejectChange = hasChange && !!onRejectChange;
-  const showDelete = !!onMessageDelete;
+  const showDelete = isAuthor && !!onMessageDelete;
   const controls =
     showEdit || showAccept || showAcceptChange || showRejectChange || showDelete ? (
       <div className={buttonGroupClassNames}>
         {showEdit && (
           <Button.Root
-            data-testid={editing ? 'thread.message.save' : 'thread.message.edit'}
+            data-testid='thread.message.edit'
             variant='ghost'
-            icon={editing ? 'ph--check--regular' : 'ph--pencil-simple--regular'}
+            icon='ph--pencil-simple--regular'
             iconOnly
-            label={t(editing ? 'save-message.label' : 'edit-message.label')}
+            label={t('edit-message.label')}
             classNames={[buttonClassNames, hoverableControlItem]}
             onClick={handleEdit}
           />
@@ -427,12 +367,12 @@ const MessageTile = ({ message, classNames, continues = true, grouped, groupCont
         hoverableControls,
         hoverableFocusedWithinControls,
         onMessageSelect && 'cursor-pointer',
-        currentMessageId === message.id && 'bg-current-surface',
+        (editing || currentMessageId === message.id) && 'bg-current-surface',
         classNames,
       ]}
     >
       {!grouped && <MessageHeading authorName={metadata.authorName} timestamp={metadata.timestamp} />}
-      <MessageBody message={message} editing={editing} onSave={handleSave} onSubmit={handleEdit} />
+      <MessageBody message={message} />
     </MessageRoot>
   );
 };

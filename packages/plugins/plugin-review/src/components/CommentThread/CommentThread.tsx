@@ -166,7 +166,7 @@ export const CommentThread = ({
   }
 
   const headerControls = (
-    <Layout.Flex align='center' classNames='gap-0.5 pe-2'>
+    <Layout.Flex align='center' classNames='pe-2'>
       {status === 'staged' && <Tag.Tag hue='neutral'>{t('draft.button')}</Tag.Tag>}
       {onAcceptChange && !detached && status !== 'resolved' && (
         <Button.Root
@@ -175,7 +175,7 @@ export const CommentThread = ({
           icon='ph--check-circle--regular'
           iconOnly
           label={t('accept-change.label')}
-          classNames={['p-1! transition-opacity', hoverableControlItem]}
+          classNames={['p-1! mx-0! transition-opacity', hoverableControlItem]}
           onClick={handleAcceptChange}
         />
       )}
@@ -186,7 +186,7 @@ export const CommentThread = ({
           icon={status === 'resolved' ? 'ph--check--fill' : 'ph--check--regular'}
           iconOnly
           label={t('resolve-thread.label')}
-          classNames={['p-1! transition-opacity', status !== 'resolved' && hoverableControlItem]}
+          classNames={['p-1! mx-0! transition-opacity', status !== 'resolved' && hoverableControlItem]}
           onClick={handleResolve}
         />
       )}
@@ -197,7 +197,7 @@ export const CommentThread = ({
           icon='ph--x--regular'
           iconOnly
           label={t('delete-thread.label')}
-          classNames={['p-1! transition-opacity', hoverableControlItem]}
+          classNames={['p-1! mx-0! transition-opacity', hoverableControlItem]}
           onClick={handleThreadDelete}
         />
       )}

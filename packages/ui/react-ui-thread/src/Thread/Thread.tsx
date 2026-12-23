@@ -2,6 +2,8 @@
 // Copyright 2023 DXOS.org
 //
 
+import { Prec } from '@codemirror/state';
+import { keymap } from '@codemirror/view';
 import { format } from 'date-fns/format';
 import { type Locale } from 'date-fns/locale';
 import { startOfDay } from 'date-fns/startOfDay';
@@ -19,6 +21,7 @@ import React, {
   useState,
 } from 'react';
 
+import { Obj } from '@dxos/echo';
 import { ChatComposer, type ChatComposerProps, type ChatEditorController } from '@dxos/react-ui-chat';
 import {
   MessageList,
@@ -75,13 +78,11 @@ const ThreadRoot = ({
   currentMessageId,
 }: ThreadRootProps) => {
   // Composer focus handler registered by Thread.Textbox; invoked by Thread.Header's caret.
-  const composerFocus = useRef<(() => void) | undefined>(undefined);
+  const [composer, setComposer] = useState<{ focus: () => void }>();
+  const registerComposerFocus = useCallback((focus: (() => void) | undefined) => setComposer(focus && { focus }), []);
+  const focusComposer = useCallback(() => composer?.focus(), [composer]);
 
-  const registerComposerFocus = useCallback((focus: (() => void) | undefined) => {
-    composerFocus.current = focus;
-  }, []);
-
-  const focusComposer = useCallback(() => composerFocus.current?.(), []);
+  const [editingMessage, setEditingMessage] = useState<MessageType.Message>();
 
   // Each message is its own editor; the group keeps the thread to one selection.
   const selectionGroup = useMemo(createSelectionGroup, []);
@@ -97,6 +98,8 @@ const ThreadRoot = ({
       resolveLink={resolveLink}
       registerComposerFocus={registerComposerFocus}
       focusComposer={focusComposer}
+      editingMessage={editingMessage}
+      onMessageEdit={composer && setEditingMessage}
       onMessageDelete={onMessageDelete}
       onAcceptProposal={onAcceptProposal}
       onAcceptChange={onAcceptChange}
@@ -416,7 +419,11 @@ export type ThreadTextboxProps = MessageMetadata &
     onSend?: (text: string) => boolean;
   };
 
-/** Message composer pinned at the foot of a thread. */
+/** The text of a message, which is what the composer edits. */
+const getMessageText = (message: MessageType.Message) =>
+  message.blocks.flatMap((block) => (block._tag === 'text' ? [block.text] : [])).at(0) ?? '';
+
+/** Message composer pinned at the foot of a thread. It also edits a sent message, which it holds in place of the draft. */
 const ThreadTextbox = ({
   placeholder,
   autoFocus,
@@ -427,7 +434,8 @@ const ThreadTextbox = ({
   ...metadata
 }: ThreadTextboxProps) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { registerComposerFocus, mentions, strictMentions, resolveLink } = useThreadContext('Thread.Textbox');
+  const { registerComposerFocus, mentions, strictMentions, resolveLink, editingMessage, onMessageEdit } =
+    useThreadContext('Thread.Textbox');
   const composerRef = useRef<ChatEditorController>(null);
   // A rebuild of the editor (a new mention list, a theme change) starts from the draft rather than dropping it.
   const [draft, setDraft] = useState('');
@@ -438,13 +446,57 @@ const ThreadTextbox = ({
     return () => registerComposerFocus(undefined);
   }, [registerComposerFocus]);
 
+  // The draft steps aside while a message is edited, and comes back when that ends.
+  useEffect(() => {
+    if (!editingMessage) {
+      return;
+    }
+
+    const draft = composerRef.current?.getText() ?? '';
+    composerRef.current?.setText(getMessageText(editingMessage), true);
+    return () => composerRef.current?.setText(draft, true);
+  }, [editingMessage]);
+
+  const handleCancel = useCallback(() => onMessageEdit?.(undefined), [onMessageEdit]);
+  const handleSave = useCallback(
+    (text: string) => {
+      // An emptied message is kept as it was: removing it is what delete is for.
+      if (editingMessage && text.trim()) {
+        Obj.update(editingMessage, (editingMessage) => {
+          const block = editingMessage.blocks.find((block) => block._tag === 'text');
+          if (block?._tag === 'text') {
+            block.text = text;
+          }
+        });
+        onMessageEdit?.(undefined);
+      }
+      // Not accepted, since accepting clears the text that ending the edit restores.
+      return false;
+    },
+    [editingMessage, onMessageEdit],
+  );
+
+  const cancelRef = Hooks.useDynamicRef(editingMessage && handleCancel);
+
   const editorExtensions = useMemo(
     () => [
       command({ mentions, strictMentions }),
+      // Ahead of the editor's own Escape, and behind the completion menu's.
+      Prec.high(
+        keymap.of([
+          {
+            key: 'Escape',
+            run: () => {
+              cancelRef.current?.();
+              return !!cancelRef.current;
+            },
+          },
+        ]),
+      ),
       resolveLink ? objectLinks({ resolve: resolveLink }) : [],
       extensions ?? [],
     ],
-    [extensions, mentions, strictMentions, resolveLink],
+    [extensions, mentions, strictMentions, resolveLink, cancelRef],
   );
 
   return (
@@ -454,6 +506,31 @@ const ThreadTextbox = ({
       classNames={variant === 'field' ? 'shrink-0 mx-2 mt-4 mb-2' : 'shrink-0 me-2 my-1'}
       autoFocus={autoFocus}
       extensions={editorExtensions}
+      header={
+        editingMessage && (
+          <div className='flex items-center ps-3 pe-1 pt-1 text-xs text-fg-muted'>
+            <span className='grow truncate'>{t('editing-message.label')}</span>
+            <Button.Root
+              data-testid='thread.message.save'
+              variant='ghost'
+              icon='ph--check--regular'
+              iconOnly
+              classNames='mx-0!'
+              label={t('save-message.label')}
+              onClick={() => handleSave(composerRef.current?.getText() ?? '')}
+            />
+            <Button.Root
+              data-testid='thread.message.cancel'
+              variant='ghost'
+              icon='ph--x--regular'
+              iconOnly
+              classNames='mx-0!'
+              label={t('cancel-edit.label')}
+              onClick={handleCancel}
+            />
+          </div>
+        )
+      }
       leading={variant === 'message' && <MessageAvatar {...metadata} classNames='-my-1' />}
       markdown={markdownOptions}
       menu={menu}
@@ -461,7 +538,7 @@ const ThreadTextbox = ({
       selectionEnd
       value={draft}
       onChange={setDraft}
-      onSubmit={onSend}
+      onSubmit={editingMessage ? handleSave : onSend}
       ref={composerRef}
     />
   );

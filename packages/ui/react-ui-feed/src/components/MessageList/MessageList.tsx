@@ -542,7 +542,7 @@ const MessageListRoot = ({
     // has to be focusable for the keymap to have somewhere to land.
     viewport.tabIndex = 0;
     const onKeyDown = (event: KeyboardEvent) => {
-      // In a field inside a row (a message being edited) the arrows move the caret.
+      // In a field inside a row (a form in an object's card) the arrows move the caret.
       if (event.altKey || event.shiftKey || isTextField(event.target)) {
         return;
       }

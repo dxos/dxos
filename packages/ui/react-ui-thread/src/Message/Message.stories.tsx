@@ -3,7 +3,7 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { Obj } from '@dxos/echo';
@@ -21,15 +21,19 @@ type StoryArgs = { editable: boolean };
 // Sample messages are authored by 'did:key:alice'; the local identity matches,
 // so `editable` toggles whether the author's own message shows the edit affordance.
 const DefaultStory = ({ editable }: StoryArgs) => {
-  const [message] = useMemo(() => createMessages(1), []);
+  const [messages, setMessages] = useState(() => createMessages(1));
   return (
     <Thread.Root
       getMetadata={getStoryMetadata}
       identityDid='did:key:alice'
       editable={editable}
-      onMessageDelete={() => {}}
+      onMessageDelete={(messageId) => setMessages((prev) => prev.filter(({ id }) => id !== messageId))}
     >
-      <Message.Tile message={message} />
+      {messages.map((message) => (
+        <Message.Tile key={message.id} message={message} />
+      ))}
+      {/* Where a message is edited. */}
+      {editable && <Thread.Textbox authorId='did:key:alice' authorName='Alice' />}
     </Thread.Root>
   );
 };
@@ -57,28 +61,6 @@ export const Editable: Story = {
 export const NonEditable: Story = {
   args: {
     editable: false,
-  },
-};
-
-/** The author edits in place: the check button saves, and so does Enter. */
-export const EditTest: Story = {
-  tags: ['test'],
-  args: { editable: true },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const message = await canvas.findByTestId('thread.message');
-    await userEvent.click(await canvas.findByTestId('thread.message.edit'));
-    await waitFor(() => expect(canvas.getByRole('textbox')).toHaveFocus());
-    await userEvent.keyboard('**first** ');
-    await userEvent.click(canvas.getByTestId('thread.message.save'));
-    await waitFor(() => expect(message).toHaveTextContent('first'));
-
-    await userEvent.click(await canvas.findByTestId('thread.message.edit'));
-    await waitFor(() => expect(canvas.getByRole('textbox')).toHaveFocus());
-    await userEvent.keyboard('second{Enter}');
-    await canvas.findByTestId('thread.message.edit');
-    await expect(message).toHaveTextContent('second');
-    await expect(message).toHaveTextContent('first');
   },
 };
 
