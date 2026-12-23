@@ -1608,6 +1608,9 @@ catalogs:
     typescript:
       specifier: ^7.0.2
       version: 7.0.2
+    typo-js:
+      specifier: ^2.0.0
+      version: 2.0.0
     ua-parser-js:
       specifier: ^1.0.39
       version: 1.0.39
@@ -13584,6 +13587,9 @@ importers:
       react-dropzone:
         specifier: 'catalog:'
         version: 14.2.3(react@19.3.1)
+      typo-js:
+        specifier: 'catalog:'
+        version: 2.0.0
     devDependencies:
       '@dxos/agent-runtime':
         specifier: workspace:*
@@ -49991,6 +49997,10 @@ packages:
     engines: {node: '>=16.20.0'}
     hasBin: true
 
+  typo-js@2.0.0:
+    resolution: {integrity: sha512-sP7w46bByUNKIHzeiWsktNXJRrHtuODQ/xNMw4qICZMG8i3ayUTxwAwYow9zd1TGyLKzLoG4lvu2Cl3EFLZXMw==}
+    engines: {node: '>=20.16'}
+
   ua-parser-js@1.0.39:
     resolution: {integrity: sha512-k24RCVWlEcjkdOxYmVJgeD/0a1TiSpqLg+ZalVGV9lsnr4yqu0w7tX/x2xX6G4zpkgQnRf89lxuZ1wsbjXM8lw==}
     hasBin: true
@@ -75164,6 +75174,8 @@ snapshots:
       '@typescript/typescript-sunos-x64': 7.0.2
       '@typescript/typescript-win32-arm64': 7.0.2
       '@typescript/typescript-win32-x64': 7.0.2
+
+  typo-js@2.0.0: {}
 
   ua-parser-js@1.0.39: {}
 
