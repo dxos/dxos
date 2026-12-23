@@ -26,20 +26,17 @@ const DEFINITION = /^\s{0,3}\[([^\]\n]+)\]:/;
 const SHORTCUT_REFERENCE = /!?\[([^\]\n]+)\](?![[(])/g;
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/;
 
-/** The column a line's text starts at, a tab counting four. */
-const indentOf = (text: string): number => {
+/** The visual column after `text`, a tab advancing to the next multiple of four. */
+const columnAfter = (text: string): number => {
   let column = 0;
   for (const char of text) {
-    if (char === ' ') {
-      column++;
-    } else if (char === '\t') {
-      column += 4 - (column % 4);
-    } else {
-      break;
-    }
+    column = char === '\t' ? column + 4 - (column % 4) : column + 1;
   }
   return column;
 };
+
+/** The column a line's text starts at. */
+const indentOf = (text: string): number => columnAfter(/^[ \t]*/.exec(text)?.[0] ?? '');
 
 // A token that starts with a letter; letters, marks, digits and inner apostrophes continue it.
 const TOKEN = /(?<![\p{L}\p{M}\p{N}])\p{L}[\p{L}\p{M}\p{N}'’]*/gu;
@@ -76,8 +73,9 @@ const classifyLines = (markdown: string): Line[] => {
   let offset = 0;
   let fence: string | undefined;
   let frontMatter = markdown.split('\n', 1)[0]?.trim() === '---';
-  // `list` is the column the enclosing list item's text starts at.
-  let previous: { blank: boolean; code: boolean; list?: number } = { blank: true, code: false };
+  // The columns the text of each enclosing list item starts at, innermost last.
+  const lists: number[] = [];
+  let previous = { blank: true, code: false };
   markdown.split('\n').forEach((text, index) => {
     const line: Line = { from: offset, text, prose: false };
     offset += text.length + 1;
@@ -103,19 +101,23 @@ const classifyLines = (markdown: string): Line[] => {
     }
 
     const indent = indentOf(text);
-    const code = !isBlank && indent >= (previous.list ?? 0) + 4 && (previous.blank || previous.code);
-    const item = code ? null : LIST_ITEM.exec(text);
-    line.prose = !isBlank && !code;
-    previous = {
-      blank: isBlank,
-      code: code || (isBlank && previous.code),
-      // A list item's indented continuation stays part of it, across blank lines too.
-      list: item
-        ? item[0].length
-        : previous.list !== undefined && (isBlank || indent >= previous.list)
-          ? previous.list
-          : undefined,
+    const leave = () => {
+      while (lists.length > 0 && (lists.at(-1) ?? 0) > indent) {
+        lists.pop();
+      }
     };
+    // After a blank line, a line indented less than an item's text has left that item; a lazy line has not.
+    if (!isBlank && previous.blank) {
+      leave();
+    }
+    const code = !isBlank && indent >= (lists.at(-1) ?? 0) + 4 && (previous.blank || previous.code);
+    const item = code ? null : LIST_ITEM.exec(text);
+    if (item) {
+      leave();
+      lists.push(columnAfter(item[0]));
+    }
+    line.prose = !isBlank && !code;
+    previous = { blank: isBlank, code: code || (isBlank && previous.code) };
   });
 
   return lines;

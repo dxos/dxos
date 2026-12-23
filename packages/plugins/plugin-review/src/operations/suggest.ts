@@ -15,7 +15,6 @@ import { AnchoredTo, Message, Thread } from '@dxos/types';
 import { AgentIdentity, CommentOperation } from '#types';
 
 import { anchorFromRange } from '../anchor-range.ts';
-import { commentAgentConfig } from '../comment-agent-config.ts';
 import { CommentNotPersistedError, SuggestionSubjectError } from '../errors.ts';
 
 const handler: Operation.WithHandler<typeof CommentOperation.Suggest> = CommentOperation.Suggest.pipe(
@@ -44,7 +43,8 @@ const handler: Operation.WithHandler<typeof CommentOperation.Suggest> = CommentO
         ],
       });
 
-      const thread = Thread.make({ name: 'Suggestion', status: 'active', agent: yield* commentAgentConfig() });
+      // No agent config: a reply follows the current setting, and reading it needs the app's settings.
+      const thread = Thread.make({ name: 'Suggestion', status: 'active' });
       const relation = Relation.make(AnchoredTo.AnchoredTo, {
         [Relation.Source]: thread,
         [Relation.Target]: subject,
@@ -52,12 +52,23 @@ const handler: Operation.WithHandler<typeof CommentOperation.Suggest> = CommentO
       });
       db.add(thread);
       db.add(relation);
-      // A feed accepts items only once its thread is in the database.
-      const feed = yield* Effect.promise(() => thread.feed.load());
-      yield* Feed.append(feed, [message]).pipe(Effect.provide(Database.layer(db)));
+      // A feed accepts items only once its thread is in the database; a thread left without its message is removed,
+      // so a retry does not leave an empty one behind.
+      yield* Effect.gen(function* () {
+        const feed = yield* Effect.promise(() => thread.feed.load());
+        yield* Feed.append(feed, [message]).pipe(Effect.provide(Database.layer(db)));
+      }).pipe(
+        Effect.onError(() =>
+          Effect.sync(() => {
+            db.remove(relation);
+            db.remove(thread);
+          }),
+        ),
+      );
 
-      yield* Operation.invoke(CommentOperation.Select, { current: Obj.getURI(thread) });
-      yield* Operation.invoke(LayoutOperation.UpdateCompanion, { subject: Attention.linkedSegment('comments') });
+      // Revealing the thread needs a host with a companion (not an agent's CLI), so it cannot fail the suggestion.
+      yield* Operation.schedule(CommentOperation.Select, { current: Obj.getURI(thread) });
+      yield* Operation.schedule(LayoutOperation.UpdateCompanion, { subject: Attention.linkedSegment('comments') });
       return { threadId: thread.id, anchorId: relation.id };
     }),
   ),

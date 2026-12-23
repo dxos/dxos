@@ -66,6 +66,15 @@ describe('masking', () => {
     expect(words('- item\n\n        recieve\n\n  continued').map((word) => word.text)).toEqual(['item', 'continued']);
   });
 
+  test("a list item's text column counts a tab as four", ({ expect }) => {
+    expect(words('-\titem\n\n      recieve').map((word) => word.text)).toEqual(['item', 'recieve']);
+  });
+
+  test('a dedent after a nested item returns to the enclosing item', ({ expect }) => {
+    const markdown = '- parent\n  - child\n\n  continued\n\n    recieve';
+    expect(words(markdown).map((word) => word.text)).toEqual(['parent', 'child', 'continued', 'recieve']);
+  });
+
   test('records the masked ranges of a block', ({ expect }) => {
     expect(extractBlocks('They `x` was.')[0].masks).toEqual([{ from: 5, to: 8 }]);
   });

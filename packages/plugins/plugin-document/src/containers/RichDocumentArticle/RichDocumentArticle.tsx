@@ -140,7 +140,7 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
               return source ? [comments({ ...source, accessor })] : [];
             })
           : [],
-      [accessor, providers, subject, menuEnabled, proofingState.options],
+      [accessor, providers, subject],
     );
     const extensions = useMemo(
       () =>
@@ -152,10 +152,11 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
               objectExtensions(),
               automerge(accessor),
               extension,
+              menuEnabled ? proofingDocument(proofingState.options) : [],
               lineHint({ getHint: () => 'Type / for blocks or @ to link' }),
             ]
           : [],
-      [accessor, extension, commentsCompartment],
+      [accessor, extension, commentsCompartment, menuEnabled, proofingState.options],
     );
 
     // The locator reveals anchors (comment threads, changes) through the registered editor.
