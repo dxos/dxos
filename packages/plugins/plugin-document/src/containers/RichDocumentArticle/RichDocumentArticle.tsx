@@ -117,10 +117,11 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
         accessor
           ? providers.flat().flatMap((provider) => {
               const source = provider({ document: subject, accessor });
-              return source ? [comments({ ...source, accessor })] : [];
+              // A read-only article takes no new comments, whatever the source allows.
+              return source ? [comments({ ...source, accessor, readonly: readOnly || source.readonly })] : [];
             })
           : [],
-      [accessor, providers, subject],
+      [accessor, providers, subject, readOnly],
     );
     const extensions = useMemo(
       () =>

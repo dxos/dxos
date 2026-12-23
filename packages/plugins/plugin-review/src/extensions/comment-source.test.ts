@@ -105,4 +105,48 @@ describe('createCommentSource', () => {
     expect(draft.anchor).toBe(cursor);
     expect(thread.name).toBe(PHRASE);
   });
+
+  test('a replacement source restores the draft, which carries the new anchor when the store notifies', async ({
+    expect,
+  }) => {
+    const { db } = await builder.createDatabase({
+      types: [Markdown.Document, Text.Text, Thread.Thread, Message.Message, Feed.Feed, AnchoredTo.AnchoredTo],
+    });
+    const doc = db.add(Markdown.make({ name: 'Notes', content: CONTENT }));
+    const text = await doc.content.load();
+    const accessor = Doc.createAccessor(text, ['content']);
+    const start = CONTENT.indexOf(PHRASE);
+    const original = toCursorRange(accessor, start, start + PHRASE.length);
+    const restored = toCursorRange(accessor, start, start + 'run'.length);
+
+    const thread = Thread.make({ status: 'active' });
+    const draft = Relation.make(AnchoredTo.AnchoredTo, {
+      [Relation.Source]: thread,
+      [Relation.Target]: doc,
+      anchor: original,
+    });
+    const objectId = Obj.getURI(doc);
+    const registry = AtomRegistry.make();
+    const stateAtom = Atom.make<ReviewCapabilities.CommentState>({
+      toolbar: {},
+      drafts: { [objectId]: [draft] },
+    }).pipe(Atom.keepAlive);
+
+    const first = createCommentSource({ registry, stateAtom }, { subject: doc, accessor }, vi.fn());
+    invariant(first, 'a document in a database has a comment source');
+    const unsubscribeFirst = first.subscribe(() => {});
+    first.onDelete({ id: thread.id });
+    unsubscribeFirst();
+
+    // Comments hidden and shown again replace the source before the undo.
+    const second = createCommentSource({ registry, stateAtom }, { subject: doc, accessor }, vi.fn());
+    invariant(second, 'a document in a database has a comment source');
+    const anchorsWhenNotified: (string | undefined)[] = [];
+    onTestFinished(second.subscribe(() => anchorsWhenNotified.push(draft.anchor)));
+
+    second.onUpdate({ id: thread.id, cursor: restored });
+    expect(registry.get(stateAtom).drafts[objectId]).toEqual([draft]);
+    expect(anchorsWhenNotified.at(-1)).toBe(restored);
+    expect(thread.name).toBe('run');
+  });
 });
