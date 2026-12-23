@@ -71,3 +71,14 @@ transcript feed. Works both locally (in the tab) and on EDGE.
       `Transcription`; Kai's reply is a `transcript` block from the name `Kai` with untyped `properties.meeting`; the
       byline renderer still treats an assistant-role line as a start/stop marker. The participant process drops any
       speaker named Kai, so a person with that name cannot address the agent.
+
+## Milestone 4 — A live outline of the meeting
+
+- [x] Move the entity extraction script's stages into `@dxos/pipeline-transcription/meeting`; scripts only assemble them.
+- [x] Keep the outline two ways, `rewrite` (the whole outline on every batch) and `edit` (find and replace), and
+      offer entities, summary and both as routine templates (F-10, D-68, D-69).
+- [x] Demo both on a rendered call and the real model (QA-17).
+- [ ] Land dxos/dxos#14888 (draft).
+- [ ] Bump the dxos catalog in dxos/edge right after #14888 lands, and declare `@dxos/pipeline-transcription/meeting`
+      to EDGE's scripts: until then entity extraction of a new meeting fails on EDGE.
+- [ ] Choose one strategy, or keep both, after they have been used in real meetings.
