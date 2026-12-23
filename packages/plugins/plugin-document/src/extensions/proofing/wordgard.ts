@@ -22,6 +22,7 @@ import {
   findingAt,
   findingClass,
   findingIn,
+  inParagraph,
   isMenuShortcut,
   mapFindings,
   placeFindings,
@@ -78,17 +79,20 @@ export const targetAt = (state: GardState, pos: number): MenuTarget => {
   const { selection } = state;
   const inside = !selection.empty && selection.from <= pos && pos <= selection.to;
   const range = inside ? selection : state.wordAt(pos);
-  return range
-    ? {
-        from: range.from,
-        to: range.to,
-        text: state.doc.textContent({ from: range.from, to: range.to }),
-        selection: inside,
-      }
-    : { from: pos, to: pos, text: '', selection: false };
+  const from = range?.from ?? pos;
+  const block = state.doc.resolve(from).textblockParent;
+  return {
+    from,
+    to: range?.to ?? pos,
+    text: range ? state.doc.textContent({ from: range.from, to: range.to }) : '',
+    selection: inside,
+    paragraph: block
+      ? { from: block.start, text: state.doc.textContent({ from: block.start, to: block.end }) }
+      : { from: pos, text: '' },
+  };
 };
 
-const replaceTarget = (editor: Wordgard, target: MenuTarget, text: string) => {
+const replaceTarget = (editor: Wordgard, target: Pick<MenuTarget, 'from' | 'to'>, text: string) => {
   const insert: Node[] = text ? [Leaf.text(text, editor.state.sel.activeMarks)] : [];
   editor.dispatch({
     changes: { from: target.from, to: target.to, insert },
@@ -149,11 +153,11 @@ export const proofingDocument = (options: ProofingOptions): GardState.Extension 
       onMenu({
         ...menu,
         apply: (fix) => menu.finding && applyFix(editor, menu.finding.id, fix),
-        replace: (text) => menu.target && replaceTarget(editor, menu.target, text),
+        replace: (text, range) => menu.target && replaceTarget(editor, inParagraph(menu.target, range), text),
         insert: (text) => {
           const at = menu.target?.selection ? menu.target : pos === undefined ? undefined : { from: pos, to: pos };
           if (at) {
-            replaceTarget(editor, { ...at, text: '', selection: false }, text);
+            replaceTarget(editor, at, text);
           }
         },
         ignore: () => {

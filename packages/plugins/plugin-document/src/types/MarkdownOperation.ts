@@ -49,6 +49,14 @@ export const EditorContextInput = Schema.Struct({
   subject: Schema.String.annotate({ description: 'Attendable id (or document id) of the editor surface.' }),
   text: Schema.String.annotate({ description: 'The word under the pointer, or the selected text.' }),
   selection: Schema.Boolean.annotate({ description: 'True when the text is a selection rather than one word.' }),
+  paragraph: Schema.optional(
+    Schema.String.annotate({ description: 'The paragraph the text starts in, for the sentence around it.' }),
+  ),
+  offset: Schema.optional(
+    Schema.Number.annotate({
+      description: 'Where the text starts in the paragraph; the caret when the text is empty.',
+    }),
+  ),
 });
 
 /** What a right-click menu action may return: the menu applies the edit, so the action works in either editor. */
@@ -56,6 +64,11 @@ export const EditorContextOutput = Schema.Struct({
   replace: Schema.optional(Schema.String).annotate({
     description: 'Text to put in place of the word or selection; omit to leave the document unchanged.',
   }),
+  range: Schema.optional(
+    Schema.Struct({ from: Schema.Number, to: Schema.Number }).annotate({
+      description: 'Replace this range of the paragraph (offsets into it) instead of the word or selection.',
+    }),
+  ),
 });
 
 /** A grammar problem, located by its exact text so a model need not count characters. */

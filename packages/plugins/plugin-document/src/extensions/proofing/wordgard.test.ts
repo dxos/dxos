@@ -13,6 +13,7 @@ import { fromMarkdown, toMarkdown } from '@dxos/react-ui-document/model';
 
 import { ProofingController } from '../../proofing/index.ts';
 import { spellingRule } from '../../proofing/spelling.ts';
+import { inParagraph } from './types.ts';
 import { targetAt, toEditorRanges } from './wordgard.ts';
 
 const textBetween = (doc: Plot.Doc, from: number, to: number): string =>
@@ -67,5 +68,17 @@ describe('targetAt', () => {
     const target = targetAt(state, from + 1);
     expect(target?.selection).toBe(true);
     expect(target?.text).toBe(state.doc.textContent({ from, to }));
+  });
+
+  test('a paragraph offset is the editor position of the same text', ({ expect }) => {
+    const paragraphs = fromMarkdown('# Title\n\nWe **recieve** it.');
+    const state = GardState.create({ doc: paragraphs, config: createBasicExtensions() });
+    const word = state.wordAt(paragraphs.length - 3);
+    const target = targetAt(state, word?.from ?? 0);
+    expect(target.paragraph.text).toBe('We recieve it.');
+    const offset = target.paragraph.text.indexOf(target.text);
+    expect(target.paragraph.from + offset).toBe(target.from);
+    const range = inParagraph(target, { from: 0, to: 2 });
+    expect(state.doc.textContent(range)).toBe('We');
   });
 });

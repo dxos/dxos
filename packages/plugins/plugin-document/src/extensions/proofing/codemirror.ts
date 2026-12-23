@@ -19,6 +19,7 @@ import {
   findingAt,
   findingClass,
   findingIn,
+  inParagraph,
   isMenuShortcut,
   mapFindings,
   placeFindings,
@@ -69,12 +70,19 @@ const applyFix = (view: EditorView, id: number, fix: ProofingFix) => {
 const targetAt = (view: EditorView, pos: number): MenuTarget => {
   const { main } = view.state.selection;
   const range = !main.empty && main.from <= pos && pos <= main.to ? main : view.state.wordAt(pos);
-  return range
-    ? { from: range.from, to: range.to, text: view.state.sliceDoc(range.from, range.to), selection: range === main }
-    : { from: pos, to: pos, text: '', selection: false };
+  const from = range?.from ?? pos;
+  // A markdown paragraph is a line: soft wraps are the editor's, not the text's.
+  const line = view.state.doc.lineAt(from);
+  return {
+    from,
+    to: range?.to ?? pos,
+    text: range ? view.state.sliceDoc(range.from, range.to) : '',
+    selection: range === main,
+    paragraph: { from: line.from, text: line.text },
+  };
 };
 
-const replaceTarget = (view: EditorView, target: MenuTarget, text: string) => {
+const replaceTarget = (view: EditorView, target: Pick<MenuTarget, 'from' | 'to'>, text: string) => {
   view.dispatch({
     changes: { from: target.from, to: target.to, insert: text },
     selection: { anchor: target.from + text.length },
@@ -129,11 +137,11 @@ export const proofing = (options: ProofingOptions): Extension => {
       onMenu({
         ...menu,
         apply: (fix) => menu.finding && applyFix(view, menu.finding.id, fix),
-        replace: (text) => menu.target && replaceTarget(view, menu.target, text),
+        replace: (text, range) => menu.target && replaceTarget(view, inParagraph(menu.target, range), text),
         insert: (text) => {
           const at = menu.target?.selection ? menu.target : pos === undefined ? undefined : { from: pos, to: pos };
           if (at) {
-            replaceTarget(view, { ...at, text: '', selection: false }, text);
+            replaceTarget(view, at, text);
           }
         },
         ignore: () => {

@@ -13,7 +13,17 @@ export type ProofingFix = { kind: 'replace'; text: string } | { kind: 'link'; ta
 export type PlacedFinding = Finding & { id: number };
 
 /** The text a menu acts on: the selection it was opened inside, the word under the pointer, or empty at the pointer. */
-export type MenuTarget = { from: number; to: number; text: string; selection: boolean };
+export type MenuTarget = {
+  from: number;
+  to: number;
+  text: string;
+  selection: boolean;
+  /** The paragraph the target starts in, for actions that read or rewrite the sentence around it. */
+  paragraph: { from: number; text: string };
+};
+
+/** A range of {@link MenuTarget.paragraph}, in offsets into its text. */
+export type ParagraphRange = { from: number; to: number };
 
 /**
  * A menu the user opened in the editor, with the edits it can make. A click on an underline opens the finding's
@@ -27,8 +37,8 @@ export type EditorMenu = {
   finding?: PlacedFinding;
   /** Applies a fix to {@link finding}. */
   apply: (fix: ProofingFix) => void;
-  /** Replaces {@link target}; empty text deletes it. */
-  replace: (text: string) => void;
+  /** Replaces {@link target}, or the range of its paragraph when one is given; empty text deletes it. */
+  replace: (text: string, range?: ParagraphRange) => void;
   /** Replaces the selection, or inserts at the pointer; a click on an underline has no pointer to insert at. */
   insert: (text: string) => void;
   /** Dismisses {@link finding} for the session. */
@@ -90,6 +100,13 @@ export const placeFindings = (
 /** The finding the caret is strictly inside; a caret at a word's edge belongs to the text beside it too. */
 export const findingAt = (findings: readonly PlacedFinding[], pos: number): PlacedFinding | undefined =>
   findings.find((finding) => finding.from < pos && pos < finding.to);
+
+/**
+ * The editor range a paragraph range covers, or the target itself. Rich text counts an inline object as one position,
+ * so a range after one in the paragraph lands that many characters early.
+ */
+export const inParagraph = (target: MenuTarget, range?: ParagraphRange): Pick<MenuTarget, 'from' | 'to'> =>
+  range ? { from: target.paragraph.from + range.from, to: target.paragraph.from + range.to } : target;
 
 /** The first finding that overlaps a menu's target. */
 export const findingIn = (findings: readonly PlacedFinding[], { from, to }: MenuTarget): PlacedFinding | undefined =>

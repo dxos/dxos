@@ -176,7 +176,7 @@ export const DocumentMenu = ({ menu, checker, actions = [], isIgnored, onUnignor
       );
     } else if (value.startsWith(ACTION) && target) {
       const action = actions.find(({ id }) => id === value.slice(ACTION.length));
-      void action?.run(target).then((text) => text !== undefined && menu.replace(text));
+      void action?.run(target).then((edit) => edit && menu.replace(edit.text, edit.range));
     }
   };
 
