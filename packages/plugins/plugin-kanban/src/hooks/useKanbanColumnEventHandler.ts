@@ -11,6 +11,8 @@ import { shallowEqual } from '@dxos/util';
 
 import { KanbanConstants, KanbanLayout } from '#types';
 
+import { computeColumnStructure, getOrderFromArrangement } from '../util/index.ts';
+
 /**
  * Builds the column drag-and-drop handler for the kanban board (reorder columns).
  *
@@ -55,23 +57,25 @@ export function useKanbanColumnEventHandler<T extends KanbanLayout.BaseKanbanIte
         return true;
       }
 
-      // Persist reordered options to projection (pivot field options = column order).
       const fieldProjection = projection.getFieldProjection(pivotFieldId);
-      const currentOptions = [...(fieldProjection.props.options ?? [])];
-      const optionsInNewOrder = reorderedColumnIds
-        .map((columnId) => currentOptions.find((o) => o.id === columnId))
-        .filter((o): o is NonNullable<typeof o> => o != null);
+      const options = [...(fieldProjection.props.options ?? [])];
 
-      projection.setFieldProjection({
-        ...fieldProjection,
-        props: { ...fieldProjection.props, options: optionsInNewOrder },
+      // Hidden columns are absent from the model, so the move is applied to all columns rather than to the visible ones.
+      let columnIds: string[] = [];
+      change.kanban((kanban) => {
+        const columns = computeColumnStructure(getOrderFromArrangement(kanban.arrangement), {}, options);
+        columnIds = columns.map(model.getColumnId);
+        moveItems(columnIds, { getId: (columnId) => columnId, move });
+        kanban.arrangement.order = columnIds.filter((columnId) => columnId !== KanbanConstants.UNCATEGORIZED_VALUE);
       });
 
-      // Persist column order to kanban.arrangement so the board UI reflects the new order.
-      change.kanban((kanban) => {
-        kanban.arrangement.order = reorderedColumnIds.filter(
-          (columnId) => columnId !== KanbanConstants.UNCATEGORIZED_VALUE,
-        );
+      // The options keep the same order as the columns.
+      projection.setFieldProjection({
+        ...fieldProjection,
+        props: {
+          ...fieldProjection.props,
+          options: options.toSorted((a, b) => columnIds.indexOf(a.id) - columnIds.indexOf(b.id)),
+        },
       });
       return true;
     },

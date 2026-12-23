@@ -218,6 +218,24 @@ describe('kanban event handlers', () => {
     expect(order()).toEqual([KanbanConstants.UNCATEGORIZED_VALUE, 'doing', 'todo', 'done']);
   });
 
+  test('reordering columns keeps a hidden one, with its option and its place', ({ expect }) => {
+    const { result, order } = setup();
+    const optionIds = () => {
+      const field = projection.getFieldProjections().find(({ field }) => field.path === 'status');
+      return field?.props.options?.map(({ id }) => id);
+    };
+    Obj.update(kanban, (kanban) => {
+      kanban.arrangement.columns.todo.hidden = true;
+    });
+    expect(order()).toEqual([KanbanConstants.UNCATEGORIZED_VALUE, 'doing', 'done']);
+
+    const { columns } = result.current;
+    expect(columns.onDrop?.({ source: columnTile('doing'), target: columnTile('done') })).toBe(true);
+    expect(order()).toEqual([KanbanConstants.UNCATEGORIZED_VALUE, 'done', 'doing']);
+    expect(optionIds()).toEqual(['todo', 'done', 'doing']);
+    expect(kanban.arrangement.order).toEqual(['todo', 'done', 'doing']);
+  });
+
   test('the uncategorized column stays put', ({ expect }) => {
     const { result, order } = setup();
     const { columns } = result.current;
