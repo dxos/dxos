@@ -151,6 +151,32 @@ describe('autolinks', () => {
     view.destroy();
   });
 
+  test('a link in a drawn table has the button its host draws, and one skipped has none', ({ expect }) => {
+    const pressed: string[] = [];
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: '| A | B |\n| --- | --- |\n| [the **docs**](https://dxos.org/&#121;) now | [x](https://example.com/x) |',
+        extensions: [
+          createMarkdownExtensions(),
+          decorateMarkdown({
+            skip: ({ url }) => url.startsWith('https://example.com'),
+            renderLinkButton: (el, { url }) => {
+              const button = el.appendChild(document.createElement('button'));
+              button.textContent = '>';
+              button.onclick = () => pressed.push(url);
+            },
+          }),
+          EditorState.readOnly.of(true),
+        ],
+      }),
+      parent: document.createElement('div'),
+    });
+    expect(Array.from(view.dom.querySelectorAll('td')).map((cell) => cell.textContent)).toEqual(['the docs> now', 'x']);
+    view.dom.querySelector('button')?.click();
+    expect(pressed).toEqual(['https://dxos.org/y']);
+    view.destroy();
+  });
+
   test('a drawn table has the links its host selects, and follows a change of them', ({ expect }) => {
     const decoration = new Compartment();
     const view = new EditorView({

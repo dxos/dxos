@@ -70,7 +70,7 @@ export interface DecorateOptions {
  * bundles image, table, adjustChanges, and formattingStyles.
  */
 export const decorateMarkdown = (options: DecorateOptions = {}) => {
-  const { skip, nodes } = options;
+  const { skip, nodes, renderLinkButton } = options;
   const skipLink: TableOptions['skipLink'] =
     skip || nodes
       ? (node, url) => (nodes !== undefined && !nodes.includes(node)) || !!skip?.({ name: 'Link', url })
@@ -137,7 +137,7 @@ export const decorateMarkdown = (options: DecorateOptions = {}) => {
     ...(!options.nodes || options.nodes.includes('Image')
       ? [image({ skip: options.skip ? (node) => !!options.skip?.(node) : undefined })]
       : []),
-    ...(!options.nodes || options.nodes.includes('Table') ? [table({ skipLink })] : []),
+    ...(!options.nodes || options.nodes.includes('Table') ? [table({ skipLink, renderLinkButton })] : []),
     adjustChanges(),
     formattingStyles,
   ];

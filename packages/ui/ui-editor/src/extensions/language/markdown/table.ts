@@ -16,6 +16,7 @@ import {
 import { Decoration, EditorView, WidgetType } from '@codemirror/view';
 import { type SyntaxNodeRef } from '@lezer/common';
 
+import { type RenderCallback } from '../../../types/index.ts';
 import { widgetRebuildEffect } from '../../widgets/index.ts';
 import { parseTableCell } from './table-cell.ts';
 import { type MarkdownTable, type TableAlign, parseTable } from './table-model.ts';
@@ -30,6 +31,8 @@ export type TableOptions = {
    * again of the address the link opens where decoding makes that another.
    */
   skipLink?: (node: 'Link' | 'URL', url: string) => boolean;
+  /** The host's own button for a link, drawn after it as in the rest of the document. */
+  renderLinkButton?: RenderCallback<{ url: string }>;
 };
 
 /** A table's place in the document. */
@@ -165,8 +168,14 @@ const update = (state: EditorState, options: TableOptions) => {
 const WEB_LINK = /^(https?:\/\/|mailto:)/i;
 
 /** Renders cell text into el as its inline markdown formats it. */
-const renderCellContent = (el: HTMLElement, text: string, { skipLink }: TableOptions): void => {
-  for (const { text: content, bold, italic, strike, code, url, source } of parseTableCell(text)) {
+const renderCellContent = (
+  el: HTMLElement,
+  text: string,
+  { skipLink, renderLinkButton }: TableOptions,
+  view: EditorView,
+): void => {
+  const runs = parseTableCell(text);
+  for (const [index, { text: content, bold, italic, strike, code, url, source }] of runs.entries()) {
     const wrap = (tag: 'strong' | 'em' | 's' | 'code', parent: HTMLElement) =>
       parent.appendChild(document.createElement(tag));
     let parent = el;
@@ -178,6 +187,11 @@ const renderCellContent = (el: HTMLElement, text: string, { skipLink }: TableOpt
       link.target = '_blank';
       link.rel = 'noreferrer';
       parent = parent.appendChild(link);
+      // A link whose text is formatted in part is several runs, and has one button.
+      if (renderLinkButton && runs[index + 1]?.url !== url) {
+        const button = el.appendChild(document.createElement('span'));
+        renderLinkButton(button, { url }, view);
+      }
     }
     parent = bold ? wrap('strong', parent) : parent;
     parent = italic ? wrap('em', parent) : parent;
@@ -199,7 +213,9 @@ class TableWidget extends WidgetType {
 
   override eq(other: this) {
     return (
-      this._options.skipLink === other._options.skipLink && JSON.stringify(this._table) === JSON.stringify(other._table)
+      this._options.skipLink === other._options.skipLink &&
+      this._options.renderLinkButton === other._options.renderLinkButton &&
+      JSON.stringify(this._table) === JSON.stringify(other._table)
     );
   }
 
@@ -207,7 +223,7 @@ class TableWidget extends WidgetType {
     return !/^mouse/.test(e.type);
   }
 
-  override toDOM(_view: EditorView) {
+  override toDOM(view: EditorView) {
     const div = document.createElement('div');
     const table = div.appendChild(document.createElement('table'));
     table.setAttribute('class', 'cm-table');
@@ -218,7 +234,7 @@ class TableWidget extends WidgetType {
       if (align) {
         el.style.textAlign = TEXT_ALIGN[align];
       }
-      renderCellContent(el, text, this._options);
+      renderCellContent(el, text, this._options, view);
     };
 
     const header = table.appendChild(document.createElement('thead'));
