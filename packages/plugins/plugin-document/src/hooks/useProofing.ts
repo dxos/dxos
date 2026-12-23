@@ -11,7 +11,7 @@ import { type Database, Obj, Query } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import { Organization, Person } from '@dxos/types';
 
-import { type ActiveFinding, type ProofingOptions } from '../extensions/proofing/index.ts';
+import { type EditorMenu, type ProofingOptions } from '../extensions/proofing/index.ts';
 import {
   type Finding,
   MAX_SUGGESTIONS,
@@ -29,7 +29,8 @@ import {
 const MAX_PREFETCH = 20;
 
 const ignored = new Set<string>();
-const ignoreKey = ({ kind, text }: Finding) => `${kind}:${text}`;
+const KINDS: readonly Finding['kind'][] = ['spelling', 'link'];
+const ignoreKey = ({ kind, text }: Pick<Finding, 'kind' | 'text'>) => `${kind}:${text}`;
 
 /** The names a mention of the object may use. */
 const namesOf = (object: Obj.Unknown): string[] => {
@@ -52,32 +53,38 @@ export type UseProofingProps = {
   checker?: SpellChecker;
   /** Idle time after an edit before the document is checked, in ms. */
   delay?: number;
+  /** When false nothing is checked, but the editor's menus still open (the `proofing` setting). */
+  enabled?: boolean;
 };
 
 export type UseProofing = {
   /** Pass to the editor's proofing extension (`proofing` or `proofingDocument`). */
   options: ProofingOptions;
-  /** The finding under the caret, for `ProofingPopover`. */
-  active: ActiveFinding | undefined;
+  /** The menu the user opened, for `DocumentMenu`. */
+  menu: EditorMenu | undefined;
   checker: SpellChecker;
+  /** Whether a finding with this text was ignored this session. */
+  isIgnored: (text: string) => boolean;
+  /** Underlines the text again where the rules find it. */
+  unignore: (text: string) => void;
   onClose: () => void;
 };
 
 /**
  * The proofing state of one open document: its controller (spelling and object links), the session's dismissed
- * findings, and the finding under the caret. Findings are kept in memory and never written to the document.
+ * findings, and the menu the user opened. Findings are kept in memory and never written to the document.
  */
-export const useProofing = ({ db, checker: checkerProp, delay }: UseProofingProps): UseProofing => {
+export const useProofing = ({ db, checker: checkerProp, delay, enabled = true }: UseProofingProps): UseProofing => {
   const checker = useMemo(() => checkerProp ?? getSpellChecker(), [checkerProp]);
-  const people = useQuery(db, Query.type(Person.Person));
-  const organizations = useQuery(db, Query.type(Organization.Organization));
+  const people = useQuery(enabled ? db : undefined, Query.type(Person.Person));
+  const organizations = useQuery(enabled ? db : undefined, Query.type(Organization.Organization));
 
   // The link rule reads the latest index without rebuilding the controller (and losing its cache).
   const indexRef = useRef<NameIndex>([]);
   const refresh = useMemo(() => new Event(), []);
   const controller = useMemo(
-    () => new ProofingController([spellingRule(checker), linkRule(() => indexRef.current)]),
-    [checker],
+    () => new ProofingController(enabled ? [spellingRule(checker), linkRule(() => indexRef.current)] : []),
+    [checker, enabled],
   );
 
   useEffect(() => {
@@ -91,7 +98,7 @@ export const useProofing = ({ db, checker: checkerProp, delay }: UseProofingProp
     refresh.emit();
   }, [controller, refresh, people, organizations]);
 
-  const [active, setActive] = useState<ActiveFinding>();
+  const [menu, setMenu] = useState<EditorMenu>();
   const prefetchRef = useRef<Fiber.Fiber<void>>(undefined);
   useEffect(
     () => () => {
@@ -110,7 +117,7 @@ export const useProofing = ({ db, checker: checkerProp, delay }: UseProofingProp
       ignore: (finding) => {
         ignored.add(ignoreKey(finding));
       },
-      onActive: setActive,
+      onMenu: setMenu,
       // Suggesting a word takes up to half a second, so they are prepared one at a time before the user asks.
       onFindings: (findings) => {
         const words = new Set(findings.filter(({ kind }) => kind === 'spelling').map(({ text }) => text));
@@ -127,5 +134,15 @@ export const useProofing = ({ db, checker: checkerProp, delay }: UseProofingProp
     [controller, refresh, delay, checker],
   );
 
-  return { options, active, checker, onClose: () => setActive(undefined) };
+  return {
+    options,
+    menu,
+    checker,
+    isIgnored: (text) => KINDS.some((kind) => ignored.has(ignoreKey({ kind, text }))),
+    unignore: (text) => {
+      KINDS.forEach((kind) => ignored.delete(ignoreKey({ kind, text })));
+      refresh.emit();
+    },
+    onClose: () => setMenu(undefined),
+  };
 };

@@ -89,7 +89,10 @@ const config: Plugin.PluginConfig<Debug.DebugPluginOptions> = Plugin.config<Debu
     ),
     Capability.lazyModule(
       'MarkdownMenu',
-      { provides: [MarkdownCapabilities.MenuExtension], activatesOn: DebugEvents.Start },
+      {
+        provides: [MarkdownCapabilities.MenuExtension, MarkdownCapabilities.ContextMenuExtension],
+        activatesOn: DebugEvents.Start,
+      },
       () => import('./src/capabilities/markdown-menu.ts', { with: { type: 'module-url' } }),
     ),
     AppCapability.operationHandler(

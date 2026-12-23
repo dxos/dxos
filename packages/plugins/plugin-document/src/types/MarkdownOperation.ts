@@ -40,6 +40,23 @@ export const EditorCommandInput = Schema.Struct({
   head: Schema.Number.annotate({ description: 'Document offset the command should insert at.' }),
 });
 
+/**
+ * What a right-click menu action receives: the surface it was opened on, and the word under the pointer or the
+ * selection it was opened inside. Positions are left out because the two editors count them differently.
+ */
+export const EditorContextInput = Schema.Struct({
+  subject: Schema.String.annotate({ description: 'Attendable id (or document id) of the editor surface.' }),
+  text: Schema.String.annotate({ description: 'The word under the pointer, or the selected text.' }),
+  selection: Schema.Boolean.annotate({ description: 'True when the text is a selection rather than one word.' }),
+});
+
+/** What a right-click menu action may return: the menu applies the edit, so the action works in either editor. */
+export const EditorContextOutput = Schema.Struct({
+  replace: Schema.optional(Schema.String).annotate({
+    description: 'Text to put in place of the word or selection; omit to leave the document unchanged.',
+  }),
+});
+
 export const Create = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.markdown.create'),

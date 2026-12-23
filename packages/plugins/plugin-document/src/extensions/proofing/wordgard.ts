@@ -13,13 +13,16 @@ import { type MarkdownView, indexToPosition, toMarkdown, viewToStored } from '@d
 
 import { type Finding } from '../../proofing/index.ts';
 import {
-  type ActiveFinding,
   DEFAULT_DELAY,
+  type EditorMenu,
+  type MenuTarget,
   type PlacedFinding,
   type ProofingFix,
   type ProofingOptions,
   findingAt,
   findingClass,
+  findingIn,
+  isMenuShortcut,
   mapFindings,
   placeFindings,
 } from './types.ts';
@@ -70,18 +73,43 @@ const applyFix = (editor: Wordgard, id: number, fix: ProofingFix) => {
   editor.focus();
 };
 
+/** The selection the pointer is inside, else the word under it, else an empty target at the pointer. */
+export const targetAt = (state: GardState, pos: number): MenuTarget => {
+  const { selection } = state;
+  const inside = !selection.empty && selection.from <= pos && pos <= selection.to;
+  const range = inside ? selection : state.wordAt(pos);
+  return range
+    ? {
+        from: range.from,
+        to: range.to,
+        text: state.doc.textContent({ from: range.from, to: range.to }),
+        selection: inside,
+      }
+    : { from: pos, to: pos, text: '', selection: false };
+};
+
+const replaceTarget = (editor: Wordgard, target: MenuTarget, text: string) => {
+  const insert: Node[] = text ? [Leaf.text(text, editor.state.sel.activeMarks)] : [];
+  editor.dispatch({
+    changes: { from: target.from, to: target.to, insert },
+    selection: { anchor: target.from + text.length },
+    userEvent: 'input',
+  });
+  editor.focus();
+};
+
 /**
  * Proofs a rich text document while it is edited: checks its markdown view once the user pauses, underlines what the
- * rules find, and opens the fixes for an underline the user clicks. The counterpart of `proofing` for CodeMirror; the
+ * rules find, and opens the fixes for an underline the user clicks, and every action for the word or selection the user right-clicks. The counterpart of `proofing` for CodeMirror; the
  * document changes only when a fix is applied.
  */
 export const proofingDocument = (options: ProofingOptions): GardState.Extension => {
-  const { controller, isIgnored, ignore, refresh, onActive, onFindings, delay = DEFAULT_DELAY } = options;
+  const { controller, isIgnored, ignore, refresh, onMenu, onFindings, delay = DEFAULT_DELAY } = options;
 
   const scheduler = Wordgard.Plugin.define((editor) => {
     let timeout: ReturnType<typeof setTimeout> | undefined;
     let sequence = 0;
-    let active: number | undefined;
+    let open = false;
 
     const check = () => {
       const { doc } = editor.state;
@@ -110,10 +138,32 @@ export const proofingDocument = (options: ProofingOptions): GardState.Extension 
     };
 
     const close = () => {
-      if (active !== undefined) {
-        active = undefined;
-        onActive(undefined);
+      if (open) {
+        open = false;
+        onMenu(undefined);
       }
+    };
+
+    const report = (menu: Omit<EditorMenu, 'apply' | 'replace' | 'insert' | 'ignore' | 'close'>, pos?: number) => {
+      open = true;
+      onMenu({
+        ...menu,
+        apply: (fix) => menu.finding && applyFix(editor, menu.finding.id, fix),
+        replace: (text) => menu.target && replaceTarget(editor, menu.target, text),
+        insert: (text) => {
+          const at = menu.target?.selection ? menu.target : pos === undefined ? undefined : { from: pos, to: pos };
+          if (at) {
+            replaceTarget(editor, { ...at, text: '', selection: false }, text);
+          }
+        },
+        ignore: () => {
+          if (menu.finding) {
+            ignore(menu.finding);
+            refresh.emit();
+          }
+        },
+        close: () => editor.focus(),
+      });
     };
 
     // Opened by a click, not by the caret: a menu takes the focus, which would interrupt typing.
@@ -128,24 +178,55 @@ export const proofingDocument = (options: ProofingOptions): GardState.Extension 
 
         const start = editor.coordsAtPos(finding.from);
         const end = editor.coordsAtPos(finding.to);
-        active = finding.id;
-        const result: ActiveFinding = {
+        report({
+          mode: 'fixes',
           finding,
           anchor: new DOMRect(start.left, start.top, end.right - start.left, start.height),
-          apply: (fix) => applyFix(editor, finding.id, fix),
-          ignore: () => {
-            ignore(finding);
-            refresh.emit();
-          },
-          close: () => editor.focus(),
-        };
-        onActive(result);
+        });
       });
+
+    const openContext = (pos: number, anchor: DOMRect) => {
+      const target = targetAt(editor.state, pos);
+      report({ mode: 'context', target, finding: findingIn(editor.state.field(findingsField), target), anchor }, pos);
+    };
+
+    /** Opens the menu at the caret, for the keyboard. */
+    const openAtCaret = () => {
+      const { head } = editor.state.selection;
+      const coords = editor.coordsAtPos(head);
+      openContext(head, new DOMRect(coords.left, coords.bottom, 0, 0));
+    };
+
+    // Shift keeps the browser's own menu, which alone can paste.
+    const handleContextMenu = (event: MouseEvent) => {
+      if (event.shiftKey) {
+        return;
+      }
+
+      event.preventDefault();
+      // A context menu not raised by the right button came from the keyboard, so it belongs at the caret.
+      if (event.button !== 2) {
+        openAtCaret();
+        return;
+      }
+
+      const { pos } = editor.posAtCoords({ x: event.clientX, y: event.clientY });
+      openContext(pos, new DOMRect(event.clientX, event.clientY, 0, 0));
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (isMenuShortcut(event)) {
+        event.preventDefault();
+        openAtCaret();
+      }
+    };
 
     let unsubscribe: (() => void) | undefined;
     const stop = () => {
       clearTimeout(timeout);
       editor.dom.removeEventListener('click', handleClick);
+      editor.dom.removeEventListener('contextmenu', handleContextMenu);
+      editor.dom.removeEventListener('keydown', handleKeyDown);
       unsubscribe?.();
       unsubscribe = undefined;
       close();
@@ -160,6 +241,8 @@ export const proofingDocument = (options: ProofingOptions): GardState.Extension 
       },
       connect: () => {
         editor.dom.addEventListener('click', handleClick);
+        editor.dom.addEventListener('contextmenu', handleContextMenu);
+        editor.dom.addEventListener('keydown', handleKeyDown);
         unsubscribe ??= refresh.on(() => schedule(0));
         schedule(0);
       },

@@ -31,8 +31,8 @@ import {
 import * as Panel from '@dxos/react-ui/Panel';
 import { Organization, Person } from '@dxos/types';
 
-import { ProofingPopover } from '#components';
-import { useProofing } from '#hooks';
+import { DocumentMenu } from '#components';
+import { useContextMenuActions, useProofing } from '#hooks';
 import { Markdown } from '#types';
 
 import { proofingDocument } from '../../extensions/proofing/index.ts';
@@ -106,8 +106,10 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
     );
 
     const { extension, ...popoverProps } = useSuggestions({ triggers: ['/', '@'], getItems });
-    const proofingState = useProofing({ db });
-    const proofingEnabled = proofing && !readOnly && role === AppSurface.Article.role;
+    // The proofing prop turns off the checks, not the right-click menu.
+    const proofingState = useProofing({ db, enabled: proofing });
+    const contextMenuActions = useContextMenuActions(Obj.getURI(subject));
+    const menuEnabled = !readOnly && role === AppSurface.Article.role;
     const accessor = useMemo(() => text && Doc.createAccessor(text, ['content']), [text]);
     const extensions = useMemo(
       () =>
@@ -119,10 +121,10 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
               automerge(accessor),
               extension,
               lineHint({ getHint: () => 'Type / for blocks or @ to link' }),
-              proofingEnabled ? proofingDocument(proofingState.options) : [],
+              menuEnabled ? proofingDocument(proofingState.options) : [],
             ]
           : [],
-      [accessor, extension, proofingEnabled, proofingState.options],
+      [accessor, extension, menuEnabled, proofingState.options],
     );
     const initialValue = useMemo(() => accessor && automergeDoc(accessor), [accessor]);
 
@@ -148,9 +150,12 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
           </Panel.Body>
         </Panel.Root>
         <SuggestionPopover {...popoverProps} />
-        <ProofingPopover
-          active={proofingState.active}
+        <DocumentMenu
+          menu={proofingState.menu}
           checker={proofingState.checker}
+          actions={contextMenuActions}
+          isIgnored={proofingState.isIgnored}
+          onUnignore={proofingState.unignore}
           onClose={proofingState.onClose}
         />
       </DocumentEditor.Root>

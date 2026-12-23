@@ -6,7 +6,7 @@ import { EditorState } from '@codemirror/state';
 import { describe, test } from 'vitest';
 
 import { findingsField, setFindings } from './codemirror.ts';
-import { type PlacedFinding, placeFindings } from './types.ts';
+import { type PlacedFinding, isMenuShortcut, placeFindings } from './types.ts';
 
 const finding = (from: number, to: number, text: string): PlacedFinding => ({
   kind: 'spelling',
@@ -58,5 +58,28 @@ describe('placeFindings', () => {
     const again = placeFindings([spelling, { kind: 'spelling', from: 10, to: 14, text: 'mial' }], first);
     expect(again[0].id).toBe(first[0].id);
     expect(again[1].id).not.toBe(first[0].id);
+  });
+});
+
+describe('isMenuShortcut', () => {
+  const key = (init: { key: string; shiftKey?: boolean; metaKey?: boolean; ctrlKey?: boolean }) => ({
+    altKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    ...init,
+  });
+
+  test('the platform keys and Mod+. open the menu', ({ expect }) => {
+    expect(isMenuShortcut(key({ key: 'ContextMenu' }))).toBe(true);
+    expect(isMenuShortcut(key({ key: 'F10', shiftKey: true }))).toBe(true);
+    expect(isMenuShortcut(key({ key: '.', metaKey: true }))).toBe(true);
+    expect(isMenuShortcut(key({ key: '.', ctrlKey: true }))).toBe(true);
+  });
+
+  test('typing does not', ({ expect }) => {
+    expect(isMenuShortcut(key({ key: '.' }))).toBe(false);
+    expect(isMenuShortcut(key({ key: 'F10' }))).toBe(false);
+    expect(isMenuShortcut(key({ key: '.', metaKey: true, shiftKey: true }))).toBe(false);
   });
 });

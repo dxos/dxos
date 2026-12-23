@@ -36,8 +36,8 @@ import * as Panel from '@dxos/react-ui/Panel';
 import { Text } from '@dxos/schema';
 import { Merge } from '@dxos/util';
 
-import { MarkdownEditor, MarkdownEditorProvider, type MarkdownEditorProviderProps, ProofingPopover } from '#components';
-import { useLinkQuery, useProofing } from '#hooks';
+import { DocumentMenu, MarkdownEditor, MarkdownEditorProvider, type MarkdownEditorProviderProps } from '#components';
+import { useContextMenuActions, useLinkQuery, useProofing } from '#hooks';
 import { Markdown, MarkdownCapabilities } from '#types';
 
 import { mergeConflicts, pluginFences } from '../../extensions/index.ts';
@@ -226,13 +226,14 @@ const DocumentArticleImpl = forwardRef<
       });
     }, [manager, enabled, invokePromise, t]);
 
-    // Proofing runs only in the article, while the document is editable: a card or a preview has no fixes to offer.
-    const proofingState = useProofing({ db });
-    const proofingEnabled =
-      (settings.proofing ?? true) && role === AppSurface.Article.role && (binding.viewMode ?? viewMode) !== 'readonly';
+    // The menus open only in the article, while the document is editable: a card or a preview has nothing to edit;
+    // the proofing setting turns off the checks, not the right-click menu.
+    const proofingState = useProofing({ db, enabled: settings.proofing ?? true });
+    const contextMenuActions = useContextMenuActions(attendableId ?? id);
+    const menuEnabled = role === AppSurface.Article.role && (binding.viewMode ?? viewMode) !== 'readonly';
     const proofingExtension = useMemo<Extension>(
-      () => (proofingEnabled ? proofing(proofingState.options) : []),
-      [proofingEnabled, proofingState.options],
+      () => (menuEnabled ? proofing(proofingState.options) : []),
+      [menuEnabled, proofingState.options],
     );
 
     // The binding's extensions (review overlays/compartments) are stable across keystrokes by
@@ -390,9 +391,12 @@ const DocumentArticleImpl = forwardRef<
           <Editor.Root {...editorRootProps}>
             <RegisterEditorView id={id} attendableId={attendableId} />
             <RefocusEditor request={focusRequest} />
-            <ProofingPopover
-              active={proofingState.active}
+            <DocumentMenu
+              menu={proofingState.menu}
               checker={proofingState.checker}
+              actions={contextMenuActions}
+              isIgnored={proofingState.isIgnored}
+              onUnignore={proofingState.unignore}
               onClose={proofingState.onClose}
             />
             {binding.overlays}

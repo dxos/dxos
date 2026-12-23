@@ -12,12 +12,26 @@ export type ProofingFix = { kind: 'replace'; text: string } | { kind: 'link'; ta
 /** A finding in editor positions; `id` follows it through edits. */
 export type PlacedFinding = Finding & { id: number };
 
-/** The finding the user clicked, with the actions the popover offers for it. */
-export type ActiveFinding = {
-  finding: PlacedFinding;
-  /** Viewport rect of the finding's start, to anchor the popover. */
+/** The text a menu acts on: the selection it was opened inside, the word under the pointer, or empty at the pointer. */
+export type MenuTarget = { from: number; to: number; text: string; selection: boolean };
+
+/**
+ * A menu the user opened in the editor, with the edits it can make. A click on an underline opens the finding's
+ * fixes; a right-click opens every action for the word or selection under the pointer.
+ */
+export type EditorMenu = {
+  mode: 'fixes' | 'context';
+  /** Viewport rect the menu opens under: the finding, or the pointer. */
   anchor: DOMRect;
+  target?: MenuTarget;
+  finding?: PlacedFinding;
+  /** Applies a fix to {@link finding}. */
   apply: (fix: ProofingFix) => void;
+  /** Replaces {@link target}; empty text deletes it. */
+  replace: (text: string) => void;
+  /** Replaces the selection, or inserts at the pointer; a click on an underline has no pointer to insert at. */
+  insert: (text: string) => void;
+  /** Dismisses {@link finding} for the session. */
   ignore: () => void;
   /** Returns the focus to the editor once the menu closes. */
   close: () => void;
@@ -30,8 +44,8 @@ export type ProofingOptions = {
   ignore: (finding: Finding) => void;
   /** Fires when findings may have changed without an edit (an ignored word, a new person in the space). */
   refresh: Event;
-  /** Called with the finding the user clicked, or undefined once it is edited or the caret leaves it. */
-  onActive: (active: ActiveFinding | undefined) => void;
+  /** Called with the menu the user opened, or undefined once the document changes under it. */
+  onMenu: (menu: EditorMenu | undefined) => void;
   /** Called with what each check found, e.g. to prepare suggestions before the user opens one. */
   onFindings?: (findings: readonly Finding[]) => void;
   /** Idle time after an edit before the document is checked, in ms. */
@@ -77,6 +91,10 @@ export const placeFindings = (
 export const findingAt = (findings: readonly PlacedFinding[], pos: number): PlacedFinding | undefined =>
   findings.find((finding) => finding.from < pos && pos < finding.to);
 
+/** The first finding that overlaps a menu's target. */
+export const findingIn = (findings: readonly PlacedFinding[], { from, to }: MenuTarget): PlacedFinding | undefined =>
+  findings.find((finding) => finding.from < to && from < finding.to);
+
 const UNDERLINE: Record<Finding['kind'], string> = {
   spelling: 'underline decoration-wavy decoration-error-text',
   link: 'underline decoration-dotted decoration-accent-text underline-offset-3',
@@ -85,3 +103,14 @@ const UNDERLINE: Record<Finding['kind'], string> = {
 /** Classes of a finding's underline; `dx-proofing-<kind>` names the kind for tests. */
 export const findingClass = (finding: Finding): string =>
   `dx-proofing dx-proofing-${finding.kind} ${UNDERLINE[finding.kind]}`;
+
+/**
+ * Whether a key opens the editor's menu at the caret: the platform keys (Shift+F10, the menu key) and Mod+., which
+ * code editors use for quick fixes and which a Mac keyboard can reach.
+ */
+export const isMenuShortcut = (
+  event: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'metaKey' | 'ctrlKey' | 'altKey'>,
+): boolean =>
+  event.key === 'ContextMenu' ||
+  (event.key === 'F10' && event.shiftKey) ||
+  (event.key === '.' && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey);

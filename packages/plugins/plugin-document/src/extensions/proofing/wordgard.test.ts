@@ -5,13 +5,15 @@
 import * as Effect from 'effect/Effect';
 import { describe, test } from 'vitest';
 import { Leaf, type Plot } from 'wordgard/doc';
+import { GardState } from 'wordgard/state';
 
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { createBasicExtensions } from '@dxos/react-ui-document';
 import { fromMarkdown, toMarkdown } from '@dxos/react-ui-document/model';
 
 import { ProofingController } from '../../proofing/index.ts';
 import { spellingRule } from '../../proofing/spelling.ts';
-import { toEditorRanges } from './wordgard.ts';
+import { targetAt, toEditorRanges } from './wordgard.ts';
 
 const textBetween = (doc: Plot.Doc, from: number, to: number): string =>
   doc
@@ -35,5 +37,35 @@ describe('toEditorRanges', () => {
     );
     const ranges = toEditorRanges(doc, view, findings);
     expect(ranges.map(({ from, to }) => textBetween(doc, from, to))).toEqual(['titel', 'recieve', 'teh']);
+  });
+});
+
+describe('targetAt', () => {
+  const doc = fromMarkdown('We **recieve** it.');
+  const create = (selection?: { anchor: number; head: number }) =>
+    GardState.create({ doc, selection, config: createBasicExtensions() });
+
+  test('finds the word under a position, across inline marks', ({ expect }) => {
+    const state = create();
+    const words = new Set<string>();
+    for (let pos = 0; pos <= doc.length; pos++) {
+      const target = targetAt(state, pos);
+      expect(target.selection).toBe(false);
+      if (target.text) {
+        words.add(target.text);
+      } else {
+        expect([target.from, target.to]).toEqual([pos, pos]);
+      }
+    }
+    expect([...words]).toEqual(expect.arrayContaining(['We', 'recieve', 'it']));
+  });
+
+  test('a position inside the selection targets the whole selection', ({ expect }) => {
+    const from = create().wordAt(2)?.from ?? 0;
+    const to = doc.length - 1;
+    const state = create({ anchor: from, head: to });
+    const target = targetAt(state, from + 1);
+    expect(target?.selection).toBe(true);
+    expect(target?.text).toBe(state.doc.textContent({ from, to }));
   });
 });

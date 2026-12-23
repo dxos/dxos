@@ -6,10 +6,11 @@ import { EditorView } from '@codemirror/view';
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
 import React, { useMemo } from 'react';
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 import { Command, insertText } from 'wordgard/command';
 import { Wordgard } from 'wordgard/editor';
 
+import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Plugin from '@dxos/app-framework/Plugin';
@@ -17,6 +18,8 @@ import * as Surface from '@dxos/app-framework/Surface';
 import { withPluginManager } from '@dxos/app-framework/testing';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
+import * as Operation from '@dxos/compute/Operation';
+import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import { Obj, Query, Ref } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import { invariant } from '@dxos/invariant';
@@ -39,13 +42,22 @@ import { Organization, Person } from '@dxos/types';
 
 import * as DocumentPlugin from '#meta';
 import { translations } from '#translations';
-import { Markdown, MarkdownCapabilities, MarkdownContent } from '#types';
+import { Markdown, MarkdownCapabilities, MarkdownContent, MarkdownOperation } from '#types';
 
 random.seed(1);
 
 const generator: ValueGenerator = random as any;
 
-/** Minimal plugin that contributes an empty Extensions capability for stories. */
+/** A right-click action for the stories, as another plugin would contribute one. */
+const Uppercase = Operation.make({
+  meta: { key: DXN.make('com.example.operation.story.convertCase'), name: 'Uppercase' },
+  input: MarkdownOperation.EditorContextInput,
+  output: MarkdownOperation.EditorContextOutput,
+});
+
+const STORY_GROUP = { id: 'story', label: 'Story' };
+
+/** Minimal plugin that contributes an empty Extensions capability and a right-click action for stories. */
 const MarkdownExtensionsPlugin = Plugin.define(
   Plugin.makeMeta({
     key: DXN.make('org.dxos.plugin.markdown.story.markdownExtensions'),
@@ -56,6 +68,26 @@ const MarkdownExtensionsPlugin = Plugin.define(
     id: 'extensions',
     provides: [MarkdownCapabilities.ExtensionProvider],
     activate: () => Effect.succeed([Capability.contribute(MarkdownCapabilities.ExtensionProvider, [])]),
+  }),
+  Plugin.addModule({
+    id: 'context-menu',
+    provides: [MarkdownCapabilities.ContextMenuExtension, Capabilities.OperationHandler],
+    activate: () =>
+      Effect.succeed([
+        Capability.contribute(MarkdownCapabilities.ContextMenuExtension, {
+          id: 'story.uppercase',
+          label: 'Uppercase',
+          icon: 'ph--text-aa--regular',
+          group: STORY_GROUP,
+          operation: Uppercase,
+        }),
+        Capability.contribute(
+          Capabilities.OperationHandler,
+          OperationHandlerSet.make(
+            Uppercase.pipe(Operation.withHandler(({ text }) => Effect.succeed({ replace: text.toUpperCase() }))),
+          ),
+        ),
+      ]),
   }),
   Plugin.make,
 );
@@ -228,7 +260,7 @@ const meta = {
   parameters: {
     layout: 'fullscreen',
     controls: { disable: true },
-    translations: [...translations, ...spaceTranslations],
+    translations: [...translations, ...spaceTranslations, ...documentTranslations],
   },
 } satisfies Meta<typeof DefaultStory>;
 
@@ -258,9 +290,6 @@ export const RichText: Story = {
       'This document is stored as **rich text**: blocks and _marks_, not markdown.',
       'Type `@` to link someone from this space, or `/` for a block.',
     ].join('\n\n'),
-  },
-  parameters: {
-    translations: [...translations, ...spaceTranslations, ...documentTranslations],
   },
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
@@ -471,10 +500,116 @@ export const ProofingRichText: Story = {
     people: ['Alice Smith'],
     organizations: ['Acme Corp'],
   },
-  parameters: {
-    translations: [...translations, ...spaceTranslations, ...documentTranslations],
-  },
   play: async ({ canvasElement }) => {
     await expectProofing(canvasElement);
+  },
+};
+
+/** Right-clicks the middle of the first occurrence of `word` in the editor, whether or not it is underlined. */
+const rightClick = async (canvasElement: HTMLElement, word: string) => {
+  const root = canvasElement.querySelector('.cm-content, wordgard-editor');
+  const walker = canvasElement.ownerDocument.createTreeWalker(root ?? canvasElement, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const index = node.textContent?.indexOf(word) ?? -1;
+    if (index >= 0 && node.parentElement) {
+      const range = canvasElement.ownerDocument.createRange();
+      range.setStart(node, index);
+      range.setEnd(node, index + word.length);
+      const rect = range.getBoundingClientRect();
+      void fireEvent.contextMenu(node.parentElement, {
+        button: 2,
+        clientX: rect.left + rect.width / 2,
+        clientY: rect.top + rect.height / 2,
+      });
+      const body = within(canvasElement.ownerDocument.body);
+      await waitFor(() => expect(body.getByTestId('document.menu')).toBeVisible());
+      return body;
+    }
+  }
+
+  throw new Error(`no text reads ${word}`);
+};
+
+/** Chooses a row of the open menu from the keyboard, as a pointer's row is the one it highlights. */
+const choose = async (body: ReturnType<typeof within>, name: string) => {
+  const menu: HTMLElement = body.getByTestId('document.menu');
+  await waitFor(() => expect(menu.contains(menu.ownerDocument.activeElement)).toBe(true));
+  const items = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]:not([data-disabled])'));
+  const index = items.findIndex((item) => item.textContent?.trim() === name);
+  await expect(index).toBeGreaterThanOrEqual(0);
+  await userEvent.keyboard('{Home}');
+  for (let step = 0; step < index; step++) {
+    await userEvent.keyboard('{ArrowDown}');
+  }
+  await waitFor(() => expect(items[index]).toHaveAttribute('data-highlighted'));
+  await userEvent.keyboard('{Enter}');
+};
+
+/** The labels of the open menu's rows. */
+const menuItems = (canvasElement: HTMLElement) =>
+  Array.from(canvasElement.ownerDocument.querySelectorAll('[role="menuitem"]'), (item) => item.textContent?.trim());
+
+const expectContextMenu = async (canvasElement: HTMLElement) => {
+  await expectProofing(canvasElement);
+  const spelling = () =>
+    Array.from(canvasElement.querySelectorAll('.dx-proofing-spelling'), (mark) => mark.textContent);
+
+  // A misspelling: its fixes and Ignore, then the clipboard and the contributed action.
+  let body = await rightClick(canvasElement, 'seperate');
+  await waitFor(() =>
+    expect(menuItems(canvasElement)).toEqual(
+      expect.arrayContaining(['separate', 'Ignore', 'Cut', 'Copy', 'Uppercase']),
+    ),
+  );
+  await choose(body, 'Ignore');
+  await waitFor(() => expect(spelling()).not.toContain('seperate'));
+
+  // An ignored word offers to underline it again; the menu is opened on the plain text now.
+  body = await rightClick(canvasElement, 'seperate');
+  await waitFor(() => expect(menuItems(canvasElement)).toContain('Stop ignoring'));
+  await choose(body, 'Stop ignoring');
+  await waitFor(() => expect(spelling()).toContain('seperate'));
+
+  // A contributed action replaces the word it was opened on.
+  body = await rightClick(canvasElement, 'recieve');
+  await choose(body, 'Uppercase');
+  await waitFor(() => expect(canvasElement.textContent).toContain('RECIEVE'));
+
+  // The keyboard opens the same menu at the caret, which Uppercase just left after the word.
+  await waitFor(() => expect(canvasElement.ownerDocument.querySelector('[data-testid="document.menu"]')).toBeNull());
+  await userEvent.keyboard('{Control>}.{/Control}');
+  await waitFor(() => expect(menuItems(canvasElement)).toEqual(expect.arrayContaining(['Cut', 'Copy', 'Uppercase'])));
+};
+
+/**
+ * Test:
+ * 1. Right-click "seperate": its suggestions and Ignore, then Cut, Copy and the story's contributed Uppercase.
+ * 2. Ignore it, right-click it again: "Stop ignoring" brings the underline back.
+ * 3. Right-click "recieve" and choose Uppercase: the contributed operation's result replaces the word.
+ * 4. Ctrl+. (or Shift+F10, or the menu key) opens the menu at the caret.
+ * 5. Shift+right-click opens the browser's own menu.
+ */
+export const ContextMenu: Story = {
+  args: {
+    title: 'Context menu',
+    content: PROOFING_TEXT.join('\n\n'),
+    people: ['Alice Smith'],
+    organizations: ['Acme Corp'],
+  },
+  play: async ({ canvasElement }) => {
+    await expectContextMenu(canvasElement);
+  },
+};
+
+/** The same right-click menu in a rich text document. */
+export const ContextMenuRichText: Story = {
+  args: {
+    title: 'Context menu rich text',
+    richText: ['# Context menu rich text', ...PROOFING_TEXT].join('\n\n'),
+    people: ['Alice Smith'],
+    organizations: ['Acme Corp'],
+  },
+  play: async ({ canvasElement }) => {
+    await expectContextMenu(canvasElement);
   },
 };

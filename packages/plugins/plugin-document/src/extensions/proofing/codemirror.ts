@@ -10,13 +10,16 @@ import { log } from '@dxos/log';
 
 import { type Finding } from '../../proofing/index.ts';
 import {
-  type ActiveFinding,
   DEFAULT_DELAY,
+  type EditorMenu,
+  type MenuTarget,
   type PlacedFinding,
   type ProofingFix,
   type ProofingOptions,
   findingAt,
   findingClass,
+  findingIn,
+  isMenuShortcut,
   mapFindings,
   placeFindings,
 } from './types.ts';
@@ -62,17 +65,35 @@ const applyFix = (view: EditorView, id: number, fix: ProofingFix) => {
   view.focus();
 };
 
+/** The selection the pointer is inside, else the word under it, else an empty target at the pointer. */
+const targetAt = (view: EditorView, pos: number): MenuTarget => {
+  const { main } = view.state.selection;
+  const range = !main.empty && main.from <= pos && pos <= main.to ? main : view.state.wordAt(pos);
+  return range
+    ? { from: range.from, to: range.to, text: view.state.sliceDoc(range.from, range.to), selection: range === main }
+    : { from: pos, to: pos, text: '', selection: false };
+};
+
+const replaceTarget = (view: EditorView, target: MenuTarget, text: string) => {
+  view.dispatch({
+    changes: { from: target.from, to: target.to, insert: text },
+    selection: { anchor: target.from + text.length },
+    userEvent: 'input',
+  });
+  view.focus();
+};
+
 /**
  * Proofs a markdown document while it is edited: checks it once the user pauses, underlines what the rules find, and
- * opens the fixes for an underline the user clicks. The document changes only when a fix is applied.
+ * opens the fixes for an underline the user clicks, and every action for the word or selection the user right-clicks. The document changes only when a fix is applied.
  */
 export const proofing = (options: ProofingOptions): Extension => {
-  const { controller, isIgnored, ignore, refresh, onActive, onFindings, delay = DEFAULT_DELAY } = options;
+  const { controller, isIgnored, ignore, refresh, onMenu, onFindings, delay = DEFAULT_DELAY } = options;
 
   const scheduler = ViewPlugin.define((view) => {
     let timeout: ReturnType<typeof setTimeout> | undefined;
     let sequence = 0;
-    let active: number | undefined;
+    let open = false;
 
     const check = () => {
       const doc = view.state.doc;
@@ -97,10 +118,32 @@ export const proofing = (options: ProofingOptions): Extension => {
     };
 
     const close = () => {
-      if (active !== undefined) {
-        active = undefined;
-        onActive(undefined);
+      if (open) {
+        open = false;
+        onMenu(undefined);
       }
+    };
+
+    const report = (menu: Omit<EditorMenu, 'apply' | 'replace' | 'insert' | 'ignore' | 'close'>, pos?: number) => {
+      open = true;
+      onMenu({
+        ...menu,
+        apply: (fix) => menu.finding && applyFix(view, menu.finding.id, fix),
+        replace: (text) => menu.target && replaceTarget(view, menu.target, text),
+        insert: (text) => {
+          const at = menu.target?.selection ? menu.target : pos === undefined ? undefined : { from: pos, to: pos };
+          if (at) {
+            replaceTarget(view, { ...at, text: '', selection: false }, text);
+          }
+        },
+        ignore: () => {
+          if (menu.finding) {
+            ignore(menu.finding);
+            refresh.emit();
+          }
+        },
+        close: () => view.focus(),
+      });
     };
 
     // Opened by a click, not by the caret: a menu takes the focus, which would interrupt typing.
@@ -113,28 +156,60 @@ export const proofing = (options: ProofingOptions): Extension => {
           return;
         }
 
-        const coords = view.coordsAtPos(finding.from);
-        const bottom = view.coordsAtPos(finding.to);
-        active = finding.id;
-        const result: ActiveFinding = {
+        const start = view.coordsAtPos(finding.from);
+        const end = view.coordsAtPos(finding.to);
+        report({
+          mode: 'fixes',
           finding,
           anchor: new DOMRect(
-            coords?.left ?? 0,
-            coords?.top ?? 0,
-            (bottom?.right ?? 0) - (coords?.left ?? 0),
-            (coords?.bottom ?? 0) - (coords?.top ?? 0),
+            start?.left ?? 0,
+            start?.top ?? 0,
+            (end?.right ?? 0) - (start?.left ?? 0),
+            (start?.bottom ?? 0) - (start?.top ?? 0),
           ),
-          apply: (fix) => applyFix(view, finding.id, fix),
-          ignore: () => {
-            ignore(finding);
-            refresh.emit();
-          },
-          close: () => view.focus(),
-        };
-        onActive(result);
+        });
       });
 
+    const openContext = (pos: number, anchor: DOMRect) => {
+      const target = targetAt(view, pos);
+      report({ mode: 'context', target, finding: findingIn(view.state.field(findingsField), target), anchor }, pos);
+    };
+
+    /** Opens the menu at the caret, for the keyboard. */
+    const openAtCaret = () => {
+      const { head } = view.state.selection.main;
+      const coords = view.coordsAtPos(head);
+      openContext(head, new DOMRect(coords?.left ?? 0, coords?.bottom ?? 0, 0, 0));
+    };
+
+    // Shift keeps the browser's own menu, which alone can paste.
+    const handleContextMenu = (event: MouseEvent) => {
+      if (event.shiftKey) {
+        return;
+      }
+
+      event.preventDefault();
+      // A context menu not raised by the right button came from the keyboard, so it belongs at the caret.
+      if (event.button !== 2) {
+        openAtCaret();
+        return;
+      }
+
+      // The nearest position, so whitespace past a line's end still opens the menu.
+      const pos = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
+      openContext(pos, new DOMRect(event.clientX, event.clientY, 0, 0));
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (isMenuShortcut(event)) {
+        event.preventDefault();
+        openAtCaret();
+      }
+    };
+
     view.contentDOM.addEventListener('click', handleClick);
+    view.contentDOM.addEventListener('contextmenu', handleContextMenu);
+    view.contentDOM.addEventListener('keydown', handleKeyDown);
     const unsubscribe = refresh.on(() => schedule(0));
     schedule(0);
 
@@ -148,6 +223,8 @@ export const proofing = (options: ProofingOptions): Extension => {
       destroy: () => {
         clearTimeout(timeout);
         view.contentDOM.removeEventListener('click', handleClick);
+        view.contentDOM.removeEventListener('contextmenu', handleContextMenu);
+        view.contentDOM.removeEventListener('keydown', handleKeyDown);
         unsubscribe();
         close();
       },

@@ -2,6 +2,7 @@
 // Copyright 2024 DXOS.org
 //
 
+export * from './useContextMenuActions.ts';
 export * from './useDocumentContent.ts';
 export * from './useEditorMenuOptions.ts';
 export * from './useExtensions.tsx';
