@@ -404,7 +404,10 @@ const TaskStory = () => {
     () => ({
       id: 'columns',
       canDrop: ({ source }) => isTaskList(source.data),
-      onDrop: ({ source, target }) => registry.set(lists, place(registry.get(lists), source, target)),
+      onDrop: ({ source, target }) => {
+        registry.set(lists, place(registry.get(lists), source, target));
+        return true;
+      },
     }),
     [registry, lists],
   );

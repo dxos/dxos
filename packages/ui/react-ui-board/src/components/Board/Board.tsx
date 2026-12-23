@@ -634,9 +634,10 @@ const BoardRoot = forwardRef<BoardController, BoardRootProps>(
         canDrop: ({ source }) => source.containerId === containerId,
         onDrop: ({ source, target }) => {
           if (target?.type !== 'placeholder') {
-            return;
+            return false;
           }
           onMove(source.id, target.location);
+          return true;
         },
       };
       addContainer(handler);

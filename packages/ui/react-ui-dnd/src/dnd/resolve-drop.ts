@@ -40,7 +40,7 @@ export const resolveDrop = (
 
     sourceHandler.onTake(
       { source },
-      async (object) => targetHandler.onDrop?.({ source: { ...source, data: object }, target }) === true,
+      async (object) => targetHandler.onDrop?.({ source: { ...source, data: object }, target }) ?? false,
     );
   }
 };

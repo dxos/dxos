@@ -84,10 +84,11 @@ export interface DndContainerHandler<TData = any, TObject = any> {
 
   /**
    * Insert/rearrange the item at the given location.
-   * Return `true` once the item is placed: a source container removes its item only then, so that a drop the
-   * target ignores loses nothing.
+   * Return whether the item was added here: a source container removes its item only then, so that a drop the
+   * target ignores loses nothing. An item that another container dragged but this one already holds was not added,
+   * because both may show the same list.
    */
-  onDrop?: (props: { source: DndTileData<TData>; target?: DndData }) => boolean | void;
+  onDrop?: (props: { source: DndTileData<TData>; target?: DndData }) => boolean;
 
   /**
    * Request the object to be dropped.

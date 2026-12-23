@@ -251,6 +251,7 @@ export const TopicBoard = Util.composable<HTMLDivElement, TopicBoardProps>(
                 ? Math.floor(Number(target.location))
                 : rest.length;
           onColumnMove?.(source.id, at - 1);
+          return true;
         },
       }),
       [id, columns, onColumnMove],
@@ -312,19 +313,22 @@ const TopicBoardColumn = ({ data: column, location, draggable }: MosaicTileProps
       onDrop: ({ source }) => {
         if (isDocumentTileData(source.data)) {
           const { document } = source.data;
-          if (!column.documents?.some((candidate) => candidate.id === document.id)) {
-            onDocumentMove(document, column);
+          if (column.documents?.some((candidate) => candidate.id === document.id)) {
+            return false;
           }
-          return;
+          onDocumentMove(document, column);
+          return true;
         }
         // A card dropped back on its own column is a reorder, and columns keep time order.
         if (column.items.some((item) => getItemId(item) === source.id)) {
-          return;
+          return false;
         }
         const item = getItem(source.id);
-        if (item) {
-          onMove(item, column);
+        if (!item) {
+          return false;
         }
+        onMove(item, column);
+        return true;
       },
     }),
     [boardId, column, getItem, onMove, onDocumentMove],

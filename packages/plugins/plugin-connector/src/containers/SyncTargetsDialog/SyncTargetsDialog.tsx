@@ -25,7 +25,7 @@ import { osTranslations } from '@dxos/ui-theme';
 import { ConnectorCoordination, ConnectorSpec } from '#types';
 
 import { ConnectorNamespace } from '../../namespace.ts';
-import { type TargetEdits, getBoundTargets, getUnlistedTargets, resolveTargets } from './targets.ts';
+import { type TargetEdits, applyChanges, getBoundTargets, getUnlistedTargets, resolveTargets } from './targets.ts';
 
 export type SyncTargetsDialogProps = {
   connection: Connection.Connection;
@@ -69,9 +69,9 @@ export const SyncTargetsDialog = ({ connection, availableTargets, existingTarget
   const handleSelect = useCallback(
     (ids: readonly string[]) => {
       const changed = targets.filter(({ id }) => ids.includes(id) !== selected.includes(id));
-      setEdits((edits) => new Map([...edits, ...changed.map(({ id }) => [id, ids.includes(id)] as const)]));
+      setEdits((edits) => applyChanges(edits, bound, new Map(changed.map(({ id }) => [id, ids.includes(id)]))));
     },
-    [targets, selected],
+    [targets, selected, bound],
   );
 
   const [submitting, setSubmitting] = useState(false);
@@ -82,7 +82,7 @@ export const SyncTargetsDialog = ({ connection, availableTargets, existingTarget
     [targets],
   );
 
-  const handleSelectAll = useCallback(() => setEdits(new Map(targets.map(({ id }) => [id, true]))), [targets]);
+  const handleSelectAll = useCallback(() => handleSelect(targets.map(({ id }) => id)), [handleSelect, targets]);
 
   const handleSelectNone = useCallback(() => setEdits(new Map(targets.map(({ id }) => [id, false]))), [targets]);
 

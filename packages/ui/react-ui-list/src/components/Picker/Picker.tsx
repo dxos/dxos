@@ -384,25 +384,21 @@ type PickerListProps = Util.ThemedClassName<{ asChild?: boolean; children?: Reac
 /** The listbox that holds the items. It registers itself, so the input can name it while it has no items. */
 const PickerList = Util.slottable<HTMLDivElement, PickerListProps>(({ asChild, children, ...props }, forwardedRef) => {
   const { registerListbox } = usePickerItemContext('Picker.List');
-  const internalRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    registerListbox(internalRef.current);
-    return () => registerListbox(null);
-  }, [registerListbox]);
+  // From the ref rather than an effect, so that an `asChild` child that swaps its element registers the new one.
+  const handleRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      registerListbox(node);
+      if (typeof forwardedRef === 'function') {
+        forwardedRef(node);
+      } else if (forwardedRef) {
+        forwardedRef.current = node;
+      }
+    },
+    [registerListbox, forwardedRef],
+  );
 
   return (
-    <ark.div
-      asChild={asChild}
-      {...Util.composableProps<HTMLDivElement>(props, { role: 'listbox' })}
-      ref={(node: HTMLDivElement | null) => {
-        internalRef.current = node;
-        if (typeof forwardedRef === 'function') {
-          forwardedRef(node);
-        } else if (forwardedRef) {
-          forwardedRef.current = node;
-        }
-      }}
-    >
+    <ark.div asChild={asChild} {...Util.composableProps<HTMLDivElement>(props, { role: 'listbox' })} ref={handleRef}>
       {children}
     </ark.div>
   );

@@ -57,6 +57,12 @@ describe('Picker', () => {
       expect(input.hasAttribute('aria-activedescendant')).toBe(children !== undefined && children !== disabled);
     }
 
+    for (const list of [<ul key='list' />, <ol key='list' />]) {
+      rerender(picker(<Picker.List asChild>{list}</Picker.List>));
+      expect(screen.getByRole('listbox').id).not.toBe('');
+      expect(input.getAttribute('aria-controls')).toBe(screen.getByRole('listbox').id);
+    }
+
     rerender(picker());
     expect(input.hasAttribute('aria-controls')).toBe(false);
     expect(input.getAttribute('aria-expanded')).toBe('false');

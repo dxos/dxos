@@ -107,7 +107,9 @@ export const useEventHandlerAdapter = <TItem = any, TObject extends Obj.Unknown 
               // of its position, which after the removal is its neighbour.
               const [item] = from !== -1 ? items.splice(from, 1) : [make(get(source.data))];
               items.splice(insertIndex, 0, item);
-              accepted = true;
+              // Already here though dragged from another container: both show this list, so nothing was transferred,
+              // and the source would remove the item just placed.
+              accepted = from === -1 || source.containerId === props.id;
             },
           });
         };
@@ -121,6 +123,6 @@ export const useEventHandlerAdapter = <TItem = any, TObject extends Obj.Unknown 
         return accepted;
       },
     }),
-    [items, onChange],
+    [items, onChange, props.id],
   );
 };

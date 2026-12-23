@@ -11,6 +11,26 @@ import * as Binding from '../../Binding.ts';
 /** What the user changed, by target id: true to sync the target, false to stop. */
 export type TargetEdits = ReadonlyMap<string, boolean>;
 
+/**
+ * Adds changes to the edits. Selecting a target that is already bound is no change, and drops an earlier one: as an
+ * edit, it would bind the target anew if its binding were removed before the save.
+ */
+export const applyChanges = (
+  edits: TargetEdits,
+  bound: ReadonlyMap<string, string | undefined>,
+  changes: TargetEdits,
+): TargetEdits => {
+  const next = new Map(edits);
+  for (const [id, selected] of changes) {
+    if (selected && bound.has(id)) {
+      next.delete(id);
+    } else {
+      next.set(id, selected);
+    }
+  }
+  return next;
+};
+
 /** Remote targets that the connection syncs now, by id, with the label recorded for each. */
 export const getBoundTargets = (
   cursors: readonly Cursor.Cursor[],

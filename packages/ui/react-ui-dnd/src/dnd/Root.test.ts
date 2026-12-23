@@ -55,7 +55,7 @@ describe('resolveDrop', () => {
       },
     };
     resolveDrop(sourceHandler, { id: 'c2', onDrop: () => true }, source, target);
-    resolveDrop(sourceHandler, { id: 'c2', onDrop: () => {} }, source, target);
+    resolveDrop(sourceHandler, { id: 'c2', onDrop: () => false }, source, target);
     await vi.waitFor(() => expect(accepted).toEqual([true, false]));
   });
 });

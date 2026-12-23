@@ -7,7 +7,7 @@ import { describe, expect, test, vi } from 'vitest';
 
 import { Obj } from '@dxos/echo';
 import { TestSchema } from '@dxos/echo/testing';
-import { type DndContainerHandler, type DndData, type DndTileData } from '@dxos/react-ui-dnd';
+import { type DndContainerHandler, type DndData, type DndTileData, resolveDrop } from '@dxos/react-ui-dnd';
 
 import { useEventHandlerAdapter } from './useEventHandlerAdapter.ts';
 
@@ -15,10 +15,10 @@ type Item = { id: string; object: TestSchema.Person };
 
 const item = (id: string): Item => ({ id, object: Obj.make(TestSchema.Person, { name: id }) });
 
-const makeHandler = (items: Item[]): DndContainerHandler<Item> =>
+const makeHandler = (items: Item[], id = 'container'): DndContainerHandler<Item> =>
   renderHook(() =>
     useEventHandlerAdapter<Item, TestSchema.Person>({
-      id: 'container',
+      id,
       items,
       getId: ({ id }) => id,
       get: ({ object }) => object,
@@ -65,5 +65,19 @@ describe('useEventHandlerAdapter', () => {
 
     handler.onTake?.({ source: tile('a') }, async () => true);
     await vi.waitFor(() => expect(ids(items)).toBe('b'));
+  });
+
+  test('keeps an item moved between two containers that show the same list', async () => {
+    const items = [item('a'), item('b'), item('c')];
+    resolveDrop(makeHandler(items), makeHandler(items, 'other'), tile('a'), { ...tile('c'), containerId: 'other' });
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(ids(items)).toBe('bca');
+  });
+
+  test('moves an item between two lists', async () => {
+    const [from, to] = [[item('a'), item('b')], [item('c')]];
+    resolveDrop(makeHandler(from), makeHandler(to, 'other'), tile('a'), { ...tile('c'), containerId: 'other' });
+    await vi.waitFor(() => expect(ids(from)).toBe('b'));
+    expect(ids(to)).toBe('ca');
   });
 });

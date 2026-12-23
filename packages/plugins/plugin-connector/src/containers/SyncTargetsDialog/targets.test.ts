@@ -4,7 +4,7 @@
 
 import { describe, test } from 'vitest';
 
-import { getUnlistedTargets, resolveTargets } from './targets.ts';
+import { applyChanges, getUnlistedTargets, resolveTargets } from './targets.ts';
 
 describe('resolveTargets', () => {
   test('saving without changes only keeps what is bound', ({ expect }) => {
@@ -38,6 +38,19 @@ describe('resolveTargets', () => {
   test('keeps a bound target that is no longer listed, until the user stops it', ({ expect }) => {
     expect(resolve(['archived'])).toEqual([{ externalId: 'archived', name: 'archived', keep: true }]);
     expect(resolve(['archived'], [['archived', false]])).toEqual([]);
+  });
+});
+
+describe('applyChanges', () => {
+  test('selecting a bound target leaves no edit, so a binding removed before the save stays removed', ({ expect }) => {
+    const bound = new Map([['a', 'A']]);
+    const all = new Map(availableTargets.map(({ id }) => [id, true]));
+    const edits = applyChanges(new Map([['a', false]]), bound, all);
+    expect([...edits.keys()]).toEqual(['b', 'c']);
+    expect(resolveTargets({ availableTargets, bound: new Map(), edits }).map(({ externalId }) => externalId)).toEqual([
+      'b',
+      'c',
+    ]);
   });
 });
 

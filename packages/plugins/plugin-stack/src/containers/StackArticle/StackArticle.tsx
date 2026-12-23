@@ -67,16 +67,15 @@ export const StackArticle = ({ attendableId, subject: collection }: StackArticle
               ? collection.objects.length
               : -1;
         const insert = typeof to === 'number' && to >= 0 ? Math.floor(to) : -1;
-        if (insert < 0) {
-          return;
+        const from = findIndex(source.id);
+        if (insert < 0 || from === -1) {
+          return false;
         }
 
         Obj.update(collection, (collection) => {
-          const from = findIndex(source.id);
-          if (from !== -1) {
-            arrayMove(collection.objects, from, insert);
-          }
+          arrayMove(collection.objects, from, insert);
         });
+        return true;
       },
     }),
     [collection, findIndex, instanceId],
