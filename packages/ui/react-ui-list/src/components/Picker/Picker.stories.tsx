@@ -148,7 +148,7 @@ export const TestEscape: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const input = canvas.getByRole('textbox');
+    const input = canvas.getByRole('combobox');
     const escapes: boolean[] = [];
     canvasElement.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') {
@@ -174,7 +174,7 @@ export const TestEscapeDismiss: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const input = canvas.getByRole('textbox');
+    const input = canvas.getByRole('combobox');
     const escapes: boolean[] = [];
     canvasElement.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') {

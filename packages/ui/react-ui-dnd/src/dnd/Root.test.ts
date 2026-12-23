@@ -39,4 +39,23 @@ describe('resolveDrop', () => {
     resolveDrop({ id: 'c1' }, { id: 'c2', onDrop: targetOnDrop }, source, target);
     expect(targetOnDrop).not.toHaveBeenCalled();
   });
+
+  test('target without onDrop → the source is not asked to give the item up', () => {
+    const onTake = vi.fn();
+    resolveDrop({ id: 'c1', onTake }, { id: 'c2' }, source, target);
+    expect(onTake).not.toHaveBeenCalled();
+  });
+
+  test('the source learns whether the target accepted the item', async () => {
+    const accepted: boolean[] = [];
+    const sourceHandler: DndContainerHandler = {
+      id: 'c1',
+      onTake: async (_, cb) => {
+        accepted.push(await cb(source.data));
+      },
+    };
+    resolveDrop(sourceHandler, { id: 'c2', onDrop: () => true }, source, target);
+    resolveDrop(sourceHandler, { id: 'c2', onDrop: () => {} }, source, target);
+    await vi.waitFor(() => expect(accepted).toEqual([true, false]));
+  });
 });

@@ -3,6 +3,7 @@
 //
 
 import { type DxGridPlane, accessoryHandlesPointerdownAttrs } from '@dxos/lit-grid';
+import { escapeHtml } from '@dxos/util';
 
 export type TableControl = 'checkbox' | 'switch';
 
@@ -30,7 +31,7 @@ const BASE_CLASSES = {
 
 const renderAttributes = (data: Record<string, string>) => {
   return Object.entries(data)
-    .map(([k, v]) => `${k}="${v}"`)
+    .map(([key, value]) => `${key}="${escapeHtml(value)}"`)
     .join(' ');
 };
 

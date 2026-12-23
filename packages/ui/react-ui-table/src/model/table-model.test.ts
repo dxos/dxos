@@ -6,8 +6,9 @@ import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
-import { DXN, Filter, JsonSchema, Query, Type } from '@dxos/echo';
+import { DXN, Filter, JsonSchema, Obj, Query, Type } from '@dxos/echo';
 import { createEchoSchema } from '@dxos/echo/testing';
+import { invariant } from '@dxos/invariant';
 import { LocalBackend, MemoryBackend, ViewState } from '@dxos/react-ui-attention';
 import { ProjectionModel, ViewModel, createDirectChangeCallback } from '@dxos/schema';
 
@@ -112,6 +113,78 @@ describe('TableModel', () => {
       const rows = model.getRows();
       expect(rows).toHaveLength(3);
       expect(rows[0].id).toBeDefined();
+    });
+  });
+});
+
+describe('TableModel cell writes', () => {
+  const setup = async (props: Partial<TableModelProps> = {}) => {
+    const registry = Registry.make();
+    const model = createTableModel(registry, {
+      features: { selection: { enabled: false }, pinColumns: 1 },
+      onInsertRow: () => 'draft',
+      ...props,
+    });
+    await model.open();
+    const rows: any[] = [
+      { id: '1', title: 'A', completed: false },
+      { id: '2', title: 'B', completed: false },
+    ];
+    model.setRows(rows);
+    return { model, rows };
+  };
+
+  test.for([
+    { plane: 'frozenRowsStart', col: 0, row: 0 },
+    { plane: 'fixedStartStart', col: 0, row: 0 },
+  ] as const)('a header cell in $plane neither reads nor writes a row', async (cell) => {
+    const { model, rows } = await setup();
+    expect(model.getCellData(cell)).toBeUndefined();
+    model.setCellData(cell, undefined);
+    model.updateCellData(cell, () => true);
+    await expect(model.validateCellData(cell, 'X')).resolves.toMatchObject({ valid: false });
+    expect(rows).toEqual([
+      { id: '1', title: 'A', completed: false },
+      { id: '2', title: 'B', completed: false },
+    ]);
+  });
+
+  test('a draft cell writes to the draft row, in a pinned column and through a switch', async () => {
+    const { model, rows } = await setup();
+    model.insertRow();
+    expect(model.getDraftRowCount()).toBe(1);
+
+    const title = { plane: 'fixedEndStart', col: 0, row: 0 } as const;
+    expect(model.isDraftCell(title)).toBe(true);
+    model.setCellData(title, 'Draft');
+    expect(model.getCellData(title)).toBe('Draft');
+    model.updateCellData({ plane: 'frozenRowsEnd', col: 0, row: 0 }, (value) => !value);
+
+    expect(model.getDraftRows()[0].data).toMatchObject({ title: 'Draft', completed: true });
+    expect(rows[0]).toEqual({ id: '1', title: 'A', completed: false });
+  });
+
+  test('a sorted table validates the row that it displays', async () => {
+    const { model } = await setup();
+    // A second type whose title takes one value only, so that the result tells which row was validated.
+    const Strict = Type.makeObject(DXN.make('com.example.type.strict', '0.1.0'))(
+      Schema.Struct({ title: Schema.Literal('B'), completed: Schema.Boolean }),
+    );
+    const rows: any[] = [
+      Obj.make(Test, { title: 'A', completed: false }),
+      Obj.make(Strict, { title: 'B', completed: false }),
+    ];
+    model.setRows(rows);
+    const title = model.projection.getFields().find((field) => field.path === 'title');
+    invariant(title);
+    model.setSort(title.id, 'desc');
+    expect(model.getRowAt(0)).toMatchObject({ title: 'B' });
+
+    await expect(model.validateCellData({ plane: 'frozenColsStart', col: 0, row: 0 }, 'Z')).resolves.toMatchObject({
+      valid: false,
+    });
+    await expect(model.validateCellData({ plane: 'frozenColsStart', col: 0, row: 1 }, 'Z')).resolves.toEqual({
+      valid: true,
     });
   });
 });

@@ -6,9 +6,12 @@ import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { DXN, Filter, JsonSchema, Query, Type } from '@dxos/echo';
+import { DXN, Filter, Query, Type } from '@dxos/echo';
+import { Format, TypeEnum } from '@dxos/echo/Format';
 import { createEchoSchema } from '@dxos/echo/testing';
-import { ProjectionModel, ViewModel, createDirectChangeCallback } from '@dxos/schema';
+import * as SchemaEx from '@dxos/effect/SchemaEx';
+import { invariant } from '@dxos/invariant';
+import { ProjectionModel, ViewModel, createEchoChangeCallback } from '@dxos/schema';
 
 import { Table } from '../types/index.ts';
 import { TableModel, type TableModelProps } from './table-model.ts';
@@ -82,6 +85,53 @@ describe('TablePresentation', () => {
       // Verify final state.
       expect(cells['0,0']?.value).toBe('Updated A');
       expect(cells['0,1']?.value).toBe('C');
+    });
+  });
+
+  describe('untrusted text', () => {
+    const PAYLOAD = '<img src=x onerror="alert(1)">';
+
+    it('is escaped in column titles, array values and select options', async () => {
+      const registry = Registry.make();
+      const Unsafe = Type.makeObject(DXN.make('com.example.type.unsafe', '0.1.0'))(
+        Schema.Struct({
+          title: Schema.String,
+          labels: Schema.Array(Schema.String),
+          single: Schema.String,
+          multiple: Schema.Array(Schema.String),
+        }),
+      );
+      const model = createTableModel(registry, { features: { selection: { enabled: false } } }, Unsafe);
+      await model.open();
+
+      const options = [{ id: 'option', title: PAYLOAD, color: '"><script>' }];
+      const setProps = (path: string, overrides: Record<string, unknown>) => {
+        const field = model.projection.getFields().find((field) => field.path === path);
+        invariant(field);
+        const projection = model.projection.getFieldProjection(field.id);
+        model.projection.setFieldProjection({ ...projection, props: { ...projection.props, ...overrides } });
+      };
+      // Array fields start hidden.
+      model.projection.showFieldProjection(SchemaEx.JsonProp.make('labels'));
+      model.projection.showFieldProjection(SchemaEx.JsonProp.make('multiple'));
+      setProps('title', { title: PAYLOAD });
+      setProps('single', { format: Format.TypeFormat.SingleSelect, options });
+      setProps('multiple', { type: TypeEnum.Object, format: Format.TypeFormat.MultiSelect, options });
+      const rows: any[] = [{ id: '1', title: 'A', labels: [PAYLOAD], single: 'option', multiple: ['option'] }];
+      model.setRows(rows);
+
+      const presentation = new TablePresentation(registry, model);
+      const range = { start: { row: 0, col: 0 }, end: { row: 0, col: 3 } };
+      const html = [
+        ...Object.values(presentation.getCells(range, 'frozenRowsStart')),
+        ...Object.values(presentation.getCells(range, 'grid')),
+      ]
+        .map((cell) => cell.accessoryHtml ?? '')
+        .join('');
+      // The title, the array value and both selects.
+      expect(html.split('&lt;img').length - 1).toBe(4);
+      expect(html).not.toContain('<img');
+      expect(html).not.toContain('<script');
     });
   });
 
@@ -166,8 +216,12 @@ const Test = Type.makeObject(DXN.make('com.example.type.test', '0.1.0'))(
   }),
 );
 
-const createTableModel = (registry: Registry.AtomRegistry, props: Partial<TableModelProps> = {}): TableModel => {
-  const schema = createEchoSchema(Type.getSchema(Test));
+const createTableModel = (
+  registry: Registry.AtomRegistry,
+  props: Partial<TableModelProps> = {},
+  type: Type.AnyObj = Test,
+): TableModel => {
+  const schema = createEchoSchema(Type.getSchema(type));
   const view = ViewModel.make({
     query: Query.select(Filter.type(schema)),
     jsonSchema: schema.jsonSchema,
@@ -177,7 +231,7 @@ const createTableModel = (registry: Registry.AtomRegistry, props: Partial<TableM
     registry,
     view,
     baseSchema: schema.jsonSchema,
-    change: createDirectChangeCallback(view.projection, JsonSchema.toJsonSchema(Type.getSchema(schema))),
+    change: createEchoChangeCallback(view, schema),
   });
   projection.normalizeView();
   return new TableModel({ registry, object, projection, ...props });

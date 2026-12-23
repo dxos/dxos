@@ -84,14 +84,15 @@ export interface DndContainerHandler<TData = any, TObject = any> {
 
   /**
    * Insert/rearrange the item at the given location.
+   * Return `true` once the item is placed: a source container removes its item only then, so that a drop the
+   * target ignores loses nothing.
    */
-  onDrop?: (props: { source: DndTileData<TData>; target?: DndData }) => void;
+  onDrop?: (props: { source: DndTileData<TData>; target?: DndData }) => boolean | void;
 
   /**
    * Request the object to be dropped.
    * This allows the source container to clone/mutate/swap the object before it is dropped.
-   * If the callback returns true, then the callback may decide to remove the item from the source container,
-   * completing the transfer.
+   * The callback resolves to true once the target has accepted the object. Only then may the source remove it.
    */
   onTake?: (props: { source: DndTileData<TData> }, cb: (object: TObject) => Promise<boolean>) => void;
 

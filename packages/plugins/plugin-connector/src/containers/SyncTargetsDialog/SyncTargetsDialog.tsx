@@ -24,8 +24,8 @@ import { osTranslations } from '@dxos/ui-theme';
 
 import { ConnectorCoordination, ConnectorSpec } from '#types';
 
-import * as Binding from '../../Binding.ts';
 import { ConnectorNamespace } from '../../namespace.ts';
+import { type TargetEdits, getBoundTargets, resolveTargets } from './targets.ts';
 
 export type SyncTargetsDialogProps = {
   connection: Connection.Connection;
@@ -46,17 +46,23 @@ export const SyncTargetsDialog = ({ connection, availableTargets, existingTarget
 
   const db = Obj.getDatabase(connection);
   const allCursors = useQuery(db, Filter.type(Cursor.Cursor));
-  const initiallySelected = useMemo(() => {
-    const ids = new Set<string>();
-    for (const cursor of allCursors) {
-      if (Binding.isForConnection(cursor, connection) && cursor.spec.externalId) {
-        ids.add(cursor.spec.externalId);
-      }
-    }
-    return ids;
-  }, [allCursors, connection]);
+  const bound = useMemo(() => getBoundTargets(allCursors, connection), [allCursors, connection]);
 
-  const [selected, setSelected] = useState<Set<string>>(() => new Set(initiallySelected));
+  // Only the user's changes are held, over the bound targets as they are now: the query is empty until it loads,
+  // so a copy of its first result would read as "nothing is bound".
+  const [edits, setEdits] = useState<TargetEdits>(new Map());
+  const selected = useMemo(
+    () => availableTargets.filter(({ id }) => edits.get(id) ?? bound.has(id)).map(({ id }) => id),
+    [availableTargets, edits, bound],
+  );
+  const handleSelect = useCallback(
+    (ids: readonly string[]) => {
+      const changed = availableTargets.filter(({ id }) => ids.includes(id) !== selected.includes(id));
+      setEdits((edits) => new Map([...edits, ...changed.map(({ id }) => [id, ids.includes(id)] as const)]));
+    },
+    [availableTargets, selected],
+  );
+
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -65,13 +71,15 @@ export const SyncTargetsDialog = ({ connection, availableTargets, existingTarget
     [availableTargets],
   );
 
-  const handleSelectAll = useCallback(() => {
-    setSelected(new Set(availableTargets.map((target) => target.id)));
-  }, [availableTargets]);
+  const handleSelectAll = useCallback(
+    () => setEdits(new Map(availableTargets.map(({ id }) => [id, true]))),
+    [availableTargets],
+  );
 
-  const handleSelectNone = useCallback(() => {
-    setSelected(new Set());
-  }, []);
+  const handleSelectNone = useCallback(
+    () => setEdits(new Map(availableTargets.map(({ id }) => [id, false]))),
+    [availableTargets],
+  );
 
   const handleSubmit = useCallback(async () => {
     if (!db) {
@@ -81,9 +89,9 @@ export const SyncTargetsDialog = ({ connection, availableTargets, existingTarget
     setSubmitting(true);
     setError(undefined);
     try {
-      const chosen = availableTargets
-        .filter((target) => selected.has(target.id))
-        .map((target) => ({ externalId: target.id, name: target.name }));
+      // Read again rather than taken from the hook, which may not have loaded yet.
+      const cursors = await db.query(Filter.type(Cursor.Cursor)).run();
+      const chosen = resolveTargets({ availableTargets, bound: getBoundTargets(cursors, connection), edits });
       const coordinator = manager.capabilities.get(ConnectorCoordination.ConnectorCoordinator);
       await EffectEx.runAndForwardErrors(
         coordinator.setCursors({
@@ -100,7 +108,7 @@ export const SyncTargetsDialog = ({ connection, availableTargets, existingTarget
     } finally {
       setSubmitting(false);
     }
-  }, [availableTargets, selected, connection, db, existingTarget, manager, invokePromise]);
+  }, [availableTargets, edits, connection, db, existingTarget, manager, invokePromise]);
 
   return (
     <Dialog.Content>
@@ -133,8 +141,8 @@ export const SyncTargetsDialog = ({ connection, availableTargets, existingTarget
               <Listbox.Root
                 items={targetItems}
                 selectionMode='multiple'
-                value={[...selected]}
-                onValueChange={(value) => setSelected(new Set(value))}
+                value={selected}
+                onValueChange={handleSelect}
                 disabled={submitting}
               >
                 <Listbox.Content aria-label={t('sync-targets-dialog.title')}>

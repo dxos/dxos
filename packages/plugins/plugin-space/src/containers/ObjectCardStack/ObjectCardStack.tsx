@@ -42,7 +42,8 @@ export const ObjectCardStack = forwardRef<HTMLDivElement, ObjectCardStackProps>(
     // Per-instance discriminator so the same object opened twice doesn't collide in the Mosaic registry.
     const instanceId = useId();
     const eventHandler = useMemo<DndContainerHandler>(
-      () => ({ id: `object-card-stack:${objectId}:${instanceId}`, canDrop: () => true }),
+      // The cards follow the table's selection, so there is nothing to drop into.
+      () => ({ id: `object-card-stack:${objectId}:${instanceId}`, canDrop: () => false }),
       [objectId, instanceId],
     );
 

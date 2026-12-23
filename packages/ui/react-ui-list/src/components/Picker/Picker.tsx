@@ -20,6 +20,7 @@ import React, {
   forwardRef,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -33,6 +34,7 @@ import { mx } from '@dxos/ui-theme';
 
 import { listTheme } from '../List.theme.ts';
 import {
+  type PickerHighlight,
   PickerInputContextProvider,
   PickerItemContextProvider,
   usePickerInputContext,
@@ -108,14 +110,32 @@ const PickerRoot = ({ children, resetSelectionOnChange = false }: PickerRootProp
     }
   }, [selectedValue]);
 
+  // Focus stays on the input, so a screen reader learns of the highlight only from the ids the input points at.
+  const pickerId = useId();
+  const itemCountRef = useRef(0);
+  const [highlight, setHighlight] = useState<PickerHighlight>({});
+  useEffect(() => {
+    const element = selectedValue !== undefined ? itemsRef.current.get(selectedValue)?.element : undefined;
+    const listbox = element?.closest('[role="listbox"]');
+    if (listbox && !listbox.id) {
+      listbox.id = `${pickerId}-listbox`;
+    }
+    const next = { itemId: element?.id, listboxId: listbox?.id };
+    setHighlight((current) =>
+      current.itemId === next.itemId && current.listboxId === next.listboxId ? current : next,
+    );
+  }, [selectedValue, itemVersion, pickerId]);
+
   const registerItem = useCallback(
     (value: string, element: HTMLElement | null, onSelect: (() => void) | undefined, disabled?: boolean) => {
       if (element) {
+        // Set here rather than by `Picker.Item`, so that custom items have one too.
+        element.id ||= `${pickerId}-item-${itemCountRef.current++}`;
         itemsRef.current.set(value, { element, onSelect, disabled });
         setItemVersion((v) => v + 1);
       }
     },
-    [],
+    [pickerId],
   );
 
   const unregisterItem = useCallback((value: string) => {
@@ -159,8 +179,9 @@ const PickerRoot = ({ children, resetSelectionOnChange = false }: PickerRootProp
       onSelectedValueChange: setSelectedValue,
       getItemValues,
       triggerSelect,
+      highlight,
     }),
-    [selectedValue, getItemValues, triggerSelect],
+    [selectedValue, getItemValues, triggerSelect, highlight],
   );
 
   return (
@@ -202,7 +223,7 @@ type PickerInputProps = Util.ThemedClassName<
 const PickerInput = forwardRef<HTMLInputElement, PickerInputProps>(
   ({ value, onValueChange, onChange, onKeyDown, autoFocus, escapeBehavior = 'clear', ...props }, forwardedRef) => {
     const hasIosKeyboard = Hooks.useIosKeyboard();
-    const { selectedValue, onSelectedValueChange, getItemValues, triggerSelect } =
+    const { selectedValue, onSelectedValueChange, getItemValues, triggerSelect, highlight } =
       usePickerInputContext('Picker.Input');
     const inputRef = useRef<HTMLInputElement>(null);
     const shouldAutoFocus = !!autoFocus && !hasIosKeyboard;
@@ -325,6 +346,11 @@ const PickerInput = forwardRef<HTMLInputElement, PickerInputProps>(
     return (
       <Field.Root>
         <Input.Root
+          role='combobox'
+          aria-autocomplete='list'
+          aria-expanded={highlight.itemId !== undefined}
+          aria-controls={highlight.listboxId}
+          aria-activedescendant={highlight.itemId}
           {...props}
           autoFocus={shouldAutoFocus}
           {...(value !== undefined && { value })}

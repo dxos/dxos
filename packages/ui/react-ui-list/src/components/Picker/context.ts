@@ -1,7 +1,8 @@
-import * as Hooks from '@dxos/react-ui/Hooks';
 //
 // Copyright 2026 DXOS.org
 //
+
+import * as Hooks from '@dxos/react-ui/Hooks';
 
 // Two contexts (Item / Input) instead of one — performance optimization
 // from the original SearchList: items don't subscribe to query / input
@@ -28,6 +29,9 @@ export type PickerItemContextValue = {
   unregisterItem: (value: string) => void;
 };
 
+/** DOM ids of the highlighted item and of the listbox that holds it. */
+export type PickerHighlight = { itemId?: string; listboxId?: string };
+
 /** Volatile: input subscribes to selection + the input keyboard helpers. */
 export type PickerInputContextValue = {
   /** Currently highlighted item value. */
@@ -38,6 +42,8 @@ export type PickerInputContextValue = {
   getItemValues: () => string[];
   /** Trigger the highlighted item's `onSelect`. */
   triggerSelect: () => void;
+  /** What the input points assistive technology at. */
+  highlight: PickerHighlight;
 };
 
 export const [PickerItemContextProvider, usePickerItemContext] =

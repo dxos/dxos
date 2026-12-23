@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-23
 - **Status:** audit complete; the proposal in section 7 is waiting for a decision
-- **Evidence:** seven notes in [`2026-12-23-data-containers-audit/`](2026-12-23-data-containers-audit/), with a file and line for each claim
+- **Evidence:** eight notes in [`2026-12-23-data-containers-audit/`](2026-12-23-data-containers-audit/), with a file and line for each claim
 
 ## 1. Findings
 
@@ -150,6 +150,8 @@ Not in the table: `Focus.Group`, `DragHandle`, `CardTile` and `Message.Tile` are
 
 ## 4. Containers defined in plugins
 
+[Note 8](2026-12-23-data-containers-audit/8-components.md) lists all 341 plugin containers with the components each one renders, as `plugin/container/component`.
+
 | Plugin containers | Built on | What each one writes again |
 | --- | --- | --- |
 | InboxStack, EventStack, PostStack, SubscriptionStack, SegmentStack, SearchResultStack | VirtualStack | Focus and scroll scaffold ×6, Enter to click ×6, current-id guard ×5, `setCurrentId` in the tile ×7 |
@@ -206,7 +208,7 @@ These are gaps in the model, not in the syntax. Moving to TSX would not close th
 
 ## 6. Bugs found on the way
 
-These do not depend on the unification. Bug 1 was reproduced as a test. The others in this table were confirmed in the source, but not run.
+All ten are fixed on this branch, separately from the unification. The table describes the code before the fixes, and its line numbers refer to that code.
 
 | # | Bug | Where |
 | --- | --- | --- |

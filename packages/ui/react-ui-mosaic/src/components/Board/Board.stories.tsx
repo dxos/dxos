@@ -347,7 +347,10 @@ const TaskColumn = ({ data: list, location, draggable }: MosaicTileProps<TaskLis
         void take(source.data).then(
           (taken) => taken && setTasks(list.id, (tasks) => tasks.filter((task) => task.id !== source.id)),
         ),
-      onDrop: ({ source, target }) => setTasks(list.id, (tasks) => place(tasks, source, target)),
+      onDrop: ({ source, target }) => {
+        setTasks(list.id, (tasks) => place(tasks, source, target));
+        return true;
+      },
     }),
     [list.id, setTasks],
   );

@@ -50,7 +50,7 @@ export const Default: Story = {};
 export const TestAutoFocus: Story = {
   play: async () => {
     const body = within(document.body);
-    const input = await body.findByRole('textbox');
+    const input = await body.findByRole('combobox');
     await waitFor(() => expect(input).toHaveFocus());
   },
 };
@@ -59,10 +59,10 @@ export const TestAutoFocus: Story = {
 export const TestEscapeCloses: Story = {
   play: async () => {
     const body = within(document.body);
-    const input = await body.findByRole('textbox');
+    const input = await body.findByRole('combobox');
     await waitFor(() => expect(input).toHaveFocus());
     await userEvent.type(input, 'set');
     await userEvent.keyboard('{Escape}');
-    await waitFor(() => expect(body.queryByRole('textbox')).toBeNull());
+    await waitFor(() => expect(body.queryByRole('combobox')).toBeNull());
   },
 };
