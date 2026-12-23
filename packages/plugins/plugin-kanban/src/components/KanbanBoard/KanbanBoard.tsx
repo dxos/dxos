@@ -134,7 +134,7 @@ export const KanbanBoardContent = Util.composable<HTMLDivElement, KanbanBoardCon
   const { kanbanId, projection, pivotFieldId, change, readonly } = useKanbanBoard(KANBAN_BOARD_CONTENT);
 
   const columnEventHandler = useKanbanColumnEventHandler({
-    id: `${kanbanId}-columns`,
+    listId: `${kanbanId}-columns`,
     model,
     projection: projection ?? undefined,
     pivotFieldId: pivotFieldId ?? undefined,

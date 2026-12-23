@@ -22,7 +22,7 @@ const KANBAN_COLUMN_NAME = 'KanbanBoard.Column';
 export const KanbanColumn = forwardRef<HTMLDivElement, KanbanColumnProps>(
   ({ data: column, location, debug, draggable }, forwardedRef) => {
     const { model } = useBoard<KanbanLayout.ColumnStructure, Obj.Unknown>(KANBAN_COLUMN_NAME);
-    const { columnFieldPath, change, onCardAdd, getPivotAttributes, itemTile, readonly } =
+    const { kanbanId, columnFieldPath, change, onCardAdd, getPivotAttributes, itemTile, readonly } =
       useKanbanBoard(KANBAN_COLUMN_NAME);
 
     const { title } = getPivotAttributes(column.columnValue);
@@ -30,6 +30,7 @@ export const KanbanColumn = forwardRef<HTMLDivElement, KanbanColumnProps>(
     const [dragHandle, setDragHandle] = useState<HTMLButtonElement | null>(null);
 
     const eventHandler = useKanbanItemEventHandler({
+      listId: `${kanbanId}-cards-${column.columnValue}`,
       column,
       columnFieldPath,
       model,
