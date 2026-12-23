@@ -150,13 +150,16 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
+/** Select text in either editor and press Comment. */
+export const Default: Story = {};
+
 /**
  * Test:
  * 1. A comment made in one editor highlights the same words in the other.
  * 2. Its thread is named after those words.
  * 3. Text typed before the comment in the other editor leaves the highlight on the same words.
  */
-export const Default: Story = {
+export const Lifecycle: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const [left, right] = await canvas.findAllByTestId('document.column');
