@@ -23,6 +23,7 @@ import {
   applySuggestion,
   automerge,
   automergeDoc,
+  comments,
   createBasicExtensions,
   createCommentCommand,
   createObjectNode,
@@ -106,12 +107,15 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
 
     const { extension, ...popoverProps } = useSuggestions({ triggers: ['/', '@'], getItems });
     const accessor = useMemo(() => text && Doc.createAccessor(text, ['content']), [text]);
-    const providers = Hooks.useCapabilities(MarkdownCapabilities.RichExtensionProvider);
+    const providers = Hooks.useCapabilities(MarkdownCapabilities.RichCommentProvider);
     const extensions = useMemo(
       () =>
         accessor
           ? [
-              ...providers.flat().map((provider) => provider({ document: subject, accessor }) ?? []),
+              ...providers.flat().flatMap((provider) => {
+                const source = provider({ document: subject, accessor });
+                return source ? [comments({ ...source, accessor })] : [];
+              }),
               createBasicExtensions(),
               documentLayout(),
               objectExtensions(),

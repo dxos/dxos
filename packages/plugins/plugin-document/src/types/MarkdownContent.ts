@@ -4,7 +4,14 @@
 
 import { Obj, Text as TextOps } from '@dxos/echo';
 import { Doc } from '@dxos/echo-doc';
-import { fromMarkdown, mergeMarkdown, readDoc, toMarkdown, updateDoc } from '@dxos/react-ui-document/model';
+import {
+  fromMarkdown,
+  mergeMarkdown,
+  readDoc,
+  toMarkdown,
+  updateDoc,
+  viewRangeToCursorRange,
+} from '@dxos/react-ui-document/model';
 import { Text } from '@dxos/schema';
 
 import * as Markdown from './Markdown.ts';
@@ -85,3 +92,10 @@ export const applyEdits = (document: Markdown.Document, text: Text.Text, edits: 
 export const initRichText = (text: Text.Text, markdown: string): void => {
   updateDoc(accessorOf(text), fromMarkdown(markdown));
 };
+
+/**
+ * The `from:to` comment anchor for a range of a rich text document's Markdown view, as `readMarkdown` returns it;
+ * undefined when the range is outside the view.
+ */
+export const richRangeToAnchor = (text: Text.Text, range: { from: number; to: number }): string | undefined =>
+  viewRangeToCursorRange(Doc.createAccessor(text, ['content']), range);

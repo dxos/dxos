@@ -106,7 +106,7 @@ const config: Plugin.PluginConfig<ReviewPluginOptions> = Plugin.config<ReviewPlu
         requires: [CommentCapabilities.State],
         provides: [
           MarkdownCapabilities.ExtensionProvider,
-          MarkdownCapabilities.RichExtensionProvider,
+          MarkdownCapabilities.RichCommentProvider,
           MarkdownCapabilities.ViewModeExtension,
         ],
         activatesOn: MarkdownEvents.Start,

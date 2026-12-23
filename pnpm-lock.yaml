@@ -18705,9 +18705,6 @@ importers:
       '@dxos/react-ui':
         specifier: workspace:*
         version: link:../../ui/react-ui
-      '@dxos/react-ui-document':
-        specifier: workspace:*
-        version: link:../../ui/react-ui-document
       '@dxos/ui-theme':
         specifier: workspace:*
         version: link:../../ui/ui-theme
@@ -18738,9 +18735,6 @@ importers:
       vite:
         specifier: ^8.4.2
         version: 8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1)
-      wordgard:
-        specifier: 'catalog:'
-        version: 0.7.0
 
   packages/plugins/plugin-routine:
     dependencies:

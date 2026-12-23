@@ -3,6 +3,7 @@
 //
 
 import { Decoration, KeyBinding, Wordgard } from 'wordgard/editor';
+import { history } from 'wordgard/history';
 import { GardState, Transaction } from 'wordgard/state';
 
 import { debounce } from '@dxos/async';
@@ -31,6 +32,10 @@ export type CommentsOptions = {
   onCreate?: (props: { cursor: string }) => void;
   /** A comment's text was deleted, collapsing its range. */
   onDelete?: (props: { id: string }) => void;
+  /** A deleted comment's text was restored by undo, so its anchor is stored again. */
+  onUpdate?: (props: { id: string; cursor: string }) => void;
+  /** The text changed, locally or from a peer. */
+  onChange?: () => void;
   /** The caret moved into a comment (`current`), or the nearest one changed (`closest`). */
   onSelect?: (props: { current?: string; closest?: string }) => void;
   /** A comment was clicked. */
@@ -43,6 +48,19 @@ type CommentsState = { comments: readonly CommentRange[]; current?: string; coll
 const setComments = Transaction.Effect.define<readonly CommentRange[]>();
 const setCurrent = Transaction.Effect.define<string | undefined>();
 
+/** Text typed at a comment's start stays outside it and text typed at its end joins it, as its stored cursors resolve. */
+const mapRange = (comment: CommentRange, changes: Transaction['changes']): CommentRange => {
+  const from = changes.mapPos(comment.from, 1);
+  return { ...comment, from, to: Math.max(from, changes.mapPos(comment.to, 1)) };
+};
+
+const restoreComment = Transaction.Effect.define<CommentRange>({
+  map: (comment, changes) => {
+    const range = mapRange(comment, changes);
+    return range.from < range.to ? range : undefined;
+  },
+});
+
 /** The handlers that turn the selection into a comment, for the toolbar's command. */
 const commentCreator = GardState.Facet.define<(editor: Wordgard) => boolean>();
 
@@ -51,25 +69,32 @@ const commentsField = GardState.Field.define<CommentsState>({
   create: () => ({ comments: [], collapsed: [] }),
   update: (state, tr) => {
     let next = state;
+    if (tr.docChanged) {
+      const comments = state.comments.map((comment) => mapRange(comment, tr.changes));
+      // A peer's edit is applied as one reconciled replacement that can span words it left alone, so only a local
+      // edit is evidence that a comment's text was deleted.
+      const collapsed = tr.annotation(Transaction.remote)
+        ? []
+        : comments
+            .filter(
+              (comment, index) => comment.from === comment.to && state.comments[index].from < state.comments[index].to,
+            )
+            .map(({ id }) => id);
+      next = { ...state, comments, collapsed: [...state.collapsed, ...collapsed] };
+    }
     for (const effect of tr.effects) {
       if (effect.is(setComments)) {
         next = { ...next, comments: effect.value, collapsed: [] };
       } else if (effect.is(setCurrent)) {
         next = { ...next, current: effect.value };
+      } else if (effect.is(restoreComment)) {
+        const restored = effect.value;
+        next = {
+          ...next,
+          comments: [...next.comments.filter((comment) => comment.id !== restored.id), restored],
+          collapsed: next.collapsed.filter((id) => id !== restored.id),
+        };
       }
-    }
-    if (tr.docChanged && next === state) {
-      // Text typed at either edge stays outside the comment.
-      const comments = state.comments.map((comment) => {
-        const from = tr.changes.mapPos(comment.from, 1);
-        return { ...comment, from, to: Math.max(from, tr.changes.mapPos(comment.to, -1)) };
-      });
-      const collapsed = comments
-        .filter(
-          (comment, index) => comment.from === comment.to && state.comments[index].from < state.comments[index].to,
-        )
-        .map(({ id }) => id);
-      next = { ...state, comments, collapsed: [...state.collapsed, ...collapsed] };
     }
     return next;
   },
@@ -93,7 +118,8 @@ export const revealComment = (editor: Wordgard, id: string, { focus = true }: { 
   }
   editor.dispatch({
     effects: [setCurrent.of(id), Wordgard.scrollIntoView(comment.from, SCROLL_OPTIONS)],
-    ...(focus ? { selection: { anchor: comment.from } } : {}),
+    // A selection the user made is kept, so it can still become a comment.
+    ...(focus && editor.state.selection.empty ? { selection: { anchor: comment.from } } : {}),
   });
   if (focus) {
     editor.focus();
@@ -145,7 +171,18 @@ const closestTo = (comments: readonly CommentRange[], pos: number): CommentRange
  * anchors are stored.
  */
 export const comments = (options: CommentsOptions): GardState.Extension => {
-  const { accessor, readonly = false, getComments, subscribe, onCreate, onDelete, onSelect, onActivate } = options;
+  const {
+    accessor,
+    readonly = false,
+    getComments,
+    subscribe,
+    onCreate,
+    onDelete,
+    onUpdate,
+    onChange,
+    onSelect,
+    onActivate,
+  } = options;
 
   const resolve = (state: GardState): CommentRange[] =>
     getComments().flatMap(({ id, cursor }) => {
@@ -162,6 +199,15 @@ export const comments = (options: CommentsOptions): GardState.Extension => {
   const sync = Wordgard.Plugin.define((editor) => {
     let unsubscribe: (() => void) | undefined;
     const refresh = () => editor.dispatch({ effects: setComments.of(resolve(editor.state)) });
+    // The host's callbacks may notify synchronously, an update may not dispatch, and the shared text holds a local edit
+    // only once the update has written it.
+    const defer = (task: () => void) =>
+      queueMicrotask(() => {
+        if (unsubscribe) {
+          task();
+        }
+      });
+
     return {
       connect: () => {
         unsubscribe = subscribe(refresh);
@@ -174,10 +220,33 @@ export const comments = (options: CommentsOptions): GardState.Extension => {
       update: (update) => {
         // A comment whose text was deleted has nothing left to anchor to.
         const reported = update.startState.field(commentsField).collapsed;
-        update.state
-          .field(commentsField)
-          .collapsed.filter((id) => !reported.includes(id))
-          .forEach((id) => onDelete?.({ id }));
+        const deleted = update.state.field(commentsField).collapsed.filter((id) => !reported.includes(id));
+        if (deleted.length > 0) {
+          defer(() => deleted.forEach((id) => onDelete?.({ id })));
+        }
+
+        const restored = update.transactions.flatMap((tr) =>
+          tr.effects.flatMap((effect) => (effect.is(restoreComment) ? [effect.value.id] : [])),
+        );
+        if (restored.length > 0) {
+          defer(() =>
+            editor.state
+              .field(commentsField)
+              .comments.filter((comment) => restored.includes(comment.id) && comment.from < comment.to)
+              .forEach(({ id, from, to }) =>
+                onUpdate?.({ id, cursor: toCursorRange(accessor, editor.state.doc, from, to) }),
+              ),
+          );
+        }
+
+        // Positions mapped through a peer's reconciled edit can drift, and an anchor whose text has just arrived can
+        // resolve now: the stored cursors say where each comment is.
+        if (update.transactions.some((tr) => tr.docChanged && tr.annotation(Transaction.remote))) {
+          defer(refresh);
+        }
+        if (update.docChanged) {
+          onChange?.();
+        }
         if (update.selectionSet && editor.hasFocus) {
           select(update.state);
         }
@@ -197,6 +266,17 @@ export const comments = (options: CommentsOptions): GardState.Extension => {
   return [
     commentsField,
     sync,
+    // Undoing a deletion brings back the comments it collapsed.
+    history.invertedEffects.of((tr) =>
+      tr.docChanged
+        ? (tr.startState.field(commentsField, false)?.comments ?? [])
+            .filter((comment) => {
+              const range = mapRange(comment, tr.changes);
+              return comment.from < comment.to && range.from === range.to;
+            })
+            .map((comment) => restoreComment.of(comment))
+        : [],
+    ),
     commentCreator.of(createComment),
     KeyBinding.of({ key: "Mod-'", run: createComment }),
     Wordgard.domEventHandler('click', (event, editor) => {
