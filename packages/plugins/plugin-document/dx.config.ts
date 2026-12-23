@@ -90,7 +90,11 @@ const config: Plugin.PluginConfig = Plugin.config({
       'MarkdownState',
       {
         requires: [AttentionCapabilities.ViewState],
-        provides: [MarkdownCapabilities.EditorState, MarkdownCapabilities.EditorViews],
+        provides: [
+          MarkdownCapabilities.EditorState,
+          MarkdownCapabilities.EditorViews,
+          MarkdownCapabilities.RichEditors,
+        ],
         environments: ['browser', 'tauri'],
       },
       () => import('./src/capabilities/state.ts', { with: { type: 'module-url' } }),

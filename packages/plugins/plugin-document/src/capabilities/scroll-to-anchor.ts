@@ -14,6 +14,22 @@ import { MarkdownCapabilities, MarkdownOperation } from '#types';
 
 const SCROLL_OPTIONS = { y: 'start', yMargin: 96 } as const;
 
+/** Reveals the anchor in a rich text editor; undefined when none shows the subject. */
+const revealRich = Effect.fnUntraced(function* ({
+  subject,
+  anchor,
+  focus = true,
+  thread,
+}: typeof MarkdownOperation.ScrollToAnchor.input.Type) {
+  const [richEditors] = yield* Capability.getAll(MarkdownCapabilities.RichEditors);
+  const entry = richEditors?.get(subject) ?? richEditors?.getByDocumentId(subject);
+  if (!entry) {
+    return undefined;
+  }
+  const threadId = thread ? (yield* Effect.promise(() => thread.load())).id : undefined;
+  return entry.reveal({ anchor, thread: threadId }, { focus });
+});
+
 const handler: Operation.WithHandler<typeof MarkdownOperation.ScrollToAnchor> = MarkdownOperation.ScrollToAnchor.pipe(
   Operation.withHandler(
     Effect.fnUntraced(function* ({ subject, anchor, focus = true, thread }) {
@@ -23,6 +39,10 @@ const handler: Operation.WithHandler<typeof MarkdownOperation.ScrollToAnchor> = 
       // either so a caller holding the id the view did not register under still reaches it.
       const entry = editorViews.get(subject) ?? editorViews.getByDocumentId(subject);
       if (!entry) {
+        const rich = yield* revealRich({ subject, anchor, focus, thread });
+        if (rich !== undefined) {
+          return rich;
+        }
         // Loud, because the failure is otherwise invisible: the comment stays highlighted on whichever
         // thread was current while the app-side selection has already moved on.
         log.warn('no editor view for anchor target', { subject });

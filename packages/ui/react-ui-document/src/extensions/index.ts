@@ -4,6 +4,7 @@
 
 export * from './automerge/index.ts';
 export * from './basic.ts';
+export * from './comments.ts';
 export * from './dialogs.ts';
 export * from './escape.ts';
 export * from './hint.ts';

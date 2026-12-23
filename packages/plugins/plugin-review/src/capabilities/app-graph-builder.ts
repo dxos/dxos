@@ -94,6 +94,12 @@ export default Capability.makeModule(
                   return;
                 }
 
+                if (
+                  capabilities.getAll(MarkdownCapabilities.RichEditors)[0]?.getByDocumentId(objectUri)?.createComment()
+                ) {
+                  return;
+                }
+
                 // Else the comment editor focused last on one of the node's texts: a spec's, or a feature field drawn in it.
                 const registry = capabilities.get(Capabilities.AtomRegistry);
                 const fieldView = getFocusedEditor(

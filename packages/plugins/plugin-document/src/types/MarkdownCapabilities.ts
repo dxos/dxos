@@ -8,6 +8,7 @@ import type { Extension } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import type * as Atom from 'effect/reactivity/Atom';
 import type { ReactNode } from 'react';
+import type { GardState } from 'wordgard/state';
 
 import type * as Operation from '@dxos/compute/Operation';
 import type { Database, Obj } from '@dxos/echo';
@@ -38,6 +39,35 @@ export const EditorState = MarkdownNamespace.makeSingleton<EditorStateStore>()('
 
 /** Registry of active EditorView instances keyed by attendable ID. */
 export const EditorViews = MarkdownNamespace.makeSingleton<EditorViewRegistry>()('editorViews');
+
+/** A rich text document's live editor; it acts on itself so callers (operations bundled for EDGE) need no editor code. */
+export type RichEditorEntry = {
+  documentId: string;
+  /** Reveals a comment thread's range (by the thread's object id), else the `from:to` cursor anchor. */
+  reveal: (target: { anchor: string; thread?: string }, options: { focus: boolean }) => boolean;
+  /** Comments on the selection; false when nothing is selected or comments are unavailable. */
+  createComment: () => boolean;
+};
+
+export type RichEditorRegistry = {
+  register: (attendableId: string, entry: RichEditorEntry) => void;
+  unregister: (attendableId: string) => void;
+  get: (attendableId: string) => RichEditorEntry | undefined;
+  /** Look up by document id (the object URI), independent of the attendable-id key used to register. */
+  getByDocumentId: (documentId: string) => RichEditorEntry | undefined;
+};
+
+/** Registry of the rich text editors open, keyed by attendable ID, as {@link EditorViews} is for markdown. */
+export const RichEditors = MarkdownNamespace.makeSingleton<RichEditorRegistry>()('richEditors');
+
+/** Adds Wordgard extensions to a rich text document's editor; anchors such as comments are cursors into `accessor`. */
+export type RichExtensionProvider = (props: {
+  document: Markdown.Document;
+  accessor: Doc.Accessor;
+}) => GardState.Extension | undefined;
+
+// Multi capability: each contributing plugin provides one batch (array) of extension providers.
+export const RichExtensionProvider = MarkdownNamespace.make<RichExtensionProvider[]>()('richExtensions');
 
 export type ObjectEmbedsOptions = {
   /** The database the links resolve against. */

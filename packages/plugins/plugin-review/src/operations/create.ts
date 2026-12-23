@@ -13,6 +13,7 @@ import { toCursorRange } from '@dxos/echo-client';
 import { Doc } from '@dxos/echo-doc';
 import * as Markdown from '@dxos/plugin-document/Markdown';
 import { Attention } from '@dxos/react-ui-attention/types';
+import { viewRangeToCursorRange } from '@dxos/react-ui-document/model';
 import { AnchoredTo, Thread } from '@dxos/types';
 
 import { CommentCapabilities, CommentOperation } from '#types';
@@ -82,16 +83,25 @@ const handler: Operation.WithHandler<typeof CommentOperation.Create> = CommentOp
 
 export default handler;
 
-/** The cursor anchor for a character range of a markdown document, as the editor's comment action makes it. */
+/**
+ * The cursor anchor for a character range of a document's markdown, as the editor's comment action makes it. A rich
+ * text document's range is of its markdown view, which an agent reads.
+ */
 const anchorFromRange = Effect.fnUntraced(function* (subject: Obj.Unknown, range: { from: number; to: number }) {
   if (!Obj.instanceOf(Markdown.Document, subject)) {
     return yield* Effect.fail(new RangeAnchorSubjectError());
   }
   const content = yield* Effect.promise(() => subject.content.load());
+  const accessor = Doc.createAccessor(content, ['content']);
+  if (Markdown.getFormat(subject) === 'richtext') {
+    const anchor = viewRangeToCursorRange(accessor, range);
+    return anchor ?? (yield* Effect.fail(new InvalidCommentRangeError()));
+  }
+
   const { from, to } = range;
   const length = content.content.length;
   if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from > to || to > length) {
     return yield* Effect.fail(new InvalidCommentRangeError());
   }
-  return toCursorRange(Doc.createAccessor(content, ['content']), from, to);
+  return toCursorRange(accessor, from, to);
 });

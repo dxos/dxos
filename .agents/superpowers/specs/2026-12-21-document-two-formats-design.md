@@ -1,8 +1,9 @@
 # One document plugin, two formats
 
 Status: approved by Rich on 2026-12-21, with two changes: rich text is not experimental, and comments are designed
-below. Built so far (2026-12-22): the rename (step 1), conversion (step 2), the suggestion lists (step 4) and the
-format (step 5). Comments (step 3) are not built, so step 5 must not ship before them.
+below. Built: the rename (step 1), conversion (step 2), the suggestion lists (step 4) and the format (step 5), shipped
+2026-12-23 without comments by Rich's decision; comments (step 3) on 2026-12-23, except the end-of-text writer, which
+follows one release after its decoder (see Comments, As built).
 
 ## Intent
 
@@ -159,6 +160,19 @@ What changes:
 
 Not in the first release: suggestion mode and branch-scoped comments, since rich documents have no branches. The
 review branch is always main.
+
+As built, where it differs from the table:
+
+- End of text: only the decoder shipped (`fromCursor` in `echo-client`). Rich comments that end the text are stored
+  as `end`, the same gap markdown comments have, until the writer ships in a later release.
+- Locator: the rich article registers its editor in `MarkdownCapabilities.RichEditors`, keyed as `EditorViews` is.
+  An entry carries `reveal` and `createComment` callbacks rather than the editor, since `ScrollToAnchor` is bundled
+  for EDGE and must not import Wordgard or `react-ui-document`'s editor entry point.
+- Toolbar button: the object's existing "add comment" action calls the registered `createComment`, as it calls the
+  CodeMirror command for markdown; the formatting toolbar gets no button of its own.
+- Toolbar state: not published. Nothing reads `CommentState.toolbar`; the markdown extension's writer is the only use.
+- `Create` with `range`: `viewRangeToCursorRange` in `react-ui-document/model` reads the stored spans, builds the
+  markdown view and maps the range through `viewToStored`.
 
 Tests:
 
