@@ -422,6 +422,7 @@ export interface DurableContext<I, O> {
   /**
    * Complete this process with sucessful result.
    * No additional events will be pushed to the process.
+   * Takes effect once no handler is running; an alarm set before then supersedes it, as work the process still owes.
    */
   succeed(): void;
 
