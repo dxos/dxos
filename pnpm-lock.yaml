@@ -24818,6 +24818,9 @@ importers:
       '@dxos/plugin-transcription':
         specifier: workspace:*
         version: link:../../plugins/plugin-transcription
+      '@dxos/react-ui-document':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-document
       '@dxos/sql-sqlite':
         specifier: workspace:*
         version: link:../../common/sql-sqlite

@@ -66,6 +66,7 @@
     "@dxos/plugin-routine": "workspace:*",
     "@dxos/plugin-space": "workspace:*",
     "@dxos/plugin-transcription": "workspace:*",
+    "@dxos/react-ui-document": "workspace:*",
     "@dxos/sql-sqlite": "workspace:*",
     "@dxos/storybook-testing": "workspace:*",
     "@dxos/util": "workspace:*",
