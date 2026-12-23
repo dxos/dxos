@@ -1116,6 +1116,27 @@ describe('Feed', () => {
         expect(await names()).toEqual([]);
       });
 
+      test('an object with several unsettled writes counts once', { timeout: 5_000 }, async ({ expect }) => {
+        const release = Promise.withResolvers<void>();
+        const { db, feed, john } = await setupFeed((real) => ({
+          'FeedService.deleteFromFeed': (...args) =>
+            Rpc.wrapMap(real['FeedService.deleteFromFeed'](...args), (remove) =>
+              Effect.promise(() => release.promise).pipe(Effect.andThen(remove)),
+            ),
+        }));
+        const counts: number[] = [];
+        db.saveStateChanged.on(({ pendingFeedObjects }) => {
+          counts.push(pendingFeedObjects);
+        });
+        const removals = [db.removeFeedItemsByIds(feed, [john.id]), db.removeFeedItemsByIds(feed, [john.id])];
+        db.add(Obj.make(TestSchema.Person, { id: john.id, name: 'john again' }), { to: feed });
+        release.resolve();
+        await Promise.all(removals);
+        await db.flush();
+        expect(Math.max(...counts)).toBe(1);
+        expect(counts.at(-1)).toBe(0);
+      });
+
       test('feed writes are part of the save state', { timeout: 10_000 }, async ({ expect }) => {
         const release = Promise.withResolvers<void>();
         const { db, feed, john } = await setupFeed((real) => ({

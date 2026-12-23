@@ -62,6 +62,9 @@ const FLUSH_RETRY_DELAY_MS = 50;
 
 const SERVICE_REPLACED = Symbol('SERVICE_REPLACED');
 
+/** Deletions sent together: each an object id with the branch its tombstone lands on. */
+type Tombstones = readonly (readonly [id: string, branch: string | null])[];
+
 export type PendingFeedWrites = {
   /** How many objects have a write or a deletion that is not stored. */
   readonly objects: number;
@@ -172,7 +175,7 @@ export class FeedHandle {
   /** Deletions whose last send failed, by object id with the branch each tombstone lands on. */
   readonly #unsentDeletes = new Map<string, string | null>();
   /** Deletions queued or sent and not yet settled. */
-  #deletesInFlight = 0;
+  readonly #deletesInFlight = new Set<Tombstones>();
   /** Whether the last send failed; held until one succeeds, so a retry under way still reads as failing. */
   #sendFailed = false;
   #pendingWrites: PendingFeedWrites = { objects: 0, failing: false };
@@ -395,7 +398,7 @@ export class FeedHandle {
       }
     }
 
-    return items.map((item) => {
+    const cores = items.map((item) => {
       setRefResolverOnData(item, this._refResolver);
       defineHiddenProperty(item, SelfURIId, EID.make({ spaceId: this._spaceId, entityId: item.id }));
       defineHiddenProperty(item, ObjectDatabaseId, this._database);
@@ -414,6 +417,8 @@ export class FeedHandle {
       }
       return core;
     });
+    this.#updatePendingWrites();
+    return cores;
   }
 
   /** Add newly-tracked core entities to the held objects and notify subscribers. */
@@ -439,6 +444,7 @@ export class FeedHandle {
   /** Enqueue a core for the next background append and wake the scheduler. */
   #onCoreDirty(core: FeedObjectCore): void {
     this.#markWritten(core);
+    this.#updatePendingWrites();
     this.#dirtyCores.add(core);
     this.#appendScheduler.trigger();
     if (!core.forkPending) {
@@ -467,7 +473,6 @@ export class FeedHandle {
     if (core.forkPending) {
       // Still held strongly, since only this handle carries the unsent write.
       this.#unacknowledged.add(core);
-      this.#updatePendingWrites();
       return;
     }
     const id = EntityId.make(core.entity.id);
@@ -475,7 +480,6 @@ export class FeedHandle {
       this.#writtenHere.set(id, new WeakRef(core));
     }
     this.#unacknowledged.add(core);
-    this.#updatePendingWrites();
   }
 
   /** The object written through this handle under `id`, if there is one. */
@@ -521,8 +525,8 @@ export class FeedHandle {
   }
 
   /** Sends tombstones once every earlier write has settled: one overtaking the append of its item would not remove it. */
-  #queueDeletes(deletes: [id: string, branch: string | null][]): Promise<void> {
-    this.#deletesInFlight += deletes.length;
+  #queueDeletes(deletes: Tombstones): Promise<void> {
+    this.#deletesInFlight.add(deletes);
     this.#updatePendingWrites();
     const send = this.#sendTail.then(() => this.#sendDeletes(deletes));
     this.#sendTail = send;
@@ -539,7 +543,7 @@ export class FeedHandle {
   }
 
   /** Sends tombstones, each an object id with its branch, keeping them for a retry or a new service if that fails. */
-  async #sendDeletes(deletes: [id: string, branch: string | null][]): Promise<void> {
+  async #sendDeletes(deletes: Tombstones): Promise<void> {
     try {
       await this.#callService((service) =>
         runServiceCall(
@@ -561,7 +565,7 @@ export class FeedHandle {
       deletes.forEach(([id, branch]) => this.#unsentDeletes.set(id, branch));
       this.#onSendFailed(err);
     } finally {
-      this.#deletesInFlight -= deletes.length;
+      this.#deletesInFlight.delete(deletes);
       this.#updatePendingWrites();
     }
   }
@@ -776,7 +780,13 @@ export class FeedHandle {
   }
 
   #updatePendingWrites(): void {
-    const objects = this.#unacknowledged.size + this.#unsentDeletes.size + this.#deletesInFlight;
+    let objects = this.#unacknowledged.size;
+    if (this.#unsentDeletes.size > 0 || this.#deletesInFlight.size > 0) {
+      const ids = new Set(this.#unsentDeletes.keys());
+      this.#deletesInFlight.forEach((deletes) => deletes.forEach(([id]) => ids.add(id)));
+      this.#unacknowledged.forEach((core) => ids.add(core.entity.id));
+      objects = ids.size;
+    }
     const failing = this.#sendFailed && objects > 0;
     if (objects !== this.#pendingWrites.objects || failing !== this.#pendingWrites.failing) {
       this.#pendingWrites = { objects, failing };
