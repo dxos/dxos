@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+import { next as A } from '@automerge/automerge';
 import { describe, expect, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 
@@ -109,6 +110,32 @@ describe('accept-change operation', () => {
         invariant(undo);
         yield* Operation.invoke(CollaborationOperation.RestoreText, { subject: doc, ...undo });
         expect(text.content).toBe('Alice flies to Paris.\n');
+      },
+      WithProperties,
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'applies a suggestion that ended the text after more text is typed',
+    Effect.fnUntraced(
+      function* (_) {
+        const doc = Markdown.make({ name: 'Doc', content: 'Alice flies to Paris' });
+        yield* Database.add(doc);
+        const text = yield* Database.load(doc.content);
+        const accessor = Doc.createAccessor(text, ['content']);
+        const anchor = toCursorRange(accessor, 15, 20);
+        accessor.handle.change((content) => {
+          A.splice(content, accessor.path.slice(), 20, 0, ' today.');
+        });
+
+        yield* Operation.invoke(CollaborationOperation.AcceptChange, {
+          subject: doc,
+          anchor,
+          change: { _tag: 'change', before: 'Paris', after: 'Rome' },
+        });
+        expect(text.content).toBe('Alice flies to Rome today.');
       },
       WithProperties,
       Effect.provide(TestLayer),

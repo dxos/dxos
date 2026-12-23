@@ -67,6 +67,8 @@ export class ProofingController {
     cache: FindingCache;
     inflight: Set<string>;
     settled: Map<string, Finding[]>;
+    /** The block keys the deferred rule judges in the document last checked. */
+    current: { keys: Set<string> };
   }[];
   readonly #onDeferred?: () => void;
 
@@ -76,6 +78,7 @@ export class ProofingController {
       cache: new FindingCache(),
       inflight: new Set<string>(),
       settled: new Map<string, Finding[]>(),
+      current: { keys: new Set<string>() },
     }));
     this.#onDeferred = onDeferred;
   }
@@ -97,23 +100,28 @@ export class ProofingController {
     return Effect.gen(function* () {
       const blocks = extractBlocks(markdown);
       const results = new Map<FindingKind, Map<string, Finding[]>>();
-      for (const { rule, cache, inflight, settled } of rules) {
+      for (const { rule, cache, inflight, settled, current } of rules) {
         const resolved = new Map<string, Finding[]>();
         const pending = new Map<string, Block>();
+        // A deferred rule judges only the document's first blocks, which its answers are kept for.
+        const eligible = new Set<string>();
         for (const block of blocks) {
-          // A deferred rule's answer outlives the reuse cache, so an evicted block still shows its findings.
-          const answer = settled.get(block.key);
-          if (answer) {
-            // Seen again, so it is the last to be dropped.
-            settled.delete(block.key);
-            settled.set(block.key, answer);
+          if (rule.deferred && !eligible.has(block.key)) {
+            if (eligible.size >= SETTLED_SIZE) {
+              continue;
+            }
+            eligible.add(block.key);
           }
-          const cached = cache.get(block.key) ?? answer;
+          // A deferred rule's answer outlives the reuse cache, so an evicted block still shows its findings.
+          const cached = cache.get(block.key) ?? settled.get(block.key);
           if (cached) {
             resolved.set(block.key, cached);
-          } else if (!rule.deferred || resolved.size + pending.size < SETTLED_SIZE) {
+          } else {
             pending.set(block.key, block);
           }
+        }
+        if (rule.deferred) {
+          current.keys = eligible;
         }
 
         if (rule.deferred) {
@@ -130,12 +138,14 @@ export class ProofingController {
                       cache.set(block.key, findings);
                       settled.set(block.key, findings);
                     });
-                    // The least recently seen answers go first; those for this document were all just seen.
+                    // The oldest answers go first, never one the document last checked still needs.
                     for (const key of settled.keys()) {
                       if (settled.size <= SETTLED_SIZE) {
                         break;
                       }
-                      settled.delete(key);
+                      if (!current.keys.has(key)) {
+                        settled.delete(key);
+                      }
                     }
                   }
                   onDeferred?.();

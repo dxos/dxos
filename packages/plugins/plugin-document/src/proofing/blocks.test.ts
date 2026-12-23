@@ -75,6 +75,10 @@ describe('masking', () => {
     expect(words(markdown).map((word) => word.text)).toEqual(['parent', 'child', 'continued', 'recieve']);
   });
 
+  test('an indented line straight after a closing fence is code', ({ expect }) => {
+    expect(words('```\nx\n```\n    recieve\n\ndone').map((word) => word.text)).toEqual(['done']);
+  });
+
   test('a heading ends a list without a blank line before it', ({ expect }) => {
     expect(words('- item\n# Heading\n\n    recieve').map((word) => word.text)).toEqual(['item', 'Heading']);
   });

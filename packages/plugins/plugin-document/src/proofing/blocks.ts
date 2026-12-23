@@ -101,6 +101,8 @@ const classifyLines = (markdown: string): Line[] => {
     if (fence) {
       if (match && match[1][0] === fence[0] && match[1].length >= fence.length) {
         fence = undefined;
+        // A closed fence ends its block, so an indented line straight after it is code, as after a blank line.
+        previous = { blank: true, code: false };
       }
       return;
     }

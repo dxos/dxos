@@ -50,14 +50,16 @@ const handler: Operation.WithHandler<typeof CollaborationOperation.AcceptChange>
         }
 
         if (!branch) {
-          // A suggestion is applied only to the text it was made against.
-          const before = content.content.slice(range.start, range.end);
+          // A suggestion is applied only to the text it was made against. A range that ended the text ends at the
+          // live end, so text typed after it since is not part of what it replaces.
+          const end = anchor.endsWith(':end') ? range.start + (change?.before.length ?? 0) : range.end;
+          const before = content.content.slice(range.start, end);
           if (!change || before !== change.before) {
             return {};
           }
           const insert = change.after;
           accessor.handle.change((doc) => {
-            A.splice(doc, accessor.path.slice(), range.start, range.end - range.start, insert);
+            A.splice(doc, accessor.path.slice(), range.start, end - range.start, insert);
           });
           return { undo: { from: range.start, del: insert.length, insert: before } };
         }
