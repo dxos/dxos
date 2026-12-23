@@ -150,7 +150,8 @@ export const CheckKeepsHeight: Story = {
   ],
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
-    await userEvent.click(await within(canvasElement).findByRole('button'));
+    // The plugins and the client start first, which takes longer than the default second on a slow runner.
+    await userEvent.click(await within(canvasElement).findByRole('button', undefined, { timeout: 10_000 }));
     const upToDate = await body.findByText('Composer is up to date');
     const menu = upToDate.closest('[role="menu"]');
     const height = menu?.getBoundingClientRect().height;
