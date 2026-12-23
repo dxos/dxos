@@ -60,7 +60,7 @@ export const SyncTargetsDialog = ({ connection, availableTargets, existingTarget
     [availableTargets, bound, t],
   );
 
-  const { edits, selected, select, selectAll, selectNone } = useTargetEdits(targets, bound);
+  const { getEdits, selected, select, selectAll, selectNone } = useTargetEdits(targets, bound);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
@@ -80,7 +80,8 @@ export const SyncTargetsDialog = ({ connection, availableTargets, existingTarget
     try {
       // Read again rather than taken from the hook, which may not have loaded yet.
       const cursors = await db.query(Filter.type(Cursor.Cursor)).run();
-      const chosen = resolveTargets({ availableTargets, bound: getBoundTargets(cursors, connection), edits });
+      const bound = getBoundTargets(cursors, connection);
+      const chosen = resolveTargets({ availableTargets, bound, edits: getEdits(bound) });
       const coordinator = manager.capabilities.get(ConnectorCoordination.ConnectorCoordinator);
       await EffectEx.runAndForwardErrors(
         coordinator.setCursors({
@@ -97,7 +98,7 @@ export const SyncTargetsDialog = ({ connection, availableTargets, existingTarget
     } finally {
       setSubmitting(false);
     }
-  }, [availableTargets, edits, connection, db, existingTarget, manager, invokePromise]);
+  }, [availableTargets, getEdits, connection, db, existingTarget, manager, invokePromise]);
 
   return (
     <Dialog.Content>

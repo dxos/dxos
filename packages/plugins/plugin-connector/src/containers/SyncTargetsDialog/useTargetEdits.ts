@@ -22,13 +22,27 @@ export const useTargetEdits = (
   const clearedRef = useRef(false);
   const knownRef = useRef<ReadonlySet<string>>(new Set());
 
+  const getStopped = useCallback(
+    (bound: ReadonlyMap<string, string | undefined>) =>
+      clearedRef.current
+        ? [...bound.keys()].filter((id) => !knownRef.current.has(id)).map((id) => [id, false] as const)
+        : [],
+    [],
+  );
+
   // A target selected before its binding loaded was recorded as new, so the edits are checked again as bindings arrive.
   useEffect(() => {
-    const arrived = [...bound.keys()].filter((id) => !knownRef.current.has(id));
-    knownRef.current = new Set([...knownRef.current, ...arrived]);
-    const stopped = clearedRef.current ? arrived.map((id) => [id, false] as const) : [];
+    const stopped = getStopped(bound);
+    knownRef.current = new Set([...knownRef.current, ...bound.keys()]);
     setEdits((edits) => applyChanges(edits, bound, new Map([...stopped, ...edits])));
-  }, [bound]);
+  }, [bound, getStopped]);
+
+  // A save reads the bindings again, and may find some that have not been passed here yet.
+  const getEdits = useCallback(
+    (bound: ReadonlyMap<string, string | undefined>) =>
+      applyChanges(edits, bound, new Map([...getStopped(bound), ...edits])),
+    [edits, getStopped],
+  );
 
   const selected = useMemo(
     () => targets.filter(({ id }) => edits.get(id) ?? bound.has(id)).map(({ id }) => id),
@@ -53,5 +67,5 @@ export const useTargetEdits = (
     setEdits(new Map(targets.map(({ id }) => [id, false])));
   }, [targets]);
 
-  return { edits, selected, select, selectAll, selectNone };
+  return { getEdits, selected, select, selectAll, selectNone };
 };

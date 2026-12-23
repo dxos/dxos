@@ -17,7 +17,7 @@ describe('useTargetEdits', () => {
     expect(result.current.selected).toEqual(['a', 'b']);
 
     rerender({ bound: new Map() });
-    expect(save(result.current.edits, new Map())).toEqual([
+    expect(save(result.current, new Map())).toEqual([
       { externalId: 'a', name: 'A', keep: true },
       { externalId: 'b', name: 'B' },
     ]);
@@ -32,7 +32,13 @@ describe('useTargetEdits', () => {
     ]);
     rerender({ bound });
     expect(result.current.selected).toEqual([]);
-    expect(save(result.current.edits, bound)).toEqual([]);
+    expect(save(result.current, bound)).toEqual([]);
+  });
+
+  test('selecting none stops a binding that only the save has seen', ({ expect }) => {
+    const { result } = render(new Map());
+    act(() => result.current.selectNone());
+    expect(save(result.current, new Map([['archived', 'Archived']]))).toEqual([]);
   });
 
   test('a target selected again after selecting none stays selected as bindings change', ({ expect }) => {
@@ -56,5 +62,5 @@ const render = (bound: ReadonlyMap<string, string>) =>
     initialProps: { bound },
   });
 
-const save = (edits: ReadonlyMap<string, boolean>, bound: ReadonlyMap<string, string>) =>
-  resolveTargets({ availableTargets: targets, bound, edits });
+const save = ({ getEdits }: ReturnType<typeof useTargetEdits>, bound: ReadonlyMap<string, string>) =>
+  resolveTargets({ availableTargets: targets, bound, edits: getEdits(bound) });
