@@ -69,6 +69,12 @@ export type CommentSource = {
   onActivate: (current: string) => void;
 };
 
+/**
+ * Drafts a deletion removed, by thread id, for undo to bring back. A draft is not persisted, and the source that
+ * removed one can be replaced (comments hidden and shown again) before the undo, so they are kept per store.
+ */
+const removedDraftsByStore = new WeakMap<CommentSyncStore['stateAtom'], Map<string, AnchoredTo.AnchoredTo>>();
+
 /** The comment source for the string an editor binds; undefined when comments are unavailable or hidden. */
 export const createCommentSource = (
   store: CommentSyncStore,
@@ -114,15 +120,17 @@ export const createCommentSource = (
 
   const { registry, stateAtom } = store;
   const objectId = Obj.getURI(doc);
-  // A draft is not persisted, so the one a deletion removed is kept here for undo to bring back.
-  const removedDrafts = new Map<string, AnchoredTo.AnchoredTo>();
-  const restoreDraft = (draft: AnchoredTo.AnchoredTo): AnchoredTo.AnchoredTo => {
+  let removedDrafts = removedDraftsByStore.get(stateAtom);
+  if (!removedDrafts) {
+    removedDrafts = new Map();
+    removedDraftsByStore.set(stateAtom, removedDrafts);
+  }
+  const restoreDraft = (draft: AnchoredTo.AnchoredTo): void => {
     const current = registry.get(stateAtom);
     registry.set(stateAtom, {
       ...current,
       drafts: { ...current.drafts, [objectId]: [...(current.drafts[objectId] ?? []), draft] },
     });
-    return draft;
   };
   const query = db.query(Query.select(Filter.id(doc.id)).targetOf(AnchoredTo.AnchoredTo));
   // A replicated anchor can arrive before its thread; `getAnchors` skips it until the thread resolves, and the
@@ -261,11 +269,10 @@ export const createCommentSource = (
       }
     },
     onUpdate: ({ id, cursor }) => {
+      const listed = registry.get(stateAtom).drafts[objectId]?.find((d) => Relation.getSource(d).id === id);
       const removed = removedDrafts.get(id);
       removedDrafts.delete(id);
-      const draft =
-        registry.get(stateAtom).drafts[objectId]?.find((d) => Relation.getSource(d).id === id) ??
-        (removed && restoreDraft(removed));
+      const draft = listed ?? removed;
       if (draft) {
         const thread = Relation.getSource(draft) as Thread.Thread;
         Obj.update(thread, (thread) => {
@@ -274,6 +281,10 @@ export const createCommentSource = (
         Relation.update(draft, (draft) => {
           draft.anchor = toAnchor(cursor);
         });
+        // Listed only once it carries the restored cursor, since listing it notifies the editor.
+        if (!listed) {
+          restoreDraft(draft);
+        }
       }
 
       const relation = query.results.find((object) => Relation.getSource(object).id === id);
