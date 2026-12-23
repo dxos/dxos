@@ -114,6 +114,16 @@ export const createCommentSource = (
 
   const { registry, stateAtom } = store;
   const objectId = Obj.getURI(doc);
+  // A draft is not persisted, so the one a deletion removed is kept here for undo to bring back.
+  const removedDrafts = new Map<string, AnchoredTo.AnchoredTo>();
+  const restoreDraft = (draft: AnchoredTo.AnchoredTo): AnchoredTo.AnchoredTo => {
+    const current = registry.get(stateAtom);
+    registry.set(stateAtom, {
+      ...current,
+      drafts: { ...current.drafts, [objectId]: [...(current.drafts[objectId] ?? []), draft] },
+    });
+    return draft;
+  };
   const query = db.query(Query.select(Filter.id(doc.id)).targetOf(AnchoredTo.AnchoredTo));
   // A replicated anchor can arrive before its thread; `getAnchors` skips it until the thread resolves, and the
   // anchor query does not notify again when it does, so a thread arrival that resolves one re-reads the anchors.
@@ -231,6 +241,7 @@ export const createCommentSource = (
         // `id` is the source thread's object id (see getComments), so drafts match by source too.
         const index = drafts.findIndex((draft) => Relation.getSource(draft).id === id);
         if (index !== -1) {
+          removedDrafts.set(id, drafts[index]);
           const current = registry.get(stateAtom);
           registry.set(stateAtom, {
             ...current,
@@ -250,7 +261,11 @@ export const createCommentSource = (
       }
     },
     onUpdate: ({ id, cursor }) => {
-      const draft = registry.get(stateAtom).drafts[objectId]?.find((d) => Relation.getSource(d).id === id);
+      const removed = removedDrafts.get(id);
+      removedDrafts.delete(id);
+      const draft =
+        registry.get(stateAtom).drafts[objectId]?.find((d) => Relation.getSource(d).id === id) ??
+        (removed && restoreDraft(removed));
       if (draft) {
         const thread = Relation.getSource(draft) as Thread.Thread;
         Obj.update(thread, (thread) => {

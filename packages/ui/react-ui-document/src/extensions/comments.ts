@@ -190,12 +190,6 @@ export const comments = (options: CommentsOptions): GardState.Extension => {
       return range ? [{ id, ...range }] : [];
     });
 
-  const select = debounce((state: GardState) => {
-    const { comments } = state.field(commentsField);
-    const pos = state.selection.head;
-    onSelect?.({ current: commentAt(comments, pos)?.id, closest: closestTo(comments, pos)?.id });
-  }, 200);
-
   const sync = Wordgard.Plugin.define((editor) => {
     let unsubscribe: (() => void) | undefined;
     const refresh = () => editor.dispatch({ effects: setComments.of(resolve(editor.state)) });
@@ -207,6 +201,15 @@ export const comments = (options: CommentsOptions): GardState.Extension => {
           task();
         }
       });
+    // A caret move reported after the editor disconnects would select a thread for an editor no longer shown.
+    const select = debounce((state: GardState) => {
+      if (!unsubscribe) {
+        return;
+      }
+      const { comments } = state.field(commentsField);
+      const pos = state.selection.head;
+      onSelect?.({ current: commentAt(comments, pos)?.id, closest: closestTo(comments, pos)?.id });
+    }, 200);
 
     return {
       connect: () => {
@@ -245,7 +248,7 @@ export const comments = (options: CommentsOptions): GardState.Extension => {
           defer(refresh);
         }
         if (update.docChanged) {
-          onChange?.();
+          defer(() => onChange?.());
         }
         if (update.selectionSet && editor.hasFocus) {
           select(update.state);

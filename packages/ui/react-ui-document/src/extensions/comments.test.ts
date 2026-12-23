@@ -227,6 +227,31 @@ describe('comments', () => {
     expect(textOf(editor, 'b')).toBe('there');
   });
 
+  test('onChange runs once the edit is in the shared text', async ({ expect }) => {
+    const handle = createHandle();
+    const store = createStore();
+    const seen: (string | undefined)[] = [];
+    const parent = window.document.createElement('div');
+    window.document.body.appendChild(parent);
+    // Listed before the sync, as the rich article lists them, so the comments update runs first.
+    const editor = Wordgard.create({
+      parent,
+      doc: '<p>Hello</p>',
+      config: [
+        config,
+        comments({ ...store.options(handle), onChange: () => seen.push(handle.doc().content) }),
+        automerge(accessorOf(handle)),
+      ],
+    });
+    onTestFinished(() => editor.dom.remove());
+    await settle();
+
+    editor.dispatch({ changes: { from: 6, insert: [Leaf.text('!')] } });
+    await settle();
+
+    expect(seen.at(-1)?.endsWith('Hello!')).toBe(true);
+  });
+
   test('reveal keeps a selection the user made', async ({ expect }) => {
     const handle = createHandle();
     const store = createStore();
