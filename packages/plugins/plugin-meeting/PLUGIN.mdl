@@ -434,7 +434,7 @@ feat F-10: Live Outline
 
   req F-10.6:
     when: a person edits the outline during the meeting
-    then: the next update builds on their text
+    then: the next update builds on their text; under `rewrite`, an update they type through twice is given up on and its lines wait for the next run
 
   req F-10.7:
     when: the routine's `strategy` is `rewrite`, or is not set
@@ -1095,7 +1095,7 @@ test QA-17: An outline of a call is kept up to date while people speak
       expect: the outline shows the later date and the corrected amount, and not the earlier ones
     - name: Work is tracked
       do: Wait for the call to end.
-      expect: Decisions and Action items close the outline, each action item names its owner, and the one said to be done is ticked
+      expect: Decisions and Action items close the outline, each action item names its owner, and Meridian is noted as switched on
 ```
 
 ---
@@ -1747,7 +1747,7 @@ decision D-68: A meeting is summarized while it goes on, into an outline that is
 ```
 
 ```mdl
-decision D-69: The transcript's feed is the buffer of the `rewrite` strategy: each outline the model writes is appended there as a message with a `summary` block that names the last line it covers, so a run in any host rebuilds the interleaved conversation from the feed. The model reads and writes a link as the short id of a listed candidate, and the stage turns ids into object URIs. The noun script's logic moves into `@dxos/pipeline-transcription/meeting` beside the two summary stages; meetings keep making the names-only routine [F-6.4], and the other two scripts are routine templates. Fills in [D-68]; amends [D-60].
+decision D-69: The transcript's feed is the buffer of the `rewrite` strategy: each outline the model writes is appended there as a message with a `summary` block that names the last line it covers and, as its `threadId`, the outline it is of, so a run in any host rebuilds the interleaved conversation from the feed. The model reads and writes a link as the short id of a listed candidate, and the stage turns ids into object URIs. The noun script's logic moves into `@dxos/pipeline-transcription/meeting` beside the two summary stages; meetings keep making the names-only routine [F-6.4], and the other two scripts are routine templates. Fills in [D-68]; amends [D-60].
   date: 2026-12-23
   by: agent:claude-code
   for: user:dmaretskyi

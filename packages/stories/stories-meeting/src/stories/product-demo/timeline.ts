@@ -11,6 +11,7 @@ import facts from './facts/tracks.json';
 import { PEOPLE, type Script, type Speaker } from './script.ts';
 import speakers from './speakers/tracks.json';
 import spreadsheet from './spreadsheet/tracks.json';
+import summary from './summary/tracks.json';
 import support from './support/tracks.json';
 import tasks from './tasks/tracks.json';
 import productDemo from './tracks.json';
@@ -74,6 +75,7 @@ const MANIFESTS: Readonly<Record<string, Rendered>> = {
   facts,
   speakers,
   spreadsheet,
+  summary,
   support,
   tasks,
   // The Notes variant of the Tasks story plays the same call.

@@ -14,7 +14,7 @@
  *
  * Faked, each at its boundary and each switched by a story arg (`product-demo/README.md`): the call (`simulated`: the
  * speakers are played from tracks, and the scripted lines arrive as the call's transcription) and, except in the real
- * model stories, the model (`scripted`: `makeSummarizer` answers with outlines the real model once wrote). Real: the
+ * model stories, the model (`scripted`: `makeSummarizer` answers with outlines condensed from the real model's). Real: the
  * routine and its trigger, the script and the stages it assembles, and what they write.
  */
 
