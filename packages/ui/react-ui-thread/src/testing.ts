@@ -24,9 +24,12 @@ const authors = [
  */
 export const createMessages = (count = 8): Message.Message[] => {
   const objectGenerator = createGenerator(generator, Message.Message);
+  const start = Date.now() - count * 60_000;
   return objectGenerator.createObjects(count).map((message, index) => {
     const author = authors[index % authors.length];
     Obj.update(message, (message) => {
+      // Ascending, as `Thread.Messages` requires.
+      message.created = new Date(start + index * 60_000).toISOString();
       message.sender = { role: 'user', identityDid: author.did, name: author.name };
       message.blocks = [{ _tag: 'text', text: random.lorem.paragraph() }];
     });

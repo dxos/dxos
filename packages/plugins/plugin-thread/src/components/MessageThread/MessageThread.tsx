@@ -53,7 +53,7 @@ export type MessageThreadProps = Util.ThemedClassName<{
  * callback. Used by `ChannelArticle` and `ThreadArticle`.
  */
 export const MessageThread = Util.composable<HTMLDivElement, MessageThreadProps>(
-  ({ id, identity, members, messages, activity, onSend, autoFocus, current, readOnly, classNames }, forwardedRef) => {
+  ({ id, identity, members, messages, activity, onSend, autoFocus, current, readOnly, ...props }, forwardedRef) => {
     const { t } = Hooks.useTranslation(ThreadNamespace.key);
 
     const components = useMemo(() => ({ Object: ObjectTile }), []);
@@ -79,12 +79,18 @@ export const MessageThread = Util.composable<HTMLDivElement, MessageThreadProps>
 
     return (
       <Thread.Root getMetadata={getMetadata} components={components} identityDid={identity?.did} editable={false}>
-        <Thread.Content id={id} current={current} classNames={['dx-expand border', classNames]} ref={forwardedRef}>
+        <Thread.Content
+          {...Util.composableProps(props, { classNames: 'dx-expand border border-separator' })}
+          id={id}
+          current={current}
+          ref={forwardedRef}
+        >
           <Thread.Messages id={id} messages={messages} />
           {!readOnly && (
             <>
               <Thread.Textbox
                 {...textboxMetadata}
+                variant='field'
                 autoFocus={autoFocus}
                 placeholder={t('message.placeholder')}
                 onSend={onSend}

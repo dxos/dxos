@@ -4,6 +4,7 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useState } from 'react';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { withMosaic } from '@dxos/react-ui-mosaic/testing';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
@@ -12,12 +13,14 @@ import { Message as MessageType } from '@dxos/types';
 import { translations } from '#translations';
 
 import { createMessages, getStoryMetadata } from '../testing.ts';
-import { Thread } from './Thread.tsx';
+import { Thread, type ThreadTextboxProps } from './Thread.tsx';
 
 const IDENTITY = { role: 'user' as const, identityDid: 'did:key:alice', name: 'Alice' };
 
-const DefaultStory = () => {
-  const [messages, setMessages] = useState(() => createMessages(12));
+type StoryProps = Pick<ThreadTextboxProps, 'variant'> & { count?: number };
+
+const DefaultStory = ({ count = 12, variant }: StoryProps) => {
+  const [messages, setMessages] = useState(() => createMessages(count));
 
   const handleSend = (text: string) => {
     setMessages((prev) => [...prev, MessageType.make({ sender: IDENTITY, blocks: [{ _tag: 'text', text }] })]);
@@ -27,8 +30,19 @@ const DefaultStory = () => {
   return (
     <Thread.Root getMetadata={getStoryMetadata} identityDid={IDENTITY.identityDid} editable onMessageDelete={() => {}}>
       <Thread.Content classNames='dx-grow'>
+        <button
+          className='sr-only'
+          data-testid='append'
+          onClick={() => handleSend(`Appended ${messages.length + 1}`)}
+        />
         <Thread.Messages messages={messages} />
-        <Thread.Textbox id='composer' authorId={IDENTITY.identityDid} authorName={IDENTITY.name} onSend={handleSend} />
+        <Thread.Textbox
+          id='composer'
+          authorId={IDENTITY.identityDid}
+          authorName={IDENTITY.name}
+          variant={variant}
+          onSend={handleSend}
+        />
         <Thread.Status />
       </Thread.Content>
     </Thread.Root>
@@ -125,4 +139,123 @@ export const MixedSenders: Story = {
 
 export const Grouped: Story = {
   render: GroupedStory,
+};
+
+const getViewport = (canvasElement: HTMLElement) => {
+  const viewport = canvasElement.querySelector<HTMLElement>('.dx-scroll-viewport');
+  if (!viewport) {
+    throw new Error('The thread has no scroll viewport');
+  }
+  return viewport;
+};
+
+/** How far the end of the last message is from the foot of the viewport; positive is empty space below it. */
+const getSpaceBelow = (viewport: HTMLElement) => {
+  const bottoms = [...viewport.querySelectorAll('[data-index]')].map((tile) => tile.getBoundingClientRect().bottom);
+  return viewport.getBoundingClientRect().bottom - Math.max(...bottoms);
+};
+
+const expectAtEnd = (viewport: HTMLElement) =>
+  waitFor(() => expect(Math.abs(getSpaceBelow(viewport))).toBeLessThanOrEqual(2), { timeout: 5_000 });
+
+/** A thread too short to scroll sits on the composer, and the next message arrives there. */
+export const ShortTest: Story = {
+  tags: ['test'],
+  args: { count: 2 },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findAllByTestId('thread.message', undefined, { timeout: 10_000 });
+    const viewport = getViewport(canvasElement);
+    await expect(viewport.scrollHeight).toBe(viewport.clientHeight);
+    await expectAtEnd(viewport);
+
+    canvas.getByTestId('append').click();
+    await canvas.findByText('Appended 3');
+    await expectAtEnd(viewport);
+  },
+};
+
+/** A long thread opens at its newest message and follows new ones, unless the reader has scrolled up. */
+export const LongTest: Story = {
+  tags: ['test'],
+  args: { count: 60 },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findAllByTestId('thread.message', undefined, { timeout: 10_000 });
+    const viewport = getViewport(canvasElement);
+    await waitFor(() => expect(viewport.scrollTop).toBeGreaterThan(0));
+    await expectAtEnd(viewport);
+
+    canvas.getByTestId('append').click();
+    await canvas.findByText('Appended 61');
+    await expectAtEnd(viewport);
+
+    // Following takes a few frames to settle, and a reader scrolls after them.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    viewport.scrollTop = 0;
+    await waitFor(() => expect(canvas.queryByText('Appended 61')).toBeNull());
+    canvas.getByTestId('append').click();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await expect(viewport.scrollTop).toBeLessThan(100);
+  },
+};
+
+/** Enter sends and leaves the caret in the emptied input, so the next message can be typed at once. */
+export const SendTest: Story = {
+  tags: ['test'],
+  args: { count: 2, variant: 'field' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const reply = await canvas.findByTestId('thread.reply', undefined, { timeout: 10_000 });
+    const input = await within(reply).findByRole('textbox');
+    // The field spans the thread, however short its text.
+    await expect(reply.offsetWidth).toBeGreaterThan(canvas.getByTestId('thread').offsetWidth * 0.9);
+    await userEvent.click(input);
+    for (const text of ['First', 'Second']) {
+      await userEvent.keyboard(`${text}{Enter}`);
+      const messages = canvas.getByRole('list');
+      await within(messages).findByText(text);
+      await waitFor(() => expect(within(reply).queryByText(text)).toBeNull());
+      await expect(input).toBeInTheDocument();
+      await expect(input).toHaveFocus();
+    }
+  },
+};
+
+/** An emoji goes in at the caret, and focus returns to the text. */
+export const EmojiTest: Story = {
+  tags: ['test'],
+  args: { count: 2, variant: 'field' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const reply = await canvas.findByTestId('thread.reply', undefined, { timeout: 10_000 });
+    const input = await within(reply).findByRole('textbox');
+    await userEvent.click(input);
+    await userEvent.keyboard('Nice work{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}');
+
+    for (const expected of ['Nice 👍work', 'Nice 👍👍work']) {
+      await userEvent.click(within(reply).getByRole('button', { name: 'Insert emoji' }));
+      // The picker is a custom element, whose emoji are in its shadow root.
+      const thumb = await waitFor(
+        () => {
+          const button = canvasElement.ownerDocument
+            .querySelector('em-emoji-picker')
+            ?.shadowRoot?.querySelector<HTMLElement>('button[aria-label="👍"]');
+          if (!button) {
+            throw new Error('The picker shows no thumbs up');
+          }
+          return button;
+        },
+        { timeout: 10_000 },
+      );
+      const picker = canvasElement.ownerDocument.querySelector('em-emoji-picker');
+      await waitFor(() => {
+        const { top, bottom } = picker?.getBoundingClientRect() ?? { top: -1, bottom: Infinity };
+        return expect(top >= 0 && bottom <= window.innerHeight).toBe(true);
+      });
+      thumb.click();
+      await waitFor(() => expect(input).toHaveTextContent(expected));
+      await waitFor(() => expect(input).toHaveFocus());
+    }
+  },
 };

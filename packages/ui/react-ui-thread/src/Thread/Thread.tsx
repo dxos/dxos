@@ -36,7 +36,7 @@ import { translationKey } from '#translations';
 
 import { command } from '../command.ts';
 import { ThreadContextProvider, useThreadContext } from '../context.ts';
-import { Message } from '../Message/index.ts';
+import { Message, type MessageTextboxHandle, type MessageTextboxProps } from '../Message/index.ts';
 import { type MessageMetadata, type ThreadContextValue } from '../types.ts';
 
 //
@@ -359,7 +359,7 @@ export type ThreadMessagesProps = Util.ThemedClassName<{
 const DEFAULT_GROUP_WINDOW_MS = 60_000;
 const DEFAULT_GAP_DIVIDER_MS = 3 * 60 * 60 * 1000;
 
-/** Virtualized stack of message tiles (via Mosaic), within an internal scroll area. */
+/** Virtualized stack of message tiles (via Mosaic), within an internal scroll area; it grows up from the composer. */
 const ThreadMessages = ({
   messages,
   id,
@@ -392,8 +392,9 @@ const ThreadMessages = ({
       eventHandler={eventHandler}
     >
       <ScrollArea.Root classNames={mx('col-span-2 dx-grow', classNames)} orientation='vertical'>
-        <ScrollArea.Viewport ref={setViewport}>
+        <ScrollArea.Viewport classNames='flex flex-col' ref={setViewport}>
           <Mosaic.VirtualStack
+            anchor='end'
             Tile={ThreadItemAdapter}
             items={items}
             getId={getThreadItemId}
@@ -418,21 +419,35 @@ export type ThreadTextboxProps = MessageMetadata & {
   autoFocus?: boolean;
   disabled?: boolean;
   extensions?: Extension;
+  variant?: MessageTextboxProps['variant'];
   /**
    * Called with the composer content on send. Return `true` to accept (the
-   * editor is cleared and remounted), `false` to reject.
+   * editor is cleared and keeps focus), `false` to reject.
    */
   onSend?: (text: string) => boolean;
 };
 
 /** Message composer pinned at the foot of a thread. */
-const ThreadTextbox = ({ placeholder, autoFocus, disabled, extensions, onSend, ...metadata }: ThreadTextboxProps) => {
+const ThreadTextbox = ({
+  placeholder,
+  autoFocus,
+  disabled,
+  extensions,
+  variant,
+  onSend,
+  ...metadata
+}: ThreadTextboxProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   const themeMode = Hooks.useThemeMode();
   const { registerComposerFocus, mentions } = useThreadContext('Thread.Textbox');
-  const composerRef = useRef<{ focus: () => void } | null>(null);
+  const composerRef = useRef<MessageTextboxHandle>(null);
   const messageRef = useRef('');
-  const [count, setCount] = useState(0);
+
+  // The editor binds its keys once, so the handler reads the latest callback.
+  const onSendRef = useRef(onSend);
+  useEffect(() => {
+    onSendRef.current = onSend;
+  }, [onSend]);
 
   // Expose the composer's focus to Thread.Root so the header caret can focus it.
   useEffect(() => {
@@ -449,17 +464,13 @@ const ThreadTextbox = ({ placeholder, autoFocus, disabled, extensions, onSend, .
         command({ mentions }),
         extensions,
       ].filter(Boolean) as Extension[],
-    [themeMode, placeholder, t, extensions, count, mentions],
+    [themeMode, placeholder, t, extensions, mentions],
   );
 
   const handleSend = useCallback(() => {
     const text = messageRef.current;
-    if (!text?.length || !onSend) {
-      return;
-    }
-    if (onSend(text)) {
-      messageRef.current = '';
-      setCount((value) => value + 1);
+    if (text.length > 0 && onSendRef.current?.(text)) {
+      composerRef.current?.clear();
     }
   }, []);
 
@@ -467,6 +478,7 @@ const ThreadTextbox = ({ placeholder, autoFocus, disabled, extensions, onSend, .
     <Message.Textbox
       ref={composerRef}
       {...metadata}
+      variant={variant}
       autoFocus={autoFocus}
       disabled={disabled}
       extensions={editorExtensions}

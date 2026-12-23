@@ -2,8 +2,8 @@
 // Copyright 2023 DXOS.org
 //
 
+import { Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { format } from 'date-fns/format';
 import React, {
   type ComponentPropsWithoutRef,
   type ComponentPropsWithRef,
@@ -19,9 +19,12 @@ import React, {
 import { Obj, Ref } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
 import { type UseTextEditorProps, useTextEditor } from '@dxos/react-ui-editor';
+import { EmojiPickerToolbarButton } from '@dxos/react-ui-pickers';
 import * as Avatar from '@dxos/react-ui/Avatar';
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
+import * as Input from '@dxos/react-ui/Input';
+import * as Typography from '@dxos/react-ui/Typography';
 import type * as Util from '@dxos/react-ui/Util';
 import { type ContentBlock, type Message as MessageType } from '@dxos/types';
 import { createBasicExtensions, createThemeExtensions, keymap, listener } from '@dxos/ui-editor';
@@ -101,7 +104,7 @@ export type MessageHeadingProps = Util.ThemedClassName<ComponentPropsWithoutRef<
 const MessageHeading = ({ children, classNames, timestamp, authorName, ...props }: MessageHeadingProps) => {
   return (
     <div {...props} className={mx('flex gap-2 items-start', classNames)}>
-      <p className='grow flex items-baseline gap-2 min-w-0'>
+      <p className='grow flex items-baseline justify-between gap-2 min-w-0 pe-2'>
         <MessageAuthorName authorName={authorName} />
         {timestamp && <MessageTime timestamp={timestamp} />}
       </p>
@@ -126,13 +129,15 @@ MessageAuthorName.displayName = 'Message.AuthorName';
 export type MessageTimeProps = Pick<MessageMetadata, 'timestamp'>;
 
 const MessageTime = ({ timestamp }: MessageTimeProps) => {
-  const { dtLocale } = Hooks.useTranslation(translationKey);
-  const dt = timestamp ? new Date(timestamp) : undefined;
-  return (
-    <time className='shrink-0 text-fg-subtle text-xs' dateTime={dt?.toISOString()}>
-      {dt ? format(dt, 'p', { locale: dtLocale }) : ''}
-    </time>
-  );
+  const { t } = Hooks.useTranslation(translationKey);
+  return timestamp ? (
+    <Typography.Timestamp
+      date={timestamp}
+      variant='relative'
+      justNow={t('just-now.label')}
+      classNames='shrink-0 text-fg-subtle text-xs'
+    />
+  ) : null;
 };
 
 MessageTime.displayName = 'Message.Time';
@@ -257,6 +262,8 @@ const TextBlock = ({
 //
 
 export type MessageTextboxProps = {
+  /** `message` is a row like the messages above it, with the author's avatar; `field` is a well of its own, for a chat. */
+  variant?: 'message' | 'field';
   disabled?: boolean;
   onSend?: () => void;
   onClear?: () => void;
@@ -287,7 +294,11 @@ const keyBindings = ({ onSend, onClear }: Pick<MessageTextboxProps, 'onSend' | '
   },
 ];
 
-export type MessageTextboxHandle = { focus: () => void };
+export type MessageTextboxHandle = {
+  focus: () => void;
+  /** Empties the textbox in place, so it keeps focus. */
+  clear: () => void;
+};
 
 const MessageTextbox = forwardRef<MessageTextboxHandle, MessageTextboxProps>(
   (
@@ -297,6 +308,7 @@ const MessageTextbox = forwardRef<MessageTextboxHandle, MessageTextboxProps>(
       authorName,
       authorImgSrc,
       authorAvatarProps,
+      variant = 'message',
       disabled,
       extensions,
       onSend,
@@ -306,6 +318,7 @@ const MessageTextbox = forwardRef<MessageTextboxHandle, MessageTextboxProps>(
     },
     forwardedRef,
   ) => {
+    const { t } = Hooks.useTranslation(translationKey);
     const { parentRef, focusAttributes, view } = useTextEditor(
       () => ({
         id,
@@ -325,7 +338,49 @@ const MessageTextbox = forwardRef<MessageTextboxHandle, MessageTextboxProps>(
       [id, extensions],
     );
 
-    useImperativeHandle(forwardedRef, () => ({ focus: () => view?.focus() }), [view]);
+    useImperativeHandle(
+      forwardedRef,
+      () => ({
+        focus: () => view?.focus(),
+        clear: () =>
+          view?.dispatch({
+            changes: { from: 0, to: view.state.doc.length },
+            // Undo must not bring back a message that was sent.
+            annotations: Transaction.addToHistory.of(false),
+          }),
+      }),
+      [view],
+    );
+
+    const handleEmoji = useCallback(
+      (emoji: string) => view?.dispatch(view.state.replaceSelection(emoji), { scrollIntoView: true }),
+      [view],
+    );
+
+    if (variant === 'field') {
+      return (
+        <Input.Frame
+          rows={1}
+          disabled={disabled}
+          classNames='self-stretch w-auto shrink-0 m-2'
+          data-testid='thread.reply'
+          end={
+            <EmojiPickerToolbarButton
+              // Fixed, so that picking the same emoji twice inserts it twice.
+              emoji=''
+              label={t('insert-emoji.label')}
+              triggerVariant='ghost'
+              placement='top-end'
+              disabled={disabled}
+              finalFocusEl={() => view?.contentDOM ?? null}
+              onChangeEmoji={handleEmoji}
+            />
+          }
+        >
+          <div ref={parentRef} {...focusAttributes} />
+        </Input.Frame>
+      );
+    }
 
     return (
       <MessageRoot {...{ id, authorId, authorName, authorImgSrc, authorAvatarProps }} continues={false}>

@@ -3,6 +3,7 @@
 //
 
 export * as Cell from './Cell.ts';
+export * as CompanionLayout from './CompanionLayout.ts';
 export * as ModuleContainer from './ModuleContainer.ts';
 export * as ModuleSurfacesPlugin from './ModuleSurfacesPlugin.ts';
 export * as StoryAiPlugin from './StoryAiPlugin.ts';

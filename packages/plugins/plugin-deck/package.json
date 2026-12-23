@@ -60,6 +60,11 @@
       "import": "./dist/lib/index.mjs"
     },
     "./assets/PLUGIN.mdl": "./PLUGIN.mdl",
+    "./Companion": {
+      "source": "./src/Companion.ts",
+      "types": "./dist/types/src/Companion.d.ts",
+      "import": "./dist/lib/ns/Companion.mjs"
+    },
     "./CompanionViewState": {
       "source": "./src/types/CompanionViewState.ts",
       "types": "./dist/types/src/types/CompanionViewState.d.ts",

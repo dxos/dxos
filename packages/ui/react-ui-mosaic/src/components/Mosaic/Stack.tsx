@@ -233,7 +233,15 @@ type MosaicVirtualStackProps<TData = any> = MosaicStackProps<TData> &
      * id, so a reorder is a change of offset). Off under `prefers-reduced-motion`.
      */
     animateReorder?: boolean;
+    /**
+     * `end` is for a log read from its newest item: the stack opens scrolled to its end, follows items appended while
+     * it is there, and sits at the end of a flex column viewport that it does not fill. @default 'start'.
+     */
+    anchor?: 'start' | 'end';
   };
+
+/** How far (px) from its end an end-anchored stack may be scrolled and still follow appended items. */
+const END_THRESHOLD = 32;
 
 /** How long a reordered row takes to reach its new place. */
 const REORDER_TRANSITION = 'transform 480ms cubic-bezier(0.2, 0.8, 0.2, 1)';
@@ -254,6 +262,7 @@ const MosaicVirtualStackInner = forwardRef<HTMLDivElement, MosaicVirtualStackPro
       paginationThreshold,
       inset = true,
       animateReorder = false,
+      anchor = 'start',
       onChange,
       draggable = true,
       debug,
@@ -314,7 +323,23 @@ const MosaicVirtualStackInner = forwardRef<HTMLDivElement, MosaicVirtualStackPro
       getScrollElement,
       overscan,
       onChange: handleChange,
+      anchorTo: anchor,
+      followOnAppend: anchor === 'end',
+      scrollEndThreshold: anchor === 'end' ? END_THRESHOLD : undefined,
+      // Scrolling to the end happens in a layout effect, where React cannot flush.
+      useFlushSync: anchor !== 'end',
     });
+
+    // `followOnAppend` covers only items added once the scroll element exists, so the first ones are placed here.
+    const openedAtEndRef = useRef(false);
+    const hasItems = visibleItems.length > 0;
+    const scrollElement = getScrollElement();
+    useLayoutEffect(() => {
+      if (anchor === 'end' && !openedAtEndRef.current && scrollElement && hasItems) {
+        openedAtEndRef.current = true;
+        virtualizer.scrollToEnd();
+      }
+    }, [anchor, scrollElement, hasItems, virtualizer]);
 
     // Register scroll-to-item via virtualizer index lookup.
     const scrollToId = useCallback(
@@ -370,6 +395,7 @@ const MosaicVirtualStackInner = forwardRef<HTMLDivElement, MosaicVirtualStackPro
             'flex shrink-0',
             orientation === 'horizontal' && 'h-full [&>*]:shrink-0',
             orientation === 'vertical' && 'flex-col',
+            anchor === 'end' && (orientation === 'vertical' ? 'mt-auto' : 'ms-auto'),
           ],
         })}
         style={{

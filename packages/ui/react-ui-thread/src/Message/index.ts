@@ -9,6 +9,7 @@ export type {
   MessageGroupProps,
   MessageHeadingProps,
   MessageRootProps,
+  MessageTextboxHandle,
   MessageTextboxProps,
   MessageTileProps,
   MessageTimeProps,

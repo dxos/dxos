@@ -5,7 +5,6 @@
 import * as Role from '@dxos/app-framework/Role';
 import * as Surface from '@dxos/app-framework/Surface';
 
-import { ChannelChatModule, ChannelModule } from './ChannelModule.tsx';
 import { ChatModule } from './ChatModule.tsx';
 import { CrawlModule } from './CrawlModule.tsx';
 import { EntitiesModule } from './EntitiesModule.tsx';
@@ -32,9 +31,6 @@ export const StoryRole = {
   Questions: Role.make<Record<string, unknown>>('org.dxos.storybook.brain.questions'),
   Facts: Role.make<Record<string, unknown>>('org.dxos.storybook.brain.facts'),
   Entities: Role.make<Record<string, unknown>>('org.dxos.storybook.brain.entities'),
-  // Channel call story.
-  Channel: Role.make<Record<string, unknown>>('org.dxos.storybook.brain.channel'),
-  ChannelChat: Role.make<Record<string, unknown>>('org.dxos.storybook.brain.channelChat'),
   // Pipeline story.
   Input: Role.make<Record<string, unknown>>('org.dxos.storybook.brain.input'),
   Pipeline: Role.make<Record<string, unknown>>('org.dxos.storybook.brain.pipeline'),
@@ -72,16 +68,6 @@ export const moduleSurfaces: Surface.Definition[] = [
     id: 'brain.entities',
     filter: Surface.makeFilter(StoryRole.Entities),
     component: EntitiesModule,
-  }),
-  Surface.create({
-    id: 'brain.channel',
-    filter: Surface.makeFilter(StoryRole.Channel),
-    component: ChannelModule,
-  }),
-  Surface.create({
-    id: 'brain.channelChat',
-    filter: Surface.makeFilter(StoryRole.ChannelChat),
-    component: ChannelChatModule,
   }),
   Surface.create({
     id: 'brain.input',

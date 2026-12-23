@@ -8,30 +8,29 @@ import React, { type PropsWithChildren, useEffect, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
-import { Database, Feed } from '@dxos/echo';
+import { Database, Feed, Filter } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
 import { log } from '@dxos/log';
 import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
 import * as CallsPlugin from '@dxos/plugin-calls/CallsPlugin';
 import { useTestAccount } from '@dxos/plugin-client/testing';
+import { translations as deckTranslations } from '@dxos/plugin-deck/translations';
 import { SpacePlugin } from '@dxos/plugin-space/testing';
 import * as ThreadPlugin from '@dxos/plugin-thread/ThreadPlugin';
 import { Config } from '@dxos/react-client';
+import { useQuery, useSpaces } from '@dxos/react-client/echo';
 import { withMosaic } from '@dxos/react-ui-mosaic/testing';
 import { Loading } from '@dxos/react-ui/testing';
-import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
+import * as CompanionLayout from '@dxos/storybook-testing/CompanionLayout';
 import * as StoryHarness from '@dxos/storybook-testing/StoryHarness';
 import { Channel, Message, Thread } from '@dxos/types';
-
-import { StoryRole } from '../modules/index.ts';
-import { StoryModulesPlugin } from '../testing/modules.tsx';
 
 const EDGE_URL = 'https://preview.dxos.network/';
 const HUB_URL = new URL('hub/', EDGE_URL).href;
 
-/** The channel, and beside it the chat while the channel shows the call. */
-const LAYOUT: ModuleContainer.Layout = [[StoryRole.Channel], [StoryRole.ChannelChat]];
+/** The chat, which plugin-thread puts beside the channel while it shows the call. */
+const COMPANIONS = ['chat'];
 
 const LUCIA = { name: 'Lucía Ferreira', email: 'lucia@example.com' };
 const BEN = { name: 'Ben Achterberg', email: 'ben@example.com' };
@@ -92,13 +91,21 @@ const decorators = (options: Pick<StoryHarness.Options, 'config' | 'Wrapper'>) =
   withMosaic(),
   ...StoryHarness.decorators({
     types: [Channel.Channel, Feed.Feed, Message.Message, Thread.Thread],
-    plugins: [SpacePlugin.make({}), CallsPlugin.make(), ThreadPlugin.make(), StoryModulesPlugin()],
+    plugins: [SpacePlugin.make({}), CallsPlugin.make(), ThreadPlugin.make()],
     onInit: seed,
     ...options,
   }),
 ];
 
-const DefaultStory = () => <ModuleContainer.Root layout={LAYOUT} columns='2fr_1fr' />;
+const DefaultStory = () => {
+  const [space] = useSpaces();
+  const [channel] = useQuery(space?.db, Filter.type(Channel.Channel));
+  if (!channel) {
+    return <Loading data={{ space: !!space, channel: !!channel }} />;
+  }
+
+  return <CompanionLayout.Root subject={channel} variants={COMPANIONS} />;
+};
 
 const meta = {
   title: 'stories/stories-brain/ChannelCall',
@@ -106,6 +113,7 @@ const meta = {
   parameters: {
     layout: 'fullscreen',
     controls: { disable: true },
+    translations: deckTranslations,
   },
 } satisfies Meta;
 
@@ -146,16 +154,16 @@ export const Test: Story = {
     const lastMessage = /Can someone start a call/;
     const start = await canvas.findByRole('button', { name: 'Start video call' }, { timeout: 30_000 });
     await canvas.findByText(lastMessage, undefined, { timeout: 10_000 });
-    await expect(canvas.getByTestId('channel.companion')).toBeVisible();
+    await expect(canvas.queryByTestId('deck.companion')).toBeNull();
 
     await userEvent.click(start);
     const leave = await canvas.findByRole('button', { name: 'Leave' }, { timeout: 10_000 });
-    await waitFor(() => expect(canvas.queryByTestId('channel.companion')).toBeNull());
-    await canvas.findByText(lastMessage, undefined, { timeout: 10_000 });
+    const companion = await canvas.findByTestId('deck.companion', undefined, { timeout: 10_000 });
+    await within(companion).findByText(lastMessage, undefined, { timeout: 10_000 });
 
     await userEvent.click(leave);
     await canvas.findByRole('button', { name: 'Start video call' }, { timeout: 10_000 });
-    await expect(canvas.getByTestId('channel.companion')).toBeVisible();
+    await waitFor(() => expect(canvas.queryByTestId('deck.companion')).toBeNull());
     await expect(canvas.getAllByText(lastMessage)).toHaveLength(1);
   },
 };

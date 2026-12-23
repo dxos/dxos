@@ -30,8 +30,17 @@ export type EmojiPickerProps = Util.ThemedClassName<{
   triggerVariant?: Button.RootProps['variant'];
 }>;
 
+export type EmojiPickerToolbarButtonProps = Omit<EmojiPickerProps, 'onClickClear'> & {
+  /** What picking an emoji does here, already translated. */
+  label?: string;
+  /** Where the picker opens; below the button by default. */
+  placement?: NonNullable<Popover.RootProps['positioning']>['placement'];
+  /** What takes focus when the picker closes; the button by default. */
+  finalFocusEl?: Popover.RootProps['finalFocusEl'];
+};
+
 /**
- * A toolbar button for picking an emoji. Use only in `role=toolbar` elements. Unable to unset the value.
+ * An icon button for picking an emoji, for a toolbar or a control's adornment. Unable to unset the value.
  */
 export const EmojiPickerToolbarButton = ({
   size,
@@ -39,7 +48,11 @@ export const EmojiPickerToolbarButton = ({
   disabled,
   defaultEmoji,
   onChangeEmoji,
-}: Omit<EmojiPickerProps, 'onClickClear'>) => {
+  triggerVariant,
+  label,
+  placement = 'bottom',
+  finalFocusEl,
+}: EmojiPickerToolbarButtonProps) => {
   const { t } = Hooks.useTranslation(osTranslations);
   const themeMode = Hooks.useThemeMode();
 
@@ -57,12 +70,14 @@ export const EmojiPickerToolbarButton = ({
       onOpenChange={({ open: nextOpen }) => {
         setEmojiPickerOpen(nextOpen);
       }}
-      positioning={{ placement: 'bottom' }}
+      positioning={{ placement }}
+      finalFocusEl={finalFocusEl}
     >
       <Popover.Trigger asChild>
         <Button.Root
           size={size}
-          label={t('select-emoji.label')}
+          variant={triggerVariant}
+          label={label ?? t('select-emoji.label')}
           icon='ph--smiley--regular'
           iconOnly
           tooltipSide='bottom'
