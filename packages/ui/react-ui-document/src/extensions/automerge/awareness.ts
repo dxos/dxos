@@ -12,7 +12,7 @@ import { type Messenger } from '@dxos/protocols';
 import * as Awareness from '@dxos/protocols/Awareness';
 import { getDeep } from '@dxos/util';
 
-import { indexToPosition, positionToIndex } from './positions.ts';
+import { indexToPosition, positionToIndex } from '../../model/index.ts';
 
 /** A caret as Automerge cursors, the same value the CodeMirror editor shares. */
 const Position = Schema.Struct({

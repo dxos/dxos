@@ -12,7 +12,7 @@ import { mdlSpec } from '@dxos/deus/extension';
 import { Obj } from '@dxos/echo';
 import { type Doc } from '@dxos/echo-doc';
 import { useObject } from '@dxos/echo-react';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import { isTruthy } from '@dxos/util';
 

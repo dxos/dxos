@@ -13,8 +13,8 @@ import * as AttentionCapabilities from '@dxos/plugin-attention/AttentionCapabili
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ConnectorEvents from '@dxos/plugin-connector/ConnectorEvents';
 import * as ConnectorSpec from '@dxos/plugin-connector/ConnectorSpec';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
-import * as MarkdownEvents from '@dxos/plugin-markdown/MarkdownEvents';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
+import * as MarkdownEvents from '@dxos/plugin-document/MarkdownEvents';
 import * as RoutineCapabilities from '@dxos/plugin-routine/RoutineCapabilities';
 import * as RoutineEvents from '@dxos/plugin-routine/RoutineEvents';
 import * as SpaceCapability from '@dxos/plugin-space/SpaceCapability';

@@ -154,10 +154,10 @@
       "path": "../plugin-client"
     },
     {
-      "path": "../plugin-explorer"
+      "path": "../plugin-document"
     },
     {
-      "path": "../plugin-markdown"
+      "path": "../plugin-explorer"
     },
     {
       "path": "../plugin-space"

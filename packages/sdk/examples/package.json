@@ -16,7 +16,7 @@
   "dependencies": {
     "@dxos/echo": "workspace:*",
     "@dxos/keys": "workspace:*",
-    "@dxos/plugin-markdown": "workspace:*",
+    "@dxos/plugin-document": "workspace:*",
     "@dxos/random": "workspace:*",
     "@dxos/react-client": "workspace:*",
     "@dxos/react-ui": "workspace:*",

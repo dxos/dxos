@@ -19,7 +19,7 @@ import * as Operation from '@dxos/compute/Operation';
 import { Obj } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { makeTemplate } from '@dxos/react-ui-slides/dialect';
 import { Text } from '@dxos/schema';
 import { isNonNullable } from '@dxos/util';

@@ -8,7 +8,8 @@ import type * as Project from '@dxos/compute/Project';
 import { Database, Filter, Obj, Ref } from '@dxos/echo';
 import { normalizeEmail } from '@dxos/extractor-lib';
 import { invariant } from '@dxos/invariant';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownContent from '@dxos/plugin-document/MarkdownContent';
 import { Message, Task } from '@dxos/types';
 
 import { ProjectsNamespace } from '../../namespace.ts';
@@ -41,9 +42,7 @@ export const findOrCreateDocumentArtifact = (project: Project.Project, name: str
 export const setDocumentContent = (document: Markdown.Document, content: string) =>
   Effect.gen(function* () {
     const text = yield* Database.load(document.content);
-    Obj.update(text, (text) => {
-      text.content = content;
-    });
+    MarkdownContent.writeMarkdown(document, text, content);
   });
 
 /**

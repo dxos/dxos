@@ -11,8 +11,8 @@ import { withPluginManager } from '@dxos/app-framework/testing';
 import { Feed, Filter, Obj, Order, Query, Scope } from '@dxos/echo';
 import { useQuery, useResolveRef } from '@dxos/echo-react';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { PreviewPlugin } from '@dxos/plugin-preview/testing';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import * as StorybookPlugin from '@dxos/plugin-testing/StorybookPlugin';
@@ -102,7 +102,7 @@ const meta = {
         StorybookPlugin.make({}),
         InboxPlugin.make(),
         // Draws the card for a document link in the summary; people and organizations are the preview plugin's.
-        MarkdownPlugin.make(),
+        DocumentPlugin.make(),
         PreviewPlugin.make(),
       ],
     })),

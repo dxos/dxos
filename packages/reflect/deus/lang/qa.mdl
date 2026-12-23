@@ -252,7 +252,7 @@ ext op
 ```
 
 Without `key`, a test cannot say which operation it means. The distinction is real and not
-academic: `plugin-markdown` declares one `op create` but ships two runtime operations —
+academic: `plugin-document` declares one `op create` but ships two runtime operations —
 `org.dxos.operation.markdown.create` (agent-facing, `Database.Service`) and
 `org.dxos.operation.markdown.createDraft` (the UI factory, `Capability.Service`). A test that
 guesses picks the wrong one and fails at runtime.

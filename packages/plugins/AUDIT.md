@@ -7,7 +7,7 @@ Cross-plugin capability contracts: where one plugin defines a capability interfa
 | `plugin-calls`         | `CallsCapabilities`         | `EventHandler`                 |
 | `plugin-game`          | `GameCapabilities`          | `VariantProvider`              |
 | `plugin-map`           | `MapCapabilities`           | `MarkerProvider`               |
-| `plugin-markdown`      | `MarkdownCapabilities`      | `ExtensionProvider`            |
+| `plugin-document`      | `MarkdownCapabilities`      | `ExtensionProvider`            |
 | `plugin-transcription` | `TranscriptionCapabilities` | `TranscriberProvider`          |
 | `plugin-transcription` | `TranscriptionCapabilities` | `TranscriptionManagerProvider` |
 | `plugin-trip`          | `TripCapabilities`          | `BookingService`               |

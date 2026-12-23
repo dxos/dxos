@@ -10,7 +10,7 @@ import * as Capability from '@dxos/app-framework/Capability';
 import * as Hooks from '@dxos/app-framework/Hooks';
 import { log } from '@dxos/log';
 import { linkEntities } from '@dxos/pipeline-transcription';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
 import { useJoinTranscription } from '@dxos/react-client';
 import { useAudioTrack, useTranscriber } from '@dxos/react-ui-transcription';
 import { type ContentBlock } from '@dxos/types';
@@ -28,7 +28,7 @@ import { TranscriptionNamespace } from '../namespace.ts';
  */
 const TranscriptionDriver = () => {
   const [session, setSession] = Hooks.useAtomCapabilityState(TranscriptionCapabilities.RecordingSession);
-  // `useCapabilities` (not `useCapability`) so the driver does not throw when plugin-markdown is absent.
+  // `useCapabilities` (not `useCapability`) so the driver does not throw when plugin-document is absent.
   const [editorViews] = Hooks.useCapabilities(MarkdownCapabilities.EditorViews);
   // Injected entity resolver (full-text/vector/…); the driver stays decoupled from the database.
   const [lookup] = Hooks.useCapabilities(TranscriptionCapabilities.EntityLookup);

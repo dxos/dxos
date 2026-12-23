@@ -3,7 +3,7 @@
 //
 
 import { Text as EchoText, Obj } from '@dxos/echo';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { random } from '@dxos/random';
 import { type Text } from '@dxos/schema';
 import { Branch } from '@dxos/versioning';

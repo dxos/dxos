@@ -523,6 +523,9 @@
       "path": "packages/plugins/plugin-doctor/tsconfig.json"
     },
     {
+      "path": "packages/plugins/plugin-document/tsconfig.json"
+    },
+    {
       "path": "packages/plugins/plugin-duffel/tsconfig.json"
     },
     {
@@ -620,9 +623,6 @@
     },
     {
       "path": "packages/plugins/plugin-map-solid/tsconfig.json"
-    },
-    {
-      "path": "packages/plugins/plugin-markdown/tsconfig.json"
     },
     {
       "path": "packages/plugins/plugin-meeting/tsconfig.json"

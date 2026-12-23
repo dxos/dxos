@@ -45,7 +45,7 @@ export type PublicationArticleProps = AppSurface.ObjectArticleProps<Blog.Publica
  * (name) on top, and below it a toolbar toggle that swaps between a Masonry gallery of `PostCard`
  * tiles (one per `subject.posts`) and the publication's shared instructions document, embedded via
  * the markdown article Surface (`AppSurface.Article` matched against `Markdown.Document` by
- * `plugin-markdown`'s `surface.document`).
+ * `plugin-document`'s `surface.document`).
  */
 export const PublicationArticle = ({ role, attendableId, subject }: PublicationArticleProps) => {
   const { t } = UiHooks.useTranslation(BloggerNamespace.key);
@@ -143,7 +143,7 @@ export const PublicationArticle = ({ role, attendableId, subject }: PublicationA
   // Reactive resolution trigger: `useObject` on a `Ref` subscribes via `Obj.atom(ref)` — the
   // `org.dxos.echo-react.useObjectReactive` idiom — and calls `ref.load()` internally, re-rendering
   // this component once the target resolves. The returned snapshot is discarded; we re-read the
-  // live `.target` below because `MarkdownArticle` needs the live object (`Obj.isObject` /
+  // live `.target` below because `DocumentArticle` needs the live object (`Obj.isObject` /
   // `Obj.getDatabase`, used for file upload and `@`-link queries), not a snapshot.
   useObject(instructionsRef);
   const instructions = instructionsRef.target;

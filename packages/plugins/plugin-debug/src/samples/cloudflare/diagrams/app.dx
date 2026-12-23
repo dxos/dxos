@@ -5,7 +5,7 @@ group left-body gap=24 {
     group left-gap-0 { }
     node navtree "Navtree" kind=card body="The sidebar tree, built from the app graph." footer=plugin-navtree icon=tree-view tone=accent
     group left-gap-1 { }
-    node document "Document" kind=card body="Collaborative markdown; the text lives in ECHO." footer=plugin-markdown icon=file-text tone=message
+    node document "Document" kind=card body="Collaborative markdown; the text lives in ECHO." footer=plugin-document icon=file-text tone=message
     group left-gap-2 { }
     node sheet "Sheet" kind=card body="A spreadsheet embedded in the document." footer=plugin-sheet icon=grid-four tone=sheet
   }

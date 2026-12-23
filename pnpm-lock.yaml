@@ -2796,6 +2796,9 @@ importers:
       '@dxos/plugin-doctor':
         specifier: workspace:*
         version: link:../../plugins/plugin-doctor
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-document
       '@dxos/plugin-duffel':
         specifier: workspace:*
         version: link:../../plugins/plugin-duffel
@@ -2889,9 +2892,6 @@ importers:
       '@dxos/plugin-map-solid':
         specifier: workspace:*
         version: link:../../plugins/plugin-map-solid
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-markdown
       '@dxos/plugin-meeting':
         specifier: workspace:*
         version: link:../../plugins/plugin-meeting
@@ -5439,6 +5439,9 @@ importers:
       '@dxos/plugin-debug':
         specifier: workspace:*
         version: link:../../../plugins/plugin-debug
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../../../plugins/plugin-document
       '@dxos/plugin-file':
         specifier: workspace:*
         version: link:../../../plugins/plugin-file
@@ -5451,9 +5454,6 @@ importers:
       '@dxos/plugin-inbox':
         specifier: workspace:*
         version: link:../../../plugins/plugin-inbox
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../../../plugins/plugin-markdown
       '@dxos/plugin-presenter':
         specifier: workspace:*
         version: link:../../../plugins/plugin-presenter
@@ -5605,9 +5605,9 @@ importers:
       '@dxos/app-framework':
         specifier: workspace:*
         version: link:../../../sdk/app-framework
-      '@dxos/plugin-markdown':
+      '@dxos/plugin-document':
         specifier: workspace:*
-        version: link:../../../plugins/plugin-markdown
+        version: link:../../../plugins/plugin-document
       '@dxos/react-ui-syntax-highlighter':
         specifier: workspace:*
         version: link:../../../ui/react-ui-syntax-highlighter
@@ -8374,6 +8374,9 @@ importers:
       '@dxos/plugin-connector':
         specifier: workspace:*
         version: link:../../plugins/plugin-connector
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-document
       '@dxos/plugin-file':
         specifier: workspace:*
         version: link:../../plugins/plugin-file
@@ -8401,9 +8404,6 @@ importers:
       '@dxos/plugin-map':
         specifier: workspace:*
         version: link:../../plugins/plugin-map
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-markdown
       '@dxos/plugin-observability':
         specifier: workspace:*
         version: link:../../plugins/plugin-observability
@@ -9327,12 +9327,12 @@ importers:
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../plugin-client
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../plugin-document
       '@dxos/plugin-explorer':
         specifier: workspace:*
         version: link:../plugin-explorer
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../plugin-markdown
       '@dxos/plugin-space':
         specifier: workspace:*
         version: link:../plugin-space
@@ -9703,15 +9703,15 @@ importers:
       '@dxos/plugin-deck':
         specifier: workspace:*
         version: link:../plugin-deck
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../plugin-document
       '@dxos/plugin-file':
         specifier: workspace:*
         version: link:../plugin-file
       '@dxos/plugin-graph':
         specifier: workspace:*
         version: link:../plugin-graph
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../plugin-markdown
       '@dxos/plugin-observability':
         specifier: workspace:*
         version: link:../plugin-observability
@@ -10239,12 +10239,12 @@ importers:
       '@dxos/plugin-connector':
         specifier: workspace:*
         version: link:../plugin-connector
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../plugin-document
       '@dxos/plugin-graph':
         specifier: workspace:*
         version: link:../plugin-graph
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../plugin-markdown
       '@dxos/plugin-review':
         specifier: workspace:*
         version: link:../plugin-review
@@ -10427,9 +10427,9 @@ importers:
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../plugin-client
-      '@dxos/plugin-markdown':
+      '@dxos/plugin-document':
         specifier: workspace:*
-        version: link:../plugin-markdown
+        version: link:../plugin-document
       '@dxos/plugin-space':
         specifier: workspace:*
         version: link:../plugin-space
@@ -10969,12 +10969,12 @@ importers:
       '@dxos/plugin-attention':
         specifier: workspace:*
         version: link:../plugin-attention
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../plugin-document
       '@dxos/plugin-illustrator':
         specifier: workspace:*
         version: link:../plugin-illustrator
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../plugin-markdown
       '@dxos/plugin-meeting':
         specifier: workspace:*
         version: link:../plugin-meeting
@@ -11784,15 +11784,15 @@ importers:
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../plugin-client
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../plugin-document
       '@dxos/plugin-file-system':
         specifier: workspace:*
         version: link:../plugin-file-system
       '@dxos/plugin-github':
         specifier: workspace:*
         version: link:../plugin-github
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../plugin-markdown
       '@dxos/plugin-projects':
         specifier: workspace:*
         version: link:../plugin-projects
@@ -12429,12 +12429,12 @@ importers:
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../plugin-client
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../plugin-document
       '@dxos/plugin-inbox':
         specifier: workspace:*
         version: link:../plugin-inbox
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../plugin-markdown
       '@dxos/plugin-projects':
         specifier: workspace:*
         version: link:../plugin-projects
@@ -12523,9 +12523,9 @@ importers:
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../plugin-client
-      '@dxos/plugin-markdown':
+      '@dxos/plugin-document':
         specifier: workspace:*
-        version: link:../plugin-markdown
+        version: link:../plugin-document
       '@dxos/plugin-space':
         specifier: workspace:*
         version: link:../plugin-space
@@ -12659,6 +12659,9 @@ importers:
       '@dxos/plugin-connector':
         specifier: workspace:*
         version: link:../plugin-connector
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../plugin-document
       '@dxos/plugin-game':
         specifier: workspace:*
         version: link:../plugin-game
@@ -12680,9 +12683,6 @@ importers:
       '@dxos/plugin-map':
         specifier: workspace:*
         version: link:../plugin-map
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../plugin-markdown
       '@dxos/plugin-presenter':
         specifier: workspace:*
         version: link:../plugin-presenter
@@ -13444,6 +13444,205 @@ importers:
         specifier: ^8.4.2
         version: 8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1)
 
+  packages/plugins/plugin-document:
+    dependencies:
+      '@automerge/automerge':
+        specifier: 3.5.0
+        version: 3.5.0
+      '@codemirror/commands':
+        specifier: 'catalog:'
+        version: 6.11.1
+      '@codemirror/state':
+        specifier: 'catalog:'
+        version: 6.7.6
+      '@codemirror/view':
+        specifier: 'catalog:'
+        version: 6.43.13
+      '@dxos/app-framework':
+        specifier: workspace:*
+        version: link:../../sdk/app-framework
+      '@dxos/app-graph':
+        specifier: workspace:*
+        version: link:../../sdk/app-graph
+      '@dxos/app-toolkit':
+        specifier: workspace:*
+        version: link:../../sdk/app-toolkit
+      '@dxos/assistant':
+        specifier: workspace:*
+        version: link:../../core/compute/assistant
+      '@dxos/async':
+        specifier: workspace:*
+        version: link:../../common/async
+      '@dxos/client':
+        specifier: workspace:*
+        version: link:../../sdk/client
+      '@dxos/client-protocol':
+        specifier: workspace:*
+        version: link:../../sdk/client-protocol
+      '@dxos/compute':
+        specifier: workspace:*
+        version: link:../../core/compute/compute
+      '@dxos/echo':
+        specifier: workspace:*
+        version: link:../../core/echo/echo
+      '@dxos/echo-client':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-client
+      '@dxos/echo-doc':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-doc
+      '@dxos/echo-react':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-react
+      '@dxos/effect':
+        specifier: workspace:*
+        version: link:../../common/effect
+      '@dxos/halo':
+        specifier: workspace:*
+        version: link:../../core/halo/halo
+      '@dxos/halo-react':
+        specifier: workspace:*
+        version: link:../../core/halo/halo-react
+      '@dxos/invariant':
+        specifier: workspace:*
+        version: link:../../common/invariant
+      '@dxos/keys':
+        specifier: workspace:*
+        version: link:../../common/keys
+      '@dxos/log':
+        specifier: workspace:*
+        version: link:../../common/log
+      '@dxos/plugin-attention':
+        specifier: workspace:*
+        version: link:../plugin-attention
+      '@dxos/plugin-client':
+        specifier: workspace:*
+        version: link:../plugin-client
+      '@dxos/plugin-graph':
+        specifier: workspace:*
+        version: link:../plugin-graph
+      '@dxos/plugin-space':
+        specifier: workspace:*
+        version: link:../plugin-space
+      '@dxos/react-client':
+        specifier: workspace:*
+        version: link:../../sdk/react-client
+      '@dxos/react-focus':
+        specifier: workspace:*
+        version: link:../../ui/react-primitives/react-focus
+      '@dxos/react-hooks':
+        specifier: workspace:*
+        version: link:../../ui/react-primitives/react-hooks
+      '@dxos/react-ui-attention':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-attention
+      '@dxos/react-ui-components':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-components
+      '@dxos/react-ui-dnd':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-dnd
+      '@dxos/react-ui-editor':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-editor
+      '@dxos/react-ui-form':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-form
+      '@dxos/react-ui-menu':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-menu
+      '@dxos/schema':
+        specifier: workspace:*
+        version: link:../../sdk/schema
+      '@dxos/types':
+        specifier: workspace:*
+        version: link:../../sdk/types
+      '@dxos/ui':
+        specifier: workspace:*
+        version: link:../../ui/ui
+      '@dxos/ui-editor':
+        specifier: workspace:*
+        version: link:../../ui/ui-editor
+      '@dxos/ui-types':
+        specifier: workspace:*
+        version: link:../../ui/ui-types
+      '@dxos/util':
+        specifier: workspace:*
+        version: link:../../common/util
+      '@dxos/versioning':
+        specifier: workspace:*
+        version: link:../../sdk/versioning
+      '@effect/atom-react':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(react@19.3.1)(scheduler@0.28.0)
+      micromark:
+        specifier: 'catalog:'
+        version: 4.0.2(supports-color@10.2.2)
+      micromark-extension-gfm:
+        specifier: 'catalog:'
+        version: 3.0.0
+      react-dropzone:
+        specifier: 'catalog:'
+        version: 14.2.3(react@19.3.1)
+    devDependencies:
+      '@dxos/agent-runtime':
+        specifier: workspace:*
+        version: link:../../core/compute/agent-runtime
+      '@dxos/plugin-builder':
+        specifier: workspace:*
+        version: link:../../core/compute/plugin-builder
+      '@dxos/plugin-preview':
+        specifier: workspace:*
+        version: link:../plugin-preview
+      '@dxos/plugin-testing':
+        specifier: workspace:*
+        version: link:../plugin-testing
+      '@dxos/protocols':
+        specifier: workspace:*
+        version: link:../../core/protocols
+      '@dxos/random':
+        specifier: workspace:*
+        version: link:../../common/random
+      '@dxos/react-ui':
+        specifier: workspace:*
+        version: link:../../ui/react-ui
+      '@dxos/react-ui-document':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-document
+      '@dxos/react-ui-mosaic':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-mosaic
+      '@dxos/ui-theme':
+        specifier: workspace:*
+        version: link:../../ui/ui-theme
+      '@storybook/react-vite':
+        specifier: 'catalog:'
+        version: 10.6.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rollup@3.30.0)(storybook@10.6.1(@types/react@19.3.0)(prettier@3.6.2)(react@19.3.1))(supports-color@10.2.2)(vite@8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
+      '@types/react':
+        specifier: ~19.3.0
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: ~19.3.0
+        version: 19.3.0(@types/react@19.3.0)
+      effect:
+        specifier: 4.1.5
+        version: 4.1.5
+      happy-dom:
+        specifier: 'catalog:'
+        version: 20.7.0
+      react:
+        specifier: ~19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: ~19.3.1
+        version: 19.3.1(react@19.3.1)
+      vite:
+        specifier: ^8.4.2
+        version: 8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1)
+      wordgard:
+        specifier: 'catalog:'
+        version: 0.7.0
+
   packages/plugins/plugin-duffel:
     dependencies:
       '@dxos/app-framework':
@@ -13883,9 +14082,9 @@ importers:
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../plugin-client
-      '@dxos/plugin-markdown':
+      '@dxos/plugin-document':
         specifier: workspace:*
-        version: link:../plugin-markdown
+        version: link:../plugin-document
       '@dxos/plugin-space':
         specifier: workspace:*
         version: link:../plugin-space
@@ -14004,9 +14203,9 @@ importers:
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../plugin-client
-      '@dxos/plugin-markdown':
+      '@dxos/plugin-document':
         specifier: workspace:*
-        version: link:../plugin-markdown
+        version: link:../plugin-document
       '@dxos/plugin-space':
         specifier: workspace:*
         version: link:../plugin-space
@@ -14395,9 +14594,9 @@ importers:
       '@dxos/plugin-crx':
         specifier: workspace:*
         version: link:../plugin-crx
-      '@dxos/plugin-markdown':
+      '@dxos/plugin-document':
         specifier: workspace:*
-        version: link:../plugin-markdown
+        version: link:../plugin-document
       '@dxos/plugin-preview':
         specifier: workspace:*
         version: link:../plugin-preview
@@ -15189,12 +15388,12 @@ importers:
       '@dxos/plugin-connector':
         specifier: workspace:*
         version: link:../plugin-connector
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../plugin-document
       '@dxos/plugin-graph':
         specifier: workspace:*
         version: link:../plugin-graph
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../plugin-markdown
       '@dxos/plugin-routine':
         specifier: workspace:*
         version: link:../plugin-routine
@@ -16005,9 +16204,9 @@ importers:
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../plugin-client
-      '@dxos/plugin-markdown':
+      '@dxos/plugin-document':
         specifier: workspace:*
-        version: link:../plugin-markdown
+        version: link:../plugin-document
       '@dxos/plugin-space':
         specifier: workspace:*
         version: link:../plugin-space
@@ -16340,202 +16539,6 @@ importers:
         specifier: 4.1.5
         version: 4.1.5
 
-  packages/plugins/plugin-markdown:
-    dependencies:
-      '@automerge/automerge':
-        specifier: 3.5.0
-        version: 3.5.0
-      '@codemirror/commands':
-        specifier: 'catalog:'
-        version: 6.11.1
-      '@codemirror/state':
-        specifier: 'catalog:'
-        version: 6.7.6
-      '@codemirror/view':
-        specifier: 'catalog:'
-        version: 6.43.13
-      '@dxos/app-framework':
-        specifier: workspace:*
-        version: link:../../sdk/app-framework
-      '@dxos/app-toolkit':
-        specifier: workspace:*
-        version: link:../../sdk/app-toolkit
-      '@dxos/assistant':
-        specifier: workspace:*
-        version: link:../../core/compute/assistant
-      '@dxos/async':
-        specifier: workspace:*
-        version: link:../../common/async
-      '@dxos/client':
-        specifier: workspace:*
-        version: link:../../sdk/client
-      '@dxos/client-protocol':
-        specifier: workspace:*
-        version: link:../../sdk/client-protocol
-      '@dxos/compute':
-        specifier: workspace:*
-        version: link:../../core/compute/compute
-      '@dxos/echo':
-        specifier: workspace:*
-        version: link:../../core/echo/echo
-      '@dxos/echo-client':
-        specifier: workspace:*
-        version: link:../../core/echo/echo-client
-      '@dxos/echo-doc':
-        specifier: workspace:*
-        version: link:../../core/echo/echo-doc
-      '@dxos/echo-react':
-        specifier: workspace:*
-        version: link:../../core/echo/echo-react
-      '@dxos/effect':
-        specifier: workspace:*
-        version: link:../../common/effect
-      '@dxos/halo':
-        specifier: workspace:*
-        version: link:../../core/halo/halo
-      '@dxos/halo-react':
-        specifier: workspace:*
-        version: link:../../core/halo/halo-react
-      '@dxos/invariant':
-        specifier: workspace:*
-        version: link:../../common/invariant
-      '@dxos/keys':
-        specifier: workspace:*
-        version: link:../../common/keys
-      '@dxos/log':
-        specifier: workspace:*
-        version: link:../../common/log
-      '@dxos/plugin-attention':
-        specifier: workspace:*
-        version: link:../plugin-attention
-      '@dxos/plugin-client':
-        specifier: workspace:*
-        version: link:../plugin-client
-      '@dxos/plugin-graph':
-        specifier: workspace:*
-        version: link:../plugin-graph
-      '@dxos/plugin-space':
-        specifier: workspace:*
-        version: link:../plugin-space
-      '@dxos/react-client':
-        specifier: workspace:*
-        version: link:../../sdk/react-client
-      '@dxos/react-focus':
-        specifier: workspace:*
-        version: link:../../ui/react-primitives/react-focus
-      '@dxos/react-hooks':
-        specifier: workspace:*
-        version: link:../../ui/react-primitives/react-hooks
-      '@dxos/react-ui-attention':
-        specifier: workspace:*
-        version: link:../../ui/react-ui-attention
-      '@dxos/react-ui-components':
-        specifier: workspace:*
-        version: link:../../ui/react-ui-components
-      '@dxos/react-ui-dnd':
-        specifier: workspace:*
-        version: link:../../ui/react-ui-dnd
-      '@dxos/react-ui-editor':
-        specifier: workspace:*
-        version: link:../../ui/react-ui-editor
-      '@dxos/react-ui-form':
-        specifier: workspace:*
-        version: link:../../ui/react-ui-form
-      '@dxos/react-ui-menu':
-        specifier: workspace:*
-        version: link:../../ui/react-ui-menu
-      '@dxos/schema':
-        specifier: workspace:*
-        version: link:../../sdk/schema
-      '@dxos/types':
-        specifier: workspace:*
-        version: link:../../sdk/types
-      '@dxos/ui':
-        specifier: workspace:*
-        version: link:../../ui/ui
-      '@dxos/ui-editor':
-        specifier: workspace:*
-        version: link:../../ui/ui-editor
-      '@dxos/ui-types':
-        specifier: workspace:*
-        version: link:../../ui/ui-types
-      '@dxos/util':
-        specifier: workspace:*
-        version: link:../../common/util
-      '@dxos/versioning':
-        specifier: workspace:*
-        version: link:../../sdk/versioning
-      '@effect/atom-react':
-        specifier: 'catalog:'
-        version: 4.1.5(effect@4.1.5)(react@19.3.1)(scheduler@0.28.0)
-      micromark:
-        specifier: 'catalog:'
-        version: 4.0.2(supports-color@10.2.2)
-      micromark-extension-gfm:
-        specifier: 'catalog:'
-        version: 3.0.0
-      react-dropzone:
-        specifier: 'catalog:'
-        version: 14.2.3(react@19.3.1)
-    devDependencies:
-      '@dxos/agent-runtime':
-        specifier: workspace:*
-        version: link:../../core/compute/agent-runtime
-      '@dxos/plugin-builder':
-        specifier: workspace:*
-        version: link:../../core/compute/plugin-builder
-      '@dxos/plugin-preview':
-        specifier: workspace:*
-        version: link:../plugin-preview
-      '@dxos/plugin-testing':
-        specifier: workspace:*
-        version: link:../plugin-testing
-      '@dxos/protocols':
-        specifier: workspace:*
-        version: link:../../core/protocols
-      '@dxos/random':
-        specifier: workspace:*
-        version: link:../../common/random
-      '@dxos/react-ui':
-        specifier: workspace:*
-        version: link:../../ui/react-ui
-      '@dxos/react-ui-document':
-        specifier: workspace:*
-        version: link:../../ui/react-ui-document
-      '@dxos/react-ui-mosaic':
-        specifier: workspace:*
-        version: link:../../ui/react-ui-mosaic
-      '@dxos/ui-theme':
-        specifier: workspace:*
-        version: link:../../ui/ui-theme
-      '@storybook/react-vite':
-        specifier: 'catalog:'
-        version: 10.6.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rollup@3.30.0)(storybook@10.6.1(@types/react@19.3.0)(prettier@3.6.2)(react@19.3.1))(supports-color@10.2.2)(vite@8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
-      '@types/react':
-        specifier: ~19.3.0
-        version: 19.3.0
-      '@types/react-dom':
-        specifier: ~19.3.0
-        version: 19.3.0(@types/react@19.3.0)
-      effect:
-        specifier: 4.1.5
-        version: 4.1.5
-      happy-dom:
-        specifier: 'catalog:'
-        version: 20.7.0
-      react:
-        specifier: ~19.3.1
-        version: 19.3.1
-      react-dom:
-        specifier: ~19.3.1
-        version: 19.3.1(react@19.3.1)
-      vite:
-        specifier: ^8.4.2
-        version: 8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1)
-      wordgard:
-        specifier: 'catalog:'
-        version: 0.7.0
-
   packages/plugins/plugin-meeting:
     dependencies:
       '@dxos/ai':
@@ -16662,12 +16665,12 @@ importers:
       '@dxos/plugin-assistant':
         specifier: workspace:*
         version: link:../plugin-assistant
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../plugin-document
       '@dxos/plugin-inbox':
         specifier: workspace:*
         version: link:../plugin-inbox
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../plugin-markdown
       '@dxos/plugin-preview':
         specifier: workspace:*
         version: link:../plugin-preview
@@ -16789,9 +16792,9 @@ importers:
       '@dxos/app-toolkit':
         specifier: workspace:*
         version: link:../../sdk/app-toolkit
-      '@dxos/plugin-markdown':
+      '@dxos/plugin-document':
         specifier: workspace:*
-        version: link:../plugin-markdown
+        version: link:../plugin-document
       '@dxos/util':
         specifier: workspace:*
         version: link:../../common/util
@@ -17372,6 +17375,9 @@ importers:
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../plugin-client
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../plugin-document
       '@dxos/plugin-illustrator':
         specifier: workspace:*
         version: link:../plugin-illustrator
@@ -17384,9 +17390,6 @@ importers:
       '@dxos/plugin-map':
         specifier: workspace:*
         version: link:../plugin-map
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../plugin-markdown
       '@dxos/plugin-routine':
         specifier: workspace:*
         version: link:../plugin-routine
@@ -17742,12 +17745,12 @@ importers:
       '@dxos/plugin-deck':
         specifier: workspace:*
         version: link:../plugin-deck
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../plugin-document
       '@dxos/plugin-file':
         specifier: workspace:*
         version: link:../plugin-file
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../plugin-markdown
       '@dxos/plugin-space':
         specifier: workspace:*
         version: link:../plugin-space
@@ -18105,12 +18108,12 @@ importers:
       '@dxos/plugin-attention':
         specifier: workspace:*
         version: link:../plugin-attention
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../plugin-document
       '@dxos/plugin-inbox':
         specifier: workspace:*
         version: link:../plugin-inbox
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../plugin-markdown
       '@dxos/plugin-routine':
         specifier: workspace:*
         version: link:../plugin-routine
@@ -18632,9 +18635,9 @@ importers:
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../plugin-client
-      '@dxos/plugin-markdown':
+      '@dxos/plugin-document':
         specifier: workspace:*
-        version: link:../plugin-markdown
+        version: link:../plugin-document
       '@dxos/plugin-observability':
         specifier: workspace:*
         version: link:../plugin-observability
@@ -19290,6 +19293,9 @@ importers:
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../plugin-client
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../plugin-document
       '@dxos/plugin-explorer':
         specifier: workspace:*
         version: link:../plugin-explorer
@@ -19302,9 +19308,6 @@ importers:
       '@dxos/plugin-kanban':
         specifier: workspace:*
         version: link:../plugin-kanban
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../plugin-markdown
       '@dxos/plugin-routine':
         specifier: workspace:*
         version: link:../plugin-routine
@@ -19747,9 +19750,9 @@ importers:
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../plugin-client
-      '@dxos/plugin-markdown':
+      '@dxos/plugin-document':
         specifier: workspace:*
-        version: link:../plugin-markdown
+        version: link:../plugin-document
       '@dxos/plugin-review':
         specifier: workspace:*
         version: link:../plugin-review
@@ -20302,12 +20305,12 @@ importers:
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../plugin-client
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../plugin-document
       '@dxos/plugin-illustrator':
         specifier: workspace:*
         version: link:../plugin-illustrator
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../plugin-markdown
       '@dxos/plugin-testing':
         specifier: workspace:*
         version: link:../plugin-testing
@@ -20932,12 +20935,12 @@ importers:
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../plugin-client
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../plugin-document
       '@dxos/plugin-file':
         specifier: workspace:*
         version: link:../plugin-file
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../plugin-markdown
       '@dxos/plugin-preview':
         specifier: workspace:*
         version: link:../plugin-preview
@@ -21494,9 +21497,9 @@ importers:
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../plugin-client
-      '@dxos/plugin-markdown':
+      '@dxos/plugin-document':
         specifier: workspace:*
-        version: link:../plugin-markdown
+        version: link:../plugin-document
       '@dxos/plugin-preview':
         specifier: workspace:*
         version: link:../plugin-preview
@@ -21617,9 +21620,9 @@ importers:
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../plugin-client
-      '@dxos/plugin-markdown':
+      '@dxos/plugin-document':
         specifier: workspace:*
-        version: link:../plugin-markdown
+        version: link:../plugin-document
       '@dxos/react-client':
         specifier: workspace:*
         version: link:../../sdk/react-client
@@ -22198,9 +22201,9 @@ importers:
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../plugin-client
-      '@dxos/plugin-markdown':
+      '@dxos/plugin-document':
         specifier: workspace:*
-        version: link:../plugin-markdown
+        version: link:../plugin-document
       '@dxos/plugin-testing':
         specifier: workspace:*
         version: link:../plugin-testing
@@ -23586,9 +23589,9 @@ importers:
       '@dxos/keys':
         specifier: workspace:*
         version: link:../../common/keys
-      '@dxos/plugin-markdown':
+      '@dxos/plugin-document':
         specifier: workspace:*
-        version: link:../../plugins/plugin-markdown
+        version: link:../../plugins/plugin-document
       '@dxos/random':
         specifier: workspace:*
         version: link:../../common/random
@@ -24309,12 +24312,12 @@ importers:
       '@dxos/plugin-connector':
         specifier: workspace:*
         version: link:../../plugins/plugin-connector
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-document
       '@dxos/plugin-illustrator':
         specifier: workspace:*
         version: link:../../plugins/plugin-illustrator
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-markdown
       '@dxos/plugin-presenter':
         specifier: workspace:*
         version: link:../../plugins/plugin-presenter
@@ -24432,6 +24435,9 @@ importers:
       '@dxos/plugin-dev-shell':
         specifier: workspace:*
         version: link:../../plugins/plugin-dev-shell
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-document
       '@dxos/plugin-explorer':
         specifier: workspace:*
         version: link:../../plugins/plugin-explorer
@@ -24441,9 +24447,6 @@ importers:
       '@dxos/plugin-inbox':
         specifier: workspace:*
         version: link:../../plugins/plugin-inbox
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-markdown
       '@dxos/plugin-presenter':
         specifier: workspace:*
         version: link:../../plugins/plugin-presenter
@@ -24788,12 +24791,12 @@ importers:
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../../plugins/plugin-client
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-document
       '@dxos/plugin-inbox':
         specifier: workspace:*
         version: link:../../plugins/plugin-inbox
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-markdown
       '@dxos/plugin-progress':
         specifier: workspace:*
         version: link:../../plugins/plugin-progress
@@ -24954,6 +24957,9 @@ importers:
       '@dxos/plugin-canvas':
         specifier: workspace:*
         version: link:../../plugins/plugin-canvas
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-document
       '@dxos/plugin-explorer':
         specifier: workspace:*
         version: link:../../plugins/plugin-explorer
@@ -24963,9 +24969,6 @@ importers:
       '@dxos/plugin-kanban':
         specifier: workspace:*
         version: link:../../plugins/plugin-kanban
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-markdown
       '@dxos/plugin-mermaid':
         specifier: workspace:*
         version: link:../../plugins/plugin-mermaid
@@ -25103,9 +25106,9 @@ importers:
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../../plugins/plugin-client
-      '@dxos/plugin-markdown':
+      '@dxos/plugin-document':
         specifier: workspace:*
-        version: link:../../plugins/plugin-markdown
+        version: link:../../plugins/plugin-document
       '@dxos/plugin-preview':
         specifier: workspace:*
         version: link:../../plugins/plugin-preview
@@ -25260,6 +25263,9 @@ importers:
       '@dxos/plugin-crm':
         specifier: workspace:*
         version: link:../../plugins/plugin-crm
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-document
       '@dxos/plugin-google':
         specifier: workspace:*
         version: link:../../plugins/plugin-google
@@ -25269,9 +25275,6 @@ importers:
       '@dxos/plugin-jmap':
         specifier: workspace:*
         version: link:../../plugins/plugin-jmap
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-markdown
       '@dxos/plugin-preview':
         specifier: workspace:*
         version: link:../../plugins/plugin-preview
@@ -25456,15 +25459,15 @@ importers:
       '@dxos/plugin-discord':
         specifier: workspace:*
         version: link:../../plugins/plugin-discord
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-document
       '@dxos/plugin-illustrator':
         specifier: workspace:*
         version: link:../../plugins/plugin-illustrator
       '@dxos/plugin-inbox':
         specifier: workspace:*
         version: link:../../plugins/plugin-inbox
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-markdown
       '@dxos/plugin-meeting':
         specifier: workspace:*
         version: link:../../plugins/plugin-meeting
@@ -25665,12 +25668,12 @@ importers:
       '@dxos/plugin-crm':
         specifier: workspace:*
         version: link:../../plugins/plugin-crm
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-document
       '@dxos/plugin-github':
         specifier: workspace:*
         version: link:../../plugins/plugin-github
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-markdown
       '@dxos/plugin-preview':
         specifier: workspace:*
         version: link:../../plugins/plugin-preview
@@ -25813,12 +25816,12 @@ importers:
       '@dxos/plugin-brain':
         specifier: workspace:*
         version: link:../../plugins/plugin-brain
+      '@dxos/plugin-document':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-document
       '@dxos/plugin-inbox':
         specifier: workspace:*
         version: link:../../plugins/plugin-inbox
-      '@dxos/plugin-markdown':
-        specifier: workspace:*
-        version: link:../../plugins/plugin-markdown
       '@dxos/plugin-script':
         specifier: workspace:*
         version: link:../../plugins/plugin-script
@@ -27340,6 +27343,18 @@ importers:
       '@dxos/util':
         specifier: workspace:*
         version: link:../../common/util
+      remark-frontmatter:
+        specifier: 'catalog:'
+        version: 5.0.0(supports-color@10.2.2)
+      remark-gfm:
+        specifier: 'catalog:'
+        version: 4.0.1(supports-color@10.2.2)
+      remark-parse:
+        specifier: 'catalog:'
+        version: 11.0.0(supports-color@10.2.2)
+      unified:
+        specifier: 'catalog:'
+        version: 11.0.5
       wordgard:
         specifier: 'catalog:'
         version: 0.7.0
@@ -27374,6 +27389,9 @@ importers:
       '@storybook/react-vite':
         specifier: 'catalog:'
         version: 10.6.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rollup@3.30.0)(storybook@10.6.1(@types/react@19.3.0)(prettier@3.6.2)(react@19.3.1))(supports-color@10.2.2)(vite@8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
+      '@types/mdast':
+        specifier: 'catalog:'
+        version: 4.0.4
       '@types/react':
         specifier: ~19.3.0
         version: 19.3.0

@@ -16,7 +16,7 @@ import * as MemoryOperation from '@dxos/plugin-agent/MemoryOperation';
 import * as ModeOperation from '@dxos/plugin-agent/ModeOperation';
 import * as RelayOperation from '@dxos/plugin-agent/RelayOperation';
 import * as TriggerOperation from '@dxos/plugin-agent/TriggerOperation';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { Organization, Person } from '@dxos/types';
 import { trim } from '@dxos/util';
 
