@@ -680,6 +680,9 @@ export type ProgressRegistry = Readonly<{
   cancel: (name: string) => void;
   /** Non-reactive read of the current snapshot. */
   snapshot: () => Progress.Snapshot;
+  /** Whether there is a connection for remote work to progress over; true until a host reports otherwise. */
+  onlineAtom: Atom.Atom<boolean>;
+  setOnline: (online: boolean) => void;
 }>;
 
 /**

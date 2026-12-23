@@ -71,6 +71,10 @@ export type CommentThreadProps = Pick<ThreadStatusProps, 'activity'> & {
   onAcceptProposal?: (anchor: AnchoredTo.AnchoredTo, message: Message.Message) => void;
   /** Apply the change this (branch-review) thread is anchored to and resolve it; shown while diffing. */
   onAcceptChange?: (anchor: AnchoredTo.AnchoredTo) => void;
+  /** Apply the change a message suggests in place, and resolve the thread. */
+  onApplyChange?: (anchor: AnchoredTo.AnchoredTo, message: Message.Message) => void;
+  /** Dismiss the change a message suggests, leaving the text as it is. */
+  onDismissChange?: (anchor: AnchoredTo.AnchoredTo, message: Message.Message) => void;
 };
 
 /**
@@ -96,6 +100,8 @@ export const CommentThread = ({
   onThreadDelete,
   onAcceptProposal,
   onAcceptChange,
+  onApplyChange,
+  onDismissChange,
 }: CommentThreadProps) => {
   const { t } = Hooks.useTranslation(ReviewNamespace.key);
   const source = useRelationSource(anchor);
@@ -162,6 +168,26 @@ export const CommentThread = ({
     },
     [onAcceptProposal, anchor, loadedMessages],
   );
+  const handleApplyChange = useCallback(
+    (messageId: string) => {
+      const message = loadedMessages.find(({ id }) => id === messageId);
+      if (message) {
+        onApplyChange?.(anchor, message);
+      }
+    },
+    [onApplyChange, anchor, loadedMessages],
+  );
+  const handleDismissChange = useCallback(
+    (messageId: string) => {
+      const message = loadedMessages.find(({ id }) => id === messageId);
+      if (message) {
+        onDismissChange?.(anchor, message);
+      }
+    },
+    [onDismissChange, anchor, loadedMessages],
+  );
+  // A resolved or detached suggestion has nothing left to apply.
+  const suggesting = !detached && status !== 'resolved';
 
   const handleComment = useCallback(
     (text: string): boolean => {
@@ -248,6 +274,8 @@ export const CommentThread = ({
       onMessageUpdate={handleMessageUpdate}
       onMessageDelete={onMessageDelete ? handleMessageDelete : undefined}
       onAcceptProposal={onAcceptProposal ? handleAcceptProposal : undefined}
+      onAcceptChange={onApplyChange && suggesting ? handleApplyChange : undefined}
+      onRejectChange={onDismissChange && suggesting ? handleDismissChange : undefined}
     >
       <Thread.Content
         id={threadUri}

@@ -17,10 +17,10 @@ import { Feed, Filter, JsonSchema, Obj, Query, Ref, Tag, View } from '@dxos/echo
 import { AccessToken } from '@dxos/link';
 import * as AssistantSkill from '@dxos/plugin-assistant/AssistantSkill';
 import * as CrmSkill from '@dxos/plugin-crm/CrmSkill';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownSkill from '@dxos/plugin-document/MarkdownSkill';
 import * as InboxSkill from '@dxos/plugin-inbox/InboxSkill';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownSkill from '@dxos/plugin-markdown/MarkdownSkill';
 import * as RoutinePlugin from '@dxos/plugin-routine/RoutinePlugin';
 import * as DatabaseSkill from '@dxos/plugin-space/DatabaseSkill';
 import { ViewModel } from '@dxos/schema';
@@ -77,13 +77,13 @@ const CRM_REQUESTS = ['Research contacts from my recent emails.'];
 export const Default: Story = {
   decorators: createDecorators({
     lazyPlugins: async () => {
-      const [MarkdownPlugin, TablePlugin, ThreadPlugin] = await Promise.all([
-        import('@dxos/plugin-markdown/MarkdownPlugin'),
+      const [DocumentPlugin, TablePlugin, ThreadPlugin] = await Promise.all([
+        import('@dxos/plugin-document/DocumentPlugin'),
         import('@dxos/plugin-table/TablePlugin'),
         import('@dxos/plugin-thread/ThreadPlugin'),
       ]);
       return {
-        plugins: [MarkdownPlugin.make(), TablePlugin.make(), ThreadPlugin.make()],
+        plugins: [DocumentPlugin.make(), TablePlugin.make(), ThreadPlugin.make()],
       };
     },
     types: [...researchStoryEchoTypes, Feed.Feed],
@@ -188,13 +188,13 @@ export const WithResearchQueue: Story = {
 export const WithProject: Story = {
   decorators: createDecorators({
     lazyPlugins: async () => {
-      const [InboxPlugin, MarkdownPlugin, PipelinePlugin] = await Promise.all([
+      const [InboxPlugin, DocumentPlugin, PipelinePlugin] = await Promise.all([
         import('@dxos/plugin-inbox/InboxPlugin'),
-        import('@dxos/plugin-markdown/MarkdownPlugin'),
+        import('@dxos/plugin-document/DocumentPlugin'),
         import('@dxos/plugin-pipeline/PipelinePlugin'),
       ]);
       return {
-        plugins: [InboxPlugin.make(), MarkdownPlugin.make(), PipelinePlugin.make()],
+        plugins: [InboxPlugin.make(), DocumentPlugin.make(), PipelinePlugin.make()],
       };
     },
     accessTokens: [Obj.make(AccessToken.AccessToken, { source: 'exa.ai', token: EXA_API_KEY })],
@@ -371,10 +371,10 @@ export const WithCRM: Story = {
   decorators: createDecorators({
     importSnapshot: loadMockInbox,
     lazyPlugins: async () => {
-      const [CrmPlugin, InboxPlugin, MarkdownPlugin, SpacePlugin, TablePlugin] = await Promise.all([
+      const [CrmPlugin, InboxPlugin, DocumentPlugin, SpacePlugin, TablePlugin] = await Promise.all([
         import('@dxos/plugin-crm/CrmPlugin'),
         import('@dxos/plugin-inbox/InboxPlugin'),
-        import('@dxos/plugin-markdown/MarkdownPlugin'),
+        import('@dxos/plugin-document/DocumentPlugin'),
         // Registers the object-verb handlers behind the Database skill.
         import('@dxos/plugin-space/SpacePlugin'),
         import('@dxos/plugin-table/TablePlugin'),
@@ -383,7 +383,7 @@ export const WithCRM: Story = {
         plugins: [
           CrmPlugin.make(),
           InboxPlugin.make(),
-          MarkdownPlugin.make(),
+          DocumentPlugin.make(),
           SpacePlugin.make({}),
           TablePlugin.make(),
         ],

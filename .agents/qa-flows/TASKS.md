@@ -15,7 +15,7 @@ bucket, linked from the PR body.
 
 ## Phase 1 — author QA flows (one subagent per batch, Sonnet)
 
-Already had flows before this branch: plugin-chess, plugin-deepseek, plugin-markdown.
+Already had flows before this branch: plugin-chess, plugin-deepseek, plugin-document.
 
 ### Batch 00
 
@@ -157,7 +157,7 @@ driver. One continuous session, captioned per step from each flow's `do:` text, 
 
 Bucket prefix: `demos/2026-08-27-qa-flows/` in `agent-artifacts`.
 
-- [x] `plugin-markdown` QA-1 — create, place, open, fix a typo
+- [x] `plugin-document` QA-1 — create, place, open, fix a typo
 - [x] `plugin-sheet` QA-1 — create, set A1:A3, read back
 - [x] `plugin-thread` QA-1 — create a channel, send a message
 - [x] `plugin-illustrator` QA-1 — create a drawing, read the scene DSL

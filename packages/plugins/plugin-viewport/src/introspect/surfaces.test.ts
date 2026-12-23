@@ -30,7 +30,7 @@ const elements: SurfaceElement[] = [
     kind: 'surface',
     id: 'doc-1',
     role: 'org.dxos.role.article',
-    component: 'MarkdownArticle',
+    component: 'DocumentArticle',
     bounds: { x: 0, y: 40, width: 500, height: 760 },
   },
   { kind: 'surface', id: 'doc-1', role: 'org.dxos.role.article', bounds: { x: 0, y: 40, width: 10, height: 10 } },
@@ -66,7 +66,7 @@ describe('listVisibleSurfaces', () => {
     const [plank, , article] = listVisibleSurfaces(input()).surfaces;
     expect(plank).toMatchObject({ label: 'Doc 1', type: 'org.dxos.type.document', attended: true, mounted: true });
     // A bare object id matches the qualified path attention holds.
-    expect(article).toMatchObject({ attended: true, component: 'MarkdownArticle' });
+    expect(article).toMatchObject({ attended: true, component: 'DocumentArticle' });
     // The larger of two elements for one surface wins.
     expect(article.bounds).toEqual({ x: 0, y: 40, width: 500, height: 760 });
   });

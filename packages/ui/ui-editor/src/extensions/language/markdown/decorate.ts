@@ -16,7 +16,7 @@ import { isWidgetLink } from '../../widgets/link-widgets.ts';
 import { adjustChanges } from './changes.ts';
 import { type ImageOptions, image } from './image.ts';
 import { bulletListIndent, formattingStyles, orderedListIndent } from './styles.ts';
-import { table } from './table.ts';
+import { type TableOptions, table } from './table.ts';
 
 /** The anchor every link form renders as, so a bare address is styled like a bracketed one. */
 const linkMark = (url: string, withButton = false) =>
@@ -73,6 +73,12 @@ export interface DecorateOptions extends Pick<ImageOptions, 'brokenImage'> {
  * bundles image, table, adjustChanges, and formattingStyles.
  */
 export const decorateMarkdown = (options: DecorateOptions = {}) => {
+  const { skip, nodes, renderLinkButton } = options;
+  const skipLink: TableOptions['skipLink'] =
+    skip || nodes
+      ? (node, url) => (nodes !== undefined && !nodes.includes(node)) || !!skip?.({ name: 'Link', url })
+      : undefined;
+
   return [
     ViewPlugin.fromClass(
       class {
@@ -139,7 +145,7 @@ export const decorateMarkdown = (options: DecorateOptions = {}) => {
           }),
         ]
       : []),
-    ...(!options.nodes || options.nodes.includes('Table') ? [table()] : []),
+    ...(!options.nodes || options.nodes.includes('Table') ? [table({ skipLink, renderLinkButton })] : []),
     adjustChanges(),
     formattingStyles,
   ];

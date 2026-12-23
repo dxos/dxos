@@ -40,7 +40,7 @@
       "path": "../../ui/ui-theme"
     },
     {
-      "path": "../plugin-markdown"
+      "path": "../plugin-document"
     }
   ]
 }

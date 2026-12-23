@@ -113,16 +113,19 @@
       "path": "../../plugins/plugin-discord"
     },
     {
-      "path": "../../plugins/plugin-inbox"
+      "path": "../../plugins/plugin-document"
     },
     {
-      "path": "../../plugins/plugin-markdown"
+      "path": "../../plugins/plugin-inbox"
     },
     {
       "path": "../../plugins/plugin-messenger"
     },
     {
       "path": "../../plugins/plugin-progress"
+    },
+    {
+      "path": "../../plugins/plugin-review"
     },
     {
       "path": "../../plugins/plugin-routine"
@@ -141,6 +144,9 @@
     },
     {
       "path": "../../sdk/app-framework"
+    },
+    {
+      "path": "../../sdk/app-graph"
     },
     {
       "path": "../../sdk/app-toolkit"
@@ -165,6 +171,9 @@
     },
     {
       "path": "../../ui/react-ui-attention"
+    },
+    {
+      "path": "../../ui/react-ui-document"
     },
     {
       "path": "../../ui/react-ui-editor"

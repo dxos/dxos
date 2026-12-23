@@ -3,6 +3,7 @@
 //
 
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 
 import * as Capability from '@dxos/app-framework/Capability';
 import * as AppGraphBuilder from '@dxos/app-graph/AppGraphBuilder';
@@ -10,10 +11,18 @@ import * as AppGraphNode from '@dxos/app-graph/AppGraphNode';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppNode from '@dxos/app-toolkit/AppNode';
 import * as AppNodeMatcher from '@dxos/app-toolkit/AppNodeMatcher';
+import { Obj } from '@dxos/echo';
 import * as GraphNodeMatcher from '@dxos/graph/GraphNodeMatcher';
 import * as SpaceSchema from '@dxos/plugin-space/SpaceSchema';
+import * as Position from '@dxos/util/Position';
 
-import { MEMORY_COMPANION_ID, MEMORY_SECTION_ID, MEMORY_SECTION_TYPE, PIPELINE_COMPANION_ID } from '../constants.ts';
+import {
+  FACTS_COMPANION_VARIANT,
+  MEMORY_COMPANION_ID,
+  MEMORY_SECTION_ID,
+  MEMORY_SECTION_TYPE,
+  PIPELINE_COMPANION_ID,
+} from '../constants.ts';
 import { BrainNamespace } from '../namespace.ts';
 
 /**
@@ -23,6 +32,8 @@ import { BrainNamespace } from '../namespace.ts';
  */
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
+    // Objects that take comments are the ones with prose, which is what facts are checked against.
+    const commentConfigsAtom = yield* Capability.atom(AppCapabilities.CommentConfig);
     const extensions = yield* Effect.all([
       AppGraphBuilder.createExtension({
         id: 'memorySection',
@@ -63,6 +74,24 @@ export default Capability.makeModule(
               label: ['pipeline-companion.label', { ns: BrainNamespace.key }],
               icon: 'ph--flow-arrow--regular',
               data: null,
+            }),
+          ]),
+      }),
+      AppGraphBuilder.createExtension({
+        id: 'factsCompanion',
+        relation: AppNode.companion,
+        match: (node, get) =>
+          Obj.isObject(node.data) && get(commentConfigsAtom).some(({ id }) => id === Obj.getTypename(node.data))
+            ? Option.some(node)
+            : Option.none(),
+        connector: () =>
+          Effect.succeed([
+            AppNode.makeCompanion({
+              variant: FACTS_COMPANION_VARIANT,
+              label: ['facts-companion.label', { ns: BrainNamespace.key }],
+              icon: 'ph--graph--regular',
+              data: FACTS_COMPANION_VARIANT,
+              position: Position.last,
             }),
           ]),
       }),

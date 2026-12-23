@@ -133,13 +133,13 @@
       "path": "../plugin-deck"
     },
     {
+      "path": "../plugin-document"
+    },
+    {
       "path": "../plugin-file"
     },
     {
       "path": "../plugin-illustrator"
-    },
-    {
-      "path": "../plugin-markdown"
     },
     {
       "path": "../plugin-preview"

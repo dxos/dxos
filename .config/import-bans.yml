@@ -69,6 +69,9 @@ workerd:
     - '@dxos/react-ui-grid-layout/model'
     - '@dxos/react-ui-slides/dialect'
 
+    # The rich document model, which document operations use to read and edit a rich body as markdown.
+    - '@dxos/react-ui-document/model'
+
     # The editor's word-level text diff, which accept/reject-change handlers apply on the server.
     - '@dxos/ui-editor/hunks'
 

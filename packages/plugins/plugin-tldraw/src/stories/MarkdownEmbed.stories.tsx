@@ -20,12 +20,12 @@ import { useQuery } from '@dxos/echo-react';
 import { invariant } from '@dxos/invariant';
 import { DXN } from '@dxos/keys';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
+import { DocumentPlugin } from '@dxos/plugin-document/testing';
+import { translations as markdownTranslations } from '@dxos/plugin-document/translations';
 import * as Drawing from '@dxos/plugin-illustrator/Drawing';
 import * as IllustratorPlugin from '@dxos/plugin-illustrator/IllustratorPlugin';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
-import { MarkdownPlugin } from '@dxos/plugin-markdown/testing';
-import { translations as markdownTranslations } from '@dxos/plugin-markdown/translations';
 import { PreviewPlugin } from '@dxos/plugin-preview/testing';
 import { SpacePlugin } from '@dxos/plugin-space/testing';
 import { translations as spaceTranslations } from '@dxos/plugin-space/translations';
@@ -119,7 +119,7 @@ const meta = {
             }),
         }),
         SpacePlugin.make({}),
-        MarkdownPlugin.make(),
+        DocumentPlugin.make(),
         PreviewPlugin.make(),
       ],
     })),

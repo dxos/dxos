@@ -52,10 +52,10 @@ import * as AssistantSkill from '@dxos/plugin-assistant/AssistantSkill';
 import { translations as assistantTranslations } from '@dxos/plugin-assistant/translations';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ClientEvents from '@dxos/plugin-client/ClientEvents';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownOperationHandlerSet from '@dxos/plugin-markdown/MarkdownOperationHandlerSet';
-import * as MarkdownSkill from '@dxos/plugin-markdown/MarkdownSkill';
-import { MarkdownPlugin } from '@dxos/plugin-markdown/testing';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownOperationHandlerSet from '@dxos/plugin-document/MarkdownOperationHandlerSet';
+import * as MarkdownSkill from '@dxos/plugin-document/MarkdownSkill';
+import { DocumentPlugin } from '@dxos/plugin-document/testing';
 import { PreviewPlugin } from '@dxos/plugin-preview/testing';
 import * as RoutineCapabilities from '@dxos/plugin-routine/RoutineCapabilities';
 import * as RoutinePlugin from '@dxos/plugin-routine/RoutinePlugin';
@@ -332,7 +332,7 @@ const toStoryDecoratorsProps = ({
     plugins: [
       // Registers the document card surface. Without it a seeded `Markdown.Document` has no card of
       // its own and falls through to `plugin-preview`'s JSON dump, which is the last-resort surface.
-      MarkdownPlugin.make(),
+      DocumentPlugin.make(),
       PreviewPlugin.make(),
       RoutinePlugin.make(),
       AssistantPlugin.make(

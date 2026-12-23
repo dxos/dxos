@@ -5,13 +5,13 @@
 import * as Effect from 'effect/Effect';
 
 import * as Capability from '@dxos/app-framework/Capability';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
 
 import { meta } from '#meta';
 import { DebugOperation } from '#types';
 
 /**
- * Contributes this plugin's editor commands to the markdown slash menu.
+ * Contributes this plugin's editor commands to the markdown slash menu and right-click menu.
  *
  * One group per contributing plugin, so several debug commands share a single "Debug" heading
  * rather than each growing its own. The entry names an operation rather than a callback: the same
@@ -26,6 +26,13 @@ export default Capability.makeModule(
         icon: 'ph--text-align-left--regular',
         group: { id: meta.profile.key, label: meta.profile.name ?? 'Debug' },
         operation: DebugOperation.InsertLoremIpsum,
+      }),
+      Capability.contribute(MarkdownCapabilities.ContextMenuExtension, {
+        id: `${meta.profile.key}.command.uppercase`,
+        label: 'Uppercase',
+        icon: 'ph--text-aa--regular',
+        group: { id: meta.profile.key, label: meta.profile.name ?? 'Debug' },
+        operation: DebugOperation.Uppercase,
       }),
     ];
   }),

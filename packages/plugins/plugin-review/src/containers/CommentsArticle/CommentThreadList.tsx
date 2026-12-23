@@ -363,6 +363,36 @@ export const CommentThreadList = ({ subject, attendableId, anchors, reviewBranch
     [invokePromise, subject, reviewBranch],
   );
 
+  const handleApplyChange = useCallback(
+    async (anchor: AnchoredTo.AnchoredTo, message: MessageType.Message) => {
+      const change = message.blocks.find((block) => block._tag === 'change');
+      const thread = Relation.getSource(anchor);
+      if (!change || change._tag !== 'change' || !anchor.anchor || !Obj.instanceOf(Thread.Thread, thread)) {
+        return;
+      }
+      const { data } = await invokePromise(CollaborationOperation.AcceptChange, {
+        subject,
+        anchor: anchor.anchor,
+        change,
+      });
+      // No splice means the text was edited since the suggestion, so the thread stays open.
+      if (data?.undo) {
+        await invokePromise(CommentOperation.SetResolved, { thread, resolved: true });
+      }
+    },
+    [invokePromise, subject],
+  );
+
+  const handleDismissChange = useCallback(
+    async (anchor: AnchoredTo.AnchoredTo) => {
+      const thread = Relation.getSource(anchor);
+      if (Obj.instanceOf(Thread.Thread, thread)) {
+        await invokePromise(CommentOperation.SetResolved, { thread, resolved: true });
+      }
+    },
+    [invokePromise],
+  );
+
   // Scroll the current thread into view when it changes.
   useEffect(() => {
     if (!currentThreadId) {
@@ -414,6 +444,9 @@ export const CommentThreadList = ({ subject, attendableId, anchors, reviewBranch
             onThreadDelete={handleThreadDelete}
             onAcceptProposal={handleAcceptProposal}
             onAcceptChange={reviewBranch ? handleAcceptChange : undefined}
+            // A suggestion on a branch is accepted from the branch, by the header's control.
+            onApplyChange={reviewBranch || anchor.branch ? undefined : handleApplyChange}
+            onDismissChange={reviewBranch || anchor.branch ? undefined : handleDismissChange}
           />
         );
       })}

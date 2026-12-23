@@ -17,7 +17,7 @@ moon run composer-app:serve                     # the dev server runs `code-inde
 ```
 
 Enable **Code Graph** in the plugin registry, create a Code Graph object, and ask the assistant to draw
-something, e.g. "draw the packages plugin-markdown depends on".
+something, e.g. "draw the packages plugin-document depends on".
 
 Or press `/` on the canvas (or the floating button) for the command bar: one short command such as "clear the
 graph" or "what depends on the identity service", run by its own fast model rather than the chat assistant. The

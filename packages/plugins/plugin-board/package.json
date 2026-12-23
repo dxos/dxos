@@ -98,7 +98,7 @@
     "@dxos/invariant": "workspace:*",
     "@dxos/keys": "workspace:*",
     "@dxos/plugin-client": "workspace:*",
-    "@dxos/plugin-markdown": "workspace:*",
+    "@dxos/plugin-document": "workspace:*",
     "@dxos/plugin-space": "workspace:*",
     "@dxos/react-ui": "workspace:*",
     "@dxos/react-ui-attention": "workspace:*",

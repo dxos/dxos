@@ -11,7 +11,7 @@ import * as CallsPlugin from '@dxos/plugin-calls/CallsPlugin';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ClientEvents from '@dxos/plugin-client/ClientEvents';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
 import * as SpaceCapabilities from '@dxos/plugin-space/SpaceCapabilities';
 import * as SpaceEvents from '@dxos/plugin-space/SpaceEvents';
 import { SpacePlugin } from '@dxos/plugin-space/testing';
@@ -26,7 +26,7 @@ const plugins = () => [
   SpacePlugin.make({}),
   CallsPlugin.make(),
   TranscriptionPlugin.make(),
-  MarkdownPlugin.make(),
+  DocumentPlugin.make(),
   MeetingPlugin.make(),
 ];
 

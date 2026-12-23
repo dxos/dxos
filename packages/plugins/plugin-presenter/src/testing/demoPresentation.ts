@@ -3,7 +3,7 @@
 //
 
 import type { Database } from '@dxos/echo';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 
 import { Presentation } from '#types';
 

@@ -165,6 +165,7 @@ export const FormFieldDispatch = (props: FormFieldDispatchProps) => {
       ? (override?.placeholder ?? t('indeterminate.placeholder'))
       : (override?.placeholder ?? placeholder),
     icon: override?.icon,
+    autoFocus: override?.autoFocus,
     presentation,
     action: override?.action,
     required,

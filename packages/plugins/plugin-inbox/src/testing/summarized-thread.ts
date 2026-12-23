@@ -6,7 +6,7 @@ import * as Effect from 'effect/Effect';
 
 import { Database, EID, Feed, type Obj, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { type Actor, Message, Organization, Person } from '@dxos/types';
 import { trim } from '@dxos/util';
 

@@ -167,13 +167,20 @@ const inspect = (button: Menu.Button, state: GardState | undefined, supported: b
   };
 };
 
-/** Runs a command, then returns the focus to the text the toolbar acted on. */
+/** Runs a command with the focus back in the text the toolbar acted on. */
 const run = (getEditor: () => Wordgard | undefined, command: Command.Bound | Command) => {
   const editor = getEditor();
   if (editor) {
-    Command.dispatch(editor, command);
+    // Focused first: focusing with a restyled block still unflushed reads the caret back from the DOM, at the block's start.
     editor.focus();
+    Command.dispatch(editor, command);
   }
+};
+
+/** As `run`, from a dropdown item: the menu refocuses its trigger in a microtask after a select, so focus after it. */
+const runFromMenu = (getEditor: () => Wordgard | undefined, command: Command.Bound | Command) => {
+  run(getEditor, command);
+  setTimeout(() => getEditor()?.focus());
 };
 
 const label = (key: string): Label => [key, { ns: translationKey }];
@@ -228,7 +235,7 @@ export const createDocumentToolbarActions = ({
                 checked: item.active,
                 disabled: disabled || !item.enabled,
               },
-              () => run(getEditor, item.button.run),
+              () => runFromMenu(getEditor, item.button.run),
             );
           }
         },

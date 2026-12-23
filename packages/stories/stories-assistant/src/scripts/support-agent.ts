@@ -6,7 +6,7 @@ import { ScriptedScene } from '@dxos/ai/testing';
 import * as DelegationSkill from '@dxos/assistant-toolkit/DelegationSkill';
 import * as PlanningSkill from '@dxos/assistant-toolkit/PlanningSkill';
 import * as Skill from '@dxos/compute/Skill';
-import * as MarkdownOperation from '@dxos/plugin-markdown/MarkdownOperation';
+import * as MarkdownOperation from '@dxos/plugin-document/MarkdownOperation';
 
 import { LookupProduct } from '../testing/product-catalog.ts';
 import { composerAsides, threadPrompt } from '../testing/scripted.ts';

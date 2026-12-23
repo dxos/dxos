@@ -16,7 +16,7 @@ export type BookNotesCompanionProps = AppSurface.ArticleProps<Book.Book>;
 
 /**
  * Companion surface editing a book's private notes as markdown. The notes are a `Text` document; the
- * actual editor is delegated to plugin-markdown via a nested {@link Surface} (the notes text rendered
+ * actual editor is delegated to plugin-document via a nested {@link Surface} (the notes text rendered
  * in the Article role), so this plugin holds no editor dependency.
  */
 export const BookNotesCompanion = ({ subject: book, role, attendableId }: BookNotesCompanionProps) => {

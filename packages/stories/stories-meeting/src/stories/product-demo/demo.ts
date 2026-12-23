@@ -17,7 +17,7 @@ import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import * as CallsPlugin from '@dxos/plugin-calls/CallsPlugin';
 import * as ClientPlugin from '@dxos/plugin-client/ClientPlugin';
 import { initializeIdentity } from '@dxos/plugin-client/testing';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
 import type * as Meeting from '@dxos/plugin-meeting/Meeting';
 import * as MeetingPlugin from '@dxos/plugin-meeting/MeetingPlugin';
 import * as PreviewPlugin from '@dxos/plugin-preview/PreviewPlugin';
@@ -205,7 +205,7 @@ export const demoPlugins = (demo: Demo, args: DemoArgs): Plugin.Plugin[] => [
 
   demoAssistantPlugin(demo, args),
   CallsPlugin.make(),
-  MarkdownPlugin.make(),
+  DocumentPlugin.make(),
   MeetingPlugin.make(),
   PreviewPlugin.make(),
   RoutinePlugin.make(),

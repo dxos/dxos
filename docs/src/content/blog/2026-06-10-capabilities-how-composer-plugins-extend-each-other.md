@@ -56,7 +56,7 @@ export type CommentConfig = Readonly<{
 The markdown plugin opts its `Document` type in with an _anchored_ config — comments attach to text ranges, and the config teaches the comments plugin how to label an anchor and how to scroll to it:
 
 ```ts
-// plugin-markdown/src/capabilities/comment-config.ts
+// plugin-document/src/capabilities/comment-config.ts
 const config: AppCapabilities.CommentConfig = {
   id: Type.getTypename(Markdown.Document),
   comments: 'anchored',
@@ -88,7 +88,7 @@ Once you start looking, capabilities are how most cross-cutting features in Comp
 | Capability                               | Defined by      | Contributed by                                   | What it extends                                  |
 | ---------------------------------------- | --------------- | ------------------------------------------------ | ------------------------------------------------ |
 | `AppCapabilities.CommentConfig`          | app toolkit     | markdown, sheet, table, sketch, bookmarks, video | Which types are commentable, and how             |
-| `MarkdownCapabilities.ExtensionProvider` | plugin-markdown | comments, and any plugin with editor smarts      | CodeMirror extensions in the markdown editor     |
+| `MarkdownCapabilities.ExtensionProvider` | plugin-document | comments, and any plugin with editor smarts      | CodeMirror extensions in the markdown editor     |
 | `MapCapabilities.MarkerProvider`         | plugin-map      | plugins whose objects have locations             | Plotting other plugins' objects on a map         |
 | `GameCapabilities.VariantProvider`       | plugin-game     | plugin-chess, …                                  | Pluggable game variants                          |
 | `TripCapabilities.RoutingService`        | plugin-trip     | plugin-osrm                                      | Driving-route computation for trip planning      |

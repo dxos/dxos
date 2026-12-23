@@ -8,6 +8,7 @@ import { Format } from '@dxos/echo';
 import { log } from '@dxos/log';
 import { useDynamicRef } from '@dxos/react-hooks';
 import * as Button from '@dxos/react-ui/Button';
+import * as Dialog from '@dxos/react-ui/Dialog';
 import * as Input from '@dxos/react-ui/Input';
 
 import { type FormFieldRendererProps } from '#types';
@@ -83,6 +84,8 @@ export const TextField = ({
     <Input.Root
       noAutoFill
       autoFocus={autoFocus}
+      // A popup moves the focus once it is open, to what is marked with this rather than to what already has it.
+      {...(autoFocus && { [Dialog.DIALOG_AUTOFOCUS_ATTRIBUTE]: '' })}
       disabled={!!readonly}
       placeholder={placeholder}
       // A row that draws no label names its control itself.

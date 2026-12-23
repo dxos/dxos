@@ -53,7 +53,7 @@ uses org.dxos.app-framework.edge-plugins: How this plugin's operations reach EDG
 Used, not defined, here: `Agent` and `Chat` (`@dxos/assistant`), `Instructions` and `Skill`
 (`@dxos/compute`), `Feed` (`@dxos/echo`), `AccessToken` (`@dxos/link`), `Person`, `Organization` and
 the `HasSubject` relation (`@dxos/types`), `ProfileOf` (`@dxos/plugin-crm`, registered here too so
-profiles can be written without plugin-crm enabled) and `Markdown.Document` (`@dxos/plugin-markdown`).
+profiles can be written without plugin-crm enabled) and `Markdown.Document` (`@dxos/plugin-document`).
 
 ## Types
 

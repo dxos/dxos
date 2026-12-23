@@ -623,6 +623,9 @@ export class Impl<I, O, R> implements Process.Process<I, O, any> {
       if (this.#finished) {
         return;
       }
+      // The alarm is work the process owes, so it supersedes an earlier `succeed`: a handler that finished beside this
+      // one decided before it, and completing on that decision would drop the alarm with the input behind it.
+      this.#succeedRequested = false;
       yield* this.#clearAlarm();
       const delay = timeout ?? 0;
       const dueAt = Date.now() + delay;

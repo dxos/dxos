@@ -526,6 +526,12 @@ pub fn run() {
                     .build()?;
             }
 
+            #[cfg(target_os = "macos")]
+            {
+                let handle = app.handle().clone();
+                exit_guard::guard_terminate(move || hold_exit(&handle));
+            }
+
             // Initialize menu bar (macOS only).
             #[cfg(target_os = "macos")]
             {
@@ -540,18 +546,25 @@ pub fn run() {
         .build(context)
         .expect("error while building tauri application")
         .run(|_app, _event| {
-            // Quit from the menu, Cmd+Q and the updater's relaunch exit without closing the window first.
+            // The tray's Quit and the updater's relaunch exit without closing the window first.
             #[cfg(desktop)]
             if let tauri::RunEvent::ExitRequested { api, .. } = _event {
-                use tauri::Manager;
-                if let Some(window) = _app.get_webview_window(MAIN_WINDOW_LABEL) {
-                    last_url::save(&window, &app_root_url(&_app.config().identifier));
-                }
-                if exit_guard::on_exit_requested(_app, MAIN_WINDOW_LABEL) {
+                if hold_exit(_app) {
                     api.prevent_exit();
                 }
             }
         });
+}
+
+/// Saves the page's URL and asks it about unsaved changes. Returns whether the exit must be prevented.
+#[cfg(desktop)]
+fn hold_exit(app: &tauri::AppHandle) -> bool {
+    use tauri::Manager;
+
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+        last_url::save(&window, &app_root_url(&app.config().identifier));
+    }
+    exit_guard::on_exit_requested(app, MAIN_WINDOW_LABEL)
 }
 
 /// Moves the window to a Space through SkyLight SPI, which a process may use on its own windows, and fails unless it

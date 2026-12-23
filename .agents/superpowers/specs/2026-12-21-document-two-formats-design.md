@@ -1,7 +1,9 @@
 # One document plugin, two formats
 
 Status: approved by Rich on 2026-12-21, with two changes: rich text is not experimental, and comments are designed
-below. Nothing is built yet, apart from the suggestion list (see Order of work).
+below. Built: the rename (step 1), conversion (step 2), the suggestion lists (step 4) and the format (step 5), shipped
+2026-12-23 without comments by Rich's decision; comments (step 3) on 2026-12-23, except the end-of-text writer, which
+follows one release after its decoder (see Comments, As built).
 
 ## Intent
 
@@ -56,13 +58,13 @@ Measured on 2026-12-21 with Automerge, Wordgard 0.7.0 and the package's own `spa
 
 So a missed reader, or a peer on an older version, degrades a rich document instead of destroying it. Whole-string
 assignment is the exception. Three operations do it to documents today: `update-profile` in plugin-agent, `research` in
-plugin-crm and `setDocumentContent` in plugin-projects. They move to a `Markdown.writeMarkdown` that respects the
-format, one release before the create dialog offers rich text (Order of work, step 5). That ordering does not bound
-the risk in time: a build updates only when its user reloads, and no version gate stops an older one. An older build
-that runs one of these operations on a rich document keeps the text and loses its formatting, link targets and image
-sources. So the same release also adds a gate: a document whose `format` the build does not know opens read-only, and
-its writers refuse it. Only builds older than that release can still do the damage; that is accepted, since the
-operations run only when an agent is asked.
+plugin-crm and `setDocumentContent` in plugin-projects. They move to a `MarkdownContent.writeMarkdown` that respects the
+format, in the same release that lets the create dialog offer rich text (Order of work, step 5). The same release adds
+a gate: a document whose `format` the build does not know opens read-only, and its writers refuse it. Builds older than
+that release still treat a rich document as markdown, and one that runs these operations on it keeps the text and loses
+its formatting, link targets and image sources. Rich decided on 2026-12-22 to ship both in one release with no feature
+flag, because no app has rich documents yet, so only rich documents made after the release are exposed, and only until
+older builds reload.
 
 ## Design
 
@@ -94,14 +96,17 @@ size. `toMarkdown` drops them, so it is a view of the document, never its stored
 
 ### Reading and editing
 
-- `Markdown.readMarkdown(document)` returns markdown for either format. Every direct read of a document's body moves
+- `MarkdownContent.readMarkdown(document, text)` returns markdown for either format. The readers and writers live in
+  their own `@dxos/plugin-document/MarkdownContent` module, not in `Markdown`, so the many modules that import only
+  the type do not load remark. Every direct read of a document's body moves
   to it. By grep, 88 non-test files follow some `content` ref and 40 of them also name `Markdown.Document`; the audit
   starts with those 40. The rest mostly read other types that own a `Text` (outlines, slides, specs, code files).
 - `Update` applies its find-and-replace to the markdown view, block by block. Blocks whose markdown is unchanged keep
   their original nodes; only changed blocks are parsed again. An edit can therefore lose colour or alignment only in
-  the block it touched. `updateDoc` writes against the current document, so a peer's edit made after the agent read
-  the view would be overwritten. `Update` therefore keeps the heads it read the view at and writes with
-  `handle.changeAt(heads, …)`, as the editor binding does, so Automerge merges the peer's edit.
+  the block it touched. `Update` reads the view and writes it back in one synchronous step, so no peer edit can land
+  in between, and `updateSpans` diffs against the current text, so peer edits made before the read are kept. Writing
+  at older heads is not needed, and Automerge 3.5's `updateSpans` throws inside `changeAt` once the text has grown
+  since those heads (measured 2026-12-22).
 - `Create` keeps producing markdown.
 - `Open` returns the markdown view, so agents see one format.
 - Export and print go through `toMarkdown`. The `serializer` in `util.tsx` would flatten a rich body; no import of it was
@@ -155,6 +160,28 @@ What changes:
 
 Not in the first release: suggestion mode and branch-scoped comments, since rich documents have no branches. The
 review branch is always main.
+
+As built, where it differs from the table:
+
+- End of text: only the decoder shipped (`fromCursor` in `echo-client`). Rich comments that end the text are stored
+  as `end`, the same gap markdown comments have, until the writer ships in a later release.
+- Locator: the rich article registers its editor in `MarkdownCapabilities.RichEditors`, keyed as `EditorViews` is.
+  An entry carries `reveal` and `createComment` callbacks rather than the editor, since `ScrollToAnchor` is bundled
+  for EDGE and must not import Wordgard or `react-ui-document`'s editor entry point.
+- Toolbar button: the object's existing "add comment" action calls the registered `createComment`, as it calls the
+  CodeMirror command for markdown; the formatting toolbar gets no button of its own.
+- Toolbar state: not published. Nothing reads `CommentState.toolbar`; the markdown extension's writer is the only use.
+- `Create` with `range`: `viewRangeToCursorRange` in `react-ui-document/model` reads the stored spans, builds the
+  markdown view and maps the range through `viewToStored`. plugin-review reaches it as `richRangeToAnchor` in
+  `plugin-document/MarkdownContent`.
+- Wiring: plugin-review contributes `MarkdownCapabilities.RichCommentProvider`, the thread source without the editor
+  extension, and the rich article builds `comments()` from it. A published plugin cannot depend on the private
+  `react-ui-document`, so plugin-review imports nothing from it or from Wordgard.
+- Range edges: text typed at a comment's start stays outside it and text typed at its end joins it, which is where its
+  stored cursors resolve, and the markdown editor does the same.
+- Deletion: only a local edit reports a comment deleted. A peer's edit is applied as one reconciled replacement that can
+  span words it did not touch, so after one the editor resolves every anchor from its cursors again; an anchor whose
+  text has not arrived yet resolves then too. Undoing a deletion restores the comment and stores its anchor again.
 
 Tests:
 

@@ -294,7 +294,7 @@ Deeper conventions:
 ## Git & PR workflow
 
 - **Commit messages and PR titles: `scope: description`.** Scope is the
-  package or area most affected (e.g. `echo`, `plugin-markdown`, `release`);
+  package or area most affected (e.g. `echo`, `plugin-document`, `release`);
   description is a concise, imperative summary.
 - **CI is one workflow, "Check"** — build, test, lint, fmt. A red Check is your
   failure, not pre-existing; fix the root cause on the branch, never merge

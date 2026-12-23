@@ -6,9 +6,10 @@ import { InputRule, Wordgard, dropCursor, keyBindingHelp, menuBar, placeholder }
 import { baseLanguages, highlightCode } from 'wordgard/highlight-code';
 import { history } from 'wordgard/history';
 import { basicSchema, codeBlockLanguage, fullSchema, inlineSchema } from 'wordgard/schema';
-import { type GardState } from 'wordgard/state';
+import { GardState } from 'wordgard/state';
 import { tableMenu, tables } from 'wordgard/table';
 
+import { Frontmatter, TaskItem } from '../model/index.ts';
 import { imageSizes } from './images.ts';
 
 /** The predefined Wordgard document schemas. */
@@ -60,7 +61,8 @@ export const createBasicExtensions = ({
 }: BasicExtensionsOptions = {}): GardState.Extension => {
   const extensions: GardState.Extension[] = [schemas[schema](), dropCursor()];
   if (schema === 'full') {
-    extensions.push(imageSizes());
+    // The model's block marks, so the editor keeps task items and frontmatter that a markdown import produced.
+    extensions.push(imageSizes(), GardState.schemaElement.of([TaskItem, Frontmatter]));
   }
   if (withHistory) {
     extensions.push(history());
