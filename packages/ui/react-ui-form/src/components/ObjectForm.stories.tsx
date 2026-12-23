@@ -123,7 +123,6 @@ const readValues = (canvasElement: HTMLElement) =>
 
 const readObject = (canvasElement: HTMLElement) => readValues(canvasElement).object;
 
-/** 1. Test: the object's fields and meta tags edit the live object; a tag is picked and created inline. */
 /** In a popup the panel and its footer are one surface, so the actions do not read as a strip of their own. */
 export const TestInPopover: Story = {
   args: { component: 'popover' },
@@ -150,6 +149,25 @@ export const TestInPopover: Story = {
   },
 };
 
+/** 1. TestRename: the field that names the object has the focus as the popup opens, and Enter there saves and closes. */
+export const TestRename: Story = {
+  args: { component: 'popover' },
+  play: async ({ canvasElement }) => {
+    const { ownerDocument } = canvasElement;
+    const body = within(ownerDocument.body);
+    const name = await body.findByTestId('preferredName', {}, { timeout: 15_000 });
+    await waitFor(() => expect(ownerDocument.activeElement).toBe(name));
+
+    // 2. Enter saves what was typed and closes the host.
+    await userEvent.keyboard('Ali');
+    await expect(readObject(canvasElement).preferredName).toBeUndefined();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(readClosed(canvasElement)).toBe(1));
+    await expect(readObject(canvasElement).preferredName).toBe('Ali');
+  },
+};
+
+/** 1. Test: the object's fields and meta tags edit the live object; a tag is picked and created inline. */
 export const Test: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

@@ -785,6 +785,48 @@ describe('ManagerImpl', () => {
   );
 
   it.effect(
+    'work scheduled after a handler asked to finish still runs',
+    Effect.fn(function* ({ expect }) {
+      const manager = yield* ProcessManager.Service;
+      const finishing = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let alarms = 0;
+      const executable = Operation.makeDurable({
+        key: 'test.input-while-finishing',
+        input: Schema.Void,
+        output: Schema.Void,
+        services: [],
+      }).pipe(
+        Operation.withDurableHandler((ctx) =>
+          Effect.succeed({
+            onSpawn: () => Effect.void,
+            onInput: () => ctx.setAlarm(0),
+            onAlarm: () =>
+              Effect.gen(function* () {
+                alarms++;
+                ctx.succeed();
+                yield* Deferred.succeed(finishing, undefined);
+                yield* Deferred.await(release);
+              }),
+            onChildEvent: () => Effect.void,
+          }),
+        ),
+      );
+
+      const handle = yield* manager.spawn(executable);
+      yield* handle.submitInput(undefined);
+      yield* Deferred.await(finishing);
+      // Accepted while the first alarm's handler is still returning, so the process owes it a turn.
+      yield* handle.submitInput(undefined);
+      yield* Deferred.succeed(release, undefined);
+      yield* handle.runUntilSettled();
+
+      expect(alarms).toEqual(2);
+      expect(handle.status.state).toEqual(Process.State.SUCCEEDED);
+    }, Effect.provide(TestLayer)),
+  );
+
+  it.effect(
     'termination',
     Effect.fn(function* ({ expect }) {
       const manager = yield* ProcessManager.Service;
