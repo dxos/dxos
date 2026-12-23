@@ -34,6 +34,10 @@ export const createOnConnect = (): ((ev: MessageEvent) => void) => {
     port.onmessage = (event: MessageEvent<WorkerProtocol.CoordinatorMessage>) => {
       const message = event.data;
       switch (message.type) {
+        case 'ping': {
+          port.postMessage({ type: 'pong' } satisfies WorkerProtocol.CoordinatorMessage);
+          return;
+        }
         case 'request-port': {
           portsByClient.set(message.clientId, port);
           log('coordinator: request-port', {

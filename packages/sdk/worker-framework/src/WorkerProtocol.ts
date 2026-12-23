@@ -81,6 +81,15 @@ export interface DedicatedWorkerPongMessage {
 }
 
 /**
+ * Leader Client -> Worker to hand it a port that echoes whatever it receives. A browser can lose every
+ * transferred port while the worker and its locks live on, which only traffic over such a port reveals.
+ */
+export interface DedicatedWorkerMonitorTransportMessage {
+  type: 'monitor-transport';
+  port: MessagePort;
+}
+
+/**
  * Worker -> Leader Client when the runtime failed to start; the worker shuts down after sending it.
  */
 export interface DedicatedWorkerInitFailedMessage {
@@ -194,6 +203,7 @@ export type DedicatedWorkerMessage =
   | DedicatedWorkerReadyMessage
   | DedicatedWorkerPingMessage
   | DedicatedWorkerPongMessage
+  | DedicatedWorkerMonitorTransportMessage
   | DedicatedWorkerInitFailedMessage
   | DedicatedWorkerStartSessionMessage
   | DedicatedWorkerSessionMessage
@@ -237,6 +247,13 @@ export type CoordinatorMessage =
       clientId: string;
       attempt?: number;
       error: SerializedError;
+    }
+  | {
+      // Sent by a tab to check that its coordinator port still carries messages; answered with `pong`.
+      type: 'ping';
+    }
+  | {
+      type: 'pong';
     };
 
 export type WorkerOrPort = Worker | MessagePort;
@@ -325,4 +342,6 @@ export interface WorkerCoordinator {
    */
   readonly onError?: Event<Error>;
   sendMessage(message: CoordinatorMessage): void;
+  /** Releases the link; called once when the connection that created it ends. */
+  close?(): void;
 }
