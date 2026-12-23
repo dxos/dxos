@@ -47,7 +47,7 @@ export const ThreadArticle = Util.composable<HTMLDivElement, ThreadArticleProps>
     const feedMessages = useQuery(feed ? space?.db : undefined, feed ? Thread.messagesQuery(feed) : NO_FEED);
     const messages = useMemo(() => Thread.sortMessages(feedMessages), [feedMessages]);
 
-    const handleSend = (text: string, parentMessage?: string) => {
+    const handleSend = (text: string, original?: Message.Message) => {
       if (!feed || !space) {
         return false;
       }
@@ -56,13 +56,23 @@ export const ThreadArticle = Util.composable<HTMLDivElement, ThreadArticleProps>
           created: new Date().toISOString(),
           sender: { identityDid: identity.did },
           blocks: [{ _tag: 'text', text }],
-          ...(parentMessage && { parentMessage }),
+          ...(original && { parentMessage: original.id }),
           properties: context ? { context: Ref.make(context) } : undefined,
         }),
       ]);
-      void invokePromise(ThreadOperation.SendMentionAlerts, { subject: Ref.make(context ?? thread), text });
+      void invokePromise(ThreadOperation.SendMessageAlerts, {
+        subject: Ref.make(context ?? thread),
+        text,
+        repliedTo: original?.sender.identityDid,
+      });
       return true;
     };
+
+    const handleReply = (messageId: string, text: string) =>
+      handleSend(
+        text,
+        messages.find(({ id }) => id === messageId),
+      );
 
     if (!space) {
       return null;
@@ -81,7 +91,7 @@ export const ThreadArticle = Util.composable<HTMLDivElement, ThreadArticleProps>
             messages={messages}
             activity={activity}
             onSend={handleSend}
-            onMessageReply={(messageId, text) => handleSend(text, messageId)}
+            onMessageReply={handleReply}
             autoFocus={autoFocus}
             current={current}
             ref={forwardedRef}

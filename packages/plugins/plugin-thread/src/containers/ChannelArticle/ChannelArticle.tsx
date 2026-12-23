@@ -17,7 +17,7 @@ import { getSpace } from '@dxos/react-client/echo';
 import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
-import { type Channel } from '@dxos/types';
+import { type Channel, type Message } from '@dxos/types';
 
 import { MessageThread } from '#components';
 import { type ChatCommand, useChatMenu, useMessages, useStatus } from '#hooks';
@@ -119,7 +119,7 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
     return builder.build();
   }, [canStartCall, handleStartCall]);
 
-  const handleSend = (text: string, parentMessage?: string) => {
+  const handleSend = (text: string, original?: Message.Message) => {
     if (!channel || !identity || readOnly) {
       return false;
     }
@@ -128,11 +128,18 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
       channel,
       sender: { identityDid: identity.did },
       text,
-      parentMessage,
+      parentMessage: original?.id,
+      repliedTo: original?.sender.identityDid,
     });
 
     return true;
   };
+
+  const handleReply = (messageId: string, text: string) =>
+    handleSend(
+      text,
+      messages.find(({ id }) => id === messageId),
+    );
 
   if (!space || !channel || !id) {
     return null;
@@ -160,7 +167,7 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
             messages={messages}
             activity={activity}
             onSend={handleSend}
-            onMessageReply={provider?.replies ? (messageId, text) => handleSend(text, messageId) : undefined}
+            onMessageReply={provider?.replies ? handleReply : undefined}
             readOnly={readOnly}
           />
         </Panel.Body>

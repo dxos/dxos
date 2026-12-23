@@ -65,12 +65,13 @@ const setup = async () => {
   onTestFinished(() => harness[Symbol.asyncDispose]());
 
   const channel = space.db.add(Channel.make({ name: 'engineering' }));
-  const notify = (text: string) =>
-    harness.invoke(ThreadOperation.SendMentionAlerts, { subject: Ref.make(channel), text });
-  return { channel, notify, sent, bobDid };
+  const aliceDid = alice.halo.identity.get()?.did;
+  const notify = (text: string, repliedTo?: string) =>
+    harness.invoke(ThreadOperation.SendMessageAlerts, { subject: Ref.make(channel), text, repliedTo });
+  return { channel, notify, sent, aliceDid, bobDid };
 };
 
-describe('ThreadOperation.SendMentionAlerts', () => {
+describe('ThreadOperation.SendMessageAlerts', () => {
   test('alerts the people a message mentions, but not its author', async ({ expect }) => {
     const { channel, notify, sent, bobDid } = await setup();
     await notify('@Bob and @Alice, see [Uploads](echo:///01J00000000000000000000000)');
@@ -85,6 +86,27 @@ describe('ThreadOperation.SendMentionAlerts', () => {
   test('alerts nobody for a name inside a link, or one no member has', async ({ expect }) => {
     const { notify, sent } = await setup();
     await notify('Notes: [Call with @Bob](echo:///01J00000000000000000000000), cc @Carol');
+    expect(sent).toEqual([]);
+  });
+
+  test('alerts the author replied to, once even if mentioned as well', async ({ expect }) => {
+    const { notify, sent, bobDid } = await setup();
+    await notify('On it');
+    expect(sent).toEqual([]);
+
+    await notify('On it', bobDid);
+    await notify('On it, @Bob', bobDid);
+    expect(sent.map(({ recipientDid }) => recipientDid)).toEqual([bobDid, bobDid]);
+    expect(sent.map(({ message }) => message.properties?.subject)).toEqual([
+      'You got a reply in engineering',
+      'You got a reply in engineering',
+    ]);
+  });
+
+  test('alerts nobody for a reply to oneself, or to someone outside the space', async ({ expect }) => {
+    const { notify, sent, aliceDid } = await setup();
+    await notify('Also this', aliceDid);
+    await notify('Hello', 'did:halo:stranger');
     expect(sent).toEqual([]);
   });
 });

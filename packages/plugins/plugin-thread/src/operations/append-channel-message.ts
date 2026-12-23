@@ -13,7 +13,7 @@ import { ChannelBackend, ThreadOperation } from '#types';
 const handler: Operation.WithHandler<typeof ThreadOperation.AppendChannelMessage> =
   ThreadOperation.AppendChannelMessage.pipe(
     Operation.withHandler(
-      Effect.fnUntraced(function* ({ channel, sender, text, parentMessage }) {
+      Effect.fnUntraced(function* ({ channel, sender, text, parentMessage, repliedTo }) {
         const provider = yield* ChannelBackend.getProvider(channel);
 
         const message = Message.make({
@@ -23,7 +23,7 @@ const handler: Operation.WithHandler<typeof ThreadOperation.AppendChannelMessage
         });
         yield* provider.send(channel, message);
         // Scheduled, so that a slow relay does not hold up the message.
-        yield* Operation.schedule(ThreadOperation.SendMentionAlerts, { subject: Ref.make(channel), text });
+        yield* Operation.schedule(ThreadOperation.SendMessageAlerts, { subject: Ref.make(channel), text, repliedTo });
       }),
     ),
   );

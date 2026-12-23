@@ -45,21 +45,26 @@ export const AppendChannelMessage = Operation.make({
     sender: Actor.Actor,
     text: Schema.String,
     parentMessage: Schema.optional(Obj.ID).annotate({ description: 'The message this one replies to.' }),
+    repliedTo: Schema.optional(Schema.String).annotate({ description: 'DID of the author of `parentMessage`.' }),
   }),
   output: Schema.Void,
 });
 
-/** Alerts the space members a chat message mentions as `@name`, through their inboxes; its author is never alerted. */
-export const SendMentionAlerts = Operation.make({
+/**
+ * Alerts the space members a chat message mentions as `@name`, and the one it replies to, through their inboxes; its
+ * author is never alerted.
+ */
+export const SendMessageAlerts = Operation.make({
   meta: {
-    key: DXN.make('org.dxos.operation.thread.sendMentionAlerts'),
-    name: 'Send Mention Alerts',
+    key: DXN.make('org.dxos.operation.thread.sendMessageAlerts'),
+    name: 'Send Message Alerts',
     icon: 'ph--bell-ringing--regular',
   },
   services: [Capability.Service],
   input: Schema.Struct({
     subject: Ref.Ref(Obj.Unknown).annotate({ description: 'What the alert opens: the channel, or the thread.' }),
     text: Schema.String.annotate({ description: 'The text of the message.' }),
+    repliedTo: Schema.optional(Schema.String).annotate({ description: 'DID of the author the message replies to.' }),
   }),
   output: Schema.Void,
 });

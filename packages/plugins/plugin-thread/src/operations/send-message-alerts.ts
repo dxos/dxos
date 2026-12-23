@@ -22,11 +22,12 @@ import { getAuthorName } from '../util.ts';
 
 const EXCERPT_LENGTH = 280;
 
-const TITLE = 'You were mentioned';
+const MENTION_TITLE = 'You were mentioned';
+const REPLY_TITLE = 'You got a reply';
 
-const handler: Operation.WithHandler<typeof ThreadOperation.SendMentionAlerts> = ThreadOperation.SendMentionAlerts.pipe(
+const handler: Operation.WithHandler<typeof ThreadOperation.SendMessageAlerts> = ThreadOperation.SendMessageAlerts.pipe(
   Operation.withHandler(
-    Effect.fnUntraced(function* ({ subject: subjectRef, text }) {
+    Effect.fnUntraced(function* ({ subject: subjectRef, text, repliedTo }) {
       const [sender] = yield* Capability.getAll(AppCapabilities.InboxSender);
       if (!sender) {
         return;
@@ -55,7 +56,9 @@ const handler: Operation.WithHandler<typeof ThreadOperation.SendMentionAlerts> =
           members.map(({ name }) => name),
         ),
       );
-      const recipients = members.filter(({ did, name }) => did !== identity.did && mentioned.has(name));
+      const recipients = members.filter(
+        ({ did, name }) => did !== identity.did && (did === repliedTo || mentioned.has(name)),
+      );
       if (recipients.length === 0) {
         return;
       }
@@ -64,21 +67,22 @@ const handler: Operation.WithHandler<typeof ThreadOperation.SendMentionAlerts> =
       const label = edgeCanRead ? Obj.getLabel(subject) : undefined;
       // By code point, so the cut never splits a surrogate pair.
       const excerpt = Array.from(replaceObjectLinks(text)).slice(0, EXCERPT_LENGTH).join('');
-      const alert = Message.make({
-        sender: { identityDid: identity.did, name: identity.profile?.displayName },
-        blocks: edgeCanRead ? [{ _tag: 'text', text: excerpt }] : [],
-        attachments: [{ ref: Ref.make(subject), name: label }],
-        properties: { subject: label ? `${TITLE} in ${label}` : TITLE },
-      });
+      const makeAlert = (title: string) =>
+        Message.make({
+          sender: { identityDid: identity.did, name: identity.profile?.displayName },
+          blocks: edgeCanRead ? [{ _tag: 'text', text: excerpt }] : [],
+          attachments: [{ ref: Ref.make(subject), name: label }],
+          properties: { subject: label ? `${title} in ${label}` : title },
+        });
 
       yield* Effect.forEach(
         recipients,
         ({ did }) =>
           sender
-            .send(did, alert)
+            .send(did, makeAlert(did === repliedTo ? REPLY_TITLE : MENTION_TITLE))
             .pipe(
               Effect.catch((error) =>
-                Effect.sync(() => log.warn('mention alert not sent', { recipientDid: did, error })),
+                Effect.sync(() => log.warn('message alert not sent', { recipientDid: did, error })),
               ),
             ),
         { discard: true },

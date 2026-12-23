@@ -12,7 +12,7 @@ import { ThreadOperation } from '#types';
 export const handlers = OperationHandlerSet.lazy([
   ThreadOperation.AppendChannelMessage.pipe(Operation.lazyHandler(() => import('./append-channel-message.ts'))),
   ThreadOperation.CreateChannel.pipe(Operation.lazyHandler(() => import('./create-channel.ts'))),
-  ThreadOperation.SendMentionAlerts.pipe(Operation.lazyHandler(() => import('./send-mention-alerts.ts'))),
+  ThreadOperation.SendMessageAlerts.pipe(Operation.lazyHandler(() => import('./send-message-alerts.ts'))),
   ThreadOperation.SendToChannel.pipe(Operation.lazyHandler(() => import('./send-to-channel.ts'))),
   ThreadOperation.DeleteThread.pipe(Operation.lazyHandler(() => import('./delete-thread.ts'))),
   ThreadOperation.OpenDirect.pipe(Operation.lazyHandler(() => import('./open-direct.ts'))),
