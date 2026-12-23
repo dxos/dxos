@@ -16595,6 +16595,9 @@ importers:
       '@dxos/pipeline-rdf':
         specifier: workspace:*
         version: link:../../core/compute/pipeline-rdf
+      '@dxos/plugin-attention':
+        specifier: workspace:*
+        version: link:../plugin-attention
       '@dxos/plugin-calls':
         specifier: workspace:*
         version: link:../plugin-calls
@@ -24718,6 +24721,9 @@ importers:
       '@dxos/plugin-brain':
         specifier: workspace:*
         version: link:../../plugins/plugin-brain
+      '@dxos/plugin-calls':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-calls
       '@dxos/plugin-discord':
         specifier: workspace:*
         version: link:../../plugins/plugin-discord
@@ -24727,6 +24733,9 @@ importers:
       '@dxos/react-ui':
         specifier: workspace:*
         version: link:../../ui/react-ui
+      '@dxos/react-ui-attention':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-attention
       '@dxos/react-ui-editor':
         specifier: workspace:*
         version: link:../../ui/react-ui-editor
@@ -24754,6 +24763,9 @@ importers:
       '@dxos/ui-theme':
         specifier: workspace:*
         version: link:../../ui/ui-theme
+      '@effect/atom-react':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(react@19.3.1)(scheduler@0.28.0)
       chalk:
         specifier: 'catalog:'
         version: 4.1.2
@@ -24779,6 +24791,9 @@ importers:
       '@dxos/fixtures':
         specifier: workspace:*
         version: link:../../../tools/fixtures
+      '@dxos/invariant':
+        specifier: workspace:*
+        version: link:../../common/invariant
       '@dxos/pipeline':
         specifier: workspace:*
         version: link:../../core/compute/pipeline
@@ -24803,9 +24818,15 @@ importers:
       '@dxos/plugin-space':
         specifier: workspace:*
         version: link:../../plugins/plugin-space
+      '@dxos/plugin-thread':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-thread
       '@dxos/plugin-transcription':
         specifier: workspace:*
         version: link:../../plugins/plugin-transcription
+      '@dxos/react-ui-mosaic':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-mosaic
       '@dxos/sql-sqlite':
         specifier: workspace:*
         version: link:../../common/sql-sqlite

@@ -1,12 +1,19 @@
 # Call invitations — design
 
-Status: draft for review. The UI is built as stories (`plugins/plugin-calls/components/CallInvite`); nothing is wired.
+Status: draft for review. The UI is built as stories (`plugins/plugin-calls/components/CallInvite`); the
+invitation is not wired. **New meeting** is built, and the chat story is `stories/stories-brain/ChannelCall`.
 
 ## Intent
 
 You are in a call, or about to start one, and want a colleague in it now. Today they have to be told by other means and
 then find the right channel or meeting themselves. An invitation should ring them in Composer, and one click should put
 them in the call.
+
+## Where a call starts
+
+- **New meeting:** the create-object dialog, or the + of the sidebar's Meetings section. It opens on the Call tab.
+- **A chat channel:** *Start video call* in its toolbar. The channel is the room, and the chat moves beside the call.
+- **A calendar event:** *Create meeting*, then *Open meeting*, as today.
 
 ## Goals
 
@@ -21,6 +28,7 @@ them in the call.
 - Ringing a device on which Composer is closed (push notifications).
 - Preselecting calendar attendees. Synced attendees may carry only an email, and a member's identity has no email to
   match it with.
+- Calling a person directly: a call starts from a meeting or a channel (Rich, 2026-12-23).
 - Declining with a reply, and telling the inviter that somebody declined.
 
 ## Types

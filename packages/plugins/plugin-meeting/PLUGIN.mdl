@@ -407,6 +407,19 @@ feat F-9: Routing a Turn to the Space's Agent
       the process's trace says which agent and session it went to
 ```
 
+```mdl
+feat F-10: New Meeting
+  uses: [Meeting, MeetingArticle, Create]
+
+  req F-10.1:
+    when: the user picks Meeting in the create-object dialog
+    then: op:Create makes a Meeting with the name given and stores it in the space, and it opens on its Call tab
+
+  req F-10.2:
+    when: a space has a Meeting that no other object owns
+    then: the sidebar lists it in a Meetings section under Communications, whose + makes another
+```
+
 ## Acceptance
 
 ```mdl
@@ -1635,6 +1648,24 @@ decision D-67: QA-16's Discord chapter can run over a local EDGE with edge's Fak
   why: The user asked for the demo to run on a local EDGE with a fake Discord, for the email not to appear as a raw user block, and for the call to read as a call.
   rejected:
     - Running the email and call turns on the local EDGE's model too: its ai-service refuses the page's requests without the hub's key pair, which the local stack does not host.
+```
+
+```mdl
+decision D-68: A meeting can be made without a calendar event, from the create-object dialog or the sidebar's Meetings section. There is no action to call a person.
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-10]
+  rejected:
+    - Call a person: a call starts from a meeting or a chat channel.
+```
+
+```mdl
+decision D-69: A meeting made from the dialog opens on its Call tab, while one made any other way still opens on its notes. Fills in [D-68].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-10]
+  why: A meeting made by hand is made to be held, and its notes start empty.
 ```
 
 ## Appendix: Extension Definitions
