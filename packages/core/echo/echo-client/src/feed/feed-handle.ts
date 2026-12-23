@@ -174,8 +174,11 @@ export class FeedHandle {
   readonly #serviceReplaced = new Event<void>();
   /** Deletions whose last send failed, by object id with the branch each tombstone lands on. */
   readonly #unsentDeletes = new Map<string, string | null>();
-  /** Deletions queued or sent and not yet settled. */
-  readonly #deletesInFlight = new Set<Tombstones>();
+  /**
+   * Ids of the objects behind {@link pendingWrites}, once for each unacknowledged core, unsettled deletion and failed
+   * deletion: counted as they change, because a scan on each write would make a bulk append quadratic.
+   */
+  readonly #pendingIds = new RefCountedIds();
   /** Whether the last send failed; held until one succeeds, so a retry under way still reads as failing. */
   #sendFailed = false;
   #pendingWrites: PendingFeedWrites = { objects: 0, failing: false };
@@ -472,14 +475,27 @@ export class FeedHandle {
   #markWritten(core: FeedObjectCore): void {
     if (core.forkPending) {
       // Still held strongly, since only this handle carries the unsent write.
-      this.#unacknowledged.add(core);
+      this.#holdUnacknowledged(core);
       return;
     }
     const id = EntityId.make(core.entity.id);
     if (this.#writtenHere.get(id)?.deref() !== core) {
       this.#writtenHere.set(id, new WeakRef(core));
     }
-    this.#unacknowledged.add(core);
+    this.#holdUnacknowledged(core);
+  }
+
+  #holdUnacknowledged(core: FeedObjectCore): void {
+    if (!this.#unacknowledged.has(core)) {
+      this.#unacknowledged.add(core);
+      this.#pendingIds.add(core.entity.id);
+    }
+  }
+
+  #releaseUnacknowledged(core: FeedObjectCore): void {
+    if (this.#unacknowledged.delete(core)) {
+      this.#pendingIds.remove(core.entity.id);
+    }
   }
 
   /** The object written through this handle under `id`, if there is one. */
@@ -512,7 +528,7 @@ export class FeedHandle {
         this.#cores.delete(id);
         this.#dirtyCores.delete(core);
         this.#writtenHere.delete(id);
-        this.#unacknowledged.delete(core);
+        this.#releaseUnacknowledged(core);
       }
       this.#objects.delete(id);
     }
@@ -526,7 +542,7 @@ export class FeedHandle {
 
   /** Sends tombstones once every earlier write has settled: one overtaking the append of its item would not remove it. */
   #queueDeletes(deletes: Tombstones): Promise<void> {
-    this.#deletesInFlight.add(deletes);
+    deletes.forEach(([id]) => this.#pendingIds.add(id));
     this.#updatePendingWrites();
     const send = this.#sendTail.then(() => this.#sendDeletes(deletes));
     this.#sendTail = send;
@@ -538,6 +554,7 @@ export class FeedHandle {
     if (this.#unsentDeletes.size > 0) {
       const deletes = [...this.#unsentDeletes];
       this.#unsentDeletes.clear();
+      deletes.forEach(([id]) => this.#pendingIds.remove(id));
       await this.#queueDeletes(deletes);
     }
   }
@@ -562,10 +579,15 @@ export class FeedHandle {
       );
       this.#onSendSucceeded();
     } catch (err) {
-      deletes.forEach(([id, branch]) => this.#unsentDeletes.set(id, branch));
+      for (const [id, branch] of deletes) {
+        if (!this.#unsentDeletes.has(id)) {
+          this.#pendingIds.add(id);
+        }
+        this.#unsentDeletes.set(id, branch);
+      }
       this.#onSendFailed(err);
     } finally {
-      this.#deletesInFlight.delete(deletes);
+      deletes.forEach(([id]) => this.#pendingIds.remove(id));
       this.#updatePendingWrites();
     }
   }
@@ -603,6 +625,7 @@ export class FeedHandle {
     for (const { core } of batch) {
       if (this.#unsentDeletes.get(core.entity.id) === (core.branch ?? null)) {
         this.#unsentDeletes.delete(core.entity.id);
+        this.#pendingIds.remove(core.entity.id);
       }
     }
     for (let i = 0; i < batch.length; i += FEED_APPEND_BATCH_SIZE) {
@@ -633,7 +656,7 @@ export class FeedHandle {
             this.#appendScheduler.trigger();
           }
           if (core.acknowledged) {
-            this.#unacknowledged.delete(core);
+            this.#releaseUnacknowledged(core);
           }
         });
         this.#updatePendingWrites();
@@ -780,13 +803,7 @@ export class FeedHandle {
   }
 
   #updatePendingWrites(): void {
-    let objects = this.#unacknowledged.size;
-    if (this.#unsentDeletes.size > 0 || this.#deletesInFlight.size > 0) {
-      const ids = new Set(this.#unsentDeletes.keys());
-      this.#deletesInFlight.forEach((deletes) => deletes.forEach(([id]) => ids.add(id)));
-      this.#unacknowledged.forEach((core) => ids.add(core.entity.id));
-      objects = ids.size;
-    }
+    const objects = this.#pendingIds.size;
     const failing = this.#sendFailed && objects > 0;
     if (objects !== this.#pendingWrites.objects || failing !== this.#pendingWrites.failing) {
       this.#pendingWrites = { objects, failing };
@@ -1165,11 +1182,38 @@ export class FeedHandle {
     this.#dirtyCores.clear();
     this.#writtenHere.clear();
     this.#unacknowledged.clear();
+    this.#pendingIds.clear();
     await this._ctx.dispose();
     await this.#pushChain;
     if (unsent !== undefined) {
       throw new Error(`Feed handle disposed with ${lost} unsent writes.`, { cause: unsent });
     }
+  }
+}
+
+/** Distinct ids, each held until it has been removed as often as it was added. */
+class RefCountedIds {
+  readonly #counts = new Map<string, number>();
+
+  get size(): number {
+    return this.#counts.size;
+  }
+
+  add(id: string): void {
+    this.#counts.set(id, (this.#counts.get(id) ?? 0) + 1);
+  }
+
+  remove(id: string): void {
+    const count = this.#counts.get(id) ?? 0;
+    if (count > 1) {
+      this.#counts.set(id, count - 1);
+    } else {
+      this.#counts.delete(id);
+    }
+  }
+
+  clear(): void {
+    this.#counts.clear();
   }
 }
 
