@@ -6,8 +6,8 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useCallback, useMemo, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
-import * as Button from '@dxos/react-ui/Button';
 import * as Icon from '@dxos/react-ui/Icon';
+import * as Input from '@dxos/react-ui/Input';
 import { withTheme } from '@dxos/react-ui/testing';
 
 import { translations } from '#translations';
@@ -41,17 +41,17 @@ type StoryProps = Pick<ChatComposerProps, 'emoji' | 'markdown'> & { agent?: bool
 
 const DefaultStory = ({ agent, ...props }: StoryProps) => {
   const [sent, setSent] = useState<string[]>([]);
-  const [paused, setPaused] = useState(false);
+  const [refuse, setRefuse] = useState(false);
   const extensions = useMemo(() => commands({ getCommands: () => COMMANDS }), []);
   const handleSubmit = useCallback(
     (text: string) => {
-      if (paused) {
+      if (refuse) {
         return false;
       }
       setSent((sent) => [...sent, text]);
       return true;
     },
-    [paused],
+    [refuse],
   );
 
   return (
@@ -73,7 +73,11 @@ const DefaultStory = ({ agent, ...props }: StoryProps) => {
         toolbar={agent && <div className='flex justify-end p-1'>Actions</div>}
         onSubmit={handleSubmit}
       />
-      <Button.Root onClick={() => setPaused((paused) => !paused)}>{paused ? 'Accept' : 'Refuse'}</Button.Root>
+      <Input.Switch
+        label='Host refuses messages'
+        checked={refuse}
+        onCheckedChange={({ checked }) => setRefuse(checked)}
+      />
     </div>
   );
 };
@@ -111,13 +115,13 @@ export const SubmitTest: Story = {
   tags: ['test'],
   play: async ({ canvasElement }) => {
     const { canvas, input, sent } = await setup(canvasElement);
-    await userEvent.click(canvas.getByRole('button', { name: 'Refuse' }));
+    await userEvent.click(canvas.getByRole('switch', { name: 'Host refuses messages' }));
     await userEvent.click(input);
     await userEvent.keyboard('Hello{Enter}');
     await expect(input).toHaveTextContent('Hello');
     await expect(sent.queryAllByRole('listitem')).toHaveLength(0);
 
-    await userEvent.click(canvas.getByRole('button', { name: 'Accept' }));
+    await userEvent.click(canvas.getByRole('switch', { name: 'Host refuses messages' }));
     await userEvent.click(input);
     await userEvent.keyboard('{Enter}');
     await sent.findByText('Hello');
