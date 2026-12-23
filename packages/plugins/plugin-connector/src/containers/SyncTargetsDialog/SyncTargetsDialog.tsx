@@ -25,7 +25,8 @@ import { osTranslations } from '@dxos/ui-theme';
 import { ConnectorCoordination, ConnectorSpec } from '#types';
 
 import { ConnectorNamespace } from '../../namespace.ts';
-import { type TargetEdits, applyChanges, getBoundTargets, getUnlistedTargets, resolveTargets } from './targets.ts';
+import { getBoundTargets, getUnlistedTargets, resolveTargets } from './targets.ts';
+import { useTargetEdits } from './useTargetEdits.ts';
 
 export type SyncTargetsDialogProps = {
   connection: Connection.Connection;
@@ -59,20 +60,7 @@ export const SyncTargetsDialog = ({ connection, availableTargets, existingTarget
     [availableTargets, bound, t],
   );
 
-  // Only the user's changes are held, over the bound targets as they are now: the query is empty until it loads,
-  // so a copy of its first result would read as "nothing is bound".
-  const [edits, setEdits] = useState<TargetEdits>(new Map());
-  const selected = useMemo(
-    () => targets.filter(({ id }) => edits.get(id) ?? bound.has(id)).map(({ id }) => id),
-    [targets, edits, bound],
-  );
-  const handleSelect = useCallback(
-    (ids: readonly string[]) => {
-      const changed = targets.filter(({ id }) => ids.includes(id) !== selected.includes(id));
-      setEdits((edits) => applyChanges(edits, bound, new Map(changed.map(({ id }) => [id, ids.includes(id)]))));
-    },
-    [targets, selected, bound],
-  );
+  const { edits, selected, select, selectAll, selectNone } = useTargetEdits(targets, bound);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
@@ -81,10 +69,6 @@ export const SyncTargetsDialog = ({ connection, availableTargets, existingTarget
     () => targets.map((target) => ({ value: target.id, label: target.name, description: target.description })),
     [targets],
   );
-
-  const handleSelectAll = useCallback(() => handleSelect(targets.map(({ id }) => id)), [handleSelect, targets]);
-
-  const handleSelectNone = useCallback(() => setEdits(new Map(targets.map(({ id }) => [id, false]))), [targets]);
 
   const handleSubmit = useCallback(async () => {
     if (!db) {
@@ -128,10 +112,10 @@ export const SyncTargetsDialog = ({ connection, availableTargets, existingTarget
 
         {targets.length > 0 && (
           <Layout.Flex gap='sm' classNames='py-form-gap'>
-            <Button.Root onClick={handleSelectAll} disabled={submitting}>
+            <Button.Root onClick={selectAll} disabled={submitting}>
               {t('select-all.label')}
             </Button.Root>
-            <Button.Root onClick={handleSelectNone} disabled={submitting}>
+            <Button.Root onClick={selectNone} disabled={submitting}>
               {t('select-none.label')}
             </Button.Root>
           </Layout.Flex>
@@ -147,7 +131,7 @@ export const SyncTargetsDialog = ({ connection, availableTargets, existingTarget
                 items={targetItems}
                 selectionMode='multiple'
                 value={selected}
-                onValueChange={handleSelect}
+                onValueChange={select}
                 disabled={submitting}
               >
                 <Listbox.Content aria-label={t('sync-targets-dialog.title')}>
