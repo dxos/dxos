@@ -444,7 +444,7 @@ ThreadMessages.displayName = 'Thread.Messages';
 
 export type ThreadTextboxProps = MessageMetadata &
   Pick<ChatComposerProps, 'autoFocus' | 'extensions' | 'menu' | 'placeholder'> & {
-    /** `message` lines up with the messages above it, behind the author's avatar; `field` stands on its own, for a chat. */
+    /** `message` lines up with the messages above it, behind the author's avatar and without a frame; `field` stands on its own, for a chat. */
     variant?: 'message' | 'field';
     /** Return `true` to accept the message, which clears the text; the composer keeps focus either way. */
     onSend?: (text: string) => boolean;
@@ -556,12 +556,18 @@ const ThreadTextbox = ({
     <ChatComposer
       // Addressable: without it a test can only tell the composer from a message body by editor order.
       data-testid='thread.reply'
+      variant={variant === 'field' ? 'field' : 'plain'}
       classNames={variant === 'field' ? 'shrink-0 mx-2 mt-4 mb-2' : 'shrink-0 me-2 my-1'}
       autoFocus={autoFocus}
       extensions={editorExtensions}
       header={
         target && (
-          <div className='flex items-center ps-3 pe-1 pt-1 text-xs text-fg-muted'>
+          <div
+            className={mx(
+              'flex items-center pe-1 pt-1 text-xs text-fg-muted',
+              variant === 'field' ? 'ps-3' : 'ps-(--dx-rail-size)',
+            )}
+          >
             <span className='grow truncate'>
               {editingMessage
                 ? t('editing-message.label')

@@ -30,6 +30,8 @@ type EditorProps = Pick<
 export type ChatComposerProps = Util.ThemedClassName<
   Omit<ComponentPropsWithoutRef<'div'>, keyof EditorProps | 'children'> &
     EditorProps & {
+      /** `field` has a background, and a ring while focused; `plain` has neither, for an input that reads as part of a list. */
+      variant?: 'field' | 'plain';
       /** Emoji button and `:` shortcodes. */
       emoji?: boolean;
       /** Above the text, e.g. the files attached to the message. */
@@ -60,6 +62,7 @@ export const ChatComposer = forwardRef<ChatEditorController, ChatComposerProps>(
       selectionEnd,
       toolbar,
       value,
+      variant = 'field',
       onChange,
       onSubmit,
       ...props
@@ -94,9 +97,12 @@ export const ChatComposer = forwardRef<ChatEditorController, ChatComposerProps>(
         role='group'
         {...props}
         className={mx(
-          'flex flex-col min-w-0 bg-input-bg rounded-sm',
-          // Neutral, as the composer has focus most of the time; from the text only, as the buttons ring themselves.
-          'outline-2 -outline-offset-2 outline-transparent [&:has(.cm-content:focus)]:outline-(--dx-focused-color)',
+          'flex flex-col min-w-0',
+          variant === 'field' && [
+            'bg-input-bg rounded-sm',
+            // Neutral, as the composer has focus most of the time; from the text only, as the buttons ring themselves.
+            'outline-2 -outline-offset-2 outline-transparent [&:has(.cm-content:focus)]:outline-(--dx-focused-color)',
+          ],
           classNames,
         )}
       >

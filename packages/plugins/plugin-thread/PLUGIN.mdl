@@ -132,7 +132,8 @@ feat F-1: Channel chat
   req F-1.3: The messages MUST grow up from the composer: a short chat sits on it, a long one opens at its newest
     message, and a new message is followed unless the reader has scrolled up.
   req F-1.4: The composer MUST be a field of its own, without an avatar, that keeps focus after Enter sends, with a
-    button that inserts an emoji at the caret.
+    button that inserts an emoji at the caret. In comments it MUST instead read as the thread's next message: behind
+    the author's avatar, with neither border nor background.
   req F-1.5: Each message's heading MUST end in its time, right-aligned and relative ("5 minutes ago"), with the full
     date in a tooltip. The message's buttons MUST float in a toolbar above the row's top right corner while the message
     is hovered, tapped or holds focus.
@@ -426,4 +427,11 @@ decision D-22: A reply alerts the author of the original through their inbox, as
   date: 2026-12-23
   by: user:richburdon
   affects: [F-1.7, F-1.13, SendMessageAlerts]
+```
+
+```mdl
+decision D-23: The input of a comment thread has no border and no background, also while focused. A chat's input keeps both.
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.4]
 ```
