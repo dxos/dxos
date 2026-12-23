@@ -14,7 +14,7 @@ import { type RenderCallback } from '../../../types/index.ts';
 import { wrapWithCatch } from '../../../util/index.ts';
 import { isWidgetLink } from '../../widgets/link-widgets.ts';
 import { adjustChanges } from './changes.ts';
-import { image } from './image.ts';
+import { type ImageOptions, image } from './image.ts';
 import { bulletListIndent, formattingStyles, orderedListIndent } from './styles.ts';
 import { table } from './table.ts';
 
@@ -43,7 +43,10 @@ export type NodeData =
       url: string;
     };
 
-export interface DecorateOptions {
+/** Source the host keeps from being a link, which the highlighter would otherwise colour and underline as one. */
+const skippedLink = Decoration.mark({ class: 'cm-link-skipped' });
+
+export interface DecorateOptions extends Pick<ImageOptions, 'brokenImage'> {
   /**
    * Prevents triggering decorations as the cursor moves through the document.
    */
@@ -129,7 +132,12 @@ export const decorateMarkdown = (options: DecorateOptions = {}) => {
       },
     ),
     ...(!options.nodes || options.nodes.includes('Image')
-      ? [image({ skip: options.skip ? (node) => !!options.skip?.(node) : undefined })]
+      ? [
+          image({
+            skip: options.skip ? (node) => !!options.skip?.(node) : undefined,
+            brokenImage: options.brokenImage,
+          }),
+        ]
       : []),
     ...(!options.nodes || options.nodes.includes('Table') ? [table()] : []),
     adjustChanges(),
@@ -573,7 +581,11 @@ const buildDecorations = (view: EditorView, options: DecorateOptions, focus: boo
         const editing = editingRange(state, node, focus);
         if (urlNode && marks.length >= 2) {
           const url = state.sliceDoc(urlNode.from, urlNode.to);
-          if (isWidgetLink(state, url) || options.skip?.({ name: 'Link', url })) {
+          if (isWidgetLink(state, url)) {
+            break;
+          }
+          if (options.skip?.({ name: 'Link', url })) {
+            decoRanges.push({ from: node.from, to: node.to, deco: skippedLink });
             break;
           }
           if (!editing) {

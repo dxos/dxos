@@ -285,7 +285,7 @@ export const ShortcodeTest: Story = {
   },
 };
 
-/** A sent message renders its markdown, but loads no image and makes no link that would run a script. */
+/** A sent message renders its markdown, shows its images, and makes no link that would run a script. */
 export const MarkdownTest: Story = {
   tags: ['test'],
   args: { count: 2, variant: 'field' },
@@ -296,17 +296,24 @@ export const MarkdownTest: Story = {
     const lines = [
       '**Bold** and `code`',
       '- see [the docs](https://dxos.org)',
-      '![pixel](https://example.com/pixel.png)',
+      '![missing](https://example.invalid/missing.png)',
       '[run](javascript:alert)',
     ];
     await userEvent.keyboard(lines.map((line) => line.replaceAll('[', '[[')).join('{Shift>}{Enter}{/Shift}'));
+    // An image is shown once sent, not while its address is typed.
+    await expect(reply).toHaveTextContent('![missing](https://example.invalid/missing.png)');
+    await expect(reply.querySelector('img[src*="missing"]')).toBeNull();
     await userEvent.keyboard('{Enter}');
     const messages = canvas.getByRole('list');
     const link = await within(messages).findByText('the docs');
     await expect(link.closest('a')).toHaveAttribute('href', 'https://dxos.org');
     await expect(messages).toHaveTextContent('Bold and code');
-    await expect(messages).toHaveTextContent('![pixel](https://example.com/pixel.png)');
+    // An image that cannot be loaded leaves its address, so that the message is not blank.
+    const address = 'https://example.invalid/missing.png';
+    await expect((await within(messages).findByText(address)).closest('a')).toHaveAttribute('href', address);
+    await expect(messages).not.toHaveTextContent('![missing]');
     await expect(messages).toHaveTextContent('[run](javascript:alert)');
-    await expect(messages.querySelector('img[src*="pixel"], a[href^="javascript"]')).toBeNull();
+    await expect(getComputedStyle(within(messages).getByText('run')).textDecorationLine).toBe('none');
+    await expect(messages.querySelector('a[href^="javascript"]')).toBeNull();
   },
 };

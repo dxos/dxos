@@ -174,6 +174,14 @@ export const formattingStyles = EditorView.theme({
   },
 
   /**
+   * Link the host skips.
+   */
+  '.cm-link-skipped, .cm-link-skipped *': {
+    color: 'inherit',
+    textDecoration: 'none',
+  },
+
+  /**
    * Image.
    */
   '.cm-image': {

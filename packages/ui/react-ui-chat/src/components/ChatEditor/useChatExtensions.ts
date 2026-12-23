@@ -7,6 +7,7 @@ import { useMemo } from 'react';
 
 import * as Hooks from '@dxos/react-ui/Hooks';
 import {
+  type DecorateOptions,
   createBasicExtensions,
   createMarkdownExtensions,
   createThemeExtensions,
@@ -22,6 +23,12 @@ import { type ChatEditorProps } from './ChatEditor.tsx';
 // Kept out of `ChatEditor.tsx`: react-refresh only fast-refreshes a module whose
 // exports are all components, so values exported beside them force a full page reload on
 // every edit.
+
+/** An image stays as source in an input, where showing it would request the address again with each letter typed. */
+const inputMarkdown = (options: DecorateOptions): DecorateOptions => ({
+  ...options,
+  skip: (node) => node.name === 'Image' || !!options.skip?.(node),
+});
 
 export const useChatExtensions = ({
   extensions,
@@ -41,7 +48,7 @@ export const useChatExtensions = ({
         markdown && [
           // Tab leaves the input, as it does any other field.
           createMarkdownExtensions({ fixedHeight: true, indentWithTab: false }),
-          decorateMarkdown(markdown === true ? undefined : markdown),
+          decorateMarkdown(inputMarkdown(markdown === true ? {} : markdown)),
           formattingKeymap(),
         ],
         // Caller extensions (e.g. `commands()`'s completion-aware Enter binding) must precede

@@ -7,11 +7,12 @@ import { type BlockMarkdownOptions } from '@dxos/react-ui-feed';
 const SAFE_URL = /^(https?|mailto|tel):/i;
 
 /**
- * How a message between people renders markdown. The text is somebody else's, so an image stays as source rather than
- * telling its server who read the message, and only a web, mail or phone address becomes a link. A heading keeps
- * the size of the text, as it does while it is typed.
+ * How a message between people renders markdown. An image loads and shows, as it does in a document, and one that
+ * fails to load becomes a link, so the message is not left empty. The text is somebody else's, so only a web, mail or
+ * phone address becomes a link. A heading keeps the size of the text, as it does while it is typed.
  */
 export const markdownOptions: BlockMarkdownOptions = {
+  brokenImage: 'link',
   fixedHeight: true,
-  skip: ({ name, url }) => name === 'Image' || !SAFE_URL.test(url),
+  skip: ({ url }) => !SAFE_URL.test(url),
 };

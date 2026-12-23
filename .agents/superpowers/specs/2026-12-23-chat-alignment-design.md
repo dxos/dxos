@@ -106,7 +106,7 @@ type ChatComposerProps = Pick<ChatEditorProps, 'placeholder' | 'autoFocus' | 'ma
 - Visible changes: the assistant chat gains emoji and the field frame; the message chat gains markdown formatting.
 - Built, with these differences: a `header` slot above the text holds the assistant's attachments and errors; `/` stays on
   `commands()`, which the add menu opens and `$` shares; sent messages render markdown already, ahead of step 3, but load
-  no images and link only web, mail and phone addresses.
+  images as a document does and link only web, mail and phone addresses.
 
 Attachments and voice for the message chat become possible here, and are separate work.
 
