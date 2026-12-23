@@ -1,0 +1,19 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { describe, expect, test } from 'vitest';
+
+import { objectLinkText, replaceObjectLinks } from './object-link-text.ts';
+
+describe('object link text', () => {
+  test.each(['Roadmap', 'Q4 [draft]', 'C:\\temp', 'ends with \\'])('round-trips %s', (label) => {
+    const link = objectLinkText(label, 'echo:///01J00000000000000000000000');
+    expect(replaceObjectLinks(`see ${link} today`)).toBe(`see ${label} today`);
+  });
+
+  test('leaves other links alone', () => {
+    const text = '[site](https://example.com)';
+    expect(replaceObjectLinks(text)).toBe(text);
+  });
+});

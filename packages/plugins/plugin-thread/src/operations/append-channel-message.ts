@@ -5,6 +5,7 @@
 import * as Effect from 'effect/Effect';
 
 import * as Operation from '@dxos/compute/Operation';
+import { Ref } from '@dxos/echo';
 import { Message } from '@dxos/types';
 
 import { ChannelBackend, ThreadOperation } from '#types';
@@ -20,6 +21,8 @@ const handler: Operation.WithHandler<typeof ThreadOperation.AppendChannelMessage
           blocks: [{ _tag: 'text', text }],
         });
         yield* provider.send(channel, message);
+        // Scheduled, so that a slow relay does not hold up the message.
+        yield* Operation.schedule(ThreadOperation.SendMentionAlerts, { subject: Ref.make(channel), text });
       }),
     ),
   );

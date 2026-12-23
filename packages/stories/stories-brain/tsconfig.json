@@ -92,6 +92,9 @@
       "path": "../../core/echo/echo-memory"
     },
     {
+      "path": "../../core/protocols"
+    },
+    {
       "path": "../../plugins/plugin-assistant"
     },
     {
@@ -116,6 +119,9 @@
       "path": "../../plugins/plugin-markdown"
     },
     {
+      "path": "../../plugins/plugin-messenger"
+    },
+    {
       "path": "../../plugins/plugin-progress"
     },
     {
@@ -123,6 +129,9 @@
     },
     {
       "path": "../../plugins/plugin-space"
+    },
+    {
+      "path": "../../plugins/plugin-testing"
     },
     {
       "path": "../../plugins/plugin-thread"
@@ -140,6 +149,9 @@
       "path": "../../sdk/client"
     },
     {
+      "path": "../../sdk/client-services"
+    },
+    {
       "path": "../../sdk/react-client"
     },
     {
@@ -150,6 +162,9 @@
     },
     {
       "path": "../../ui/react-ui"
+    },
+    {
+      "path": "../../ui/react-ui-attention"
     },
     {
       "path": "../../ui/react-ui-editor"

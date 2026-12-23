@@ -18,7 +18,13 @@ import React, {
 
 import { Obj, Ref } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
-import { type UseTextEditorProps, useTextEditor } from '@dxos/react-ui-editor';
+import {
+  EditorMenuProvider,
+  type UseEditorMenuProps,
+  type UseTextEditorProps,
+  useEditorMenu,
+  useTextEditor,
+} from '@dxos/react-ui-editor';
 import { EmojiPickerToolbarButton } from '@dxos/react-ui-pickers';
 import * as Avatar from '@dxos/react-ui/Avatar';
 import * as Button from '@dxos/react-ui/Button';
@@ -35,6 +41,7 @@ import { translationKey } from '#translations';
 
 import { command } from '../command.ts';
 import { useThreadContext } from '../context.ts';
+import { links } from '../links.ts';
 import { type MessageMetadata } from '../types.ts';
 
 const avatarSize = 'md';
@@ -206,7 +213,7 @@ const TextBlock = ({
   onSave?: (text: string) => void;
 }) => {
   const themeMode = Hooks.useThemeMode();
-  const { mentions } = useThreadContext('Message.Text');
+  const { mentions, strictMentions, resolveLink } = useThreadContext('Message.Text');
   const inMemoryContentRef = useRef(text);
 
   const handleDocumentChange = useCallback((next: string) => {
@@ -227,7 +234,8 @@ const TextBlock = ({
         // `isAuthor` — and a mid-edit flip to read-only makes the editor drop input silently.
         createBasicExtensions({ readOnly: !editing }),
         createThemeExtensions({ themeMode }),
-        command({ mentions }),
+        command({ mentions, strictMentions }),
+        resolveLink ? links({ resolve: resolveLink }) : [],
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
             handleDocumentChange(update.state.doc.toString());
@@ -245,6 +253,7 @@ const TextBlock = ({
       themeMode,
       handleDocumentChange,
       editing ? undefined : mentions,
+      editing ? undefined : resolveLink,
     ],
   );
 
@@ -265,6 +274,8 @@ export type MessageTextboxProps = {
   /** `message` is a row like the messages above it, with the author's avatar; `field` is a well of its own, for a chat. */
   variant?: 'message' | 'field';
   disabled?: boolean;
+  /** A popover menu opened by trigger characters; the `field` variant only. */
+  menu?: UseEditorMenuProps;
   onSend?: () => void;
   onClear?: () => void;
   onEditorFocus?: () => void;
@@ -309,6 +320,7 @@ const MessageTextbox = forwardRef<MessageTextboxHandle, MessageTextboxProps>(
       authorImgSrc,
       authorAvatarProps,
       variant = 'message',
+      menu,
       disabled,
       extensions,
       onSend,
@@ -319,10 +331,13 @@ const MessageTextbox = forwardRef<MessageTextboxHandle, MessageTextboxProps>(
     forwardedRef,
   ) => {
     const { t } = Hooks.useTranslation(translationKey);
+    const { groupsRef, extension: menuExtension, ...menuProps } = useEditorMenu(menu ?? {});
+    const activeMenuExtension = menu && menuExtension;
     const { parentRef, focusAttributes, view } = useTextEditor(
       () => ({
         id,
         extensions: [
+          activeMenuExtension,
           keymap.of(keyBindings({ onSend, onClear })),
           listener({
             onFocus: ({ focusing }) => {
@@ -335,7 +350,7 @@ const MessageTextbox = forwardRef<MessageTextboxHandle, MessageTextboxProps>(
         ].filter(isTruthy),
         ...editorProps,
       }),
-      [id, extensions],
+      [id, extensions, activeMenuExtension],
     );
 
     useImperativeHandle(
@@ -357,29 +372,33 @@ const MessageTextbox = forwardRef<MessageTextboxHandle, MessageTextboxProps>(
       [view],
     );
 
+    const getView = useCallback(() => view, [view]);
+
     if (variant === 'field') {
       return (
-        <Input.Frame
-          rows={1}
-          disabled={disabled}
-          // The composer has focus most of the time, so its ring is the neutral one.
-          classNames='self-stretch w-auto shrink-0 mx-2 mt-4 mb-2 py-2 ps-3 pe-1 [--dx-focus-ring-color:var(--dx-focused-color)]'
-          data-testid='thread.reply'
-          end={
-            <EmojiPickerToolbarButton
-              // Fixed, so that picking the same emoji twice inserts it twice.
-              emoji=''
-              label={t('insert-emoji.label')}
-              triggerVariant='ghost'
-              placement='top-end'
-              disabled={disabled}
-              finalFocusEl={() => view?.contentDOM ?? null}
-              onChangeEmoji={handleEmoji}
-            />
-          }
-        >
-          <div ref={parentRef} {...focusAttributes} />
-        </Input.Frame>
+        <EditorMenuProvider getView={getView} groups={groupsRef.current} {...menuProps}>
+          <Input.Frame
+            rows={1}
+            disabled={disabled}
+            // The composer has focus most of the time, so its ring is the neutral one.
+            classNames='self-stretch w-auto shrink-0 mx-2 mt-4 mb-2 py-2 ps-3 pe-1 [--dx-focus-ring-color:var(--dx-focused-color)]'
+            data-testid='thread.reply'
+            end={
+              <EmojiPickerToolbarButton
+                // Fixed, so that picking the same emoji twice inserts it twice.
+                emoji=''
+                label={t('insert-emoji.label')}
+                triggerVariant='ghost'
+                placement='top-end'
+                disabled={disabled}
+                finalFocusEl={() => view?.contentDOM ?? null}
+                onChangeEmoji={handleEmoji}
+              />
+            }
+          >
+            <div ref={parentRef} {...focusAttributes} />
+          </Input.Frame>
+        </EditorMenuProvider>
       );
     }
 

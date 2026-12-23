@@ -37,6 +37,10 @@ const hashString = (s: string): number => {
   return h >>> 0;
 };
 
+/** An author's display name, or the name generated from their key. */
+export const getAuthorName = ({ displayName, identityKey }: MessageAuthor): string | undefined =>
+  displayName ?? (identityKey ? generateName(identityKey) : undefined);
+
 export const getMessageMetadata = (
   id: string,
   identity?: MessageAuthor,
@@ -56,11 +60,7 @@ export const getMessageMetadata = (
     id,
     timestamp: created,
     authorId: identity?.did,
-    authorName:
-      identity?.displayName ??
-      (identity?.identityKey ? generateName(identity.identityKey) : undefined) ??
-      fallbackSender?.name ??
-      fallbackSender?.email,
+    authorName: (identity && getAuthorName(identity)) ?? fallbackSender?.name ?? fallbackSender?.email,
     authorAvatarProps: {
       hue: identity?.data?.hue ?? fallback.hue,
       emoji: identity?.data?.emoji ?? fallback.emoji,

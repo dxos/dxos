@@ -6,6 +6,7 @@ import { type ComponentType } from 'react';
 
 import { type Obj } from '@dxos/echo';
 import { type Message } from '@dxos/types';
+import { type ObjectLinkResolver } from '@dxos/ui-editor';
 import { type FallbackValue } from '@dxos/util';
 
 /**
@@ -64,4 +65,8 @@ export type ThreadContextValue = {
   editable?: boolean;
   /** Actors an `@name` can refer to: a mention of one renders as a single pill in their avatar's hue. */
   mentions?: readonly Mention[];
+  /** Only the listed `mentions` render as pills, so a pill means the name reached somebody. */
+  strictMentions?: boolean;
+  /** Loads what an object link shows; when given, links to objects render as chips. */
+  resolveLink?: ObjectLinkResolver;
 } & MessageCallbacks;

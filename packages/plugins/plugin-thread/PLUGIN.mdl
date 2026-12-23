@@ -61,6 +61,17 @@ op AppendChannelMessage
 ```
 
 ```mdl
+op SendMentionAlerts
+  key: org.dxos.operation.thread.sendMentionAlerts
+  desc: |
+    Alert the space members `text` mentions as `@name` through `AppCapabilities.InboxSender`; does nothing without a
+    sender. AppendChannelMessage schedules it.
+  in:
+    subject: Ref<Obj>
+    text: String
+```
+
+```mdl
 op SendToChannel
   key: org.dxos.operation.thread.sendToChannel
   desc: |
@@ -121,6 +132,13 @@ feat F-1: Channel chat
     button that inserts an emoji at the caret.
   req F-1.5: Each message's heading MUST end in its time, right-aligned and relative ("5 minutes ago"), with the full
     date in a tooltip.
+  req F-1.6: In a chat's composer, `@` MUST offer the space's other members and insert `@name`; `+` MUST offer the
+    space's objects and insert a link, shown as a chip there and in the sent message; and `/` at the start MUST offer
+    the channel's commands and run the one picked. `+` and a digit (`+1`) offers nothing.
+  req F-1.7: Sending a message that mentions a member as `@name` MUST post an alert that opens the channel to that
+    member's inbox. The author and people who left the space are never alerted.
+  req F-1.8: `:` and two letters MUST offer emojis by shortcode, and a complete name MUST become its emoji on Enter or
+    a closing colon.
 ```
 
 ```mdl
@@ -254,4 +272,21 @@ decision D-5: Comment threads keep their composer, a row with the author's avata
   for: user:richburdon
   affects: [F-1]
   why: The request was about the chat, and a comment thread is a short list in a companion rather than a page with a fixed foot.
+```
+
+```mdl
+decision D-6: In a chat's composer `@` is for people, `+` for objects and `/` for commands, and a mention posts an alert to the person's inbox.
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.6, F-1.7, SendMentionAlerts]
+```
+
+```mdl
+decision D-7: A mention is the plain text `@name`, matched to members by display name when the message is sent, so two members with one name are both alerted. The first command is `/call`. Fills in [D-6].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.6, F-1.7]
+  why: Comment threads already write mentions this way, and it reads the same wherever the message is shown.
+  rejected: A link that carries the person's DID.
 ```

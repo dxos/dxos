@@ -42,6 +42,7 @@ import { translationKey } from '#translations';
 
 import { command } from '../command.ts';
 import { ThreadContextProvider, useThreadContext } from '../context.ts';
+import { links } from '../links.ts';
 import { Message, type MessageTextboxHandle, type MessageTextboxProps } from '../Message/index.ts';
 import { type MessageMetadata, type ThreadContextValue } from '../types.ts';
 
@@ -66,6 +67,8 @@ const ThreadRoot = ({
   identityDid,
   editable,
   mentions,
+  strictMentions,
+  resolveLink,
   onMessageDelete,
   onAcceptProposal,
   onAcceptChange,
@@ -89,6 +92,8 @@ const ThreadRoot = ({
       identityDid={identityDid}
       editable={editable}
       mentions={mentions}
+      strictMentions={strictMentions}
+      resolveLink={resolveLink}
       registerComposerFocus={registerComposerFocus}
       focusComposer={focusComposer}
       onMessageDelete={onMessageDelete}
@@ -426,6 +431,8 @@ export type ThreadTextboxProps = MessageMetadata & {
   disabled?: boolean;
   extensions?: Extension;
   variant?: MessageTextboxProps['variant'];
+  /** A popover menu opened by trigger characters (e.g. `@` to mention somebody); the `field` variant only. */
+  menu?: MessageTextboxProps['menu'];
   /**
    * Called with the composer content on send. Return `true` to accept (the
    * editor is cleared and keeps focus), `false` to reject.
@@ -440,12 +447,13 @@ const ThreadTextbox = ({
   disabled,
   extensions,
   variant,
+  menu,
   onSend,
   ...metadata
 }: ThreadTextboxProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   const themeMode = Hooks.useThemeMode();
-  const { registerComposerFocus, mentions } = useThreadContext('Thread.Textbox');
+  const { registerComposerFocus, mentions, strictMentions, resolveLink } = useThreadContext('Thread.Textbox');
   const composerRef = useRef<MessageTextboxHandle>(null);
   const messageRef = useRef('');
 
@@ -467,11 +475,12 @@ const ThreadTextbox = ({
         createBasicExtensions({ placeholder: placeholder ?? t('message.placeholder') }),
         createThemeExtensions({ themeMode }),
         listener({ onChange: ({ text }) => (messageRef.current = text) }),
-        command({ mentions }),
+        command({ mentions, strictMentions }),
+        resolveLink && links({ resolve: resolveLink }),
         emojiCompletion(),
         extensions,
       ].filter(Boolean) as Extension[],
-    [themeMode, placeholder, t, extensions, mentions],
+    [themeMode, placeholder, t, extensions, mentions, strictMentions, resolveLink],
   );
 
   const handleSend = useCallback(() => {
@@ -486,6 +495,7 @@ const ThreadTextbox = ({
       ref={composerRef}
       {...metadata}
       variant={variant}
+      menu={menu}
       autoFocus={autoFocus}
       disabled={disabled}
       extensions={editorExtensions}

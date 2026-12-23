@@ -2,29 +2,40 @@
 // Copyright 2026 DXOS.org
 //
 
+import { create } from '@bufbuild/protobuf';
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
 import React, { type PropsWithChildren, useEffect, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
+import * as Surface from '@dxos/app-framework/Surface';
+import * as AppSpace from '@dxos/app-toolkit/AppSpace';
+import * as AppSurface from '@dxos/app-toolkit/AppSurface';
+import { MemoryEdgeInbox } from '@dxos/client-services/testing';
 import { Database, Feed, Filter } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
 import { log } from '@dxos/log';
 import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
 import * as CallsPlugin from '@dxos/plugin-calls/CallsPlugin';
-import { useTestAccount } from '@dxos/plugin-client/testing';
+import { ClientPluginManager, useTestAccount } from '@dxos/plugin-client/testing';
 import { translations as deckTranslations } from '@dxos/plugin-deck/translations';
+import * as MessengerPlugin from '@dxos/plugin-messenger/MessengerPlugin';
 import { SpacePlugin } from '@dxos/plugin-space/testing';
+import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
+import * as StorybookPlugin from '@dxos/plugin-testing/StorybookPlugin';
 import * as ThreadPlugin from '@dxos/plugin-thread/ThreadPlugin';
+import { ProfileDocumentSchema } from '@dxos/protocols/buf/dxos/halo/credentials_pb';
 import { Config } from '@dxos/react-client';
-import { useQuery, useSpaces } from '@dxos/react-client/echo';
+import { useQuery, useSpace, useSpaces } from '@dxos/react-client/echo';
+import { useClientStory, withMultiClientProvider } from '@dxos/react-client/testing';
+import { withAttention } from '@dxos/react-ui-attention/testing';
 import { withMosaic } from '@dxos/react-ui-mosaic/testing';
-import { Loading } from '@dxos/react-ui/testing';
+import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
 import * as CompanionLayout from '@dxos/storybook-testing/CompanionLayout';
 import * as StoryHarness from '@dxos/storybook-testing/StoryHarness';
-import { Channel, Message, Thread } from '@dxos/types';
+import { Channel, Message, Task, Thread } from '@dxos/types';
 
 const EDGE_URL = 'https://preview.dxos.network/';
 const HUB_URL = new URL('hub/', EDGE_URL).href;
@@ -53,6 +64,11 @@ const TODAY: Line[] = [
   { sender: LUCIA, text: 'Quicker to talk it through. Can someone start a call?' },
 ];
 
+const TYPES = [Channel.Channel, Feed.Feed, Message.Message, Task.Task, Thread.Thread];
+
+/** What a message can link to. */
+const TASK_TITLE = 'Separate queue for uploads';
+
 /** One message a minute from `start`. */
 const createMessages = (lines: Line[], start: number) =>
   lines.map(({ sender, text }, index) =>
@@ -63,7 +79,8 @@ const createMessages = (lines: Line[], start: number) =>
     }),
   );
 
-const seed = async ({ space }: StoryHarness.InitProps) => {
+const seed = async ({ space }: Pick<StoryHarness.InitProps, 'space'>) => {
+  space.db.add(Task.make({ title: TASK_TITLE }));
   const channel = space.db.add(Channel.make({ name: 'engineering' }));
   await channel.backend.config.load();
   const feed = Channel.getFeed(channel);
@@ -108,7 +125,7 @@ const TestAccount = ({ children }: PropsWithChildren) => {
 const decorators = (options: Pick<StoryHarness.Options, 'config' | 'Wrapper'>) => [
   withMosaic(),
   ...StoryHarness.decorators({
-    types: [Channel.Channel, Feed.Feed, Message.Message, Thread.Thread],
+    types: TYPES,
     plugins: [SpacePlugin.make({}), CallsPlugin.make(), ThreadPlugin.make()],
     onInit: seed,
     ...options,
@@ -124,6 +141,47 @@ const DefaultStory = () => {
 
   return <CompanionLayout.Root subject={channel} variants={COMPANIONS} />;
 };
+
+const TEAM = ['Alice', 'Bob'];
+
+const INBOX = { id: 'inbox', subject: 'messenger' };
+
+/** One person's channel, over their inbox. */
+const MentionsStory = () => {
+  const { spaceId } = useClientStory();
+  const space = useSpace(spaceId);
+  const [channel] = useQuery(space?.db, Filter.type(Channel.Channel));
+  if (!channel) {
+    return <Loading data={{ space: !!space, channel: !!channel }} />;
+  }
+
+  return (
+    <div className='dx-cover grid grid-rows-[minmax(0,1fr)_16rem] divide-y divide-separator'>
+      <Surface.Surface type={AppSurface.Article} data={{ subject: channel, attendableId: channel.id }} limit={1} />
+      <Surface.Surface type={AppSurface.deckCompanion('messenger')} data={INBOX} limit={1} />
+    </div>
+  );
+};
+
+const TeamPlugins = ({ index, children }: PropsWithChildren<{ index: number }>) => (
+  <ClientPluginManager
+    id={`mentions-${index}`}
+    // The inbox is kept in the settings space, which the app creates on first run.
+    clientOptions={{
+      onClientInitialized: ({ client }) =>
+        AppSpace.getSettingsSpace(client) ? Effect.void : AppSpace.setupIdentitySpaces(client).pipe(Effect.asVoid),
+    }}
+    plugins={() => [
+      ...CorePlugins.make(),
+      SpacePlugin.make({}),
+      StorybookPlugin.make({}),
+      MessengerPlugin.make(),
+      ThreadPlugin.make(),
+    ]}
+  >
+    {children}
+  </ClientPluginManager>
+);
 
 const meta = {
   title: 'stories/stories-brain/ChannelCall',
@@ -183,5 +241,87 @@ export const Test: Story = {
     await canvas.findByRole('button', { name: 'Start video call' }, { timeout: 10_000 });
     await waitFor(() => expect(canvas.queryByTestId('deck.companion')).toBeNull());
     await expect(canvas.getAllByText(lastMessage)).toHaveLength(1);
+  },
+};
+
+/**
+ * Alice and Bob in one channel: `@` offers people, `+` objects and `/` commands, and a mention reaches the other
+ * person's inbox. Bob's channel stays empty here, because a feed replicates only through EDGE.
+ */
+export const Mentions: Story = {
+  render: MentionsStory,
+  decorators: [
+    withMultiClientProvider({
+      numClients: TEAM.length,
+      createIdentity: true,
+      createSpace: true,
+      inboxRelay: new MemoryEdgeInbox(),
+      types: TYPES,
+      onInitialized: async (client, index) => {
+        await client.halo.createIdentity(create(ProfileDocumentSchema, { displayName: TEAM[index] }));
+      },
+      onCreateSpace: seed,
+      wrapper: TeamPlugins,
+    }),
+    withAttention(),
+    withMosaic(),
+    withLayout({ layout: 'fullscreen' }),
+    withTheme(),
+  ],
+};
+
+/** Alice mentions Bob and links a task: her message shows both, and only Bob is alerted. */
+export const MentionsTest: Story = {
+  ...Mentions,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(canvas.getAllByTestId('thread.reply')).toHaveLength(2), { timeout: 60_000 });
+    const [alice] = canvas.getAllByTestId('thread.reply');
+    const input = within(alice).getByRole('textbox');
+    const option = (label: string) => within(document.body).queryByText(label, { selector: '.dx-menu-item-text' });
+
+    await userEvent.click(input);
+    await userEvent.keyboard('@bo');
+    await waitFor(() => expect(option('Bob')).toBeVisible(), { timeout: 10_000 });
+    await expect(option('Alice')).toBeNull();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(alice).toHaveTextContent('@Bob'));
+
+    await userEvent.keyboard('can you take +uploads');
+    await waitFor(() => expect(option(TASK_TITLE)).toBeVisible(), { timeout: 10_000 });
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(alice.querySelector('dx-anchor[eid]')).toHaveTextContent(TASK_TITLE));
+    await userEvent.keyboard('{Enter}');
+
+    const alerts = await canvas.findAllByTestId('messenger.notification', undefined, { timeout: 30_000 });
+    await expect(alerts).toHaveLength(1);
+    await expect(alerts[0]).toHaveTextContent('You were mentioned in engineering');
+    await expect(alerts[0]).toHaveTextContent(`@Bob can you take ${TASK_TITLE}`);
+    const sent = canvas.getAllByTestId('thread.message').at(-1);
+    await expect(sent).toHaveTextContent('@Bob can you take');
+    await expect(sent?.querySelector('dx-anchor[eid]')).toHaveTextContent(TASK_TITLE);
+  },
+};
+
+/** `+1` is a reply rather than a search for an object, and `/call` starts a call. */
+export const CommandTest: Story = {
+  decorators: simulated,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const field = await canvas.findByTestId('thread.reply', undefined, { timeout: 30_000 });
+    await canvas.findByRole('button', { name: 'Start video call' }, { timeout: 10_000 });
+    const count = canvas.getAllByTestId('thread.message').length;
+    await userEvent.click(within(field).getByRole('textbox'));
+    await userEvent.keyboard('+1{Enter}');
+    await waitFor(() => expect(canvas.getAllByTestId('thread.message').length).toBeGreaterThan(count));
+    await canvas.findByText('+1');
+
+    await userEvent.keyboard('/ca');
+    await waitFor(() =>
+      expect(within(document.body).queryByText('Start video call', { selector: '.dx-menu-item-text' })).toBeVisible(),
+    );
+    await userEvent.keyboard('{Enter}');
+    await canvas.findByRole('button', { name: 'Leave' }, { timeout: 10_000 });
+    await expect(canvas.queryByText('/ca')).toBeNull();
   },
 };

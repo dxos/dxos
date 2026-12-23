@@ -12,7 +12,7 @@ import { type Database, EID, Obj, type Ref, type URI } from '@dxos/echo';
 import { EntityId } from '@dxos/keys';
 import { parseMentions } from '@dxos/react-ui-assistant';
 import { type EditorMenuGroup, type UseEditorMenuProps } from '@dxos/react-ui-editor';
-import { insertAtCursor } from '@dxos/ui-editor';
+import { insertAtCursor, objectLinkText } from '@dxos/ui-editor';
 import { hues } from '@dxos/ui-types';
 import { isNonNullable } from '@dxos/util';
 
@@ -20,11 +20,9 @@ const MAX_MENTIONS = 20;
 
 const notChat = (object: Obj.Unknown) => !Obj.instanceOf(Agent.Session, object);
 
-const escapeLinkLabel = (label: string): string => label.replace(/[[\]\\]/g, '\\$&').replace(/\s*\r?\n\s*/g, ' ');
-
 /** The markup of a mention: a link to `object`, and the space after it. */
 export const mentionText = (object: Obj.Unknown, label: string): string =>
-  `[${escapeLinkLabel(label)}](${Obj.getURI(object)}) `;
+  `${objectLinkText(label, Obj.getURI(object))} `;
 
 /** Inserts a link to `object` at the cursor; sending the message is what adds it to the context. */
 export const insertMention = (view: EditorView, object: Obj.Unknown, label: string) => {

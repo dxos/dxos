@@ -4,7 +4,7 @@
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Atom from 'effect/reactivity/Atom';
-import React, { useCallback } from 'react';
+import React, { useCallback, useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
@@ -15,11 +15,12 @@ import { log } from '@dxos/log';
 import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
 import { getSpace } from '@dxos/react-client/echo';
 import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
+import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
 import { type Channel } from '@dxos/types';
 
 import { MessageThread } from '#components';
-import { useMessages, useStatus } from '#hooks';
+import { type ChatCommand, useChatMenu, useMessages, useStatus } from '#hooks';
 import { ChannelBackend, ThreadCapabilities, ThreadOperation } from '#types';
 
 import { ThreadNamespace } from '../../namespace.ts';
@@ -47,6 +48,7 @@ export type ChannelArticleProps = AppSurface.ObjectArticleProps<
  * "Start video call" action switches the article to the call surface and the chat moves to a companion.
  */
 export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly }: ChannelArticleProps) => {
+  const { t } = UiHooks.useTranslation(ThreadNamespace.key);
   const identity = useIdentity();
   const space = channel ? getSpace(channel) : undefined;
   const members = useMembers(space?.id);
@@ -80,6 +82,28 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
       log.catch(err);
     }
   }, [callProvider, id]);
+
+  const commands = useMemo<ChatCommand[]>(
+    () =>
+      canStartCall
+        ? [
+            {
+              name: 'call',
+              label: t('start-video-call.menu'),
+              icon: 'ph--video-camera--regular',
+              run: () => void handleStartCall(),
+            },
+          ]
+        : [],
+    [canStartCall, handleStartCall, t],
+  );
+  const chatMenu = useChatMenu({
+    db: space?.db,
+    members,
+    identity: identity ?? undefined,
+    subject: channel,
+    commands,
+  });
 
   const menuActions = useMenuBuilder(() => {
     const builder = MenuBuilder.make().root({ label: ['channel-toolbar.title', { ns: ThreadNamespace.key }] });
@@ -127,6 +151,7 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
       ) : (
         <Panel.Body asChild>
           <MessageThread
+            {...chatMenu}
             id={id}
             classNames='dx-document'
             identity={identity ?? undefined}

@@ -37,7 +37,7 @@
     "src"
   ],
   "dependencies": {
-    "@codemirror/language": "catalog:",
+    "@codemirror/lang-markdown": "catalog:",
     "@codemirror/state": "catalog:",
     "@codemirror/view": "catalog:",
     "@dxos/echo": "workspace:*",

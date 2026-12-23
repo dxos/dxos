@@ -20,7 +20,8 @@ import { ClientStory } from './context.tsx';
 type InitializeProps = {
   createIdentity?: boolean;
   createSpace?: boolean;
-  onInitialized?: (client: Client) => MaybePromise<void>;
+  /** Runs before the identity is created, so it can create a named one; `index` is the client's place in the story. */
+  onInitialized?: (client: Client, index: number) => MaybePromise<void>;
   onCreateIdentity?: (props: { client: Client }, context: StoryContext | any) => MaybePromise<void>;
   // NOTE: context must be untyped until ClientRepeater is removed.
   onCreateSpace?: (props: { client: Client; space: Space }, context: StoryContext | any) => MaybePromise<void>;
@@ -33,8 +34,9 @@ const initializeClient = async (
   client: Client,
   { createIdentity, createSpace, onCreateIdentity, onCreateSpace, onInitialized }: InitializeProps,
   context: StoryContext,
+  index = 0,
 ): Promise<ClientStory> => {
-  await onInitialized?.(client);
+  await onInitialized?.(client, index);
 
   if (createIdentity || createSpace) {
     if (!client.halo.identity.get()) {
@@ -156,6 +158,7 @@ export const withMultiClientProvider = ({
             onInitialized,
           },
           context,
+          index,
         );
 
         log.info('inviting', { index, spaceId: space?.id });
@@ -163,7 +166,7 @@ export const withMultiClientProvider = ({
         spaceReady.current.wake(space);
       } else {
         // Initialize guest.
-        await initializeClient(client, { createIdentity, onInitialized }, context);
+        await initializeClient(client, { createIdentity, onInitialized }, context, index);
 
         log.info('waiting', { index });
         const space = await spaceReady.current.wait();

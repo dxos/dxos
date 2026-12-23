@@ -16,6 +16,8 @@ import {
 
 import { mx } from '@dxos/ui-theme';
 
+import { type MentionPatternOptions, mentionPattern } from '../../util/index.ts';
+
 export type MentionOptions = {
   debug?: boolean;
   /** The names offered after `@`. */
@@ -54,7 +56,7 @@ export type MentionPillsOptions = {
   names?: readonly string[];
   /** The palette hue of the actor a name refers to, so a pill matches their avatar; blue when unknown. */
   hue?: (name: string) => string | undefined;
-};
+} & MentionPatternOptions;
 
 /**
  * An `@` that starts a mention, with the name typed so far: not inside a word (so an email address is left alone), and
@@ -62,27 +64,13 @@ export type MentionPillsOptions = {
  */
 const MENTION_START = /(?<![\p{L}\p{N}_.@])@([\p{L}\p{N}_][\p{L}\p{N}_ ]*)?/u;
 
-const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-/** Listed names first, longest first, so `@Jane Doe` wins over `@Jane`; case-insensitive, as completion is. */
-const mentionPattern = (names: readonly string[] = []): RegExp => {
-  const listed = [...names]
-    .sort((left, right) => right.length - left.length)
-    .map(escapeRegExp)
-    .join('|');
-  return new RegExp(
-    `(?<![\\p{L}\\p{N}_.@])@(${listed ? `(?:${listed})(?![\\p{L}\\p{N}_])|` : ''}[\\p{L}\\p{N}_]+)`,
-    'giu',
-  );
-};
-
 /**
  * Replaces each `@mention` with a pill widget — the same atomic-widget recipe as `hashtag`, so the cursor steps over a
  * mention and one delete removes it.
  */
-export const mentionPills = ({ names, hue }: MentionPillsOptions = {}): Extension => {
+export const mentionPills = ({ names, hue, strict }: MentionPillsOptions = {}): Extension => {
   const matcher = new MatchDecorator({
-    regexp: mentionPattern(names),
+    regexp: mentionPattern(names, { strict }),
     decoration: (match) => Decoration.replace({ widget: new MentionWidget(match[0], hue?.(match[1]) ?? 'blue') }),
   });
 

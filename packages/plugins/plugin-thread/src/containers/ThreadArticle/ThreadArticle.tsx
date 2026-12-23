@@ -4,6 +4,7 @@
 
 import React, { useMemo } from 'react';
 
+import * as Hooks from '@dxos/app-framework/Hooks';
 import { Filter, Obj, Query, Ref } from '@dxos/echo';
 import { useQuery, useResolveRef } from '@dxos/echo-react';
 import { useIdentity, useMembers } from '@dxos/halo-react';
@@ -14,7 +15,8 @@ import * as Util from '@dxos/react-ui/Util';
 import { Message, Thread } from '@dxos/types';
 
 import { MessageThread } from '#components';
-import { useStatus } from '#hooks';
+import { useChatMenu, useStatus } from '#hooks';
+import { ThreadOperation } from '#types';
 
 export type ThreadArticleProps = Util.ThemedClassName<
   {
@@ -38,6 +40,8 @@ export const ThreadArticle = Util.composable<HTMLDivElement, ThreadArticleProps>
     const identity = useIdentity()!;
     const members = useMembers(space?.id);
     const activity = useStatus(space, id);
+    const { invokePromise } = Hooks.useOperationInvoker();
+    const chatMenu = useChatMenu({ db: space?.db, members, identity, subject: context ?? thread });
 
     const feed = useResolveRef(thread.feed);
     const feedMessages = useQuery(feed ? space?.db : undefined, feed ? Thread.messagesQuery(feed) : NO_FEED);
@@ -55,6 +59,7 @@ export const ThreadArticle = Util.composable<HTMLDivElement, ThreadArticleProps>
           properties: context ? { context: Ref.make(context) } : undefined,
         }),
       ]);
+      void invokePromise(ThreadOperation.SendMentionAlerts, { subject: Ref.make(context ?? thread), text });
       return true;
     };
 
@@ -68,6 +73,7 @@ export const ThreadArticle = Util.composable<HTMLDivElement, ThreadArticleProps>
         <Panel.Body asChild>
           <MessageThread
             {...Util.composableProps(props)}
+            {...chatMenu}
             id={id}
             identity={identity}
             members={members}

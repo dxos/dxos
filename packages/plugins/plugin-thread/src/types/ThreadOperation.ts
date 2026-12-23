@@ -8,7 +8,7 @@ import * as Schema from 'effect/Schema';
 
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Operation from '@dxos/compute/Operation';
-import { Database, DXN, Key, Ref, Type } from '@dxos/echo';
+import { Database, DXN, Key, Obj, Ref, Type } from '@dxos/echo';
 import { Actor, Channel, Person } from '@dxos/types';
 
 export const CreateChannel = Operation.make({
@@ -44,6 +44,21 @@ export const AppendChannelMessage = Operation.make({
     channel: Type.getSchema(Channel.Channel),
     sender: Actor.Actor,
     text: Schema.String,
+  }),
+  output: Schema.Void,
+});
+
+/** Alerts the space members a chat message mentions as `@name`, through their inboxes; its author is never alerted. */
+export const SendMentionAlerts = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.thread.sendMentionAlerts'),
+    name: 'Send Mention Alerts',
+    icon: 'ph--bell-ringing--regular',
+  },
+  services: [Capability.Service],
+  input: Schema.Struct({
+    subject: Ref.Ref(Obj.Unknown).annotate({ description: 'What the alert opens: the channel, or the thread.' }),
+    text: Schema.String.annotate({ description: 'The text of the message.' }),
   }),
   output: Schema.Void,
 });
