@@ -1260,6 +1260,9 @@ catalogs:
     micromark-extension-gfm:
       specifier: ^3.0.0
       version: 3.0.0
+    micromark-util-decode-string:
+      specifier: ^2.0.0
+      version: 2.0.0
     mini-virtual-list:
       specifier: ^0.3.2
       version: 0.3.2
@@ -29861,6 +29864,9 @@ importers:
       lodash.sortby:
         specifier: 'catalog:'
         version: 4.7.0
+      micromark-util-decode-string:
+        specifier: 'catalog:'
+        version: 2.0.0
     devDependencies:
       '@types/lodash.defaultsdeep':
         specifier: 'catalog:'

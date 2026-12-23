@@ -45,6 +45,8 @@ describe('parseTableCell', () => {
       ['https://dxos.org/?a=1&b=2', 'https://dxos.org/?a=1&b=2'],
       ['https://dxos.org/a\\_b&#x2F;&#99;', 'https://dxos.org/a_b/c'],
       ['https://dxos.org/?a&copy=1', 'https://dxos.org/?a&copy=1'],
+      ['https://dxos.org/&copy;&Eacute;&hellip;', 'https://dxos.org/©É…'],
+      ['https://dxos.org/&unknown;\\&copy;', 'https://dxos.org/&unknown;&copy;'],
     ]) {
       expect(parseTableCell(`[docs](${destination})`)).toEqual([{ text: 'docs', url, source: destination }]);
     }

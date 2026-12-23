@@ -4,6 +4,7 @@
 
 import { markdownLanguage } from '@codemirror/lang-markdown';
 import { type SyntaxNode } from '@lezer/common';
+import { decodeString } from 'micromark-util-decode-string';
 
 /** A run of a cell's text and how its markdown formats it. */
 export type TableCellRun = {
@@ -33,25 +34,8 @@ const FORMATS: Record<string, Omit<TableCellRun, 'text'>> = {
 
 const MARKS = ['EmphasisMark', 'CodeMark', 'StrikethroughMark'];
 
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
-
 /** Where a link leads, of its destination as markdown writes it: in angle brackets, with escapes and entities. */
-const parseDestination = (text: string): string =>
-  text
-    .replace(/^<(.*)>$/, '$1')
-    .replace(
-      /\\([!-/:-@[-`{-~])|&(?:#(\d{1,7})|#x([\da-f]{1,6})|(amp|lt|gt|quot|apos));/gi,
-      (match, escaped?: string, decimal?: string, hex?: string, name?: string) => {
-        if (escaped) {
-          return escaped;
-        }
-        if (name) {
-          return ENTITIES[name] ?? match;
-        }
-        const code = decimal ? parseInt(decimal, 10) : parseInt(hex ?? '', 16);
-        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
-      },
-    );
+const parseDestination = (text: string): string => decodeString(text.replace(/^<(.*)>$/, '$1'));
 
 /** The text of a table's cell as its inline markdown formats it, without the marks that say so. */
 export const parseTableCell = (text: string): TableCellRun[] => {
