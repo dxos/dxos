@@ -30599,6 +30599,9 @@ importers:
       chromatic:
         specifier: 'catalog:'
         version: 13.1.2
+      happy-dom:
+        specifier: 'catalog:'
+        version: 20.7.0
       react:
         specifier: ~19.3.1
         version: 19.3.1
