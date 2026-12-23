@@ -3,7 +3,7 @@
 //
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
-import React, { type ComponentPropsWithoutRef } from 'react';
+import React, { type ComponentPropsWithoutRef, type ReactNode } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as AppGraphNode from '@dxos/app-graph/AppGraphNode';
@@ -30,6 +30,8 @@ export type ToolbarProps = Util.ThemedClassName<{
   /** Other plugins' items (e.g. transcription), drawn after screen share. */
   menu?: MenuActions;
   participants?: number;
+  /** The control that invites people to this call, drawn beside the count in the lobby and in the call. */
+  invite?: ReactNode;
   autoHideControls?: boolean;
   isInRoom?: boolean;
   onJoin?: () => void;
@@ -44,6 +46,7 @@ export const Toolbar = ({
   channel,
   menu,
   participants,
+  invite,
   autoHideControls = true,
   isInRoom,
   onJoin,
@@ -118,6 +121,7 @@ export const Toolbar = ({
             <div>{participants}</div>
           </Layout.Flex>
         )) || <UiToolbar.Separator variant='gap' />}
+        {invite}
 
         {inRoom && (
           <>
