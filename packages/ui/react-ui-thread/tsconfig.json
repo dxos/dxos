@@ -36,6 +36,9 @@
       "path": "../react-ui"
     },
     {
+      "path": "../react-ui-chat"
+    },
+    {
       "path": "../react-ui-dnd"
     },
     {
@@ -43,9 +46,6 @@
     },
     {
       "path": "../react-ui-mosaic"
-    },
-    {
-      "path": "../react-ui-pickers"
     },
     {
       "path": "../ui-editor"

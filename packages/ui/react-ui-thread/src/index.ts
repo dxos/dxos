@@ -18,7 +18,6 @@ export type {
   MessageGroupProps,
   MessageHeadingProps,
   MessageRootProps,
-  MessageTextboxProps,
   MessageTileProps,
   MessageTimeProps,
 } from './Message/index.ts';

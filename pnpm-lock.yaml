@@ -27097,6 +27097,9 @@ importers:
       '@dxos/react-ui-list':
         specifier: workspace:*
         version: link:../react-ui-list
+      '@dxos/react-ui-pickers':
+        specifier: workspace:*
+        version: link:../react-ui-pickers
       '@dxos/ui-editor':
         specifier: workspace:*
         version: link:../ui-editor
@@ -29416,9 +29419,6 @@ importers:
 
   packages/ui/react-ui-thread:
     dependencies:
-      '@codemirror/lang-markdown':
-        specifier: 'catalog:'
-        version: 6.5.2
       '@codemirror/state':
         specifier: 'catalog:'
         version: 6.7.6
@@ -29434,6 +29434,9 @@ importers:
       '@dxos/react-hooks':
         specifier: workspace:*
         version: link:../react-primitives/react-hooks
+      '@dxos/react-ui-chat':
+        specifier: workspace:*
+        version: link:../react-ui-chat
       '@dxos/react-ui-dnd':
         specifier: workspace:*
         version: link:../react-ui-dnd
@@ -29443,9 +29446,6 @@ importers:
       '@dxos/react-ui-mosaic':
         specifier: workspace:*
         version: link:../react-ui-mosaic
-      '@dxos/react-ui-pickers':
-        specifier: workspace:*
-        version: link:../react-ui-pickers
       '@dxos/types':
         specifier: workspace:*
         version: link:../../sdk/types

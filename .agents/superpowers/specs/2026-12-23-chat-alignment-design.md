@@ -1,6 +1,7 @@
 # Aligning the assistant chat with the message chat — design
 
-Status: draft for review. Extends the `chat-ui` project (phases 3 and 4 of its `TASKS.md`). The object half of step 1 is built.
+Status: step 2 and the object half of step 1 are built; steps 3 and 4 are for review. Extends the `chat-ui` project (phases 3 and 4 of its
+`TASKS.md`).
 
 ## Answer
 
@@ -103,6 +104,9 @@ type ChatComposerProps = Pick<ChatEditorProps, 'placeholder' | 'autoFocus' | 'ma
   survive the move; if they do not fit, `commands()` stays as an extension and only its popover changes.
 - Comment threads take the same composer with their avatar in `leading`.
 - Visible changes: the assistant chat gains emoji and the field frame; the message chat gains markdown formatting.
+- Built, with these differences: a `header` slot above the text holds the assistant's attachments and errors; `/` stays on
+  `commands()`, which the add menu opens and `$` shares; sent messages render markdown already, ahead of step 3, but load
+  no images and link only web, mail and phone addresses.
 
 Attachments and voice for the message chat become possible here, and are separate work.
 
@@ -121,7 +125,7 @@ Move `Thread.Messages` onto `MessageList`, with react-ui-thread's avatar rail, n
 Main risk: the list's scrolling took many rounds to stabilise. Every change to it runs the feed's scroll stories
 as well as the message chat's.
 
-- Visible changes: messages render markdown; the message chat gains a scroll-to-bottom button and arrow keys that step
+- Visible changes: the message chat gains a scroll-to-bottom button and arrow keys that step
   between messages. Search becomes possible in both, from one implementation.
 
 ### Step 4: one block registry (optional)
@@ -145,5 +149,5 @@ Each step is one PR. Step 2 needs step 1's menu; step 3 needs only the composer,
 ## Decisions needed
 
 1. **Does `@` stop meaning objects in the assistant chat?** Decided 2026-12-23: yes, objects moved to `+`.
-2. **Should messages between people render markdown?** Recommended: yes. Typed `*` and `_` would then format.
+2. **Should messages between people render markdown?** Decided 2026-12-23: yes.
 3. **Does step 3 follow directly?** Recommended: ship steps 1 and 2, then decide.

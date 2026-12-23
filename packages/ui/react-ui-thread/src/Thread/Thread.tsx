@@ -19,6 +19,7 @@ import React, {
 } from 'react';
 
 import { Obj } from '@dxos/echo';
+import { ChatComposer, type ChatComposerProps, type ChatEditorController } from '@dxos/react-ui-chat';
 import { type DndContainerHandler } from '@dxos/react-ui-dnd';
 import { Mosaic, type MosaicTileProps } from '@dxos/react-ui-mosaic';
 import * as Button from '@dxos/react-ui/Button';
@@ -28,13 +29,7 @@ import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Typography from '@dxos/react-ui/Typography';
 import * as Util from '@dxos/react-ui/Util';
 import { type Message as MessageType } from '@dxos/types';
-import {
-  type Extension,
-  createBasicExtensions,
-  createThemeExtensions,
-  emojiCompletion,
-  listener,
-} from '@dxos/ui-editor';
+import { objectLinks } from '@dxos/ui-editor';
 import { hoverableControlItem, hoverableControls, hoverableFocusedWithinControls, mx } from '@dxos/ui-theme';
 import { type ComposableProps } from '@dxos/ui-types';
 
@@ -42,8 +37,8 @@ import { translationKey } from '#translations';
 
 import { command } from '../command.ts';
 import { ThreadContextProvider, useThreadContext } from '../context.ts';
-import { links } from '../links.ts';
-import { Message, type MessageTextboxHandle, type MessageTextboxProps } from '../Message/index.ts';
+import { markdownOptions } from '../markdown.ts';
+import { Message, MessageAvatar } from '../Message/index.ts';
 import { type MessageMetadata, type ThreadContextValue } from '../types.ts';
 
 //
@@ -425,43 +420,29 @@ ThreadMessages.displayName = 'Thread.Messages';
 // Textbox
 //
 
-export type ThreadTextboxProps = MessageMetadata & {
-  placeholder?: string;
-  autoFocus?: boolean;
-  disabled?: boolean;
-  extensions?: Extension;
-  variant?: MessageTextboxProps['variant'];
-  /** A popover menu opened by trigger characters (e.g. `@` to mention somebody); the `field` variant only. */
-  menu?: MessageTextboxProps['menu'];
-  /**
-   * Called with the composer content on send. Return `true` to accept (the
-   * editor is cleared and keeps focus), `false` to reject.
-   */
-  onSend?: (text: string) => boolean;
-};
+export type ThreadTextboxProps = MessageMetadata &
+  Pick<ChatComposerProps, 'autoFocus' | 'extensions' | 'menu' | 'placeholder'> & {
+    /** `message` lines up with the messages above it, behind the author's avatar; `field` stands on its own, for a chat. */
+    variant?: 'message' | 'field';
+    /** Return `true` to accept the message, which clears the text; the composer keeps focus either way. */
+    onSend?: (text: string) => boolean;
+  };
 
 /** Message composer pinned at the foot of a thread. */
 const ThreadTextbox = ({
   placeholder,
   autoFocus,
-  disabled,
   extensions,
-  variant,
+  variant = 'message',
   menu,
   onSend,
   ...metadata
 }: ThreadTextboxProps) => {
   const { t } = Hooks.useTranslation(translationKey);
-  const themeMode = Hooks.useThemeMode();
   const { registerComposerFocus, mentions, strictMentions, resolveLink } = useThreadContext('Thread.Textbox');
-  const composerRef = useRef<MessageTextboxHandle>(null);
-  const messageRef = useRef('');
-
-  // The editor binds its keys once, so the handler reads the latest callback.
-  const onSendRef = useRef(onSend);
-  useEffect(() => {
-    onSendRef.current = onSend;
-  }, [onSend]);
+  const composerRef = useRef<ChatEditorController>(null);
+  // A rebuild of the editor (a new mention list, a theme change) starts from the draft rather than dropping it.
+  const [draft, setDraft] = useState('');
 
   // Expose the composer's focus to Thread.Root so the header caret can focus it.
   useEffect(() => {
@@ -470,39 +451,30 @@ const ThreadTextbox = ({
   }, [registerComposerFocus]);
 
   const editorExtensions = useMemo(
-    () =>
-      [
-        createBasicExtensions({ placeholder: placeholder ?? t('message.placeholder') }),
-        createThemeExtensions({ themeMode }),
-        listener({ onChange: ({ text }) => (messageRef.current = text) }),
-        command({ mentions, strictMentions }),
-        resolveLink && links({ resolve: resolveLink }),
-        emojiCompletion(),
-        extensions,
-      ].filter(Boolean) as Extension[],
-    [themeMode, placeholder, t, extensions, mentions, strictMentions, resolveLink],
+    () => [
+      command({ mentions, strictMentions }),
+      resolveLink ? objectLinks({ resolve: resolveLink }) : [],
+      extensions ?? [],
+    ],
+    [extensions, mentions, strictMentions, resolveLink],
   );
 
-  const handleSend = useCallback(() => {
-    const text = messageRef.current;
-    if (text.length > 0 && onSendRef.current?.(text)) {
-      composerRef.current?.clear();
-    }
-  }, []);
-
   return (
-    <Message.Textbox
-      ref={composerRef}
-      {...metadata}
-      variant={variant}
-      menu={menu}
+    <ChatComposer
+      // Addressable: without it a test can only tell the composer from a message body by editor order.
+      data-testid='thread.reply'
+      classNames={variant === 'field' ? 'shrink-0 mx-2 mt-4 mb-2' : 'shrink-0 me-2 my-1'}
       autoFocus={autoFocus}
-      disabled={disabled}
       extensions={editorExtensions}
-      // A rebuild (a new mention list, a theme change) starts from the draft rather than dropping it.
-      initialValue={messageRef.current}
+      leading={variant === 'message' && <MessageAvatar {...metadata} classNames='-my-1' />}
+      markdown={markdownOptions}
+      menu={menu}
+      placeholder={placeholder ?? t('message.placeholder')}
       selectionEnd
-      onSend={handleSend}
+      value={draft}
+      onChange={setDraft}
+      onSubmit={onSend}
+      ref={composerRef}
     />
   );
 };

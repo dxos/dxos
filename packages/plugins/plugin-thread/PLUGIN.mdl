@@ -139,6 +139,8 @@ feat F-1: Channel chat
     member's inbox. The author and people who left the space are never alerted.
   req F-1.8: `:` and two letters MUST offer emojis by shortcode, and a complete name MUST become its emoji on Enter or
     a closing colon.
+  req F-1.9: Markdown MUST format as it is typed and in the sent message, in chats and comments. In a sent message an
+    image MUST stay as source, and only a web, mail or phone address MUST become a link.
 ```
 
 ```mdl
@@ -289,4 +291,20 @@ decision D-7: A mention is the plain text `@name`, matched to members by display
   affects: [F-1.6, F-1.7]
   why: Comment threads already write mentions this way, and it reads the same wherever the message is shown.
   rejected: A link that carries the person's DID.
+```
+
+```mdl
+decision D-8: Messages between people render markdown, and the assistant, chats and comments share one input.
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.4, F-1.9]
+```
+
+```mdl
+decision D-9: A comment's composer is the same field with the author's avatar inside it, in line with the avatars above. Replaces the separate row of [D-5]. Images in a message are not loaded. Fills in [D-8].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.4, F-1.9]
+  why: Loading an image from an address in a message tells that server who read it, and when.
 ```

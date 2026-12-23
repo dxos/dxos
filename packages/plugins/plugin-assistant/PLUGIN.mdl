@@ -1464,6 +1464,16 @@ decision D-68: `+` followed by a digit offers nothing, so `+1` is sent as typed;
   why: Enter picks the row on screen, so a menu opened by `+1` would replace the reply with a link.
 ```
 
+```mdl
+decision D-69: The prompt is the same composer as the message chat's and comments' (`ChatComposer`), so it has their field, emoji button and `:` shortcodes. `/` and `$` keep their own list, and Tab leaves the prompt instead of indenting.
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-11.1, QA-3]
+  why: A feature added to one input reaches every chat. The list `/` opens is also the one `$` and the add menu open, so moving `/` alone would leave two.
+  rejected: Moving `/` onto the message chat's menu.
+```
+
 ## Appendix: Extension Definitions
 
 Extension block types used in this document are defined below using

@@ -2,52 +2,76 @@
 // Copyright 2023 DXOS.org
 //
 
-import { Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import React, {
   type ComponentPropsWithoutRef,
   type ComponentPropsWithRef,
+  type PropsWithChildren,
   type ReactNode,
   forwardRef,
   useCallback,
   useEffect,
-  useImperativeHandle,
   useRef,
   useState,
 } from 'react';
 
 import { Obj, Ref } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
-import {
-  EditorMenuProvider,
-  type UseEditorMenuProps,
-  type UseTextEditorProps,
-  useEditorMenu,
-  useTextEditor,
-} from '@dxos/react-ui-editor';
-import { EmojiPickerToolbarButton } from '@dxos/react-ui-pickers';
+import { useTextEditor } from '@dxos/react-ui-editor';
 import * as Avatar from '@dxos/react-ui/Avatar';
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
-import * as Input from '@dxos/react-ui/Input';
 import * as Typography from '@dxos/react-ui/Typography';
 import type * as Util from '@dxos/react-ui/Util';
 import { type ContentBlock, type Message as MessageType } from '@dxos/types';
-import { createBasicExtensions, createThemeExtensions, keymap, listener } from '@dxos/ui-editor';
+import {
+  createBasicExtensions,
+  createMarkdownExtensions,
+  createThemeExtensions,
+  decorateMarkdown,
+  objectLinks,
+} from '@dxos/ui-editor';
 import { hoverableControlItem, hoverableControls, hoverableFocusedWithinControls, mx } from '@dxos/ui-theme';
-import { hexToEmoji, hexToHue, isTruthy } from '@dxos/util';
+import { hexToEmoji, hexToHue } from '@dxos/util';
 
 import { translationKey } from '#translations';
 
 import { command } from '../command.ts';
 import { useThreadContext } from '../context.ts';
-import { links } from '../links.ts';
+import { markdownOptions } from '../markdown.ts';
 import { type MessageMetadata } from '../types.ts';
 
 const avatarSize = 'md';
 
 const buttonGroupClassNames = 'flex flex-row items-center gap-0.5 pe-2';
 const buttonClassNames = 'p-1! transition-opacity';
+
+//
+// Avatar
+//
+
+type MessageAvatarProps = Util.ThemedClassName<PropsWithChildren<MessageMetadata>>;
+
+/** The author's avatar, centred in the rail that every message and the composer below them share. */
+export const MessageAvatar = ({
+  authorImgSrc,
+  authorId,
+  authorName,
+  authorAvatarProps,
+  children,
+  classNames,
+}: MessageAvatarProps) => (
+  <div className={mx('flex flex-col shrink-0 items-center gap-2 w-(--dx-rail-size)', classNames)}>
+    <Avatar.Root
+      size={avatarSize}
+      hue={authorAvatarProps?.hue || hexToHue(authorId ?? '0')}
+      fallback={authorAvatarProps?.emoji || hexToEmoji(authorId ?? '0')}
+      src={authorImgSrc}
+      label={authorName}
+    />
+    {children}
+  </div>
+);
 
 //
 // Root
@@ -82,16 +106,9 @@ const MessageRoot = forwardRef<HTMLDivElement, MessageRootProps>(
         className={mx('grid grid-cols-[var(--dx-rail-size)_1fr_min-content] w-full', classNames)}
         ref={forwardedRef}
       >
-        <div className='flex flex-col items-center gap-2 pt-1'>
-          <Avatar.Root
-            size={avatarSize}
-            hue={authorAvatarProps?.hue || hexToHue(authorId ?? '0')}
-            fallback={authorAvatarProps?.emoji || hexToEmoji(authorId ?? '0')}
-            src={authorImgSrc}
-            label={authorName}
-          />
+        <MessageAvatar {...{ authorImgSrc, authorId, authorName, authorAvatarProps }} classNames='pt-1'>
           {continues && <div className='w-px grow bg-separator' />}
-        </div>
+        </MessageAvatar>
         <div className='py-1 min-w-0'>{children}</div>
         {controls && <div className='self-start'>{controls}</div>}
       </div>
@@ -201,6 +218,9 @@ const MessageBody = ({ message, isAuthor, editing, onSave }: MessageBodyProps) =
 
 MessageBody.displayName = 'Message.Body';
 
+/** Shared by every message, as each call mints its own stylesheet. */
+const markdownExtensions = [createMarkdownExtensions({ fixedHeight: true }), decorateMarkdown(markdownOptions)];
+
 const TextBlock = ({
   text,
   isAuthor,
@@ -233,9 +253,10 @@ const TextBlock = ({
         // Edit mode is authorisation enough — the control that gets here is already gated on
         // `isAuthor` — and a mid-edit flip to read-only makes the editor drop input silently.
         createBasicExtensions({ readOnly: !editing }),
-        createThemeExtensions({ themeMode }),
+        createThemeExtensions({ themeMode, syntaxHighlighting: true }),
+        markdownExtensions,
         command({ mentions, strictMentions }),
-        resolveLink ? links({ resolve: resolveLink }) : [],
+        resolveLink ? objectLinks({ resolve: resolveLink }) : [],
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
             handleDocumentChange(update.state.doc.toString());
@@ -265,161 +286,6 @@ const TextBlock = ({
 
   return <div ref={parentRef} className='me-4' {...focusAttributes} />;
 };
-
-//
-// Textbox
-//
-
-export type MessageTextboxProps = {
-  /** `message` is a row like the messages above it, with the author's avatar; `field` is a well of its own, for a chat. */
-  variant?: 'message' | 'field';
-  disabled?: boolean;
-  /** A popover menu opened by trigger characters; the `field` variant only. */
-  menu?: UseEditorMenuProps;
-  onSend?: () => void;
-  onClear?: () => void;
-  onEditorFocus?: () => void;
-} & MessageMetadata &
-  UseTextEditorProps;
-
-const keyBindings = ({ onSend, onClear }: Pick<MessageTextboxProps, 'onSend' | 'onClear'>) => [
-  {
-    key: 'Enter',
-    run: () => {
-      if (onSend) {
-        onSend();
-        return true;
-      }
-      return false;
-    },
-  },
-  {
-    key: 'Meta+Backspace',
-    run: () => {
-      if (onClear) {
-        onClear();
-        return true;
-      }
-      return false;
-    },
-  },
-];
-
-export type MessageTextboxHandle = {
-  focus: () => void;
-  /** Empties the textbox in place, so it keeps focus. */
-  clear: () => void;
-};
-
-const MessageTextbox = forwardRef<MessageTextboxHandle, MessageTextboxProps>(
-  (
-    {
-      id,
-      authorId,
-      authorName,
-      authorImgSrc,
-      authorAvatarProps,
-      variant = 'message',
-      menu,
-      disabled,
-      extensions,
-      onSend,
-      onClear,
-      onEditorFocus,
-      ...editorProps
-    },
-    forwardedRef,
-  ) => {
-    const { t } = Hooks.useTranslation(translationKey);
-    const { groupsRef, extension: menuExtension, ...menuProps } = useEditorMenu(menu ?? {});
-    const activeMenuExtension = menu && menuExtension;
-    const { parentRef, focusAttributes, view } = useTextEditor(
-      () => ({
-        id,
-        extensions: [
-          activeMenuExtension,
-          keymap.of(keyBindings({ onSend, onClear })),
-          listener({
-            onFocus: ({ focusing }) => {
-              if (focusing) {
-                onEditorFocus?.();
-              }
-            },
-          }),
-          extensions,
-        ].filter(isTruthy),
-        ...editorProps,
-      }),
-      [id, extensions, activeMenuExtension],
-    );
-
-    useImperativeHandle(
-      forwardedRef,
-      () => ({
-        focus: () => view?.focus(),
-        clear: () =>
-          view?.dispatch({
-            changes: { from: 0, to: view.state.doc.length },
-            // Undo must not bring back a message that was sent.
-            annotations: Transaction.addToHistory.of(false),
-          }),
-      }),
-      [view],
-    );
-
-    const handleEmoji = useCallback(
-      (emoji: string) => view?.dispatch(view.state.replaceSelection(emoji), { scrollIntoView: true }),
-      [view],
-    );
-
-    const getView = useCallback(() => view, [view]);
-
-    if (variant === 'field') {
-      return (
-        <EditorMenuProvider getView={getView} groups={groupsRef.current} {...menuProps}>
-          <Input.Frame
-            rows={1}
-            disabled={disabled}
-            // The composer has focus most of the time, so its ring is the neutral one.
-            classNames='self-stretch w-auto shrink-0 mx-2 mt-4 mb-2 py-2 ps-3 pe-1 [--dx-focus-ring-color:var(--dx-focused-color)]'
-            data-testid='thread.reply'
-            end={
-              <EmojiPickerToolbarButton
-                // Fixed, so that picking the same emoji twice inserts it twice.
-                emoji=''
-                label={t('insert-emoji.label')}
-                triggerVariant='ghost'
-                placement='top-end'
-                disabled={disabled}
-                finalFocusEl={() => view?.contentDOM ?? null}
-                onChangeEmoji={handleEmoji}
-              />
-            }
-          >
-            <div ref={parentRef} {...focusAttributes} />
-          </Input.Frame>
-        </EditorMenuProvider>
-      );
-    }
-
-    return (
-      <MessageRoot {...{ id, authorId, authorName, authorImgSrc, authorAvatarProps }} continues={false}>
-        {/*
-          Addressable: the reply composer is the only textbox in a thread that is not a message body,
-          so without a testid a test can only guess at it by editor order.
-        */}
-        <div
-          ref={parentRef}
-          data-testid='thread.reply'
-          className={mx('py-0.5 me-1 rounded-xs dx-focus-ring', disabled && 'opacity-50')}
-          {...focusAttributes}
-        />
-      </MessageRoot>
-    );
-  },
-);
-
-MessageTextbox.displayName = 'Message.Textbox';
 
 //
 // Tile
@@ -688,7 +554,6 @@ export const Message = {
   AuthorName: MessageAuthorName,
   Time: MessageTime,
   Body: MessageBody,
-  Textbox: MessageTextbox,
   Tile: MessageTile,
   Group: MessageGroup,
 };

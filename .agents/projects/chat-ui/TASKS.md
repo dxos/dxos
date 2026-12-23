@@ -415,9 +415,10 @@ Independent of phase 1's outcome.
 Independent of everything else; three consumers, no AI involvement.
 
 Design for this and the human-chat half of phase 4:
-[`2026-12-23-chat-alignment-design.md`](../../superpowers/specs/2026-12-23-chat-alignment-design.md) (draft).
+[`2026-12-23-chat-alignment-design.md`](../../superpowers/specs/2026-12-23-chat-alignment-design.md).
 
-- [ ] Re-base `Message.Textbox` (react-ui-thread) and plugin-inbox's `Editor` on `ChatEditor`.
+- [x] One `ChatComposer` (react-ui-chat) for the assistant, chats and comments; `Message.Textbox` is gone.
+- [ ] Re-base plugin-inbox's `Editor` on it.
 - [ ] Move `command` (slash/mention) alongside `commands` (sentinel) as peer extension packs.
 
 ## Phase 4 — engine adoption (track C, gated on phase 1)

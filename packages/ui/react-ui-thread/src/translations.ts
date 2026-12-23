@@ -2,11 +2,13 @@
 // Copyright 2023 DXOS.org
 //
 
+import { translations as chatTranslations } from '@dxos/react-ui-chat/translations';
 import type * as Theme from '@dxos/react-ui/Theme';
 
 export const translationKey = '@dxos/react-ui-thread';
 
 export const translations = [
+  ...chatTranslations,
   {
     'en-US': {
       [translationKey]: {
@@ -22,7 +24,6 @@ export const translations = [
         'anonymous.label': 'Anonymous',
         'just-now.label': 'just now',
         'enter-to-send.message': 'Enter to add ⏎',
-        'insert-emoji.label': 'Insert emoji',
         'edit-message.label': 'Edit',
         'save-message.label': 'Save',
         'delete-message.label': 'Delete',

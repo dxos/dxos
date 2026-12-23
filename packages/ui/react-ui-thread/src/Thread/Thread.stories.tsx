@@ -284,3 +284,29 @@ export const ShortcodeTest: Story = {
     await expect(input).toHaveFocus();
   },
 };
+
+/** A sent message renders its markdown, but loads no image and makes no link that would run a script. */
+export const MarkdownTest: Story = {
+  tags: ['test'],
+  args: { count: 2, variant: 'field' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const reply = await canvas.findByTestId('thread.reply', undefined, { timeout: 10_000 });
+    await userEvent.click(await within(reply).findByRole('textbox'));
+    const lines = [
+      '**Bold** and `code`',
+      '- see [the docs](https://dxos.org)',
+      '![pixel](https://example.com/pixel.png)',
+      '[run](javascript:alert)',
+    ];
+    await userEvent.keyboard(lines.map((line) => line.replaceAll('[', '[[')).join('{Shift>}{Enter}{/Shift}'));
+    await userEvent.keyboard('{Enter}');
+    const messages = canvas.getByRole('list');
+    const link = await within(messages).findByText('the docs');
+    await expect(link.closest('a')).toHaveAttribute('href', 'https://dxos.org');
+    await expect(messages).toHaveTextContent('Bold and code');
+    await expect(messages).toHaveTextContent('![pixel](https://example.com/pixel.png)');
+    await expect(messages).toHaveTextContent('[run](javascript:alert)');
+    await expect(messages.querySelector('img[src*="pixel"], a[href^="javascript"]')).toBeNull();
+  },
+};
