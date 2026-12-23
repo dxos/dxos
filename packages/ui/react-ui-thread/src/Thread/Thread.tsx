@@ -164,7 +164,7 @@ export type ThreadHeaderProps = Omit<
     /** When the thread was started (ISO); shown relative ("5 minutes ago") in place of a missing `title`. */
     timestamp?: string;
     detached?: boolean;
-    /** Whether this is the current/selected thread; accents the title. */
+    /** Whether this is the current/selected thread; accents the caret and the title. */
     current?: boolean;
     /** Trailing controls rendered in the right column. */
     controls?: ReactNode;
@@ -205,7 +205,7 @@ const ThreadHeader = Util.composable<HTMLDivElement, ThreadHeaderProps>(
             size='sm'
             icon='ph--caret-double-right--regular'
             label={t('select-thread.label')}
-            classNames='text-fg-muted'
+            classNames={current ? 'text-accent-text' : 'text-fg-muted'}
             onClick={handleSelect}
           />
         </div>
