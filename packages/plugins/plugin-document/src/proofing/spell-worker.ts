@@ -4,7 +4,7 @@
 
 //
 // The spelling worker: holds the en_US dictionary off the page, since finding suggestions takes up to half a second a
-// word. A host starts it with `new Worker(new URL('@dxos/plugin-document/spell-worker', import.meta.url), { type: 'module' })`.
+// word. `worker-checker.ts` starts it.
 //
 
 import Typo from 'typo-js';
@@ -12,6 +12,7 @@ import aff from 'typo-js/dictionaries/en_US/en_US.aff?raw';
 import dic from 'typo-js/dictionaries/en_US/en_US.dic?raw';
 
 import { type SpellQuery, type SpellRequest, type SpellResult } from './spell-protocol.ts';
+import { suggestCorrections } from './suggest.ts';
 
 const typo = new Typo('en_US', aff, dic);
 
@@ -20,7 +21,7 @@ const run = (query: SpellQuery): SpellResult => {
     case 'check':
       return { type: 'check', known: query.words.map((word) => typo.check(word)) };
     case 'suggest':
-      return { type: 'suggest', suggestions: typo.suggest(query.word, query.limit) };
+      return { type: 'suggest', suggestions: suggestCorrections(typo, query.word, query.limit) };
   }
 };
 

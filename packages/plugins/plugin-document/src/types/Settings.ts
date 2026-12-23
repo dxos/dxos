@@ -59,6 +59,12 @@ export const Settings = Schema.Struct({
       description: 'Allow collapsing and expanding sections by heading.',
     }),
   ),
+  proofing: Schema.optional(
+    Schema.Boolean.annotate({
+      title: 'Proofing',
+      description: 'Underline misspellings, and mentions of people and organizations that can be linked.',
+    }),
+  ),
   experimental: Schema.optional(
     Schema.Boolean.annotate({
       title: 'Enable experimental features',

@@ -4,8 +4,8 @@
 
 import { type Extension, StateEffect, StateField, type Text } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
-import * as Effect from 'effect/Effect';
 
+import * as EffectEx from '@dxos/effect/EffectEx';
 import { log } from '@dxos/log';
 
 import { type Finding } from '../../proofing/index.ts';
@@ -64,23 +64,28 @@ const applyFix = (view: EditorView, id: number, fix: ProofingFix) => {
 
 /**
  * Proofs a markdown document while it is edited: checks it once the user pauses, underlines what the rules find, and
- * reports the finding under the caret so a popover can offer fixes. The document changes only when a fix is applied.
+ * opens the fixes for an underline the user clicks. The document changes only when a fix is applied.
  */
 export const proofing = (options: ProofingOptions): Extension => {
-  const { controller, isIgnored, ignore, refresh, onActive, delay = DEFAULT_DELAY } = options;
+  const { controller, isIgnored, ignore, refresh, onActive, onFindings, delay = DEFAULT_DELAY } = options;
 
   const scheduler = ViewPlugin.define((view) => {
     let timeout: ReturnType<typeof setTimeout> | undefined;
+    let sequence = 0;
     let active: number | undefined;
 
     const check = () => {
       const doc = view.state.doc;
-      Effect.runPromise(controller.check(doc.toString()))
+      const current = ++sequence;
+      EffectEx.runPromise(controller.check(doc.toString()))
         .then((findings: Finding[]) => {
-          if (view.state.doc === doc) {
+          // A later check (after an edit or a refresh) supersedes this one.
+          if (current === sequence && view.state.doc === doc) {
+            const visible = findings.filter((finding) => !isIgnored(finding));
             view.dispatch({
-              effects: setFindings.of({ doc, findings: placeFindings(findings.filter((finding) => !isIgnored(finding))) }),
+              effects: setFindings.of({ doc, findings: placeFindings(visible, view.state.field(findingsField)) }),
             });
+            onFindings?.(visible);
           }
         })
         .catch((error) => log.warn('proofing failed', { error }));
@@ -91,32 +96,45 @@ export const proofing = (options: ProofingOptions): Extension => {
       timeout = setTimeout(check, wait);
     };
 
-    const report = (state = view.state) => {
-      const { main } = state.selection;
-      const finding = main.empty ? findingAt(state.field(findingsField), main.head) : undefined;
-      if (finding?.id === active) {
-        return;
-      }
-
-      active = finding?.id;
-      if (!finding) {
+    const close = () => {
+      if (active !== undefined) {
+        active = undefined;
         onActive(undefined);
-        return;
       }
-
-      const coords = view.coordsAtPos(finding.from);
-      const result: ActiveFinding = {
-        finding,
-        anchor: new DOMRect(coords?.left ?? 0, coords?.top ?? 0, 0, (coords?.bottom ?? 0) - (coords?.top ?? 0)),
-        apply: (fix) => applyFix(view, finding.id, fix),
-        ignore: () => {
-          ignore(finding);
-          refresh.emit();
-        },
-      };
-      onActive(result);
     };
 
+    // Opened by a click, not by the caret: a menu takes the focus, which would interrupt typing.
+    const handleClick = () =>
+      requestAnimationFrame(() => {
+        const { main } = view.state.selection;
+        const finding = main.empty ? findingAt(view.state.field(findingsField), main.head) : undefined;
+        if (!finding) {
+          close();
+          return;
+        }
+
+        const coords = view.coordsAtPos(finding.from);
+        const bottom = view.coordsAtPos(finding.to);
+        active = finding.id;
+        const result: ActiveFinding = {
+          finding,
+          anchor: new DOMRect(
+            coords?.left ?? 0,
+            coords?.top ?? 0,
+            (bottom?.right ?? 0) - (coords?.left ?? 0),
+            (coords?.bottom ?? 0) - (coords?.top ?? 0),
+          ),
+          apply: (fix) => applyFix(view, finding.id, fix),
+          ignore: () => {
+            ignore(finding);
+            refresh.emit();
+          },
+          close: () => view.focus(),
+        };
+        onActive(result);
+      });
+
+    view.contentDOM.addEventListener('click', handleClick);
     const unsubscribe = refresh.on(() => schedule(0));
     schedule(0);
 
@@ -124,36 +142,17 @@ export const proofing = (options: ProofingOptions): Extension => {
       update: (update: ViewUpdate) => {
         if (update.docChanged) {
           schedule();
-        }
-        if (update.docChanged || update.selectionSet || update.transactions.some((tr) => tr.effects.length > 0)) {
-          // Measuring coordinates is not allowed while the view updates.
-          queueMicrotask(() => report());
+          close();
         }
       },
       destroy: () => {
         clearTimeout(timeout);
+        view.contentDOM.removeEventListener('click', handleClick);
         unsubscribe();
-        if (active !== undefined) {
-          onActive(undefined);
-        }
+        close();
       },
     };
   });
 
-  return [findingsField, scheduler, theme];
+  return [findingsField, scheduler];
 };
-
-const theme = EditorView.baseTheme({
-  '.dx-proofing-spelling': {
-    textDecorationLine: 'underline',
-    textDecorationStyle: 'wavy',
-    textDecorationColor: 'var(--color-error-text)',
-    textDecorationSkipInk: 'none',
-  },
-  '.dx-proofing-link': {
-    textDecorationLine: 'underline',
-    textDecorationStyle: 'dotted',
-    textDecorationColor: 'var(--color-accent-text)',
-    textUnderlineOffset: '3px',
-  },
-});

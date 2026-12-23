@@ -2,8 +2,9 @@
 // Copyright 2026 DXOS.org
 //
 
-import * as Effect from 'effect/Effect';
 import { describe, test } from 'vitest';
+
+import * as EffectEx from '@dxos/effect/EffectEx';
 
 import { ProofingController } from './controller.ts';
 import { type NameIndex, createNameIndex, linkRule } from './links.ts';
@@ -15,7 +16,7 @@ const acmeCorp = { uri: 'echo:///acme-corp', label: 'Acme Corp' };
 
 const mentions = async (markdown: string, index: NameIndex) => {
   const controller = new ProofingController([linkRule(() => index)]);
-  const findings = await Effect.runPromise(controller.check(markdown));
+  const findings = await EffectEx.runPromise(controller.check(markdown));
   return findings.map((finding) => [markdown.slice(finding.from, finding.to), finding.target?.uri]);
 };
 

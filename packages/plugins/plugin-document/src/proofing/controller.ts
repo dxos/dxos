@@ -13,6 +13,8 @@ const CACHE_SIZE = 2_000;
 /** A least-recently-used cache of a rule's findings by block key. */
 class FindingCache {
   readonly #entries = new Map<string, Finding[]>();
+  /** Bumped on `clear`, so a check that started before it cannot store what it found with the old inputs. */
+  generation = 0;
 
   get(key: string): Finding[] | undefined {
     const findings = this.#entries.get(key);
@@ -36,6 +38,7 @@ class FindingCache {
 
   clear(): void {
     this.#entries.clear();
+    this.generation++;
   }
 }
 
@@ -80,10 +83,13 @@ export class ProofingController {
         }
 
         if (pending.size > 0) {
+          const generation = cache.generation;
           const checked = yield* rule.check([...pending.values()]);
           for (const key of pending.keys()) {
             const findings = checked.get(key) ?? [];
-            cache.set(key, findings);
+            if (cache.generation === generation) {
+              cache.set(key, findings);
+            }
             resolved.set(key, findings);
           }
         }

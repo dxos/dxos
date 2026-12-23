@@ -3,9 +3,10 @@
 //
 
 import * as Effect from 'effect/Effect';
-import { Leaf, type Plot } from 'wordgard/doc';
 import { describe, test } from 'vitest';
+import { Leaf, type Plot } from 'wordgard/doc';
 
+import * as EffectEx from '@dxos/effect/EffectEx';
 import { fromMarkdown, toMarkdown } from '@dxos/react-ui-document/model';
 
 import { ProofingController } from '../../proofing/index.ts';
@@ -29,7 +30,7 @@ describe('toEditorRanges', () => {
   test('maps markdown-view findings to the editor range of the word', async ({ expect }) => {
     const doc = fromMarkdown('# A titel\n\nWe **recieve** it, in *teh* end.');
     const view = toMarkdown(doc);
-    const findings = await Effect.runPromise(
+    const findings = await EffectEx.runPromise(
       new ProofingController([unknownWords('titel', 'recieve', 'teh')]).check(view.markdown),
     );
     const ranges = toEditorRanges(doc, view, findings);

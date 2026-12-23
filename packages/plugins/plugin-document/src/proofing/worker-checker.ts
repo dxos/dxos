@@ -5,13 +5,16 @@
 import * as Effect from 'effect/Effect';
 
 import { type SpellQuery, type SpellRequest, type SpellResponse, type SpellResult } from './spell-protocol.ts';
-import { type SpellChecker } from './spelling.ts';
+import { MAX_SUGGESTIONS, type SpellChecker } from './spelling.ts';
 
 type Pending = (result: SpellResult) => void;
+
+const MAX_CACHED_SUGGESTIONS = 500;
 
 /** A {@link SpellChecker} backed by the spelling worker, started on first use and shared by every document. */
 class WorkerSpellChecker implements SpellChecker {
   readonly #pending = new Map<number, Pending>();
+  readonly #suggestions = new Map<string, string[]>();
   #worker: Worker | undefined;
   #next = 0;
 
@@ -29,7 +32,7 @@ class WorkerSpellChecker implements SpellChecker {
 
   #getWorker(): Worker {
     if (!this.#worker) {
-      const worker = new Worker(new URL('@dxos/plugin-document/spell-worker', import.meta.url), { type: 'module' });
+      const worker = new Worker(new URL('./spell-worker.ts', import.meta.url), { type: 'module' });
       worker.addEventListener('message', (event: MessageEvent<SpellResponse>) => {
         const { id, result } = event.data;
         const pending = this.#pending.get(id);
@@ -53,9 +56,24 @@ class WorkerSpellChecker implements SpellChecker {
     );
   }
 
-  suggest(word: string, limit = 5): Effect.Effect<string[]> {
+  suggest(word: string, limit = MAX_SUGGESTIONS): Effect.Effect<string[]> {
+    // Suggesting takes up to half a second, and the same word is often opened again.
+    const key = `${limit}:${word}`;
+    const cached = this.#suggestions.get(key);
+    if (cached) {
+      return Effect.succeed(cached);
+    }
+
     return this.#request({ type: 'suggest', word, limit }).pipe(
       Effect.map((result) => (result.type === 'suggest' ? result.suggestions : [])),
+      Effect.tap((suggestions) =>
+        Effect.sync(() => {
+          if (this.#suggestions.size >= MAX_CACHED_SUGGESTIONS) {
+            this.#suggestions.clear();
+          }
+          this.#suggestions.set(key, suggestions);
+        }),
+      ),
     );
   }
 }

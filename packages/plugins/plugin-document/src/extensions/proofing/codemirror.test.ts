@@ -6,23 +6,33 @@ import { EditorState } from '@codemirror/state';
 import { describe, test } from 'vitest';
 
 import { findingsField, setFindings } from './codemirror.ts';
-import { type PlacedFinding } from './types.ts';
+import { type PlacedFinding, placeFindings } from './types.ts';
 
-const finding = (from: number, to: number, text: string): PlacedFinding => ({ kind: 'spelling', from, to, text, id: from });
+const finding = (from: number, to: number, text: string): PlacedFinding => ({
+  kind: 'spelling',
+  from,
+  to,
+  text,
+  id: from,
+});
 
 describe('findingsField', () => {
   const create = () => EditorState.create({ doc: 'I recieve mail.', extensions: [findingsField] });
 
   test('takes findings for the current document', ({ expect }) => {
     const state = create();
-    const next = state.update({ effects: setFindings.of({ doc: state.doc, findings: [finding(2, 9, 'recieve')] }) }).state;
+    const next = state.update({
+      effects: setFindings.of({ doc: state.doc, findings: [finding(2, 9, 'recieve')] }),
+    }).state;
     expect(next.field(findingsField).map(({ from, to }) => [from, to])).toEqual([[2, 9]]);
   });
 
   test('drops findings computed for an older document', ({ expect }) => {
     const state = create();
     const edited = state.update({ changes: { from: 0, insert: 'Now ' } }).state;
-    const next = edited.update({ effects: setFindings.of({ doc: state.doc, findings: [finding(2, 9, 'recieve')] }) }).state;
+    const next = edited.update({
+      effects: setFindings.of({ doc: state.doc, findings: [finding(2, 9, 'recieve')] }),
+    }).state;
     expect(next.field(findingsField)).toEqual([]);
   });
 
@@ -38,5 +48,15 @@ describe('findingsField', () => {
     ]);
     const typed = shifted.update({ changes: { from: 8, to: 9, insert: 'x' } }).state;
     expect(typed.field(findingsField).map(({ text }) => text)).toEqual(['mail']);
+  });
+});
+
+describe('placeFindings', () => {
+  test('a finding found again keeps its id, so an open menu can still apply its fix', ({ expect }) => {
+    const spelling = { kind: 'spelling', from: 2, to: 9, text: 'recieve' } as const;
+    const first = placeFindings([spelling]);
+    const again = placeFindings([spelling, { kind: 'spelling', from: 10, to: 14, text: 'mial' }], first);
+    expect(again[0].id).toBe(first[0].id);
+    expect(again[1].id).not.toBe(first[0].id);
   });
 });

@@ -73,6 +73,10 @@ type StoryArgs = {
   contentState?: 'deleted' | 'missing';
   /** Make a rich text document, its body converted from this markdown. */
   richText?: string;
+  /** Full names of people to add to the space. */
+  people?: string[];
+  /** Names of organizations to add to the space. */
+  organizations?: string[];
 };
 
 const DefaultStory = () => {
@@ -111,6 +115,8 @@ const meta = {
           deleted = false,
           contentState,
           richText,
+          people = [],
+          organizations = [],
         },
       }) => ({
         plugins: [
@@ -152,6 +158,9 @@ const meta = {
                   objects.forEach((object) => defaultSpace.db.add(object));
                   yield* Effect.promise(() => defaultSpace.db.flush());
                 }
+
+                people.forEach((fullName) => defaultSpace.db.add(Obj.make(Person.Person, { fullName })));
+                organizations.forEach((name) => defaultSpace.db.add(Obj.make(Organization.Organization, { name })));
 
                 // Made as the create dialog makes a rich document, then given its body as an import would.
                 if (richText !== undefined) {
@@ -411,5 +420,61 @@ export const ContentMissing: Story = {
       { timeout: 15_000 },
     );
     await expect(canvasElement.querySelector('.cm-content')).toBeNull();
+  },
+};
+
+/** Prose with misspellings and mentions of the space's people and organizations, for the proofing stories. */
+const PROOFING_TEXT = [
+  'We will recieve the contract from Alice Smith on Tuesday.',
+  'The team at Acme Corp definately wants a seperate review; `cnst` in code is not checked.',
+  'Already linked: [Alice Smith](echo:///none).',
+];
+
+/** Waits for the proofing pass to underline what it finds. */
+const expectProofing = async (canvasElement: HTMLElement) => {
+  // The client, the space and the spelling worker start well past testing-library's default timeout.
+  await waitFor(
+    () => expect(canvasElement.querySelectorAll('.dx-proofing-spelling').length).toBeGreaterThanOrEqual(3),
+    { timeout: 20_000 },
+  );
+  const words = Array.from(canvasElement.querySelectorAll('.dx-proofing-spelling'), (mark) => mark.textContent);
+  await expect(words).toEqual(expect.arrayContaining(['recieve', 'definately', 'seperate']));
+  await expect(words).not.toContain('cnst');
+  const links = Array.from(canvasElement.querySelectorAll('.dx-proofing-link'), (mark) => mark.textContent);
+  await expect(links).toEqual(['Alice Smith', 'Acme Corp']);
+};
+
+/**
+ * Test:
+ * 1. Misspellings get a wavy underline; mentions of the space's person and organization a dotted one.
+ * 2. Click inside "recieve": suggestions are offered; picking "receive" fixes the word.
+ * 3. Click inside "Alice Smith": "Link to Alice Smith" turns the mention into an object link.
+ * 4. "Ignore" removes the underline for the rest of the session.
+ */
+export const Proofing: Story = {
+  args: {
+    title: 'Proofing',
+    content: PROOFING_TEXT.join('\n\n'),
+    people: ['Alice Smith'],
+    organizations: ['Acme Corp'],
+  },
+  play: async ({ canvasElement }) => {
+    await expectProofing(canvasElement);
+  },
+};
+
+/** The same proofing pass over a rich text document. */
+export const ProofingRichText: Story = {
+  args: {
+    title: 'Proofing rich text',
+    richText: ['# Proofing rich text', ...PROOFING_TEXT].join('\n\n'),
+    people: ['Alice Smith'],
+    organizations: ['Acme Corp'],
+  },
+  parameters: {
+    translations: [...translations, ...spaceTranslations, ...documentTranslations],
+  },
+  play: async ({ canvasElement }) => {
+    await expectProofing(canvasElement);
   },
 };

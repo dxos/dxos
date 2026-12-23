@@ -52,6 +52,7 @@ export const DocumentContainer = forwardRef<HTMLDivElement, DocumentContainerPro
           subject={subject}
           readOnly={readOnly}
           toolbar={settings?.toolbar ?? true}
+          proofing={settings?.proofing ?? true}
           ref={forwardedRef}
         />
       );

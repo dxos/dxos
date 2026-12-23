@@ -6,7 +6,11 @@ import * as Effect from 'effect/Effect';
 import Typo from 'typo-js';
 
 import { extractWords } from './blocks.ts';
+import { suggestCorrections } from './suggest.ts';
 import { type Block, type Finding, type Rule } from './types.ts';
+
+/** How many corrections a misspelled word offers. */
+export const MAX_SUGGESTIONS = 5;
 
 /** A dictionary: which words are known, and what a misspelled word may have meant. */
 export interface SpellChecker {
@@ -28,8 +32,8 @@ export class TypoSpellChecker implements SpellChecker {
     return this.#typo.check(word);
   }
 
-  suggestSync(word: string, limit = 5): string[] {
-    return this.#typo.suggest(word, limit);
+  suggestSync(word: string, limit = MAX_SUGGESTIONS): string[] {
+    return suggestCorrections(this.#typo, word, limit);
   }
 
   check(words: readonly string[]): Effect.Effect<boolean[]> {

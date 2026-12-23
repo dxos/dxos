@@ -31,7 +31,11 @@ import {
 import * as Panel from '@dxos/react-ui/Panel';
 import { Organization, Person } from '@dxos/types';
 
+import { ProofingPopover } from '#components';
+import { useProofing } from '#hooks';
 import { Markdown } from '#types';
+
+import { proofingDocument } from '../../extensions/proofing/index.ts';
 
 /** Block commands for `/`: the trigger and query are removed, then the current block is converted. */
 const blockCommands: { id: string; label: string; icon: string; run: Command.Bound | Command }[] = [
@@ -51,6 +55,8 @@ const iconOf = (object: Obj.Unknown): string =>
 export type RichDocumentArticleProps = AppSurface.ObjectArticleProps<Markdown.Document> & {
   readOnly?: boolean;
   toolbar?: boolean;
+  /** Underlines misspellings and linkable mentions while the document is edited. */
+  proofing?: boolean;
 };
 
 /**
@@ -58,7 +64,7 @@ export type RichDocumentArticleProps = AppSurface.ObjectArticleProps<Markdown.Do
  * commands and `@` to link the space's people, organizations and documents.
  */
 export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticleProps>(
-  ({ role, subject, readOnly = false, toolbar = true }, forwardedRef) => {
+  ({ role, subject, readOnly = false, toolbar = true, proofing = true }, forwardedRef) => {
     const text = useResolveRef(subject.content);
     const db = Obj.getDatabase(subject);
     const people = useQuery(db, Query.type(Person.Person));
@@ -100,6 +106,8 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
     );
 
     const { extension, ...popoverProps } = useSuggestions({ triggers: ['/', '@'], getItems });
+    const proofingState = useProofing({ db });
+    const proofingEnabled = proofing && !readOnly && role === AppSurface.Article.role;
     const accessor = useMemo(() => text && Doc.createAccessor(text, ['content']), [text]);
     const extensions = useMemo(
       () =>
@@ -111,9 +119,10 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
               automerge(accessor),
               extension,
               lineHint({ getHint: () => 'Type / for blocks or @ to link' }),
+              proofingEnabled ? proofingDocument(proofingState.options) : [],
             ]
           : [],
-      [accessor, extension],
+      [accessor, extension, proofingEnabled, proofingState.options],
     );
     const initialValue = useMemo(() => accessor && automergeDoc(accessor), [accessor]);
 
@@ -139,6 +148,11 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
           </Panel.Body>
         </Panel.Root>
         <SuggestionPopover {...popoverProps} />
+        <ProofingPopover
+          active={proofingState.active}
+          checker={proofingState.checker}
+          onClose={proofingState.onClose}
+        />
       </DocumentEditor.Root>
     );
   },

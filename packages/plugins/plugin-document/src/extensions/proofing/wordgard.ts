@@ -2,14 +2,14 @@
 // Copyright 2026 DXOS.org
 //
 
-import * as Effect from 'effect/Effect';
 import { Leaf, type Node, type Plot } from 'wordgard/doc';
 import { Decoration, Wordgard } from 'wordgard/editor';
 import { GardState, Transaction } from 'wordgard/state';
 
+import * as EffectEx from '@dxos/effect/EffectEx';
+import { log } from '@dxos/log';
 import { ObjectLink, createObjectNode } from '@dxos/react-ui-document';
 import { type MarkdownView, indexToPosition, toMarkdown, viewToStored } from '@dxos/react-ui-document/model';
-import { log } from '@dxos/log';
 
 import { type Finding } from '../../proofing/index.ts';
 import {
@@ -72,26 +72,33 @@ const applyFix = (editor: Wordgard, id: number, fix: ProofingFix) => {
 
 /**
  * Proofs a rich text document while it is edited: checks its markdown view once the user pauses, underlines what the
- * rules find, and reports the finding under the caret so a popover can offer fixes. The counterpart of `proofing` for
- * CodeMirror; the document changes only when a fix is applied.
+ * rules find, and opens the fixes for an underline the user clicks. The counterpart of `proofing` for CodeMirror; the
+ * document changes only when a fix is applied.
  */
 export const proofingDocument = (options: ProofingOptions): GardState.Extension => {
-  const { controller, isIgnored, ignore, refresh, onActive, delay = DEFAULT_DELAY } = options;
+  const { controller, isIgnored, ignore, refresh, onActive, onFindings, delay = DEFAULT_DELAY } = options;
 
   const scheduler = Wordgard.Plugin.define((editor) => {
     let timeout: ReturnType<typeof setTimeout> | undefined;
+    let sequence = 0;
     let active: number | undefined;
 
     const check = () => {
       const { doc } = editor.state;
       const view = toMarkdown(doc);
-      Effect.runPromise(controller.check(view.markdown))
+      const current = ++sequence;
+      EffectEx.runPromise(controller.check(view.markdown))
         .then((findings) => {
-          if (editor.state.doc === doc) {
+          // A later check (after an edit or a refresh) supersedes this one.
+          if (current === sequence && editor.state.doc === doc) {
             const visible = findings.filter((finding) => !isIgnored(finding));
             editor.dispatch({
-              effects: setFindings.of({ doc, findings: placeFindings(toEditorRanges(doc, view, visible)) }),
+              effects: setFindings.of({
+                doc,
+                findings: placeFindings(toEditorRanges(doc, view, visible), editor.state.field(findingsField)),
+              }),
             });
+            onFindings?.(visible);
           }
         })
         .catch((error) => log.warn('proofing failed', { error }));
@@ -102,53 +109,57 @@ export const proofingDocument = (options: ProofingOptions): GardState.Extension 
       timeout = setTimeout(check, wait);
     };
 
-    const report = () => {
-      const { selection } = editor.state;
-      const finding = selection.empty ? findingAt(editor.state.field(findingsField), selection.head) : undefined;
-      if (finding?.id === active) {
-        return;
-      }
-
-      active = finding?.id;
-      if (!finding) {
-        onActive(undefined);
-        return;
-      }
-
-      const result: ActiveFinding = {
-        finding,
-        anchor: editor.coordsAtPos(finding.from),
-        apply: (fix) => applyFix(editor, finding.id, fix),
-        ignore: () => {
-          ignore(finding);
-          refresh.emit();
-        },
-      };
-      onActive(result);
-    };
-
-    let unsubscribe: (() => void) | undefined;
-    const stop = () => {
-      clearTimeout(timeout);
-      unsubscribe?.();
-      unsubscribe = undefined;
+    const close = () => {
       if (active !== undefined) {
         active = undefined;
         onActive(undefined);
       }
     };
 
+    // Opened by a click, not by the caret: a menu takes the focus, which would interrupt typing.
+    const handleClick = () =>
+      requestAnimationFrame(() => {
+        const { selection } = editor.state;
+        const finding = selection.empty ? findingAt(editor.state.field(findingsField), selection.head) : undefined;
+        if (!finding) {
+          close();
+          return;
+        }
+
+        const start = editor.coordsAtPos(finding.from);
+        const end = editor.coordsAtPos(finding.to);
+        active = finding.id;
+        const result: ActiveFinding = {
+          finding,
+          anchor: new DOMRect(start.left, start.top, end.right - start.left, start.height),
+          apply: (fix) => applyFix(editor, finding.id, fix),
+          ignore: () => {
+            ignore(finding);
+            refresh.emit();
+          },
+          close: () => editor.focus(),
+        };
+        onActive(result);
+      });
+
+    let unsubscribe: (() => void) | undefined;
+    const stop = () => {
+      clearTimeout(timeout);
+      editor.dom.removeEventListener('click', handleClick);
+      unsubscribe?.();
+      unsubscribe = undefined;
+      close();
+    };
+
     return {
       update: (update) => {
         if (update.docChanged) {
           schedule();
-        }
-        if (update.docChanged || update.selectionSet || update.transactions.some((tr) => tr.effects.length > 0)) {
-          // Measuring coordinates is not allowed while the editor updates.
-          queueMicrotask(report);
+          close();
         }
       },
       connect: () => {
+        editor.dom.addEventListener('click', handleClick);
         unsubscribe ??= refresh.on(() => schedule(0));
         schedule(0);
       },
@@ -171,21 +182,5 @@ export const proofingDocument = (options: ProofingOptions): GardState.Extension 
           ]),
       ),
     ),
-    theme,
   ];
 };
-
-const theme = Wordgard.theme({
-  '.dx-proofing-spelling': {
-    textDecorationLine: 'underline',
-    textDecorationStyle: 'wavy',
-    textDecorationColor: 'var(--color-error-text)',
-    textDecorationSkipInk: 'none',
-  },
-  '.dx-proofing-link': {
-    textDecorationLine: 'underline',
-    textDecorationStyle: 'dotted',
-    textDecorationColor: 'var(--color-accent-text)',
-    textUnderlineOffset: '3px',
-  },
-});

@@ -77,11 +77,6 @@
       "types": "./dist/types/src/translations.d.ts",
       "import": "./dist/lib/translations.mjs"
     },
-    "./spell-worker": {
-      "source": "./src/proofing/spell-worker.ts",
-      "types": "./dist/types/src/proofing/spell-worker.d.ts",
-      "import": "./dist/lib/spell-worker.mjs"
-    },
     "./package.json": "./package.json",
     "./Markdown": {
       "source": "./src/types/Markdown.ts",

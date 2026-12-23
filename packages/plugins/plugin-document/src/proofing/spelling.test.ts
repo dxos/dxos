@@ -4,9 +4,9 @@
 
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-
-import * as Effect from 'effect/Effect';
 import { beforeAll, describe, test } from 'vitest';
+
+import * as EffectEx from '@dxos/effect/EffectEx';
 
 import { ProofingController } from './controller.ts';
 import { TypoSpellChecker, spellingRule } from './spelling.ts';
@@ -25,7 +25,7 @@ describe('spellingRule', () => {
 
   const misspelled = async (markdown: string, ignore?: (word: string) => boolean) => {
     const controller = new ProofingController([spellingRule(checker, { ignore })]);
-    const findings = await Effect.runPromise(controller.check(markdown));
+    const findings = await EffectEx.runPromise(controller.check(markdown));
     return findings.map((finding) => [finding.text, markdown.slice(finding.from, finding.to)]);
   };
 
@@ -45,6 +45,14 @@ describe('spellingRule', () => {
   });
 
   test('suggests corrections', async ({ expect }) => {
-    expect(await Effect.runPromise(checker.suggest('recieve'))).toContain('receive');
+    expect(await EffectEx.runPromise(checker.suggest('recieve'))).toContain('receive');
+  });
+
+  test('suggestions follow the case of the word, without case duplicates', async ({ expect }) => {
+    const lower = await EffectEx.runPromise(checker.suggest('seperate'));
+    expect(lower).toContain('separate');
+    expect(lower).not.toContain('Desperate');
+    expect(new Set(lower.map((word) => word.toLowerCase())).size).toBe(lower.length);
+    expect(await EffectEx.runPromise(checker.suggest('Seperate'))).toContain('Separate');
   });
 });

@@ -12,7 +12,6 @@ export default defineConfig({
     containers: 'src/containers/index.ts',
     hooks: 'src/hooks/index.ts',
     operations: 'src/operations/index.ts',
-    'spell-worker': 'src/proofing/spell-worker.ts',
     testing: 'src/testing.ts',
     translations: 'src/translations.ts',
     Markdown: 'src/types/Markdown.ts',
