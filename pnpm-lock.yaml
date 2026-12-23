@@ -18653,9 +18653,6 @@ importers:
       '@dxos/react-ui-attention':
         specifier: workspace:*
         version: link:../../ui/react-ui-attention
-      '@dxos/react-ui-document':
-        specifier: workspace:*
-        version: link:../../ui/react-ui-document
       '@dxos/react-ui-editor':
         specifier: workspace:*
         version: link:../../ui/react-ui-editor
@@ -18686,9 +18683,6 @@ importers:
       '@effect/atom-react':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(react@19.3.1)(scheduler@0.28.0)
-      wordgard:
-        specifier: 'catalog:'
-        version: 0.7.0
     devDependencies:
       '@dxos/agent-runtime':
         specifier: workspace:*
@@ -18711,6 +18705,9 @@ importers:
       '@dxos/react-ui':
         specifier: workspace:*
         version: link:../../ui/react-ui
+      '@dxos/react-ui-document':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-document
       '@dxos/ui-theme':
         specifier: workspace:*
         version: link:../../ui/ui-theme
@@ -18741,6 +18738,9 @@ importers:
       vite:
         specifier: ^8.4.2
         version: 8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1)
+      wordgard:
+        specifier: 'catalog:'
+        version: 0.7.0
 
   packages/plugins/plugin-routine:
     dependencies:
