@@ -717,6 +717,10 @@ feat F-10: Pluggable Call Transport
               host object.
 
   req F-10.5: A join that fails MUST show the reason in a toast, whichever control started it.
+
+  req F-10.6: A join refused because the identity has no DXOS account MUST say so in the toast, with a button that opens
+              the account settings where the app has them. While the identity is known to have no account, the controls
+              that start or join a call MUST be disabled and say why.
 ```
 
 ```mdl
@@ -1247,6 +1251,23 @@ decision D-34: The transport provider shows the join error, not the control that
   for: user:richburdon
   affects: [F-10.5]
   why: The channel's button, its `/call` command and the lobby all join through the provider, and the lobby caught nothing.
+```
+
+```mdl
+decision D-35: Without a DXOS account, a refused call says that one is needed and leads to the account settings, and the call button is disabled. Adds [F-10.6].
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-10.6]
+```
+
+```mdl
+decision D-36: Whether there is an account is asked each time a call control is shown, and only a clear "no account" disables it. A refused join counts as that answer until the control is closed. Fills in [D-35].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-10.6, capability:CallsCapabilities.CallTransportProvider]
+  why: A remembered or failed answer could keep out someone who has an account, and a build without the account service has nobody to ask.
+  rejected: Reading the cached account, which cannot tell "none" from "not looked up".
 ```
 
 ## Appendix: Extension Definitions

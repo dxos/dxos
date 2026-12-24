@@ -134,7 +134,7 @@ LobbyPreview.displayName = 'LobbyPreview';
 type LobbyToolbarProps = Util.ThemedClassName<
   {
     roomId: string;
-  } & Pick<ToolbarProps, 'onJoin' | 'joinDisabled' | 'participants'>
+  } & Pick<ToolbarProps, 'onJoin' | 'joinDisabled' | 'joinLabel' | 'participants'>
 >;
 
 const LobbyToolbar = ({ roomId, participants, ...props }: LobbyToolbarProps) => {

@@ -25,6 +25,8 @@ export const translations = [
         'show-webrtc-stats.title': 'WebRTC Stats',
 
         'join-failed.title': 'Could not join the call',
+        'account-required.message': 'Calls need a DXOS account.',
+        'open-account.button': 'Open account settings',
 
         'self-name.label': '{{name}} (You)',
 

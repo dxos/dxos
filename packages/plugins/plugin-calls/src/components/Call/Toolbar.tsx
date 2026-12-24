@@ -37,6 +37,8 @@ export type ToolbarProps = Util.ThemedClassName<{
   onJoin?: () => void;
   /** Calls service unconfigured: the join control renders disabled rather than doing nothing. */
   joinDisabled?: boolean;
+  /** Replaces the join control's label, e.g. with why it is disabled. */
+  joinLabel?: string;
   onLeave?: () => void;
 }>;
 
@@ -51,6 +53,7 @@ export const Toolbar = ({
   isInRoom,
   onJoin,
   joinDisabled,
+  joinLabel,
   onLeave,
 }: ToolbarProps) => {
   const { t } = UiHooks.useTranslation(CallsNamespace.key);
@@ -186,7 +189,7 @@ export const Toolbar = ({
           <Button.Root
             variant='primary'
             icon='ph--phone-incoming--regular'
-            label={t('join-call.button')}
+            label={joinLabel ?? t('join-call.button')}
             disabled={joinDisabled}
             onClick={onJoin}
           />

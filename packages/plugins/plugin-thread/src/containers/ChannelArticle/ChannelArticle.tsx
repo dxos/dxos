@@ -18,6 +18,7 @@ import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu'
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
 import { type Channel, type Message } from '@dxos/types';
+import { type Label } from '@dxos/ui-types';
 
 import { MessageThread } from '#components';
 import { type ChatCommand, useChatMenu, useMessages, useStatus } from '#hooks';
@@ -28,6 +29,7 @@ import { ThreadNamespace } from '../../namespace.ts';
 // Stable fallbacks so `useAtomValue` always receives an atom when plugin-calls isn't present.
 const NOT_JOINED = Atom.make(false);
 const NO_ROOM = Atom.make<string | undefined>(undefined);
+const AVAILABLE = Atom.make<Label | undefined>(undefined);
 
 export type ChannelArticleProps = AppSurface.ObjectArticleProps<
   Channel.Channel | undefined,
@@ -68,7 +70,9 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
   // `chatOnly` (the in-call chat companion) keeps showing messages so the call lives only in the primary.
   const inThisCall = !!id && joined && currentRoomId === id;
   const showCall = inThisCall && !chatOnly;
-  const canStartCall = !!callProvider && !inThisCall;
+  const showStartCall = !!callProvider && !inThisCall;
+  const unavailable = useAtomValue(callProvider?.unavailable ?? AVAILABLE);
+  const canStartCall = showStartCall && !unavailable;
 
   const handleStartCall = useCallback(async () => {
     if (!callProvider || !id) {
@@ -106,17 +110,22 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
 
   const menuActions = useMenuBuilder(() => {
     const builder = MenuBuilder.make().root({ label: ['channel-toolbar.title', { ns: ThreadNamespace.key }] });
-    if (canStartCall) {
+    if (showStartCall) {
       builder.action(
         'start-video-call',
-        { label: ['start-video-call.menu', { ns: ThreadNamespace.key }], icon: 'ph--video-camera--regular' },
+        {
+          label: unavailable ?? ['start-video-call.menu', { ns: ThreadNamespace.key }],
+          icon: 'ph--video-camera--regular',
+          disabled: !!unavailable,
+          testId: 'thread.channel.call',
+        },
         () => {
           void handleStartCall();
         },
       );
     }
     return builder.build();
-  }, [canStartCall, handleStartCall]);
+  }, [showStartCall, unavailable, handleStartCall]);
 
   const handleSend = (text: string, original?: Message.Message) => {
     if (!channel || !identity || readOnly) {

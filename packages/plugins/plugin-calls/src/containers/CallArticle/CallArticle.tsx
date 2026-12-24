@@ -10,10 +10,16 @@ import * as Hooks from '@dxos/app-framework/Hooks';
 import { log } from '@dxos/log';
 import { useSoundEffect } from '@dxos/react-ui-audio';
 import { MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
+import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
+import { type Label, toLocalizedString } from '@dxos/ui-types';
 
 import { Call, Lobby } from '#components';
 import { CallsCapabilities } from '#types';
+
+import { CallsNamespace } from '../../namespace.ts';
+
+const AVAILABLE = Atom.make<Label | undefined>(undefined);
 
 export type CallArticleProps = {
   role?: string;
@@ -27,10 +33,12 @@ export type CallArticleProps = {
  * otherwise the lobby (join), even while another call is in progress.
  */
 export const CallArticle = ({ roomId }: CallArticleProps) => {
+  const { t } = UiHooks.useTranslation(CallsNamespace.key);
   const callManager = Hooks.useCapability(CallsCapabilities.Manager);
   const provider = Hooks.useCapabilities(CallsCapabilities.CallTransportProvider)[0];
   const joined = useAtomValue(callManager.joinedAtom);
   const currentRoomId = useAtomValue(callManager.roomIdAtom);
+  const unavailable = useAtomValue(provider?.unavailable ?? AVAILABLE);
   const inThisRoom = joined && currentRoomId === roomId;
   const leaveSound = useSoundEffect('LeaveCall');
 
@@ -103,7 +111,12 @@ export const CallArticle = ({ roomId }: CallArticleProps) => {
             ) : (
               <>
                 <Lobby.Preview />
-                <Lobby.Toolbar roomId={roomId} onJoin={handleJoin} joinDisabled={!provider} />
+                <Lobby.Toolbar
+                  roomId={roomId}
+                  onJoin={handleJoin}
+                  joinDisabled={!provider || !!unavailable}
+                  joinLabel={unavailable && toLocalizedString(unavailable, t)}
+                />
               </>
             )}
           </Call.Viewport>
