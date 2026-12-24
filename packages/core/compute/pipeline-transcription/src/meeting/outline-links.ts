@@ -10,8 +10,11 @@ import * as Workspace from './Workspace.ts';
 // Candidates a request lists; a larger space sends the ones whose words the text comes nearest to.
 const MAX_CANDIDATES = 300;
 
-// A markdown link or image: its text and its target.
-const LINK = /(!?)\[([^\]]*)\]\(([^)\s]+)\)/g;
+// A markdown link or image: its text and its target, without the title that may follow it.
+const LINK = /(!?)\[([^\]]*)\]\(\s*<?([^)\s>]+)[^)]*\)/g;
+
+// The same, or the mark of an image written another way, such as one whose target stands elsewhere in the text.
+const LINK_OR_IMAGE = new RegExp(`${LINK.source}|!(?=\\[)`, 'g');
 
 /**
  * The links of an outline, as a model writes them. An object's URI is long, and a model that copies one may get it
@@ -22,7 +25,10 @@ export type OutlineLinks = {
   readonly candidates: readonly string[];
   /** An outline as the model reads it. */
   readonly toModel: (outline: string) => string;
-  /** What the model wrote as the outline holds it; a link to nothing that was listed keeps only its text. */
+  /**
+   * What the model wrote as the outline holds it. A link to nothing that was listed keeps only its text, and so does a
+   * web link no outline had: a speaker could have the model write it, and an image is fetched by whoever opens it.
+   */
   readonly fromModel: (markdown: string) => string;
 };
 
@@ -42,6 +48,11 @@ export const makeOutlineLinks = ({
         const id = objectIdOf(url);
         return id ? [[id, url] as const] : [];
       }),
+    ),
+  );
+  const webLinks = new Set(
+    outlines.flatMap((outline) =>
+      [...outline.matchAll(LINK)].map(([, , , url]) => url).filter((url) => /^https?:/i.test(url)),
     ),
   );
   const near = new Set(nearestCandidates(candidates, text, MAX_CANDIDATES));
@@ -68,9 +79,9 @@ export const makeOutlineLinks = ({
         return alias ? `${image}[${label}](${alias})` : link;
       }),
     fromModel: (markdown) =>
-      markdown.replace(LINK, (link, image, label, target) => {
+      markdown.replace(LINK_OR_IMAGE, (link, image = '', label = '', target = '') => {
         const url = urls.get(target);
-        return url ? `${image}[${label}](${url})` : /^https?:/.test(target) ? link : label;
+        return url ? `${image}[${label}](${url})` : webLinks.has(target) ? link : label;
       }),
   };
 };

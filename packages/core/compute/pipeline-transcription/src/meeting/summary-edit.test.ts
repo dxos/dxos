@@ -16,6 +16,7 @@ import { Pipeline } from '@dxos/pipeline';
 import { Text } from '@dxos/schema';
 import { Message, Organization, Outline, Person } from '@dxos/types';
 
+import { SummaryError } from './errors.ts';
 import * as SummaryStage from './SummaryStage.ts';
 import * as TranscriptFeed from './TranscriptFeed.ts';
 import * as Workspace from './Workspace.ts';
@@ -313,16 +314,32 @@ describe('Meeting outline by edits', () => {
   );
 
   it.effect(
-    'gives up on edits that never fit after four requests',
+    'fails the run and keeps its position when the edits never fit',
     Effect.fnUntraced(function* () {
       const wrong = call({ oldString: 'missing', newString: 'x' });
-      const { summarize, requests, document } = yield* seed(
-        OUTLINE,
-        Array.from({ length: 6 }, () => wrong),
-      );
-      yield* summarize('Hello.');
+      const { summarize, requests, document } = yield* seed(OUTLINE, [
+        ...Array.from({ length: 4 }, () => wrong),
+        nothing,
+      ]);
+      expect(yield* Effect.flip(summarize('Hello.'))).toBeInstanceOf(SummaryError);
       expect(requests).toHaveLength(4);
       expect(document.content).toBe(OUTLINE);
+
+      expect(yield* summarize('Bye.')).toMatchObject({ summarized: 2 });
+      expect(requests[4].user).toContain('Hello.');
+    }, Effect.provide(database)),
+  );
+
+  it.effect(
+    'keeps the same action item of two people who share a name',
+    Effect.fnUntraced(function* () {
+      const add = (id: string) =>
+        call({ oldString: '', newString: `- Action items\n  - [ ] [Omar](${id}): send notes` });
+      const { summarize, document } = yield* seed('', [add('c1'), add('c2'), add('c2')]);
+      yield* summarize('Omar Haddad sends notes.');
+      yield* summarize('So does Okapi Payments.');
+      yield* summarize('Again.');
+      expect(document.content.match(/send notes/g)).toHaveLength(2);
     }, Effect.provide(database)),
   );
 

@@ -12,6 +12,7 @@ import * as Schema from 'effect/Schema';
 import { log } from '@dxos/log';
 import { type Message } from '@dxos/types';
 
+import { SummaryError } from './errors.ts';
 import { describeLine } from './model.ts';
 import { type OutlineLinks, makeOutlineLinks } from './outline-links.ts';
 import { OUTLINE_INSTRUCTIONS, type SummaryOptions, type SummaryStage, makeSummaryStage } from './summary.ts';
@@ -111,7 +112,8 @@ export const edit = (options: SummaryOptions): SummaryStage => {
             return;
           }
         }
-        log.warn('edits of the outline given up on', { turns });
+        // Failed rather than passed over, so the routine's position stays before the lines and the next run takes them.
+        return yield* Effect.fail(new SummaryError({ message: 'The edits did not fit the outline.' }));
       });
     },
   });
@@ -330,7 +332,8 @@ const mergeItems = (items: readonly Item[]): Item[] => {
   for (const item of items) {
     const name = nameOf(item.line);
     const index = merged.findIndex(
-      ({ line }) => name !== '' && nameOf(line) === name && (line.added || item.line.added),
+      ({ line }) =>
+        name !== '' && nameOf(line) === name && (line.added || item.line.added) && !namesAnother(line, item.line),
     );
     if (index === -1) {
       merged.push(item);
@@ -344,6 +347,15 @@ const mergeItems = (items: readonly Item[]): Item[] => {
   }
   return merged.map(({ line, children }) => ({ line, children: mergeItems(children) }));
 };
+
+/** Whether two lines link the same text to different objects, such as two people who share a first name. */
+const namesAnother = (left: Line, right: Line): boolean => {
+  const targets = new Map(linksOf(left));
+  return linksOf(right).some(([label, target]) => (targets.get(label) ?? target) !== target);
+};
+
+const linksOf = ({ view }: Line): (readonly [label: string, target: string])[] =>
+  [...view.matchAll(/\[([^\]]*)\]\(([^)\s]+)\)/g)].map(([, label, target]) => [label.toLowerCase(), target]);
 
 const isTicked = ({ view }: Line): boolean => /\[[xX]\]/.test(BULLET.exec(view)?.[2] ?? '');
 
