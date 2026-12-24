@@ -9,7 +9,7 @@ import { safeParseJson } from '@dxos/util';
 
 import { countPayloadLines } from './payload.ts';
 import { estimateBlockTokens, estimateTokens } from './tokens.ts';
-import { type BlockInfo, type ChatView, type GetBlockInfo, isLaneRow } from './types.ts';
+import { type BlockInfo, type ChatView, type GetBlockInfo, isErrorRow, isHostRow } from './types.ts';
 
 export type CreateRendererOptions = {
   /** Resolves a reference's display label; the tag carries the DXN either way. */
@@ -45,7 +45,7 @@ export const createRenderer = (
 ): MessageRenderer => {
   const verbose = viewType === 'verbose';
   return (message) => {
-    const infos = verbose && !isPrompt(message) && !isLaneRow(message) ? getBlockInfo?.(message) : undefined;
+    const infos = verbose && !isPrompt(message) && !isHostRow(message) ? getBlockInfo?.(message) : undefined;
     const infoOf = (index: number): BlockInfo => infos?.[index] ?? { created: message.created };
     // Indexed before filtering, since the info lines up with every block of the message.
     const blocks = message.blocks.flatMap((block, index) =>
@@ -56,7 +56,7 @@ export const createRenderer = (
 
     // Debug shows the raw tags, verbose a line of its own above each block, and a prompt's count is the
     // chrome's: its document sits inside the bubble, away from the gutter.
-    const labelTokens = showTokens && viewType !== 'debug' && !verbose && !isPrompt(message);
+    const labelTokens = showTokens && viewType !== 'debug' && !verbose && !isPrompt(message) && !isErrorRow(message);
     const pushTokens = (count: number) => {
       if (labelTokens && count > 0) {
         segments.push(`<tokens>${count}</tokens>`);
@@ -130,7 +130,7 @@ export const createRenderer = (
       // Chips flow on one line, so a label between them would break the row.
       if (block._tag !== 'suggestion') {
         pushTokens(estimateBlockTokens(block));
-        if (verbose && !isPrompt(message) && !isLaneRow(message)) {
+        if (verbose && !isPrompt(message) && !isHostRow(message)) {
           segments.push(blockInfoTag(block, infoOf(index)));
         }
       }
@@ -196,7 +196,8 @@ const blockToMarkdown = (
       if (message.sender.role === 'user') {
         return tag('prompt', block.text, block, { escape: mentionNames });
       }
-      return linkBareObjectUris(block.text, getObjectLabel).trim() || undefined;
+      // An error row's payload is JSON, which a label put in place of a URI could break.
+      return isErrorRow(message) ? block.text : linkBareObjectUris(block.text, getObjectLabel).trim() || undefined;
     }
 
     case 'summary':
@@ -369,12 +370,18 @@ const PANEL_HEIGHT = 50;
 /** A collapsed thread card with the gap below it, and how many fit across a typical thread. */
 const LANE_CARD_HEIGHT = 190;
 const LANE_CARDS_PER_LINE = 2;
+/** An error's title, a line of its message and its actions. */
+const ERROR_ROW_HEIGHT = 130;
 
 /**
  * What a row will measure, from the message alone. Rough on purpose — its only job is to be close
  * enough that measuring the row does not move the rows below it.
  */
 export const estimateRow = (message: Message.Message): number => {
+  if (isErrorRow(message)) {
+    // The payload's length says nothing about its height.
+    return ERROR_ROW_HEIGHT;
+  }
   let height = ROW_CHROME;
   for (const block of message.blocks) {
     switch (block._tag) {
@@ -432,7 +439,7 @@ const payloadHeight = (payload: unknown): number =>
 export const estimateVerboseRow = (message: Message.Message): number => {
   const prompt = isPrompt(message);
   let height = estimateRow(message) + (prompt ? INFO_HEIGHT + TURN_HEIGHT : 0);
-  if (isLaneRow(message)) {
+  if (isHostRow(message)) {
     return height;
   }
   for (const block of message.blocks) {

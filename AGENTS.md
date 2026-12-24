@@ -127,6 +127,8 @@ Treat the user as an expensive, intermittent resource — minimize round-trips.
   direction from the user.
 - **New packages are private.** Every new package MUST set `"private": true` in
   `package.json`; it is removed manually only after a trusted publisher exists.
+- **New packages name a slice.** Set `"slice"` in `package.json` to the lowest slice in `.config/slices.yml` that
+  allows the package's dependencies; `pnpm check-slices` fails without it.
 - **Workspace deps use `workspace:*`.** Any in-repo `@dxos` package is added with
   `workspace:*`, never from the catalog. The catalog is for external packages
   only. Add deps with `pnpm add --filter "<project>" --save-catalog "<package>"`.
@@ -376,6 +378,8 @@ Do not paste real credential values into any shell command, and do not paste the
 - **Diagrams, anywhere** — Artifact pages, PR bodies, docs: plugin-illustrator `.dx` renders →
   `drawing-diagrams` skill. This overrides the harness's `artifact-diagramming` skill: never
   hand-author `<svg>` or Mermaid.
+- **Reading or changing data in a running Composer** — `DX_HOST` and `dx eval` → `composer-cli` skill
+  (`.agents/skills/composer-cli/SKILL.md`).
 - **Sharing a spec with the team** — Composer's spec viewer (inline diagrams, decision graph) as a
   commentable Claude Artifact → `sharing-specs` skill (`.agents/skills/sharing-specs/SKILL.md`).
 - **Cloud sandbox / Claude Code on the web** — hooks that don't run, missing tooling, and the

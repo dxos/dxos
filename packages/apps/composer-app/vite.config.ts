@@ -30,6 +30,7 @@ import {
   pluginConfigPlugin,
 } from '@dxos/app-framework/vite-plugin';
 import { ConfigPlugin } from '@dxos/config/vite-plugin';
+import { HostBridgePlugin, isHostBridgeEnabled } from '@dxos/host-bridge/vite-plugin';
 import { ThemePlugin } from '@dxos/ui-theme/plugin';
 import { isNonNullable } from '@dxos/util';
 import { IconsPlugin, iconSymbolPattern } from '@dxos/vite-plugin-icons';
@@ -349,6 +350,7 @@ export default defineConfig((env) => ({
     '__DX_BUILD_TIME__': JSON.stringify(Date.now()),
     // Hardcoded empty for `build`: the port is arbitrary eval and must not reach a deployed origin.
     '__DX_DEBUG_PORT_SESSION__': JSON.stringify(env.command === 'serve' ? debugPortSession : ''),
+    '__DX_HOST_BRIDGE__': JSON.stringify(env.command === 'serve' && isHostBridgeEnabled()),
     // Pins the desktop app's Composer Plugin template (plugin-projects) to what this bundle was built from.
     'import.meta.env.VITE_DX_PLUGIN_TOOLCHAIN': JSON.stringify(pluginToolchain()),
   },
@@ -681,6 +683,7 @@ export default defineConfig((env) => ({
 
     // Dev-only: publish the debug-port session id for an agent that cannot read this process's env.
     debugPortSidecarPlugin(debugPortSession, rootDir),
+    HostBridgePlugin(),
 
     // Dev-only: serve forensics test profile for recovery import testing.
     {

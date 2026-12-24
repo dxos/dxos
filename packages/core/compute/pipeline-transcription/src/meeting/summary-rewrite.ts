@@ -166,7 +166,13 @@ const makeTurns = ({
     return { turns: current.trim().length > 0 ? [{ lines: [], outline: current }] : [], context: [] };
   }
 
-  const noted = [...snapshots.slice(0, -1), { ...last, content: current }].filter(
+  // An answer without an outline is kept only where there was none, so an empty one after another is a cleared outline.
+  const cleared = snapshots.findLastIndex(
+    ({ content }, position) =>
+      position > 0 && content.trim().length === 0 && snapshots[position - 1].content.trim().length > 0,
+  );
+  const start = cleared === -1 ? -1 : snapshots[cleared - 1].index;
+  const noted = [...snapshots.slice(Math.max(0, cleared), -1), { ...last, content: current }].filter(
     ({ content }) => content.trim().length > 0,
   );
   const step = MAX_SNAPSHOTS - MIN_SNAPSHOTS + 1;
@@ -174,11 +180,11 @@ const makeTurns = ({
   return {
     turns: noted
       .map(({ index, content }, position) => ({
-        lines: lines.slice((noted[position - 1]?.index ?? -1) + 1, index + 1).slice(-TURN_LINES),
+        lines: lines.slice((noted[position - 1]?.index ?? start) + 1, index + 1).slice(-TURN_LINES),
         outline: content,
       }))
       .slice(dropped),
-    context: lines.slice((noted.at(-1)?.index ?? -1) + 1, last.index + 1),
+    context: lines.slice((noted.at(-1)?.index ?? start) + 1, last.index + 1),
   };
 };
 

@@ -54,6 +54,7 @@
     "@dxos/invariant": "workspace:*",
     "@dxos/log": "workspace:*",
     "@dxos/random": "workspace:*",
+    "@dxos/react-focus": "workspace:*",
     "@dxos/react-hooks": "workspace:*",
     "@dxos/react-ui-grid-layout": "workspace:*",
     "@dxos/react-ui-menu": "workspace:*",
@@ -103,5 +104,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "slice": "ui"
 }

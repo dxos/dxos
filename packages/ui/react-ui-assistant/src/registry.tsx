@@ -4,9 +4,11 @@
 
 import { type WidgetProps, type XmlWidgetRegistry, getXmlInnerText, getXmlTextChild } from '@dxos/ui-editor';
 
+import { ERROR_TAG } from './types.ts';
 import {
   BLOCK_INFO_HEIGHT,
   BlockInfoWidget,
+  ErrorWidget,
   FallbackWidget,
   LaneCardWidget,
   ReasoningWidget,
@@ -158,6 +160,14 @@ export const assistantRegistry: XmlWidgetRegistry = {
     estimatedHeight: () => COLLAPSED_HEIGHT,
     heightMode: 'min',
     Component: RequestWidget,
+  },
+
+  // A failed request, at the end of the thread.
+  [ERROR_TAG]: {
+    block: true,
+    estimatedHeight: () => COLLAPSED_HEIGHT,
+    heightMode: 'min',
+    Component: ErrorWidget,
   },
 
   // Light threads: a lane working in the background, as a card in its original place, as tall as its content.

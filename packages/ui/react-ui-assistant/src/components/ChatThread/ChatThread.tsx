@@ -26,7 +26,14 @@ import {
 import { assistantRegistry } from '../../registry.tsx';
 import { type CreateRendererOptions, createRenderer, estimateRow, estimateVerboseRow } from '../../renderer.ts';
 import { translationKey } from '../../translations.ts';
-import { type ChatThreadEvent, type ChatView, type ForkMarker, type GetTurn, type ThreadLane } from '../../types.ts';
+import {
+  type ChatThreadEvent,
+  type ChatView,
+  ERROR_TAG,
+  type ForkMarker,
+  type GetTurn,
+  type ThreadLane,
+} from '../../types.ts';
 import { type MessageAuthor, MessageChrome, MessageChromeProvider, hasOtherAuthors } from '../MessageChrome/index.ts';
 
 //
@@ -106,7 +113,7 @@ type ChatThreadRootProps = PropsWithChildren<
  * parts: `MessageList.Nav`, `useMessageList`, and the rails all work inside it.
  */
 /** Debug's registry: identity-stable, since the feed caches its extensions per registry. */
-const DEBUG_REGISTRY: XmlWidgetRegistry = {};
+const DEBUG_REGISTRY: XmlWidgetRegistry = { [ERROR_TAG]: assistantRegistry[ERROR_TAG] };
 
 const ChatThreadRoot = ({
   children,
@@ -150,8 +157,8 @@ const ChatThreadRoot = ({
         : undefined,
     [viewType, model, getBlockInfo, getTurn, renderer],
   );
-  // Debug shows the raw document: an empty registry renders no widgets, so the tags stay visible as
-  // the text they are, but still highlighted as tags.
+  // Debug shows the raw document, so its tags stay visible as text; only the error row, which the host adds, has a
+  // widget there.
   const merged = useMemo(
     () => (viewType === 'debug' ? DEBUG_REGISTRY : { ...assistantRegistry, ...registry }),
     [registry, viewType],
@@ -297,6 +304,9 @@ const toThreadEvent = (action: string | null | undefined, value: string): ChatTh
       return { type: 'remove-prompt', id: value };
     case 'send-now':
       return { type: 'send-now', id: value };
+    case 'retry':
+    case 'view-usage':
+      return { type: action };
     default:
       return undefined;
   }

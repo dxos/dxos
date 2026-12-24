@@ -154,7 +154,8 @@ export default Capability.makeModule(
         'object-name.placeholder',
         { ns: Obj.getTypename(result.object) ?? '', defaultValue: 'New item' },
       ];
-      const title = titleProp ?? Obj.getLabel(result.object) ?? fallbackTitle;
+      // An object with no name of its own, such as a view, goes by the name its link gives it.
+      const title = titleProp ?? Obj.getLabel(result.object) ?? (label || fallbackTitle);
 
       const input = {
         subjectRef: eid,

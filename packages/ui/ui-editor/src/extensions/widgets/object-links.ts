@@ -5,6 +5,7 @@
 import { type Extension, Facet } from '@codemirror/state';
 
 import { type Database, EID, Obj } from '@dxos/echo';
+import { log } from '@dxos/log';
 
 import { OBJECT_URL_SCHEMES } from '../../util/index.ts';
 import { type AnchorTarget, AnchorWidget } from './anchor.ts';
@@ -43,6 +44,48 @@ export const createObjectLinkResolver =
     }
   };
 
+/** Follows the object an object URL names: reports what a chip shows of it, now and on every change. */
+export type ObjectLinkWatcher = (eid: string, onChange: (target: AnchorTarget) => void) => () => void;
+
+/**
+ * Follows the object an object URL names in a database. A link says the object's label and its type's icon unless
+ * `describe` says more of it, such as a task's status.
+ */
+export const createObjectLinkWatcher =
+  (db: Database.Database, describe?: (object: Obj.Unknown) => AnchorTarget | undefined): ObjectLinkWatcher =>
+  (eid, onChange) => {
+    const parsed = EID.tryParse(eid);
+    if (!parsed) {
+      return () => {};
+    }
+
+    let unsubscribe: (() => void) | undefined;
+    let stopped = false;
+    db.makeRef<Obj.Unknown>(parsed)
+      .load()
+      .then(
+        (object) => {
+          if (stopped) {
+            return;
+          }
+          const update = () =>
+            onChange({
+              label: Obj.getLabel(object) ?? undefined,
+              icon: Obj.getIcon(object)?.icon,
+              ...describe?.(object),
+            });
+          unsubscribe = Obj.subscribe(object, update);
+          update();
+        },
+        // An object that cannot be loaded leaves the chip with the text the author gave it.
+        (error) => log('link target not loaded', { eid, error }),
+      );
+    return () => {
+      stopped = true;
+      unsubscribe?.();
+    };
+  };
+
 export type ObjectLinksOptions = {
   /** URL scheme prefixes that make a link an object link. */
   schemes?: string[];
@@ -50,6 +93,8 @@ export type ObjectLinksOptions = {
   trigger?: 'hover' | 'click';
   /** Loads the linked object for the default chip, which then leads with the object's icon. */
   resolve?: ObjectLinkResolver;
+  /** Follows the linked object for the default chip while it is on screen, in place of `resolve`. */
+  watch?: ObjectLinkWatcher;
   /** The inline widget for `[label](eid:…)`; the anchor chip by default. */
   link?: WidgetDef<ObjectLinkProps>;
   /** The block widget for `![label](eid:…)`; none by default. */
@@ -64,6 +109,7 @@ export const objectLinks = ({
   schemes = OBJECT_URL_SCHEMES,
   trigger,
   resolve,
+  watch,
   link = {
     factory: ({ label, eid }) =>
       new AnchorWidget(
@@ -72,6 +118,8 @@ export const objectLinks = ({
         trigger,
         // Only the icon: the label is the author's own text.
         resolve && (() => resolve(eid).then((target) => ({ icon: target?.icon }))),
+        undefined,
+        watch && ((onChange) => watch(eid, ({ label: _, ...target }) => onChange(target))),
       ),
   },
   image,

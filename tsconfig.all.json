@@ -67,6 +67,9 @@
       "path": "packages/devtools/cli/tsconfig.json"
     },
     {
+      "path": "packages/e2e/cli-e2e/tsconfig.json"
+    },
+    {
       "path": "packages/devtools/cli-util/tsconfig.json"
     },
     {
@@ -287,6 +290,9 @@
     },
     {
       "path": "packages/core/halo/halo-react/tsconfig.json"
+    },
+    {
+      "path": "packages/sdk/host-bridge/tsconfig.json"
     },
     {
       "path": "packages/common/hypercore/tsconfig.json"
