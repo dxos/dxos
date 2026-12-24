@@ -28,10 +28,12 @@ const messagesOf = (input: string): { tag?: string; author: string; text: string
 };
 
 const STATEMENT =
-  /\b(I|We|[A-Z][\w-]*(?: [A-Z][\w-]*)*) (works? on|owns?|moved to|decided|prefers?|needs?|depends on|ships?) ([^.!?\n]+)/g;
+  /\b(I|We|[A-Z][\w-]*(?: [A-Z][\w-]*)*) (works? (?:on|at)|owns?|leads?|is based in|moved to|decided|prefers?|needs?|depends on|ships?) ([^.!?\n]+)/g;
 
 const THIRD_PERSON: Record<string, string> = {
   'work on': 'works on',
+  'work at': 'works at',
+  'lead': 'leads',
   'own': 'owns',
   'prefer': 'prefers',
   'need': 'needs',

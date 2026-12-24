@@ -14,7 +14,7 @@ import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import { Fact, MemoryQuery, MemoryService } from '@dxos/echo-memory';
 import { MemorySqlite } from '@dxos/echo-memory-sqlite';
 import { invariant } from '@dxos/invariant';
-import { type Actor, Channel, Message, Person } from '@dxos/types';
+import { type Actor, Channel, Message, Organization, Person } from '@dxos/types';
 
 import { type AnalyzeOptions, analyze } from './analyze.ts';
 import * as Profile from './Profile.ts';
@@ -40,6 +40,7 @@ const setup = Effect.fnUntraced(function* (
   invariant(feed);
   yield* Feed.append(feed, messages);
   const requests: string[] = [];
+  const systems: string[] = [];
   const respond = ScriptedExtractor.make();
   const model = ScriptedLanguageModel.scriptedAiService((request) => {
     const error = fail?.(request.text);
@@ -47,6 +48,7 @@ const setup = Effect.fnUntraced(function* (
       return { fail: error };
     }
     requests.push(request.text);
+    systems.push(request.system);
     return respond(request);
   });
   const memory = yield* MemoryService.MemoryService;
@@ -58,6 +60,7 @@ const setup = Effect.fnUntraced(function* (
     channel,
     feed,
     requests,
+    systems,
     memory,
     objects,
     run: (options: Partial<AnalyzeOptions> = {}) =>
@@ -87,7 +90,9 @@ const failure = (reason: AiError.AiErrorReason) =>
 
 const TestLayer = () =>
   Layer.mergeAll(
-    TestDatabaseLayer({ types: [Channel.Channel, Feed.Feed, Message.Message, Person.Person] }),
+    TestDatabaseLayer({
+      types: [Channel.Channel, Feed.Feed, Message.Message, Organization.Organization, Person.Person],
+    }),
     MemorySqlite.layerMemory,
   );
 
@@ -346,6 +351,42 @@ describe('analyze', () => {
       const uri = Obj.getURI(ada);
       expect(['the first', 'the second', 'the third'].map((key) => agents.get(key))).toEqual([uri, uri, uri]);
       expect(agents.get('the fourth')).toBe('sam-lee');
+    }));
+
+  test('a fact about a person or organization of the space is stored under its object, with its type', () =>
+    Effect.gen(function* () {
+      const priya = yield* Database.add(
+        Obj.make(Person.Person, { fullName: 'Priya Raman', preferredName: 'Priya', identities: [{ value: 'x:1' }] }),
+      );
+      const okapi = yield* Database.add(Obj.make(Organization.Organization, { name: 'Okapi' }));
+      yield* Database.add(Obj.make(Organization.Organization, { name: 'Northpine' }));
+      for (let index = 0; index < 2; index++) {
+        yield* Database.add(Obj.make(Person.Person, { fullName: 'Sam' }));
+      }
+      const { run, memory, systems } = yield* setup([
+        say(0, 'Priya Raman moved to Okapi.'),
+        say(1, 'Okapi needs the export.', { name: 'Bob' }),
+        say(2, 'Sam owns the parser.', { name: 'Bob' }),
+        say(3, 'I own the mailer.', { name: 'Priya Raman' }),
+      ]);
+      yield* run();
+      const terms = new Map(
+        (yield* memory.query(MemoryQuery.facts())).map(({ assertion: { subject, object } }) => [
+          termText(object),
+          { subject, object },
+        ]),
+      );
+      const person = { kind: 'entity', entity: Obj.getURI(priya), label: 'Priya', type: 'person' };
+      const org = { kind: 'entity', entity: Obj.getURI(okapi), label: 'Okapi', type: 'org' };
+      expect(terms.get('Okapi')).toEqual({ subject: person, object: org });
+      expect(terms.get('the export')?.subject).toEqual(org);
+      expect(terms.get('the mailer')?.subject).toEqual(person);
+      // Two people share the name, so it is neither of them.
+      const sam = terms.get('the parser')?.subject;
+      expect(sam?.kind === 'entity' && sam.entity.startsWith('echo:')).toBe(false);
+      // Only what the messages name is sent to the model.
+      expect(systems.join()).toContain('- Okapi (org)');
+      expect(systems.join()).not.toContain('Northpine');
     }));
 
   test('email: each thread is a conversation, quoted history is not read, and facts under the old id go', () =>
