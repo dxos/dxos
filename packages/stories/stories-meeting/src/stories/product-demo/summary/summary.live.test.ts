@@ -119,6 +119,6 @@ describe.skipIf(!OUT)('Meeting outline (live)', () => {
         mkdirSync(OUT ?? '', { recursive: true });
         writeFileSync(join(OUT ?? '', `${strategy}.md`), report.join('\n'));
       }).pipe(Effect.provide(Layer.merge(TestDatabaseLayer({ types: TYPES }), DirectAiServiceLayer))),
-    240_000,
+    4 * 60 * 1_000,
   );
 });

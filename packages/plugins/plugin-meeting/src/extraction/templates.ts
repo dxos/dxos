@@ -18,12 +18,10 @@ import * as ExtractionRoutine from './ExtractionRoutine.ts';
 
 class MeetingTemplateError extends BaseError.extend('MeetingTemplateError', 'The routine needs a meeting.') {}
 
-const MeetingRef = Ref.Ref(Meeting.Meeting).annotate({ title: 'Meeting' });
-
-const MeetingInput = Schema.Struct({ meeting: MeetingRef });
+const MeetingInput = Schema.Struct({ meeting: Ref.Ref(Meeting.Meeting).annotate({ title: 'Meeting' }) });
 
 const OutlineInput = Schema.Struct({
-  meeting: MeetingRef,
+  meeting: Ref.Ref(Meeting.Meeting).annotate({ title: 'Meeting' }),
   outline: Schema.optional(
     Ref.Ref(Outline.Outline).annotate({
       title: 'Outline',
