@@ -1,6 +1,7 @@
 # Conversation facts: one background pipeline for chat, email, Discord and calls — design
 
-Status: **draft, awaiting approval** (2026-12-24). Packages: a new private `@dxos/pipeline-conversation`,
+Status: **approved 2026-12-24 (Rich)**: EDGE runs it once and any member turns it on; a deleted message's facts are forgotten;
+email moves to the shared pipeline in the first PR; built on main after [PR 14892](https://github.com/dxos/dxos/pull/14892), which has merged. Packages: a new private `@dxos/pipeline-conversation`,
 `@dxos/pipeline-rdf`, `@dxos/echo-memory`, `@dxos/plugin-brain`; stories in `stories-brain`.
 
 ## Intent
@@ -17,7 +18,7 @@ and a plan (only a plan) for answering or fact checking what people discuss.
 
 - **Goals:** one input, one extraction path and one store for every message source; edits and deletions change the
   facts; each fact opens the message it came from; one run per message however many people have the chat open.
-- **Non-goals now:** building answers or fact checks; moving the existing pipelines over (planned below);
+- **Non-goals now:** building answers or fact checks; moving the call transcript and the agent over (planned below);
   re-reading old facts; back-indexing whole Discord servers, which the crawler already does.
 - **Anti-goals:** analyzing a chat nobody opted in; keeping quotes from a message its author deleted; posting into a
   conversation without a person choosing to; a sixth copy of the same loop.
@@ -65,7 +66,7 @@ run at a time, found by a foreign key so that asking twice makes one. Fact extra
 | B | One routine per space, over every message in it | one thing to manage | no per-chat consent; one noisy feed delays the rest; a new kind of trigger over many feeds |
 | C | The open chat analyzes itself in the page | no EDGE; simplest | every open device pays for the same message, and two models' answers are stored as two sets of facts; nothing runs when nobody is looking |
 
-**Proposed: A.** B removes the per-chat choice. C stores duplicates, because two devices extracting the same message do
+**Picked: A.** B removes the per-chat choice. C stores duplicates, because two devices extracting the same message do
 not produce identical facts. A story and an offline space run A's routine locally, which is safe with one device.
 
 ## Design
@@ -146,8 +147,9 @@ conversation: Schema.optional(SourceUri),
 // PutOptions gains the sources whose earlier facts this write replaces. With no facts, it forgets them.
 replaces: Schema.optional(Schema.Array(SourceUri)),
 
-// PutOptions.read takes a list, so a batch moves every message's hash in the same write as its facts.
-read: Schema.optional(Schema.Array(ReadCursor)),
+// PutOptions.read also takes a list, so a batch moves every message's hash in the same write as its facts. The single
+// form stays, because these options travel to EDGE.
+read: Schema.optional(Schema.Union([ReadCursor, Schema.Array(ReadCursor)])),
 ```
 
 - **The source is always the message's ECHO URI.** A click on a fact opens that message.
@@ -183,8 +185,8 @@ The same place turns it off, with a separate choice to forget what was extracted
   while it is on, so nobody is analyzed without being able to see it.
 - It starts from now. **Include earlier messages** is a second button, with the count.
 - A mailbox has one routine for the whole mailbox, since a new thread has nobody to press a button. Beside an email the
-  button says **Extract facts from this mailbox**. While it is on, the existing Analyze step skips fact extraction for
-  that mailbox, so the same mail is not stored twice under two kinds of source.
+  button says **Extract facts from this mailbox**. The mailbox's existing Analyze step runs the same `analyze`, so it and
+  the routine skip whatever the other has read.
 
 ### Companion
 
@@ -197,15 +199,16 @@ it stays as it is today: the space's facts.
 | Piece | Plan |
 |-------|------|
 | `indexFactsBatch`, `extractTranscriptFacts` | reuse; pass context to the model; replace instead of append |
-| `ExtractionRoutine.ensure` | generalize into `pipeline-conversation`; plugin-meeting calls it |
+| `ExtractionRoutine.ensure` | generalize into plugin-routine's `Wire`; plugin-meeting calls it |
 | Call transcript's `facts` option | later: becomes `analyze` with the `transcript` profile |
 | Agent's `readChat` | later: keeps its wake-ups, calls `analyze` for the reading |
-| `analyze-mailbox.ts`, `runFactPipeline`, `EmailFactPipeline` | later: replaced by `analyze` with `email`, then deleted |
+| `runFactPipeline`, `EmailFactPipeline`, `extractFactsUnitStage` | **first PR**: deleted; the `AnalyzeMailbox` operation keeps its key, since saved routines name it, and calls `analyze` with `email` |
 | `FactStore`, `FactStoreRegistry` | already deprecated; removed with their last caller above |
 | Discord crawler | keep, for indexing whole servers that are not synced into a space |
 | `pipeline-transcription`, `pipeline-support` | keep; different jobs |
 
-Each "later" row is its own PR. Email facts stored under RFC message ids are re-extracted, not migrated.
+Each "later" row is its own PR. Email facts stored under RFC message ids are re-extracted, not migrated: reading a
+message replaces the facts under its old id too. So the first Analyze after the upgrade reads the whole mailbox once.
 
 ## Plan: answers and fact checks (not to be built yet)
 
@@ -251,14 +254,14 @@ type Finding = {
 };
 ```
 
-## Prototype (after approval)
+## First PR
 
 Both stories run the real routine, trigger, `analyze`, memory and companion. The routine uses a local subscription
 trigger, because a feed trigger does not wake in a browser client without EDGE; this one also sees deletions.
 
 1. **`stories/stories-brain/ConversationFacts` → Chat.** A channel with the Facts companion beside it. Press the button,
-   type a message, and its facts appear; edit it and they change; delete it and they go. On main a channel offers no edit
-   or delete, so the story has its own small controls for them.
+   type a message, and its facts appear; edit it and they change; delete it and they go. A channel's messages
+   have edit and delete in their toolbar.
 2. **→ Email.** A mailbox conversation through the same operation with the `email` profile; a second thread in the same
    mailbox shows that the companion is scoped.
 3. **→ Live variants** use a real model and are excluded from CI. The defaults use a scripted model that answers from
@@ -267,7 +270,7 @@ trigger, because a feed trigger does not wake in a browser client without EDGE; 
 Tests: `analyze` for each row of the change table; `replaces` and `conversation` in the memory, including on a second
 replica; routine creation twice; and a story test per story.
 
-The prototype does not include the "later" rows, **Include earlier messages**, forgetting everything, the Analyze change, the on/off mark in the chat, or anything from the answers plan.
+The first PR does not include the "later" rows, **Include earlier messages**, forgetting everything, the on/off mark in the chat, or anything from the answers plan.
 
 ## Left to the builder
 
