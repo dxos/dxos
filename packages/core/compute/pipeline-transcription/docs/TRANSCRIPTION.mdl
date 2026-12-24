@@ -6,7 +6,7 @@ version: 0.1.0
 
 Transcription turns speech into text: a live stream as it is spoken, or a whole recording at once. The core is
 `TranscriptionService`, an Effect service that takes audio data and knows nothing of microphones, browsers or plugins, so
-an operation can use it wherever it runs [F-5]. The microphone is a browser layer over it: a `Transcriber` turns a
+an operation can use it wherever it runs [F-5]; it resolves a model id to a `TranscriptionModel`. The microphone is a browser layer over it: a `Transcriber` turns a
 `MediaStreamTrack` into audio data and delivers the resulting text. Both speak of text as one type, `Utterance`, from the
 model to the stored transcript.
 
@@ -16,7 +16,7 @@ and pay for the same audio twice [F-4].
 
 | Layer                  | Package                         | Holds                                                              |
 | ---------------------- | ------------------------------- | ------------------------------------------------------------------ |
-| Speech                 | `@dxos/ai`                      | `TranscriptionService`                                             |
+| Speech                 | `@dxos/ai`                      | `TranscriptionService`, `TranscriptionModel`, the model catalog    |
 | Wire                   | `@dxos/ai/protocol`             | `ClientMessage`, `ServerMessage`                                   |
 | Session and pipeline   | `@dxos/pipeline-transcription`  | `Transcriber`, sentence joining, correction, entity links          |
 | Microphone             | `@dxos/react-ui-transcription`  | the direct and call transcribers over a `MediaStreamTrack`         |
@@ -103,6 +103,7 @@ type Annotation
     translation: { utterance: string, language: string, text: string }
     speaker: { speaker: string, actor: Actor }                           # names a voice in every utterance it spoke
     outline: { through: string, text: string }                           # a summary of everything up to that utterance
+    referent: { utterance: string, quote: string, referent: string, reference?: Ref<Obj> }   # who or what "I" or "there" means
 ```
 
 An `entity` gives its place as character offsets into the text shown when it was written: the latest correction, or `text`
@@ -115,6 +116,7 @@ type Transcript
   fields:
     started: string               # ISO-8601; zero on the transcript's clock
     ended?: string
+    pipeline?: Ref<Obj>           # the configuration that produced it; absent for the default
     feed: Ref<Feed>               # TranscriptEntry objects, in the order they were written
 ```
 
@@ -136,7 +138,7 @@ later    { _tag: "correction", utterance: "u7", text: "Please schedule a meeting
          { _tag: "entity", utterance: "u7", start: 31, end: 36, quote: "Sarah", kind: "proper-noun", reference: Sarah }
 ```
 
-`TranscriptionService` counts time from the first audio sample. Whoever writes the feed moves it onto the transcript's clock
+A `TranscriptionModel` counts time from the first audio sample. Whoever writes the feed moves it onto the transcript's clock
 by adding when that audio began, less `started`.
 
 **Today** a transcript is a feed of `Message`s holding `ContentBlock.Transcript` blocks (`started`, `text`, `corrected`,
@@ -160,22 +162,39 @@ The stories have used word times from both models.
 
 ## Services
 
+The layers are those of AiService: a service resolves a model id to a layer for that model, and the model's layer makes the
+API calls.
+
+```text
+TranscriptionService ──transcriptionModel(id)──▶ TranscriptionModel (a layer) ──▶ EDGE's routes, or another provider's API
+```
+
 ```mdl
 service TranscriptionService
   desc: |
-    Speech to text over audio data. Context tag `@dxos/ai/TranscriptionService`, beside `AiService`, and provided the same
+    Resolves a speech-to-text model. Context tag `@dxos/ai/TranscriptionService`, beside `AiService`, and provided the same
     way: the environment supplies the layer. Scope: the caller the layer was built for; no op takes an identity or a space.
   ops:
-    TranscriptionService.stream(audio: Stream<PcmAudio>) → Stream<Utterance>      # live; partials, then the final, under one id [F-1]
-    TranscriptionService.transcribe(file: AudioFile) → Effect<Utterance[]>        # a whole recording; final utterances only [F-5]
+    TranscriptionService.transcriptionModel(model: DXN) → Layer<TranscriptionModel>
   errors:
-    TranscriptionNotConfiguredError: this environment has no way to reach a speech model
-    TranscriptionError: EDGE or the model refused or failed; carries the `ErrorBody` type
+    AiModelNotAvailableError: nothing here serves the model
+```
+
+```mdl
+service TranscriptionModel
+  desc: |
+    One resolved model. Context tag `@dxos/ai/TranscriptionModel`. A caller works with this and never learns how it is reached.
+  ops:
+    TranscriptionModel.stream(audio: Stream<PcmAudio>, options?: { onReady? }) → Stream<Utterance>   # live; partials, then the final, under one id [F-1]
+    TranscriptionModel.transcribe(file: AudioFile) → Effect<Utterance[]>                             # a whole recording; final utterances only [F-5]
+  errors:
+    AiError: EDGE or the model refused or failed, with the reason AiProtocol's `ErrorBody` maps to
   note: |
     `stream` is called by the direct transcriber, `transcribe` by the `transcribeFile` operation. In the browser the layer
-    talks to EDGE over route:transcribe and route:transcribeFile, signed by the user's identity. On EDGE it goes through
-    ai-service's binding, as `AiService` does through `FUNCTIONS_AI_SERVICE`; it serves only `transcribe` there, and
-    `stream` fails with TranscriptionNotConfiguredError, since nothing on EDGE produces live audio.
+    (`TranscriptionProtocolClient`) talks to EDGE over route:transcribe and route:transcribeFile, signed by the user's
+    identity. On EDGE it goes through ai-service's binding, as `AiService` does through `FUNCTIONS_AI_SERVICE`; it serves only
+    `transcribe` there, since nothing on EDGE produces live audio.
+    One `stream` is one connection. Reconnecting and queueing while disconnected belong to the direct transcriber.
 ```
 
 ```mdl
@@ -661,4 +680,36 @@ question Q-3: What happens to transcripts already stored as Messages?
     - Migrate: a one-time migration writes each old transcript into a new feed and points the Transcript at it.
     - Leave: old transcripts are no longer shown.
     - Read both: readers accept the old form for good, which keeps the overlap this type removes.
+```
+
+```mdl
+decision D-19: The layering is that of the AI service: TranscriptionService resolves to a TranscriptionModel layer, which makes the API calls.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [TranscriptionService, TranscriptionModel]
+```
+
+```mdl
+decision D-20: TranscriptionService is its own service rather than another kind of model on AiService, and its models fail with `AiError`. Fills in [D-19].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [TranscriptionService, TranscriptionModel]
+  why: A host that only transcribes needs no language models, and `AiError` already tells a caller about quota, authentication and network failures.
+```
+
+```mdl
+decision D-21: A Transcript keeps its `pipeline`; `summary` and `summaryUpdatedAt` become `outline` annotations and `resolvedReferents` becomes a `referent` annotation.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [Transcript, Annotation]
+```
+
+```mdl
+decision D-22: Until they are answered, [Q-1] is built as all three surfaces showing partial text, [Q-2] as English only, and [Q-3] as a one-time migration.
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.3, F-2, Transcript]
+  why: The user asked to start building with these three recommended and open; each can change without reworking the others.
 ```
