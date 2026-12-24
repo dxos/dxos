@@ -112,12 +112,7 @@ export const Layout = ({ children }: PropsWithChildren<{}>) => {
 
   const handleClose = useCallback(() => {
     setOpen(false);
-    updateState({
-      popoverOpen: false,
-      popoverAnchor: undefined,
-      popoverAnchorId: undefined,
-      popoverSide: undefined,
-    });
+    updateState({ popoverOpen: false });
   }, [updateState]);
 
   const handleFocusOutside = useCallback(

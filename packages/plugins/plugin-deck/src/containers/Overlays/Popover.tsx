@@ -4,10 +4,12 @@
 
 import React, { type PropsWithChildren, useCallback, useEffect, useRef, useState } from 'react';
 
+import * as AppHooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as CardSlot from '@dxos/app-toolkit/CardSlot';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
+import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as ObjectCard from '@dxos/app-toolkit/ObjectCard';
 import { Attention } from '@dxos/react-ui-attention';
 import { ActionMenu, useMenuActions, useMenuItems } from '@dxos/react-ui-menu';
@@ -40,7 +42,8 @@ const CardFallback = ({ error }: { error: Error }) => (
 export type PopoverRootProps = PropsWithChildren;
 
 export const PopoverRoot = ({ children }: PopoverRootProps) => {
-  const { state, updateEphemeral } = useDeckState();
+  const { state } = useDeckState();
+  const { invokePromise } = AppHooks.useOperationInvoker();
   const virtualRef = useRef<Element | null>(null);
   const [open, setOpen] = useState(false);
   const debounceRef = useRef<NodeJS.Timeout | null>(null);
@@ -49,10 +52,11 @@ export const PopoverRoot = ({ children }: PopoverRootProps) => {
   //  the anchor further down the tree or measuring the virtual trigger's client rect.
   useEffect(() => {
     setOpen(false);
+    // Also on a close, or one that lands within the delay would be followed by the open it cancelled.
+    if (debounceRef.current) {
+      clearTimeout(debounceRef.current);
+    }
     if (state.popoverOpen) {
-      if (debounceRef.current) {
-        clearTimeout(debounceRef.current);
-      }
       if (state.popoverAnchor) {
         virtualRef.current = state.popoverAnchor;
       }
@@ -73,15 +77,9 @@ export const PopoverRoot = ({ children }: PopoverRootProps) => {
         return;
       }
       setOpen(false);
-      updateEphemeral((state) => ({
-        ...state,
-        popoverOpen: false,
-        popoverAnchor: undefined,
-        popoverAnchorId: undefined,
-        popoverSide: undefined,
-      }));
+      void invokePromise(LayoutOperation.UpdatePopover, { state: false, anchorId: '' });
     },
-    [updateEphemeral],
+    [invokePromise],
   );
 
   // Focus leaving the popover (into a portaled menu, or CodeMirror re-focusing itself) must not dismiss it: only a

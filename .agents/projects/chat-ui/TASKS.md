@@ -298,6 +298,9 @@ Deciding criterion: **scroll smoothness**. If it is not good, track C is dropped
 
 - [ ] Emoji reactions: add an emoji (e.g. `+1`) to an earlier message. A reaction is posted as a new message that
       refers to the original, and the list reduces it into the original instead of showing a row of its own.
+- [ ] Assistant replies in chat: let plugin-assistant inject the capability to respond to messages in a channel or
+      thread chat, as it does for comments, where it contributes `AppCapabilities.CommentAgentRunner` and plugin-review
+      invokes it according to `commentAgentMode`.
 
 ## Rewrite plan (2026-08-17, approved; user offline until morning)
 

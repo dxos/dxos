@@ -16,12 +16,16 @@ const handler: Operation.WithHandler<typeof LayoutOperation.UpdatePopover> = Lay
     Effect.fnUntraced(function* (input) {
       const { subject, state, side, kind, props } = input;
       yield* updateState(() => {
+        // The popover animates out, so a close keeps what it shows and where.
+        if (!(state ?? Boolean(subject))) {
+          return { popoverOpen: false };
+        }
         const base: Partial<StorybookCapabilities.LayoutStateProps> = {
           popoverKind: kind ?? 'base',
           popoverTitle: kind === 'card' ? input.title : undefined,
           popoverContent:
             typeof subject === 'string' ? { component: subject, props } : subject ? { subject } : undefined,
-          popoverOpen: state ?? Boolean(subject),
+          popoverOpen: true,
           popoverSide: side,
         };
         if ('variant' in input && input.variant === 'virtual') {
