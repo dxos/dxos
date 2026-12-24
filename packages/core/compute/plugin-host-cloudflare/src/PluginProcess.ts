@@ -85,6 +85,7 @@ export const make = (
   let startFailure: StartFailure | undefined;
   /** Holds the process's function context open for the facet's life: the process outlives any one request. */
   let serviceScope: Scope.Closeable | undefined;
+  let serviceContext: FunctionContext | undefined;
   /** The function context's data plane, re-read when another plugin's operation the process invoked returns. */
   let serviceContainer: ServiceContainer | undefined;
   /** Aborted when the process is terminated, which ends whatever its services still have in flight. */
@@ -193,7 +194,7 @@ export const make = (
             ...(conversation === undefined ? {} : { conversation }),
           });
     const agent = HostServices.agentHost(services);
-    const functionContext = await new FunctionContext(protocolContext, {
+    const functionContext = new FunctionContext(protocolContext, {
       // The types each operation the process may invoke declares, which an invocation of it registers too.
       types: [
         ...activation.registeredTypes,
@@ -222,7 +223,10 @@ export const make = (
         // The process runtime invokes operations through its own handler set.
         operations: false,
       }),
-    }).open();
+    });
+    // Its client and database are not on the scope, so closeServices closes it beside the scope.
+    serviceContext = functionContext;
+    await functionContext.open();
     const context = await EffectEx.runPromise(
       Layer.build(functionContext.createLayer()).pipe(Effect.provideService(Scope.Scope, scope)),
     );
@@ -231,22 +235,28 @@ export const make = (
 
   const closeServices = async (): Promise<void> => {
     const scope = serviceScope;
+    const context = serviceContext;
     serviceScope = undefined;
+    serviceContext = undefined;
     serviceContainer = undefined;
+    await context?.close();
     if (scope !== undefined) {
       await EffectEx.runPromise(Scope.close(scope, Exit.void));
     }
   };
 
   const initImpl = async (requested: PluginProtocol.ProcessDescriptor | undefined): Promise<void> => {
-    const stored = requested ?? (await storage.get<PluginProtocol.ProcessDescriptor>(StorageKey.DESCRIPTOR));
+    const persisted = await storage.get<PluginProtocol.ProcessDescriptor>(StorageKey.DESCRIPTOR);
+    const stored = requested ?? persisted;
     if (stored === undefined) {
       return;
     }
+    // A start that names a process this facet already holds revives it, as a call without a descriptor does.
+    const spawning = requested !== undefined && persisted === undefined;
     events = (await storage.get<PluginProtocol.HostedProcessEvent[]>(StorageKey.EVENTS)) ?? [];
     dropped = (await storage.get<number>(StorageKey.DROPPED)) ?? 0;
     nextSeq = dropped + events.length;
-    if (requested === undefined) {
+    if (!spawning) {
       startFailure = await storage.get<StartFailure>(StorageKey.FAILURE);
       if (startFailure !== undefined) {
         descriptor = stored;
@@ -255,13 +265,9 @@ export const make = (
     }
     try {
       await startProcess(stored, requested);
-      if (requested !== undefined) {
-        startFailure = undefined;
-        await storage.delete(StorageKey.FAILURE);
-      }
     } catch (error) {
       log.warn('plugin process failed to start', { pid: stored.pid, key: stored.key, error });
-      if (requested === undefined) {
+      if (!spawning) {
         // Reviving a process that ran can fail for a passing reason (a slow activation), so a later call retries it.
         await closeServices();
         throw error;
