@@ -109,9 +109,11 @@ export interface LeaderTimeouts {
    */
   workerProbeTimeout?: number;
   /**
-   * Time a new worker gets to start its session. An `open()` allows it on top of {@link portTimeout}, and that
-   * total also covers the first `onConnect`, so leave room for a slow one.
-   * Set it no higher than the other tabs do: they wait on a stalled leader only as long as their own `open()` allows.
+   * Time a new worker gets to start its session. The default suits production; tests shorten it.
+   *
+   * - Keep it above the worker's `displaceGraceTimeout`, or a new worker is terminated before it can evict a wedged one.
+   * - `open()` allows it plus {@link portTimeout} for the whole first connection, a slow `onConnect` included.
+   * - Keep it no higher than the other tabs do: they wait on a stalled leader only as long as their own `open()` allows.
    */
   handshakeTimeout?: number;
   /**
