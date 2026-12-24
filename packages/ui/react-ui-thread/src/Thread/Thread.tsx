@@ -271,10 +271,18 @@ const placeMessages = (
     dayDivider,
     gapDividerMs,
     dtLocale,
-  }: { groupWindowMs: number; dayDivider: boolean; gapDividerMs: number; dtLocale?: Locale },
+    all = messages,
+  }: {
+    groupWindowMs: number;
+    dayDivider: boolean;
+    gapDividerMs: number;
+    dtLocale?: Locale;
+    /** Where a reply finds what it is to, which a filter may have hidden. */
+    all?: readonly MessageType.Message[];
+  },
 ): ReadonlyMap<string, MessagePlace> => {
   const places = new Map<string, MessagePlace>();
-  const byId = new Map(messages.map((message) => [message.id, message]));
+  const byId = new Map(all.map((message) => [message.id, message]));
   let group: MessagePlace[] = [];
   let previous: { message: MessageType.Message; place: MessagePlace; time: number; day: number } | undefined;
 
@@ -340,12 +348,14 @@ const PlacesContext = createContext<{
   reactions: ReadonlyMap<string, readonly Reaction[]>;
   /** Scrolls to a message of the thread. */
   onJump?: (message: MessageType.Message) => void;
+  /** The message the arrow keys are on. */
+  current?: string;
 }>({ places: new Map(), reactions: new Map() });
 
 /** One row of the list: the message with whatever its place among the others calls for. */
 const ThreadRow = ({ message }: { message: MessageType.Message }) => {
   // Undefined for the frame between a message leaving `messages` and the list hearing of it.
-  const { places, reactions, onJump } = useContext(PlacesContext);
+  const { places, reactions, onJump, current } = useContext(PlacesContext);
   const { divider, reply, ...place } = places.get(message.id) ?? { continues: true };
   const original = reply?.message;
   return (
@@ -354,8 +364,16 @@ const ThreadRow = ({ message }: { message: MessageType.Message }) => {
       <Message.Tile
         message={message}
         reactions={reactions.get(message.id)}
+        current={message.id === current}
         classNames='hover:bg-hover-surface-subtle'
-        quote={reply && <Message.Quote message={original} onSelect={original && onJump && (() => onJump(original))} />}
+        quote={
+          reply && (
+            <Message.Quote
+              message={original}
+              onSelect={original && onJump && places.has(original.id) ? () => onJump(original) : undefined}
+            />
+          )
+        }
         {...place}
       />
     </>
@@ -370,6 +388,10 @@ const renderMessage: MessageRenderer = () => ({ kind: 'custom', key: 'message' }
 export type ThreadMessagesProps = Util.ThemedClassName<{
   /** Ascending; a reaction among them shows on the message it is on. */
   messages: readonly MessageType.Message[];
+  /** Hides the messages it does not match; undefined shows them all. */
+  filter?: (message: MessageType.Message) => boolean;
+  /** What to show when the filter hides every message. */
+  empty?: ReactNode;
   /** Stable id of the owning thread; another thread opens afresh, at its newest message. */
   id?: string;
   /** Estimated height of a message, until it is measured. */
@@ -388,6 +410,8 @@ const DEFAULT_GAP_DIVIDER_MS = 3 * 60 * 60 * 1000;
 /** The feed's virtualized list, configured for a chat between people: it grows up from the composer. */
 const ThreadMessages = ({
   messages: messagesProp,
+  filter,
+  empty,
   id,
   estimateSize = 64,
   groupWindowMs = DEFAULT_GROUP_WINDOW_MS,
@@ -396,11 +420,12 @@ const ThreadMessages = ({
   classNames,
 }: ThreadMessagesProps) => {
   const { t, dtLocale } = Hooks.useTranslation(translationKey);
-  const { messages, reactions } = useMemo(() => reduceReactions(messagesProp.filter(Boolean)), [messagesProp]);
+  const { messages: all, reactions } = useMemo(() => reduceReactions(messagesProp.filter(Boolean)), [messagesProp]);
+  const messages = useMemo(() => (filter ? all.filter(filter) : all), [all, filter]);
   const model = useFeedModel(messages);
   const places = useMemo(
-    () => placeMessages(messages, { groupWindowMs, dayDivider, gapDividerMs, dtLocale }),
-    [messages, groupWindowMs, dayDivider, gapDividerMs, dtLocale],
+    () => placeMessages(messages, { groupWindowMs, dayDivider, gapDividerMs, dtLocale, all }),
+    [messages, all, groupWindowMs, dayDivider, gapDividerMs, dtLocale],
   );
 
   const controllerRef = useRef<MessageListController>(null);
@@ -414,7 +439,11 @@ const ThreadMessages = ({
     },
     [messagesRef],
   );
-  const placesContext = useMemo(() => ({ places, reactions, onJump: handleJump }), [places, reactions, handleJump]);
+  const [current, setCurrent] = useState<string>();
+  const placesContext = useMemo(
+    () => ({ places, reactions, onJump: handleJump, current }),
+    [places, reactions, handleJump, current],
+  );
 
   return (
     <PlacesContext.Provider value={placesContext}>
@@ -428,12 +457,19 @@ const ThreadMessages = ({
         stickyBottom
         followGrowth='any'
         estimateSize={estimateSize}
+        current={current}
+        onCurrentChange={setCurrent}
       >
         <MessageList.Viewport
           classNames={mx('col-span-2 dx-grow', classNames)}
           gutter='none'
           overlay={
             <>
+              {filter && !messages.length && (
+                <div role='status' className='dx-cover grid place-items-center text-sm text-fg-muted'>
+                  {empty}
+                </div>
+              )}
               <MessageList.Fade />
               <MessageList.ScrollToBottom label={t('scroll-to-bottom.label')} data-testid='thread.scroll-to-bottom' />
             </>

@@ -264,6 +264,13 @@ export type MessageListRootProps = PropsWithChildren<{
   tailLines?: number;
   overscan?: number;
   onRangeChange?: (range: MessageRange) => void;
+  /** Id of the message the arrow keys are on, while they move between messages; the host draws it. */
+  current?: string;
+  /**
+   * Makes the arrow keys move `current` from message to message, scrolling only to keep it in view; without it they
+   * scroll the list a message at a time. A pressed message becomes the current one too. Called without an id when the keyboard leaves the list.
+   */
+  onCurrentChange?: (id: string | undefined) => void;
   /** Published once the list is wired; for hosts composing chrome outside the feed's context. */
   controllerRef?: Ref<MessageListController>;
 }>;
@@ -272,6 +279,9 @@ const DefaultChrome = ({ children }: MessageChromeProps) => <>{children}</>;
 
 const isTextField = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement && (target.isContentEditable || target.matches('input, textarea, select'));
+
+/** Kept clear above the current message, so that it is not under the top `Fade`. */
+const CURRENT_MARGIN = 64;
 
 /** Row height assumed before anything has been measured. */
 const DEFAULT_ESTIMATE = 120;
@@ -299,6 +309,8 @@ const MessageListRoot = ({
   tailLines = 0,
   overscan = 8,
   onRangeChange,
+  current,
+  onCurrentChange,
   controllerRef,
 }: MessageListRootProps) => {
   // Owned here so it outlives every row: a widget's state must survive its row being destroyed.
@@ -530,6 +542,60 @@ const MessageListRoot = ({
     onNavigate: follow.onNavigate,
   });
 
+  const currentRef = Hooks.useDynamicRef(current);
+  const onCurrentChangeRef = Hooks.useDynamicRef(onCurrentChange);
+  const movesCurrent = !!onCurrentChange;
+  const stepCurrent = useCallback(
+    (delta: number) => {
+      const scroller = scrollerRef.current;
+      const rows = Array.from(windowRef.current?.children ?? []).filter((row) => row instanceof HTMLElement);
+      if (!scroller || !rows.length) {
+        return;
+      }
+
+      const bounds = scroller.getBoundingClientRect();
+      const start = bounds.top + (scroller.scrollTop > 0 ? CURRENT_MARGIN : 0);
+      const at = rows.findIndex((row) => row.dataset.objectId === currentRef.current);
+      const visible = rows.filter((row) => {
+        const { top, bottom, height } = row.getBoundingClientRect();
+        return height > 0 && bottom > start && top < bounds.bottom;
+      });
+      // Past an empty row, which draws nothing to be on; with no current message in reach, from what the reader sees.
+      const next =
+        at === -1
+          ? visible.at(delta > 0 ? 0 : -1)
+          : (delta > 0 ? rows.slice(at + 1) : rows.slice(0, at).reverse()).find((row) => row.offsetHeight > 0);
+      const move = (id: string) => {
+        // Before the host renders it, since a repeating key outruns the render.
+        currentRef.current = id;
+        onCurrentChangeRef.current?.(id);
+      };
+      if (!next) {
+        // A repeating key also outruns the glide, to rows that are not mounted yet.
+        const index = Number(rows[at]?.dataset.index) + delta;
+        if (at !== -1 && index >= 0 && index < model.count) {
+          move(model.getId(index));
+          scrollToIndex(index, { align: delta > 0 ? 'end' : 'start' });
+        }
+        return;
+      }
+
+      move(next.dataset.objectId ?? '');
+      const { top, bottom } = next.getBoundingClientRect();
+      const offset =
+        top < start
+          ? top - bounds.top - CURRENT_MARGIN
+          : bottom > bounds.bottom
+            ? Math.min(bottom - bounds.bottom, top - bounds.top - CURRENT_MARGIN)
+            : 0;
+      if (offset) {
+        follow.onNavigate(model.count - 1 - (delta > 0 && next === rows.at(-1) ? 0 : 1));
+        scroller.scrollBy({ top: offset, behavior: 'smooth' });
+      }
+    },
+    [model, follow, scrollToIndex, currentRef, onCurrentChangeRef],
+  );
+
   // Arrow keys move by message, not by line: a plain arrow steps the cursor to the adjacent message
   // and Cmd/Ctrl + Arrow jumps to the first or last.
   //
@@ -562,15 +628,48 @@ const MessageListRoot = ({
         } else {
           navigation.first();
         }
+        if (model.count) {
+          onCurrentChangeRef.current?.(model.getId(delta > 0 ? model.count - 1 : 0));
+        }
         return;
       }
 
-      navigation.step(delta);
+      if (movesCurrent) {
+        stepCurrent(delta);
+      } else {
+        navigation.step(delta);
+      }
+    };
+    const onFocusOut = ({ relatedTarget }: FocusEvent) => {
+      if (!(relatedTarget instanceof Node && viewport.contains(relatedTarget))) {
+        onCurrentChangeRef.current?.(undefined);
+      }
     };
 
+    const onMouseDown = ({ target, button }: MouseEvent) => {
+      if (!movesCurrent || button !== 0 || !(target instanceof Element) || target.closest('button, a')) {
+        return;
+      }
+
+      const id = target.closest<HTMLElement>('[role="listitem"]')?.dataset.objectId;
+      if (id) {
+        // A read-only editor in a message prevents the default, which would have focused the list.
+        if (!viewport.contains(document.activeElement)) {
+          viewport.focus({ preventScroll: true });
+        }
+        onCurrentChangeRef.current?.(id);
+      }
+    };
+
+    viewport.addEventListener('mousedown', onMouseDown);
     viewport.addEventListener('keydown', onKeyDown);
-    return () => viewport.removeEventListener('keydown', onKeyDown);
-  }, [viewport, navigation]);
+    viewport.addEventListener('focusout', onFocusOut);
+    return () => {
+      viewport.removeEventListener('mousedown', onMouseDown);
+      viewport.removeEventListener('keydown', onKeyDown);
+      viewport.removeEventListener('focusout', onFocusOut);
+    };
+  }, [viewport, navigation, model, movesCurrent, stepCurrent, onCurrentChangeRef]);
 
   // The feed has one selection even though it has many editors; the group is what enforces that.
   const selectionGroup = useMemo(createSelectionGroup, []);
@@ -734,14 +833,16 @@ const MessageListViewport = Util.composable<HTMLDivElement, MessageListViewportE
           // Off deliberately: the browser adjusting the scroll as well would be a second party
           // anchoring the same thing, and the defect this design exists to remove is exactly that.
           style={{ position: 'relative', overflowAnchor: 'none' }}
-          classNames='dx-document dx-focus-ring'
+          // Focusable for the arrow keys only; a ring around a whole pane reads as an error.
+          classNames='outline-none'
           ref={handleViewportRef}
         >
           {/* Holds no rows: it exists only to give the thumb something to measure. */}
           <div style={{ height: sizerExtent }} data-testid='feed.sizer' />
           <div
             ref={windowRef}
-            className='absolute top-0 left-0 flex flex-col w-full'
+            // The rows are capped here and not the scroller, so the margins scroll and the thumb is at the outer edge.
+            className='absolute top-0 inset-x-0 flex flex-col dx-document'
             style={{ transform: `translateY(${offset}px)` }}
             role='list'
             data-testid='feed.window'

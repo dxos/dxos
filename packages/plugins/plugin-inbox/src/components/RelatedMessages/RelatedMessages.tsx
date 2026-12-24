@@ -19,6 +19,14 @@ export type RelatedMessagesProps = {
   onMessageClick?: (message: Message.Message) => void;
 };
 
+/** The opening line of a summary, which is markdown, as the text of its links and without emphasis. */
+const summaryText = (summary: string | undefined): string | undefined =>
+  summary
+    ?.trim()
+    .split('\n')[0]
+    .replace(/!?\[((?:\\.|[^\]\\])*)\]\([^)]*\)/g, '$1')
+    .replace(/\*\*/g, '') || undefined;
+
 /**
  * What a row says about a message, best first: the derived summary, else the provider's snippet, else
  * the subject.
@@ -28,7 +36,7 @@ export type RelatedMessagesProps = {
  * JMAP mappers, so the middle rung is populated for synced mail even before any summarization runs.
  */
 export const messageDigest = (message: Message.Message, summaries?: ReadonlyMap<string, string>): string | undefined =>
-  summaries?.get(message.id) ?? message.properties?.snippet ?? message.properties?.subject;
+  summaryText(summaries?.get(message.id)) ?? message.properties?.snippet ?? message.properties?.subject;
 
 /**
  * Latest message per conversation, newest first. A thread otherwise fills the whole section with

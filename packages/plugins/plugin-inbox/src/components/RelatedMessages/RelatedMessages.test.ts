@@ -63,6 +63,14 @@ describe('latestPerConversation', () => {
       );
     });
 
+    test('shows the opening line of a markdown summary as plain text', ({ expect }) => {
+      const summary =
+        '[Aisha](echo:///01M9M49Q0G3) asks [Meridian](echo:///01M9M49PXAA) for **60 seats**.\n\n**Key points**\n- One';
+      expect(messageDigest(withProps('m1', { subject: 'Re: launch' }), new Map([['m1', summary]]))).toBe(
+        'Aisha asks Meridian for 60 seats.',
+      );
+    });
+
     test('falls back to the provider snippet before the subject', ({ expect }) => {
       // Both mail mappers set `snippet`, so this rung is populated for synced mail even before any
       // summarization has run.
