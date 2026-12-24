@@ -76,6 +76,8 @@ export class RealtimeKitTranscriber extends Resource implements Transcriber {
   #pending?: { id: string; start: number };
   #startedAt?: number;
   #connected = false;
+  /** Kinds of segment already logged, so a session that transcribes nothing can be told from one that dropped it. */
+  readonly #logged = new Set<string>();
   #settled = new Trigger();
 
   constructor(
@@ -175,6 +177,7 @@ export class RealtimeKitTranscriber extends Resource implements Transcriber {
     if (queue) {
       this.#enqueueMedia(async () => {
         await meeting.self.enableAudio(queue.track);
+        log.info('transcription audio published');
         // Not awaited, since a close waits for media changes.
         void sleep(PUBLISH_SETTLE_MS).then(() => {
           if (this.#meeting === meeting) {
@@ -183,6 +186,13 @@ export class RealtimeKitTranscriber extends Resource implements Transcriber {
           }
         });
       });
+    }
+  }
+
+  #logFirst(kind: string): void {
+    if (!this.#logged.has(kind)) {
+      this.#logged.add(kind);
+      log.info('first transcript segment', { kind });
     }
   }
 
@@ -206,8 +216,10 @@ export class RealtimeKitTranscriber extends Resource implements Transcriber {
     // An identity can run several transcriptions at once (microphone and system audio, or two devices), each a peer
     // of the same participant in its one meeting, so a peer keeps only its own words.
     if (!this.#meeting || data.peerId !== this.#meeting.self.id) {
+      this.#logFirst('other peer');
       return;
     }
+    this.#logFirst(data.isPartialTranscript ? 'partial' : 'final');
     const { id, start } = this.#pending ?? {
       id: crypto.randomUUID(),
       start: Math.max(0, data.date.getTime() - (this.#startedAt ?? data.date.getTime())),

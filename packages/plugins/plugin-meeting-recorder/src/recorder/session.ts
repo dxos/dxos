@@ -141,7 +141,15 @@ export class MeetingSession {
       await channelManager.open();
       await channelManager.setEnabled(true);
       await channelManager.setAudioTrack(track);
-      channelMonitor.speakingChanged.on((speaking) => channelManager.setRecording(speaking));
+      const source = props.speaker ? 'system' : 'microphone';
+      let heard = false;
+      channelMonitor.speakingChanged.on((speaking) => {
+        if (speaking && !heard) {
+          heard = true;
+          log.info('recorder heard speech', { source });
+        }
+        channelManager.setRecording(speaking);
+      });
       await channelMonitor.open();
       this.#channels.push({ manager: channelManager, monitor: channelMonitor, release });
     } catch (err) {

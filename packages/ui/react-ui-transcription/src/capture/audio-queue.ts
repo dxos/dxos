@@ -3,6 +3,7 @@
 //
 
 import { Trigger } from '@dxos/async';
+import { log } from '@dxos/log';
 
 /**
  * A copy of a track that can hold its audio back while there is nowhere to send it, so speech is delayed rather than
@@ -23,6 +24,11 @@ export class AudioQueue {
         .createMediaStreamSource(new MediaStream([track]))
         .connect(node)
         .connect(destination);
+      // Created outside a user gesture it may start suspended, and would then publish silence.
+      if (context.state === 'suspended') {
+        log.info('audio queue started suspended; resuming');
+        context.resume().catch((err) => log.catch(err));
+      }
       return new AudioQueue(context, node, destination.stream.getAudioTracks()[0]);
     } catch (err) {
       await context.close();
