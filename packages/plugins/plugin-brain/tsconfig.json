@@ -109,6 +109,9 @@
       "path": "../../ui/react-ui-syntax-highlighter"
     },
     {
+      "path": "../plugin-assistant"
+    },
+    {
       "path": "../plugin-client"
     },
     {

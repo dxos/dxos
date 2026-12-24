@@ -404,6 +404,11 @@ feat F-7: Facts from conversations as they happen
   req F-7.4:
     when: two members turn it on at the same time
     then: the newer routine turns itself off, so each message is read once
+
+  req F-7.6:
+    when: the assistant is mentioned in a chat that is being read
+    then: its turn has the tools of the `org.dxos.skill.brain` skill, so it can answer from facts older than the
+          messages it is given
 ```
 
 ## Acceptance
@@ -734,6 +739,22 @@ decision D-21: A run forgets what was deleted or taken back before it asks a mod
   for: user:richburdon
   affects: [F-7.3, F-7.5, analyzeConversation]
   why: A model outage would otherwise keep the facts of a deleted message until the model is back.
+```
+
+```mdl
+decision D-22: The assistant answers from a chat's facts when it is mentioned there, while the chat is being read for facts.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-7.6]
+```
+
+```mdl
+decision D-23: The plugin adds its skill through the assistant's `SubjectContext`, for channels and threads whose routine is on; a mailbox gets nothing. Fills in [D-22].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.6]
+  why: The assistant then needs no knowledge of facts, and a chat nobody turned reading on for keeps the turn it had.
 ```
 
 

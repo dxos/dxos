@@ -63,6 +63,17 @@ describe('ConversationRoutine', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
+  it.live('says whether it is on', () =>
+    Effect.gen(function* () {
+      const { channel } = yield* setup;
+      expect(yield* ConversationRoutine.isEnabled(channel)).toBe(false);
+      yield* ConversationRoutine.enable(channel, { remote: false });
+      expect(yield* ConversationRoutine.isEnabled(channel)).toBe(true);
+      yield* ConversationRoutine.disable(channel);
+      expect(yield* ConversationRoutine.isEnabled(channel)).toBe(false);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.live('turned off and on again, it starts from then', () =>
     Effect.gen(function* () {
       const { channel } = yield* setup;

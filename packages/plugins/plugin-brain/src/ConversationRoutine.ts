@@ -27,6 +27,10 @@ export type Subject = Channel.Channel | Thread.Thread | Mailbox.Mailbox;
 export const isSubject = (value: unknown): value is Subject =>
   Channel.instanceOf(value) || Obj.instanceOf(Thread.Thread, value) || Mailbox.instanceOf(value);
 
+/** A chat between people, as opposed to a mailbox. */
+export const isChat = (value: unknown): value is Exclude<Subject, Mailbox.Mailbox> =>
+  isSubject(value) && !Mailbox.instanceOf(value);
+
 export const profileOf = (subject: Subject): Profile.Profile =>
   Mailbox.instanceOf(subject) ? Profile.email : Profile.chat;
 
@@ -99,6 +103,13 @@ export const make = (
 /** The conversation's routine, the oldest if more than one was made. */
 export const find = Effect.fnUntraced(function* (subject: Subject) {
   return (yield* Wire.findRoutines(routineKey(subject))).at(0);
+});
+
+/** Whether the conversation's new messages are being read. */
+export const isEnabled = Effect.fnUntraced(function* (subject: Subject) {
+  const routine = yield* find(subject);
+  const triggers = yield* Effect.forEach(routine?.triggers ?? [], (ref) => Database.load(ref));
+  return triggers.some(({ enabled }) => enabled);
 });
 
 /** Whether `routine` is one that another, older routine for the same conversation replaces. */

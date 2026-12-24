@@ -8,13 +8,18 @@ import * as Layer from 'effect/Layer';
 import React, { useCallback, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
+import { AiService } from '@dxos/ai';
 import { AiServiceTestingPreset, ScriptedLanguageModel } from '@dxos/ai/testing';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
+import * as Skill from '@dxos/compute/Skill';
 import { Database, Feed, Filter, Obj, Query } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
 import { ScriptedExtractor } from '@dxos/pipeline-conversation/testing';
+import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
+import * as BrainOperation from '@dxos/plugin-brain/BrainOperation';
 import * as BrainPlugin from '@dxos/plugin-brain/BrainPlugin';
+import * as ConversationRoutine from '@dxos/plugin-brain/ConversationRoutine';
 import { translations as deckTranslations } from '@dxos/plugin-deck/translations';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import { InboxPlugin } from '@dxos/plugin-inbox/testing';
@@ -44,6 +49,24 @@ type Line = { sender: { name: string; email: string }; text: string };
 const CHAT: Line[] = [
   { sender: LUCIA, text: 'The importer drops attachments over 10 MB. Two customers hit it this week.' },
   { sender: BEN, text: 'Uploads could get their own queue. Sync should never wait for a file.' },
+];
+
+/** Holds what the assistant is asked about, and is then followed by more messages than the assistant is given. */
+const DECISION: Line = { sender: LUCIA, text: 'Priya owns the billing page.' };
+
+const SMALL_TALK = [
+  'Morning all',
+  'Hi!',
+  'Coffee?',
+  'Yes please',
+  'Back in ten',
+  'Anyone else hearing the drilling?',
+  'All morning',
+  'Headphones on then',
+  'Same',
+  'Lunch at noon?',
+  'Sounds good',
+  'The usual place?',
 ];
 
 type EmailThread = { id: string; subject: string; first: Line; next: Line[] };
@@ -101,6 +124,31 @@ const seedChat = async ({ space }: Pick<StoryHarness.InitProps, 'space'>) => {
   await EffectEx.runPromise(Feed.append(feed, messages).pipe(Effect.provide(Database.layer(space.db))));
 };
 
+/** A chat whose messages are already being read for facts, so that an early one is a fact by the time it scrolls away. */
+const seedReadChat = async ({ space }: Pick<StoryHarness.InitProps, 'space'>) => {
+  const channel = space.db.add(Channel.make({ name: 'engineering' }));
+  await channel.backend.config.load();
+  const feed = Channel.getFeed(channel);
+  invariant(feed, 'Channel is not feed-backed');
+  const talk = [...SMALL_TALK, ...SMALL_TALK].map((text, index) => ({ sender: index % 2 ? BEN : NORA, text }));
+  await EffectEx.runPromise(
+    Effect.gen(function* () {
+      yield* ConversationRoutine.enable(channel, { remote: false });
+      const start = Date.now();
+      yield* Feed.append(
+        feed,
+        [DECISION, ...talk].map(({ sender, text }, index) =>
+          Message.make({
+            created: new Date(start + index).toISOString(),
+            sender: { role: 'user', ...sender },
+            blocks: [{ _tag: 'text', text }],
+          }),
+        ),
+      );
+    }).pipe(Effect.provide(Database.layer(space.db))),
+  );
+};
+
 const seedEmail = async ({ space }: Pick<StoryHarness.InitProps, 'space'>) => {
   const mailbox = space.db.add(Mailbox.make({ name: 'Support' }));
   const feed = await mailbox.feed.load();
@@ -113,6 +161,46 @@ const scripted = () => ScriptedLanguageModel.scriptedAiService(ScriptedExtractor
 
 /** A real model on EDGE. */
 const live = () => AiServiceTestingPreset('edge-remote').pipe(Layer.orDie);
+
+const QUERY_FACTS = Skill.toolName(BrainOperation.QueryFacts);
+
+/** Reads facts as `scripted` does, and answers a mention with what the fact lookup returned and nothing else. */
+const scriptedAssistant = ScriptedLanguageModel.scriptedAiServiceMiddleware((request) => {
+  if (!request.text.includes('The last message mentions you')) {
+    return ScriptedExtractor.make()(request);
+  }
+  const lookup = request.prompt.content.find(({ role }) => role === 'tool');
+  if (!lookup && request.tools.includes(QUERY_FACTS)) {
+    return { parts: [ScriptedLanguageModel.toolCall(QUERY_FACTS, { entity: 'Priya' })] };
+  }
+  const found = JSON.stringify(lookup ?? '').includes('the billing page');
+  return { parts: [ScriptedLanguageModel.text(found ? 'Priya owns the billing page.' : 'I do not know.')] };
+});
+
+/** A real model on EDGE behind the assistant's own service; a client with EDGE would leave the reading to it. */
+const liveAssistant = (upstream: AiService.Service): AiService.Service => ({
+  ...upstream,
+  languageModel: (model, options) =>
+    Layer.unwrap(Effect.map(AiService.AiService, (service) => service.languageModel(model, options))).pipe(
+      Layer.provide(live()),
+    ),
+});
+
+const assistantDecorators = (aiServiceMiddleware: (upstream: AiService.Service) => AiService.Service) => [
+  withMosaic(),
+  ...StoryHarness.decorators({
+    types: [Channel.Channel, Feed.Feed, Message.Message, Thread.Thread],
+    plugins: [
+      SpacePlugin.make({}),
+      RoutinePlugin.make(),
+      ThreadPlugin.make(),
+      InboxPlugin.make(),
+      BrainPlugin.make(),
+      AssistantPlugin.make({ aiServiceMiddleware }),
+    ],
+    onInit: seedReadChat,
+  }),
+];
 
 const decorators = (seed: NonNullable<StoryHarness.Options['onInit']>, ai: StoryAiPlugin.Options['ai']) => [
   withMosaic(),
@@ -225,10 +313,10 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-/** Press Extract, then type a line such as "I own the billing page". */
+/** Press Start, then type a line such as "I own the billing page". */
 export const Chat: Story = { decorators: decorators(seedChat, scripted) };
 
-/** Press Extract, then Receive next email. */
+/** Press Start, then Receive next email. */
 export const Email: Story = { render: EmailStory, decorators: decorators(seedEmail, scripted) };
 
 /** As `Chat`, with a model on EDGE reading the messages. */
@@ -236,6 +324,12 @@ export const LiveChat: Story = { decorators: decorators(seedChat, live), tags: [
 
 /** As `Email`, with a model on EDGE reading the messages. */
 export const LiveEmail: Story = { ...Email, decorators: decorators(seedEmail, live), tags: ['!test'] };
+
+/** Ask "@Kai what does Priya own?": the assistant is not given the message that says it, so it looks the fact up. */
+export const Assistant: Story = { decorators: assistantDecorators(scriptedAssistant) };
+
+/** As `Assistant`, with a model on EDGE that reads the messages and answers. */
+export const LiveAssistant: Story = { decorators: assistantDecorators(liveAssistant), tags: ['!test'] };
 
 const BOOT = { timeout: 45_000 };
 const RUN = { timeout: 5_000 };
@@ -318,5 +412,23 @@ export const EmailTest: Story = {
     await receive();
     await waitFor(() => expect(companion().getByText('the importer rollout')).toBeVisible(), RUN);
     await expect(companion().queryByText('40 TB of storage')).toBeNull();
+  },
+};
+
+/** The assistant answers from a fact read from a message that is no longer among those it is given. */
+export const AssistantTest: Story = {
+  ...Assistant,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const companion = within(await canvas.findByTestId('deck.companion', undefined, BOOT));
+    await companion.findByText('the billing page', undefined, BOOT);
+
+    await userEvent.click(within(canvas.getByTestId('thread.reply')).getByRole('textbox'));
+    await userEvent.keyboard('@Kai what does Priya own?{Enter}');
+    await waitFor(
+      () =>
+        expect(canvas.getAllByTestId('thread.message').slice(-1)[0]).toHaveTextContent('Priya owns the billing page.'),
+      { timeout: 20_000 },
+    );
   },
 };
