@@ -424,6 +424,7 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
    */
   #triggerQuery: QueryResult.QueryResult<Trigger.Trigger> | undefined;
   #triggerQueryUnsubscribe: (() => void) | undefined;
+  #registryUnsubscribe: (() => void) | undefined;
 
   /**
    * Fiber forked by the trigger-query subscription callback to run {@link refreshTriggers}
@@ -1342,7 +1343,27 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
       );
       this.#triggerQuery = queryResult;
       this.#triggerQueryUnsubscribe = queryResult.subscribe(() => this.#forkRefresh(), { fire: true });
+      const { db } = yield* Database.Service;
+      this.#registryUnsubscribe = db.registry.changed.on(() => this.#retryParkedTriggers());
     }).pipe(Effect.provide(this._services));
+
+  /**
+   * Retry the parked triggers when definitions are registered. At startup a trigger can fire before the plugin that
+   * holds its operation has registered it, and one that waits on data is otherwise not woken again until that data changes.
+   */
+  #retryParkedTriggers = (): void => {
+    const parked = Array.fromIterable(this._runtimeState).filter(([, entry]) => entry.staleReference);
+    if (parked.length === 0) {
+      return;
+    }
+    for (const [triggerId, entry] of parked) {
+      entry.staleReference = undefined;
+      // Dropped so that the refresh subscribes to it afresh, which dispatches what is already waiting.
+      this.#reactiveSources.get(triggerId)?.unsubscribe();
+      this.#reactiveSources.delete(triggerId);
+    }
+    this.#forkRefresh();
+  };
 
   /** Refresh in the background, from a callback that cannot wait for it. */
   #forkRefresh = (): void => {
@@ -1545,6 +1566,8 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
       this.#triggerWatches.clear();
       this.#triggerQueryUnsubscribe?.();
       this.#triggerQueryUnsubscribe = undefined;
+      this.#registryUnsubscribe?.();
+      this.#registryUnsubscribe = undefined;
       this.#triggerQuery = undefined;
       if (this.#pendingRefreshFiber) {
         yield* Fiber.interrupt(this.#pendingRefreshFiber);

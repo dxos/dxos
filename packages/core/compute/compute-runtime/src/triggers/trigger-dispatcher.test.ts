@@ -36,7 +36,12 @@ import * as ProcessManager from '../ProcessManager.ts';
 import * as ScriptRunner from '../ScriptRunner.ts';
 import { credentialsLayerConfig } from '../services/credentials.ts';
 import * as Verifier from '../Verifier.ts';
-import { LEGACY_KEY_FEED_CURSOR, TriggerDispatcher, resetFeedCursor } from './trigger-dispatcher.ts';
+import {
+  LEGACY_KEY_FEED_CURSOR,
+  TriggerDispatcher,
+  type TriggerDispatcherState,
+  resetFeedCursor,
+} from './trigger-dispatcher.ts';
 import { TriggerStateStore } from './trigger-state-store.ts';
 
 /**
@@ -2106,6 +2111,51 @@ describe('TriggerDispatcher', () => {
           yield* dispatcher.stop();
         },
         Effect.provide(TestLayer({ timeControl: 'natural', livePollInterval: Duration.minutes(1) })),
+      ),
+    );
+
+    // Regression: at startup a feed trigger fired before the plugin holding its operation had registered it, and was
+    // then parked until its feed changed again.
+    it.live(
+      'a trigger parked on an unregistered operation runs once the operation is registered',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const { db } = yield* Database.Service;
+          const feed = yield* Database.add(Feed.make());
+          yield* Feed.append(feed, [Obj.make(Person.Person, { fullName: 'John Doe' })]);
+          const trigger = yield* Database.add(
+            Trigger.make({
+              // By key, as a stored trigger holds it: a ref made from the record would carry it along.
+              runnable: Ref.fromURI(Reply.meta.key),
+              enabled: true,
+              spec: Trigger.specFeed(feed),
+            }),
+          );
+          yield* Database.flush({ indexes: true });
+
+          const dispatcher = yield* TriggerDispatcher;
+          const registry = yield* Registry.AtomRegistry;
+          const settled = (done: (state: TriggerDispatcherState) => boolean) =>
+            Effect.gen(function* () {
+              while (!done(registry.get(dispatcher.state))) {
+                yield* Effect.sleep(Duration.millis(10));
+              }
+            }).pipe(Effect.timeoutOption(Duration.seconds(2)), Effect.map(Option.isSome));
+          const statusOf = (state: TriggerDispatcherState) =>
+            state.triggers.find(({ triggerId }) => triggerId === trigger.id);
+
+          yield* dispatcher.start();
+          yield* Effect.gen(function* () {
+            expect(yield* settled((state) => statusOf(state)?.staleReference !== undefined)).toBe(true);
+            db.registry.add([Operation.serialize(Reply)]);
+            const succeeded = yield* settled((state) =>
+              state.invocations.some(({ result }) => result !== null && Exit.isSuccess(result)),
+            );
+            expect(succeeded).toBe(true);
+            expect(statusOf(registry.get(dispatcher.state))?.staleReference).toBeUndefined();
+          }).pipe(Effect.ensuring(dispatcher.stop()));
+        },
+        Effect.provide(TestLayer({ timeControl: 'natural', livePollInterval: Duration.hours(1) })),
       ),
     );
 
