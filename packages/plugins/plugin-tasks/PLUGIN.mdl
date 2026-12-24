@@ -226,7 +226,8 @@ feat F-1: Outline Editor
     when: an item is only a link to a view
     then: |
       the view's current results show as the item's children. They are not part of the text, cannot be edited, and
-      no item can become a child of the view; clicking the view sets what it lists
+      no item can become a child of the view. Clicking the view, or its card on hover, opens the editor that sets
+      what it lists
   req F-1.7:
     when: user chooses "Convert to view" in an item's menu
     then: the item becomes a view, listing every task until it is configured
@@ -474,6 +475,31 @@ test QA-3: Showcase clip
       expect: the items nest under the heading
 ```
 
+```mdl
+test QA-4: Ask @Kai from an item
+  desc: An item asks the assistant a question with several answers, and the answers land under it.
+  actors: human
+  covers: [F-1.8, F-1.9, F-4.1]
+  status: unverified        # driven by stories-assistant/autocue/outline-mention.mjs
+  given:
+    - an identity exists
+    - an outline with the item "Book the venue" is open beside the assistant, which has no session for it yet
+  steps:
+    - name: Add an item under "Book the venue"
+      do: Put the caret at the end of "Book the venue", press Enter, then Tab.
+      expect: an empty item is nested under "Book the venue"
+    - name: Mention @kai and ask for venues
+      do: Type "@kai what are some good venues in Florence" and press Enter.
+      expect: the item shows as pending, and the caret is in a new item below it
+    - name: Wait for the answer
+      do: Wait for Kai to finish.
+      expect: the item has a short title in place of the request, with the venues nested under it as items
+      note: The real model answers, so the venues and the title differ between runs.
+    - name: Read the session
+      do: Read the chat beside the outline.
+      expect: the request ran in the outline's companion session, which did not exist before
+```
+
 ## Changelog
 
 ```mdl
@@ -615,6 +641,13 @@ decision D-16: The assistant may nest items under the item that asks, and then a
   date: 2026-12-24
   by: user:dmaretskyi
   affects: [F-1.9, op:updateOutlineItem]
+```
+
+```mdl
+decision D-17: A view is configured with the view editor the rest of the app uses, in its card and in place of the outline.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-1.6]
 ```
 
 ## Appendix: Extension Definitions

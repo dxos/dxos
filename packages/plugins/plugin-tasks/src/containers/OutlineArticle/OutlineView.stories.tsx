@@ -15,10 +15,12 @@ import { useQuery } from '@dxos/echo-react';
 import { invariant } from '@dxos/invariant';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
 import { PreviewPlugin } from '@dxos/plugin-preview/testing';
+import * as SpacePlugin from '@dxos/plugin-space/SpacePlugin';
 import { translations as spaceTranslations } from '@dxos/plugin-space/translations';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import * as StorybookPlugin from '@dxos/plugin-testing/StorybookPlugin';
 import { useSpaces } from '@dxos/react-client/echo';
+import { translations as formTranslations } from '@dxos/react-ui-form/translations';
 import { translations as queryTranslations } from '@dxos/react-ui-query/translations';
 import * as Button from '@dxos/react-ui/Button';
 import * as Layout from '@dxos/react-ui/Layout';
@@ -116,13 +118,14 @@ const meta = {
             }),
         }),
         PreviewPlugin.make(),
+        SpacePlugin.make({}),
         StorybookPlugin.make({}),
       ],
     }),
   ],
   parameters: {
     layout: 'fullscreen',
-    translations: [...translations, ...queryTranslations, ...spaceTranslations],
+    translations: [...translations, ...formTranslations, ...queryTranslations, ...spaceTranslations],
   },
 } satisfies Meta<typeof DefaultStory>;
 
@@ -175,6 +178,34 @@ export const Test: Story = {
       await canvas.findByText(TAG, { selector: '[data-part="value-text"]' }, { timeout: 10_000 }),
     ).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Back to outline' }));
+    await waitFor(() => expect(results(canvasElement)).toHaveLength(4), { timeout: 10_000 });
+  },
+};
+
+/** Hovering the node shows the view's editor in a card named after the node, and a change there changes the results. */
+export const TestCard: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole('button', { name: new RegExp(TAGGED) }, { timeout: 20_000 });
+    await waitFor(() => expect(results(canvasElement)).toHaveLength(3));
+    // Found only now, as the node is drawn again when what it links to loads.
+    await userEvent.hover(canvas.getByRole('button', { name: new RegExp(VIEW) }));
+
+    const card = within(await screen.findByRole('dialog', undefined, { timeout: 10_000 }));
+    await card.findByText(VIEW);
+    // The pickers are drawn again as the types and tags load, which drops a click that comes too early.
+    await waitFor(
+      async () => {
+        const picker = card.getAllByRole('combobox').find(({ textContent }) => textContent?.includes(TAG));
+        invariant(picker, 'Missing tag picker.');
+        if (picker.getAttribute('aria-expanded') !== 'true') {
+          await userEvent.click(picker);
+        }
+        return expect(picker).toHaveAttribute('aria-expanded', 'true');
+      },
+      { timeout: 10_000, interval: 500 },
+    );
+    await userEvent.click(await screen.findByRole('option', { name: 'None' }));
     await waitFor(() => expect(results(canvasElement)).toHaveLength(4), { timeout: 10_000 });
   },
 };

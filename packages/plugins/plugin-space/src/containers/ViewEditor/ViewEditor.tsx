@@ -22,6 +22,7 @@ export const ViewEditor = ({ view }: ViewEditorProps) => {
   const { invokePromise } = Hooks.useOperationInvoker();
   const client = useClient();
   const db = Obj.getDatabase(view);
+  const readonly = ToolkitHooks.useReadOnly();
   const [type, setType] = useState<Type.AnyEntity>();
   const tags = useQuery(db, Filter.type(Tag.Tag));
   const types = ToolkitHooks.useTypeOptions({
@@ -56,6 +57,7 @@ export const ViewEditor = ({ view }: ViewEditorProps) => {
       });
       const newType = await ToolkitQuery.resolveSchemaWithRegistry(db, query.ast);
       if (!newType) {
+        setType(undefined);
         return;
       }
 
@@ -79,7 +81,8 @@ export const ViewEditor = ({ view }: ViewEditorProps) => {
     [invokePromise, view],
   );
 
-  if (!db || !type) {
+  // A view of no single type (of a tag alone, say) still has a query to edit.
+  if (!db) {
     return null;
   }
 
@@ -92,8 +95,9 @@ export const ViewEditor = ({ view }: ViewEditorProps) => {
       db={db}
       tags={tags}
       types={types}
-      onQueryChanged={handleQueryChanged}
-      onDelete={Type.getDatabase(type) != null ? handleDelete : undefined}
+      readonly={readonly}
+      onQueryChanged={readonly ? undefined : handleQueryChanged}
+      onDelete={type && Type.getDatabase(type) != null ? handleDelete : undefined}
     />
   );
 };

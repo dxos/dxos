@@ -7,10 +7,11 @@ import * as Atom from 'effect/reactivity/Atom';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 
 import * as AppHooks from '@dxos/app-framework/Hooks';
+import * as Surface from '@dxos/app-framework/Surface';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
-import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
+import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
-import { Filter, Obj, Query, Ref, Tag, Type, View } from '@dxos/echo';
+import { Filter, Obj, Query, Ref, Type, View } from '@dxos/echo';
 import { useObject, useResolveRef } from '@dxos/echo-react';
 import * as SchemaEx from '@dxos/effect/SchemaEx';
 import { useIdentity } from '@dxos/halo-react';
@@ -20,9 +21,10 @@ import * as AgentIdentity from '@dxos/plugin-review/AgentIdentity';
 import { getSpace, useQuery } from '@dxos/react-client/echo';
 import { Form, omitId } from '@dxos/react-ui-form';
 import { type ActionGraphProps, ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
-import { QueryForm } from '@dxos/react-ui-query';
 import * as Hooks from '@dxos/react-ui/Hooks';
+import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
+import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Show from '@dxos/react-ui/Show';
 import { Outline as OutlineType, Task, TaskSet } from '@dxos/types';
 import { createDataExtensions } from '@dxos/ui-editor';
@@ -262,32 +264,17 @@ OutlineArticle.displayName = 'OutlineArticle';
 const hasDetail = (object: Obj.Unknown): object is Task.Task | View.View =>
   Obj.instanceOf(Task.Task, object) || Obj.instanceOf(View.View, object);
 
-/** Configures which objects a view node lists. */
+/** Configures which objects a view node lists, with the editor the space plugin contributes for any view. */
 const ViewForm = ({ view }: { view: View.View }) => {
-  const db = Obj.getDatabase(view);
-  const [query] = useObject(view, 'query');
-  const tags = useQuery(db, Filter.type(Tag.Tag));
-  const types = ToolkitHooks.useTypeOptions({
-    db,
-    annotation: { location: ['database', 'runtime'], kind: ['user'] },
-  });
-
-  const handleChange = useCallback(
-    ({ ast }: Query.Any) =>
-      Obj.update(view, (view) => {
-        Obj.setValue(view, ['query'], { ast });
-      }),
-    [view],
-  );
-
+  const data = useMemo(() => ({ subject: view }), [view]);
   return (
-    <QueryForm
-      classNames='dx-document p-4'
-      initialQuery={query?.ast}
-      types={types}
-      tags={tags}
-      onChange={handleChange}
-    />
+    <ScrollArea.Root orientation='vertical'>
+      <ScrollArea.Viewport>
+        <Layout.Container classNames='dx-document p-4'>
+          <Surface.Surface type={AppSurface.ObjectProperties} data={data} limit={1} />
+        </Layout.Container>
+      </ScrollArea.Viewport>
+    </ScrollArea.Root>
   );
 };
 
