@@ -33,12 +33,12 @@ DX_HOST=http://localhost:5173 dx space list   # A Composer dev server (`vite dev
 DX_HOST=composer dx space list                # The desktop app. Other builds: composer-staging, composer-local, …
 ```
 
-- The dev server prints its `DX_HOST` when it starts. If the app is open in several tabs, the newest one answers.
+- The dev server prints these commands with its own URL when it starts (press `u` to see them again). If the app is open in several tabs, the newest one answers.
 - The desktop app listens on a unix socket in `~/.local/state/dx/run/`, so this needs macOS or Linux.
 - Commands that manage the CLI's own files (`dx reset`, `dx profile reset`, `dx profile import`) refuse to run, since they
   would not touch the app.
 
-How it works: [`@dxos/host-bridge`](../../sdk/host-bridge/README.md).
+How it works: [`@dxos/host-bridge`](../../sdk/host-bridge/README.md). For agents: the `composer-cli` skill.
 
 ## Run code-mode programs
 
@@ -49,7 +49,7 @@ client, as an agent's does in Composer's Web Worker. `--dialect effect` (the def
 `Effect.gen`; `--dialect plain` takes the body of an async function.
 
 ```bash
-dx eval --space-id <id> "const Task = yield* Database.resolve('org.dxos.type.task');
+dx eval --space-id <id> "const Task = yield* Database.resolve('dxn:org.dxos.type.task');
   const tasks = yield* Database.query(Filter.type(Task)).run;
   yield* print(tasks.length);"
 dx eval --instructions          # the API reference the agent is given, with this profile's types and operations

@@ -64,6 +64,21 @@ test.describe.serial('DX_HOST', () => {
     await expect(page.getByText(name).first()).toBeVisible({ timeout: 30_000 });
   });
 
+  test('runs a program in the app', async () => {
+    const [, current] = page.url().match(/\/w\/(B[A-Z0-9]{32})\//) ?? [];
+    const name = `Written by dx ${Date.now()}`;
+    const program = `
+      const create = yield* Database.resolve('dxn:org.dxos.operation.markdown.create');
+      yield* Operation.invoke(create, { name: '${name}', content: 'Hello' });
+      const Document = yield* Database.resolve('dxn:org.dxos.type.document');
+      const documents = yield* Database.query(Filter.type(Document)).run;
+      yield* print(documents.map((document) => document.name));`;
+    const { status, stdout, stderr } = await dx('eval', '--space-id', current, program);
+    expect(status, stderr).toBe(0);
+    expect(stdout).toContain(name);
+    await expect(page.getByText(name).first()).toBeVisible({ timeout: 30_000 });
+  });
+
   test('fails when the app goes away', async () => {
     await page.goto('about:blank');
     await expect.poll(listSpaces, { timeout: 30_000 }).toBeUndefined();
