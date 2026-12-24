@@ -45,6 +45,9 @@ type ReportIssue = Schema.Schema.Type<typeof ReportIssue>;
 
 const defaultValues: ReportIssue = { title: '', image: false, includeLogs: true };
 
+/** Marks the title for the dialog's initial focus, which otherwise goes to the close button. */
+const fieldOverrides = { title: { autoFocus: true } };
+
 /** Every part of an open dialog, the backdrop included, so the picture shows the view under it. */
 const DIALOG_SELECTOR = '[data-scope="dialog"]';
 
@@ -125,7 +128,7 @@ export const ReportIssueDialog = () => {
   return (
     <Dialog.Content>
       <Form.Root<ReportIssue>
-        autoFocus
+        fieldOverrides={fieldOverrides}
         schema={ReportIssue}
         defaultValues={defaultValues}
         onValuesChanged={handleValuesChanged}

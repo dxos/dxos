@@ -94,6 +94,7 @@ const withOutbox = (outbox: Plugin.Plugin) =>
 const report = async (canvasElement: HTMLElement) => {
   const body = within(canvasElement.ownerDocument.body);
   const title = await body.findByTestId('title', undefined, { timeout: 6_000 });
+  await waitFor(() => expect(title).toHaveFocus());
   // Alerts until the identity is ready.
   await waitFor(() => expect(body.queryByRole('alert')).toBeNull(), { timeout: 6_000 });
   await userEvent.click(await body.findByTestId('image'));
