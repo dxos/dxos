@@ -11,6 +11,7 @@ import type * as Response from 'effect/ai/Response';
 import * as Tool from 'effect/ai/Tool';
 import * as Effect from 'effect/Effect';
 import * as Sse from 'effect/encoding/Sse';
+import { identity } from 'effect/Function';
 import * as HttpClient from 'effect/http/HttpClient';
 import * as HttpClientError from 'effect/http/HttpClientError';
 import * as HttpClientRequest from 'effect/http/HttpClientRequest';
@@ -19,6 +20,9 @@ import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 
+import { DXN } from '@dxos/keys';
+
+import * as Model from '../Model.ts';
 import * as AiProtocol from './AiProtocol.ts';
 
 const MODULE = 'AiProtocolClient';
@@ -206,6 +210,72 @@ const toStreamPart = (
 ): Effect.Effect<Response.StreamPartEncoded, AiError.AiError> =>
   event.type === 'error' ? Effect.fail(toAiError(method, event.error)) : Effect.succeed(event);
 
+/** Whether the model signs its tool calls, and rejects a call replayed without its signature. */
+const signsToolCalls = (model: string): boolean => {
+  const id = DXN.tryMake(model);
+  return id !== undefined && Model.developer(id) === 'com.google';
+};
+
+/**
+ * Copies the metadata of each `tool-call` onto the call's `tool-params-start`, the part {@link AiParser} builds the
+ * stored call from. The parts of open calls are held until every one of them is complete, so it is only for a model
+ * that sends its arguments whole ({@link signsToolCalls}): one that streams them would lose its partial calls.
+ *
+ * A stream that ends early releases what is complete, without its open calls: stored unsigned, one of those would
+ * have the model reject every later request of the conversation.
+ */
+const signToolCallStarts = <E, R>(
+  stream: Stream.Stream<Response.StreamPartEncoded, E, R>,
+): Stream.Stream<Response.StreamPartEncoded, E, R> =>
+  Stream.suspend(() => {
+    let held: readonly Response.StreamPartEncoded[] = [];
+    const next = (part: Response.StreamPartEncoded): readonly Response.StreamPartEncoded[] => {
+      if (held.length === 0 && part.type !== 'tool-params-start') {
+        return [part];
+      }
+      held = [...held, part];
+      return part.type === 'finish' || openCalls(held).size === 0 ? release(held) : [];
+    };
+    const release = (parts: readonly Response.StreamPartEncoded[]): readonly Response.StreamPartEncoded[] => {
+      held = [];
+      return signStarts(parts);
+    };
+    const completed = Stream.suspend(() => {
+      const open = openCalls(held);
+      return Stream.fromIterable(release(held.filter((part) => !('id' in part && open.has(part.id)))));
+    });
+    return stream.pipe(
+      Stream.map(next),
+      Stream.flattenIterable,
+      Stream.catchCause((cause) => Stream.concat(completed, Stream.failCause(cause))),
+      Stream.concat(completed),
+    );
+  });
+
+/** The ids of the tool calls whose `tool-call` has not arrived. */
+const openCalls = (parts: readonly Response.StreamPartEncoded[]): ReadonlySet<unknown> => {
+  const open = new Set<unknown>();
+  for (const part of parts) {
+    if (part.type === 'tool-params-start') {
+      open.add(part.id);
+    } else if (part.type === 'tool-call') {
+      open.delete(part.id);
+    }
+  }
+  return open;
+};
+
+const signStarts = (parts: readonly Response.StreamPartEncoded[]): readonly Response.StreamPartEncoded[] => {
+  const calls = new Map(parts.flatMap((part) => (part.type === 'tool-call' ? [[part.id, part]] : [])));
+  return parts.map((part) => {
+    if (part.type !== 'tool-params-start') {
+      return part;
+    }
+    const metadata = calls.get(part.id)?.metadata;
+    return metadata ? { ...part, metadata } : part;
+  });
+};
+
 /** A `LanguageModel` that speaks the AI protocol to the `HttpClient` in context, rooted at the protocol's base. */
 export const make = (config: Config): Effect.Effect<LanguageModel.LanguageModel, never, HttpClient.HttpClient> =>
   Effect.gen(function* () {
@@ -253,6 +323,7 @@ export const make = (config: Config): Effect.Effect<LanguageModel.LanguageModel,
                 }),
               ),
               Stream.mapEffect((event) => toStreamPart('streamText', event.data)),
+              signsToolCalls(config.model) ? signToolCallStarts : identity,
               Stream.concat(
                 Stream.suspend(() =>
                   finished

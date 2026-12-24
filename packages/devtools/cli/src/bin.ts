@@ -46,6 +46,7 @@ import {
 } from './commands/index.ts';
 import { getCore, getDefaults, getPlugins } from './commands/plugin-defs.ts';
 import { setDispatcher } from './dispatcher.ts';
+import { needsHost, openHost } from './host.ts';
 import {
   commandPath,
   flushObservability,
@@ -167,7 +168,11 @@ const program = Effect.gen(function* () {
 
   const profile = readRootFlag('profile', 'p') ?? DXEnv.get(DXEnv.PROFILE, DEFAULT_PROFILE);
   const configPath = readRootFlag('config', 'c');
-  const config = yield* ConfigService.load({ config: Option.fromNullishOr(configPath), profile });
+  const localConfig = yield* ConfigService.load({ config: Option.fromNullishOr(configPath), profile });
+  // Before the plugins, which read the network services to use from the config they are built with.
+  const hostName = DXEnv.get(DXEnv.HOST);
+  const host = hostName && needsHost(argv) ? yield* openHost(hostName, localConfig) : undefined;
+  const config = host?.config ?? localConfig;
 
   // `undefined` means the profile has never been configured; an empty array means the user
   // turned everything optional off, which must not be re-seeded with the defaults.
@@ -215,6 +220,7 @@ const program = Effect.gen(function* () {
       ...installed,
       ...getPlugins({
         config,
+        services: host?.services,
         namespace,
         observability: () => Promise.resolve(observabilityInstance),
         // Only a command that uses the client initializes it, so the session is attributed then.
@@ -266,6 +272,8 @@ const program = Effect.gen(function* () {
     CLI_CONFIG,
   )(argv).pipe(
     Effect.provide(layer),
+    // A call to an app that has gone away is never answered.
+    Effect.raceFirst(host?.lost ?? Effect.never),
     Effect.onExit((exit) =>
       Effect.sync(() =>
         observabilityInstance.events.captureEvent('cli.command', {

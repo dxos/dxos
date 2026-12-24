@@ -136,3 +136,35 @@ export const TestLinkActivation: Story = {
     window.removeEventListener('dx-anchor-activate', listen, { capture: true });
   },
 };
+
+/** The row menu turns a task into a plain bullet and back, and shows the shortcut that does the same. */
+export const TestToggleCheckbox: Story = {
+  args: {
+    content: '- [ ] First\n- [ ] Second',
+  },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const checkboxes = () => canvasElement.querySelectorAll('.cm-content input[type="checkbox"]').length;
+    await waitFor(() => expect(checkboxes()).toBe(2), { timeout: 10_000 });
+
+    const toggle = async () => {
+      await userEvent.click(body.getByText('Second'));
+      const trigger = await waitFor(() => {
+        const element = canvasElement.querySelector<HTMLElement>('.cm-outliner-menu');
+        if (!element || element.style.display === 'none') {
+          throw new Error('No row menu trigger');
+        }
+        return element;
+      });
+      await userEvent.click(trigger);
+      const item = (await body.findByText('Toggle checkbox')).closest('li');
+      await expect(item?.querySelector('kbd')).toHaveTextContent(/^(⌥|Alt)T$/);
+      await userEvent.click(body.getByText('Toggle checkbox'));
+    };
+
+    await toggle();
+    await waitFor(() => expect(checkboxes()).toBe(1));
+    await toggle();
+    await waitFor(() => expect(checkboxes()).toBe(2));
+  },
+};

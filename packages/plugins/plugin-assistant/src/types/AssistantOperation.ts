@@ -152,6 +152,8 @@ export const RunPromptInChat = Operation.make({
     // has not been persisted yet, which a caller outside the page (an agent) cannot hold.
     companionTo: Schema.optional(Obj.Unknown),
     prompt: Schema.String,
+    /** Submitted ahead of the prompt for the model alone, such as where on a surface the user asked from. */
+    context: Schema.optional(Schema.String),
     /**
      * How the turn is attributed. `synthetic` marks a prompt the system raised on the reader's
      * behalf — a resumed agent must be able to tell one from something a person typed, since only

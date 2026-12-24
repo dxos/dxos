@@ -437,6 +437,173 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
   );
 
   it.live(
+    'a retry after a failure mid-turn wakes the agent with a hidden prompt and continues the turn',
+    Effect.fn(function* ({ expect }) {
+      const requests: string[] = [];
+      // The tool runs, then the request that carries its result is rejected, as Gemini did an unsigned call.
+      const turns = [gateCall, providerFailure('rejected'), { parts: [text('Finished.')] }];
+      const script: ScriptedLanguageModel.ScriptedTurnGenerator = (request, index) => {
+        requests.push(request.text);
+        return turns[index];
+      };
+      yield* Effect.gen(function* () {
+        const { chatModel, recorder, registry } = yield* setup({ skills: [GateSkill] });
+        const { release } = yield* makeGate;
+        yield* Deferred.succeed(release, undefined);
+        chatModel.send({ message: 'Expand each bullet.' });
+        yield* awaitPromise(() => recorder.until((state) => state.error !== '-' && state.active === 'false'));
+        expect(registry.get(chatModel.retryable)).toBe(true);
+
+        yield* awaitPromise(() => chatModel.retry());
+        yield* awaitPromise(() => recorder.until((state) => state.active === 'false' && state.error === '-'));
+
+        // One more request, which tells the model to continue; the tool is not run again.
+        expect(requests).toHaveLength(3);
+        expect(requests[1]).not.toContain('Continue from where you left off.');
+        expect(requests[2]).toContain('Continue from where you left off.');
+        // Read from the thread itself, since the recorder shortens the text it logs.
+        const shown = registry
+          .get(chatModel.thread)
+          .messages.flatMap(({ blocks }) =>
+            blocks.flatMap((block) => (block._tag === 'text' && block.disposition !== 'synthetic' ? [block.text] : [])),
+          );
+        expect(shown).toEqual(['Expand each bullet.', 'Finished.']);
+        expect(registry.get(chatModel.retryable)).toBe(false);
+      }).pipe(Effect.provide(testLayer(script)));
+    }, TestHelpers.provideTestContext),
+  );
+
+  it.live(
+    'a retry while nothing has failed leaves the running turn alone',
+    Effect.fn(
+      function* ({ expect }) {
+        const { chatModel, recorder } = yield* setup({ skills: [GateSkill] });
+        const { started, release } = yield* makeGate;
+        chatModel.send({ message: 'First.' });
+        yield* Deferred.await(started);
+
+        yield* awaitPromise(() => chatModel.retry());
+        expect(recorder.state.active).toBe('true');
+
+        yield* Deferred.succeed(release, undefined);
+        yield* awaitPromise(() => recorder.until((state) => state.active === 'false'));
+        expect(recorder.values('active')).toEqual(['false', 'true', 'false']);
+        expect(recorder.state.thread).toContain('assistant:"Done."');
+      },
+      Effect.provide(testLayer([gateCall, { parts: [text('Done.')] }])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
+    'a queued prompt the agent accepts clears the error of one it did not',
+    Effect.fn(
+      function* ({ expect }) {
+        const { chatModel, recorder } = yield* setup({
+          skills: [GateSkill],
+          decorateAgent: (service) => ({
+            ...service,
+            submitPrompt: (session, prompt, options) =>
+              JSON.stringify(prompt).includes('Second.')
+                ? Effect.die(new Error('offline'))
+                : service.submitPrompt(session, prompt, options),
+          }),
+        });
+        const { started, release } = yield* makeGate;
+        chatModel.send({ message: 'First.' });
+        yield* Deferred.await(started);
+
+        chatModel.send({ message: 'Second.' });
+        yield* awaitPromise(() => recorder.until((state) => state.error !== '-'));
+        chatModel.send({ message: 'Third.' });
+        yield* awaitPromise(() => recorder.until((state) => state.error === '-'));
+        // Cleared by the accepted prompt, not by the turn ending.
+        expect(recorder.state.active).toBe('true');
+
+        yield* Deferred.succeed(release, undefined);
+        yield* awaitPromise(() => recorder.until((state) => state.active === 'false'));
+      },
+      Effect.provide(testLayer([gateCall, { parts: [text('Done.')] }])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
+    'the error of a queued prompt outlasts the turn it was queued behind',
+    Effect.fn(
+      function* ({ expect }) {
+        const { chatModel, recorder } = yield* setup({
+          skills: [GateSkill],
+          decorateAgent: (service) => ({
+            ...service,
+            submitPrompt: (session, prompt, options) =>
+              JSON.stringify(prompt).includes('Second.')
+                ? Effect.die(new Error('offline'))
+                : service.submitPrompt(session, prompt, options),
+          }),
+        });
+        const { started, release } = yield* makeGate;
+        chatModel.send({ message: 'First.' });
+        yield* Deferred.await(started);
+        chatModel.send({ message: 'Second.' });
+        yield* awaitPromise(() => recorder.until((state) => state.error !== '-'));
+
+        yield* Deferred.succeed(release, undefined);
+        yield* awaitPromise(() => recorder.until((state) => state.active === 'false'));
+        expect(recorder.state.thread).toContain('assistant:"Done."');
+        expect(recorder.state.error).toBe('An unexpected error occurred.');
+      },
+      Effect.provide(testLayer([gateCall, { parts: [text('Done.')] }])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
+    'a turn started elsewhere ends the offer to retry an earlier request',
+    Effect.fn(
+      function* ({ expect }) {
+        const { chat, chatModel, recorder, registry } = yield* setup({
+          skills: [GateSkill],
+          decorateAgent: (service) => ({
+            ...service,
+            submitPrompt: (session, prompt, options) =>
+              JSON.stringify(prompt).includes('Third.')
+                ? Effect.die(new Error('offline'))
+                : service.submitPrompt(session, prompt, options),
+          }),
+        });
+        // Read throughout, as the chat does; an atom nobody reads is reset, which would hide a stale value.
+        const unmount = registry.mount(chatModel.retryable);
+        yield* Effect.addFinalizer(() => Effect.sync(unmount));
+        const { started, release } = yield* makeGate;
+        chatModel.send({ message: 'First.' });
+        yield* awaitPromise(() => recorder.until((state) => state.error !== '-' && state.active === 'false'));
+        expect(registry.get(chatModel.retryable)).toBe(true);
+
+        // A turn started elsewhere leaves the failed request as the last one of this chat model.
+        const dispose = chatModel.adopt();
+        yield* Effect.addFinalizer(() => Effect.sync(dispose));
+        const agent = yield* AgentService.bindSession(chat, { location: 'local' });
+        yield* agent.submitPrompt('Second.');
+        yield* Deferred.await(started);
+        yield* awaitPromise(() => recorder.until((state) => state.active === 'true' && state.error === '-'));
+        expect(registry.get(chatModel.retryable)).toBe(false);
+
+        chatModel.send({ message: 'Third.' });
+        yield* awaitPromise(() => recorder.until((state) => state.error === 'An unexpected error occurred.'));
+        expect(registry.get(chatModel.retryable)).toBe(false);
+
+        yield* Deferred.succeed(release, undefined);
+        yield* awaitPromise(() => recorder.until((state) => state.active === 'false'));
+        // The turn that ended is not the one that failed.
+        expect(recorder.state.error).toBe('An unexpected error occurred.');
+      },
+      Effect.provide(testLayer([providerFailure('rejected'), gateCall, { parts: [text('Done.')] }])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
     'a prompt sent mid-turn joins the running turn after its tool returns, and the chat stays active throughout',
     Effect.fn(
       function* ({ expect }) {

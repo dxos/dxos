@@ -23,7 +23,16 @@ import { ChatNotSpecifiedError } from '../errors.ts';
 const handler: Operation.WithHandler<typeof AssistantOperation.RunPromptInChat> =
   AssistantOperation.RunPromptInChat.pipe(
     Operation.withHandler(
-      Effect.fnUntraced(function* ({ chat: chatProp, companionTo, prompt, disposition, thread, wait, withhold }) {
+      Effect.fnUntraced(function* ({
+        chat: chatProp,
+        companionTo,
+        prompt,
+        context,
+        disposition,
+        thread,
+        wait,
+        withhold,
+      }) {
         // Activation first: the state and session providers this reads come from lazy modules that
         // otherwise activate only once the assistant UI has been opened, so a caller arriving through
         // an operation alone (an agent) would find them missing.
@@ -67,10 +76,15 @@ const handler: Operation.WithHandler<typeof AssistantOperation.RunPromptInChat> 
           ...(withhold ? { authority: { principal: Principal.make(Obj.getURI(chat)), grants: [], withhold } } : {}),
         });
         // A plain string is submitted as-is so the default path keeps its existing shape; a stated
-        // disposition needs the block form, which is the only place it can be carried.
+        // disposition or context needs the block form, which is the only place it can be carried.
         yield* Agent.submitPrompt(
           chat,
-          disposition === undefined ? prompt : [ContentBlock.Text.make({ text: prompt, disposition })],
+          disposition === undefined && context === undefined
+            ? prompt
+            : [
+                ...(context === undefined ? [] : [ContentBlock.Text.make({ text: context, disposition: 'synthetic' })]),
+                ContentBlock.Text.make({ text: prompt, disposition }),
+              ],
           thread && { thread },
         );
         if (wait) {

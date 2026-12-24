@@ -53,5 +53,6 @@
     "@types/react-dom": "catalog:",
     "vite": "catalog:",
     "vite-plugin-wasm": "catalog:"
-  }
+  },
+  "slice": "apps"
 }

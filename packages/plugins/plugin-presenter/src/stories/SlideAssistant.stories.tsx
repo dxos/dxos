@@ -215,8 +215,9 @@ export const Default: Story = {};
 export const GenerateImage: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    // The editor's mode is kept per user, so the slide is drawn only once it is picked here.
-    const slideMode = await canvas.findByTestId('presenter.slide-toolbar.mode.slide', undefined, { timeout: 10_000 });
+    // The editor's mode is kept per user, so the slide is drawn only once it is picked here. The toolbar shows once the
+    // space and its plugins have booted, which a CI runner shared with other storybook runs takes past 10s for.
+    const slideMode = await canvas.findByTestId('presenter.slide-toolbar.mode.slide', undefined, { timeout: 30_000 });
     if (slideMode.getAttribute('data-state') !== 'on') {
       await userEvent.click(slideMode);
     }

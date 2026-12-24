@@ -85,5 +85,6 @@
   "publishConfig": {
     "access": "public"
   },
-  "beast": {}
+  "beast": {},
+  "slice": "core-api"
 }

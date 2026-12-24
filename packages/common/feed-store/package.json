@@ -70,5 +70,6 @@
         "root": "src/hypercore-iterator.ts"
       }
     ]
-  }
+  },
+  "slice": "runtime-shared"
 }
