@@ -437,6 +437,39 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
   );
 
   it.live(
+    'a retry after a failure mid-turn wakes the agent with a hidden prompt and continues the turn',
+    Effect.fn(function* ({ expect }) {
+      const requests: string[] = [];
+      // The tool runs, then the request that carries its result is rejected, as Gemini did an unsigned call.
+      const turns = [gateCall, providerFailure('rejected'), { parts: [text('Finished.')] }];
+      const script: ScriptedLanguageModel.ScriptedTurnGenerator = (request, index) => {
+        requests.push(request.text);
+        return turns[index];
+      };
+      yield* Effect.gen(function* () {
+        const { chatModel, recorder, registry } = yield* setup({ skills: [GateSkill] });
+        const { release } = yield* makeGate;
+        yield* Deferred.succeed(release, undefined);
+        chatModel.send({ message: 'Expand each bullet.' });
+        yield* awaitPromise(() => recorder.until((state) => state.error !== '-' && state.active === 'false'));
+        expect(registry.get(chatModel.retryable)).toBe(true);
+
+        yield* awaitPromise(() => chatModel.retry());
+        yield* awaitPromise(() => recorder.until((state) => state.active === 'false' && state.error === '-'));
+
+        // One more request, which tells the model to continue; the tool is not run again.
+        expect(requests).toHaveLength(3);
+        expect(requests[1]).not.toContain('Continue from where you left off.');
+        expect(requests[2]).toContain('Continue from where you left off.');
+        expect(countPrompt(recorder.state.thread, 'Expand each bullet.')).toBe(1);
+        expect(recorder.state.thread).not.toContain('Continue from where you left off.');
+        expect(recorder.state.thread).toContain('assistant:"Finished."');
+        expect(registry.get(chatModel.retryable)).toBe(false);
+      }).pipe(Effect.provide(testLayer(script)));
+    }, TestHelpers.provideTestContext),
+  );
+
+  it.live(
     'a prompt sent mid-turn joins the running turn after its tool returns, and the chat stays active throughout',
     Effect.fn(
       function* ({ expect }) {

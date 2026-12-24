@@ -5,6 +5,7 @@
 import { describe, expect, it } from '@effect/vitest';
 import * as AiError from 'effect/ai/AiError';
 import * as LanguageModel from 'effect/ai/LanguageModel';
+import type * as Prompt from 'effect/ai/Prompt';
 import * as Tool from 'effect/ai/Tool';
 import * as Toolkit from 'effect/ai/Toolkit';
 import * as Effect from 'effect/Effect';
@@ -25,6 +26,8 @@ import * as AiProtocolClient from './AiProtocolClient.ts';
 
 const MODEL = 'dxn:com.anthropic.model.claude-sonnet-5.default';
 const GEMINI = 'dxn:com.google.model.gemini-3-5-flash.default';
+
+const EPOCH = new Date(0).toISOString();
 
 type Recorded = { url: string; body: unknown };
 
@@ -116,61 +119,139 @@ describe('AiProtocolClient', () => {
     }),
   );
 
-  it.effect('opens a signed tool call with the signature EDGE sends at its end', () =>
+  it.effect('sends the signature of a Gemini tool call back with the next request', () =>
     Effect.gen(function* () {
+      const recorded: Recorded[] = [];
       const signature = { google: { thoughtSignature: 'sig-1' } };
-      const toolkit = Toolkit.make(
-        Tool.make('look', { parameters: Schema.Struct({ a: Schema.Number }), success: Schema.String }),
-      );
-      const blocks = yield* Effect.gen(function* () {
-        const model = yield* LanguageModel.LanguageModel;
-        // As `AiRequest` streams a turn.
-        const options = { toolkit, disableToolCallResolution: true, toolCallValidation: 'deferred' } as const;
-        return yield* model
-          .streamText({ prompt: 'hello', ...options })
-          .pipe(withoutToolCallParsing, AiParser.parseResponse(), Stream.runCollect);
+      const calls = yield* Effect.gen(function* () {
+        const blocks = yield* streamBlocks('hello');
+        const calls = blocks.filter((block) => block._tag === 'toolCall');
+        const results = calls.map(({ toolCallId, name }) => ({
+          _tag: 'toolResult' as const,
+          toolCallId,
+          name,
+          result: '"ok"',
+          providerExecuted: false,
+        }));
+        yield* streamBlocks(
+          yield* AiPreprocessor.preprocessPrompt([
+            Obj.make(Message.Message, { created: EPOCH, sender: { role: 'assistant' }, blocks: calls }),
+            Obj.make(Message.Message, { created: EPOCH, sender: { role: 'tool' }, blocks: results }),
+          ]),
+        );
+        return calls;
       }).pipe(
         Effect.provide(
-          Layer.merge(
-            toolkit.toLayer({ look: () => Effect.succeed('ok') }),
-            modelLayer(
-              [],
-              () =>
-                sse([
-                  // Parallel calls: Gemini signs the first only, and EDGE closes both at the end of the stream.
-                  { type: 'tool-params-start', id: 'call_1', name: 'look' },
-                  { type: 'tool-params-delta', id: 'call_1', delta: '{"a":1}' },
-                  { type: 'tool-params-start', id: 'call_2', name: 'look' },
-                  { type: 'tool-params-delta', id: 'call_2', delta: '{"a":2}' },
-                  { type: 'tool-params-end', id: 'call_1' },
-                  { type: 'tool-call', id: 'call_1', name: 'look', params: { a: 1 }, metadata: signature },
-                  { type: 'tool-params-end', id: 'call_2' },
-                  { type: 'tool-call', id: 'call_2', name: 'look', params: { a: 2 } },
-                  { type: 'finish', reason: 'tool-calls', usage: { inputTokens: {}, outputTokens: {} } },
-                ]),
-              GEMINI,
-            ),
+          lookLayer(
+            recorded,
+            () =>
+              sse([
+                // Parallel calls: Gemini signs the first only, and EDGE closes both at the end of the stream.
+                { type: 'tool-params-start', id: 'call_1', name: 'look' },
+                { type: 'tool-params-delta', id: 'call_1', delta: '{"a":1}' },
+                { type: 'tool-params-start', id: 'call_2', name: 'look' },
+                { type: 'tool-params-delta', id: 'call_2', delta: '{"a":2}' },
+                { type: 'tool-params-end', id: 'call_1' },
+                { type: 'tool-call', id: 'call_1', name: 'look', params: { a: 1 }, metadata: signature },
+                { type: 'tool-params-end', id: 'call_2' },
+                { type: 'tool-call', id: 'call_2', name: 'look', params: { a: 2 } },
+                { type: 'finish', reason: 'tool-calls', usage: { inputTokens: {}, outputTokens: {} } },
+              ]),
+            GEMINI,
           ),
         ),
       );
-      const calls = Array.from(blocks).filter((block) => block._tag === 'toolCall');
       expect(calls.map(({ toolCallId, input, providerMetadata }) => [toolCallId, input, providerMetadata])).toEqual([
         ['call_1', '{"a":1}', signature],
         ['call_2', '{"a":2}', undefined],
       ]);
 
-      // Stored on the block, the signature returns as the call's `options`, where EDGE reads it.
-      const prompt = yield* AiPreprocessor.preprocessPrompt([
-        Obj.make(Message.Message, {
-          created: new Date(0).toISOString(),
-          sender: { role: 'assistant' },
-          blocks: calls,
-        }),
-      ]);
-      const options = prompt.content.flatMap(({ content }) =>
-        typeof content === 'string' ? [] : content.flatMap((part) => (part.type === 'tool-call' ? [part.options] : [])),
+      // The request Gemini rejects without it: EDGE reads the signature from the options of the call.
+      expect(recorded).toHaveLength(2);
+      const { prompt } = Schema.decodeUnknownSync(AiProtocol.GenerateRequest)(recorded[1].body);
+      const sent = prompt.flatMap(({ content }) =>
+        typeof content === 'string'
+          ? []
+          : content.flatMap((part) => (part.type === 'tool-call' ? [[part.id, part.options]] : [])),
       );
-      expect(options).toEqual([signature, {}]);
+      expect(sent).toEqual([
+        ['call_1', signature],
+        ['call_2', {}],
+      ]);
+    }),
+  );
+
+  it.effect('keeps text and the order of parts around a signed tool call', () =>
+    Effect.gen(function* () {
+      const signature = { google: { thoughtSignature: 'sig-1' } };
+      const blocks = yield* streamBlocks('hello').pipe(
+        Effect.provide(
+          lookLayer(
+            [],
+            () =>
+              sse([
+                { type: 'text-start', id: '0' },
+                { type: 'text-delta', id: '0', delta: 'Looking.' },
+                { type: 'text-end', id: '0' },
+                { type: 'tool-params-start', id: 'call_1', name: 'look' },
+                { type: 'tool-params-delta', id: 'call_1', delta: '{"a":1}' },
+                { type: 'tool-params-end', id: 'call_1' },
+                { type: 'tool-call', id: 'call_1', name: 'look', params: { a: 1 }, metadata: signature },
+                { type: 'finish', reason: 'tool-calls', usage: { inputTokens: {}, outputTokens: {} } },
+              ]),
+            GEMINI,
+          ),
+        ),
+      );
+      expect(
+        blocks.flatMap((block): unknown[] =>
+          block._tag === 'text' ? [block.text] : block._tag === 'toolCall' ? [block.providerMetadata] : [],
+        ),
+      ).toEqual(['Looking.', signature]);
+    }),
+  );
+
+  it.effect('fails a Gemini stream cut off inside a tool call', () =>
+    Effect.gen(function* () {
+      const error = yield* streamBlocks('hello').pipe(
+        Effect.provide(
+          lookLayer(
+            [],
+            () =>
+              sse([
+                { type: 'tool-params-start', id: 'call_1', name: 'look' },
+                { type: 'tool-params-delta', id: 'call_1', delta: '{"a":' },
+              ]),
+            GEMINI,
+          ),
+        ),
+        Effect.flip,
+      );
+      expect(reasonOf(error)).toBe('InvalidResponseError');
+    }),
+  );
+
+  it.effect('streams the arguments of a model that does not sign its calls as they arrive', () =>
+    Effect.gen(function* () {
+      // The body never closes, so the parts arrive only if they are not held until the call is complete.
+      const open = () =>
+        new Response(
+          new ReadableStream({
+            start: (controller) => {
+              const events: AiProtocol.StreamEvent[] = [
+                { type: 'tool-params-start', id: 'call_1', name: 'look' },
+                { type: 'tool-params-delta', id: 'call_1', delta: '{"a":' },
+              ];
+              controller.enqueue(new TextEncoder().encode(events.map(AiProtocol.formatSseEvent).join('')));
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'text/event-stream' } },
+        );
+      const parts = yield* Effect.gen(function* () {
+        const model = yield* LanguageModel.LanguageModel;
+        return yield* model.streamText({ prompt: 'hello', ...STREAM_OPTIONS }).pipe(Stream.take(2), Stream.runCollect);
+      }).pipe(Effect.provide(lookLayer([], open)));
+      expect(Array.from(parts).map((part) => part.type)).toEqual(['tool-params-start', 'tool-params-delta']);
     }),
   );
 
@@ -295,6 +376,29 @@ const modelLayer = (recorded: Recorded[], respond: () => Response, model = MODEL
   AiProtocolClient.layer({ baseUrl: 'http://edge.test/ai', model, thinking: false }).pipe(
     Layer.provide(cannedClient(recorded, respond)),
   );
+
+const LookToolkit = Toolkit.make(
+  Tool.make('look', { parameters: Schema.Struct({ a: Schema.Number }), success: Schema.String }),
+);
+
+/** The options `AiRequest` streams a turn with. */
+const STREAM_OPTIONS = {
+  toolkit: LookToolkit,
+  disableToolCallResolution: true,
+  toolCallValidation: 'deferred',
+} as const;
+
+/** Streams a turn into the blocks a conversation stores, as `AiRequest` does. */
+const streamBlocks = Effect.fnUntraced(function* (prompt: Prompt.RawInput) {
+  const model = yield* LanguageModel.LanguageModel;
+  const blocks = yield* model
+    .streamText({ prompt, ...STREAM_OPTIONS })
+    .pipe(withoutToolCallParsing, AiParser.parseResponse(), Stream.runCollect);
+  return Array.from(blocks);
+});
+
+const lookLayer = (recorded: Recorded[], respond: () => Response, model?: string) =>
+  Layer.merge(LookToolkit.toLayer({ look: () => Effect.succeed('ok') }), modelLayer(recorded, respond, model));
 
 /** Rejects every non-2xx status, as the EDGE HTTP client does for 401, 403 and 429. */
 const statusFilteringClient = Layer.effect(
