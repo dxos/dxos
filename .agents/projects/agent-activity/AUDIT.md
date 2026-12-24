@@ -66,9 +66,10 @@ the summarize, triage and extract loops of plugin-inbox, and `ProcessMailbox` of
   live transcription runtime. Only the script form reports counts per stage.
 - **Cursors differ.** Script routines hold two positions (the trigger's and the routine's), and a reset must rewind both.
   The fact pipeline compares a hash per message instead, because a cursor does not notice an edit.
-- **A trigger could be lost at startup.** When one fired before its plugin had registered the operation, the dispatcher
-  set it aside for 15 minutes, and a trigger that waits on data was not woken after that. This was found while writing this
-  document and is fixed on this branch in `trigger-dispatcher.ts`.
+- **Messages could be lost at startup.** A trigger that fired before its plugin had registered the operation was set aside
+  for 15 minutes, and one that waits on data was not woken after that. A subscription trigger also counted the messages it
+  had failed on as processed, so they were never read. This was found while writing this document and is fixed on this
+  branch in `trigger-dispatcher.ts`.
 
 ## 2. Containers and stories with ad hoc model calls
 
