@@ -542,6 +542,9 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
                 : service.submitPrompt(session, prompt, options),
           }),
         });
+        // Read throughout, as the chat does; an atom nobody reads is reset, which would hide a stale value.
+        const unmount = registry.mount(chatModel.retryable);
+        yield* Effect.addFinalizer(() => Effect.sync(unmount));
         const { started, release } = yield* makeGate;
         chatModel.send({ message: 'First.' });
         yield* awaitPromise(() => recorder.until((state) => state.error !== '-' && state.active === 'false'));

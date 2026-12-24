@@ -360,6 +360,9 @@ export class LiveChatModel implements ChatModel {
   /** Last request (for retries). */
   #lastRequest: ChatRequest | undefined;
 
+  /** What {@link retryable} shows, held here since an atom nobody reads is reset. */
+  #canRetry = false;
+
   /** Whether {@link #lastRequest} reached the agent, which then already holds it in its trajectory. */
   #lastRequestSubmitted = false;
 
@@ -661,7 +664,7 @@ export class LiveChatModel implements ChatModel {
       this.#lastRequest = requestProp;
       this.#lastRequestSubmitted = false;
       this.#registry.set(this.error, Option.none());
-      this.#registry.set(this.retryable, false);
+      this.#setRetryable(false);
       this.#registry.set(this.mcpErrors, []);
       // Set locally: spawning or attaching the agent process happens before it can emit anything, and
       // that resolve is itself part of the wait the reader is watching.
@@ -732,7 +735,7 @@ export class LiveChatModel implements ChatModel {
       const error = parseError(err);
       this.#registry.set(this.error, Option.some(error));
       // Running an over-quota request again only meets the same limit.
-      this.#registry.set(this.retryable, this.#lastRequest !== undefined && !(error instanceof AiUsageQuotaError));
+      this.#setRetryable(this.#lastRequest !== undefined && !(error instanceof AiUsageQuotaError));
     } finally {
       log.info('setting active to false');
       this.#registry.set(this.active, false);
@@ -779,10 +782,15 @@ export class LiveChatModel implements ChatModel {
     }
   }
 
+  #setRetryable(retryable: boolean): void {
+    this.#canRetry = retryable;
+    this.#registry.set(this.retryable, retryable);
+  }
+
   /** Retry would run {@link request}'s last request, which is not the one the outcome of a queued prompt is about. */
   #setEnqueueError(error: Option.Option<Error>): void {
     this.#registry.set(this.error, error);
-    this.#registry.set(this.retryable, false);
+    this.#setRetryable(false);
   }
 
   /**
@@ -986,7 +994,7 @@ export class LiveChatModel implements ChatModel {
   async retry(): Promise<void> {
     const request = this.#lastRequest;
     // Only a request that failed can be retried; one still running would be cancelled.
-    if (!request || !this.#registry.get(this.retryable)) {
+    if (!request || !this.#canRetry) {
       return;
     }
 
@@ -998,7 +1006,7 @@ export class LiveChatModel implements ChatModel {
 
     // One sent from the prompt box failed in its outbox row, which is dispatched again in place.
     this.#registry.set(this.error, Option.none());
-    this.#registry.set(this.retryable, false);
+    this.#setRetryable(false);
     if (!this.#outbox.resend((payload) => payload.request === request)) {
       return this.request(request);
     }
