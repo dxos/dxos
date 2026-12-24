@@ -64,6 +64,19 @@ describe('extraction with earlier messages', () => {
   );
 
   it.effect(
+    'a split batch of a conversation: a later request sees the messages before it, though none precede the batch',
+    Effect.fnUntraced(function* () {
+      const prompts: unknown[] = [];
+      const docs = [{ ...NEXT, source: 'chat:1' }, ANSWER].map((doc) => ({ ...doc, conversation: 'chat' }));
+      yield* extractTranscriptFacts(docs, { maxTranscriptChars: NEXT.text.length }).pipe(
+        Effect.provide(queuedAiService([{ facts: [] }, { facts: [] }], prompts)),
+      );
+      expect(String(prompts[0])).not.toContain(HEADER);
+      expect(String(prompts[1])).toContain(`Alice: ${NEXT.text}`);
+    }),
+  );
+
+  it.effect(
     'without context the prompt has no such section and an unquoted fact is kept',
     Effect.fnUntraced(function* () {
       const prompts: unknown[] = [];

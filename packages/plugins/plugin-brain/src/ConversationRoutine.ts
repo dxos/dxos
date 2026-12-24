@@ -8,7 +8,7 @@ import * as Effect from 'effect/Effect';
 
 import * as Routine from '@dxos/compute/Routine';
 import * as Trigger from '@dxos/compute/Trigger';
-import { Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
+import { Annotation, Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
 import { type Conversation, Profile } from '@dxos/pipeline-conversation';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import * as Wire from '@dxos/plugin-routine/Wire';
@@ -47,17 +47,36 @@ export type MakeOptions = {
   readonly since: string;
   /** Whether EDGE runs it, once for everyone. Otherwise this client does, which suits one device with no EDGE. */
   readonly remote: boolean;
+  /** The feed's end, where EDGE starts; without it every message already there wakes the routine first. */
+  readonly cursor?: Feed.Cursor;
 };
 
+const specOf = (feed: Feed.Feed, remote: boolean) =>
+  // A feed trigger wakes only on EDGE; a subscription runs here, but does not wake for an edit.
+  remote
+    ? Trigger.specFeed(feed, { batchSize: Trigger.MAX_FEED_BATCH_SIZE })
+    : Trigger.specSubscription(Query.select(Filter.type(Message.Message)).from(feed));
+
+/** Items read back from a feed's end to find one EDGE has given a position, past those not yet synced. */
+const END_WINDOW = 100;
+
+const endOf = Effect.fnUntraced(function* (feed: Feed.Feed) {
+  const items = yield* Feed.walk(feed, Filter.everything(), { branch: 'all', order: 'desc', limit: END_WINDOW }).run;
+  const [last] = items
+    .filter((item) => Feed.getCursor(item) !== undefined)
+    .sort((left, right) => Feed.getPosition(right) - Feed.getPosition(left));
+  return last && Feed.getCursor(last);
+});
+
 /** A routine that reads a conversation's messages for facts as they arrive. */
-export const make = ({ subject, feed }: { subject: Subject; feed: Feed.Feed }, { since, remote }: MakeOptions) => {
+export const make = (
+  { subject, feed }: { subject: Subject; feed: Feed.Feed },
+  { since, remote, cursor }: MakeOptions,
+) => {
   const trigger = Trigger.make({
     enabled: true,
     remote,
-    // A feed trigger wakes only on EDGE; a subscription runs here, but does not wake for an edit.
-    spec: remote
-      ? Trigger.specFeed(feed, { batchSize: Trigger.MAX_FEED_BATCH_SIZE })
-      : Trigger.specSubscription(Query.select(Filter.type(Message.Message)).from(feed)),
+    spec: specOf(feed, remote),
     input: { subject: Ref.make(subject), since },
     // Two runs at once would read the same messages.
     concurrency: 1,
@@ -70,6 +89,9 @@ export const make = ({ subject, feed }: { subject: Subject; feed: Feed.Feed }, {
   });
   Obj.update(trigger, (trigger) => {
     trigger.input = { ...trigger.input, routine: Ref.make(routine) };
+    if (cursor !== undefined) {
+      Annotation.set(trigger, Feed.CursorAnnotation, cursor);
+    }
   });
   return routine;
 };
@@ -91,16 +113,23 @@ export const enable = Effect.fnUntraced(function* (subject: Subject, { remote }:
   if (!conversation) {
     return undefined;
   }
+  // Read before the time, so a message sent in between is after the cursor or, if not, found by the next run.
+  const cursor = remote ? yield* endOf(conversation.feed) : undefined;
   const since = new Date().toISOString();
   const { routine, created } = yield* Wire.ensureRoutine({
     key: routineKey(subject),
-    make: () => Effect.sync(() => make(conversation, { since, remote })),
+    make: () => Effect.sync(() => make(conversation, { since, remote, cursor })),
   });
   if (!created) {
     for (const trigger of yield* Effect.forEach(routine.triggers, (ref) => Database.load(ref))) {
       if (!trigger.enabled) {
         Obj.update(trigger, (trigger) => {
           trigger.input = { ...trigger.input, since };
+          trigger.remote = remote;
+          Obj.setValue(trigger, ['spec'], specOf(conversation.feed, remote));
+          if (cursor !== undefined) {
+            Annotation.set(trigger, Feed.CursorAnnotation, cursor);
+          }
         });
       }
     }

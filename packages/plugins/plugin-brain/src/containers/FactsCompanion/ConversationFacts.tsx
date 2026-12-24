@@ -6,13 +6,11 @@ import React, { useCallback, useMemo, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
-import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as Routine from '@dxos/compute/Routine';
 import { generateName } from '@dxos/display-name';
 import { Filter, Obj, Ref } from '@dxos/echo';
 import { type Fact } from '@dxos/echo-memory';
 import { useObject, useQuery } from '@dxos/echo-react';
-import * as GraphNode from '@dxos/graph/GraphNode';
 import { useMembers } from '@dxos/halo-react';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
@@ -73,20 +71,11 @@ export const ConversationFacts = ({ conversation, attendableId }: ConversationFa
   const handleSelect = useCallback(
     ({ attribution }: Fact.Fact) => {
       const message = messages.get(attribution.source);
-      if (!message) {
-        return;
-      }
-      if (Mailbox.instanceOf(owner)) {
-        // Every message of a mailbox hangs from the node this one hangs from.
-        const parent = attendableId && GraphNode.parentId(attendableId);
-        if (parent) {
-          void invokePromise(LayoutOperation.Open, { subject: [GraphNode.qualifyId(parent, message.id)] });
-        }
-      } else {
+      if (message) {
         select({ mode: 'single', id: message.id });
       }
     },
-    [messages, owner, attendableId, invokePromise, select],
+    [messages, select],
   );
 
   const routines = useQuery(db, Filter.foreignKeys(Routine.Routine, [ConversationRoutine.routineKey(owner)]));
@@ -110,7 +99,7 @@ export const ConversationFacts = ({ conversation, attendableId }: ConversationFa
 
   return (
     <FactViewer.Root facts={facts} groupBy='source' sourceLabel={sourceLabel} onSelect={handleSelect}>
-      <FactViewer.Toolbar />
+      <FactViewer.Toolbar views={false} />
       <FactViewer.List />
       {!readOnly && (
         <Panel.Footer>

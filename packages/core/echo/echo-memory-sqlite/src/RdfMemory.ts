@@ -131,6 +131,16 @@ const compiles = (rules: Evaluator.Subscription): boolean => {
   }
 };
 
+/** The fact graphs a batch adds to. */
+const insertedGraphs = (batch: RdfStore.Batch): ReadonlySet<string> =>
+  new Set(
+    batch.writes.flatMap((write) =>
+      write._tag === 'insert'
+        ? write.quads.flatMap(({ g }) => (g && g.value !== Vocab.ONTOLOGY_GRAPH ? [g.value] : []))
+        : [],
+    ),
+  );
+
 /**
  * Opens a MemoryService over the RdfStore. Time-driven rules are evaluated by a fiber in the scope; facts other
  * replicas write wake this memory's subscriptions as the store applies them; a memory reopened after rules came due
@@ -145,6 +155,10 @@ export const make = (rdf: RdfStore.Service): Effect.Effect<MemoryService.Service
     const wakeups = yield* Queue.sliding<void>(1);
     /** The batches this memory wrote, which it has already pushed to the evaluator. */
     const own = new Set<string>();
+    /** The graphs of batches other replicas wrote that wait to be pushed, by batch. */
+    const waiting = new Map<string, ReadonlySet<string>>();
+    /** Sources whose facts are gone from the store and may still be in the rules and outboxes. */
+    const unforgotten = new Set<string>();
 
     const attempt = <A>(message: string, thunk: () => A) =>
       Effect.try({ try: thunk, catch: MemoryError.MemoryError.wrap({ message }) });
@@ -232,7 +246,14 @@ export const make = (rdf: RdfStore.Service): Effect.Effect<MemoryService.Service
 
     /** Writes the shared part and remembers the batch as this memory's own, so its changes are not pushed twice. */
     const writeShared = (writes: readonly RdfStore.Write[]) =>
-      rdf.write(writes).pipe(Effect.tap((id) => Effect.sync(() => own.add(id))));
+      rdf.write(writes).pipe(
+        Effect.tap((id) =>
+          Effect.sync(() => {
+            own.add(id);
+            waiting.delete(id);
+          }),
+        ),
+      );
 
     const saveEvaluatedAt = (at: number) =>
       Effect.gen(function* () {
@@ -329,7 +350,8 @@ export const make = (rdf: RdfStore.Service): Effect.Effect<MemoryService.Service
 
     /** `pending` names graphs written but not yet pushed, which hydrating would otherwise absorb without an event. */
     const hydrate = Effect.fnUntraced(function* (pending: ReadonlySet<string> = new Set()) {
-      const facts = (yield* factsMatching({})).filter((fact) => !pending.has(Fact.graphOf(fact)));
+      const unpushed = new Set([...pending, ...[...waiting.values()].flatMap((graphs) => [...graphs])]);
+      const facts = (yield* factsMatching({})).filter((fact) => !unpushed.has(Fact.graphOf(fact)));
       const at = (yield* readEvaluatedAt) ?? (yield* currentTime);
       const subscriptions = (yield* readSubscriptions).map(({ value }) => toRules(value.subscription)).filter(compiles);
       const evaluator = Evaluator.make();
@@ -400,7 +422,11 @@ export const make = (rdf: RdfStore.Service): Effect.Effect<MemoryService.Service
      * the outboxes: an event not yet taken goes with the fact that caused it, and an acknowledged one keeps its record,
      * which stops the same wake from queueing again, without the fact.
      */
-    const forget = Effect.fnUntraced(function* (sources: ReadonlySet<string>, pending: ReadonlySet<string>) {
+    const forget = Effect.fnUntraced(function* (pending: ReadonlySet<string> = new Set()) {
+      const sources = new Set(unforgotten);
+      if (sources.size === 0) {
+        return;
+      }
       for (const { value } of yield* readSubscriptions) {
         const graph = outboxGraph(value.subscription.id);
         const carrying = (yield* records(graph, decodeEventRecord)).filter(({ value }) =>
@@ -434,23 +460,19 @@ export const make = (rdf: RdfStore.Service): Effect.Effect<MemoryService.Service
         }
       }
       evaluator.current = yield* hydrate(pending);
+      sources.forEach((source) => unforgotten.delete(source));
     });
 
     /** A batch another replica wrote: a clear starts the rules over, and the facts it adds are pushed. */
     const applyRemote = Effect.fnUntraced(function* (batch: RdfStore.Batch) {
+      waiting.delete(batch.id);
       if (own.delete(batch.id)) {
         return;
       }
       if (batch.writes.some((write) => write._tag === 'clear')) {
         yield* restart;
       }
-      const graphs = new Set(
-        batch.writes.flatMap((write) =>
-          write._tag === 'insert'
-            ? write.quads.flatMap(({ g }) => (g && g.value !== Vocab.ONTOLOGY_GRAPH ? [g.value] : []))
-            : [],
-        ),
-      );
+      const graphs = insertedGraphs(batch);
       // A removed graph's provenance is deleted with it, which names the source it was read from.
       const removed = new Set(
         batch.writes.flatMap((write) =>
@@ -459,15 +481,17 @@ export const make = (rdf: RdfStore.Service): Effect.Effect<MemoryService.Service
             : [],
         ),
       );
-      if (removed.size > 0) {
-        yield* forget(removed, graphs);
-      }
+      removed.forEach((source) => unforgotten.add(source));
+      yield* forget(graphs);
       yield* push(yield* factsIn([...graphs]));
     });
 
     // Following the store starts before hydrating, so no batch applied in between goes unseen.
     const applied = yield* Queue.unbounded<RdfStore.Batch>();
     yield* rdf.listen((batch) => {
+      if (!own.has(batch.id)) {
+        waiting.set(batch.id, insertedGraphs(batch));
+      }
       Queue.offerUnsafe(applied, batch);
     });
     yield* Effect.forkScoped(
@@ -560,13 +584,16 @@ export const make = (rdf: RdfStore.Service): Effect.Effect<MemoryService.Service
                   ),
                 ),
             );
+            // An earlier cleanup that failed is finished first, as its facts may be stored again by this put.
+            yield* forget();
             // One batch, so a failed put is read again rather than skipped, and no replica sees a source half replaced.
             yield* writeShared([
               { _tag: 'delete', quads: [...stale.quads, ...cursors.flat()] },
               { _tag: 'insert', quads: [...quads, ...reads.map(({ source, through }) => cursorQuad(source, through))] },
             ]);
             if (stale.removesFacts) {
-              yield* forget(new Set(replaced), new Set(facts.map(Fact.graphOf)));
+              replaced.forEach((source) => unforgotten.add(source));
+              yield* forget(new Set(facts.map(Fact.graphOf)));
             }
             return yield* push(facts, options?.quiet);
           }),
@@ -661,6 +688,7 @@ export const make = (rdf: RdfStore.Service): Effect.Effect<MemoryService.Service
         lock
           .withPermit(
             Effect.gen(function* () {
+              yield* forget();
               const due = evaluator.current.nextDueAt();
               if (due !== undefined && due <= (yield* currentTime)) {
                 yield* tick;

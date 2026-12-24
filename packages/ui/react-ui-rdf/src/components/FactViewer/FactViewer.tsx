@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { type ReactNode, createContext, forwardRef, useContext, useMemo, useState } from 'react';
+import React, { type ReactNode, createContext, forwardRef, useContext, useMemo, useRef, useState } from 'react';
 
 import { type Fact } from '@dxos/echo-memory';
 import { buildFactGraph, factSourceFromFacts } from '@dxos/pipeline-rdf';
@@ -164,9 +164,12 @@ FactViewerRoot.displayName = 'FactViewer.Root';
 // Toolbar
 //
 
-type FactViewerToolbarProps = Util.ThemedClassName<{}>;
+type FactViewerToolbarProps = Util.ThemedClassName<{
+  /** Offers the graph, which needs a `context` entity to root it; off when only the list is composed. */
+  views?: boolean;
+}>;
 
-const FactViewerToolbar = ({ classNames }: FactViewerToolbarProps) => {
+const FactViewerToolbar = ({ classNames, views = true }: FactViewerToolbarProps) => {
   const { filter, setFilter, view, setView, turtle, setTurtle } = useFactViewerContext('Toolbar');
   return (
     <Panel.Header>
@@ -190,20 +193,24 @@ const FactViewerToolbar = ({ classNames }: FactViewerToolbarProps) => {
           data-testid='fact-viewer-turtle'
           onClick={() => setTurtle(!turtle)}
         />
-        <Button.Root
-          icon='ph--list--regular'
-          iconOnly
-          label='List view'
-          variant={view === 'list' ? 'primary' : 'default'}
-          onClick={() => setView('list')}
-        />
-        <Button.Root
-          icon='ph--graph--regular'
-          iconOnly
-          label='Graph view'
-          variant={view === 'graph' ? 'primary' : 'default'}
-          onClick={() => setView('graph')}
-        />
+        {views && (
+          <>
+            <Button.Root
+              icon='ph--list--regular'
+              iconOnly
+              label='List view'
+              variant={view === 'list' ? 'primary' : 'default'}
+              onClick={() => setView('list')}
+            />
+            <Button.Root
+              icon='ph--graph--regular'
+              iconOnly
+              label='Graph view'
+              variant={view === 'graph' ? 'primary' : 'default'}
+              onClick={() => setView('graph')}
+            />
+          </>
+        )}
       </Toolbar.Root>
     </Panel.Header>
   );
@@ -281,7 +288,9 @@ type FactViewerGroupProps = Util.ThemedClassName<{ group: Group }>;
 
 const FactViewerGroup = forwardRef<HTMLDivElement, FactViewerGroupProps>(({ classNames, group }, forwardedRef) => {
   const onSelect = useContext(FactViewerContext)?.onSelect;
-  const handleSelect = (id: string) => {
+  const selectedRef = useRef<string>(undefined);
+  const handleSelect = (id: string | undefined) => {
+    selectedRef.current = id;
     const fact = group.facts.find((fact) => fact.id === id);
     if (fact) {
       onSelect?.(fact);
@@ -303,7 +312,8 @@ const FactViewerGroup = forwardRef<HTMLDivElement, FactViewerGroupProps>(({ clas
       {/* Bare content, so the list's one ScrollArea scrolls every group and each keeps its natural height. */}
       <Listbox.Root
         items={group.facts.map((fact) => ({ value: fact.id, label: fact.assertion.predicate }))}
-        {...(onSelect ? { onValueChange: handleSelect } : {})}
+        // A second click on a fact asks for it again, as its message may have been closed or scrolled away since.
+        {...(onSelect ? { onValueChange: handleSelect, onDeselect: () => handleSelect(selectedRef.current) } : {})}
       >
         <Listbox.Content aria-label={group.subject}>
           {group.facts.map((fact) => (

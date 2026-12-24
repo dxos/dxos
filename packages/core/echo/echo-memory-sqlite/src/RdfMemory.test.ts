@@ -61,6 +61,12 @@ const openReplica = (log?: QuadStore.QuadLog) =>
     ),
   ).pipe(Effect.map((context) => ({ memory: Context.get(context, MemoryService.MemoryService), context })));
 
+/** A store of its own that no memory is open over yet. */
+const openStore = (log?: QuadStore.QuadLog) =>
+  Layer.build(LocalRdfStore.layer({ log }).pipe(Layer.provide(SqliteClient.layer({ filename: ':memory:' })))).pipe(
+    Effect.map(Context.get(RdfStore.RdfStore)),
+  );
+
 const ids = (facts: readonly Fact.Fact[]) => facts.map(({ id }) => id).sort();
 
 /** Lets the replicas' follower fibers run. */
@@ -209,6 +215,60 @@ describe('RdfMemory', () => {
         expect(objects(yield* memory.query(MemoryQuery.facts()))).toEqual(['ui']);
         expect(yield* memory.take(WATCH)).toHaveLength(1);
       }
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a fact that arrives right behind a deletion still wakes', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const log = QuadStore.memoryLog();
+      const { memory: writer } = yield* openReplica(log);
+      yield* writer.put(read(M1, 'indexer'));
+      const store = yield* openStore(log);
+      // Held back until both are stored, as when a device catches up.
+      const held: (() => void)[] = [];
+      const reader = yield* RdfMemory.make({
+        ...store,
+        listen: (onApplied) => store.listen((batch) => held.push(() => onApplied(batch))),
+      });
+      yield* reader.subscribe({
+        id: WATCH,
+        rules: 'achieved(goal) :- fact(_, _, _, ui).',
+        createdAt: new Date(START).toISOString(),
+      });
+      yield* writer.put([], { replaces: [M1] });
+      yield* writer.put(read(M2, 'ui'));
+      yield* settle;
+      held.forEach((deliver) => deliver());
+      yield* settle;
+      expect(yield* reader.take(WATCH)).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('a deletion whose cleanup failed hands out none of the deleted facts', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const store = yield* openStore();
+      let failing = false;
+      const memory = yield* RdfMemory.make({
+        ...store,
+        write: (writes, options) =>
+          failing && options?.local
+            ? Effect.fail(new RdfStore.RdfStoreError({ message: 'disk full' }))
+            : store.write(writes, options),
+      });
+      yield* memory.subscribe({
+        id: WATCH,
+        rules: 'wake(dima) :- speaker(F, dima).',
+        createdAt: new Date(START).toISOString(),
+      });
+      yield* memory.put(read(M1, 'indexer'));
+      failing = true;
+      const exit = yield* Effect.exit(memory.put([], { replaces: [M1] }));
+      expect(exit._tag).toBe('Failure');
+      failing = false;
+      const events = yield* memory.take(WATCH);
+      expect(events.flatMap(({ facts }) => objects(facts))).toEqual([]);
     }).pipe(Effect.scoped),
   );
 });

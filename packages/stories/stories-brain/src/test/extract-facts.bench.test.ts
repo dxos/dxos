@@ -64,6 +64,10 @@ describe.skipIf(!fixtureExists())('extract facts to fact store (multi-model)', (
             distinctPredicates: predicates.size,
           });
           log.info('facts', { model: variant.name, processed, facts: facts.length, durationMs });
+        } catch (error) {
+          // One model that fails or times out must not lose the results of the others.
+          log.catch(error, { model: variant.name });
+          rows.push({ model: variant.name, messages: messages.length, error: String(error) });
         } finally {
           await builder.close();
         }

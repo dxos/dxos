@@ -5,12 +5,13 @@
 import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
 import { expect } from 'vitest';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import * as Routine from '@dxos/compute/Routine';
 import * as Trigger from '@dxos/compute/Trigger';
-import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
+import { Annotation, Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import { MemorySqlite } from '@dxos/echo-memory-sqlite';
 import { invariant } from '@dxos/invariant';
@@ -75,6 +76,40 @@ describe('ConversationRoutine', () => {
       yield* ConversationRoutine.enable(channel, { remote: true });
       expect(trigger.enabled).toBe(true);
       expect(String(trigger.input?.since) > first).toBe(true);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live('EDGE starts at the end of the feed, also when turned on again', () =>
+    Effect.gen(function* () {
+      const { channel, feed } = yield* setup;
+      const newest = Effect.fnUntraced(function* () {
+        const items = yield* Feed.query(feed, Filter.type(Message.Message)).run;
+        const cursors = items.map((item) => Number(Feed.getCursor(item)));
+        return Option.some(Feed.Cursor.make(String(Math.max(...cursors))));
+      });
+      yield* Feed.append(feed, [say(new Date(), 'I own the first.'), say(new Date(), 'I own the second.')]);
+      yield* Database.flush();
+      const routine = yield* ConversationRoutine.enable(channel, { remote: true });
+      invariant(routine);
+      const trigger = yield* triggerOf(routine);
+      expect(Annotation.get(trigger, Feed.CursorAnnotation)).toEqual(yield* newest());
+
+      yield* ConversationRoutine.disable(channel);
+      yield* Feed.append(feed, [say(new Date(), 'I own the third.')]);
+      yield* Database.flush();
+      yield* ConversationRoutine.enable(channel, { remote: true });
+      expect(Annotation.get(trigger, Feed.CursorAnnotation)).toEqual(yield* newest());
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live('turned on again without EDGE, it runs here', () =>
+    Effect.gen(function* () {
+      const { channel } = yield* setup;
+      const routine = yield* ConversationRoutine.enable(channel, { remote: true });
+      invariant(routine);
+      yield* ConversationRoutine.disable(channel);
+      yield* ConversationRoutine.enable(channel, { remote: false });
+      expect(yield* triggerOf(routine)).toMatchObject({ enabled: true, remote: false, spec: { kind: 'subscription' } });
     }).pipe(Effect.provide(TestLayer)),
   );
 

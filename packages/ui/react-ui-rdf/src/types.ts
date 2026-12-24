@@ -81,7 +81,12 @@ const findConflicts = (facts: readonly Fact.Fact[]): Set<string> => {
   const byRelation = new Map<string, Fact.Fact[]>();
   for (const fact of facts) {
     const key = JSON.stringify([termKey(fact.assertion.subject), fact.assertion.predicate]);
-    byRelation.set(key, [...(byRelation.get(key) ?? []), fact]);
+    const list = byRelation.get(key);
+    if (list) {
+      list.push(fact);
+    } else {
+      byRelation.set(key, [fact]);
+    }
   }
   return new Set(
     [...byRelation.values()]

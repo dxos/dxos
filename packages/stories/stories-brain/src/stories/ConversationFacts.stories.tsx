@@ -303,6 +303,16 @@ export const EmailTest: Story = {
     await waitFor(() => expect(companion().getByText('annual billing')).toBeVisible(), RUN);
     await expect(companion().getAllByText('40 TB of storage')).toHaveLength(1);
 
+    // A fact opens the email it was read from, also when it is clicked again after the email was closed.
+    const closed = () => canvas.queryAllByTestId('message.expand').map(({ textContent }) => textContent);
+    await expect(closed()).toContain(BEN.name);
+    for (const _ of ['first', 'second']) {
+      await userEvent.click(companion().getByText('40 TB of storage'));
+      await waitFor(() => expect(closed()).not.toContain(BEN.name), RUN);
+      await userEvent.click(canvas.getByRole('button', { name: BEN.name }));
+      await waitFor(() => expect(closed()).toContain(BEN.name), RUN);
+    }
+
     await userEvent.click(canvas.getByRole('button', { name: 'Importer rollout' }));
     await waitFor(() => expect(companion().getByTestId('brain.facts.toggle')).toHaveTextContent('Stop'), RUN);
     await receive();

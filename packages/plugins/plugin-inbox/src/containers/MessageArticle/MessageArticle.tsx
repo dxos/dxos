@@ -15,7 +15,7 @@ import { Filter, Obj, Order, Query, Ref, Scope } from '@dxos/echo';
 import { useObject, useQuery, useResolveRef } from '@dxos/echo-react';
 import { log } from '@dxos/log';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
-import { useManager } from '@dxos/react-ui-attention';
+import { Selection, useManager, useViewState, useViewStateActions } from '@dxos/react-ui-attention';
 import * as Panel from '@dxos/react-ui/Panel';
 import { DraftMessage, Message as MessageType, type Task } from '@dxos/types';
 
@@ -136,6 +136,18 @@ export const MessageArticle = ({
     threadId: subject.threadId,
     resolving,
   });
+
+  // A companion, such as the facts read from this thread, selects the message it refers to.
+  const selectedId = Selection.resolve(useViewState(Selection.aspect, attendableId), 'single');
+  const selected = selectedId ? orderedMessages.find(({ id }) => id === selectedId) : undefined;
+  const { clear: clearSelected } = useViewStateActions(Selection.aspect, attendableId);
+  const handleJumped = useCallback(
+    (id: string) => {
+      onExpandedChange?.(id, true);
+      clearSelected();
+    },
+    [onExpandedChange, clearSelected],
+  );
 
   // Settings + view state.
   const settingsAtom = Hooks.useCapability(InboxCapabilities.Settings) ?? FALLBACK_SETTINGS_ATOM;
@@ -348,6 +360,8 @@ export const MessageArticle = ({
       getExtractActions={getExtractActions}
       getSenderActions={getSenderActions}
       onExpandedChange={onExpandedChange}
+      jumpTo={selected && keyOf(selected)}
+      onJumped={handleJumped}
       onCollapseAll={onCollapseAll}
       onExpandAll={onExpandAll}
       onContactCreate={handleContactCreate}

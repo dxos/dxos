@@ -718,6 +718,24 @@ decision D-19: An edit to a message read before reading was turned off and on ag
   why: Its author took the words back, and the new ones were not sent while reading was on.
 ```
 
+```mdl
+decision D-20: The routine's trigger on EDGE starts at the end of the feed when reading is turned on, and each run reads the feed itself rather than the index. Fills in [D-14] and [D-17].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.2, F-7.3, analyzeConversation]
+  why: From the start, a long feed wakes the routine once per page of messages it will not read; and EDGE wakes it before the index holds the new message.
+```
+
+```mdl
+decision D-21: A run forgets what was deleted or taken back before it asks a model for anything. Fills in [D-15].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.3, F-7.5, analyzeConversation]
+  why: A model outage would otherwise keep the facts of a deleted message until the model is back.
+```
+
 
 Extension block types used in this document are defined below using
 the core `ext` primitive — the only construct the base language provides.

@@ -22,11 +22,11 @@ document is the mechanism; the mailbox is the first consumer.
 | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `Trigger` (`email`/`feed`/`subscription`/`timer`/`webhook`; `remote`; `concurrency`; `runnable`; `input`) | `packages/core/compute/compute/src/Trigger.ts`                                | Fires a runnable on a schedule/query/event; `remote` picks edge vs client; `concurrency` bounds parallel firings. |
 | `TriggerStateStore` (`processedVersions: Record<EntityId, version>`)                                      | `packages/core/compute/functions-runtime/src/triggers/trigger-state-store.ts` | **Durable per-trigger cursor** — which objects (and at what version) are already handled.                         |
-| `analyze({ subject, feed }, { profile })` + `FeedCursorsApi` high-water                 | `@dxos/pipeline-conversation`, `@dxos/pipeline-email`                                  | Cursored, **paged** processing over a feed — the increment engine already exists.                                 |
+| `analyze({ subject, feed }, { profile })`; `FeedCursorsApi` high-water | `@dxos/pipeline-conversation`; `@dxos/pipeline-email` | Two ways to resume. `analyze` loads the whole feed and reads the messages whose text the memory has not recorded; its `batchSize` bounds a model request, not the run. The email pipeline pages past a stored cursor. |
 | `Progress` + `ProgressReporter` (EDGE/file/log sinks)                                                     | `packages/core/compute/pipeline/src/{Progress,ProgressReporter}.ts`           | Live, subscribable visibility. In-memory per process — a **view**, not the source of truth.                       |
 | Triage predicates (`Mailbox.isReplyable`, `summaryKindFor`, `enrichMessage`, `resolveModel`)              | this PR (#12167)                                                              | Decide _which_ items the increment selects and _what/which model_ runs per item.                                  |
 
-The durable-cursor and paged-processing halves already exist. What's missing is: **bounding one
+Durable progress and paged processing already exist. What's missing is: **bounding one
 firing** and **re-firing until drained**.
 
 ## 3. Core model — the increment

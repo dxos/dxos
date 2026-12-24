@@ -7,8 +7,8 @@ import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 
 import { type AiService } from '@dxos/ai';
-import { Database, Feed, Filter, type Obj, Query } from '@dxos/echo';
-import { Fact, Hash, MemoryQuery, MemoryService, Sparql, Vocabularies } from '@dxos/echo-memory';
+import { Database, Feed, Filter, Obj, Query, Scope } from '@dxos/echo';
+import { Fact, Hash, MemoryQuery, MemoryService, Sparql, Vocab, Vocabularies } from '@dxos/echo-memory';
 import { log } from '@dxos/log';
 import {
   type DocumentFacts,
@@ -129,15 +129,40 @@ const sourcesWithFacts = Effect.fnUntraced(function* (memory: MemoryService.Serv
   return found;
 });
 
-/** Consecutive unread messages of one conversation, split into batches; a message already read ends a run. */
+/** Which of `messages` the memory holds facts from that another text gave. */
+const outdatedSources = Effect.fnUntraced(function* (
+  memory: MemoryService.Service,
+  messages: ReadonlyMap<string, string | undefined>,
+) {
+  const sources = [...messages.keys()];
+  const found = new Set<Fact.SourceUri>();
+  for (let start = 0; start < sources.length; start += SOURCE_BATCH) {
+    const rows = yield* memory
+      .query(
+        MemoryQuery.sparql(
+          `SELECT DISTINCT ?source ?hash WHERE { ${Sparql.sourceGraphs(sources.slice(start, start + SOURCE_BATCH))} ?g <${Vocab.sx('sourceHash').value}> ?hash }`,
+        ),
+      )
+      .pipe(Effect.mapError(memoryFailed));
+    for (const { source, hash } of rows) {
+      if (hash.value !== messages.get(source.value)) {
+        found.add(Fact.SourceUri.make(source.value));
+      }
+    }
+  }
+  return [...found];
+});
+
+/**
+ * Consecutive unread messages of one conversation, split into batches. A message already read ends a run, and so does an
+ * assistant's, which the model is shown only as what came before a batch.
+ */
 const unreadRuns = (entries: readonly Entry[], unread: ReadonlySet<Entry>, batchSize: number): Entry[][] => {
   const runs: Entry[][] = [];
   const open = new Map<string, Entry[]>();
   for (const entry of entries) {
     if (!unread.has(entry)) {
-      if (Profile.isSource(entry.message)) {
-        open.delete(entry.conversation);
-      }
+      open.delete(entry.conversation);
       continue;
     }
     let run = open.get(entry.conversation);
@@ -166,12 +191,13 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
 > {
   const { profile, lookback = DEFAULT_LOOKBACK, batchSize = DEFAULT_BATCH_SIZE, since, onProgress } = options;
   const memory = yield* MemoryService.MemoryService;
-  const query = (deleted: 'exclude' | 'only') =>
-    Feed.query(feed, Query.select(Filter.type(Message.Message)).options({ deleted })).run.pipe(
-      Effect.mapError((cause) => new SemanticIndexError({ message: 'Failed to read the conversation', cause })),
-    );
-
-  const messages = yield* query('exclude');
+  // A walk reads the feed itself; the index, which a plain query reads, lags behind the message that woke a trigger.
+  const stored = yield* Database.query(
+    Query.select(Filter.type(Message.Message))
+      .from(Scope.feed(Obj.getURI(feed), { walk: { branch: 'all' } }))
+      .options({ deleted: 'include' }),
+  ).run.pipe(Effect.mapError((cause) => new SemanticIndexError({ message: 'Failed to read the conversation', cause })));
+  const messages = stored.filter((message) => !Obj.isDeleted(message));
   const inScope = messages.filter(({ created }) => since === undefined || created >= since);
   const entries: Entry[] = [];
   const emptied: Fact.SourceUri[] = [];
@@ -187,28 +213,28 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
   }
 
   // Messages read before reading was turned off and on again: an edit takes back what they said, unread by the model.
-  if (inScope.length < messages.length) {
-    const older = messages.filter(({ created }) => since !== undefined && created < since).sort(newestPositionFirst);
-    yield* Effect.forEach(
-      older.slice(0, lookback),
-      (message) => {
-        const source = Fact.SourceUri.make(Profile.uriOf(subject, message.id));
+  const older = messages.filter(({ created }) => since !== undefined && created < since);
+  const outdated = yield* outdatedSources(
+    memory,
+    new Map(
+      older.map((message) => {
         const text = profile.text(message);
-        return memory.query(MemoryQuery.cursor(source)).pipe(
-          Effect.mapError(memoryFailed),
-          Effect.map((cursor) => {
-            if (cursor !== undefined && (text === undefined || cursor !== Hash.text(text))) {
-              emptied.push(source);
-            }
-          }),
-        );
-      },
-      { concurrency: 8, discard: true },
-    );
+        return [Profile.uriOf(subject, message.id), text === undefined ? undefined : Hash.text(text)];
+      }),
+    ),
+  );
+
+  // Before the model is asked for anything, so an outage does not keep what was taken back.
+  const deleted = stored.filter(Obj.isDeleted).map(({ id }) => Fact.SourceUri.make(Profile.uriOf(subject, id)));
+  const gone = [...(yield* sourcesWithFacts(memory, [...deleted, ...emptied])), ...outdated];
+  if (gone.length > 0) {
+    yield* memory.put([], { replaces: gone }).pipe(Effect.mapError(memoryFailed));
   }
 
   const cursors = new Map<Entry, string | undefined>();
   const unread = new Set<Entry>();
+  /** Read, or given up on: what the memory holds under its own source is all it will. */
+  const settled = new Set<Entry>();
   const newestFirst = entries
     .filter(({ message }) => Profile.isSource(message))
     .sort((left, right) => newestPositionFirst(left.message, right.message));
@@ -221,9 +247,7 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
           Effect.mapError(memoryFailed),
           Effect.map((cursor) => {
             cursors.set(entry, cursor);
-            if (!isRead(cursor, entry.hash)) {
-              unread.add(entry);
-            }
+            (isRead(cursor, entry.hash) ? settled : unread).add(entry);
           }),
         ),
       { concurrency: 8, discard: true },
@@ -247,6 +271,7 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
           read: batch.map(({ source, hash }) => ({ source, through: hash })),
         })
         .pipe(Effect.mapError(memoryFailed));
+      batch.forEach((entry) => settled.add(entry));
       read += batch.length;
       facts += found.length;
     });
@@ -261,6 +286,9 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
           read: { source: entry.source, through: failedCursor(failures, entry.hash) },
         })
         .pipe(Effect.mapError(memoryFailed));
+      if (failures >= MAX_FAILURES) {
+        settled.add(entry);
+      }
     });
 
     const extract = Effect.fnUntraced(function* (batch: readonly Entry[]) {
@@ -328,18 +356,15 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
     yield* Effect.forEach(unclear, ({ entry, error }) => recordFailure(entry, error), { discard: true });
   }
 
-  // One write for every removal, since each write that removes facts makes the memory re-derive its rules.
-  const deleted = (yield* query('only')).map(({ id }) => Fact.SourceUri.make(Profile.uriOf(subject, id)));
-  const gone = yield* sourcesWithFacts(memory, [...deleted, ...emptied]);
-  const formerSource = profile.formerSource;
-  const former = formerSource
-    ? yield* sourcesWithFacts(
-        memory,
-        [...cursors.keys()].map(({ message }) => formerSource(message)),
-      )
-    : [];
-  if (gone.length + former.length > 0) {
-    yield* memory.put([], { replaces: [...gone, ...former] }).pipe(Effect.mapError(memoryFailed));
+  const { formerSource } = profile;
+  if (formerSource) {
+    const former = yield* sourcesWithFacts(
+      memory,
+      [...settled].map(({ message }) => formerSource(message)),
+    );
+    if (former.length > 0) {
+      yield* memory.put([], { replaces: former }).pipe(Effect.mapError(memoryFailed));
+    }
   }
 
   return { read, facts, forgotten: gone.length };

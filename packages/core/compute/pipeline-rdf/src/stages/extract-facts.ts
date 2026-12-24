@@ -269,6 +269,10 @@ export const extractSystemOneDocFacts = (
       version: '1',
     };
     const labelled = candidates.flatMap(({ fact: candidate, via }) => {
+      // System One reads the document alone; the model it falls back to is shown the earlier messages too.
+      if (via === 'fallback' && doc.context && !quotes(candidate, doc)) {
+        return [];
+      }
       const fact = toFact(candidate, doc, context, via === 'system-one' ? systemOne : fallback);
       return fact ? [[fact, `${via}:${candidate.graph ?? ''}`] as const] : [];
     });
@@ -394,7 +398,8 @@ const extractLlmTranscriptFacts = (
     const context = yield* factContext(options);
     const tagged = docs.map((doc, index): TaggedDoc => ({ tag: `m${index + 1}`, doc }));
     const labelled = new Map<TaggedDoc, Array<readonly [Fact.Fact, string]>>(tagged.map((entry) => [entry, []]));
-    const hasContext = docs.some((doc) => doc.context);
+    // The first messages of a conversation have none before them, but a later request of the same batch does.
+    const hasContext = docs.some((doc) => doc.context || doc.conversation);
     for (const transcript of packTranscripts(tagged, options?.maxTranscriptChars ?? DEFAULT_MAX_TRANSCRIPT_CHARS)) {
       const first = tagged.indexOf(transcript.docs[0]);
       // A batch split over several requests shows each one the messages that ended the one before.

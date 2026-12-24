@@ -67,6 +67,21 @@ const setup = Effect.fnUntraced(function* (
 
 const termText = (term: Fact.Term) => (term.kind === 'entity' ? (term.label ?? term.entity) : term.literal);
 
+const legacyFact = (source: string) =>
+  Fact.make({
+    id: 'legacy',
+    assertion: {
+      subject: { kind: 'entity', entity: 'alice' },
+      predicate: 'owns',
+      object: { kind: 'entity', entity: 'old', label: 'old' },
+    },
+    factuality: { value: 'CT+', polarity: '+' },
+    attribution: { source, generatedAtTime: at(0) },
+    recordedAt: at(0),
+    extractor: { id: 'test', model: 'none', version: '1' },
+    sourceHash: 'x',
+  });
+
 const failure = (reason: AiError.AiErrorReason) =>
   new AiError.AiError({ module: 'test', method: 'generateText', reason });
 
@@ -179,6 +194,44 @@ describe('analyze', () => {
       expect(yield* run({ since: at(5) })).toEqual({ read: 0, facts: 0, forgotten: 0 });
     }));
 
+  test("a reply to an assistant is read with the assistant's answer, also in the first batch", () =>
+    Effect.gen(function* () {
+      const { run, requests } = yield* setup([
+        say(0, 'I own the question.'),
+        say(1, 'Build the parser.', { role: 'assistant', name: 'Kai' }),
+        say(2, 'I own that.', { name: 'Bob' }),
+      ]);
+      expect(yield* run()).toMatchObject({ read: 2 });
+      expect(requests.find((text) => text.includes('I own that.'))).toContain('Kai: Build the parser.');
+    }));
+
+  test('an edit before the start is forgotten however many messages followed it', () =>
+    Effect.gen(function* () {
+      const old = say(0, 'I work on the indexer.');
+      const { feed, run, objects } = yield* setup([old]);
+      yield* run();
+      Message.setText(old, 'I work on the secret.');
+      yield* Database.flush();
+      yield* Feed.append(feed, [say(1, 'I own the first.'), say(2, 'I own the second.'), say(3, 'I own the third.')]);
+      expect(yield* run({ since: at(5), lookback: 1 })).toEqual({ read: 0, facts: 0, forgotten: 1 });
+      expect(yield* objects()).toEqual([]);
+    }));
+
+  test('an outage does not keep the facts of a deleted message', () =>
+    Effect.gen(function* () {
+      let down = false;
+      const gone = say(0, 'I own the parser.');
+      const { feed, run, objects } = yield* setup([gone], () =>
+        down ? failure(new AiError.RateLimitError({})) : undefined,
+      );
+      yield* run();
+      down = true;
+      yield* Feed.remove(feed, [gone]);
+      yield* Feed.append(feed, [say(1, 'I own the mailer.')]);
+      expect((yield* Effect.exit(run()))._tag).toBe('Failure');
+      expect(yield* objects()).toEqual([]);
+    }));
+
   test('two runs at once store each fact once', () =>
     Effect.gen(function* () {
       const { run, objects } = yield* setup([say(0, 'I own the parser.'), say(1, 'I own the mailer.')]);
@@ -194,6 +247,17 @@ describe('analyze', () => {
       yield* Feed.append(feed, [say(3, 'I own the fourth.'), say(4, 'I own the fifth.')]);
       expect(yield* run({ lookback: 1 })).toMatchObject({ read: 2 });
       expect(yield* objects()).toHaveLength(5);
+    }));
+
+  test('an edited message counts as new however far back it was sent', () =>
+    Effect.gen(function* () {
+      const old = say(0, 'I own the first.');
+      const { run, objects } = yield* setup([old, say(1, 'I own the second.'), say(2, 'I own the third.')]);
+      yield* run();
+      Message.setText(old, 'I own the fourth.');
+      yield* Database.flush();
+      expect(yield* run({ lookback: 1 })).toMatchObject({ read: 1 });
+      expect(yield* objects()).toEqual(['the fourth', 'the second', 'the third']);
     }));
 
   test('a message the model cannot read holds back only itself, until it is edited', () =>
@@ -299,25 +363,31 @@ describe('analyze', () => {
         say(1, reply, { name: 'Bob' }, { threadId: 'launch' }),
         say(2, 'I own the picnic.', { name: 'Cy' }, { threadId: 'picnic' }),
       ]);
-      yield* memory.put([
-        Fact.make({
-          id: 'legacy',
-          assertion: {
-            subject: { kind: 'entity', entity: 'alice' },
-            predicate: 'owns',
-            object: { kind: 'entity', entity: 'old', label: 'old' },
-          },
-          factuality: { value: 'CT+', polarity: '+' },
-          attribution: { source: '<m1@example.com>', generatedAtTime: at(0) },
-          recordedAt: at(0),
-          extractor: { id: 'test', model: 'none', version: '1' },
-          sourceHash: 'x',
-        }),
-      ]);
+      yield* memory.put([legacyFact('<m1@example.com>')]);
       expect(yield* run({ profile: Profile.email })).toMatchObject({ read: 3, facts: 3 });
       expect(yield* objects()).toEqual(['the budget', 'the launch', 'the picnic']);
       const thread = Fact.SourceUri.make(Profile.email.conversation(channel, first));
       expect(yield* objects({ conversation: thread })).toEqual(['the budget', 'the launch']);
+    }));
+
+  test('email: facts under the old id stay until the message is read, or given up on', () =>
+    Effect.gen(function* () {
+      const { run, memory, objects } = yield* setup(
+        [
+          Message.make({
+            created: at(0),
+            sender: { name: 'Alice' },
+            blocks: [{ _tag: 'text', text: 'I own the poison.' }],
+            properties: { messageId: '<m1@example.com>' },
+          }),
+        ],
+        () => failure(new AiError.ContentPolicyError({ description: 'refused' })),
+      );
+      yield* memory.put([legacyFact('<m1@example.com>')]);
+      for (const expected of [['old'], ['old'], []]) {
+        yield* run({ profile: Profile.email });
+        expect(yield* objects()).toEqual(expected);
+      }
     }));
 });
 
@@ -362,6 +432,7 @@ describe('stripQuoted', () => {
   it('keeps a reply above or below its quote and drops the signature', () => {
     expect(Profile.stripQuoted('Yes.\n\nOn Mon, Jun 1, Al <a@b.c>\nwrote:\n\nOld text')).toBe('Yes.');
     expect(Profile.stripQuoted('On Mon, Jun 1, Al wrote:\n> Old text\n\nYes, below.')).toBe('Yes, below.');
+    expect(Profile.stripQuoted('On Mon, Jun 1, Al wrote:\n > Old text\n\t> More\n\nYes, below.')).toBe('Yes, below.');
     expect(Profile.stripQuoted('Yes.\n-----Original Message-----\nOld')).toBe('Yes.');
     expect(Profile.stripQuoted('Yes.\n-- \nAlice\nCEO')).toBe('Yes.');
     expect(Profile.stripQuoted('On Monday we ship.\nI wrote: it down.')).toBe('On Monday we ship.\nI wrote: it down.');

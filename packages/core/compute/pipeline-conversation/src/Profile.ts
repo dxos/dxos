@@ -99,7 +99,7 @@ export const stripQuoted = (text: string): string => {
     // A reply written below its quote follows lines marked `>`; without the marks nothing tells the two apart.
     body = body.slice(0, attribution.index) + (/^\s*>/.test(quoted) ? quoted : '');
   }
-  body = body.replace(/^>.*$/gm, '');
+  body = body.replace(/^[ \t]*>.*$/gm, '');
   const signature = SIGNATURE.exec(body);
   return (signature ? body.slice(0, signature.index) : body).replace(/\n{3,}/g, '\n\n').trim();
 };
