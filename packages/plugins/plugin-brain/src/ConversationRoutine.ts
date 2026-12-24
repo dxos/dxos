@@ -54,7 +54,7 @@ export const make = ({ subject, feed }: { subject: Subject; feed: Feed.Feed }, {
   const trigger = Trigger.make({
     enabled: true,
     remote,
-    // A feed trigger wakes only on EDGE; a subscription runs here, and wakes for edits and deletions too.
+    // A feed trigger wakes only on EDGE; a subscription runs here, but does not wake for an edit.
     spec: remote
       ? Trigger.specFeed(feed, { batchSize: Trigger.MAX_FEED_BATCH_SIZE })
       : Trigger.specSubscription(Query.select(Filter.type(Message.Message)).from(feed)),

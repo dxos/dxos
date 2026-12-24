@@ -10704,9 +10704,6 @@ importers:
       '@dxos/pipeline-conversation':
         specifier: workspace:*
         version: link:../../core/compute/pipeline-conversation
-      '@dxos/pipeline-email':
-        specifier: workspace:*
-        version: link:../../core/compute/pipeline-email
       '@dxos/pipeline-rdf':
         specifier: workspace:*
         version: link:../../core/compute/pipeline-rdf
@@ -24801,9 +24798,6 @@ importers:
       '@dxos/keys':
         specifier: workspace:*
         version: link:../../common/keys
-      '@dxos/link':
-        specifier: workspace:*
-        version: link:../../core/compute/link
       '@dxos/log':
         specifier: workspace:*
         version: link:../../common/log

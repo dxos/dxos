@@ -27,7 +27,6 @@
     "@dxos/echo-memory-sqlite": "workspace:*",
     "@dxos/effect": "workspace:*",
     "@dxos/keys": "workspace:*",
-    "@dxos/link": "workspace:*",
     "@dxos/log": "workspace:*",
     "@dxos/markdown": "workspace:*",
     "@dxos/nlp": "workspace:*",
