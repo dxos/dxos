@@ -269,7 +269,7 @@ export const ConvertToTask: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Convert to task' }));
 
     // The item is now a bullet carrying a link chip, and the document holds a markdown link.
-    const chip = await canvas.findByRole('button', { name: ITEM }, { timeout: 10_000 });
+    const chip = await canvas.findByRole('button', { name: new RegExp(`Todo.*${ITEM}`) }, { timeout: 10_000 });
     await waitFor(() => expect(sourceText(canvasElement)).toMatch(new RegExp(`- \\[${ITEM}\\]\\(echo://`)));
 
     // A converted item carries an anchor chip; its line must stay the same height as its plain
@@ -300,7 +300,7 @@ export const ConvertToTask: Story = {
     await userEvent.type(title, RENAMED);
     await userEvent.click(canvas.getByRole('button', { name: 'Back to outline' }));
 
-    await canvas.findByRole('button', { name: RENAMED }, { timeout: 10_000 });
+    await canvas.findByRole('button', { name: new RegExp(`Todo.*${RENAMED}`) }, { timeout: 10_000 });
     await waitFor(() => expect(sourceText(canvasElement)).toMatch(new RegExp(`- \\[${RENAMED}\\]\\(echo://`)));
 
     // The task list tracks the rename too — a property change, which is why it queries by type

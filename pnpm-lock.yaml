@@ -20963,6 +20963,9 @@ importers:
       '@dxos/plugin-preview':
         specifier: workspace:*
         version: link:../plugin-preview
+      '@dxos/plugin-review':
+        specifier: workspace:*
+        version: link:../plugin-review
       '@dxos/plugin-space':
         specifier: workspace:*
         version: link:../plugin-space
@@ -24578,6 +24581,12 @@ importers:
         specifier: ~19.3.1
         version: 19.3.1(react@19.3.1)
     devDependencies:
+      '@codemirror/state':
+        specifier: 'catalog:'
+        version: 6.7.6
+      '@codemirror/view':
+        specifier: 'catalog:'
+        version: 6.43.13
       '@dxos/agent-claude':
         specifier: workspace:*
         version: link:../../core/compute/agent-claude
@@ -24587,6 +24596,9 @@ importers:
       '@dxos/compute-runtime':
         specifier: workspace:*
         version: link:../../core/compute/compute-runtime
+      '@dxos/echo-react':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-react
       '@dxos/effect':
         specifier: workspace:*
         version: link:../../common/effect
@@ -24671,6 +24683,9 @@ importers:
       '@dxos/plugin-tasks':
         specifier: workspace:*
         version: link:../../plugins/plugin-tasks
+      '@dxos/plugin-testing':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-testing
       '@dxos/plugin-thread':
         specifier: workspace:*
         version: link:../../plugins/plugin-thread

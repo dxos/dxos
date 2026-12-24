@@ -116,6 +116,13 @@ export const translations = [
         'toggle-checkbox.menu': 'Toggle checkbox',
         'delete-row.menu': 'Delete row',
         'convert-to-task.menu': 'Convert to task',
+        'convert-to-view.menu': 'Convert to view',
+
+        'mention.hint': '↵ to ask',
+        'mention-pending.message': '{{name}} is working…',
+
+        'view-empty.message': 'No results',
+        'view-results.label': 'Results',
 
         'back.label': 'Back to outline',
       },
