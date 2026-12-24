@@ -389,6 +389,27 @@ describe('analyze', () => {
         expect(yield* objects()).toEqual(expected);
       }
     }));
+
+  test('email: facts under the old id go with a message that was emptied or deleted', () =>
+    Effect.gen(function* () {
+      const email = (index: number, text: string) =>
+        Message.make({
+          created: at(index),
+          sender: { name: 'Alice' },
+          blocks: [{ _tag: 'text', text }],
+          properties: { messageId: `<m${index}@example.com>` },
+        });
+      const second = email(2, 'I own the launch.');
+      const { feed, run, memory, objects } = yield* setup([email(1, ''), second]);
+      yield* memory.put([legacyFact('<m1@example.com>')]);
+      expect(yield* run({ profile: Profile.email })).toMatchObject({ read: 1, forgotten: 1 });
+      expect(yield* objects()).toEqual(['the launch']);
+
+      yield* memory.put([legacyFact('<m2@example.com>')]);
+      yield* Feed.remove(feed, [second]);
+      expect(yield* run({ profile: Profile.email })).toMatchObject({ read: 0, forgotten: 2 });
+      expect(yield* objects()).toEqual([]);
+    }));
 });
 
 describe('email text', () => {

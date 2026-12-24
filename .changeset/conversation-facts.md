@@ -3,6 +3,4 @@
 '@dxos/pipeline-conversation': minor
 ---
 
-Chats and email threads have a Facts companion that shows what was said in them. Turn it on per chat or mailbox and new messages are read in the background; editing a message replaces its facts and deleting it forgets them. `runFactPipeline` is replaced by `analyze` in `@dxos/pipeline-conversation`, so the first Analyze of a mailbox after this upgrade reads it again.
-
-A chat input grows to five lines and then scrolls; `maxLines` on `ChatComposer` and `ChatEditor` sets another limit.
+The Facts companion now works on chats and email threads. Turn it on per chat or mailbox and new messages are read for facts as they arrive; editing a message replaces its facts, deleting it forgets them, and picking a fact scrolls to the message it came from. `analyze` in `@dxos/pipeline-conversation` replaces `runFactPipeline`, so the first Analyze of a mailbox reads its messages again. Chat inputs grow to five lines and then scroll (`maxLines`), and the JSON viewer's filter has a plain border until it is focused.

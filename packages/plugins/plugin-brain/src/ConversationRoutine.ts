@@ -51,11 +51,11 @@ export type MakeOptions = {
   readonly cursor?: Feed.Cursor;
 };
 
-const specOf = (feed: Feed.Feed, remote: boolean) =>
-  // A feed trigger wakes only on EDGE; a subscription runs here, but does not wake for an edit.
+const specOf = (feed: Feed.Feed, { since, remote }: Pick<MakeOptions, 'since' | 'remote'>) =>
+  // A feed trigger wakes only on EDGE; a subscription runs here, once for every message it selects, but not for an edit.
   remote
     ? Trigger.specFeed(feed, { batchSize: Trigger.MAX_FEED_BATCH_SIZE })
-    : Trigger.specSubscription(Query.select(Filter.type(Message.Message)).from(feed));
+    : Trigger.specSubscription(Query.select(Filter.type(Message.Message, { created: Filter.gte(since) })).from(feed));
 
 /** Items read back from a feed's end to find one EDGE has given a position, past those not yet synced. */
 const END_WINDOW = 100;
@@ -76,7 +76,7 @@ export const make = (
   const trigger = Trigger.make({
     enabled: true,
     remote,
-    spec: specOf(feed, remote),
+    spec: specOf(feed, { since, remote }),
     input: { subject: Ref.make(subject), since },
     // Two runs at once would read the same messages.
     concurrency: 1,
@@ -126,7 +126,7 @@ export const enable = Effect.fnUntraced(function* (subject: Subject, { remote }:
         Obj.update(trigger, (trigger) => {
           trigger.input = { ...trigger.input, since };
           trigger.remote = remote;
-          Obj.setValue(trigger, ['spec'], specOf(conversation.feed, remote));
+          Obj.setValue(trigger, ['spec'], specOf(conversation.feed, { since, remote }));
           if (cursor !== undefined) {
             Annotation.set(trigger, Feed.CursorAnnotation, cursor);
           }

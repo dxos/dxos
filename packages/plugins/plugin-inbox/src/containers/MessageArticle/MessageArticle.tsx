@@ -143,10 +143,13 @@ export const MessageArticle = ({
   const { clear: clearSelected } = useViewStateActions(Selection.aspect, attendableId);
   const handleJumped = useCallback(
     (id: string) => {
-      onExpandedChange?.(id, true);
-      clearSelected();
+      // Until the thread has loaded no message can be expanded, so the selection waits for it.
+      if (!resolving) {
+        onExpandedChange?.(id, true);
+        clearSelected();
+      }
     },
-    [onExpandedChange, clearSelected],
+    [resolving, onExpandedChange, clearSelected],
   );
 
   // Settings + view state.

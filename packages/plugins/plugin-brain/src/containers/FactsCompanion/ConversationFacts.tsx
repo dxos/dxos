@@ -49,10 +49,14 @@ export const ConversationFacts = ({ conversation, attendableId }: ConversationFa
   const facts = useMemo(() => stored.filter(({ attribution }) => !deleted.has(attribution.source)), [stored, deleted]);
 
   const members = useMembers(db?.spaceId);
+  const factBySource = useMemo(
+    () => new Map<string, Fact.Fact>(facts.map((fact) => [fact.attribution.source, fact])),
+    [facts],
+  );
   const sourceLabel = useCallback(
     (source: string) => {
       const message = messages.get(source);
-      const fact = facts.find(({ attribution }) => attribution.source === source);
+      const fact = factBySource.get(source);
       // As the chat names them: a member who set no name has one generated from their key.
       const member = members.find(({ did }) => did && did === (message?.sender.identityDid ?? fact?.attribution.agent));
       const sender =
@@ -64,7 +68,7 @@ export const ConversationFacts = ({ conversation, attendableId }: ConversationFa
         created && new Date(created).toLocaleString(dtLocale?.code, { dateStyle: 'medium', timeStyle: 'short' });
       return [sender, time].filter(Boolean).join(' · ');
     },
-    [messages, facts, members, dtLocale],
+    [messages, factBySource, members, dtLocale],
   );
 
   const { set: select } = useViewStateActions(Selection.aspect, attendableId);

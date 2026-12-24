@@ -200,7 +200,7 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
   const messages = stored.filter((message) => !Obj.isDeleted(message));
   const inScope = messages.filter(({ created }) => since === undefined || created >= since);
   const entries: Entry[] = [];
-  const emptied: Fact.SourceUri[] = [];
+  const emptied: Message.Message[] = [];
   for (const message of Thread.sortMessages(inScope)) {
     const source = Fact.SourceUri.make(Profile.uriOf(subject, message.id));
     const text = profile.text(message);
@@ -208,7 +208,7 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
       const conversation = profile.conversation(subject, message);
       entries.push({ message, source, conversation, text, hash: Hash.text(text) });
     } else {
-      emptied.push(source);
+      emptied.push(message);
     }
   }
 
@@ -225,8 +225,12 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
   );
 
   // Before the model is asked for anything, so an outage does not keep what was taken back.
-  const deleted = stored.filter(Obj.isDeleted).map(({ id }) => Fact.SourceUri.make(Profile.uriOf(subject, id)));
-  const gone = [...(yield* sourcesWithFacts(memory, [...deleted, ...emptied])), ...outdated];
+  const { formerSource } = profile;
+  const takenBack = [...stored.filter(Obj.isDeleted), ...emptied].flatMap((message) => [
+    Profile.uriOf(subject, message.id),
+    ...(formerSource ? [formerSource(message)] : []),
+  ]);
+  const gone = [...(yield* sourcesWithFacts(memory, takenBack)), ...outdated];
   if (gone.length > 0) {
     yield* memory.put([], { replaces: gone }).pipe(Effect.mapError(memoryFailed));
   }
@@ -356,7 +360,6 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
     yield* Effect.forEach(unclear, ({ entry, error }) => recordFailure(entry, error), { discard: true });
   }
 
-  const { formerSource } = profile;
   if (formerSource) {
     const former = yield* sourcesWithFacts(
       memory,

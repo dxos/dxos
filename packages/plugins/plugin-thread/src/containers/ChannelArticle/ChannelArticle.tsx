@@ -4,7 +4,7 @@
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Atom from 'effect/reactivity/Atom';
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
@@ -126,6 +126,7 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
   const {
     debouncedText,
     debouncedFilter,
+    applyText: applyFilterText,
     element: filterElement,
   } = useQueryFilter({
     db: space?.db,
@@ -145,6 +146,16 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
         : undefined,
     [debouncedText, debouncedFilter, members],
   );
+
+  // A message picked in a companion is shown even when the filter leaves it out.
+  const { jumpTo } = selected;
+  const target = jumpTo && messages.find(({ id }) => id === jumpTo);
+  const hidden = !!target && !!messageFilter && !messageFilter(target);
+  useEffect(() => {
+    if (hidden) {
+      applyFilterText('');
+    }
+  }, [hidden, applyFilterText]);
 
   const menuActions = useMenuBuilder(() => {
     const builder = MenuBuilder.make().root({ label: ['channel-toolbar.title', { ns: ThreadNamespace.key }] });

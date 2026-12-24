@@ -11,7 +11,7 @@ import { expect } from 'vitest';
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import * as Routine from '@dxos/compute/Routine';
 import * as Trigger from '@dxos/compute/Trigger';
-import { Annotation, Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
+import { Annotation, Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import { MemorySqlite } from '@dxos/echo-memory-sqlite';
 import { invariant } from '@dxos/invariant';
@@ -110,6 +110,23 @@ describe('ConversationRoutine', () => {
       yield* ConversationRoutine.disable(channel);
       yield* ConversationRoutine.enable(channel, { remote: false });
       expect(yield* triggerOf(routine)).toMatchObject({ enabled: true, remote: false, spec: { kind: 'subscription' } });
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live('without EDGE it wakes only for messages sent since it was turned on', () =>
+    Effect.gen(function* () {
+      const { channel, feed } = yield* setup;
+      yield* Feed.append(feed, [say(new Date(Date.now() - 60_000), 'I own the past.')]);
+      const routine = yield* ConversationRoutine.enable(channel, { remote: false });
+      invariant(routine);
+      yield* Feed.append(feed, [say(new Date(Date.now() + 1_000), 'I own the future.')]);
+      yield* Database.flush();
+      const { spec } = yield* triggerOf(routine);
+      invariant(spec?.kind === 'subscription');
+      const woken = yield* Database.query(Query.fromAst(spec.query.ast)).run;
+      expect(woken.filter((item) => Obj.instanceOf(Message.Message, item)).map(Message.extractText)).toEqual([
+        'I own the future.',
+      ]);
     }).pipe(Effect.provide(TestLayer)),
   );
 

@@ -77,7 +77,10 @@ describe.skipIf(!fixtureExists())('extract facts to fact store (multi-model)', (
       const best = [...factsByModel.entries()].sort((a, b) => b[1].length - a[1].length)[0];
       const savedModel = factsByModel.has(SAVE_MODEL) ? SAVE_MODEL : best?.[0];
       const savedFacts = savedModel ? (factsByModel.get(savedModel) ?? []) : [];
-      saveFacts(savedFacts, FACT_STORE_FIXTURE);
+      // With no model's facts to save, the fixture already there is kept.
+      if (savedModel) {
+        saveFacts(savedFacts, FACT_STORE_FIXTURE);
+      }
 
       writeResults('extract-facts', {
         name: 'extract-facts',
@@ -91,7 +94,7 @@ describe.skipIf(!fixtureExists())('extract facts to fact store (multi-model)', (
       });
 
       expect(rows.length).toBe(variants.length);
-      expect(savedFacts.length).toBeGreaterThanOrEqual(0);
+      expect(savedModel).toBeDefined();
     },
     60 * 60_000,
   );
