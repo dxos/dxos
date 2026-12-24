@@ -5,7 +5,7 @@ bundle on dx.pub. **Regenerate it, do not add rows by hand:** run `node .agents/
 after committing a flow and after `pack.mjs --upload`. Shows is kept across runs, so edit it freely; an empty one
 is filled from the flow's doc comment. `+N` counts a flow's earlier takes, listed under Bundles.
 
-165 flows, 101 bundles (listed from the `agent-artifacts` bucket).
+165 flows, 101 bundles (listed from the links already here).
 
 ## Apps
 

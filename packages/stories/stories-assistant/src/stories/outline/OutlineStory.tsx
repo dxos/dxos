@@ -103,7 +103,7 @@ export type OutlineSplitProps = {
 export const OutlineSplit = ({ outline, chat, fallback }: OutlineSplitProps) => (
   <Layout.Flex classNames='dx-expand'>
     <Layout.Flex grow data-testid='story.outline'>
-      <Surface.Surface type={AppSurface.Article} data={{ subject: outline, attendableId: 'outline' }} limit={1} />
+      <Surface.Surface type={AppSurface.Article} data={{ subject: outline, attendableId: 'story-outline' }} limit={1} />
     </Layout.Flex>
     <Layout.Flex classNames='w-[32rem] shrink-0 overflow-hidden border-s border-separator' data-testid='story.chat'>
       {chat ? (

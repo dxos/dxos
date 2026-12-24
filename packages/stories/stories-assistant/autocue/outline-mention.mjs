@@ -1,0 +1,83 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+/**
+ * An outline item that asks the assistant. Under "Book the venue" the author writes "@kai what are some good venues in
+ * Florence" and carries on. Kai answers in the outline itself: the item gets a short title, and the venues become
+ * items under it. The request runs in the outline's companion session, which appears beside it.
+ *
+ * @title Ask @Kai from an outline
+ * @mdl packages/plugins/plugin-tasks/PLUGIN.mdl test QA-4
+ * @app storybook via `DX_STORIES=stories/stories-assistant VITE_DX_DISABLE_ANIMATIONS=true
+ *   moon run storybook-react:serve` on :9009, story `stories-stories-assistant-outline-outlinemention--default` in
+ *   isolation mode. The story asks the real model.
+ */
+
+const OUTLINE = '[data-testid="story.outline"]';
+const CHAT = '[data-testid="story.chat"]';
+const LINE = `${OUTLINE} .cm-line`;
+const REQUEST = '@kai what are some good venues in Florence';
+
+export const steps = [
+  {
+    name: 'Open the story',
+    setup: true,
+    run: async ({ page }) => {
+      await page.locator(LINE, { hasText: 'Book the venue' }).waitFor({ state: 'visible', timeout: 120_000 });
+    },
+  },
+  {
+    name: 'Add an item under "Book the venue"',
+    narration: 'An outline for a launch, with a venue still to book.',
+    run: async ({ demo }) => {
+      await demo.caption({ value: 'An outline with something to find out', subtitle: 'Enter, then Tab to nest' });
+      await demo.sleep({ ms: 2_000 });
+      await demo.click({ selector: `${LINE}:has-text("Book the venue")`, label: 'Book the venue' });
+      await demo.press({ key: 'End' });
+      await demo.press({ key: 'Enter' });
+      await demo.press({ key: 'Tab' });
+    },
+  },
+  {
+    name: 'Mention @kai and ask for venues',
+    narration: 'Mention Kai in an item, and ask.',
+    run: async ({ demo, page }) => {
+      await demo.caption({ value: 'Mention @kai in the item', subtitle: 'Enter sends it' });
+      await demo.type({ selector: `${OUTLINE} .cm-content`, value: REQUEST, delay: 60 });
+      await page.locator(OUTLINE).getByText('↵ to ask').waitFor({ state: 'visible', timeout: 10_000 });
+      await demo.sleep({ ms: 1_500 });
+      await demo.press({ key: 'Enter' });
+      await page.locator(OUTLINE).getByText('Kai is working…').waitFor({ state: 'visible', timeout: 10_000 });
+      await demo.sleep({ ms: 1_500 });
+    },
+  },
+  {
+    name: 'Wait for the answer',
+    narration: 'Kai renames the item, and nests the venues under it.',
+    run: async ({ demo, page }) => {
+      await demo.caption({ value: 'Kai answers in the outline', subtitle: 'a title, with the venues nested under it' });
+      await demo.speed({ factor: 4 });
+      await page.waitForFunction(
+        ([selector, request]) => {
+          const lines = [...document.querySelectorAll(selector)].map((line) => line.textContent ?? '');
+          return !lines.some((line) => line.includes(request)) && lines.filter((line) => line.trim()).length >= 6;
+        },
+        [LINE, 'some good venues in Florence'],
+        { timeout: 120_000 },
+      );
+      await demo.speed({ factor: 1 });
+      await demo.sleep({ ms: 4_000 });
+    },
+  },
+  {
+    name: 'Read the session',
+    narration: 'The conversation stays beside the outline, so a person and an agent work on the same list.',
+    run: async ({ demo, page }) => {
+      await demo.caption({ value: 'The session is the outline’s companion', subtitle: 'ask a follow-up there' });
+      await page.locator(OUTLINE).getByText('Kai is working…').waitFor({ state: 'detached', timeout: 120_000 });
+      await demo.hover({ selector: CHAT, label: 'Companion session' });
+      await demo.sleep({ ms: 8_000 });
+    },
+  },
+];
