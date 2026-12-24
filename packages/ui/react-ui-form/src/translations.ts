@@ -51,6 +51,7 @@ export const translations = [
         'cancel-button.label': 'Cancel',
         'save-button.label': 'Save',
         'create-text.label': 'Create text',
+        'choose-directory.label': 'Choose folder…',
 
         // TypeFormat
         'format.boolean.label': 'Boolean',
