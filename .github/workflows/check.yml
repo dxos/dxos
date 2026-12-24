@@ -1166,9 +1166,9 @@ jobs:
       matrix:
         cell: ${{ fromJSON(needs.plan.outputs.rest-cells) }}
     runs-on: ubuntu-24.04
-    # Headroom over the step's own cap, which fails cleanly with traces attached; hitting this one
+    # Headroom over the steps' own caps, which fail cleanly with traces attached; hitting this one
     # cancels the job and proves nothing.
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       # Scoped per job because at workflow level it would also move the hashes of `test`, `storybook`,
       # `workerd` and `cli`.
@@ -1218,6 +1218,28 @@ jobs:
         with:
           prebuilt: ${{ steps.snapshot.outputs.mounted == 'true' && 'true' || 'false' }}
 
+      # moon ignores MQL negation in `moon query tasks` and `moon exec --query`, so composer-e2e is
+      # filtered in node, which also takes every `total`-th target for this shard.
+      - name: Select targets
+        id: shard
+        run: |
+          targets=$(moon query tasks "task=e2e" < /dev/null |
+            node -e "let s='';process.stdin.on('data',(d)=>(s+=d)).on('end',()=>console.log(Object.keys(JSON.parse(s).tasks).filter((project)=>project!=='composer-e2e').sort().filter((_,i)=>i%${{ env.CELL_TOTAL }}===${{ env.CELL_SHARD }}).map((project)=>project+':e2e').join(' ')))")
+          [ -n "$targets" ] || { echo 'no e2e targets resolved'; exit 1; }
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
+
+      # Before any browser: a build sharing the 4 vCPU slows the first story's load towards its timeout. No
+      # affected scope: the list is the scope. A failed build is left to `Test`, which runs it again and
+      # reports it without losing the targets that do not depend on it.
+      - name: Build
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          MOON_CONCURRENCY: 4
+        run: |
+          builds=$(node .github/actions/plan/closure.mjs ${{ steps.shard.outputs.targets }} < /dev/null)
+          [ -z "$builds" ] || moon exec --on-failure continue $builds
+
       - name: Resolve affected scope
         uses: ./.github/actions/affected
         with:
@@ -1235,16 +1257,6 @@ jobs:
       # cache under node_modules/.cache/storybook/<hash>/sb-vite per package.
       - name: Clear Storybook Vite cache
         run: find . -type d -path '*/node_modules/.cache/storybook' -prune -print0 | xargs -0 rm -rf
-
-      # moon ignores MQL negation in `moon query tasks` and `moon exec --query`, so composer-e2e is
-      # filtered in node, which also takes every `total`-th target for this shard.
-      - name: Select targets
-        id: shard
-        run: |
-          targets=$(moon query tasks "task=e2e" < /dev/null |
-            node -e "let s='';process.stdin.on('data',(d)=>(s+=d)).on('end',()=>console.log(Object.keys(JSON.parse(s).tasks).filter((project)=>project!=='composer-e2e').sort().filter((_,i)=>i%${{ env.CELL_TOTAL }}===${{ env.CELL_SHARD }}).map((project)=>project+':e2e').join(' ')))")
-          [ -n "$targets" ] || { echo 'no e2e targets resolved'; exit 1; }
-          echo "targets=$targets" >> "$GITHUB_OUTPUT"
 
       - name: Test
         if: ${{ env.TRUNK_TOKEN != '' }}

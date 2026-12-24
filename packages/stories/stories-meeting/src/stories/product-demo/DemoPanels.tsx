@@ -20,11 +20,13 @@ import { mx } from '@dxos/ui-theme';
 
 import { type Scene, type SpeakerState, type SpeakerStatus } from './call.ts';
 import { type Boundary, type Demo, type DemoArgs, demoBoundaries } from './demo.ts';
-import { MEETING_NAME } from './script.ts';
 import { type DemoState, useDemo } from './use-demo.ts';
 
 /** The control every demo story plays its call from; autocue flows find it and read its status by these ids. */
-export const DemoControl = ({ state: { status, speaking, play, playLabel }, classNames }: DemoControlProps) => (
+export const DemoControl = ({
+  state: { status, speaking, play, playLabel, meetingName },
+  classNames,
+}: DemoControlProps) => (
   <div
     className={mx('flex min-w-0 items-center gap-3', classNames)}
     data-testid='product-demo.control'
@@ -40,7 +42,7 @@ export const DemoControl = ({ state: { status, speaking, play, playLabel }, clas
     />
     <span className='truncate text-sm text-description'>
       {status === 'seeding' && 'Setting up Alien Labs…'}
-      {status === 'ready' && MEETING_NAME}
+      {status === 'ready' && meetingName}
       {status === 'playing' && speaking}
       {status === 'done' && 'The call has ended.'}
       {status === 'failed' && 'The demo failed; see the console.'}
@@ -53,9 +55,9 @@ export type DemoControlProps = { state: DemoState; classNames?: string };
 /** What stands behind each boundary of the story, so the split between fake and real is on screen. */
 export const DemoLegend = ({ boundaries, classNames }: DemoLegendProps) => (
   <Layout.Flex gap='xs' wrap align='center' classNames={classNames} data-testid='product-demo.legend'>
-    {boundaries.map(({ name, kind, fake }) => (
+    {boundaries.map(({ name, kind, fake, label }) => (
       <Tag.Tag key={name} hue={fake ? 'warning' : 'success'} data-boundary={name} data-kind={kind} data-fake={fake}>
-        {name}: {kind} ({fake ? 'fake' : 'real'})
+        {name}: {label ?? (fake ? kind : `${kind} (real)`)}
       </Tag.Tag>
     ))}
   </Layout.Flex>
@@ -137,13 +139,19 @@ export const CallSimulator = ({ state, boundaries }: CallSimulatorProps) => (
         </ScrollArea.Viewport>
       </ScrollArea.Root>
     </Panel.Body>
-    <Panel.Footer>
-      <DemoLegend boundaries={boundaries} classNames='p-1' />
-    </Panel.Footer>
+    {boundaries && (
+      <Panel.Footer>
+        <DemoLegend boundaries={boundaries} classNames='p-1' />
+      </Panel.Footer>
+    )}
   </Panel.Root>
 );
 
-export type CallSimulatorProps = { state: DemoState; boundaries: readonly Boundary[] };
+export type CallSimulatorProps = {
+  state: DemoState;
+  /** The legend under the speakers; omitted by a story that shows its legend elsewhere. */
+  boundaries?: readonly Boundary[];
+};
 
 /** What the cells of a demo story's grid read: the call's state, and what the simulator shows of it. */
 type DemoContextValue = {
@@ -207,7 +215,7 @@ const openView = (root: HTMLElement, name: MeetingView): boolean => {
 };
 
 /** Clicks the view in the article's toolbar once it renders: the article's tab is view state that defaults to notes. */
-const useMeetingView = (root: HTMLElement | null, meetingView: MeetingView) => {
+export const useMeetingView = (root: HTMLElement | null, meetingView: MeetingView) => {
   useEffect(() => {
     if (!root || openView(root, meetingView)) {
       return;

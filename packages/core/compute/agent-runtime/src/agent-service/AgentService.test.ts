@@ -20,7 +20,7 @@ import * as Tracer from 'effect/Tracer';
 import { expect } from 'vitest';
 
 import { LanguageModelFixture, ScriptedLanguageModel } from '@dxos/ai/testing';
-import { AiContext, TrajectoryStore } from '@dxos/assistant';
+import { AiContext, type DelegationStrategy, TrajectoryStore } from '@dxos/assistant';
 import { ProcessManager } from '@dxos/compute-runtime';
 import { OperationProcess } from '@dxos/compute-runtime';
 import * as Agent from '@dxos/compute/Agent';
@@ -45,7 +45,6 @@ import { ContentBlock, Message, Organization, Task } from '@dxos/types';
 import { AssistantTestLayer, waitForMessage } from '../testing/index.ts';
 import * as ResearchService from '../testing/ResearchService.ts';
 import * as AgentService from './AgentService.ts';
-import { type DelegationStrategy } from './delegation-strategy.ts';
 import { SESSION_PROCESS_KEY } from './session-process.ts';
 
 EntityId.dangerouslyDisableRandomness();
@@ -1818,6 +1817,39 @@ describe('Agent Service', () => {
                     return { principal: Principal.process('process://test/receiver'), grants: [] };
                   }),
               }),
+            ),
+            TestHelpers.provideTestContext,
+          ),
+        );
+
+        it.effect(
+          'refuses to delegate from a session with operations withheld, which the receiver would run',
+          Effect.fnUntraced(
+            function* (_) {
+              const alpha = yield* makeAgent('Alpha', [DelegateSkill]);
+              const beta = yield* makeAgent('Beta');
+              const caller = yield* AgentService.bindSession(alpha.chat, {
+                authority: {
+                  principal: Principal.process('process://test/alpha'),
+                  grants: [],
+                  withhold: ['destructive'],
+                },
+              });
+              yield* caller.submitPrompt(`Tell ${Obj.getURI(beta.agent)}`);
+              yield* caller.waitForCompletion();
+              expect(yield* replyTexts(caller.feed)).toContain('Could not hand off.');
+              expect(yield* TrajectoryStore.messages(beta.feed)).toEqual([]);
+            },
+            Effect.provide(
+              ScriptedTestLayer(
+                makeScriptedModel([
+                  {
+                    when: (request) => answersTool(request) && !latest(request).includes('Started session'),
+                    turn: { parts: [text('Could not hand off.')] },
+                  },
+                  ...tellReplies,
+                ]).script,
+              ),
             ),
             TestHelpers.provideTestContext,
           ),

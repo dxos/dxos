@@ -4,7 +4,7 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React from 'react';
-import { userEvent, waitFor, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import type * as Capabilities from '@dxos/app-framework/Capabilities';
 import type * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
@@ -12,12 +12,12 @@ import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { type Database, type Obj, Ref } from '@dxos/echo';
 import { addCanvasDrawing, canvasDrawingSchemas } from '@dxos/plugin-canvas/Architecture';
 import * as CanvasPlugin from '@dxos/plugin-canvas/CanvasPlugin';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
+import * as MarkdownType from '@dxos/plugin-document/Markdown';
+import { translations as markdownTranslations } from '@dxos/plugin-document/translations';
 import * as DrawingOperation from '@dxos/plugin-illustrator/DrawingOperation';
 import * as IllustratorPlugin from '@dxos/plugin-illustrator/IllustratorPlugin';
 import { translations as illustratorTranslations } from '@dxos/plugin-illustrator/translations';
-import * as MarkdownType from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
-import { translations as markdownTranslations } from '@dxos/plugin-markdown/translations';
 import * as CommentOperation from '@dxos/plugin-review/CommentOperation';
 import * as ReviewPlugin from '@dxos/plugin-review/ReviewPlugin';
 import { translations as reviewTranslations } from '@dxos/plugin-review/translations';
@@ -34,6 +34,7 @@ import { AnchoredTo, Message, Thread } from '@dxos/types';
 import {
   type DecoratorsProps,
   FAKE_REPLY,
+  FAKE_STEP,
   createDecorators,
   edgeFake,
   fakeCommentAgent,
@@ -84,7 +85,7 @@ type Story = StoryObj<StoryArgs>;
  */
 const commentPlugins = (agentRunner?: AppCapabilities.CommentAgentRunner) => [
   SpacePlugin.make({}),
-  MarkdownPlugin.make(),
+  DocumentPlugin.make(),
   IllustratorPlugin.make(),
   CanvasPlugin.make(),
   ReviewPlugin.make({ agentRunner }),
@@ -281,7 +282,7 @@ const replyAndAwaitAgent =
 const awaitAgent = (canvasElement: HTMLElement, replied: () => boolean, timeout: number) =>
   waitFor(
     () => {
-      if (!replied() || within(canvasElement).queryByText(PENDING)) {
+      if (!replied() || canvasElement.querySelector(PENDING)) {
         // The thread's text, since the default DOM dump is cut off before the companion.
         const thread = canvasElement.querySelector('[data-testid="thread"]')?.textContent ?? '(no thread)';
         throw new Error(`the agent has not replied yet: ${thread}`);
@@ -290,8 +291,8 @@ const awaitAgent = (canvasElement: HTMLElement, replied: () => boolean, timeout:
     { timeout },
   );
 
-/** The pending message plugin-review shows while the agent works. */
-const PENDING = /Working on it/;
+/** Stops the reply; there while its message is pending, whatever step that shows. */
+const PENDING = '[data-testid="thread.message.stop"]';
 
 /** The comment that once went unanswered: a lowercase mention asking for an edit of the anchored text. */
 const TRANSLATE = '@kai translate this into japanese';
@@ -307,6 +308,24 @@ const TRANSLATE = '@kai translate this into japanese';
 export const Markdown: Story = {
   decorators: fakeDecorators(markdownSubject),
   play: replyAndAwaitAgent({ text: TRANSLATE, reply: new RegExp(`^${FAKE_REPLY}$`) }),
+};
+
+/** The toolbar of a message that waits for the assistant's reply stops the turn. */
+export const Stop: Story = {
+  decorators: fakeDecorators(markdownSubject),
+  play: async (context) => {
+    const canvas = within(context.canvasElement);
+    const answered = replyAndAwaitAgent({ text: TRANSLATE, reply: /^Stopped\.$/ })(context);
+    await canvas.findByText(FAKE_STEP, undefined, { timeout: 60_000 });
+    const stop = canvas.getByTestId('thread.message.stop');
+    // Focus reveals the toolbar, which otherwise lets the pointer through.
+    stop.focus();
+    await userEvent.click(stop);
+    await answered;
+    // Longer than the reply would have taken.
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    await expect(canvas.queryByText(FAKE_REPLY, { exact: true })).toBeNull();
+  },
 };
 
 /**

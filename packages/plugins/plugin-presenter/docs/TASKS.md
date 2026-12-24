@@ -101,7 +101,7 @@ Design: [DESIGN.md](./DESIGN.md).
 - [x] **DSL highlighting** — `slideTokens` (frontmatter, keys, `::slot::`, click/`Surface` tags and attributes, object embeds, notes) and the `slideHighlight` CodeMirror extension.
 
 - [x] **Reconcile the toolbars** (user TODO, 2026-10-23): editing actions such as "start next column" and "insert object" belong in the formatting toolbar, not the slide toolbar; keep only slide-level controls (layout, background, notes, view) separate. Done: reveal, column break and insert object extend `Editor.Toolbar`'s insert group (`useSlideInsertActions`).
-- [x] **Extending another component's toolbar** (user TODO, 2026-10-23): design a generic way for a consumer to add items to a toolbar it does not own (here, slide actions in `react-ui-editor`'s `EditorToolbar`). Starting points: `EditorToolbar`'s `customActions` atom (menu actions only, no custom React items such as pickers) and app-graph toolbar actions (`graphActions` with `isToolbarAction`, as MarkdownArticle uses). Draft design and prototype: `react-ui-menu/docs/TOOLBAR.md`, `ui/react-ui-menu/ActionToolbar` stories (zones, rows, named groups, overflow menu).
+- [x] **Extending another component's toolbar** (user TODO, 2026-10-23): design a generic way for a consumer to add items to a toolbar it does not own (here, slide actions in `react-ui-editor`'s `EditorToolbar`). Starting points: `EditorToolbar`'s `customActions` atom (menu actions only, no custom React items such as pickers) and app-graph toolbar actions (`graphActions` with `isToolbarAction`, as DocumentArticle uses). Draft design and prototype: `react-ui-menu/docs/TOOLBAR.md`, `ui/react-ui-menu/ActionToolbar` stories (zones, rows, named groups, overflow menu).
 - [x] **SlideToolbar on the toolbar builder** (user TODO, 2026-10-23): `SlideToolbar` hand-assembles `Toolbar.Root` children instead of using `MenuBuilder` + `ActionToolbar`; migrate it as part of the toolbar-mechanism review (`react-ui-menu/docs/TOOLBAR.md`).
 
 ## Phase 7: Grid editor
@@ -246,7 +246,7 @@ Design: [DESIGN.md §10](./DESIGN.md). Components: `@dxos/react-ui-grid-layout` 
 - [x] **Markdown table editor on the grid editor** — user todo, 2026-12-03: "use the grid editor to create a
   react-ui-editor markdown table editor". Built 2026-12-03 as `TableEditor` and the `tableEditor()` extension in
   `@dxos/react-ui-editor`, over a table model in `@dxos/ui-editor` and two generic options of `GridEditor`
-  (`omit`, `fitted`); wired into plugin-markdown. As built, and the default taken while the user was away (in
+  (`omit`, `fitted`); wired into plugin-document. As built, and the default taken while the user was away (in
   place, limited to what GFM can store): DESIGN.md §10, "The markdown table editor".
   - [x] `@dxos/react-ui-editor` is published and depends on `@dxos/react-ui-grid-layout`, so the grid layout package
     is public (user, 2026-12-03): `0.0.0` holds its place on npm, with `publish-all.yml` as its trusted publisher.

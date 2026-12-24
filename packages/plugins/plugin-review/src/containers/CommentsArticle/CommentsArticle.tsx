@@ -15,8 +15,8 @@ import { toCursorRange } from '@dxos/echo-client';
 import { Doc } from '@dxos/echo-doc';
 import { useObject, useResolveRef } from '@dxos/echo-react';
 import { useIdentity, useMembers } from '@dxos/halo-react';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownOperation from '@dxos/plugin-markdown/MarkdownOperation';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownOperation from '@dxos/plugin-document/MarkdownOperation';
 import { getSpace } from '@dxos/react-client/echo';
 import { useViewState, useViewStateActions } from '@dxos/react-ui-attention';
 import * as Banner from '@dxos/react-ui/Banner';
@@ -126,15 +126,17 @@ const CommentsPanel = ({ attendableId, subject, targets }: CommentsPanelProps) =
   // Comments are scoped to it so the companion shows only the branch under review's threads.
   const versionSelection = useViewState(ReviewCapabilities.viewAspect, subject.id).selection;
   const markdownDoc = Obj.instanceOf(Markdown.Document, subject) ? subject : undefined;
+  // Branches and suggestions are anchored to markdown text, so only a markdown body has them.
+  const versionedDoc = markdownDoc && Markdown.getFormat(markdownDoc) === 'markdown' ? markdownDoc : undefined;
   const reviewBranch = useMemo(() => {
-    if (!markdownDoc || versionSelection?.kind !== 'branch') {
+    if (!versionedDoc || versionSelection?.kind !== 'branch') {
       return undefined;
     }
-    const branch = markdownDoc.history?.branches.find(
+    const branch = versionedDoc.history?.branches.find(
       (candidate) => candidate.id === versionSelection.branchId && candidate.status === 'active',
     );
     return branch?.key;
-  }, [markdownDoc, versionSelection]);
+  }, [versionedDoc, versionSelection]);
 
   const subscription = useAtomValue(
     useMemo(
@@ -178,15 +180,12 @@ const CommentsPanel = ({ attendableId, subject, targets }: CommentsPanelProps) =
 
   // Suggestion review: the document's `kind:'suggestion'` branches overlaid as change-block tiles
   // alongside comment threads. Accept/Reject route through the same durable ops as branch review.
-  const mainText = useResolveRef(markdownDoc?.content);
+  const mainText = useResolveRef(versionedDoc?.content);
 
   const routeSuggestion = useCallback(
-    async (
-      operation: typeof CollaborationOperation.AcceptChange | typeof CollaborationOperation.RejectChange,
-      group: SuggestionGroup,
-    ) => {
+    async (action: 'accept' | 'reject', group: SuggestionGroup) => {
       // Resolve the author's suggestion branch and anchor the change by its base offsets.
-      const branch = markdownDoc?.history?.branches.find(
+      const branch = versionedDoc?.history?.branches.find(
         (candidate) =>
           candidate.status === 'active' && candidate.kind === 'suggestion' && candidate.creator === group.author,
       )?.key;
@@ -194,9 +193,13 @@ const CommentsPanel = ({ attendableId, subject, targets }: CommentsPanelProps) =
         return;
       }
       const anchor = toCursorRange(Doc.createAccessor(mainText, ['content']), group.from, group.to);
-      await invokePromise(operation, { subject, anchor, branch });
+      if (action === 'accept') {
+        await invokePromise(CollaborationOperation.AcceptChange, { subject, anchor, branch });
+      } else {
+        await invokePromise(CollaborationOperation.RejectChange, { subject, anchor, branch });
+      }
     },
-    [markdownDoc, mainText, invokePromise, subject],
+    [versionedDoc, mainText, invokePromise, subject],
   );
   // The current suggestion, by group key — shared with the editor so clicking a change in the document
   // accents its card, and clicking a card reveals the change.
@@ -229,16 +232,16 @@ const CommentsPanel = ({ attendableId, subject, targets }: CommentsPanelProps) =
   );
 
   const handleAcceptSuggestion = useCallback(
-    (group: SuggestionGroup) => routeSuggestion(CollaborationOperation.AcceptChange, group),
+    (group: SuggestionGroup) => routeSuggestion('accept', group),
     [routeSuggestion],
   );
   const handleRejectSuggestion = useCallback(
-    (group: SuggestionGroup) => routeSuggestion(CollaborationOperation.RejectChange, group),
+    (group: SuggestionGroup) => routeSuggestion('reject', group),
     [routeSuggestion],
   );
 
   // Hide the empty-state prompt once there is either a comment thread or a suggestion to review.
-  const hasSuggestions = !!markdownDoc?.history?.branches.some(
+  const hasSuggestions = !!versionedDoc?.history?.branches.some(
     (branch) => branch.status === 'active' && branch.kind === 'suggestion',
   );
 
@@ -336,7 +339,7 @@ const CommentsPanel = ({ attendableId, subject, targets }: CommentsPanelProps) =
           <ScrollArea.Root>
             <ScrollArea.Viewport>
               <Suggestions
-                document={markdownDoc}
+                document={versionedDoc}
                 base={mainText}
                 authorLabels={authorLabels}
                 authorHues={authorHues}

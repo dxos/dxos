@@ -5,6 +5,7 @@
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
 import React from 'react';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import * as Capability from '@dxos/app-framework/Capability';
 import { withPluginManager } from '@dxos/app-framework/testing';
@@ -136,5 +137,34 @@ export const Default: Story = {
     attendableId: 'story',
     role: AppSurface.Article.role,
     roomId: '04a1d1911703b8e929d0649021a965',
+  },
+};
+
+/** The toolbar's filter matches what a message says and who sent it. */
+export const FilterTest: Story = {
+  ...Default,
+  tags: ['test'],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findAllByTestId('thread.message', undefined, { timeout: 30_000 });
+    const toolbar = await canvas.findByRole('toolbar');
+    const filter = await waitFor(() => {
+      const content = toolbar.querySelector<HTMLElement>('.cm-content');
+      if (!content) {
+        throw new Error('The toolbar has no filter');
+      }
+      return content;
+    });
+
+    await userEvent.click(filter);
+    await userEvent.type(filter, 'hello');
+    await waitFor(() => expect(canvas.getAllByTestId('thread.message')).toHaveLength(1));
+    await expect(canvas.getByText('Hello, channel.')).toBeInTheDocument();
+
+    await userEvent.type(filter, 'zzz');
+    await expect(await canvas.findByText('No matching messages')).toBeInTheDocument();
+
+    await userEvent.click(within(toolbar).getByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(canvas.getAllByTestId('thread.message').length).toBeGreaterThan(1));
   },
 };

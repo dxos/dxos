@@ -2,9 +2,9 @@
 // Copyright 2024 DXOS.org
 //
 
-import type { MakeTurnProducer } from '@dxos/agent-runtime';
 import type { AiService } from '@dxos/ai';
 import type * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
+import { type MakeTurnProducer } from '@dxos/assistant';
 
 export interface AssistantPluginOptions {
   aiServiceMiddleware?: (aiService: AiService.Service) => AiService.Service;

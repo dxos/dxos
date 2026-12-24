@@ -7,11 +7,24 @@ import { disableNativeDragPreview } from '@atlaskit/pragmatic-drag-and-drop/elem
 import { preserveOffsetOnSource } from '@atlaskit/pragmatic-drag-and-drop/element/preserve-offset-on-source';
 import { setCustomNativeDragPreview } from '@atlaskit/pragmatic-drag-and-drop/element/set-custom-native-drag-preview';
 import { preventUnhandled } from '@atlaskit/pragmatic-drag-and-drop/prevent-unhandled';
-import React, { type CSSProperties, type PropsWithChildren, type ReactNode, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, {
+  type CSSProperties,
+  type DragEvent,
+  type FocusEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PropsWithChildren,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import { createPortal, flushSync } from 'react-dom';
 
 import { type Type } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
+import { INITIAL_FOCUS_ATTRIBUTE, findFocusableAt, findFocusableIn, useFocusGroup } from '@dxos/react-focus';
 import { type DndTileData, useDndRootContext } from '@dxos/react-ui-dnd';
 import * as Button from '@dxos/react-ui/Button';
 import * as Card from '@dxos/react-ui/Card';
@@ -23,9 +36,11 @@ import { mx } from '@dxos/ui-theme';
 
 import { translationKey } from '#translations';
 
-import { useBoardContext } from './BoardContext.ts';
-import { type GridConstraints, type GridPosition, applyConstraints } from './engine.ts';
+import { BoardTileContextProvider, CONTENT_ATTRIBUTE, TILE_ATTRIBUTE, useBoardContext } from './BoardContext.ts';
+import { type GridConstraints, type GridPosition, applyConstraints, isSamePosition } from './engine.ts';
 import { cellRect } from './geometry.ts';
+import { arrowStep, isBoardKey } from './keys.ts';
+import { type TrackAxis, nearestSpan, spanSize, trackSize } from './tracks.ts';
 
 type DragState = 'idle' | 'dragging';
 
@@ -44,6 +59,15 @@ export type BoardCellProps<T extends Type.AnyObj = any> = Util.ThemedClassName<
   }>
 >;
 
+/** Put the caret of the text being edited at a point on the screen, where a click would have put it. */
+const setCaret = (editor: HTMLElement, { x, y }: { x: number; y: number }) => {
+  // Older Safari has no `caretPositionFromPoint`; the caret stays where the editor had it.
+  const caret = 'caretPositionFromPoint' in document ? document.caretPositionFromPoint(x, y) : null;
+  if (caret && editor.contains(caret.offsetNode)) {
+    document.getSelection()?.collapse(caret.offsetNode, caret.offset);
+  }
+};
+
 /**
  * A single draggable, resizable tile positioned by absolute pixel rect derived from its grid cell.
  * Movement is resolved by the `Board.Root` container handler (registered with `Dnd.Root`); this
@@ -61,29 +85,36 @@ export const BoardCell = ({
 }: BoardCellProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   const {
-    cellSize,
+    tracks,
     gap,
     margin,
+    bounds,
     columns,
     zoom,
-    selectionMode,
-    selected,
-    toggleSelection,
+    tracksMoving,
+    layout: boardLayout,
+    selection,
+    keyboard,
+    getRenderedLayout,
     containerId,
     readonly,
+    reveal,
+    onMove,
     onResize,
     onResizePreview,
     onDelete,
+    onDeleteSelected,
     previewLayout,
     viewportRef,
   } = useBoardContext(BOARD_CELL_NAME);
-  const selectable = !!selectionMode;
-  const isSelected = selectable && selected.has(item.id);
+  const selectable = !!selection;
+  const binding = selection?.bind(item.id);
   // Any active drag makes every tile transparent to pointer events so the backdrop drop-target cells
   // beneath them (incl. cells under an occupied tile) receive the drag — required for push-on-drop.
   const { dragging } = useDndRootContext(BOARD_CELL_NAME);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
   const dragHandleRef = useRef<HTMLButtonElement | null>(null);
   const resizeHandleRef = useRef<HTMLButtonElement | null>(null);
   const [dragState, setDragState] = useState<DragState>('idle');
@@ -134,14 +165,14 @@ export const BoardCell = ({
     });
   }, [isDraggable, readonly, zoom, containerId, item, layout.x, layout.y]);
 
-  // Hide the drag handle while this tile is being dragged, toggling the element's visibility directly
+  // Hide the drag handle on a readonly board and while this tile is being dragged, toggling the element's visibility directly
   // (no wrapper) so the header grid layout is untouched and the drag stays bound to the handle.
   useEffect(() => {
     const handle = dragHandleRef.current;
     if (handle) {
-      handle.style.visibility = dragState === 'dragging' ? 'hidden' : '';
+      handle.style.visibility = readonly || dragState === 'dragging' ? 'hidden' : '';
     }
-  }, [dragState]);
+  }, [readonly, dragState]);
 
   // Hide the resize corner during a move (`dragging`) or an in-progress resize (`resizeGhost`) by
   // toggling visibility only. The handle must stay MOUNTED — the resize draggable binds to it once and
@@ -153,6 +184,19 @@ export const BoardCell = ({
       handle.style.visibility = dragging || resizeGhost || zoom < 1 ? 'hidden' : '';
     }
   }, [dragging, resizeGhost, zoom]);
+
+  // Whole-cell size within the constraints. Width is capped to the space remaining to the right edge so growing a tile
+  // at the edge caps its width rather than shifting it left (which the resolver's clamp would otherwise do); height
+  // likewise when the rows are bounded.
+  const maxW = Math.max(1, columns.end - layout.x);
+  const maxH = Math.max(1, (bounds?.maxRows ?? Infinity) - layout.y);
+  const capSize = useCallback(
+    (size: { w: number; h: number }) => {
+      const { w, h } = applyConstraints(size, constraints);
+      return { w: Math.min(w, maxW), h: Math.min(h, maxH) };
+    },
+    [constraints, maxW, maxH],
+  );
 
   // Resize: a plain pointer drag (not a Dnd tile) on a corner handle. The size is derived from the
   // LIVE positions of the tile and the pointer (both viewport coords via getBoundingClientRect), so
@@ -174,31 +218,23 @@ export const BoardCell = ({
       }
       const tile = el.getBoundingClientRect();
       return {
-        width: Math.max(cellSize.width, pointer.x - tile.left),
-        height: Math.max(cellSize.height, pointer.y - tile.top),
+        width: Math.max(trackSize(tracks.cols, layout.x), pointer.x - tile.left),
+        height: Math.max(trackSize(tracks.rows, layout.y), pointer.y - tile.top),
       };
     };
-    // Raw px → constrained whole-cell size. Width is capped to the space remaining to the right edge
-    // so growing a tile at the edge caps its width rather than shifting it left (which the resolver's
-    // clamp would otherwise do).
-    const cellsFor = (raw: { width: number; height: number }) => {
-      const size = applyConstraints(
-        {
-          w: Math.max(1, Math.round((raw.width + gap) / (cellSize.width + gap))),
-          h: Math.max(1, Math.round((raw.height + gap) / (cellSize.height + gap))),
-        },
-        constraints,
-      );
-      return { w: Math.min(size.w, Math.max(1, columns - layout.x)), h: size.h };
-    };
+    const cellsFor = (raw: { width: number; height: number }) =>
+      capSize({
+        w: nearestSpan(tracks.cols, layout.x, raw.width, gap),
+        h: nearestSpan(tracks.rows, layout.y, raw.height, gap),
+      });
     // Update the free (magnetic) outline AND report the snapped size so the engine runs live and the
     // other tiles move out of the way during the resize — the same behaviour as a move.
     const update = () => {
       const raw = rawSize();
       if (raw) {
         setResizeGhost({
-          width: magnetize(raw.width, cellSize.width, gap),
-          height: magnetize(raw.height, cellSize.height, gap),
+          width: magnetize(raw.width, tracks.cols, layout.x, gap),
+          height: magnetize(raw.height, tracks.rows, layout.y, gap),
         });
         onResizePreview(item.id, cellsFor(raw));
       }
@@ -236,7 +272,192 @@ export const BoardCell = ({
       onResizePreview(item.id, null);
       cleanup();
     };
-  }, [readonly, zoom, cellSize, gap, columns, layout.x, item.id, constraints, onResize, onResizePreview, viewportRef]);
+  }, [
+    readonly,
+    zoom,
+    tracks,
+    gap,
+    capSize,
+    layout.x,
+    layout.y,
+    item.id,
+    constraints,
+    onResize,
+    onResizePreview,
+    viewportRef,
+  ]);
+
+  // A tile owns the keys inside it (Escape returns to it), which also keeps the board's arrows out of its content.
+  const {
+    ref: focusGroupRef,
+    onKeyDown: onFocusGroupKeyDown,
+    ...focusGroupProps
+  } = useFocusGroup(keyboard ? { tabBehavior: 'unlimited', ignoreKeys: ['Enter'] } : {});
+  const composedRef = Hooks.useComposedRefs<HTMLDivElement>(rootRef, focusGroupRef);
+
+  // Where a key put this tile: show it once the new layout, and any growth of the board, has been laid out. The host's
+  // next layout settles it, whether or not it moved this tile, so that a later move is not taken for the key's.
+  const revealPending = useRef<GridPosition>(undefined);
+  useEffect(() => {
+    const pending = revealPending.current;
+    revealPending.current = undefined;
+    if (pending && isSamePosition(pending, layout)) {
+      reveal(layout);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boardLayout]);
+
+  // A press on the drag handle focuses the handle, a button, where the board's keys do nothing. Its tile takes focus once
+  // the press is over, since moving focus during it stops the browser from starting a drag.
+  const focusFromHandle = () => {
+    if (dragHandleRef.current?.contains(document.activeElement)) {
+      rootRef.current?.focus({ preventScroll: true });
+    }
+  };
+
+  // The browser drops focus when a drag starts; a drag of something in the content also ends here, and is not the tile's.
+  const handleDragEnd = (event: DragEvent<HTMLDivElement>) => {
+    if (event.target === event.currentTarget) {
+      event.currentTarget.focus({ preventScroll: true });
+    }
+  };
+
+  // Among keys the content is inert until it is entered, so that the wheel, a click and a drag over a document or a
+  // diagram are the board's; it is entered while it has focus.
+  const [entered, setEntered] = useState(false);
+
+  // Content that removes its focused element (a label's editor, once done) drops focus on the page, with no blur React
+  // reports, so the tile would stay entered and deaf to its keys: focus goes back to what the element was in.
+  const focusPath = useRef<HTMLElement[]>([]);
+  useEffect(() => {
+    const content = contentRef.current;
+    if (!entered || !content) {
+      return;
+    }
+    const observer = new MutationObserver(() => {
+      const [focused, ...ancestors] = focusPath.current;
+      if (focused && !focused.isConnected && document.activeElement === document.body) {
+        (ancestors.find((element) => element.isConnected && element.tabIndex >= 0) ?? content).focus({
+          preventScroll: true,
+        });
+      }
+    });
+    observer.observe(content, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [entered]);
+
+  // Leaving waits for the focus that follows a blur: one that lands in a menu the content opened is still in the content,
+  // and closing the content first would take the menu with it.
+  const leaving = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(leaving.current), []);
+
+  const handleContentFocus = (event: FocusEvent<HTMLDivElement>) => {
+    clearTimeout(leaving.current);
+    const path: HTMLElement[] = [];
+    for (
+      let element: Element | null = event.target;
+      element && element !== event.currentTarget;
+      element = element.parentElement
+    ) {
+      if (element instanceof HTMLElement) {
+        path.push(element);
+      }
+    }
+    // Focus in a menu the content opened, which is outside it in the document, counts as in the content.
+    focusPath.current = event.currentTarget.contains(event.target) ? path : [];
+    setEntered(true);
+  };
+
+  /**
+   * Focus the content: the control or tab stop at `point`, else the first control in what the content marks for initial focus or in all
+   * of it, else the content itself, which may only scroll.
+   */
+  const enterContent = (point?: { x: number; y: number }): boolean => {
+    const content = contentRef.current;
+    if (!content) {
+      return false;
+    }
+    // Inert content cannot take focus.
+    flushSync(() => setEntered(true));
+    const target =
+      (point && findFocusableAt(document.elementFromPoint(point.x, point.y), content)) ??
+      findFocusableIn(content.querySelector<HTMLElement>(`[${INITIAL_FOCUS_ATTRIBUTE}]`) ?? content) ??
+      content;
+    target.focus({ preventScroll: true });
+    if (point && target.isContentEditable) {
+      setCaret(target, point);
+    }
+    return true;
+  };
+
+  const handleDoubleClick = (event: MouseEvent<HTMLDivElement>) => {
+    // The tile's own buttons keep their clicks, and content already entered its own double-click. The tile may itself be
+    // in the content of another board's.
+    const owner = event.target instanceof Element ? event.target.closest(`button,[${CONTENT_ATTRIBUTE}]`) : null;
+    if (!owner || !event.currentTarget.contains(owner)) {
+      enterContent({ x: event.clientX, y: event.clientY });
+    }
+  };
+
+  const handleContentBlur = (event: FocusEvent<HTMLDivElement>) => {
+    // The window losing focus blurs the content too, but leaves it the active element.
+    if (event.target !== document.activeElement && !event.currentTarget.contains(event.relatedTarget)) {
+      clearTimeout(leaving.current);
+      leaving.current = setTimeout(() => setEntered(false));
+    }
+  };
+
+  /** Act on a key pressed on the tile itself; false leaves it to the board and the browser. */
+  const handleTileKey = (event: KeyboardEvent<HTMLDivElement>): boolean => {
+    if (isBoardKey(event, 'enter')) {
+      return enterContent();
+    }
+    if (isBoardKey(event, 'cancel') && selection && selection.value.size > 0) {
+      selection.clear();
+      return true;
+    }
+    if (isBoardKey(event, 'toggle') && selection) {
+      selection.toggle(item.id);
+      return true;
+    }
+    if (isBoardKey(event, 'selectAll') && selection?.mode === 'multi') {
+      selection.select(Object.keys(getRenderedLayout().items));
+      return true;
+    }
+    if (isBoardKey(event, 'delete') && onDeleteSelected) {
+      // Focus has moved on to a tile that the press was not meant for.
+      if (!event.repeat) {
+        onDeleteSelected(item.id);
+      }
+      return true;
+    }
+
+    // The same conditions as a pointer drag.
+    if (readonly || zoom < 1) {
+      return false;
+    }
+    const step = arrowStep(event.key);
+    if (isBoardKey(event, 'move') && isDraggable !== false) {
+      revealPending.current = onMove(item.id, { x: layout.x + step.x, y: layout.y + step.y }, constraints);
+      return true;
+    }
+    if (isBoardKey(event, 'resize')) {
+      const size = capSize({
+        w: Math.max(1, (layout.w ?? 1) + step.x),
+        h: Math.max(1, (layout.h ?? 1) + step.y),
+      });
+      revealPending.current = onResize(item.id, size, constraints);
+      return true;
+    }
+    return false;
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    onFocusGroupKeyDown(event);
+    if (!event.defaultPrevented && event.target === event.currentTarget && handleTileKey(event)) {
+      event.preventDefault();
+    }
+  };
 
   // Non-dragged tiles render at their previewed position during a drag (animating out of the way),
   // and spring back to `layout` when the drag ends. The dragged tile itself stays put (its preview
@@ -245,7 +466,7 @@ export const BoardCell = ({
   // to where it will land (cell-to-cell) during the drag and is already there on drop, rather than
   // snapping back from its original cell. The cursor-following clone is the "picked up" copy.
   const effectiveLayout = previewLayout ? (previewLayout.items[item.id] ?? layout) : layout;
-  const rect = cellRect(span(effectiveLayout), cellSize, gap, margin);
+  const rect = cellRect(span(effectiveLayout), tracks, gap, margin);
 
   // While this tile is dragged, outline the FULL w×h footprint it will occupy at the target cell
   // (not just the 1x1 cell under the cursor) so the landing area reads as one blue-bordered region.
@@ -254,30 +475,42 @@ export const BoardCell = ({
       ? dragging.target.data.location
       : undefined;
   const moveGhost = moveTarget
-    ? cellRect({ x: moveTarget.x, y: moveTarget.y, w: layout.w ?? 1, h: layout.h ?? 1 }, cellSize, gap, margin)
+    ? cellRect({ x: moveTarget.x, y: moveTarget.y, w: layout.w ?? 1, h: layout.h ?? 1 }, tracks, gap, margin)
     : undefined;
 
   return (
     <>
       <Card.Root
         classNames={mx(
-          'absolute grid-rows-[auto_1fr]',
+          CARD_CLASS,
+          'absolute',
           // Animate position/size changes so displaced tiles glide out of the way (and spring back),
           // and a resized tile grows smoothly.
-          'transition-[left,top,width,height] duration-200 ease-out',
+          !tracksMoving && 'transition-[left,top,width,height] duration-200 ease-out',
           dragState === 'dragging' && 'opacity-50',
           // Transparent to pointer events during ANY drag so a tile can be dropped onto an occupied
           // cell (pushing the occupant) or back onto its own footprint.
           !!dragging && 'pointer-events-none',
-          // Selection is shown as the accent (blue) ring — same as the drag/resize ghost outline.
           selectable && 'cursor-pointer',
-          isSelected && 'ring-2 ring-accent-bg',
+          // A double-click or a Shift-click would otherwise select the tile's text.
+          keyboard && 'select-none',
+          (selectable || keyboard) && 'dx-focus-item',
           classNames,
         )}
         style={{ ...rect, ...sizeOverride }}
-        ref={rootRef}
-        aria-selected={selectable ? isSelected : undefined}
-        onClick={selectable ? (event) => toggleSelection(item.id, event.shiftKey) : undefined}
+        {...focusGroupProps}
+        {...{ [TILE_ATTRIBUTE]: item.id }}
+        ref={composedRef}
+        role={keyboard ? (selectable ? 'option' : 'listitem') : undefined}
+        tabIndex={keyboard ? 0 : undefined}
+        aria-selected={binding?.['aria-selected']}
+        // Board.Viewport handles the click when the tile is an option.
+        onClick={keyboard ? undefined : binding?.onClick}
+        onKeyDown={keyboard ? handleKeyDown : undefined}
+        data-entered={entered ? '' : undefined}
+        onDoubleClick={keyboard ? handleDoubleClick : undefined}
+        onPointerUp={keyboard ? focusFromHandle : undefined}
+        onDragEnd={keyboard ? handleDragEnd : undefined}
       >
         <Card.Header>
           <DragHandle.DragHandle ref={dragHandleRef} />
@@ -297,9 +530,28 @@ export const BoardCell = ({
             </Layout.Block>
           )}
         </Card.Header>
-        {/* Body spans all of the card's column tracks (it has gutter columns) so content — e.g. a
-            poster image — fills the full tile width, not just the first gutter track. */}
-        {children && <div className='relative col-[1/-1] overflow-hidden'>{children}</div>}
+        {/* The body takes the height the header leaves, so content that fills its parent fills the tile. */}
+        {children && (
+          <div
+            className={mx(
+              BODY_CLASS,
+              'outline-none',
+              // Content at the end of its scroll keeps the wheel, rather than handing it on to the board.
+              entered && 'cursor-auto select-text overscroll-contain',
+            )}
+            {...(keyboard && {
+              [CONTENT_ATTRIBUTE]: '',
+              inert: !entered,
+              // A press on content that takes no focus of its own stays in the content.
+              tabIndex: -1,
+              onFocus: handleContentFocus,
+              onBlur: handleContentBlur,
+            })}
+            ref={contentRef}
+          >
+            <BoardTileContextProvider active={!keyboard || entered}>{children}</BoardTileContextProvider>
+          </div>
+        )}
       </Card.Root>
 
       {/* Resize handle: a sibling (not clipped by the card's overflow/rounding) straddling the
@@ -310,6 +562,7 @@ export const BoardCell = ({
           ref={resizeHandleRef}
           type='button'
           aria-label={t('resize-object.button')}
+          tabIndex={keyboard ? -1 : undefined}
           className='group/resize absolute z-20 size-6 cursor-nwse-resize touch-none'
           style={{ left: rect.left + rect.width - 12, top: rect.top + rect.height - 12 }}
         >
@@ -335,20 +588,25 @@ export const BoardCell = ({
       {preview &&
         createPortal(
           <Card.Root
-            classNames={mx('grid-rows-[auto_1fr]', classNames)}
+            classNames={mx(CARD_CLASS, classNames)}
             style={{ width: preview.width, height: preview.height, ...sizeOverride }}
           >
             <Card.Header>
               <DragHandle.DragHandle />
               {title}
             </Card.Header>
-            {children && <div className='relative col-[1/-1] overflow-hidden'>{children}</div>}
+            {children && <div className={BODY_CLASS}>{children}</div>}
           </Card.Root>,
           preview.container,
         )}
     </>
   );
 };
+
+// The same room at a tile's sides as at its top and bottom, so a surface that fills the body has an even frame.
+const CARD_CLASS = '[--dx-card-inset:var(--dx-gap-size)]';
+
+const BODY_CLASS = 'relative grow basis-0 min-h-0 overflow-hidden';
 
 // The grid controls tile size via an explicit px rect; neutralize `Card.Root`'s readable-width
 // (min/max inline-size) and min-height defaults so a multi-cell tile isn't clamped to a single card.
@@ -370,12 +628,10 @@ const span = (position: GridPosition): { x: number; y: number; w: number; h: num
 });
 
 /**
- * Pull a raw px extent to the nearest whole-cell extent only when it comes within `snapPx` of it,
- * otherwise leave it free — a light "magnetic to the grid" pull near cell boundaries.
+ * Pull a raw px extent (from the start of track `index`) to the nearest whole-track extent only when it
+ * comes within `snapPx` of it, otherwise leave it free — a light "magnetic to the grid" pull near track edges.
  */
-const magnetize = (raw: number, cell: number, gap: number, snapPx = 16): number => {
-  const pitch = cell + gap;
-  const cells = Math.max(1, Math.round((raw + gap) / pitch));
-  const snapped = cells * cell + (cells - 1) * gap;
+const magnetize = (raw: number, axis: TrackAxis, index: number, gap: number, snapPx = 16): number => {
+  const snapped = spanSize(axis, index, nearestSpan(axis, index, raw, gap), gap);
   return Math.abs(raw - snapped) <= snapPx ? snapped : raw;
 };

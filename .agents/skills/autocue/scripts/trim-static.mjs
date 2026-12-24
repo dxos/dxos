@@ -795,7 +795,7 @@ const voiced = options.voiceover ? await voiceover() : undefined;
 /**
  * The Composer media bucket, served from its custom domain: demos land under `<folder>/<yyyy-mm-dd>-<name>.<ext>`,
  * in `demos/` unless `--folder` says otherwise (blog videos use `blog/`), named after the package the flow
- * exercises (`plugin-markdown`) unless `--name` says otherwise.
+ * exercises (`plugin-document`) unless `--name` says otherwise.
  */
 const MEDIA = {
   bucket: process.env.AUTOCUE_R2_BUCKET || 'composer',
@@ -803,7 +803,7 @@ const MEDIA = {
   folder: typeof options.folder === 'string' ? options.folder.replace(/^\/+|\/+$/g, '') : 'demos',
 };
 
-/** The package a flow lives in, from its path (`packages/plugins/plugin-markdown/autocue/…`). */
+/** The package a flow lives in, from its path (`packages/plugins/plugin-document/autocue/…`). */
 const flowPackage = timeline.flow?.match(/packages\/(?:[^/]+\/)*?([^/]+)\/autocue\//);
 
 const uploadName = (() => {

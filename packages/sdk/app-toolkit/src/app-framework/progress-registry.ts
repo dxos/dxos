@@ -20,6 +20,8 @@ export const makeRegistry = (registry: Registry.AtomRegistry): AppCapabilities.P
   const snapshotAtom = Atom.make<Progress.Snapshot>(core.snapshot()).pipe(Atom.keepAlive);
   core.subscribe((snapshot) => registry.set(snapshotAtom, snapshot));
 
+  const onlineAtom = Atom.make(true).pipe(Atom.keepAlive);
+
   const monitorAtoms = new Map<string, Atom.Atom<Progress.TaskProgress | undefined>>();
   const monitorAtom = (name: string): Atom.Atom<Progress.TaskProgress | undefined> => {
     const existing = monitorAtoms.get(name);
@@ -48,5 +50,7 @@ export const makeRegistry = (registry: Registry.AtomRegistry): AppCapabilities.P
     register,
     cancel: (name) => core.cancel(name),
     snapshot: () => registry.get(snapshotAtom),
+    onlineAtom,
+    setOnline: (online) => registry.set(onlineAtom, online),
   };
 };

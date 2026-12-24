@@ -35,8 +35,8 @@ import {
   automergeDoc,
   awareness,
   createBasicExtensions,
-  updateDoc,
 } from '../../extensions/index.ts';
+import { updateDoc } from '../../model/index.ts';
 import { DocumentEditor } from './DocumentEditor.tsx';
 
 const initialContent = [

@@ -91,10 +91,10 @@
       "path": "../../core/compute/agent-code-mode"
     },
     {
-      "path": "../../core/compute/agent-runtime"
+      "path": "../../core/compute/ai"
     },
     {
-      "path": "../../core/compute/ai"
+      "path": "../../core/compute/assistant"
     },
     {
       "path": "../../core/compute/compute"
@@ -241,6 +241,9 @@
       "path": "../../plugins/plugin-doctor"
     },
     {
+      "path": "../../plugins/plugin-document"
+    },
+    {
       "path": "../../plugins/plugin-duffel"
     },
     {
@@ -332,9 +335,6 @@
     },
     {
       "path": "../../plugins/plugin-map-solid"
-    },
-    {
-      "path": "../../plugins/plugin-markdown"
     },
     {
       "path": "../../plugins/plugin-meeting"

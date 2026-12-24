@@ -18,8 +18,8 @@ import * as Goal from '@dxos/plugin-agent/Goal';
 import * as InterviewSkill from '@dxos/plugin-agent/InterviewSkill';
 import * as MemoryOperation from '@dxos/plugin-agent/MemoryOperation';
 import * as Profile from '@dxos/plugin-agent/Profile';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { HasSubject, Organization, Person, ProfileOf } from '@dxos/types';
 import { trim } from '@dxos/util';
 
@@ -444,7 +444,7 @@ const task = createEvalRunner({
   input: Input,
   output: Schema.Unknown,
   skills: () => [Ref.make(InterviewSkill.make())],
-  plugins: [MarkdownPlugin.make(), AgentPlugin.make()],
+  plugins: [DocumentPlugin.make(), AgentPlugin.make()],
   types: [Goal.Goal, HasSubject.HasSubject, Markdown.Document, ProfileOf.ProfileOf],
   conversation: {
     opening: (input) => personaOf(input).opening,

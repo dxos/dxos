@@ -193,8 +193,13 @@ export const useTextEditor = (
   }, [view, scrollTo, scrollOffset, selection]);
 
   useEffect(() => {
-    // Focus in an open menu or listbox is the user's, and taking it would dismiss that popup.
-    if (view && autoFocus && !view.dom.ownerDocument.activeElement?.closest('[role="menu"], [role="listbox"]')) {
+    if (!view || !autoFocus) {
+      return;
+    }
+    // Focus in an open menu or listbox is the user's, and taking it would dismiss that popup; a list whose item holds
+    // this editor is no such popup.
+    const popup = view.dom.ownerDocument.activeElement?.closest('[role="menu"], [role="listbox"]');
+    if (!popup || popup.contains(view.dom)) {
       view.focus();
     }
   }, [autoFocus, view]);

@@ -129,6 +129,16 @@ export const translations: Theme.Resource[] = [
         'activity.sleeping.label': 'Waiting to wake',
         'activity.attempt': 'attempt {{attempt}}',
 
+        'goals.title': 'Goals',
+        'goals.progress.label': '{{done}} of {{total}} done',
+        'goals.state.backlog.label': 'Backlog',
+        'goals.state.todo.label': 'To do',
+        'goals.state.active.label': 'Working',
+        'goals.state.blocked.label': 'Blocked',
+        'goals.state.completed.label': 'Done',
+        'goals.state.cancelled.label': 'Cancelled',
+        'goals.state.failed.label': 'Failed',
+
         'assistant-dialog.title': 'Assistant',
         'open-assistant.label': 'Open assistant',
         'import-compute-operations.label': 'Import compute operations',
@@ -180,7 +190,7 @@ export const translations: Theme.Resource[] = [
         'plugin-url-prompt.button': 'Load plugin',
 
         'search.placeholder': 'Search...',
-        'prompt.placeholder': ' / for skills, @ for content',
+        'prompt.placeholder': ' / for skills, + for content',
         'add-menu.button': 'Add',
         'add-files.label': 'Add files or photos',
         'add-object.menu': 'Add object…',

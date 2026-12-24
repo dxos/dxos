@@ -359,10 +359,10 @@ slices:
       - plugin-connector
       - plugin-crx
       - plugin-deck
+      - plugin-document
       - plugin-file
       - plugin-file-system
       - plugin-graph
-      - plugin-markdown
       - plugin-ontology
       - plugin-preview
       - plugin-progress

@@ -128,16 +128,19 @@
       "path": "../plugin-assistant"
     },
     {
+      "path": "../plugin-attention"
+    },
+    {
       "path": "../plugin-calls"
     },
     {
       "path": "../plugin-client"
     },
     {
-      "path": "../plugin-inbox"
+      "path": "../plugin-document"
     },
     {
-      "path": "../plugin-markdown"
+      "path": "../plugin-inbox"
     },
     {
       "path": "../plugin-preview"

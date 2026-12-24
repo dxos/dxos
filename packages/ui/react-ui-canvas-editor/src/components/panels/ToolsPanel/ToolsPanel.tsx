@@ -34,6 +34,7 @@ import * as Button from '@dxos/react-ui/Button';
 import * as Icon from '@dxos/react-ui/Icon';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Popover from '@dxos/react-ui/Popover';
+import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import { mx } from '@dxos/ui-theme';
 
 import { type PanelProps } from '../types.ts';
@@ -138,44 +139,45 @@ export const ToolRail = <T,>({
   const collapsed = useCollapsed(ref, groups, collapse, groupEnd);
   const button = { same, dragData, testId, onToolChange };
   return (
-    <div
+    <ScrollArea.Root
       ref={ref}
       // The host's frame spans the room the rail may take and lets the view below it take the pointer; a rail too tall
-      // even folded scrolls within it rather than running under the bars below.
-      className={mx(
-        'flex flex-col w-fit max-h-full overflow-y-auto divide-y divide-separator pointer-events-auto',
-        FLOATING_PANEL,
-        classNames,
-      )}
-      data-testid='palette'
-      data-collapsed={collapsed || undefined}
+      // even folded scrolls within it rather than running under the bars below. It is as wide as its buttons, which a
+      // scroll area's inline containment would hide from it.
+      classNames={mx('w-fit max-h-full [container-type:normal] pointer-events-auto', FLOATING_PANEL, classNames)}
     >
-      {groups.map((group) =>
-        group.folded || (collapsed && group.collapsible) ? (
-          <Layout.Flex key={group.name} column classNames='gap-1 p-1'>
-            <ToolsFlyout group={group} tool={tool} layout={group.layout ?? flyout} {...button} />
-            {groupEnd?.[group.name]}
-          </Layout.Flex>
-        ) : (
-          <div key={group.name} className='flex flex-col gap-1 p-1'>
-            {foldRuns(group.entries).map((run) =>
-              'fold' in run ? (
-                <ToolsFlyout
-                  key={run.fold.name}
-                  group={run.fold}
-                  tool={tool}
-                  layout={group.layout ?? flyout}
-                  {...button}
-                />
-              ) : (
-                <ToolButton key={run.entry.label} entry={run.entry} active={same(tool, run.entry.tool)} {...button} />
-              ),
-            )}
-            {groupEnd?.[group.name]}
-          </div>
-        ),
-      )}
-    </div>
+      <ScrollArea.Viewport
+        classNames='flex flex-col divide-y divide-separator'
+        data-testid='palette'
+        data-collapsed={collapsed || undefined}
+      >
+        {groups.map((group) =>
+          group.folded || (collapsed && group.collapsible) ? (
+            <Layout.Flex key={group.name} column classNames='gap-1 p-1'>
+              <ToolsFlyout group={group} tool={tool} layout={group.layout ?? flyout} {...button} />
+              {groupEnd?.[group.name]}
+            </Layout.Flex>
+          ) : (
+            <div key={group.name} className='flex flex-col gap-1 p-1'>
+              {foldRuns(group.entries).map((run) =>
+                'fold' in run ? (
+                  <ToolsFlyout
+                    key={run.fold.name}
+                    group={run.fold}
+                    tool={tool}
+                    layout={group.layout ?? flyout}
+                    {...button}
+                  />
+                ) : (
+                  <ToolButton key={run.entry.label} entry={run.entry} active={same(tool, run.entry.tool)} {...button} />
+                ),
+              )}
+              {groupEnd?.[group.name]}
+            </div>
+          ),
+        )}
+      </ScrollArea.Viewport>
+    </ScrollArea.Root>
   );
 };
 

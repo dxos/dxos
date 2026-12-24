@@ -11,7 +11,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { ScriptedScene } from '@dxos/ai/testing';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as PlanningSkill from '@dxos/assistant-toolkit/PlanningSkill';
-import * as MarkdownSkill from '@dxos/plugin-markdown/MarkdownSkill';
+import * as MarkdownSkill from '@dxos/plugin-document/MarkdownSkill';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 
 import {

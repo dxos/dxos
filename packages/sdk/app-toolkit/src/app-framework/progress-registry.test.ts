@@ -36,6 +36,14 @@ describe('makeRegistry', () => {
     expect(registry.get(progress.monitorAtom('sync/b'))?.current).toBe(5);
   });
 
+  test('is online until a host reports otherwise', () => {
+    const registry = Registry.make();
+    const progress = makeRegistry(registry);
+    expect(registry.get(progress.onlineAtom)).toBe(true);
+    progress.setOnline(false);
+    expect(registry.get(progress.onlineAtom)).toBe(false);
+  });
+
   test('re-registering a name starts fresh (drops prior errored state)', () => {
     const registry = Registry.make();
     const progress = makeRegistry(registry);

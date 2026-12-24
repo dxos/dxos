@@ -9,7 +9,7 @@ import * as Instructions from '@dxos/compute/Instructions';
 import * as Project from '@dxos/compute/Project';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Ref } from '@dxos/echo';
-import * as MarkdownSkill from '@dxos/plugin-markdown/MarkdownSkill';
+import * as MarkdownSkill from '@dxos/plugin-document/MarkdownSkill';
 import * as ProjectSkill from '@dxos/plugin-projects/ProjectSkill';
 import * as SandboxSkill from '@dxos/plugin-sandbox/SandboxSkill';
 import { Text } from '@dxos/schema';

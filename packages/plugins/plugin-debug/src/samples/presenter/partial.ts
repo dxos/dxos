@@ -6,7 +6,7 @@ import * as Effect from 'effect/Effect';
 
 import * as SampleSpace from '@dxos/app-toolkit/SampleSpace';
 import { Database, EID, Obj, Ref } from '@dxos/echo';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as Sheet from '@dxos/plugin-sheet/Sheet';
 import * as SheetRange from '@dxos/plugin-sheet/SheetRange';
 import * as SheetUtil from '@dxos/plugin-sheet/SheetUtil';

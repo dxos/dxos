@@ -3,8 +3,8 @@
 //
 
 import { type Database, Obj, Ref } from '@dxos/echo';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
 import { Organization, Person, TaskSet } from '@dxos/types';
 
 import { type Actor, ACTORS } from './corpus.ts';

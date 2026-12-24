@@ -1,0 +1,85 @@
+---
+id: com.example.hello-worker-story
+name: Hello Worker
+version: 0.1.0
+---
+
+One Cloudflare Worker that answers every request with a greeting and the current time. An agent builds it in a
+sandbox from this text, checks it there, and deploys it with no Cloudflare account.
+
+## Extensions
+
+The following extension dialects are used in this document.
+
+| Term       | URI                          |
+| ---------- | ---------------------------- |
+| `type`     | `org.dxos.mdl.type@1.0`      |
+| `feat`     | `org.dxos.mdl.feat@1.0`      |
+| `scenario` | `org.dxos.mdl.scenario@1.0`  |
+| `decision` | `org.dxos.mdl.decision@1.0`  |
+
+## Types
+
+```mdl
+type Greeting
+  desc: The JSON body the Worker answers every request with.
+  fields:
+    message: string        # the fixed text "Hello from the sandbox"
+    time: string           # the current time, ISO 8601 in UTC
+```
+
+## Features
+
+```mdl
+feat F-1: Greeting endpoint
+  uses: [Greeting]
+  desc: One fetch handler in `src/index.js`, with no router, no dependencies and no build step beyond wrangler's own.
+  req F-1.1: Every request, whatever its method or path, is answered with `type:Greeting` as JSON.
+  req F-1.2: `time` is the moment the request was served, in UTC.
+```
+
+```mdl
+feat F-2: Checked before it is deployed
+  desc: A script, `test.mjs`, imports the handler and calls it with a `Request`; it needs no network and no server.
+  req F-2.1: The script exits zero only if the response is JSON, `message` is the fixed text and `time` is within a
+             minute of now.
+  req F-2.2: The script is run, and passes, before the Worker is deployed.
+```
+
+```mdl
+feat F-3: Deployed without an account
+  desc: |
+    `wrangler deploy --temporary` mints a temporary Cloudflare account and prints a Worker URL and a claim URL. It
+    needs wrangler 4.102 or later, which needs Node 22: install `wrangler@latest` in the project and, where the
+    machine's node is older, run it as `npx --yes node@22 node_modules/wrangler/bin/wrangler.js`. Plain
+    `wrangler deploy` asks for a token and is not used.
+  req F-3.1: The Worker is deployed with `wrangler deploy --temporary`, with no login and no API token.
+  req F-3.2: After the deploy, the Worker URL is fetched and its body is `type:Greeting`.
+  req F-3.3: The reader is given the Worker URL and the claim URL, and the claim URL is written nowhere else.
+```
+
+## Acceptance
+
+```mdl
+scenario T-1: The Worker greets
+  when: a client fetches any path on the deployed Worker
+  then: the response is `type:Greeting` with `time` within a minute of the request
+```
+
+## Changelog
+
+```mdl
+decision D-1: The story that runs a real model with goals and the supervisor starts from a spec of something to build, a Cloudflare Worker, and the agent implements it from the spec in a coding sandbox on EDGE.
+  date: 2026-12-16
+  by: user:dmaretskyi
+```
+
+```mdl
+decision D-2: The spec states three features in full: the endpoint, a check that runs without a network, and a deploy with `wrangler deploy --temporary`. Fills in [D-1].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1, F-2, F-3]
+  why: Three features give the agent three goals to state from the text, and the temporary deploy needs no credential in the story.
+  rejected: Reusing the Hello Worker sample's spec, which leaves three of its features for the agent to write first.
+```

@@ -4,9 +4,11 @@
 
 import './suppress-storybook-deprecation-warnings.ts';
 
+import { installElementError } from './element-error.ts';
 import { installSelfHeal } from './self-heal.ts';
 
 installSelfHeal();
+installElementError();
 
 // Suppress Lit dev mode warning (https://lit.dev/msg/dev-mode).
 // Pre-populating this set prevents Lit from issuing the warning on load.
@@ -94,7 +96,7 @@ export const preview: Preview = {
           return a.type === 'docs' && b.type !== 'docs' ? -1 : b.type === 'docs' && a.type !== 'docs' ? 1 : 0;
         }
         const guides = [
-          'guides/Starting point',
+          'guides/Getting started',
           'guides/Emails',
           'guides/Discord',
           'guides/Meetings',

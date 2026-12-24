@@ -61,6 +61,13 @@ const makeAgentServiceSpec = (codeModeTurnProducer: AssistantOptions.AssistantPl
                 .map((agent) => ({ name: agent.id, makeTurnProducer: agent.makeTurnProducer }));
               return { limit: values.parallelThreadLimit, ...(tenants.length > 0 ? { tenants } : {}) };
             },
+            // Read when a process spawns, as threading is.
+            extensions: () => {
+              const [settings] = manager.getAll(AssistantCapabilities.Settings);
+              const [registry] = manager.getAll(Capabilities.AtomRegistry);
+              const values = settings && registry?.get(settings);
+              return { goals: values?.goals ?? false, supervisor: values?.supervisor ?? false };
+            },
             hooks: () => manager.getAll(AppCapabilities.HookDefinition),
             // A session another agent delegated to, or one opened with no authority named, acts with its own: the one a
             // plugin contributes for it, or itself with no grants, so a consentable call can still be put to the person.

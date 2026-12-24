@@ -2,12 +2,13 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as LanguageModel from 'effect/ai/LanguageModel';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import { describe, test } from 'vitest';
 
-import { AiService } from '@dxos/ai';
+import { AiProtocol, AiService, Model } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, Registry } from '@dxos/echo';
@@ -35,6 +36,30 @@ describe('EdgeServices', () => {
       ),
     );
     expect(exit._tag).toBe('Failure');
+  });
+
+  test('a model Anthropic does not develop is served through the AI protocol', async ({ expect }) => {
+    const requests: { path: string; body: unknown }[] = [];
+    const proxy: EdgeFunctionEnv.FunctionsAiService = {
+      fetch: async (request) => {
+        requests.push({ path: new URL(request.url).pathname, body: await request.json() });
+        return Object.assign(Response.json({ parts: [{ type: 'text', text: 'sunny' }] }), disposable);
+      },
+    };
+    const response = await run(
+      Effect.gen(function* () {
+        const ai = yield* AiService.AiService;
+        return yield* LanguageModel.generateText({ prompt: 'weather?' }).pipe(
+          Effect.provide(ai.languageModel(Model.gemini31ProPreview.id)),
+        );
+      }),
+      Context.make(EdgeServices.HostContext.AiProxy, proxy),
+    );
+    expect(response.text).toBe('sunny');
+    expect(requests).toHaveLength(1);
+    expect(requests[0].path).toBe(AiProtocol.GENERATE_PATH);
+    const request = Schema.decodeUnknownSync(AiProtocol.GenerateRequest)(requests[0].body);
+    expect(request.model).toBe(Model.gemini31ProPreview.id);
   });
 
   test('trace events reach the host writer', async ({ expect }) => {

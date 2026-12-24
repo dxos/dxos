@@ -10,7 +10,7 @@ import * as Schema from 'effect/Schema';
 import * as TestClock from 'effect/testing/TestClock';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
-import { TrajectoryStore } from '@dxos/assistant';
+import { type DelegationStrategy, Harness, TrajectoryStore } from '@dxos/assistant';
 import { SpaceProperties } from '@dxos/client-protocol';
 import { ProcessManager } from '@dxos/compute-runtime';
 import * as Hook from '@dxos/compute/Hook';
@@ -26,8 +26,9 @@ import { Message } from '@dxos/types';
 
 import { AssistantTestLayer } from '../testing/index.ts';
 import * as AgentService from './AgentService.ts';
-import { type DelegationStrategy } from './delegation-strategy.ts';
-import { FAILED_REQUEST_HOOK_TIMEOUT, SESSION_PROCESS_KEY } from './session-process.ts';
+import { SESSION_PROCESS_KEY } from './session-process.ts';
+
+const { FAILED_REQUEST_HOOK_TIMEOUT } = Harness;
 
 EntityId.dangerouslyDisableRandomness();
 

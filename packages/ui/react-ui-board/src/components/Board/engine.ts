@@ -26,9 +26,16 @@ export type Layout<Pos = GridPosition> = { items: Record<string, Pos> };
 
 /**
  * Board extent in cells. `columns` bounds the horizontal axis (used for clamping and right-push
- * fallback); `rows` is a soft minimum — the board grows past it as tiles are placed lower.
+ * fallback); `rows` is a soft minimum — the board grows past it as tiles are placed lower; `maxRows` is
+ * the hard bound on the vertical axis, the counterpart of `columns`.
  */
-export type Bounds = { columns?: number; rows?: number };
+export type Bounds = { columns?: number; rows?: number; maxRows?: number };
+
+/**
+ * Where an axis without a bound grows: `end` only right/down (coordinates start at 0); `both` also left/up,
+ * where tiles get negative coordinates.
+ */
+export type Growth = 'end' | 'both';
 
 /**
  * Constraints on an item's size in grid cells; not persisted (derived from the tile's definition).
@@ -43,8 +50,23 @@ export type GridMode = 'pack' | 'float';
 /** Direction along which displaced items are pushed to clear a collision. */
 export type PushDirection = 'down' | 'up' | 'right' | 'left';
 
-/** Options threaded to a resolver: the board extent, the moved item's size limits, and the compaction mode. */
-export type ResolveOptions = { bounds?: Bounds; constraints?: GridConstraints; mode?: GridMode };
+/** Options threaded to a resolver: the board extent, the moved item's size limits, compaction mode and growth. */
+export type ResolveOptions = { bounds?: Bounds; constraints?: GridConstraints; mode?: GridMode; growth?: Growth };
+
+/** Half-open cell range a tile must stay within; an unlimited side is infinite. */
+export type Limits = { minX: number; minY: number; maxX: number; maxY: number };
+
+/**
+ * Limits implied by a board's options. An axis extends below 0 only with `both` growth and no bound of its
+ * own; `pack` also starts rows at 0, because it compacts tiles up to the first row.
+ */
+export const getLimits = ({ bounds, mode, growth }: ResolveOptions = {}): Limits => ({
+  minX: growth === 'both' && bounds?.columns === undefined ? -Infinity : 0,
+  minY:
+    growth === 'both' && mode !== 'pack' && bounds?.rows === undefined && bounds?.maxRows === undefined ? -Infinity : 0,
+  maxX: bounds?.columns ?? Infinity,
+  maxY: bounds?.maxRows ?? Infinity,
+});
 
 /**
  * Decides what a drop does. Given the current layout, the id being placed and its target position
@@ -70,6 +92,12 @@ const rectOf = (position: GridPosition): { x: number; y: number; w: number; h: n
   h: position.h ?? 1,
 });
 
+/** Whether two tiles take up the same cells. */
+export const isSamePosition = (a: GridPosition, b: GridPosition): boolean => {
+  const [from, to] = [rectOf(a), rectOf(b)];
+  return from.x === to.x && from.y === to.y && from.w === to.w && from.h === to.h;
+};
+
 const toCells = <Pos extends GridPosition>(layout: Layout<Pos>): Cell[] =>
   Object.entries(layout.items).map(([id, position]) => ({ id, ...rectOf(position) }));
 
@@ -88,14 +116,54 @@ export const overlaps = (a: Cell, b: Cell): boolean =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 /**
- * Clamps a cell's width to the column count, then its x so it never spills past the right edge.
- * `columns` of `Infinity` (unbounded) leaves it untouched apart from flooring x at 0.
+ * The tile an arrow key goes to from tile `id`, where `step` is one cell in the arrow's direction: in the next column or
+ * row that has one, a tile in line with `id`, else the nearest. A tile in line but further on never comes first, since
+ * the arrow would then skip the tiles between.
  */
-const clampToColumns = (cell: Cell, columns: number): Cell => {
-  const w = clamp(cell.w, 1, columns);
-  const x = clamp(cell.x, 0, columns === Infinity ? cell.x : columns - w);
-  return { ...cell, x, w };
+export const nextTile = <Pos extends GridPosition>(
+  layout: Layout<Pos>,
+  id: string,
+  step: { x: number; y: number },
+): string | undefined => {
+  const cells = toCells(layout);
+  const from = cells.find((cell) => cell.id === id);
+  if (!from || (step.x === 0 && step.y === 0)) {
+    return undefined;
+  }
+
+  const span = (cell: Cell, horizontal: boolean) =>
+    horizontal ? { start: cell.x, end: cell.x + cell.w } : { start: cell.y, end: cell.y + cell.h };
+  const horizontal = step.x !== 0;
+  const forward = step.x + step.y > 0;
+  const along = span(from, horizontal);
+  const across = span(from, !horizontal);
+
+  const [next] = cells
+    .map((cell) => {
+      const cellAlong = span(cell, horizontal);
+      const cellAcross = span(cell, !horizontal);
+      return {
+        id: cell.id,
+        gap: forward ? cellAlong.start - along.end : along.start - cellAlong.end,
+        inLine: cellAcross.start < across.end && across.start < cellAcross.end,
+        // Twice the distance between the centres, which orders the same as the distance.
+        offset: Math.abs(cellAcross.start + cellAcross.end - across.start - across.end),
+      };
+    })
+    .filter(({ gap }) => gap >= 0)
+    .sort((a, b) => a.gap - b.gap || Number(b.inLine) - Number(a.inLine) || a.offset - b.offset);
+  return next?.id;
 };
+
+/** Clamps a cell's size to the limits, then its position so it never spills past an edge. */
+const clampToLimits = (cell: Cell, { minX, minY, maxX, maxY }: Limits): Cell => {
+  const w = clamp(cell.w, 1, maxX - minX);
+  const h = clamp(cell.h, 1, maxY - minY);
+  return { ...cell, x: clamp(cell.x, minX, maxX - w), y: clamp(cell.y, minY, maxY - h), w, h };
+};
+
+const isWithinLimits = (cell: Cell, { minX, minY, maxX, maxY }: Limits): boolean =>
+  cell.x >= minX && cell.y >= minY && cell.x + cell.w <= maxX && cell.y + cell.h <= maxY;
 
 /**
  * Clamps a candidate size to the given min/max constraints, defaulting min to 1 and max to Infinity.
@@ -134,15 +202,15 @@ const deriveDirection = (from: Cell, to: Cell): PushDirection => {
  * Fixes the `movedId` item in place and pushes every other item that overlaps it (directly or by
  * cascade) to clear the overlap, along `direction`. Each direction places a displaced item flush to
  * the far side of what it hit (`right`→+x, `left`→−x, `down`→+y, `up`→−y). A push that would cross a
- * bound (past `columns` on the right, or before 0 on the left/top) falls back to pushing down, since
- * rows grow freely. Candidates are processed in a deterministic sweep ordered along the push axis so
+ * limit falls back to pushing down, since rows grow freely — or right when the rows are bounded. If columns
+ * are bounded too, the result may exceed them; the caller checks. Candidates are processed in a deterministic sweep ordered along the push axis so
  * a pushed item only ever collides with items later in the sweep.
  */
 export const resolveCollisions = <Pos extends GridPosition>(
   layout: Layout<Pos>,
   movedId: string,
   direction: PushDirection = 'down',
-  columns: number = Infinity,
+  limits: Limits = getLimits(),
 ): Layout<Pos> => {
   const cells = toCells(layout);
   const moved = cells.find((entry) => entry.id === movedId);
@@ -169,16 +237,23 @@ export const resolveCollisions = <Pos extends GridPosition>(
   for (const entry of sorted) {
     let current = entry;
     let collision = settled.find((other) => overlaps(current, other));
+    let fallback: 'down' | 'right' | undefined;
     while (collision) {
-      if (direction === 'right' && collision.x + collision.w + current.w <= columns) {
+      // Retrying the original direction after a fallback can hit the same tile again and never end; only a
+      // sideways push that fell back down may retry, since every such round moves the tile further down.
+      const push = fallback === 'right' || (fallback && direction === 'up') ? fallback : direction;
+      if (push === 'right' && (fallback === 'right' || collision.x + collision.w + current.w <= limits.maxX)) {
         current = { ...current, x: collision.x + collision.w };
-      } else if (direction === 'left' && collision.x - current.w >= 0) {
+      } else if (push === 'left' && collision.x - current.w >= limits.minX) {
         current = { ...current, x: collision.x - current.w };
-      } else if (direction === 'up' && collision.y - current.h >= 0) {
+      } else if (push === 'up' && collision.y - current.h >= limits.minY) {
         current = { ...current, y: collision.y - current.h };
-      } else {
-        // Down push, or a horizontal/upward push that would cross a bound → fall back to down.
+      } else if (collision.y + collision.h + current.h <= limits.maxY) {
+        fallback = 'down';
         current = { ...current, y: collision.y + collision.h };
+      } else {
+        fallback = 'right';
+        current = { ...current, x: collision.x + collision.w };
       }
       collision = settled.find((other) => overlaps(current, other));
     }
@@ -214,7 +289,8 @@ export const compact = <Pos extends GridPosition>(layout: Layout<Pos>): Layout<P
 /**
  * Places the tile at `to` and pushes any occupants it now overlaps out of the way (right when the
  * tile moved/grew primarily along x, else down), then optionally compacts upward. This is the
- * gridstack behaviour and the default resolver. Returns the input unchanged if the id is unknown.
+ * gridstack behaviour and the default resolver. Returns the input unchanged if the id is unknown, or
+ * `null` (reject) when bounded columns and rows leave no room for the pushed tiles.
  */
 export const pushToFit: DropResolver = (layout, id, to, options = {}) => {
   const item = layout.items[id];
@@ -222,12 +298,22 @@ export const pushToFit: DropResolver = (layout, id, to, options = {}) => {
     return layout;
   }
 
-  const columns = options.bounds?.columns ?? Infinity;
+  const limits = getLimits(options);
   const from = { id, ...rectOf(item) };
   const size = applyConstraints({ w: to.w ?? 1, h: to.h ?? 1 }, options.constraints);
-  const target = clampToColumns({ id, x: to.x, y: to.y, ...size }, columns);
+  const target = clampToLimits({ id, x: to.x, y: to.y, ...size }, limits);
   const updated = fromCells(layout, [target, ...toCells(layout).filter((cell) => cell.id !== id)]);
-  const resolved = resolveCollisions(updated, id, deriveDirection(from, target), columns);
+  const resolved = resolveCollisions(updated, id, deriveDirection(from, target), limits);
+  const before = new Map(toCells(layout).map((cell) => [cell.id, cell]));
+  const pushedOut = toCells(resolved).some((cell) => {
+    const previous = before.get(cell.id);
+    // A tile already outside (e.g. the bounds shrank) must not block every later move.
+    return previous && isWithinLimits(previous, limits) && !isWithinLimits(cell, limits);
+  });
+  if (pushedOut) {
+    return null;
+  }
+
   return options.mode === 'pack' ? compact(resolved) : resolved;
 };
 
@@ -241,9 +327,8 @@ export const resizeToFit: DropResolver = (layout, id, to, options = {}) => {
     return layout;
   }
 
-  const columns = options.bounds?.columns ?? Infinity;
   const size = applyConstraints({ w: to.w ?? 1, h: to.h ?? 1 }, options.constraints);
-  let candidate = clampToColumns({ id, x: to.x, y: to.y, ...size }, columns);
+  let candidate = clampToLimits({ id, x: to.x, y: to.y, ...size }, getLimits(options));
   const others = toCells(layout).filter((cell) => cell.id !== id);
   while (candidate.w > 1 && others.some((other) => overlaps(candidate, other))) {
     candidate = { ...candidate, w: candidate.w - 1 };
@@ -259,7 +344,7 @@ export const resizeToFit: DropResolver = (layout, id, to, options = {}) => {
 };
 
 /**
- * Places the tile at `to` only if its footprint fits in free space within the columns; otherwise
+ * Places the tile at `to` only if its footprint fits in free space within the limits; otherwise
  * rejects the drop (`null`). Never moves or resizes other tiles.
  */
 export const rejectIfNoFit: DropResolver = (layout, id, to, options = {}) => {
@@ -268,10 +353,9 @@ export const rejectIfNoFit: DropResolver = (layout, id, to, options = {}) => {
     return layout;
   }
 
-  const columns = options.bounds?.columns ?? Infinity;
   const size = applyConstraints({ w: to.w ?? 1, h: to.h ?? 1 }, options.constraints);
   const candidate: Cell = { id, x: to.x, y: to.y, ...size };
-  if (candidate.x < 0 || candidate.y < 0 || candidate.x + candidate.w > columns) {
+  if (!isWithinLimits(candidate, getLimits(options))) {
     return null;
   }
   const others = toCells(layout).filter((cell) => cell.id !== id);

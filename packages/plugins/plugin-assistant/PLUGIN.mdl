@@ -7,6 +7,12 @@ version: 0.1.0
 An AI assistant plugin for DXOS Composer that provides conversational AI, skill-driven automation,
 multi-provider LLM support, and deep ECHO integration.
 
+## Dependencies
+
+```mdl
+uses org.dxos.assistant.harness: The goals and supervisor extensions the settings turn on, and the fold the goals list is read with.
+```
+
 ## Extensions
 
 The following extension dialects are used in this document.
@@ -244,6 +250,10 @@ feat F-1: AI Chat
     when: a prompt waits in the agent's queue behind a running turn
     then: its "Send now" action stops the running turn and sends that prompt next, with the other
       waiting prompts behind it in the order they had
+  req F-1.8:
+    when: the chat runs on this device with a model EDGE serves (Claude, DeepSeek, Gemini, an open-weight model)
+    then: each request goes to EDGE's provider-neutral AI protocol (`/ai/v1/generate`) and the answer streams back,
+      whoever developed the model
 ```
 
 ```mdl
@@ -386,6 +396,16 @@ feat F-11: Prompt and Tool Call Aspects
   req F-11.3: A slot with no contribution renders nothing and takes no space.
 ```
 
+```mdl
+feat F-12: Goals
+  uses: [Chat, ChatPanel]
+
+  req F-12.1: `Settings.goals` and `Settings.supervisor` are opt-in, off by default, and turn on the harness extensions of the same names (`org.dxos.assistant.harness#F-6`, `org.dxos.assistant.harness#F-7`) for the chats started after the change.
+  req F-12.2: Above the prompt the chat lists the conversation's goals in the order they were added, each with its title, its note and its state, and counts those in a final state (`completed`, `cancelled`, `failed`) against the total.
+  req F-12.3: The list is read from the trajectory with the fold the harness restates goals from, so it changes as each goal tool call lands and is the same after a reload.
+  req F-12.4: A conversation with no goals shows no list.
+```
+
 ## Acceptance
 
 ```mdl
@@ -526,7 +546,7 @@ test QA-2: Companion chat is provisioned and bound
 test QA-3: The prompt carries context, commands and the agent's settings
   desc: |
     The chat prompt: the task and context drawers above it, the "+" menu (objects and connectors),
-    `@` mentions, `/` commands and skills, and the agent picker (agent, where it runs, model).
+    `+` links to objects, `/` commands and skills, and the agent picker (agent, where it runs, model).
   actors: human
   status: unverified
   given:
@@ -554,7 +574,7 @@ test QA-3: The prompt carries context, commands and the agent's settings
       expect: the trigger names the new model, and its icon is a cloud while the agent runs on EDGE
     - name: Compose a message with mentions
       do: Add "Rich Burdon" with "+" > "Add an object…", then mention "Prompt redesign spec" and
-        "Q4 roadmap" with "@".
+        "Q4 roadmap" by typing "+" and part of the name.
       expect: each object shows in the prompt as a chip that leads with the object's icon; Context does
         not change while composing
     - name: Attach a file
@@ -746,6 +766,87 @@ test QA-9: Code mode looks up what it needs, then does the work
       note: |
         The model chooses its own programs, so the number of `eval` calls varies; the expectation is on
         `search` coming before the write, not on the count.
+```
+
+```mdl
+test QA-10: Claude and Gemini answer through EDGE's AI protocol
+  desc: |
+    A chat on this device asks Claude, then Gemini, through the one EDGE resolver: every model request goes to
+    `/ai/v1/generate`, none to the per-provider `/ai/generate/<service>` routes.
+  actors: human
+  covers: [F-1.2, F-1.8]
+  status: unverified
+  given:
+    - an identity exists, on an EDGE that serves the AI protocol (preview or later)
+    - space: a space is open
+    - chat: a new chat "Two models", open in a plank, running on this device
+  steps:
+    - name: Ask Claude
+      do: Pick "Claude Sonnet 5" in the agent picker, then ask "In one sentence, what is a local-first app?".
+      expect: an answer about local-first software streams in, and the browser sent it to `/ai/v1/generate`
+    - name: Ask Gemini
+      do: Pick "Gemini 3.5 Flash" in the agent picker, then ask "In one sentence, what is a CRDT?".
+      expect: an answer about CRDTs streams in, also from `/ai/v1/generate`, and no request went to
+        `/ai/generate/anthropic` or `/ai/generate/vertex`
+```
+
+```mdl
+test QA-11: Goals change as the agent plans, works and hears news
+  desc: |
+    With the goals and supervisor extensions on, a message is planned into goals before any work starts.
+    The agent then works the goals, and the list above the prompt follows every change.
+  actors: human
+  status: unverified
+  given:
+    - an identity exists
+    - space: a space is open
+    - goals: "Goals (experimental)" and "Supervisor (experimental)" are on in the assistant settings
+    - model: the scripted model of the `Goals` story, which plans three goals: the announcement post, the pricing
+      page and the launch webinar
+    - chat: a new chat "Launch plan", open in a plank
+  steps:
+    - name: Ask for a plan
+      do: Ask the assistant to plan the product launch.
+      expect: a goals list appears above the prompt before any work is done, with each goal `todo` or `backlog`
+    - name: The agent works the goals
+      do: Wait for the turn to finish.
+      expect: one goal is `completed`, one is `blocked` with a note that says what it waits for, and the agent
+        asks for it and stops
+    - name: Answer, and withdraw a goal
+      do: Give the price the agent asked for, and tell it to cancel the webinar.
+      expect: the blocked goal becomes `completed` and the withdrawn one `cancelled`
+    - name: Read the finished list
+      do: Read the goals list.
+      expect: every goal is struck through and the count reads "3 of 3 done"
+```
+
+```mdl
+test QA-12: An agent builds a Worker from a spec, with goals
+  desc: |
+    With a real model and a coding sandbox on EDGE, the agent is given a spec and asked to build it. The planning
+    turn cannot read the spec, so it records the request as one goal and hands over; the worker reads the spec and
+    states its features as goals before it does them.
+  actors: human
+  status: unverified
+  given:
+    - an identity exists
+    - space: a space is open, with the document "Hello Worker spec"
+    - goals: "Goals (experimental)" and "Supervisor (experimental)" are on in the assistant settings
+    - chat: a new chat with the spec and the Sandbox skill in its context
+  steps:
+    - name: Read the spec
+      do: Read the spec beside the chat.
+      expect: it states three features, F-1 to F-3
+    - name: Ask for the build
+      do: Ask the assistant to build what the spec describes, in a sandbox.
+      expect: a goals list appears with one goal that restates the request, and no reply comes before the work starts
+    - name: The worker states the spec's features as goals
+      do: Wait for the goals list to grow.
+      expect: the list has a goal for each feature of the spec
+    - name: The agent builds, checks and deploys
+      do: Wait for the turn to finish.
+      expect: every goal is `completed`, and the reply gives the URL of the deployed Worker
+  note: The model and the sandbox are live, so how many goals the worker states and how long the run takes vary.
 ```
 
 ## Changelog
@@ -1294,6 +1395,83 @@ decision D-60: The model's time counts from the block written before the call, s
   for: user:dmaretskyi
   affects: [ChatView]
   why: The feed records when each block was written and nothing finer, and the results of a batch carry one time.
+```
+
+```mdl
+decision D-61: Composer resolves every EDGE model through one resolver over EDGE's AI protocol, not a provider SDK per model family; QA-10 shows Claude and Gemini answering through it.
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.8, QA-10]
+  why: EDGE maps each request onto the provider that serves the model, so Composer's bundle needs no provider SDK and a new EDGE model needs no client change.
+```
+
+```mdl
+decision D-62: The chat shows the conversation's goals, and the goals and supervisor extensions of the harness are opt-in from the assistant settings.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [F-12, Chat]
+```
+
+```mdl
+decision D-63: The goals are a list above the prompt, read from the trajectory with the harness's own fold, with a count of the finished ones; a chat with no goals shows nothing. Fills in [D-62].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-12.2, F-12.3, F-12.4, QA-11]
+  why: The goals are always in view where the reader types, and the list cannot disagree with what the model is shown.
+  rejected: A companion panel, which hides the goals until it is opened.
+```
+
+```mdl
+decision D-64: A second test of the goals runs a real model on a coding task: the chat starts from a spec of something to build, the agent implements it in a coding sandbox on EDGE, and the worker states the spec's features as goals.
+  date: 2026-12-16
+  by: user:dmaretskyi
+  affects: [QA-12]
+```
+
+```mdl
+decision D-65: In [QA-12] the planning turn records the request as one goal, since it may call no tool that reads the spec, and the worker adds a goal for each feature it reads. Fills in [D-64].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-12]
+  why: Run against the model, that is what happens: the supervisor mode allows the goal tools and the hand-over only.
+```
+
+```mdl
+decision D-66: [QA-11] runs against the scripted model of the `Goals` story, which plans three named goals. Fills in [D-62].
+  date: 2026-12-16
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-11]
+  why: A real model need not plan a price or a webinar, so the later steps and "3 of 3 done" would fail with no defect.
+```
+
+```mdl
+decision D-67: In the chat prompt `+` links an object; `@` no longer does, and is kept for people, as in the message chat. Replaces the `@` of [D-1], [D-3] and [D-4], whose search and Enter behaviour now belong to `+`.
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [QA-3]
+```
+
+```mdl
+decision D-68: `+` followed by a digit offers nothing, so `+1` is sent as typed; `@` opens no menu until there are people or agents to offer. Fills in [D-67].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [QA-3]
+  why: Enter picks the row on screen, so a menu opened by `+1` would replace the reply with a link.
+```
+
+```mdl
+decision D-69: The prompt is the same composer as the message chat's and comments' (`ChatComposer`), so it has their field, emoji button and `:` shortcodes. `/` and `$` keep their own list, and Tab leaves the prompt instead of indenting.
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-11.1, QA-3]
+  why: A feature added to one input reaches every chat. The list `/` opens is also the one `$` and the add menu open, so moving `/` alone would leave two.
+  rejected: Moving `/` onto the message chat's menu.
 ```
 
 ## Appendix: Extension Definitions

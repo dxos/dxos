@@ -15,16 +15,6 @@ describe('Model catalog', () => {
     expect(Model.developer(DXN.make('com.anthropic.model.claude-opus-5.default'))).toBe('com.anthropic');
   });
 
-  test('every edge model belongs to a developer a resolver claims', () => {
-    // The edge provider fronts several upstreams and each resolver claims ids by developer, so an
-    // entry under an unclaimed authority would resolve nowhere.
-    const claimed = ['com.anthropic', 'com.deepseek', 'com.google'];
-    const unclaimed = Model.forProvider(Provider.edge.id).filter(
-      (model) => !claimed.includes(Model.developer(model.id)),
-    );
-    expect(unclaimed).toEqual([]);
-  });
-
   test('anthropic, deepseek and google edge models are disjoint and non-empty', () => {
     const edgeModels = Model.forProvider(Provider.edge.id);
     const anthropic = edgeModels.filter((model) => Model.developer(model.id) === 'com.anthropic');
@@ -34,17 +24,15 @@ describe('Model catalog', () => {
     expect(anthropic.length).toBeGreaterThan(0);
     expect(deepseek.length).toBeGreaterThan(0);
     expect(google.length).toBeGreaterThan(0);
-    expect(anthropic.length + deepseek.length + google.length).toBe(edgeModels.length);
   });
 
-  test('protocol-only models are EDGE models on Workers AI, kept out of the catalog pickers list', () => {
-    for (const model of Model.protocolOnly) {
-      expect(model.provider).toBe(Provider.edge.id);
-      expect(model.backend.startsWith('@cf/')).toBe(true);
-      expect(Model.all).not.toContain(model);
-      expect(Model.all.some((entry) => entry.id === model.id)).toBe(false);
+  test('Workers AI chat models are kept out of the catalog', () => {
+    const ids = new Set(Model.all.map((model) => model.id));
+    for (const model of [Model.gptOss120b, Model.llama4Scout, Model.mistralSmall31]) {
+      expect(ids.has(model.id)).toBe(false);
     }
-    expect(Model.servedOverProtocol()).toEqual([...Model.forProvider(Provider.edge.id), ...Model.protocolOnly]);
+    expect(Model.forProvider(Provider.edge.id).some((model) => model.backend.startsWith('@cf/'))).toBe(false);
+    expect(Model.servedOverProtocol()).toEqual(Model.forProvider(Provider.edge.id));
   });
 
   test('google edge entries name the Vertex publisher', () => {

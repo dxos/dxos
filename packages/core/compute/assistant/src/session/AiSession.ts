@@ -100,6 +100,15 @@ export type RunProps<R = never> = {
    * waiting for it to end. A turn that ends without calling tools leaves its queue to the next turn.
    */
   steer?: Effect.Effect<readonly Message.Message[], never, Database.Service>;
+
+  /** Refuses a tool call before it runs: the text answered becomes the call's result (a mode's limit on its turn). */
+  toolGate?: (name: string) => string | undefined;
+
+  /**
+   * Notes placed in the conversation, never in the system prompt: when the turn begins, and after a summary replaced
+   * the history, when what it dropped has to be said again.
+   */
+  notes?: (reason: 'began' | 'compacted') => Effect.Effect<readonly string[], never, Database.Service>;
 };
 
 export type TurnSource = TrajectoryStore.TurnSource;
@@ -344,10 +353,19 @@ export class Session extends Resource {
           return text;
         });
 
+      // A summary says everything again, so the notes for a turn that only began are left out after one.
+      let compacted = false;
       const request = new AiRequest.Request({
         summarizationThreshold: SUMMARY_THRESHOLD,
         observer: params.observer,
         persist: params.persist,
+        toolGate: params.toolGate,
+        afterSummary: params.notes
+          ? Effect.suspend(() => {
+              compacted = true;
+              return params.notes?.('compacted') ?? Effect.succeed([]);
+            }).pipe(Effect.provideService(Database.Service, Context.get(this._runtime, Database.Service)))
+          : undefined,
         onOutput: (message) =>
           TrajectoryStore.append(this._feed, this.#outputEvents(message, turn, prompt)).pipe(
             Effect.provideService(Database.Service, Context.get(this._runtime, Database.Service)),
@@ -365,6 +383,12 @@ export class Session extends Resource {
         system: params.system,
         systemPrompt: yield* formatSystem(skills, objects),
       });
+
+      if (params.notes && !compacted) {
+        for (const note of yield* params.notes('began')) {
+          yield* request.submitNotice(note);
+        }
+      }
 
       markWork('session.request-begun');
 

@@ -15,7 +15,14 @@ import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 
 import { SessionConfig } from '@dxos/ai';
-import { AiContext, TrajectoryStore } from '@dxos/assistant';
+import {
+  AiContext,
+  type DelegationStrategy,
+  type MakeTurnProducer,
+  type ThreadingOptions,
+  TrajectoryStore,
+} from '@dxos/assistant';
+import { Verifier } from '@dxos/compute-runtime';
 import * as Agent from '@dxos/compute/Agent';
 import type * as Hook from '@dxos/compute/Hook';
 import type * as Instructions from '@dxos/compute/Instructions';
@@ -30,17 +37,15 @@ import { DXN, EID, type SpaceId, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { type ContentBlock } from '@dxos/types';
 
-import { type DelegationStrategy } from './delegation-strategy.ts';
 import { prepareAgentDelegation, prepareSessionDelegation } from './delegation.ts';
 import { type McpEndpointOf } from './mcp-servers.ts';
 import {
   type AgentInput,
+  type ExtensionOptions,
   SESSION_PROCESS_KEY,
   SessionProcess,
   type SessionProcessDefinition,
 } from './session-process.ts';
-import { type ThreadingOptions } from './thread-scheduler.ts';
-import { type MakeTurnProducer } from './turn-producer.ts';
 
 /** Live handle to a spawned agent process, carrying its `Agent.SessionControlRpcs`. */
 type AgentHandle = Process.Process<AgentInput, void, Agent.SessionControlRpc>;
@@ -141,10 +146,14 @@ export const createSession: (
   });
 }, Effect.scoped);
 
+const sameWithheld = (left: Process.Authority, right: Process.Authority): boolean =>
+  [...(left.withhold ?? [])].sort().join() === [...(right.withhold ?? [])].sort().join();
+
 /** Whether two authorities name the same principal and grants; callers build them afresh, so identity says nothing. */
 const sameAuthority = (left: Process.Authority | undefined, right: Process.Authority): boolean =>
   left !== undefined &&
   left.principal === right.principal &&
+  sameWithheld(left, right) &&
   left.grants.length === right.grants.length &&
   left.grants.every((grant, index) => grant.id === right.grants[index]?.id);
 
@@ -152,6 +161,7 @@ const sameAuthority = (left: Process.Authority | undefined, right: Process.Autho
 const extendsAuthority = (live: Process.Authority | undefined, opened: Process.Authority): boolean =>
   live !== undefined &&
   live.principal === opened.principal &&
+  sameWithheld(live, opened) &&
   opened.grants.every((grant, index) => grant.id === live.grants[index]?.id);
 
 export interface Options {
@@ -203,6 +213,8 @@ export interface Options {
   resident?: boolean;
   /** Light threads for processes spawned from now on (see `SessionProcessOptions.threading`). */
   threading?: () => ThreadingOptions | undefined;
+  /** The opt-in extensions of processes spawned from now on (see `SessionProcessOptions.extensions`). */
+  extensions?: () => ExtensionOptions | undefined;
   /** The MCP server a connection exposes (see `SessionProcessOptions.mcpEndpoint`). */
   mcpEndpoint?: McpEndpointOf;
   /** Lifecycle hooks the agent process can run (see `SessionProcessOptions.hooks`). */
@@ -320,6 +332,7 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
           delegationStrategy: opts?.delegationStrategy,
           resident: opts?.resident,
           threading: opts?.threading,
+          extensions: opts?.extensions,
           mcpEndpoint: opts?.mcpEndpoint,
           hooks: opts?.hooks,
         });
@@ -633,12 +646,16 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
        * Hands work to another session of the caller's agent (see `prepareSessionDelegation`); the receiver's first turn
        * starts at once.
        */
+      // Another session runs under its own authority, so work handed to it would escape what the caller's withholds.
+      const refuseRestricted = Verifier.refuseRestricted('Starting a turn in another session');
+
       const delegateToSession = (
         request: Agent.DelegateRequest,
         target: URI.URI | undefined,
         sender?: Agent.PromptSender,
       ): Effect.Effect<Agent.DelegateResult, Agent.NoCurrentSessionError, Database.Service> =>
         Effect.gen(function* () {
+          yield* refuseRestricted;
           const caller = yield* currentSession;
           const { receiver, prompt } = yield* prepareSessionDelegation(caller, request, target);
           const handle = yield* handleFor(receiver);
@@ -655,6 +672,7 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
         target: URI.URI,
       ): Effect.Effect<Agent.DelegateResult, Agent.NoCurrentSessionError, Database.Service> =>
         Effect.gen(function* () {
+          yield* refuseRestricted;
           const caller = yield* currentSession;
           const agent = yield* Database.resolve(target, Agent.Agent).pipe(Effect.orDie);
           const { receiver, prompt, sender } = yield* prepareAgentDelegation(caller, agent, request);
@@ -663,8 +681,12 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
           return { session: Obj.getURI(receiver) };
         }).pipe(Effect.scoped);
 
+      const sessions = serviceFromHandles(handleFor);
       const service: Agent.ServiceApi = {
-        ...serviceFromHandles(handleFor),
+        ...sessions,
+        open: (chat, options) => Effect.andThen(refuseRestricted, sessions.open(chat, options)),
+        submitPrompt: (chat, prompt, options) =>
+          Effect.andThen(refuseRestricted, sessions.submitPrompt(chat, prompt, options)),
         hydrate: hydrateAgents,
         currentSession,
         currentFeed,

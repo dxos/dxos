@@ -13,8 +13,8 @@ import { Filter, Query, Ref } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
 import { PublicKey } from '@dxos/keys';
 import * as AssistantSkill from '@dxos/plugin-assistant/AssistantSkill';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownSkill from '@dxos/plugin-markdown/MarkdownSkill';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownSkill from '@dxos/plugin-document/MarkdownSkill';
 import * as CommentSkill from '@dxos/plugin-review/CommentSkill';
 import { Text } from '@dxos/schema';
 import * as Cell from '@dxos/storybook-testing/Cell';
@@ -86,13 +86,13 @@ export const Default: Story = {
       // SpacePlugin contributes the `versioning-state` capability that the Comments article surface
       // (and the versioning UI) reads; without it the story throws "No capability found".
       // ReviewPlugin contributes the `history` companion surface the HistoryModule renders into.
-      const [MarkdownPlugin, ReviewPlugin, SpacePlugin] = await Promise.all([
-        import('@dxos/plugin-markdown/MarkdownPlugin'),
+      const [DocumentPlugin, ReviewPlugin, SpacePlugin] = await Promise.all([
+        import('@dxos/plugin-document/DocumentPlugin'),
         import('@dxos/plugin-review/ReviewPlugin'),
         import('@dxos/plugin-space/SpacePlugin'),
       ]);
       return {
-        plugins: [MarkdownPlugin.make(), ReviewPlugin.make(), SpacePlugin.make({})],
+        plugins: [DocumentPlugin.make(), ReviewPlugin.make(), SpacePlugin.make({})],
       };
     },
     onInit: async ({ space }) => {
@@ -145,13 +145,13 @@ const submitPrompt = async (canvasElement: HTMLElement, prompt: string) => {
 export const WithSkills: Story = {
   decorators: createDecorators({
     lazyPlugins: async () => {
-      const [InboxPlugin, MarkdownPlugin, TablePlugin] = await Promise.all([
+      const [InboxPlugin, DocumentPlugin, TablePlugin] = await Promise.all([
         import('@dxos/plugin-inbox/InboxPlugin'),
-        import('@dxos/plugin-markdown/MarkdownPlugin'),
+        import('@dxos/plugin-document/DocumentPlugin'),
         import('@dxos/plugin-table/TablePlugin'),
       ]);
       return {
-        plugins: [InboxPlugin.make(), MarkdownPlugin.make(), TablePlugin.make()],
+        plugins: [InboxPlugin.make(), DocumentPlugin.make(), TablePlugin.make()],
       };
     },
     onInit: async ({ space }) => {
@@ -176,12 +176,12 @@ export const WithSkills: Story = {
 export const WithScript: Story = {
   decorators: createDecorators({
     lazyPlugins: async () => {
-      const [MarkdownPlugin, ScriptPlugin] = await Promise.all([
-        import('@dxos/plugin-markdown/MarkdownPlugin'),
+      const [DocumentPlugin, ScriptPlugin] = await Promise.all([
+        import('@dxos/plugin-document/DocumentPlugin'),
         import('@dxos/plugin-script/ScriptPlugin'),
       ]);
       return {
-        plugins: [MarkdownPlugin.make(), ScriptPlugin.make()],
+        plugins: [DocumentPlugin.make(), ScriptPlugin.make()],
       };
     },
     types: [Script.Script, Text.Text],

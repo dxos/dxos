@@ -18,7 +18,7 @@ import { Doc } from '@dxos/echo-doc';
 import { invariant } from '@dxos/invariant';
 import { DXN } from '@dxos/keys';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import { useObject, useQuery, useSpaces } from '@dxos/react-client/echo';
 import { useTextEditor } from '@dxos/react-ui-editor';

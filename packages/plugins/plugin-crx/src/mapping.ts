@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { Organization, Person } from '@dxos/types';
 
 import { PageAction } from '#types';

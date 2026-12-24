@@ -5,8 +5,8 @@
 import * as Effect from 'effect/Effect';
 
 import { WorkerSandbox, WorkerSandboxBrowser, makeCodeModeTurnProducer } from '@dxos/agent-code-mode';
-import { type MakeTurnProducer } from '@dxos/agent-runtime';
 import type * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
+import { type MakeTurnProducer } from '@dxos/assistant';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 
 /**

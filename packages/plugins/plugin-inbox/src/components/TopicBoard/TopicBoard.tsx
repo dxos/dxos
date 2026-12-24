@@ -6,7 +6,7 @@ import * as Atom from 'effect/reactivity/Atom';
 import React, { forwardRef, useCallback, useMemo, useState } from 'react';
 
 import { type Database } from '@dxos/echo';
-import type * as Markdown from '@dxos/plugin-markdown/Markdown';
+import type * as Markdown from '@dxos/plugin-document/Markdown';
 import { createContext } from '@dxos/react-hooks';
 import { ActionMenu, createMenuAction } from '@dxos/react-ui-menu';
 import {

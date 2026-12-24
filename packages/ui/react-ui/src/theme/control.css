@@ -8,8 +8,10 @@
   :root {
     --dx-focus-ring-color: var(--color-focus, oklch(70.5% 0.213 47.604));
     --dx-focus-ring-width: 2px;
-    /* The selected item's edge in every collection; neutral, so a selection that has lost focus never reads as focus. */
-    --dx-selected-color: var(--color-focus-ring-subtle);
+    /* An item's edge in every collection: neutral for the one with focus, so it never reads as the selected one.
+       Not the neutral border, which is under the 3:1 a focus indicator needs. */
+    --dx-focused-color: light-dark(var(--color-neutral-500), var(--color-neutral-400));
+    --dx-selected-color: var(--color-focus);
     /* One timing for every open/close: content arriving decelerates, content leaving accelerates away. */
     --dx-disclosure-duration: var(--duration-tree-disclosure, 200ms);
     --dx-disclosure-ease-open: ease-out;

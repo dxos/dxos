@@ -6,10 +6,10 @@ import type * as LanguageModel from 'effect/ai/LanguageModel';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 
-import { type MakeTurnProducer } from '@dxos/agent-runtime';
 import { type AiService } from '@dxos/ai';
 import type * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
 import type * as Plugin from '@dxos/app-framework/Plugin';
+import { type MakeTurnProducer } from '@dxos/assistant';
 import * as AgentPlugin from '@dxos/plugin-agent/AgentPlugin';
 import * as AnimatorPlugin from '@dxos/plugin-animator/AnimatorPlugin';
 import * as ApifyPlugin from '@dxos/plugin-apify/ApifyPlugin';
@@ -43,6 +43,7 @@ import * as DeepSeekPlugin from '@dxos/plugin-deepseek/DeepSeekPlugin';
 import * as DevtoolsPlugin from '@dxos/plugin-devtools/DevtoolsPlugin';
 import * as DiscordPlugin from '@dxos/plugin-discord/DiscordPlugin';
 import * as DoctorPlugin from '@dxos/plugin-doctor/DoctorPlugin';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
 import * as DuffelPlugin from '@dxos/plugin-duffel/DuffelPlugin';
 import * as EdgarPlugin from '@dxos/plugin-edgar/EdgarPlugin';
 import * as EthereumPlugin from '@dxos/plugin-ethereum/EthereumPlugin';
@@ -73,7 +74,6 @@ import * as LingoPlugin from '@dxos/plugin-lingo/LingoPlugin';
 import * as MagazinePlugin from '@dxos/plugin-magazine/MagazinePlugin';
 import * as MapSolidMapPlugin from '@dxos/plugin-map-solid/MapPlugin';
 import * as MapPlugin from '@dxos/plugin-map/MapPlugin';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
 import * as MeetingRecorderPlugin from '@dxos/plugin-meeting-recorder/MeetingRecorderPlugin';
 import * as MeetingPlugin from '@dxos/plugin-meeting/MeetingPlugin';
 import * as MermaidPlugin from '@dxos/plugin-mermaid/MermaidPlugin';
@@ -149,7 +149,7 @@ export const getDefaults = ({ isDev, isLocal, isMobile, scriptedModel }: PluginC
     GooglePlugin.meta.profile.key,
     JmapPlugin.meta.profile.key,
     KanbanPlugin.meta.profile.key,
-    MarkdownPlugin.meta.profile.key,
+    DocumentPlugin.meta.profile.key,
     ProjectsPlugin.meta.profile.key,
     TasksPlugin.meta.profile.key,
     SheetPlugin.meta.profile.key,
@@ -232,7 +232,7 @@ const codeModeTurnProducer =
     const standard = (reason: unknown) =>
       Effect.logWarning('code mode unavailable; using the standard turn producer', reason).pipe(
         // Already loaded by the agent service that calls this, so the import resolves from cache.
-        Effect.andThen(Effect.promise(() => import('@dxos/agent-runtime'))),
+        Effect.andThen(Effect.promise(() => import('@dxos/assistant'))),
         Effect.flatMap(({ makeAiSessionTurnProducer }) => makeAiSessionTurnProducer(options)),
       );
     return Effect.tryPromise(() => import('@dxos/agent-code-mode')).pipe(
@@ -340,7 +340,7 @@ export const getPlugins = (config: PluginConfig): Plugin.Plugin[] => {
     MagazinePlugin.make(),
     MapPlugin.make(),
     isLocal && MapSolidMapPlugin.make(),
-    MarkdownPlugin.make(),
+    DocumentPlugin.make(),
     MeetingPlugin.make(),
     // Records meetings held in other apps; detection and system audio need the desktop host.
     MeetingRecorderPlugin.make(),

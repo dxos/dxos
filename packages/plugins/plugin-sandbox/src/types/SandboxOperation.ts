@@ -53,6 +53,7 @@ export const CreateSandbox = Operation.make({
   services: [Database.Service, MachineService.MachineService, RepositoryService.Service],
 });
 
+// Destructive, since the code it runs can delete.
 export const Exec = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.sandbox.exec'),
@@ -91,7 +92,7 @@ export const Exec = Operation.make({
     }),
   }),
   services: [Database.Service, MachineService.MachineService],
-});
+}).pipe(Operation.mutation('destructive'));
 
 export const ExposePort = Operation.make({
   meta: {

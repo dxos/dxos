@@ -68,7 +68,7 @@ const TOP_LINKS = [
 const PLUGIN_NODES = [
   // packages/plugins/plugin-sheet
   { label: 'Sheet', tool: 'R', x: 0.15, y: 0.2 },
-  // packages/plugins/plugin-markdown
+  // packages/plugins/plugin-document
   { label: 'Markdown', tool: 'R', x: 0.5, y: 0.2 },
   // packages/plugins/plugin-table
   { label: 'Table', tool: 'R', x: 0.15, y: 0.5 },
@@ -80,9 +80,9 @@ const PLUGIN_NODES = [
   { label: 'Space', tool: 'E', x: 0.85, y: 0.5 },
 ];
 const PLUGIN_LINKS = [
-  // plugin-sheet/package.json: @dxos/plugin-markdown.
+  // plugin-sheet/package.json: @dxos/plugin-document.
   ['Sheet', 'Markdown'],
-  // plugin-markdown/package.json: @dxos/plugin-space.
+  // plugin-document/package.json: @dxos/plugin-space.
   ['Markdown', 'Space'],
   // plugin-table/package.json: @dxos/plugin-space.
   ['Table', 'Space'],

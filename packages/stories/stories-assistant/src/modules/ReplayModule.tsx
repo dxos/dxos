@@ -16,7 +16,7 @@ import { DXN, Filter, Obj, Type } from '@dxos/echo';
 import { type SerializedSpace, decodeDXNFromJSON } from '@dxos/echo-client';
 import { log } from '@dxos/log';
 import * as Chat from '@dxos/plugin-assistant/Chat';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { SpacesService } from '@dxos/protocols/rpc';
 import { useQuery } from '@dxos/react-client/echo';
 import * as Button from '@dxos/react-ui/Button';

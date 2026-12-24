@@ -39,6 +39,16 @@ export class WorkerNotTerminableError extends BaseError.extend(
 ) {}
 
 /**
+ * The ports between a tab and its worker stopped carrying messages while the worker kept running, as
+ * happens when WebKit's network process dies. The tab replaces the worker; until it does, nothing the
+ * tab sends reaches storage.
+ */
+export class WorkerTransportError extends BaseError.extend(
+  'WorkerTransportError',
+  'Worker ports stopped carrying messages',
+) {}
+
+/**
  * Another tab keeps taking the leader lock while staying silent on this tab's coordinator, so the two
  * cannot hand each other a port and each steal only kills the other's worker. The usual cause is two
  * tabs running different app builds: each build's SharedWorker coordinator is a separate instance,

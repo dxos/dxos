@@ -4,7 +4,7 @@ A slice is a named group of packages with a fixed list of slices it may depend o
 
 The central rule: product code depends on `core-api`, never on an implementation. Implementations are grouped by the runtime they serve, and `plugin-host` binds the two.
 
-This is a target. 177 production dependencies break it today: 136 are plugins that use an implementation directly, and 41 are other edges. They are recorded in a baseline, so the checks pass and reject new ones.
+This is a target. 178 production dependencies break it today: 136 are plugins that use an implementation directly, and 42 are other edges. They are recorded in a baseline, so the checks pass and reject new ones.
 
 ## Rules
 
@@ -62,30 +62,14 @@ Grouping by runtime works only as far as packages are split by runtime. These ho
 | `config` | 10 | `ConfigService`, `getEnvString`, EDGE endpoints | A config capability from `plugin-host` |
 | `compute-runtime` | 9 | `withAuthorization`, `ProcessManager`, `RemoteProcessManager` | Service tags in `compute` |
 | `client-protocol` | 5 | `SpaceProperties`, profile paths | Move `SpaceProperties` into `halo` or `types` |
-| `agent-runtime` | 4 | Mostly the `MakeTurnProducer` and session types | A service contract in `compute` |
+| `agent-runtime` | 3 | Mostly the `MakeTurnProducer` and session types | A service contract in `compute` |
 | `edge-compute` | 3 | Function deploy and remote process control | Remote process and deploy contracts in `compute` |
 
-By package:
-
-- `edge-client`: `plugin-agent`, `plugin-apify`, `plugin-apis-guru`, `plugin-assistant`, `plugin-bookmarks`, `plugin-chess-com`, `plugin-claude`, `plugin-cloudflare`, `plugin-cloudflare-ai`, `plugin-commerce`, `plugin-connector`, `plugin-crm`, `plugin-discord`, `plugin-duffel`, `plugin-edgar`, `plugin-heygen`, `plugin-higgsfield`, `plugin-ibkr`, `plugin-ideogram`, `plugin-modelcontextprotocol`, `plugin-payments`, `plugin-registry`, `plugin-routine`, `plugin-sandbox`, `plugin-typefully`, `plugin-typesafe`, `plugin-video`, `plugin-yahoo`
-- `react-client`: `plugin-assistant`, `plugin-atproto`, `plugin-calls`, `plugin-canvas`, `plugin-code`, `plugin-connector`, `plugin-crm`, `plugin-discord`, `plugin-file`, `plugin-file-system`, `plugin-github`, `plugin-library`, `plugin-markdown`, `plugin-projects`, `plugin-review`, `plugin-routine`, `plugin-search`, `plugin-sheet`, `plugin-space`, `plugin-status-bar`, `plugin-table`, `plugin-tasks`, `plugin-thread`, `plugin-transcription`, `plugin-wnfs`
-- `client`: `plugin-agent`, `plugin-assistant`, `plugin-blogger`, `plugin-brain`, `plugin-calls`, `plugin-claude`, `plugin-code`, `plugin-connector`, `plugin-file-system`, `plugin-finance`, `plugin-inbox`, `plugin-markdown`, `plugin-meeting`, `plugin-messenger`, `plugin-registry`, `plugin-routine`, `plugin-sheet`, `plugin-space`, `plugin-transcription`, `plugin-wnfs`
-- `echo-doc`: `plugin-bookmarks`, `plugin-code`, `plugin-excalidraw`, `plugin-github`, `plugin-inbox`, `plugin-markdown`, `plugin-presenter`, `plugin-projects`, `plugin-review`, `plugin-routine`, `plugin-sheet`, `plugin-tasks`, `plugin-tldraw`, `plugin-video`
-- `echo-client`: `plugin-assistant`, `plugin-code`, `plugin-discord`, `plugin-file-system`, `plugin-inbox`, `plugin-markdown`, `plugin-projects`, `plugin-review`, `plugin-space`, `plugin-tasks`, `plugin-trip`
-- `config`: `plugin-assistant`, `plugin-atproto`, `plugin-bluesky`, `plugin-calls`, `plugin-crm`, `plugin-discord`, `plugin-finance`, `plugin-google`, `plugin-sandbox`, `plugin-transcription`
-- `compute-runtime`: `plugin-assistant`, `plugin-budget`, `plugin-claude`, `plugin-google`, `plugin-jmap`, `plugin-progress`, `plugin-routine`, `plugin-s3`, `plugin-transcription`
-- `client-protocol`: `plugin-markdown`, `plugin-messenger`, `plugin-ontology`, `plugin-registry`, `plugin-space`
-- `agent-runtime`: `plugin-assistant`, `plugin-claude`, `plugin-cloudflare-os`, `plugin-routine`
-- `edge-compute`: `plugin-claude`, `plugin-connector`, `plugin-routine`
-- `halo-adapter-client`: `plugin-kanban`, `plugin-review`
-- `observability`: `plugin-assistant`, `plugin-review`
-- `mcp-server`: `plugin-claude`
-- `migrations`: `plugin-space`
-- `shell`: `plugin-space`
+The packages behind each count are in `.config/dependency-baseline.json`.
 
 ## Other production violations
 
-41 edges.
+42 edges.
 
 | Package | Depends on | Slices | Note |
 | --- | --- | --- | --- |
@@ -98,7 +82,7 @@ By package:
 | `conductor` | `echo-client` | `ai` → `runtime-shared` | Needs a contract in `echo`. |
 | `pipeline-rdf` | `sparql-sqlite` | `ai` → `runtime-shared` | Take the store as a service. |
 | `react-ui-canvas-compute` | `app-framework`, `app-toolkit`, `react-client` | `ui` → `runtime-tab`, `app-framework` | Conductor UI. Move into `plugin-conductor`. |
-| `react-ui-document` | `echo-doc` | `ui` → `runtime-shared` | Needs `Doc` in `echo`. |
+| `react-ui-document` | `echo-client`, `echo-doc` | `ui` → `runtime-shared` | Needs `Doc` in `echo`. |
 | `react-ui-form` | `echo-doc` | `ui` → `runtime-shared` | Needs `Doc` in `echo`. |
 | `react-ui-trace` | `react-client`, `compute-runtime` | `ui` → `runtime-shared`, `runtime-tab` | Take an ECHO database and the trace types from `compute`. |
 | `ui-editor` | `client`, `echo-client`, `echo-doc` | `ui` → `runtime-shared`, `runtime-tab` | `client` has no import. The rest needs `Doc` and text cursors in `echo`. |

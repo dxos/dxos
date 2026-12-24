@@ -8,7 +8,7 @@ import { AssistantNamespace } from './namespace.ts';
 /** Stable id used by `plugin-connector` to look up the Anthropic provider entry. */
 export const ANTHROPIC_PROVIDER_ID = 'anthropic';
 
-/** Source string used in `AccessToken.source` and matched by `Header.byokLayer('anthropic.com')`. */
+/** Source string used in `AccessToken.source` and matched by the BYOK HTTP client. */
 export const ANTHROPIC_SOURCE = 'anthropic.com';
 
 /** Stable id used by `plugin-connector` to look up the DeepSeek provider entry. */

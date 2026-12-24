@@ -50,9 +50,6 @@
       "path": "../../core/compute/agent-code-mode"
     },
     {
-      "path": "../../core/compute/agent-runtime"
-    },
-    {
       "path": "../../core/compute/ai"
     },
     {
@@ -131,6 +128,9 @@
       "path": "../../plugins/plugin-dev-shell"
     },
     {
+      "path": "../../plugins/plugin-document"
+    },
+    {
       "path": "../../plugins/plugin-explorer"
     },
     {
@@ -147,9 +147,6 @@
     },
     {
       "path": "../../plugins/plugin-map"
-    },
-    {
-      "path": "../../plugins/plugin-markdown"
     },
     {
       "path": "../../plugins/plugin-modelcontextprotocol"

@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { afterEach, describe, test } from 'vitest';
+import { afterEach, describe, onTestFinished, test, vi } from 'vitest';
 
 import { type WorkingSetRow } from '@dxos/protocols';
 
@@ -42,6 +42,26 @@ describe('BootCacheStore', () => {
     const snapshot = await store.read();
     expect(snapshot?.streams['SystemService.queryStatus:null']).toEqual([{ status: 1 }]);
     expect(snapshot?.spaces.get('space')?.[0].bytes).toEqual(row.bytes);
+  });
+
+  test('writes again after the browser closed its connection', async ({ expect }) => {
+    const opened: IDBOpenDBRequest[] = [];
+    const openDatabase = indexedDB.open.bind(indexedDB);
+    const spy = vi.spyOn(indexedDB, 'open').mockImplementation((...args) => {
+      const request = openDatabase(...args);
+      opened.push(request);
+      return request;
+    });
+    onTestFinished(() => spy.mockRestore());
+    const store = open();
+    await write(store);
+
+    // `close()` fires no event, so the one a browser sends when it closes a connection itself is dispatched here.
+    const [{ result: db }] = opened;
+    db.close();
+    db.dispatchEvent(new Event('close'));
+    await write(store);
+    expect((await store.read())?.spaces.size).toBe(1);
   });
 
   test('a newer version discards what an older one wrote', async ({ expect }) => {

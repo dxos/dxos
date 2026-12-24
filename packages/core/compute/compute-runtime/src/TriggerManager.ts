@@ -21,6 +21,7 @@ import {
   isRunAgainRequest,
   resetFeedCursor,
 } from './triggers/trigger-dispatcher.ts';
+import * as Verifier from './Verifier.ts';
 
 /**
  * Aggregate {@link Trigger.ManagerService} that merges the local
@@ -117,11 +118,14 @@ export const layer: Layer.Layer<
       },
 
       invokeTrigger: (options: Trigger.InvokeOptions) =>
-        !options.trigger.enabled
-          ? Effect.fail(new Trigger.TriggerDisabledError(options.trigger.id))
-          : options.trigger.remote === true
-            ? remote.invokeTrigger(options)
-            : dispatcher.invokeTrigger({ trigger: options.trigger, event: options.event }).pipe(Effect.asVoid),
+        Effect.andThen(
+          Verifier.refuseRestricted('Running a trigger'),
+          !options.trigger.enabled
+            ? Effect.fail(new Trigger.TriggerDisabledError(options.trigger.id))
+            : options.trigger.remote === true
+              ? remote.invokeTrigger(options)
+              : dispatcher.invokeTrigger({ trigger: options.trigger, event: options.event }).pipe(Effect.asVoid),
+        ),
 
       resetTrigger: (options: Trigger.ResetOptions) =>
         options.trigger.spec?.kind !== 'feed'
@@ -136,17 +140,21 @@ export const layer: Layer.Layer<
       runPending: (options: Trigger.ResetOptions) =>
         options.trigger.spec?.kind !== 'feed' || (options.trigger.remote === true && options.trigger.enabled)
           ? Effect.void
-          : dispatcher
-              .invokeScheduledTriggers({ kinds: ['feed'], triggerIds: [options.trigger.id], manual: true })
-              .pipe(
-                // A failed batch fails the run, as it would have failed the person's own invocation; a
-                // run-again request is not a failure, since the dispatcher continues it.
-                Effect.flatMap(
-                  Effect.forEach(({ result }) => (isRunAgainRequest(result) ? Effect.void : result), {
-                    discard: true,
-                  }),
-                ),
+          : Verifier.refuseRestricted('Running a trigger').pipe(
+              Effect.andThen(
+                dispatcher
+                  .invokeScheduledTriggers({ kinds: ['feed'], triggerIds: [options.trigger.id], manual: true })
+                  .pipe(
+                    // A failed batch fails the run, as it would have failed the person's own invocation; a
+                    // run-again request is not a failure, since the dispatcher continues it.
+                    Effect.flatMap(
+                      Effect.forEach(({ result }) => (isRunAgainRequest(result) ? Effect.void : result), {
+                        discard: true,
+                      }),
+                    ),
+                  ),
               ),
+            ),
     };
 
     return monitor;

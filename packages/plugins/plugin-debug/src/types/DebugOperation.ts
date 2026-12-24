@@ -14,9 +14,9 @@ import { Database, DXN, Ref } from '@dxos/echo';
 // lets TypeScript name them in the emitted .d.ts.
 // eslint-disable-next-line unused-imports/no-unused-imports
 import { type Connection } from '@dxos/link';
+import * as MarkdownOperation from '@dxos/plugin-document/MarkdownOperation';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import * as MailSend from '@dxos/plugin-inbox/MailSend';
-import * as MarkdownOperation from '@dxos/plugin-markdown/MarkdownOperation';
 // eslint-disable-next-line unused-imports/no-unused-imports
 import { type Message } from '@dxos/types';
 
@@ -36,6 +36,21 @@ export const InsertLoremIpsum = Operation.make({
   // The handler resolves the live EditorView from a capability, which is the only route from the
   // operation layer to the editor.
   services: [Capability.Service],
+});
+
+/**
+ * Upper-cases the word or selection the editor's right-click menu was opened on; the reference contribution for
+ * `MarkdownCapabilities.ContextMenuExtension`. It returns the replacement, so it works in either editor.
+ */
+export const Uppercase = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.debug.convertToUppercase'),
+    name: 'Uppercase',
+    description: 'Returns the given word or selection in upper case.',
+    icon: 'ph--text-aa--regular',
+  },
+  input: MarkdownOperation.EditorContextInput,
+  output: MarkdownOperation.EditorContextOutput,
 });
 
 /**
