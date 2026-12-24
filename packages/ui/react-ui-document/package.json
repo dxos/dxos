@@ -87,5 +87,6 @@
     "effect": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"
-  }
+  },
+  "slice": "ui"
 }

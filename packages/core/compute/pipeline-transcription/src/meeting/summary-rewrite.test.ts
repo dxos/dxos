@@ -322,6 +322,25 @@ describe('SummaryStage.rewrite', () => {
   );
 
   it.effect(
+    'does not bring back the notes a person cleared, though the next answer held none',
+    Effect.fnUntraced(function* () {
+      const meeting = yield* makeMeeting();
+      const { ai, requests } = script(['- Billing', '-', '- Cache']);
+      yield* meeting.say('Billing first.');
+      yield* meeting.summarize(ai);
+      yield* meeting.edit('');
+      yield* meeting.say('Hm.');
+      yield* meeting.summarize(ai);
+      expect(meeting.content()).toBe('');
+
+      yield* meeting.say('Then the cache.');
+      yield* meeting.summarize(ai);
+      expect(requests[2]).toEqual([['user', '"Astrid Holm": "Hm."\n"Astrid Holm": "Then the cache."']]);
+      expect(meeting.content()).toBe('- Cache');
+    }, Effect.provide(TestLayer)),
+  );
+
+  it.effect(
     'starts over for an outline that another one of the same transcript has snapshots of',
     Effect.fnUntraced(function* () {
       const first = yield* makeMeeting();
