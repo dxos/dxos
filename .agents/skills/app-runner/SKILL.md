@@ -47,6 +47,8 @@ node .agents/skills/app-runner/scripts/runner.mjs start composer \
 - **`DX_AGENT_CWD` is where Composer's own agents run commands and edit files.** Without it they edit the pinned
   worktree, which reloads the app under them and blocks the next bump.
 - **Keep the URL.** Browser storage belongs to the origin, so another host or port opens an empty profile.
+- Check it in Chrome. Claude's built-in browser pane blocks scripts from `local.composer.space` and cannot start the
+  app's shared worker over HTTPS, so a loader that never finishes there says nothing about the app.
 - Another app needs only its own name, port and command after `--`.
 
 ## Rules
