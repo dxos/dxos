@@ -47,36 +47,38 @@ export const withHostEnvironment = ({ values }: Config, host: Config): Config =>
 };
 
 /** Connects to the Composer app that `DX_HOST` names, and takes its client services and environment. */
-export const openHost = (value: string, localConfig: Config): Effect.Effect<Host, CliError> =>
-  Effect.gen(function* () {
-    const address = yield* Effect.try({
-      try: () => parseHostAddress(value),
-      catch: (cause) => new CliError({ message: cause instanceof Error ? cause.message : String(cause), cause }),
-    });
-    const config = withRemoteSource(localConfig, address);
-
-    const unavailable = (cause?: unknown) =>
-      new CliError({
-        message: `Cannot use Composer at ${address.label} (DX_HOST): ${cause instanceof Error ? cause.message : 'it did not answer.'}`,
-        cause,
-      });
-    const { services, hostConfig } = yield* Effect.tryPromise({
-      try: async () => {
-        const services = await createClientServices(config);
-        await services.open();
-        return { services, hostConfig: new Config(await services.services.SystemService?.getConfig()) };
-      },
-      catch: unavailable,
-    }).pipe(Effect.timeoutOrElse({ duration: CONNECT_TIMEOUT, orElse: () => Effect.fail(unavailable()) }));
-
-    const lost = Promise.withResolvers<void>();
-    services.closed?.once(() => lost.resolve());
-
-    return {
-      config: withHostEnvironment(config, hostConfig),
-      services,
-      lost: Effect.promise(() => lost.promise).pipe(
-        Effect.andThen(Effect.fail(new CliError({ message: `Lost the connection to Composer at ${address.label}.` }))),
-      ),
-    };
+export const openHost = Effect.fn('openHost')(function* (
+  value: string,
+  localConfig: Config,
+): Effect.fn.Return<Host, CliError> {
+  const address = yield* Effect.try({
+    try: () => parseHostAddress(value),
+    catch: (cause) => new CliError({ message: cause instanceof Error ? cause.message : String(cause), cause }),
   });
+  const config = withRemoteSource(localConfig, address);
+
+  const unavailable = (cause?: unknown) =>
+    new CliError({
+      message: `Cannot use Composer at ${address.label} (DX_HOST): ${cause instanceof Error ? cause.message : 'it did not answer.'}`,
+      cause,
+    });
+  const { services, hostConfig } = yield* Effect.tryPromise({
+    try: async () => {
+      const services = await createClientServices(config);
+      await services.open();
+      return { services, hostConfig: new Config(await services.services.SystemService?.getConfig()) };
+    },
+    catch: unavailable,
+  }).pipe(Effect.timeoutOrElse({ duration: CONNECT_TIMEOUT, orElse: () => Effect.fail(unavailable()) }));
+
+  const lost = Promise.withResolvers<void>();
+  services.closed?.once(() => lost.resolve());
+
+  return {
+    config: withHostEnvironment(config, hostConfig),
+    services,
+    lost: Effect.promise(() => lost.promise).pipe(
+      Effect.andThen(Effect.fail(new CliError({ message: `Lost the connection to Composer at ${address.label}.` }))),
+    ),
+  };
+});
