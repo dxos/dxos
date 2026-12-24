@@ -21,6 +21,8 @@ export type RealtimeKitTranscriberOptions = {
   /** The audio to transcribe: a microphone, a file playing, or system audio. */
   audioStreamTrack: MediaStreamTrack;
   join: JoinTranscription;
+  /** Called with true once the call takes audio, and with false when it is left or lost. */
+  onConnectedChange?: (connected: boolean) => void;
 };
 
 /**
@@ -172,6 +174,7 @@ export class RealtimeKitTranscriber extends Resource implements Transcriber {
         void sleep(PUBLISH_SETTLE_MS).then(() => {
           if (this.#meeting === meeting) {
             queue.release(true);
+            this._options.onConnectedChange?.(true);
           }
         });
       });
@@ -181,6 +184,7 @@ export class RealtimeKitTranscriber extends Resource implements Transcriber {
   #detach(): void {
     this.#meeting = undefined;
     this.#queue?.release(false);
+    this._options.onConnectedChange?.(false);
     this.#release();
     this.#unsubscribe.forEach((unsubscribe) => unsubscribe());
     this.#unsubscribe = [];

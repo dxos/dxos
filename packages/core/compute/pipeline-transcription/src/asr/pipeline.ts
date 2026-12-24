@@ -100,6 +100,7 @@ export const runAsrPipeline = ({
           emit(sentence);
         }
       }
+      onPartial?.('');
       live.silence(drainSilenceMs);
       await live.end();
       await transcriber.close();

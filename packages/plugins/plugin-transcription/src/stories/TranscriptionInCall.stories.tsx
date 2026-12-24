@@ -31,6 +31,7 @@ import {
 } from '@dxos/react-ui-transcription';
 import * as Banner from '@dxos/react-ui/Banner';
 import * as Button from '@dxos/react-ui/Button';
+import * as Tag from '@dxos/react-ui/Tag';
 import { type ContentBlock } from '@dxos/types';
 
 import { createStoryDecorators } from '#testing';
@@ -63,15 +64,22 @@ const useCommitMessages = (appendBlock: (block: ContentBlock.Transcript) => void
  * RealtimeKit for the session's track; absent until the client has an EDGE calls endpoint. Once the account is
  * `bound`, it prepares the call, so that Record waits only for the connection.
  */
-const useRealtimeKitTranscriber = (bound: boolean): TrackTranscriber | undefined => {
+const useRealtimeKitTranscriber = (bound: boolean): { transcriber?: TrackTranscriber; connected: boolean } => {
   const join = useJoinTranscription();
+  const [connected, setConnected] = useState(false);
   useEffect(() => {
     if (join && bound) {
       // A failure here is reported when the session itself fails to open.
       void prepareRealtimeKit(join).catch((err) => log.catch(err));
     }
   }, [join, bound]);
-  return useMemo(() => join && ((track) => createRealtimeKitTranscriber({ audioStreamTrack: track, join })), [join]);
+  const transcriber = useMemo<TrackTranscriber | undefined>(
+    () =>
+      join &&
+      ((track) => createRealtimeKitTranscriber({ audioStreamTrack: track, join, onConnectedChange: setConnected })),
+    [join],
+  );
+  return { transcriber, connected };
 };
 
 const useStages = () => useMemo(() => [makeCorrectionStage()], []);
@@ -103,6 +111,42 @@ const InCallBanner = () => (
   </Banner.Root>
 );
 
+type CallStatusProps = { phase: PipelinePhase; connected: boolean };
+
+/** Whether the call is up, and how long it took from the start of the recording. */
+const CallStatus = ({ phase, connected }: CallStatusProps) => {
+  const active = phase !== 'idle';
+  const startedRef = useRef(0);
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    if (active) {
+      startedRef.current = performance.now();
+      setElapsed(0);
+    }
+  }, [active]);
+  useEffect(() => {
+    if (!active || connected) {
+      return;
+    }
+    const update = () => setElapsed(performance.now() - startedRef.current);
+    const timer = setInterval(update, 100);
+    return () => {
+      clearInterval(timer);
+      update();
+    };
+  }, [active, connected]);
+
+  const seconds = `${(elapsed / 1_000).toFixed(1)} s`;
+  if (!active) {
+    return <Tag.Tag hue='neutral'>No call</Tag.Tag>;
+  }
+  return connected ? (
+    <Tag.Tag hue='green'>In call · connected in {seconds}</Tag.Tag>
+  ) : (
+    <Tag.Tag hue='amber'>Connecting call · {seconds} · audio is kept</Tag.Tag>
+  );
+};
+
 const LiveStory = () => {
   const account = useTestAccount(HUB_URL);
   const [recording, setRecording] = useState(false);
@@ -118,7 +162,7 @@ const LiveStory = () => {
   }, []);
   const { model, appendBlock, showPartial } = useStoryMessages();
   const commit = useCommitMessages(appendBlock);
-  const transcriber = useRealtimeKitTranscriber(account === 'bound');
+  const { transcriber, connected } = useRealtimeKitTranscriber(account === 'bound');
   const { phase } = useRecordingPipeline({
     transcriber,
     segmentSentences: true,
@@ -169,6 +213,7 @@ const LiveStory = () => {
         label={recording ? 'Stop' : 'Record'}
         onClick={handleToggle}
       />
+      <CallStatus phase={phase} connected={connected} />
     </TranscriptPanel>
   );
 };
@@ -223,7 +268,7 @@ const FileStory = () => {
 
   const { model, appendBlock, showPartial } = useStoryMessages();
   const commit = useCommitMessages(appendBlock);
-  const transcriber = useRealtimeKitTranscriber(account === 'bound');
+  const { transcriber, connected } = useRealtimeKitTranscriber(account === 'bound');
   const { phase } = useRecordingPipeline({
     transcriber,
     segmentSentences: true,
@@ -259,6 +304,7 @@ const FileStory = () => {
           label='Upload audio'
           onClick={() => fileInputRef.current?.click()}
         />
+        <CallStatus phase={phase} connected={connected} />
       </TranscriptPanel>
     </>
   );
