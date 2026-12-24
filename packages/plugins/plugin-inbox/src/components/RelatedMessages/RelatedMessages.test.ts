@@ -78,6 +78,10 @@ describe('latestPerConversation', () => {
       ['`2**3 = 8` and 2 \\* 3', '2**3 = 8 and 2 * 3'],
       ['[External] offer', '[External] offer'],
       ['[ ](https://example.com)', 'Snippet'],
+      ['[Team]() shipped', 'Team shipped'],
+      ['[ ]()', 'Snippet'],
+      ['![Logo](https://example.com/a.png) shipped', 'Logo shipped'],
+      ['See <https://example.com>', 'See <https://example.com>'],
     ])('reads %s as %s', ([summary, expected], { expect }) => {
       expect(messageDigest(withProps('m1', { snippet: 'Snippet' }), new Map([['m1', summary]]))).toBe(expected);
     });

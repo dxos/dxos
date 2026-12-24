@@ -39,8 +39,8 @@ const summaryText = (summary: string | undefined): string | undefined => {
         skip(from, to);
       } else if (name === 'Escape') {
         skip(from, from + 1);
-      } else if (name === 'LinkMark' && node.parent?.name !== 'Autolink' && node.parent?.getChild('URL')) {
-        // The mark after the label takes the destination with it; text in brackets alone is not a link.
+      } else if (name === 'LinkMark' && node.parent && node.parent.getChildren('LinkMark').length > 2) {
+        // The mark after the label takes the destination with it; text in brackets alone has no marks for one.
         const closes = line[from] === ']';
         skip(from, closes ? node.parent.to : to);
         return !closes;
