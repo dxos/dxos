@@ -7,6 +7,8 @@ import { EntityId } from '@dxos/keys';
 import { type LaneLine, type ThreadLane, laneTag } from '@dxos/react-ui-assistant/types';
 import { Message } from '@dxos/types';
 
+import { collapseToolRuns } from './thread.ts';
+
 /** Gutter colours, in the order lanes take them; distinct from one another at a glance. */
 export const LANE_HUES = ['sky', 'amber', 'emerald', 'fuchsia', 'rose', 'indigo', 'lime', 'orange'] as const;
 
@@ -95,7 +97,7 @@ export const arrangeLanes = ({
   messages,
   tail,
   lanes,
-  laneOf: laneOfMessage,
+  laneOf: laneOfMessage = new Map(),
   delivery,
   cache = makeLaneRowCache(),
 }: {
@@ -103,7 +105,7 @@ export const arrangeLanes = ({
   tail: number;
   lanes: readonly Reducer.Lane[];
   /** The lane of each message, by id. */
-  laneOf: ReadonlyMap<string, string>;
+  laneOf?: ReadonlyMap<string, string>;
   /** A prompt's row is keyed by its outbox id; its delivery names the message it became. */
   delivery?: ReadonlyMap<string, { entryId?: string; turnId?: string }>;
   /** Rows kept from the chat's previous arrangement; a fresh cache when absent. */
@@ -239,7 +241,8 @@ export const arrangeLanes = ({
     if (group && group.length > 1) {
       if (!placed.has(group)) {
         placed.add(group);
-        arranged.push(...group.flatMap(shownRows));
+        // Each run was folded in feed order, where the other requests' rows split it.
+        arranged.push(...group.flatMap((member) => collapseToolRuns(shownRows(member))));
       }
     } else if (!lane || shownRows(lane).includes(message)) {
       arranged.push(message);

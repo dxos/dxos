@@ -54,6 +54,8 @@ export type ThreadProjection = {
   queued: number;
   /** How many rows at the end of {@link messages} are prompts not yet in the history. */
   tail: number;
+  /** The lane of each message, with those the feed has not recorded yet in the lane they continue. */
+  laneOf?: ReadonlyMap<string, string>;
   /** The lane of each row shown in a lane's gutter, when the chat ran several requests at once. */
   lanes?: ReadonlyMap<string, ThreadLane>;
   /** The id of the row of cards for lanes working out of view: a row of the view, not a message. */
@@ -119,7 +121,7 @@ export const projectThread = ({
   const sorted = feedMessages.filter((message) => !Legacy.isQueued(message));
   const entries = all.filter((message) => Legacy.isQueued(message));
 
-  const history = projectHistory(sorted, unrecorded, rewindFrom, laneOf);
+  const { messages: history, lanes } = projectHistory(sorted, unrecorded, rewindFrom, laneOf);
   // The turn's own user message may still be only in the streaming turn, ahead of the feed.
   const turnCandidates = [...sorted, ...unrecorded];
   const claimed = new Set<string>();
@@ -184,7 +186,7 @@ export const projectThread = ({
     return status === 'sent' || status === 'delivered';
   }).length;
 
-  return { messages, delivery, queued, tail: tail.length };
+  return { messages, delivery, queued, tail: tail.length, ...(lanes ? { laneOf: lanes } : {}) };
 };
 
 const projectHistory = (
@@ -192,11 +194,11 @@ const projectHistory = (
   unrecorded: readonly Message.Message[],
   rewindFrom: string | undefined,
   recordedLanes?: ReadonlyMap<string, string>,
-): Message.Message[] => {
+): { messages: Message.Message[]; lanes?: ReadonlyMap<string, string> } => {
   const collapse = (history: readonly Message.Message[]) => {
     const lanes = withUnrecordedLanes(history, unrecorded, recordedLanes);
     recordStarts(history, lanes);
-    return collapseToolRuns(history, lanes);
+    return { messages: collapseToolRuns(history, lanes), lanes };
   };
   if (rewindFrom !== undefined) {
     const index = sorted.findIndex((message) => message.id === rewindFrom);

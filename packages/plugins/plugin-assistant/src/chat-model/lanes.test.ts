@@ -10,6 +10,7 @@ import { EntityId } from '@dxos/keys';
 import { Message } from '@dxos/types';
 
 import { arrangeLanes, laneHues } from './lanes.ts';
+import { projectThread } from './thread.ts';
 
 /** Message ids by the short names the cases use. */
 const ids = new Map<string, string>();
@@ -150,6 +151,48 @@ describe('arrangeLanes', () => {
     const hues = laneHues([lane('a', 'done'), ...threads]);
     expect(hues.has('a')).to.eq(false);
     expect(laneHues([lane('a', 'done'), lane('a2', 'done', { kind: 'turn' }), ...threads])).to.deep.eq(hues);
+  });
+
+  test('tool calls that another request interleaved with fold into one run once they are in their block', ({
+    expect,
+  }) => {
+    const call = (name: string, tag: 'toolCall' | 'toolResult', toolCallId: string) =>
+      Message.make({
+        id: idOf(name),
+        sender: { role: tag === 'toolCall' ? 'assistant' : 'tool' },
+        blocks: [
+          tag === 'toolCall'
+            ? { _tag: tag, toolCallId, name: 'eval', input: '{}', providerExecuted: false }
+            : { _tag: tag, toolCallId, name: 'eval', result: '1', providerExecuted: false },
+        ],
+      });
+    const feedMessages = [
+      message('t1', 'user', 'research'),
+      call('t2', 'toolCall', 'x1'),
+      message('u1', 'user', 'quick'),
+      call('u2', 'toolCall', 'y1'),
+      call('t3', 'toolResult', 'x1'),
+      call('t4', 'toolCall', 'x2'),
+      call('u3', 'toolResult', 'y1'),
+    ];
+    // The newest call is still in the stream, so the trajectory names no lane for it.
+    const streaming = call('u4', 'toolCall', 'y2');
+    const recorded = new Map(
+      ['t1', 't2', 't3', 't4', 'u1', 'u2', 'u3'].map((name) => [idOf(name), name.startsWith('t') ? 'a' : 'b']),
+    );
+    const arrange = () => {
+      const projection = projectThread({ feedMessages, pendingMessages: [streaming], laneOf: recorded });
+      return arrangeLanes({ ...projection, lanes: [lane('a', 'running'), lane('b', 'running')] });
+    };
+    const arranged = arrange();
+    expect(arranged.messages.map((entry) => [entry.id, entry.blocks.length])).to.deep.eq([
+      [idOf('t1'), 1],
+      [idOf('t2'), 3],
+      [idOf('u1'), 1],
+      [idOf('u2'), 3],
+    ]);
+    // An unchanged run keeps its identity, so its panel does not render again.
+    expect(arrange().messages[1]).to.eq(arranged.messages[1]);
   });
 
   test('different agents answering at once are blocks too', ({ expect }) => {

@@ -500,7 +500,7 @@ export class LiveChatModel implements ChatModel {
         messages: projection.messages,
         tail: projection.tail,
         lanes: view.lanes,
-        laneOf: view.laneOf,
+        laneOf: projection.laneOf,
         delivery: projection.delivery,
         cache: this.#laneRows,
       });
