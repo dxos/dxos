@@ -150,8 +150,8 @@ const ChatThreadRoot = ({
         : undefined,
     [viewType, model, getBlockInfo, getTurn, renderer],
   );
-  // Debug shows the raw document: a registry with only the error, which is the host's and not in it, renders no others, so the tags stay visible as
-  // the text they are, but still highlighted as tags.
+  // Debug shows the raw document, so its tags stay visible as text; only the error row, which the host adds, has a
+  // widget there.
   const merged = useMemo(
     () => (viewType === 'debug' ? DEBUG_REGISTRY : { ...assistantRegistry, ...registry }),
     [registry, viewType],
