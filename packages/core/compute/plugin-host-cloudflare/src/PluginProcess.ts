@@ -251,20 +251,23 @@ export const make = (
     if (stored === undefined) {
       return;
     }
-    // A start that names a process this facet already holds revives it, as a call without a descriptor does.
-    const spawning = requested !== undefined && persisted === undefined;
+    const failure = await storage.get<StartFailure>(StorageKey.FAILURE);
+    // A start that names a process this facet already holds revives it, unless its spawn failed: then it spawns again.
+    const spawning = requested !== undefined && (persisted === undefined || failure !== undefined);
     events = (await storage.get<PluginProtocol.HostedProcessEvent[]>(StorageKey.EVENTS)) ?? [];
     dropped = (await storage.get<number>(StorageKey.DROPPED)) ?? 0;
     nextSeq = dropped + events.length;
-    if (!spawning) {
-      startFailure = await storage.get<StartFailure>(StorageKey.FAILURE);
-      if (startFailure !== undefined) {
-        descriptor = stored;
-        return;
-      }
+    if (requested === undefined && failure !== undefined) {
+      startFailure = failure;
+      descriptor = stored;
+      return;
     }
     try {
       await startProcess(stored, requested);
+      if (failure !== undefined) {
+        startFailure = undefined;
+        await storage.delete(StorageKey.FAILURE);
+      }
     } catch (error) {
       log.warn('plugin process failed to start', { pid: stored.pid, key: stored.key, error });
       if (!spawning) {
