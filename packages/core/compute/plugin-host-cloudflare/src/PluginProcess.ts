@@ -263,6 +263,7 @@ export const make = (
       log.warn('plugin process failed to start', { pid: stored.pid, key: stored.key, error });
       if (requested === undefined) {
         // Reviving a process that ran can fail for a passing reason (a slow activation), so a later call retries it.
+        await closeServices();
         throw error;
       }
       // The process never ran, so nothing of it is kept but the reason; a later call answers FAILED rather than retrying.
