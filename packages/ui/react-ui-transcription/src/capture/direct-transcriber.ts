@@ -21,12 +21,10 @@ import { type Transcript } from '@dxos/types';
 
 import { type PcmCapture, startPcmCapture } from './pcm-capture.ts';
 
-export type TranscriptionModelLayer = Layer.Layer<TranscriptionModel.TranscriptionModel, AiModelNotAvailableError>;
-
 export type DirectTranscriberOptions = {
   /** Starts delivering 16 kHz mono samples in [-1, 1]. */
   capture: (onSamples: (samples: Float32Array) => void) => Promise<PcmCapture>;
-  model: TranscriptionModelLayer;
+  model: Layer.Layer<TranscriptionModel.TranscriptionModel, AiModelNotAvailableError>;
 };
 
 /** Audio kept while disconnected; the oldest is dropped first. */
@@ -71,7 +69,7 @@ export const createDirectTranscriber =
     model,
   }: {
     audioStreamTrack: MediaStreamTrack;
-    model: TranscriptionModelLayer;
+    model: Layer.Layer<TranscriptionModel.TranscriptionModel, AiModelNotAvailableError>;
   }): CreateTranscriber =>
   (callbacks) =>
     new DirectTranscriber({ capture: (onSamples) => startPcmCapture(audioStreamTrack, onSamples), model }, callbacks);
