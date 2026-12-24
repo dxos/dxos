@@ -55,5 +55,6 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "vite": "catalog:"
-  }
+  },
+  "slice": "testing"
 }

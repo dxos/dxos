@@ -158,5 +158,6 @@
     "effect": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"
-  }
+  },
+  "slice": "plugin-features"
 }

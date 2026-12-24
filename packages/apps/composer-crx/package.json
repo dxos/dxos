@@ -49,5 +49,6 @@
     "vite": "catalog:",
     "vite-plugin-top-level-await": "catalog:",
     "vite-plugin-wasm": "catalog:"
-  }
+  },
+  "slice": "apps"
 }
