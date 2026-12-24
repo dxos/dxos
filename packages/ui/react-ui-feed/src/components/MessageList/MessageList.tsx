@@ -22,6 +22,7 @@ import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
+import * as ScrollContainer from '@dxos/react-ui/ScrollContainer';
 import * as Util from '@dxos/react-ui/Util';
 import { type Message } from '@dxos/types';
 import { type ObjectLinkProps, type ObjectLinkResolver, type WidgetDef, type XmlWidgetRegistry } from '@dxos/ui-editor';
@@ -119,6 +120,8 @@ type MessageListContextValue = {
   sizerExtent: number;
   first: number;
   last: number;
+  /** The scrolling element, once mounted. */
+  viewport: HTMLElement | null;
   setViewport: (viewport: HTMLElement | null) => void;
   /** How many times the model has said this message changed in place. */
   revisionOf: (id: string) => number;
@@ -611,6 +614,7 @@ const MessageListRoot = ({
           sizerExtent={sizerExtent}
           first={first}
           last={last}
+          viewport={viewport}
           setViewport={setViewport}
           revisionOf={revisionOf}
           scrollToIndex={scrollToIndex}
@@ -916,6 +920,34 @@ const MessageListScrollToBottom = ({ label, 'data-testid': testId }: MessageList
 MessageListScrollToBottom.displayName = MESSAGE_LIST_SCROLL_TO_BOTTOM_NAME;
 
 //
+// Fade
+//
+
+const MESSAGE_LIST_FADE_NAME = 'MessageList.Fade';
+
+type MessageListFadeProps = Pick<ScrollContainer.FadeProps, 'classNames'>;
+
+/** Fades the messages out under the top edge while there are more above it. For the viewport's `overlay`. */
+const MessageListFade = ({ classNames }: MessageListFadeProps) => {
+  const { viewport } = useMessageListContext(MESSAGE_LIST_FADE_NAME);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (!viewport) {
+      return;
+    }
+
+    const measure = () => setVisible(viewport.scrollTop > 0);
+    measure();
+    viewport.addEventListener('scroll', measure, { passive: true });
+    return () => viewport.removeEventListener('scroll', measure);
+  }, [viewport]);
+
+  return <ScrollContainer.Fade visible={visible} classNames={classNames} />;
+};
+
+MessageListFade.displayName = MESSAGE_LIST_FADE_NAME;
+
+//
 // Nav
 //
 
@@ -1016,9 +1048,11 @@ export const MessageList = {
   Item: MessageListItem,
   Nav: MessageListNav,
   ScrollToBottom: MessageListScrollToBottom,
+  Fade: MessageListFade,
 };
 
 export type {
+  MessageListFadeProps,
   MessageListItemExtra as MessageListItemProps,
   MessageListNavExtra as MessageListNavProps,
   MessageListViewportExtra as MessageListViewportProps,

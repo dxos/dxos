@@ -433,7 +433,10 @@ const ThreadMessages = ({
           classNames={mx('col-span-2 dx-grow', classNames)}
           gutter='none'
           overlay={
-            <MessageList.ScrollToBottom label={t('scroll-to-bottom.label')} data-testid='thread.scroll-to-bottom' />
+            <>
+              <MessageList.Fade />
+              <MessageList.ScrollToBottom label={t('scroll-to-bottom.label')} data-testid='thread.scroll-to-bottom' />
+            </>
           }
         />
       </MessageList.Root>

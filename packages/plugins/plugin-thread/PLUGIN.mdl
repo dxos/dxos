@@ -771,3 +771,17 @@ decision D-58: It links the objects it changed or names too, inline as `[Title](
   affects: [F-1.19]
   why: Messages draw that form as a chip, and not the card that the assistant's general instructions ask for.
 ```
+
+```mdl
+decision D-59: The link in a reply is the object's title in the sentence, not a link in parentheses after it.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.19]
+```
+
+```mdl
+decision D-60: The messages of a chat fade out under its top edge while there are more above.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1]
+```

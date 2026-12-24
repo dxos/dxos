@@ -6,7 +6,8 @@ import { trim } from '@dxos/util';
 
 /** How a reply to people names objects. Conversations draw the link form as a chip, but not the card the assistant's own chat embeds. */
 export const objectLinkPrompt = trim`
-  Whenever your reply names an object, and always when you created or changed one, write it as a link with its full URI,
-  as your tools returned it: [Title](echo://SPACE/OBJECT). Link every object you created. Here, this replaces embedding
-  it as a card: do not use the ![Title](...) form or an <object> tag, which readers would not see.
+  Link every object you created or changed, using its title as the link text and its full URI as the target, in the
+  sentence where you name it. For example, exactly in this markdown form:
+  Created [Roadmap](echo://SPACE/OBJECT) with three sections.
+  Do this in place of the card form ![Title](...) and <object> tags, which readers here would not see.
 `;

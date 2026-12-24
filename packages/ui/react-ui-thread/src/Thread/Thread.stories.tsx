@@ -198,6 +198,10 @@ const findPickerEmoji = (document: Document, emoji: string) =>
 const expectAtEnd = (viewport: HTMLElement) =>
   waitFor(() => expect(Math.abs(getSpaceBelow(viewport))).toBeLessThanOrEqual(2), { timeout: 5_000 });
 
+/** Whether the messages fade out under the top edge. */
+const fadeState = (canvasElement: HTMLElement) =>
+  canvasElement.querySelector('[data-part="fade"]')?.getAttribute('data-state');
+
 /** A thread too short to scroll sits on the composer, and the next message arrives there. */
 export const ShortTest: Story = {
   tags: ['test'],
@@ -207,6 +211,7 @@ export const ShortTest: Story = {
     await canvas.findAllByTestId('thread.message', undefined, { timeout: 10_000 });
     const viewport = getViewport(canvasElement);
     await expect(viewport.scrollHeight).toBe(viewport.clientHeight);
+    await expect(fadeState(canvasElement)).toBe('hidden');
     await expectAtEnd(viewport);
 
     canvas.getByTestId('append').click();
@@ -224,6 +229,7 @@ export const LongTest: Story = {
     await canvas.findAllByTestId('thread.message', undefined, { timeout: 10_000 });
     const viewport = getViewport(canvasElement);
     await waitFor(() => expect(viewport.scrollTop).toBeGreaterThan(0));
+    await waitFor(() => expect(fadeState(canvasElement)).toBe('visible'));
     await expectAtEnd(viewport);
 
     canvas.getByTestId('append').click();

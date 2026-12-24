@@ -450,3 +450,10 @@ decision D-13: When the host contributes `ReadOnly`, a drawing has no Scores com
   by: user:wittjosiah
   affects: [VariantProvider]
 ```
+
+```mdl
+decision D-14: A drawing in a card spans the card's three columns.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [VariantProvider]
+```
