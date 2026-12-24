@@ -43,11 +43,14 @@ const handler: Operation.WithHandler<typeof OutlineOperation.AnswerMention> = Ou
           </outline>
           The item's name, for the \`item\` parameter of ${Skill.toolName(OutlineOperation.UpdateOutlineItem)}: ${item}
 
-          Where the answer fits in one item, put it there: replace the request with it, once.
+          Put the answer in the item where it makes sense: replace the request with it, once.
           - If the answer is an object (a task, a person, a document), pass it as \`object\`, so the item becomes a
             reference to it. Do not describe it in text instead.
           - If it is a short fact or a rewording, pass it as \`text\`, in the style of the items around it.
-          Where it does not fit in one item, do what makes sense instead: add items below, change others, or answer here.
+          - If it is several things (a list, steps, a breakdown, search results), nest them under the item with
+            \`children\`, and pass a short title for them as \`text\` in place of the request, such as "Launch risks".
+            Link the ones that are objects. Never nest items under a reference to a view.
+          Where none of these fits, do what makes sense instead: change other items, or answer here.
           Leave the request as it is if you could not do what it asks, and say why here.
           Then reply here in one short sentence. Do not repeat what you put in the outline.
         `,

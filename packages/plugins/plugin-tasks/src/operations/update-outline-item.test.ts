@@ -41,6 +41,35 @@ describe('update-outline-item', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
+  it.effect('nests items below the one it retitles, after those already there', () =>
+    Effect.gen(function* () {
+      const { outline, item } = yield* seed(`- Plan\n  - [ ] ${REQUEST}\n    - Mine\n  - [ ] Next`);
+
+      const { content } = yield* updateOutlineItem.handler({
+        outline,
+        item,
+        text: 'Pricing',
+        children: '\n  - [ ] Draft\n    - Ask Lee\n\n  Publish\n',
+      });
+      expect(content).toBe(
+        '- Plan\n  - [ ] Pricing\n    - Mine\n    - [ ] Draft\n      - Ask Lee\n    - Publish\n  - [ ] Next',
+      );
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect('nests items below the last item', () =>
+    Effect.gen(function* () {
+      const { outline, item } = yield* seed(`- ${REQUEST}`);
+      const { content } = yield* updateOutlineItem.handler({
+        outline,
+        item,
+        text: 'Pricing',
+        children: '- One\n- Two',
+      });
+      expect(content).toBe('- Pricing\n  - One\n  - Two');
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect('leaves what the author writes after the item', () =>
     Effect.gen(function* () {
       const { outline, text, item } = yield* seed(`- One\n- ${REQUEST}`);

@@ -17,10 +17,35 @@ import { resolveItem } from './outline-item.ts';
 /** The checkbox of an item whose text starts right after it. */
 const CHECKBOX = /(^[ \t]*[-*+] )\[[ xX]\] $/m;
 
+const INDENT = '  ';
+
+/** `children` as items below one indented by `indent`; a line without a list marker becomes a note. */
+const nestItems = (children: string, indent: string): string[] => {
+  const lines = children.split('\n').filter((line) => line.trim().length > 0);
+  const depth = (line: string) => line.length - line.trimStart().length;
+  const base = Math.min(...lines.map(depth));
+  return lines.map((line) => {
+    const text = line.trim();
+    return indent + INDENT + ' '.repeat(depth(line) - base) + (/^[-*+] /.test(text) ? text : `- ${text}`);
+  });
+};
+
+/** Where the items below the one on the line that ends at `lineEnd` end. */
+const getSubtreeEnd = (content: string, lineEnd: number, indent: string): number => {
+  let end = lineEnd;
+  for (const line of content.slice(lineEnd + 1).split('\n')) {
+    if (line.trim().length === 0 || (line.match(/^\s*/)?.[0].length ?? 0) <= indent.length) {
+      break;
+    }
+    end += 1 + line.length;
+  }
+  return end;
+};
+
 const handler: Operation.WithHandler<typeof OutlineOperation.UpdateOutlineItem> =
   OutlineOperation.UpdateOutlineItem.pipe(
     Operation.withHandler(
-      Effect.fnUntraced(function* ({ outline: outlineRef, item, object: objectRef, text: replacement }) {
+      Effect.fnUntraced(function* ({ outline: outlineRef, item, object: objectRef, text: replacement, children }) {
         if ((objectRef === undefined) === (replacement === undefined)) {
           return yield* Effect.fail(
             new InvalidOperationInput({ message: 'Provide exactly one of `object` or `text`.' }),
@@ -46,7 +71,13 @@ const handler: Operation.WithHandler<typeof OutlineOperation.UpdateOutlineItem> 
         }
 
         const before = text.content.slice(0, range.from);
-        const after = text.content.slice(range.to);
+        const indent = before.slice(before.lastIndexOf('\n') + 1).match(/^\s*/)?.[0] ?? '';
+        const subtreeEnd = getSubtreeEnd(text.content, range.to, indent);
+        const after = [
+          text.content.slice(range.to, subtreeEnd),
+          ...(children ? nestItems(children, indent).map((line) => `\n${line}`) : []),
+          text.content.slice(subtreeEnd),
+        ].join('');
         // An object has a state of its own, so a checkbox beside it would be a second one.
         // A diff, since assigning the string would orphan every other cursor into it.
         updateText(text, ['content'], (object ? before.replace(CHECKBOX, '$1') : before) + insert + after);

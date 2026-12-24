@@ -168,6 +168,7 @@ op updateOutlineItem
     item: string                 # cursors on its first and last characters
     object?: Ref<Obj>            # exactly one of object and text
     text?: string
+    children?: string            # markdown list nested under the item, after its existing children
   output:
     id: string
     content: string
@@ -234,7 +235,7 @@ feat F-1: Outline Editor
     then: |
       the item is sent to the outline's companion chat, which is started if there is none, with the item's place in
       the outline as context; the caret moves to a new item, and the item shows as pending until it is answered
-  req F-1.9: The assistant answers in the item where the answer fits in one, as a link when it is an object, and otherwise does what the request needs.
+  req F-1.9: The assistant answers in the item where the answer fits in one, as a link when it is an object. An answer of several things is nested under the item, which gets a short title in place of the request. Otherwise it does what the request needs.
 ```
 
 ```mdl
@@ -607,6 +608,13 @@ decision D-15: Enter sends the item and moves on. The item is named by automerge
   for: user:dmaretskyi
   affects: [F-1.8, op:updateOutlineItem, op:answerOutlineMention]
   why: The author keeps writing while the agent works. Assigning the text would orphan the cursors of other pending items and of comments.
+```
+
+```mdl
+decision D-16: The assistant may nest items under the item that asks, and then also changes that item's title.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-1.9, op:updateOutlineItem]
 ```
 
 ## Appendix: Extension Definitions

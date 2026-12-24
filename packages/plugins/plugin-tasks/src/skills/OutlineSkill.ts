@@ -31,6 +31,8 @@ export const make = (): Skill.Skill =>
 
         - Read the outline with ${Skill.toolName(OutlineOperation.GetOutline)} before you change it: the user edits it too.
         - To check, uncheck or append checkboxes, call ${Skill.toolName(OutlineOperation.UpdateOutline)} with \`items\`.
+        - To reword one item and nest new items under it, call ${Skill.toolName(OutlineOperation.UpdateOutlineItem)} when
+          you were given the item's name.
         - To add, move, nest, reword or remove items, call it with \`content\`: the whole markdown, with every item you
           were not asked to change exactly as it was.
         - Refer to an object by its link, not by retyping its title.

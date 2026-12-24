@@ -8,6 +8,6 @@
 '@dxos/plugin-assistant': minor
 ---
 
-Outlines show objects, views and an agent's answers in their rows. A link to a task is a pill with the task's current status, and a link to a view lists the view's live results below it. An item that mentions the assistant as `@Kai` is answered in place through the outline's companion chat. The row menu gains "Toggle checkbox" and "Convert to view", and editor menus show keyboard shortcuts through `EditorMenuItem.keyBinding`. Updating an outline's checkbox by title no longer drops its indentation. An inline tag in an indented editor line is no longer clipped.
+Outlines show objects, views and an agent's answers in their rows. A link to a task is a pill with the task's current status, and a link to a view lists the view's live results below it. An item that mentions the assistant as `@Kai` is answered in place through the outline's companion chat, with further items nested under it when the answer has several parts. The row menu gains "Toggle checkbox" and "Convert to view", and editor menus show keyboard shortcuts through `EditorMenuItem.keyBinding`. Updating an outline's checkbox by title no longer drops its indentation. Tab nests a row that has no text yet. An inline tag in an indented editor line is no longer clipped.
 
 For plugin authors: `@dxos/ui-editor` adds `liveItems`, `itemRequests` and `createObjectLinkWatcher`, `AppCapabilities.CompanionAgentRunner` asks an object's companion chat on the user's behalf, and `AssistantOperation.RunPromptInChat` takes a `context` that the chat shows folded above the prompt.

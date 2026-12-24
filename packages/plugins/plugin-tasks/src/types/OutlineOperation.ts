@@ -118,7 +118,7 @@ export const UpdateOutlineItem = Operation.make({
     key: DXN.make('org.dxos.operation.tasks.updateOutlineItem'),
     name: 'Update Outline Item',
     description:
-      "Replace one outline item's text, keeping its place, its indentation and the items around it. Pass `object` to make the item a reference to an object, which shows as a live chip, or `text` to make it a line of text.",
+      "Replace one outline item's text, keeping its place, its indentation and the items around it. Pass `object` to make the item a reference to an object, which shows as a live chip, or `text` to make it a line of text. Add `children` to nest items under it at the same time.",
     icon: 'ph--pencil-simple-line--regular',
   },
   services: [Database.Service],
@@ -129,6 +129,12 @@ export const UpdateOutlineItem = Operation.make({
     object: Schema.optional(Ref.Ref(Obj.Unknown)),
     /** Mutually exclusive with `object`. */
     text: Schema.optional(Schema.String),
+    children: Schema.optional(
+      Schema.String.annotate({
+        description:
+          'Items to nest under this one, after any already there: a markdown list, one item per line, indented relative to each other only.',
+      }),
+    ),
   }),
   output: Schema.Struct({
     id: Schema.String,
