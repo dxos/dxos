@@ -15,7 +15,7 @@ import * as OutlineOperation from '@dxos/plugin-tasks/OutlineOperation';
 import { Loading } from '@dxos/react-ui/testing';
 
 import { storyParameters, submitPrompt } from '../../testing/index.ts';
-import { OutlineSplit, createOutlineDecorators, scriptToolTurn, useOutline } from './OutlineStory.tsx';
+import { OutlineSplit, createOutlineDecorators, scriptToolTurn, useOutline } from '../../testing/outline-story.tsx';
 
 const PROMPT = 'Tick off the date and add a step to order the cake';
 const REPLY = 'Ticked off the date and added the cake.';

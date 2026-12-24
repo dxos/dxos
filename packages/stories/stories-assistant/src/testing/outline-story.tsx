@@ -28,7 +28,7 @@ import { withTheme } from '@dxos/react-ui/testing';
 import { Text } from '@dxos/schema';
 import { Organization, Outline, Person, Task } from '@dxos/types';
 
-import { OutlineEntitiesPlugin } from './OutlineEntitiesPlugin.ts';
+import { OutlineEntitiesPlugin } from './outline-entities-plugin.ts';
 
 export const PRICING = 'Review pricing page';
 

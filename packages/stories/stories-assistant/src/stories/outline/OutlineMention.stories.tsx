@@ -25,7 +25,7 @@ import {
   scriptToolTurn,
   useCompanion,
   useOutline,
-} from './OutlineStory.tsx';
+} from '../../testing/outline-story.tsx';
 
 const REQUEST = '@Kai find me the task about pricing';
 const REPLY = 'Linked the pricing task.';
