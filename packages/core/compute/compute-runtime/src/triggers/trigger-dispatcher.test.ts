@@ -2114,12 +2114,12 @@ describe('TriggerDispatcher', () => {
       ),
     );
 
-    // Regression: at startup a feed trigger fired before the plugin holding its operation had registered it, and was
-    // then parked until its feed changed again.
-    it.live(
-      'a trigger parked on an unregistered operation runs once the operation is registered',
+    // Regression: at startup a trigger fired before the plugin holding its operation had registered it, and was then
+    // parked until its data changed again; a subscription trigger also counted what it had failed on as processed.
+    it.live.each(['feed', 'subscription'] as const)(
+      'a %s trigger parked on an unregistered operation runs once the operation is registered',
       Effect.fnUntraced(
-        function* ({ expect }) {
+        function* (kind, { expect }) {
           const { db } = yield* Database.Service;
           const feed = yield* Database.add(Feed.make());
           yield* Feed.append(feed, [Obj.make(Person.Person, { fullName: 'John Doe' })]);
@@ -2128,7 +2128,10 @@ describe('TriggerDispatcher', () => {
               // By key, as a stored trigger holds it: a ref made from the record would carry it along.
               runnable: Ref.fromURI(Reply.meta.key),
               enabled: true,
-              spec: Trigger.specFeed(feed),
+              spec:
+                kind === 'feed'
+                  ? Trigger.specFeed(feed)
+                  : Trigger.specSubscription(Query.select(Filter.type(Person.Person)).from(feed)),
             }),
           );
           yield* Database.flush({ indexes: true });
@@ -2153,6 +2156,55 @@ describe('TriggerDispatcher', () => {
             );
             expect(succeeded).toBe(true);
             expect(statusOf(registry.get(dispatcher.state))?.staleReference).toBeUndefined();
+          }).pipe(Effect.ensuring(dispatcher.stop()));
+        },
+        Effect.provide(TestLayer({ timeControl: 'natural', livePollInterval: Duration.hours(1) })),
+      ),
+    );
+
+    // Regression: with many items waiting, a pass was still failing on the missing operation when it was registered, and
+    // parked its trigger after the change that should have retried it.
+    it.live(
+      'an operation registered while a pass is failing on it does not leave the trigger parked',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const { db } = yield* Database.Service;
+          const feed = yield* Database.add(Feed.make());
+          yield* Feed.append(feed, [Obj.make(Person.Person, { fullName: 'John Doe' })]);
+          yield* Database.add(
+            Trigger.make({ runnable: Ref.fromURI(Reply.meta.key), enabled: true, spec: Trigger.specFeed(feed) }),
+          );
+          yield* Database.flush({ indexes: true });
+
+          // Registers the operation just after the first lookup has missed it, before the pass hears of the miss.
+          const getByURI = db.registry.getByURI.bind(db.registry);
+          let missed = false;
+          db.registry.getByURI = (uri) => {
+            const found = getByURI(uri);
+            if (!found && !missed && uri === Reply.meta.key) {
+              missed = true;
+              queueMicrotask(() => db.registry.add([Operation.serialize(Reply)]));
+            }
+            return found;
+          };
+
+          const dispatcher = yield* TriggerDispatcher;
+          const registry = yield* Registry.AtomRegistry;
+          yield* dispatcher.start();
+          yield* Effect.gen(function* () {
+            const succeeded = Effect.gen(function* () {
+              while (
+                !registry
+                  .get(dispatcher.state)
+                  .invocations.some(({ result }) => result !== null && Exit.isSuccess(result))
+              ) {
+                yield* Effect.sleep(Duration.millis(10));
+              }
+            });
+            expect(yield* succeeded.pipe(Effect.timeoutOption(Duration.seconds(2)), Effect.map(Option.isSome))).toBe(
+              true,
+            );
+            expect(missed).toBe(true);
           }).pipe(Effect.ensuring(dispatcher.stop()));
         },
         Effect.provide(TestLayer({ timeControl: 'natural', livePollInterval: Duration.hours(1) })),

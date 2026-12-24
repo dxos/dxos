@@ -406,6 +406,9 @@ const isStaleReferenceCause = (cause: Cause.Cause<unknown>): boolean =>
       : Cause.isDieReason(reason) && isStaleReferenceError(reason.defect),
   );
 
+const isStaleReferenceResult = (result: Exit.Exit<unknown>): boolean =>
+  Exit.isFailure(result) && isStaleReferenceCause(result.cause);
+
 class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispatcher> {
   readonly livePollInterval: Duration.Duration;
   readonly timeControl: TimeControl;
@@ -425,6 +428,8 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
   #triggerQuery: QueryResult.QueryResult<Trigger.Trigger> | undefined;
   #triggerQueryUnsubscribe: (() => void) | undefined;
   #registryUnsubscribe: (() => void) | undefined;
+  /** Counts changes to the registry, so that a pass can tell whether one came while it ran. */
+  #registryVersion = 0;
 
   /**
    * Fiber forked by the trigger-query subscription callback to run {@link refreshTriggers}
@@ -846,6 +851,7 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
       const selected = triggerIds !== undefined ? new Set(triggerIds) : undefined;
       const isSelected = (triggerId: string) => selected === undefined || selected.has(triggerId);
       const invocations: TriggerExecutionResult[] = [];
+      const registryVersion = this.#registryVersion;
       for (const kind of kinds) {
         switch (kind) {
           case 'timer':
@@ -1088,7 +1094,11 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
                 // re-creation reads as a fresh `created`.
                 if (Obj.isDeleted(object)) {
                   if (Option.isSome(existingSignature)) {
-                    invocations.push(yield* fire('deleted', object.id, Obj.getURI(object)));
+                    const invocation = yield* fire('deleted', object.id, Obj.getURI(object));
+                    invocations.push(invocation);
+                    if (isStaleReferenceResult(invocation.result)) {
+                      break;
+                    }
                     delete (processedVersions as Record<string, string>)[object.id];
                     updated = true;
                   }
@@ -1109,7 +1119,12 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
                   continue;
                 }
 
-                invocations.push(yield* fire(type, object.id, Obj.getURI(object)));
+                const invocation = yield* fire(type, object.id, Obj.getURI(object));
+                invocations.push(invocation);
+                // The trigger is now parked, and what it could not run on must still be waiting when it resumes.
+                if (isStaleReferenceResult(invocation.result)) {
+                  break;
+                }
                 (processedVersions as Record<string, string>)[object.id] = currentSignature;
                 updated = true;
               }
@@ -1139,6 +1154,11 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
       // Publish once the pass has finished, so state the pass itself changed — a trigger parked on
       // a stale reference without ever being invoked — reaches the UI.
       this._publishRuntimeStatuses(yield* Registry.AtomRegistry);
+
+      // What this pass parked may have been registered meanwhile, too early for that change to have retried it.
+      if (this._running && this.#registryVersion !== registryVersion) {
+        this.#retryParkedTriggers();
+      }
 
       return invocations;
     }).pipe(
@@ -1344,7 +1364,10 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
       this.#triggerQuery = queryResult;
       this.#triggerQueryUnsubscribe = queryResult.subscribe(() => this.#forkRefresh(), { fire: true });
       const { db } = yield* Database.Service;
-      this.#registryUnsubscribe = db.registry.changed.on(() => this.#retryParkedTriggers());
+      this.#registryUnsubscribe = db.registry.changed.on(() => {
+        this.#registryVersion++;
+        this.#retryParkedTriggers();
+      });
     }).pipe(Effect.provide(this._services));
 
   /**
