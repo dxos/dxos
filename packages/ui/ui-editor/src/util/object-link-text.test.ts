@@ -16,6 +16,11 @@ describe('object link text', () => {
     expect(replaceObjectLinks('[@Bob: [Roadmap](echo:///id)', () => ' ')).toBe('[@Bob:  ');
   });
 
+  test('an address holding a bracket is not a link', () => {
+    const text = '[Roadmap](echo:///id[@Bob)';
+    expect(replaceObjectLinks(text, () => ' ')).toBe(text);
+  });
+
   test.each(['[', '[a](echo:', '\\['])('takes linear time for repeated %j', (unit) => {
     const start = performance.now();
     replaceObjectLinks(unit.repeat(50_000));

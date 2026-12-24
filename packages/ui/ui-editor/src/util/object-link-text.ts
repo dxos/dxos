@@ -7,7 +7,7 @@ export const OBJECT_URL_SCHEMES = ['eid:', 'echo:'];
 
 /** Neither part runs past an opening bracket, so unmatched ones do not each scan the rest of the text. */
 const OBJECT_LINK = new RegExp(
-  `!?(?<!\\\\)\\[((?:\\\\.|[^[\\]\\\\])*)\\]\\(((?:${OBJECT_URL_SCHEMES.join('|')})[^()\\s]*)\\)`,
+  `!?(?<!\\\\)\\[((?:\\\\.|[^[\\]\\\\])*)\\]\\(((?:${OBJECT_URL_SCHEMES.join('|')})[^()[\\]\\s]*)\\)`,
   'g',
 );
 
