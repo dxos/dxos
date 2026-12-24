@@ -85,6 +85,34 @@ test('proxies as the dev server itself, without leaking the key', async () => {
   assert.equal(seen[0].headers.cookie, 'other=1');
 });
 
+test('sends a request again when the dev server closes a reused socket', async () => {
+  let requests = 0;
+  const flaky = http.createServer((req, res) => {
+    requests++;
+    if (requests === 2) {
+      return req.socket.destroy();
+    }
+    res.end('dev');
+  });
+  await listen(flaky);
+  const proxy = createGuard({ target: `http://localhost:${flaky.address().port}`, key: KEY, repoRoot: ROOT });
+  await listen(proxy);
+  try {
+    const url = `http://127.0.0.1:${proxy.address().port}/`;
+    for (let index = 0; index < 2; index++) {
+      const res = await fetch(url, { headers: { cookie } });
+      assert.equal(res.status, 200);
+      assert.equal(await res.text(), 'dev');
+    }
+    assert.equal(requests, 3);
+  } finally {
+    for (const server of [proxy, flaky]) {
+      server.close();
+      server.closeAllConnections();
+    }
+  }
+});
+
 test('upgrades WebSockets only with the key', async () => {
   const upgrade = { connection: 'Upgrade', upgrade: 'websocket' };
   assert.equal((await call('/', { headers: upgrade })).status, 403);

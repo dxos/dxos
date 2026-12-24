@@ -129,14 +129,26 @@ export const createGuard = ({ target, key, repoRoot = REPO_ROOT }) => {
       return deny(403, reason);
     }
 
-    const upstream = http.request(upstreamOptions(req), (response) => {
-      res.writeHead(response.statusCode, response.headers);
-      response.pipe(res);
-      response.on('error', () => res.destroy());
-    });
-    upstream.on('error', (error) => (res.headersSent ? res.destroy() : deny(502, `dev server: ${error.message}`)));
-    res.on('close', () => upstream.destroy());
-    req.pipe(upstream);
+    // Only bodiless methods get this far, so a request can be sent again.
+    const forward = () => {
+      const upstream = http.request(upstreamOptions(req), (response) => {
+        const { 'connection': _connection, 'keep-alive': _keepAlive, ...headers } = response.headers;
+        res.writeHead(response.statusCode, headers);
+        response.pipe(res);
+        response.on('error', () => res.destroy());
+      });
+      upstream.on('error', (error) => {
+        if (res.headersSent || res.destroyed) {
+          return res.destroy();
+        }
+        // The dev server may close a kept-alive socket just as it is reused.
+        return upstream.reusedSocket ? forward() : deny(502, `dev server: ${error.message}`);
+      });
+      res.on('close', () => upstream.destroy());
+      upstream.end();
+    };
+    req.resume();
+    forward();
   });
 
   // Hot reload and storybook's channel are WebSockets.
@@ -167,6 +179,8 @@ export const createGuard = ({ target, key, repoRoot = REPO_ROOT }) => {
     upstream.end();
   });
 
+  // hostc reuses idle sockets and turns a reset into a 502, which breaks a module graph, so never close them first.
+  server.keepAliveTimeout = 0;
   return server;
 };
 
