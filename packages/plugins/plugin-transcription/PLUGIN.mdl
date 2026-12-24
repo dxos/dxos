@@ -11,9 +11,6 @@ Captures spoken audio from a microphone, streams it to a speech model
 The plugin also exposes skill-compatible operations that let AI assistants open and
 summarize transcripts inside agent workflows.
 
-**Today** every surface transcribes through the identity's one-person RealtimeKit meeting; only the
-`DirectTranscription` stories stream to a model directly.
-
 ## Dependencies
 
 ```mdl
@@ -169,6 +166,19 @@ op annotateUtterance
 ```
 
 ```mdl
+op transcribeFile
+  key: org.dxos.operation.transcription.transcribeFile
+  desc: Transcribes an audio recording into a new transcript [org.dxos.compute.transcription#F-5].
+  input:
+    file: Ref<File>
+    started: string               # ISO-8601; when the recording began
+  output:
+    transcript: Ref<Transcript>
+  effects: [echo:read, echo:write, http]
+  requires: [Database, TranscriptionService]
+```
+
+```mdl
 op normalizeSentences
   key: org.dxos.operation.transcription.normalizeSentence
   desc: Post-processes an array of raw utterances, merging word-level tokens into grammatically complete sentences.
@@ -210,7 +220,7 @@ feat F-2: Live Transcription
 
   req F-2.4:
     when: EDGE is not configured
-    then: no microphone is requested and opening fails with TranscriptionNotConfiguredError
+    then: no microphone is requested and the recording controls are disabled
 ```
 
 ```mdl
@@ -819,6 +829,15 @@ decision D-34: The data model is specified in `org.dxos.compute.transcription`, 
   for: user:dmaretskyi
   affects: [annotateUtterance, F-3.1, F-3.2]
   why: Calls, meetings and file transcription write the same transcripts, so the type cannot belong to this plugin. An operation that returned a changed Message has nothing to return once stored text is never edited.
+```
+
+```mdl
+decision D-35: `transcribeFile` belongs to this plugin and is visible to agents, and the recording controls are disabled while transcription is unavailable.
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [transcribeFile, F-2.4]
+  why: The plugin already owns the operations that create and read transcripts, and a disabled control says why nothing can be recorded.
 ```
 
 ## Appendix: Extension Definitions

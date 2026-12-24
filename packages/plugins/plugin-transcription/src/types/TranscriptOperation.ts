@@ -6,13 +6,13 @@
 
 import * as Schema from 'effect/Schema';
 
-import { AiService } from '@dxos/ai';
+import { AiService, TranscriptionService } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
 import { Database, DXN, Ref, Type } from '@dxos/echo';
 import * as SchemaAST from '@dxos/effect/SchemaAST';
 // Message and Person are used via Type.getSchema(Message.Message); they also appear in emitted .d.ts.
 // eslint-disable-next-line unused-imports/no-unused-imports
-import { Message, type Person, Transcript } from '@dxos/types';
+import { File, Message, type Person, Transcript } from '@dxos/types';
 
 export const Create = Operation.make({
   meta: {
@@ -83,6 +83,29 @@ export const Summarize = Operation.make({
     }),
   }),
   services: [AiService.AiService],
+}).pipe(Operation.visible);
+
+export const TranscribeFile = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.transcription.transcribeFile'),
+    name: 'Transcribe File',
+    description: 'Transcribes an audio recording into a new transcript.',
+    icon: 'ph--file-audio--regular',
+  },
+  input: Schema.Struct({
+    file: Ref.Ref(File.File).annotate({
+      description: 'The audio file to transcribe.',
+    }),
+    started: Schema.String.annotate({
+      description: 'When the recording began, as an ISO-8601 date and time.',
+    }),
+  }),
+  output: Schema.Struct({
+    transcript: Ref.Ref(Transcript.Transcript).annotate({
+      description: 'The new transcript.',
+    }),
+  }),
+  services: [Database.Service, TranscriptionService.TranscriptionService],
 }).pipe(Operation.visible);
 
 export const EnrichMessage = Operation.make({

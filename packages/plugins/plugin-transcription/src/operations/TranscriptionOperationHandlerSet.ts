@@ -13,5 +13,6 @@ export const handlers = OperationHandlerSet.lazy([
   TranscriptOperation.Create.pipe(Operation.lazyHandler(() => import('./create.ts'))),
   TranscriptOperation.Open.pipe(Operation.lazyHandler(() => import('./open.ts'))),
   TranscriptOperation.Summarize.pipe(Operation.lazyHandler(() => import('./summarize.ts'))),
+  TranscriptOperation.TranscribeFile.pipe(Operation.lazyHandler(() => import('./transcribe-file.ts'))),
   TranscriptOperation.EnrichMessage.pipe(Operation.lazyHandler(() => import('./enrich-message.ts'))),
 ]);

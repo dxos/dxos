@@ -25,19 +25,17 @@ and pay for the same audio twice [F-4].
 
 Who uses it, and how audio reaches a model:
 
-| Consumer                   | Uses                             | Path                               | **Today**                                                          |
-| -------------------------- | -------------------------------- | ---------------------------------- | ------------------------------------------------------------------ |
-| Voice input in chat        | `TrackTranscriber`               | direct: a WebSocket to EDGE        | call; `useJoinTranscription` + `useTranscriber`                    |
-| Dictation into a document  | `TrackTranscriber`               | direct                             | call; the same two hooks                                           |
-| Recording a transcript     | `TrackTranscriber`               | direct                             | call; the same two hooks                                           |
-| A call with several people | the call's own `onTranscript`    | the call's built-in transcription  | the same                                                           |
-| Recording a meeting held elsewhere | `TranscriptionManagerProvider` | a one-person call's built-in transcription | the same                                             |
-| `transcribeFile` operation | `TranscriptionService`           | one HTTP request, or EDGE's binding | does not exist                                                    |
+| Consumer                           | Uses                           | Path                                       |
+| ---------------------------------- | ------------------------------ | ------------------------------------------ |
+| Voice input in chat                | `TrackTranscriber`             | direct: a WebSocket to EDGE                |
+| Dictation into a document          | `TrackTranscriber`             | direct                                     |
+| Recording a transcript             | `TrackTranscriber`             | direct                                     |
+| A call with several people         | the call's own `onTranscript`  | the call's built-in transcription          |
+| Recording a meeting held elsewhere | `TranscriptionManagerProvider` | a one-person call's built-in transcription |
+| `transcribeFile` operation         | `TranscriptionService`         | one HTTP request, or EDGE's binding        |
 
-**Today** no service exposes transcription. The first three consumers each mint a call token and build a
-`RealtimeKitTranscriber`; only the meeting recorder goes through a capability. The direct path exists only in the
-`DirectTranscription` stories (`DirectSession`), through a proxy in the Storybook dev server that holds the Cloudflare
-token.
+**Today** EDGE does not serve the routes yet, so the direct path and `transcribeFile` fail when used. The
+`DirectTranscription` stories reach the models through a proxy in the Storybook dev server that holds the Cloudflare token.
 
 ## Dependencies
 
@@ -143,7 +141,7 @@ by adding when that audio began, less `started`.
 
 **Today** a transcript is a feed of `Message`s holding `ContentBlock.Transcript` blocks (`started`, `text`, `corrected`,
 `references`, `candidates`, `translation`), with `ContentBlock.Annotation` and `ContentBlock.Summary` blocks in later
-messages. A partial is a bare string, the end of an utterance is dropped, and the speaker is the message's `sender`.
+messages. The end of an utterance is not stored, and the speaker is the message's `sender`.
 
 ### Turns and pauses
 
@@ -219,12 +217,13 @@ service Transcriber
     App components get one from the capability `TranscriptionCapabilities.TrackTranscriber`, which takes the track and
     TranscriberCallbacks and builds a direct transcriber. Scope: the client's current identity.
   ops:
-    Transcriber.open() → void        # connects; rejects when it cannot
+    Transcriber.open() → void        # connects the session `start` began; rejects when it cannot
     Transcriber.start() → void       # hears audio; may precede `open`, which then sends what was heard meanwhile
     Transcriber.stop() → void        # hears nothing more; utterances for audio already heard still arrive
     Transcriber.flush() → void       # stops, and resolves once every utterance for audio heard is delivered
     Transcriber.abort() → void       # drops what `flush` waits for
     Transcriber.close() → void
+    Transcriber.startedAt → number   # when the zero of its utterances' clock was, in epoch ms
 ```
 
 ```mdl
@@ -234,9 +233,6 @@ type TranscriberCallbacks
     onConnectedChange?: (connected: boolean) => void        # audio reaches the model, or no longer does
     onEnded?: (reason: string) => void                      # the session ended for good
 ```
-
-**Today** text arrives through two callbacks, `onSegments` and `onPartial`, and `onConnectedChange` is an option of
-`RealtimeKitTranscriber` only.
 
 ## EDGE
 
@@ -319,7 +315,7 @@ feat F-1: Direct transcription
     then: it streams over route:transcribe and joins no call
   req F-1.2:
     when: `start` precedes `ready`
-    then: audio is queued from the first sample and sent at once on `ready`, faster than it was spoken, so nothing is lost and no delay remains
+    then: the last 15 s of audio are queued and sent at once on `ready`, faster than they were spoken, so no delay remains
   req F-1.3:
     when: EDGE sends an utterance
     then: `onUtterance` receives it, on the clock of the audio captured, queued audio included
@@ -364,8 +360,10 @@ feat F-3: Availability
 
   req F-3.1:
     when: EDGE is not configured or there is no identity
-    then: no microphone is requested, and opening fails with TranscriptionNotConfiguredError
-  req F-3.2: `TrackTranscriber` says so before it is used, so a control can be disabled instead of failing once pressed.
+    then: no microphone is requested, and `TrackTranscriber` is undefined
+  req F-3.2:
+    when: `TrackTranscriber` is undefined
+    then: a control that starts recording is disabled and says so, instead of failing once pressed
   req F-3.3:
     when: route:transcribe refuses or cannot be reached
     then: the session fails with that reason; it does not fall back to a call
@@ -405,6 +403,9 @@ feat F-5: Files
   req F-5.3:
     when: the `transcribeFile` operation is invoked with an audio file and the time it was recorded
     then: it stores the utterances in a new Transcript whose `started` is that time
+  req F-5.4:
+    when: the model fails
+    then: the operation fails and no Transcript is created
 ```
 
 ```mdl
@@ -712,4 +713,55 @@ decision D-22: Until they are answered, [Q-1] is built as all three surfaces sho
   for: user:dmaretskyi
   affects: [F-1.3, F-2, Transcript]
   why: The user asked to start building with these three recommended and open; each can change without reworking the others.
+```
+
+```mdl
+decision D-23: Each `start` to `stop` is one connection with its own clock, whose zero `Transcriber.startedAt` gives, and audio waiting for a connection is kept to the last 15 s, for the first connection as for a reconnection. Fills in [D-1].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Transcriber, F-1.2, F-1.5]
+  why: A model counts from its first sample, so a writer needs that moment to date the text, and an unbounded queue would grow for as long as EDGE cannot be reached.
+```
+
+```mdl
+decision D-24: Unavailability is `TrackTranscriber` being undefined rather than an error on opening. Fills in [D-10].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.1, F-3.2]
+  why: The control is disabled from the value alone, so nothing can be pressed that would only fail.
+```
+
+```mdl
+decision D-25: `transcribeFile` creates its Transcript only after the model has answered. Fills in [D-8].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.4]
+  why: A recording that cannot be transcribed would otherwise leave an empty transcript behind.
+```
+
+```mdl
+question Q-4: How does a feed hold what is neither an Utterance nor an Annotation?
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [TranscriptEntry, F-6]
+  context: The meeting participant process also writes a marker where transcription was interrupted, and marks the agent's lines with the line each one answers. Neither has a place in TranscriptEntry.
+  options:
+    - Extend: a `gap` entry with a start and an end, and `replyTo` on an Utterance.
+    - Drop: gaps are not shown and an agent's line is known by its speaker alone.
+```
+
+```mdl
+question Q-5: When does the feed of a live meeting change to TranscriptEntry?
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Transcript, TranscriptEntry, F-6]
+  context: A process on EDGE writes meeting feeds, and apps of different versions read them. After a one-time migration in the app, lines that process still writes as Messages would not be shown.
+  options:
+    - EDGE first: EDGE writes only entries once deployed, and the app's migration follows; an app not updated yet shows no new lines.
+    - New transcripts only: a Transcript keeps the form it was created with, and readers accept both until old ones are migrated.
 ```
