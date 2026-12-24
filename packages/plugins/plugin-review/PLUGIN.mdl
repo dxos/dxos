@@ -263,7 +263,9 @@ Comment-thread operations (keys `org.dxos.plugin.review.operation.<name>`):
 ```mdl
 op Create
   key: org.dxos.operation.review.create
-  desc: Create a (staged) comment thread anchored to a subject; seeds CommentsState.drafts.
+  desc: |
+    Show the comments companion, then create a (staged) comment thread anchored to a subject; seeds
+    CommentsState.drafts. The new thread's input takes focus.
   input: { subject: Obj.Any, anchor?: String, name?: String, branch?: String }
 ```
 
@@ -977,4 +979,13 @@ decision D-13: The reply takes the place of the pending message instead of being
   for: user:richburdon
   affects: [RespondToThread]
   why: Stopping marks the one message everyone sees, and the turns of a thread share a session, so stopping one would end the others.
+```
+
+```mdl
+decision D-14: A new comment shows the comments tab before its draft is added, so that its input can take focus.
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Create]
+  why: The input takes focus as it mounts, and with another companion tab showing it mounted hidden, so typing went nowhere.
 ```

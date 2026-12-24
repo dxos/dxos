@@ -37,6 +37,11 @@ const handler: Operation.WithHandler<typeof CommentOperation.Create> = CommentOp
         branch,
       });
 
+      // Before the draft is added: its input takes focus as it mounts, which a tab that is still hidden cannot.
+      yield* Operation.invoke(LayoutOperation.UpdateCompanion, {
+        subject: Attention.linkedSegment('comments'),
+      });
+
       const state = registry.get(stateAtom);
       const existingDrafts = state.drafts[subjectId];
       registry.set(stateAtom, {
@@ -48,9 +53,6 @@ const handler: Operation.WithHandler<typeof CommentOperation.Create> = CommentOp
       });
 
       yield* Operation.invoke(CommentOperation.Select, { current: Obj.getURI(thread) });
-      yield* Operation.invoke(LayoutOperation.UpdateCompanion, {
-        subject: Attention.linkedSegment('comments'),
-      });
       if (text === undefined) {
         return { threadId: thread.id, anchorId: anchor.id };
       }
