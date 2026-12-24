@@ -251,6 +251,9 @@ feat F-1: AI Chat
     when: a prompt waits in the agent's queue behind a running turn
     then: its "Send now" action stops the running turn and sends that prompt next, with the other
       waiting prompts behind it in the order they had
+  req F-1.9:
+    when: the agent is working, however many prompts already wait
+    then: user can send another prompt, which joins the queue
   req F-1.8:
     when: the chat runs on this device with a model EDGE serves (Claude, DeepSeek, Gemini, an open-weight model)
     then: each request goes to EDGE's provider-neutral AI protocol (`/ai/v1/generate`) and the answer streams back,
@@ -1509,6 +1512,22 @@ decision D-73: A goal is drawn as an unstored task whose status matches its stat
   for: user:dmaretskyi
   affects: [F-12.2, F-12.5]
   why: One row component cannot drift from itself, and a goal stays an event of the conversation rather than an object.
+```
+
+```mdl
+decision D-74: The prompt queue has no limit; only the threads that run at once are limited, to three.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-1.9]
+```
+
+```mdl
+decision D-75: `ChatModel.sendNow` runs one press at a time, and a second press on the same prompt does nothing. Fills in [D-43].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.7]
+  why: Two presses that overlapped each read the same waiting prompts and sent them all again, which filled the queue with copies.
 ```
 
 ## Appendix: Extension Definitions

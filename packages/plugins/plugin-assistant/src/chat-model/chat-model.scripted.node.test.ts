@@ -352,7 +352,10 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
           .get(chatModel.thread)
           .messages.find((row) => row.blocks.some((block) => block._tag === 'text' && block.text === 'Third.'));
         expect(third).toBeDefined();
-        yield* awaitPromise(() => chatModel.sendNow(third?.id ?? ''));
+        // Pressed twice before the first press took effect.
+        yield* awaitPromise(() =>
+          Promise.all([chatModel.sendNow(third?.id ?? ''), chatModel.sendNow(third?.id ?? '')]),
+        );
 
         // The gate is never released: the first turn ends because it was stopped, not because it finished.
         yield* awaitPromise(() =>
