@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+import { completionStatus } from '@codemirror/autocomplete';
 import { EditorSelection, type EditorState, type Extension, Prec, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, WidgetType, keymap } from '@codemirror/view';
 
@@ -14,7 +15,10 @@ import { type Item, treeFacet } from './tree.ts';
 /** An item that asks something of whoever it mentions, e.g. `@Kai find the task about pricing`. */
 export type ItemRequest = {
   text: string;
-  /** The text's range as a `from:to` cursor pair, which stays with the text through later edits. */
+  /**
+   * Cursors on the text's first and last characters, as `first:last`, which stay with them through later edits. Not on
+   * the character after the text, as what the author writes next would then be part of it.
+   */
   anchor: string;
 };
 
@@ -58,9 +62,12 @@ const getRequest = (state: EditorState, item: Item, names: readonly string[]): I
   const text = state.doc.sliceString(from, to).trimEnd();
   // A name on its own asks nothing.
   const rest = text.replace(mentionPattern(names, { strict: true }), '');
-  return rest !== text && rest.trim().length > 0
-    ? { text, anchor: Cursor.getCursorFromRange(state, { from, to: from + text.length }) }
-    : undefined;
+  if (rest === text || rest.trim().length === 0) {
+    return undefined;
+  }
+
+  const { toCursor } = state.facet(Cursor.converter);
+  return { text, anchor: `${toCursor(from)}:${toCursor(from + text.length - 1)}` };
 };
 
 const isPending = (state: EditorState, { contentRange: { from, to } }: Item): boolean =>
@@ -118,12 +125,16 @@ export const itemRequests = ({ names, onRequest, hint, pending }: ItemRequestsOp
   return [
     pendingField,
     EditorView.decorations.compute([pendingField, treeFacet, 'selection', 'doc'], getNotes),
-    // Below the completion list, whose own Enter picks a name.
-    Prec.high(
+    // Above the markdown keymap, whose own Enter continues the list.
+    Prec.highest(
       keymap.of([
         {
           key: 'Enter',
           run: (view) => {
+            // Enter picks a name from an open completion list.
+            if (completionStatus(view.state) === 'active') {
+              return false;
+            }
             const item = view.state.facet(treeFacet).find(view.state.selection.main.head);
             const request = item && !isPending(view.state, item) && getRequest(view.state, item, names);
             if (!item || !request) {

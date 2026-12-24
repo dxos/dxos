@@ -259,7 +259,7 @@ feat F-8: Item requests
 
   req F-8.1:
     when: Enter is pressed on an item that mentions a given name and says something more
-    then: the host gets the item's text and its cursor pair, the item is not split, and a new item opens below it
+    then: the host gets the item's text and cursors on its first and last characters, the item is not split, and a new item opens below it
 
   req F-8.2:
     when: the host has not settled the request

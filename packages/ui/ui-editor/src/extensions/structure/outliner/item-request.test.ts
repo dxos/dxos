@@ -12,25 +12,22 @@ import { createMarkdownExtensions } from '../../language/markdown/index.ts';
 import { type ItemRequest, itemRequests } from './item-request.ts';
 import { outliner } from './outliner.ts';
 
-const setup = (doc: string, caret = doc.length) => {
+const setup = (doc: string, caret = doc.length, last = false) => {
   const requests: ItemRequest[] = [];
   const answered = new Trigger();
+  const requestExtension = itemRequests({
+    names: ['Kai'],
+    pending: 'Working',
+    onRequest: async (request) => {
+      requests.push(request);
+      await answered.wait();
+    },
+  });
   const view = new EditorView({
     state: EditorState.create({
       doc,
       selection: EditorSelection.cursor(caret),
-      extensions: [
-        itemRequests({
-          names: ['Kai'],
-          pending: 'Working',
-          onRequest: async (request) => {
-            requests.push(request);
-            await answered.wait();
-          },
-        }),
-        createMarkdownExtensions(),
-        outliner(),
-      ],
+      extensions: [last ? [] : requestExtension, createMarkdownExtensions(), outliner(), last ? requestExtension : []],
     }),
     parent: document.body,
   });
@@ -41,13 +38,16 @@ const setup = (doc: string, caret = doc.length) => {
 };
 
 describe('itemRequests', () => {
-  test('Enter sends the item that mentions a name and continues below it', ({ expect }) => {
-    // The caret is inside the request, which Enter must not split.
-    const { view, requests, enter } = setup('- [ ] One\n- [ ] @kai find pricing', 22);
-    enter();
-    expect(requests).toEqual([{ text: '@kai find pricing', anchor: '16:33' }]);
-    expect(view.state.doc.toString()).toBe('- [ ] One\n- [ ] @kai find pricing\n- [ ] ');
-  });
+  test.for([false, true])(
+    'Enter sends the item and continues below it (after the outliner: %s)',
+    (last, { expect }) => {
+      // The caret is inside the request, which Enter must not split.
+      const { view, requests, enter } = setup('- [ ] One\n- [ ] @kai find pricing', 22, last);
+      enter();
+      expect(requests).toEqual([{ text: '@kai find pricing', anchor: '16:32' }]);
+      expect(view.state.doc.toString()).toBe('- [ ] One\n- [ ] @kai find pricing\n- [ ] ');
+    },
+  );
 
   test('an item is pending, and not sent again, until its request settles', async ({ expect }) => {
     const { view, requests, answered, enter, pending } = setup('- One\n- find pricing @Kai');
