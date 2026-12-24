@@ -11,7 +11,7 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import { useIdentity } from '@dxos/halo-react';
 import { log } from '@dxos/log';
 import { useLiveTranscription } from '@dxos/react-ui-transcription';
-import { type ContentBlock, Message, type Transcript } from '@dxos/types';
+import { Transcript } from '@dxos/types';
 
 import { TranscriptionCapabilities, TranscriptOperation } from '#types';
 
@@ -40,50 +40,44 @@ export const useTranscriptionRecording = (transcript: Transcript.Transcript): Tr
   const trackTranscriber = Hooks.useOptionalAtomCapability(TranscriptionCapabilities.TrackTranscriber);
   const [partial, setPartial] = useState('');
 
-  // Append a transcribed message batch to the transcript's feed, enriching it first (when entity
-  // extraction is enabled) with references to known entities mentioned in the transcript.
   const append = useCallback(
-    async (block: ContentBlock.Transcript) => {
+    async (utterance: Transcript.Utterance, zero: number) => {
       if (!db || !feed) {
         return;
       }
-      const sender = identity ? { identityDid: identity.did, name: identity.displayName } : {};
-      let message = Obj.make(Message.Message, {
-        sender,
-        created: new Date().toISOString(),
-        blocks: [block],
-      });
+      const speaker = identity && {
+        id: identity.did,
+        actor: { identityDid: identity.did, name: identity.displayName },
+      };
+      const write = (entries: Transcript.TranscriptEntry[]) =>
+        Feed.append(feed, entries).pipe(Effect.provide(Database.layer(db)), EffectEx.runAndForwardErrors);
+      await write([Transcript.makeUtteranceEntry(transcript, { ...utterance, speaker }, zero)]);
 
-      // `spaceId` provides the space context required by the process-affinity AiService/Database.
-      // Fall back to the raw message if extraction fails (e.g. AI service unavailable).
       if (settings?.entityExtraction ?? true) {
+        // `spaceId` provides the space context required by the process-affinity Database.
         const { data, error } = await invokePromise(
-          TranscriptOperation.EnrichMessage,
-          { message },
+          TranscriptOperation.AnnotateUtterance,
+          { utterance: { id: utterance.id, text: utterance.text } },
           { spaceId: db.spaceId },
         );
         if (error) {
-          log.warn('entity extraction failed; using raw transcript', { error });
-        } else if (data?.message) {
-          message = data.message;
+          log.warn('entity extraction failed; the names in this utterance are not linked', { error });
+        } else if (data && data.annotations.length > 0) {
+          await write(data.annotations.map(Transcript.makeEntry));
         }
       }
-
-      await Feed.append(feed, [message]).pipe(Effect.provide(Database.layer(db)), EffectEx.runAndForwardErrors);
     },
-    [db, feed, identity, invokePromise, settings],
+    [db, feed, identity, invokePromise, settings, transcript],
   );
 
-  // Written in order, but not waited for: enrichment would otherwise hold back the partials after it.
+  // Written in order, but not waited for: annotating would otherwise hold back the partials after it.
   const written = useRef(Promise.resolve());
   const handleUtterance = useCallback(
-    ({ final, text, start }: Transcript.Utterance, startedAt: number) => {
+    (utterance: Transcript.Utterance, startedAt: number) => {
+      const { final, text } = utterance;
       setPartial(final ? '' : text);
       if (final && text.trim().length > 0) {
-        const started = new Date(startedAt + start).toISOString();
-        written.current = written.current
-          .then(() => append({ _tag: 'transcript', started, text }))
-          .catch((err) => log.catch(err));
+        written.current = written.current.then(() => append(utterance, startedAt)).catch((err) => log.catch(err));
       }
     },
     [append],

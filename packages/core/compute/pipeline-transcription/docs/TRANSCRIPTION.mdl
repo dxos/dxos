@@ -73,6 +73,7 @@ type Utterance
     start: number                 # ms on the transcript's clock
     end?: number                  # ms on the transcript's clock; absent when the source does not say
     speaker?: Speaker             # absent when the source cannot tell speakers apart
+    replyTo?: string              # the utterance this one answers, by id
     words?: Word[]                # when the model times each word; live only, not stored
 ```
 
@@ -93,6 +94,16 @@ type Speaker
 ```
 
 ```mdl
+type Gap
+  desc: A time in which nothing was transcribed, so speech may be missing.
+  fields:
+    _tag: 'gap'
+    id: string                    # globally unique
+    start: number                 # ms on the transcript's clock
+    end: number
+```
+
+```mdl
 type Annotation
   desc: Something learned about a transcript after it was written, told apart by `_tag`. It never changes an utterance.
   fields:
@@ -100,7 +111,7 @@ type Annotation
     correction: { utterance: string, text: string }                      # punctuation and words repaired; shown instead of `text`
     translation: { utterance: string, language: string, text: string }
     speaker: { speaker: string, actor: Actor }                           # names a voice in every utterance it spoke
-    outline: { through: string, text: string }                           # a summary of everything up to that utterance
+    outline: { through: string, text: string, document?: Ref<Obj> }      # a summary of everything up to that utterance, and the document it is a snapshot of
     referent: { utterance: string, quote: string, referent: string, reference?: Ref<Obj> }   # who or what "I" or "there" means
 ```
 
@@ -108,11 +119,14 @@ An `entity` gives its place as character offsets into the text shown when it was
 without one. A reader ignores it when its `quote` is no longer at that place. A later annotation of the same kind and target
 replaces an earlier one; an entity's target is its span.
 
+The agent in a meeting is a speaker like any other, whose `actor` has the role `assistant`; its `replyTo` names the line it
+answers. A gap is written by the source that knows it was not listening, such as a meeting whose connection was lost.
+
 ```mdl
 type Transcript
   desc: The root object, `org.dxos.type.transcript`.
   fields:
-    started: string               # ISO-8601; zero on the transcript's clock
+    started?: string              # ISO-8601; zero on the transcript's clock; the epoch when absent
     ended?: string
     pipeline?: Ref<Obj>           # the configuration that produced it; absent for the default
     feed: Ref<Feed>               # TranscriptEntry objects, in the order they were written
@@ -122,7 +136,7 @@ type Transcript
 type TranscriptEntry
   desc: One object in the feed, `org.dxos.type.transcriptEntry`. Entries are only ever appended.
   fields:
-    content: Utterance | Annotation   # an Utterance here is always final
+    content: Utterance | Gap | Annotation   # an Utterance here is always final
 ```
 
 One utterance, from the model to the feed:
@@ -139,9 +153,7 @@ later    { _tag: "correction", utterance: "u7", text: "Please schedule a meeting
 A `TranscriptionModel` counts time from the first audio sample. Whoever writes the feed moves it onto the transcript's clock
 by adding when that audio began, less `started`.
 
-**Today** a transcript is a feed of `Message`s holding `ContentBlock.Transcript` blocks (`started`, `text`, `corrected`,
-`references`, `candidates`, `translation`), with `ContentBlock.Annotation` and `ContentBlock.Summary` blocks in later
-messages. The end of an utterance is not stored, and the speaker is the message's `sender`.
+A transcript is written in this form only. A feed of `Message`s, the form before it, is not read [D-26].
 
 ### Turns and pauses
 
@@ -764,4 +776,61 @@ question Q-5: When does the feed of a live meeting change to TranscriptEntry?
   options:
     - EDGE first: EDGE writes only entries once deployed, and the app's migration follows; an app not updated yet shows no new lines.
     - New transcripts only: a Transcript keeps the form it was created with, and readers accept both until old ones are migrated.
+```
+
+```mdl
+decision D-26: Transcripts stored as Messages are not migrated and can be discarded.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  answers: Q-3
+  affects: [Transcript, TranscriptEntry]
+```
+
+```mdl
+decision D-27: No reader accepts the old form, and nothing deletes the old feeds. Fills in [D-26]; amends the part of [D-22] that answers [Q-3].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Transcript, TranscriptEntry]
+  why: A reader of both forms would keep the old blocks alive in every consumer for data nobody needs. Deleting stored data was not asked for.
+```
+
+```mdl
+decision D-28: What is neither an Utterance nor an Annotation is a `Gap` entry, and an answer names its line by `replyTo` on the Utterance. Fills in [D-13].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Gap, Utterance, TranscriptEntry]
+  why: A gap is said by nobody, so it cannot be an Utterance, and it is known when written, so it is not an Annotation. An answer is an Utterance with one more fact.
+  rejected:
+    - Leaving both out: the meeting shows a lost connection as silence, and no device can tell which turn of the agent has been answered.
+```
+
+```mdl
+decision D-29: Meetings change to TranscriptEntry together with every other writer and reader. Fills in [D-26].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [TranscriptEntry, F-4]
+  why: With no old transcripts to keep there is no migration to order. Until EDGE runs a meeting process built from this version, new lines of a meeting are still Messages and are not shown.
+```
+
+```mdl
+decision D-30: A Transcript's `started` is optional and is the time it was created unless given; without it, times count from the epoch. Amends [D-16].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Transcript]
+  why: Several devices write one feed, so no writer can set the zero later without moving what the others wrote.
+  rejected:
+    - Setting `started` on the first line: two devices that both write first would each pick a zero.
+```
+
+```mdl
+decision D-31: An `outline` may name the document it is a snapshot of, and the agent's lines have a speaker with the role `assistant`. Fills in [D-21].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Annotation, Speaker]
+  why: One transcript can keep several outlines, and a snapshot of one says nothing about what another covers. The role tells the agent apart from a person who has its name.
 ```

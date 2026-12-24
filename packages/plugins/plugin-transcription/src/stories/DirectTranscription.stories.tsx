@@ -21,23 +21,23 @@ import * as Button from '@dxos/react-ui/Button';
 import * as Select from '@dxos/react-ui/Select';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
-import { type Message } from '@dxos/types';
+import { type Transcript } from '@dxos/types';
 
 import { translations } from '#translations';
 
 import { DirectSession, type SessionStats, SPEECH_MODELS, type SpeechModel } from './direct-session.ts';
-import { AUDIO_URL, TranscriptPanel, makeMessage, useMessagesModel } from './TranscriptPanel.tsx';
+import { AUDIO_URL, TranscriptPanel, makeLine, useLinesModel } from './TranscriptPanel.tsx';
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** Runs a session per start, turning its text into messages: the last one is replaced until its text is final. */
+/** Runs a session per start, turning its text into lines: the last one is replaced until its text is final. */
 const useDirectTranscription = (speechModel: SpeechModel) => {
-  const [messages, setMessages] = useState<Message.Message[]>([]);
+  const [lines, setLines] = useState<Transcript.Line[]>([]);
   const [track, setTrack] = useState<MediaStreamTrack>();
   const [stats, setStats] = useState<SessionStats>({});
   const [error, setError] = useState<string>();
   const sessionRef = useRef<DirectSession>(undefined);
-  const currentRef = useRef<Message.Message>(undefined);
+  const currentRef = useRef<Transcript.Line>(undefined);
 
   const stop = useCallback(async () => {
     setTrack(undefined);
@@ -57,10 +57,9 @@ const useDirectTranscription = (speechModel: SpeechModel) => {
       const session = new DirectSession(speechModel, {
         onText: (text, final) => {
           const previous = currentRef.current;
-          const started = previous?.created ?? new Date().toISOString();
-          const message = makeMessage({ _tag: 'transcript', started, text }, previous?.id);
-          currentRef.current = final ? undefined : message;
-          setMessages((messages) => [...(previous ? messages.slice(0, -1) : messages), message]);
+          const line = makeLine(text, previous);
+          currentRef.current = final ? undefined : line;
+          setLines((lines) => [...(previous ? lines.slice(0, -1) : lines), line]);
         },
         onStats: setStats,
         onError: fail,
@@ -76,7 +75,7 @@ const useDirectTranscription = (speechModel: SpeechModel) => {
 
   useEffect(() => () => void sessionRef.current?.stop(), []);
 
-  return { model: useMessagesModel(messages), track, stats, error, start, stop };
+  return { model: useLinesModel(lines), track, stats, error, start, stop };
 };
 
 const formatStats = ({ connect, word, final }: SessionStats) =>

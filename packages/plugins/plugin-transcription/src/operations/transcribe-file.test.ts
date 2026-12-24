@@ -12,7 +12,7 @@ import { expect } from 'vitest';
 import { TranscriptionModel, TranscriptionService } from '@dxos/ai';
 import { TestDatabaseLayer } from '@dxos/compute-runtime/testing';
 import { Blob, Database, Feed, Filter, Ref } from '@dxos/echo';
-import { File, Message, Transcript } from '@dxos/types';
+import { File, Transcript } from '@dxos/types';
 
 import transcribeFile from './transcribe-file.ts';
 
@@ -20,7 +20,7 @@ const STARTED = '2026-12-24T10:00:00.000Z';
 
 const TestLayer = (transcribe: TranscriptionModel.Service['transcribe']) =>
   Layer.mergeAll(
-    TestDatabaseLayer({ types: [File.File, Blob.Blob, Transcript.Transcript, Feed.Feed, Message.Message] }),
+    TestDatabaseLayer({ types: [File.File, Blob.Blob, Transcript.Transcript, Feed.Feed, Transcript.TranscriptEntry] }),
     Layer.succeed(TranscriptionService.TranscriptionService, {
       transcriptionModel: () =>
         Layer.succeed(TranscriptionModel.TranscriptionModel, { stream: () => Stream.empty, transcribe }),
@@ -43,16 +43,10 @@ describe('TranscriptOperation.TranscribeFile', () => {
         const transcript = yield* Database.load(ref);
         expect(transcript.started).toBe(STARTED);
         const feed = yield* Database.load(transcript.feed);
-        const messages = yield* Feed.query(feed, Filter.type(Message.Message)).run;
-        expect(messages.map(({ sender, blocks }) => ({ sender, blocks }))).toEqual([
-          {
-            sender: { name: 'Speaker 0' },
-            blocks: [{ _tag: 'transcript', started: '2026-12-24T10:00:01.500Z', text: 'audio/flac 3' }],
-          },
-          {
-            sender: { name: 'Speaker' },
-            blocks: [{ _tag: 'transcript', started: '2026-12-24T10:01:00.000Z', text: 'Bye.' }],
-          },
+        const entries = yield* Feed.query(feed, Filter.type(Transcript.TranscriptEntry)).run;
+        expect(entries.map(({ content }) => content)).toEqual([
+          { _tag: 'utterance', id: 'a', final: true, text: 'audio/flac 3', start: 1_500, speaker: { id: '0' } },
+          { _tag: 'utterance', id: 'c', final: true, text: 'Bye.', start: 60_000 },
         ]);
       },
       Effect.provide(

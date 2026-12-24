@@ -38,8 +38,6 @@ Each extension is defined in the Appendix or resolved via its URI.
 The transcript's data model (`Transcript`, `TranscriptEntry`, `Utterance`, `Annotation`, `Speaker`) is defined in
 `org.dxos.compute.transcription` [org.dxos.compute.transcription#F-6].
 
-**Today** a transcript's feed holds `Message`s with `ContentBlock.Transcript` blocks.
-
 ```mdl
 type Settings
   fields:
@@ -50,10 +48,10 @@ type Settings
 
 ```mdl
 component Transcription
-  desc: Read-only CodeMirror editor that renders transcript messages as Markdown with byline headings.
+  desc: Read-only CodeMirror editor that renders transcript lines as Markdown with byline headings.
   props:
     transcript?: Transcript
-    model: TranscriptModel<TranscriptEntry>
+    model: TranscriptModel<Line | Gap>
   slots:
     (none — self-contained editor viewport)
   layout: |
@@ -162,7 +160,6 @@ op annotateUtterance
   note: |
     Nouns are found deterministically (capitalized word runs), with no model call. A failure leaves the
     utterance without annotations; the entityExtraction setting gates the call.
-    Today it is `enrichMessage`, which takes a Message and returns it with the links written into its text.
 ```
 
 ```mdl
@@ -176,16 +173,6 @@ op transcribeFile
     transcript: Ref<Transcript>
   effects: [echo:read, echo:write, http]
   requires: [Database, TranscriptionService]
-```
-
-```mdl
-op normalizeSentences
-  key: org.dxos.operation.transcription.normalizeSentence
-  desc: Post-processes an array of raw utterances, merging word-level tokens into grammatically complete sentences.
-  input:
-    utterances: Utterance[]
-  output: Utterance[]
-  note: pure transformation; no effects or service dependencies
 ```
 
 ## Features
@@ -358,16 +345,6 @@ scenario T-5: Summarize transcript
     - summary is a non-empty Markdown string
     - speaker names appear in bold
     - a tasks section is present if actionable tasks were detected
-```
-
-```mdl
-scenario T-6: Sentence normalization is pure
-  given: an array of raw word-level utterances
-  when: op:normalizeSentences is called
-  then:
-    - output messages contain complete sentences
-    - no ECHO writes occur
-    - input array is not mutated
 ```
 
 ```mdl
@@ -838,6 +815,24 @@ decision D-35: `transcribeFile` belongs to this plugin and is visible to agents,
   for: user:dmaretskyi
   affects: [transcribeFile, F-2.4]
   why: The plugin already owns the operations that create and read transcripts, and a disabled control says why nothing can be recorded.
+```
+
+```mdl
+decision D-36: There is no sentence-normalization operation; the scenario T-6 goes with it.
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [annotateUtterance]
+  why: Nothing called it. Sentences are joined as they arrive by the transcriber (org.dxos.compute.transcription), and stored text is never edited, so a pass over stored text has nothing to write.
+```
+
+```mdl
+decision D-37: The editor's times count from the transcript's first line, and it shows a gap as a line of its own. Fills in [D-33].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Transcription]
+  why: Entries carry times on the transcript's clock, which may have started long before anyone spoke.
 ```
 
 ## Appendix: Extension Definitions

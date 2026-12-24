@@ -3,11 +3,10 @@
 //
 
 import { SpeakingMonitor } from '@dxos/av';
-import { type Database, type Feed, Obj } from '@dxos/echo';
 import { log } from '@dxos/log';
 import type * as Meeting from '@dxos/plugin-meeting/Meeting';
 import type * as TranscriptionCapabilities from '@dxos/plugin-transcription/TranscriptionCapabilities';
-import { Message } from '@dxos/types';
+import { type Transcript } from '@dxos/types';
 
 import { type MeetingRecorderCapabilities } from '#types';
 
@@ -16,11 +15,10 @@ import { PcmTrackSource } from './pcm-track.ts';
 export type MeetingSessionOptions = {
   provider: TranscriptionCapabilities.TranscriptionManagerProvider;
   bridge: MeetingRecorderCapabilities.CaptureBridge;
-  db: Database.Database;
   meeting: Meeting.Meeting;
   /** Also transcribe the system audio output, when the host supports it. */
   captureSystemAudio: boolean;
-  /** Byline for system-audio messages, e.g. `Zoom participants`. */
+  /** Byline for the system audio, e.g. `Zoom participants`. */
   othersLabel: string;
 };
 
@@ -40,7 +38,7 @@ const attempt = async (step: string, run: () => unknown): Promise<void> => {
 
 /**
  * A recording in progress. The microphone and the system audio each get their own transcription
- * manager writing into the meeting's one transcript feed, so every message keeps its speaker: the
+ * manager writing into the meeting's one transcript feed, so every line keeps its speaker: the
  * local identity for the microphone, {@link MeetingSessionOptions.othersLabel} for everyone else.
  * Each manager is gated by a {@link SpeakingMonitor}, which is how a call's transcription knows when
  * an utterance ends, so segments break at pauses instead of every ten seconds.
@@ -62,19 +60,18 @@ export class MeetingSession {
   async start(): Promise<void> {
     const { bridge, meeting, captureSystemAudio, othersLabel } = this.#options;
     const transcript = await meeting.transcript.load();
-    const feed = await transcript.feed.load();
 
     try {
       const micStream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true },
       });
-      await this.#addChannel(feed, micStream.getAudioTracks()[0], {}, async () => {
+      await this.#addChannel(transcript, micStream.getAudioTracks()[0], {}, async () => {
         micStream.getTracks().forEach((track) => track.stop());
       });
 
       const support = await bridge.getSupport();
       if (captureSystemAudio && support.systemAudio) {
-        await this.#startSystemAudio(feed, othersLabel);
+        await this.#startSystemAudio(transcript, othersLabel);
       }
     } catch (err) {
       await this.stop();
@@ -98,7 +95,7 @@ export class MeetingSession {
     );
   }
 
-  async #startSystemAudio(feed: Feed.Feed, othersLabel: string): Promise<void> {
+  async #startSystemAudio(transcript: Transcript.Transcript, othersLabel: string): Promise<void> {
     const { bridge } = this.#options;
     let source: PcmTrackSource | undefined;
     try {
@@ -108,16 +105,9 @@ export class MeetingSession {
       await source.resume();
       const pcmSource = source;
       await this.#addChannel(
-        feed,
+        transcript,
         pcmSource.track,
-        {
-          messageEnricher: async (message) =>
-            Obj.make(Message.Message, {
-              created: message.created,
-              blocks: message.blocks,
-              sender: { name: othersLabel },
-            }),
-        },
+        { speaker: { id: othersLabel, actor: { name: othersLabel } } },
         async () => {
           await bridge.stopSystemAudio();
           await pcmSource.close();
@@ -133,12 +123,12 @@ export class MeetingSession {
   }
 
   async #addChannel(
-    feed: Feed.Feed,
+    transcript: Transcript.Transcript,
     track: MediaStreamTrack,
     props: TranscriptionCapabilities.TranscriptionManagerProviderProps,
     release: () => Promise<void>,
   ): Promise<void> {
-    const { provider, db } = this.#options;
+    const { provider } = this.#options;
     let manager: TranscriptionCapabilities.TranscriptionManager | undefined;
     let monitor: SpeakingMonitor | undefined;
     try {
@@ -147,7 +137,7 @@ export class MeetingSession {
       manager = channelManager;
       const channelMonitor = new SpeakingMonitor(track);
       monitor = channelMonitor;
-      channelManager.setFeed(db, feed);
+      channelManager.setTranscript(transcript);
       await channelManager.open();
       await channelManager.setEnabled(true);
       await channelManager.setAudioTrack(track);

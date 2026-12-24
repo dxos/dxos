@@ -9,8 +9,7 @@
  * - `File` transcribes a hosted (or uploaded) audio file through RealtimeKit on the preview EDGE as it plays.
  *
  * `Live` and `File` bind their identity to a `test+*@dxos.org` account before enabling their controls, since
- * calls-service serves account holders only, and stream into that identity's one-person transcription meeting; each
- * committed block becomes a message.
+ * calls-service serves account holders only, and stream into that identity's one-person transcription meeting.
  */
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
@@ -32,32 +31,29 @@ import {
 import * as Banner from '@dxos/react-ui/Banner';
 import * as Button from '@dxos/react-ui/Button';
 import * as Tag from '@dxos/react-ui/Tag';
-import { type ContentBlock } from '@dxos/types';
+import { type Transcript } from '@dxos/types';
 
 import { createStoryDecorators } from '#testing';
 
-import { AUDIO_URL, TranscriptPanel, useStoryMessages } from './TranscriptPanel.tsx';
+import { AUDIO_URL, TranscriptPanel, useStoryTranscript } from './TranscriptPanel.tsx';
 
 const EDGE_URL = 'https://preview.dxos.network/';
 const HUB_URL = new URL('hub/', EDGE_URL).href;
 
-/** Appends one message per committed block, keyed by block identity so a re-commit does not duplicate it. */
-const useCommitMessages = (appendBlock: (block: ContentBlock.Transcript) => void): CommitFn => {
-  const seen = useRef(new WeakSet<ContentBlock.Transcript>());
-  return useCallback<CommitFn>(
-    (write, window) =>
-      Effect.sync(() => {
-        for (const update of write.blockUpdates ?? []) {
-          const block = window[update.index];
-          if (!block || seen.current.has(block)) {
-            continue;
-          }
-          seen.current.add(block);
-          appendBlock({ ...block, text: update.corrected ?? block.text });
-        }
-      }),
-    [appendBlock],
+/** Shows each utterance as it is finished, then what the pipeline's stages say about it. */
+const usePipelineSink = ({
+  appendUtterance,
+  appendAnnotations,
+}: Pick<ReturnType<typeof useStoryTranscript>, 'appendUtterance' | 'appendAnnotations'>) => {
+  const commit = useCallback<CommitFn>(
+    (annotations) => Effect.sync(() => appendAnnotations(annotations)),
+    [appendAnnotations],
   );
+  const onFinal = useCallback(
+    (utterance: Transcript.Utterance, zero: number) => appendUtterance({ ...utterance, start: utterance.start + zero }),
+    [appendUtterance],
+  );
+  return { commit, onFinal };
 };
 
 /**
@@ -160,8 +156,8 @@ const LiveStory = () => {
       mounted.current = false;
     };
   }, []);
-  const { model, appendBlock, showPartial } = useStoryMessages();
-  const commit = useCommitMessages(appendBlock);
+  const { model, showPartial, ...transcript } = useStoryTranscript();
+  const { commit, onFinal } = usePipelineSink(transcript);
   const { transcriber, connected, setConnected } = useRealtimeKitTranscriber(account === 'bound');
   const { phase } = useRecordingPipeline({
     transcriber,
@@ -170,6 +166,7 @@ const LiveStory = () => {
     track,
     stages: useStages(),
     commit,
+    onFinal,
     onPartial: showPartial,
     onConnectedChange: setConnected,
   });
@@ -267,8 +264,8 @@ const FileStory = () => {
     }
   }, [audio, playing]);
 
-  const { model, appendBlock, showPartial } = useStoryMessages();
-  const commit = useCommitMessages(appendBlock);
+  const { model, showPartial, ...transcript } = useStoryTranscript();
+  const { commit, onFinal } = usePipelineSink(transcript);
   const { transcriber, connected, setConnected } = useRealtimeKitTranscriber(account === 'bound');
   const { phase } = useRecordingPipeline({
     transcriber,
@@ -277,6 +274,7 @@ const FileStory = () => {
     track,
     stages: useStages(),
     commit,
+    onFinal,
     onPartial: showPartial,
     onConnectedChange: setConnected,
   });

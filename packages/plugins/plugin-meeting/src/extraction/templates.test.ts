@@ -12,7 +12,7 @@ import * as Trigger from '@dxos/compute/Trigger';
 import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
 import { Cursor } from '@dxos/link';
 import { Text } from '@dxos/schema';
-import { Message, Outline, Transcript } from '@dxos/types';
+import { Outline, Transcript } from '@dxos/types';
 
 import { Meeting } from '#types';
 
@@ -23,12 +23,12 @@ const TestLayer = TestDatabaseLayer({
     Cursor.Cursor,
     Feed.Feed,
     Meeting.Meeting,
-    Message.Message,
     Outline.Outline,
     Routine.Routine,
     Script.Script,
     Text.Text,
     Transcript.Transcript,
+    Transcript.TranscriptEntry,
     Trigger.Trigger,
   ],
 });

@@ -29,24 +29,19 @@ const config: Plugin.PluginConfig = Plugin.config({
       Real-time voice-to-text transcription for DXOS Composer.
       Microphone audio is streamed to a speech model through EDGE and its words appear as they are
       spoken; meetings use the transcription built into their call.
-      Transcribed segments are timestamped, deduplicated across chunk boundaries, and persisted
-      as Message objects in an ECHO Feed so that every participant in a shared space sees the
-      live transcript without any manual sync step.
+      What each speaker says is timestamped and appended to an ECHO Feed so that every participant
+      in a shared space sees the live transcript without any manual sync step.
 
       Each recording session is represented as a Transcript object linked to its Feed.
-      The read-only editor renders messages with speaker bylines and wall-clock timestamps,
+      The read-only editor renders lines with speaker bylines and times,
       supporting markdown decoration and document preview.
-      An optional message enricher pipeline lets plugins annotate messages before they are
-      committed — for example, to attach speaker identity from a calls service.
+      Names in what was said are linked to the people and organizations of the space. A link is
+      stored beside the text and never changes it.
 
       The plugin ships two skill-compatible operations: Open (loads and formats a transcript
       for reading by an AI assistant) and Summarize (sends the transcript text to an LLM and
       returns a structured Markdown summary with key points, verbatim quotes, and actionable
       tasks extracted from the conversation).
-
-      A sentence-normalization pass merges raw word-level tokens from the recognizer into
-      grammatically complete sentences, improving readability of the stored transcript without
-      altering the underlying audio timeline.
     `,
     source: 'https://github.com/dxos/dxos/tree/main/packages/plugins/plugin-transcription',
     icon: { key: 'ph--microphone--regular', hue: 'sky' },

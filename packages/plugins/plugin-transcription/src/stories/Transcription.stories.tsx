@@ -3,7 +3,7 @@
 //
 
 /**
- * `TextMock` shows the transcript's message list with no audio and no network: scripted sentences are appended one at
+ * `TextMock` shows the transcript with no audio and no network: scripted sentences are appended one at
  * a time. `TranscriptionInCall` and `DirectTranscription` transcribe real audio.
  */
 
@@ -16,7 +16,7 @@ import * as Button from '@dxos/react-ui/Button';
 
 import { createStoryDecorators } from '#testing';
 
-import { TranscriptPanel, useStoryMessages } from './TranscriptPanel.tsx';
+import { TranscriptPanel, makeLine, useStoryTranscript } from './TranscriptPanel.tsx';
 
 const MOCK_SENTENCES = [
   'London is one of the busiest cities in Europe.',
@@ -30,7 +30,7 @@ const MOCK_INTERVAL = '1500 millis';
 
 const TextMockStory = () => {
   const [running, setRunning] = useState(false);
-  const { model, appendBlock } = useStoryMessages();
+  const { model, appendUtterance } = useStoryTranscript();
   const next = useRef(0);
   useEffect(() => {
     if (!running) {
@@ -44,7 +44,7 @@ const TextMockStory = () => {
             const index = next.current;
             next.current = index + 1;
             const text = MOCK_SENTENCES[index % MOCK_SENTENCES.length];
-            appendBlock({ _tag: 'transcript', started: new Date().toISOString(), text });
+            appendUtterance(makeLine(text));
           }),
         ),
         Effect.forever,
@@ -53,7 +53,7 @@ const TextMockStory = () => {
     return () => {
       Effect.runFork(Fiber.interrupt(fiber));
     };
-  }, [running, appendBlock]);
+  }, [running, appendUtterance]);
 
   return (
     <TranscriptPanel model={model}>

@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type ContentBlock } from '@dxos/types';
+import { type Transcript } from '@dxos/types';
 
 import { type LivePipeline, type RunOptions, runLivePipeline } from '../runtime/index.ts';
 import { SentenceBuffer } from './sentence-buffer.ts';
@@ -16,10 +16,13 @@ export type AsrPipelineOptions = Omit<RunOptions, 'source'> & {
    * fragments that the transcriber cut mid-sentence. @default false
    */
   segmentSentences?: boolean;
-  /** Optional raw-segment hook invoked before each block enters the pipeline (e.g. live display). */
-  onSegment?: (block: ContentBlock.Transcript) => void;
   /**
-   * Text heard but not yet emitted as a segment, for live display: an utterance still being spoken, after any
+   * Every final utterance before it enters the pipeline, whose stages only annotate it, so this is where it is stored
+   * or shown. Times are on the transcriber's clock, which began at `zero` (epoch milliseconds).
+   */
+  onFinal?: (utterance: Transcript.Utterance, zero: number) => void;
+  /**
+   * Text heard but not yet emitted as a final utterance, for live display: an utterance still being spoken, after any
    * unfinished sentence held back by {@link segmentSentences}. Empty once all of it has been emitted.
    */
   onPartial?: (text: string) => void;
@@ -52,7 +55,7 @@ export type AsrPipeline = {
 export const runAsrPipeline = ({
   createTranscriber,
   segmentSentences = false,
-  onSegment,
+  onFinal,
   onPartial,
   onConnectedChange,
   drainSilenceMs = 5_000,
@@ -61,20 +64,15 @@ export const runAsrPipeline = ({
   const live: LivePipeline = runLivePipeline(runOptions);
   // Optionally merge mid-sentence ASR fragments into complete sentences before the pipeline sees them.
   const sentences = segmentSentences ? new SentenceBuffer() : undefined;
-  const emit = (block: ContentBlock.Transcript) => {
-    onSegment?.(block);
-    live.block(block);
-  };
-  const handle = (block: ContentBlock.Transcript) => {
-    for (const sentence of sentences?.push(block) ?? [block]) {
-      emit(sentence);
-    }
+  const emit = (utterance: Transcript.Utterance) => {
+    onFinal?.(utterance, transcriber.startedAt ?? 0);
+    live.utterance(utterance);
   };
   const transcriber: Transcriber = createTranscriber({
-    onUtterance: ({ final, text, start }) => {
+    onUtterance: (utterance) => {
+      const { final, text } = utterance;
       if (final) {
-        const started = new Date((transcriber.startedAt ?? 0) + start).toISOString();
-        handle({ _tag: 'transcript', started, text });
+        (sentences?.push(utterance) ?? [utterance]).forEach(emit);
         onPartial?.(sentences?.pending ?? '');
       } else {
         onPartial?.([sentences?.pending, text].filter(Boolean).join(' '));

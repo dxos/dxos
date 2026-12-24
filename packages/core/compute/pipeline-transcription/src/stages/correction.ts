@@ -4,24 +4,21 @@
 
 import * as Effect from 'effect/Effect';
 
-import { type ContentBlock } from '@dxos/types';
+import { type Transcript } from '@dxos/types';
 
 import { DEFAULT_STAGE_MODEL } from '../types/pipeline-config.ts';
-import { type Stage, StageWrite } from '../types/stage.ts';
+import { type Stage } from '../types/stage.ts';
 
-export type CorrectionInput = { window: ContentBlock.Transcript[] };
+export type CorrectionInput = { window: readonly Transcript.Line[] };
 
 /**
- * Corrects a window of transcript blocks, returning a `{ index, corrected }` patch per block it
- * changes. The deterministic default is used unless an LLM-backed corrector is injected (see
+ * Corrects a window of utterances, returning a correction for each one it changes. The deterministic default is used unless an LLM-backed corrector is injected (see
  * `correctWithLanguageModel`); the consumer binds the AI service and adapts it to this Promise shape.
  */
-export type CorrectFn = (
-  blocks: readonly ContentBlock.Transcript[],
-) => Promise<ReadonlyArray<{ index: number; corrected: string }>>;
+export type CorrectFn = (lines: readonly Transcript.Line[]) => Promise<readonly Transcript.CorrectionAnnotation[]>;
 
 export type CorrectionOptions = {
-  /** Inject an LLM-backed corrector; omit for the deterministic per-block correction. */
+  /** Inject an LLM-backed corrector; omit for the deterministic per-utterance correction. */
   correct?: CorrectFn;
 };
 
@@ -44,29 +41,25 @@ export const correctText = (text: string): string => {
 };
 
 /**
- * Stage ①: clean up the most recent transcript block (punctuation, capitalization).
- * Windowed for cross-batch context; emits a correction for the newest block.
+ * Stage ①: clean up the most recent utterance (punctuation, capitalization).
+ * Windowed for cross-batch context; emits a correction for the newest utterance.
  */
 export const makeCorrectionStage = ({ correct }: CorrectionOptions = {}): Stage<CorrectionInput> => ({
   id: 'correct',
-  trigger: 'per-block',
+  trigger: 'per-utterance',
   window: { blocks: 8 },
   concurrency: 'latest-wins',
   model: DEFAULT_STAGE_MODEL,
   run: ({ window }) =>
     correct
       ? // LLM seam: the injected corrector repairs the window (cross-batch word/punctuation fixes).
-        Effect.promise(() => correct(window)).pipe(
-          Effect.map((updates) => (updates.length > 0 ? StageWrite.blocks([...updates]) : StageWrite.empty())),
-        )
-      : Effect.sync(() => {
-          // Deterministic fallback: correct every not-yet-corrected block in the window. Robust under
-          // latest-wins — if earlier invocations were interrupted, the surviving run still covers their
-          // blocks; already-corrected blocks are skipped once the write is applied back (idempotent).
-          const updates = window
-            .map((block, index) => ({ block, index }))
-            .filter(({ block }) => block.corrected === undefined)
-            .map(({ block, index }) => ({ index, corrected: correctText(block.text) }));
-          return updates.length > 0 ? StageWrite.blocks(updates) : StageWrite.empty();
-        }),
+        Effect.promise(() => correct(window))
+      : // The whole window, since under latest-wins the runs for earlier utterances may have been dropped; one that is
+        // already correct yields nothing.
+        Effect.sync(() =>
+          window.flatMap(({ id, text }): Transcript.CorrectionAnnotation[] => {
+            const corrected = correctText(text);
+            return corrected === text ? [] : [{ _tag: 'correction', utterance: id, text: corrected }];
+          }),
+        ),
 });

@@ -6,8 +6,8 @@ import * as Effect from 'effect/Effect';
 
 import { Model, TranscriptionModel, TranscriptionService } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
-import { Blob, Database, Feed, Obj, Ref } from '@dxos/echo';
-import { Message, Transcript } from '@dxos/types';
+import { Blob, Database, Feed, Ref } from '@dxos/echo';
+import { Transcript } from '@dxos/types';
 
 import { TranscriptOperation } from '#types';
 
@@ -25,20 +25,12 @@ const handler: Operation.WithHandler<typeof TranscriptOperation.TranscribeFile> 
 
         // Added once the text is there, so a recording that cannot be transcribed leaves no empty transcript.
         const feed = yield* Database.add(Feed.make());
-        const transcript = yield* Database.add(Obj.make(Transcript.Transcript, { started, feed: Ref.make(feed) }));
-        const zero = Date.parse(started);
-        const messages = utterances
+        const transcript = yield* Database.add(Transcript.make(Ref.make(feed), { started }));
+        const entries = utterances
           .filter(({ text }) => text.trim().length > 0)
-          .map(({ text, start, speaker }) => {
-            const spoken = new Date(zero + start).toISOString();
-            return Obj.make(Message.Message, {
-              created: spoken,
-              sender: { name: speaker ? `Speaker ${speaker.id}` : 'Speaker' },
-              blocks: [{ _tag: 'transcript', started: spoken, text }],
-            });
-          });
-        if (messages.length > 0) {
-          yield* Feed.append(feed, messages);
+          .map((utterance) => Transcript.makeUtteranceEntry(transcript, utterance, Date.parse(started)));
+        if (entries.length > 0) {
+          yield* Feed.append(feed, entries);
         }
         yield* Database.flush();
         return { transcript: Ref.make(transcript) };

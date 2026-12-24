@@ -191,11 +191,10 @@ export const WithTranscription: Story = {
         plugins: [TranscriptionPlugin.make(), PreviewPlugin.make()],
       };
     },
-    types: [Transcript.Transcript],
+    types: [Transcript.Transcript, Transcript.TranscriptEntry],
     onInit: async ({ space }) => {
       const feed = space.db.add(Feed.make());
-      const messages = createTestTranscription();
-      await space.db.appendToFeed(feed, messages);
+      await space.db.appendToFeed(feed, createTestTranscription());
       space.db.add(Transcript.make(Ref.make(feed)));
     },
     onChatCreated: async ({ db, binder }) => {

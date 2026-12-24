@@ -12,7 +12,7 @@ import {
   type Stage,
   runAsrPipeline,
 } from '@dxos/pipeline-transcription';
-import { type ContentBlock } from '@dxos/types';
+import { type Transcript } from '@dxos/types';
 
 import { type TrackTranscriber } from '../capture/index.ts';
 import { type PipelinePhase } from '../types.ts';
@@ -37,14 +37,14 @@ export type RecordingPipelineOptions = {
   track?: MediaStreamTrack;
   /** Audio constraints for the microphone source. */
   audioConstraints?: MediaTrackConstraints;
-  /** Ordered pipeline stages applied to captured blocks. */
+  /** Ordered pipeline stages applied to captured utterances. */
   stages: readonly Stage<any, any>[];
   /** Commit sink for enriched stage output. */
   commit: CommitFn;
   /** Optional entity-reference resolver injected into stages. */
   lookup?: EntityLookup;
-  /** Optional raw-segment hook (pre-pipeline), e.g. for live display before enrichment. */
-  onSegment?: (block: ContentBlock.Transcript) => void;
+  /** Every final utterance, before the stages annotate it; see `AsrPipelineOptions.onFinal`. */
+  onFinal?: (utterance: Transcript.Utterance, zero: number) => void;
   /** Text heard but not yet final; see `AsrPipelineOptions.onPartial`. */
   onPartial?: (text: string) => void;
   /** Whether audio reaches the model; see `TranscriberCallbacks.onConnectedChange`. */
@@ -70,7 +70,7 @@ export const useRecordingPipeline = ({
   stages,
   commit,
   lookup,
-  onSegment,
+  onFinal,
   onPartial,
   onConnectedChange,
   transcriber,
@@ -108,7 +108,7 @@ export const useRecordingPipeline = ({
       stages,
       commit,
       lookup,
-      onSegment,
+      onFinal,
       onPartial,
       onConnectedChange,
       drainSilenceMs: DRAIN_SILENCE_MS,

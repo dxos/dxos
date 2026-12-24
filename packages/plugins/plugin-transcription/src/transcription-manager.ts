@@ -3,7 +3,6 @@
 //
 
 import * as Effect from 'effect/Effect';
-import * as Layer from 'effect/Layer';
 import * as Atom from 'effect/reactivity/Atom';
 import type * as Registry from 'effect/reactivity/AtomRegistry';
 
@@ -14,7 +13,7 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import { log } from '@dxos/log';
 import { type Transcriber, TranscriptionNotConfiguredError } from '@dxos/pipeline-transcription';
 import { type JoinTranscription, createRealtimeKitTranscriber } from '@dxos/react-ui-transcription/capture';
-import { type ContentBlock, Message } from '@dxos/types';
+import { Transcript } from '@dxos/types';
 
 import { TranscriptionCapabilities } from '#types';
 
@@ -27,10 +26,8 @@ export type TranscriptionManagerOptions = {
    */
   join?: JoinTranscription;
 
-  /**
-   * Enrich the message before it is written to the transcription feed.
-   */
-  messageEnricher?: TranscriptionCapabilities.TranscriptMessageEnricher;
+  /** Who is heard on the audio track. */
+  speaker?: Transcript.Speaker;
 };
 
 /**
@@ -41,21 +38,19 @@ export type TranscriptionManagerOptions = {
 export class TranscriptionManagerImpl extends Resource implements TranscriptionCapabilities.TranscriptionManager {
   private readonly _registry: Registry.AtomRegistry;
   private readonly _join?: JoinTranscription;
-  private readonly _messageEnricher?: TranscriptionCapabilities.TranscriptMessageEnricher;
+  private readonly _speaker?: Transcript.Speaker;
   private _audioStreamTrack?: MediaStreamTrack = undefined;
-  private _identityDid?: string = undefined;
   private _transcriber?: Transcriber = undefined;
   /** The track {@link _transcriber} was opened on; a different track means a new session. */
   private _transcriberTrack?: MediaStreamTrack = undefined;
-  private _feed?: Feed.Feed = undefined;
-  private _feedServiceLayer?: Layer.Layer<Database.Service> = undefined;
+  private _transcript?: Transcript.Transcript = undefined;
   private _enabledAtom = Atom.make(false);
 
   constructor(options: TranscriptionManagerOptions) {
     super();
     this._registry = options.registry;
     this._join = options.join;
-    this._messageEnricher = options.messageEnricher;
+    this._speaker = options.speaker;
   }
 
   get enabled(): Atom.Atom<boolean> {
@@ -66,16 +61,8 @@ export class TranscriptionManagerImpl extends Resource implements TranscriptionC
     return this._registry.get(this._enabledAtom);
   }
 
-  setFeed(db: Database.Database, feed: Feed.Feed): this {
-    this._feed = feed;
-    this._feedServiceLayer = Database.layer(db);
-    return this;
-  }
-
-  setIdentityDid(did: string): this {
-    if (this._identityDid !== did) {
-      this._identityDid = did;
-    }
+  setTranscript(transcript: Transcript.Transcript): this {
+    this._transcript = transcript;
     return this;
   }
 
@@ -154,8 +141,7 @@ export class TranscriptionManagerImpl extends Resource implements TranscriptionC
     const transcriber: Transcriber = createRealtimeKitTranscriber({ audioStreamTrack: track, join: this._join })({
       onUtterance: async (utterance) => {
         if (utterance.final) {
-          const started = new Date((transcriber.startedAt ?? 0) + utterance.start).toISOString();
-          await this._onSegments([{ _tag: 'transcript', started, text: utterance.text }]);
+          await this.#append(utterance, transcriber.startedAt ?? 0);
         }
       },
       // The meeting ended for good: turning transcription off closes this session and shows it as stopped.
@@ -186,21 +172,18 @@ export class TranscriptionManagerImpl extends Resource implements TranscriptionC
     await transcriber?.close().catch((err) => log.warn('failed to close transcriber', { err }));
   }
 
-  private async _onSegments(segments: ContentBlock.Transcript[]): Promise<void> {
-    if (!this.isOpen || !this._feed || !this._feedServiceLayer) {
+  async #append(utterance: Transcript.Utterance, zero: number): Promise<void> {
+    const transcript = this._transcript;
+    const db = transcript && Obj.getDatabase(transcript);
+    if (!this.isOpen || !transcript || !db) {
       return;
     }
 
-    let block = Obj.make(Message.Message, {
-      created: new Date().toISOString(),
-      blocks: segments,
-      sender: { identityDid: this._identityDid },
-    });
-
-    if (this._messageEnricher) {
-      block = await this._messageEnricher(block);
-    }
-
-    await Feed.append(this._feed, [block]).pipe(Effect.provide(this._feedServiceLayer), EffectEx.runAndForwardErrors);
+    const spoken = { ...utterance, ...(this._speaker && { speaker: this._speaker }) };
+    const feed = await transcript.feed.load();
+    await Feed.append(feed, [Transcript.makeUtteranceEntry(transcript, spoken, zero)]).pipe(
+      Effect.provide(Database.layer(db)),
+      EffectEx.runAndForwardErrors,
+    );
   }
 }

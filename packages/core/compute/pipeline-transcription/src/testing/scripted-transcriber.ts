@@ -5,11 +5,11 @@
 import { sleep } from '@dxos/async';
 
 import { type CreateTranscriber, type Transcriber, type TranscriberCallbacks } from '../asr/index.ts';
-import { type ScriptedBlock } from './scripted-source.ts';
+import { type ScriptedUtterance } from './scripted-source.ts';
 
 export type ScriptedTranscriberOptions = {
   /** Segments delivered in order, one per {@link ScriptedTranscriberOptions.intervalMs}, while started. */
-  readonly segments: readonly ScriptedBlock[];
+  readonly segments: readonly ScriptedUtterance[];
   /** Pause before each segment, standing in for the time it took to say. Default: 1000. */
   readonly intervalMs?: number;
 };
@@ -30,7 +30,7 @@ class ScriptedTranscriber implements Transcriber {
   #playing: Promise<void> = Promise.resolve();
 
   constructor(
-    private readonly _segments: readonly ScriptedBlock[],
+    private readonly _segments: readonly ScriptedUtterance[],
     private readonly _intervalMs: number,
     private readonly _callbacks: TranscriberCallbacks,
   ) {}
