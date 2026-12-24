@@ -6,8 +6,9 @@
 
 import { Obj } from '@dxos/echo';
 import { EID } from '@dxos/keys';
+import { normalizeText } from '@dxos/markdown';
 import { EMAIL_EXTRACTION_RULES, messageSource } from '@dxos/pipeline-email';
-import { type Message } from '@dxos/types';
+import { type ContentBlock, type Message } from '@dxos/types';
 
 /** How one kind of source reads. */
 export type Profile = {
@@ -29,15 +30,34 @@ export const uriOf = (subject: Obj.Unknown, id: string = subject.id): string => 
   return db && entityId ? EID.make({ spaceId: db.spaceId, entityId }) : Obj.getURI(subject);
 };
 
-const spokenText = (message: Message.Message): string | undefined => {
-  if (message.sender.role === 'tool') {
-    return undefined;
-  }
-  const text = message.blocks
-    .flatMap((block) => (block._tag === 'text' && block.disposition !== 'synthetic' ? [block.text] : []))
+const spokenBlocks = (message: Message.Message): ContentBlock.Text[] =>
+  message.sender.role === 'tool'
+    ? []
+    : message.blocks.filter(
+        (block): block is ContentBlock.Text => block._tag === 'text' && block.disposition !== 'synthetic',
+      );
+
+const spokenText = (message: Message.Message): string | undefined =>
+  spokenBlocks(message)
+    .map(({ text }) => text)
     .join('\n')
-    .trim();
-  return text.length > 0 ? text : undefined;
+    .trim() || undefined;
+
+/** One body of an email, whose text blocks are the same body in several formats; HTML only when there is no other. */
+const emailBody = (message: Message.Message): string | undefined => {
+  const blocks = spokenBlocks(message);
+  const body =
+    blocks.find(({ mimeType }) => mimeType === 'text/markdown') ??
+    blocks.find(({ mimeType }) => mimeType === 'text/plain');
+  if (body) {
+    return body.text;
+  }
+  const untyped = blocks.filter(({ mimeType }) => mimeType === undefined);
+  if (untyped.length > 0) {
+    return untyped.map(({ text }) => text).join('\n');
+  }
+  const html = blocks.find(({ mimeType }) => mimeType === 'text/html');
+  return html && normalizeText(html.text);
 };
 
 /** Whether facts are read from the message; an assistant's reply is context, not something a person claimed. */
@@ -54,16 +74,24 @@ export const chat: Profile = {
   ],
 };
 
-const ATTRIBUTION = /^On [^\n]{4,200}(?:\n[^\n]{0,200})?\bwrote:[ \t]*$/m;
-const ORIGINAL_MESSAGE = /^-{2,} ?Original Message ?-{2,}[ \t]*$/im;
+/** "On …, Alice wrote:", as mail clients write it in the languages they are most used in. */
+const ATTRIBUTION =
+  /^(?:On|Le|Am|El|Il|Em|Op) [^\n]{4,200}(?:\n[^\n]{0,200})?(?:\bwrote|\ba écrit|\bescribió|\bha scritto|\bescreveu|\b(?:schrieb|schreef)\b[^\n]{0,200}) ?:[ \t]*$/m;
+/** What Outlook and forwarded messages put above the text they repeat. */
+const REPEATED_MESSAGE = [
+  /^-{2,} ?Original Message ?-{2,}[ \t]*$/im,
+  /^\*{0,2}(?:From|Von|De|Da|Van) ?:[^\n]*\n\s*\*{0,2}(?:Sent|Date|Gesendet|Datum|Envoyé|Enviado|Fecha|Inviato|Data|Verzonden) ?:/m,
+];
 const SIGNATURE = /^-- ?$/m;
 
 /** An email's own words: without the thread it quotes, which was read from its own messages, or the signature. */
 export const stripQuoted = (text: string): string => {
   let body = text.replace(/\r\n/g, '\n');
-  const original = ORIGINAL_MESSAGE.exec(body);
-  if (original) {
-    body = body.slice(0, original.index);
+  for (const pattern of REPEATED_MESSAGE) {
+    const repeated = pattern.exec(body);
+    if (repeated) {
+      body = body.slice(0, repeated.index);
+    }
   }
   const attribution = ATTRIBUTION.exec(body);
   if (attribution) {
@@ -80,8 +108,8 @@ export const stripQuoted = (text: string): string => {
 export const email: Profile = {
   kind: 'email',
   text: (message) => {
-    const text = spokenText(message);
-    return text === undefined ? undefined : stripQuoted(text) || undefined;
+    const body = emailBody(message);
+    return body === undefined ? undefined : stripQuoted(body) || undefined;
   },
   conversation: (subject, message) => `${uriOf(subject)}#${encodeURIComponent(message.threadId ?? message.id)}`,
   rules: EMAIL_EXTRACTION_RULES,

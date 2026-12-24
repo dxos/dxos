@@ -6363,6 +6363,9 @@ importers:
       '@dxos/log':
         specifier: workspace:*
         version: link:../../../common/log
+      '@dxos/markdown':
+        specifier: workspace:*
+        version: link:../../../common/markdown
       '@dxos/pipeline-email':
         specifier: workspace:*
         version: link:../pipeline-email

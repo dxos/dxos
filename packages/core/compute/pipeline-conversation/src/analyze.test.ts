@@ -161,6 +161,31 @@ describe('analyze', () => {
       expect(requests.join()).not.toContain('I work on');
     }));
 
+  test('an edit to a message read before reading was turned off and on again is forgotten, not read', () =>
+    Effect.gen(function* () {
+      const [edited, emptied, kept] = [
+        say(0, 'I work on the indexer.'),
+        say(1, 'I own the parser.'),
+        say(2, 'I own the mailer.'),
+      ];
+      const { run, requests, objects } = yield* setup([edited, emptied, kept]);
+      yield* run();
+      Message.setText(edited, 'I work on the secret.');
+      Message.setText(emptied, '');
+      yield* Database.flush();
+      expect(yield* run({ since: at(5) })).toEqual({ read: 0, facts: 0, forgotten: 2 });
+      expect(yield* objects()).toEqual(['the mailer']);
+      expect(requests.join()).not.toContain('secret');
+      expect(yield* run({ since: at(5) })).toEqual({ read: 0, facts: 0, forgotten: 0 });
+    }));
+
+  test('two runs at once store each fact once', () =>
+    Effect.gen(function* () {
+      const { run, objects } = yield* setup([say(0, 'I own the parser.'), say(1, 'I own the mailer.')]);
+      yield* Effect.all([run(), run()], { concurrency: 'unbounded' });
+      expect(yield* objects()).toEqual(['the mailer', 'the parser']);
+    }));
+
   test('looks back past a window with anything unread, and stops at one already read', () =>
     Effect.gen(function* () {
       const messages = [say(0, 'I own the first.'), say(1, 'I own the second.'), say(2, 'I own the third.')];
@@ -207,6 +232,30 @@ describe('analyze', () => {
       down = false;
       yield* run();
       expect(yield* objects()).toEqual(['the parser']);
+    }));
+
+  test('a request the service rejects for every message, as with a wrong model, skips none of them', () =>
+    Effect.gen(function* () {
+      let misconfigured = true;
+      const { run, objects } = yield* setup([say(0, 'I own the parser.'), say(1, 'I own the mailer.')], () =>
+        misconfigured ? failure(new AiError.InvalidRequestError({ description: 'no such model' })) : undefined,
+      );
+      for (let index = 0; index < 4; index++) {
+        expect((yield* Effect.exit(run()))._tag).toBe('Failure');
+      }
+      misconfigured = false;
+      yield* run();
+      expect(yield* objects()).toEqual(['the mailer', 'the parser']);
+    }));
+
+  test('a request the service rejects for one message counts against that message', () =>
+    Effect.gen(function* () {
+      const { run } = yield* setup([say(0, 'I own the parser.'), say(1, 'I own the poison.')], (text) =>
+        text.split('New input:').at(-1)?.includes('poison')
+          ? failure(new AiError.InvalidRequestError({ description: 'too long' }))
+          : undefined,
+      );
+      expect(yield* run()).toMatchObject({ read: 1 });
     }));
 
   test('a sender is one person by contact, email or name, and stays a name when two people share it', () =>
@@ -270,6 +319,43 @@ describe('analyze', () => {
       const thread = Fact.SourceUri.make(Profile.email.conversation(channel, first));
       expect(yield* objects({ conversation: thread })).toEqual(['the budget', 'the launch']);
     }));
+});
+
+describe('email text', () => {
+  const html =
+    '<div dir="ltr"><p>I own the budget.</p></div><div class="gmail_quote"><div class="gmail_attr">On Mon, Jun 1, 2026, Alice &lt;a@b.c&gt; wrote:<br></div><blockquote class="gmail_quote"><p>I will resign on Friday.</p></blockquote></div>';
+  const plain = 'I own the budget.\r\n\r\nOn Mon, Jun 1, 2026, Alice <a@b.c> wrote:\r\n\r\n> I will resign on Friday.';
+  const make = (...blocks: { text: string; mimeType?: string }[]) =>
+    Message.make({
+      created: at(0),
+      sender: { name: 'Bob' },
+      blocks: blocks.map((block) => ({ _tag: 'text' as const, ...block })),
+    });
+
+  it('is one body without its markup or the message it quotes', () => {
+    expect(
+      Profile.email.text(make({ text: html, mimeType: 'text/html' }, { text: plain, mimeType: 'text/plain' })),
+    ).toBe('I own the budget.');
+    expect(Profile.email.text(make({ text: html, mimeType: 'text/html' }))).toBe('I own the budget.');
+  });
+
+  it('leaves out what Outlook and other languages quote', () => {
+    const outlook = 'Yes.\n\nFrom: Alice <a@b.c>\nSent: Monday, June 1, 2026 10:00\nTo: Bob\nSubject: Plan\n\nOld text';
+    expect(Profile.stripQuoted(outlook)).toBe('Yes.');
+    expect(Profile.stripQuoted(outlook.replace(/^(From|Sent|To|Subject):/gm, '**$1:**'))).toBe('Yes.');
+    expect(Profile.stripQuoted('Yes.\n\nVon: Alice\nGesendet: Montag\nAn: Bob\nBetreff: Plan\n\nOld')).toBe('Yes.');
+    for (const attribution of [
+      'Le lun. 1 juin 2026 à 10:00, Alice <a@b.c> a écrit :',
+      'Am Mo., 1. Juni 2026 um 10:00 Uhr schrieb Alice <a@b.c>:',
+      'El lun, 1 jun 2026 a las 10:00, Alice (<a@b.c>) escribió:',
+      'Il giorno lun 1 giu 2026 alle ore 10:00 Alice ha scritto:',
+      'Em seg., 1 de jun. de 2026, Alice escreveu:',
+      'Op ma 1 jun 2026 om 10:00 schreef Alice <a@b.c>:',
+    ]) {
+      expect(Profile.stripQuoted(`Yes.\n\n${attribution}\n\nOld text`)).toBe('Yes.');
+    }
+    expect(Profile.stripQuoted('From: the team\nWe ship Monday.')).toBe('From: the team\nWe ship Monday.');
+  });
 });
 
 describe('stripQuoted', () => {

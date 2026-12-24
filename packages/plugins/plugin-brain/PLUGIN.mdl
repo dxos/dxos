@@ -397,6 +397,10 @@ feat F-7: Facts from conversations as they happen
     when: a message is edited or deleted
     then: the next run replaces or forgets the facts read from it
 
+  req F-7.5:
+    when: a message sent before reading was last turned on, and read before then, is edited
+    then: its facts are forgotten and its new text is not sent to a model
+
   req F-7.4:
     when: two members turn it on at the same time
     then: the newer routine turns itself off, so each message is read once
@@ -703,6 +707,15 @@ decision D-18: Without EDGE this client runs the routine, from a subscription to
   for: user:richburdon
   affects: [F-7.2, F-7.3]
   why: A feed trigger wakes only on EDGE, and the local dispatcher does not watch the content of the objects a trigger matches.
+```
+
+```mdl
+decision D-19: An edit to a message read before reading was turned off and on again forgets its facts without reading it. Fills in [D-15] and [D-17].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.5, analyzeConversation]
+  why: Its author took the words back, and the new ones were not sent while reading was on.
 ```
 
 

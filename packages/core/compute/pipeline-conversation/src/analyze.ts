@@ -33,7 +33,7 @@ export type AnalyzeOptions = {
   readonly profile: Profile.Profile;
   /** Looks back from the newest message until this many in a row are already read (default {@link DEFAULT_LOOKBACK}). */
   readonly lookback?: number;
-  /** ISO time; a message sent before it is never read, not even as context. */
+  /** ISO time; a message sent before it is never read, not even as context, but an edit still forgets its facts. */
   readonly since?: string;
   /** Messages per model request (default {@link DEFAULT_BATCH_SIZE}). */
   readonly batchSize?: number;
@@ -95,14 +95,21 @@ const SERVICE_FAILURES: ReadonlySet<string> = new Set([
   'NetworkError',
 ]);
 
-const isServiceFailure = (error: unknown): boolean => {
+/** Failures that may be of the message or of the settings, such as a wrong model; another message read tells which. */
+const UNCLEAR_FAILURES: ReadonlySet<string> = new Set(['InvalidRequestError', 'UnknownError']);
+
+const reasonOf = (error: unknown): string | undefined => {
   for (let cause = error; cause instanceof Error; cause = cause.cause) {
     if (AiError.isAiError(cause)) {
-      return SERVICE_FAILURES.has(cause.reason._tag);
+      return cause.reason._tag;
     }
   }
-  return false;
+  return undefined;
 };
+
+const isServiceFailure = (error: unknown): boolean => SERVICE_FAILURES.has(reasonOf(error) ?? '');
+
+const isUnclearFailure = (error: unknown): boolean => UNCLEAR_FAILURES.has(reasonOf(error) ?? '');
 
 const memoryFailed = (cause: unknown) => new SemanticIndexError({ message: 'Failed to use the memory', cause });
 
@@ -164,7 +171,8 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
       Effect.mapError((cause) => new SemanticIndexError({ message: 'Failed to read the conversation', cause })),
     );
 
-  const inScope = (yield* query('exclude')).filter(({ created }) => since === undefined || created >= since);
+  const messages = yield* query('exclude');
+  const inScope = messages.filter(({ created }) => since === undefined || created >= since);
   const entries: Entry[] = [];
   const emptied: Fact.SourceUri[] = [];
   for (const message of Thread.sortMessages(inScope)) {
@@ -178,12 +186,32 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
     }
   }
 
+  // Messages read before reading was turned off and on again: an edit takes back what they said, unread by the model.
+  if (inScope.length < messages.length) {
+    const older = messages.filter(({ created }) => since !== undefined && created < since).sort(newestPositionFirst);
+    yield* Effect.forEach(
+      older.slice(0, lookback),
+      (message) => {
+        const source = Fact.SourceUri.make(Profile.uriOf(subject, message.id));
+        const text = profile.text(message);
+        return memory.query(MemoryQuery.cursor(source)).pipe(
+          Effect.mapError(memoryFailed),
+          Effect.map((cursor) => {
+            if (cursor !== undefined && (text === undefined || cursor !== Hash.text(text))) {
+              emptied.push(source);
+            }
+          }),
+        );
+      },
+      { concurrency: 8, discard: true },
+    );
+  }
+
   const cursors = new Map<Entry, string | undefined>();
   const unread = new Set<Entry>();
   const newestFirst = entries
     .filter(({ message }) => Profile.isSource(message))
-    // An edit takes a new position, so an old message edited just now is among the newest.
-    .sort((left, right) => comparePositions(Feed.getPosition(right.message), Feed.getPosition(left.message)));
+    .sort((left, right) => newestPositionFirst(left.message, right.message));
   for (let start = 0, before = -1; start < newestFirst.length && before !== unread.size; start += lookback) {
     before = unread.size;
     yield* Effect.forEach(
@@ -214,7 +242,8 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
       const found = results.flatMap(({ facts }) => facts);
       yield* memory
         .put(found, {
-          replaces: batch.filter((entry) => cursors.get(entry) !== undefined).map(({ source }) => source),
+          // Also when nothing was known of a message: another run may have read it since this one looked.
+          replaces: batch.map(({ source }) => source),
           read: batch.map(({ source, hash }) => ({ source, through: hash })),
         })
         .pipe(Effect.mapError(memoryFailed));
@@ -264,6 +293,8 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
         : yield* extractTranscriptFacts(docs, extractOptions);
     });
 
+    const unclear: { readonly entry: Entry; readonly error: SemanticIndexError }[] = [];
+
     /** Reads a batch, and when it fails each message on its own, so only the message at fault is held back. */
     const readBatch = Effect.fnUntraced(function* (batch: readonly Entry[]) {
       const attempts = [batch, ...(batch.length > 1 ? batch.map((entry) => [entry]) : [])];
@@ -277,7 +308,11 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
         } else if (isServiceFailure(result.failure)) {
           return yield* Effect.fail(result.failure);
         } else if (attempt.length === 1) {
-          yield* recordFailure(attempt[0], result.failure);
+          if (isUnclearFailure(result.failure)) {
+            unclear.push({ entry: attempt[0], error: result.failure });
+          } else {
+            yield* recordFailure(attempt[0], result.failure);
+          }
         }
       }
     });
@@ -286,6 +321,11 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
       yield* readBatch(batch);
       onProgress?.({ read, facts, total: unread.size });
     }
+
+    if (unclear.length > 0 && read === 0) {
+      return yield* Effect.fail(unclear[0].error);
+    }
+    yield* Effect.forEach(unclear, ({ entry, error }) => recordFailure(entry, error), { discard: true });
   }
 
   // One write for every removal, since each write that removes facts makes the memory re-derive its rules.
@@ -305,5 +345,11 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
   return { read, facts, forgotten: gone.length };
 });
 
-/** Orders feed positions; two items without one (written here and not yet acknowledged) keep their order. */
-const comparePositions = (left: number, right: number): number => (left === right ? 0 : left < right ? -1 : 1);
+/**
+ * Orders messages by feed position, where an edit takes a new one, so an old message edited just now is among the
+ * newest; two without one (written here and not yet acknowledged) keep their order.
+ */
+const newestPositionFirst = (left: Message.Message, right: Message.Message): number => {
+  const [leftPosition, rightPosition] = [Feed.getPosition(left), Feed.getPosition(right)];
+  return leftPosition === rightPosition ? 0 : leftPosition < rightPosition ? 1 : -1;
+};
