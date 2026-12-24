@@ -17,6 +17,7 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
 import React, { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { log } from '@dxos/log';
 import { type CommitFn, makeCorrectionStage } from '@dxos/pipeline-transcription';
 import { type TestAccountState, useTestAccount } from '@dxos/plugin-client/testing';
 import { useJoinTranscription } from '@dxos/react-client';
@@ -24,22 +25,23 @@ import {
   type PipelinePhase,
   type TrackTranscriber,
   createRealtimeKitTranscriber,
+  prepareRealtimeKit,
   useAudioFile,
   useRecordingPipeline,
 } from '@dxos/react-ui-transcription';
 import * as Banner from '@dxos/react-ui/Banner';
 import * as Button from '@dxos/react-ui/Button';
-import { type ContentBlock, type Message } from '@dxos/types';
+import { type ContentBlock } from '@dxos/types';
 
 import { createStoryDecorators } from '#testing';
 
-import { AUDIO_URL, TranscriptPanel, makeMessage, useStoryMessages } from './TranscriptPanel.tsx';
+import { AUDIO_URL, TranscriptPanel, useStoryMessages } from './TranscriptPanel.tsx';
 
 const EDGE_URL = 'https://preview.dxos.network/';
 const HUB_URL = new URL('hub/', EDGE_URL).href;
 
 /** Appends one message per committed block, keyed by block identity so a re-commit does not duplicate it. */
-const useCommitMessages = (appendMessage: (message: Message.Message) => void): CommitFn => {
+const useCommitMessages = (appendBlock: (block: ContentBlock.Transcript) => void): CommitFn => {
   const seen = useRef(new WeakSet<ContentBlock.Transcript>());
   return useCallback<CommitFn>(
     (write, window) =>
@@ -50,16 +52,25 @@ const useCommitMessages = (appendMessage: (message: Message.Message) => void): C
             continue;
           }
           seen.current.add(block);
-          appendMessage(makeMessage({ ...block, text: update.corrected ?? block.text }));
+          appendBlock({ ...block, text: update.corrected ?? block.text });
         }
       }),
-    [appendMessage],
+    [appendBlock],
   );
 };
 
-/** RealtimeKit for the session's track; absent until the client has an EDGE calls endpoint. */
-const useRealtimeKitTranscriber = (): TrackTranscriber | undefined => {
+/**
+ * RealtimeKit for the session's track; absent until the client has an EDGE calls endpoint. Once the account is
+ * `bound`, it prepares the call, so that Record waits only for the connection.
+ */
+const useRealtimeKitTranscriber = (bound: boolean): TrackTranscriber | undefined => {
   const join = useJoinTranscription();
+  useEffect(() => {
+    if (join && bound) {
+      // A failure here is reported when the session itself fails to open.
+      void prepareRealtimeKit(join).catch((err) => log.catch(err));
+    }
+  }, [join, bound]);
   return useMemo(() => join && ((track) => createRealtimeKitTranscriber({ audioStreamTrack: track, join })), [join]);
 };
 
@@ -105,9 +116,9 @@ const LiveStory = () => {
       mounted.current = false;
     };
   }, []);
-  const { model, appendMessage } = useStoryMessages();
-  const commit = useCommitMessages(appendMessage);
-  const transcriber = useRealtimeKitTranscriber();
+  const { model, appendBlock, showPartial } = useStoryMessages();
+  const commit = useCommitMessages(appendBlock);
+  const transcriber = useRealtimeKitTranscriber(account === 'bound');
   const { phase } = useRecordingPipeline({
     transcriber,
     segmentSentences: true,
@@ -115,6 +126,7 @@ const LiveStory = () => {
     track,
     stages: useStages(),
     commit,
+    onPartial: showPartial,
   });
   useResetOnFailure(phase, setRecording);
 
@@ -209,9 +221,9 @@ const FileStory = () => {
     }
   }, [audio, playing]);
 
-  const { model, appendMessage } = useStoryMessages();
-  const commit = useCommitMessages(appendMessage);
-  const transcriber = useRealtimeKitTranscriber();
+  const { model, appendBlock, showPartial } = useStoryMessages();
+  const commit = useCommitMessages(appendBlock);
+  const transcriber = useRealtimeKitTranscriber(account === 'bound');
   const { phase } = useRecordingPipeline({
     transcriber,
     segmentSentences: true,
@@ -219,6 +231,7 @@ const FileStory = () => {
     track,
     stages: useStages(),
     commit,
+    onPartial: showPartial,
   });
   useResetOnFailure(phase, setPlaying);
 

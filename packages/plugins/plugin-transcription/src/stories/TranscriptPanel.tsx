@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { type PropsWithChildren, type ReactNode, useCallback, useState } from 'react';
+import React, { type PropsWithChildren, type ReactNode, useCallback, useMemo, useState } from 'react';
 
 import { Transcription, type TranscriptModel, useFeedModelAdapter } from '@dxos/react-ui-transcription';
 import * as Panel from '@dxos/react-ui/Panel';
@@ -25,12 +25,41 @@ const RENDER_BYLINE = renderByline([]);
 /** The transcript model over a list of messages. */
 export const useMessagesModel = (messages: readonly Message.Message[]) => useFeedModelAdapter(RENDER_BYLINE, messages);
 
+type StoryMessages = {
+  final: readonly Message.Message[];
+  /** Text not yet final, shown after the rest. */
+  partial?: Message.Message;
+  /** Message shown last as a partial; the next message reuses its id, since the model never removes one. */
+  partialId?: string;
+};
+
 /** An in-memory message list and its model; production writes to a space-backed `Feed`. */
 export const useStoryMessages = () => {
-  const [messages, setMessages] = useState<Message.Message[]>([]);
-  const appendMessage = useCallback((message: Message.Message) => setMessages((prev) => [...prev, message]), []);
-  const model = useMessagesModel(messages);
-  return { model, appendMessage };
+  const [{ final, partial }, setMessages] = useState<StoryMessages>({ final: [] });
+  const appendBlock = useCallback(
+    (block: ContentBlock.Transcript) =>
+      setMessages(({ final, partial, partialId }) => {
+        const [pending] = partial?.blocks.filter((block) => block._tag === 'transcript') ?? [];
+        const next = pending && makeMessage(pending);
+        return { final: [...final, makeMessage(block, partialId)], partial: next, partialId: next?.id };
+      }),
+    [],
+  );
+  const showPartial = useCallback(
+    (text: string) =>
+      setMessages(({ final, partial, partialId }) => {
+        if (!text) {
+          return { final, partialId };
+        }
+        const started = partial?.created ?? new Date().toISOString();
+        const next = makeMessage({ _tag: 'transcript', started, text }, partialId);
+        return { final, partial: next, partialId: next.id };
+      }),
+    [],
+  );
+
+  const model = useMessagesModel(useMemo(() => (partial ? [...final, partial] : final), [final, partial]));
+  return { model, appendBlock, showPartial };
 };
 
 export type TranscriptPanelProps = PropsWithChildren<{

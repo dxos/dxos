@@ -18,6 +18,11 @@ export type AsrPipelineOptions = Omit<RunOptions, 'source'> & {
   segmentSentences?: boolean;
   /** Optional raw-segment hook invoked before each block enters the pipeline (e.g. live display). */
   onSegment?: (block: ContentBlock.Transcript) => void;
+  /**
+   * Text heard but not yet emitted as a segment, for live display: an utterance still being spoken, after any
+   * unfinished sentence held back by {@link segmentSentences}. Empty once all of it has been emitted.
+   */
+  onPartial?: (text: string) => void;
   /** Silence (ms) reported on `end` so on-silence stages fire over the final window. */
   drainSilenceMs?: number;
 };
@@ -46,6 +51,7 @@ export const runAsrPipeline = ({
   createTranscriber,
   segmentSentences = false,
   onSegment,
+  onPartial,
   drainSilenceMs = 5_000,
   ...runOptions
 }: AsrPipelineOptions): AsrPipeline => {
@@ -67,16 +73,26 @@ export const runAsrPipeline = ({
       }
     }
   };
-  const transcriber = createTranscriber({ onSegments: async (blocks: ContentBlock.Transcript[]) => handle(blocks) });
+  const transcriber = createTranscriber({
+    onSegments: async (blocks: ContentBlock.Transcript[]) => {
+      handle(blocks);
+      onPartial?.(sentences?.pending ?? '');
+    },
+    onPartial: onPartial && ((text) => onPartial([sentences?.pending, text].filter(Boolean).join(' '))),
+  });
+  let opening: Promise<unknown> = Promise.resolve();
 
   return {
     open: async () => {
-      await transcriber.open();
+      opening = transcriber.open();
+      await opening;
     },
     start: () => transcriber.start(),
     stop: () => transcriber.stop(),
     abort: () => transcriber.abort(),
     end: async () => {
+      // Audio heard while connecting can be flushed only once connected.
+      await opening.catch(() => {});
       await transcriber.flush();
       // Emit any sentence still buffered after the final flush.
       if (sentences) {

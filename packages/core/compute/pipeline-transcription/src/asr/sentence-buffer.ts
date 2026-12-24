@@ -48,6 +48,11 @@ export class SentenceBuffer {
   #text = '';
   #started?: string;
 
+  /** Text held back until its sentence is complete. */
+  get pending(): string {
+    return this.#text;
+  }
+
   /** Append a fragment; returns any complete sentences it produced. */
   push(block: ContentBlock.Transcript): ContentBlock.Transcript[] {
     const fragment = block.text.trim();

@@ -48,6 +48,8 @@ export type RecordingPipelineOptions = {
   lookup?: EntityLookup;
   /** Optional raw-segment hook (pre-pipeline), e.g. for live display before enrichment. */
   onSegment?: (block: ContentBlock.Transcript) => void;
+  /** Text heard but not yet final; see `AsrPipelineOptions.onPartial`. */
+  onPartial?: (text: string) => void;
 };
 
 export type RecordingPipeline = {
@@ -70,6 +72,7 @@ export const useRecordingPipeline = ({
   commit,
   lookup,
   onSegment,
+  onPartial,
   transcriber,
   segmentSentences,
 }: RecordingPipelineOptions): RecordingPipeline => {
@@ -106,23 +109,19 @@ export const useRecordingPipeline = ({
       commit,
       lookup,
       onSegment,
+      onPartial,
       drainSilenceMs: DRAIN_SILENCE_MS,
     });
     pipelineRef.current = asr;
     let cancelled = false;
-    void asr.open().then(
-      () => {
-        if (!cancelled) {
-          asr.start();
-        }
-      },
-      (err) => {
-        if (!cancelled) {
-          log.catch(err);
-          setPhase('idle');
-        }
-      },
-    );
+    // Started without waiting for the connection, so what is said meanwhile is transcribed too.
+    asr.start();
+    void asr.open().catch((err) => {
+      if (!cancelled) {
+        log.catch(err);
+        setPhase('idle');
+      }
+    });
     return () => {
       cancelled = true;
     };

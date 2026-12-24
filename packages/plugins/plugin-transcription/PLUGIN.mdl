@@ -775,6 +775,15 @@ decision D-28: The stories that transcribe through a RealtimeKit call move to `T
   by: user:dmaretskyi
   affects: [QA-4]
   why: A call seems too much for transcription alone, so the direct stories show the latency and accuracy of the models without one.
+
+decision D-29: A transcription call queues what is said while it connects and for 1.5 s after publishing, plays the backlog 1.5x faster at the same pitch until it has caught up, and reports partial text through `onPartial`. A calls-service token is reused for an hour, and the call can be prepared ahead of recording. The `TranscriptionInCall` stories show partials; the app's surfaces do not yet. Refines [D-16].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-4]
+  why: Text took about 12 s to appear and the opening words were lost, since audio was sent only once connected, RealtimeKit transcribes nothing in the first second or so of a track, and partials were dropped.
+  rejected:
+    - Play the backlog at normal speed and only shorten pauses: continuous speech stayed about 5 s behind for 15 s.
 ```
 
 ## Appendix: Extension Definitions

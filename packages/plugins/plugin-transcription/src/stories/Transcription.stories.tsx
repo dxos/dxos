@@ -16,7 +16,7 @@ import * as Button from '@dxos/react-ui/Button';
 
 import { createStoryDecorators } from '#testing';
 
-import { TranscriptPanel, makeMessage, useStoryMessages } from './TranscriptPanel.tsx';
+import { TranscriptPanel, useStoryMessages } from './TranscriptPanel.tsx';
 
 const MOCK_SENTENCES = [
   'London is one of the busiest cities in Europe.',
@@ -30,7 +30,7 @@ const MOCK_INTERVAL = '1500 millis';
 
 const TextMockStory = () => {
   const [running, setRunning] = useState(false);
-  const { model, appendMessage } = useStoryMessages();
+  const { model, appendBlock } = useStoryMessages();
   const next = useRef(0);
   useEffect(() => {
     if (!running) {
@@ -44,7 +44,7 @@ const TextMockStory = () => {
             const index = next.current;
             next.current = index + 1;
             const text = MOCK_SENTENCES[index % MOCK_SENTENCES.length];
-            appendMessage(makeMessage({ _tag: 'transcript', started: new Date().toISOString(), text }));
+            appendBlock({ _tag: 'transcript', started: new Date().toISOString(), text });
           }),
         ),
         Effect.forever,
@@ -53,7 +53,7 @@ const TextMockStory = () => {
     return () => {
       Effect.runFork(Fiber.interrupt(fiber));
     };
-  }, [running, appendMessage]);
+  }, [running, appendBlock]);
 
   return (
     <TranscriptPanel model={model}>

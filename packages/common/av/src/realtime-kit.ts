@@ -96,6 +96,11 @@ export interface RealtimeKitMeeting {
 /** Joins a RealtimeKit meeting with a participant token minted by calls-service. */
 export type ConnectRealtimeKit = (authToken: string) => Promise<RealtimeKitMeeting>;
 
+/** Loads the SDK ahead of a session, which otherwise loads it on connecting. */
+export const preloadRealtimeKit = async (): Promise<void> => {
+  await import('@cloudflare/realtimekit');
+};
+
 /** Binds {@link RealtimeKitMeeting} to the real SDK, imported lazily so it loads only when a session starts. */
 export const connectRealtimeKit: ConnectRealtimeKit = async (authToken) => {
   const { default: RealtimeKitClient } = await import('@cloudflare/realtimekit');

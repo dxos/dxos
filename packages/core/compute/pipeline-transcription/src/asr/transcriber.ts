@@ -11,11 +11,11 @@ import { type ContentBlock } from '@dxos/types';
  * Segments reach the `onSegments` callback it was built with, final and in the order they were spoken.
  */
 export interface Transcriber {
-  /** Connects the session; no audio is sent until {@link start}. */
+  /** Connects the session; no audio is heard until {@link start}. */
   open(): Promise<unknown>;
   /** Ends the session, dropping segments still pending. */
   close(): Promise<unknown>;
-  /** Starts sending audio. */
+  /** Starts hearing audio; called before {@link open} resolves, it should keep what it hears until connected. */
   start(): void;
   /** Stops sending audio; segments for audio already sent still arrive. */
   stop(): void;
@@ -28,6 +28,8 @@ export interface Transcriber {
 export type TranscriberCallbacks = {
   /** Receives final segments in spoken order; the next batch waits for this one to settle. */
   onSegments: (segments: ContentBlock.Transcript[]) => Promise<void>;
+  /** Receives the text so far of an utterance that is not final yet; its segment replaces it. */
+  onPartial?: (text: string) => void;
   /**
    * Called once when the service ends the session for good (the meeting ended, or this participant was removed or
    * refused), after which the transcriber takes no more audio; a consumer stops its recording here.

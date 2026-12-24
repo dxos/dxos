@@ -85,23 +85,20 @@ export const useTranscriptionRecording = (transcript: Transcript.Transcript): Tr
     if (!transcriber) {
       return;
     }
+    // Started without waiting for the connection, so what is said meanwhile is transcribed too.
+    if (recording) {
+      transcriber.start();
+    }
     let cancelled = false;
     // If `open()` rejects (e.g. mic permission denied, device init failure) we must
     // clear `recording` — otherwise the toolbar button reports "stop" forever while
     // nothing is actually being captured.
-    void transcriber.open().then(
-      () => {
-        if (!cancelled && recording) {
-          transcriber.start();
-        }
-      },
-      (err) => {
-        if (!cancelled) {
-          log.catch(err);
-          setRecording(false);
-        }
-      },
-    );
+    void transcriber.open().catch((err) => {
+      if (!cancelled) {
+        log.catch(err);
+        setRecording(false);
+      }
+    });
     return () => {
       cancelled = true;
       transcriber.stop();

@@ -118,22 +118,19 @@ export const useChatVoiceInput = (docId: string, editorRef: RefObject<ChatEditor
     if (!transcriber) {
       return;
     }
+    // Started without waiting for the connection, so what is said meanwhile is transcribed too.
+    if (active) {
+      transcriber.start();
+    }
     let cancelled = false;
-    void transcriber.open().then(
-      () => {
-        if (!cancelled && active) {
-          transcriber.start();
-        }
-      },
-      (err) => {
-        // Clear the session on failure (e.g. the microphone was refused) so the prompt does not sit
-        // showing "recording" against a transcriber that never opened.
-        if (!cancelled) {
-          log.catch(err);
-          setSession?.(() => null);
-        }
-      },
-    );
+    void transcriber.open().catch((err) => {
+      // Clear the session on failure (e.g. the microphone was refused) so the prompt does not sit
+      // showing "recording" against a transcriber that never opened.
+      if (!cancelled) {
+        log.catch(err);
+        setSession?.(() => null);
+      }
+    });
 
     return () => {
       cancelled = true;

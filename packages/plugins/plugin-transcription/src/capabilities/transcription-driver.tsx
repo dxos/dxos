@@ -178,22 +178,19 @@ const TranscriptionDriver = () => {
     if (!transcriber) {
       return;
     }
+    // Started without waiting for the connection, so what is said meanwhile is transcribed too.
+    if (phase === 'recording') {
+      transcriber.start();
+    }
     let cancelled = false;
     // Clear the session if `open()` rejects (e.g. mic permission denied) so the toolbar does not
     // report "stop" forever while nothing is captured.
-    void transcriber.open().then(
-      () => {
-        if (!cancelled && phase === 'recording') {
-          transcriber.start();
-        }
-      },
-      (err) => {
-        if (!cancelled) {
-          log.catch(err);
-          setSession(() => null);
-        }
-      },
-    );
+    void transcriber.open().catch((err) => {
+      if (!cancelled) {
+        log.catch(err);
+        setSession(() => null);
+      }
+    });
     return () => {
       cancelled = true;
     };
