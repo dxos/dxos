@@ -22,5 +22,6 @@
     "ink": "catalog:",
     "react": "catalog:",
     "yaml": "catalog:"
-  }
+  },
+  "slice": "tooling"
 }

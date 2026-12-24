@@ -20,9 +20,10 @@ import { trim } from '@dxos/util';
 import { MeetingNamespace } from './src/namespace.ts';
 import * as MeetingCapabilities from './src/types/MeetingCapabilities.ts';
 import * as MeetingEvents from './src/types/MeetingEvents.ts';
+import type * as Settings from './src/types/Settings.ts';
 
 // Annotated: the capability modules import `meta` from here, so inferring it would be circular.
-const config: Plugin.PluginConfig = Plugin.config({
+const config: Plugin.PluginConfig<Settings.MeetingOptions> = Plugin.config<Settings.MeetingOptions>({
   plugin: {
     key: MeetingNamespace.key,
     name: 'Meetings',
@@ -77,6 +78,21 @@ const config: Plugin.PluginConfig = Plugin.config({
         activatesOn: ActivationEvent.allOf(CallsEvents.Start, MeetingEvents.Start, ClientEvents.Initialized),
       },
       () => import('./src/capabilities/call-menu.ts', { with: { type: 'module-url' } }),
+    ),
+    Capability.lazyModule(
+      'AutoTranscription',
+      {
+        requires: [
+          CallsCapabilities.Manager,
+          CallsCapabilities.MediaService,
+          MeetingCapabilities.SettingsAtom,
+          Capabilities.OperationInvoker,
+        ],
+        provides: [],
+        activatesOn: ActivationEvent.allOf(CallsEvents.Start, MeetingEvents.Start, ClientEvents.Initialized),
+        environments: ['browser', 'node', 'tauri'],
+      },
+      () => import('./src/capabilities/auto-transcription.ts', { with: { type: 'module-url' } }),
     ),
     Capability.lazyModule(
       'MeetingSettings',

@@ -51,5 +51,6 @@
     "@dxos/effect": "workspace:*",
     "@dxos/errors": "workspace:*",
     "vitest": "catalog:"
-  }
+  },
+  "slice": "runtime-cli"
 }
