@@ -646,13 +646,8 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
        * Hands work to another session of the caller's agent (see `prepareSessionDelegation`); the receiver's first turn
        * starts at once.
        */
-      // The receiver runs under its own authority, so work handed to it would escape what the caller's withholds.
-      const delegatingSession = Effect.gen(function* () {
-        if ((yield* Verifier.withholds('destructive')) || (yield* Verifier.withholds('write'))) {
-          return yield* Effect.die(new Error('A session with operations withheld from it cannot delegate.'));
-        }
-        return yield* currentSession;
-      });
+      // Another session runs under its own authority, so work handed to it would escape what the caller's withholds.
+      const refuseRestricted = Verifier.refuseRestricted('Starting a turn in another session');
 
       const delegateToSession = (
         request: Agent.DelegateRequest,
@@ -660,7 +655,8 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
         sender?: Agent.PromptSender,
       ): Effect.Effect<Agent.DelegateResult, Agent.NoCurrentSessionError, Database.Service> =>
         Effect.gen(function* () {
-          const caller = yield* delegatingSession;
+          yield* refuseRestricted;
+          const caller = yield* currentSession;
           const { receiver, prompt } = yield* prepareSessionDelegation(caller, request, target);
           const handle = yield* handleFor(receiver);
           yield* handle.submitPrompt(prompt, sender ? { sender } : undefined);
@@ -676,7 +672,8 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
         target: URI.URI,
       ): Effect.Effect<Agent.DelegateResult, Agent.NoCurrentSessionError, Database.Service> =>
         Effect.gen(function* () {
-          const caller = yield* delegatingSession;
+          yield* refuseRestricted;
+          const caller = yield* currentSession;
           const agent = yield* Database.resolve(target, Agent.Agent).pipe(Effect.orDie);
           const { receiver, prompt, sender } = yield* prepareAgentDelegation(caller, agent, request);
           const handle = yield* handleFor(receiver);
@@ -684,8 +681,12 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
           return { session: Obj.getURI(receiver) };
         }).pipe(Effect.scoped);
 
+      const sessions = serviceFromHandles(handleFor);
       const service: Agent.ServiceApi = {
-        ...serviceFromHandles(handleFor),
+        ...sessions,
+        open: (chat, options) => Effect.andThen(refuseRestricted, sessions.open(chat, options)),
+        submitPrompt: (chat, prompt, options) =>
+          Effect.andThen(refuseRestricted, sessions.submitPrompt(chat, prompt, options)),
         hydrate: hydrateAgents,
         currentSession,
         currentFeed,

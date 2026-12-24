@@ -135,6 +135,8 @@ const scriptHandler = <I, O>(
                 name: op.meta.name,
                 icon: op.meta.icon,
               });
+              // Here rather than where a script is invoked, since one can be spawned directly.
+              yield* Verifier.refuseRestricted(`Script operation "${op.meta.key}"`);
               if (Option.isNone(runner)) {
                 return yield* Effect.fail(
                   new Operation.ScriptError({
@@ -664,7 +666,7 @@ export class Impl implements Manager {
     const withholds = (mutation: Operation.Mutation) =>
       this.#authoritiesOf(pid).some(({ withhold }) => withhold?.includes(mutation));
     return {
-      withholds,
+      isRestricted: () => this.#authoritiesOf(pid).some(({ withhold }) => !!withhold?.length),
       admit: (op, input) =>
         Effect.gen({ self: this }, function* () {
           const mutation = Operation.getMutationOf(op);

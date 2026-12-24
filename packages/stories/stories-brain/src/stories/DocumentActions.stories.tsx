@@ -406,7 +406,10 @@ export const ScriptedActions: Story = {
     await waitFor(() => expect(companion).toHaveTextContent('Alice is flying to Rome next week.'));
     await expect(companion).toHaveTextContent('Source: “Alice told me she');
     await expect(editorText()).toContain('Alice is flying to Paris next week.');
-    await userEvent.click(within(companion).getByTestId('thread.message.accept-change'));
+    // Focus reveals the message's toolbar, which otherwise lets the pointer through.
+    const accept = within(companion).getByTestId('thread.message.accept-change');
+    accept.focus();
+    await userEvent.click(accept);
     await waitFor(() => expect(editorText()).toContain('Alice is flying to Rome next week.'));
 
     await choose(await rightClick(canvasElement, 'meeting is', 'is'), 'Complete sentence');

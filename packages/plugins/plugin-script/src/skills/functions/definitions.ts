@@ -535,6 +535,7 @@ export const Deploy = Operation.make({
   services: [Database.Service, EdgeHttpClientService, Identity.Service, ConfigService],
 });
 
+// Destructive, since the code it runs can delete.
 export const Invoke = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.script.invoke'),
@@ -554,7 +555,7 @@ export const Invoke = Operation.make({
     }),
   }),
   services: [Database.Service, EdgeHttpClientService],
-});
+}).pipe(Operation.mutation('destructive'));
 
 const InvocationSpanSchema = Schema.Struct({
   id: Schema.String.annotate({

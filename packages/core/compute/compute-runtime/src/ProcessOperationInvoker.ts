@@ -32,6 +32,7 @@ import { RemoteRuntimeUnreachableError } from './errors.ts';
 import * as OperationProcess from './OperationProcess.ts';
 import { promptScheduler } from './prompt-scheduler.ts';
 import * as RemoteOperationInvoker from './RemoteOperationInvoker.ts';
+import * as Verifier from './Verifier.ts';
 
 export type ProcessOperationInvoker = Operation.OperationService & OperationInvoker.OperationInvokerInternal;
 
@@ -198,6 +199,7 @@ export const make = ({
   ): Effect.Effect<O> =>
     Effect.gen(function* () {
       yield* refuseUnforwardable(op, options);
+      yield* Verifier.refuseRestricted(`Operation "${op.meta.key}" on EDGE`);
       const encoded = yield* Schema.encodeEffect(op.input)(input).pipe(Effect.orDie);
       const target = op.meta.deployedId ?? String(op.meta.key);
       const output = yield* (yield* invoker).invoke(DxosContext.default(), target, encoded, {

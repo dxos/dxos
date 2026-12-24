@@ -33,8 +33,8 @@ export const composerTurnProducer =
       const [registry] = manager.getAll(Capabilities.AtomRegistry);
       if (settings && registry?.get(settings).codeMode) {
         // Its code holds the database itself, where no operation is refused.
-        return Effect.flatMap(Verifier.withholds('destructive'), (withheld) =>
-          withheld ? makeAiSessionTurnProducer(options) : codeModeTurnProducer(options),
+        return Effect.flatMap(Verifier.isRestricted, (restricted) =>
+          restricted ? makeAiSessionTurnProducer(options) : codeModeTurnProducer(options),
         );
       }
     }

@@ -1554,6 +1554,22 @@ describe('ProcessOperationInvoker edge dispatch', () => {
   );
 
   it.effect(
+    'refuses an on:edge invocation from a process with operations withheld, whose limits the call cannot carry',
+    Effect.fn(function* ({ expect }) {
+      const calls: Array<{ deployedId: string; input: unknown; spaceId?: Key.SpaceId }> = [];
+      const invoker = yield* makeRecordingInvoker([], makeRemote(calls));
+      const exit = yield* invoker
+        .invoke(Double, { value: 1 }, { on: 'edge', spaceId })
+        .pipe(
+          Effect.provideService(Verifier.Admission, { isRestricted: () => true, admit: () => Effect.void }),
+          Effect.exit,
+        );
+      expect(Exit.hasDies(exit)).toEqual(true);
+      expect(calls).toEqual([]);
+    }, Effect.provide(TestLayer)),
+  );
+
+  it.effect(
     'refuses an on:edge invocation whose conversation or notify the remote call cannot carry',
     Effect.fn(function* ({ expect }) {
       const locations: Array<Process.Location | undefined> = [];

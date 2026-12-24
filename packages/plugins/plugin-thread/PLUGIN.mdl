@@ -698,10 +698,10 @@ decision D-49: From a chat the assistant can create and edit objects, but not de
 ```
 
 ```mdl
-decision D-50: The runtime refuses the assistant's chat turns every operation marked as deleting, also those that other operations call; such a turn cannot delegate and does not run in code mode. Fills in [D-49].
+decision D-50: The runtime refuses the assistant's chat turns every operation marked as deleting, also those that other operations call; such a turn runs no script, routine, code mode or call on EDGE, and starts no turn in another session. Fills in [D-49].
   date: 2026-12-24
   by: agent:claude-code
   for: user:richburdon
   affects: [F-1.19]
-  why: Instructions alone do not hold a model that also reads what others wrote, another session would run without the limit, and code mode holds the database itself.
+  why: Instructions alone do not hold a model that also reads what others wrote, a run elsewhere would not have the limit, and code holds the database itself.
 ```
