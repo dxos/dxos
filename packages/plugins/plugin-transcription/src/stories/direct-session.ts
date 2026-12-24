@@ -21,7 +21,9 @@ const FRAME_SAMPLES = 1_280;
 /** Longest wait after a stop for the model's last words. */
 const DRAIN_MS = 2_000;
 
-export type SpeechModel = 'nova-3' | 'flux';
+export const SPEECH_MODELS = ['flux', 'nova-3'] as const;
+
+export type SpeechModel = (typeof SPEECH_MODELS)[number];
 
 /** Medians in milliseconds, unset until measured. */
 export type SessionStats = {

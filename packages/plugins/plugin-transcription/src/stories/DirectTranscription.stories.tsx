@@ -15,19 +15,18 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import { log } from '@dxos/log';
-import { Oscilloscope } from '@dxos/react-ui-audio';
+import { AudioTimeline } from '@dxos/react-ui-audio';
 import { useAudioFile } from '@dxos/react-ui-transcription';
 import * as Button from '@dxos/react-ui/Button';
+import * as Select from '@dxos/react-ui/Select';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 import { type Message } from '@dxos/types';
 
 import { translations } from '#translations';
 
-import { DirectSession, type SessionStats, type SpeechModel } from './direct-session.ts';
+import { DirectSession, type SessionStats, SPEECH_MODELS, type SpeechModel } from './direct-session.ts';
 import { AUDIO_URL, TranscriptPanel, makeMessage, useMessagesModel } from './TranscriptPanel.tsx';
-
-const WAVE_RANGE: [number, number] = [64, 192];
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -80,25 +79,6 @@ const useDirectTranscription = (speechModel: SpeechModel) => {
   return { model: useMessagesModel(messages), track, stats, error, start, stop };
 };
 
-/** The track's waveform, from an audio graph of its own, since the oscilloscope disconnects its source when done. */
-const TrackWaveform = ({ track }: { track?: MediaStreamTrack }) => {
-  const [source, setSource] = useState<AudioNode>();
-  useEffect(() => {
-    if (!track) {
-      return;
-    }
-    const context = new AudioContext();
-    setSource(context.createMediaStreamSource(new MediaStream([track])));
-    return () => {
-      setSource(undefined);
-      void context.close();
-    };
-  }, [track]);
-
-  // Speech fills only the middle of the full 0–255 range, so half of it is shown.
-  return <Oscilloscope classNames='h-8 flex-1' mode='waveform' range={WAVE_RANGE} active={!!source} source={source} />;
-};
-
 const formatStats = ({ connect, word, final }: SessionStats) =>
   [
     ['connect', connect],
@@ -108,9 +88,45 @@ const formatStats = ({ connect, word, final }: SessionStats) =>
     .map(([label, value]) => `${label} ${typeof value === 'number' ? `${Math.round(value)} ms` : '–'}`)
     .join(' · ');
 
-type StoryArgs = { speechModel: SpeechModel };
+const MODEL_LABELS: Record<SpeechModel, string> = { 'flux': 'Flux', 'nova-3': 'Nova-3' };
 
-const MicrophoneStory = ({ speechModel }: StoryArgs) => {
+const MODEL_ITEMS = SPEECH_MODELS.map((value) => ({ value, label: MODEL_LABELS[value] }));
+
+type TranscriptionControlsProps = {
+  speechModel: SpeechModel;
+  onSpeechModelChange: (speechModel: SpeechModel) => void;
+  track?: MediaStreamTrack;
+  stats: SessionStats;
+};
+
+/** The model, which is fixed while a session runs, the audio heard so far, and the session's delays. */
+const TranscriptionControls = ({ speechModel, onSpeechModelChange, track, stats }: TranscriptionControlsProps) => (
+  <>
+    <Select.Root
+      items={MODEL_ITEMS}
+      value={[speechModel]}
+      disabled={!!track}
+      onValueChange={({ value: [value] }) => {
+        const next = SPEECH_MODELS.find((model) => model === value);
+        if (next) {
+          onSpeechModelChange(next);
+        }
+      }}
+    >
+      <Select.Trigger aria-label='Model' />
+      <Select.Content>
+        {MODEL_ITEMS.map((item) => (
+          <Select.Item key={item.value} item={item} />
+        ))}
+      </Select.Content>
+    </Select.Root>
+    <AudioTimeline classNames='h-8 flex-1' track={track} />
+    <Toolbar.Text>{formatStats(stats)}</Toolbar.Text>
+  </>
+);
+
+const LiveStory = () => {
+  const [speechModel, setSpeechModel] = useState<SpeechModel>('flux');
   const { model, track, stats, error, start, stop } = useDirectTranscription(speechModel);
   const [micError, setMicError] = useState<string>();
   // The story owns the microphone: it is released when recording stops or the story goes away.
@@ -138,13 +154,18 @@ const MicrophoneStory = ({ speechModel }: StoryArgs) => {
         label={track ? 'Stop' : 'Record'}
         onClick={handleToggle}
       />
-      <TrackWaveform track={track} />
-      <Toolbar.Text>{formatStats(stats)}</Toolbar.Text>
+      <TranscriptionControls
+        speechModel={speechModel}
+        onSpeechModelChange={setSpeechModel}
+        track={track}
+        stats={stats}
+      />
     </TranscriptPanel>
   );
 };
 
-const FileStory = ({ speechModel }: StoryArgs) => {
+const FileStory = () => {
+  const [speechModel, setSpeechModel] = useState<SpeechModel>('flux');
   const { audio, stream, track: fileTrack, error: loadError } = useAudioFile(AUDIO_URL);
   const { model, track, stats, error, start, stop } = useDirectTranscription(speechModel);
 
@@ -191,8 +212,12 @@ const FileStory = ({ speechModel }: StoryArgs) => {
           label={track ? 'Pause' : 'Play'}
           onClick={handleToggle}
         />
-        <TrackWaveform track={track} />
-        <Toolbar.Text>{formatStats(stats)}</Toolbar.Text>
+        <TranscriptionControls
+          speechModel={speechModel}
+          onSpeechModelChange={setSpeechModel}
+          track={track}
+          stats={stats}
+        />
       </TranscriptPanel>
     </>
   );
@@ -200,32 +225,20 @@ const FileStory = ({ speechModel }: StoryArgs) => {
 
 const meta = {
   title: 'plugins/plugin-transcription/stories/DirectTranscription',
-  render: MicrophoneStory,
   decorators: [withLayout({ layout: 'column' }), withTheme()],
   parameters: { translations },
-} satisfies Meta<typeof MicrophoneStory>;
+} satisfies Meta;
 
 export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-export const Nova3: Story = {
-  args: { speechModel: 'nova-3' },
+export const Live: Story = {
+  render: () => <LiveStory />,
 };
 
-export const Flux: Story = {
-  args: { speechModel: 'flux' },
-};
-
-// The file stories fetch their audio on render, which CI's smoke run must not do.
-export const Nova3File: Story = {
-  args: { speechModel: 'nova-3' },
-  render: FileStory,
-  tags: ['!test'],
-};
-
-export const FluxFile: Story = {
-  args: { speechModel: 'flux' },
-  render: FileStory,
+// Fetches its audio on render, which CI's smoke run must not do.
+export const File: Story = {
+  render: () => <FileStory />,
   tags: ['!test'],
 };
