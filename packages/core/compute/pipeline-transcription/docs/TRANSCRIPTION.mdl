@@ -34,8 +34,8 @@ Who uses it, and how audio reaches a model:
 | Recording a meeting held elsewhere | `TranscriptionManagerProvider` | a one-person call's built-in transcription |
 | `transcribeFile` operation         | `TranscriptionService`         | one HTTP request, or EDGE's binding        |
 
-**Today** EDGE does not serve the routes yet, so the direct path and `transcribeFile` fail when used. The
-`DirectTranscription` stories reach the models through a proxy in the Storybook dev server that holds the Cloudflare token.
+The `DirectTranscription` stories need no EDGE: they reach the models through a proxy in the Storybook dev server that
+holds the Cloudflare token.
 
 ## Dependencies
 
