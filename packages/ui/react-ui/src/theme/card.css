@@ -292,6 +292,10 @@
     gap: var(--dx-control-inset);
     padding-inline: var(--dx-control-inset);
   }
+  /* Trailing text would otherwise run on from the row's truncated text; an icon or button carries its own space. */
+  .dx-card-row-trailing > .dx-typography:first-child {
+    margin-inline-start: var(--dx-gap-size);
+  }
   .dx-card-row[aria-current='true'] {
     background: var(--color-hover-surface);
   }

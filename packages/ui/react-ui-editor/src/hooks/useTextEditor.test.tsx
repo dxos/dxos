@@ -69,6 +69,32 @@ describe('useTextEditor', () => {
     expect(document.activeElement).toBe(menu);
   });
 
+  // A selectable board or list is a listbox too, and an editor opened inside the focused item must still get the keys.
+  test('autoFocus takes focus from an item of the list that holds the editor', async ({ expect }) => {
+    const Item = ({ editing }: { editing: boolean }) => (
+      <div role='listbox'>
+        <div role='option' tabIndex={-1}>
+          {editing && <AutoFocusEditor />}
+        </div>
+      </div>
+    );
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    onTestFinished(() => {
+      act(() => root.unmount());
+      container.remove();
+    });
+    await act(async () => root.render(<Item editing={false} />));
+    const option = container.querySelector<HTMLElement>('[role="option"]');
+    option?.focus();
+    expect(document.activeElement).toBe(option);
+
+    await act(async () => root.render(<Item editing />));
+    expect(document.activeElement).not.toBe(option);
+    expect(option?.contains(document.activeElement)).toBe(true);
+  });
+
   // A bound editor mounts empty and the binding fills it afterwards; the recorded caret must land
   // once the content arrives rather than being dropped against the empty document.
   test('restores the selection once the content arrives', async ({ expect }) => {

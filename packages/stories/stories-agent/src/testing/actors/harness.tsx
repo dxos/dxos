@@ -21,9 +21,9 @@ import { Filter, Obj, Relation } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import { DXN } from '@dxos/keys';
 import { ClientPluginManager } from '@dxos/plugin-client/testing';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
-import { MarkdownPlugin } from '@dxos/plugin-markdown/testing';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
+import { DocumentPlugin } from '@dxos/plugin-document/testing';
 import * as CommentOperation from '@dxos/plugin-review/CommentOperation';
 import * as ReviewPlugin from '@dxos/plugin-review/ReviewPlugin';
 import { SpacePlugin } from '@dxos/plugin-space/testing';
@@ -136,7 +136,7 @@ export const withActors = <T,>({ flow, bars = true }: WithActorsProps<T>): Decor
             ...CorePlugins.make(),
             StorybookPlugin.make({}),
             SpacePlugin.make({}),
-            MarkdownPlugin.make(),
+            DocumentPlugin.make(),
             ReviewPlugin.make({ agentIdentity: { name: 'Review' } }),
             StagePlugin({ hue: spec.hue }),
             ...(flow.plugins?.(spec, index) ?? []),

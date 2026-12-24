@@ -84,5 +84,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "slice": "tooling"
 }

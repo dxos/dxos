@@ -27,6 +27,27 @@ DX_STORYBOOK_BROWSER=webkit pnpm --dir packages/ui/react-ui exec vitest run --pr
 Measured on 1.43.3: it fails without the patch and passes with it, in WebKit only. A pass without the
 patch means the upgrade carries the fix, and the patch and this section can go.
 
+## `@zag-js/interact-outside@1.43.3`
+
+**What.** Decides whether a press is on a scroller's scrollbar from the scroller's place in the viewport
+(`getBoundingClientRect`). The page's own scrollbar (`body`) is decided as before.
+
+**Why.** Zag ignores a press on a scrollbar, so that scrolling does not close a popup. It compares the
+pointer's viewport coordinates with the scroller's `offsetLeft` and `offsetTop`, which are relative to
+its offset parent. For a scroller inside a positioned element both are 0, so a 16px strip across the page,
+as far down as the scroller is tall, counts as its scrollbar. A press there leaves the popup open: a click
+on some cells of a wide table did not close the table's column menu.
+
+**Retesting after a zag upgrade.** Step 6 of `FormattedTest` in
+[`TableEditor.stories.tsx`](../packages/ui/react-ui-editor/src/components/TableEditor/TableEditor.stories.tsx)
+is the regression. Drop this patch's line from `pnpm-workspace.yaml`, reinstall, and run it:
+
+```bash
+pnpm --dir packages/ui/react-ui-editor exec vitest run --project=storybook src/components/TableEditor -t 'Formatted Test'
+```
+
+A pass without the patch means the upgrade carries the fix, and the patch and this section can go.
+
 ## `@zag-js/combobox@1.43.3`
 
 **What.** `syncInputValue` skips writing a value the user typed earlier once the field already holds a

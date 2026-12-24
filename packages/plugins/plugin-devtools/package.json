@@ -143,5 +143,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "slice": "plugin-shell"
 }

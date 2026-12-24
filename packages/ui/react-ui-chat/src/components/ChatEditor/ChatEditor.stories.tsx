@@ -79,10 +79,10 @@ const objects = [
 export const WithMentions: Story = {
   args: {
     classNames,
-    placeholder: 'Type @ to mention an object...',
+    placeholder: 'Type + to link an object...',
     menu: {
-      trigger: ['@'],
-      multiWordTriggers: ['@'],
+      trigger: ['+'],
+      multiWordTriggers: ['+'],
       filter: false,
       getMenu: ({ text }) => [
         {

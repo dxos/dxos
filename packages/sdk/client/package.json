@@ -172,5 +172,6 @@
         ]
       }
     ]
-  }
+  },
+  "slice": "runtime-tab"
 }

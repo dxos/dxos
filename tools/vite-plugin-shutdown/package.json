@@ -28,5 +28,6 @@
   },
   "peerDependencies": {
     "vite": "catalog:"
-  }
+  },
+  "slice": "tooling"
 }

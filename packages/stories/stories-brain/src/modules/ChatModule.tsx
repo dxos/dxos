@@ -80,7 +80,7 @@ const ChatModuleContainer = ({ space }: { space: Space }) => {
             <Layout.Flex column gap='xs' classNames='p-1'>
               <Chat.Activity />
               <Chat.Suggestions suggestions={SUGGESTIONS} />
-              <Chat.Prompt {...chatProps} outline preset={preset?.id} />
+              <Chat.Prompt {...chatProps} preset={preset?.id} />
             </Layout.Flex>
           </Chat.Content>
         </Panel.Body>

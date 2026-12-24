@@ -6,7 +6,7 @@ import { describe, test } from 'vitest';
 
 import * as CallsPlugin from '@dxos/plugin-calls/CallsPlugin';
 import * as ClientPlugin from '@dxos/plugin-client/ClientPlugin';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
 import * as Harness from '@dxos/plugin-testing/Harness';
 import * as TranscriptionPlugin from '@dxos/plugin-transcription/TranscriptionPlugin';
 
@@ -19,7 +19,7 @@ const plugins = () => [
   ClientPlugin.make({}),
   CallsPlugin.make(),
   TranscriptionPlugin.make(),
-  MarkdownPlugin.make(),
+  DocumentPlugin.make(),
   MeetingPlugin.make(),
 ];
 

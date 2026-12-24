@@ -13,9 +13,9 @@ import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import * as ChessPlugin from '@dxos/plugin-chess/ChessPlugin';
 import * as ClientPlugin from '@dxos/plugin-client/ClientPlugin';
 import * as ConnectorPlugin from '@dxos/plugin-connector/ConnectorPlugin';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
 import * as IllustratorPlugin from '@dxos/plugin-illustrator/IllustratorPlugin';
 import * as InboxPlugin from '@dxos/plugin-inbox/InboxPlugin';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
 import * as ObservabilityPlugin from '@dxos/plugin-observability/ObservabilityPlugin';
 import * as ProjectsPlugin from '@dxos/plugin-projects/ProjectsPlugin';
 import * as RegistryPlugin from '@dxos/plugin-registry/RegistryPlugin';
@@ -66,7 +66,7 @@ export const getDefaults = (): string[] => [
   ConnectorPlugin.meta.profile.key,
   IllustratorPlugin.meta.profile.key,
   InboxPlugin.meta.profile.key,
-  MarkdownPlugin.meta.profile.key,
+  DocumentPlugin.meta.profile.key,
   ObservabilityPlugin.meta.profile.key,
   ProjectsPlugin.meta.profile.key,
   RoutinePlugin.meta.profile.key,
@@ -91,7 +91,7 @@ export const getPlugins = ({ config, namespace, observability, identify }: Plugi
     ConnectorPlugin.make(),
     IllustratorPlugin.make(),
     InboxPlugin.make(),
-    MarkdownPlugin.make(),
+    DocumentPlugin.make(),
     ObservabilityPlugin.make({ namespace, observability }),
     ProcessManagerPlugin.make(),
     ProjectsPlugin.make(),

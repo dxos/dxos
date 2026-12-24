@@ -26,7 +26,7 @@ import { DX_POPOVER_CONTENT_ATTR, type ThemedClassName } from '@dxos/ui-types';
 import { recipes } from '../../recipes.ts';
 import { type Size } from '../../sizes.ts';
 import { Button } from '../Button/Button.tsx';
-import { Container, DefaultGutterProvider } from '../Container/Container.tsx';
+import { Container, DefaultGutterProvider, type Level } from '../Container/Container.tsx';
 import { popupPositioning, usePopupSize } from '../ScrollArea/PopupScroll.tsx';
 import * as ScrollArea from '../ScrollArea/ScrollArea.tsx';
 
@@ -101,15 +101,17 @@ PopoverAnchor.displayName = 'Popover.Anchor';
 type PopoverContentProps = ThemedClassName<PopoverPrimitive.ContentProps> & {
   /** Overrides the size inherited from the anchor's or trigger's nearest sized ancestor (Phase 4 decision 2); `md` without one. */
   size?: Size;
+  /** The surface it paints; a popover that is a card takes the card's, `raised`. @default 'popup' */
+  level?: Extract<Level, 'raised' | 'overlay' | 'popup'>;
   /** Point at the trigger with an arrow in the popup's surface colour. */
   arrow?: boolean;
   /** Portals into this element instead of the body (e.g. a sized scope, AUDIT 2.2). */
   container?: RefObject<HTMLElement | null>;
 };
 
-/** Portalled panel at `level='popup'`, padded by the size's gap, with an arrow unless `arrow={false}`. */
+/** Portalled panel, at `level='popup'` unless told otherwise, padded by the size's gap, with an arrow unless `arrow={false}`. */
 const PopoverContent = forwardRef<HTMLDivElement, PopoverContentProps>(
-  ({ classNames, size, arrow = true, container, children, ...props }, forwardedRef) => {
+  ({ classNames, size, level = 'popup', arrow = true, container, children, ...props }, forwardedRef) => {
     const popover = usePopoverContext();
     const popupSize = usePopupSize(
       size,
@@ -139,7 +141,7 @@ const PopoverContent = forwardRef<HTMLDivElement, PopoverContentProps>(
             {...(labels.description && { 'aria-describedby': popover.getDescriptionProps().id })}
             // Hover-driven anchors (`dx-anchor`) treat the pointer over this element as still inside, so the card stays open.
             {...{ [DX_POPOVER_CONTENT_ATTR]: '' }}
-            data-surface='popup'
+            data-surface={level}
             data-size={popupSize}
             className={mx(recipes.popup(), recipes.popoverContent(), classNames)}
             ref={forwardedRef}

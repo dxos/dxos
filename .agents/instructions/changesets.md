@@ -15,7 +15,7 @@ How to decide whether a PR needs a changeset, and how to write one. Full release
 Name **one package you changed**. Groups A and B are `fixed` lockstep groups, so **naming any one member bumps the whole group** — never enumerate a group, and never name a downstream dependent (the ripple bumps dependents automatically; a Group A change also patch-bumps Group B):
 
 - **Group A** — core / SDK / UI / devtools / reflect, plus internal private `@dxos` packages (versioned in lockstep, not published). Representative name: `@dxos/echo`.
-- **Group B** — every `@dxos/plugin-*` and `@dxos/cli`. Representative name: `@dxos/plugin-markdown`.
+- **Group B** — every `@dxos/plugin-*` and `@dxos/cli`. Representative name: `@dxos/plugin-document`.
 
 **Apps are not in Changesets** (Composer, docs, examples) — they deploy, never publish, so an app change needs **no** changeset and naming one has no effect (they're `ignore`d). To ship a Composer version, dispatch **Deploy Apps → production** (its `release` job bumps + tags Composer) — not a changeset.
 
@@ -70,7 +70,7 @@ Packages from _different_ groups in one PR → one line each **in the same file*
 ```md
 ---
 '@dxos/echo': minor
-'@dxos/plugin-markdown': patch
+'@dxos/plugin-document': patch
 ---
 
 Add streaming query API and surface it in the markdown plugin.
@@ -94,7 +94,7 @@ so `@changesets/parse` drops it and the reason never reaches `CHANGELOG.md`:
 ```md
 ---
 # multiple-changesets: unrelated toolbar fix rides along with the query-planner fix
-'@dxos/plugin-markdown': patch
+'@dxos/plugin-document': patch
 ---
 
 Keep the toolbar overflow menu open while a submenu is focused.

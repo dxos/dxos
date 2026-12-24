@@ -39,10 +39,15 @@ export type CallTransportProvider = {
   kind: string;
   /** Human-readable label. */
   label: string;
-  /** Establish a live session for the given room id. */
+  /** Establish a live session for the given room id; a failure is shown to the user, and rejects. */
   join: (roomId: string) => Promise<void>;
   /** Tear down the current live session. */
   leave: () => Promise<void>;
+  /**
+   * Why nobody can join now, shown on a disabled control; `undefined` while a join can be tried. Each atom checks for
+   * itself, so a control makes one when it is shown.
+   */
+  makeUnavailable?: () => Atom.Atom<Label | undefined>;
 };
 
 // Multi: consumers (`plugin-thread`, `plugin-meeting`) read the full registry via

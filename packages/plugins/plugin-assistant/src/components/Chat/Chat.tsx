@@ -22,7 +22,7 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import { useIdentity, useMembers } from '@dxos/halo-react';
 import { PublicKey, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
 import {
   type ChatThreadController,
   type ChatThreadEvent,

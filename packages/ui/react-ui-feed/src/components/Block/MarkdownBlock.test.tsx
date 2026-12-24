@@ -59,6 +59,18 @@ describe('MarkdownBlock', () => {
     expect(block.container.querySelector('.cm-content')?.getAttribute('data-host')).toBe('yes');
   });
 
+  test('a link or image the host skips stays as source', async () => {
+    const text = '![pixel](https://example.com/pixel.png) and [docs](https://dxos.org)';
+    const [plain, skipped] = [mount(), mount()];
+    mounted.push(plain, skipped);
+    await plain.render({ text });
+    await skipped.render({ text, markdown: { skip: ({ name }) => name === 'Image' } });
+    expect(plain.container.querySelector('img[src]')).not.toBeNull();
+    expect(skipped.container.querySelector('img[src]')).toBeNull();
+    expect(skipped.container.textContent).toContain('![pixel](https://example.com/pixel.png)');
+    expect(skipped.container.textContent).not.toContain('https://dxos.org');
+  });
+
   // CodeMirror stores each line break as one character, so `\r\n` text must be measured the same way.
   test('CRLF text appends without running past the document', async () => {
     const block = mount();

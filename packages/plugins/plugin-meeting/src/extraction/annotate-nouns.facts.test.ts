@@ -15,7 +15,7 @@ import { MemoryQuery, MemoryService } from '@dxos/echo-memory';
 import { MemorySqlite } from '@dxos/echo-memory-sqlite';
 import { Cursor } from '@dxos/link';
 import { failingAiService, queuedAiService } from '@dxos/pipeline-rdf/testing';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { Text } from '@dxos/schema';
 import { Message, Organization, Person } from '@dxos/types';
 

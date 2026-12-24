@@ -300,6 +300,10 @@ export const useWindow = ({
       placement.scrollTo(axis === 'block' ? scroller.scrollTop : scroller.scrollLeft);
       const { visible } = placement.range();
       if (visible.first > mounted.last || visible.last < mounted.first) {
+        // A jump to the very start (Home, the thumb) means row 0, wherever the estimates put it.
+        if (placement.scroll <= 0) {
+          placement.jumpTo(0);
+        }
         placement.setOverscan(0);
         placement.setBudget(MOUNT_STEP);
         settling.current.pending = true;

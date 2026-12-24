@@ -150,6 +150,20 @@ describe('CanvasController', () => {
       expect(registry.get(atoms.path)).toEqual(['root']);
     });
 
+    test('back says whether it backed out, so that a host gets an Escape nothing here used', ({ expect }) => {
+      const { registry, store, atoms, controller, scene } = setup({ tree: nested() });
+      expect(controller.navigation.back()).toBe(false);
+      controller.navigation.drillIn(scene().nodes.child, false);
+      expect(controller.navigation.back()).toBe(true);
+      expect(registry.get(atoms.path)).toEqual(['root']);
+      // The open view is gone from the document, and there is no frame to leave it through.
+      controller.navigation.drillIn(scene().nodes.child, false);
+      const { child: _, ...rest } = registry.get(store.views);
+      registry.set(store.views, rest);
+      expect(controller.navigation.back()).toBe(false);
+      expect(registry.get(atoms.path)).toEqual(['root', 'child']);
+    });
+
     test('openView drills down a path, across to a sibling branch, and selects there', ({ expect }) => {
       const { registry, atoms, controller } = setup({ tree: deep() });
       controller.navigation.openView(['root', 'child', 'grand'], { animate: false, select: ['g'] });

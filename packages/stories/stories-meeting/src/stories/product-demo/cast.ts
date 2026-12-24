@@ -12,7 +12,7 @@ import { log } from '@dxos/log';
 
 import { type Scene, type SpeakerState, type SpeakerStatus } from './call.ts';
 import * as FakeSpeakerProcess from './FakeSpeakerProcess.ts';
-import { SPEAKERS } from './script.ts';
+import { type Script, speakersOf } from './script.ts';
 
 /** How long a speaker may take to enter the call before the start fails, and to leave it before the cast goes on. */
 const JOIN_TIMEOUT = 45_000;
@@ -25,6 +25,8 @@ export const SILENT = `${NO_TRACK} The speaker is silent and its lines come from
 
 export type CastOptions = {
   processManager: Process.Manager;
+  /** The call's script, which says who speaks. */
+  script: Pick<Script, 'speakers'>;
   /** The call the speakers enter. */
   stage: FakeSpeakerProcess.Stage;
   /** A speaker with no track either cannot be played at all, or runs with no picture or sound. */
@@ -55,10 +57,10 @@ type Member = {
 const settled = (status: SpeakerStatus) => status === 'live' || status === 'speaking' || gone(status);
 const gone = (status: SpeakerStatus) => status === 'left' || status === 'failed';
 
-export const makeCast = ({ processManager, stage, withoutTrack }: CastOptions): Cast => {
+export const makeCast = ({ processManager, script, stage, withoutTrack }: CastOptions): Cast => {
   const definition = FakeSpeakerProcess.make(stage);
   const members = new Map<string, Member>(
-    Object.entries(SPEAKERS).map(([id, name]) => [id, { state: { id, name, status: 'idle' } }]),
+    speakersOf(script).map(([id, name]) => [id, { state: { id, name, status: 'idle' } }]),
   );
   const listeners = new Set<(speakers: readonly SpeakerState[]) => void>();
   const speakers = () => [...members.values()].map(({ state }) => state);

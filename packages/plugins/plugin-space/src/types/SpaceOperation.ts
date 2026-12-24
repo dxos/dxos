@@ -330,7 +330,7 @@ export const RemoveAllObjects = Operation.make({
   output: Schema.Struct({
     objectIds: Schema.Array(Schema.String).annotate({ description: 'IDs of the removed objects.' }),
   }),
-});
+}).pipe(Operation.mutation('destructive'));
 
 export const DeleteFieldOutput = Schema.Struct({
   field: View.FieldSchema.annotate({ description: 'The deleted field schema.' }),

@@ -76,4 +76,20 @@ describe('foldAnnotations', () => {
     expect(folded[1]).toBe(other);
     expect(folded[0].blocks[0]).toMatchObject({ _tag: 'transcript', text: 'Astrid asked Omar about *Cairn*.' });
   });
+
+  test('drops the snapshots a live summary keeps in the feed', () => {
+    const line = Obj.make(Message.Message, {
+      created: new Date().toISOString(),
+      sender: { name: 'Astrid Holm' },
+      blocks: [{ _tag: 'transcript', started: new Date().toISOString(), text: TEXT }],
+    });
+    const snapshot = Obj.make(Message.Message, {
+      created: new Date().toISOString(),
+      parentMessage: line.id,
+      sender: { role: 'assistant', name: 'Meeting summary' },
+      blocks: [{ _tag: 'summary', content: '- Cairn' }],
+    });
+
+    expect(foldAnnotations([line, snapshot])).toEqual([line]);
+  });
 });

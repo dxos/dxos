@@ -150,9 +150,6 @@ export const translations = [
         'document-save.label': 'Save',
         'document-cancel.label': 'Cancel',
 
-        'query-filter-save-button.label': 'Save',
-        'query-filter-clear-button.label': 'Clear',
-
         'save-filter.placeholder': 'Filter name',
         'save-filter.button': 'Save',
         'rename-filter.label': 'Rename filter',

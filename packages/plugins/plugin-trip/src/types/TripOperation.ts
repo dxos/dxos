@@ -55,7 +55,7 @@ export const MergeTrip = Operation.make({
     merged: Schema.Boolean,
     targetTripId: Schema.optional(Schema.String),
   }),
-});
+}).pipe(Operation.mutation('destructive'));
 
 /**
  * Build a new Trip + itinerary from a set of calendar Events. Each Event that has a `location`

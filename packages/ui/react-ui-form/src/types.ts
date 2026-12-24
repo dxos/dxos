@@ -52,6 +52,8 @@ export type FormFieldOverride = {
   /** This use of the form always holds a value, though the schema allows none: a select offers no "None". */
   required?: boolean;
   hidden?: boolean;
+  /** A text control takes the focus as the form is drawn, ahead of the Cancel a dialog or a popover would focus. */
+  autoFocus?: boolean;
   /**
    * Numeric bounds and step for this use of the field, narrower than the schema's: e.g. a range the editor
    * offers that stored data need not satisfy (a check on the schema would reject such a record outright).

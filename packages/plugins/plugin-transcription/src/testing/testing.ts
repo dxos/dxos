@@ -9,7 +9,7 @@ import { IdentityDid } from '@dxos/keys';
 import { random } from '@dxos/random';
 import { type ContentBlock, Message } from '@dxos/types';
 
-// TODO(burdon): Reconcile with plugin-markdown. Move to @dxos/schema/testing.
+// TODO(burdon): Reconcile with plugin-document. Move to @dxos/schema/testing.
 export const TestItem = Type.makeObject(DXN.make('org.dxos.type.test', '0.1.0'))(
   Schema.Struct({
     title: Schema.String.annotate({

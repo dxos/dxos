@@ -6,12 +6,10 @@ import { type Extension, Facet } from '@codemirror/state';
 
 import { type Database, EID, Obj } from '@dxos/echo';
 
+import { OBJECT_URL_SCHEMES } from '../../util/index.ts';
 import { type AnchorTarget, AnchorWidget } from './anchor.ts';
 import { type LinkWidgetProps, linkWidgets, matchSchemes } from './link-widgets.ts';
 import { type WidgetDef } from './widgets.ts';
-
-/** URL schemes that name an ECHO object. */
-export const OBJECT_URL_SCHEMES = ['eid:', 'echo:'];
 
 /** The element inside an object's embed that takes the cursor once attended, for an object an extension just made; asked once. */
 export const objectEmbedFocus = Facet.define<

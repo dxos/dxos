@@ -10,7 +10,7 @@ import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import * as Operation from '@dxos/compute/Operation';
 import { Database, Filter, Obj, Ref, Relation } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { Text } from '@dxos/schema';
 import { Organization, Person, ProfileOf } from '@dxos/types';
 

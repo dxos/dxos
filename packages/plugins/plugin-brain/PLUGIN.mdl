@@ -281,6 +281,10 @@ feat F-3: FactViewer companion surface
   req F-3.2:
     when: the space store has no facts
     then: an empty state is shown (no error)
+
+  req F-3.3:
+    when: a plank shows an object whose type takes comments (a text document)
+    then: a "Facts" companion tab beside it renders FactsCompanion over the facts of that object's space
 ```
 
 ```mdl
@@ -580,6 +584,15 @@ decision D-11: A chart draws only the rows it should: the product chart leaves o
   date: 2026-11-20
   by: user:dmaretskyi
   affects: [QA-3]
+```
+
+```mdl
+decision D-12: Facts are a plank companion of every object that takes comments, read from that object's space, since facts are checked against prose and the companion sits beside the text it is checked against.
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3.3, FactsCompanion]
+  rejected: A companion on every ECHO object, which would add a Facts tab to objects with no prose.
 ```
 
 

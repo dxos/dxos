@@ -114,8 +114,8 @@
   },
   "devDependencies": {
     "@dxos/plugin-client": "workspace:*",
+    "@dxos/plugin-document": "workspace:*",
     "@dxos/plugin-illustrator": "workspace:*",
-    "@dxos/plugin-markdown": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
     "@dxos/plugin-tldraw": "workspace:*",
     "@dxos/random": "workspace:*",
@@ -139,5 +139,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "slice": "plugin-features"
 }

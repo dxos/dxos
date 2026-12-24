@@ -161,9 +161,11 @@ export const useSceneKeys = ({
             registry.set(atoms.point, undefined);
           } else if (selected.length > 0) {
             select([]);
-          } else {
-            navigation.back();
+          } else if (!navigation.back()) {
+            // With nothing left to back out of, the Escape is the host's.
+            break;
           }
+          event.preventDefault();
           break;
         case 'delete':
           if (point) {

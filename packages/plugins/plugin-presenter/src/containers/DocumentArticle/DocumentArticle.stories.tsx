@@ -7,7 +7,7 @@ import React from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { Filter } from '@dxos/echo';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { useQuery } from '@dxos/react-client/echo';
 import { useClientStory } from '@dxos/react-client/testing';
 import { useAttentionAttributes } from '@dxos/react-ui-attention';

@@ -33,13 +33,13 @@ import * as ConnectorPlugin from '@dxos/plugin-connector/ConnectorPlugin';
 import { translations as connectorTranslations } from '@dxos/plugin-connector/translations';
 import * as CrmOperation from '@dxos/plugin-crm/CrmOperation';
 import * as CrmPlugin from '@dxos/plugin-crm/CrmPlugin';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import { DocumentPlugin } from '@dxos/plugin-document/testing';
 import * as ExtractedFrom from '@dxos/plugin-inbox/ExtractedFrom';
 import * as InboxOperation from '@dxos/plugin-inbox/InboxOperation';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import * as MessageExtractor from '@dxos/plugin-inbox/MessageExtractor';
 import { InboxPlugin } from '@dxos/plugin-inbox/testing';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import { MarkdownPlugin } from '@dxos/plugin-markdown/testing';
 import { PreviewPlugin } from '@dxos/plugin-preview/testing';
 import * as ProgressPlugin from '@dxos/plugin-progress/ProgressPlugin';
 import * as ProjectMailboxOperation from '@dxos/plugin-projects/ProjectMailboxOperation';
@@ -670,7 +670,7 @@ const meta = {
       BrainPlugin.make(),
       ConnectorPlugin.make(),
       CrmPlugin.make(),
-      MarkdownPlugin.make(),
+      DocumentPlugin.make(),
       PreviewPlugin.make(),
       ProgressPlugin.make(),
       TripPlugin.make(),

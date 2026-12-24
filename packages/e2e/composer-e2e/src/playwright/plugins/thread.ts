@@ -111,5 +111,11 @@ export const Thread = {
     await input.press('Enter');
   },
 
-  deleteMessage: (message: Locator) => message.getByTestId('thread.message.delete').click(),
+  /** Presses a button of the message's toolbar, which only takes the pointer while the message is hovered. */
+  pressMessageButton: async (message: Locator, button: 'edit' | 'delete') => {
+    await message.hover();
+    await message.getByTestId(`thread.message.${button}`).click();
+  },
+
+  deleteMessage: (message: Locator) => Thread.pressMessageButton(message, 'delete'),
 };

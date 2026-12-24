@@ -6,16 +6,20 @@ import { type CleanupFn } from '@dxos/async';
 import { type Client } from '@dxos/client';
 import { type Space } from '@dxos/client/echo';
 import { Context } from '@dxos/context';
-import { type EchoDatabase, type SaveStateChangedEvent } from '@dxos/echo-client';
+import { type DatabaseSaveState, type EchoDatabase } from '@dxos/echo-client';
 import { type SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 
 /** `failing` means a change could not be handed to the worker, so it exists only in this page. */
 export type SaveState = 'saved' | 'saving' | 'failing';
 
-export const createClientSaveTracker = (client: Client, cb: (state: SaveState) => void) => {
+/** Objects in a space with changes that are not on disk. */
+export type UnsavedSpace = { spaceId: SpaceId; objects: number };
+
+export const createClientSaveTracker = (client: Client, cb: (state: SaveState, unsaved: UnsavedSpace[]) => void) => {
   const CleanupFns: Record<SpaceId, CleanupFn> = {};
   const state: Record<SpaceId, SaveState> = {};
+  const unsaved = new Map<SpaceId, number>();
 
   const install = (spaces: Space[]) => {
     for (const space of spaces) {
@@ -24,10 +28,14 @@ export const createClientSaveTracker = (client: Client, cb: (state: SaveState) =
       }
 
       state[space.id] = 'saved';
-      CleanupFns[space.id] = createSpaceSaveTracker(space, (s) => {
+      CleanupFns[space.id] = createSpaceSaveTracker(space, (s, objects) => {
         state[space.id] = s;
+        unsaved.set(space.id, objects);
         const states = Object.values(state);
-        cb(states.includes('failing') ? 'failing' : states.includes('saving') ? 'saving' : 'saved');
+        cb(
+          states.includes('failing') ? 'failing' : states.includes('saving') ? 'saving' : 'saved',
+          [...unsaved].flatMap(([spaceId, objects]) => (objects > 0 ? [{ spaceId, objects }] : [])),
+        );
       });
     }
   };
@@ -49,7 +57,10 @@ export type SaveTrackedSpace = {
   waitUntilReady(): Promise<unknown>;
 };
 
-export const createSpaceSaveTracker = (space: SaveTrackedSpace, cb: (state: SaveState) => void): CleanupFn => {
+export const createSpaceSaveTracker = (
+  space: SaveTrackedSpace,
+  cb: (state: SaveState, unsaved: number) => void,
+): CleanupFn => {
   const ctx = new Context();
 
   void space
@@ -59,22 +70,27 @@ export const createSpaceSaveTracker = (space: SaveTrackedSpace, cb: (state: Save
         return;
       }
 
-      let hasUnsavedChanges = false;
+      let unsaved = 0;
       let failing = false;
       let lastFlushPromise: Promise<void> | undefined;
-      const reportUnsaved = ({ unsavedDocuments, pendingCreations, failing: sendFailing }: SaveStateChangedEvent) => {
-        hasUnsavedChanges = unsavedDocuments.length > 0 || pendingCreations > 0;
+      const reportUnsaved = ({
+        unsavedDocuments,
+        pendingCreations,
+        pendingFeedObjects,
+        failing: sendFailing,
+      }: DatabaseSaveState) => {
+        unsaved = unsavedDocuments.length + pendingCreations + pendingFeedObjects;
         failing = sendFailing;
         if (failing) {
           lastFlushPromise = undefined;
-          cb('failing');
-        } else if (hasUnsavedChanges) {
+          cb('failing', unsaved);
+        } else if (unsaved > 0) {
           lastFlushPromise = undefined;
-          cb('saving');
+          cb('saving', unsaved);
         }
       };
       const confirmSavedAfterFlush = () => {
-        if (failing || hasUnsavedChanges) {
+        if (failing || unsaved > 0) {
           return;
         }
 
@@ -84,14 +100,14 @@ export const createSpaceSaveTracker = (space: SaveTrackedSpace, cb: (state: Save
         void flushPromise.then(
           () => {
             if (lastFlushPromise === flushPromise) {
-              cb('saved');
+              cb('saved', 0);
             }
           },
           (error: unknown) => {
             // The failed write is logged where it failed; here it only means the space is not saved.
             log.verbose('space flush failed', { error });
             if (lastFlushPromise === flushPromise) {
-              cb('failing');
+              cb('failing', unsaved);
             }
           },
         );

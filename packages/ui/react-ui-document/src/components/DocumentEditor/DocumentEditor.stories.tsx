@@ -18,14 +18,9 @@ import { type ThemeMode } from '@dxos/ui-types';
 
 import { translations } from '#translations';
 
-import {
-  type BasicExtensionsOptions,
-  MAX_GRID_COLUMNS,
-  MAX_GRID_ROWS,
-  createBasicExtensions,
-  fromMarkdownTable,
-} from '../../extensions/index.ts';
+import { type BasicExtensionsOptions, createBasicExtensions } from '../../extensions/index.ts';
 import { useDocumentEditor } from '../../hooks/index.ts';
+import { MAX_GRID_COLUMNS, MAX_GRID_ROWS, fromMarkdownTable } from '../../model/index.ts';
 import { toHtml } from '../../util/index.ts';
 import { type DocumentToolbarFeatures } from '../DocumentToolbar/index.ts';
 import { tableEditor } from '../TableWidget/index.ts';
@@ -481,6 +476,38 @@ export const EditTest: Story = {
 
 /**
  * Test:
+ * 1. The block menu lists its styles by their translated names.
+ * 2. Choosing a heading restyles the caret's paragraph, keeps the caret where it was and returns the focus to the text.
+ */
+export const BlockStyleTest: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const content = await canvas.findByRole('textbox');
+    const output = canvas.getByTestId('document.html');
+    await userEvent.click(content);
+
+    const root = content.closest('wordgard-editor');
+    const editor = root ? Wordgard.findFromDOM(root) : null;
+    await expect(editor).not.toBeNull();
+    if (!editor) {
+      return;
+    }
+    const { head } = editor.state.selection;
+    Command.dispatch(editor, insertText, { from: head, to: head, insert: 'Hello world', userEvent: 'input.type' });
+    const caret = head + 'Hello'.length;
+    editor.dispatch({ selection: { anchor: caret } });
+
+    await userEvent.click(await canvas.findByTestId('document.toolbar.block'));
+    await userEvent.click(await body.findByRole('menuitemradio', { name: /Heading 1/ }));
+    await waitFor(() => expect(output.textContent).toContain('<h1>Hello world</h1>'));
+    await waitFor(() => expect(content.contains(canvasElement.ownerDocument.activeElement)).toBe(true));
+    await expect(editor.state.selection.head).toBe(caret);
+  },
+};
+
+/**
+ * Test:
  * 1. The toolbar's Link button opens the link form for the selection; saving links the text and leaves the caret after it.
  * 2. The toolbar's Image button opens the image form; saving inserts the image at the caret, at the width given.
  */
@@ -700,6 +727,32 @@ export const ScrollerFocusTest: Story = {
     await expect(editor.state.selection.eq(selection)).toBe(true);
     // The Enter that returned the focus splits no block.
     await expect(toHtml(editor.state)).toBe(html);
+  },
+};
+
+/**
+ * Test:
+ * 1. A press below the text focuses the editor and puts the caret at the end of the document.
+ */
+export const ClickBelowTextTest: Story = {
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('wg-content')).not.toBeNull());
+    const content = canvasElement.querySelector<HTMLElement>('wg-content');
+    const root = content?.closest('wordgard-editor');
+    const editor = root && Wordgard.findFromDOM(root);
+    if (!content || !editor) {
+      return;
+    }
+    const scroller = canvasElement.querySelector<HTMLElement>('wg-scroller');
+    const { left, bottom } = content.getBoundingClientRect();
+    await expect(scroller && scroller.getBoundingClientRect().bottom > bottom + 40).toBe(true);
+    await userEvent.pointer({
+      keys: '[MouseLeft]',
+      target: scroller ?? content,
+      coords: { clientX: left + 20, clientY: bottom + 20 },
+    });
+    await waitFor(() => expect(content.ownerDocument.activeElement).toBe(content));
+    await expect(editor.state.selection.head).toBe(editor.state.doc.length - 1);
   },
 };
 

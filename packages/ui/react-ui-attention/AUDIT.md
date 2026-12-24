@@ -100,8 +100,8 @@ export const createEditorViewStateStore = (manager: Manager): EditorStateStore =
 ```
 
 - Live examples:
-  [`plugin-markdown/capabilities/state.ts`](../../plugins/plugin-markdown/src/capabilities/state.ts)
-  - [`editor-view-state.ts`](../../plugins/plugin-markdown/src/capabilities/editor-view-state.ts),
+  [`plugin-document/capabilities/state.ts`](../../plugins/plugin-document/src/capabilities/state.ts)
+  - [`editor-view-state.ts`](../../plugins/plugin-document/src/capabilities/editor-view-state.ts),
     [`plugin-attention/operations/select.ts`](../../plugins/plugin-attention/src/operations/select.ts),
     [`plugin-inbox/capabilities/app-graph-builder.ts`](../../plugins/plugin-inbox/src/capabilities/app-graph-builder.ts).
 
@@ -203,8 +203,8 @@ The composer-ui skill's **State management** section references both.
 | ----------------------- | -------------------- | ------------------------- | -------- | ------------------------------------ |
 | `aspect`                | `react-ui-attention` | `selection`               | `memory` | current selection set                |
 | `companionAspect`       | `plugin-deck`        | `deck-companion`          | `local`  | selected companion tab + split ratio |
-| `editorViewStateAspect` | `plugin-markdown`    | `editor`                  | `local`  | per-document scroll/caret            |
-| `editorViewModeAspect`  | `plugin-markdown`    | `editor-view-mode`        | `local`  | per-document view mode               |
+| `editorViewStateAspect` | `plugin-document`    | `editor`                  | `local`  | per-document scroll/caret            |
+| `editorViewModeAspect`  | `plugin-document`    | `editor-view-mode`        | `local`  | per-document view mode               |
 | `tableSortAspect`       | `react-ui-table`     | `table-sort`              | `local`  | column sort                          |
 | `messageViewModeAspect` | `plugin-inbox`       | `inbox-message-view-mode` | `local`  | message body view mode               |
 | `commentsViewAspect`    | `plugin-comments`    | `comments-view`           | `memory` | per-subject show-resolved-threads    |
@@ -213,7 +213,7 @@ The composer-ui skill's **State management** section references both.
 
 **Access — consistent:** Pattern A (hooks) in `plugin-deck`, `plugin-map`, `plugin-trip`,
 `plugin-commerce`, `plugin-space`, `plugin-ibkr`, `plugin-video`, `plugin-magazine`, `plugin-inbox`
-(mailbox/calendar), `react-ui-table`, `react-ui-form`. Pattern B (capability) in `plugin-markdown`,
+(mailbox/calendar), `react-ui-table`, `react-ui-form`. Pattern B (capability) in `plugin-document`,
 `plugin-attention` (`select`), `plugin-deck` (`update-companion`), and the `app-graph-builder`s of
 `plugin-inbox`/`plugin-trip`/`plugin-comments`/`plugin-ibkr`/`plugin-magazine`/`plugin-assistant`.
 
@@ -223,7 +223,7 @@ The composer-ui skill's **State management** section references both.
   user preferences. ~35 plugins.
 - **Internal app-global state** (`capabilities/state.ts`, its own capability, _not_ in the UI) —
   sticky **global** UI state, e.g. deck `sidebarState` / `scrollIntoView`. In `plugin-deck`,
-  `plugin-markdown`, `plugin-space`, `plugin-map`, `plugin-observability`, `plugin-assistant`.
+  `plugin-document`, `plugin-space`, `plugin-map`, `plugin-observability`, `plugin-assistant`.
 
 So the real axis is **per-context → ViewState; app-global → KVS** (and within KVS, a user-facing
 preference goes in `settings.ts`/Settings UI, internal state in `state.ts`). "Settings vs ViewState"
@@ -233,7 +233,7 @@ is the common case of this; the fuller rule is context-scope first.
 
 - ✅ Every `define` aspect stores genuinely per-context state through the right backend and
   access path. No global preference is misfiled as a ViewState aspect.
-- ✅ **`plugin-markdown` per-document view mode — migrated.** Was a hand-rolled
+- ✅ **`plugin-document` per-document view mode — migrated.** Was a hand-rolled
   `Record<documentId, EditorViewMode>` in the app-global `state.ts` KVS store; now the
   `editorViewModeAspect` ViewState aspect (`local`, keyed by document id, beside `editorViewStateAspect`).
   `react-surface` reads/writes it via the hooks (Pattern A), falling back to the `defaultViewMode`
@@ -265,7 +265,7 @@ guesses — the genuine per-context `Record<contextId, …>` view state lives in
 | `plugin-map`                       | `{ type }`                                                                  | no — config                                         | keep                                                                                            |
 | `plugin-observability`             | `{ group }`                                                                 | no — telemetry config                               | keep                                                                                            |
 | `plugin-meeting`                   | `MeetingState` (mutable runtime store)                                      | no — ephemeral active-meeting runtime               | keep                                                                                            |
-| `plugin-sheet` / `plugin-markdown` | grid/editor-view `Map` registries                                           | no — runtime instance handles, not persisted state  | keep                                                                                            |
+| `plugin-sheet` / `plugin-document` | grid/editor-view `Map` registries                                           | no — runtime instance handles, not persisted state  | keep                                                                                            |
 
 **Tell used:** a field is a ViewState candidate when it is a `Record` keyed by an object/surface id
 holding _how that thing is being viewed_ (selection, mode, expansion, toggle). It is **not** when the
@@ -279,7 +279,7 @@ runtime handle (editor/grid instances).
 1. ✅ Document the two patterns + the Settings/KVS distinction (this file).
 2. ✅ Move the inbox message view mode from the Settings store to a ViewState aspect (Pattern A).
 3. ✅ Add the `@idiom` markers (`viewState` on `define`, `kvsStore` on `createKvsStore`).
-4. ✅ Migrate `plugin-markdown`'s per-document `viewMode` Record to a ViewState aspect.
+4. ✅ Migrate `plugin-document`'s per-document `viewMode` Record to a ViewState aspect.
 5. ✅ Sweep every `state.ts` store for per-context `Record` fields (table above).
 6. ✅ Migrate the three confirmed candidates — `plugin-comments` (`commentsViewAspect`),
    `plugin-versioning` (`viewAspect`), `plugin-navtree` (`navTreeOpenAspect`) — each its own change

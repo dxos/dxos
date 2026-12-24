@@ -10,8 +10,8 @@ import * as DelegationSkill from '@dxos/assistant-toolkit/DelegationSkill';
 import * as PlanningSkill from '@dxos/assistant-toolkit/PlanningSkill';
 import { Blob, Feed, Tag } from '@dxos/echo';
 import * as BrainPlugin from '@dxos/plugin-brain/BrainPlugin';
+import * as MarkdownSkill from '@dxos/plugin-document/MarkdownSkill';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
-import * as MarkdownSkill from '@dxos/plugin-markdown/MarkdownSkill';
 import { SpacePlugin } from '@dxos/plugin-space/testing';
 import { TagIndex } from '@dxos/schema';
 import {

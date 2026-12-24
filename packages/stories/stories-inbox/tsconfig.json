@@ -79,6 +79,9 @@
       "path": "../../plugins/plugin-debug"
     },
     {
+      "path": "../../plugins/plugin-document"
+    },
+    {
       "path": "../../plugins/plugin-google"
     },
     {
@@ -86,9 +89,6 @@
     },
     {
       "path": "../../plugins/plugin-jmap"
-    },
-    {
-      "path": "../../plugins/plugin-markdown"
     },
     {
       "path": "../../plugins/plugin-preview"

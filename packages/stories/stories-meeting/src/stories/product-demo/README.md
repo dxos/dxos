@@ -21,7 +21,7 @@ routines, surfaces and ECHO writes. Never fake those.
 
 | Boundary  | Option                         | Fake                                                                    | Real                               | File                                             |
 | --------- | ------------------------------ | ----------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------ |
-| Call      | `call: 'simulated' \| 'real'`  | plugin-calls simulated participants; `CallsService.Contract` provider   | RealtimeKit call, speakers as guests | `call.ts`, `simulated-call.ts`, `real-call.ts`, `cast.ts` |
+| Call      | `call: 'simulated' \| 'real'`  | plugin-calls simulated participants; `CallsService.Contract` provider   | RealtimeKit call; speakers join as guests on Play | `call.ts`, `simulated-call.ts`, `real-call.ts`, `cast.ts` |
 | Model     | `model: 'scripted' \| 'real'`  | `ScriptedLanguageModel.scriptedAiServiceMiddleware(makeKai(world, jobs))` | the assistant plugin's own model   | `kai.ts` (machinery), `jobs.ts`, `<name>/jobs.ts` |
 | Services  | the story's own arg            | another provider of that service's contract, via `capabilities`         | the plugin's provider              | `<name>/…`, listed in `services` for the legend   |
 | Seed data | —                              | not a fake: a `SpaceTemplate`                                           |                                    | `seed.ts`                                         |
@@ -51,6 +51,19 @@ so the routine's links show in it; the avatar's row carries how long its last an
 `static/product-demo/avatar/session.json`. They are sandbox sessions by default (free, Wayne only, a minute each, so the
 process starts the next when one ends); `--paid` mints an unlimited one, which needs a funded wallet. Without tokens the
 story loads and the avatar's row says what to run. Test id: `product-demo.avatar-transcript`.
+
+## The Summary stories
+
+`DemoSummary.stories.tsx` shows the transcript, the call and the outline side by side while the meeting-notes routine
+keeps the outline. Nobody asks Kai for it, so the scripted model here plays the summarizer (`summary/summarizer.ts`).
+`Rewrite` and `Edit` are the routine's two strategies on that model, `SummaryOnly` leaves the names alone; `RewriteRealModel` and `EditRealModel` are the same
+on EDGE preview, where the words of the outline differ from run to run. `autocue/demo-summary-rewrite.mjs` and
+`autocue/demo-summary-edit.mjs` record the real ones.
+
+`RewriteRealCall` and `EditRealCall` run over a real call. To be in it alone, press Join in the call view, turn your
+microphone on there and speak: the routine works on what you say, and you can leave and join again. **Play the call**
+brings the scripted speakers in, whether or not you joined first. The network must let WebRTC through. Any other demo
+story does the same with its `call` control set to `real`.
 
 ## Writing a narrow story
 

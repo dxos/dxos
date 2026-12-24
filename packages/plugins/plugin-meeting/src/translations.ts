@@ -18,7 +18,7 @@ export const translations = [
         'typename.label_one': 'Meeting',
         'typename.label_other': 'Meetings',
         'object-name.placeholder': 'New meeting',
-        'add-object.label': 'Add meeting',
+        'add-object.label': 'New meeting',
         'rename-object.label': 'Rename meeting',
         'delete-object.label': 'Delete meeting',
         'object-deleted.label': 'Meeting deleted',

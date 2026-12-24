@@ -402,6 +402,11 @@ export const Authority = Schema.Struct({
   principal: Principal.Principal,
   /** The grants the process holds for that principal. */
   grants: Schema.Array(Grant.Grant),
+  /**
+   * Operations of these mutation classes are refused whatever the grants, to the process and to those it spawns. An
+   * operation that states no class is not refused.
+   */
+  withhold: Schema.optional(Schema.Array(Operation.MutationAnnotation.schema)),
 }).pipe(Schema.annotate({ title: 'Authority' }));
 export type Authority = Schema.Schema.Type<typeof Authority>;
 

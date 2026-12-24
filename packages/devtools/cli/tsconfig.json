@@ -110,6 +110,9 @@
       "path": "../../plugins/plugin-connector"
     },
     {
+      "path": "../../plugins/plugin-document"
+    },
+    {
       "path": "../../plugins/plugin-file"
     },
     {
@@ -132,9 +135,6 @@
     },
     {
       "path": "../../plugins/plugin-map"
-    },
-    {
-      "path": "../../plugins/plugin-markdown"
     },
     {
       "path": "../../plugins/plugin-observability"

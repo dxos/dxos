@@ -6,9 +6,15 @@ import { type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import React, { forwardRef, useCallback, useMemo, useRef, useState } from 'react';
 
-import { Editor, type EditorController, type UseEditorMenuProps, type UseTextEditorProps } from '@dxos/react-ui-editor';
+import {
+  Editor,
+  type EditorController,
+  type EditorViewProps,
+  type UseEditorMenuProps,
+  type UseTextEditorProps,
+} from '@dxos/react-ui-editor';
 import type * as Util from '@dxos/react-ui/Util';
-import { type BasicExtensionsOptions, type SubmitOptions } from '@dxos/ui-editor';
+import { type BasicExtensionsOptions, type DecorateOptions, type SubmitOptions } from '@dxos/ui-editor';
 
 import { CommandPopover } from './CommandPopover.tsx';
 import { type CommandCompletionState, closedCommandCompletion, getCommandCompletion } from './commands.ts';
@@ -19,12 +25,13 @@ export interface ChatEditorController extends EditorController {}
 export type ChatEditorProps = Util.ThemedClassName<
   {
     extensions?: Extension;
-    /** A popover menu opened by trigger characters (e.g. `@` to mention an object). */
+    /** A popover menu opened by trigger characters (e.g. `+` to link an object). */
     menu?: Omit<UseEditorMenuProps, 'viewRef'>;
-    /** Enable inline markdown formatting (decoration, syntax highlighting, and formatting shortcuts). */
-    markdown?: boolean;
+    /** Enable inline markdown formatting (decoration, syntax highlighting, and formatting shortcuts), or how to decorate it. */
+    markdown?: boolean | DecorateOptions;
   } & (SubmitOptions &
-    Pick<UseTextEditorProps, 'id' | 'autoFocus'> &
+    Pick<EditorViewProps, 'value' | 'onChange' | 'selectionEnd'> &
+    Pick<UseTextEditorProps, 'id' | 'autoFocus' | 'selection'> &
     Pick<BasicExtensionsOptions, 'lineWrapping' | 'placeholder'>)
 >;
 
@@ -38,6 +45,10 @@ export const ChatEditor = forwardRef<ChatEditorController, ChatEditorProps>(
       markdown = false,
       lineWrapping = false,
       placeholder,
+      selection,
+      selectionEnd,
+      value,
+      onChange,
       onSubmit,
     },
     forwardedRef,
@@ -71,7 +82,15 @@ export const ChatEditor = forwardRef<ChatEditorController, ChatEditorProps>(
 
     return (
       <Editor.Root ref={forwardedRef} {...menu}>
-        <Editor.View classNames={classNames} autoFocus={autoFocus} extensions={extensions} />
+        <Editor.View
+          classNames={classNames}
+          autoFocus={autoFocus}
+          extensions={extensions}
+          selection={selection}
+          selectionEnd={selectionEnd}
+          value={value}
+          onChange={onChange}
+        />
         <CommandPopover completion={completion} getView={getView} anchorRef={anchorRef} />
       </Editor.Root>
     );

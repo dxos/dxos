@@ -2,42 +2,17 @@
 // Copyright 2026 DXOS.org
 //
 
-import { next as A, type Heads, type Span } from '@automerge/automerge';
+import { next as A, type Heads } from '@automerge/automerge';
 import { type Plot, type Schema } from 'wordgard/doc';
 import { Wordgard } from 'wordgard/editor';
 import { type GardState, Transaction } from 'wordgard/state';
 
 import { type Doc } from '@dxos/echo-doc';
-import { getDeep } from '@dxos/util';
 
-import { diffDocs } from './diff.ts';
-import { docToSpans, getMarkExpansion, spansToDoc } from './spans.ts';
+import { applySpans, diffDocs, docToSpans, readSpans, spansToDoc } from '../../model/index.ts';
 
 /** Marks transactions that apply the shared document to the editor, so they are not written back. */
 const syncAnnotation = Transaction.Annotation.define<boolean>('automerge.sync');
-
-/** The rich-text spans stored at the accessor's path, or `undefined` when the field holds no text yet. */
-const readSpans = (accessor: Doc.Accessor): Span[] | undefined => {
-  const doc = accessor.handle.doc();
-  const path = accessor.path.slice();
-  return typeof getDeep(doc, path) === 'string' ? A.spans(doc, path) : undefined;
-};
-
-/**
- * Writes spans to the field at `path`; Automerge diffs them against the stored spans.
- * The field must have been created with its object: two peers that each created it would hold competing values,
- * and merging keeps only one of them, losing the other peer's text.
- */
-const applySpans = (root: A.Doc<unknown>, path: Doc.KeyPath, spans: Span[], schema: Schema): void => {
-  if (typeof getDeep(root, path.slice()) !== 'string') {
-    throw new Error(`No rich-text field at ${path.join('.')}: create it (as '') when the object is created.`);
-  }
-  A.updateSpans(root, path.slice(), spans, { defaultExpand: 'after', perMarkExpand: getMarkExpansion(schema) });
-};
-
-/** Replaces the rich text stored at the accessor's path with a document (e.g., to import HTML). */
-export const updateDoc = (accessor: Doc.Accessor, doc: Plot.Doc): void =>
-  accessor.handle.change((root) => applySpans(root, accessor.path, docToSpans(doc), doc.schema));
 
 /**
  * Returns a document source for `GardState.create` that starts the editor from the shared document,

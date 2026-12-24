@@ -1576,6 +1576,8 @@ const TrackRuler = ({ axis, page, actions }: TrackRulerProps) => {
                     // As long as its track and flush with the grid, though only the round button in it is drawn:
                     // a pointer that leaves the grid for the button is then never off the grid on its way.
                     'group/handle pointer-events-auto',
+                    // At the start of its column, where the text it is over starts, however wide the column is.
+                    horizontal && 'justify-items-start',
                     // The keyboard reaches only a handle that is drawn, so while it has the focus they all are.
                     index !== hovered &&
                       index !== context &&
@@ -1639,7 +1641,18 @@ const TrackRuler = ({ axis, page, actions }: TrackRulerProps) => {
         );
         return actions ? (
           // Built on the first press: a ruler has a menu for every track, and each menu is a state machine.
-          <ActionMenu key={index} deferUntilOpen actions={() => actions(axis, index)}>
+          <ActionMenu
+            key={index}
+            deferUntilOpen
+            // The button is as long as its track, and the menu opens at the round handle drawn in it.
+            getAnchorRect={
+              single
+                ? () =>
+                    group?.querySelector(`[data-index="${index}"]`)?.firstElementChild?.getBoundingClientRect() ?? null
+                : undefined
+            }
+            actions={() => actions(axis, index)}
+          >
             {button}
           </ActionMenu>
         ) : (

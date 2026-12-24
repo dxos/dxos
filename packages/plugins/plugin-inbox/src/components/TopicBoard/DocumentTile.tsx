@@ -7,7 +7,8 @@ import React, { forwardRef, useCallback, useMemo, useRef, useState } from 'react
 
 import { Obj } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownContent from '@dxos/plugin-document/MarkdownContent';
 import { CardTile } from '@dxos/react-ui-card';
 import { type MosaicTileProps, useMosaicContainer } from '@dxos/react-ui-mosaic';
 import * as Button from '@dxos/react-ui/Button';
@@ -55,7 +56,12 @@ export const DocumentTile = forwardRef<HTMLDivElement, DocumentTileProps>(
     // The snapshot subscribes, so a rename redraws the title; the live document is kept for the callbacks.
     const [snapshot] = useObject(document);
     const [content] = useObject(document.content, 'content');
-    const snippet = useMemo(() => toPlainSnippet(content ?? ''), [content]);
+    const snippet = useMemo(() => {
+      const text = document.content.target;
+      return content !== undefined && text ? toPlainSnippet(MarkdownContent.readMarkdown(document, text)) : '';
+    }, [document, content]);
+    // The editor edits the stored string as markdown, which would flatten a rich body.
+    const editable = Markdown.getFormat(document) === 'markdown';
     const title = snapshot.name ?? snapshot.fallbackName ?? Obj.getLabel(document);
     const handleCurrentChange = useCallback(() => setCurrentId(document.id), [document.id, setCurrentId]);
 
@@ -78,10 +84,10 @@ export const DocumentTile = forwardRef<HTMLDivElement, DocumentTileProps>(
     const menuItems = useMemo(
       () =>
         // Not before the text loads, or the draft would start empty and Save would wipe the document.
-        onChange && !editing && content !== undefined
+        onChange && editable && !editing && content !== undefined
           ? [{ label: t('document-edit.label'), icon: 'ph--pencil-simple--regular', onClick: handleEdit }]
           : [],
-      [onChange, editing, content, handleEdit, t],
+      [onChange, editable, editing, content, handleEdit, t],
     );
 
     const handlersRef = useRef({ save: handleSave, cancel: handleCancel });

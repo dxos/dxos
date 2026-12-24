@@ -11,6 +11,7 @@ export const translations = [
     'en-US': {
       [translationKey]: {
         'commands.label': 'Commands',
+        'insert-emoji.label': 'Insert emoji',
       },
     },
   },

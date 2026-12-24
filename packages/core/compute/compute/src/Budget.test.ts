@@ -20,6 +20,11 @@ class Scraper extends Context.Service<
   { readonly run: (input: unknown) => Effect.Effect<readonly number[]> }
 >()('test/Scraper') {}
 
+class Resolver extends Context.Service<
+  Resolver,
+  { readonly model: (name: string, options?: { readonly thinking?: boolean }) => unknown }
+>()('test/Resolver') {}
+
 const record = (props: Partial<Budget.CostRecord> & Pick<Budget.CostRecord, 'costUsd'>): Budget.CostRecord => ({
   service: 'cloudflare-ai/video',
   method: 'generate',
@@ -134,5 +139,15 @@ describe('Budget', () => {
     expect(calls).toMatchObject([{ service: 'test/Scraper', method: 'run', costUsd: 0.42, toolCallId: 'tc-1' }]);
     // Unmetered, reporting is a no-op.
     await EffectEx.runPromise(Budget.reportCost(1));
+  });
+
+  test('a metered method gets every argument it is called with', async ({ expect }) => {
+    const broker = ServiceBroker.succeed(Resolver, () => Effect.succeed({ model: (...args) => args }));
+    const resolver = await ServiceBroker.resolve(Resolver, {}).pipe(
+      Effect.provideService(ServiceBroker.ServiceBroker, Budget.meter(broker, { writer: { write: () => {} } })),
+      Effect.scoped,
+      EffectEx.runPromise,
+    );
+    expect(resolver.model('small', { thinking: false })).toEqual(['small', { thinking: false }]);
   });
 });

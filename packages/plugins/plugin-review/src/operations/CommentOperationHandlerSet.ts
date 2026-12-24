@@ -23,4 +23,5 @@ export const handlers = OperationHandlerSet.lazy([
   CommentOperation.SetAgentConfig.pipe(Operation.lazyHandler(() => import('./set-agent-config.ts'))),
   CommentOperation.SetResolved.pipe(Operation.lazyHandler(() => import('./set-resolved.ts'))),
   CommentOperation.SetSubscription.pipe(Operation.lazyHandler(() => import('./set-subscription.ts'))),
+  CommentOperation.Suggest.pipe(Operation.lazyHandler(() => import('./suggest.ts'))),
 ]);

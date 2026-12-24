@@ -11,20 +11,17 @@ import * as Agent from '@dxos/compute/Agent';
 import { type Database, EID, Obj, type Ref, type URI } from '@dxos/echo';
 import { EntityId } from '@dxos/keys';
 import { parseMentions } from '@dxos/react-ui-assistant';
-import { type EditorMenuGroup, type UseEditorMenuProps } from '@dxos/react-ui-editor';
-import { insertAtCursor } from '@dxos/ui-editor';
-import { hues } from '@dxos/ui-types';
+import { type EditorMenuGroup, LINK_TRIGGER, type UseEditorMenuProps, getLinkMenuItems } from '@dxos/react-ui-editor';
+import { insertAtCursor, objectLinkText } from '@dxos/ui-editor';
 import { isNonNullable } from '@dxos/util';
 
 const MAX_MENTIONS = 20;
 
 const notChat = (object: Obj.Unknown) => !Obj.instanceOf(Agent.Session, object);
 
-const escapeLinkLabel = (label: string): string => label.replace(/[[\]\\]/g, '\\$&').replace(/\s*\r?\n\s*/g, ' ');
-
 /** The markup of a mention: a link to `object`, and the space after it. */
 export const mentionText = (object: Obj.Unknown, label: string): string =>
-  `[${escapeLinkLabel(label)}](${Obj.getURI(object)}) `;
+  `${objectLinkText(label, Obj.getURI(object))} `;
 
 /** Inserts a link to `object` at the cursor; sending the message is what adds it to the context. */
 export const insertMention = (view: EditorView, object: Obj.Unknown, label: string) => {
@@ -67,7 +64,7 @@ export type UseObjectMentionsProps = {
 };
 
 /**
- * The `@` menu: lists the space's objects and inserts a link to the one picked. The link is what sending
+ * The `+` menu: lists the space's objects and inserts a link to the one picked. The link is what sending
  * the message adds to the context (see {@link bindMentions}), so the message reads the way it was meant
  * and the agent has what it names.
  */
@@ -75,21 +72,19 @@ export const useObjectMentions = ({ db }: UseObjectMentionsProps): UseEditorMenu
   const search = ObjectCombobox.useSearch(db, { filter: notChat, limit: MAX_MENTIONS });
   const getMenu = useCallback<NonNullable<UseEditorMenuProps['getMenu']>>(
     async ({ text }): Promise<EditorMenuGroup[]> => {
-      const options = (await search(text)) ?? [];
-      const items = options.map(({ id, label, icon, iconHue, object }) => ({
-        id,
-        label,
-        icon,
-        iconHue: hues.find((hue) => hue === iconHue),
-        onSelect: ({ view }: { view: EditorView }) => insertMention(view, object, label),
-      }));
+      const items = await getLinkMenuItems(text, async (query) =>
+        (await search(query))?.map(({ object, ...option }) => ({ ...option, uri: Obj.getURI(object) })),
+      );
       return [{ id: 'objects', items }];
     },
     [search],
   );
 
   return useMemo(
-    () => (db ? { trigger: ['@'], multiWordTriggers: ['@'], filter: false, placeholder: false, getMenu } : undefined),
+    () =>
+      db
+        ? { trigger: [LINK_TRIGGER], multiWordTriggers: [LINK_TRIGGER], filter: false, placeholder: false, getMenu }
+        : undefined,
     [db, getMenu],
   );
 };

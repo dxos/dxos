@@ -42,11 +42,11 @@ import * as CanvasPlugin from '@dxos/plugin-canvas/CanvasPlugin';
 import * as ConnectorPlugin from '@dxos/plugin-connector/ConnectorPlugin';
 import * as CrmPlugin from '@dxos/plugin-crm/CrmPlugin';
 import * as DeckPlugin from '@dxos/plugin-deck/DeckPlugin';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
 import * as GraphPlugin from '@dxos/plugin-graph/GraphPlugin';
 import * as InboxPlugin from '@dxos/plugin-inbox/InboxPlugin';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import * as KanbanPlugin from '@dxos/plugin-kanban/KanbanPlugin';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
 import * as MeetingPlugin from '@dxos/plugin-meeting/MeetingPlugin';
 import * as NavTreePlugin from '@dxos/plugin-navtree/NavTreePlugin';
 import * as PreviewPlugin from '@dxos/plugin-preview/PreviewPlugin';
@@ -173,7 +173,7 @@ const meta = {
           CrmPlugin.make(),
           InboxPlugin.make(),
           KanbanPlugin.make(),
-          MarkdownPlugin.make(),
+          DocumentPlugin.make(),
           MeetingPlugin.make(),
           ProjectsPlugin.make(),
           // Runs the routine's script in this page, as the app does when EDGE does not host it.

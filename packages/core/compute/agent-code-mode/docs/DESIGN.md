@@ -25,7 +25,7 @@ client in a Web Worker (`WorkerSandbox`).
 dialect with that API (`Dialect.database`, set by the Effect dialect) leaves it out of the model's operations, and an
 MCP script cannot resolve it. The plain dialect, which has no such API, keeps it, and the `invokeOperation` tool still
 runs it for clients that do not write code. plugin-space hides `space.getObjects`, `space.updateObject` and `space.queryObjects`, and
-plugin-markdown `markdown.open`, because the database API does each of them entirely. The annotation travels in the
+plugin-document `markdown.open`, because the database API does each of them entirely. The annotation travels in the
 serialized operation record, so EDGE's hosted toolkit sees it with no key list.
 
 `space.addObject` and `space.removeObjects` stay: they file and unlink objects using rules plugins contribute at

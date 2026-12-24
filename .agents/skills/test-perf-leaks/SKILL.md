@@ -43,7 +43,7 @@ DX_DEBUG_LEAKS=1 moon run <pkg>:test --force -- src/foo.test.ts
   `-- <file>` filter works because the node test task forwards passthrough args to
   vitest (`bash -c '… "$@"' --`).
 - `<pkg>` is the package **directory name** (moon project id), e.g. `echo`, `credentials`,
-  `messaging`, `app-graph`, `plugin-markdown`, `compute-runtime`, `assistant`, `agent-runtime`.
+  `messaging`, `app-graph`, `plugin-document`, `compute-runtime`, `assistant`, `agent-runtime`.
 - Artifacts land relative to the **fork cwd = the package dir**, i.e.
   `packages/<…>/<pkg>/profiles/`. They are gitignored (`*.cpuprofile`, `*.heapsnapshot`,
   `heap-samples.ndjson`, `profiles/`).

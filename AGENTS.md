@@ -125,6 +125,8 @@ Treat the user as an expensive, intermittent resource — minimize round-trips.
   direction from the user.
 - **New packages are private.** Every new package MUST set `"private": true` in
   `package.json`; it is removed manually only after a trusted publisher exists.
+- **New packages name a slice.** Set `"slice"` in `package.json` to the lowest slice in `.config/slices.yml` that
+  allows the package's dependencies; `pnpm check-slices` fails without it.
 - **Workspace deps use `workspace:*`.** Any in-repo `@dxos` package is added with
   `workspace:*`, never from the catalog. The catalog is for external packages
   only. Add deps with `pnpm add --filter "<project>" --save-catalog "<package>"`.
@@ -294,7 +296,7 @@ Deeper conventions:
 ## Git & PR workflow
 
 - **Commit messages and PR titles: `scope: description`.** Scope is the
-  package or area most affected (e.g. `echo`, `plugin-markdown`, `release`);
+  package or area most affected (e.g. `echo`, `plugin-document`, `release`);
   description is a concise, imperative summary.
 - **CI is one workflow, "Check"** — build, test, lint, fmt. A red Check is your
   failure, not pre-existing; fix the root cause on the branch, never merge

@@ -4,7 +4,7 @@
 
 import type * as Plugin from '@dxos/app-framework/Plugin';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
 import * as ProjectsPlugin from '@dxos/plugin-projects/ProjectsPlugin';
 import * as TasksPlugin from '@dxos/plugin-tasks/TasksPlugin';
 import * as TranscriptionPlugin from '@dxos/plugin-transcription/TranscriptionPlugin';
@@ -23,7 +23,7 @@ export const getPlugins = (config: PluginConfig): Plugin.Plugin[] => [
   ...getCorePlugins({ ...config, externalPlugins: false }),
   // `Agent` and `Sequence` are unfinished, so the mobile set does not offer creating them either.
   AssistantPlugin.make({ experimentalTypes: false }),
-  MarkdownPlugin.make(),
+  DocumentPlugin.make(),
   ProjectsPlugin.make(),
   TasksPlugin.make(),
   TranscriptionPlugin.make(),
@@ -35,7 +35,7 @@ export const getPlugins = (config: PluginConfig): Plugin.Plugin[] => [
  */
 export const getDefaults = (_: PluginConfig): string[] => [
   AssistantPlugin.meta.profile.key,
-  MarkdownPlugin.meta.profile.key,
+  DocumentPlugin.meta.profile.key,
   ProjectsPlugin.meta.profile.key,
   TasksPlugin.meta.profile.key,
   TranscriptionPlugin.meta.profile.key,

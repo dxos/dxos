@@ -65,7 +65,7 @@ const CardTileRoot = forwardRef<HTMLDivElement, CardTileRootProps>(
     >
       {/* Selected here too: the item would otherwise override the tile's `aria-selected` with its own unset one. */}
       <Focus.Item asChild current={current} selected={binding?.['aria-selected']} onCurrentChange={onCurrentChange}>
-        <Card.Root grid border={false} onClick={onClick} ref={forwardedRef} data-testid={testId} data-focus-click=''>
+        <Card.Root grid border={false} onClick={onClick} ref={forwardedRef} data-testid={testId}>
           {children}
         </Card.Root>
       </Focus.Item>

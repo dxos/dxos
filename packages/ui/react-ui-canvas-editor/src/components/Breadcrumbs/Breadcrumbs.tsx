@@ -4,8 +4,11 @@
 
 import React, { Fragment, useEffect, useRef } from 'react';
 
+import { SCENE_OVERLAY_ATTRIBUTE } from '@dxos/react-ui-canvas';
 import * as Button from '@dxos/react-ui/Button';
 import { type ViewId } from '@dxos/scene';
+
+import { sidewaysScroller } from '../../util/index.ts';
 
 export type BreadcrumbsProps = {
   path: ViewId[];
@@ -18,9 +21,19 @@ export type BreadcrumbsProps = {
 export const Breadcrumbs = ({ path, nameOf, onSelect }: BreadcrumbsProps) => {
   const navRef = useRef<HTMLElement>(null);
   const last = path.at(-1);
-  // A deep path overflows its bar, so the open scene, the last crumb, is scrolled into view as the path changes.
+  // A deep path overflows its bar, so the open scene, the last crumb, is scrolled into view as the path changes; only the
+  // bar scrolls, as `scrollIntoView` would also scroll whatever the canvas sits in. A toolbar need not be in an overlay.
   useEffect(() => {
-    navRef.current?.lastElementChild?.scrollIntoView({ block: 'nearest', inline: 'end', behavior: 'smooth' });
+    const nav = navRef.current;
+    const crumb = nav?.lastElementChild;
+    const bar = nav?.closest(`[${SCENE_OVERLAY_ATTRIBUTE}]`) ?? nav?.closest('[role="toolbar"]');
+    const scroller = nav && bar ? sidewaysScroller(nav, bar) : undefined;
+    if (nav && crumb && scroller) {
+      const left = crumb.getBoundingClientRect().right - scroller.getBoundingClientRect().right;
+      // What the canvas sits in may be drawn scaled, which scroll offsets are not.
+      const scale = nav.getBoundingClientRect().width / nav.offsetWidth || 1;
+      scroller.scrollBy({ left: left / scale, behavior: 'smooth' });
+    }
   }, [path.length, last]);
   return (
     <nav ref={navRef} className='flex items-center gap-1 text-sm font-mono'>

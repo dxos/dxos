@@ -166,7 +166,7 @@ server instead of grepping:
    definition with `meta.key`, `input`, `output` and `services`.
 
 Search `<Plugin>Operation` regardless of how the plugin structures it — `plugin-space` uses a
-`namespace`, `plugin-markdown` a module of top-level exports, and `find_symbol` finds both.
+`namespace`, `plugin-document` a module of top-level exports, and `find_symbol` finds both.
 
 `services` is the payoff: a definition listing `Database.Service` needs a `spaceId` that
 `composer.invoke` does not pass (gotcha 2), and the key alone never tells you that. Note that
@@ -348,7 +348,7 @@ Each of these cost a retry in practice; they are why this file exists.
 5. **Keys are DXN-form.** `operations()` prints `dxn:org.dxos.plugin.layout.operation.select`.
    `invoke` accepts that or the bare NSID.
 6. **An operation's key namespace is not its owning plugin.** That `layout` key is contributed
-   by `plugin-attention`, and `plugin-markdown` keys its LLM-facing operations
+   by `plugin-attention`, and `plugin-document` keys its LLM-facing operations
    `org.dxos.function.markdown.*` while its UI ones are `org.dxos.plugin.markdown.operation.*` —
    `update` and `create` live in different namespaces in the same file. Trust `pluginId`, which is
    derived from the contributing module.

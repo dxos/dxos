@@ -47,12 +47,17 @@
     "@atlaskit/pragmatic-drag-and-drop": "catalog:",
     "@dxos/echo": "workspace:*",
     "@dxos/invariant": "workspace:*",
+    "@dxos/react-focus": "workspace:*",
     "@dxos/react-ui": "workspace:*",
     "@dxos/react-ui-dnd": "workspace:*",
     "@xyflow/react": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@dxos/diagram": "workspace:*",
+    "@dxos/react-ui-canvas-editor": "workspace:*",
+    "@dxos/react-ui-editor": "workspace:*",
+    "@dxos/ui-editor": "workspace:*",
     "@dxos/ui-theme": "workspace:*",
     "@storybook/react-vite": "catalog:",
     "@types/react": "catalog:",
@@ -70,5 +75,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "slice": "ui"
 }

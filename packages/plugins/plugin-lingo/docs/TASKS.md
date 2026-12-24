@@ -24,7 +24,7 @@ All five ran green in the `plugin-lingo` worktree on 2026-08-20.
 
 - [x] `moon run plugin-lingo:build` — passes (152 tasks); declarations and project references are
       genuinely exercised, unlike the sandbox's `customConditions: ["source"]` typecheck.
-- [x] `moon run plugin-lingo:test` — passes after adding `MarkdownPlugin.make()` to the harness.
+- [x] `moon run plugin-lingo:test` — passes after adding `DocumentPlugin.make()` to the harness.
       It failed first with `Plugin dependency resolution failed: missing ["org.dxos.plugin.markdown"]`;
       the test was copied from `plugin-template`, which declares no `dependsOn`.
 - [x] `moon run plugin-lingo:test-storybook` — 4 tests across the three component stories.
