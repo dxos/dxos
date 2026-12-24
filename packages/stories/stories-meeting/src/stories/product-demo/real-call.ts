@@ -33,7 +33,8 @@ export const UNLABELLED =
  * process that joins the room's RealtimeKit meeting as a guest of the user's identity, under a participant id and
  * name of its own, and publishes its track as its microphone and camera. The transcript is RealtimeKit's
  * transcription of that sound, read by the participant process through plugin-calls' own `CallsService`, so what the
- * lines say and when they arrive is whatever the service heard. Kai has no voice here: an agent participant is one
+ * lines say and when they arrive is whatever the service heard. The speakers come on Play; joining from the call
+ * view puts the user in the call alone, transcribed the same. Kai has no voice here: an agent participant is one
  * only calls-service may add.
  */
 export const makeRealCall = ({ callManager, processManager, calls, script }: RealCallOptions): DemoCall => {
@@ -59,21 +60,74 @@ export const makeRealCall = ({ callManager, processManager, calls, script }: Rea
   };
   const cast = makeCast({ processManager, script, stage, withoutTrack: 'failed' });
 
+  const subscriptions: (() => void)[] = [];
+  /** Whether the room is entered, which `CallManager.joined` reports before the media connects. */
+  let inRoom = false;
   let listening: Scene['meeting'] | undefined;
+  /** The last start or stop of transcription, which run in the order of the joins and leaves that asked for them. */
+  let transcription = Promise.resolve();
+  const enqueue = (task: () => Promise<void>) => {
+    transcription = transcription.catch(() => {}).then(task);
+    transcription.catch((error) => log.error('transcription of the call failed', { error }));
+  };
+
+  const stop = async () => {
+    if (listening) {
+      const meeting = listening;
+      listening = undefined;
+      await stopListening(processManager, meeting);
+    }
+  };
+
+  const listen = async (meeting: Scene['meeting']) => {
+    // A join that follows another may be in another RealtimeKit meeting.
+    await stop();
+    if (inRoom) {
+      listening = meeting;
+      await startListening(processManager, calls, meeting);
+    }
+  };
+
+  /** Puts the device in the call, or waits for a join made in the call view that is still connecting. */
+  const enter = async () => {
+    if (!callManager.joined) {
+      await callManager.join();
+    } else if (!inRoom) {
+      await new Promise<void>((resolve, reject) => {
+        const waits = [
+          callManager.roomJoined.on(() => settle(resolve)),
+          callManager.left.on(() => settle(() => reject(new Error('The call was left while it was joined.')))),
+        ];
+        const settle = (done: () => void) => {
+          waits.forEach((unsubscribe) => unsubscribe());
+          done();
+        };
+      });
+    }
+    await transcription;
+  };
 
   return {
     prepare: async (scene) => {
-      callManager.setRoomId(Obj.getURI(scene.meeting));
+      const { meeting } = scene;
+      callManager.setRoomId(Obj.getURI(meeting));
+      // Follows the call rather than Play, so joining from the call view alone is transcribed too.
+      subscriptions.push(
+        callManager.roomJoined.on(() => {
+          inRoom = true;
+          enqueue(() => listen(meeting));
+        }),
+        callManager.left.on(() => {
+          inRoom = false;
+          enqueue(stop);
+        }),
+      );
       await cast.prepare(scene);
     },
 
     start: async (scene) => {
-      const { meeting } = scene;
-      const roomId = Obj.getURI(meeting);
-      await callManager.join();
-      log('device joined the call', { roomId });
-      listening = meeting;
-      await startListening(processManager, calls, meeting);
+      await enter();
+      log('device joined the call', { roomId: Obj.getURI(scene.meeting) });
       // On one cue, once every speaker is in the room, so the conversation keeps its timing.
       await cast.join(scene);
       await cast.play(scene);
@@ -82,18 +136,17 @@ export const makeRealCall = ({ callManager, processManager, calls, script }: Rea
     speakers: cast.speakers,
     onSpeakers: cast.subscribe,
 
-    // RealtimeKit transcribes what the speakers publish.
+    // RealtimeKit transcribes what everyone publishes.
     said: () => {},
 
     close: async () => {
+      subscriptions.splice(0).forEach((unsubscribe) => unsubscribe());
       await cast.close();
       await callManager.leave();
       log('call closed');
       // Last, so the media is released even when the process is slow to answer.
-      if (listening) {
-        await stopListening(processManager, listening);
-        listening = undefined;
-      }
+      enqueue(stop);
+      await transcription;
     },
   };
 };

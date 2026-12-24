@@ -21,14 +21,14 @@ routines, surfaces and ECHO writes. Never fake those.
 
 | Boundary  | Option                         | Fake                                                                    | Real                               | File                                             |
 | --------- | ------------------------------ | ----------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------ |
-| Call      | `call: 'simulated' \| 'real' \| 'live'` | plugin-calls simulated participants; `CallsService.Contract` provider   | RealtimeKit call, speakers as guests; `live` has you alone and no script | `call.ts`, `simulated-call.ts`, `real-call.ts`, `live-call.ts`, `cast.ts` |
+| Call      | `call: 'simulated' \| 'real'`  | plugin-calls simulated participants; `CallsService.Contract` provider   | RealtimeKit call; speakers join as guests on Play | `call.ts`, `simulated-call.ts`, `real-call.ts`, `cast.ts` |
 | Model     | `model: 'scripted' \| 'real'`  | `ScriptedLanguageModel.scriptedAiServiceMiddleware(makeKai(world, jobs))` | the assistant plugin's own model   | `kai.ts` (machinery), `jobs.ts`, `<name>/jobs.ts` |
 | Services  | the story's own arg            | another provider of that service's contract, via `capabilities`         | the plugin's provider              | `<name>/…`, listed in `services` for the legend   |
 | Seed data | —                              | not a fake: a `SpaceTemplate`                                           |                                    | `seed.ts`                                         |
 
 `DemoLegend`, at the foot of the call simulator, shows the split on screen from the same options. `real` for either option puts the client on EDGE preview. Changing either option in the story's controls rebuilds the whole app, plugins and scene included (`remountOnArgs` in `demo.ts`), so what runs is always what the legend says.
 
-Under a `simulated` or `real` call the speakers are fake: one `FakeSpeakerProcess` per speaker of the script, on the page's one client
+Under either call the speakers are fake: one `FakeSpeakerProcess` per speaker of the script, on the page's one client
 and in its process manager (`cast.ts`). The process enters the call through a `Stage`, which is all that differs: a
 simulated call's stage adds a plugin-calls simulated participant; a real call's joins the room's RealtimeKit meeting
 through calls-service as a guest of the user's identity, under a participant id and name of its own, publishing the
@@ -60,10 +60,10 @@ keeps the outline. Nobody asks Kai for it, so the scripted model here plays the 
 on EDGE preview, where the words of the outline differ from run to run. `autocue/demo-summary-rewrite.mjs` and
 `autocue/demo-summary-edit.mjs` record the real ones.
 
-`Live` and `LiveEdit` play nothing (`call: 'live'`, `live-call.ts`): you join a real call with your own microphone, by
-**Join the call** or the call view's own Join, and the routine works on what you say. Leave and join again as you like;
-transcription follows the call. The browser asks for the microphone, and the network must let WebRTC through. Any other
-demo story does the same with its `call` control set to `live`.
+`RewriteRealCall` and `EditRealCall` run over a real call. To be in it alone, press Join in the call view, turn your
+microphone on there and speak: the routine works on what you say, and you can leave and join again. **Play the call**
+brings the scripted speakers in, whether or not you joined first. The network must let WebRTC through. Any other demo
+story does the same with its `call` control set to `real`.
 
 ## Writing a narrow story
 

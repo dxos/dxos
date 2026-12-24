@@ -40,8 +40,8 @@ import { scriptedCallsProvider } from './simulated-call.ts';
 // the boundaries named here, chosen by one option, so a story runs the same over the fake and the real thing:
 //
 // - Call (`DemoCall`, `call.ts`): `simulated` plays plugin-calls' simulated participants and serves the scripted
-//   lines as the `CallsService` transcript; `real` is a RealtimeKit call with each speaker a guest; `live` is a
-//   RealtimeKit call with you in it and no script.
+//   lines as the `CallsService` transcript; `real` is a RealtimeKit call you can be in
+//   alone, which each speaker joins as a guest on Play.
 // - Model (the AI service): `scripted` puts `ScriptedLanguageModel` behind the assistant plugin; `real` leaves the
 //   plugin's own model.
 // - Services (`Boundary`, e.g. web search): another provider of that service's own contract, contributed by the story.
@@ -51,7 +51,7 @@ import { scriptedCallsProvider } from './simulated-call.ts';
 //
 
 /** Which implementation of the call a story runs over. */
-export type CallKind = 'simulated' | 'real' | 'live';
+export type CallKind = 'simulated' | 'real';
 
 /** Which model answers for Kai. */
 export type ModelKind = 'scripted' | 'real';
@@ -63,7 +63,7 @@ export const DEFAULT_ARGS: DemoArgs = { call: 'simulated', model: 'scripted' };
 
 /** Storybook controls for {@link DemoArgs}. */
 export const demoArgTypes = {
-  call: { control: 'inline-radio', options: ['simulated', 'real', 'live'] },
+  call: { control: 'inline-radio', options: ['simulated', 'real'] },
   model: { control: 'inline-radio', options: ['scripted', 'real'] },
 } as const;
 
@@ -133,7 +133,7 @@ export const defineDemo = (definition: DemoDefinition): Demo => ({ ...definition
 export const demoBoundaries = (demo: Demo, args: DemoArgs): readonly Boundary[] => [
   args.call === 'simulated'
     ? { name: 'Call', kind: args.call, fake: true, label: 'simulated participants' }
-    : { name: 'Call', kind: args.call, fake: false, ...(args.call === 'live' && { label: 'real, you alone' }) },
+    : { name: 'Call', kind: args.call, fake: false },
   { name: 'Model', kind: args.model, fake: args.model === 'scripted' },
   ...(demo.services?.(args) ?? []),
 ];
@@ -156,7 +156,7 @@ const ONLINE = new Config({
 export const HUB_URL = new URL('hub/', EDGE_URL).href;
 
 /** Whether a story reaches EDGE: for a real call's room, or a real model's inference. */
-export const isOnline = ({ call, model }: DemoArgs): boolean => call !== 'simulated' || model === 'real';
+export const isOnline = ({ call, model }: DemoArgs): boolean => call === 'real' || model === 'real';
 
 export const demoConfig = (args: DemoArgs): Config => (isOnline(args) ? ONLINE : OFFLINE);
 

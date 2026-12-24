@@ -23,7 +23,6 @@ import { Message } from '@dxos/types';
 
 import { type DemoCall, type Scene, type SpeakerState } from './call.ts';
 import { type Demo, type DemoArgs, HUB_URL, isOnline } from './demo.ts';
-import { makeLiveCall } from './live-call.ts';
 import { makeRealCall } from './real-call.ts';
 import { AGENT_NAME, type Job, MEETING_NAME, PEOPLE } from './script.ts';
 import { makeSimulatedCall } from './simulated-call.ts';
@@ -90,9 +89,6 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
     }
     if (demo.makeCall) {
       return demo.makeCall({ callManager, processManager: manager, calls, script: demo.script });
-    }
-    if (kind === 'live') {
-      return makeLiveCall({ callManager, processManager: manager, calls });
     }
     return kind === 'real'
       ? makeRealCall({ callManager, processManager: manager, calls, script: demo.script })

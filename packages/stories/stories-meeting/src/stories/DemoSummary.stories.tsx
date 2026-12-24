@@ -12,7 +12,7 @@
  * The outline is kept in one of two ways, a story each: `rewrite` has the model write the whole outline again after
  * each batch, and `edit` has it change the outline in place with a find-and-replace tool.
  *
- * The live stories play no call: you join a real one with your own microphone, and the same routine works on what you say.
+ * In the real call stories you can join alone with your own microphone, and the same routine works on what you say.
  *
  * Faked, each at its boundary and each switched by a story arg (`product-demo/README.md`): the call (`simulated`: the
  * speakers are played from tracks, and the scripted lines arrive as the call's transcription) and, except in the real
@@ -102,13 +102,13 @@ export const EditRealModel: Story = {
   ...makeStory({ strategy: 'edit', names: true }, { model: 'real' }),
 };
 
-/** You alone on a real call: join, speak, and the transcript and the outline follow you. Asks for the microphone. */
-export const Live: Story = {
-  name: 'Live, rewrite',
-  ...makeStory({ strategy: 'rewrite', names: true }, { call: 'live', model: 'real' }),
+/** A real call: join it from the call view to be in it alone and speak yourself, or play the scripted speakers into it. */
+export const RewriteRealCall: Story = {
+  name: 'Rewrite, real call',
+  ...makeStory({ strategy: 'rewrite', names: true }, { call: 'real', model: 'real' }),
 };
 
-export const LiveEdit: Story = {
-  name: 'Live, edit',
-  ...makeStory({ strategy: 'edit', names: true }, { call: 'live', model: 'real' }),
+export const EditRealCall: Story = {
+  name: 'Edit, real call',
+  ...makeStory({ strategy: 'edit', names: true }, { call: 'real', model: 'real' }),
 };

@@ -128,7 +128,7 @@ export const CallSimulator = ({ state, boundaries }: CallSimulatorProps) => (
   <Panel.Root data-testid='product-demo.simulator'>
     <Panel.Header>
       <Toolbar.Root>
-        <span className='shrink-0 px-2 text-sm font-medium'>{state.playLabel ? 'Call' : 'Call simulator'}</span>
+        <span className='shrink-0 px-2 text-sm font-medium'>Call simulator</span>
         <DemoControl state={state} classNames='grow' />
       </Toolbar.Root>
     </Panel.Header>
