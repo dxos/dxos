@@ -114,9 +114,10 @@ export const Scripted: Story = {
       timeout: 30_000,
     });
 
-    // The reader keeps talking while they work.
+    // The reader keeps talking while they work. The answer is scripted to take a second, but it renders beside three
+    // streaming subagents, which a CPU-starved CI runner slows several times over.
     await userEvent.click(await canvas.findByRole('button', { name: SAVINGS_PROMPTS.quick }, { timeout: 30_000 }));
-    await canvas.findAllByText(/17 × 23 = 391/, {}, { timeout: 30_000 });
+    await canvas.findAllByText(/17 × 23 = 391/, {}, { timeout: 90_000 });
 
     // Every column closes once its subagent reports, and the comparison lands in the agent's chat.
     await canvas.findAllByText(/two extra points a year/, {}, { timeout: 120_000 });
