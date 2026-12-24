@@ -6577,28 +6577,58 @@ importers:
       '@dxos/async':
         specifier: workspace:*
         version: link:../../../common/async
+      '@dxos/compute':
+        specifier: workspace:*
+        version: link:../compute
+      '@dxos/display-name':
+        specifier: workspace:*
+        version: link:../../../common/display-name
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../echo/echo
+      '@dxos/echo-memory':
+        specifier: workspace:*
+        version: link:../../echo/echo-memory
       '@dxos/effect':
         specifier: workspace:*
         version: link:../../../common/effect
       '@dxos/errors':
         specifier: workspace:*
         version: link:../../../common/errors
+      '@dxos/halo':
+        specifier: workspace:*
+        version: link:../../halo/halo
+      '@dxos/link':
+        specifier: workspace:*
+        version: link:../link
       '@dxos/log':
         specifier: workspace:*
         version: link:../../../common/log
+      '@dxos/nlp':
+        specifier: workspace:*
+        version: link:../nlp
       '@dxos/pipeline':
         specifier: workspace:*
         version: link:../pipeline
+      '@dxos/pipeline-rdf':
+        specifier: workspace:*
+        version: link:../pipeline-rdf
+      '@dxos/schema':
+        specifier: workspace:*
+        version: link:../../../sdk/schema
       '@dxos/types':
         specifier: workspace:*
         version: link:../../../sdk/types
     devDependencies:
+      '@dxos/compute-runtime':
+        specifier: workspace:*
+        version: link:../compute-runtime
       '@dxos/echo-client':
         specifier: workspace:*
         version: link:../../echo/echo-client
+      '@dxos/keys':
+        specifier: workspace:*
+        version: link:../../../common/keys
       effect:
         specifier: 4.1.5
         version: 4.1.5
@@ -16584,15 +16614,15 @@ importers:
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../core/echo/echo
-      '@dxos/echo-memory':
-        specifier: workspace:*
-        version: link:../../core/echo/echo-memory
       '@dxos/echo-react':
         specifier: workspace:*
         version: link:../../core/echo/echo-react
       '@dxos/effect':
         specifier: workspace:*
         version: link:../../common/effect
+      '@dxos/errors':
+        specifier: workspace:*
+        version: link:../../common/errors
       '@dxos/invariant':
         specifier: workspace:*
         version: link:../../common/invariant
@@ -16605,15 +16635,12 @@ importers:
       '@dxos/log':
         specifier: workspace:*
         version: link:../../common/log
-      '@dxos/nlp':
-        specifier: workspace:*
-        version: link:../../core/compute/nlp
       '@dxos/pipeline':
         specifier: workspace:*
         version: link:../../core/compute/pipeline
-      '@dxos/pipeline-rdf':
+      '@dxos/pipeline-transcription':
         specifier: workspace:*
-        version: link:../../core/compute/pipeline-rdf
+        version: link:../../core/compute/pipeline-transcription
       '@dxos/plugin-attention':
         specifier: workspace:*
         version: link:../plugin-attention
@@ -16675,12 +16702,15 @@ importers:
       '@dxos/echo-client':
         specifier: workspace:*
         version: link:../../core/echo/echo-client
+      '@dxos/echo-memory':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-memory
       '@dxos/echo-memory-sqlite':
         specifier: workspace:*
         version: link:../../core/echo/echo-memory-sqlite
-      '@dxos/errors':
+      '@dxos/pipeline-rdf':
         specifier: workspace:*
-        version: link:../../common/errors
+        version: link:../../core/compute/pipeline-rdf
       '@dxos/plugin-assistant':
         specifier: workspace:*
         version: link:../plugin-assistant
@@ -19306,6 +19336,9 @@ importers:
       '@dxos/pipeline-rdf':
         specifier: workspace:*
         version: link:../../core/compute/pipeline-rdf
+      '@dxos/pipeline-transcription':
+        specifier: workspace:*
+        version: link:../../core/compute/pipeline-transcription
       '@dxos/plugin-chess':
         specifier: workspace:*
         version: link:../plugin-chess
@@ -21636,6 +21669,9 @@ importers:
       '@dxos/context':
         specifier: workspace:*
         version: link:../../common/context
+      '@dxos/display-name':
+        specifier: workspace:*
+        version: link:../../common/display-name
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../core/echo/echo
@@ -25635,6 +25671,12 @@ importers:
       '@dxos/compute-runtime':
         specifier: workspace:*
         version: link:../../core/compute/compute-runtime
+      '@dxos/pipeline':
+        specifier: workspace:*
+        version: link:../../core/compute/pipeline
+      '@dxos/pipeline-transcription':
+        specifier: workspace:*
+        version: link:../../core/compute/pipeline-transcription
       '@dxos/plugin-attention':
         specifier: workspace:*
         version: link:../../plugins/plugin-attention

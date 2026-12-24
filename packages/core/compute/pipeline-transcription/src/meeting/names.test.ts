@@ -17,7 +17,7 @@ import {
   personAliases,
   sessionAliases,
   titleAliases,
-} from './annotate-nouns.script.ts';
+} from './names.ts';
 
 const PEOPLE = [
   'Omar Haddad',
