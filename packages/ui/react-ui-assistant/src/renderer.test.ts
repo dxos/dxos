@@ -8,7 +8,15 @@ import { type ItemContent } from '@dxos/react-ui-feed';
 import { ContentBlock, Message } from '@dxos/types';
 
 import { createRenderer, estimateRow, estimateVerboseRow, linkBareObjectUris, parseMentions } from './renderer.ts';
-import { type BlockInfo, type GetBlockInfo, type LaneCardData, laneTag } from './types.ts';
+import {
+  type BlockInfo,
+  type GetBlockInfo,
+  type LaneCardData,
+  errorTag,
+  isErrorRow,
+  isHostRow,
+  laneTag,
+} from './types.ts';
 
 describe('estimateRow', () => {
   const laneCard = (id: string): LaneCardData => ({
@@ -42,6 +50,21 @@ describe('createRenderer', () => {
       ]),
     );
     expect(toolkitTags(rendered)).toBe(1);
+  });
+
+  test('an error row keeps its payload in every view, whatever the message holds', ({ expect }) => {
+    const row = { title: 'Failed', message: 'Bad <tag> & "quote"\n\nnext', actions: [] };
+    const failed = message([{ _tag: 'text', text: errorTag(row) }]);
+    expect(isErrorRow(failed)).toBe(true);
+    expect(isHostRow(failed)).toBe(true);
+    for (const view of ['normal', 'summary', 'thinking', 'verbose', 'debug'] as const) {
+      const [, payload] = markdown(createRenderer(view)(failed)).match(/^<error>(.*)<\/error>$/) ?? [];
+      expect(JSON.parse(payload.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'))).toEqual(row);
+    }
+  });
+
+  test('an answer that quotes an error tag is not an error row', ({ expect }) => {
+    expect(isErrorRow(message([{ _tag: 'text', text: '<error>Timed out</error>' }]))).toBe(false);
   });
 
   test('a request renders as a card that names its message', ({ expect }) => {

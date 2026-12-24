@@ -106,7 +106,7 @@ type ChatThreadRootProps = PropsWithChildren<
  * parts: `MessageList.Nav`, `useMessageList`, and the rails all work inside it.
  */
 /** Debug's registry: identity-stable, since the feed caches its extensions per registry. */
-const DEBUG_REGISTRY: XmlWidgetRegistry = {};
+const DEBUG_REGISTRY: XmlWidgetRegistry = { error: assistantRegistry.error };
 
 const ChatThreadRoot = ({
   children,
@@ -150,7 +150,7 @@ const ChatThreadRoot = ({
         : undefined,
     [viewType, model, getBlockInfo, getTurn, renderer],
   );
-  // Debug shows the raw document: an empty registry renders no widgets, so the tags stay visible as
+  // Debug shows the raw document: a registry with only the error, which is the host's and not in it, renders no others, so the tags stay visible as
   // the text they are, but still highlighted as tags.
   const merged = useMemo(
     () => (viewType === 'debug' ? DEBUG_REGISTRY : { ...assistantRegistry, ...registry }),
@@ -297,6 +297,9 @@ const toThreadEvent = (action: string | null | undefined, value: string): ChatTh
       return { type: 'remove-prompt', id: value };
     case 'send-now':
       return { type: 'send-now', id: value };
+    case 'retry':
+    case 'view-usage':
+      return { type: action };
     default:
       return undefined;
   }
