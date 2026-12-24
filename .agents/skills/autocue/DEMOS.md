@@ -5,7 +5,7 @@ bundle on dx.pub. **Regenerate it, do not add rows by hand:** run `node .agents/
 after committing a flow and after `pack.mjs --upload`. Shows is kept across runs, so edit it freely; an empty one
 is filled from the flow's doc comment. `+N` counts a flow's earlier takes, listed under Bundles.
 
-166 flows, 102 bundles (listed from the `agent-artifacts` bucket).
+166 flows, 103 bundles (listed from the `agent-artifacts` bucket).
 
 ## Apps
 
@@ -155,7 +155,7 @@ is filled from the flow's doc comment. `+N` counts a flow's earlier takes, liste
 | [stories-assistant/light-threads](../../../packages/stories/stories-assistant/autocue/light-threads.mjs) | Light threads: three prompts sent while the agent researches run beside it, and one waits for it. | compute LIGHT-THREADS QA-1 | [2026-11-02 · 1:21](https://dx.pub/demo/2026-11-02-light-threads-branches/) |
 | [stories-assistant/multi-agent-live](../../../packages/stories/stories-assistant/autocue/multi-agent-live.mjs) | Two real agents in one chat: DeepSeek V4 Flash draws a flowchart on a canvas while Claude Code edits files, and neither prompts the other. | compute LIGHT-THREADS QA-3 | — |
 | [stories-assistant/multi-tenant-threads](../../../packages/stories/stories-assistant/autocue/multi-tenant-threads.mjs) | Agent multi-tenancy: DeepSeek V4 Flash and Claude Code work in one chat, each in lanes it owns. | compute LIGHT-THREADS QA-2 | — |
-| [stories-assistant/outline-mention](../../../packages/stories/stories-assistant/autocue/outline-mention.mjs) | An outline item that asks the assistant. | plugin-tasks QA-4 | [2026-12-24 · 0:27](https://dx.pub/demo/2026-12-24-outline-mention/) |
+| [stories-assistant/outline-mention](../../../packages/stories/stories-assistant/autocue/outline-mention.mjs) | An outline item that asks the assistant. | plugin-tasks QA-4 | [2026-12-24 · 0:34](https://dx.pub/demo/2026-12-24-outline-venues/) +1 |
 | [stories-assistant/pipeline](../../../packages/stories/stories-assistant/autocue/pipeline.mjs) | Support mail arrives and the chat asks for a pipeline; the agent builds a routine backed by a script and tests it on the mail so far, the pipeline shows each stage's counts, the items to process and its outputs, the chat asks for a change and sees the new result, after Deploy each new message is a run, and Reset runs it from the beginning. | plugin-script QA-8 | [2026-12-07 · 1:05](https://dx.pub/demo/2026-12-07-pipeline-routines/#stories-assistant-pipelines-ask-test-change-depl) |
 | [stories-assistant/plugin-build](../../../packages/stories/stories-assistant/autocue/plugin-build.mjs) | One click: a planner writes the plan, then a diagram and a code subagent work in parallel columns, all on screen, each ending with its artifact; the plugin is written and typechecked on this machine. | plugin-dev-shell QA-3 | [2026-11-13 · 0:58](https://dx.pub/demo/2026-11-13-plugin-build-subagents-v2/) +1 |
 | [stories-assistant/sender-tally-chat](../../../packages/stories/stories-assistant/autocue/sender-tally-chat.mjs) | Support mail arrives and the chat asks for a script; the agent writes one that counts each sender's email into a sheet from a cursor, runs it, a later Run once adds only the new mail, and a routine the chat sets up keeps the sheet current as mail arrives. | plugin-script QA-7 | [2026-12-02 · 1:15](https://dx.pub/demo/2026-12-02-sender-tally-chat/) |
@@ -199,6 +199,7 @@ Every bundle on dx.pub, newest first. A flow outside the repository was a rehear
 
 | Bundle | Demos | Length |
 | --- | --- | --- |
+| [Ask @Kai from an outline](https://dx.pub/demo/2026-12-24-outline-venues/) `2026-12-24-outline-venues` | Ask @Kai from an outline ([flow](../../../packages/stories/stories-assistant/autocue/outline-mention.mjs)) | 0:34 |
 | [Ask @Kai from an outline](https://dx.pub/demo/2026-12-24-outline-mention/) `2026-12-24-outline-mention` | Ask @Kai from an outline ([flow](../../../packages/stories/stories-assistant/autocue/outline-mention.mjs)) | 0:27 |
 | [A live outline of a call, two ways](https://dx.pub/demo/2026-12-23-meeting-live-outline/) `2026-12-23-meeting-live-outline` | A live outline of a call, rewritten by the model after every line ([flow](../../../packages/stories/stories-meeting/autocue/demo-summary-rewrite.mjs)); A live outline of a call, edited in place by the model ([flow](../../../packages/stories/stories-meeting/autocue/demo-summary-edit.mjs)) | 5:00 |
 | [Goals on a real build](https://dx.pub/demo/2026-12-16-agent-goals-live/) `2026-12-16-agent-goals-live` | Goals on a real build ([flow](../../../packages/stories/stories-assistant/autocue/goals-live.mjs)) | 1:26 |
