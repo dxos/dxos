@@ -503,7 +503,7 @@ test QA-4: Transcribe an audio file live through RealtimeKit
   covers: [F-1.1, F-1.2, F-2.4]
   status: unverified
   given:
-    - storybook serves `plugins/plugin-transcription/stories/Transcription` `File` in isolation mode
+    - storybook serves `plugins/plugin-transcription/stories/TranscriptionInCall` `File` in isolation mode
   steps:
     - name: Play the file
       do: Click Play in the story's toolbar.
@@ -767,6 +767,14 @@ decision D-27: A transcript embedded as a section shows no recording toolbar ([F
   why: In a meeting the meeting's own toolbar controls transcription, so the transcript's toggle was a second control that starts a separate recorder writing to the same feed.
   rejected:
     - Keep the toolbar in every role: the person asked why a meeting needs the second toolbar, and nothing does.
+```
+
+```mdl
+decision D-28: The stories that transcribe through a RealtimeKit call move to `TranscriptionInCall` (`Live`, `File`) and say so in a banner; `DirectTranscription` adds stories that stream audio over a WebSocket to Nova-3 or Flux on Workers AI, with a waveform, the measured delays and none of our processing on the text. `Transcription` keeps `TextMock`.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [QA-4]
+  why: A call seems too much for transcription alone, so the direct stories show the latency and accuracy of the models without one.
 ```
 
 ## Appendix: Extension Definitions
