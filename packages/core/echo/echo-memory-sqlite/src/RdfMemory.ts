@@ -45,6 +45,8 @@ const LOAD_BATCH = 200;
 const MEMORY = 'urn:dxos:memory:';
 const RECORD = `${Vocab.SX}record`;
 const CURSOR = `${Vocab.SX}cursor`;
+const QUOTE = `${Vocab.SX}quote`;
+const DERIVED_FROM = `${Vocab.PROV}wasDerivedFrom`;
 const SUBSCRIPTIONS_GRAPH = `${MEMORY}subscriptions`;
 const STATE_GRAPH = `${MEMORY}state`;
 const EVALUATED_AT = `${MEMORY}state:evaluated-at`;
@@ -325,8 +327,9 @@ export const make = (rdf: RdfStore.Service): Effect.Effect<MemoryService.Service
     // evaluation and emitting nothing. A subscription whose rules no longer compile is left out rather than failing.
     //
 
-    const hydrate = Effect.gen(function* () {
-      const facts = yield* factsMatching({});
+    /** `pending` names graphs written but not yet pushed, which hydrating would otherwise absorb without an event. */
+    const hydrate = Effect.fnUntraced(function* (pending: ReadonlySet<string> = new Set()) {
+      const facts = (yield* factsMatching({})).filter((fact) => !pending.has(Fact.graphOf(fact)));
       const at = (yield* readEvaluatedAt) ?? (yield* currentTime);
       const subscriptions = (yield* readSubscriptions).map(({ value }) => toRules(value.subscription)).filter(compiles);
       const evaluator = Evaluator.make();
@@ -373,6 +376,66 @@ export const make = (rdf: RdfStore.Service): Effect.Effect<MemoryService.Service
       yield* saveEvaluatedAt(at);
     });
 
+    /** The quads of every fact read from `sources`, the examples their quotes gave, and the sources' read cursors. */
+    const quadsOfSources = Effect.fnUntraced(function* (sources: readonly string[]) {
+      const quads: RdfStore.Quad[] = [];
+      for (let start = 0; start < sources.length; start += LOAD_BATCH) {
+        const batch = Sparql.sourceGraphs(sources.slice(start, start + LOAD_BATCH));
+        quads.push(...Sparql.rowsToQuads(yield* rdf.query(Sparql.graphQuadsSparql(batch))).map(Sparql.toQuad));
+      }
+      const removesFacts = quads.length > 0;
+      const quotes = new Set(quads.flatMap(({ p, o }) => (p.value === QUOTE ? [o.value] : [])));
+      if (quotes.size > 0) {
+        quads.push(
+          ...(yield* ontologyQuads)
+            .filter(({ predicate, object }) => predicate.value === Vocab.SKOS_EXAMPLE && quotes.has(object.value))
+            .map(Sparql.toQuad),
+        );
+      }
+      return { quads, removesFacts };
+    });
+
+    /**
+     * Takes facts out of the rules, which can only add them, by rebuilding their state from the facts left, and out of
+     * the outboxes: an event not yet taken goes with the fact that caused it, and an acknowledged one keeps its record,
+     * which stops the same wake from queueing again, without the fact.
+     */
+    const forget = Effect.fnUntraced(function* (sources: ReadonlySet<string>, pending: ReadonlySet<string>) {
+      for (const { value } of yield* readSubscriptions) {
+        const graph = outboxGraph(value.subscription.id);
+        const carrying = (yield* records(graph, decodeEventRecord)).filter(({ value }) =>
+          value.event.facts.some((fact) => sources.has(fact.attribution.source)),
+        );
+        if (carrying.length > 0) {
+          yield* rdf.write(
+            [
+              { _tag: 'delete', quads: carrying.map(({ quad }) => quad) },
+              {
+                _tag: 'insert',
+                quads: carrying
+                  .filter(({ value }) => value.acked)
+                  .map(({ quad, value }) =>
+                    recordQuad(
+                      graph,
+                      quad.s.value,
+                      encodeEventRecord({
+                        ...value,
+                        event: {
+                          ...value.event,
+                          facts: value.event.facts.filter((fact) => !sources.has(fact.attribution.source)),
+                        },
+                      }),
+                    ),
+                  ),
+              },
+            ],
+            { local: true },
+          );
+        }
+      }
+      evaluator.current = yield* hydrate(pending);
+    });
+
     /** A batch another replica wrote: a clear starts the rules over, and the facts it adds are pushed. */
     const applyRemote = Effect.fnUntraced(function* (batch: RdfStore.Batch) {
       if (own.delete(batch.id)) {
@@ -388,6 +451,17 @@ export const make = (rdf: RdfStore.Service): Effect.Effect<MemoryService.Service
             : [],
         ),
       );
+      // A removed graph's provenance is deleted with it, which names the source it was read from.
+      const removed = new Set(
+        batch.writes.flatMap((write) =>
+          write._tag === 'delete'
+            ? write.quads.flatMap(({ g, p, o }) => (!g && p.value === DERIVED_FROM ? [o.value] : []))
+            : [],
+        ),
+      );
+      if (removed.size > 0) {
+        yield* forget(removed, graphs);
+      }
       yield* push(yield* factsIn([...graphs]));
     });
 
@@ -410,7 +484,7 @@ export const make = (rdf: RdfStore.Service): Effect.Effect<MemoryService.Service
       .withPermit(
         Effect.gen(function* () {
           yield* seed;
-          evaluator.current = yield* hydrate;
+          evaluator.current = yield* hydrate();
           // Catches up on rules that came due while the memory was closed.
           yield* tick;
         }),
@@ -474,21 +548,26 @@ export const make = (rdf: RdfStore.Service): Effect.Effect<MemoryService.Service
                 .filter(({ iri: predicate }) => !described.has(predicate))
                 .flatMap(Ontology.toQuads),
             ].map(Sparql.toQuad);
-            const writes: RdfStore.Write[] = [{ _tag: 'insert', quads }];
-            // Moved in the same batch as the facts, so a failed put is read again rather than skipped.
-            if (options?.read) {
-              const old = yield* cursorOf(options.read.source);
-              writes.push(
-                {
-                  _tag: 'delete',
-                  quads: old.flatMap((through) =>
-                    through === undefined ? [] : [cursorQuad(options.read?.source ?? '', through)],
+            const replaced = [...new Set<string>(options?.replaces ?? [])];
+            const reads = options?.read === undefined ? [] : [options.read].flat();
+            const stale = yield* quadsOfSources(replaced);
+            const cursors = yield* Effect.forEach(
+              new Set([...replaced, ...reads.map(({ source }) => source)]),
+              (source) =>
+                cursorOf(source).pipe(
+                  Effect.map((found) =>
+                    found.flatMap((through) => (through === undefined ? [] : [cursorQuad(source, through)])),
                   ),
-                },
-                { _tag: 'insert', quads: [cursorQuad(options.read.source, options.read.through)] },
-              );
+                ),
+            );
+            // One batch, so a failed put is read again rather than skipped, and no replica sees a source half replaced.
+            yield* writeShared([
+              { _tag: 'delete', quads: [...stale.quads, ...cursors.flat()] },
+              { _tag: 'insert', quads: [...quads, ...reads.map(({ source, through }) => cursorQuad(source, through))] },
+            ]);
+            if (stale.removesFacts) {
+              yield* forget(new Set(replaced), new Set(facts.map(Fact.graphOf)));
             }
-            yield* writeShared(writes);
             return yield* push(facts, options?.quiet);
           }),
         ).pipe(Effect.mapError(MemoryError.MemoryError.wrap({ message: 'Failed to put facts' }))),

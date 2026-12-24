@@ -16,6 +16,7 @@ import * as Vocab from './Vocab.ts';
 const provenanceKey = (fact: Fact.Fact): string =>
   JSON.stringify([
     fact.attribution.source,
+    fact.attribution.conversation,
     fact.attribution.agent,
     fact.attribution.agentLabel,
     fact.attribution.generatedAtTime,
