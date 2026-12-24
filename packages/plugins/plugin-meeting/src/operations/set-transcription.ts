@@ -181,16 +181,18 @@ const handler: Operation.WithHandler<typeof MeetingOperation.SetTranscription> =
               }
               return false;
             }
-            // The routine that annotates the transcript's lines; transcription goes on without it if it cannot be made.
+            // The routines that annotate and summarize the transcript; transcription goes on without one that cannot be made.
             const db = Obj.getDatabase(meeting);
             if (db && request.current()) {
-              yield* Operation.invoke(
-                MeetingOperation.EnsureExtraction,
-                { meeting: Ref.make(meeting) },
-                { spaceId: db.spaceId },
-              ).pipe(
+              const input = { meeting: Ref.make(meeting) };
+              const options = { spaceId: db.spaceId };
+              yield* Effect.forEach(
+                [
+                  Operation.invoke(MeetingOperation.EnsureExtraction, input, options),
+                  Operation.invoke(MeetingOperation.EnsureSummary, input, options),
+                ],
                 Effect.catchCause((cause) =>
-                  Effect.sync(() => log.warn('entity extraction routine not made', { roomId, cause })),
+                  Effect.sync(() => log.warn('meeting routine not made', { roomId, cause })),
                 ),
               );
             }
