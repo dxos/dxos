@@ -404,6 +404,23 @@ describe('analyze', () => {
       expect(find('the parser')?.assertion.subject).not.toMatchObject({ entity: other });
     }));
 
+  test("nor when the member's contact has another name, which the message also mentions", () =>
+    Effect.gen(function* () {
+      const [speaker, other] = ['did:halo:speaker', 'did:halo:other'];
+      yield* Database.add(Obj.make(Person.Person, { fullName: 'Alicia', identities: [{ value: speaker }] }));
+      yield* Database.add(Obj.make(Person.Person, { fullName: 'Alice', identities: [{ value: other }] }));
+      const { run, memory } = yield* setup([
+        say(0, 'I own the parser. Alicia owns the mailer.', { name: 'Alice', identityDid: speaker }),
+      ]);
+      yield* run();
+      const facts = yield* memory.query(MemoryQuery.facts());
+      const subjectOf = (object: string) =>
+        facts.find(({ assertion }) => termText(assertion.object) === object)?.assertion.subject;
+      expect(subjectOf('the parser')).toMatchObject({ kind: 'entity' });
+      expect(subjectOf('the parser')).not.toMatchObject({ entity: other });
+      expect(subjectOf('the mailer')).toMatchObject({ entity: speaker });
+    }));
+
   test('a person with a blank preferred name is known by their full name', () =>
     Effect.gen(function* () {
       const priya = yield* Database.add(Obj.make(Person.Person, { fullName: 'Priya Raman', preferredName: '' }));

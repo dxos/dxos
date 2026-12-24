@@ -24,21 +24,29 @@ const organizationEntity = (organization: Organization.Organization): KnownEntit
 
 const isMember = (id: string | undefined): id is string => id?.startsWith('did:') ?? false;
 
+const goesBy = ({ label, aliases = [] }: KnownEntity, name: string): boolean =>
+  [label, ...aliases].some((known) => nameKey(known) === nameKey(name));
+
 /**
- * Adds each member who shares a name with another member among `entities`. Extraction links a name that two entities
- * have to neither, so what one of them says of themselves is not stored under the other.
+ * Lists each member who speaks under the name of another member among `entities` by that name too. Extraction links a
+ * name that two entities have to neither, so what one of them says of themselves is not stored under the other.
  */
-export const withNamesakes = (entities: readonly KnownEntity[], speakers: readonly Speaker[]): KnownEntity[] => {
-  const namesakes = speakers.flatMap(({ author, agent }): KnownEntity[] => {
+export const withNamesakes = (entities: readonly KnownEntity[], speakers: readonly Speaker[]): readonly KnownEntity[] =>
+  speakers.reduce((known, { author, agent }) => {
     if (!author || !isMember(agent)) {
-      return [];
+      return known;
     }
-    const isNamesake = ({ iri, label, aliases = [] }: KnownEntity) =>
-      isMember(iri) && iri !== agent && [label, ...aliases].some((name) => nameKey(name) === nameKey(author));
-    return entities.some(isNamesake) ? [{ iri: agent, label: author, type: 'person' }] : [];
-  });
-  return [...new Map([...namesakes, ...entities].map((entity) => [entity.iri, entity])).values()];
-};
+    const self = known.find(({ iri }) => iri === agent);
+    const hasNamesake = known.some((entity) => entity !== self && isMember(entity.iri) && goesBy(entity, author));
+    if (!hasNamesake || (self && goesBy(self, author))) {
+      return known;
+    }
+    // The contact's own name is kept: the text may use both.
+    const named: KnownEntity = self
+      ? { ...self, aliases: [...(self.aliases ?? []), author] }
+      : { iri: agent, label: author, type: 'person' };
+    return [...known.filter((entity) => entity !== self), named];
+  }, entities);
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
