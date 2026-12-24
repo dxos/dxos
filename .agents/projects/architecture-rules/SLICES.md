@@ -1,6 +1,6 @@
 # Slices
 
-A slice is a named group of packages with a fixed list of slices it may depend on. Every package belongs to exactly one slice. The slices, their members and the allowed relationships are in [`.config/slices.yml`](../../../.config/slices.yml).
+A slice is a named group of packages with a fixed list of slices it may depend on. Every package names its slice in the `slice` field of its `package.json`. The slices and the allowed relationships are in [`.config/slices.yml`](../../../.config/slices.yml). `pnpm check-slices --list` prints the members of each slice.
 
 The central rule: product code depends on `core-api`, never on an implementation. Implementations are grouped by the runtime they serve, and `plugin-host` binds the two.
 
@@ -12,7 +12,7 @@ This is a target. 178 production dependencies break it today: 136 are plugins th
 2. Every slice may use `vendor` and `common`, and every slice after `tooling` may use `tooling`.
 3. `plugin-core`, `plugin-features` and `plugin-integrations` never depend on a `runtime-*` slice. They reach an implementation only through a service or capability that `plugin-host` provides.
 4. `core-api` depends on nothing but `vendor`, `common` and `tooling`.
-5. A new package joins the lowest slice that allows its dependencies.
+5. A new package sets `slice` to the lowest slice that allows its dependencies.
 
 ## Enforcement
 

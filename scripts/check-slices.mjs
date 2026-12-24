@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
 //
-// Checks workspace dependencies in every package.json against the slices in .config/slices.yml.
+// Checks workspace dependencies in every package.json against the slices in .config/slices.yml. Each package names its
+// slice in the `slice` field of its package.json; `--list` prints the members of every slice.
 //
 // Violations that predate the check are listed in .config/dependency-baseline.json. A new violation fails, and so
 // does a listed one that no longer exists, so the baseline can only shrink. Run with `--update` to drop fixed entries;
@@ -58,20 +59,10 @@ const errors = [];
 const order = Object.keys(config.slices);
 const sliceOf = new Map();
 
-for (const [slice, { dependsOn, packages: members }] of Object.entries(config.slices)) {
+for (const [slice, { dependsOn }] of Object.entries(config.slices)) {
   for (const dependency of dependsOn) {
     if (!order.includes(dependency) || order.indexOf(dependency) >= order.indexOf(slice)) {
       errors.push(`${SLICES_FILE}: slice '${slice}' may depend only on slices above it, not '${dependency}'.`);
-    }
-  }
-  for (const member of members) {
-    const name = packages.has(`@dxos/${member}`) ? `@dxos/${member}` : member;
-    if (!packages.has(name)) {
-      errors.push(`${SLICES_FILE}: slice '${slice}' lists '${member}', which is not a package.`);
-    } else if (sliceOf.has(name)) {
-      errors.push(`${SLICES_FILE}: '${member}' is in both '${sliceOf.get(name)}' and '${slice}'.`);
-    } else {
-      sliceOf.set(name, slice);
     }
   }
 }
@@ -80,12 +71,24 @@ for (const slice of [...config.universal, ...config.devDependsOn]) {
     errors.push(`${SLICES_FILE}: unknown slice '${slice}'.`);
   }
 }
-for (const [name, { file }] of packages) {
-  if (!sliceOf.has(name)) {
+for (const [name, { file, manifest }] of packages) {
+  if (order.includes(manifest.slice)) {
+    sliceOf.set(name, manifest.slice);
+  } else {
     errors.push(
-      `${file}: '${name}' has no slice. Add it to the lowest slice in ${SLICES_FILE} that allows its dependencies.`,
+      manifest.slice === undefined
+        ? `${file}: '${name}' has no "slice". Set it to the lowest slice in ${SLICES_FILE} that allows its dependencies.`
+        : `${file}: '${manifest.slice}' is not a slice in ${SLICES_FILE}.`,
     );
   }
+}
+
+if (process.argv.includes('--list') && errors.length === 0) {
+  for (const slice of order) {
+    const members = [...sliceOf].filter(([, value]) => value === slice).map(([name]) => name);
+    console.log([slice, ...members.sort().map((name) => `  ${name}`)].join('\n'));
+  }
+  process.exit(0);
 }
 
 const isAllowed = (from, to, dev) =>

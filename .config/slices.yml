@@ -1,7 +1,8 @@
-# Package slices: every package belongs to exactly one, and may depend only on its own slice and the slices listed for it.
+# Package slices: every package names one in the `slice` field of its package.json, and may depend only on its own slice
+# and the slices listed for it. `pnpm check-slices --list` prints the members.
 # Checked by scripts/check-slices.mjs; the reasoning is in .agents/projects/architecture-rules/SLICES.md.
 #
-# Slices are in dependency order: `dependsOn` may name only slices above. Package names leave out the `@dxos/` scope.
+# Slices are in dependency order: `dependsOn` may name only slices above.
 
 # Every slice may depend on these. Among themselves, they follow `dependsOn`.
 universal: [vendor, common, tooling]
@@ -26,55 +27,12 @@ slices:
     description: >-
       Vendored third-party forks and Node polyfills.
     dependsOn: []
-    packages:
-      - node-std
-      - vendor-hypercore
-      - vendor-hyperformula
-      - vendor-kbn-handlebars
-      - vendor-quickjs
 
   common:
     description: >-
       Domain-free utilities.
     dependsOn:
       - vendor
-    packages:
-      - async
-      - av
-      - context
-      - crx-protocol
-      - crypto
-      - datalog
-      - debug
-      - display-name
-      - effect
-      - effect-atom-solid
-      - effect-zod
-      - errors
-      - graph
-      - hypercore
-      - i18n
-      - invariant
-      - keys
-      - lock-file
-      - log
-      - log-store-idb
-      - markdown
-      - merkle-search-tree
-      - permission
-      - phoenix
-      - process
-      - progress
-      - random
-      - random-access-storage
-      - sql-sqlite
-      - timeframe
-      - tracing
-      - typings
-      - util
-      - web-context
-      - web-context-react
-      - web-context-solid
 
   tooling:
     description: >-
@@ -83,76 +41,18 @@ slices:
     dependsOn:
       - vendor
       - common
-    packages:
-      - beast
-      - codemorph
-      - deus
-      - dx-tools
-      - dx-trace-imports
-      - esbuild-plugins
-      - eslint-plugin-rules
-      - fixtures
-      - introspect
-      - introspect-mcp
-      - introspect-tools
-      - lockfile-explorer
-      - perf-harness
-      - protobuf-test
-      - test-utils
-      - toolbox
-      - vite-plugin-icons
-      - vite-plugin-import-source
-      - vite-plugin-log
-      - vite-plugin-log-example
-      - vite-plugin-module-url
-      - vite-plugin-shutdown
-      - vscode-extension
-      - x
 
   core-api:
     description: >-
       The contracts product code is written against: `echo`, `echo-memory`, `halo` and `compute`, plus the
       schema and protocol packages their signatures need. No storage, network or process implementation.
     dependsOn: []
-    packages:
-      - ai
-      - blob
-      - compute
-      - echo
-      - echo-memory
-      - echo-panproto
-      - echo-protocol
-      - echo-query
-      - halo
-      - link
-      - operation
-      - pipeline
-      - protocols
-      - schema
-      - types
-      - versioning
 
   ai:
     description: >-
       Assistant sessions, skills, conductor, extraction and ingestion pipelines. Written against `core-api`.
     dependsOn:
       - core-api
-    packages:
-      - assistant
-      - assistant-toolkit
-      - brain
-      - compute-hyperformula
-      - conductor
-      - crawler
-      - extractor
-      - extractor-lib
-      - mcp-client
-      - nlp
-      - pipeline-discord
-      - pipeline-email
-      - pipeline-rdf
-      - pipeline-support
-      - pipeline-transcription
 
   runtime-shared:
     description: >-
@@ -161,36 +61,6 @@ slices:
     dependsOn:
       - core-api
       - ai
-    packages:
-      - agent-code-mode
-      - agent-runtime
-      - client-protocol
-      - compute-runtime
-      - config
-      - credentials
-      - echo-client
-      - echo-doc
-      - echo-host
-      - echo-memory-sqlite
-      - echo-native
-      - echo-sqlite
-      - edge-client
-      - feed
-      - feed-store
-      - index-core
-      - keyring
-      - mcp-server
-      - messaging
-      - network-manager
-      - rpc
-      - rpc-tunnel
-      - sparql-sqlite
-      - teleport
-      - teleport-extension-automerge-replicator
-      - teleport-extension-gossip
-      - teleport-extension-replicator
-      - websocket-rpc
-      - worker-framework
 
   runtime-worker:
     description: >-
@@ -199,8 +69,6 @@ slices:
       - core-api
       - ai
       - runtime-shared
-    packages:
-      - client-services
 
   ui:
     description: >-
@@ -209,79 +77,6 @@ slices:
     dependsOn:
       - core-api
       - ai
-    packages:
-      - animation
-      - app-graph
-      - brand
-      - diagram
-      - echo-react
-      - echo-solid
-      - halo-react
-      - lit-grid
-      - lit-ui
-      - react-error-boundary
-      - react-focus
-      - react-hooks
-      - react-list
-      - react-ui
-      - react-ui-animation
-      - react-ui-assistant
-      - react-ui-attention
-      - react-ui-audio
-      - react-ui-board
-      - react-ui-calendar
-      - react-ui-canvas
-      - react-ui-canvas-compute
-      - react-ui-canvas-editor
-      - react-ui-card
-      - react-ui-chat
-      - react-ui-components
-      - react-ui-dashboard
-      - react-ui-debug
-      - react-ui-diagram
-      - react-ui-dnd
-      - react-ui-document
-      - react-ui-editor
-      - react-ui-experimental
-      - react-ui-explorer
-      - react-ui-feed
-      - react-ui-form
-      - react-ui-gameboard
-      - react-ui-geo
-      - react-ui-graph
-      - react-ui-grid
-      - react-ui-grid-layout
-      - react-ui-html
-      - react-ui-introspect
-      - react-ui-list
-      - react-ui-markdown
-      - react-ui-masonry
-      - react-ui-mcp
-      - react-ui-menu
-      - react-ui-mosaic
-      - react-ui-pickers
-      - react-ui-plot
-      - react-ui-query
-      - react-ui-rdf
-      - react-ui-search
-      - react-ui-slides
-      - react-ui-syntax-highlighter
-      - react-ui-table
-      - react-ui-task
-      - react-ui-terminal
-      - react-ui-thread
-      - react-ui-trace
-      - react-ui-transcription
-      - react-ui-virtual
-      - scene
-      - solid-ui
-      - solid-ui-geo
-      - ui
-      - ui-editor
-      - ui-icons
-      - ui-template
-      - ui-theme
-      - ui-types
 
   runtime-tab:
     description: >-
@@ -292,14 +87,6 @@ slices:
       - runtime-shared
       - runtime-worker
       - ui
-    packages:
-      - client
-      - halo-adapter-client
-      - migrations
-      - observability
-      - react-client
-      - react-edge-client
-      - shell
 
   app-framework:
     description: >-
@@ -308,11 +95,6 @@ slices:
       - core-api
       - ai
       - ui
-    packages:
-      - app-framework
-      - app-solid
-      - app-toolkit
-      - cli-util
 
   runtime-workerd:
     description: >-
@@ -322,12 +104,6 @@ slices:
       - ai
       - runtime-shared
       - app-framework
-    packages:
-      - echo-sync-worker
-      - edge-compute
-      - functions-runtime-cloudflare
-      - functions-simulator-cloudflare
-      - plugin-host-cloudflare
 
   plugin-host:
     description: >-
@@ -341,9 +117,6 @@ slices:
       - runtime-tab
       - app-framework
       - runtime-workerd
-    packages:
-      - plugin-client
-      - plugin-observability
 
   plugin-core:
     description: >-
@@ -354,29 +127,6 @@ slices:
       - ui
       - app-framework
       - plugin-host
-    packages:
-      - plugin-attention
-      - plugin-connector
-      - plugin-crx
-      - plugin-deck
-      - plugin-document
-      - plugin-file
-      - plugin-file-system
-      - plugin-graph
-      - plugin-ontology
-      - plugin-preview
-      - plugin-progress
-      - plugin-registry
-      - plugin-review
-      - plugin-routine
-      - plugin-search
-      - plugin-settings
-      - plugin-space
-      - plugin-status-bar
-      - plugin-tasks
-      - plugin-testing
-      - plugin-theme
-      - plugin-transcription
 
   plugin-features:
     description: >-
@@ -388,62 +138,6 @@ slices:
       - app-framework
       - plugin-host
       - plugin-core
-    packages:
-      - plugin-agent
-      - plugin-animator
-      - plugin-assistant
-      - plugin-blogger
-      - plugin-board
-      - plugin-bookmarks
-      - plugin-brain
-      - plugin-budget
-      - plugin-calls
-      - plugin-canvas
-      - plugin-chess
-      - plugin-code
-      - plugin-code-graph
-      - plugin-commerce
-      - plugin-conductor
-      - plugin-crm
-      - plugin-doctor
-      - plugin-excalidraw
-      - plugin-explorer
-      - plugin-finance
-      - plugin-game
-      - plugin-handpan
-      - plugin-illustrator
-      - plugin-inbox
-      - plugin-kanban
-      - plugin-library
-      - plugin-lingo
-      - plugin-magazine
-      - plugin-map
-      - plugin-map-solid
-      - plugin-meeting
-      - plugin-meeting-recorder
-      - plugin-mermaid
-      - plugin-messenger
-      - plugin-pipeline
-      - plugin-presenter
-      - plugin-projects
-      - plugin-recorder
-      - plugin-sandbox
-      - plugin-sequencer
-      - plugin-sheet
-      - plugin-sidekick
-      - plugin-stack
-      - plugin-ste
-      - plugin-studio
-      - plugin-table
-      - plugin-terra
-      - plugin-thread
-      - plugin-tldraw
-      - plugin-trip
-      - plugin-uml
-      - plugin-video
-      - plugin-viewport
-      - plugin-voxel
-      - plugin-zen
 
   plugin-integrations:
     description: >-
@@ -456,45 +150,6 @@ slices:
       - plugin-host
       - plugin-core
       - plugin-features
-    packages:
-      - plugin-apify
-      - plugin-apis-guru
-      - plugin-atproto
-      - plugin-bitcoin
-      - plugin-bluesky
-      - plugin-chess-com
-      - plugin-claude
-      - plugin-cloudflare
-      - plugin-cloudflare-ai
-      - plugin-cloudflare-os
-      - plugin-deepseek
-      - plugin-discord
-      - plugin-duffel
-      - plugin-edgar
-      - plugin-ethereum
-      - plugin-freeq
-      - plugin-github
-      - plugin-google
-      - plugin-heygen
-      - plugin-higgsfield
-      - plugin-ibkr
-      - plugin-ideogram
-      - plugin-iroh-beacon
-      - plugin-jmap
-      - plugin-lametric
-      - plugin-lighthouse
-      - plugin-linear
-      - plugin-modelcontextprotocol
-      - plugin-osrm
-      - plugin-payments
-      - plugin-s3
-      - plugin-slack
-      - plugin-stream-deck
-      - plugin-trello
-      - plugin-typefully
-      - plugin-typesafe
-      - plugin-wnfs
-      - plugin-yahoo
 
   plugin-shell:
     description: >-
@@ -512,28 +167,6 @@ slices:
       - plugin-core
       - plugin-features
       - plugin-integrations
-    packages:
-      - autocue
-      - devtools
-      - devtools-extension
-      - plugin-autocue
-      - plugin-compute-samples
-      - plugin-debug
-      - plugin-dev-shell
-      - plugin-devtools
-      - plugin-inspector
-      - plugin-mobile
-      - plugin-native
-      - plugin-navtree
-      - plugin-onboarding
-      - plugin-pwa
-      - plugin-qa
-      - plugin-sample
-      - plugin-script
-      - plugin-spotlight
-      - plugin-support
-      - plugin-template
-      - plugin-transformer
 
   runtime-cli:
     description: >-
@@ -552,10 +185,6 @@ slices:
       - plugin-features
       - plugin-integrations
       - plugin-shell
-    packages:
-      - agent-claude
-      - cli
-      - plugin-builder
 
   testing:
     description: >-
@@ -575,38 +204,6 @@ slices:
       - plugin-integrations
       - plugin-shell
       - runtime-cli
-    packages:
-      - assistant-e2e
-      - assistant-evals
-      - blade-runner
-      - client-e2e
-      - composer-e2e
-      - echo-client-e2e
-      - echo-generator
-      - env-tests
-      - functions-testing
-      - halo-e2e
-      - proto-guard
-      - rpc-tunnel-e2e
-      - stories-agent
-      - stories-assistant
-      - stories-brain
-      - stories-compute
-      - stories-echo
-      - stories-finance
-      - stories-inbox
-      - stories-lens
-      - stories-meeting
-      - stories-projects
-      - stories-services
-      - stories-support
-      - storybook-addon-logger
-      - storybook-lit
-      - storybook-react
-      - storybook-solid
-      - storybook-testing
-      - storybook-utils
-      - teleport-e2e
 
   apps:
     description: >-
@@ -627,24 +224,3 @@ slices:
       - plugin-shell
       - runtime-cli
       - testing
-    packages:
-      - code-index
-      - composer-app
-      - composer-crx
-      - composer-forensics
-      - composer-stream-deck
-      - discord-bot
-      - discord-worker
-      - docs
-      - drawing
-      - drawing-app
-      - echo-sqlite-demo
-      - examples
-      - mdl-language-server
-      - ner
-      - session-board
-      - tasks
-      - testbench-app
-      - todomvc
-      - vscode-impl-fold
-      - vscode-mdl
