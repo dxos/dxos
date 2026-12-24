@@ -121,7 +121,7 @@ const TranscriptionControls = ({ speechModel, onSpeechModelChange, track, stats 
       </Select.Content>
     </Select.Root>
     <AudioTimeline classNames='h-8 flex-1' track={track} />
-    <Toolbar.Text>{formatStats(stats)}</Toolbar.Text>
+    <Toolbar.Text classNames='flex-none'>{formatStats(stats)}</Toolbar.Text>
   </>
 );
 

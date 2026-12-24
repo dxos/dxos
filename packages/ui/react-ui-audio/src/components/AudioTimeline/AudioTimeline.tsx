@@ -13,14 +13,15 @@ const BAR_WIDTH = 2;
 /** Pixels from one bar to the next. */
 const BAR_PITCH = 6;
 
-/** Levels in dBFS drawn as a dot and as a full-height bar; speech peaks sit between them. */
-const FLOOR_DB = -50;
+/** RMS levels in dBFS drawn as a dot and as a full-height bar; speech sits between them. */
+const FLOOR_DB = -55;
 const CEILING_DB = -10;
 
-/** A peak amplitude (0..1) as a fraction of the full bar height. */
-const toLevel = (peak: number): number => {
-  const db = 20 * Math.log10(peak || 1e-6);
-  return Math.max(0, Math.min(1, (db - FLOOR_DB) / (CEILING_DB - FLOOR_DB)));
+/** An RMS amplitude (0..1) as a fraction of the full bar height. */
+const toLevel = (rms: number): number => {
+  const db = 20 * Math.log10(rms || 1e-6);
+  // Squared, since decibels alone draw all speech at nearly the same height.
+  return Math.max(0, Math.min(1, (db - FLOOR_DB) / (CEILING_DB - FLOOR_DB))) ** 2;
 };
 
 export type AudioTimelineProps = Util.ThemedClassName<{
@@ -78,17 +79,21 @@ export const AudioTimeline = ({ classNames, track, interval = 80 }: AudioTimelin
     const samples = new Float32Array(analyser.fftSize);
     context.createMediaStreamSource(new MediaStream([track])).connect(analyser);
 
-    let peak = 0;
+    let loudest = 0;
     let barStart = performance.now();
     let frame = requestAnimationFrame(function update(now) {
       analyser.getFloatTimeDomainData(samples);
-      peak = samples.reduce((max, sample) => Math.max(max, Math.abs(sample)), peak);
+      const power = samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length;
+      loudest = Math.max(loudest, Math.sqrt(power));
       // A hidden page gets no frames, so several bars can be due at once.
       const due = Math.min(count, Math.floor((now - barStart) / interval));
       if (due > 0) {
-        levelsRef.current = [...Array.from({ length: due }, () => toLevel(peak)), ...levelsRef.current].slice(0, count);
+        levelsRef.current = [...Array.from({ length: due }, () => toLevel(loudest)), ...levelsRef.current].slice(
+          0,
+          count,
+        );
         barStart = now - ((now - barStart) % interval);
-        peak = 0;
+        loudest = 0;
       }
       draw(Math.max(0, now - barStart) / interval);
       frame = requestAnimationFrame(update);
