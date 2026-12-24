@@ -15470,6 +15470,9 @@ importers:
       '@effect/atom-react':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(react@19.3.1)(scheduler@0.28.0)
+      '@lezer/markdown':
+        specifier: ^1.6.3
+        version: 1.6.3
       date-fns:
         specifier: 'catalog:'
         version: 3.6.0
@@ -21325,6 +21328,9 @@ importers:
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../core/echo/echo
+      '@dxos/echo-query':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-query
       '@dxos/echo-react':
         specifier: workspace:*
         version: link:../../core/echo/echo-react
@@ -21370,6 +21376,9 @@ importers:
       '@dxos/react-ui-editor':
         specifier: workspace:*
         version: link:../../ui/react-ui-editor
+      '@dxos/react-ui-query':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-query
       '@dxos/react-ui-thread':
         specifier: workspace:*
         version: link:../../ui/react-ui-thread

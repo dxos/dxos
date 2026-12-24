@@ -311,6 +311,7 @@
     "@dxos/ui-types": "workspace:*",
     "@dxos/util": "workspace:*",
     "@effect/atom-react": "catalog:",
+    "@lezer/markdown": "catalog:",
     "date-fns": "catalog:"
   },
   "devDependencies": {

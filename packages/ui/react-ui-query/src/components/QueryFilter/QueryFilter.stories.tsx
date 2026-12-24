@@ -9,7 +9,6 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { Filter, Tag } from '@dxos/echo';
 import { useClientStory, withClientProvider } from '@dxos/react-client/testing';
 import { type EditorController } from '@dxos/react-ui-editor';
-import { translations as queryTranslations } from '@dxos/react-ui-query/translations';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 
@@ -64,7 +63,7 @@ const DefaultStory = ({ value: valueProp = '' }: StoryArgs) => {
 };
 
 const meta = {
-  title: 'plugins/plugin-inbox/components/QueryFilter',
+  title: 'ui/react-ui-query/QueryFilter',
   render: DefaultStory,
   decorators: [
     withTheme(),
@@ -73,7 +72,7 @@ const meta = {
   ],
   parameters: {
     layout: 'fullscreen',
-    translations: [...translations, ...queryTranslations],
+    translations: translations,
   },
 } satisfies Meta<typeof DefaultStory>;
 

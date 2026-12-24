@@ -130,6 +130,7 @@ export const PopoverContent = () => {
     <Popover.Content
       // The default size, not the anchor's: a navtree row or plank heading sits in the shell's `lg` scope.
       size='md'
+      level={isComponentPopover ? 'popup' : 'raised'}
       classNames={[
         roundedClassNames,
         (!isComponentPopover || isRename) && 'p-0',
@@ -165,7 +166,7 @@ export const PopoverContent = () => {
           classNames={['dx-card-popover dx-card-min-width overflow-hidden', roundedClassNames]}
         >
           <ScrollArea.Viewport>
-            <ObjectCard.Root border={false} classNames={roundedClassNames}>
+            <ObjectCard.Root data-surface='raised' border={false} classNames={roundedClassNames}>
               <ObjectCard.Header
                 subject={popoverSubject}
                 menu={

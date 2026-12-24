@@ -50,7 +50,7 @@ import {
   useFilterTagIds,
   useInjectedMailboxActions,
   useMailboxExtractorActions,
-  useQueryFilter,
+  useSavedFilter,
   useTagMap,
 } from '#hooks';
 import { createSyncProgressKey } from '#sync';
@@ -147,7 +147,7 @@ export const MailboxArticle = ({
     applyText: applyFilterText,
     editorRef: filterEditorRef,
     element: filterElement,
-  } = useQueryFilter({ owner: mailbox, tags: tagMap, initialText: filterProp });
+  } = useSavedFilter({ owner: mailbox, tags: tagMap, initialText: filterProp });
 
   // Whether messages are grouped into conversations (threads). On by default.
   const conversations = settings.conversations ?? true;

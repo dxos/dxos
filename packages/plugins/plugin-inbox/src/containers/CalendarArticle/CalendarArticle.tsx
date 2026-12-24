@@ -29,7 +29,7 @@ import * as Panel from '@dxos/react-ui/Panel';
 import { Event } from '@dxos/types';
 
 import { EventStack, type EventStackActionHandler, useTargetConnection } from '#components';
-import { useFilterTagIds, useQueryFilter, useTagMap } from '#hooks';
+import { useFilterTagIds, useSavedFilter, useTagMap } from '#hooks';
 import { Calendar, DraftEvent, SystemTags } from '#types';
 
 import { InboxNamespace } from '../../namespace.ts';
@@ -73,7 +73,7 @@ export const CalendarArticle = ({ role, subject, attendableId, filter: filterPro
     debouncedText: debouncedFilterText,
     debouncedFilter,
     element: filterElement,
-  } = useQueryFilter({ owner: subject, tags: tagMap, initialText: filterProp });
+  } = useSavedFilter({ owner: subject, tags: tagMap, initialText: filterProp });
   const resolveTagIds = useFilterTagIds(tagIndex, debouncedFilter);
   const selection = useMemo(
     () => buildSearchSelection(Filter.type(Event.Event), debouncedFilterText, debouncedFilter, { resolveTagIds }),

@@ -410,6 +410,8 @@ export type MessageTileProps = {
   message: MessageType.Message;
   reactions?: readonly Reaction[];
   classNames?: MessageRootProps['classNames'];
+  /** Whether the keyboard is on the message; the thread's `currentMessageId` is current too. */
+  current?: boolean;
   /** Whether the avatar-rail continuation line is drawn below the tile; false for the last tile. */
   continues?: boolean;
 } & Pick<MessageRootProps, 'quote' | 'controlsPosition'> &
@@ -424,6 +426,7 @@ const MessageTile = ({
   message,
   reactions,
   classNames,
+  current: currentProp = false,
   continues = true,
   grouped,
   groupContinues,
@@ -448,6 +451,7 @@ const MessageTile = ({
     onTargetChange,
   } = useThreadContext('Message.Tile');
   const targeted = target?.message.id === message.id;
+  const current = currentProp || currentMessageId === message.id;
   const editing = targeted && target.mode === 'edit';
   const replying = targeted && target.mode === 'reply';
 
@@ -610,12 +614,12 @@ const MessageTile = ({
       // Selecting a tile is how the host reveals what it refers to (a suggestion's range in the
       // document), so the whole tile is the target — the accent marks which one is showing.
       onClick={onMessageSelect ? handleSelect : undefined}
-      aria-current={currentMessageId === message.id ? 'location' : undefined}
+      aria-current={current ? 'location' : undefined}
       classNames={[
         onMessageSelect && 'cursor-pointer',
         classNames,
         // Last, so that it also holds under the pointer.
-        (targeted || currentMessageId === message.id) && 'bg-current-surface hover:bg-current-surface',
+        (targeted || current) && 'bg-current-surface hover:bg-current-surface',
       ]}
     >
       {!grouped && <MessageHeading authorName={metadata.authorName} timestamp={metadata.timestamp} />}

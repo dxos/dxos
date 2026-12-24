@@ -3,7 +3,7 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
@@ -22,6 +22,11 @@ type StoryProps = Pick<ThreadTextboxProps, 'variant'> & { count?: number };
 const DefaultStory = ({ count = 12, variant }: StoryProps) => {
   const [messages, setMessages] = useState(() => createMessages(count));
   const [mentions, setMentions] = useState<Mention[]>([]);
+  const [search, setSearch] = useState('');
+  const filter = useMemo(
+    () => (search ? (message: MessageType.Message) => MessageType.extractText(message).includes(search) : undefined),
+    [search],
+  );
 
   const handleSend = (text: string) => {
     setMessages((prev) => [...prev, MessageType.make({ sender: IDENTITY, blocks: [{ _tag: 'text', text }] })]);
@@ -54,7 +59,13 @@ const DefaultStory = ({ count = 12, variant }: StoryProps) => {
           data-testid='add-mention'
           onClick={() => setMentions((prev) => [...prev, { name: `Member ${prev.length + 1}` }])}
         />
-        <Thread.Messages messages={messages} />
+        <input
+          className='sr-only'
+          data-testid='filter'
+          value={search}
+          onChange={({ target }) => setSearch(target.value)}
+        />
+        <Thread.Messages messages={messages} filter={filter} empty='No matches' />
         <Thread.Textbox
           id='composer'
           authorId={IDENTITY.identityDid}
@@ -255,7 +266,7 @@ export const LongTest: Story = {
   },
 };
 
-/** Arrow keys step between messages. */
+/** Arrow keys move between messages, scrolling once the current one is out of view, until focus leaves the list. */
 export const ArrowsTest: Story = {
   tags: ['test'],
   args: { count: 60 },
@@ -269,8 +280,83 @@ export const ArrowsTest: Story = {
 
     const scrollTop = viewport.scrollTop;
     viewport.focus();
+    const getCurrent = () => {
+      const items = Array.from(canvasElement.querySelectorAll<HTMLElement>('[role="listitem"]'));
+      return items.filter((item) => item.querySelector('[aria-current="location"]')).map((item) => item.dataset.index);
+    };
+    await expect(getCurrent()).toEqual([]);
     await userEvent.keyboard('{ArrowUp}');
-    await waitFor(() => expect(viewport.scrollTop).toBeLessThan(scrollTop - 10));
+    await waitFor(() => expect(getCurrent()).toEqual(['59']));
+    await userEvent.keyboard('{ArrowUp}{ArrowUp}');
+    await waitFor(() => expect(getCurrent()).toEqual(['57']));
+    await userEvent.keyboard('{ArrowDown}');
+    await waitFor(() => expect(getCurrent()).toEqual(['58']));
+    await expect(viewport.scrollTop).toBe(scrollTop);
+
+    // As fast as a held key repeats.
+    await userEvent.setup({ delay: 30 }).keyboard('{ArrowUp}'.repeat(30));
+    await waitFor(() => expect(getCurrent()).toEqual(['28']));
+    await waitFor(() => {
+      const row = canvasElement.querySelector('[aria-current="location"]')?.getBoundingClientRect();
+      const bounds = viewport.getBoundingClientRect();
+      return expect(row && row.top >= bounds.top && row.bottom <= bounds.bottom).toBe(true);
+    });
+
+    // A press moves it, and the arrows go on from there.
+    const pressed = canvasElement.querySelector('[data-index="30"] .cm-line');
+    if (!pressed) {
+      throw new Error('Message 30 is not mounted');
+    }
+    viewport.blur();
+    await userEvent.click(pressed);
+    await expect(viewport).toHaveFocus();
+    await waitFor(() => expect(getCurrent()).toEqual(['30']));
+    await userEvent.keyboard('{ArrowDown}');
+    await waitFor(() => expect(getCurrent()).toEqual(['31']));
+
+    const composer = canvas.getByTestId('thread.reply').querySelector('.cm-content');
+    if (!composer) {
+      throw new Error('The thread has no composer');
+    }
+    await userEvent.click(composer);
+    await waitFor(() => expect(getCurrent()).toEqual([]));
+  },
+};
+
+/** A filter hides messages, and the thread is at its end again without it. */
+export const FilterTest: Story = {
+  tags: ['test'],
+  args: { count: 60 },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findAllByTestId('thread.message', undefined, { timeout: 10_000 });
+    const viewport = getViewport(canvasElement);
+    await expectAtEnd(viewport);
+
+    await userEvent.click(canvas.getByTestId('append'));
+    await canvas.findByText('Appended 61');
+    const filter = canvas.getByTestId('filter');
+    await userEvent.type(filter, 'Appended');
+    await waitFor(() => expect(canvas.getAllByTestId('thread.message')).toHaveLength(1));
+    await expect(canvas.getByText('Appended 61')).toBeInTheDocument();
+    await expectAtEnd(viewport);
+
+    await userEvent.type(filter, ' nothing');
+    await expect(await canvas.findByText('No matches')).toBeInTheDocument();
+
+    await userEvent.clear(filter);
+    await canvas.findByText('Appended 61');
+    await waitFor(() => expect(canvas.queryByText('No matches')).toBeNull());
+    await expectAtEnd(viewport);
+
+    // An edit is in place, and the message leaves the list once it no longer matches.
+    await userEvent.type(filter, 'Appended');
+    await waitFor(() => expect(canvas.getAllByTestId('thread.message')).toHaveLength(1));
+    await press(canvas.getByTestId('thread.message.edit'));
+    const input = within(canvas.getByTestId('thread.reply')).getByRole('textbox');
+    await waitFor(() => expect(input).toHaveFocus());
+    await userEvent.keyboard('{Control>}a{/Control}{Meta>}a{/Meta}Changed{Enter}');
+    await expect(await canvas.findByText('No matches')).toBeInTheDocument();
   },
 };
 
