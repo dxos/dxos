@@ -8,7 +8,6 @@ tags:
   - ts-test-storybook
   - pack
   - storybook
-  - vite-plugin
 
 tasks:
   # The local sandbox helper the desktop app bundles, compiled for the host platform. Not part of
