@@ -77,6 +77,7 @@ import {
   startupProfiler,
   translations,
 } from './util/index.ts';
+import { offerClientServices } from './util/offer-client-services.ts';
 import { consumeTakeover, showPausedPage } from './util/paused.ts';
 import { watchWindowCorners } from './util/window-corners.ts';
 
@@ -111,6 +112,7 @@ declare const __DX_BUILD_TIME__: number;
 // Session id for the agent debug port when the dev server was launched with the debug-port flag.
 // Always '' in production builds, so the port cannot be auto-started on a deployed origin.
 declare const __DX_DEBUG_PORT_SESSION__: string;
+declare const __DX_HOST_BRIDGE__: boolean;
 
 // Merged onto `@dxos/app-framework/Devtools`'s `ComposerDevtools` (the type behind `globalThis.composer`)
 // rather than declared fresh — a second `declare global { var composer }` here would collide with
@@ -645,6 +647,11 @@ const main = async () => {
   if (__DX_DEBUG_PORT_SESSION__) {
     const { getDebugPortController } = await import('@dxos/client/devtools');
     getDebugPortController().start({ session: __DX_DEBUG_PORT_SESSION__, persist: true });
+  }
+
+  // The popover is a second page of the same app, and one page answers `dx`.
+  if (!isPopover) {
+    void offerClientServices({ client, services, isDesktopApp: isTauri && !isMobile, isDevServer: __DX_HOST_BRIDGE__ });
   }
 
   startupMark('plugins:start');

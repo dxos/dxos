@@ -2671,6 +2671,9 @@ importers:
       '@dxos/graph':
         specifier: workspace:*
         version: link:../../common/graph
+      '@dxos/host-bridge':
+        specifier: workspace:*
+        version: link:../../sdk/host-bridge
       '@dxos/invariant':
         specifier: workspace:*
         version: link:../../common/invariant
@@ -8375,6 +8378,9 @@ importers:
       '@dxos/halo-adapter-client':
         specifier: workspace:*
         version: link:../../core/halo/halo-adapter-client
+      '@dxos/host-bridge':
+        specifier: workspace:*
+        version: link:../../sdk/host-bridge
       '@dxos/introspect':
         specifier: workspace:*
         version: link:../../reflect/introspect
@@ -8523,6 +8529,9 @@ importers:
       '@dxos/test-utils':
         specifier: workspace:*
         version: link:../../common/test-utils
+      '@dxos/websocket-rpc':
+        specifier: workspace:*
+        version: link:../../core/mesh/websocket-rpc
       '@lezer/common':
         specifier: ^1.5.2
         version: 1.5.2
@@ -8544,12 +8553,18 @@ importers:
       '@types/node':
         specifier: 22.10.2
         version: 22.10.2
+      '@types/ws':
+        specifier: 'catalog:'
+        version: 8.18.2
       '@types/wtfnode':
         specifier: 'catalog:'
         version: 0.10.0
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
+      ws:
+        specifier: '>=8.17.1'
+        version: 8.18.3
 
   packages/devtools/cli-util:
     dependencies:
@@ -9074,6 +9089,15 @@ importers:
       chart.js:
         specifier: 'catalog:'
         version: 4.5.0
+
+  packages/e2e/cli-e2e:
+    devDependencies:
+      '@dxos/test-utils':
+        specifier: workspace:*
+        version: link:../../common/test-utils
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
 
   packages/e2e/composer-e2e:
     devDependencies:
@@ -23723,6 +23747,43 @@ importers:
       '@storybook/react-vite':
         specifier: 'catalog:'
         version: 10.6.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rollup@3.30.0)(storybook@10.6.1(@types/react@19.3.0)(prettier@3.6.2)(react@19.3.1))(supports-color@10.2.2)(vite@8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/sdk/host-bridge:
+    dependencies:
+      '@dxos/client-protocol':
+        specifier: workspace:*
+        version: link:../client-protocol
+      '@dxos/errors':
+        specifier: workspace:*
+        version: link:../../common/errors
+      '@dxos/log':
+        specifier: workspace:*
+        version: link:../../common/log
+      '@dxos/websocket-rpc':
+        specifier: workspace:*
+        version: link:../../core/mesh/websocket-rpc
+      ws:
+        specifier: '>=8.17.1'
+        version: 8.18.3
+    devDependencies:
+      '@bufbuild/protobuf':
+        specifier: 'catalog:'
+        version: 2.11.0
+      '@dxos/client':
+        specifier: workspace:*
+        version: link:../client
+      '@dxos/protocols':
+        specifier: workspace:*
+        version: link:../../core/protocols
+      '@types/ws':
+        specifier: 'catalog:'
+        version: 8.18.2
+      effect:
+        specifier: 4.1.5
+        version: 4.1.5
+      vite:
+        specifier: ^8.4.2
+        version: 8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1)
 
   packages/sdk/migrations:
     dependencies:

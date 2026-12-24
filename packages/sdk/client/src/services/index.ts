@@ -11,6 +11,7 @@ export { type LocalClientServicesParams } from './local-client-services.ts';
 export { ClientServicesProxy } from './service-proxy.ts';
 export { Shell } from './shell.ts';
 export { ShellManager } from './shell-manager.ts';
+export { fromSocket } from './socket.ts';
 export { type AgentHostingProviderClient, AgentManagerClient } from './agent-hosting-provider.ts';
 export { FakeAgentHostingProvider } from './fake-agent-hosting-provider.ts';
 // Types only: the boot cache itself loads lazily, when a client enables it.
