@@ -241,7 +241,8 @@ feat F-1: AI Chat
     then: chat name is automatically derived from the conversation
   req F-1.5:
     when: a request fails
-    then: the error offers "Try again", which runs the request again without showing the prompt twice
+    then: the error ends the thread until the next request, and offers "Retry", which continues the agent without
+      showing the prompt twice
   req F-1.6:
     when: user stops a turn
     then: the prompt goes back into the prompt box only if the agent had not accepted it; an accepted
@@ -687,7 +688,7 @@ test QA-6: Token labels beside each block
 
 ```mdl
 test QA-7: Try again after a failed request
-  desc: A request that fails after its prompt reached the agent is retried from the error toast.
+  desc: A request that fails after its prompt reached the agent is retried from the error at the end of the thread.
   actors: human
   covers: [F-1.5]
   status: unverified
@@ -696,12 +697,12 @@ test QA-7: Try again after a failed request
   steps:
     - name: Send a prompt while the AI service is unreachable
       do: Block the AI service, then type a prompt and press Enter.
-      expect: the prompt shows once in the thread and an "AI service error" toast offers "Try again"
+      expect: the prompt shows once in the thread and an "AI service error" row at its end offers "Retry"
       note: |
         The block stands in for an outage; the autocue flow aborts requests to the AI service's URL.
-    - name: Try again
-      do: Restore the AI service and click "Try again".
-      expect: the toast closes, the assistant answers the prompt, and the prompt still shows once
+    - name: Retry
+      do: Restore the AI service and click "Retry".
+      expect: the error row goes, the assistant answers the prompt, and the prompt still shows once
 ```
 
 ```mdl
@@ -1472,6 +1473,13 @@ decision D-69: The prompt is the same composer as the message chat's and comment
   affects: [F-11.1, QA-3]
   why: A feature added to one input reaches every chat. The list `/` opens is also the one `$` and the add menu open, so moving `/` alone would leave two.
   rejected: Moving `/` onto the message chat's menu.
+```
+
+```mdl
+decision D-70: A failed request shows as a row at the end of the thread, with its message and a "Retry" button, until it is retried or another prompt is sent. Replaces the toast of [D-33], whose synthetic prompt "Retry" still pushes.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-1.5, QA-7]
 ```
 
 ## Appendix: Extension Definitions

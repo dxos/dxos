@@ -5,7 +5,7 @@
 import { isPrompt } from '@dxos/react-ui-feed';
 import { type Message } from '@dxos/types';
 
-import { type BlockOrigin, type GetBlockInfo, type GetTurn, type TurnInfo, getDelivery, isLaneRow } from './types.ts';
+import { type BlockOrigin, type GetBlockInfo, type GetTurn, type TurnInfo, getDelivery, isHostRow } from './types.ts';
 
 /** The rows of one turn, in thread order; those of turns running side by side interleave. */
 export type Turn = {
@@ -38,7 +38,7 @@ export const findTurns = (
   };
   for (const message of messages) {
     const delivery = getDelivery(message);
-    if (isLaneRow(message) || (delivery !== undefined && delivery !== 'read')) {
+    if (isHostRow(message) || (delivery !== undefined && delivery !== 'read')) {
       continue;
     }
     const lane = laneOf?.(message);

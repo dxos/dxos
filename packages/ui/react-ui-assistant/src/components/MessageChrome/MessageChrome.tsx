@@ -25,7 +25,7 @@ import {
   type GetBlockInfo,
   type ThreadLane,
   getDelivery,
-  isLaneRow,
+  isHostRow,
   isUnread,
 } from '../../types.ts';
 import { BlockInfoLine, TOKENS_GUTTER } from '../../widgets/index.ts';
@@ -394,7 +394,7 @@ const promptReveal = mx('justify-end', reveal);
  * they arrive after the call, so reserving one for them would push the thread down a beat after the row appeared.
  */
 const hasToolbar = (message: Message.Message): boolean =>
-  !isLaneRow(message) &&
+  !isHostRow(message) &&
   message.blocks.some((block) => block._tag === 'text' && block.disposition !== 'synthetic' && !!block.text.trim());
 
 /**

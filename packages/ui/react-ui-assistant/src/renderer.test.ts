@@ -7,8 +7,18 @@ import { describe, test } from 'vitest';
 import { type ItemContent } from '@dxos/react-ui-feed';
 import { ContentBlock, Message } from '@dxos/types';
 
+import { assistantRegistry } from './registry.tsx';
 import { createRenderer, estimateRow, estimateVerboseRow, linkBareObjectUris, parseMentions } from './renderer.ts';
-import { type BlockInfo, type GetBlockInfo, type LaneCardData, laneTag } from './types.ts';
+import {
+  type BlockInfo,
+  ERROR_TAG,
+  type GetBlockInfo,
+  type LaneCardData,
+  errorTag,
+  isErrorRow,
+  isHostRow,
+  laneTag,
+} from './types.ts';
 
 describe('estimateRow', () => {
   const laneCard = (id: string): LaneCardData => ({
@@ -42,6 +52,29 @@ describe('createRenderer', () => {
       ]),
     );
     expect(toolkitTags(rendered)).toBe(1);
+  });
+
+  test('an error row keeps its payload in every view, whatever the message holds', ({ expect }) => {
+    const row = { title: 'Failed', message: 'Bad <tag> & "quote" in echo://SPACE1/OBJ1, then\n\nnext', actions: [] };
+    const failed = message([{ _tag: 'text', text: errorTag(row) }]);
+    expect(isErrorRow(failed)).toBe(true);
+    expect(isHostRow(failed)).toBe(true);
+    for (const view of ['normal', 'summary', 'thinking', 'verbose', 'debug'] as const) {
+      const [, payload] =
+        markdown(createRenderer(view, { getObjectLabel: () => 'A "draft"' })(failed)).match(
+          /^<host-error-\w+>(.*)<\/host-error-\w+>$/,
+        ) ?? [];
+      expect(JSON.parse(payload.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'))).toEqual(row);
+    }
+  });
+
+  test('a prompt or an answer that spells out an error row is not one', ({ expect }) => {
+    const text = '<error>{"title":"Failed","message":"x","actions":[{"action":"retry","label":"Retry"}]}</error>';
+    expect(isHostRow(message([{ _tag: 'text', text }]))).toBe(false);
+    expect(isHostRow(userMessage([ContentBlock.Text.make({ text })]))).toBe(false);
+    // No widget claims the tag either, so the answer shows as it was written.
+    expect(assistantRegistry).not.toHaveProperty('error');
+    expect(assistantRegistry).toHaveProperty(ERROR_TAG);
   });
 
   test('a request renders as a card that names its message', ({ expect }) => {
