@@ -482,3 +482,12 @@ decision D-29: A person cannot reply to their own message. Replaces the rule in 
   by: user:richburdon
   affects: [F-1.13]
 ```
+
+```mdl
+decision D-30: Each edit of a message has its own undo history, so Undo during an edit stops at the message's text and never brings back the draft.
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.10]
+  why: The draft and the message shared one editor, so Undo could put the draft into the message being edited, and saving would overwrite it.
+```

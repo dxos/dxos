@@ -12,6 +12,16 @@ describe('object link text', () => {
     expect(replaceObjectLinks(`see ${link} today`)).toBe(`see ${label} today`);
   });
 
+  test('an unmatched bracket before a link is not part of it', () => {
+    expect(replaceObjectLinks('[@Bob: [Roadmap](echo:///id)', () => ' ')).toBe('[@Bob:  ');
+  });
+
+  test.each(['[', '[a](echo:', '\\['])('takes linear time for repeated %j', (unit) => {
+    const start = performance.now();
+    replaceObjectLinks(unit.repeat(50_000));
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
   test('leaves other links alone', () => {
     const text = '[site](https://example.com)';
     expect(replaceObjectLinks(text)).toBe(text);

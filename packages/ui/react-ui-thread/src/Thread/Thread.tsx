@@ -478,6 +478,11 @@ const ThreadTextbox = ({
   const composerRef = useRef<ChatEditorController>(null);
   // A rebuild of the editor (a new mention list, a theme change) starts from the draft rather than dropping it.
   const [draft, setDraft] = useState('');
+  const editingId = editingMessage?.id;
+  // Held with its message, since another can be picked before this edit has ended.
+  const [edit, setEdit] = useState<{ id: string; text: string }>();
+  const [edited, setEdited] = useState(false);
+  const value = editingMessage ? (edit && edit.id === editingId ? edit.text : getMessageText(editingMessage)) : draft;
 
   // Expose the composer's focus to Thread.Root so the header caret can focus it.
   useEffect(() => {
@@ -485,16 +490,14 @@ const ThreadTextbox = ({
     return () => registerComposerFocus(undefined);
   }, [registerComposerFocus]);
 
-  // The draft steps aside while a message is edited, and comes back when that ends.
   useEffect(() => {
-    if (!editingMessage) {
+    if (!editingId) {
       return;
     }
 
-    const draft = composerRef.current?.getText() ?? '';
-    composerRef.current?.setText(getMessageText(editingMessage), true);
-    return () => composerRef.current?.setText(draft, true);
-  }, [editingMessage]);
+    setEdited(true);
+    return () => setEdit(undefined);
+  }, [editingId]);
 
   // A reply takes the draft as it is, so there is only the caret to place.
   useEffect(() => {
@@ -555,12 +558,15 @@ const ThreadTextbox = ({
 
   return (
     <ChatComposer
+      // Each edit has an editor of its own, so that its undo never brings the draft into the message, or the reverse.
+      key={editingId ?? 'draft'}
       // Addressable: without it a test can only tell the composer from a message body by editor order.
       data-testid='thread.reply'
       variant={variant === 'field' ? 'field' : 'plain'}
       emojiButton={variant === 'field'}
       classNames={variant === 'field' ? 'shrink-0 mx-2 mt-4 mb-2' : 'shrink-0 me-2 my-1'}
-      autoFocus={autoFocus}
+      // The caret moves into the edit, and back to the draft after it.
+      autoFocus={autoFocus || !!editingId || edited}
       extensions={editorExtensions}
       header={
         target && (
@@ -602,9 +608,10 @@ const ThreadTextbox = ({
       markdown={markdownOptions}
       menu={menu}
       placeholder={placeholder ?? t('message.placeholder')}
+      selection={{ anchor: value.length }}
       selectionEnd
-      value={draft}
-      onChange={setDraft}
+      value={value}
+      onChange={editingId ? (text) => setEdit({ id: editingId, text }) : setDraft}
       onSubmit={editingMessage ? handleSave : replyingTo ? handleReply : onSend}
       ref={composerRef}
     />

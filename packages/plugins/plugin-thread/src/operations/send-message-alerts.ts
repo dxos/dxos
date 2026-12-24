@@ -47,17 +47,17 @@ const handler: Operation.WithHandler<typeof ThreadOperation.SendMessageAlerts> =
           displayName: member?.profile?.displayName,
           identityKey: toPublicKey(member?.identityKey)?.toHex(),
         });
-        return role !== SpaceMember_Role.REMOVED && member?.did && name ? [{ did: member.did, name }] : [];
+        return role !== SpaceMember_Role.REMOVED && member?.did ? [{ did: member.did, name }] : [];
       });
       // An object's name may hold an `@name` that mentions nobody.
       const mentioned = new Set(
         findMentions(
           replaceObjectLinks(text, () => ' '),
-          members.map(({ name }) => name),
+          members.flatMap(({ name }) => (name ? [name] : [])),
         ),
       );
       const recipients = members.filter(
-        ({ did, name }) => did !== identity.did && (did === repliedTo || mentioned.has(name)),
+        ({ did, name }) => did !== identity.did && (did === repliedTo || (!!name && mentioned.has(name))),
       );
       if (recipients.length === 0) {
         return;

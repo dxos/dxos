@@ -27,11 +27,11 @@ const TYPES = [Channel.Channel, Feed.Feed, Message.Message];
 type Sent = { recipientDid: string; message: Message.Message };
 
 /** Alice's app, in a space she shares with Bob. */
-const setup = async () => {
+const setup = async ({ guestName = 'Bob' }: { guestName?: string } = {}) => {
   const testBuilder = new TestBuilder();
   onTestFinished(() => testBuilder.destroy());
   const [alice, bob] = await Promise.all(
-    ['Alice', 'Bob'].map(async (displayName) => {
+    ['Alice', guestName].map(async (displayName) => {
       const client = new Client({ services: testBuilder.createLocalClientServices(), types: TYPES });
       await client.initialize();
       onTestFinished(() => client.destroy());
@@ -101,6 +101,12 @@ describe('ThreadOperation.SendMessageAlerts', () => {
       'You got a reply in engineering',
       'You got a reply in engineering',
     ]);
+  });
+
+  test('alerts the author replied to who has no display name', async ({ expect }) => {
+    const { notify, sent, bobDid } = await setup({ guestName: '' });
+    await notify('On it', bobDid);
+    expect(sent.map(({ recipientDid }) => recipientDid)).toEqual([bobDid]);
   });
 
   test('alerts nobody for a reply to oneself, or to someone outside the space', async ({ expect }) => {

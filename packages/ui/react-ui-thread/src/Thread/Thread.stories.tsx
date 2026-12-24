@@ -4,7 +4,7 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useState } from 'react';
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import { Message as MessageType } from '@dxos/types';
@@ -248,24 +248,26 @@ export const EditTest: Story = {
   args: { count: 2, variant: 'field' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const reply = await canvas.findByTestId('thread.reply', undefined, { timeout: 10_000 });
-    const input = await within(reply).findByRole('textbox');
+    await canvas.findByTestId('thread.reply', undefined, { timeout: 10_000 });
+    // Looked up each time: an edit has an editor of its own.
+    const getReply = () => canvas.getByTestId('thread.reply');
+    const getInput = () => within(getReply()).getByRole('textbox');
     const message = (await canvas.findAllByTestId('thread.message'))[0];
     const original = message.textContent;
-    await userEvent.click(input);
+    await userEvent.click(getInput());
     await userEvent.keyboard('my draft');
 
     const edit = async (keys: string) => {
       await press(within(message).getByTestId('thread.message.edit'));
-      await within(reply).findByText('Editing message');
-      await waitFor(() => expect(input).toHaveFocus());
-      await expect(input).not.toHaveTextContent('my draft');
+      await canvas.findByText('Editing message');
+      await waitFor(() => expect(getInput()).toHaveFocus());
+      await expect(getInput()).not.toHaveTextContent('my draft');
       await userEvent.keyboard(keys);
     };
     const expectDraft = async () => {
-      await waitFor(() => expect(input).toHaveTextContent(/^my draft$/));
-      await expect(within(reply).queryByText('Editing message')).toBeNull();
-      await expect(input).toHaveFocus();
+      await waitFor(() => expect(getInput()).toHaveTextContent(/^my draft$/));
+      await expect(within(getReply()).queryByText('Editing message')).toBeNull();
+      await expect(getInput()).toHaveFocus();
     };
 
     await edit(' dropped');
@@ -275,8 +277,19 @@ export const EditTest: Story = {
     await expectDraft();
     await expect(message.textContent).toBe(original);
 
+    // Undo takes back what was typed in the edit, and stops there.
     await edit(' dropped');
-    await userEvent.click(within(reply).getByTestId('thread.message.cancel'));
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+    const undo = () =>
+      fireEvent.keyDown(getInput(), { key: 'z', code: 'KeyZ', keyCode: 90, metaKey: mac, ctrlKey: !mac });
+    await undo();
+    await waitFor(() => expect(getInput()).not.toHaveTextContent('dropped'));
+    const text = getInput().textContent;
+    await undo();
+    await undo();
+    await expect(getInput().textContent).toBe(text);
+    await expect(original).toContain(text);
+    await userEvent.click(within(getReply()).getByTestId('thread.message.cancel'));
     await expectDraft();
     await expect(message.textContent).toBe(original);
 
@@ -285,7 +298,7 @@ export const EditTest: Story = {
     await waitFor(() => expect(message).toHaveTextContent(/ first$/));
 
     await edit(' second');
-    await userEvent.click(within(reply).getByTestId('thread.message.save'));
+    await userEvent.click(within(getReply()).getByTestId('thread.message.save'));
     await expectDraft();
     await waitFor(() => expect(message).toHaveTextContent(/ first second$/));
     await expect(canvas.getAllByTestId('thread.message')).toHaveLength(2);

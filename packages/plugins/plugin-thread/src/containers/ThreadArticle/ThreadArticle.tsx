@@ -8,6 +8,7 @@ import * as Hooks from '@dxos/app-framework/Hooks';
 import { Filter, Obj, Query, Ref } from '@dxos/echo';
 import { useQuery, useResolveRef } from '@dxos/echo-react';
 import { useIdentity, useMembers } from '@dxos/halo-react';
+import { log } from '@dxos/log';
 import { getSpace } from '@dxos/react-client/echo';
 import { type ThreadContentProps } from '@dxos/react-ui-thread';
 import * as Panel from '@dxos/react-ui/Panel';
@@ -51,7 +52,7 @@ export const ThreadArticle = Util.composable<HTMLDivElement, ThreadArticleProps>
       if (!feed || !space) {
         return false;
       }
-      void space.db.appendToFeed(feed, [
+      const appended = space.db.appendToFeed(feed, [
         Obj.make(Message.Message, {
           created: new Date().toISOString(),
           sender: { identityDid: identity.did },
@@ -60,11 +61,16 @@ export const ThreadArticle = Util.composable<HTMLDivElement, ThreadArticleProps>
           properties: context ? { context: Ref.make(context) } : undefined,
         }),
       ]);
-      void invokePromise(ThreadOperation.SendMessageAlerts, {
-        subject: Ref.make(context ?? thread),
-        text,
-        repliedTo: original?.sender.identityDid,
-      });
+      // Only once stored, so that no alert leads to a message that is not there.
+      void appended
+        .then(() =>
+          invokePromise(ThreadOperation.SendMessageAlerts, {
+            subject: Ref.make(context ?? thread),
+            text,
+            repliedTo: original?.sender.identityDid,
+          }),
+        )
+        .catch((error) => log.catch(error));
       return true;
     };
 

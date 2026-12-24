@@ -31,7 +31,7 @@ export type ChatEditorProps = Util.ThemedClassName<
     markdown?: boolean | DecorateOptions;
   } & (SubmitOptions &
     Pick<EditorViewProps, 'value' | 'onChange' | 'selectionEnd'> &
-    Pick<UseTextEditorProps, 'id' | 'autoFocus'> &
+    Pick<UseTextEditorProps, 'id' | 'autoFocus' | 'selection'> &
     Pick<BasicExtensionsOptions, 'lineWrapping' | 'placeholder'>)
 >;
 
@@ -45,6 +45,7 @@ export const ChatEditor = forwardRef<ChatEditorController, ChatEditorProps>(
       markdown = false,
       lineWrapping = false,
       placeholder,
+      selection,
       selectionEnd,
       value,
       onChange,
@@ -85,6 +86,7 @@ export const ChatEditor = forwardRef<ChatEditorController, ChatEditorProps>(
           classNames={classNames}
           autoFocus={autoFocus}
           extensions={extensions}
+          selection={selection}
           selectionEnd={selectionEnd}
           value={value}
           onChange={onChange}

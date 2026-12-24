@@ -3,7 +3,7 @@
 //
 
 import { acceptCompletion, completionStatus, currentCompletions } from '@codemirror/autocomplete';
-import { type Extension } from '@codemirror/state';
+import { EditorSelection, EditorState, type Extension } from '@codemirror/state';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
 import { describe, onTestFinished, test } from 'vitest';
 
@@ -54,6 +54,27 @@ describe('emojiCompletion', () => {
     type(view, ' :nothing');
     type(view, ':');
     expect(view.state.doc.toString()).to.eq('great 👍 :nothing:');
+  });
+
+  test('a closing colon acts at every cursor', ({ expect }) => {
+    const view = createView([emojiCompletion(), EditorState.allowMultipleSelections.of(true)]);
+    type(view, ':lgtm\n:lol\nnote');
+    const ends = [5, 10, 15];
+    view.dispatch({ selection: EditorSelection.create(ends.map((end) => EditorSelection.cursor(end))) });
+    type(view, ':');
+    expect(view.state.doc.toString()).to.eq('👍\n😂\nnote:');
+    expect(view.state.selection.ranges.map(({ head }) => head)).to.deep.eq([2, 5, 11]);
+  });
+
+  test('replaces only the name when text was inserted before it', async ({ expect }) => {
+    const view = createView(emojiCompletion());
+    type(view, 'x :lo');
+    await expect.poll(() => labels(view)).to.deep.eq([':looking', ':love', ':lol']);
+    view.dispatch({ changes: { from: 0, insert: '[file](url) ' } });
+    type(view, 'l');
+    expect(labels(view)).to.deep.eq([':lol']);
+    acceptCompletion(view);
+    expect(view.state.doc.toString()).to.eq('[file](url) x 😂');
   });
 
   test('Enter picks a complete name before the list has opened', ({ expect }) => {

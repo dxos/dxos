@@ -18,7 +18,7 @@ import { type Mention } from '@dxos/react-ui-thread';
 import { type ObjectLinkResolver, createObjectLinkResolver, insertAtCursor } from '@dxos/ui-editor';
 import { hues } from '@dxos/ui-types';
 
-import { getMessageMetadata } from '../util.ts';
+import { getMessageMetadata, isLeadingTrigger } from '../util.ts';
 
 const MAX_OBJECTS = 20;
 
@@ -101,7 +101,7 @@ export const useChatMenu = ({ db, members, identity, subject, commands = NO_COMM
   );
 
   const getMenu = useCallback<NonNullable<UseEditorMenuProps['getMenu']>>(
-    async ({ text, trigger, state }): Promise<EditorMenuGroup[]> => {
+    async ({ text, trigger, state, pos }): Promise<EditorMenuGroup[]> => {
       const query = text.trim().toLowerCase();
       switch (trigger) {
         case '@':
@@ -110,7 +110,7 @@ export const useChatMenu = ({ db, members, identity, subject, commands = NO_COMM
           return [{ id: 'objects', items: await getObjects(query) }];
         case '/':
           // A command is the whole message.
-          return [{ id: 'commands', items: state.sliceDoc(0, 1) === '/' ? getCommands(query) : [] }];
+          return [{ id: 'commands', items: isLeadingTrigger({ text, trigger, state, pos }) ? getCommands(query) : [] }];
         default:
           return [];
       }

@@ -301,6 +301,9 @@ Deciding criterion: **scroll smoothness**. If it is not good, track C is dropped
 - [ ] Assistant replies in chat: let plugin-assistant inject the capability to respond to messages in a channel or
       thread chat, as it does for comments, where it contributes `AppCapabilities.CommentAgentRunner` and plugin-review
       invokes it according to `commentAgentMode`.
+- [ ] Inbox alerts are best effort: a client that stops, or a send that fails, after the message is posted loses the
+      alert, and one accepted before its recipient leaves the space can still be shown to them. Keep the alert as
+      durable work, and check membership when it is delivered (review of PR 14892).
 
 ## Rewrite plan (2026-08-17, approved; user offline until morning)
 

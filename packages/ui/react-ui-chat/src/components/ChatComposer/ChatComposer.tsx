@@ -24,7 +24,16 @@ import { ChatEditor, type ChatEditorController, type ChatEditorProps } from '../
 
 type EditorProps = Pick<
   ChatEditorProps,
-  'autoFocus' | 'extensions' | 'markdown' | 'menu' | 'onChange' | 'onSubmit' | 'placeholder' | 'selectionEnd' | 'value'
+  | 'autoFocus'
+  | 'extensions'
+  | 'markdown'
+  | 'menu'
+  | 'onChange'
+  | 'onSubmit'
+  | 'placeholder'
+  | 'selection'
+  | 'selectionEnd'
+  | 'value'
 >;
 
 export type ChatComposerProps = Util.ThemedClassName<
@@ -62,6 +71,7 @@ export const ChatComposer = forwardRef<ChatEditorController, ChatComposerProps>(
       markdown = true,
       menu,
       placeholder,
+      selection,
       selectionEnd,
       toolbar,
       value,
@@ -120,6 +130,7 @@ export const ChatComposer = forwardRef<ChatEditorController, ChatComposerProps>(
             markdown={markdown}
             menu={menu}
             placeholder={placeholder}
+            selection={selection}
             selectionEnd={selectionEnd}
             value={value}
             onChange={onChange}

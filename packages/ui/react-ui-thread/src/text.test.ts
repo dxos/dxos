@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { describe, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 
 import { Message } from '@dxos/types';
 
@@ -21,6 +21,19 @@ describe('getMessageSummary', () => {
 
   test('keeps text that only looks like a mark', ({ expect }) => {
     expect(summarize('snake_case is 2 * 3 - 1')).toBe('snake_case is 2 * 3 - 1');
+  });
+
+  test('drops emphasis, and an address with parentheses', ({ expect }) => {
+    expect(summarize('*urgent* _update_ and __more__')).toBe('urgent update and more');
+    expect(summarize('[manual](https://example.com/a_(b)) here')).toBe('manual here');
+    expect(summarize('[Q4 \\[draft\\]](echo:///id)')).toBe('Q4 [draft]');
+    expect(summarize('*.ts and *.tsx, 5*3*2')).toBe('*.ts and *.tsx, 5*3*2');
+  });
+
+  test.each(['[', '[a](', '\\[', '\n', '*a', '_a '])('takes linear time for repeated %j', (unit) => {
+    const start = performance.now();
+    summarize(unit.repeat(50_000));
+    expect(performance.now() - start).toBeLessThan(500);
   });
 
   test('is empty without text', ({ expect }) => {

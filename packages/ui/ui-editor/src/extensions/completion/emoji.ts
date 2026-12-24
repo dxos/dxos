@@ -10,7 +10,7 @@ import {
   autocompletion,
   completionStatus,
 } from '@codemirror/autocomplete';
-import { EditorState, type Extension, Prec } from '@codemirror/state';
+import { EditorSelection, EditorState, type Extension, Prec } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 
 export type EmojiShortcode = {
@@ -98,28 +98,38 @@ export const emojiCompletion = ({ emojis = commonEmojis }: EmojiCompletionOption
       // Narrowed synchronously, so the list never offers what the last letter ruled out.
       update: (current, from, to, { state }) => {
         const text = state.sliceDoc(from, to);
-        return COMPLETE_SHORTCODE.test(text) ? { ...current, options: matching(text) } : null;
+        return COMPLETE_SHORTCODE.test(text) ? { ...current, from, to, options: matching(text) } : null;
       },
     };
   };
 
-  /** Replaces the complete name before the caret with its emoji. */
-  const replaceShortcode = (view: EditorView): boolean => {
-    const { head } = view.state.selection.main;
-    const line = view.state.doc.lineAt(head);
-    const match = COMPLETE_SHORTCODE.exec(line.text.slice(0, head - line.from));
-    const emoji = match && byName.get(match[1].toLowerCase());
-    if (!emoji) {
-      return false;
-    }
-
-    const from = head - match[0].length;
-    view.dispatch({
-      changes: { from, to: head, insert: emoji },
-      selection: { anchor: from + emoji.length },
-      userEvent: 'input.complete',
+  /** Replaces the complete name before each caret with its emoji; `typed` goes in at every other selection. */
+  const replaceShortcodes = (view: EditorView, typed = ''): boolean => {
+    const { state } = view;
+    let replaced = false;
+    const spec = state.changeByRange((range) => {
+      const line = state.doc.lineAt(range.head);
+      const match = range.empty && COMPLETE_SHORTCODE.exec(line.text.slice(0, range.head - line.from));
+      const emoji = match && byName.get(match[1].toLowerCase());
+      if (emoji) {
+        replaced = true;
+        const from = range.head - match[0].length;
+        return {
+          changes: { from, to: range.head, insert: emoji },
+          range: EditorSelection.cursor(from + emoji.length),
+        };
+      }
+      return typed
+        ? {
+            changes: { from: range.from, to: range.to, insert: typed },
+            range: EditorSelection.cursor(range.from + typed.length),
+          }
+        : { range };
     });
-    return true;
+    if (replaced) {
+      view.dispatch({ ...spec, userEvent: 'input.complete' });
+    }
+    return replaced;
   };
 
   return [
@@ -131,9 +141,9 @@ export const emojiCompletion = ({ emojis = commonEmojis }: EmojiCompletionOption
       keymap.of([
         { key: 'Tab', run: acceptCompletion },
         // A name typed and entered before the list has opened.
-        { key: 'Enter', run: (view) => completionStatus(view.state) === 'pending' && replaceShortcode(view) },
+        { key: 'Enter', run: (view) => completionStatus(view.state) === 'pending' && replaceShortcodes(view) },
       ]),
     ),
-    EditorView.inputHandler.of((view, from, to, text) => text === ':' && from === to && replaceShortcode(view)),
+    EditorView.inputHandler.of((view, from, to, text) => text === ':' && from === to && replaceShortcodes(view, text)),
   ];
 };
