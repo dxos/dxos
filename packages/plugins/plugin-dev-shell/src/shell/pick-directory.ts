@@ -10,7 +10,8 @@ const DIALOG_TIMEOUT_MS = 600_000;
 
 /**
  * Prints the chosen folder, or nothing when cancelled. The current folder arrives on stdin and reaches AppleScript as an
- * argument, so no path is ever quoted into a script.
+ * argument, so no path is ever quoted into a script. The app in front (the browser) hosts the dialog, since activating
+ * osascript itself takes seconds.
  */
 const PICK_DIRECTORY_SCRIPT = `
 IFS= read -r current || true
@@ -18,12 +19,15 @@ IFS= read -r current || true
 if command -v osascript >/dev/null; then
   exec osascript \\
     -e 'on run argv' \\
+    -e 'tell application (path to frontmost application as text)' \\
     -e 'activate' \\
     -e 'try' \\
-    -e 'return POSIX path of (choose folder default location (POSIX file (item 1 of argv)))' \\
+    -e 'set the_folder to choose folder default location (POSIX file (item 1 of argv))' \\
+    -e 'return POSIX path of the_folder' \\
     -e 'on error number -128' \\
     -e 'return ""' \\
     -e 'end try' \\
+    -e 'end tell' \\
     -e 'end run' \\
     "$current"
 elif command -v zenity >/dev/null; then

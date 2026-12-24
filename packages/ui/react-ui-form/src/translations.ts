@@ -52,6 +52,7 @@ export const translations = [
         'save-button.label': 'Save',
         'create-text.label': 'Create text',
         'choose-directory.label': 'Choose folder…',
+        'action-failed.error': '“{{action}}” did not work. Try again, or type the value.',
 
         // TypeFormat
         'format.boolean.label': 'Boolean',

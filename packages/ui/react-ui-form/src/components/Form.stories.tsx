@@ -163,10 +163,10 @@ const DirectorySchema = Schema.Struct({
   folder: Schema.optional(Schema.String.pipe(DirectoryAnnotation.set(true)).annotate({ title: 'Folder' })),
 });
 
-const DirectoryStory = () => {
+const DirectoryStory = ({ pick }: { pick: (current?: string) => Promise<string | undefined> }) => {
   const [values, setValues] = useState<Schema.Schema.Type<typeof DirectorySchema>>({ folder: '/Users/ada' });
   return (
-    <DirectoryPickerProvider value={async (current) => `${current}/engine`}>
+    <DirectoryPickerProvider value={pick}>
       <NextJsonLayout data={values}>
         <Form.Root
           schema={DirectorySchema}
@@ -184,11 +184,29 @@ const DirectoryStory = () => {
 
 /** `DirectoryAnnotation`: a path that is typed, or chosen in the folder dialog the host provides. */
 export const Directory: Story = {
-  render: () => <DirectoryStory />,
+  render: () => <DirectoryStory pick={async (current) => `${current}/engine`} />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole('button', { name: 'Choose folder…' }));
     await waitFor(async () => expect(readValues(canvasElement).folder).toEqual('/Users/ada/engine'));
+  },
+};
+
+/** A folder dialog that cannot open says so under the field, which can still be typed into. */
+export const DirectoryFailed: Story = {
+  render: () => (
+    <DirectoryStory
+      pick={async () => {
+        throw new Error('no dialog');
+      }}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Choose folder…' }));
+    await expect(await canvas.findByText(/did not work/)).toBeVisible();
+    await userEvent.type(canvas.getByRole('textbox'), '/engine');
+    await waitFor(() => expect(canvas.queryByText(/did not work/)).toBeNull());
   },
 };
 
