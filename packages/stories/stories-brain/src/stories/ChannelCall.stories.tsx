@@ -324,7 +324,7 @@ export const CommandTest: Story = {
     await userEvent.click(within(field).getByRole('textbox'));
     await userEvent.keyboard('+1{Enter}');
     await waitFor(() => expect(canvas.getAllByTestId('thread.message').length).toBeGreaterThan(count));
-    await canvas.findByText('+1');
+    await waitFor(() => expect(canvas.getAllByTestId('thread.message').at(-1)).toHaveTextContent('+1'));
 
     await userEvent.keyboard('/ca');
     await waitFor(() =>

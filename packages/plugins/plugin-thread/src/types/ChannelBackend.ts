@@ -87,7 +87,7 @@ export const invokeBackend = <I, O>(
   );
 
 /** Narrows a provider to one that has the optional member `name`, or fails naming what is missing. */
-export const requireMember = <K extends 'openDirect' | 'threads' | 'connection'>(
+export const requireMember = <K extends 'openDirect' | 'threads' | 'connection' | 'updateMessage' | 'deleteMessage'>(
   provider: ThreadCapabilities.ChannelBackendProvider,
   name: K,
 ): Effect.Effect<NonNullable<ThreadCapabilities.ChannelBackendProvider[K]>, ChannelBackendUnsupportedError> => {

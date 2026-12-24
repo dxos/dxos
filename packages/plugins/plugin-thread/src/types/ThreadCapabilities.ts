@@ -66,6 +66,19 @@ export interface ChannelBackendProvider {
   send: (channel: Channel.Channel, message: Message.Message) => Effect.Effect<SendResult, Error, Capability.Service>;
   /** Whether a sent message keeps its `parentMessage`; replies are offered only where it does. */
   replies?: boolean;
+  /** Whether a sent reaction is kept as one (`Message.makeReaction`); reactions are offered only where it is. */
+  reactions?: boolean;
+  /** Replaces the text of a sent message; editing is offered only where this is given. */
+  updateMessage?: (
+    channel: Channel.Channel,
+    message: Message.Message,
+    text: string,
+  ) => Effect.Effect<void, Error, Capability.Service>;
+  /** Removes a sent message; deleting is offered only where this is given. */
+  deleteMessage?: (
+    channel: Channel.Channel,
+    message: Message.Message,
+  ) => Effect.Effect<void, Error, Capability.Service>;
   /** Whether the channel is read-only. Defaults to "channel has foreign-key Obj.Meta". */
   readOnly?: (channel: Channel.Channel) => boolean;
   /**

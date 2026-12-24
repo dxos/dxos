@@ -85,6 +85,56 @@ describe('emojiCompletion', () => {
     expect(view.state.doc.toString()).to.eq('👍');
   });
 
+  test('offers loaded emojis after the common ones, by any word of their name', async ({ expect }) => {
+    let calls = 0;
+    const view = createView(
+      emojiCompletion({
+        loadEmojis: async () => {
+          calls++;
+          return [
+            { emoji: '🍐', names: ['pear'] },
+            { emoji: '❤', names: ['heart'] },
+            { emoji: '💔', names: ['broken_heart'] },
+            { emoji: '🥑', names: ['avocado'] },
+          ];
+        },
+      }),
+    );
+    expect(calls).to.eq(0);
+    type(view, ':');
+    type(view, 'hear');
+    await expect.poll(() => labels(view)).to.deep.eq([':heart', ':heart-eyes', ':broken_heart']);
+    acceptCompletion(view);
+    expect(view.state.doc.toString()).to.eq('❤️');
+
+    type(view, ' :avocado');
+    type(view, ':');
+    expect(view.state.doc.toString()).to.eq('❤️ 🥑');
+    type(view, ' :heart_eyes');
+    type(view, ':');
+    expect(view.state.doc.toString()).to.eq('❤️ 🥑 😍');
+    expect(calls).to.eq(1);
+  });
+
+  test('tries to load again after a failure', async ({ expect }) => {
+    let calls = 0;
+    const view = createView(
+      emojiCompletion({
+        loadEmojis: async () => {
+          if (++calls === 1) {
+            throw new Error('offline');
+          }
+          return [{ emoji: '🥑', names: ['avocado'] }];
+        },
+      }),
+    );
+    type(view, ':');
+    await expect.poll(() => calls).to.eq(1);
+    await new Promise((resolve) => setTimeout(resolve));
+    type(view, 'avo');
+    await expect.poll(() => labels(view)).to.deep.eq([':avocado']);
+  });
+
   test('works beside mentions', async ({ expect }) => {
     const view = createView([mention({ names: ['Jane'] }), emojiCompletion()]);
     type(view, '@Ja');

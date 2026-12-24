@@ -11,7 +11,7 @@ import { Message as MessageType } from '@dxos/types';
 
 import { translations } from '#translations';
 
-import { createMessages, createReply, getStoryMetadata, updateMessageText } from '../testing.ts';
+import { createMessages, createReaction, createReply, getStoryMetadata, updateMessageText } from '../testing.ts';
 import { Thread, type ThreadTextboxProps } from './Thread.tsx';
 
 const IDENTITY = { role: 'user' as const, identityDid: 'did:key:alice', name: 'Alice' };
@@ -35,6 +35,9 @@ const DefaultStory = ({ count = 12, variant }: StoryProps) => {
         setMessages((prev) => [...prev, createReply(IDENTITY, messageId, text)]);
         return true;
       }}
+      onMessageReact={(messageId, emoji, active) =>
+        setMessages((prev) => [...prev, createReaction(IDENTITY, messageId, emoji, active)])
+      }
       onMessageDelete={(messageId) => setMessages((prev) => prev.filter(({ id }) => id !== messageId))}
     >
       <Thread.Content classNames='dx-grow'>
@@ -168,6 +171,21 @@ const press = async (button: HTMLElement) => {
   button.focus();
   await userEvent.click(button);
 };
+
+/** The picker is a custom element, whose emoji are in its shadow root. */
+const findPickerEmoji = (document: Document, emoji: string) =>
+  waitFor(
+    () => {
+      const button = document
+        .querySelector('em-emoji-picker')
+        ?.shadowRoot?.querySelector<HTMLElement>(`button[aria-label="${emoji}"]`);
+      if (!button) {
+        throw new Error(`The picker does not show ${emoji}`);
+      }
+      return button;
+    },
+    { timeout: 10_000 },
+  );
 
 const expectAtEnd = (viewport: HTMLElement) =>
   waitFor(() => expect(Math.abs(getSpaceBelow(viewport))).toBeLessThanOrEqual(2), { timeout: 5_000 });
@@ -360,7 +378,7 @@ export const ReadOnlyTest: Story = {
   },
 };
 
-/** Only the author can delete a message, and only others can reply to it; deleting the one being edited ends the edit. */
+/** Only the author can delete a message, and only others can reply or react to it; deleting the one being edited ends the edit. */
 export const DeleteTest: Story = {
   tags: ['test'],
   args: { count: 2, variant: 'field' },
@@ -371,6 +389,8 @@ export const DeleteTest: Story = {
     await expect(within(theirs).queryByTestId('thread.message.edit')).toBeNull();
     await expect(within(theirs).getByTestId('thread.message.reply')).toBeInTheDocument();
     await expect(within(mine).queryByTestId('thread.message.reply')).toBeNull();
+    await expect(within(mine).queryByTestId('thread.message.react')).toBeNull();
+    await expect(within(theirs).getAllByTestId('thread.message.react')).toHaveLength(3);
 
     await press(within(mine).getByTestId('thread.message.edit'));
     await canvas.findByText('Editing message');
@@ -416,19 +436,7 @@ export const EmojiTest: Story = {
 
     for (const expected of ['Nice 👍work', 'Nice 👍👍work']) {
       await userEvent.click(within(reply).getByRole('button', { name: 'Insert emoji' }));
-      // The picker is a custom element, whose emoji are in its shadow root.
-      const thumb = await waitFor(
-        () => {
-          const button = canvasElement.ownerDocument
-            .querySelector('em-emoji-picker')
-            ?.shadowRoot?.querySelector<HTMLElement>('button[aria-label="👍"]');
-          if (!button) {
-            throw new Error('The picker shows no thumbs up');
-          }
-          return button;
-        },
-        { timeout: 10_000 },
-      );
+      const thumb = await findPickerEmoji(canvasElement.ownerDocument, '👍');
       const picker = canvasElement.ownerDocument.querySelector('em-emoji-picker');
       await waitFor(() => {
         const { top, bottom } = picker?.getBoundingClientRect() ?? { top: -1, bottom: Infinity };
@@ -441,6 +449,81 @@ export const EmojiTest: Story = {
       await waitFor(() => expect(input).toHaveTextContent(expected));
       await waitFor(() => expect(input).toHaveFocus());
     }
+  },
+};
+
+const ReactionsStory = () => {
+  const [messages, setMessages] = useState(() => {
+    const messages = createMessages(4);
+    const dave = { role: 'user' as const, identityDid: 'did:key:dave', name: 'Dave' };
+    const carol = { role: 'user' as const, identityDid: 'did:key:carol', name: 'Carol' };
+    return [
+      ...messages,
+      createReaction(carol, messages[0].id, '👍'),
+      createReaction(dave, messages[1].id, '👍'),
+      createReaction(carol, messages[1].id, '👍'),
+      createReaction(IDENTITY, messages[1].id, '🎉'),
+    ];
+  });
+
+  return (
+    <Thread.Root
+      getMetadata={getStoryMetadata}
+      identityDid={IDENTITY.identityDid}
+      onMessageReact={(messageId, emoji, active) =>
+        setMessages((prev) => [...prev, createReaction(IDENTITY, messageId, emoji, active)])
+      }
+    >
+      <Thread.Content classNames='dx-grow'>
+        <Thread.Messages messages={messages} />
+        <Thread.Textbox id='composer' variant='field' onSend={() => true} />
+      </Thread.Content>
+    </Thread.Root>
+  );
+};
+
+/** Emojis on a message, the reader's own marked; a reaction takes no row of its own. */
+export const Reactions: Story = {
+  render: ReactionsStory,
+};
+
+/** A click adds the reader to a reaction and takes them off again, on the message and in its toolbar. */
+export const ReactionsTest: Story = {
+  tags: ['test'],
+  render: ReactionsStory,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(canvas.getAllByTestId('thread.message')).toHaveLength(4), { timeout: 10_000 });
+    const [mine, first, , second] = canvas.getAllByTestId('thread.message');
+    const chips = (message: HTMLElement) =>
+      within(message)
+        .queryAllByTestId('thread.message.reaction')
+        .map((chip) => `${chip.textContent}${chip.getAttribute('aria-pressed') === 'true' ? '*' : ''}`);
+    await expect(chips(first)).toEqual(['👍2', '🎉1*']);
+
+    // The reader's own message shows what others put on it, but takes nothing from the reader.
+    await expect(within(mine).queryByTestId('thread.message.react')).toBeNull();
+    await userEvent.click(within(mine).getByTestId('thread.message.reaction'));
+    await expect(chips(mine)).toEqual(['👍1']);
+
+    const [thumbs, party] = within(first).getAllByTestId('thread.message.reaction');
+    await expect(thumbs).toHaveAccessibleName('👍 2: Dave, Carol');
+    await userEvent.click(thumbs);
+    await waitFor(() => expect(chips(first)).toEqual(['👍3*', '🎉1*']));
+    await userEvent.click(party);
+    await waitFor(() => expect(chips(first)).toEqual(['👍3*']));
+    await userEvent.click(within(first).getByTestId('thread.message.reaction'));
+    await waitFor(() => expect(chips(first)).toEqual(['👍2']));
+
+    const input = await within(canvas.getByTestId('thread.reply')).findByRole('textbox');
+    await userEvent.click(input);
+    const love = within(second).getByRole('button', { name: 'Love' });
+    await fireEvent.click(love);
+    await waitFor(() => expect(chips(second)).toEqual(['❤️1*']));
+    await expect(input).toHaveFocus();
+    await fireEvent.click(love);
+    await waitFor(() => expect(chips(second)).toEqual([]));
+    await expect(canvas.getAllByTestId('thread.message')).toHaveLength(4);
   },
 };
 
@@ -463,6 +546,12 @@ export const ShortcodeTest: Story = {
     await waitFor(() => expect(canvas.getAllByTestId('thread.message')).toHaveLength(3));
     await expect(input).not.toHaveTextContent('👍');
     await expect(input).toHaveFocus();
+
+    // Beyond the common ones, any emoji the picker has.
+    await userEvent.keyboard(':avoc');
+    await within(canvasElement.ownerDocument.body).findByRole('option', { name: /avocado/ }, { timeout: 10_000 });
+    await userEvent.keyboard('ado:');
+    await waitFor(() => expect(input).toHaveTextContent(/^🥑$/));
   },
 };
 

@@ -37,7 +37,7 @@ import * as Typography from '@dxos/react-ui/Typography';
 import * as Util from '@dxos/react-ui/Util';
 import { type Message as MessageType } from '@dxos/types';
 import { objectLinks } from '@dxos/ui-editor';
-import { hoverableControlItem, hoverableControls, hoverableFocusedWithinControls, mx } from '@dxos/ui-theme';
+import { hoverableControls, hoverableFocusedWithinControls, mx } from '@dxos/ui-theme';
 import { type ComposableProps } from '@dxos/ui-types';
 
 import { translationKey } from '#translations';
@@ -46,6 +46,7 @@ import { command } from '../command.ts';
 import { type ComposerTarget, ThreadContextProvider, useThreadContext } from '../context.ts';
 import { markdownOptions } from '../markdown.ts';
 import { Message, MessageAvatar, type MessageGrouping } from '../Message/index.ts';
+import { type Reaction, reduceReactions, senderKey } from '../reactions.ts';
 import { getMessageText } from '../text.ts';
 import { type MessageMetadata, type ThreadContextValue } from '../types.ts';
 
@@ -72,6 +73,7 @@ const ThreadRoot = ({
   resolveLink,
   onMessageUpdate,
   onMessageReply,
+  onMessageReact,
   onMessageDelete,
   onAcceptProposal,
   onAcceptChange,
@@ -103,6 +105,7 @@ const ThreadRoot = ({
       onTargetChange={composer && setTarget}
       onMessageUpdate={onMessageUpdate}
       onMessageReply={onMessageReply}
+      onMessageReact={onMessageReact}
       onMessageDelete={onMessageDelete}
       onAcceptProposal={onAcceptProposal}
       onAcceptChange={onAcceptChange}
@@ -244,10 +247,6 @@ type MessagePlace = MessageGrouping & {
   continues: boolean;
 };
 
-/** Stable per-sender key: prefers the DID, then the (deprecated) identity key, then name/email, else 'anon'. */
-const senderKey = (message: MessageType.Message): string =>
-  message.sender.identityDid ?? message.sender.identityKey ?? message.sender.name ?? message.sender.email ?? 'anon';
-
 /** Message send time in epoch ms; malformed/missing `created` sorts as if sent at the epoch. */
 const messageTime = (message: MessageType.Message): number => {
   const time = Date.parse(message.created);
@@ -336,14 +335,15 @@ ThreadDivider.displayName = 'Thread.Divider';
 
 const PlacesContext = createContext<{
   places: ReadonlyMap<string, MessagePlace>;
+  reactions: ReadonlyMap<string, readonly Reaction[]>;
   /** Scrolls to a message of the thread. */
   onJump?: (message: MessageType.Message) => void;
-}>({ places: new Map() });
+}>({ places: new Map(), reactions: new Map() });
 
 /** One row of the list: the message with whatever its place among the others calls for. */
 const ThreadRow = ({ message }: { message: MessageType.Message }) => {
   // Undefined for the frame between a message leaving `messages` and the list hearing of it.
-  const { places, onJump } = useContext(PlacesContext);
+  const { places, reactions, onJump } = useContext(PlacesContext);
   const { divider, reply, ...place } = places.get(message.id) ?? { continues: true };
   const original = reply?.message;
   return (
@@ -351,6 +351,7 @@ const ThreadRow = ({ message }: { message: MessageType.Message }) => {
       {divider && <ThreadDivider label={divider.label} />}
       <Message.Tile
         message={message}
+        reactions={reactions.get(message.id)}
         classNames='hover:bg-hover-surface-subtle'
         quote={reply && <Message.Quote message={original} onSelect={original && onJump && (() => onJump(original))} />}
         {...place}
@@ -365,6 +366,7 @@ ThreadRow.displayName = 'Thread.Row';
 const renderMessage: MessageRenderer = () => ({ kind: 'custom', key: 'message' });
 
 export type ThreadMessagesProps = Util.ThemedClassName<{
+  /** Ascending; a reaction among them shows on the message it is on. */
   messages: readonly MessageType.Message[];
   /** Stable id of the owning thread; another thread opens afresh, at its newest message. */
   id?: string;
@@ -392,7 +394,7 @@ const ThreadMessages = ({
   classNames,
 }: ThreadMessagesProps) => {
   const { t, dtLocale } = Hooks.useTranslation(translationKey);
-  const messages = useMemo(() => messagesProp.filter(Boolean), [messagesProp]);
+  const { messages, reactions } = useMemo(() => reduceReactions(messagesProp.filter(Boolean)), [messagesProp]);
   const model = useFeedModel(messages);
   const places = useMemo(
     () => placeMessages(messages, { groupWindowMs, dayDivider, gapDividerMs, dtLocale }),
@@ -410,7 +412,7 @@ const ThreadMessages = ({
     },
     [messagesRef],
   );
-  const placesContext = useMemo(() => ({ places, onJump: handleJump }), [places, handleJump]);
+  const placesContext = useMemo(() => ({ places, reactions, onJump: handleJump }), [places, reactions, handleJump]);
 
   return (
     <PlacesContext.Provider value={placesContext}>
@@ -628,27 +630,27 @@ export type ThreadStatusProps = Util.ThemedClassName<PropsWithChildren> & {
   activity?: boolean;
 };
 
+/** What is going on in the thread, on a line that is there only meanwhile. */
 const ThreadStatus = forwardRef<HTMLDivElement, ThreadStatusProps>(
   ({ activity, classNames, children, ...props }, forwardedRef) => {
-    const { t } = Hooks.useTranslation(translationKey);
     return (
+      // Stays without activity, since a screen reader only announces what changes in a region it knows.
       <div
         {...props}
+        aria-live='polite'
         className={mx(
-          'col-start-2 grid grid-cols-[min-content_1fr_max-content] pb-2 pe-2 text-xs text-fg-muted',
+          'col-start-2 text-xs text-fg-muted',
+          activity && 'grid grid-cols-[min-content_1fr] pb-2 pe-2',
           classNames,
         )}
         ref={forwardedRef}
       >
-        <Icon.Icon
-          icon='ph--spinner--bold'
-          classNames='w-6 h-4 invisible data-[visible=show]:visible animate-spin-slow'
-          data-visible={activity ? 'show' : 'hide'}
-        />
-        <span className='truncate min-w-0' aria-live='polite'>
-          {activity ? children : null}
-        </span>
-        <span className={mx('text-end', hoverableControlItem)}>{t('enter-to-send.message')}</span>
+        {activity && (
+          <>
+            <Icon.Icon icon='ph--spinner--bold' classNames='w-6 h-4 animate-spin-slow' />
+            <span className='truncate min-w-0'>{children}</span>
+          </>
+        )}
       </div>
     );
   },

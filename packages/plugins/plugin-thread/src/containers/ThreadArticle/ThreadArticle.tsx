@@ -80,6 +80,34 @@ export const ThreadArticle = Util.composable<HTMLDivElement, ThreadArticleProps>
         messages.find(({ id }) => id === messageId),
       );
 
+    const handleReact = (messageId: string, emoji: string, active: boolean) => {
+      if (feed && space) {
+        void space.db
+          .appendToFeed(feed, [
+            Message.makeReaction({
+              sender: { identityDid: identity.did },
+              message: messageId,
+              emoji,
+              removed: !active,
+            }),
+          ])
+          .catch((error) => log.catch(error));
+      }
+    };
+
+    const handleUpdate = (messageId: string, text: string) => {
+      const message = messages.find(({ id }) => id === messageId);
+      if (message) {
+        Message.setText(message, text);
+      }
+    };
+
+    const handleDelete = (messageId: string) => {
+      if (feed && space) {
+        void space.db.removeFeedItemsByIds(feed, [messageId]).catch((error) => log.catch(error));
+      }
+    };
+
     if (!space) {
       return null;
     }
@@ -97,7 +125,10 @@ export const ThreadArticle = Util.composable<HTMLDivElement, ThreadArticleProps>
             messages={messages}
             activity={activity}
             onSend={handleSend}
+            onMessageUpdate={handleUpdate}
             onMessageReply={handleReply}
+            onMessageReact={handleReact}
+            onMessageDelete={handleDelete}
             autoFocus={autoFocus}
             current={current}
             ref={forwardedRef}

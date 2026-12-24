@@ -41,18 +41,21 @@ export const createMessages = (count = 8): Message.Message[] => {
 export const updateMessageText = (messages: readonly Message.Message[], messageId: string, text: string) => {
   const message = messages.find(({ id }) => id === messageId);
   if (message) {
-    Obj.update(message, (message) => {
-      const block = message.blocks.find((block) => block._tag === 'text');
-      if (block?._tag === 'text') {
-        block.text = text;
-      }
-    });
+    Message.setText(message, text);
   }
 };
 
 /** Sample reply, as a host makes one on `onMessageReply`. */
 export const createReply = (sender: Message.Message['sender'], parentMessage: string, text: string): Message.Message =>
   Message.make({ sender, parentMessage, blocks: [{ _tag: 'text', text }] });
+
+/** Sample reaction, as a host makes one on `onMessageReact`. */
+export const createReaction = (
+  sender: Message.Message['sender'],
+  message: string,
+  emoji: string,
+  active = true,
+): Message.Message => Message.makeReaction({ sender, message, emoji, removed: !active });
 
 /** Story metadata resolver mapping a message's sender to presentational fields. */
 export const getStoryMetadata = (message: Message.Message): MessageMetadata => {

@@ -5,6 +5,7 @@
 import React, {
   type ComponentPropsWithoutRef,
   type ComponentPropsWithRef,
+  type MouseEvent,
   type PropsWithChildren,
   type ReactNode,
   forwardRef,
@@ -19,6 +20,7 @@ import * as Avatar from '@dxos/react-ui/Avatar';
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
+import * as Tooltip from '@dxos/react-ui/Tooltip';
 import * as Typography from '@dxos/react-ui/Typography';
 import type * as Util from '@dxos/react-ui/Util';
 import { type ContentBlock, type Message as MessageType } from '@dxos/types';
@@ -31,12 +33,23 @@ import { translationKey } from '#translations';
 import { command } from '../command.ts';
 import { useThreadContext } from '../context.ts';
 import { markdownOptions } from '../markdown.ts';
+import { type Reaction } from '../reactions.ts';
 import { getMessageSummary } from '../text.ts';
 import { type MessageMetadata } from '../types.ts';
 
 const avatarSize = 'md';
 
 const buttonClassNames = 'p-1! m-0!';
+
+/** The reactions a message's toolbar offers. */
+const QUICK_REACTIONS = [
+  { emoji: '👍', label: 'react-plus-one.label' },
+  { emoji: '🙏', label: 'react-thanks.label' },
+  { emoji: '❤️', label: 'react-love.label' },
+] as const;
+
+/** Leaves the caret in the composer when a reaction is clicked. */
+const keepFocus = (event: MouseEvent) => event.preventDefault();
 
 //
 // Avatar
@@ -84,7 +97,7 @@ export type MessageRootProps = Util.ThemedClassName<
         continues: boolean;
         /** What the message replies to, on a line above the author. */
         quote: ReactNode;
-        /** Actions on the message, floating at its top right while it is hovered or holds focus. */
+        /** Actions on the message, floating at its top right while it is hovered or the keyboard is on it. */
         controls: ReactNode;
         /** Whether the actions float above the row, or inside it where something above must stay in reach. */
         controlsPosition: 'above' | 'inside';
@@ -162,10 +175,9 @@ const MessageToolbar = ({ position, children }: MessageToolbarProps) => {
         data-testid='thread.message.toolbar'
         className={mx(
           'sticky top-1 flex items-center rounded-sm border border-separator bg-modal-surface shadow-sm',
-          // Lingers, since the way to it from the text can cross the message above.
-          'opacity-0 transition-[opacity,pointer-events] transition-discrete duration-100 delay-300',
-          'group-[:hover]/message:opacity-100 group-[:hover]/message:pointer-events-auto group-[:hover]/message:delay-0 group-[:hover]/message:duration-0',
-          'group-focus-within/message:opacity-100 group-focus-within/message:pointer-events-auto group-focus-within/message:delay-0 group-focus-within/message:duration-0',
+          'opacity-0 group-[:hover]/message:opacity-100 group-[:hover]/message:pointer-events-auto',
+          // Not any focus, since a clicked button would hold the toolbar open after the pointer has left.
+          'group-has-focus-visible/message:opacity-100 group-has-focus-visible/message:pointer-events-auto',
         )}
       >
         {children}
@@ -322,11 +334,73 @@ const TextBlock = ({ text }: { text: string }) => {
 };
 
 //
+// Reactions
+//
+
+export type MessageReactionsProps = {
+  message: MessageType.Message;
+  reactions: readonly Reaction[];
+};
+
+/** The emojis on a message with how many people put each there; a click adds the reader's own, or takes it off, but not on their own message. */
+const MessageReactions = ({ message, reactions }: MessageReactionsProps) => {
+  const { t } = Hooks.useTranslation(translationKey);
+  const { getMetadata, identityDid, onMessageReact } = useThreadContext('Message.Reactions');
+  const canReact = !!onMessageReact && !(identityDid && getMetadata(message).authorId === identityDid);
+  return (
+    <div
+      role='group'
+      aria-label={t('reactions.label')}
+      data-testid='thread.message.reactions'
+      className='flex flex-wrap gap-1 me-4 py-1'
+    >
+      {reactions.map(({ emoji, reactions }) => {
+        const own = hasReacted(reactions, identityDid);
+        const names = reactions.map((reaction) => getMetadata(reaction).authorName ?? t('anonymous.label')).join(', ');
+        return (
+          <Tooltip.Trigger key={emoji} asChild side='top' content={names}>
+            <button
+              type='button'
+              data-testid='thread.message.reaction'
+              aria-label={`${emoji} ${reactions.length}: ${names}`}
+              aria-pressed={own}
+              // Not `disabled`, which would also keep the names from showing.
+              aria-disabled={!canReact}
+              className={mx(
+                'flex items-center gap-1 px-1.5 rounded-sm border text-xs leading-5 tabular-nums',
+                own ? 'border-accent-text text-accent-text' : 'border-separator text-fg-muted',
+                canReact ? 'hover:bg-hover-surface' : 'cursor-default',
+              )}
+              onMouseDown={keepFocus}
+              onClick={(event) => {
+                event.stopPropagation();
+                if (canReact) {
+                  onMessageReact(message.id, emoji, !own);
+                }
+              }}
+            >
+              <span>{emoji}</span>
+              <span>{reactions.length}</span>
+            </button>
+          </Tooltip.Trigger>
+        );
+      })}
+    </div>
+  );
+};
+
+MessageReactions.displayName = 'Message.Reactions';
+
+const hasReacted = (reactions: readonly MessageType.Message[] | undefined, identityDid: string | undefined): boolean =>
+  !!identityDid && !!reactions?.some(({ sender }) => sender.identityDid === identityDid);
+
+//
 // Tile
 //
 
 export type MessageTileProps = {
   message: MessageType.Message;
+  reactions?: readonly Reaction[];
   classNames?: MessageRootProps['classNames'];
   /** Whether the avatar-rail continuation line is drawn below the tile; false for the last tile. */
   continues?: boolean;
@@ -340,6 +414,7 @@ export type MessageTileProps = {
  */
 const MessageTile = ({
   message,
+  reactions,
   classNames,
   continues = true,
   grouped,
@@ -353,6 +428,7 @@ const MessageTile = ({
     identityDid,
     onMessageUpdate,
     onMessageReply,
+    onMessageReact,
     onMessageDelete,
     onAcceptProposal,
     onAcceptChange,
@@ -392,14 +468,38 @@ const MessageTile = ({
   const handleRejectChange = useCallback(() => onRejectChange?.(message.id), [onRejectChange, message.id]);
   const handleSelect = useCallback(() => onMessageSelect?.(message.id), [onMessageSelect, message.id]);
   const showEdit = isAuthor && hasText && !!onMessageUpdate && !!onTargetChange;
+  const showReact = !isAuthor && !!onMessageReact;
   const showReply = !isAuthor && !!onMessageReply && !!onTargetChange;
   const showAccept = hasProposal && !!onAcceptProposal;
   const showAcceptChange = hasChange && !!onAcceptChange;
   const showRejectChange = hasChange && !!onRejectChange;
   const showDelete = isAuthor && !!onMessageDelete;
   const controls =
-    showReply || showEdit || showAccept || showAcceptChange || showRejectChange || showDelete ? (
+    showReact || showReply || showEdit || showAccept || showAcceptChange || showRejectChange || showDelete ? (
       <>
+        {showReact &&
+          QUICK_REACTIONS.map(({ emoji, label }) => {
+            const own = hasReacted(reactions?.find((reaction) => reaction.emoji === emoji)?.reactions, identityDid);
+            return (
+              <Tooltip.Trigger key={emoji} asChild side='bottom' content={t(label)}>
+                <Button.Root
+                  data-testid='thread.message.react'
+                  variant='ghost'
+                  compact
+                  aria-pressed={own}
+                  classNames={['m-0! w-7', own && 'bg-current-surface']}
+                  onMouseDown={keepFocus}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onMessageReact(message.id, emoji, !own);
+                  }}
+                >
+                  <span aria-hidden>{emoji}</span>
+                  <span className='sr-only'>{t(label)}</span>
+                </Button.Root>
+              </Tooltip.Trigger>
+            );
+          })}
         {showReply && (
           <Button.Root
             data-testid='thread.message.reply'
@@ -491,6 +591,7 @@ const MessageTile = ({
     >
       {!grouped && <MessageHeading authorName={metadata.authorName} timestamp={metadata.timestamp} />}
       <MessageBody message={message} />
+      {reactions && <MessageReactions message={message} reactions={reactions} />}
     </MessageRoot>
   );
 };
@@ -508,5 +609,6 @@ export const Message = {
   Time: MessageTime,
   Body: MessageBody,
   Quote: MessageQuote,
+  Reactions: MessageReactions,
   Tile: MessageTile,
 };

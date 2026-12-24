@@ -117,6 +117,7 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
           label: unavailable ?? ['start-video-call.menu', { ns: ThreadNamespace.key }],
           icon: 'ph--video-camera--regular',
           disabled: !!unavailable,
+          placement: { zone: 'end' },
           testId: 'thread.channel.call',
         },
         () => {
@@ -149,6 +150,32 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
       messages.find(({ id }) => id === messageId),
     );
 
+  const handleReact = (messageId: string, emoji: string, active: boolean) => {
+    if (channel && identity) {
+      void invokePromise(ThreadOperation.SetReaction, {
+        channel,
+        sender: { identityDid: identity.did },
+        message: messageId,
+        emoji,
+        removed: !active,
+      });
+    }
+  };
+
+  const handleUpdate = (messageId: string, text: string) => {
+    const message = messages.find(({ id }) => id === messageId);
+    if (channel && message) {
+      void invokePromise(ThreadOperation.UpdateMessage, { channel, message, text });
+    }
+  };
+
+  const handleDelete = (messageId: string) => {
+    const message = messages.find(({ id }) => id === messageId);
+    if (channel && message) {
+      void invokePromise(ThreadOperation.DeleteMessage, { channel, message });
+    }
+  };
+
   if (!space || !channel || !id) {
     return null;
   }
@@ -176,7 +203,10 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
             messages={messages}
             activity={activity}
             onSend={handleSend}
+            onMessageUpdate={provider?.updateMessage && !readOnly ? handleUpdate : undefined}
             onMessageReply={provider?.replies ? handleReply : undefined}
+            onMessageReact={provider?.reactions && !readOnly ? handleReact : undefined}
+            onMessageDelete={provider?.deleteMessage && !readOnly ? handleDelete : undefined}
             readOnly={readOnly}
           />
         </Panel.Body>

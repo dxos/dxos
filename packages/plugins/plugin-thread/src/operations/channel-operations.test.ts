@@ -13,6 +13,7 @@ import * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
 import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import { BaseError } from '@dxos/errors';
+import { invariant } from '@dxos/invariant';
 import { Channel, Message, Person } from '@dxos/types';
 
 import { ThreadCapabilities, type ThreadOperation } from '#types';
@@ -20,11 +21,14 @@ import { ThreadCapabilities, type ThreadOperation } from '#types';
 import { feedChannelBackend } from '../capabilities/channel-backend-feed.ts';
 import connectChannel from './connect-channel.ts';
 import createChannel from './create-channel.ts';
+import deleteMessage from './delete-message.ts';
 import deleteThread from './delete-thread.ts';
 import disconnectChannel from './disconnect-channel.ts';
 import getChannelStatus from './get-channel-status.ts';
 import openDirect from './open-direct.ts';
 import sendToChannel from './send-to-channel.ts';
+import setReaction from './set-reaction.ts';
+import updateMessage from './update-message.ts';
 
 const FAKE_KIND = 'org.dxos.channel.backend.fake';
 
@@ -120,6 +124,54 @@ describe('channel operations', () => {
         const messages = yield* Feed.query(feed, Filter.type(Message.Message)).run;
         expect(messages.map(Message.extractText)).toEqual(['hello']);
       }
+    }).pipe(Effect.provide(testLayer())),
+  );
+
+  it.effect('setReaction appends a reaction that names its message', () =>
+    Effect.gen(function* () {
+      const channel = yield* Database.add(Channel.make({ name: 'general' }));
+      yield* Database.flush();
+      const message = Obj.ID.random();
+      const sender = { identityDid: 'did:halo:alice' };
+      yield* setReaction
+        .handler({ channel, sender, message, emoji: '👍' })
+        .pipe(Effect.provideService(Capability.Service, capabilities(feedChannelBackend)));
+
+      const feed = Channel.getFeed(channel);
+      const messages = feed ? yield* Feed.query(feed, Filter.type(Message.Message)).run : [];
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toMatchObject({
+        parentMessage: message,
+        sender,
+        blocks: [{ _tag: 'reaction', emoji: '👍' }],
+      });
+    }).pipe(Effect.provide(testLayer())),
+  );
+
+  it.effect('updateMessage replaces the text of a stored message, and deleteMessage removes it', () =>
+    Effect.gen(function* () {
+      const channel = yield* Database.add(Channel.make({ name: 'general' }));
+      yield* Database.flush();
+      const feed = Channel.getFeed(channel);
+      invariant(feed);
+      const text = (message: Message.Message) => Message.extractText(message);
+      const sender = { identityDid: 'did:halo:alice' };
+      yield* Feed.append(
+        feed,
+        ['one', 'two'].map((text) => Message.make({ sender, blocks: [{ _tag: 'text', text }] })),
+      );
+      const messages = yield* Feed.query(feed, Filter.type(Message.Message)).run;
+      const first = messages.find((message) => text(message) === 'one');
+      invariant(first);
+
+      const provide = Effect.provideService(Capability.Service, capabilities(feedChannelBackend));
+      yield* updateMessage.handler({ channel, message: first, text: 'edited' }).pipe(provide);
+      const edited = yield* Feed.query(feed, Filter.type(Message.Message)).run;
+      expect(edited.map(text).sort()).toEqual(['edited', 'two']);
+
+      yield* deleteMessage.handler({ channel, message: first }).pipe(provide);
+      const left = yield* Feed.query(feed, Filter.type(Message.Message)).run;
+      expect(left.map(text)).toEqual(['two']);
     }).pipe(Effect.provide(testLayer())),
   );
 

@@ -12,7 +12,7 @@ import React, {
   useRef,
 } from 'react';
 
-import { EmojiPickerToolbarButton } from '@dxos/react-ui-pickers';
+import { EmojiPickerToolbarButton, loadEmojiNames } from '@dxos/react-ui-pickers';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import type * as Util from '@dxos/react-ui/Util';
 import { emojiCompletion } from '@dxos/ui-editor';
@@ -98,7 +98,10 @@ export const ChatComposer = forwardRef<ChatEditorController, ChatComposerProps>(
       [],
     );
 
-    const extensions = useMemo(() => [emoji ? emojiCompletion() : [], extensionsProp ?? []], [emoji, extensionsProp]);
+    const extensions = useMemo(
+      () => [emoji ? emojiCompletion({ loadEmojis: loadEmojiNames }) : [], extensionsProp ?? []],
+      [emoji, extensionsProp],
+    );
 
     const handleEmoji = useCallback((emoji: string) => {
       const view = editorRef.current?.view;

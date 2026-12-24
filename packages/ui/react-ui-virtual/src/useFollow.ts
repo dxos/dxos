@@ -370,6 +370,9 @@ export const useFollow = ({
     const observer = new ResizeObserver(() => {
       const previous = size;
       size = read();
+      // A viewport that gets longer pulls the offset back with it, which is not the reader scrolling away.
+      const extent = axis === 'block' ? scroller.scrollHeight : scroller.scrollWidth;
+      lastOffset.current = Math.min(lastOffset.current, extent - size);
       if (size >= previous || !following.current) {
         return;
       }

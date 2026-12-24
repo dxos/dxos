@@ -63,6 +63,37 @@ op AppendChannelMessage
 ```
 
 ```mdl
+op SetReaction
+  key: org.dxos.operation.thread.setReaction
+  desc: Append a reaction of `sender` to a message of the channel, or one that takes it off again.
+  in:
+    channel: Channel
+    sender: Actor
+    message: ObjectId
+    emoji: String
+    removed?: Boolean
+```
+
+```mdl
+op UpdateMessage
+  key: org.dxos.operation.thread.updateMessage
+  desc: Replace the text of a message in a channel. Alerts nobody.
+  in:
+    channel: Channel
+    message: Message
+    text: String
+```
+
+```mdl
+op DeleteMessage
+  key: org.dxos.operation.thread.deleteMessage
+  desc: Remove a message from a channel.
+  in:
+    channel: Channel
+    message: Message
+```
+
+```mdl
 op SendMessageAlerts
   key: org.dxos.operation.thread.sendMessageAlerts
   desc: |
@@ -143,8 +174,8 @@ feat F-1: Channel chat
     the channel's commands and run the one picked. `+` and a digit (`+1`) offers nothing.
   req F-1.7: Sending a message that mentions a member as `@name`, or replies to one, MUST post one alert that opens
     the channel to that member's inbox. The author and people who left the space are never alerted.
-  req F-1.8: `:` and two letters MUST offer emojis by shortcode, and a complete name MUST become its emoji on Enter or
-    a closing colon.
+  req F-1.8: `:` and two letters MUST offer every emoji of the picker by shortcode, the common ones first, and a complete
+    name (`:avocado:`) MUST become its emoji on Enter or a closing colon.
   req F-1.9: Markdown MUST format as it is typed and in the sent message, in chats and comments. In a sent message an
     image MUST load and show, one that fails to load MUST become a link to its address, and only a web, mail or phone
     address MUST become a link. In an input an image MUST stay as source.
@@ -161,6 +192,13 @@ feat F-1: Channel chat
     original that is gone is named as unavailable.
   req F-1.14: A channel MUST show its toolbar at all times, also when it holds no action.
   req F-1.15: A chat message under the pointer MUST be highlighted.
+  req F-1.16: The toolbar of another person's message MUST offer the reactions +1, thanks and love where the channel's backend keeps reactions
+    (`reactions`), as the feed does, and in a thread chat. A message MUST show each emoji put on it with the number of
+    people, named in a tooltip, and mark the reader's own. A click on one MUST add the reader's, or take it off. A
+    reaction is a message that names the original; it MUST NOT show as a row of its own.
+  req F-1.17: A channel's call button MUST stand at the end of its toolbar.
+  req F-1.18: An author MUST be able to edit and delete their own messages in a thread chat, and in a channel whose
+    backend can (`updateMessage`, `deleteMessage`), as the feed can.
 ```
 
 ```mdl
@@ -490,4 +528,87 @@ decision D-30: Each edit of a message has its own undo history, so Undo during a
   for: user:richburdon
   affects: [F-1.10]
   why: The draft and the message shared one editor, so Undo could put the draft into the message being edited, and saving would overwrite it.
+```
+
+```mdl
+decision D-31: A person can put an emoji on an earlier message. The reaction is posted as a new message and combined into the original. Adds [F-1.16].
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.16, op:SetReaction]
+```
+
+```mdl
+decision D-32: Taking a reaction off posts another message, and a person's last word on an emoji counts. A reaction alerts nobody. Fills in [D-31].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.16, op:SetReaction]
+  why: The feed then only grows, so two devices cannot disagree on what was removed, and an alert for each emoji would be noise.
+```
+
+```mdl
+decision D-33: The input shows no "Enter to add" hint, in chats and comments.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.4]
+```
+
+```mdl
+decision D-34: The call button stands at the end of a channel's toolbar. Adds [F-1.17].
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.17]
+```
+
+```mdl
+decision D-35: The toolbar of a message offers three reactions, +1 (👍), thanks (🙏) and love (❤️), and no emoji picker.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.16]
+```
+
+```mdl
+decision D-36: The toolbar of a message shows and hides at once, without a delay or a fade.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.12, F-1.13, F-1.16]
+```
+
+```mdl
+decision D-37: `:name:` matches any emoji, with autocomplete, as in Discord.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.8]
+```
+
+```mdl
+decision D-38: The emojis beyond the common ones load when a shortcode is first started. `-` and `_` are the same in a name. Fills in [D-37].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.8]
+  why: Their names are part of the picker's 480 KB database, which a chat should not load to open.
+```
+
+```mdl
+decision D-39: A person can react only to other people's messages.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.16]
+```
+
+```mdl
+decision D-40: Authors can edit and delete their messages in chats, as in comments. Adds [F-1.18].
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.18, op:UpdateMessage, op:DeleteMessage]
+```
+
+```mdl
+decision D-41: An edit alerts nobody, and only a backend that can change a sent message offers it. Fills in [D-40].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.18, op:UpdateMessage]
+  why: A mention would alert again at each correction, and a synced Slack or Discord channel has no way to change the original.
 ```

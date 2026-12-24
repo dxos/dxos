@@ -43,6 +43,11 @@ export type MessageCallbacks = {
    * message (omit to hide the affordance).
    */
   onMessageReply?: (messageId: string, text: string) => boolean;
+  /**
+   * Put an emoji on a message, or take the reader's own off it (`active` false); offered on every message (omit to hide
+   * the affordance, which leaves the reactions to be read).
+   */
+  onMessageReact?: (messageId: string, emoji: string, active: boolean) => void;
   /** Delete a message by id; offered to its author only (omit to hide the affordance). */
   onMessageDelete?: (messageId: string) => void;
   /** Accept an assistant proposal block on a message (omit to hide the affordance). */

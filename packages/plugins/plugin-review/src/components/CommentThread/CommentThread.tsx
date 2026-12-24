@@ -19,7 +19,7 @@ import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Tag from '@dxos/react-ui/Tag';
 import * as Tooltip from '@dxos/react-ui/Tooltip';
-import { type AnchoredTo, type Message, Thread as ThreadType } from '@dxos/types';
+import { type AnchoredTo, Message, Thread as ThreadType } from '@dxos/types';
 import { mention } from '@dxos/ui-editor';
 import { hoverableControlItem } from '@dxos/ui-theme';
 
@@ -137,12 +137,7 @@ export const CommentThread = ({
     (messageId: string, text: string) => {
       const message = loadedMessages.find(({ id }) => id === messageId);
       if (message) {
-        Obj.update(message, (message) => {
-          const block = message.blocks.find((block) => block._tag === 'text');
-          if (block?._tag === 'text') {
-            block.text = text;
-          }
-        });
+        Message.setText(message, text);
       }
     },
     [loadedMessages],

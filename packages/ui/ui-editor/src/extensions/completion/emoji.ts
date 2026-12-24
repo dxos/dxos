@@ -9,9 +9,12 @@ import {
   acceptCompletion,
   autocompletion,
   completionStatus,
+  startCompletion,
 } from '@codemirror/autocomplete';
 import { EditorSelection, EditorState, type Extension, Prec } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
+
+import { log } from '@dxos/log';
 
 export type EmojiShortcode = {
   emoji: string;
@@ -19,7 +22,7 @@ export type EmojiShortcode = {
   names: readonly string[];
 };
 
-/** The reactions people reach for in a chat; the full set is the emoji picker's. */
+/** The emojis people reach for in a chat, by the names they are typed as; offered ahead of any others. */
 export const commonEmojis: readonly EmojiShortcode[] = [
   { emoji: '👍', names: ['+1', 'lgtm', 'thumbsup', 'yes'] },
   { emoji: '👎', names: ['-1', 'thumbsdown', 'no'] },
@@ -62,6 +65,8 @@ export const commonEmojis: readonly EmojiShortcode[] = [
 export type EmojiCompletionOptions = {
   /** Offered in this order. */
   emojis?: readonly EmojiShortcode[];
+  /** Loads the rest, offered after `emojis`; called once, when a shortcode is first started. */
+  loadEmojis?: () => Promise<readonly EmojiShortcode[]>;
 };
 
 /**
@@ -71,17 +76,77 @@ export type EmojiCompletionOptions = {
 const SHORTCODE = /(?<![\p{L}\p{N}:]):([\w+-]{2,})/u;
 const COMPLETE_SHORTCODE = new RegExp(`${SHORTCODE.source}$`, 'u');
 
+/** As many as are worth scrolling; two letters can match hundreds. */
+const MAX_OPTIONS = 50;
+
+/** `heart-eyes` and `heart_eyes` are one name. */
+const normalizeName = (name: string) => name.toLowerCase().replace(/-(?=\D)/g, '_');
+
+/** The emojis by name, the first to claim a name keeping it. */
+const makeTable = (emojis: readonly EmojiShortcode[]) => {
+  const byName = new Map<string, string>();
+  const entries: { key: string; option: Completion }[] = [];
+  for (const { emoji, names } of emojis) {
+    for (const name of names) {
+      const key = normalizeName(name);
+      if (!byName.has(key)) {
+        byName.set(key, emoji);
+        entries.push({ key, option: { label: `:${name}`, displayLabel: `${emoji} ${name}`, apply: emoji } });
+      }
+    }
+  }
+
+  return {
+    find: (name: string) => byName.get(normalizeName(name)),
+    /** Names that start with the text, then the ones with a later word that does; each emoji once. */
+    match: (text: string): Completion[] => {
+      const key = normalizeName(text);
+      const matches = [
+        ...entries.filter((entry) => entry.key.startsWith(key)),
+        ...entries.filter((entry) => entry.key.includes(`_${key}`)),
+      ];
+      const seen = new Set<Completion['apply']>();
+      return matches
+        .flatMap(({ option }) => (seen.has(option.apply) ? [] : (seen.add(option.apply), [option])))
+        .slice(0, MAX_OPTIONS);
+    },
+  };
+};
+
 /**
  * Emoji shortcodes: `:` and the start of a name (`:lgtm`, `:+1`) lists the matching emojis, and Enter or Tab inserts
  * the selected one. A name closed by a second colon (`:lgtm:`) is replaced as it is typed.
  */
-export const emojiCompletion = ({ emojis = commonEmojis }: EmojiCompletionOptions = {}): Extension => {
-  const byName = new Map(emojis.flatMap(({ emoji, names }) => names.map((name) => [name, emoji] as const)));
-  const options = [...byName].map(([name, emoji]): Completion => ({
-    label: `:${name}`,
-    displayLabel: `${emoji} ${name}`,
-    apply: emoji,
-  }));
+export const emojiCompletion = ({ emojis = commonEmojis, loadEmojis }: EmojiCompletionOptions = {}): Extension => {
+  let table = makeTable(emojis);
+  let loading = !loadEmojis;
+
+  /** Adds the rest of the emojis, and offers them for a name being typed meanwhile. */
+  const load = (view: EditorView | undefined) => {
+    if (loading || !loadEmojis) {
+      return;
+    }
+    loading = true;
+    loadEmojis().then(
+      (more) => {
+        table = makeTable([...emojis, ...more]);
+        const { state } = view ?? {};
+        const { head } = state?.selection.main ?? { head: 0 };
+        if (
+          view?.dom.isConnected &&
+          state &&
+          COMPLETE_SHORTCODE.test(state.sliceDoc(state.doc.lineAt(head).from, head))
+        ) {
+          startCompletion(view);
+        }
+      },
+      (error) => {
+        // Tried again at the next shortcode, as when the network was away.
+        loading = false;
+        log.catch(error);
+      },
+    );
+  };
 
   const source = (context: CompletionContext): CompletionResult | null => {
     const match = context.matchBefore(SHORTCODE);
@@ -89,7 +154,9 @@ export const emojiCompletion = ({ emojis = commonEmojis }: EmojiCompletionOption
       return null;
     }
 
-    const matching = (text: string) => options.filter(({ label }) => label.startsWith(text.toLowerCase()));
+    load(context.view);
+    // Past the colon.
+    const matching = (text: string) => table.match(text.slice(1));
     return {
       from: match.from,
       // In the table's order, which puts the most used first.
@@ -110,7 +177,7 @@ export const emojiCompletion = ({ emojis = commonEmojis }: EmojiCompletionOption
     const spec = state.changeByRange((range) => {
       const line = state.doc.lineAt(range.head);
       const match = range.empty && COMPLETE_SHORTCODE.exec(line.text.slice(0, range.head - line.from));
-      const emoji = match && byName.get(match[1].toLowerCase());
+      const emoji = match && table.find(match[1]);
       if (emoji) {
         replaced = true;
         const from = range.head - match[0].length;
@@ -144,6 +211,12 @@ export const emojiCompletion = ({ emojis = commonEmojis }: EmojiCompletionOption
         { key: 'Enter', run: (view) => completionStatus(view.state) === 'pending' && replaceShortcodes(view) },
       ]),
     ),
-    EditorView.inputHandler.of((view, from, to, text) => text === ':' && from === to && replaceShortcodes(view, text)),
+    EditorView.inputHandler.of((view, from, to, text) => {
+      if (text !== ':' || from !== to) {
+        return false;
+      }
+      load(view);
+      return replaceShortcodes(view, text);
+    }),
   ];
 };
