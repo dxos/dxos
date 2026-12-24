@@ -6,6 +6,7 @@
 
 import * as Effect from 'effect/Effect';
 
+import * as Agent from '@dxos/compute/Agent';
 import * as Routine from '@dxos/compute/Routine';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Annotation, Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
@@ -26,6 +27,10 @@ export type Subject = Channel.Channel | Thread.Thread | Mailbox.Mailbox;
 
 export const isSubject = (value: unknown): value is Subject =>
   Channel.instanceOf(value) || Obj.instanceOf(Thread.Thread, value) || Mailbox.instanceOf(value);
+
+/** A chat between people, as opposed to a mailbox. */
+export const isChat = (value: unknown): value is Exclude<Subject, Mailbox.Mailbox> =>
+  isSubject(value) && !Mailbox.instanceOf(value);
 
 export const profileOf = (subject: Subject): Profile.Profile =>
   Mailbox.instanceOf(subject) ? Profile.email : Profile.chat;
@@ -99,6 +104,31 @@ export const make = (
 /** The conversation's routine, the oldest if more than one was made. */
 export const find = Effect.fnUntraced(function* (subject: Subject) {
   return (yield* Wire.findRoutines(routineKey(subject))).at(0);
+});
+
+/** Whether the conversation's new messages are being read. */
+export const isEnabled = Effect.fnUntraced(function* (subject: Subject) {
+  const routine = yield* find(subject);
+  const triggers = yield* Effect.forEach(routine?.triggers ?? [], (ref) =>
+    // A trigger deleted on its own leaves its reference behind.
+    Database.load(ref).pipe(Effect.orElseSucceed(() => undefined)),
+  );
+  return triggers.some((trigger) => trigger?.enabled);
+});
+
+/**
+ * Whether an assistant session that is given the conversation may look facts up. A session on a chat's feed answers in
+ * that chat, whose own routine decides; a chat that a message there links to has no say.
+ */
+export const isEnabledFor = Effect.fnUntraced(function* (subject: Subject, session: Agent.Session) {
+  const host = Agent.getCompanionSubject(session);
+  if (Obj.instanceOf(Feed.Feed, host)) {
+    const conversation = yield* load(subject).pipe(Effect.orElseSucceed(() => undefined));
+    if (conversation?.feed.id !== host.id) {
+      return false;
+    }
+  }
+  return yield* isEnabled(subject);
 });
 
 /** Whether `routine` is one that another, older routine for the same conversation replaces. */

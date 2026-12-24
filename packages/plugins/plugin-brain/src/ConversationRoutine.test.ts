@@ -9,6 +9,7 @@ import * as Option from 'effect/Option';
 import { expect } from 'vitest';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
+import * as Agent from '@dxos/compute/Agent';
 import * as Routine from '@dxos/compute/Routine';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Annotation, Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
@@ -23,7 +24,15 @@ import analyzeConversation from './operations/analyze-conversation.ts';
 
 const TestLayer = Layer.mergeAll(
   TestDatabaseLayer({
-    types: [Channel.Channel, Feed.Feed, Message.Message, Person.Person, Routine.Routine, Trigger.Trigger],
+    types: [
+      Agent.Session,
+      Channel.Channel,
+      Feed.Feed,
+      Message.Message,
+      Person.Person,
+      Routine.Routine,
+      Trigger.Trigger,
+    ],
   }),
   MemorySqlite.layerMemory,
   ScriptedLanguageModel.scriptedAiService(ScriptedExtractor.make()),
@@ -60,6 +69,47 @@ describe('ConversationRoutine', () => {
       invariant(typeof since === 'string');
       const input = { subject: Ref.make(channel), since, routine: Ref.make(routine) };
       expect(yield* analyzeConversation.handler(input)).toEqual({ read: 1, facts: 1, forgotten: 0 });
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live('says whether it is on', () =>
+    Effect.gen(function* () {
+      const { channel } = yield* setup;
+      expect(yield* ConversationRoutine.isEnabled(channel)).toBe(false);
+      yield* ConversationRoutine.enable(channel, { remote: false });
+      expect(yield* ConversationRoutine.isEnabled(channel)).toBe(true);
+      yield* ConversationRoutine.disable(channel);
+      expect(yield* ConversationRoutine.isEnabled(channel)).toBe(false);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live('counts for a mention in its own chat, not in one that links to it', () =>
+    Effect.gen(function* () {
+      const { channel, feed } = yield* setup;
+      yield* ConversationRoutine.enable(channel, { remote: false });
+      const other = yield* Database.add(Channel.make({ name: 'other' }));
+      const otherFeed = Channel.getFeed(other);
+      invariant(otherFeed);
+      const sessionOn = Effect.fnUntraced(function* (subject: Obj.Unknown) {
+        const session = yield* Database.add(Agent.makeSession({ feed: Ref.make(yield* Database.add(Feed.make())) }));
+        Agent.linkCompanion({ session, subject });
+        return session;
+      });
+      expect(yield* ConversationRoutine.isEnabledFor(channel, yield* sessionOn(feed))).toBe(true);
+      expect(yield* ConversationRoutine.isEnabledFor(channel, yield* sessionOn(otherFeed))).toBe(false);
+      // An assistant panel beside the chat is the reader's own.
+      expect(yield* ConversationRoutine.isEnabledFor(channel, yield* sessionOn(channel))).toBe(true);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live('is off when its trigger was deleted', () =>
+    Effect.gen(function* () {
+      const { channel } = yield* setup;
+      const routine = yield* ConversationRoutine.enable(channel, { remote: false });
+      invariant(routine);
+      yield* Database.remove(yield* triggerOf(routine));
+      yield* Database.flush();
+      expect(yield* ConversationRoutine.isEnabled(channel)).toBe(false);
     }).pipe(Effect.provide(TestLayer)),
   );
 

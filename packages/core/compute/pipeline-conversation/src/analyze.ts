@@ -18,8 +18,9 @@ import {
   extractDocFacts,
   extractTranscriptFacts,
 } from '@dxos/pipeline-rdf';
-import { Message, Thread } from '@dxos/types';
+import { Message, Person, Thread } from '@dxos/types';
 
+import { makeEntityFinder, withNamesakes } from './entities.ts';
 import * as Profile from './Profile.ts';
 import { makeResolver } from './speaker.ts';
 
@@ -37,7 +38,7 @@ export type AnalyzeOptions = {
   readonly since?: string;
   /** Messages per model request (default {@link DEFAULT_BATCH_SIZE}). */
   readonly batchSize?: number;
-  readonly extract?: Omit<ExtractOptions, 'rules' | 'ontology'>;
+  readonly extract?: Omit<ExtractOptions, 'rules' | 'ontology' | 'entities'>;
   /** Called with how many messages there are to read, then after each batch. */
   readonly onProgress?: (progress: { readonly read: number; readonly facts: number; readonly total: number }) => void;
 };
@@ -263,7 +264,9 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
   onProgress?.({ read, facts, total: unread.size });
 
   if (unread.size > 0) {
-    const speakerOf = yield* makeResolver();
+    const people = yield* Database.query(Filter.type(Person.Person)).run;
+    const speakerOf = makeResolver(people);
+    const findEntities = yield* makeEntityFinder(people);
     const byConversation = Map.groupBy(entries, ({ conversation }) => conversation);
 
     const store = Effect.fnUntraced(function* (batch: readonly Entry[], results: readonly DocumentFacts[]) {
@@ -295,11 +298,13 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
       }
     });
 
+    const toLine = ({ author, text }: Pick<ExtractDocument, 'author' | 'text'>) => `${author}: ${text}`;
+
     const extract = Effect.fnUntraced(function* (batch: readonly Entry[]) {
       const siblings = byConversation.get(batch[0].conversation) ?? [];
       const start = siblings.indexOf(batch[0]);
       const context = yield* Effect.forEach(siblings.slice(Math.max(0, start - CONTEXT_MESSAGES), start), (entry) =>
-        speakerOf(entry.message).pipe(Effect.map(({ author }) => `${author}: ${entry.text}`)),
+        speakerOf(entry.message).pipe(Effect.map((speaker) => ({ ...speaker, text: entry.text }))),
       );
       const docs = yield* Effect.forEach(batch, ({ message, source, conversation, text }) =>
         speakerOf(message).pipe(
@@ -309,7 +314,7 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
             source,
             conversation,
             date: message.created,
-            ...(context.length > 0 ? { context: context.join('\n') } : {}),
+            ...(context.length > 0 ? { context: context.map(toLine).join('\n') } : {}),
           })),
         ),
       );
@@ -319,6 +324,8 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
         ...options.extract,
         rules: profile.rules,
         ontology: Vocabularies.DEFAULT.include(learned),
+        // The authors too, as "I" and "we" are stored under who said it.
+        entities: withNamesakes(findEntities([...context, ...docs].map(toLine).join('\n')), [...context, ...docs]),
       };
       return docs.length === 1
         ? [{ doc: docs[0], facts: yield* extractDocFacts(docs[0], extractOptions) }]
