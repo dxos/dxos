@@ -6,6 +6,7 @@
 
 import * as Effect from 'effect/Effect';
 
+import * as Agent from '@dxos/compute/Agent';
 import * as Routine from '@dxos/compute/Routine';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Annotation, Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
@@ -113,6 +114,21 @@ export const isEnabled = Effect.fnUntraced(function* (subject: Subject) {
     Database.load(ref).pipe(Effect.orElseSucceed(() => undefined)),
   );
   return triggers.some((trigger) => trigger?.enabled);
+});
+
+/**
+ * Whether an assistant session that is given the conversation may look facts up. A session on a chat's feed answers in
+ * that chat, whose own routine decides; a chat that a message there links to has no say.
+ */
+export const isEnabledFor = Effect.fnUntraced(function* (subject: Subject, session: Agent.Session) {
+  const host = Agent.getCompanionSubject(session);
+  if (Obj.instanceOf(Feed.Feed, host)) {
+    const conversation = yield* load(subject).pipe(Effect.orElseSucceed(() => undefined));
+    if (conversation?.feed.id !== host.id) {
+      return false;
+    }
+  }
+  return yield* isEnabled(subject);
 });
 
 /** Whether `routine` is one that another, older routine for the same conversation replaces. */

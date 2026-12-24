@@ -18,8 +18,8 @@ export default Capability.makeModule(
   Effect.fnUntraced(function* () {
     return Capability.contribute(AssistantCapabilities.SubjectContext, {
       appliesTo: ConversationRoutine.isChat,
-      getBindings: Effect.fnUntraced(function* ({ subject }) {
-        return ConversationRoutine.isChat(subject) && (yield* ConversationRoutine.isEnabled(subject))
+      getBindings: Effect.fnUntraced(function* ({ subject, chat }) {
+        return ConversationRoutine.isChat(subject) && (yield* ConversationRoutine.isEnabledFor(subject, chat))
           ? { skills: [Ref.fromURI(Skill.registryURI(BrainSkill.key))] }
           : {};
       }),

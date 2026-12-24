@@ -241,6 +241,7 @@ const TestLayer = (
     startingTime?: Date;
     failureCooldown?: Duration.Duration;
     livePollInterval?: Duration.Duration;
+    staleReferenceRetryInterval?: Duration.Duration;
     spaceAwareResolver?: boolean;
     traceSink?: Trace.Sink;
   } = {},
@@ -254,6 +255,7 @@ const TestLayer = (
         // A sub-minute schedule is refused against the 1-minute default, so a test wanting one says
         // so here — the same knob production would have to turn to allow it.
         livePollInterval: options.livePollInterval,
+        staleReferenceRetryInterval: options.staleReferenceRetryInterval,
       }),
     ),
     Layer.provide(TriggerStateStore.layerMemory),
@@ -2175,6 +2177,46 @@ describe('TriggerDispatcher', () => {
           }).pipe(Effect.ensuring(dispatcher.stop()));
         },
         Effect.provide(TestLayer({ timeControl: 'natural', livePollInterval: Duration.hours(1) })),
+      ),
+    );
+
+    // Regression: a parked trigger kept its live query, so nothing tried what was waiting again until data changed.
+    it.live(
+      'a parked subscription trigger is tried again once its retry interval passes',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const functionObj = yield* registerOperation(UnhandledOp);
+          yield* Database.add(Obj.make(Person.Person, { fullName: 'John Doe' }));
+          yield* Database.add(
+            Trigger.make({
+              runnable: Ref.make(functionObj),
+              enabled: true,
+              spec: Trigger.specSubscription(Query.select(Filter.type(Person.Person))),
+            }),
+          );
+          yield* Database.flush({ indexes: true });
+
+          const dispatcher = yield* TriggerDispatcher;
+          const registry = yield* Registry.AtomRegistry;
+          yield* dispatcher.start();
+          yield* Effect.gen(function* () {
+            const retried = Effect.gen(function* () {
+              while (registry.get(dispatcher.state).invocations.length < 3) {
+                yield* Effect.sleep(Duration.millis(10));
+              }
+            });
+            expect(yield* retried.pipe(Effect.timeoutOption(Duration.seconds(3)), Effect.map(Option.isSome))).toBe(
+              true,
+            );
+          }).pipe(Effect.ensuring(dispatcher.stop()));
+        },
+        Effect.provide(
+          TestLayer({
+            timeControl: 'natural',
+            livePollInterval: Duration.millis(50),
+            staleReferenceRetryInterval: Duration.millis(100),
+          }),
+        ),
       ),
     );
 

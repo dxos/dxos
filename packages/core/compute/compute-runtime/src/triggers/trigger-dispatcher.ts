@@ -1463,7 +1463,10 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
         }
 
         for (const [triggerId, source] of this.#reactiveSources) {
-          if (wanted.get(triggerId)?.key !== source.key) {
+          // Its query stays silent until data changes, so subscribing afresh is what tries again after a park.
+          const isRetryDue =
+            this._runtimeState.get(triggerId)?.staleReference !== undefined && !this._hasStaleReference(triggerId);
+          if (wanted.get(triggerId)?.key !== source.key || isRetryDue) {
             source.unsubscribe();
             this.#reactiveSources.delete(triggerId);
           }

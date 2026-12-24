@@ -408,7 +408,7 @@ feat F-7: Facts from conversations as they happen
   req F-7.6:
     when: the assistant is mentioned in a chat that is being read
     then: its turn has the tools of the `org.dxos.skill.brain` skill, so it can answer from facts older than the
-          messages it is given
+          messages it is given; a chat that the message only links to does not give it them
 
   req F-7.7:
     when: a message names a person or organization that is an object of the space
@@ -777,6 +777,15 @@ decision D-25: Names are matched to the space's people and organizations, no obj
   affects: [F-7.7]
   why: An address book can hold thousands of entries, and an object made from every name in passing would fill the space.
   rejected: Guessing that a first name means the one contact with that first name, since a wrong link is worse than none.
+```
+
+```mdl
+decision D-26: For a mention, only the chat it is made in counts; a linked chat whose routine is on does not add the skill. Fills in [D-23].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.6]
+  why: Linking to a chat that is read would otherwise turn fact lookup on in one where nobody did.
 ```
 
 
