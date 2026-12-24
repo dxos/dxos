@@ -100,7 +100,7 @@ export const make = ({
 
     // Belt to the same braces, for a client that is not a browser and sends the header anyway.
     const origin = req.headers.origin;
-    if (origin && hostOf(origin) !== req.headers.host) {
+    if (origin && hostOf(origin) !== hostHeader(req)) {
       return fail(res, 403, 'cross-origin request');
     }
 
@@ -241,6 +241,9 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 /** Whether a peer address is this machine, including the IPv4-mapped IPv6 form. */
 export const isLoopback = (address: string | undefined): boolean =>
   address !== undefined && (address === '::1' || /^127\./.test(address) || /^::ffff:127\./.test(address));
+
+/** The host a request was sent to: HTTP/2, which browsers use over TLS, carries it as `:authority` and sends no `host`. */
+export const hostHeader = (req: IncomingMessage) => req.headers.host ?? req.headers[':authority'];
 
 /** An opaque origin — `null`, from a sandboxed frame — has no host, so it can never match. */
 export const hostOf = (origin: string): string | undefined => {

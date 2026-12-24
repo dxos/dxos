@@ -272,6 +272,9 @@ feat F-2: Companion Chat
     then: op:BindChatContext runs every cap:SubjectContext contribution that applies to the primary
       object and binds the merged result — by default the object itself plus the skills its type
       declares via Skill.SkillsAnnotation
+  req F-2.4:
+    when: the user starts a new chat for an object that already has one
+    then: the new chat is bound to the object as the first one is, so it has the same skills and instructions
 ```
 
 ```mdl
@@ -1480,6 +1483,15 @@ decision D-70: A failed request shows as a row at the end of the thread, with it
   date: 2026-12-24
   by: user:dmaretskyi
   affects: [F-1.5, QA-7]
+```
+
+```mdl
+decision D-71: A new thread for an object is bound to the object when it is created, as its first chat is.
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.4]
+  why: Only the first chat had the object's skills and instructions, so a project's second chat could not use the skills its project turns on.
 ```
 
 ## Appendix: Extension Definitions
