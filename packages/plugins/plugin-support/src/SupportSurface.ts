@@ -4,4 +4,4 @@
 
 // @import-as-namespace
 
-export { ABOUT_DIALOG, REPORT_ISSUE_DIALOG } from './constants.ts';
+export { ABOUT_DIALOG } from './constants.ts';

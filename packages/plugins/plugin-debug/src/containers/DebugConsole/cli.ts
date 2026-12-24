@@ -17,7 +17,6 @@ import type * as PluginManager from '@dxos/app-framework/PluginManager';
 import type * as Operation from '@dxos/compute/Operation';
 import { BaseError } from '@dxos/errors';
 import { SpaceId } from '@dxos/keys';
-import * as SupportService from '@dxos/plugin-support/SupportService';
 import { getDebugPortController } from '@dxos/react-client/devtools';
 
 import { DebugOperationError } from '../../operations/errors.ts';
@@ -38,6 +37,12 @@ export type DebugCliOptions = {
 };
 
 const normalizeKey = (key: unknown): string => String(key).replace(/^dxn:/, '');
+
+/**
+ * The Linear label the PostHog feedback submissions sync under; console-filed issues carry it too
+ * so both sources land in one triage view.
+ */
+const REPORT_LABEL = 'Composer Feedback Form';
 
 const findDefinition = Effect.fn(function* (key: string) {
   const capabilities = (yield* Plugin.Service).capabilities;
@@ -224,7 +229,7 @@ const makeCommand = (options: DebugCliOptions = {}) => {
       ),
       label: Flag.String('label').pipe(
         Flag.optional,
-        Flag.withDescription(`Linear label; defaults to "${SupportService.REPORT_LABEL}".`),
+        Flag.withDescription(`Linear label; defaults to "${REPORT_LABEL}".`),
       ),
       noLogs: Flag.Boolean('no-logs').pipe(Flag.withDefault(false), Flag.withDescription('Skip the debug log dump.')),
     },
@@ -238,7 +243,7 @@ const makeCommand = (options: DebugCliOptions = {}) => {
             body: body._tag === 'Some' && body.value.trim() ? body.value : heading,
             ...(type._tag === 'Some' ? { type: type.value } : {}),
             ...(severity._tag === 'Some' ? { severity: severity.value } : {}),
-            labels: [label._tag === 'Some' ? label.value : SupportService.REPORT_LABEL],
+            labels: [label._tag === 'Some' ? label.value : REPORT_LABEL],
             includeLogs: !noLogs,
           },
         });
