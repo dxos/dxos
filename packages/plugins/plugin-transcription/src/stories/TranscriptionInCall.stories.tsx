@@ -64,7 +64,9 @@ const useCommitMessages = (appendBlock: (block: ContentBlock.Transcript) => void
  * RealtimeKit for the session's track; absent until the client has an EDGE calls endpoint. Once the account is
  * `bound`, it prepares the call, so that Record waits only for the connection.
  */
-const useRealtimeKitTranscriber = (bound: boolean): { transcriber?: TrackTranscriber; connected: boolean } => {
+const useRealtimeKitTranscriber = (
+  bound: boolean,
+): { transcriber?: TrackTranscriber; connected: boolean; setConnected: (connected: boolean) => void } => {
   const join = useJoinTranscription();
   const [connected, setConnected] = useState(false);
   useEffect(() => {
@@ -74,12 +76,10 @@ const useRealtimeKitTranscriber = (bound: boolean): { transcriber?: TrackTranscr
     }
   }, [join, bound]);
   const transcriber = useMemo<TrackTranscriber | undefined>(
-    () =>
-      join &&
-      ((track) => createRealtimeKitTranscriber({ audioStreamTrack: track, join, onConnectedChange: setConnected })),
+    () => join && ((track) => createRealtimeKitTranscriber({ audioStreamTrack: track, join })),
     [join],
   );
-  return { transcriber, connected };
+  return { transcriber, connected, setConnected };
 };
 
 const useStages = () => useMemo(() => [makeCorrectionStage()], []);
@@ -162,7 +162,7 @@ const LiveStory = () => {
   }, []);
   const { model, appendBlock, showPartial } = useStoryMessages();
   const commit = useCommitMessages(appendBlock);
-  const { transcriber, connected } = useRealtimeKitTranscriber(account === 'bound');
+  const { transcriber, connected, setConnected } = useRealtimeKitTranscriber(account === 'bound');
   const { phase } = useRecordingPipeline({
     transcriber,
     segmentSentences: true,
@@ -171,6 +171,7 @@ const LiveStory = () => {
     stages: useStages(),
     commit,
     onPartial: showPartial,
+    onConnectedChange: setConnected,
   });
   useResetOnFailure(phase, setRecording);
 
@@ -268,7 +269,7 @@ const FileStory = () => {
 
   const { model, appendBlock, showPartial } = useStoryMessages();
   const commit = useCommitMessages(appendBlock);
-  const { transcriber, connected } = useRealtimeKitTranscriber(account === 'bound');
+  const { transcriber, connected, setConnected } = useRealtimeKitTranscriber(account === 'bound');
   const { phase } = useRecordingPipeline({
     transcriber,
     segmentSentences: true,
@@ -277,6 +278,7 @@ const FileStory = () => {
     stages: useStages(),
     commit,
     onPartial: showPartial,
+    onConnectedChange: setConnected,
   });
   useResetOnFailure(phase, setPlaying);
 

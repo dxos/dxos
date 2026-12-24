@@ -5,13 +5,11 @@
 import { type RefObject, useCallback, useEffect, useMemo, useRef } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
-import { log } from '@dxos/log';
 import * as TranscriptionCapabilities from '@dxos/plugin-transcription/TranscriptionCapabilities';
-import { useJoinTranscription } from '@dxos/react-client';
 import { type ChatEditorController } from '@dxos/react-ui-chat';
-import { isNativeAudioInput, useAudioTrack, useTranscriber } from '@dxos/react-ui-transcription';
+import { isNativeAudioInput, useLiveTranscription } from '@dxos/react-ui-transcription';
 import * as UiHooks from '@dxos/react-ui/Hooks';
-import { type ContentBlock } from '@dxos/types';
+import { type Transcript } from '@dxos/types';
 import { PendingTextStreamer, cancelPendingText, editorPendingTextSink, pendingTextState } from '@dxos/ui-editor';
 
 import { AssistantNamespace } from '../../namespace.ts';
@@ -26,7 +24,7 @@ export const useChatVoiceInput = (docId: string, editorRef: RefObject<ChatEditor
   // Voice input is optional: tolerate the transcription plugin being absent (no session ⇒ inactive).
   const [session, setSession] = Hooks.useOptionalAtomCapabilityState(TranscriptionCapabilities.RecordingSession);
   const [settings] = Hooks.useOptionalAtomCapabilityState(TranscriptionCapabilities.Settings);
-  const join = useJoinTranscription();
+  const trackTranscriber = Hooks.useOptionalAtomCapability(TranscriptionCapabilities.TrackTranscriber);
 
   const active = !!session?.recording && session.id === docId;
 
@@ -36,9 +34,46 @@ export const useChatVoiceInput = (docId: string, editorRef: RefObject<ChatEditor
   const anchorRef = useRef<number | undefined>(undefined);
   const startedRef = useRef(false);
 
-  // Create/destroy the streamer when active transitions.
+  const handleUtterance = useCallback(({ final, text: heard }: Transcript.Utterance) => {
+    const text = heard.trim();
+    if (text.length === 0) {
+      return;
+    }
+    if (!startedRef.current) {
+      startedRef.current = true;
+      // No placeholder: the arriving text is the feedback.
+      streamerRef.current?.start({ anchor: anchorRef.current });
+    }
+    if (final) {
+      streamerRef.current?.push(text);
+    } else {
+      streamerRef.current?.pushInterim(text);
+    }
+  }, []);
+
+  const audioConstraints = useMemo<MediaTrackConstraints | undefined>(
+    () =>
+      // A native selection is routed through the audio session, not through constraints: WebKit
+      // rejects an id it did not issue, and the rejection stops capture entirely.
+      settings?.audioDeviceId && !isNativeAudioInput(settings.audioDeviceId)
+        ? { deviceId: { exact: settings.audioDeviceId } }
+        : undefined,
+    [settings?.audioDeviceId],
+  );
+
+  const { phase } = useLiveTranscription({
+    active,
+    transcriber: trackTranscriber,
+    audioConstraints,
+    onUtterance: handleUtterance,
+    onStopped: () => setSession?.(() => null),
+    onDrained: async () => streamerRef.current?.flush(),
+  });
+  const running = phase !== 'idle';
+
+  // Create/destroy the streamer when a session starts and once it has drained.
   useEffect(() => {
-    if (!active) {
+    if (!running) {
       return;
     }
     const view = editorRef.current?.view;
@@ -55,7 +90,7 @@ export const useChatVoiceInput = (docId: string, editorRef: RefObject<ChatEditor
     // Deliberately not started here. `start` opens the pending-text block, which paints the
     // "Recording…" placeholder and its confirm/discard affordances the moment the mic is tapped —
     // occupying the prompt before there is anything to confirm. The block is opened lazily by the
-    // first transcription instead (see `handleSegments`), so tapping the mic changes nothing visible
+    // first transcription instead (see `handleUtterance`), so tapping the mic changes nothing visible
     // and text simply appears when it arrives.
     anchorRef.current = view.state.selection.main.head;
     startedRef.current = false;
@@ -74,66 +109,5 @@ export const useChatVoiceInput = (docId: string, editorRef: RefObject<ChatEditor
         }
       }
     };
-  }, [active, settings?.streamMode, settings?.wordIntervalMs]);
-
-  const handleSegments = useCallback(async (segments: ContentBlock.Transcript[]) => {
-    const text = segments
-      .map((segment) => segment.text)
-      .join(' ')
-      .trim();
-    if (text.length > 0) {
-      if (!startedRef.current) {
-        startedRef.current = true;
-        // No placeholder: the arriving text is the feedback.
-        streamerRef.current?.start({ anchor: anchorRef.current });
-      }
-      streamerRef.current?.push(text);
-    }
-  }, []);
-
-  const audioConstraints = useMemo<MediaTrackConstraints | undefined>(
-    () =>
-      // A native selection is routed through the audio session, not through constraints: WebKit
-      // rejects an id it did not issue, and the rejection stops capture entirely.
-      settings?.audioDeviceId && !isNativeAudioInput(settings.audioDeviceId)
-        ? { deviceId: { exact: settings.audioDeviceId } }
-        : undefined,
-    [settings?.audioDeviceId],
-  );
-
-  // Gate the mic on EDGE: `useAudioTrack` calls `getUserMedia` as soon as its flag is true, so without this the
-  // permission prompt and recording indicator appear before `open()` fails for a service that was never configured.
-  const track = useAudioTrack(active && !!join, audioConstraints);
-
-  const transcriber = useTranscriber({
-    audioStreamTrack: track,
-    join,
-    onSegments: handleSegments,
-    // The meeting ended for good, so end the session rather than keep showing a recording nothing hears.
-    onEnded: () => setSession?.(() => null),
-  });
-
-  // `useTranscriber` only constructs (and eventually closes) the transcriber; opening it is the consumer's job.
-  useEffect(() => {
-    if (!transcriber) {
-      return;
-    }
-    // Started without waiting for the connection, so what is said meanwhile is transcribed too.
-    if (active) {
-      transcriber.start();
-    }
-    let cancelled = false;
-    void transcriber.open().catch((err) => {
-      // Clear the session on failure (e.g. the microphone was refused) so the prompt does not sit
-      // showing "recording" against a transcriber that never opened.
-      if (!cancelled) {
-        log.catch(err);
-        setSession?.(() => null);
-      }
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [transcriber, active, setSession]);
+  }, [running, settings?.streamMode, settings?.wordIntervalMs]);
 };

@@ -35,7 +35,7 @@ export const TranscriptionArticle = ({ role, subject: transcript, attendableId }
   const model = useFeedModelAdapter(renderer, folded);
 
   // TODO(burdon): Remove if not mutable. E.g., finalized transcript.
-  const { recording, toggleRecording } = useTranscriptionRecording(transcript);
+  const { available, recording, partial, toggleRecording } = useTranscriptionRecording(transcript);
   const menuActions = useMenuBuilder(
     () =>
       MenuBuilder.make()
@@ -44,13 +44,14 @@ export const TranscriptionArticle = ({ role, subject: transcript, attendableId }
           {
             label: [recording ? 'stop-recording.label' : 'start-recording.label', { ns: TranscriptionNamespace.key }],
             icon: recording ? 'ph--stop-circle--regular' : 'ph--microphone--regular',
+            disabled: !available,
             disposition: 'toolbar',
             testId: 'transcription.toggle-recording',
           },
           toggleRecording,
         )
         .build(),
-    [recording, toggleRecording],
+    [available, recording, toggleRecording],
   );
 
   return (
@@ -65,6 +66,12 @@ export const TranscriptionArticle = ({ role, subject: transcript, attendableId }
       <Panel.Body asChild>
         <Transcription model={model} transcript={transcript} />
       </Panel.Body>
+
+      {partial && (
+        <Panel.Footer role='status' classNames='p-2 text-fg-muted'>
+          {partial}
+        </Panel.Footer>
+      )}
     </Panel.Root>
   );
 };

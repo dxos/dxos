@@ -27,8 +27,8 @@ const config: Plugin.PluginConfig = Plugin.config({
     author: 'DXOS',
     description: trim`
       Real-time voice-to-text transcription for DXOS Composer.
-      Captures microphone audio in short PCM chunks, batches them into WAV payloads, and streams
-      the results to a Whisper-compatible speech-recognition endpoint.
+      Microphone audio is streamed to a speech model through EDGE and its words appear as they are
+      spoken; meetings use the transcription built into their call.
       Transcribed segments are timestamped, deduplicated across chunk boundaries, and persisted
       as Message objects in an ECHO Feed so that every participant in a shared space sees the
       live transcript without any manual sync step.
@@ -135,6 +135,23 @@ const config: Plugin.PluginConfig = Plugin.config({
         provides: [TranscriptionCapabilities.TranscriptionManagerProvider],
       },
       () => import('./src/capabilities/transcriber.ts', { with: { type: 'module-url' } }),
+    ),
+    // Eager like the driver that reads it; its value stays undefined until the client and an identity arrive.
+    Capability.lazyModule(
+      'TrackTranscriber',
+      {
+        environments: ['browser', 'tauri'],
+        provides: [TranscriptionCapabilities.TrackTranscriber],
+      },
+      () => import('./src/capabilities/track-transcriber.ts', { with: { type: 'module-url' } }),
+    ),
+    AppCapability.serviceProvider(
+      () => import('./src/capabilities/transcription-service.ts', { with: { type: 'module-url' } }),
+      {
+        name: 'TranscriptionService',
+        // EDGE provides its own.
+        environments: ['browser', 'node', 'tauri'],
+      },
     ),
     AppCapability.reactContext(
       () => import('./src/capabilities/transcription-driver.tsx', { with: { type: 'module-url' } }),

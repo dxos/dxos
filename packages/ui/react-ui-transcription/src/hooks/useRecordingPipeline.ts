@@ -8,21 +8,18 @@ import { log } from '@dxos/log';
 import {
   type AsrPipeline,
   type CommitFn,
-  type CreateTranscriber,
   type EntityLookup,
   type Stage,
   runAsrPipeline,
 } from '@dxos/pipeline-transcription';
 import { type ContentBlock } from '@dxos/types';
 
+import { type TrackTranscriber } from '../capture/index.ts';
 import { type PipelinePhase } from '../types.ts';
 import { useAudioTrack } from './useAudioTrack.ts';
 
 // Silence reported on drain so on-silence stages (e.g. summarization) fire over the final window.
 const DRAIN_SILENCE_MS = 5_000;
-
-/** Builds the transcriber for the session's audio track, e.g. `createRealtimeKitTranscriber`. */
-export type TrackTranscriber = (track: MediaStreamTrack) => CreateTranscriber;
 
 export type RecordingPipelineOptions = {
   /** The transcriber for the captured track; a session starts only once both are present. */
@@ -50,6 +47,8 @@ export type RecordingPipelineOptions = {
   onSegment?: (block: ContentBlock.Transcript) => void;
   /** Text heard but not yet final; see `AsrPipelineOptions.onPartial`. */
   onPartial?: (text: string) => void;
+  /** Whether audio reaches the model; see `TranscriberCallbacks.onConnectedChange`. */
+  onConnectedChange?: (connected: boolean) => void;
 };
 
 export type RecordingPipeline = {
@@ -73,6 +72,7 @@ export const useRecordingPipeline = ({
   lookup,
   onSegment,
   onPartial,
+  onConnectedChange,
   transcriber,
   segmentSentences,
 }: RecordingPipelineOptions): RecordingPipeline => {
@@ -110,6 +110,7 @@ export const useRecordingPipeline = ({
       lookup,
       onSegment,
       onPartial,
+      onConnectedChange,
       drainSilenceMs: DRAIN_SILENCE_MS,
     });
     pipelineRef.current = asr;

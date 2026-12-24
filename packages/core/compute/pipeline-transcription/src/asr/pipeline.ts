@@ -6,10 +6,10 @@ import { type ContentBlock } from '@dxos/types';
 
 import { type LivePipeline, type RunOptions, runLivePipeline } from '../runtime/index.ts';
 import { SentenceBuffer } from './sentence-buffer.ts';
-import { type CreateTranscriber } from './transcriber.ts';
+import { type CreateTranscriber, type Transcriber } from './transcriber.ts';
 
 export type AsrPipelineOptions = Omit<RunOptions, 'source'> & {
-  /** The speech-to-text session: RealtimeKit in the browser, a scripted one offline. */
+  /** The speech-to-text session: a microphone's in the browser, a scripted one offline. */
   createTranscriber: CreateTranscriber;
   /**
    * Re-segment the ASR output into complete sentences before it enters the pipeline, merging
@@ -23,6 +23,8 @@ export type AsrPipelineOptions = Omit<RunOptions, 'source'> & {
    * unfinished sentence held back by {@link segmentSentences}. Empty once all of it has been emitted.
    */
   onPartial?: (text: string) => void;
+  /** Whether audio reaches the model. */
+  onConnectedChange?: (connected: boolean) => void;
   /** Silence (ms) reported on `end` so on-silence stages fire over the final window. */
   drainSilenceMs?: number;
 };
@@ -52,6 +54,7 @@ export const runAsrPipeline = ({
   segmentSentences = false,
   onSegment,
   onPartial,
+  onConnectedChange,
   drainSilenceMs = 5_000,
   ...runOptions
 }: AsrPipelineOptions): AsrPipeline => {
@@ -62,23 +65,22 @@ export const runAsrPipeline = ({
     onSegment?.(block);
     live.block(block);
   };
-  const handle = (blocks: ContentBlock.Transcript[]) => {
-    for (const block of blocks) {
-      if (sentences) {
-        for (const sentence of sentences.push(block)) {
-          emit(sentence);
-        }
-      } else {
-        emit(block);
-      }
+  const handle = (block: ContentBlock.Transcript) => {
+    for (const sentence of sentences?.push(block) ?? [block]) {
+      emit(sentence);
     }
   };
-  const transcriber = createTranscriber({
-    onSegments: async (blocks: ContentBlock.Transcript[]) => {
-      handle(blocks);
-      onPartial?.(sentences?.pending ?? '');
+  const transcriber: Transcriber = createTranscriber({
+    onUtterance: ({ final, text, start }) => {
+      if (final) {
+        const started = new Date((transcriber.startedAt ?? 0) + start).toISOString();
+        handle({ _tag: 'transcript', started, text });
+        onPartial?.(sentences?.pending ?? '');
+      } else {
+        onPartial?.([sentences?.pending, text].filter(Boolean).join(' '));
+      }
     },
-    onPartial: onPartial && ((text) => onPartial([sentences?.pending, text].filter(Boolean).join(' '))),
+    onConnectedChange,
   });
   let opening: Promise<unknown> = Promise.resolve();
 

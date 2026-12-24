@@ -6,7 +6,7 @@ import { create } from '@bufbuild/protobuf';
 import { afterEach, describe, it, test, vi } from 'vitest';
 
 import { Context } from '@dxos/context';
-import { EDGE_CLIENT_TOO_OLD, EdgeClientTooOldError, EdgeResponse } from '@dxos/protocols';
+import { EDGE_CLIENT_TOO_OLD, EdgeClientTooOldError, EdgeCredentialsHeaderCodec, EdgeResponse } from '@dxos/protocols';
 import { type Presentation, PresentationSchema } from '@dxos/protocols/buf/dxos/halo/credentials_pb';
 
 import { createEphemeralEdgeIdentity } from './auth.ts';
@@ -59,6 +59,27 @@ describe('EdgeHttpClient.aiRequest', () => {
     expect(targetCall).toBeDefined();
     expect(String(targetCall![0])).toBe('https://edge.example.com/ai/generate/anthropic/v1/messages?beta=true');
     expect(targetCall![1]?.method).toBe('POST');
+  });
+});
+
+describe('EdgeHttpClient.aiSocketTarget', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  test('signs the challenge into a subprotocol for the /ai route', async ({ expect }) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => EdgeResponse.success({ challenge: 'AQID' })),
+    );
+
+    const client = new EdgeHttpClient('https://edge.example.com');
+    client.setIdentity(await createEphemeralEdgeIdentity());
+    const { url, protocols } = await client.aiSocketTarget('/v1/transcribe?model=flux');
+
+    expect(url).toBe('wss://edge.example.com/ai/v1/transcribe?model=flux');
+    expect(protocols).toHaveLength(1);
+    expect(EdgeCredentialsHeaderCodec.decodeWebSocketProtocol(protocols[0])?.length).toBeGreaterThan(0);
   });
 });
 

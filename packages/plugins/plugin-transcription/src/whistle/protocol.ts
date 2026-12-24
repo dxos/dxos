@@ -5,6 +5,16 @@
 /** Sample rate Whistle consumes (16 kHz mono float PCM in [-1, 1]). */
 export const WHISTLE_SAMPLE_RATE = 16_000;
 
+/**
+ * Microphone constraints for Whistle: the browser's own noise suppression and echo cancellation are
+ * the only noise handling, since the model needs the continuous signal rather than gated bursts.
+ */
+export const WHISTLE_AUDIO_CONSTRAINTS: MediaTrackConstraints = {
+  channelCount: 1,
+  echoCancellation: true,
+  noiseSuppression: true,
+};
+
 /** Pinned Hugging Face revisions so the engine ABI and model weights cannot drift under the story. */
 const NEEDLE_REVISION = '93e88ede867e4311c39151285e74df513e4b835b';
 const WHISTLE_REVISION = 'ca5287601bef25af26dcf2e1b2bdc0843a7c19e5';

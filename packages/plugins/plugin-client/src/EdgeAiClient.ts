@@ -2,15 +2,18 @@
 // Copyright 2026 DXOS.org
 //
 
+// @import-as-namespace
+
 import * as Option from 'effect/Option';
 
 import type * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
 import * as ReadOnly from '@dxos/app-toolkit/ReadOnly';
 import { EdgeHttpClient } from '@dxos/edge-client';
 import { invariant } from '@dxos/invariant';
-import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 
-export type EdgeAiClient = {
+import { ClientCapabilities } from '#types';
+
+export type Handle = {
   /** The authenticated EDGE client, created on the first AI request. */
   readonly get: () => EdgeHttpClient;
   /** Stops following identity changes. */
@@ -21,14 +24,14 @@ export type EdgeAiClient = {
  * The EDGE entrypoint AI requests go to: the one above `services.ai.server` (the AI route itself, `<edge>/ai`) when
  * the config sets it, else the client's EDGE.
  */
-export const edgeAiUrl = (services?: { ai?: { server?: string }; edge?: { url?: string } }): string | undefined =>
+export const url = (services?: { ai?: { server?: string }; edge?: { url?: string } }): string | undefined =>
   services?.ai?.server?.replace(/\/ai\/?$/, '') ?? services?.edge?.url;
 
 /**
  * The EDGE client AI requests go through. Resolved lazily, on the first request: AI providers are set up
  * before the Client capability and the user's identity exist, so requiring them up front would throw.
  */
-export const makeEdgeAiClient = (manager: CapabilityManager.CapabilityManager): EdgeAiClient => {
+export const make = (manager: CapabilityManager.CapabilityManager): Handle => {
   let edgeClient: EdgeHttpClient | undefined;
   let unsubscribe: (() => void) | undefined;
   const get = (): EdgeHttpClient => {
@@ -38,7 +41,7 @@ export const makeEdgeAiClient = (manager: CapabilityManager.CapabilityManager): 
       invariant(client, 'Client capability is required for edge AI requests.');
       const [haloIdentity] = manager.getAll(ClientCapabilities.IdentityService);
       invariant(haloIdentity, 'HALO identity capability is required for edge AI requests.');
-      const edgeUrl = edgeAiUrl(client.config.values.runtime?.services);
+      const edgeUrl = url(client.config.values.runtime?.services);
       invariant(edgeUrl, 'EDGE services are not configured.');
       const created = new EdgeHttpClient(edgeUrl);
       const updateIdentity = () => {

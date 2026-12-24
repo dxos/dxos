@@ -6,6 +6,7 @@ import { defineConfig } from '../../../vite.base.config.ts';
 
 export default defineConfig({
   entry: {
+    'ns/EdgeAiClient': 'src/EdgeAiClient.ts',
     'ns/HaloServices': 'src/HaloServices.ts',
     'index': 'src/index.ts',
     'components': 'src/components/index.ts',

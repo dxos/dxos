@@ -7,8 +7,7 @@ import * as Schema from 'effect/Schema';
 
 import { Trigger } from '@dxos/async';
 import { log } from '@dxos/log';
-
-import { type Capture, startCapture } from '../whistle/capture.ts';
+import { type PcmCapture, startPcmCapture } from '@dxos/react-ui-transcription/capture';
 
 /** Served by the Storybook dev server (`transcribe-proxy.ts`), which holds the Cloudflare token. */
 const PROXY_ROUTE = '/api/transcribe';
@@ -77,7 +76,7 @@ export class DirectSession {
   readonly #wordLags: number[] = [];
   readonly #finalLags: number[] = [];
 
-  #capture?: Capture;
+  #capture?: PcmCapture;
   #socket?: WebSocket;
   #ready = false;
   #stopping = false;
@@ -99,7 +98,7 @@ export class DirectSession {
 
   async start(track: MediaStreamTrack): Promise<void> {
     // Capture starts first, so the words spoken while connecting are transcribed too.
-    const capture = await startCapture(track, (samples) => this.#push(samples));
+    const capture = await startPcmCapture(track, (samples) => this.#push(samples));
     if (this.#stopping) {
       await capture.stop();
       return;

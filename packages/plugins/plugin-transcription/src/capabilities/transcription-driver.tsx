@@ -11,9 +11,8 @@ import * as Hooks from '@dxos/app-framework/Hooks';
 import { log } from '@dxos/log';
 import { linkEntities } from '@dxos/pipeline-transcription';
 import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
-import { useJoinTranscription } from '@dxos/react-client';
 import { useAudioTrack, useTranscriber } from '@dxos/react-ui-transcription';
-import { type ContentBlock } from '@dxos/types';
+import { type Transcript } from '@dxos/types';
 import { PendingTextStreamer, cancelPendingText, editorPendingTextSink, pendingTextState } from '@dxos/ui-editor';
 
 import { TranscriptionCapabilities } from '#types';
@@ -33,7 +32,7 @@ const TranscriptionDriver = () => {
   // Injected entity resolver (full-text/vector/…); the driver stays decoupled from the database.
   const [lookup] = Hooks.useCapabilities(TranscriptionCapabilities.EntityLookup);
   const settings = Hooks.useAtomCapability(TranscriptionCapabilities.Settings);
-  const join = useJoinTranscription();
+  const trackTranscriber = Hooks.useOptionalAtomCapability(TranscriptionCapabilities.TrackTranscriber);
 
   const [, setStatus] = Hooks.useAtomCapabilityState(TranscriptionCapabilities.PipelineStatus);
 
@@ -87,11 +86,10 @@ const TranscriptionDriver = () => {
   // Keep the track (and thus the transcriber) alive across the whole active session — including the
   // drain — so the transcriber can flush its buffered audio before teardown. Released at idle. The
   // mic indicator therefore lingers for the brief drain after stop.
-  // Gate the mic on EDGE: `useAudioTrack` calls `getUserMedia` as soon as its flag is true, so without this the
-  // permission prompt appears before `open()` fails for a service that was never configured.
-  const track = useAudioTrack(active && !!join, audioConstraints);
+  // Gated on availability: `useAudioTrack` prompts for the microphone as soon as its flag is true.
+  const track = useAudioTrack(active && !!trackTranscriber, audioConstraints);
 
-  // Refs so `handleSegments` stays stable (changing it would recreate the transcriber).
+  // Refs so `handleUtterance` stays stable (changing it would recreate the transcriber).
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
   const editorViewsRef = useRef(editorViews);
@@ -151,14 +149,16 @@ const TranscriptionDriver = () => {
     settings?.entityExtraction,
   ]);
 
-  const handleSegments = useCallback(
-    async (segments: ContentBlock.Transcript[]) => {
-      const text = segments
-        .map((segment) => segment.text)
-        .join(' ')
-        .trim();
-      if (text.length > 0 && !isCancelled()) {
+  const handleUtterance = useCallback(
+    ({ final, text: heard }: Transcript.Utterance) => {
+      const text = heard.trim();
+      if (text.length === 0 || isCancelled()) {
+        return;
+      }
+      if (final) {
         streamerRef.current?.push(text);
+      } else {
+        streamerRef.current?.pushInterim(text);
       }
     },
     [isCancelled],
@@ -166,9 +166,9 @@ const TranscriptionDriver = () => {
 
   const transcriber = useTranscriber({
     audioStreamTrack: track,
-    join,
-    onSegments: handleSegments,
-    // The meeting ended for good, so end the session rather than keep showing a recording nothing hears.
+    transcriber: trackTranscriber,
+    onUtterance: handleUtterance,
+    // The session ended for good, so end the session rather than keep showing a recording nothing hears.
     onEnded: () => setSession(() => null),
   });
   const transcriberRef = useRef(transcriber);

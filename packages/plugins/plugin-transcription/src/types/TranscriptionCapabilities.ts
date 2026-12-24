@@ -9,6 +9,7 @@ import type * as Atom from 'effect/reactivity/Atom';
 import * as Capability from '@dxos/app-framework/Capability';
 import { type Database, type Feed } from '@dxos/echo';
 import { type EntityLookup as EntityLookupFn } from '@dxos/pipeline-transcription';
+import { type TrackTranscriber as TrackTranscriber$ } from '@dxos/react-ui-transcription/capture';
 import { type Message } from '@dxos/types';
 
 import { TranscriptionNamespace } from '../namespace.ts';
@@ -44,6 +45,14 @@ export type TranscriptionManagerProvider = (props: TranscriptionManagerProviderP
 
 export const TranscriptionManagerProvider = Capability.makeSingleton<TranscriptionManagerProvider>()(
   `${TranscriptionNamespace.key}.capability.transcriptionManager`,
+);
+
+/**
+ * Transcribes a microphone track for a component, outside meetings. Undefined while transcription is unavailable (no
+ * EDGE or no identity), so a control can be disabled, and no microphone requested, before it is used.
+ */
+export const TrackTranscriber = Capability.makeSingleton<Atom.Atom<TrackTranscriber$ | undefined>>()(
+  `${TranscriptionNamespace.key}.capability.trackTranscriber`,
 );
 
 export const Settings = Capability.makeSingleton<Atom.Writable<SettingsModule.Settings>>()(

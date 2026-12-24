@@ -151,8 +151,13 @@ export class TranscriptionManagerImpl extends Resource implements TranscriptionC
 
     // Retire the old session before opening one on the new track, so two never publish at once.
     await this.#closeTranscriber();
-    const transcriber = createRealtimeKitTranscriber({ audioStreamTrack: track, join: this._join })({
-      onSegments: (segments) => this._onSegments(segments),
+    const transcriber: Transcriber = createRealtimeKitTranscriber({ audioStreamTrack: track, join: this._join })({
+      onUtterance: async (utterance) => {
+        if (utterance.final) {
+          const started = new Date((transcriber.startedAt ?? 0) + utterance.start).toISOString();
+          await this._onSegments([{ _tag: 'transcript', started, text: utterance.text }]);
+        }
+      },
       // The meeting ended for good: turning transcription off closes this session and shows it as stopped.
       onEnded: () => void this.setEnabled(false).catch((err) => log.catch(err)),
     });

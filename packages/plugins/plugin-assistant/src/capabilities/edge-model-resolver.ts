@@ -11,8 +11,7 @@ import * as Capability from '@dxos/app-framework/Capability';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as Header from '@dxos/compute/Header';
 import { EdgeAiHttpClient } from '@dxos/edge-client';
-
-import { makeEdgeAiClient } from '../util/edge-ai-client.ts';
+import * as EdgeAiClient from '@dxos/plugin-client/EdgeAiClient';
 
 /** The `HttpClient` already in context, for a model whose developer takes no caller key. */
 const sameClient = Layer.effect(HttpClient.HttpClient, HttpClient.HttpClient);
@@ -24,7 +23,7 @@ const sameClient = Layer.effect(HttpClient.HttpClient, HttpClient.HttpClient);
 const edgeModelResolver = Capability.makeModule(
   Effect.fnUntraced(function* () {
     const manager = yield* Capability.Service;
-    const edgeAiClient = makeEdgeAiClient(manager);
+    const edgeAiClient = EdgeAiClient.make(manager);
 
     const resolver = EdgeResolver.make({
       // The caller's own key for the model's developer rides along as `X-BYOK`; models without one use EDGE's.
