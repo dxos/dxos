@@ -21,6 +21,7 @@ import { type Space, getSpace } from '@dxos/react-client/echo';
 import { type Mention, type MessageMetadata, type ObjectTileComponent } from '@dxos/react-ui-thread';
 import * as Card from '@dxos/react-ui/Card';
 import { AnchoredTo, type Message as MessageType, Thread } from '@dxos/types';
+import { createObjectLinkResolver } from '@dxos/ui-editor';
 import { hoverableControls, hoverableFocusedWithinControls, mx } from '@dxos/ui-theme';
 
 import { CommentThread, type CommentThreadProps } from '#components';
@@ -209,6 +210,7 @@ export const CommentThreadList = ({ subject, attendableId, anchors, reviewBranch
       ),
     [agentIdentity, members, identity],
   );
+  const resolveLink = useMemo(() => space && createObjectLinkResolver(space.db), [space]);
   const authorMetadata = useMemo<MessageMetadata>(
     () => getMessageMetadata(subjectId, identity ?? undefined),
     [subjectId, identity],
@@ -437,6 +439,7 @@ export const CommentThreadList = ({ subject, attendableId, anchors, reviewBranch
             authorMetadata={authorMetadata}
             identityDid={identity?.did}
             mentions={mentions}
+            resolveLink={resolveLink}
             current={currentThreadId === thread.id}
             onAttend={handleAttend}
             onActivate={handleActivate}

@@ -755,3 +755,19 @@ decision D-56: The wording is made from the tool's name where the step is report
   affects: [F-1.19]
   why: Menus use the same names, and a title the model writes may say what is not for everyone in the chat.
 ```
+
+```mdl
+decision D-57: A reply of the assistant's always links the objects it created.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.19]
+```
+
+```mdl
+decision D-58: It links the objects it changed or names too, inline as `[Title](echo:...)`. Fills in [D-57].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.19]
+  why: Messages draw that form as a chip, and not the card that the assistant's general instructions ask for.
+```

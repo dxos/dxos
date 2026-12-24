@@ -18,6 +18,7 @@ import { AssistantOperation } from '#types';
 
 import { CommentThreadNotPersistedError, ReadOnlyHostError } from '../errors.ts';
 import { runAgentTurn } from '../util/agent-turn.ts';
+import { objectLinkPrompt } from '../util/reply-prompt.ts';
 
 /**
  * Runs a comment thread's agent turns as ordinary assistant turns: one chat per thread, parented to the thread and
@@ -118,6 +119,8 @@ const commentPrompt = ({
   to edit the object in place: ${anchorText ? 'replace the text in <selection> (and nothing else) ' : 'change the object '}with your tools, and do not paste the new content into the reply.
   Your final message is posted to the thread as your reply, as it is: after an edit, say in one line what you changed;
   for a question, answer in under 80 words.
+  ${objectLinkPrompt}
+  The object this thread is on needs no link.
 `;
 
 const textOf = (message: Message.Message): string =>

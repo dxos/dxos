@@ -989,3 +989,12 @@ decision D-14: A new comment shows the comments tab before its draft is added, s
   affects: [Create]
   why: The input takes focus as it mounts, and with another companion tab showing it mounted hidden, so typing went nowhere.
 ```
+
+```mdl
+decision D-15: The agent's reply in a comment thread links the objects it created or changed, as in chats ([org.dxos.plugin.thread#D-57]), and comments draw a link to an object as a chip. The object the thread is on needs no link.
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [RespondToThread]
+  why: The request came from a chat; comments share the agent, and showed such a link as plain text.
+```

@@ -18,6 +18,7 @@ import { AssistantOperation } from '#types';
 
 import { ChatNotPersistedError, ReadOnlyHostError } from '../errors.ts';
 import { runAgentTurn } from '../util/agent-turn.ts';
+import { objectLinkPrompt } from '../util/reply-prompt.ts';
 
 /**
  * Answers a chat between people with an assistant turn. The turn works in a thread of its own on the chat's feed, opened
@@ -132,6 +133,7 @@ const chatPrompt = ({ chat, messages, repliedTo }: ChatPromptProps): string => {
     A link such as [Title](echo:...) names an object that you can read with your tools.
     Your final message is posted to the chat as your reply, as it is, for everyone in it: answer in under 80 words,
     and after a change to an object say in one line what you changed.
+    ${objectLinkPrompt}
   `;
 };
 

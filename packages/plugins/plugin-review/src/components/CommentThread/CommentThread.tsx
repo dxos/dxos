@@ -22,7 +22,7 @@ import * as Layout from '@dxos/react-ui/Layout';
 import * as Tag from '@dxos/react-ui/Tag';
 import * as Tooltip from '@dxos/react-ui/Tooltip';
 import { type AnchoredTo, Message, Thread as ThreadType } from '@dxos/types';
-import { mention } from '@dxos/ui-editor';
+import { type ObjectLinkResolver, mention } from '@dxos/ui-editor';
 import { hoverableControlItem } from '@dxos/ui-theme';
 
 import { useThreadMessages } from '#hooks';
@@ -57,6 +57,8 @@ export type CommentThreadProps = Pick<ThreadStatusProps, 'activity'> & {
    * that their mention pills take.
    */
   mentions?: Mention[];
+  /** Loads what a link to an object shows; when given, such links render as chips. */
+  resolveLink?: ObjectLinkResolver;
   current?: boolean;
   /** Nothing may be written, so an agent's reply that is overdue is left as it is, and cannot be stopped. */
   readOnly?: boolean;
@@ -94,6 +96,7 @@ export const CommentThread = ({
   authorMetadata,
   identityDid,
   mentions,
+  resolveLink,
   current,
   readOnly,
   getMetadata,
@@ -281,6 +284,7 @@ export const CommentThread = ({
       identityDid={identityDid}
       getMetadata={getMetadata}
       mentions={mentions}
+      resolveLink={resolveLink}
       onMessageUpdate={handleMessageUpdate}
       onMessageDelete={onMessageDelete ? handleMessageDelete : undefined}
       onMessageStop={readOnly ? undefined : handleMessageStop}

@@ -26,13 +26,15 @@ EntityId.dangerouslyDisableRandomness();
 
 describe('CommentAgentRunner', () => {
   test("returns the turn's final reply", { timeout: 120_000 }, async ({ expect }) => {
+    const requests: string[] = [];
     await using harness = await Harness.createComposerTestApp({
       plugins: [
         ClientPlugin.make({ types }),
         AssistantPlugin.make({
-          aiServiceMiddleware: ScriptedLanguageModel.scriptedAiServiceMiddleware([
-            { parts: [ScriptedLanguageModel.text('Due Friday.')] },
-          ]),
+          aiServiceMiddleware: ScriptedLanguageModel.scriptedAiServiceMiddleware(({ prompt }) => {
+            requests.push(JSON.stringify(prompt));
+            return { parts: [ScriptedLanguageModel.text('Due Friday.')] };
+          }),
         }),
         RoutinePlugin.make(),
       ],
@@ -56,6 +58,7 @@ describe('CommentAgentRunner', () => {
       runner.run({ thread, subject, message, onStatus: (status) => steps.push(status) }),
     );
     expect(reply).toBe('Due Friday.');
+    expect(requests[0]).toContain('Link every object you created');
     expect(new Set(steps)).toEqual(new Set(['Writing a reply…']));
   });
 });

@@ -212,6 +212,7 @@ describe('ChatAgentRunner', () => {
     ]);
 
     expect(requests).toHaveLength(3);
+    expect(requests[0]).toContain('Link every object you created');
     expect(requests[2]).toContain('is destructive, which is not allowed here');
     const tasks = await db.query(Filter.type(Task.Task)).run();
     expect(tasks.map(({ title }) => title)).toEqual(['Final']);
