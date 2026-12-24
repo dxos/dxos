@@ -319,14 +319,14 @@ export const Chat: Story = { decorators: decorators(seedChat, scripted) };
 /** Press Start, then Receive next email. */
 export const Email: Story = { render: EmailStory, decorators: decorators(seedEmail, scripted) };
 
+/** Ask "@Kai what does Priya own?": the assistant is not given the message that says it, so it looks the fact up. */
+export const Assistant: Story = { decorators: assistantDecorators(scriptedAssistant) };
+
 /** As `Chat`, with a model on EDGE reading the messages. */
 export const LiveChat: Story = { decorators: decorators(seedChat, live), tags: ['!test'] };
 
 /** As `Email`, with a model on EDGE reading the messages. */
 export const LiveEmail: Story = { ...Email, decorators: decorators(seedEmail, live), tags: ['!test'] };
-
-/** Ask "@Kai what does Priya own?": the assistant is not given the message that says it, so it looks the fact up. */
-export const Assistant: Story = { decorators: assistantDecorators(scriptedAssistant) };
 
 /** As `Assistant`, with a model on EDGE that reads the messages and answers. */
 export const LiveAssistant: Story = { decorators: assistantDecorators(liveAssistant), tags: ['!test'] };
@@ -342,7 +342,7 @@ const startExtraction = async (canvas: ReturnType<typeof within>) => {
 };
 
 /** A sent message shows its facts; an edit replaces them and a delete removes them, and earlier messages stay unread. */
-export const ChatTest: Story = {
+export const TestChat: Story = {
   ...Chat,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -383,7 +383,7 @@ export const ChatTest: Story = {
 };
 
 /** An email's facts show beside its thread and not beside the mailbox's other thread; quoted text is not read again. */
-export const EmailTest: Story = {
+export const TestEmail: Story = {
   ...Email,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -416,7 +416,7 @@ export const EmailTest: Story = {
 };
 
 /** The assistant answers from a fact read from a message that is no longer among those it is given. */
-export const AssistantTest: Story = {
+export const TestAssistant: Story = {
   ...Assistant,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
