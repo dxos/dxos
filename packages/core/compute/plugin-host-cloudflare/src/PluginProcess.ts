@@ -49,8 +49,8 @@ const StorageKey = {
   FAILURE: 'pluginProcess:failure',
 } as const;
 
-/** Why a process could not start, kept so the facet answers FAILED for it, as the local runtime does, until it is terminated. */
-type StartFailure = { readonly error: string; readonly at: number };
+/** Why a process could not be spawned, kept so the facet answers FAILED for it, as the local runtime does, until it is terminated. */
+type StartFailure = { readonly error: string; readonly at: number; readonly terminatedAt?: number };
 
 /** Events kept for readers; older ones are dropped and counted, so a cursor behind them reads as truncated. */
 const MAX_RETAINED_EVENTS = 512;
@@ -243,6 +243,9 @@ export const make = (
     if (stored === undefined) {
       return;
     }
+    events = (await storage.get<PluginProtocol.HostedProcessEvent[]>(StorageKey.EVENTS)) ?? [];
+    dropped = (await storage.get<number>(StorageKey.DROPPED)) ?? 0;
+    nextSeq = dropped + events.length;
     if (requested === undefined) {
       startFailure = await storage.get<StartFailure>(StorageKey.FAILURE);
       if (startFailure !== undefined) {
@@ -252,8 +255,16 @@ export const make = (
     }
     try {
       await startProcess(stored, requested);
+      if (requested !== undefined) {
+        startFailure = undefined;
+        await storage.delete(StorageKey.FAILURE);
+      }
     } catch (error) {
       log.warn('plugin process failed to start', { pid: stored.pid, key: stored.key, error });
+      if (requested === undefined) {
+        // Reviving a process that ran can fail for a passing reason (a slow activation), so a later call retries it.
+        throw error;
+      }
       // The process never ran, so nothing of it is kept but the reason; a later call answers FAILED rather than retrying.
       handle = undefined;
       definition = undefined;
@@ -273,9 +284,6 @@ export const make = (
     if (process === undefined) {
       throw new Error(`The plugin contributes no process ${stored.key}.`);
     }
-    events = (await storage.get<PluginProtocol.HostedProcessEvent[]>(StorageKey.EVENTS)) ?? [];
-    dropped = (await storage.get<number>(StorageKey.DROPPED)) ?? 0;
-    nextSeq = dropped + events.length;
     registry = Registry.make();
     const spaceId = SpaceId.isValid(stored.spaceId) ? stored.spaceId : undefined;
     const services = needsFunctionServices(process)
@@ -407,6 +415,11 @@ export const make = (
         return info && { rounds: 0, exhausted: true, info };
       }
       if (!untilIdle) {
+        if (waitForFutureAlarms) {
+          await EffectEx.runPromise(
+            current.runUntilSettled({ waitForFutureAlarms }).pipe(Effect.catchDefect(() => Effect.void)),
+          );
+        }
         const info = await answer();
         return info && { rounds: 1, exhausted: true, info };
       }
@@ -432,6 +445,10 @@ export const make = (
     terminate: async () => {
       await init();
       if (handle === undefined) {
+        if (startFailure !== undefined && startFailure.terminatedAt === undefined) {
+          startFailure = { ...startFailure, terminatedAt: Date.now() };
+          await storage.put(StorageKey.FAILURE, startFailure);
+        }
         return toInfo();
       }
       await EffectEx.runPromise(handle.terminate());
@@ -476,7 +493,7 @@ export const make = (
   };
 };
 
-/** The answer for a process that never started: FAILED since it was asked for, with the reason. */
+/** The answer for a process that never started: FAILED since it was asked for, with the reason, until it is terminated. */
 const failedInfo = (
   descriptor: PluginProtocol.ProcessDescriptor,
   failure: StartFailure,
@@ -486,12 +503,15 @@ const failedInfo = (
   key: descriptor.key,
   params: { name: descriptor.name ?? null, annotations: descriptor.annotations ?? {} },
   // The space that routed the spawn, as a started process records it, so the space's routes still find it.
-  environment: { ...descriptor.environment, space: descriptor.spaceId },
-  state: Process.State.FAILED,
+  environment: {
+    ...descriptor.environment,
+    ...(SpaceId.isValid(descriptor.spaceId) ? { space: descriptor.spaceId } : {}),
+  },
+  state: failure.terminatedAt === undefined ? Process.State.FAILED : Process.State.TERMINATED,
   alarmDueAt: null,
   error: failure.error,
   startedAt: failure.at,
-  completedAt: failure.at,
+  completedAt: failure.terminatedAt ?? failure.at,
   metrics: { wallTime: 0, inputCount: 0, outputCount: 0 },
 });
 
