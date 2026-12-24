@@ -365,14 +365,13 @@ export const AgentTest: Story = {
   decorators: simulated,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    const option = () => within(document.body).queryByText('Kai', { selector: '.dx-menu-item-text' });
     const field = await canvas.findByTestId('thread.reply', undefined, { timeout: 30_000 });
     await canvas.findByText(/Can someone start a call/, undefined, { timeout: 10_000 });
     const count = canvas.getAllByTestId('thread.message').length;
     await userEvent.click(within(field).getByRole('textbox'));
     await userEvent.keyboard('@ka');
-    await waitFor(() =>
-      expect(within(document.body).queryByText('Kai', { selector: '.dx-menu-item-text' })).toBeVisible(),
-    );
+    await waitFor(() => expect(option()).toBeVisible());
     await userEvent.keyboard('{Enter}');
     await userEvent.keyboard('what did we decide on retries?{Enter}');
 
@@ -382,6 +381,12 @@ export const AgentTest: Story = {
     await expect(last()).toHaveTextContent('Kai');
     await expect(canvas.queryByText('Working on it…')).toBeNull();
     await expect(canvas.getAllByTestId('thread.message').length).toBeGreaterThan(count);
+
+    // Typed in full rather than picked, a name ends the menu at the space after it.
+    await userEvent.keyboard('@kai');
+    await waitFor(() => expect(option()).toBeVisible());
+    await userEvent.keyboard(' ');
+    await waitFor(() => expect(option()).toBeNull());
   },
 };
 

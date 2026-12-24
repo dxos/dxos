@@ -131,8 +131,11 @@ export const useChatMenu = ({
     async ({ text, trigger, state, pos }): Promise<EditorMenuGroup[]> => {
       const query = text.trim().toLowerCase();
       switch (trigger) {
-        case '@':
-          return [{ id: 'people', items: [...getAgent(query), ...getPeople(query)] }];
+        case '@': {
+          // Untrimmed, so that a space after a whole name closes the menu, and one within a name narrows it.
+          const name = text.toLowerCase();
+          return [{ id: 'people', items: [...getAgent(name), ...getPeople(name)] }];
+        }
         case LINK_TRIGGER:
           return [{ id: 'objects', items: await getObjects(query) }];
         case '/':
