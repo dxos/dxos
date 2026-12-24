@@ -46,5 +46,6 @@
     "vitest": "catalog:"
   },
   "beast": {},
-  "deprecated": "Superseded by @dxos/assistant-evals (evalite-scored evals). Slated for removal once the remaining scenarios here (inbox-enable, local-ai, sandbox) are ported or dropped."
+  "deprecated": "Superseded by @dxos/assistant-evals (evalite-scored evals). Slated for removal once the remaining scenarios here (inbox-enable, local-ai, sandbox) are ported or dropped.",
+  "slice": "testing"
 }

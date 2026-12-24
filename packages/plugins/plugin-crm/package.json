@@ -154,5 +154,6 @@
     "@storybook/react-vite": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
-  }
+  },
+  "slice": "plugin-features"
 }

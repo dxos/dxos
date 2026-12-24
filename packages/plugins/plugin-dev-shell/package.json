@@ -112,5 +112,6 @@
     "@dxos/schema": "workspace:*",
     "vite": "catalog:",
     "vitest": "catalog:"
-  }
+  },
+  "slice": "plugin-shell"
 }

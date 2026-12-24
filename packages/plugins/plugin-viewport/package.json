@@ -110,5 +110,6 @@
     "@dxos/effect": "workspace:*",
     "vite": "catalog:",
     "vitest": "catalog:"
-  }
+  },
+  "slice": "plugin-features"
 }
