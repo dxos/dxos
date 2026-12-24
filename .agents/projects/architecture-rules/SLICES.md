@@ -20,7 +20,7 @@ Two checks, both in the Check workflow. Together they cover every import: code c
 
 | Check | Question | Runs in |
 | --- | --- | --- |
-| `pnpm check-slices` | May this package declare this dependency? | `check` job |
+| `pnpm check-slices` | May this package declare this dependency? | `check-compile` job |
 | `declared-dependencies` lint rule | Is this import declared? | `moon run :lint`, and the editor |
 
 **Slices.** Production dependencies follow the strict rules. Dev dependencies may also use the slices in `devDependsOn`, because tests and stories run against a real implementation. They still may not reach up into `plugin-features`, `plugin-integrations`, `plugin-shell` or `apps`.
