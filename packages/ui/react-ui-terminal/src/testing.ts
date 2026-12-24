@@ -57,8 +57,11 @@ const waitUntil = (
     ),
   );
 
-/** Whether the last line is a bare `name>` prompt, drawn only once the line editor takes input. */
-const isAtPrompt = (contents: string): boolean => /(^|\n)\S+>$/.test(contents.trimEnd());
+/** Whether the last line is an empty prompt (`name>` by default), drawn only once the line editor takes input. */
+const isAtPrompt = (contents: string, prompt?: string): boolean => {
+  const line = contents.trimEnd().split('\n').at(-1) ?? '';
+  return prompt === undefined ? /^\S+>$/.test(line) : line === prompt.trimEnd();
+};
 
 /**
  * Resolves once the terminal shows `text`, or throws with the current contents.
@@ -73,14 +76,16 @@ export const waitForTerminal = (element: HTMLElement, text: string, timeout = DE
  * Types a command and submits it.
  *
  * Waits for an empty prompt first, because the shell drops keystrokes that arrive while no line
- * editor is subscribed, as when the previous command has printed but not yet returned.
+ * editor is subscribed, as when the previous command has printed but not yet returned. A terminal
+ * given its own `prompt` needs the same one passed here.
  */
 export const runCommand = async (
   element: HTMLElement,
   command: string,
   keyboard: (text: string) => Promise<unknown>,
+  prompt?: string,
 ): Promise<void> => {
-  await waitUntil(element, 'an empty prompt', isAtPrompt, DEFAULT_TIMEOUT);
+  await waitUntil(element, 'an empty prompt', (contents) => isAtPrompt(contents, prompt), DEFAULT_TIMEOUT);
   getTerminalInput(element)?.focus();
   await keyboard(command);
   await waitForTerminal(element, command);

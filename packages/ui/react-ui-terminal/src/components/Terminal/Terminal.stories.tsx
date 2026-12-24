@@ -83,7 +83,7 @@ const linger = Command.make('linger', {}, () =>
 
 const demo = Command.make('demo').pipe(Command.withSubcommands([greet, ask, colors, json, linger]));
 
-const DefaultStory = () => {
+const DefaultStory = ({ prompt }: { prompt?: string }) => {
   const command = useMemo(() => demo, []);
 
   return (
@@ -91,6 +91,7 @@ const DefaultStory = () => {
       command={command}
       layer={Layer.empty}
       name='demo'
+      prompt={prompt}
       banner={`${BOLD}Effect CLI in the browser${RESET}\n${DIM}Try: greet world --loud · ask · colors · json · help${RESET}`}
     />
   );
@@ -142,5 +143,14 @@ export const Spec: Story = {
     await runCommand(canvasElement, 'json', userEvent.keyboard);
     await waitForTerminal(canvasElement, '  "status": "ok",');
     await waitForTerminal(canvasElement, '      "title": "Ship: the label",');
+  },
+};
+
+/** A terminal with its own prompt is driven by naming that prompt. */
+export const CustomPrompt: Story = {
+  args: { prompt: 'my shell$ ' },
+  play: async ({ canvasElement, args }) => {
+    await runCommand(canvasElement, 'greet world', userEvent.keyboard, args.prompt);
+    await waitForTerminal(canvasElement, 'Hello, world.');
   },
 };
