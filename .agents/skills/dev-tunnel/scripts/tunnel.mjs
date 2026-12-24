@@ -18,6 +18,8 @@ import { parseArgs, stripVTControlCharacters } from 'node:util';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const HOSTC = path.join(REPO_ROOT, 'node_modules/hostc/dist/hostc.mjs');
+// Storybook pins hot reload to its local port, which the public host does not serve.
+const HMR_PORT = /const hmrPort = \d+;/;
 const KEY_PARAM = 'tunnel-key';
 const COOKIE = 'dx_tunnel_key';
 
@@ -129,13 +131,28 @@ export const createGuard = ({ target, key, repoRoot = REPO_ROOT }) => {
       return deny(403, reason);
     }
 
+    const isViteClient = pathname.endsWith('/@vite/client');
     // Only bodiless methods get this far, so a request can be sent again.
     const forward = () => {
-      const upstream = http.request(upstreamOptions(req), (response) => {
+      const options = upstreamOptions(req);
+      if (isViteClient) {
+        delete options.headers['accept-encoding'];
+        delete options.headers['if-none-match'];
+      }
+      const upstream = http.request(options, (response) => {
         const { 'connection': _connection, 'keep-alive': _keepAlive, ...headers } = response.headers;
-        res.writeHead(response.statusCode, headers);
-        response.pipe(res);
         response.on('error', () => res.destroy());
+        if (!isViteClient) {
+          res.writeHead(response.statusCode, headers);
+          return response.pipe(res);
+        }
+        const chunks = [];
+        response.on('data', (chunk) => chunks.push(chunk));
+        response.on('end', () => {
+          const { 'content-length': _length, 'transfer-encoding': _encoding, 'etag': _etag, ...rest } = headers;
+          res.writeHead(response.statusCode, rest);
+          res.end(Buffer.concat(chunks).toString().replace(HMR_PORT, 'const hmrPort = null;'));
+        });
       });
       upstream.on('error', (error) => {
         if (res.headersSent || res.destroyed) {

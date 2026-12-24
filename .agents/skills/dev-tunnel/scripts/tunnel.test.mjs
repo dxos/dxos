@@ -85,6 +85,22 @@ test('proxies as the dev server itself, without leaking the key', async () => {
   assert.equal(seen[0].headers.cookie, 'other=1');
 });
 
+test('points hot reload at the public host', async () => {
+  const vite = http.createServer((req, res) => res.end('const hmrPort = 9009;\nrest'));
+  await listen(vite);
+  const proxy = createGuard({ target: `http://localhost:${vite.address().port}`, key: KEY, repoRoot: ROOT });
+  await listen(proxy);
+  try {
+    const res = await fetch(`http://127.0.0.1:${proxy.address().port}/@vite/client`, { headers: { cookie } });
+    assert.equal(await res.text(), 'const hmrPort = null;\nrest');
+  } finally {
+    for (const server of [proxy, vite]) {
+      server.close();
+      server.closeAllConnections();
+    }
+  }
+});
+
 test('sends a request again when the dev server closes a reused socket', async () => {
   let requests = 0;
   const flaky = http.createServer((req, res) => {
