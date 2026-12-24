@@ -131,13 +131,6 @@ export const translations: Theme.Resource[] = [
 
         'goals.title': 'Goals',
         'goals.progress.label': '{{done}} of {{total}} done',
-        'goals.state.backlog.label': 'Backlog',
-        'goals.state.todo.label': 'To do',
-        'goals.state.active.label': 'Working',
-        'goals.state.blocked.label': 'Blocked',
-        'goals.state.completed.label': 'Done',
-        'goals.state.cancelled.label': 'Cancelled',
-        'goals.state.failed.label': 'Failed',
 
         'assistant-dialog.title': 'Assistant',
         'open-assistant.label': 'Open assistant',
