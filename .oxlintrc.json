@@ -49,6 +49,7 @@
   ],
   "rules": {
     "@dxos/eslint-plugin-rules/consistent-update-param": "error",
+    "@dxos/eslint-plugin-rules/declared-dependencies": ["error", { "baseline": ".config/dependency-baseline.json" }],
     "@dxos/eslint-plugin-rules/dxos-package-imports": "warn",
     "@dxos/eslint-plugin-rules/dxos-subpath-entrypoints": "error",
     "@dxos/eslint-plugin-rules/dxos-subpath-exports": "warn",
@@ -251,6 +252,33 @@
     }
   },
   "overrides": [
+    {
+      // Nothing installs these packages, so the split between dependencies and devDependencies has no consumer.
+      "files": [
+        "docs/**",
+        "packages/apps/**",
+        "packages/core/compute/assistant-e2e/**",
+        "packages/core/compute/assistant-evals/**",
+        "packages/devtools/vscode-extension/**",
+        "packages/e2e/**",
+        "packages/stories/**",
+        "packages/ui/ui-template/**",
+        "tools/**"
+      ],
+      "rules": {
+        "@dxos/eslint-plugin-rules/declared-dependencies": [
+          "error",
+          { "allowDev": true, "baseline": ".config/dependency-baseline.json" }
+        ]
+      }
+    },
+    {
+      // Demo material that runs outside the workspace.
+      "files": ["**/{__fixtures__,fixtures}/**", "packages/apps/composer-app/demos/**", "tools/autocue/showcase/**"],
+      "rules": {
+        "@dxos/eslint-plugin-rules/declared-dependencies": "off"
+      }
+    },
     {
       // Every folder is private; react-ui-canvas imports across folders only through barrels. Its headless entry
       // imports single files on purpose, to keep React out of its bundle.

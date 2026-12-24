@@ -196,6 +196,10 @@ jobs:
         if: ${{ !cancelled() && steps.affected.outcome == 'success' }}
         run: pnpm run check-public-dependencies
 
+      - name: Check package dependencies against the slices
+        if: ${{ !cancelled() && steps.affected.outcome == 'success' }}
+        run: pnpm run check-slices
+
       # Disabled: edge consumes new packages from pkg.pr.new builds, so a first npm publish is not a merge prerequisite.
       # - name: Check public packages are published
       #   run: pnpm run check-packages-published
