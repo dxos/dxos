@@ -35,5 +35,6 @@
     "@types/color-hash": "catalog:",
     "@types/lodash.defaultsdeep": "catalog:",
     "@types/yargs": "catalog:"
-  }
+  },
+  "slice": "tooling"
 }

@@ -294,7 +294,7 @@ const assistantOptions = (scene: ScriptedScene | undefined): Parameters<typeof A
  * NOTE: Keep alphabetically sorted.
  */
 export const getPlugins = (config: PluginConfig): Plugin.Plugin[] => {
-  const { logStore, isDev, isLocal, isTauri, isPopover, isMobile } = config;
+  const { logStore, isDev, isLocal, isPreview, isTauri, isPopover, isMobile } = config;
   return [
     ...getCorePlugins(config),
     AssistantPlugin.make(assistantOptions(config.scriptedModel)),
@@ -341,7 +341,7 @@ export const getPlugins = (config: PluginConfig): Plugin.Plugin[] => {
     MapPlugin.make(),
     isLocal && MapSolidMapPlugin.make(),
     DocumentPlugin.make(),
-    MeetingPlugin.make(),
+    MeetingPlugin.make({ defaultAutoTranscribe: isPreview, defaultLiveSummary: isPreview }),
     // Records meetings held in other apps; detection and system audio need the desktop host.
     MeetingRecorderPlugin.make(),
     MermaidPlugin.make(),

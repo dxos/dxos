@@ -16,5 +16,6 @@
     "@dxos/async": "workspace:*",
     "@dxos/log": "workspace:*",
     "@dxos/teleport": "workspace:*"
-  }
+  },
+  "slice": "testing"
 }

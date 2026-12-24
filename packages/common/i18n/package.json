@@ -30,5 +30,6 @@
   "devDependencies": {},
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "slice": "common"
 }

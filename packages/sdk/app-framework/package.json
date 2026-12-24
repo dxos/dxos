@@ -256,5 +256,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "slice": "app-framework"
 }

@@ -47,5 +47,6 @@
         "description": "One Durable Object per space. It holds the space feeds and gives every block its position."
       }
     }
-  }
+  },
+  "slice": "runtime-workerd"
 }

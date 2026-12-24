@@ -92,6 +92,7 @@
   "publishConfig": {
     "access": "public"
   },
+  "slice": "runtime-shared",
   "typedoc": {
     "entryPoint": "src/index.ts"
   }

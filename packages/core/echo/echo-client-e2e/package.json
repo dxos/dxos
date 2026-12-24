@@ -38,5 +38,6 @@
     "@dxos/util": "workspace:*",
     "effect": "catalog:"
   },
-  "beast": {}
+  "beast": {},
+  "slice": "testing"
 }
