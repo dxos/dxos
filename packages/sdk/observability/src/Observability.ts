@@ -281,6 +281,15 @@ class ObservabilityImpl implements Observability {
         }
         return key;
       },
+      exportLogs: async () => {
+        for (const extension of this._getExtensions('support')) {
+          const logs = await extension.exportLogs();
+          if (logs) {
+            return logs;
+          }
+        }
+        return undefined;
+      },
       uploadNdjson: async (ndjson, kind) => {
         let key: string | undefined;
         for (const extension of this._getExtensions('support')) {

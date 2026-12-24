@@ -107,6 +107,15 @@ const config: Plugin.PluginConfig<SupportPluginOptions> = Plugin.config<SupportP
         AppSurface.StatusIndicator,
       ],
     }),
+    Capability.lazyModule(
+      'ReportOutbox',
+      {
+        requires: [Capabilities.OperationInvoker, Capabilities.ServiceBroker, ClientCapabilities.Client],
+        provides: [SupportCapabilities.ReportOutbox],
+        environments: ['browser', 'tauri'],
+      },
+      () => import('./src/capabilities/report-outbox.ts', { with: { type: 'module-url' } }),
+    ),
     AppCapability.schema(() => import('./src/capabilities/schema.ts', { with: { type: 'module-url' } })),
     AppCapability.skillDefinition(
       () => import('./src/capabilities/skill-definition.ts', { with: { type: 'module-url' } }),
