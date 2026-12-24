@@ -27,9 +27,9 @@ const CLOSED_POPOVER = {
 } satisfies Partial<DeckSchema.EphemeralDeckState>;
 
 /** Drop what the popover was showing, unless another has opened since and made the state its own. */
-const clearWhenExited = (content: DeckSchema.EphemeralDeckState['popoverContent']) =>
+const clearWhenExited = (sequence: number | undefined) =>
   Capabilities.updateAtomValue(DeckCapabilities.EphemeralState, (state) =>
-    state.popoverOpen || state.popoverContent !== content ? state : { ...state, ...CLOSED_POPOVER },
+    state.popoverOpen || state.popoverSequence !== sequence ? state : { ...state, ...CLOSED_POPOVER },
   ).pipe(Effect.delay(CLEAR_AFTER));
 
 const handler: Operation.WithHandler<typeof LayoutOperation.UpdatePopover> = LayoutOperation.UpdatePopover.pipe(
@@ -39,6 +39,7 @@ const handler: Operation.WithHandler<typeof LayoutOperation.UpdatePopover> = Lay
         yield* Capabilities.updateAtomValue(DeckCapabilities.EphemeralState, (state) => ({
           ...state,
           popoverOpen: true,
+          popoverSequence: (state.popoverSequence ?? 0) + 1,
           popoverKind: input.kind ?? 'base',
           popoverTitle: input.kind === 'card' ? input.title : undefined,
           popoverContentRef: input.subjectRef,
@@ -57,12 +58,12 @@ const handler: Operation.WithHandler<typeof LayoutOperation.UpdatePopover> = Lay
       }
 
       // The popover animates out, so what it shows and where must hold until it has gone.
-      let content: DeckSchema.EphemeralDeckState['popoverContent'] = null;
+      let sequence: number | undefined;
       yield* Capabilities.updateAtomValue(DeckCapabilities.EphemeralState, (state) => {
-        content = state.popoverContent;
+        sequence = state.popoverSequence;
         return { ...state, popoverOpen: false };
       });
-      yield* Effect.forkDetach(clearWhenExited(content));
+      yield* Effect.forkDetach(clearWhenExited(sequence));
     }),
   ),
 );

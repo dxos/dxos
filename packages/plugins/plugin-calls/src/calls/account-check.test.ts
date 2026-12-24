@@ -15,10 +15,18 @@ const setup = (request: (() => Promise<unknown>) | undefined) => {
   onTestFinished(() => registry.dispose());
   const key = Atom.make<string | undefined>('alice');
   const getAccount = Atom.make(() => request);
-  const { missing, refused } = makeAccountCheck({ key, getAccount });
+  const { makeMissing, refusals } = makeAccountCheck({ key, getAccount });
+  const missing = makeMissing();
   const unmount = registry.mount(missing);
   onTestFinished(unmount);
-  return { key, refused, registry, unmount, get: () => registry.get(missing) };
+  const refuse = () => registry.update(refusals, (count) => count + 1);
+  /** Another control, shown while the first still is. */
+  const show = () => {
+    const other = makeMissing();
+    onTestFinished(registry.mount(other));
+    return () => registry.get(other);
+  };
+  return { key, refuse, registry, show, unmount, get: () => registry.get(missing) };
 };
 
 describe('makeAccountCheck', () => {
@@ -53,15 +61,38 @@ describe('makeAccountCheck', () => {
   });
 
   test('a refusal counts until the key changes or the last reader is gone', async ({ expect }) => {
-    const { get, key, refused, registry, unmount } = setup(undefined);
-    registry.set(refused, true);
+    const { get, key, refuse, registry, unmount } = setup(undefined);
+    refuse();
     expect(get()).toBe(true);
     registry.set(key, 'alice:account');
     expect(get()).toBe(false);
 
-    registry.set(refused, true);
+    refuse();
     expect(get()).toBe(true);
     unmount();
     await expect.poll(get).toBe(false);
+  });
+
+  test('a control asks for itself while another is still shown', async ({ expect }) => {
+    let hasAccount = false;
+    const { get, show } = setup(() => (hasAccount ? Promise.resolve({}) : Promise.reject(refusal('no_account'))));
+    await expect.poll(get).toBe(true);
+    await expect.poll(show()).toBe(true);
+    hasAccount = true;
+    const other = show();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(other()).toBe(false);
+  });
+
+  test('a refusal counts for the controls shown, not for a later one', ({ expect }) => {
+    const { get, refuse, show } = setup(undefined);
+    const other = show();
+    refuse();
+    expect(get()).toBe(true);
+    expect(other()).toBe(true);
+    const later = show();
+    expect(later()).toBe(false);
+    refuse();
+    expect(later()).toBe(true);
   });
 });

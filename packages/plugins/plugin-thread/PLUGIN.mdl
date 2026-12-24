@@ -173,7 +173,8 @@ feat F-1: Channel chat
     space's objects and insert a link, shown as a chip there and in the sent message; and `/` at the start MUST offer
     the channel's commands and run the one picked. `+` and a digit (`+1`) offers nothing.
   req F-1.7: Sending a message that mentions a member as `@name`, or replies to one, MUST post one alert that opens
-    the channel to that member's inbox. The author and people who left the space are never alerted.
+    the channel to that member's inbox. The author, and anyone who has left the space when it is sent, are
+    never alerted.
   req F-1.8: `:` and two letters MUST offer every emoji of the picker by shortcode, the common ones first, and a complete
     name (`:avocado:`) MUST become its emoji on Enter or a closing colon.
   req F-1.9: Markdown MUST format as it is typed and in the sent message, in chats and comments. In a sent message an
@@ -611,4 +612,13 @@ decision D-41: An edit alerts nobody, and only a backend that can change a sent 
   for: user:richburdon
   affects: [F-1.18, op:UpdateMessage]
   why: A mention would alert again at each correction, and a synced Slack or Discord channel has no way to change the original.
+```
+
+```mdl
+decision D-42: Who gets an alert is settled when the message is sent. One already on its way to a person who then leaves the space can still reach their inbox.
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.7, SendMessageAlerts]
+  why: The inbox does not know which space an alert came from. Checking when it is delivered is recorded as follow-up work.
 ```

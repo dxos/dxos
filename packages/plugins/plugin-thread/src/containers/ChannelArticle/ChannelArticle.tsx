@@ -71,7 +71,11 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
   const inThisCall = !!id && joined && currentRoomId === id;
   const showCall = inThisCall && !chatOnly;
   const showStartCall = !!callProvider && !inThisCall;
-  const unavailable = useAtomValue(callProvider?.unavailable ?? AVAILABLE);
+  const unavailableAtom = useMemo(
+    () => (showStartCall ? callProvider?.makeUnavailable?.() : undefined) ?? AVAILABLE,
+    [callProvider, showStartCall],
+  );
+  const unavailable = useAtomValue(unavailableAtom);
   const canStartCall = showStartCall && !unavailable;
 
   const handleStartCall = useCallback(async () => {

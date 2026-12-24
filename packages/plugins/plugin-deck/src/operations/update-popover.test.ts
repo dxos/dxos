@@ -59,6 +59,25 @@ describe('LayoutOperation.UpdatePopover', () => {
     expect(read().popoverAnchor).toBeUndefined();
   });
 
+  test('a popover that is leaving is not cleared by the one before it, though neither has content', async ({
+    expect,
+  }) => {
+    await using harness = await Harness.createComposerTestApp({ plugins: [DeckPlugin.make()] });
+    const read = () => harness.get(Capabilities.AtomRegistry).get(harness.get(DeckCapabilities.EphemeralState));
+    const unresolved = (name: string) => ({ ...card(name), subject: undefined });
+
+    await harness.runPromise(Operation.invoke(LayoutOperation.UpdatePopover, unresolved('first')));
+    await harness.runPromise(Operation.invoke(LayoutOperation.UpdatePopover, close));
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    await harness.runPromise(Operation.invoke(LayoutOperation.UpdatePopover, unresolved('second')));
+    await harness.runPromise(Operation.invoke(LayoutOperation.UpdatePopover, close));
+
+    // Past the first one's cleanup, and short of the second's.
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(read().popoverTitle).toBe('second');
+    await vi.waitFor(() => expect(read().popoverTitle).toBeUndefined(), { timeout: 2_000 });
+  });
+
   test('opening an object closes a card but not a rename', async ({ expect }) => {
     await using harness = await Harness.createComposerTestApp({ plugins: [DeckPlugin.make()] });
     const read = () => harness.get(Capabilities.AtomRegistry).get(harness.get(DeckCapabilities.EphemeralState));

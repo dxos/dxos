@@ -22,34 +22,35 @@ export const isAccountMissing = (error: unknown): boolean => {
 };
 
 export type AccountCheck = {
-  /** Whether the identity is known to have no account. */
-  missing: Atom.Atom<boolean>;
-  /** Set when the service has refused for want of an account, which is all there is to go by with nobody to ask. */
-  refused: Atom.Writable<boolean>;
+  /** Whether the identity is known to have no account, asked anew by each atom made: one for each control shown. */
+  makeMissing: () => Atom.Atom<boolean>;
+  /** Incremented when the service refuses for want of an account, which is all there is to go by with nobody to ask. */
+  refusals: Atom.Writable<number>;
 };
 
 /**
- * Neither answer outlives its readers, so opening a control asks again, and a failure for another reason is no answer:
- * nobody with an account is kept out by a stale or a missing one.
+ * Neither answer outlives the control it was given to, and a failure for another reason is no answer: nobody with an
+ * account is kept out by a stale or a missing one.
  */
 export const makeAccountCheck = ({ key, getAccount }: AccountCheckOptions): AccountCheck => {
-  const refused = Atom.writable<boolean, boolean>(
-    (get) => {
-      get(key);
-      return false;
-    },
-    (ctx, value) => ctx.setSelf(value),
-  );
-  const check = Atom.make((get) => {
-    get(key);
-    const request = get(getAccount);
-    return Effect.promise(async () => (request ? request().then(() => false, isAccountMissing) : false));
-  });
+  const refusals = Atom.make(0);
   return {
-    refused,
-    missing: Atom.make((get) => {
-      const asked = AsyncResult.getOrElse(get(check), () => false);
-      return get(refused) || asked;
-    }),
+    refusals,
+    makeMissing: () => {
+      const check = Atom.make((get) => {
+        get(key);
+        const request = get(getAccount);
+        return Effect.promise(async () => (request ? request().then(() => false, isAccountMissing) : false));
+      });
+      // Refusals from before the control was shown, or for another key, say nothing about now.
+      const seen = Atom.make((get) => {
+        get(key);
+        return get.once(refusals);
+      });
+      return Atom.make((get) => {
+        const asked = AsyncResult.getOrElse(get(check), () => false);
+        return get(refusals) > get(seen) || asked;
+      });
+    },
   };
 };

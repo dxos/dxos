@@ -483,7 +483,10 @@ const ThreadTextbox = ({
   const editingId = editingMessage?.id;
   // Held with its message, since another can be picked before this edit has ended.
   const [edit, setEdit] = useState<{ id: string; text: string }>();
-  const [edited, setEdited] = useState(false);
+  // Each edit has an editor of its own, so that its undo never brings the draft into the message, or the reverse.
+  const editorKey = editingId ?? 'draft';
+  // The one the caret last moved to: rebuilding it later must not take focus from elsewhere.
+  const [focusedKey, setFocusedKey] = useState(editorKey);
   const value = editingMessage ? (edit && edit.id === editingId ? edit.text : getMessageText(editingMessage)) : draft;
 
   // Expose the composer's focus to Thread.Root so the header caret can focus it.
@@ -497,7 +500,6 @@ const ThreadTextbox = ({
       return;
     }
 
-    setEdited(true);
     return () => setEdit(undefined);
   }, [editingId]);
 
@@ -560,15 +562,15 @@ const ThreadTextbox = ({
 
   return (
     <ChatComposer
-      // Each edit has an editor of its own, so that its undo never brings the draft into the message, or the reverse.
-      key={editingId ?? 'draft'}
+      key={editorKey}
       // Addressable: without it a test can only tell the composer from a message body by editor order.
       data-testid='thread.reply'
       variant={variant === 'field' ? 'field' : 'plain'}
       emojiButton={variant === 'field'}
       classNames={variant === 'field' ? 'shrink-0 mx-2 mt-4 mb-2' : 'shrink-0 me-2 my-1'}
       // The caret moves into the edit, and back to the draft after it.
-      autoFocus={autoFocus || !!editingId || edited}
+      autoFocus={autoFocus || focusedKey !== editorKey}
+      onFocus={() => setFocusedKey(editorKey)}
       extensions={editorExtensions}
       header={
         target && (

@@ -38,8 +38,12 @@ export const CallArticle = ({ roomId }: CallArticleProps) => {
   const provider = Hooks.useCapabilities(CallsCapabilities.CallTransportProvider)[0];
   const joined = useAtomValue(callManager.joinedAtom);
   const currentRoomId = useAtomValue(callManager.roomIdAtom);
-  const unavailable = useAtomValue(provider?.unavailable ?? AVAILABLE);
   const inThisRoom = joined && currentRoomId === roomId;
+  const unavailableAtom = useMemo(
+    () => (inThisRoom ? undefined : provider?.makeUnavailable?.()) ?? AVAILABLE,
+    [provider, inThisRoom],
+  );
+  const unavailable = useAtomValue(unavailableAtom);
   const leaveSound = useSoundEffect('LeaveCall');
 
   const handleJoin = useCallback(() => {

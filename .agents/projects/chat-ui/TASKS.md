@@ -302,8 +302,10 @@ Deciding criterion: **scroll smoothness**. If it is not good, track C is dropped
       thread chat, as it does for comments, where it contributes `AppCapabilities.CommentAgentRunner` and plugin-review
       invokes it according to `commentAgentMode`.
 - [ ] Inbox alerts are best effort: a client that stops, or a send that fails, after the message is posted loses the
-      alert, and one accepted before its recipient leaves the space can still be shown to them. Keep the alert as
-      durable work, and check membership when it is delivered (review of PR 14892).
+      alert, and one accepted before its recipient leaves the space can still be shown to them. An append that
+      fails and is queued for retry returns first, so the alert can also arrive before its message. Keep the alert as
+      durable work that starts once the message is confirmed, and check membership when it is delivered (review of PR
+      14892).
 
 ## Rewrite plan (2026-08-17, approved; user offline until morning)
 

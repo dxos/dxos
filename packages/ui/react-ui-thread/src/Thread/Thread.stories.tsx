@@ -12,6 +12,7 @@ import { Message as MessageType } from '@dxos/types';
 import { translations } from '#translations';
 
 import { createMessages, createReaction, createReply, getStoryMetadata, updateMessageText } from '../testing.ts';
+import { type Mention } from '../types.ts';
 import { Thread, type ThreadTextboxProps } from './Thread.tsx';
 
 const IDENTITY = { role: 'user' as const, identityDid: 'did:key:alice', name: 'Alice' };
@@ -20,6 +21,7 @@ type StoryProps = Pick<ThreadTextboxProps, 'variant'> & { count?: number };
 
 const DefaultStory = ({ count = 12, variant }: StoryProps) => {
   const [messages, setMessages] = useState(() => createMessages(count));
+  const [mentions, setMentions] = useState<Mention[]>([]);
 
   const handleSend = (text: string) => {
     setMessages((prev) => [...prev, MessageType.make({ sender: IDENTITY, blocks: [{ _tag: 'text', text }] })]);
@@ -30,6 +32,7 @@ const DefaultStory = ({ count = 12, variant }: StoryProps) => {
     <Thread.Root
       getMetadata={getStoryMetadata}
       identityDid={IDENTITY.identityDid}
+      mentions={mentions}
       onMessageUpdate={(messageId, text) => updateMessageText(messages, messageId, text)}
       onMessageReply={(messageId, text) => {
         setMessages((prev) => [...prev, createReply(IDENTITY, messageId, text)]);
@@ -45,6 +48,11 @@ const DefaultStory = ({ count = 12, variant }: StoryProps) => {
           className='sr-only'
           data-testid='append'
           onClick={() => handleSend(`Appended ${messages.length + 1}`)}
+        />
+        <button
+          className='sr-only'
+          data-testid='add-mention'
+          onClick={() => setMentions((prev) => [...prev, { name: `Member ${prev.length + 1}` }])}
         />
         <Thread.Messages messages={messages} />
         <Thread.Textbox
@@ -320,6 +328,15 @@ export const EditTest: Story = {
     await expectDraft();
     await waitFor(() => expect(message).toHaveTextContent(/ first second$/));
     await expect(canvas.getAllByTestId('thread.message')).toHaveLength(2);
+
+    // A new mention list rebuilds the editor, which leaves focus where it is.
+    const editor = getInput();
+    const addMention = canvas.getByTestId('add-mention');
+    addMention.focus();
+    await userEvent.click(addMention);
+    await waitFor(() => expect(getInput()).not.toBe(editor));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await expect(addMention).toHaveFocus();
   },
 };
 

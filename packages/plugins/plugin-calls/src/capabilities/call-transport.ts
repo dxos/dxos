@@ -70,7 +70,7 @@ export default Capability.makeModule(
       const { invokePromise } = capabilities.get(Capabilities.OperationInvoker);
       const accountRequired = isAccountMissing(error);
       if (accountRequired) {
-        capabilities.get(Capabilities.AtomRegistry).set(accountCheck.refused, true);
+        capabilities.get(Capabilities.AtomRegistry).update(accountCheck.refusals, (count) => count + 1);
       }
       await invokePromise(LayoutOperation.AddToast, {
         id: `${CallsNamespace.key}.join-failed`,
@@ -93,7 +93,10 @@ export default Capability.makeModule(
     return Capability.contribute(CallsCapabilities.CallTransportProvider, {
       kind: CLOUDFLARE_TRANSPORT_KIND,
       label: 'Cloudflare',
-      unavailable: Atom.make((get) => (get(accountCheck.missing) ? ACCOUNT_REQUIRED : undefined)),
+      makeUnavailable: () => {
+        const missing = accountCheck.makeMissing();
+        return Atom.make((get) => (get(missing) ? ACCOUNT_REQUIRED : undefined));
+      },
       join: async (roomId) => {
         const callManager = capabilities.get(CallsCapabilities.Manager);
         // Joining is exclusive — a second join is ignored (and `setRoomId` is ignored while joined),
