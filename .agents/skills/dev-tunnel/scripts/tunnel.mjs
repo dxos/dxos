@@ -3,23 +3,26 @@
 // Copyright 2026 DXOS.org
 //
 
-// Shares a local dev server through a Cloudflare quick tunnel, behind a guard that requires a key and
+// Shares a local dev server through a hostc tunnel, behind a guard that requires a key and
 // refuses the dev server's shell, agent and file routes. See ../SKILL.md.
 
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { parseArgs } from 'node:util';
+import { parseArgs, stripVTControlCharacters } from 'node:util';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
-const EDGE_HOST = 'region1.v2.argotunnel.com';
-const EDGE_PORT = 7844;
+const HOSTC = path.join(REPO_ROOT, 'node_modules/hostc/dist/hostc.mjs');
 const KEY_PARAM = 'tunnel-key';
 const COOKIE = 'dx_tunnel_key';
+
+/** All hostc is given: it is third-party code, and the environment holds credentials. */
+const HOSTC_ENV = ['PATH', 'HOME', 'HTTPS_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS', 'HOSTC_SERVER'];
 
 /** Dev-server routes that run code, or read and write files, on this machine. */
 const BLOCKED_ROUTES = ['/api', '/__dx', '/__open-in-editor', '/__inspect'];
@@ -199,16 +202,8 @@ const main = async () => {
   if (!(await canConnect('localhost', Number(values.port)))) {
     die(`Nothing is listening on localhost:${values.port}. Start the dev server first.`);
   }
-  if (!values['guard-only']) {
-    if (spawnSync('cloudflared', ['--version']).error) {
-      die('cloudflared is not installed. macOS: `brew install cloudflared`. Others: https://pkg.cloudflare.com');
-    }
-    if (!(await canConnect(EDGE_HOST, EDGE_PORT))) {
-      die(
-        `This network refuses ${EDGE_HOST}:${EDGE_PORT} (TCP), which every Cloudflare tunnel needs.` +
-          (process.env.CLAUDE_CODE_REMOTE ? ' The Claude Code cloud sandbox always does; run this locally.' : ''),
-      );
-    }
+  if (!values['guard-only'] && !existsSync(HOSTC)) {
+    die('hostc is not installed. Run `pnpm install` at the repository root.');
   }
 
   const key = randomBytes(24).toString('base64url');
@@ -227,30 +222,20 @@ const main = async () => {
     return;
   }
 
-  // http2 is TCP, which the check above covers; the default, quic, needs UDP as well.
-  const args = ['tunnel', '--no-autoupdate', '--protocol', 'http2', '--url', guardUrl];
-  const child = spawn('cloudflared', args, { stdio: ['ignore', 'ignore', 'pipe'] });
-  let output = '';
-  let url;
-  let announced = false;
-  child.stderr.setEncoding('utf8');
-  child.stderr.on('data', (chunk) => {
-    if (announced) {
-      return;
-    }
-    output += chunk;
-    url ??= output.match(/https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com/)?.[0];
-    if (url && output.includes('Registered tunnel connection')) {
-      announced = true;
+  const env = Object.fromEntries(HOSTC_ENV.flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : [])));
+  const preload = path.join(path.dirname(fileURLToPath(import.meta.url)), 'proxy.cjs');
+  const child = spawn(process.execPath, ['--require', preload, HOSTC, String(guard.address().port)], {
+    env: { ...env, NODE_USE_ENV_PROXY: '1' },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  // Only the URL is printed: hostc also logs each request path, and the first one carries the key.
+  createInterface({ input: child.stdout }).on('line', (line) => {
+    const url = stripVTControlCharacters(line).match(/^\s*(https:\/\/\S+)\s+→/)?.[1];
+    if (url) {
       console.log(`Tunnel: ${link(url)}`);
     }
   });
-  child.on('exit', (code) => {
-    if (!announced) {
-      console.error(output);
-    }
-    process.exit(code ?? 1);
-  });
+  child.on('exit', (code) => process.exit(code ?? 1));
   for (const signal of ['SIGINT', 'SIGTERM']) {
     process.on(signal, () => child.kill('SIGTERM'));
   }
