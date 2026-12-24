@@ -48,7 +48,7 @@ const obscureInputs = (root: HTMLElement): (() => void) => {
   // `[contenteditable]` catches the empty-attribute form (`<div contenteditable>`)
   // and `plaintext-only` in addition to `"true"`; the `:not([contenteditable="false"])`
   // exclusion mirrors the spec's "false explicitly disables" semantics.
-  for (const node of root.querySelectorAll('input, textarea, [contenteditable]:not([contenteditable="false"])')) {
+  for (const node of root.querySelectorAll(SENSITIVE_SELECTOR)) {
     const text =
       node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement
         ? (node.value ?? '')
@@ -68,6 +68,9 @@ const obscureInputs = (root: HTMLElement): (() => void) => {
   };
 };
 
+/** What {@link obscureInputs} hides: anything the user types into. */
+const SENSITIVE_SELECTOR = 'input, textarea, [contenteditable]:not([contenteditable="false"])';
+
 /** JPEG quality for the captured screenshot (0-1). 0.8 is a sweet spot between size and legibility. */
 const JPEG_QUALITY = 0.8;
 
@@ -85,6 +88,14 @@ const dataUrlToBlob = (dataUrl: string): Blob => {
   return new Blob([bytes], { type: mimeType });
 };
 
+export type CaptureScreenshotOptions = {
+  /**
+   * Selector of elements to leave out, such as a dialog over the view. With it, inputs are left out of the picture
+   * rather than swapped in the page, so the user can keep typing while the capture runs.
+   */
+  exclude?: string;
+};
+
 /**
  * Capture the given DOM subtree as a JPEG `Blob`, with input/textarea contents
  * obscured. JPEG (over PNG) keeps the upload payload small enough not to OOM
@@ -92,14 +103,19 @@ const dataUrlToBlob = (dataUrl: string): Blob => {
  * the underlying library fails — the caller should treat capture as
  * best-effort and still file the issue.
  */
-export const captureScreenshot = async (target: HTMLElement = document.body): Promise<Blob | undefined> => {
+export const captureScreenshot = async (
+  target: HTMLElement = document.body,
+  { exclude }: CaptureScreenshotOptions = {},
+): Promise<Blob | undefined> => {
   // The dynamic import + obscure step both happen inside the try block so a
   // module-load failure (rare but possible) doesn't escape — callers treat
   // capture as best-effort and we'd rather drop the screenshot than throw.
   let restore: (() => void) | undefined;
   try {
     const { toJpeg } = await import('html-to-image');
-    restore = obscureInputs(target);
+    if (!exclude) {
+      restore = obscureInputs(target);
+    }
     const dataUrl = await toJpeg(target, {
       // `pixelRatio: 1` avoids generating a Retina-density image whose payload
       // can exceed the worker's memory budget when it decodes + resizes.
@@ -113,6 +129,10 @@ export const captureScreenshot = async (target: HTMLElement = document.body): Pr
       // bundle size down by not inlining custom fonts (we accept the platform
       // font fallback in the screenshot).
       skipFonts: true,
+      // The library also passes text nodes, which its types do not say.
+      ...(exclude
+        ? { filter: (node: Node) => !(node instanceof Element) || !node.matches(`${exclude}, ${SENSITIVE_SELECTOR}`) }
+        : {}),
     });
     if (!dataUrl || dataUrl === 'data:,') {
       log.warn('html-to-image returned empty data url');

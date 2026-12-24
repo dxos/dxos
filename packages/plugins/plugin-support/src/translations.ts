@@ -70,6 +70,15 @@ export const translations = [
           'Support is unavailable right now. Your report is still in the form; please try again in a moment.',
         'discord-feedback-toast.label': 'Help thread started in Discord',
         'open-thread.label': 'Open thread',
+        // Quick report dialog (files a Linear issue).
+        'report-issue-dialog.title': 'Report an issue',
+        'report-issue-submit.label': 'Report',
+        'report-not-queued.message': 'The report could not be saved. Please try again.',
+        'report-unavailable.message': 'Reporting needs a signed-in identity and a configured support service.',
+        'report-filed-toast.label': 'Issue filed',
+        'open-issue.label': 'Open in Linear',
+        'report-refused-toast.label': 'Report not filed',
+        'report-refused-toast.description': 'Filing Linear issues is limited to internal accounts.',
         // Welcome tour + keyboard shortcuts (absorbed from plugin-help).
         'open-help-tour.message': 'Show welcome tour',
         'open-shortcuts.label': 'Show shortcuts',

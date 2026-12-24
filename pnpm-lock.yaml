@@ -12735,6 +12735,9 @@ importers:
       '@dxos/plugin-status-bar':
         specifier: workspace:*
         version: link:../plugin-status-bar
+      '@dxos/plugin-support':
+        specifier: workspace:*
+        version: link:../plugin-support
       '@dxos/plugin-tldraw':
         specifier: workspace:*
         version: link:../plugin-tldraw
@@ -20778,6 +20781,9 @@ importers:
       '@dxos/react-ui-markdown':
         specifier: workspace:*
         version: link:../../ui/react-ui-markdown
+      '@dxos/sql-sqlite':
+        specifier: workspace:*
+        version: link:../../common/sql-sqlite
       '@dxos/ui-theme':
         specifier: workspace:*
         version: link:../../ui/ui-theme

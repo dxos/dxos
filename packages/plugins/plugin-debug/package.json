@@ -251,6 +251,7 @@
     "@dxos/plugin-sheet": "workspace:*",
     "@dxos/plugin-space": "workspace:*",
     "@dxos/plugin-status-bar": "workspace:*",
+    "@dxos/plugin-support": "workspace:*",
     "@dxos/plugin-tldraw": "workspace:*",
     "@dxos/plugin-voxel": "workspace:*",
     "@dxos/protocols": "workspace:*",

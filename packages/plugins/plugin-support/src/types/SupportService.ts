@@ -11,9 +11,13 @@ import * as Schema from 'effect/Schema';
 
 import { type Config, EdgeServiceName, getEdgeServiceEndpoint, getEnvString } from '@dxos/config';
 import type * as Observability from '@dxos/observability/Observability';
+import type { SupportSessionContext } from '@dxos/observability/ObservabilityExtension';
 
 import { SupportForbiddenError, SupportSubmitError } from '../errors.ts';
 import type * as SupportOperation from './SupportOperation.ts';
+
+/** The Linear label the feedback submissions sync under, so every source lands in one triage view. */
+export const REPORT_LABEL = 'Composer Feedback Form';
 
 export const SupportReportResult = Schema.Struct({
   ticketId: Schema.optional(Schema.String),
@@ -40,6 +44,7 @@ const reportBody = (
   report: SupportOperation.SupportRequest,
   observability: Observability.Observability,
   extra: { did?: string; screenshotUrl?: string; logKey?: string },
+  session: SupportSessionContext | undefined = observability.support.sessionContext(),
 ) => ({
   title: report.title,
   body: report.body,
@@ -49,7 +54,7 @@ const reportBody = (
   version: report.version,
   labels: report.labels,
   ...extra,
-  posthog: observability.support.sessionContext(),
+  posthog: session,
 });
 
 const postJson = (url: string, body: unknown): Effect.Effect<Response, SupportSubmitError> =>
@@ -76,7 +81,7 @@ const decodeBody = <A>(schema: Schema.Codec<A>, response: Response): Effect.Effe
   );
 
 /** Uploads the debug-log dump, whose key travels with the report. */
-const uploadLogs = (
+export const uploadLogs = (
   observability: Observability.Observability,
   includeLogs: boolean,
 ): Effect.Effect<string | undefined, SupportSubmitError> =>
@@ -140,6 +145,10 @@ export type SubmitSupportIssueOptions = {
   report: SupportOperation.SupportRequest;
   did: string;
   screenshotUrl?: string;
+  /** The outcome of an earlier {@link uploadLogs}, so that a retried report does not upload the dump again. */
+  uploadedLogs?: { readonly key?: string };
+  /** The telemetry session the report was written in, when that may no longer be the current one. */
+  session?: SupportSessionContext;
 };
 
 /**
@@ -152,13 +161,15 @@ export const submitSupportIssue = ({
   report,
   did,
   screenshotUrl,
+  uploadedLogs,
+  session,
 }: SubmitSupportIssueOptions): Effect.Effect<SupportIssueResult, SupportSubmitError | SupportForbiddenError> =>
   Effect.gen(function* () {
     const includeLogs = report.includeLogs !== false;
-    const logKey = yield* uploadLogs(observability, includeLogs);
+    const logKey = uploadedLogs ? uploadedLogs.key : yield* uploadLogs(observability, includeLogs);
     const response = yield* postJson(
       `${endpoint}/issue`,
-      reportBody(report, observability, { did, screenshotUrl, logKey }),
+      reportBody(report, observability, { did, screenshotUrl, logKey }, session),
     );
     if (response.status === 403) {
       return yield* Effect.fail(new SupportForbiddenError());

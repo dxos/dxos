@@ -191,6 +191,10 @@ op submitIssue
     the PostHog submissions sync under — unless `--label` overrides it.
 ```
 
+The quick report queues instead of calling `submitIssue`: the `ReportOutbox` capability writes the
+report to the client's SQLite through `SqlService` and a background fiber files it through the same
+`/issue` route, so submitting never waits on the network.
+
 ```mdl
 op submitReport
   key: org.dxos.operation.support.submitReport
@@ -293,6 +297,31 @@ feat F-5: GitHub Issue Submission
     when: no GitHub AccessToken is present
     then: a prefilled `issues/new` URL is opened in a new tab; the user finishes the submission manually.
   req F-5.7: type maps to GitHub's Issue Type field via `?type=Bug` / `?type=Feature`; severity is emitted as a label whose name matches the literal (e.g. `High priority`); area, when set, adds an `area/<plugin-id>` label. A `Composer` source-anchor label is always included.
+```
+
+```mdl
+feat F-7: Quick Issue Report
+
+  req F-7.1: plugin-debug offers "Report an issue" in the command palette; it opens the report dialog.
+  req F-7.2: The dialog needs only a title; details, severity, screenshot and debug logs (on by default) are optional.
+  req F-7.3:
+    when: user ticks "Attach screenshot"
+    then: the view behind the dialog is captured, without the dialog or the contents of text fields.
+  req F-7.4:
+    when: user submits the dialog
+    then: the report is stored in SQLite and the dialog closes, before anything is sent or the capture has finished.
+  req F-7.5:
+    when: the report cannot be filed (offline, service error)
+    then: it stays queued across reloads and is retried with backoff, without repeating finished uploads.
+  req F-7.6:
+    when: several tabs are open
+    then: a lease on the report keeps more than one of them from filing it.
+  req F-7.7:
+    when: the issue is filed
+    then: a toast names the issue and opens it in Linear.
+  req F-7.8:
+    when: the service refuses the identity as not internal
+    then: the report is dropped and a toast says why.
 ```
 
 ```mdl
@@ -450,4 +479,20 @@ decision D-4: When the host contributes `ReadOnly`, the plugin keeps the Help co
   affects: [F-6.1]
   supersedes: D-2
   why: Feedback, tickets and Discord act for a signed-in user, and a tour walks the reader through creating objects. The host contributes `ReadOnly` at startup with no ordering against other modules, so the graph, surfaces, ticket entry and tour auto-start read it when used rather than skipping their contribution.
+```
+
+```mdl
+decision D-5: A quick report files a Linear issue from one field, opened from the command palette, with an optional body, screenshot, logs and severity; submitting is instant and uploads run from a SQLite outbox.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-7.1, F-7.2, F-7.3, F-7.4, F-7.5]
+```
+
+```mdl
+decision D-6: plugin-debug contributes the command, and a report the service refuses is dropped rather than retried. Fills in [D-5].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.1, F-7.8]
+  why: Only internal accounts may file issues, so the command must not reach every user of the support plugin, which is always on.
 ```
