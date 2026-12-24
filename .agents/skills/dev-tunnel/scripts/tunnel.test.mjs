@@ -85,6 +85,32 @@ test('proxies as the dev server itself, without leaking the key', async () => {
   assert.equal(seen[0].headers.cookie, 'other=1');
 });
 
+test('logs each request as it starts and ends, without the key', async () => {
+  const lines = [];
+  const logged = createGuard({
+    target: `http://localhost:${dev.address().port}`,
+    key: KEY,
+    repoRoot: ROOT,
+    log: (line) => lines.push(line),
+  });
+  await listen(logged);
+  try {
+    const url = `http://127.0.0.1:${logged.address().port}`;
+    await (await fetch(`${url}/a?tunnel-key=${KEY}`, { redirect: 'manual' })).text();
+    await (await fetch(`${url}/b?v=1`, { headers: { cookie } })).text();
+    while (lines.length < 4) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    assert.match(lines[0], /^> #1 GET \/a open=1$/);
+    assert.match(lines[1], /^< #1 GET \/a 302 done \d+ms open=0$/);
+    assert.match(lines[3], /^< #2 GET \/b 200 done \d+ms open=0$/);
+    assert.ok(!lines.join().includes(KEY));
+  } finally {
+    logged.close();
+    logged.closeAllConnections();
+  }
+});
+
 test('points hot reload at the public host', async () => {
   const vite = http.createServer((req, res) => res.end('const hmrPort = 9009;\nrest'));
   await listen(vite);

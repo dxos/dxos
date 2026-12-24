@@ -8,7 +8,7 @@
 
 import { spawn } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { createWriteStream, existsSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
@@ -81,8 +81,11 @@ const cookies = (header = '') =>
     .map((entry) => entry.trim())
     .filter(Boolean);
 
-/** Reverse proxy to `target` that answers only callers holding `key`. */
-export const createGuard = ({ target, key, repoRoot = REPO_ROOT }) => {
+/**
+ * Reverse proxy to `target` that answers only callers holding `key`. `log` receives one line as each request starts and
+ * ends, so a page that stalls shows which requests never finished.
+ */
+export const createGuard = ({ target, key, repoRoot = REPO_ROOT, log }) => {
   const origin = new URL(target);
   const prefix = `${COOKIE}=`;
 
@@ -103,7 +106,22 @@ export const createGuard = ({ target, key, repoRoot = REPO_ROOT }) => {
     return { host: origin.hostname, port: origin.port, method: req.method, path: req.url, headers };
   };
 
+  let lastId = 0;
+  let open = 0;
+  // The path only: the query can hold the key.
+  const logRequest = (req, stream, describe) => {
+    if (!log) {
+      return;
+    }
+    const id = ++lastId;
+    const start = performance.now();
+    const label = `#${id} ${req.method} ${req.url.split('?')[0]}`;
+    log(`> ${label} open=${++open}`);
+    stream.on('close', () => log(`< ${label} ${describe()} ${Math.round(performance.now() - start)}ms open=${--open}`));
+  };
+
   const server = http.createServer((req, res) => {
+    logRequest(req, res, () => `${res.statusCode} ${res.writableFinished ? 'done' : 'ABORTED'}`);
     const deny = (status, message) => {
       res.writeHead(status, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
       res.end(`${message}\n`);
@@ -170,6 +188,7 @@ export const createGuard = ({ target, key, repoRoot = REPO_ROOT }) => {
 
   // Hot reload and storybook's channel are WebSockets.
   server.on('upgrade', (req, socket, head) => {
+    logRequest(req, socket, () => 'websocket closed');
     socket.on('error', () => socket.destroy());
     if (!authorized(req) || refusal(req.method, req.url, repoRoot)) {
       return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n', () => socket.destroy());
@@ -224,11 +243,14 @@ const main = async () => {
       'port': { type: 'string' },
       'path': { type: 'string', default: '/' },
       'guard-port': { type: 'string', default: '0' },
+      'log': { type: 'string' },
       'guard-only': { type: 'boolean', default: false },
     },
   });
   if (!values.port) {
-    die('usage: tunnel.mjs --port <dev server port> [--path </?path=/story/…>] [--guard-only [--guard-port <port>]]');
+    die(
+      'usage: tunnel.mjs --port <dev server port> [--path </?path=/story/…>] [--log <file>] [--guard-only [--guard-port <port>]]',
+    );
   }
   if (!(await canConnect('localhost', Number(values.port)))) {
     die(`Nothing is listening on localhost:${values.port}. Start the dev server first.`);
@@ -238,7 +260,9 @@ const main = async () => {
   }
 
   const key = randomBytes(24).toString('base64url');
-  const guard = createGuard({ target: `http://localhost:${values.port}`, key });
+  const logFile = values.log && createWriteStream(values.log, { flags: 'a' });
+  const log = logFile && ((line) => logFile.write(`${new Date().toISOString()} ${line}\n`));
+  const guard = createGuard({ target: `http://localhost:${values.port}`, key, log });
   await new Promise((resolve, reject) => {
     guard.on('error', reject);
     guard.listen(Number(values['guard-port']), '127.0.0.1', resolve);

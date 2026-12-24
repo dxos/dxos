@@ -31,6 +31,11 @@ It prints `Tunnel: https://<id>.hostc.app/?tunnel-key=<key>`. To link to one sto
 4. Stop the script when the user is done. Each run gets a new URL and a new key. In the cloud sandbox the link
    also dies with the container.
 
+Run the dev server and the tunnel as tracked background tasks, never detached with `setsid` or `&`.
+
+If a page stalls, add `--log <file>`: each request writes a `>` line when it starts and a `<` line when it ends. A `>`
+without its `<` is where the page is stuck; no new lines at all means that the browser or the relay stopped asking.
+
 The link is a credential: give it only to the user, never put it in a PR, issue or commit.
 
 ## What the guard does
