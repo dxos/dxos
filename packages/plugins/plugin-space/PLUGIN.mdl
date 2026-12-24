@@ -581,6 +581,9 @@ feat F-7: View and Field Editing
   req F-7.1: op:SpaceOperation.DeleteField removes a field from a View and returns full undo state.
   req F-7.2: op:SpaceOperation.RestoreField reinstates a deleted field at its original position.
   req F-7.3: ViewEditor provides an interactive UI for reordering and configuring View fields.
+  req F-7.4: |
+    ViewEditor is the card and the properties of a View, and the properties of an object that wraps one. It edits the
+    query of a View of any type or of none, and hides the fields of a View that projects none of a system type's.
 ```
 
 ```mdl
@@ -2318,6 +2321,15 @@ decision D-153: Go to and Follow on a peer are also operations, `NavigateToPeer`
   for: user:wittjosiah
   affects: [F-8.28]
   why: plugin-calls offers both on a participant's tile; an operation is how another plugin acts here without reading this plugin's graph nodes or state.
+```
+
+```mdl
+decision D-154: A View opens in ViewEditor on its own, as a card and as properties, not only through an object that wraps it.
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ViewEditor, F-7.4]
+  why: An outline links a View directly, and its card fell back to raw JSON.
 ```
 
 ## Appendix: Extension Definitions

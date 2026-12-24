@@ -69,9 +69,12 @@
     "react-dom": "catalog:"
   },
   "devDependencies": {
+    "@codemirror/state": "catalog:",
+    "@codemirror/view": "catalog:",
     "@dxos/agent-claude": "workspace:*",
     "@dxos/assistant-toolkit": "workspace:*",
     "@dxos/compute-runtime": "workspace:*",
+    "@dxos/echo-react": "workspace:*",
     "@dxos/effect": "workspace:*",
     "@dxos/errors": "workspace:*",
     "@dxos/invariant": "workspace:*",
@@ -100,6 +103,7 @@
     "@dxos/plugin-studio": "workspace:*",
     "@dxos/plugin-table": "workspace:*",
     "@dxos/plugin-tasks": "workspace:*",
+    "@dxos/plugin-testing": "workspace:*",
     "@dxos/plugin-thread": "workspace:*",
     "@dxos/plugin-tldraw": "workspace:*",
     "@dxos/plugin-transcription": "workspace:*",

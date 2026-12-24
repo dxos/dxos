@@ -75,7 +75,8 @@ export const upsertChecklistItems = (markdown: string, items: readonly Checklist
       return line;
     }
     pending.delete(item.title);
-    return renderChecklistItem(item);
+    // Only the checkbox changes: the indentation is what makes the line a child of the one above it.
+    return line.replace(/\[[ xX]\]/, item.done ? '[x]' : '[ ]');
   });
 
   for (const item of pending.values()) {

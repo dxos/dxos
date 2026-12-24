@@ -10,7 +10,7 @@ import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import { Collection, Obj, Type } from '@dxos/echo';
+import { Collection, Obj, Type, View } from '@dxos/echo';
 import * as SchemaEx from '@dxos/effect/SchemaEx';
 import { type Space, isSpace } from '@dxos/react-client/echo';
 import * as Position from '@dxos/util/Position';
@@ -66,6 +66,7 @@ import {
   SpaceSettingsPropertiesSurface,
   SpaceSettingsSurface,
   TypeArticleSurface,
+  ViewCardSurface,
   ViewEditorSurface,
 } from './SpaceSurfaces.tsx';
 import { tryGetViewForObject } from './try-get-view.ts';
@@ -234,6 +235,12 @@ export default Capability.makeModule(
           (data) => Obj.isObject(data.subject) && !!tryGetViewForObject(data.subject),
         ),
         component: ViewEditorSurface,
+        props: ({ data: { subject } }) => ({ subject }),
+      }),
+      Surface.create({
+        id: 'card.view',
+        filter: AppSurface.object(AppSurface.CardContent, View.View),
+        component: ViewCardSurface,
         props: ({ data: { subject } }) => ({ subject }),
       }),
       Surface.create({

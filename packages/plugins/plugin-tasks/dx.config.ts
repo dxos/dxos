@@ -70,6 +70,9 @@ const config: Plugin.PluginConfig = Plugin.config({
       roles: [AppSurface.Article, AppSurface.CardContent, AppSurface.Dialog, AppSurface.Related, AppSurface.Section],
     }),
     AppCapability.schema(() => import('./src/capabilities/schema.ts', { with: { type: 'module-url' } })),
+    AppCapability.skillDefinition(
+      () => import('./src/capabilities/skill-definition.ts', { with: { type: 'module-url' } }),
+    ),
     AppCapability.translations(() => import('./src/translations.ts', { with: { type: 'module-url' } })),
     AppCapability.undoMappings(() => import('./src/capabilities/undo-mappings.ts', { with: { type: 'module-url' } })),
   ],
