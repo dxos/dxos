@@ -195,11 +195,13 @@ export const GrowTest: Story = {
       await waitFor(() => expect(scroller.scrollTop).toBe(Math.max(line - 5, 0) * lineHeight));
     }
 
-    // A wrapped line counts as the lines it takes.
+    // A wrapped line counts as the lines it takes, which depends on the font.
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(scroller.clientHeight).toBe(lineHeight));
     await userEvent.keyboard('wrapped '.repeat(12));
-    await waitFor(() => expect(scroller.clientHeight).toBe(2 * lineHeight));
-    await expect(scroller.scrollTop).toBe(0);
+    await waitFor(() => expect(scroller.clientHeight).toBeGreaterThan(lineHeight));
+    await expect(input.querySelectorAll('.cm-line')).toHaveLength(1);
+    await expect(scroller.clientHeight % lineHeight).toBe(0);
+    await expect(scroller.scrollHeight).toBe(scroller.clientHeight);
   },
 };
