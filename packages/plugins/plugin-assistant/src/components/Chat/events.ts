@@ -33,6 +33,10 @@ export type ChatEvent =
   | {
       type: 'retry';
     }
+  /** Open the account's usage, from the error of a request over quota. */
+  | {
+      type: 'view-usage';
+    }
   | {
       type: 'cancel';
     }

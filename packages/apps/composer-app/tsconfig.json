@@ -532,6 +532,9 @@
       "path": "../../sdk/config"
     },
     {
+      "path": "../../sdk/host-bridge"
+    },
+    {
       "path": "../../sdk/migrations"
     },
     {

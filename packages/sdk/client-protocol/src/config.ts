@@ -53,6 +53,8 @@ export const DX_RUNTIME = '/tmp/dx/run';
 export enum DXEnv {
   CONFIG = 'DX_CONFIG',
   DEBUG = 'DX_DEBUG',
+  /** Composer app whose services the CLI uses instead of its own. */
+  HOST = 'DX_HOST',
   NO_AGENT = 'DX_NO_AGENT',
   PROFILE = 'DX_PROFILE',
 }

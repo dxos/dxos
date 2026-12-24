@@ -7,10 +7,12 @@ import * as Schema from 'effect/Schema';
 import React, { useRef, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
-import { DXN, Filter, JsonSchema, Query, Type, type View } from '@dxos/echo';
+import { DXN, Filter, JsonSchema, Obj, Query, Type, type View } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
 import { Format } from '@dxos/echo/Format';
+import * as SchemaEx from '@dxos/effect/SchemaEx';
 import { useClientStory, withClientProvider } from '@dxos/react-client/testing';
+import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
@@ -21,7 +23,7 @@ import { type ProjectionModel, ViewModel } from '@dxos/schema';
 import { Organization } from '@dxos/types';
 
 import { type PaneArgs, nextTranslations, withNextPane } from '../testing/next-pane.tsx';
-import { ViewEditor } from './ViewEditor.tsx';
+import { ViewEditor, type ViewEditorProps } from './ViewEditor.tsx';
 
 const TestSchema = Schema.Struct({
   name: Schema.String,
@@ -29,10 +31,10 @@ const TestSchema = Schema.Struct({
   salary: Format.Currency(),
 }).pipe(Type.makeObject(DXN.make('com.example.type.test', '0.1.0')));
 
-type StoryArgs = PaneArgs & { system?: boolean };
+type StoryArgs = PaneArgs & Pick<ViewEditorProps, 'mode' | 'readonly'> & { system?: boolean; noFields?: boolean };
 
 /** A view over a database type (editable schema), or with `system` over a static one (read-only schema). */
-const DefaultStory = ({ system }: StoryArgs) => {
+const DefaultStory = ({ system, noFields, mode, readonly }: StoryArgs) => {
   const { space } = useClientStory();
   const [type, setType] = useState<Type.AnyEntity>();
   const [view, setView] = useState<View.View>();
@@ -46,14 +48,18 @@ const DefaultStory = ({ system }: StoryArgs) => {
     const schema = system ? Organization.Organization : TestSchema;
     // An updater: a type is a class, which `setType` would otherwise call as one.
     setType(() => type);
-    setView(
-      ViewModel.make({
-        name: 'Test',
-        query: Query.select(Filter.type(schema)),
-        jsonSchema: JsonSchema.toJsonSchema(schema),
-      }),
-    );
-  }, [space, system]);
+    const view = ViewModel.make({
+      name: 'Test',
+      query: Query.select(Filter.type(schema)),
+      jsonSchema: JsonSchema.toJsonSchema(schema),
+    });
+    if (noFields) {
+      Obj.update(view, (view) => {
+        view.projection.fields = [];
+      });
+    }
+    setView(view);
+  }, [space, system, noFields]);
 
   const [snapshot] = useObject(view);
   if (!type || !view) {
@@ -70,6 +76,10 @@ const DefaultStory = ({ system }: StoryArgs) => {
                 ref={projectionRef}
                 type={type}
                 view={view}
+                mode={mode}
+                readonly={readonly}
+                types={[]}
+                tags={[]}
                 registry={space?.db.graph.registry}
                 db={space?.db}
                 onDelete={(fieldId) => projectionRef.current?.deleteFieldProjection(fieldId)}
@@ -79,6 +89,16 @@ const DefaultStory = ({ system }: StoryArgs) => {
         </ScrollArea.Root>
       </Panel.Body>
       <Panel.Footer>
+        {noFields && (
+          <Button.Root
+            label='Add a field elsewhere'
+            onClick={() =>
+              Obj.update(view, (view) => {
+                view.projection.fields = [{ id: 'name', path: SchemaEx.JsonPath.make('name') }];
+              })
+            }
+          />
+        )}
         <Typography.Text truncate data-testid='fields'>
           {JSON.stringify(
             snapshot?.projection.fields.map((field) => (field.visible === false ? `-${field.path}` : field.path)),
@@ -149,5 +169,32 @@ export const TestSystem: Story = {
     for (const remove of within(list).getAllByTestId('field.delete')) {
       await expect(remove).toBeDisabled();
     }
+  },
+};
+
+/** 1. TestReadonly: the query's own pickers are disabled with the rest of the form. */
+export const TestReadonly: Story = {
+  args: { mode: 'tag', readonly: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole('listbox', { name: 'Fields' }, { timeout: 15_000 });
+    const pickers = canvas.getAllByRole('combobox');
+    await expect(pickers.length).toBeGreaterThanOrEqual(2);
+    for (const picker of pickers) {
+      await expect(picker).toBeDisabled();
+    }
+  },
+};
+
+/** 1. TestLateFields: a view that listed no fields shows them once they are added from elsewhere. */
+export const TestLateFields: Story = {
+  args: { system: true, noFields: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const add = await canvas.findByRole('button', { name: 'Add a field elsewhere' }, { timeout: 15_000 });
+    await expect(canvas.queryByRole('listbox', { name: 'Fields' })).toBeNull();
+    await userEvent.click(add);
+    const list = await canvas.findByRole('listbox', { name: 'Fields' });
+    await expect(within(list).getAllByRole('option')).toHaveLength(1);
   },
 };

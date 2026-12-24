@@ -136,6 +136,9 @@
       "path": "../plugin-preview"
     },
     {
+      "path": "../plugin-review"
+    },
+    {
       "path": "../plugin-space"
     },
     {
