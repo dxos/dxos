@@ -41,7 +41,11 @@ const ensureOutline = Effect.fnUntraced(function* (meeting: Meeting.Meeting) {
   }
 
   const outline = yield* Database.add(
-    Obj.make(Outline.Outline, { name: `${meeting.name ?? 'Meeting'} summary`, content: Ref.make(summary) }),
+    Obj.make(Outline.Outline, {
+      [Obj.Parent]: meeting,
+      name: `${meeting.name ?? 'Meeting'} summary`,
+      content: Ref.make(summary),
+    }),
   );
   Obj.update(meeting, (meeting) => {
     if (meeting.attachments) {
@@ -50,7 +54,6 @@ const ensureOutline = Effect.fnUntraced(function* (meeting: Meeting.Meeting) {
       meeting.attachments = [Ref.make(outline)];
     }
   });
-  Obj.setParent(outline, meeting);
   return outline;
 });
 
