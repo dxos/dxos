@@ -62,6 +62,8 @@
     line-height: var(--text-xs--line-height);
     font-weight: 600;
     cursor: default;
+    /* A hanging line's negative indent would pull the text out of the chip. */
+    text-indent: 0;
     /* A row dims its icons through this variable; a tag's icon is part of the tag's hue, not the row's. */
     --icons-color: currentColor;
   }

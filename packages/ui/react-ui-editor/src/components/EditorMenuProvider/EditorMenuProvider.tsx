@@ -198,7 +198,8 @@ export const EditorMenuProvider = ({
     >
       {/* Menu. */}
       <Popover.Content
-        classNames={!search && !menuGroups.length ? 'hidden' : undefined}
+        // The popover does not grow with its rows, and its own minimum cuts off a label beside a shortcut.
+        classNames={!search && !menuGroups.length ? 'hidden' : 'min-w-56'}
         style={{
           // `numItems` means "items visible", so the cap also holds the labels and separators above the last of them
           // and the search input, which shares the box above the content's gap.
