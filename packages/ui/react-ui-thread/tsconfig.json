@@ -36,13 +36,13 @@
       "path": "../react-ui"
     },
     {
-      "path": "../react-ui-dnd"
+      "path": "../react-ui-chat"
     },
     {
-      "path": "../react-ui-editor"
+      "path": "../react-ui-components"
     },
     {
-      "path": "../react-ui-mosaic"
+      "path": "../react-ui-feed"
     },
     {
       "path": "../ui-editor"

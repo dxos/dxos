@@ -6,6 +6,8 @@ import { type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 
 import {
+  type DecorateOptions,
+  type MarkdownBundleOptions,
   type ObjectLinkProps,
   type ObjectLinkResolver,
   type WidgetDef,
@@ -25,7 +27,11 @@ import {
 
 import { highlights, highlightTheme } from './highlight.ts';
 
+/** How a block parses and decorates markdown; keep the identity stable, as the shared extensions are cached by it. */
+export type BlockMarkdownOptions = DecorateOptions & Pick<MarkdownBundleOptions, 'fixedHeight'>;
+
 export type ItemExtensionOptions = {
+  markdown?: BlockMarkdownOptions;
   registry?: XmlWidgetRegistry;
   /** The block widget for `![label](echo://…)` — an object embedded as a card; none by default. */
   objectImage?: WidgetDef<ObjectLinkProps>;
@@ -50,6 +56,7 @@ export type ItemExtensionOptions = {
  * still instantiated per view, so sharing changes nothing but the identity CodeMirror dedupes on.
  */
 export const createBlockExtensions = ({
+  markdown,
   registry,
   objectImage,
   resolveObjectLink,
@@ -57,7 +64,7 @@ export const createBlockExtensions = ({
   themeMode = 'light',
   setWidgets,
 }: ItemExtensionOptions = {}): Extension[] => [
-  ...sharedExtensions(registry, editable, themeMode),
+  ...sharedExtensions(registry, markdown, editable, themeMode),
   // The one part that cannot be shared: the callback that hands this item's widgets back to it.
   ...(registry
     ? [
@@ -70,32 +77,45 @@ export const createBlockExtensions = ({
 
 /** Registries are compared by identity, so a feed's single registry is a single cache scope. */
 const NO_REGISTRY = {};
+const NO_OPTIONS: BlockMarkdownOptions = {};
 
-const cache = new WeakMap<object, Map<string, Extension[]>>();
+const cache = new WeakMap<object, WeakMap<BlockMarkdownOptions, Map<string, Extension[]>>>();
 
 const sharedExtensions = (
   registry: XmlWidgetRegistry | undefined,
+  markdown: BlockMarkdownOptions = NO_OPTIONS,
   editable: boolean,
   themeMode: 'light' | 'dark',
 ): Extension[] => {
   const scope = registry ?? NO_REGISTRY;
-  let byVariant = cache.get(scope);
+  let byOptions = cache.get(scope);
+  if (!byOptions) {
+    byOptions = new WeakMap();
+    cache.set(scope, byOptions);
+  }
+
+  let byVariant = byOptions.get(markdown);
   if (!byVariant) {
     byVariant = new Map();
-    cache.set(scope, byVariant);
+    byOptions.set(markdown, byVariant);
   }
 
   const key = `${editable}:${themeMode}`;
   let extensions = byVariant.get(key);
   if (!extensions) {
-    extensions = build(registry, editable, themeMode);
+    extensions = build(registry, markdown, editable, themeMode);
     byVariant.set(key, extensions);
   }
 
   return extensions;
 };
 
-const build = (registry: XmlWidgetRegistry | undefined, editable: boolean, themeMode: 'light' | 'dark'): Extension[] =>
+const build = (
+  registry: XmlWidgetRegistry | undefined,
+  markdown: BlockMarkdownOptions,
+  editable: boolean,
+  themeMode: 'light' | 'dark',
+): Extension[] =>
   [
     createBasicExtensions({ readOnly: !editable, editable, lineWrapping: true }),
     // Colours fenced code, as the markdown editor and the previous chat stream do.
@@ -103,10 +123,12 @@ const build = (registry: XmlWidgetRegistry | undefined, editable: boolean, theme
     // A registry changes how the document is *parsed*, not only how it is decorated: registered
     // tags have to survive as single blocks through the markdown parser before `xmlTags` can
     // replace them, and without that they render as the literal angle brackets they are.
-    registry ? extendedMarkdown({ registry }) : createMarkdownExtensions(),
+    registry
+      ? extendedMarkdown({ registry, fixedHeight: markdown.fixedHeight })
+      : createMarkdownExtensions({ fixedHeight: markdown.fixedHeight }),
     // `prompt` is skipped only when its block decoration frames it; otherwise its tags are text like any other.
     registry && xmlFormatting({ skip: registry.prompt ? ['prompt'] : [] }),
-    decorateMarkdown(),
+    decorateMarkdown(markdown),
     // The tags are hidden but the prompt is NOT framed here: the frame is chrome's, which also
     // owns the rewind toolbar under it. Styling it in both places drew the border twice.
     registry?.prompt && xmlBlockDecoration({ tag: 'prompt', hideTags: true }),

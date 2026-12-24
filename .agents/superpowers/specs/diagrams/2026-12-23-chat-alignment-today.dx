@@ -1,0 +1,23 @@
+diagram flow=down
+group ai "Assistant chat" {
+  node Prompt "ChatPrompt" ref="packages/plugins/plugin-assistant/src/components/ChatPrompt/ChatPrompt.tsx"
+  node Editor "ChatEditor" ref="packages/ui/react-ui-chat/src/components/ChatEditor/ChatEditor.tsx"
+  node ChatThread "ChatThread" ref="packages/ui/react-ui-assistant/src/components/ChatThread/ChatThread.tsx"
+  node Feed "MessageList" ref="packages/ui/react-ui-feed/src/components/MessageList/MessageList.tsx"
+}
+group human "Message chat" right-of ai {
+  node MessageThread "MessageThread" ref="packages/plugins/plugin-thread/src/components/MessageThread/MessageThread.tsx"
+  node Textbox "Message.Textbox" ref="packages/ui/react-ui-thread/src/Message/Message.tsx"
+  node Tiles "Thread.Messages" ref="packages/ui/react-ui-thread/src/Thread/Thread.tsx"
+  node Mosaic "VirtualStack" ref="packages/ui/react-ui-mosaic/src/components/Stack/Stack.tsx"
+}
+node Core "ui-editor" ref="packages/ui/ui-editor/src/index.ts"
+edge Prompt -> Editor
+edge ChatThread -> Feed
+edge MessageThread -> Textbox
+edge MessageThread -> Tiles
+edge Tiles -> Mosaic
+edge Editor -> Core
+edge Textbox -> Core
+edge Feed -> Core
+edge Tiles -> Core

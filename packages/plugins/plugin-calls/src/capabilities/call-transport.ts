@@ -3,13 +3,26 @@
 //
 
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
+import * as Atom from 'effect/reactivity/Atom';
 
+import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
+import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { EdgeServiceName, getEdgeServiceEndpoint } from '@dxos/config';
+import { Context } from '@dxos/context';
+import { Identity } from '@dxos/halo';
 import { log } from '@dxos/log';
+import * as Account from '@dxos/plugin-client/Account';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
+import { type Label } from '@dxos/ui-types';
 
 import { CallsCapabilities } from '#types';
+
+import { isAccountMissing, makeAccountCheck } from '../calls/account-check.ts';
+import { CallsNamespace } from '../namespace.ts';
+
+const ACCOUNT_REQUIRED: Label = ['account-required.message', { ns: CallsNamespace.key }];
 
 const CLOUDFLARE_TRANSPORT_KIND = 'org.dxos.call.transport.cloudflare';
 
@@ -28,9 +41,62 @@ export default Capability.makeModule(
     // manager's activation ordering.
     const capabilities = yield* Capability.Service;
 
+    const hubAtom = yield* Capability.atom(ClientCapabilities.HubHttpClient);
+    const identityServiceAtom = yield* Capability.atom(ClientCapabilities.IdentityService);
+    const accountCacheAtom = yield* Capability.atom(ClientCapabilities.AccountCache);
+    const accountCheck = makeAccountCheck({
+      key: Atom.make((get) => {
+        const [accountCache] = get(accountCacheAtom);
+        return accountCache && get(accountCache).account?.identityDid;
+      }),
+      getAccount: Atom.make((get) => {
+        const [hub] = get(hubAtom);
+        const [identityService] = get(identityServiceAtom);
+        if (!hub || !identityService || Option.isNone(get(Identity.atom(identityService)))) {
+          return undefined;
+        }
+        return async () => {
+          const edgeIdentity = identityService.getEdgeIdentity();
+          if (Option.isSome(edgeIdentity)) {
+            hub.setIdentity(edgeIdentity.value);
+          }
+          return hub.getAccount(Context.default());
+        };
+      }),
+    });
+
+    /** Explains a missing account and leads to where to get one; anything else shows as the service put it. */
+    const showError = async (error: unknown) => {
+      const { invokePromise } = capabilities.get(Capabilities.OperationInvoker);
+      const accountRequired = isAccountMissing(error);
+      if (accountRequired) {
+        capabilities.get(Capabilities.AtomRegistry).update(accountCheck.refusals, (count) => count + 1);
+      }
+      await invokePromise(LayoutOperation.AddToast, {
+        id: `${CallsNamespace.key}.join-failed`,
+        icon: 'ph--warning--regular',
+        title: ['join-failed.title', { ns: CallsNamespace.key }],
+        description: accountRequired ? ACCOUNT_REQUIRED : error instanceof Error ? error.message : String(error),
+        // The account panel exists only where there is a hub to ask.
+        ...(accountRequired &&
+          capabilities.getAll(ClientCapabilities.HubHttpClient).length > 0 && {
+            actionLabel: ['open-account.button', { ns: CallsNamespace.key }],
+            actionAlt: ['open-account.button', { ns: CallsNamespace.key }],
+            onAction: async () => {
+              await invokePromise(LayoutOperation.SwitchWorkspace, { subject: Account.workspacePath });
+              await invokePromise(LayoutOperation.Open, { subject: [Account.path(Account.Account)] });
+            },
+          }),
+      });
+    };
+
     return Capability.contribute(CallsCapabilities.CallTransportProvider, {
       kind: CLOUDFLARE_TRANSPORT_KIND,
       label: 'Cloudflare',
+      makeUnavailable: () => {
+        const missing = accountCheck.makeMissing();
+        return Atom.make((get) => (get(missing) ? ACCOUNT_REQUIRED : undefined));
+      },
       join: async (roomId) => {
         const callManager = capabilities.get(CallsCapabilities.Manager);
         // Joining is exclusive — a second join is ignored (and `setRoomId` is ignored while joined),
@@ -39,7 +105,13 @@ export default Capability.makeModule(
           await callManager.leave();
         }
         callManager.setRoomId(roomId);
-        await callManager.join();
+        try {
+          await callManager.join();
+        } catch (error) {
+          // Shown here, so that no control that starts a call can fail in silence.
+          await showError(error);
+          throw error;
+        }
       },
       leave: async () => {
         const callManager = capabilities.get(CallsCapabilities.Manager);

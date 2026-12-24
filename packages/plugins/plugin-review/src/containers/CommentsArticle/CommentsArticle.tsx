@@ -183,10 +183,7 @@ const CommentsPanel = ({ attendableId, subject, targets }: CommentsPanelProps) =
   const mainText = useResolveRef(versionedDoc?.content);
 
   const routeSuggestion = useCallback(
-    async (
-      operation: typeof CollaborationOperation.AcceptChange | typeof CollaborationOperation.RejectChange,
-      group: SuggestionGroup,
-    ) => {
+    async (action: 'accept' | 'reject', group: SuggestionGroup) => {
       // Resolve the author's suggestion branch and anchor the change by its base offsets.
       const branch = versionedDoc?.history?.branches.find(
         (candidate) =>
@@ -196,7 +193,11 @@ const CommentsPanel = ({ attendableId, subject, targets }: CommentsPanelProps) =
         return;
       }
       const anchor = toCursorRange(Doc.createAccessor(mainText, ['content']), group.from, group.to);
-      await invokePromise(operation, { subject, anchor, branch });
+      if (action === 'accept') {
+        await invokePromise(CollaborationOperation.AcceptChange, { subject, anchor, branch });
+      } else {
+        await invokePromise(CollaborationOperation.RejectChange, { subject, anchor, branch });
+      }
     },
     [versionedDoc, mainText, invokePromise, subject],
   );
@@ -231,11 +232,11 @@ const CommentsPanel = ({ attendableId, subject, targets }: CommentsPanelProps) =
   );
 
   const handleAcceptSuggestion = useCallback(
-    (group: SuggestionGroup) => routeSuggestion(CollaborationOperation.AcceptChange, group),
+    (group: SuggestionGroup) => routeSuggestion('accept', group),
     [routeSuggestion],
   );
   const handleRejectSuggestion = useCallback(
-    (group: SuggestionGroup) => routeSuggestion(CollaborationOperation.RejectChange, group),
+    (group: SuggestionGroup) => routeSuggestion('reject', group),
     [routeSuggestion],
   );
 

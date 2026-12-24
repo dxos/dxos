@@ -9,6 +9,7 @@ export default defineConfig({
     index: 'src/index.ts',
     headless: 'src/headless.ts',
     hunks: 'src/hunks.ts',
+    mentions: 'src/mentions.ts',
     types: 'src/types/index.ts',
   },
   test: { node: { environment: 'happy-dom' } },

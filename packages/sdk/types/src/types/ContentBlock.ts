@@ -519,6 +519,18 @@ export const Proposal = Schema.TaggedStruct('proposal', {
 
 export type Proposal = Schema.Schema.Type<typeof Proposal>;
 /**
+ * An emoji on the message that `parentMessage` names, shown there rather than as a message of its own.
+ */
+export const Reaction = Schema.TaggedStruct('reaction', {
+  emoji: Schema.String,
+  /** Takes back the sender's earlier reaction with the same emoji. */
+  removed: Schema.optional(Schema.Boolean),
+
+  ...Base.fields,
+});
+
+export type Reaction = Schema.Schema.Type<typeof Reaction>;
+/**
  * Summary of the conversation prior to this point.
  * Used to compress context.
  */
@@ -575,6 +587,7 @@ export const Any = Schema.Union([
   Image,
   Json,
   Proposal,
+  Reaction,
   Reasoning,
   Reference,
   Request,

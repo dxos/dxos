@@ -11,6 +11,7 @@ tasks:
       - vite-plugin-import-source:build
       - vite-plugin-module-url:build
     inputs:
+      - .storybook/element-error.ts
       - .storybook/indexers.ts
       - test/**/*
       - vitest.node.config.ts

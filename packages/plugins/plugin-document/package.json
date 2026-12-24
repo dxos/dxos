@@ -156,6 +156,7 @@
     "@codemirror/commands": "catalog:",
     "@codemirror/state": "catalog:",
     "@codemirror/view": "catalog:",
+    "@dxos/ai": "workspace:*",
     "@dxos/app-framework": "workspace:*",
     "@dxos/app-graph": "workspace:*",
     "@dxos/app-toolkit": "workspace:*",
@@ -197,7 +198,8 @@
     "@effect/atom-react": "catalog:",
     "micromark": "catalog:",
     "micromark-extension-gfm": "catalog:",
-    "react-dropzone": "catalog:"
+    "react-dropzone": "catalog:",
+    "typo-js": "catalog:"
   },
   "devDependencies": {
     "@dxos/agent-runtime": "workspace:*",

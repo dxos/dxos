@@ -155,17 +155,18 @@ export const make = <const Op extends Operation.Definition.Any>(
 };
 
 /**
- * Refuse an operation that declares requirements unless the invoking process's authorities admit it (see
- * {@link Verifier.Admission}). An operation that declares none is never checked, which is what keeps permissions
+ * Refuse an operation whose mutation class the invoking process's authorities withhold, and one that declares
+ * requirements unless the invoking process's authorities admit it (see
+ * {@link Verifier.Admission}). An operation that declares none needs no grant, which is what keeps permissions
  * opt-in; outside a process there is nothing to admit it, so it is refused rather than let through.
  */
 export const admitOperation = (op: Operation.Definition.Any, input: unknown): Effect.Effect<void> =>
   Effect.gen(function* () {
-    if (Operation.getRequirements(op).length === 0) {
-      return;
-    }
     const admission = yield* Effect.serviceOption(Verifier.Admission);
     if (Option.isNone(admission)) {
+      if (Operation.getRequirements(op).length === 0) {
+        return;
+      }
       return yield* Effect.die(
         new Operation.OperationDeniedError({
           message: `Operation "${op.meta.key}" requires permissions and the invoking process holds none`,

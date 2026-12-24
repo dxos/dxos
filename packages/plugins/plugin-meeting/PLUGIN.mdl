@@ -408,43 +408,56 @@ feat F-9: Routing a Turn to the Space's Agent
 ```
 
 ```mdl
-feat F-10: Live Outline
+feat F-10: New Meeting
+  uses: [Meeting, MeetingArticle, Create]
+
+  req F-10.1:
+    when: the user picks Meeting in the create-object dialog
+    then: op:Create makes a Meeting with the name given and stores it in the space, and it opens on its Call tab
+
+  req F-10.2:
+    when: a space has a Meeting that no other object owns
+    then: the sidebar lists it in a Meetings section under Communications, whose + makes another
+```
+
+```mdl
+feat F-11: Live Outline
   uses: [Meeting, TranscriptFeed, Workspace, EntityStage, SummaryStage]
   desc: While a meeting goes on, an outline of it is kept up to date with the transcript, by a routine a user adds from a template.
 
-  req F-10.1:
+  req F-11.1:
     when: new lines reach a transcript whose routine runs the Summarize meeting or the Meeting notes script
     then: the outline says where the meeting stands after those lines; lines that arrive during a run go together into the next one
 
-  req F-10.2:
+  req F-11.2:
     when: the outline is written
     then: it holds one bullet per topic with its points nested under it, then Decisions, then Action items as checkboxes with the owner and date that were said
 
-  req F-10.3:
+  req F-11.3:
     when: the talk corrects, reverses or completes something already noted
     then: that point, decision or action item changes in place; an action item said to be done is ticked
 
-  req F-10.4:
+  req F-11.4:
     when: a point names an object of the space
     then: the name is a link to that object, made by the request that writes the point; a link to anything that was not offered to the model keeps only its text
 
-  req F-10.5:
+  req F-11.5:
     when: only some lines of the outline change
     then: the others are left alone in the document, so a reader's cursor and an edit made meanwhile survive
 
-  req F-10.6:
+  req F-11.6:
     when: a person edits the outline during the meeting
     then: the next update builds on their text; under `rewrite`, an update they type through twice is given up on and its lines wait for the next run
 
-  req F-10.7:
+  req F-11.7:
     when: the routine's `strategy` is `rewrite`, or is not set
     then: the model reads the recent lines interleaved with the outline as it stood after them, and answers with the whole outline; no tool is called
 
-  req F-10.8:
+  req F-11.8:
     when: the routine's `strategy` is `edit`
     then: the model reads the outline as it stands and the new lines, and changes it with a find-and-replace tool; an edit whose text is not found is returned to the model, for a bounded number of turns
 
-  req F-10.9:
+  req F-11.9:
     when: a request fails twice
     then: the run fails and its position stays, so the next run summarizes the same lines; the names already linked in the transcript stay linked
 ```
@@ -477,8 +490,8 @@ service EntityStage
 service SummaryStage
   desc: The two ways to keep the outline, interchangeable in a script; each passes every line through.
   ops:
-    SummaryStage.rewrite(options: { transcript, workspace, outline }) → Stage   # [F-10.7]
-    SummaryStage.edit(options: { transcript, workspace, outline }) → Stage      # [F-10.8]
+    SummaryStage.rewrite(options: { transcript, workspace, outline }) → Stage   # [F-11.7]
+    SummaryStage.edit(options: { transcript, workspace, outline }) → Stage      # [F-11.8]
 ```
 
 ## Acceptance
@@ -1076,7 +1089,7 @@ test QA-17: An outline of a call is kept up to date while people speak
     The Summary demo story: four people review a launch, change their minds and take on work, and the Meeting notes
     routine keeps an outline of it. The call is simulated; the `Real model` stories run the routine on the real model.
   actors: human
-  covers: [F-10.1, F-10.2, F-10.3, F-10.4, F-10.7, F-10.8]
+  covers: [F-11.1, F-11.2, F-11.3, F-11.4, F-11.7, F-11.8]
   status: unverified
   given:
     - storybook serves `stories/stories-meeting/demos/Summary` in isolation mode
@@ -1740,18 +1753,36 @@ decision D-67: QA-16's Discord chapter can run over a local EDGE with edge's Fak
 ```
 
 ```mdl
-decision D-68: A meeting is summarized while it goes on, into an outline that is rewritten on every batch of transcript lines rather than at the end, by a small, cheap model (Haiku). Both ways of keeping it are built and compared: the model answers with the whole outline each time from a buffer of transcript and earlier outlines, or it edits the outline with a find-and-replace tool. The outline links the objects it names, in the same request that writes it. There are three scripts (names only, summary only, both), and a script only assembles library stages.
+decision D-68: A meeting can be made without a calendar event, from the create-object dialog or the sidebar's Meetings section. There is no action to call a person.
   date: 2026-12-23
-  by: user:dmaretskyi
+  by: user:richburdon
   affects: [F-10]
+  rejected:
+    - Call a person: a call starts from a meeting or a chat channel.
 ```
 
 ```mdl
-decision D-69: The transcript's feed is the buffer of the `rewrite` strategy: each outline the model writes is appended there as a message with a `summary` block that names the last line it covers and, as its `threadId`, the outline it is of, so a run in any host rebuilds the interleaved conversation from the feed. The model reads and writes a link as the short id of a listed candidate, and the stage turns ids into object URIs. The noun script's logic moves into `@dxos/pipeline-transcription/meeting` beside the two summary stages; meetings keep making the names-only routine [F-6.4], and the other two scripts are routine templates. Fills in [D-68]; amends [D-60].
+decision D-69: A meeting made from the dialog opens on its Call tab, while one made any other way still opens on its notes. Fills in [D-68].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-10]
+  why: A meeting made by hand is made to be held, and its notes start empty.
+```
+
+```mdl
+decision D-70: A meeting is summarized while it goes on, into an outline that is rewritten on every batch of transcript lines rather than at the end, by a small, cheap model (Haiku). Both ways of keeping it are built and compared: the model answers with the whole outline each time from a buffer of transcript and earlier outlines, or it edits the outline with a find-and-replace tool. The outline links the objects it names, in the same request that writes it. There are three scripts (names only, summary only, both), and a script only assembles library stages.
+  date: 2026-12-23
+  by: user:dmaretskyi
+  affects: [F-11]
+```
+
+```mdl
+decision D-71: The transcript's feed is the buffer of the `rewrite` strategy: each outline the model writes is appended there as a message with a `summary` block that names the last line it covers and, as its `threadId`, the outline it is of, so a run in any host rebuilds the interleaved conversation from the feed. The model reads and writes a link as the short id of a listed candidate, and the stage turns ids into object URIs. The noun script's logic moves into `@dxos/pipeline-transcription/meeting` beside the two summary stages; meetings keep making the names-only routine [F-6.4], and the other two scripts are routine templates. Fills in [D-70]; amends [D-60].
   date: 2026-12-23
   by: agent:claude-code
   for: user:dmaretskyi
-  affects: [F-6, F-10, TranscriptFeed, Workspace, EntityStage, SummaryStage]
+  affects: [F-6, F-11, TranscriptFeed, Workspace, EntityStage, SummaryStage]
   why: A script runs once per batch and keeps nothing between runs, and lines that arrive during a request land in the feed before its answer, so the position of a snapshot in the feed does not say what it covers. A model that copies a long URI may get it wrong, and an id that was not listed is easy to drop. A summary costs a model request every few seconds of talk, so nobody gets one without asking.
   rejected:
     - A history object beside the outline: one more thing to create, bind and delete, holding what the transcript's feed already orders.
@@ -1760,11 +1791,11 @@ decision D-69: The transcript's feed is the buffer of the `rewrite` strategy: ea
 ```
 
 ```mdl
-decision D-70: The model that keeps the outline thinks before it answers. The model that finds the names in the transcript still does not [D-63].
+decision D-72: The model that keeps the outline thinks before it answers. The model that finds the names in the transcript still does not [D-63].
   date: 2026-12-23
   by: agent:claude-code
   for: user:dmaretskyi
-  affects: [F-10]
+  affects: [F-11]
   why: On the call of QA-17 the outline without thinking left finished work open and repeated points under two headings. With thinking it was shorter and correct, about four seconds after a line instead of two.
   rejected:
     - Thinking off for both: half the delay, for an outline a person has to correct.

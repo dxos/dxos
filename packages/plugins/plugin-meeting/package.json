@@ -182,6 +182,7 @@
     "@dxos/log": "workspace:*",
     "@dxos/pipeline": "workspace:*",
     "@dxos/pipeline-transcription": "workspace:*",
+    "@dxos/plugin-attention": "workspace:*",
     "@dxos/plugin-calls": "workspace:*",
     "@dxos/plugin-client": "workspace:*",
     "@dxos/plugin-routine": "workspace:*",

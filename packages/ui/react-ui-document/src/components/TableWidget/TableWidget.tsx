@@ -9,6 +9,7 @@ import { type GardState } from 'wordgard/state';
 import { Table } from 'wordgard/types';
 
 import { TableEditor, TableEditorFrame } from '@dxos/react-ui-editor';
+import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import { type TableCrossing, type TableEdit } from '@dxos/ui-editor';
 import { mx } from '@dxos/ui-theme';
 
@@ -50,38 +51,41 @@ const locateCurrent = (editor: Wordgard, dom: HTMLElement) => {
 const PlainTable = ({ table }: { table: Plot }) => {
   const rows = useMemo(() => tableCells(table), [table]);
   return (
-    <div
-      className='max-h-[32rem] max-w-full w-fit overflow-auto border border-separator'
-      data-testid='document.plain-table'
+    <ScrollArea.Root
+      orientation='all'
+      // As wide as the table, which a query container cannot be.
+      classNames='max-h-[32rem] max-w-full w-fit [container-type:normal] border border-separator'
     >
-      {/* Wordgard's theme fixes every table to its editor's width and clips it, which would squeeze the columns and pin the header to the table. */}
-      <table className='border-collapse table-auto! w-max! overflow-visible!'>
-        {/* One body: a span may cross from the first row into the next, which a separate head would cut off. */}
-        <tbody>
-          {rows.map((row, top) => (
-            <tr key={top}>
-              {row.map(({ text, header, colSpan, rowSpan }, index) => {
-                const Cell = header ? 'th' : 'td';
-                return (
-                  <Cell
-                    key={index}
-                    colSpan={colSpan}
-                    rowSpan={rowSpan}
-                    className={mx(
-                      'border border-separator px-2 py-1 text-start align-top whitespace-nowrap',
-                      header && 'bg-group-surface font-semibold',
-                      top === 0 && 'sticky top-0',
-                    )}
-                  >
-                    {text}
-                  </Cell>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+      <ScrollArea.Viewport follow={false} classNames='overscroll-auto' data-testid='document.plain-table'>
+        {/* Wordgard's theme fixes every table to its editor's width and clips it, which would squeeze the columns and pin the header to the table. */}
+        <table className='border-collapse table-auto! w-max! overflow-visible!'>
+          {/* One body: a span may cross from the first row into the next, which a separate head would cut off. */}
+          <tbody>
+            {rows.map((row, top) => (
+              <tr key={top}>
+                {row.map(({ text, header, colSpan, rowSpan }, index) => {
+                  const Cell = header ? 'th' : 'td';
+                  return (
+                    <Cell
+                      key={index}
+                      colSpan={colSpan}
+                      rowSpan={rowSpan}
+                      className={mx(
+                        'border border-separator px-2 py-1 text-start align-top whitespace-nowrap',
+                        header && 'bg-group-surface font-semibold',
+                        top === 0 && 'sticky top-0',
+                      )}
+                    >
+                      {text}
+                    </Cell>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </ScrollArea.Viewport>
+    </ScrollArea.Root>
   );
 };
 

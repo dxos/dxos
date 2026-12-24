@@ -343,6 +343,15 @@ export class Impl<I, O, R> implements Process.Process<I, O, any> {
         const snapshot = replay ? [...this.#ephemeralBuffer.buffer] : [];
         const queue = yield* Queue.unbounded<Option.Option<Trace.Message>>();
         this.#ephemeralSubscribers.push(queue);
+        // A process outlives its readers, and would go on filling the queue of one that left.
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            const index = this.#ephemeralSubscribers.indexOf(queue);
+            if (index !== -1) {
+              this.#ephemeralSubscribers.splice(index, 1);
+            }
+          }),
+        );
         return Stream.concat(
           Stream.fromIterable(snapshot),
           Stream.fromQueue(queue).pipe(Stream.takeWhile(Option.isSome), Stream.map(Option.getOrThrow)),
@@ -623,6 +632,9 @@ export class Impl<I, O, R> implements Process.Process<I, O, any> {
       if (this.#finished) {
         return;
       }
+      // The alarm is work the process owes, so it supersedes an earlier `succeed`: a handler that finished beside this
+      // one decided before it, and completing on that decision would drop the alarm with the input behind it.
+      this.#succeedRequested = false;
       yield* this.#clearAlarm();
       const delay = timeout ?? 0;
       const dueAt = Date.now() + delay;

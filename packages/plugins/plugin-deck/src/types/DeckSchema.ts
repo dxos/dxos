@@ -207,6 +207,8 @@ export const EphemeralDeckState = Schema.Struct({
   /** Data to be passed to the dialog Surface. */
   dialogContent: Schema.NullOr(Schema.Struct({ component: Schema.String, props: Schema.optional(Schema.Any) })),
   popoverOpen: Schema.Boolean,
+  /** Counts the popovers opened, so that the cleanup after one closes leaves the next alone. */
+  popoverSequence: Schema.optional(Schema.Number),
   popoverSide: Schema.optional(Schema.Literals(['top', 'right', 'bottom', 'left'])),
   popoverAnchor: Schema.optional(Schema.Any),
   popoverAnchorId: Schema.optional(Schema.String),

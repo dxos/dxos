@@ -151,6 +151,28 @@ export type MenuExtension = {
 
 export const MenuExtension = MarkdownNamespace.make<MenuExtension>()('menuExtension');
 
+/**
+ * A contributed action for the editor's right-click menu, which opens on the word under the pointer or the
+ * selection it is inside. Like {@link MenuExtension} it names an operation, invoked with
+ * {@link MarkdownOperation.EditorContextInput}; an output `replace` ({@link MarkdownOperation.EditorContextOutput})
+ * replaces the word or selection, in a markdown or a rich text document alike.
+ */
+export type ContextMenuExtension = {
+  /** Stable id, unique across contributions. */
+  id: string;
+  label: Theme.Label;
+  icon?: string;
+  /** Group heading; one group per contributing plugin, as for {@link MenuExtension}. */
+  group: { id: string; label: Theme.Label };
+  /** Sort order within the group. */
+  order?: number;
+  /** `selection` shows the action only for a selection; by default it shows for a word too. */
+  target?: 'any' | 'selection';
+  operation: Operation.Definition.Any;
+};
+
+export const ContextMenuExtension = MarkdownNamespace.make<ContextMenuExtension>()('contextMenuExtension');
+
 /** Per-document editing posture (Google-Docs-style); the review semantics are owned by contributors. */
 export type ReviewMode = 'editing' | 'suggesting' | 'viewing';
 

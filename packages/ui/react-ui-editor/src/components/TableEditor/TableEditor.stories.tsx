@@ -204,6 +204,30 @@ export const ReadOnly: Story = {
   args: { text: TEXT, readOnly: true },
 };
 
+const PARTS = [
+  '| Part | What it is |',
+  '| --- | --- |',
+  '| **ECHO: the common data model** | A typed graph of *objects* |',
+  '| **Operations: the business logic** | An operation is declared with `Operation.make` |',
+  '| **Sync and distribution** | Every device holds ~~a cache~~ a replica |',
+  '| **Documentation** | See [the **docs**](https://docs.dxos.org) |',
+  '| 2 * 3 * 4 | snake_case_name |',
+].join('\n');
+
+/**
+ * Cells whose text is markdown.
+ *
+ * Test:
+ * 1. Bold, italic, struck and code text and a link are drawn formatted, without their marks; the last row, whose
+ *    marks format nothing, is drawn as it is written.
+ * 2. Click a formatted cell: it shows its markdown to be edited, and no column changes width. Leave the cell: it is
+ *    drawn formatted again.
+ * 3. Move the pointer over the table: the handle over a column is at the column's left edge, however wide it is.
+ */
+export const Formatted: Story = {
+  args: { text: ['# Formatted cells', PARTS, 'The end.', ''].join('\n\n') },
+};
+
 const ALIGNMENTS: readonly TableAlign[] = ['left', 'center', 'right'];
 
 const required = <T,>(value: T | null | undefined): T => {
@@ -576,7 +600,7 @@ export const OverlayTest: Story = {
     );
     await expect(over.bottom).toBeLessThanOrEqual(table.top + 1);
     await expect(beside.left).toBeGreaterThanOrEqual(table.right - 1);
-    //    Both are the one round button, at the middle of the column and of the row.
+    //    Both are the one round button, at the left of the column and at the middle of the row.
     for (const { width, height } of [over, beside]) {
       await expect([width, height]).toEqual([over.width, over.width]);
     }
@@ -584,7 +608,7 @@ export const OverlayTest: Story = {
       over.width / 2,
     );
     const [column, row] = [frameOf('r0c1'), frameOf('r1c0')];
-    await expect(Math.abs(over.left + over.width / 2 - (column.left + column.width / 2))).toBeLessThan(1);
+    await expect(Math.abs(over.left - column.left)).toBeLessThan(2);
     await expect(Math.abs(beside.top + beside.height / 2 - (row.top + row.height / 2))).toBeLessThan(1);
     //    A handle reaches the table along the whole of its column or its row, so the pointer on its way from a
     //    cell to the button is never off the table, which would take the button away.
@@ -1093,6 +1117,82 @@ export const MenuTest: Story = {
     await waitFor(() => expect(selected()).toEqual(['r1c1']));
     canvas.getByTestId('table-editor.story.menu').focus();
     await waitFor(() => expect(selected()).toEqual([]));
+  },
+};
+
+export const FormattedTest: Story = {
+  args: Formatted.args,
+  play: async ({ canvasElement }) => {
+    const user = userEvent.setup();
+    const { body, editors, cell, handle, point, tables } = harness(canvasElement);
+    await waitFor(() => expect(editors()).toHaveLength(1));
+    const drawn = (id: string) =>
+      required(cell(0, id).parentElement).querySelector<HTMLElement>('[data-testid="table-editor.formatted"]');
+    const widths = () => [0, 1].map((col) => cell(0, `r1c${col}`).getBoundingClientRect().width);
+    // 1. A cell is drawn as its markdown formats it, over an input whose own text is not seen.
+    const bold = required(drawn('r1c0'));
+    await expect(bold).toBeVisible();
+    await expect(bold).toHaveTextContent('ECHO: the common data model');
+    await expect(getComputedStyle(required(bold.firstElementChild)).fontWeight).toBe('700');
+    await expect(getComputedStyle(cell(0, 'r1c0')).color).toBe('rgba(0, 0, 0, 0)');
+    await expect(drawn('r4c1')).toHaveTextContent('See the docs');
+    await expect(drawn('r5c0')).toBeNull();
+    await expect(drawn('r5c1')).toBeNull();
+    //    Its text starts where the input's does, so it does not move as the focus comes and goes.
+    await expect(getComputedStyle(bold).paddingLeft).toBe(getComputedStyle(cell(0, 'r1c0')).paddingLeft);
+    // 2. With the focus it shows the markdown, and no column changes width as the focus comes or goes.
+    const before = widths();
+    await user.click(cell(0, 'r1c0'));
+    await expect(bold).not.toBeVisible();
+    await expect(cell(0, 'r1c0').value).toBe('**ECHO: the common data model**');
+    await expect(getComputedStyle(cell(0, 'r1c0')).color).not.toBe('rgba(0, 0, 0, 0)');
+    await expect(widths()).toEqual(before);
+    await user.click(cell(0, 'r2c0'));
+    await expect(bold).toBeVisible();
+    await expect(widths()).toEqual(before);
+    // 3. What is typed is written as markdown, and drawn formatted once the cell is left.
+    await user.click(cell(0, 'r5c0'));
+    await user.clear(cell(0, 'r5c0'));
+    await user.type(cell(0, 'r5c0'), '_six_{Enter}');
+    await user.click(cell(0, 'r1c0'));
+    await waitFor(() => expect(tables()[0].rows[4][0]).toBe('_six_'));
+    await waitFor(() => expect(drawn('r5c0')).toHaveTextContent('six'));
+    // 4. The handle over a column starts where the column does.
+    await point(user, cell(0, 'r1c1'));
+    const button = within(handle(0, 'cols', 1)).getByTestId('grid-editor.handle');
+    await waitFor(() => expect(button).toBeVisible());
+    const offset = button.getBoundingClientRect().left - cell(0, 'r0c1').getBoundingClientRect().left;
+    await expect(Math.abs(offset)).toBeLessThan(2);
+    // 5. The table, wider than its document, has the overlay scrollbar along it and none beside it; the native ones
+    //    are hidden, and the wheel goes on to the document at the table's edge.
+    const content = within(canvasElement).getByTestId('grid-editor.content');
+    const thumb = (axis: string) =>
+      content.parentElement?.querySelector<HTMLElement>(`[data-scroll-thumb="${axis}"]`) ?? null;
+    await expect(content.scrollWidth).toBeGreaterThan(content.clientWidth);
+    await waitFor(() => expect(thumb('horizontal')).not.toBeNull());
+    await expect(thumb('vertical')).toBeNull();
+    const { scrollbarWidth, overscrollBehaviorX, overscrollBehaviorY } = getComputedStyle(content);
+    await expect([scrollbarWidth, overscrollBehaviorX, overscrollBehaviorY]).toEqual(['none', 'auto', 'auto']);
+    // 6. A press on any cell closes a handle's menu, also one as far down the page as the table is tall, which zag
+    //    took for the table's own scrollbar (`patches/README.md`).
+    await point(user, cell(0, 'r1c0'));
+    await user.click(handle(0, 'cols', 0));
+    const item = await body.findByRole('menuitem', { name: 'Insert column left' });
+    const clientX = cell(0, 'r1c1').getBoundingClientRect().left + 40;
+    const clientY = content.clientHeight + 8;
+    const target = required(canvasElement.ownerDocument.elementFromPoint(clientX, clientY));
+    await expect(target.matches('[data-table-cell]')).toBe(true);
+    await user.pointer({ keys: '[MouseLeft]', target, coords: { clientX, clientY } });
+    await waitFor(() => expect(item).not.toBeVisible());
+    // 7. The toolbar's controls are as far from its edge on every side.
+    const bar = within(editors()[0]).getByRole('toolbar');
+    const controls = within(bar).getAllByRole('button');
+    const frame = bar.getBoundingClientRect();
+    const [start, end] = [controls[0], controls[controls.length - 1]].map((part) => part.getBoundingClientRect());
+    const insets = [start.left - frame.left, start.top - frame.top, frame.right - end.right, frame.bottom - end.bottom];
+    for (const inset of insets) {
+      await expect(Math.abs(inset - insets[0])).toBeLessThanOrEqual(1);
+    }
   },
 };
 

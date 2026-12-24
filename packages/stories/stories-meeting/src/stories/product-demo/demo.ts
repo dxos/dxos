@@ -167,10 +167,13 @@ export const demoCapabilities = (demo: Demo, args: DemoArgs): Capability.AnyCont
   ...(demo.capabilities?.(args) ?? []),
 ];
 
+/** The person at the screen: a transcript line of theirs is headed by it, as their tile in the call is. */
+const LOCAL_USER = 'Sam Rivera';
+
 export const demoClientPlugin = (args: DemoArgs, demo?: Demo): Plugin.Plugin =>
   ClientPlugin.make({
     config: demo?.config?.(args) ?? demoConfig(args),
-    onClientInitialized: ({ client }) => initializeIdentity(client),
+    onClientInitialized: ({ client }) => initializeIdentity(client, { displayName: LOCAL_USER }),
   });
 
 /** The assistant, with the model boundary set: the scripted model as the AI service's middleware, or none. */

@@ -36,11 +36,12 @@ import * as Panel from '@dxos/react-ui/Panel';
 import { Text } from '@dxos/schema';
 import { Merge } from '@dxos/util';
 
-import { MarkdownEditor, MarkdownEditorProvider, type MarkdownEditorProviderProps } from '#components';
-import { useLinkQuery } from '#hooks';
+import { DocumentMenu, MarkdownEditor, MarkdownEditorProvider, type MarkdownEditorProviderProps } from '#components';
+import { useContextMenuActions, useGrammarChecker, useLinkQuery, useProofing } from '#hooks';
 import { Markdown, MarkdownCapabilities } from '#types';
 
 import { mergeConflicts, pluginFences } from '../../extensions/index.ts';
+import { proofing } from '../../extensions/proofing/index.ts';
 import { MarkdownNamespace } from '../../namespace.ts';
 
 // Stands in for the enabled set outside a plugin manager (stories, tests), where nothing can be offered.
@@ -225,11 +226,26 @@ const DocumentArticleImpl = forwardRef<
       });
     }, [manager, enabled, invokePromise, t]);
 
+    // The menus open only in the article, while the document is editable: a card or a preview has nothing to edit;
+    // the proofing setting turns off the checks, not the right-click menu.
+    const grammar = useGrammarChecker(settings.grammar, db?.spaceId);
+    const proofingState = useProofing({ db, enabled: settings.proofing ?? true, grammar });
+    const contextMenuActions = useContextMenuActions({
+      subject: attendableId ?? id,
+      document: Obj.isObject(object) ? Obj.getURI(object) : undefined,
+      spaceId: db?.spaceId,
+    });
+    const menuEnabled = role === AppSurface.Article.role && (binding.viewMode ?? viewMode) !== 'readonly';
+    const proofingExtension = useMemo<Extension>(
+      () => (menuEnabled ? proofing(proofingState.options) : []),
+      [menuEnabled, proofingState.options],
+    );
+
     // The binding's extensions (review overlays/compartments) are stable across keystrokes by
     // construction — recreating this array remounts nothing but recreates the editor state config.
     const combinedExtensions = useMemo<Extension[]>(
-      () => [...extensions, mergeConflicts(), fenceExtension, ...(binding.extensions ?? [])],
-      [extensions, fenceExtension, binding.extensions],
+      () => [...extensions, mergeConflicts(), fenceExtension, proofingExtension, ...(binding.extensions ?? [])],
+      [extensions, fenceExtension, proofingExtension, binding.extensions],
     );
 
     // Toolbar actions from the app graph. Branch selection / suggest / return-to-main live in the
@@ -380,6 +396,14 @@ const DocumentArticleImpl = forwardRef<
           <Editor.Root {...editorRootProps}>
             <RegisterEditorView id={id} attendableId={attendableId} />
             <RefocusEditor request={focusRequest} />
+            <DocumentMenu
+              menu={proofingState.menu}
+              checker={proofingState.checker}
+              actions={contextMenuActions}
+              isIgnored={proofingState.isIgnored}
+              onUnignore={proofingState.unignore}
+              onClose={proofingState.onClose}
+            />
             {binding.overlays}
             <Panel.Root role={role} ref={forwardedRef}>
               {settings.toolbar && (

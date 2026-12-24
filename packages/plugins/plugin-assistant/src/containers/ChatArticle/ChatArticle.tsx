@@ -200,7 +200,6 @@ const ChatEditor = forwardRef<HTMLDivElement, ChatArticleProps>(
 
                 <ChatComponent.Prompt
                   {...chatProps}
-                  outline
                   autoFocus={!companionTo}
                   attendableId={attendableId}
                   companionTo={companionTo}

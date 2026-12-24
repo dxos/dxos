@@ -15,7 +15,7 @@ import type * as Process from '@dxos/compute/Process';
 import * as Reducer from '@dxos/compute/Reducer';
 import * as Trajectory from '@dxos/compute/Trajectory';
 import * as Transcript from '@dxos/compute/Transcript';
-import { type Database, Feed, Filter, type Obj } from '@dxos/echo';
+import { type Database, Feed, Filter, type Obj, Ref } from '@dxos/echo';
 import { Message } from '@dxos/types';
 
 import * as Legacy from './Legacy.ts';
@@ -268,6 +268,46 @@ export const forkThread = Effect.fnUntraced(function* (
   });
   return yield* Feed.fork(feed, [open], { at });
 });
+
+/**
+ * Opens a thread for work asked for in a chat between people, whose messages share `feed`: a fork under `message` that
+ * starts with no history, as the chat is another conversation, and that never joins main. Prompts go into it with the
+ * thread named; {@link threadAnswer} reads what it concluded and {@link closeThread} ends it.
+ */
+export const openChatThread = (
+  feed: Feed.Feed,
+  { message, purpose }: { message: Message.Message; purpose?: string },
+): Effect.Effect<Trajectory.ThreadId, never, Database.Service> =>
+  Feed.fork(
+    feed,
+    [
+      Trajectory.make({
+        payload: {
+          _tag: 'threadOpen',
+          mode: 'fork',
+          from: { feed: Ref.make(feed), event: message.id },
+          ...(purpose !== undefined ? { purpose } : {}),
+        },
+        sender: { role: 'assistant' },
+      }),
+    ],
+    { at: message },
+  );
+
+/** The text of a thread's last assistant message; undefined when it said nothing. */
+export const threadAnswer = (
+  feed: Feed.Feed,
+  thread: Trajectory.ThreadId,
+): Effect.Effect<string | undefined, never, Database.Service> =>
+  Effect.map(load(feed, Reducer.thread), ({ state }) => finalAnswer(state, thread) || undefined);
+
+/** Ends a thread without joining it to main. */
+export const closeThread = (
+  feed: Feed.Feed,
+  thread: Trajectory.ThreadId,
+  status: Trajectory.ThreadStatus = 'completed',
+): Effect.Effect<void, never, Database.Service> =>
+  append(feed, [Trajectory.make({ payload: { _tag: 'threadClose', status }, sender: { role: 'assistant' }, thread })]);
 
 /**
  * The fork a queued prompt was sent into, while that fork is open; none for a prompt on main. Its turn runs in the

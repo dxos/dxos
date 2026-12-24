@@ -6,6 +6,7 @@ import { type ComponentType } from 'react';
 
 import { type Obj } from '@dxos/echo';
 import { type Message } from '@dxos/types';
+import { type ObjectLinkResolver } from '@dxos/ui-editor';
 import { type FallbackValue } from '@dxos/util';
 
 /**
@@ -35,8 +36,22 @@ export type ThreadComponents = {
 
 /** Callbacks raised by message tiles, handled by the host. */
 export type MessageCallbacks = {
-  /** Delete a message by id (omit to hide the affordance). */
+  /** Save the text of a message its author edited in the composer; offered to its author only (omit to hide the affordance). */
+  onMessageUpdate?: (messageId: string, text: string) => void;
+  /**
+   * Send `text` as a reply to a message, returning `true` to accept it as a new message is accepted; offered on every
+   * message (omit to hide the affordance).
+   */
+  onMessageReply?: (messageId: string, text: string) => boolean;
+  /**
+   * Put an emoji on a message, or take the reader's own off it (`active` false); offered on every message (omit to hide
+   * the affordance, which leaves the reactions to be read).
+   */
+  onMessageReact?: (messageId: string, emoji: string, active: boolean) => void;
+  /** Delete a message by id; offered to its author only (omit to hide the affordance). */
   onMessageDelete?: (messageId: string) => void;
+  /** Give up on a reply that is still being written; offered to everyone on a pending message (omit to hide the affordance). */
+  onMessageStop?: (messageId: string) => void;
   /** Accept an assistant proposal block on a message (omit to hide the affordance). */
   onAcceptProposal?: (messageId: string) => void;
   /** Accept a suggested-change block on a message (omit to hide the affordance). */
@@ -58,10 +73,12 @@ export type ThreadContextValue = {
   getMetadata: (message: Message.Message) => MessageMetadata;
   /** Injected renderers (e.g. object/reference tiles). */
   components: ThreadComponents;
-  /** DID of the local identity; used to decide message editability. */
+  /** DID of the local identity; its own messages are the ones it may edit and delete. */
   identityDid?: string;
-  /** When true, the author may edit their own text messages in place. */
-  editable?: boolean;
   /** Actors an `@name` can refer to: a mention of one renders as a single pill in their avatar's hue. */
   mentions?: readonly Mention[];
+  /** Only the listed `mentions` render as pills, so a pill means the name reached somebody. */
+  strictMentions?: boolean;
+  /** Loads what an object link shows; when given, links to objects render as chips. */
+  resolveLink?: ObjectLinkResolver;
 } & MessageCallbacks;

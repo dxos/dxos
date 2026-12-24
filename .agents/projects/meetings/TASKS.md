@@ -76,9 +76,11 @@ transcript feed. Works both locally (in the tab) and on EDGE.
 
 - [x] Move the entity extraction script's stages into `@dxos/pipeline-transcription/meeting`; scripts only assemble them.
 - [x] Keep the outline two ways, `rewrite` (the whole outline on every batch) and `edit` (find and replace), and
-      offer entities, summary and both as routine templates (F-10, D-68, D-69).
+      offer entities, summary and both as routine templates (F-11, D-70, D-71).
 - [x] Demo both on a rendered call and the real model (QA-17).
 - [ ] Land dxos/dxos#14888 (draft).
 - [ ] Bump the dxos catalog in dxos/edge right after #14888 lands, and declare `@dxos/pipeline-transcription/meeting`
       to EDGE's scripts: until then entity extraction of a new meeting fails on EDGE.
 - [ ] Choose one strategy, or keep both, after they have been used in real meetings.
+- [ ] Give the scripts a name for a speaker known only by a DID: the transcript shows their display name, but the
+      outline's model reads the line as said by "Unknown", so it cannot name them as an owner.

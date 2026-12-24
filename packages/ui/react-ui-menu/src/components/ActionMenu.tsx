@@ -321,6 +321,8 @@ export type ActionMenuProps = Partial<MenuActions> & {
   deferUntilOpen?: boolean;
   /** Anchors the content at an element that is not the trigger (open it under control); the child is then optional. */
   virtualRef?: RefObject<Element | null>;
+  /** The part of the trigger the menu opens at and points to, for a trigger larger than what is drawn of it. */
+  getAnchorRect?: () => DOMRect | null;
   disabled?: boolean;
   /** Specify a container element to portal the content into. */
   container?: HTMLElement | null;
@@ -378,6 +380,7 @@ const ActionMenuRoot = ({
   group,
   actions,
   virtualRef,
+  getAnchorRect,
   disabled,
   container,
   open,
@@ -402,7 +405,8 @@ const ActionMenuRoot = ({
   // Next's Content portals into a ref.
   const containerRef = useMemo(() => (container ? { current: container } : undefined), [container]);
 
-  const positioning = VirtualAnchor.useVirtualAnchor(virtualRef);
+  const virtualAnchor = VirtualAnchor.useVirtualAnchor(virtualRef);
+  const positioning = virtualAnchor ?? (getAnchorRect && { getAnchorRect });
 
   return (
     <Menu.Root
