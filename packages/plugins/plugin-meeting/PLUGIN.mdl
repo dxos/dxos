@@ -420,6 +420,84 @@ feat F-10: New Meeting
     then: the sidebar lists it in a Meetings section under Communications, whose + makes another
 ```
 
+```mdl
+feat F-11: Live Outline
+  uses: [Meeting, TranscriptFeed, Workspace, EntityStage, SummaryStage]
+  desc: While a meeting goes on, an outline of it is kept up to date with the transcript, by a routine a user adds from a template.
+
+  req F-11.1:
+    when: new lines reach a transcript whose routine runs the Summarize meeting or the Meeting notes script
+    then: the outline says where the meeting stands after those lines; lines that arrive during a run go together into the next one
+
+  req F-11.2:
+    when: the outline is written
+    then: it holds one bullet per topic with its points nested under it, then Decisions, then Action items as checkboxes with the owner and date that were said
+
+  req F-11.3:
+    when: the talk corrects, reverses or completes something already noted
+    then: that point, decision or action item changes in place; an action item said to be done is ticked
+
+  req F-11.4:
+    when: a point names an object of the space
+    then: the name is a link to that object, made by the request that writes the point; a link to anything that was not offered to the model keeps only its text
+
+  req F-11.5:
+    when: only some lines of the outline change
+    then: the others are left alone in the document, so a reader's cursor and an edit made meanwhile survive
+
+  req F-11.6:
+    when: a person edits the outline during the meeting
+    then: the next update builds on their text; under `rewrite`, an update they type through twice is given up on and its lines wait for the next run
+
+  req F-11.7:
+    when: the routine's `strategy` is `rewrite`, or is not set
+    then: the model reads the recent lines interleaved with the outline as it stood after them, and answers with the whole outline; no tool is called
+
+  req F-11.8:
+    when: the routine's `strategy` is `edit`
+    then: the model reads the outline as it stands and the new lines, and changes it with a find-and-replace tool; an edit whose text is not found is returned to the model, for a bounded number of turns
+
+  req F-11.9:
+    when: a request fails twice
+    then: the run fails and its position stays, so the next run summarizes the same lines; the names already linked in the transcript stay linked
+
+  req F-11.10:
+    when: a line names its speaker by identity DID alone, as a live call's do
+    then: the model reads the speaker's name in the space, so an action item they take on is theirs; where the host cannot read the space's members, the speaker is unknown to it
+```
+
+```mdl
+service TranscriptFeed
+  desc: What one run of a meeting script reads, from `@dxos/pipeline-transcription/meeting`, a library whose stages a script composes.
+  ops:
+    TranscriptFeed.open(options: { feed, cursor? }) → Reading      # every message of the transcript, and which lines are new
+    TranscriptFeed.lines(reading: Reading) → Stream<Message>
+    TranscriptFeed.commit(reading: Reading) → Tally                # advances the routine's position, or records why the run failed
+```
+
+```mdl
+service Workspace
+  desc: The objects of the space a line may name.
+  ops:
+    Workspace.load() → Workspace
+```
+
+```mdl
+service EntityStage
+  desc: The names of the transcript [F-6]; each stage passes every line through.
+  ops:
+    EntityStage.annotate(options: { transcript, workspace }) → Stage
+    EntityStage.facts(options: { transcript, workspace, enabled? }) → Stage
+```
+
+```mdl
+service SummaryStage
+  desc: The two ways to keep the outline, interchangeable in a script; each passes every line through.
+  ops:
+    SummaryStage.rewrite(options: { transcript, workspace, outline }) → Stage   # [F-11.7]
+    SummaryStage.edit(options: { transcript, workspace, outline }) → Stage      # [F-11.8]
+```
+
 ## Acceptance
 
 ```mdl
@@ -1007,6 +1085,34 @@ test QA-16: One agent answers on email, Discord and a call from the space's docu
     - name: Ask on the call
       do: Open the Call chapter and click Play the call.
       expect: Kai's line in the transcript says a module has 30 seconds to activate, and the control reads "The call has ended."
+```
+
+```mdl
+test QA-17: An outline of a call is kept up to date while people speak
+  desc: |
+    The Summary demo story: four people review a launch, change their minds and take on work, and the Meeting notes
+    routine keeps an outline of it. The call is simulated; the `Real model` stories run the routine on the real model.
+  actors: human
+  covers: [F-11.1, F-11.2, F-11.3, F-11.4, F-11.7, F-11.8]
+  status: unverified
+  given:
+    - storybook serves `stories/stories-meeting/demos/Summary` in isolation mode
+  steps:
+    - name: Play the call
+      do: Click Play the call.
+      expect: the four speakers show in the grid, and each line appears in the transcript under its speaker
+    - name: The outline follows the talk
+      do: Watch the outline on the right.
+      expect: a topic appears within seconds of being raised, and grows while its lines arrive
+    - name: Names are links
+      do: Read the outline.
+      expect: a person, company or document the space holds is a chip that opens its card
+    - name: A changed plan changes the outline
+      do: Wait for the launch date to move, and for the overcharge to be corrected.
+      expect: the outline shows the later date and the corrected amount, and not the earlier ones
+    - name: Work is tracked
+      do: Wait for the call to end.
+      expect: Decisions and Action items close the outline, each action item names its owner, and Meridian is noted as switched on, in words or as a ticked item
 ```
 
 ---
@@ -1666,6 +1772,48 @@ decision D-69: A meeting made from the dialog opens on its Call tab, while one m
   for: user:richburdon
   affects: [F-10]
   why: A meeting made by hand is made to be held, and its notes start empty.
+```
+
+```mdl
+decision D-70: A meeting is summarized while it goes on, into an outline that is rewritten on every batch of transcript lines rather than at the end, by a small, cheap model (Haiku). Both ways of keeping it are built and compared: the model answers with the whole outline each time from a buffer of transcript and earlier outlines, or it edits the outline with a find-and-replace tool. The outline links the objects it names, in the same request that writes it. There are three scripts (names only, summary only, both), and a script only assembles library stages.
+  date: 2026-12-23
+  by: user:dmaretskyi
+  affects: [F-11]
+```
+
+```mdl
+decision D-71: The transcript's feed is the buffer of the `rewrite` strategy: each outline the model writes is appended there as a message with a `summary` block that names the last line it covers and, as its `threadId`, the outline it is of, so a run in any host rebuilds the interleaved conversation from the feed. The model reads and writes a link as the short id of a listed candidate, and the stage turns ids into object URIs. The noun script's logic moves into `@dxos/pipeline-transcription/meeting` beside the two summary stages; meetings keep making the names-only routine [F-6.4], and the other two scripts are routine templates. Fills in [D-70]; amends [D-60].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6, F-11, TranscriptFeed, Workspace, EntityStage, SummaryStage]
+  why: A script runs once per batch and keeps nothing between runs, and lines that arrive during a request land in the feed before its answer, so the position of a snapshot in the feed does not say what it covers. A model that copies a long URI may get it wrong, and an id that was not listed is easy to drop. A summary costs a model request every few seconds of talk, so nobody gets one without asking.
+  rejected:
+    - A history object beside the outline: one more thing to create, bind and delete, holding what the transcript's feed already orders.
+    - A second pass that links the outline's names, as the transcript's are: another request per batch, and names in a summary are often not the words that were said.
+    - Turning the outline on for every transcribed meeting now: it would spend on a model in every meeting before anyone compared the two strategies.
+```
+
+```mdl
+decision D-72: The model that keeps the outline thinks before it answers. The model that finds the names in the transcript still does not [D-63].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11]
+  why: On the call of QA-17 the outline without thinking left finished work open and repeated points under two headings. With thinking it was shorter and correct, about four seconds after a line instead of two.
+  rejected:
+    - Thinking off for both: half the delay, for an outline a person has to correct.
+```
+
+```mdl
+decision D-73: A script finds the name of a speaker known by DID when it reads the transcript, from the members of the space, with the generated name for one who chose none.
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11, TranscriptFeed]
+  why: A real call's lines carry only the verified DID, so the outline could not say who took an action item on.
+  rejected:
+    - Writing the name into the line as it is transcribed: it would stay as it was then after the member changes it.
 ```
 
 ## Appendix: Extension Definitions

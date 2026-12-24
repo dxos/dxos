@@ -7,6 +7,7 @@ import type * as Process from '@dxos/compute/Process';
 import { type Feed, Obj } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { log } from '@dxos/log';
+import * as CallsService from '@dxos/plugin-calls/CallsService';
 import type * as Meeting from '@dxos/plugin-meeting/Meeting';
 import * as ParticipantControl from '@dxos/plugin-meeting/ParticipantControl';
 import { type Space } from '@dxos/react-client/echo';
@@ -76,6 +77,26 @@ export interface DemoCall {
   /** Leaves the call and releases what {@link prepare} and {@link start} made. */
   close(): Promise<void>;
 }
+
+/**
+ * Starts the participant process of `meeting` in this page, over the RealtimeKit meeting its room is in. The device's
+ * transcript exists only once its session is in that meeting, so this follows the join.
+ */
+export const startListening = async (
+  processManager: Process.Manager,
+  calls: CallsService.Client,
+  meeting: Meeting.Meeting,
+): Promise<void> => {
+  const roomId = Obj.getURI(meeting);
+  const meetingId = await EffectEx.runAndForwardErrors(calls.findMeeting({ roomId: CallsService.RoomId.make(roomId) }));
+  if (!meetingId) {
+    throw new Error(`The room ${roomId} has no meeting after the join.`);
+  }
+  log('room meeting found', { meetingId });
+  await EffectEx.runAndForwardErrors(
+    ParticipantControl.start(processManager, { roomId, meeting, meetingId, location: 'local' }),
+  );
+};
 
 /**
  * Stops the participant process a call started for `meeting`, which also drops its entry in `ParticipantControl`.

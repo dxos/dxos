@@ -38,9 +38,10 @@ const targetId = (ref: Ref.Ref<Obj.Unknown>): string | undefined => {
 };
 
 /**
- * Folds the annotation messages of a feed into the messages they annotate: annotation messages are dropped, and each
- * annotated transcript block's text carries its annotations as markup ({@link markupAnnotations}). A message with no
- * annotations is returned as it is; an annotated one is a copy with the same id.
+ * Folds the annotation messages of a feed into the messages they annotate: annotation messages are dropped, as are the
+ * outline snapshots a live summary keeps beside the lines, and each annotated transcript block's text carries its
+ * annotations as markup ({@link markupAnnotations}). A message with no annotations is returned as it is; an annotated
+ * one is a copy with the same id.
  */
 export const foldAnnotations = (messages: readonly Message.Message[]): Message.Message[] => {
   const byMessage = new Map<string, ContentBlock.Annotation[]>();
@@ -56,7 +57,7 @@ export const foldAnnotations = (messages: readonly Message.Message[]): Message.M
   }
 
   return messages
-    .filter((message) => !message.blocks.every((block) => block._tag === 'annotation'))
+    .filter((message) => !message.blocks.every((block) => block._tag === 'annotation' || block._tag === 'summary'))
     .map((message) => {
       const annotations = byMessage.get(message.id);
       if (!annotations) {
