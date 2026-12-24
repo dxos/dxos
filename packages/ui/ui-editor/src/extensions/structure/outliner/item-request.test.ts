@@ -64,6 +64,22 @@ describe('itemRequests', () => {
     await expect.poll(pending).toBe(0);
   });
 
+  test('stays pending when an item is inserted at its start, or its answer nests items', ({ expect }) => {
+    const { view, requests, enter } = setup('- [ ] @Kai find pricing');
+    enter();
+    const pendingLine = () => view.dom.querySelector('[role="status"]')?.closest('.cm-line')?.textContent;
+
+    view.dispatch({ changes: { from: 6, insert: 'Before\n- [ ] ' } });
+    expect(pendingLine()).toContain('@Kai find pricing');
+    view.dispatch({ selection: EditorSelection.cursor(view.state.doc.line(2).to) });
+    enter();
+    expect(requests).toHaveLength(1);
+
+    const { from, to } = view.state.doc.line(2);
+    view.dispatch({ changes: { from: from + 6, to, insert: 'Pricing\n  - [ ] Draft' } });
+    expect(pendingLine()).toContain('Pricing');
+  });
+
   test('leaves other items alone', ({ expect }) => {
     for (const doc of [
       '- [ ] One',

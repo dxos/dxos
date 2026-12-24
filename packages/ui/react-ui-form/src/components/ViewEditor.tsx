@@ -89,7 +89,8 @@ export const ViewEditor = forwardRef<ProjectionModel | null, ViewEditorProps>(
     const { t } = Hooks.useTranslation(translationKey);
     const schemaReadonly = type == null || Type.getDatabase(type) == null;
     // A system type's view that projects no fields only lists objects, so it has no fields to arrange.
-    const showFields = !schemaReadonly || view.projection.fields.length > 0;
+    const [projection] = useObject(view, 'projection');
+    const showFields = !schemaReadonly || (projection?.fields.length ?? 0) > 0;
     const projectionModel = useProjectionModel(type, view);
     useImperativeHandle<ProjectionModel | null, ProjectionModel | null>(forwardedRef, () => projectionModel, [
       projectionModel,
@@ -174,7 +175,14 @@ export const ViewEditor = forwardRef<ProjectionModel | null, ViewEditorProps>(
     );
 
     return (
-      <Form.Root schema={viewSchema} values={viewValues} fieldMap={fieldMap} db={db} onValuesChanged={handleUpdate}>
+      <Form.Root
+        schema={viewSchema}
+        values={viewValues}
+        fieldMap={fieldMap}
+        db={db}
+        readonly={readonly}
+        onValuesChanged={handleUpdate}
+      >
         <Form.Content>
           {/* A read-only editor needs no notice that the schema is read-only. */}
           {type && showFields && schemaReadonly && !readonly && (
@@ -208,6 +216,7 @@ ViewEditor.displayName = 'ViewEditor';
 const QueryField = ({
   type,
   label,
+  readonly,
   getValue,
   onValueChange,
   types,
@@ -218,6 +227,7 @@ const QueryField = ({
       initialQuery={getValue()}
       types={types}
       tags={tags}
+      readonly={readonly}
       onChange={(query) => onValueChange(type, query.ast)}
     />
   </FormField>

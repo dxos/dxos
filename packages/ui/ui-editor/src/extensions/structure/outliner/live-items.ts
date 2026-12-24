@@ -6,7 +6,7 @@ import { type EditorState, type Extension, StateEffect, StateField } from '@code
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType } from '@codemirror/view';
 
 import { bulletListIndentationWidth } from '../../language/markdown/styles.ts';
-import { AnchorWidget } from '../../widgets/anchor.ts';
+import { AnchorWidget, destroyWidget, onWidgetDestroy } from '../../widgets/anchor.ts';
 import { type ObjectLinkWatcher } from '../../widgets/object-links.ts';
 import { getItemLink } from './commands.ts';
 import { type Item, sealedItems, treeFacet } from './tree.ts';
@@ -42,8 +42,6 @@ type LiveItemsState = {
 };
 
 class LiveItemsWidget extends WidgetType {
-  readonly #chips = new WeakMap<HTMLElement, { chip: AnchorWidget; element: HTMLElement }[]>();
-
   constructor(
     readonly items: readonly LiveItem[],
     readonly level: number,
@@ -82,7 +80,7 @@ class LiveItemsWidget extends WidgetType {
       const row = root.appendChild(document.createElement('div'));
       row.className = 'cm-live-item';
       row.setAttribute('role', 'listitem');
-      return { chip, element: row.appendChild(chip.toDOM(view)) };
+      return row.appendChild(chip.toDOM(view));
     });
     if (chips.length === 0 && empty) {
       const row = root.appendChild(document.createElement('div'));
@@ -91,14 +89,12 @@ class LiveItemsWidget extends WidgetType {
       row.textContent = empty;
     }
 
-    this.#chips.set(root, chips);
+    onWidgetDestroy(root, () => chips.forEach(destroyWidget));
     return root;
   }
 
   override destroy(dom: HTMLElement) {
-    for (const { chip, element } of this.#chips.get(dom) ?? []) {
-      chip.destroy(element);
-    }
+    destroyWidget(dom);
   }
 }
 

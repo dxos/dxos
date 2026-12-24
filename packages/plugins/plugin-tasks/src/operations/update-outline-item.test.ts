@@ -30,6 +30,27 @@ describe('update-outline-item', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
+  it.effect('leaves the checkbox of an empty item above', () =>
+    Effect.gen(function* () {
+      const { outline, item } = yield* seed(`- [ ] \n- [ ] ${REQUEST}`);
+      const task = yield* Database.add(Task.make({ title: 'Pricing' }));
+
+      const { content } = yield* updateOutlineItem.handler({ outline, item, object: Ref.make(task) });
+      expect(content).toBe(`- [ ] \n- [Pricing](${Obj.getURI(task)})`);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.effect('refuses an item that was split in two', () =>
+    Effect.gen(function* () {
+      const { outline, text, item } = yield* seed(`- ${REQUEST}`);
+      yield* updateOutline.handler({ outline, content: '- @Kai find\n- the pricing task' });
+
+      const exit = yield* Effect.exit(updateOutlineItem.handler({ outline, item, text: 'x' }));
+      expect(String(exit)).toContain('InvalidOperationInput');
+      expect(text.content).toBe('- @Kai find\n- the pricing task');
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect('finds the item after the outline changed around it', () =>
     Effect.gen(function* () {
       const { outline, text, item } = yield* seed(`- One\n- [ ] ${REQUEST}\n- Three`);

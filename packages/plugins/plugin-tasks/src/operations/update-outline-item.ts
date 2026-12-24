@@ -14,8 +14,8 @@ import { OutlineOperation } from '#types';
 import { InvalidOperationInput } from '../errors.ts';
 import { resolveItem } from './outline-item.ts';
 
-/** The checkbox of an item whose text starts right after it. */
-const CHECKBOX = /(^[ \t]*[-*+] )\[[ xX]\] $/m;
+/** The checkbox that ends the text before an item's own; not multiline, as an empty item above has the same one. */
+const CHECKBOX = /((?:^|\n)[ \t]*[-*+] )\[[ xX]\] $/;
 
 const INDENT = '  ';
 
@@ -65,7 +65,7 @@ const handler: Operation.WithHandler<typeof OutlineOperation.UpdateOutlineItem> 
         if (!range) {
           return yield* Effect.fail(
             new InvalidOperationInput({
-              message: 'The item is no longer in the outline: it was deleted or already replaced.',
+              message: 'The item is no longer in the outline: it was deleted, split or already replaced.',
             }),
           );
         }

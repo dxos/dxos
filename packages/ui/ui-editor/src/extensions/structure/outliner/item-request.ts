@@ -33,6 +33,7 @@ export type ItemRequestsOptions = {
   pending?: string;
 };
 
+/** `pos` is just after the item's first character: text inserted before the item moves it, and a replacement of the item keeps it. */
 type Pending = { id: number; pos: number };
 
 const addPending = StateEffect.define<Pending>({
@@ -145,7 +146,7 @@ export const itemRequests = ({ names, onRequest, hint, pending }: ItemRequestsOp
             // The default Enter then continues the list below the request rather than splitting it at the caret.
             view.dispatch({
               selection: EditorSelection.cursor(item.contentRange.to),
-              effects: addPending.of({ id, pos: item.contentRange.from }),
+              effects: addPending.of({ id, pos: item.contentRange.from + 1 }),
             });
             onRequest(request)
               .catch((error) => log.catch(error))

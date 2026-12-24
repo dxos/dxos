@@ -123,6 +123,7 @@ const resolveType = (
       ),
     ),
     Match.when({ type: 'options' }, ({ query }) => resolveType(query, resolve)),
+    Match.when({ type: 'from' }, ({ query }) => resolveType(query, resolve)),
     Match.orElse((_q) => {
       // TODO(wittjosiah): Implement other cases.
       return Effect.succeed(Option.none<Type.AnyEntity>());

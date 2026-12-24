@@ -8,7 +8,9 @@ import { describe, onTestFinished, test } from 'vitest';
 
 import { join } from '../../../util/index.ts';
 import { createMarkdownExtensions } from '../../language/markdown/index.ts';
+import { type ObjectLinkWatcher } from '../../widgets/object-links.ts';
 import { indentItemMore } from './commands.ts';
+import { getDropIndent, moveBlocks } from './dnd.ts';
 import { type LiveItem, type LiveItemsSource, liveItems } from './live-items.ts';
 import { outliner } from './outliner.ts';
 
@@ -30,12 +32,16 @@ const createSource = () => {
 
 const flush = () => new Promise<void>((resolve) => queueMicrotask(resolve));
 
-const setup = (doc = DOC) => {
+const setup = (doc = DOC, watch?: ObjectLinkWatcher) => {
   const live = createSource();
   const view = new EditorView({
     state: EditorState.create({
       doc,
-      extensions: [createMarkdownExtensions(), outliner(), liveItems({ source: live.source, empty: 'No results' })],
+      extensions: [
+        createMarkdownExtensions(),
+        outliner(),
+        liveItems({ source: live.source, watch, empty: 'No results' }),
+      ],
     }),
     parent: document.body,
   });
@@ -83,6 +89,41 @@ describe('liveItems', () => {
     await flush();
     indentItemMore(view);
     expect(view.state.doc.toString()).toBe(DOC);
+  });
+
+  test('stops following its rows after an item added below the view redrew them', async ({ expect }) => {
+    const watching = new Set<string>();
+    const { view, emit } = setup(DOC, (url) => {
+      watching.add(url);
+      return () => watching.delete(url);
+    });
+    emit(ROWS);
+    await flush();
+    expect(watching.size).toBe(2);
+
+    view.dispatch({ changes: { from: view.state.doc.line(2).to, insert: '\n- [ ] New' } });
+    expect(watching.size).toBe(2);
+    emit([]);
+    await flush();
+    expect(watching.size).toBe(0);
+  });
+
+  test('a dragged item does not land among children the view already has', async ({ expect }) => {
+    const doc = join(`- [Open tasks](${VIEW})`, '  - Old child', '- Next');
+    const { view, emit } = setup(doc);
+    emit(ROWS);
+    await flush();
+    expect(getDropIndent(view, [2], 1, -1000)).toBe(null);
+    moveBlocks(view, [2], 1);
+    expect(view.state.doc.toString()).toBe(doc);
+  });
+
+  test('a dragged group lands beside the view, keeping its own nesting', async ({ expect }) => {
+    const { view, emit } = setup(join('- Parent', '  - One', '    - Two', `- [Open tasks](${VIEW})`, '- Next'));
+    emit(ROWS);
+    await flush();
+    moveBlocks(view, [1, 2], 4);
+    expect(view.state.doc.toString()).toBe(join('- Parent', `- [Open tasks](${VIEW})`, '- One', '  - Two', '- Next'));
   });
 
   test('a link with no rows still takes children', ({ expect }) => {

@@ -35,6 +35,8 @@ export const createViewItemsSource =
     let unsubscribeView: (() => void) | undefined;
     let unsubscribeQuery: (() => void) | undefined;
     const follow = (view: View.View) => {
+      // A view of another space lists that space's objects, as its editor does.
+      const viewDb = Obj.getDatabase(view) ?? db;
       let current: string | undefined;
       const run = () => {
         // A view changes for other reasons too, such as its projection.
@@ -44,7 +46,7 @@ export const createViewItemsSource =
         }
         current = next;
         unsubscribeQuery?.();
-        unsubscribeQuery = db.query(Query.fromAst(Obj.getSnapshot(view).query.ast)).subscribe(
+        unsubscribeQuery = viewDb.query(Query.fromAst(Obj.getSnapshot(view).query.ast)).subscribe(
           ({ results }) =>
             onChange(
               results.filter(Obj.isObject).map((object) => ({
