@@ -46,6 +46,8 @@ const setup = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const attempts = yield* Queue.unbounded<Attempt>();
   const outcomes = yield* Queue.unbounded<string>();
+  /** Progress of the first attempt only. */
+  const steps = yield* Queue.unbounded<string>();
   const start = ReportOutbox.make({
     database: Layer.succeed(SqlClient.SqlClient, sql),
     deliver: (entry, save) =>
@@ -54,13 +56,15 @@ const setup = Effect.gen(function* () {
         yield* Queue.offer(attempts, { entry, save, reply });
         return yield* Deferred.await(reply);
       }),
-    onFiled: ({ issueIdentifier }) => Queue.offer(outcomes, issueIdentifier).pipe(Effect.asVoid),
+    onStarted: () => Queue.offer(steps, 'started').pipe(Effect.asVoid),
+    onDelayed: () => Queue.offer(steps, 'delayed').pipe(Effect.asVoid),
+    onFiled: (_, { issueIdentifier }) => Queue.offer(outcomes, issueIdentifier).pipe(Effect.asVoid),
     onRefused: () => Queue.offer(outcomes, 'refused').pipe(Effect.asVoid),
   });
   const count = sql<{ count: number }>`SELECT COUNT(*) AS count FROM support_report`.pipe(
     Effect.map(([row]) => row.count),
   );
-  return { start, attempts, outcomes, count };
+  return { start, attempts, outcomes, steps, count };
 });
 
 describe('ReportOutbox', () => {
@@ -106,11 +110,11 @@ describe('ReportOutbox', () => {
 
   it.effect('retries a failure after a delay and keeps finished uploads', () =>
     Effect.gen(function* () {
-      const { start, attempts, outcomes } = yield* setup;
+      const { start, attempts, outcomes, steps } = yield* setup;
       const outbox = yield* start;
       yield* outbox.enqueue({ payload });
       const first = yield* Queue.take(attempts);
-      yield* first.save({ logKey: 'logs/1', screenshotUrl: 'https://img.test/1' });
+      yield* first.save({ logKey: 'logs/1', logUrl: 'https://uploads.test/1', screenshotUrl: 'https://img.test/1' });
       yield* Deferred.fail(first.reply, new SupportSubmitError());
 
       // The clock only moves on adjustment, so advance until the drain has gone to sleep and been woken.
@@ -118,9 +122,15 @@ describe('ReportOutbox', () => {
         Queue.take(attempts),
         TestClock.adjust('1 second').pipe(Effect.andThen(Effect.yieldNow), Effect.forever),
       );
-      expect(second.entry).toMatchObject({ attempts: 2, logKey: 'logs/1', screenshotUrl: 'https://img.test/1' });
+      expect(second.entry).toMatchObject({
+        attempts: 2,
+        logKey: 'logs/1',
+        logUrl: 'https://uploads.test/1',
+        screenshotUrl: 'https://img.test/1',
+      });
       yield* Deferred.succeed(second.reply, filed);
       expect(yield* Queue.take(outcomes)).toBe('DX-1');
+      expect(yield* Queue.takeAll(steps)).toEqual(['started', 'delayed']);
     }).pipe(Effect.scoped, Effect.provide(TestLayer)),
   );
 

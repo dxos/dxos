@@ -48,11 +48,15 @@ export type ReportOutboxOptions = {
   /** Files one report. `save` records a finished upload so a retry skips it. */
   deliver: (
     entry: OutboxStore.Entry,
-    save: (uploads: { screenshotUrl?: string; logKey?: string }) => Effect.Effect<void, SupportSubmitError>,
+    save: (uploads: OutboxStore.Uploads) => Effect.Effect<void, SupportSubmitError>,
   ) => Effect.Effect<SupportService.SupportIssueResult, SupportSubmitError | SupportForbiddenError>;
-  onFiled: (result: SupportService.SupportIssueResult) => Effect.Effect<void>;
+  /** The first attempt to file a report begins; later ones are silent until one settles it. */
+  onStarted: (entry: OutboxStore.Entry) => Effect.Effect<void>;
+  /** The first attempt failed and the report stays queued. */
+  onDelayed: (entry: OutboxStore.Entry) => Effect.Effect<void>;
+  onFiled: (entry: OutboxStore.Entry, result: SupportService.SupportIssueResult) => Effect.Effect<void>;
   /** The service will never take this report (the identity is not an internal account), so it was dropped. */
-  onRefused: () => Effect.Effect<void>;
+  onRefused: (entry: OutboxStore.Entry) => Effect.Effect<void>;
 };
 
 const retryDelay = (attempts: number) => Math.min(RETRY_BASE * 2 ** (attempts - 1), RETRY_MAX);
@@ -61,7 +65,14 @@ const retryDelay = (attempts: number) => Math.min(RETRY_BASE * 2 ** (attempts - 
  * A durable queue of reports, and the fiber that files them. Reports survive a reload and being offline; failures
  * retry with backoff until the service takes or refuses the report.
  */
-export const make = Effect.fnUntraced(function* ({ database, deliver, onFiled, onRefused }: ReportOutboxOptions) {
+export const make = Effect.fnUntraced(function* ({
+  database,
+  deliver,
+  onStarted,
+  onDelayed,
+  onFiled,
+  onRefused,
+}: ReportOutboxOptions) {
   const scope = yield* Effect.scope;
   // Sliding, since one pending wake-up is as good as many.
   const wake = yield* Queue.sliding<void>(1);
@@ -77,6 +88,9 @@ export const make = Effect.fnUntraced(function* ({ database, deliver, onFiled, o
     );
 
   const process = Effect.fnUntraced(function* (entry: OutboxStore.Entry) {
+    if (entry.attempts === 1) {
+      yield* onStarted(entry);
+    }
     const result = yield* deliver(entry, (uploads) => store(OutboxStore.saveUploads(entry.id, uploads))).pipe(
       Effect.timeoutOrElse({
         duration: DELIVERY_TIMEOUT,
@@ -86,14 +100,17 @@ export const make = Effect.fnUntraced(function* ({ database, deliver, onFiled, o
     );
     if (result._tag === 'Success') {
       yield* store(OutboxStore.remove(entry.id));
-      yield* onFiled(result.success);
+      yield* onFiled(entry, result.success);
     } else if (SupportForbiddenError.is(result.failure)) {
       yield* store(OutboxStore.remove(entry.id));
-      yield* onRefused();
+      yield* onRefused(entry);
     } else {
       const delay = retryDelay(entry.attempts);
       log.warn('support report not filed, will retry', { id: entry.id, delay, error: result.failure });
       yield* store(OutboxStore.retryAt(entry.id, (yield* Clock.currentTimeMillis) + delay));
+      if (entry.attempts === 1) {
+        yield* onDelayed(entry);
+      }
     }
   });
 

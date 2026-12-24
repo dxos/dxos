@@ -5,6 +5,7 @@
 import * as Effect from 'effect/Effect';
 
 import { type Config } from '@dxos/config';
+import { log } from '@dxos/log';
 import type * as Observability from '@dxos/observability/Observability';
 
 import { type SupportForbiddenError, SupportSubmitError } from '../errors.ts';
@@ -19,7 +20,7 @@ export type DeliverReportOptions = {
   config: Config;
   observability: Observability.Observability | undefined;
   imageServiceUrl: string | undefined;
-  save: (uploads: { screenshotUrl?: string; logKey?: string }) => Effect.Effect<void, SupportSubmitError>;
+  save: (uploads: OutboxStore.Uploads) => Effect.Effect<void, SupportSubmitError>;
 };
 
 /** Uploads what a queued report still lacks, then files it as a Linear issue. */
@@ -40,7 +41,9 @@ export const deliverReport = Effect.fnUntraced(function* (
   if (!screenshotUrl && screenshot) {
     // Copied because a Blob part must be backed by an ArrayBuffer, which a driver's bytes need not be.
     const blob = new Blob([new Uint8Array(screenshot.bytes)], { type: screenshot.type });
-    screenshotUrl = yield* Effect.promise(() => uploadScreenshot(blob, imageServiceUrl));
+    screenshotUrl =
+      (yield* SupportService.uploadIssueFile(endpoint, 'screenshot.jpg', blob)) ??
+      (yield* Effect.promise(() => uploadScreenshot(blob, imageServiceUrl)));
     if (screenshotUrl) {
       yield* save({ screenshotUrl });
     } else if (imageServiceUrl && entry.attempts < MAX_SCREENSHOT_ATTEMPTS) {
@@ -50,10 +53,24 @@ export const deliverReport = Effect.fnUntraced(function* (
     }
   }
 
-  let logKey = entry.logKey;
-  if (!logKey && report.includeLogs) {
-    logKey = yield* SupportService.uploadLogs(observability, true);
-    if (logKey) {
+  let { logKey, logUrl } = entry;
+  if (!logKey && !logUrl && report.includeLogs) {
+    // A report is worth filing without its logs, so a store that cannot be read does not hold it back.
+    const logs = yield* Effect.tryPromise(() => observability.support.exportLogs()).pipe(
+      Effect.catch(({ cause }) =>
+        Effect.sync(() => {
+          log.warn('debug logs not exported', { err: cause });
+          return undefined;
+        }),
+      ),
+    );
+    logUrl = logs && (yield* SupportService.uploadIssueFile(endpoint, 'composer-logs.ndjson.gz', logs));
+    if (!logUrl) {
+      logKey = yield* SupportService.uploadLogs(observability, true);
+    }
+    if (logUrl) {
+      yield* save({ logUrl });
+    } else if (logKey) {
       yield* save({ logKey });
     } else {
       notes.push('The debug logs could not be uploaded.');
@@ -66,7 +83,7 @@ export const deliverReport = Effect.fnUntraced(function* (
     report: { ...report, body: `${body}\n\n${notes.join(' ')}` },
     did,
     screenshotUrl,
-    uploadedLogs: { key: logKey },
+    uploadedLogs: { key: logKey, url: logUrl },
     session,
   });
 });

@@ -39,6 +39,9 @@ export default Capability.makeModule(
         }),
       ).pipe(Effect.asVoid);
 
+    /** One toast per report, which each step replaces. */
+    const toastId = ({ id }: OutboxStore.Entry) => `${SupportNamespace.key}.report.${id}`;
+
     const outbox = yield* ReportOutbox.make({
       database: OutboxStore.layer.pipe(
         Layer.provide(ServiceBroker.provide({}, SqlService.SqlService)),
@@ -54,9 +57,25 @@ export default Capability.makeModule(
             getEdgeServiceEndpoint(client.config, EdgeServiceName.Image),
           save,
         }),
-      onFiled: ({ issueIdentifier, issueUrl }) =>
+      onStarted: (entry) =>
         showToast({
-          id: `${SupportNamespace.key}.report-filed.${issueIdentifier}`,
+          id: toastId(entry),
+          icon: 'ph--paper-plane-tilt--regular',
+          duration: Infinity,
+          title: ['report-submitting-toast.label', namespace],
+          description: entry.payload.title,
+        }),
+      onDelayed: (entry) =>
+        showToast({
+          id: toastId(entry),
+          icon: 'ph--clock--regular',
+          duration: 8_000,
+          title: ['report-delayed-toast.label', namespace],
+          description: ['report-delayed-toast.description', namespace],
+        }),
+      onFiled: (entry, { issueIdentifier, issueUrl }) =>
+        showToast({
+          id: toastId(entry),
           icon: 'ph--check-circle--regular',
           duration: 8_000,
           title: ['report-filed-toast.label', namespace],
@@ -67,9 +86,9 @@ export default Capability.makeModule(
             void openExternalUrl(issueUrl);
           },
         }),
-      onRefused: () =>
+      onRefused: (entry) =>
         showToast({
-          id: `${SupportNamespace.key}.report-refused`,
+          id: toastId(entry),
           icon: 'ph--warning--regular',
           duration: Infinity,
           title: ['report-refused-toast.label', namespace],

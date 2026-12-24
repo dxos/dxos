@@ -45,13 +45,18 @@ const PayloadJson = Schema.fromJsonString(Payload);
 
 export type Screenshot = { readonly bytes: Uint8Array; readonly type: string };
 
-export type Entry = {
+/** Where finished uploads went. */
+export type Uploads = {
+  readonly screenshotUrl?: string;
+  readonly logKey?: string;
+  readonly logUrl?: string;
+};
+
+export type Entry = Uploads & {
   readonly id: string;
   readonly createdAt: number;
   readonly payload: Payload;
   readonly screenshot?: Screenshot;
-  readonly screenshotUrl?: string;
-  readonly logKey?: string;
   /** Deliveries started, the current one included. */
   readonly attempts: number;
 };
@@ -64,6 +69,7 @@ type Row = {
   readonly screenshot_type: string | null;
   readonly screenshot_url: string | null;
   readonly log_key: string | null;
+  readonly log_url: string | null;
   readonly attempts: number;
 };
 
@@ -138,21 +144,22 @@ export const claim = Effect.fnUntraced(function* ({ now, lease }: { now: number;
     ...(row.screenshot ? { screenshot: { bytes: row.screenshot, type: row.screenshot_type ?? 'image/jpeg' } } : {}),
     ...(row.screenshot_url ? { screenshotUrl: row.screenshot_url } : {}),
     ...(row.log_key ? { logKey: row.log_key } : {}),
+    ...(row.log_url ? { logUrl: row.log_url } : {}),
     attempts: row.attempts,
   });
 });
 
 /** Records finished uploads; the screenshot bytes are dropped once they are stored remotely. */
-export const saveUploads = Effect.fnUntraced(function* (
-  id: string,
-  { screenshotUrl, logKey }: { screenshotUrl?: string; logKey?: string },
-) {
+export const saveUploads = Effect.fnUntraced(function* (id: string, { screenshotUrl, logKey, logUrl }: Uploads) {
   const sql = yield* SqlClient.SqlClient;
   if (screenshotUrl) {
     yield* sql`UPDATE support_report SET screenshot_url = ${screenshotUrl}, screenshot = NULL WHERE id = ${id}`;
   }
   if (logKey) {
     yield* sql`UPDATE support_report SET log_key = ${logKey} WHERE id = ${id}`;
+  }
+  if (logUrl) {
+    yield* sql`UPDATE support_report SET log_url = ${logUrl} WHERE id = ${id}`;
   }
 });
 

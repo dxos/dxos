@@ -150,7 +150,8 @@ export const ReportIssueDialog = () => {
         </Dialog.Body>
         <Dialog.Footer>
           <Form.Submit
-            icon='ph--paper-plane-tilt--regular'
+            icon={pending ? 'ph--circle-notch--regular' : 'ph--paper-plane-tilt--regular'}
+            busy={pending}
             label={t('report-issue-submit.label')}
             disabled={unavailable || pending || undefined}
           />

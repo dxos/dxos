@@ -121,3 +121,26 @@ export const Timeout: Story = {
     await expect(canvas.getByTestId('log')).toHaveTextContent('closed');
   },
 };
+
+/** A toast that waits for something to finish: once its duration changes, the new one counts. */
+const ProgressStory = () => {
+  const [done, setDone] = useState(false);
+  return (
+    <Toast.Provider>
+      <Button onClick={() => setDone(true)}>Finish</Button>
+      <Toast.Root duration={done ? 300 : Infinity}>
+        <Toast.Header>{done ? 'Finished' : 'Working…'}</Toast.Header>
+      </Toast.Root>
+      <Toast.Toaster />
+    </Toast.Provider>
+  );
+};
+
+export const Progress: Story = {
+  render: () => <ProgressStory />,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(toasts()).toHaveLength(1));
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Finish' }));
+    await waitFor(() => expect(toasts()).toHaveLength(0), { timeout: 3_000 });
+  },
+};

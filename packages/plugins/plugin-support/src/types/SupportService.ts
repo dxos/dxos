@@ -10,6 +10,7 @@ import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 
 import { type Config, EdgeServiceName, getEdgeServiceEndpoint, getEnvString } from '@dxos/config';
+import { log } from '@dxos/log';
 import type * as Observability from '@dxos/observability/Observability';
 import type { SupportSessionContext } from '@dxos/observability/ObservabilityExtension';
 
@@ -43,7 +44,7 @@ export const supportEndpoint = (config: Config): string | undefined =>
 const reportBody = (
   report: SupportOperation.SupportRequest,
   observability: Observability.Observability,
-  extra: { did?: string; screenshotUrl?: string; logKey?: string },
+  extra: { did?: string; screenshotUrl?: string; logKey?: string; logUrl?: string },
   session: SupportSessionContext | undefined = observability.support.sessionContext(),
 ) => ({
   title: report.title,
@@ -76,6 +77,33 @@ const decodeBody = <A>(schema: Schema.Codec<A>, response: Response): Effect.Effe
         try: () => Schema.decodeUnknownSync(schema)(body),
         catch: (cause) =>
           new SupportSubmitError({ message: 'The support service returned an unexpected response', cause }),
+      }),
+    ),
+  );
+
+/**
+ * Puts a file in the issue tracker, private to the team, and returns the URL an issue can attach. Undefined when the
+ * service cannot take it, such as a deployment older than this route.
+ */
+export const uploadIssueFile = (endpoint: string, name: string, file: Blob): Effect.Effect<string | undefined> =>
+  Effect.gen(function* () {
+    const response = yield* Effect.tryPromise(() =>
+      fetch(`${endpoint}/issue/files?name=${encodeURIComponent(name)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': file.type },
+        body: file,
+      }),
+    );
+    if (!response.ok) {
+      log.warn('issue file not uploaded', { name, bytes: file.size, status: response.status });
+      return undefined;
+    }
+    return (yield* decodeBody(Schema.Struct({ url: Schema.String }), response)).url;
+  }).pipe(
+    Effect.catch((err) =>
+      Effect.sync(() => {
+        log.warn('issue file not uploaded', { name, bytes: file.size, err });
+        return undefined;
       }),
     ),
   );
@@ -146,7 +174,7 @@ export type SubmitSupportIssueOptions = {
   did: string;
   screenshotUrl?: string;
   /** The outcome of an earlier {@link uploadLogs}, so that a retried report does not upload the dump again. */
-  uploadedLogs?: { readonly key?: string };
+  uploadedLogs?: { readonly key?: string; readonly url?: string };
   /** The telemetry session the report was written in, when that may no longer be the current one. */
   session?: SupportSessionContext;
 };
@@ -169,7 +197,7 @@ export const submitSupportIssue = ({
     const logKey = uploadedLogs ? uploadedLogs.key : yield* uploadLogs(observability, includeLogs);
     const response = yield* postJson(
       `${endpoint}/issue`,
-      reportBody(report, observability, { did, screenshotUrl, logKey }, session),
+      reportBody(report, observability, { did, screenshotUrl, logKey, logUrl: uploadedLogs?.url }, session),
     );
     if (response.status === 403) {
       return yield* Effect.fail(new SupportForbiddenError());

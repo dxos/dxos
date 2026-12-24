@@ -51,6 +51,7 @@ const StoryOutboxPlugin = Plugin.define(
 const observability = {
   support: {
     uploadLogs: async () => 'logs/1',
+    exportLogs: async () => new Blob(['{}'], { type: 'application/gzip' }),
     flushLogs: async () => {},
     sessionContext: () => ({ distinctId: 'story', widgetSessionId: 'w-1' }),
   },
@@ -151,8 +152,8 @@ export const Files: Story = {
       }
       requested(url, init?.body);
       return Response.json(
-        url.startsWith(`${SERVICE_URL}/image`)
-          ? { url: 'https://img.invalid/1' }
+        url.startsWith(`${SERVICE_URL}/issue/files`)
+          ? { url: `https://uploads.invalid/${new URL(url).searchParams.get('name')}` }
           : { reportId: 'r-1', issueId: 'i-1', issueIdentifier: 'DX-1', issueUrl: 'https://linear.invalid/DX-1' },
       );
     };
@@ -175,8 +176,12 @@ export const Files: Story = {
     );
     await expect(issue).toMatchObject({
       title: 'Sidebar flickers',
-      screenshotUrl: 'https://img.invalid/1',
-      logKey: 'logs/1',
+      screenshotUrl: 'https://uploads.invalid/screenshot.jpg',
+      logUrl: 'https://uploads.invalid/composer-logs.ndjson.gz',
     });
+    const upload = requested.mock.calls.find(([url]) => url.endsWith('screenshot.jpg'))?.[1];
+    // Decodes only if the picture came back from the database intact.
+    const picture = await createImageBitmap(upload instanceof Blob ? upload : new Blob());
+    await expect(picture.width).toBeGreaterThan(0);
   },
 };

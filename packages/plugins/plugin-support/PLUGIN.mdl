@@ -322,6 +322,10 @@ feat F-7: Quick Issue Report
   req F-7.8:
     when: the service refuses the identity as not internal
     then: the report is dropped and a toast says why.
+  req F-7.9: The screenshot and gzipped debug logs are stored in Linear and attached to the issue; a service without that route gets the image and log stores instead.
+  req F-7.10:
+    when: a report is being filed
+    then: one toast says so, and the outcome (filed, saved for a retry, or refused) replaces it.
 ```
 
 ```mdl
@@ -495,4 +499,20 @@ decision D-6: plugin-debug contributes the command, and a report the service ref
   for: user:dmaretskyi
   affects: [F-7.1, F-7.8]
   why: Only internal accounts may file issues, so the command must not reach every user of the support plugin, which is always on.
+```
+
+```mdl
+decision D-7: The screenshot and logs are attachments on the Linear issue, every issue filed carries a custom label, the submit button shows a pending state, and a toast reports a submission in progress.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-7.9, F-7.10]
+```
+
+```mdl
+decision D-8: The files live in Linear's private storage, uploaded through the support service, and the service applies the label. Fills in [D-7].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.9]
+  why: A screenshot can show private content, and the log store's route exists only on the deployed app, so a local build could not attach logs.
 ```

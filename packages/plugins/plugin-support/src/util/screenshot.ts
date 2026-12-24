@@ -71,8 +71,32 @@ const obscureInputs = (root: HTMLElement): (() => void) => {
 /** What {@link obscureInputs} hides: anything the user types into. */
 const SENSITIVE_SELECTOR = 'input, textarea, [contenteditable]:not([contenteditable="false"])';
 
+/** Media that may come from another origin, one of which makes the browser refuse the whole picture. */
+const FOREIGN_SELECTOR = 'video, iframe';
+
 /** JPEG quality for the captured screenshot (0-1). 0.8 is a sweet spot between size and legibility. */
 const JPEG_QUALITY = 0.8;
+
+/**
+ * Computed properties that show in a still picture. Copying all of an element's properties is most of what a capture
+ * costs, and it blocks the page.
+ */
+const VISIBLE_STYLE =
+  /^(align|aspect-ratio|background|(border|margin|padding)-(top|right|bottom|left|collapse|spacing|image)|bottom|box-|clip|color|column|content$|c[xy]$|d$|direction|display|dominant|fill|filter|flex|float|font-(family|size|style|weight|variant)|grid|height|hyphens|isolation|justify|left|letter|line-|list|mask|max-(width|height)|min-(width|height)|mix|object|opacity|order|outline|overflow-(x|y|wrap)|position$|r$|right|rotate|row|r[xy]$|scale|stroke|tab-size|table|text|top|transform|translate|vertical|visibility|white-space|width|word|writing|x$|y$|z-index|zoom|-webkit-(box|line-clamp|mask|text))/;
+
+const styleProperties = (): string[] =>
+  Array.from(getComputedStyle(document.documentElement)).filter((name) => VISIBLE_STYLE.test(name));
+
+/** Whether an element is laid out entirely outside the window; one with no box of its own may still have visible children. */
+const isOffscreen = (element: Element): boolean => {
+  const { width, height, top, right, bottom, left } = element.getBoundingClientRect();
+  return (
+    width > 0 && height > 0 && (bottom <= 0 || right <= 0 || top >= window.innerHeight || left >= window.innerWidth)
+  );
+};
+
+/** Resolves once the current state is on screen, since the capture then blocks the page while it copies styles. */
+const nextPaint = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
 
 /** Decode a JPEG data URL produced by `html-to-image#toJpeg` into a Blob. */
 const dataUrlToBlob = (dataUrl: string): Blob => {
@@ -111,8 +135,10 @@ export const captureScreenshot = async (
   // module-load failure (rare but possible) doesn't escape — callers treat
   // capture as best-effort and we'd rather drop the screenshot than throw.
   let restore: (() => void) | undefined;
+  const excluded = exclude ? `${exclude}, ${SENSITIVE_SELECTOR}, ${FOREIGN_SELECTOR}` : FOREIGN_SELECTOR;
   try {
     const { toJpeg } = await import('html-to-image');
+    await nextPaint();
     if (!exclude) {
       restore = obscureInputs(target);
     }
@@ -129,10 +155,9 @@ export const captureScreenshot = async (
       // bundle size down by not inlining custom fonts (we accept the platform
       // font fallback in the screenshot).
       skipFonts: true,
+      includeStyleProperties: styleProperties(),
       // The library also passes text nodes, which its types do not say.
-      ...(exclude
-        ? { filter: (node: Node) => !(node instanceof Element) || !node.matches(`${exclude}, ${SENSITIVE_SELECTOR}`) }
-        : {}),
+      filter: (node: Node) => !(node instanceof Element) || !(node.matches(excluded) || isOffscreen(node)),
     });
     if (!dataUrl || dataUrl === 'data:,') {
       log.warn('html-to-image returned empty data url');
