@@ -5,11 +5,20 @@ version: 0.1.0
 ---
 
 A real-time voice-to-text transcription plugin for DXOS Composer.
-Captures spoken audio from a microphone, streams it to Cloudflare RealtimeKit's live
-transcription in a one-person meeting (the same transcription calls use), and stores the
-final, timestamped segments in an ECHO `Transcript` object backed by a `Feed`.
+Captures spoken audio from a microphone, streams it to a speech model
+(`org.dxos.compute.transcription`), and stores the final, timestamped segments in an ECHO
+`Transcript` object backed by a `Feed`.
 The plugin also exposes skill-compatible operations that let AI assistants open and
 summarize transcripts inside agent workflows.
+
+**Today** every surface transcribes through the identity's one-person RealtimeKit meeting; only the
+`DirectTranscription` stories stream to a model directly.
+
+## Dependencies
+
+```mdl
+uses org.dxos.compute.transcription: The transcribers, the service that provides them and the two ways they reach a model.
+```
 
 ## Extensions
 
@@ -18,6 +27,7 @@ Each extension is defined in the Appendix or resolved via its URI.
 
 | Term        | URI                            |
 |-------------|--------------------------------|
+| `uses`      | `dxos.spec.core/uses`          |
 | `type`      | `org.dxos.mdl.type@1.0`       |
 | `feat`      | `org.dxos.mdl.feat@1.0`       |
 | `scenario`  | `org.dxos.mdl.scenario@1.0`   |
@@ -204,18 +214,18 @@ feat F-2: Live Transcription
   uses: [Transcription]
 
   req F-2.1:
-    when: a transcriber opens
-    then: it joins this identity's one-person RealtimeKit meeting through EDGE's RealtimeKit proxy
-      (`<edge>/calls/realtimekit/*`, signed by the identity), which returns a short-lived participant token
+    when: chat voice input, dictation or transcript recording starts
+    then: its transcriber comes from `TranscriptionCapabilities.TranscriptionService` and streams directly to a speech
+      model [org.dxos.compute.transcription#F-1]
 
   req F-2.2:
-    when: recording starts
-    then: the track is published to the meeting, and RealtimeKit streams its transcription back; recording stops by
-      muting it
+    when: a meeting is recorded
+    then: its transcriber comes from `TranscriptionManagerProvider` and joins the identity's one-person RealtimeKit
+      meeting [org.dxos.compute.transcription#F-4]
 
   req F-2.3:
-    when: RealtimeKit delivers a transcript for this peer
-    then: revisions are ignored and each final segment is delivered once, timed by when it was spoken, in arrival order
+    when: a final segment arrives
+    then: it is delivered once, timed by when it was spoken, in spoken order; partial text is never stored
 
   req F-2.4:
     when: EDGE is not configured
@@ -326,7 +336,7 @@ scenario T-2: Record and persist segment
   given: a Transcript with a Feed, microphone capture active
   when: the user speaks and silence is detected
   then:
-    - RealtimeKit delivers at least one final segment
+    - the transcriber delivers at least one final segment
     - a Message is appended to the Feed
     - Message.blocks contains at least one TranscriptSegment with non-empty text
 ```
@@ -334,10 +344,10 @@ scenario T-2: Record and persist segment
 ```mdl
 scenario T-3: Keep only final segments
   given: a transcriber is recording
-  when: RealtimeKit sends partial revisions of a segment, then its final text
+  when: the model sends partial revisions of a segment, then its final text
   then:
-    - only the final text is delivered
-    - another peer's segments in the same meeting are not delivered
+    - only the final text is stored
+    - in a call, another peer's segments are not delivered
 ```
 
 ```mdl
@@ -775,7 +785,9 @@ decision D-28: The stories that transcribe through a RealtimeKit call move to `T
   by: user:dmaretskyi
   affects: [QA-4]
   why: A call seems too much for transcription alone, so the direct stories show the latency and accuracy of the models without one.
+```
 
+```mdl
 decision D-29: A transcription call queues what is said while it connects and for 1.5 s after publishing, plays the backlog 1.5x faster at the same pitch until it has caught up, and reports partial text through `onPartial`. A calls-service token is reused for an hour, and the call can be prepared ahead of recording. The `TranscriptionInCall` stories show partials; the app's surfaces do not yet. Refines [D-16].
   date: 2026-12-24
   by: agent:claude-code
@@ -784,6 +796,23 @@ decision D-29: A transcription call queues what is said while it connects and fo
   why: Text took about 12 s to appear and the opening words were lost, since audio was sent only once connected, RealtimeKit transcribes nothing in the first second or so of a track, and partials were dropped.
   rejected:
     - Play the backlog at normal speed and only shorten pauses: continuous speech stayed about 5 s behind for 15 s.
+```
+
+```mdl
+decision D-30: Live transcription streams directly to a speech model over a WebSocket by default; only meetings go through the RealtimeKit call.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-2, T-2, T-3]
+  supersedes: D-16
+```
+
+```mdl
+decision D-31: From [D-16], the `Transcriber` interface, its `CreateTranscriber` seam and the scripted transcriber stay, and Whisper at `/transcribe` stays removed; how each path works moves to `org.dxos.compute.transcription`. Fills in [D-30].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2]
+  why: [D-30] changes only which path is the default. Chat uses the transcribers as well as this plugin, so their design needs a home outside it.
 ```
 
 ## Appendix: Extension Definitions

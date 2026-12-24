@@ -1,0 +1,349 @@
+---
+id: org.dxos.compute.transcription
+name: Transcription
+version: 0.1.0
+---
+
+Transcription turns a live audio track into text as it is spoken. A consumer asks `TranscriptionService` for a
+`Transcriber`, starts it, and receives partial text while someone speaks and final segments as they finish; it never
+sees the model, the connection or the credentials.
+
+A `Transcriber` reaches a model one of two ways:
+
+- **Direct (the default).** The audio streams over one WebSocket to EDGE, which streams it on to a speech model.
+  Everything where one person speaks to the app uses it [F-1].
+- **Call.** The audio is published to the identity's one-person RealtimeKit meeting, and that meeting's transcription
+  comes back. Only meetings use it [F-4].
+
+| Consumer                           | Path   | **Today** gets its transcriber from                                          |
+| ---------------------------------- | ------ | ---------------------------------------------------------------------------- |
+| Voice input in chat                | direct | `useJoinTranscription` + `useTranscriber` in `useChatVoiceInput`; call       |
+| Dictation into a document          | direct | the same two hooks in `TranscriptionDriver`; call                            |
+| Recording a transcript             | direct | the same two hooks in `useTranscriptionRecording`; call                      |
+| Recording a meeting                | call   | `TranscriptionCapabilities.TranscriptionManagerProvider`; call               |
+
+**Today** no service exposes a transcriber. Each of the first three consumers mints a call token itself, passes it to
+`useTranscriber`, which builds a `RealtimeKitTranscriber`, and handles the session on its own; only the meeting recorder
+goes through a capability. The direct path exists only in the `DirectTranscription` stories (`DirectSession`), through a
+proxy in the Storybook dev server that holds the Cloudflare token.
+
+## Dependencies
+
+```mdl
+uses org.dxos.compute.ai-service: EDGE's ai-service serves the transcription route, and its `ErrorBody` and catalog model ids are reused here.
+```
+
+## Extensions
+
+| Term       | URI                         |
+| ---------- | --------------------------- |
+| `uses`     | `dxos.spec.core/uses`       |
+| `type`     | `org.dxos.mdl.type@1.0`     |
+| `service`  | `org.dxos.mdl.service@1.0`  |
+| `route`    | `org.dxos.mdl.route@1.0`    |
+| `feat`     | `org.dxos.mdl.feat@1.0`     |
+| `scenario` | `org.dxos.mdl.scenario@1.0` |
+| `decision` | `org.dxos.mdl.decision@1.0` |
+| `question` | `org.dxos.mdl.question@1.0` |
+
+## Client
+
+```mdl
+service TranscriptionService
+  desc: |
+    How app code gets a transcriber. plugin-transcription contributes it as the capability
+    `TranscriptionCapabilities.TranscriptionService`; a consumer that can do without voice treats the capability as
+    optional. Scope: the client's current identity, bound when the service is built; no op takes an identity or a space.
+  ops:
+    TranscriptionService.available() → Atom<boolean>                                          # [F-3.2]
+    TranscriptionService.createTranscriber(track: MediaStreamTrack, callbacks: TranscriberCallbacks) → Transcriber   # direct [F-1]
+  note: |
+    Called by three consumers: chat voice input, document dictation and transcript recording. It replaces
+    `useJoinTranscription` and the call-building `useTranscriber` in all three. The meeting recorder keeps
+    `TranscriptionManagerProvider`, which builds the call transcriber itself [D-4].
+```
+
+```mdl
+service Transcriber
+  desc: |
+    One session over one track, declared in `@dxos/pipeline-transcription`. The direct, call and scripted transcribers
+    implement it alike, so a pipeline does not know which one it has.
+  ops:
+    Transcriber.open() → void        # connects; rejects when it cannot
+    Transcriber.start() → void       # hears audio; may precede `open`, which then sends what was heard meanwhile
+    Transcriber.stop() → void        # hears nothing more; segments for audio already heard still arrive
+    Transcriber.flush() → void       # stops, and resolves once every segment for audio heard is delivered
+    Transcriber.abort() → void       # drops what `flush` waits for
+    Transcriber.close() → void
+```
+
+```mdl
+type TranscriberCallbacks
+  fields:
+    onSegments: (segments: Transcript[]) => Promise<void>   # final text, in spoken order
+    onPartial?: (text: string) => void                      # the current utterance so far; its segment replaces it
+    onConnectedChange?: (connected: boolean) => void        # audio reaches the model, or no longer does
+    onEnded?: (reason: string) => void                      # the session ended for good
+```
+
+**Today** `onConnectedChange` is an option of `RealtimeKitTranscriber` only.
+
+## EDGE
+
+EDGE's ai-service serves one WebSocket route. Its messages are the same for every model: ai-service maps them onto
+the model's own, so a client learns neither Deepgram's messages nor which model it speaks to. The messages are declared
+once, as `TranscriptionProtocol` in `@dxos/ai/protocol`, and the route serves nothing beyond them.
+
+```mdl
+route transcribe: Streams audio to a speech model and its text back, over one WebSocket.
+  method: GET
+  path: /v1/transcribe
+  app: ai-service `api`; the gateway strips `/ai`
+  auth: a verifiable presentation of the caller's identity, in `Sec-WebSocket-Protocol`, since a browser can set no other header on a WebSocket
+  input:
+    model?: string                # query: a catalog id; EDGE's default speech model when absent
+    messages: ClientMessage
+  output: WebSocket of ServerMessage
+  errors:
+    401: authentication — the identity was rejected
+    404: model-not-available — EDGE serves no such speech model
+    426: the request is not a WebSocket upgrade
+    429: quota-exceeded — the caller's metering limit is reached
+    502: upstream — the model refused the connection
+  note: |
+    Scope: the identity the presentation proves is the one metered. A browser sees a refused upgrade only as a close
+    with no status, so EDGE accepts the socket and sends the error as a ServerMessage once the caller is authenticated.
+    Workers AI documents a WebSocket price for these models but not how a Worker opens one through its `AI` binding.
+    What is proven is a WebSocket to Cloudflare's REST endpoint with an API token; ai-service already holds one
+    (`WORKERS_AI_API_TOKEN`).
+```
+
+```mdl
+type ClientMessage
+  fields:
+    audio: binary                 # 16-bit little-endian PCM, 16 kHz, mono; 80 ms per message
+    finish: { type: 'finish' }    # no more audio; EDGE answers with what is left, then `finished`
+```
+
+```mdl
+type ServerMessage
+  fields:
+    ready: { type: 'ready' }                                  # audio now reaches the model
+    partial: { type: 'partial', text: string }                # the current utterance so far
+    final: { type: 'final', text: string, start: number, end: number }   # ms from the first audio sample
+    finished: { type: 'finished' }                            # the answer to `finish`; EDGE then closes
+    error: { type: 'error', error: ErrorBody }                # EDGE then closes
+```
+
+## Features
+
+```mdl
+feat F-1: Direct transcription
+  uses: [TranscriptionService, Transcriber, transcribe]
+
+  req F-1.1:
+    when: a consumer other than a meeting creates a transcriber
+    then: it streams over route:transcribe and joins no call
+  req F-1.2:
+    when: `start` precedes `ready`
+    then: audio is queued from the first sample and sent at once on `ready`, faster than it was spoken, so nothing is lost and no delay remains
+  req F-1.3:
+    when: EDGE sends `partial`
+    then: `onPartial` receives its text; `final` becomes one segment, timed by when it was spoken
+  req F-1.4:
+    when: `flush` is called
+    then: the transcriber sends what it has heard and `finish`, and resolves on `finished`, or after 3 s without it
+  req F-1.5:
+    when: the socket drops while recording
+    then: the transcriber reports itself disconnected, keeps up to 15 s of audio, dropping the oldest first, and reconnects; after three failed attempts in a row it calls `onEnded`
+  req F-1.6:
+    when: the utterance in progress has no `final` when the socket drops
+    then: its last partial is delivered as a segment, so text already shown is not lost
+```
+
+```mdl
+feat F-2: Speech models behind one protocol
+  uses: [transcribe, ClientMessage, ServerMessage]
+
+  req F-2.1:
+    when: EDGE changes its default speech model
+    then: no client changes
+  req F-2.2:
+    when: a client sends `finish`
+    then: EDGE makes the model finish the utterance in progress in the way that model needs, and sends `finished` after its last `final`
+  req F-2.3:
+    when: audio is transcribed
+    then: its duration is metered to the caller's identity, reserved a minute at a time, and a caller out of quota gets an `error` of `quota-exceeded`
+  req F-2.4:
+    when: no audio arrives for 60 s, or either side closes
+    then: EDGE closes the other side, so an abandoned session costs nothing
+```
+
+Flux drops an utterance in progress when its socket closes and ends one only on hearing silence, so for F-2.2 EDGE sends
+it 2 s of silence; Nova-3 takes Deepgram's `CloseStream` message.
+
+```mdl
+feat F-3: Availability
+  uses: [TranscriptionService]
+
+  req F-3.1:
+    when: EDGE is not configured or there is no identity
+    then: no microphone is requested, and opening fails with TranscriptionNotConfiguredError
+  req F-3.2: `available` is false in that case, so a control can be disabled instead of failing once pressed.
+  req F-3.3:
+    when: route:transcribe refuses or cannot be reached
+    then: the session fails with that reason; it does not fall back to a call
+```
+
+```mdl
+feat F-4: Meetings
+  uses: [Transcriber]
+
+  req F-4.1:
+    when: the meeting recorder transcribes a channel
+    then: it uses the call transcriber through `TranscriptionManagerProvider`, as it does now
+  req F-4.2:
+    when: speech is heard while the call connects, and for 1.5 s after the track is published
+    then: it is queued, then played into the call 1.5x faster at the same pitch until caught up, since a call carries audio only in real time
+```
+
+**Today** F-4.2 does not hold for the meeting recorder while the call connects: `TranscriptionManagerImpl` starts its
+transcriber only once `open` resolves.
+
+## Targets
+
+Measured in the `DirectTranscription` and `TranscriptionInCall` stories with one synthetic recording and one or two runs
+each, so they are a guide, not a benchmark. "Word" is from the end of a spoken word to its first appearance; "final" is
+from the end of an utterance to its final text.
+
+|                               | Flux, direct | Nova-3, direct | Call          | Target, direct |
+| ----------------------------- | ------------ | -------------- | ------------- | -------------- |
+| Record to audio being heard   | 0.4–1.0 s    | 1.1 s          | 4–5 s         | under 1.5 s    |
+| Word                          | 0.1–0.5 s    | 0.55 s         | not measured  | under 0.7 s    |
+| Final                         | 2.2 s        | 0.5 s          | not measured  | under 2.5 s    |
+
+The stories reach the model from the developer's machine; EDGE adds a hop and authentication, so the first check of the
+route is to measure these again through it.
+
+## Acceptance
+
+```mdl
+scenario T-1: Speech while connecting is kept
+  given: a direct transcriber that is not connected
+  when: `start` is called, a sentence is spoken, and the socket then becomes ready
+  then:
+    - the segments contain the whole sentence
+```
+
+```mdl
+scenario T-2: Stopping mid-sentence keeps the tail
+  given: a direct transcriber with a partial and no final
+  when: `flush` is called
+  then:
+    - `flush` resolves within 3 s
+    - the segments contain the words of the partial, once
+```
+
+```mdl
+scenario T-3: A meeting keeps its call
+  given: the meeting recorder is recording
+  when: its transcriber opens
+  then:
+    - it joins the identity's RealtimeKit meeting
+    - route:transcribe is not requested
+```
+
+## Changelog
+
+```mdl
+decision D-1: Add a transcriber that connects to a speech model directly over a WebSocket, and make it the default everywhere except meetings.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-1, F-4]
+```
+
+```mdl
+decision D-2: The WebSocket goes through a new ai-service route, `/ai/v1/transcribe`, not from the browser to Cloudflare. Fills in [D-1].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [transcribe]
+  why: A browser cannot hold the Cloudflare token. ai-service already verifies identities on a WebSocket's `Sec-WebSocket-Protocol`, reaches Workers AI and meters usage.
+  rejected:
+    - The existing `transcription-service`: despite its name it extracts YouTube captions, and it has no identity check or metering.
+    - calls-service: it proxies RealtimeKit, which this path exists to avoid.
+```
+
+```mdl
+decision D-3: The route has its own small message set, the same for every model, declared in `@dxos/ai/protocol`. Fills in [D-1].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ClientMessage, ServerMessage, F-2]
+  why: Flux and Nova-3 send different messages and finish differently. Mapping them on EDGE lets it change the model without a client release, as `/ai/v1/generate` does for language models.
+  rejected:
+    - Pass Deepgram's messages through: every client would then carry both models' rules.
+```
+
+```mdl
+decision D-4: App components get transcribers from one capability, `TranscriptionCapabilities.TranscriptionService`; meetings keep `TranscriptionManagerProvider`. Fills in [D-1].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [TranscriptionService]
+  why: Three components each mint a call token and build a call transcriber, so changing the default would mean changing each one. With one service the choice is made in one place.
+  rejected:
+    - Swap the transcriber inside `useTranscriber`: its callers would still pass a call token they no longer need.
+```
+
+```mdl
+decision D-5: EDGE's default speech model is Flux. Fills in [D-1].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2]
+  why: In the stories it showed words sooner than Nova-3 and kept whole sentences together, and it costs less ($0.0077 against $0.0092 a minute). Its slower final text matters only where partials are not shown [Q-1].
+```
+
+```mdl
+decision D-6: A direct session that fails does not fall back to a call. Fills in [D-1].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.3]
+  why: A silent fallback would hide an outage behind the slow path. It means the route must be deployed to an environment before clients that default to it.
+```
+
+```mdl
+decision D-7: Transcribing a meeting from the meeting's own call, rather than a one-person call beside it, is left for later; until then meetings are unchanged.
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4]
+  why: [D-1] excludes meetings, and how the two calls relate has not been examined.
+```
+
+```mdl
+question Q-1: Do chat voice input, dictation and transcript recording show partial text?
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [TranscriberCallbacks, F-1.3]
+  context: They show only final text today. Flux's words arrive in 0.1–0.5 s but its final text about 2.2 s after an utterance ends, so without partials these surfaces would not feel as fast as the stories.
+  options:
+    - All three: partial text appears as pending text and the final text replaces it.
+    - Chat and dictation: recording a transcript writes to a feed that others read, so it stays final-only.
+    - None: only final text, with Nova-3 as the default, whose final text comes sooner.
+```
+
+```mdl
+question Q-2: Must the default model understand languages other than English?
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2, transcribe]
+  context: Cloudflare states no language support for Flux. Nova-3 takes a language hint and can detect the language. The call used today runs with Cloudflare's `en-US` default.
+  options:
+    - English only for now: Flux for everyone, matching what the call does today.
+    - A language setting: Flux for English, Nova-3 with the chosen language otherwise; the route gains a `language` query.
+```
