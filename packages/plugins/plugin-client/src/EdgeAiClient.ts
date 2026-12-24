@@ -4,11 +4,13 @@
 
 // @import-as-namespace
 
+import type * as HttpClient from 'effect/http/HttpClient';
+import type * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 
 import type * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
 import * as ReadOnly from '@dxos/app-toolkit/ReadOnly';
-import { EdgeHttpClient } from '@dxos/edge-client';
+import { EdgeAiHttpClient, EdgeHttpClient } from '@dxos/edge-client';
 import { invariant } from '@dxos/invariant';
 
 import { ClientCapabilities } from '#types';
@@ -58,3 +60,7 @@ export const make = (manager: CapabilityManager.CapabilityManager): Handle => {
   };
   return { get, dispose: () => unsubscribe?.() };
 };
+
+/** Requests to EDGE's AI protocol routes over `handle`; the host of a request's URL is ignored, only its path is used. */
+export const protocolLayer = (handle: Handle): Layer.Layer<HttpClient.HttpClient> =>
+  EdgeAiHttpClient.layer(handle.get, { service: 'protocol' });

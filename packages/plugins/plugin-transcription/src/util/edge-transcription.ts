@@ -7,10 +7,9 @@ import * as Layer from 'effect/Layer';
 import * as Socket from 'effect/socket/Socket';
 
 import { TranscriptionProtocolClient, type TranscriptionService } from '@dxos/ai';
-import { EdgeAiHttpClient } from '@dxos/edge-client';
-import type * as EdgeAiClient from '@dxos/plugin-client/EdgeAiClient';
+import * as EdgeAiClient from '@dxos/plugin-client/EdgeAiClient';
 
-/** Host stripped by {@link EdgeAiHttpClient}; only the request path reaches EDGE. */
+/** Placeholder host; only the request path reaches EDGE. */
 const EDGE_SENTINEL_URL = 'http://edge.internal';
 
 /** Speech models through EDGE, over requests and sockets signed by the user's identity. */
@@ -24,7 +23,4 @@ export const edgeTranscriptionLayer = (
         try: () => edgeClient.get().aiSocketTarget(path),
         catch: (cause) => TranscriptionProtocolClient.networkError('stream', cause),
       }),
-  }).pipe(
-    Layer.provide(EdgeAiHttpClient.layer(edgeClient.get, { service: 'protocol' })),
-    Layer.provide(Socket.layerWebSocketConstructorGlobal),
-  );
+  }).pipe(Layer.provide(EdgeAiClient.protocolLayer(edgeClient)), Layer.provide(Socket.layerWebSocketConstructorGlobal));

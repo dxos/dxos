@@ -79,9 +79,6 @@
       "path": "../../core/halo/halo-react"
     },
     {
-      "path": "../../core/mesh/edge-client"
-    },
-    {
       "path": "../../sdk/app-framework"
     },
     {
