@@ -76,7 +76,12 @@ const json = Command.make('json', {}, () =>
   ),
 ).pipe(Command.withDescription('Print a JSON response, highlighted by the terminal.'));
 
-const demo = Command.make('demo').pipe(Command.withSubcommands([greet, ask, colors, json]));
+// Output lands well before the prompt returns, which is when a typed key would be dropped.
+const linger = Command.make('linger', {}, () =>
+  Console.log('Printed, still running.').pipe(Effect.andThen(Effect.sleep(500))),
+).pipe(Command.withDescription('Print, then keep running before the prompt returns.'));
+
+const demo = Command.make('demo').pipe(Command.withSubcommands([greet, ask, colors, json, linger]));
 
 const DefaultStory = () => {
   const command = useMemo(() => demo, []);
@@ -126,6 +131,12 @@ export const Spec: Story = {
     // The shell survives the failure and keeps accepting commands.
     await runCommand(canvasElement, 'greet again', userEvent.keyboard);
     await waitForTerminal(canvasElement, 'Hello, again.');
+
+    // The next command waits for the prompt, not just for this one's output.
+    await runCommand(canvasElement, 'linger', userEvent.keyboard);
+    await waitForTerminal(canvasElement, 'Printed, still running.');
+    await runCommand(canvasElement, 'greet later', userEvent.keyboard);
+    await waitForTerminal(canvasElement, 'Hello, later.');
 
     // A JSON response is printed indented, one key per line, rather than as the one-line string.
     await runCommand(canvasElement, 'json', userEvent.keyboard);
