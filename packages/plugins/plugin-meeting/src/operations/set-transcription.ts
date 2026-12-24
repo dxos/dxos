@@ -5,6 +5,7 @@
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
+import * as Atom from 'effect/reactivity/Atom';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
@@ -155,8 +156,15 @@ const handler: Operation.WithHandler<typeof MeetingOperation.SetTranscription> =
         roomId,
         () => registry.get(media.state).meetingId,
       );
+      const session = {
+        joinedAtom: callManager.joinedAtom,
+        roomIdAtom: callManager.roomIdAtom,
+        stoppedAtom: Atom.make((get) =>
+          MeetingActivity.isStopped(get(media.activities)[MeetingActivity.TRANSCRIPTION_KEY]),
+        ),
+      };
       yield* Effect.acquireUseRelease(
-        Effect.sync(() => requests.begin(registry, callManager, roomId)),
+        Effect.sync(() => requests.begin(registry, session, roomId)),
         (request) => {
           // The participant process writes the transcript; stopping it makes its agent leave the call. The listener this
           // app started is found by the room, whatever meeting is selected now.
@@ -202,6 +210,11 @@ const handler: Operation.WithHandler<typeof MeetingOperation.SetTranscription> =
               !request.current() ||
               !(yield* ParticipantControl.start(manager, { roomId, meeting, meetingId, location, edge }))
             ) {
+              return false;
+            }
+            // Another device's Stop may have reached calls-service before this start did, so the start is undone here.
+            if (!request.current() && request.stopped()) {
+              yield* ParticipantControl.stop(manager, { roomId, meeting, location, edge });
               return false;
             }
             if (request.current()) {

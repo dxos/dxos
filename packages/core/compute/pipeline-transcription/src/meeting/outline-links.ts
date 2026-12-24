@@ -10,8 +10,8 @@ import * as Workspace from './Workspace.ts';
 // Candidates a request lists; a larger space sends the ones whose words the text comes nearest to.
 const MAX_CANDIDATES = 300;
 
-// A markdown link or image: its text and its target, without the title that may follow it.
-const LINK = /(!?)\[([^\]]*)\]\(\s*<?([^)\s>]+)[^)]*\)/g;
+// A markdown link or image: its text and its target, which may hold parentheses, without the title that may follow it.
+const LINK = /(!?)\[([^\]]*)\]\(\s*<?((?:\([^()\s>]*\)|[^)\s>])+)(?:[\s>][^)]*)?\)/g;
 
 // The same, or the mark of an image written another way, such as one whose target stands elsewhere in the text.
 const LINK_OR_IMAGE = new RegExp(`${LINK.source}|!(?=\\[)`, 'g');

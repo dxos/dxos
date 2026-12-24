@@ -350,8 +350,11 @@ const mergeItems = (items: readonly Item[]): Item[] => {
 
 /** Whether two lines link the same text to different objects, such as two people who share a first name. */
 const namesAnother = (left: Line, right: Line): boolean => {
-  const targets = new Map(linksOf(left));
-  return linksOf(right).some(([label, target]) => (targets.get(label) ?? target) !== target);
+  const links = linksOf(left);
+  return linksOf(right).some(([label, target]) => {
+    const same = links.filter(([other]) => other === label);
+    return same.length > 0 && !same.some(([, other]) => other === target);
+  });
 };
 
 const linksOf = ({ view }: Line): (readonly [label: string, target: string])[] =>

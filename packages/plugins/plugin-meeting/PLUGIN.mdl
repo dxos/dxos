@@ -491,7 +491,7 @@ feat F-12: Notes from the Start of a Call
 
   req F-12.2:
     when: somebody stops transcription in the call
-    then: it stays off for the rest of the call, whoever joins after
+    then: it stays off for the rest of the call, whoever joins after, and a start still under way on another device is given up
 
   req F-12.3:
     when: transcription starts for a meeting that has no summary routine, by hand or by itself, and the `liveSummary` setting is on
@@ -1897,6 +1897,17 @@ decision D-75: The first device in a call starts its transcription, decided once
     - Making the Meeting notes script the one routine: a meeting that already has the names routine would get no summary, or have its names found twice.
     - An outline with a text of its own: the Summary tab, the Summarize operation and the agent all read the meeting's summary, and would not see it.
     - Checking the preview environment inside the plugin: a plugin does not know which app it is in.
+```
+
+```mdl
+decision D-76: A pending start of transcription gives way to a Stop from any device in the call, and undoes the listener it has started by then. Amends [D-75].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-12.2, SetTranscription]
+  why: Every device that joins may now start transcription, and a start waits several seconds for the meeting and the call, so one could turn it back on after somebody stopped it.
+  rejected:
+    - Giving way only on the device that stopped: that was the rule while a person had to press Start on each device.
 ```
 
 ## Appendix: Extension Definitions

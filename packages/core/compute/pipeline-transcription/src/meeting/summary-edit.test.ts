@@ -344,6 +344,20 @@ describe('Meeting outline by edits', () => {
   );
 
   it.effect(
+    'merges the same action item when it names two people who share a name',
+    Effect.fnUntraced(function* () {
+      const add = call({
+        oldString: '',
+        newString: '- Action items\n  - [ ] [Omar](c1) and [Omar](c2): send notes',
+      });
+      const { summarize, document } = yield* seed('', [add, add]);
+      yield* summarize('Omar Haddad and Okapi Payments send notes.');
+      yield* summarize('Again.');
+      expect(document.content.match(/send notes/g)).toHaveLength(1);
+    }, Effect.provide(database)),
+  );
+
+  it.effect(
     'changes nothing when the model calls no tool',
     Effect.fnUntraced(function* () {
       const { summarize, requests, document } = yield* seed(OUTLINE, [nothing]);

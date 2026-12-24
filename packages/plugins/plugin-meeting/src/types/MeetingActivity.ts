@@ -50,12 +50,15 @@ export const isTranscribing = (devices: readonly string[], payload: unknown): bo
   devices.some(CallsService.isAgentParticipant) ||
   (isTranscriptionPayload(payload) && payload.device !== undefined && devices.includes(payload.device));
 
+/** Whether somebody in the call has stopped its transcription: a stop leaves a payload that names no device. */
+export const isStopped = (payload: unknown): boolean => isTranscriptionPayload(payload) && payload.device === undefined;
+
 /**
  * Whether nobody in the call has started or stopped its transcription. One whose starter has left with no agent in the
- * call is over, so it counts as untouched; a stop leaves a payload that names no device.
+ * call is over, so it counts as untouched.
  */
 export const isUntouched = (devices: readonly string[], payload: unknown): boolean =>
-  !isTranscribing(devices, payload) && !(isTranscriptionPayload(payload) && payload.device === undefined);
+  !isTranscribing(devices, payload) && !isStopped(payload);
 
 /** Reads the call's meeting URI from its activity; absent when no meeting is shared. */
 export const getMeetingId = (payload: unknown): string | undefined =>
