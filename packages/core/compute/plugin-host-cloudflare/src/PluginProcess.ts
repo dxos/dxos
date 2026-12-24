@@ -46,7 +46,11 @@ const StorageKey = {
   DESCRIPTOR: 'pluginProcess:descriptor',
   EVENTS: 'pluginProcess:events',
   DROPPED: 'pluginProcess:dropped',
+  FAILURE: 'pluginProcess:failure',
 } as const;
+
+/** Why a process could not start, kept so the facet answers FAILED for it, as the local runtime does, until it is terminated. */
+type StartFailure = { readonly error: string; readonly at: number };
 
 /** Events kept for readers; older ones are dropped and counted, so a cursor behind them reads as truncated. */
 const MAX_RETAINED_EVENTS = 512;
@@ -78,6 +82,7 @@ export const make = (
   let dropped = 0;
   let nextSeq = 0;
   let initPromise: Promise<void> | undefined;
+  let startFailure: StartFailure | undefined;
   /** Holds the process's function context open for the facet's life: the process outlives any one request. */
   let serviceScope: Scope.Closeable | undefined;
   /** The function context's data plane, re-read when another plugin's operation the process invoked returns. */
@@ -224,11 +229,45 @@ export const make = (
     return ServiceBroker.fromContext(context);
   };
 
+  const closeServices = async (): Promise<void> => {
+    const scope = serviceScope;
+    serviceScope = undefined;
+    serviceContainer = undefined;
+    if (scope !== undefined) {
+      await EffectEx.runPromise(Scope.close(scope, Exit.void));
+    }
+  };
+
   const initImpl = async (requested: PluginProtocol.ProcessDescriptor | undefined): Promise<void> => {
     const stored = requested ?? (await storage.get<PluginProtocol.ProcessDescriptor>(StorageKey.DESCRIPTOR));
     if (stored === undefined) {
       return;
     }
+    if (requested === undefined) {
+      startFailure = await storage.get<StartFailure>(StorageKey.FAILURE);
+      if (startFailure !== undefined) {
+        descriptor = stored;
+        return;
+      }
+    }
+    try {
+      await startProcess(stored, requested);
+    } catch (error) {
+      log.warn('plugin process failed to start', { pid: stored.pid, key: stored.key, error });
+      // The process never ran, so nothing of it is kept but the reason; a later call answers FAILED rather than retrying.
+      handle = undefined;
+      definition = undefined;
+      await closeServices();
+      descriptor = stored;
+      startFailure = { error: error instanceof Error ? error.message : String(error), at: Date.now() };
+      await storage.put({ [StorageKey.DESCRIPTOR]: stored, [StorageKey.FAILURE]: startFailure });
+    }
+  };
+
+  const startProcess = async (
+    stored: PluginProtocol.ProcessDescriptor,
+    requested: PluginProtocol.ProcessDescriptor | undefined,
+  ): Promise<void> => {
     const activation = await getActivation();
     const process = activation.processes.find((entry) => entry.key === stored.key);
     if (process === undefined) {
@@ -292,6 +331,9 @@ export const make = (
   };
 
   const toInfo = (): PluginProtocol.HostedProcessInfo | undefined => {
+    if (handle === undefined && descriptor !== undefined && startFailure !== undefined) {
+      return failedInfo(descriptor, startFailure);
+    }
     if (handle === undefined || descriptor === undefined) {
       return undefined;
     }
@@ -340,7 +382,7 @@ export const make = (
     submitInput: async (input) => {
       await init();
       if (handle === undefined || definition === undefined) {
-        return undefined;
+        return toInfo();
       }
       const decoded = Schema.decodeUnknownSync(Schema.toType(definition.input))(input);
       await EffectEx.runPromise(handle.submitInput(decoded));
@@ -357,11 +399,12 @@ export const make = (
       };
     },
 
-    drain: async ({ untilIdle = false, maxRounds = DEFAULT_DRAIN_ROUNDS } = {}) => {
+    drain: async ({ untilIdle = false, maxRounds = DEFAULT_DRAIN_ROUNDS, waitForFutureAlarms = false } = {}) => {
       await init();
       const current = handle;
       if (current === undefined) {
-        return undefined;
+        const info = toInfo();
+        return info && { rounds: 0, exhausted: true, info };
       }
       if (!untilIdle) {
         const info = await answer();
@@ -374,7 +417,9 @@ export const make = (
           break;
         }
         const before = nextSeq;
-        await EffectEx.runPromise(current.runUntilSettled().pipe(Effect.catchDefect(() => Effect.void)));
+        await EffectEx.runPromise(
+          current.runUntilSettled({ waitForFutureAlarms }).pipe(Effect.catchDefect(() => Effect.void)),
+        );
         await flush();
         if (nextSeq === before) {
           break;
@@ -387,17 +432,12 @@ export const make = (
     terminate: async () => {
       await init();
       if (handle === undefined) {
-        return undefined;
+        return toInfo();
       }
       await EffectEx.runPromise(handle.terminate());
       await flush();
       lifetime.abort();
-      const scope = serviceScope;
-      serviceScope = undefined;
-      serviceContainer = undefined;
-      if (scope !== undefined) {
-        await EffectEx.runPromise(Scope.close(scope, Exit.void));
-      }
+      await closeServices();
       return toInfo();
     },
 
@@ -435,6 +475,24 @@ export const make = (
     },
   };
 };
+
+/** The answer for a process that never started: FAILED since it was asked for, with the reason. */
+const failedInfo = (
+  descriptor: PluginProtocol.ProcessDescriptor,
+  failure: StartFailure,
+): PluginProtocol.HostedProcessInfo => ({
+  pid: descriptor.pid,
+  parentPid: descriptor.parentPid ?? null,
+  key: descriptor.key,
+  params: { name: descriptor.name ?? null, annotations: descriptor.annotations ?? {} },
+  environment: descriptor.environment ?? {},
+  state: Process.State.FAILED,
+  alarmDueAt: null,
+  error: failure.error,
+  startedAt: failure.at,
+  completedAt: failure.at,
+  metrics: { wallTime: 0, inputCount: 0, outputCount: 0 },
+});
 
 const failureOf = (status: Process.Status): string | null => {
   const exit = Option.getOrUndefined(status.exit);

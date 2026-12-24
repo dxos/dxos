@@ -495,7 +495,7 @@ export class Impl<I, O, R> implements Process.Process<I, O, any> {
     }).pipe(Effect.scoped);
   }
 
-  runUntilSettled(): Effect.Effect<void> {
+  runUntilSettled({ waitForFutureAlarms = true }: Process.RunUntilSettledOptions = {}): Effect.Effect<void> {
     return Effect.gen({ self: this }, function* () {
       const deferred = yield* Deferred.make<void>();
       const unsubscribe = this.#registry.subscribe(
@@ -516,7 +516,9 @@ export class Impl<I, O, R> implements Process.Process<I, O, any> {
             // queued (no pending alarm, none mid-dispatch); remaining hybernation is only background
             // children, which we intentionally do not wait for.
             case Process.State.HYBERNATING:
-              return this.#alarmFiber === null && !this.#alarmDispatching
+              return !this.#alarmDispatching &&
+                (this.#alarmFiber === null ||
+                  (!waitForFutureAlarms && this.#alarmDueAt !== null && this.#alarmDueAt > Date.now()))
                 ? Effect.runSync(Deferred.succeed(deferred, undefined))
                 : Effect.void;
             case Process.State.FAILED: {
