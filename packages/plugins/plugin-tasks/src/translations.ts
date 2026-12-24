@@ -113,6 +113,7 @@ export const translations = [
         'quick-entry-save.label': 'Save',
         'quick-entry-save-and-continue.label': 'Save & Add Another',
 
+        'toggle-checkbox.menu': 'Toggle checkbox',
         'delete-row.menu': 'Delete row',
         'convert-to-task.menu': 'Convert to task',
 

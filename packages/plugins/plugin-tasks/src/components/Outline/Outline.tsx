@@ -45,6 +45,7 @@ import {
   outliner,
   replaceItemWithLink,
   syncLinkLabels,
+  toggleTask,
 } from '@dxos/ui-editor';
 
 import { TasksNamespace } from '../../namespace.ts';
@@ -299,8 +300,17 @@ const OutlineContent = Util.composable<HTMLDivElement, OutlineContentProps>((pro
               ]
             : []),
           {
+            id: 'toggle-checkbox',
+            label: t('toggle-checkbox.menu'),
+            keyBinding: 'alt+t',
+            onSelect: ({ view }) => {
+              toggleTask(view);
+            },
+          },
+          {
             id: 'delete-row',
             label: t('delete-row.menu'),
+            keyBinding: { macos: 'meta+backspace', windows: 'ctrl+backspace' },
             onSelect: ({ view }) => {
               // TODO(burdon): Timeout hack since menu steals focus.
               setTimeout(() => {

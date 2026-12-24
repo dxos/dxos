@@ -15,6 +15,7 @@ import React, {
 
 import { addEventListener } from '@dxos/async';
 import { invariant } from '@dxos/invariant';
+import { keySymbols } from '@dxos/react-focus';
 import { useControllableState } from '@dxos/react-hooks';
 import * as Field from '@dxos/react-ui/Field';
 import * as Hooks from '@dxos/react-ui/Hooks';
@@ -26,6 +27,7 @@ import * as Theme from '@dxos/react-ui/Theme';
 import * as Typography from '@dxos/react-ui/Typography';
 import * as VirtualAnchor from '@dxos/react-ui/VirtualAnchor';
 import { DX_ANCHOR_ACTIVATE, type DxAnchorActivate } from '@dxos/ui-types';
+import { resolveKeyBinding } from '@dxos/util';
 
 import { translationKey } from '#translations';
 
@@ -327,6 +329,7 @@ const MenuItem = ({ item, current, onSelect }: MenuItemProps) => {
   }, [current]);
 
   const handleSelect = useCallback(() => onSelect?.(item), [item, onSelect]);
+  const shortcut = resolveKeyBinding(item.keyBinding);
 
   return (
     // Menu row metrics without a Menu machine: the popover keeps focus in the editor, so `current` is the highlight.
@@ -339,6 +342,11 @@ const MenuItem = ({ item, current, onSelect }: MenuItemProps) => {
     >
       {item.icon && <Icon.Icon icon={item.icon} hue={item.iconHue} />}
       <span className='dx-menu-item-text'>{Theme.toLocalizedString(item.label, t)}</span>
+      {shortcut && (
+        <kbd aria-hidden className='dx-menu-shortcut'>
+          {keySymbols(shortcut).join('')}
+        </kbd>
+      )}
     </li>
   );
 };
