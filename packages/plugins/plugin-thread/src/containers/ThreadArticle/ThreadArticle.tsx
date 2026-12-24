@@ -16,7 +16,7 @@ import * as Util from '@dxos/react-ui/Util';
 import { Message, Thread } from '@dxos/types';
 
 import { MessageThread } from '#components';
-import { useChatMenu, useStatus } from '#hooks';
+import { useAgentName, useChatMenu, useStatus } from '#hooks';
 import { ThreadOperation } from '#types';
 
 export type ThreadArticleProps = Util.ThemedClassName<
@@ -42,7 +42,8 @@ export const ThreadArticle = Util.composable<HTMLDivElement, ThreadArticleProps>
     const members = useMembers(space?.id);
     const activity = useStatus(space, id);
     const { invokePromise } = Hooks.useOperationInvoker();
-    const chatMenu = useChatMenu({ db: space?.db, members, identity, subject: context ?? thread });
+    const agentName = useAgentName();
+    const chatMenu = useChatMenu({ db: space?.db, members, identity, agentName, subject: context ?? thread });
 
     const feed = useResolveRef(thread.feed);
     const feedMessages = useQuery(feed ? space?.db : undefined, feed ? Thread.messagesQuery(feed) : NO_FEED);
@@ -52,23 +53,28 @@ export const ThreadArticle = Util.composable<HTMLDivElement, ThreadArticleProps>
       if (!feed || !space) {
         return false;
       }
-      const appended = space.db.appendToFeed(feed, [
-        Obj.make(Message.Message, {
-          created: new Date().toISOString(),
-          sender: { identityDid: identity.did },
-          blocks: [{ _tag: 'text', text }],
-          ...(original && { parentMessage: original.id }),
-          properties: context ? { context: Ref.make(context) } : undefined,
-        }),
-      ]);
+      const message = Message.make({
+        sender: { identityDid: identity.did },
+        blocks: [{ _tag: 'text', text }],
+        ...(original && { parentMessage: original.id }),
+        properties: context ? { context: Ref.make(context) } : undefined,
+      });
+      const appended = space.db.appendToFeed(feed, [message]);
       // Only once stored, so that no alert leads to a message that is not there.
       void appended
         .then(() =>
-          invokePromise(ThreadOperation.SendMessageAlerts, {
-            subject: Ref.make(context ?? thread),
-            text,
-            repliedTo: original?.sender.identityDid,
-          }),
+          Promise.all([
+            invokePromise(ThreadOperation.SendMessageAlerts, {
+              subject: Ref.make(context ?? thread),
+              text,
+              repliedTo: original?.sender.identityDid,
+            }),
+            invokePromise(ThreadOperation.AnswerMention, {
+              chat: Ref.make(thread),
+              message: message.id,
+              context: context && Ref.make(context),
+            }),
+          ]),
         )
         .catch((error) => log.catch(error));
       return true;

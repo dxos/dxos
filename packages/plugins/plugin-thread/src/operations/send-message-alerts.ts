@@ -11,14 +11,12 @@ import { Database, Obj, Ref } from '@dxos/echo';
 import { log } from '@dxos/log';
 import { contentCaptureAllowed } from '@dxos/observability/AiObservability';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
-import { toPublicKey } from '@dxos/protocols/buf';
-import { SpaceMember_Role } from '@dxos/protocols/buf/dxos/halo/credentials_pb';
 import { Message } from '@dxos/types';
 import { findMentions, replaceObjectLinks } from '@dxos/ui-editor/mentions';
 
 import { ThreadOperation } from '#types';
 
-import { getAuthorName } from '../util.ts';
+import { getMembers } from './members.ts';
 
 const EXCERPT_LENGTH = 280;
 
@@ -42,13 +40,7 @@ const handler: Operation.WithHandler<typeof ThreadOperation.SendMessageAlerts> =
         return;
       }
 
-      const members = space.members.get().flatMap(({ role, identity: member }) => {
-        const name = getAuthorName({
-          displayName: member?.profile?.displayName,
-          identityKey: toPublicKey(member?.identityKey)?.toHex(),
-        });
-        return role !== SpaceMember_Role.REMOVED && member?.did ? [{ did: member.did, name }] : [];
-      });
+      const members = getMembers(space).filter(({ removed }) => !removed);
       // An object's name may hold an `@name` that mentions nobody.
       const mentioned = new Set(
         findMentions(

@@ -38,6 +38,8 @@ export type UseChatMenuProps = {
   db?: Database.Database;
   members: readonly Space.Member[];
   identity?: Identity.Info;
+  /** Offered as `@name` ahead of the people, where the assistant replies in this chat. */
+  agentName?: string;
   /** The object the chat belongs to, which is not offered. */
   subject?: Obj.Unknown;
   commands?: readonly ChatCommand[];
@@ -50,15 +52,24 @@ export type ChatMenu = {
   resolveLink?: ObjectLinkResolver;
 };
 
-/** The menus of a chat's input: `@` inserts a person as `@name`, `+` links an object, and a leading `/` runs a command. */
-export const useChatMenu = ({ db, members, identity, subject, commands = NO_COMMANDS }: UseChatMenuProps): ChatMenu => {
+/** The menus of a chat's input: `@` inserts a person or the assistant as `@name`, `+` links an object, and a leading `/` runs a command. */
+export const useChatMenu = ({
+  db,
+  members,
+  identity,
+  agentName,
+  subject,
+  commands = NO_COMMANDS,
+}: UseChatMenuProps): ChatMenu => {
   // Compared by content: the member list also changes with presence, and a new list rebuilds the editor being typed in.
-  const mentionsKey = JSON.stringify(
-    members.flatMap((member): Mention[] => {
+  const agentHue = agentName && getMessageMetadata('', undefined, { name: agentName }).authorAvatarProps?.hue;
+  const mentionsKey = JSON.stringify([
+    ...(agentName ? [{ name: agentName, hue: agentHue }] : []),
+    ...members.flatMap((member): Mention[] => {
       const { authorName, authorAvatarProps } = getMessageMetadata(member.did ?? '', member);
       return authorName && member.did ? [{ name: authorName, hue: authorAvatarProps?.hue }] : [];
     }),
-  );
+  ]);
   const mentions = useMemo<Mention[]>(() => JSON.parse(mentionsKey), [mentionsKey]);
   const ownDid = identity?.did;
 
@@ -80,6 +91,22 @@ export const useChatMenu = ({ db, members, identity, subject, commands = NO_COMM
         ];
       }),
     [members, ownDid],
+  );
+
+  const getAgent = useCallback(
+    (query: string): EditorMenuItem[] =>
+      agentName?.toLowerCase().includes(query)
+        ? [
+            {
+              id: 'agent',
+              label: agentName,
+              icon: 'ph--sparkle--regular',
+              iconHue: toHue(agentHue),
+              onSelect: ({ view, head }) => insertAtCursor(view, head, `@${agentName} `),
+            },
+          ]
+        : [],
+    [agentName, agentHue],
   );
 
   const notSubject = useCallback((object: Obj.Unknown) => object.id !== subject?.id, [subject?.id]);
@@ -105,7 +132,7 @@ export const useChatMenu = ({ db, members, identity, subject, commands = NO_COMM
       const query = text.trim().toLowerCase();
       switch (trigger) {
         case '@':
-          return [{ id: 'people', items: getPeople(query) }];
+          return [{ id: 'people', items: [...getAgent(query), ...getPeople(query)] }];
         case LINK_TRIGGER:
           return [{ id: 'objects', items: await getObjects(query) }];
         case '/':
@@ -115,7 +142,7 @@ export const useChatMenu = ({ db, members, identity, subject, commands = NO_COMM
           return [];
       }
     },
-    [getPeople, getObjects, getCommands],
+    [getAgent, getPeople, getObjects, getCommands],
   );
 
   const menu = useMemo<UseEditorMenuProps>(

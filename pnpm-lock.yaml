@@ -21355,6 +21355,9 @@ importers:
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../plugin-client
+      '@dxos/plugin-review':
+        specifier: workspace:*
+        version: link:../plugin-review
       '@dxos/plugin-space':
         specifier: workspace:*
         version: link:../plugin-space

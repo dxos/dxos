@@ -119,6 +119,25 @@ export const SendMessageAlerts = Operation.make({
 });
 
 /**
+ * Has the assistant reply to a chat message that mentions it by name, in the chat, where everyone sees it. Runs on the
+ * device of whoever sent the message; any other message, and a chat kept outside Composer, gets no reply.
+ */
+export const AnswerMention = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.thread.answerMention'),
+    name: 'Answer Mention',
+    icon: 'ph--sparkle--regular',
+  },
+  services: [Capability.Service],
+  input: Schema.Struct({
+    chat: Ref.Ref(Obj.Unknown).annotate({ description: 'The channel or thread the message is in.' }),
+    message: Obj.ID,
+    context: Schema.optional(Ref.Ref(Obj.Unknown)).annotate({ description: 'What the chat is about, e.g. a meeting.' }),
+  }),
+  output: Schema.Void,
+});
+
+/**
  * What a backend reports about a message it posted. `properties` are stamped on the copy a caller
  * records locally, so a mirror of that record can tell it was already posted.
  */

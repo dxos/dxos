@@ -17,6 +17,11 @@ const escapeLinkLabel = (label: string): string => label.replace(/[[\]\\]/g, '\\
 /** The markup of a link to an object. */
 export const objectLinkText = (label: string, uri: string): string => `[${escapeLinkLabel(label)}](${uri})`;
 
+/** The addresses of the objects `text` links to, each once. */
+export const findObjectLinks = (text: string): string[] => [
+  ...new Set([...text.matchAll(OBJECT_LINK)].map(([, , uri]) => uri)),
+];
+
 /** Replaces each object link in `text`, by its label unless told otherwise. */
 export const replaceObjectLinks = (text: string, replace: (label: string) => string = (label) => label): string =>
   text.replace(OBJECT_LINK, (_match, label: string) => replace(label.replace(/\\([[\]\\])/g, '$1')));

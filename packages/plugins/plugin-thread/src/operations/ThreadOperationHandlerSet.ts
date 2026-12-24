@@ -11,6 +11,7 @@ import { ThreadOperation } from '#types';
 
 export const handlers = OperationHandlerSet.lazy([
   ThreadOperation.AppendChannelMessage.pipe(Operation.lazyHandler(() => import('./append-channel-message.ts'))),
+  ThreadOperation.AnswerMention.pipe(Operation.lazyHandler(() => import('./answer-mention.ts'))),
   ThreadOperation.SetReaction.pipe(Operation.lazyHandler(() => import('./set-reaction.ts'))),
   ThreadOperation.CreateChannel.pipe(Operation.lazyHandler(() => import('./create-channel.ts'))),
   ThreadOperation.SendMessageAlerts.pipe(Operation.lazyHandler(() => import('./send-message-alerts.ts'))),

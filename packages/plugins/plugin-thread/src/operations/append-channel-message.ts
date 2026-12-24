@@ -24,6 +24,7 @@ const handler: Operation.WithHandler<typeof ThreadOperation.AppendChannelMessage
         yield* provider.send(channel, message);
         // Scheduled, so that a slow relay does not hold up the message.
         yield* Operation.schedule(ThreadOperation.SendMessageAlerts, { subject: Ref.make(channel), text, repliedTo });
+        yield* Operation.schedule(ThreadOperation.AnswerMention, { chat: Ref.make(channel), message: message.id });
       }),
     ),
   );

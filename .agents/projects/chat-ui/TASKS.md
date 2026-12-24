@@ -298,9 +298,10 @@ Deciding criterion: **scroll smoothness**. If it is not good, track C is dropped
 
 - [x] Emoji reactions: add an emoji (e.g. `+1`) to an earlier message. A reaction is posted as a new message that
       refers to the original, and the list reduces it into the original instead of showing a row of its own.
-- [ ] Assistant replies in chat: let plugin-assistant inject the capability to respond to messages in a channel or
-      thread chat, as it does for comments, where it contributes `AppCapabilities.CommentAgentRunner` and plugin-review
-      invokes it according to `commentAgentMode`.
+- [x] Assistant replies in chat: a message that mentions `@Kai` is answered through `AppCapabilities.ChatAgentRunner`,
+      which plugin-assistant contributes. The agent works in a sub-thread of the chat's feed and only its final reply
+      shows in the chat.
+- [ ] A turn cut short by closing the app leaves "Working on it…" in the chat. Settle it as failed once its time is up.
 - [ ] Inbox alerts are best effort: a client that stops, or a send that fails, after the message is posted loses the
       alert, and one accepted before its recipient leaves the space can still be shown to them. An append that
       fails and is queued for retry returns first, so the alert can also arrive before its message. Keep the alert as

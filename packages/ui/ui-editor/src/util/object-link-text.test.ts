@@ -4,7 +4,7 @@
 
 import { describe, expect, test } from 'vitest';
 
-import { objectLinkText, replaceObjectLinks } from './object-link-text.ts';
+import { findObjectLinks, objectLinkText, replaceObjectLinks } from './object-link-text.ts';
 
 describe('object link text', () => {
   test.each(['Roadmap', 'Q4 [draft]', 'C:\\temp', 'ends with \\'])('round-trips %s', (label) => {
@@ -25,6 +25,12 @@ describe('object link text', () => {
     const start = performance.now();
     replaceObjectLinks(unit.repeat(50_000));
     expect(performance.now() - start).toBeLessThan(500);
+  });
+
+  test('finds the address of each object linked, once', () => {
+    const [plan, notes] = ['echo:///plan', 'eid:notes'];
+    const text = `${objectLinkText('Plan', plan)} ${objectLinkText('Notes', notes)} ${objectLinkText('Plan', plan)}`;
+    expect(findObjectLinks(`${text} [site](https://example.com)`)).toEqual([plan, notes]);
   });
 
   test('leaves other links alone', () => {

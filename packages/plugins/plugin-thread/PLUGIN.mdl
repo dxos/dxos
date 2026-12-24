@@ -106,6 +106,18 @@ op SendMessageAlerts
 ```
 
 ```mdl
+op AnswerMention
+  key: org.dxos.operation.thread.answerMention
+  desc: |
+    Answer a message that mentions the assistant through `AppCapabilities.ChatAgentRunner` (3-minute limit); does
+    nothing without a runner or a mention. AppendChannelMessage schedules it, and a thread chat invokes it.
+  in:
+    chat: Ref<Obj>
+    message: ObjectId
+    context?: Ref<Obj>
+```
+
+```mdl
 op SendToChannel
   key: org.dxos.operation.thread.sendToChannel
   desc: |
@@ -186,7 +198,7 @@ feat F-1: Channel chat
   req F-1.11: Once the reader scrolls up, a button MUST offer the way back to the newest message. Up and Down MUST step
     between messages.
   req F-1.12: Where messages can be edited or deleted, only the author MUST be offered it. A host that does not
-    handle an edit or a deletion MUST NOT show its button; a channel handles neither.
+    handle an edit or a deletion MUST NOT show its button.
   req F-1.13: Every message of another author MUST offer a reply where the channel's backend keeps the link (`replies`), as the feed
     backend does. The composer names the author it replies to, keeps the draft, and drops the reply on Escape or its
     cancel button. The sent message shows the author and the start of the original, which a click scrolls to; an
@@ -200,6 +212,11 @@ feat F-1: Channel chat
   req F-1.17: A channel's call button MUST stand at the end of its toolbar.
   req F-1.18: An author MUST be able to edit and delete their own messages in a thread chat, and in a channel whose
     backend can (`updateMessage`, `deleteMessage`), as the feed can.
+  req F-1.19: Where an assistant is installed, `@` MUST offer it by its name (`Kai`) beside the people, in a thread
+    chat and a channel kept in a feed. A person's message that mentions it MUST be answered in the chat: "Working on
+    it…" at once, then the reply in its place, or that it could not respond. It MUST NOT answer a message that does not
+    mention it. It reads that message, the up to 19 before it, the one it replies to and the objects it links; its work MUST
+    stay in a thread of its own inside the chat's feed, and only its final reply MUST show in the chat.
 ```
 
 ```mdl
@@ -621,4 +638,36 @@ decision D-42: Who gets an alert is settled when the message is sent. One alread
   for: user:richburdon
   affects: [F-1.7, SendMessageAlerts]
   why: The inbox does not know which space an alert came from. Checking when it is delivered is recorded as follow-up work.
+```
+
+```mdl
+decision D-43: The assistant answers in chats, and only a message that mentions it as `@Kai`. Adds [F-1.19].
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.19, op:AnswerMention]
+```
+
+```mdl
+decision D-44: The assistant works in a sub-thread within the chat's feed and writes only its final reply to the chat, as the agent does in Discord.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.19, op:AnswerMention]
+```
+
+```mdl
+decision D-45: That sub-thread starts with no history: the assistant is given at most the last 20 messages, and one session under the feed serves all its turns in a chat. Fills in [D-44].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.19]
+  why: A thread that inherited the feed would send the whole channel to the model, and a session under the channel would be taken for its assistant panel's.
+```
+
+```mdl
+decision D-46: The assistant answers a chat's mentions one at a time, and the synced "Working on it…" messages say whose turn it is. Fills in [D-43].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.19, op:AnswerMention]
+  why: Prompts on a feed share one queue, which an agent that starts on another device clears. Two mentions sent before either device has synced, or a queue that keeps a mention waiting past three minutes, can still overlap, and closing the app during a turn leaves its "Working on it…".
 ```

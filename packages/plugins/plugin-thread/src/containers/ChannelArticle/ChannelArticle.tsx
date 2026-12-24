@@ -17,11 +17,11 @@ import { getSpace } from '@dxos/react-client/echo';
 import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
-import { type Channel, type Message } from '@dxos/types';
+import { Channel, type Message } from '@dxos/types';
 import { type Label } from '@dxos/ui-types';
 
 import { MessageThread } from '#components';
-import { type ChatCommand, useChatMenu, useMessages, useStatus } from '#hooks';
+import { type ChatCommand, useAgentName, useChatMenu, useMessages, useStatus } from '#hooks';
 import { ChannelBackend, ThreadCapabilities, ThreadOperation } from '#types';
 
 import { ThreadNamespace } from '../../namespace.ts';
@@ -104,10 +104,13 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
         : [],
     [canStartCall, handleStartCall, t],
   );
+  // The assistant writes its reply to the feed, so it is offered only where that is what holds the messages.
+  const agentName = useAgentName();
   const chatMenu = useChatMenu({
     db: space?.db,
     members,
     identity: identity ?? undefined,
+    agentName: channel?.backend.kind === Channel.FeedBackendKind ? agentName : undefined,
     subject: channel,
     commands,
   });

@@ -20,7 +20,7 @@ import * as Credential from '@dxos/compute/Credential';
 import * as Hook from '@dxos/compute/Hook';
 import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
-import type { Database, Obj, Ref, Type } from '@dxos/echo';
+import type { Database, Feed, Obj, Ref, Type } from '@dxos/echo';
 import { BaseError } from '@dxos/errors';
 import type * as Retention from '@dxos/graph/Retention';
 import { type Translator as Translator$ } from '@dxos/i18n';
@@ -523,6 +523,34 @@ export type CommentAgentRunner = Readonly<{
 export const CommentAgentRunner = Capability$.make<CommentAgentRunner>()(
   'org.dxos.app-framework.capability.commentAgentRunner',
 );
+
+/**
+ * Runs one agent turn that answers a chat between people, and returns the text of its reply (absent when the turn
+ * produced none), which the chat plugin posts. Contributed by the assistant, so chats do not depend on any AI stack.
+ */
+export type ChatAgentRunner = Readonly<{
+  run: (input: {
+    /** The channel or thread the reply goes to. */
+    chat: Obj.Unknown;
+    /** Holds the chat's messages; the agent works in a thread of its own inside it, which the chat does not show. */
+    feed: Feed.Feed;
+    /** The stored message to answer, which that thread is opened under. */
+    message: Message.Message;
+    /** What was said, oldest first; the last message is the one to answer. */
+    messages: readonly ChatAgentMessage[];
+    /** The message the last one replies to. */
+    repliedTo?: ChatAgentMessage;
+    /** What the chat is about and what the message links to. */
+    objects: readonly Obj.Unknown[];
+  }) => Effect$.Effect<string | undefined, Error, Capability$.Service>;
+}>;
+
+export type ChatAgentMessage = Readonly<{ author?: string; text: string }>;
+
+/**
+ * @category Capability
+ */
+export const ChatAgentRunner = Capability$.make<ChatAgentRunner>()('org.dxos.app-framework.capability.chatAgentRunner');
 
 /**
  * Signs a message and relays it to another identity's inbox, addressed by their identity DID; resolves once

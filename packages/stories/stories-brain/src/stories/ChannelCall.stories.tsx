@@ -8,12 +8,16 @@ import * as Effect from 'effect/Effect';
 import React, { type PropsWithChildren, useEffect, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
+import * as ActivationEvents from '@dxos/app-framework/ActivationEvents';
+import * as Capability from '@dxos/app-framework/Capability';
 import * as Hooks from '@dxos/app-framework/Hooks';
+import * as Plugin from '@dxos/app-framework/Plugin';
 import * as Surface from '@dxos/app-framework/Surface';
+import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppSpace from '@dxos/app-toolkit/AppSpace';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { MemoryEdgeInbox } from '@dxos/client-services/testing';
-import { Database, Feed, Filter } from '@dxos/echo';
+import { Database, DXN, Feed, Filter } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
 import { log } from '@dxos/log';
@@ -122,11 +126,31 @@ const TestAccount = ({ children }: PropsWithChildren) => {
   return <>{children}</>;
 };
 
+const AGENT_REPLY = 'Three retries, ten seconds apart, then the file is marked as failed.';
+
+/** Answers as the assistant would, with no model behind it. */
+const FakeAgentPlugin = Plugin.define(
+  Plugin.makeMeta({ key: DXN.make('org.dxos.storybook.plugin.fakeAgent'), name: 'Fake agent' }),
+).pipe(
+  Plugin.addModule({
+    id: 'agent',
+    provides: [AppCapabilities.ChatAgentRunner],
+    activatesOn: ActivationEvents.Startup,
+    activate: () =>
+      Effect.succeed(
+        Capability.contribute(AppCapabilities.ChatAgentRunner, {
+          run: () => Effect.succeed(AGENT_REPLY).pipe(Effect.delay(1_500)),
+        }),
+      ),
+  }),
+  Plugin.make,
+);
+
 const decorators = (options: Pick<StoryHarness.Options, 'config' | 'Wrapper'>) => [
   withMosaic(),
   ...StoryHarness.decorators({
     types: TYPES,
-    plugins: [SpacePlugin.make({}), CallsPlugin.make(), ThreadPlugin.make()],
+    plugins: [SpacePlugin.make({}), CallsPlugin.make(), ThreadPlugin.make(), FakeAgentPlugin()],
     onInit: seed,
     ...options,
   }),
@@ -333,6 +357,31 @@ export const CommandTest: Story = {
     await userEvent.keyboard('{Enter}');
     await canvas.findByRole('button', { name: 'Leave' }, { timeout: 10_000 });
     await expect(canvas.queryByText('/ca')).toBeNull();
+  },
+};
+
+/** `@Kai` is offered with the people; a message that mentions it shows that it works, then its reply in that place. */
+export const AgentTest: Story = {
+  decorators: simulated,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const field = await canvas.findByTestId('thread.reply', undefined, { timeout: 30_000 });
+    await canvas.findByText(/Can someone start a call/, undefined, { timeout: 10_000 });
+    const count = canvas.getAllByTestId('thread.message').length;
+    await userEvent.click(within(field).getByRole('textbox'));
+    await userEvent.keyboard('@ka');
+    await waitFor(() =>
+      expect(within(document.body).queryByText('Kai', { selector: '.dx-menu-item-text' })).toBeVisible(),
+    );
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard('what did we decide on retries?{Enter}');
+
+    const last = () => canvas.getAllByTestId('thread.message').at(-1);
+    await waitFor(() => expect(last()).toHaveTextContent('Working on it…'), { timeout: 10_000 });
+    await waitFor(() => expect(last()).toHaveTextContent(AGENT_REPLY), { timeout: 10_000 });
+    await expect(last()).toHaveTextContent('Kai');
+    await expect(canvas.queryByText('Working on it…')).toBeNull();
+    await expect(canvas.getAllByTestId('thread.message').length).toBeGreaterThan(count);
   },
 };
 
