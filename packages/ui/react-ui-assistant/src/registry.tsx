@@ -4,6 +4,7 @@
 
 import { type WidgetProps, type XmlWidgetRegistry, getXmlInnerText, getXmlTextChild } from '@dxos/ui-editor';
 
+import { ERROR_TAG } from './types.ts';
 import {
   BLOCK_INFO_HEIGHT,
   BlockInfoWidget,
@@ -162,7 +163,7 @@ export const assistantRegistry: XmlWidgetRegistry = {
   },
 
   // A failed request, at the end of the thread.
-  error: {
+  [ERROR_TAG]: {
     block: true,
     estimatedHeight: () => COLLAPSED_HEIGHT,
     heightMode: 'min',

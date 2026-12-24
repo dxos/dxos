@@ -15,7 +15,7 @@ import { ErrorRow } from '../types.ts';
 
 const decodeError = Schema.decodeUnknownOption(ErrorRow);
 
-/** The `<error>` row: what failed, and buttons the thread's delegated `data-action` listener turns into events. */
+/** The error row ({@link errorTag}): what failed, and buttons the thread's delegated `data-action` listener turns into events. */
 export const ErrorWidget = ({ children }: WidgetProps) => {
   const error = useMemo(() => decodeError(safeParseJson(getXmlTextChild(children ?? []) ?? '')), [children]);
   if (error._tag === 'None') {

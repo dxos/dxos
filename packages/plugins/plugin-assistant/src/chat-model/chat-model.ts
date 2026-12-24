@@ -763,6 +763,7 @@ export class LiveChatModel implements ChatModel {
   }
 
   async #enqueue(requestProp: ChatRequest): Promise<void> {
+    const error = this.#registry.get(this.error);
     await this._runtime.runPromise(
       Effect.gen({ self: this }, function* () {
         const session = yield* this.#getSession();
@@ -772,6 +773,10 @@ export class LiveChatModel implements ChatModel {
         yield* this.#nameAfter(requestProp);
       }).pipe(Effect.provide(this._spaceLayer)),
     );
+    // The accepted prompt supersedes the failure of an earlier one, but not one raised while it was on its way.
+    if (this.#registry.get(this.error) === error) {
+      this.#registry.set(this.error, Option.none());
+    }
   }
 
   /**
@@ -974,7 +979,8 @@ export class LiveChatModel implements ChatModel {
    */
   async retry(): Promise<void> {
     const request = this.#lastRequest;
-    if (!request) {
+    // Only a request that failed can be retried; one still running would be cancelled.
+    if (!request || !this.#registry.get(this.retryable)) {
       return;
     }
 

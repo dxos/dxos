@@ -26,7 +26,7 @@ describe('useErrorRow', () => {
   /** The payload the row's widget renders. */
   const payload = (row: ReturnType<typeof useErrorRow>) => {
     const block = row?.blocks[0];
-    const [, json] = (block?._tag === 'text' ? block.text : '').match(/^<error>(.*)<\/error>$/) ?? [];
+    const [, json] = (block?._tag === 'text' ? block.text : '').match(/^<host-error-\w+>(.*)<\/host-error-\w+>$/) ?? [];
     return JSON.parse(json ?? 'null');
   };
   const actions = (row: ReturnType<typeof useErrorRow>) =>

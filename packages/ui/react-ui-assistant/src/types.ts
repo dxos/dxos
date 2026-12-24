@@ -169,12 +169,20 @@ export const ErrorRow = Schema.Struct({
 });
 export type ErrorRow = Schema.Schema.Type<typeof ErrorRow>;
 
+/**
+ * The tag of an error row. Random per session, so a prompt or an answer that spells out an error stays text and
+ * cannot offer the host's actions.
+ */
+export const ERROR_TAG = `host-error-${Math.random().toString(36).slice(2)}`;
+
 /** The text of a row standing for a failed request, which renders as its message and the actions it offers. */
-export const errorTag = (row: ErrorRow): string => `<error>${escapeXml(JSON.stringify(row))}</error>`;
+export const errorTag = (row: ErrorRow): string => `<${ERROR_TAG}>${escapeXml(JSON.stringify(row))}</${ERROR_TAG}>`;
 
 /** A row standing for a failed request rather than a message of the conversation. */
 export const isErrorRow = (message: Message.Message): boolean =>
-  message.blocks.length === 1 && message.blocks[0]._tag === 'text' && message.blocks[0].text.startsWith('<error>{');
+  message.blocks.length === 1 &&
+  message.blocks[0]._tag === 'text' &&
+  message.blocks[0].text.startsWith(`<${ERROR_TAG}>`);
 
 /** A row the host adds to the thread, which carries no block info, turn or toolbar of its own. */
 export const isHostRow = (message: Message.Message): boolean => isLaneRow(message) || isErrorRow(message);

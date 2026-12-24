@@ -461,12 +461,71 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
         expect(requests).toHaveLength(3);
         expect(requests[1]).not.toContain('Continue from where you left off.');
         expect(requests[2]).toContain('Continue from where you left off.');
-        expect(countPrompt(recorder.state.thread, 'Expand each bullet.')).toBe(1);
-        expect(recorder.state.thread).not.toContain('Continue from where you left off.');
-        expect(recorder.state.thread).toContain('assistant:"Finished."');
+        // Read from the thread itself, since the recorder shortens the text it logs.
+        const shown = registry
+          .get(chatModel.thread)
+          .messages.flatMap(({ blocks }) =>
+            blocks.flatMap((block) => (block._tag === 'text' && block.disposition !== 'synthetic' ? [block.text] : [])),
+          );
+        expect(shown).toEqual(['Expand each bullet.', 'Finished.']);
         expect(registry.get(chatModel.retryable)).toBe(false);
       }).pipe(Effect.provide(testLayer(script)));
     }, TestHelpers.provideTestContext),
+  );
+
+  it.live(
+    'a retry while nothing has failed leaves the running turn alone',
+    Effect.fn(
+      function* ({ expect }) {
+        const { chatModel, recorder } = yield* setup({ skills: [GateSkill] });
+        const { started, release } = yield* makeGate;
+        chatModel.send({ message: 'First.' });
+        yield* Deferred.await(started);
+
+        yield* awaitPromise(() => chatModel.retry());
+        expect(recorder.state.active).toBe('true');
+
+        yield* Deferred.succeed(release, undefined);
+        yield* awaitPromise(() => recorder.until((state) => state.active === 'false'));
+        expect(recorder.values('active')).toEqual(['false', 'true', 'false']);
+        expect(recorder.state.thread).toContain('assistant:"Done."');
+      },
+      Effect.provide(testLayer([gateCall, { parts: [text('Done.')] }])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
+    'a queued prompt the agent accepts clears the error of one it did not',
+    Effect.fn(
+      function* ({ expect }) {
+        const { chatModel, recorder } = yield* setup({
+          skills: [GateSkill],
+          decorateAgent: (service) => ({
+            ...service,
+            submitPrompt: (session, prompt, options) =>
+              JSON.stringify(prompt).includes('Second.')
+                ? Effect.die(new Error('offline'))
+                : service.submitPrompt(session, prompt, options),
+          }),
+        });
+        const { started, release } = yield* makeGate;
+        chatModel.send({ message: 'First.' });
+        yield* Deferred.await(started);
+
+        chatModel.send({ message: 'Second.' });
+        yield* awaitPromise(() => recorder.until((state) => state.error !== '-'));
+        chatModel.send({ message: 'Third.' });
+        yield* awaitPromise(() => recorder.until((state) => state.error === '-'));
+        // Cleared by the accepted prompt, not by the turn ending.
+        expect(recorder.state.active).toBe('true');
+
+        yield* Deferred.succeed(release, undefined);
+        yield* awaitPromise(() => recorder.until((state) => state.active === 'false'));
+      },
+      Effect.provide(testLayer([gateCall, { parts: [text('Done.')] }])),
+      TestHelpers.provideTestContext,
+    ),
   );
 
   it.live(

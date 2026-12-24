@@ -196,7 +196,8 @@ const blockToMarkdown = (
       if (message.sender.role === 'user') {
         return tag('prompt', block.text, block, { escape: mentionNames });
       }
-      return linkBareObjectUris(block.text, getObjectLabel).trim() || undefined;
+      // An error row's payload is JSON, which a label put in place of a URI could break.
+      return isErrorRow(message) ? block.text : linkBareObjectUris(block.text, getObjectLabel).trim() || undefined;
     }
 
     case 'summary':

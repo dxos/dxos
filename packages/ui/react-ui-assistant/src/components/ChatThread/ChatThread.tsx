@@ -26,7 +26,14 @@ import {
 import { assistantRegistry } from '../../registry.tsx';
 import { type CreateRendererOptions, createRenderer, estimateRow, estimateVerboseRow } from '../../renderer.ts';
 import { translationKey } from '../../translations.ts';
-import { type ChatThreadEvent, type ChatView, type ForkMarker, type GetTurn, type ThreadLane } from '../../types.ts';
+import {
+  type ChatThreadEvent,
+  type ChatView,
+  ERROR_TAG,
+  type ForkMarker,
+  type GetTurn,
+  type ThreadLane,
+} from '../../types.ts';
 import { type MessageAuthor, MessageChrome, MessageChromeProvider, hasOtherAuthors } from '../MessageChrome/index.ts';
 
 //
@@ -106,7 +113,7 @@ type ChatThreadRootProps = PropsWithChildren<
  * parts: `MessageList.Nav`, `useMessageList`, and the rails all work inside it.
  */
 /** Debug's registry: identity-stable, since the feed caches its extensions per registry. */
-const DEBUG_REGISTRY: XmlWidgetRegistry = { error: assistantRegistry.error };
+const DEBUG_REGISTRY: XmlWidgetRegistry = { [ERROR_TAG]: assistantRegistry[ERROR_TAG] };
 
 const ChatThreadRoot = ({
   children,

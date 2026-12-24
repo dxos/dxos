@@ -1,5 +1,4 @@
 ---
-'@dxos/ai': patch
 '@dxos/react-ui-assistant': minor
 '@dxos/plugin-assistant': minor
 ---
