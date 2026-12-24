@@ -203,9 +203,16 @@ export const useFollow = ({
   // the tail, by any means, opts back in.
   const lastOffset = useRef(0);
   const gestureAt = useRef(0);
+  const viewportSize = useRef(0);
   const readerLeft = useCallback(
-    (current: number) => current < lastOffset.current - 1 && performance.now() - gestureAt.current < GESTURE_WINDOW,
-    [],
+    (current: number) => {
+      const scroller = scrollerRef.current;
+      const size = (axis === 'block' ? scroller?.clientHeight : scroller?.clientWidth) ?? 0;
+      // A viewport that gets longer pulls the offset back with it, which can be seen here before its observer runs.
+      const pulled = Math.max(0, size - viewportSize.current);
+      return current < lastOffset.current - pulled - 1 && performance.now() - gestureAt.current < GESTURE_WINDOW;
+    },
+    [axis, scrollerRef],
   );
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
@@ -366,13 +373,17 @@ export const useFollow = ({
     }
 
     const read = () => (axis === 'block' ? scroller.clientHeight : scroller.clientWidth);
-    let size = read();
+    viewportSize.current = read();
     const observer = new ResizeObserver(() => {
-      const previous = size;
-      size = read();
-      // A viewport that gets longer pulls the offset back with it, which is not the reader scrolling away.
+      const previous = viewportSize.current;
+      const size = read();
+      viewportSize.current = size;
+      // A viewport that gets longer pulls the offset back by at most what it gained, which is not the reader scrolling
+      // away. Not read off the extent alone: content that arrived since has already added to it.
       const extent = axis === 'block' ? scroller.scrollHeight : scroller.scrollWidth;
-      lastOffset.current = Math.min(lastOffset.current, extent - size);
+      const offset = axis === 'block' ? scroller.scrollTop : scroller.scrollLeft;
+      const pulled = Math.max(offset, lastOffset.current - Math.max(0, size - previous));
+      lastOffset.current = Math.min(lastOffset.current, extent - size, pulled);
       if (size >= previous || !following.current) {
         return;
       }

@@ -348,6 +348,15 @@ export const FilterTest: Story = {
     await canvas.findByText('Appended 61');
     await waitFor(() => expect(canvas.queryByText('No matches')).toBeNull());
     await expectAtEnd(viewport);
+
+    // An edit is in place, and the message leaves the list once it no longer matches.
+    await userEvent.type(filter, 'Appended');
+    await waitFor(() => expect(canvas.getAllByTestId('thread.message')).toHaveLength(1));
+    await press(canvas.getByTestId('thread.message.edit'));
+    const input = within(canvas.getByTestId('thread.reply')).getByRole('textbox');
+    await waitFor(() => expect(input).toHaveFocus());
+    await userEvent.keyboard('{Control>}a{/Control}{Meta>}a{/Meta}Changed{Enter}');
+    await expect(await canvas.findByText('No matches')).toBeInTheDocument();
   },
 };
 

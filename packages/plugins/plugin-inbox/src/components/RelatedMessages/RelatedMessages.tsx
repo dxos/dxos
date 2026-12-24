@@ -2,6 +2,7 @@
 // Copyright 2025 DXOS.org
 //
 
+import { parser } from '@lezer/markdown';
 import React, { useMemo } from 'react';
 
 import * as Card from '@dxos/react-ui/Card';
@@ -20,12 +21,35 @@ export type RelatedMessagesProps = {
 };
 
 /** The opening line of a summary, which is markdown, as the text of its links and without emphasis. */
-const summaryText = (summary: string | undefined): string | undefined =>
-  summary
-    ?.trim()
-    .split('\n')[0]
-    .replace(/!?\[((?:\\.|[^\]\\])*)\]\([^)]*\)/g, '$1')
-    .replace(/\*\*/g, '') || undefined;
+const summaryText = (summary: string | undefined): string | undefined => {
+  const line = summary?.trim().split('\n')[0] ?? '';
+  let text = '';
+  let end = 0;
+  const skip = (from: number, to: number) => {
+    // A link's destination is already gone when its own marks come up.
+    if (from >= end) {
+      text += line.slice(end, from);
+      end = to;
+    }
+  };
+
+  parser.parse(line).iterate({
+    enter: ({ name, from, to, node }) => {
+      if (name === 'EmphasisMark' || name === 'CodeMark') {
+        skip(from, to);
+      } else if (name === 'Escape') {
+        skip(from, from + 1);
+      } else if (name === 'LinkMark' && node.parent?.name !== 'Autolink' && node.parent?.getChild('URL')) {
+        // The mark after the label takes the destination with it; text in brackets alone is not a link.
+        const closes = line[from] === ']';
+        skip(from, closes ? node.parent.to : to);
+        return !closes;
+      }
+    },
+  });
+
+  return (text + line.slice(end)).trim() || undefined;
+};
 
 /**
  * What a row says about a message, best first: the derived summary, else the provider's snippet, else

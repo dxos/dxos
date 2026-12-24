@@ -220,7 +220,7 @@ export const Layout = ({ children }: PropsWithChildren<{}>) => {
                     <ScrollArea.Viewport>
                       {/* `border={false}`: the popover content already draws the surface and its border,
                           so a bordered card inside it reads as a second frame. */}
-                      <Card.Root grid border={false} classNames='rounded-md'>
+                      <Card.Root data-surface='raised' grid border={false} classNames='rounded-md'>
                         <Card.Header>
                           {/* Disabled drag handle keeps the toolbar slot layout consistent with regular cards. */}
                           <DragHandle.DragHandle />

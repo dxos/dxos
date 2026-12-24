@@ -71,6 +71,17 @@ describe('latestPerConversation', () => {
       );
     });
 
+    test.for([
+      ['[Team](https://example.com/a_(b)) shipped', 'Team shipped'],
+      ['[**Team**](https://example.com "Title") shipped', 'Team shipped'],
+      ['*urgent* and __important__', 'urgent and important'],
+      ['`2**3 = 8` and 2 \\* 3', '2**3 = 8 and 2 * 3'],
+      ['[External] offer', '[External] offer'],
+      ['[ ](https://example.com)', 'Snippet'],
+    ])('reads %s as %s', ([summary, expected], { expect }) => {
+      expect(messageDigest(withProps('m1', { snippet: 'Snippet' }), new Map([['m1', summary]]))).toBe(expected);
+    });
+
     test('falls back to the provider snippet before the subject', ({ expect }) => {
       // Both mail mappers set `snippet`, so this rung is populated for synced mail even before any
       // summarization has run.

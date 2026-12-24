@@ -95,6 +95,8 @@ type MessageListContextValue = {
   range?: MessageRange;
   /** Index the reader is on: moved by the arrow keys and by any navigation, tracked while scrolling. */
   currentIndex: number;
+  /** Whether the arrow keys move a current message, which the host draws. */
+  movesCurrent: boolean;
   /** Whether the reader is resting on the tail — what a scroll-to-bottom affordance hides against. */
   atEnd: boolean;
   /** Whether the list is keeping the tail in view itself; an affordance to return there has no place while it is. */
@@ -589,7 +591,7 @@ const MessageListRoot = ({
             ? Math.min(bottom - bounds.bottom, top - bounds.top - CURRENT_MARGIN)
             : 0;
       if (offset) {
-        follow.onNavigate(model.count - 1 - (delta > 0 && next === rows.at(-1) ? 0 : 1));
+        follow.onNavigate(Number(next.dataset.index));
         scroller.scrollBy({ top: offset, behavior: 'smooth' });
       }
     },
@@ -698,6 +700,7 @@ const MessageListRoot = ({
           debug={debug}
           range={range}
           currentIndex={currentIndex}
+          movesCurrent={movesCurrent}
           atEnd={follow.atEnd}
           following={follow.following}
           navigation={navigation}
@@ -777,8 +780,20 @@ const isEmptyContent = (content: ItemContent, hasCustomRenderer: boolean): boole
 
 const MessageListViewport = Util.composable<HTMLDivElement, MessageListViewportExtra>(
   ({ autoHide, native, scrollbars, gutter = 'md', overlay, ...props }, forwardedRef) => {
-    const { model, renderer, Chrome, Custom, windowRef, offset, sizerExtent, first, last, setViewport, revisionOf } =
-      useMessageListContext(MESSAGE_LIST_VIEWPORT_NAME);
+    const {
+      model,
+      renderer,
+      Chrome,
+      Custom,
+      windowRef,
+      offset,
+      sizerExtent,
+      first,
+      last,
+      setViewport,
+      revisionOf,
+      movesCurrent,
+    } = useMessageListContext(MESSAGE_LIST_VIEWPORT_NAME);
     // The value once, per-row state derived: hooks do not run in loops, and the row loop below is
     // one. Item-shaped chrome uses `useItemSelection(id)` instead.
     const { selectedIds, onSelect } = useItemSelectionValue();
@@ -833,8 +848,8 @@ const MessageListViewport = Util.composable<HTMLDivElement, MessageListViewportE
           // Off deliberately: the browser adjusting the scroll as well would be a second party
           // anchoring the same thing, and the defect this design exists to remove is exactly that.
           style={{ position: 'relative', overflowAnchor: 'none' }}
-          // Focusable for the arrow keys only; a ring around a whole pane reads as an error.
-          classNames='outline-none'
+          // The current message shows where the keyboard is; without one, the ring does.
+          classNames={movesCurrent ? 'outline-none' : undefined}
           ref={handleViewportRef}
         >
           {/* Holds no rows: it exists only to give the thumb something to measure. */}

@@ -17,10 +17,12 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
 } from 'react';
 
+import { Obj } from '@dxos/echo';
 import { ChatComposer, type ChatComposerProps, type ChatEditorController } from '@dxos/react-ui-chat';
 import {
   MessageList,
@@ -421,7 +423,14 @@ const ThreadMessages = ({
 }: ThreadMessagesProps) => {
   const { t, dtLocale } = Hooks.useTranslation(translationKey);
   const { messages: all, reactions } = useMemo(() => reduceReactions(messagesProp.filter(Boolean)), [messagesProp]);
-  const messages = useMemo(() => (filter ? all.filter(filter) : all), [all, filter]);
+  // A message is edited in place, so an edit reaches the filter only through the message itself.
+  const [edits, countEdit] = useReducer((count: number) => count + 1, 0);
+  useEffect(() => {
+    const unsubscribes = filter ? all.map((message) => Obj.subscribe(message, countEdit)) : [];
+    return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
+  }, [all, filter]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const messages = useMemo(() => (filter ? all.filter(filter) : all), [all, filter, edits]);
   const model = useFeedModel(messages);
   const places = useMemo(
     () => placeMessages(messages, { groupWindowMs, dayDivider, gapDividerMs, dtLocale, all }),
