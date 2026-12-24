@@ -35,7 +35,7 @@ const script = scriptToolTurn(
   REPLY,
 );
 
-const OutlineChatStory = () => {
+const DefaultStory = () => {
   const outline = useOutline();
   outlineUri = outline && Obj.getURI(outline).toString();
 
@@ -57,9 +57,9 @@ const OutlineChatStory = () => {
 
 const meta = {
   title: 'stories/stories-assistant/outline/OutlineChat',
-  render: OutlineChatStory,
+  render: DefaultStory,
   parameters: storyParameters,
-} satisfies Meta<typeof OutlineChatStory>;
+} satisfies Meta<typeof DefaultStory>;
 
 export default meta;
 

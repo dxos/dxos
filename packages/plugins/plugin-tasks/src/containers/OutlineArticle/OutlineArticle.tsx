@@ -93,9 +93,12 @@ export const OutlineArticle = ({
       }
 
       const view = db.add(
-        View.make({ query: { ast: Query.select(Filter.type(Task.Task)).ast }, projection: { fields: [] } }),
+        View.make({
+          [Obj.Parent]: outline,
+          query: { ast: Query.select(Filter.type(Task.Task)).ast },
+          projection: { fields: [] },
+        }),
       );
-      Obj.setParent(view, outline);
       return { label: text, url: Obj.getURI(view).toString() };
     },
     [db, outline],

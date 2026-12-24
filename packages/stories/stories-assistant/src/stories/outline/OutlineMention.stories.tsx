@@ -44,7 +44,7 @@ const script = scriptToolTurn(
   REPLY,
 );
 
-const OutlineMentionStory = () => {
+const DefaultStory = () => {
   const outline = useOutline();
   const chat = useCompanion(outline);
   const tasks = useQuery(outline && Obj.getDatabase(outline), Filter.type(Task.Task));
@@ -67,9 +67,9 @@ const OutlineMentionStory = () => {
 
 const meta = {
   title: 'stories/stories-assistant/outline/OutlineMention',
-  render: OutlineMentionStory,
+  render: DefaultStory,
   parameters: storyParameters,
-} satisfies Meta<typeof OutlineMentionStory>;
+} satisfies Meta<typeof DefaultStory>;
 
 export default meta;
 

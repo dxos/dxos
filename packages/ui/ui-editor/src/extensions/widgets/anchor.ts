@@ -19,8 +19,8 @@ export type AnchorTarget = {
 /** Reports what the chip's target says about itself, now and on every change, until the returned function is called. */
 export type AnchorWatch = (onChange: (target: AnchorTarget) => void) => () => void;
 
-/** Stops the watch of a chip's element; keyed by element, since CodeMirror moves one between equal widgets. */
-const watched = new WeakMap<HTMLElement, () => void>();
+/** Ends the watch of the chip it is sent to; sent to the element, since CodeMirror moves one between equal widgets. */
+const DESTROY_EVENT = 'dx-anchor-destroy';
 
 /** The leading icon of an anchor chip, sized to the chip's text. */
 export const createAnchorIcon = (icon: string, classNames?: string, label?: string): HTMLElement => {
@@ -95,7 +95,7 @@ export class AnchorWidget extends WidgetType {
       }
     };
     if (this._watch) {
-      watched.set(root, this._watch(show));
+      root.addEventListener(DESTROY_EVENT, this._watch(show), { once: true });
     } else if (this._resolve) {
       void this._resolve().then((resolved) => {
         // The widget may have been culled/replaced; only retouch a live element.
@@ -108,7 +108,6 @@ export class AnchorWidget extends WidgetType {
   }
 
   override destroy(dom: HTMLElement) {
-    watched.get(dom)?.();
-    watched.delete(dom);
+    dom.dispatchEvent(new Event(DESTROY_EVENT));
   }
 }
