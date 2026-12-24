@@ -9,7 +9,7 @@ import * as Semaphore from 'effect/Semaphore';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as Operation from '@dxos/compute/Operation';
-import { Database, EID, Feed, Obj } from '@dxos/echo';
+import { Database, EID, Feed, Filter, Obj, Query } from '@dxos/echo';
 import { log } from '@dxos/log';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as AgentIdentity from '@dxos/plugin-review/AgentIdentity';
@@ -19,7 +19,7 @@ import { isNonNullable } from '@dxos/util';
 
 import { ThreadOperation } from '#types';
 
-import { TURN_TIMEOUT, isPending, isPlaceholder, makePending, settle } from '../pending.ts';
+import { TURN_TIMEOUT, isPending, isPlaceholder, makePending, setStatus, settle } from '../pending.ts';
 import { getMembers } from './members.ts';
 
 /** How often a message that waits for the agent looks whether it is free. */
@@ -77,6 +77,7 @@ const handler: Operation.WithHandler<typeof ThreadOperation.AnswerMention> = Thr
       const pending = makePending(identity);
       yield* Feed.append(feed, [pending]).pipe(Effect.provide(Database.layer(db)));
 
+      let status: string | undefined;
       const reply = yield* runner
         .run({
           chat,
@@ -89,11 +90,19 @@ const handler: Operation.WithHandler<typeof ThreadOperation.AnswerMention> = Thr
             .map(toChatMessage),
           repliedTo: original && toChatMessage(original),
           objects: [context, ...linked].filter(isNonNullable),
+          onStatus: (next) => {
+            status = next;
+          },
         })
         .pipe(
           // Held until a turn that timed out has been stopped and cleaned up after, however long that takes.
           lockFor(feed).withPermits(1),
           (run) => Effect.andThen(awaitTurn(db, feed, pending), run),
+          (run) =>
+            Effect.raceFirst(
+              run,
+              followPending(db, pending, () => status),
+            ),
           // From when it was made, as those who wait for it reckon.
           Effect.timeout(Math.max(0, Date.parse(pending.created) + Duration.toMillis(TURN_TIMEOUT) - Date.now())),
           Effect.catchCause((cause) =>
@@ -148,6 +157,28 @@ const awaitTurn = Effect.fnUntraced(function* (db: Database.Database, feed: Feed
     }
     yield* Effect.sleep(POLL_INTERVAL);
   }
+});
+
+/**
+ * Keeps a pending message showing the agent's latest step, and ends when the message was stopped. At intervals, as each
+ * change is stored and synced.
+ */
+const followPending = Effect.fnUntraced(function* (
+  db: Database.Database,
+  pending: Message.Message,
+  getStatus: () => string | undefined,
+) {
+  const query = Query.select(Filter.id(pending.id)).from(db, { includeFeeds: true });
+  while (isPending(pending)) {
+    const status = getStatus();
+    if (status) {
+      setStatus(pending, status);
+    }
+    yield* Effect.sleep(POLL_INTERVAL);
+    // Brings in what other devices wrote to the message, which nothing else reads while the chat is closed.
+    yield* Effect.promise(() => db.query(query).run());
+  }
+  return undefined;
 });
 
 /** What a link names, or undefined when it is gone or its address is not valid. */

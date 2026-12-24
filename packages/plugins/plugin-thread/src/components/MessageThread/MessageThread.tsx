@@ -47,7 +47,13 @@ export type MessageThreadProps = Util.ThemedClassName<
     onSend: (text: string) => boolean;
   } & Pick<
     ThreadRootProps,
-    'mentions' | 'resolveLink' | 'onMessageUpdate' | 'onMessageReply' | 'onMessageReact' | 'onMessageDelete'
+    | 'mentions'
+    | 'resolveLink'
+    | 'onMessageUpdate'
+    | 'onMessageReply'
+    | 'onMessageReact'
+    | 'onMessageDelete'
+    | 'onMessageStop'
   > &
     Pick<ThreadTextboxProps, 'menu'>
 >;
@@ -76,6 +82,7 @@ export const MessageThread = Util.composable<HTMLDivElement, MessageThreadProps>
       onMessageReply,
       onMessageReact,
       onMessageDelete,
+      onMessageStop,
       menu,
       ...props
     },
@@ -116,6 +123,7 @@ export const MessageThread = Util.composable<HTMLDivElement, MessageThreadProps>
         onMessageReply={onMessageReply}
         onMessageReact={onMessageReact}
         onMessageDelete={onMessageDelete}
+        onMessageStop={onMessageStop}
       >
         <Thread.Content
           {...Util.composableProps(props, { classNames: 'dx-expand' })}

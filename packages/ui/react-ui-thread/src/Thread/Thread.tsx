@@ -75,6 +75,7 @@ const ThreadRoot = ({
   onMessageReply,
   onMessageReact,
   onMessageDelete,
+  onMessageStop,
   onAcceptProposal,
   onAcceptChange,
   onRejectChange,
@@ -107,6 +108,7 @@ const ThreadRoot = ({
       onMessageReply={onMessageReply}
       onMessageReact={onMessageReact}
       onMessageDelete={onMessageDelete}
+      onMessageStop={onMessageStop}
       onAcceptProposal={onAcceptProposal}
       onAcceptChange={onAcceptChange}
       onRejectChange={onRejectChange}

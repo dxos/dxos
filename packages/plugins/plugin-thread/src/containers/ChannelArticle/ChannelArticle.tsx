@@ -25,6 +25,7 @@ import { type ChatCommand, useAgentName, useChatMenu, useMessages, useSettlePend
 import { ChannelBackend, ThreadCapabilities, ThreadOperation } from '#types';
 
 import { ThreadNamespace } from '../../namespace.ts';
+import { stop } from '../../pending.ts';
 
 // Stable fallbacks so `useAtomValue` always receives an atom when plugin-calls isn't present.
 const NOT_JOINED = Atom.make(false);
@@ -184,6 +185,13 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
     }
   };
 
+  const handleStop = (messageId: string) => {
+    const message = messages.find(({ id }) => id === messageId);
+    if (message) {
+      stop(message);
+    }
+  };
+
   if (!space || !channel || !id) {
     return null;
   }
@@ -215,6 +223,7 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
             onMessageReply={provider?.replies ? handleReply : undefined}
             onMessageReact={provider?.reactions && !readOnly ? handleReact : undefined}
             onMessageDelete={provider?.deleteMessage && !readOnly ? handleDelete : undefined}
+            onMessageStop={!readOnly ? handleStop : undefined}
             readOnly={readOnly}
           />
         </Panel.Body>

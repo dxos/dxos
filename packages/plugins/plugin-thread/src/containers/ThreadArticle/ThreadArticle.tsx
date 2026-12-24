@@ -19,6 +19,8 @@ import { MessageThread } from '#components';
 import { useAgentName, useChatMenu, useSettlePending, useStatus } from '#hooks';
 import { ThreadOperation } from '#types';
 
+import { stop } from '../../pending.ts';
+
 export type ThreadArticleProps = Util.ThemedClassName<
   {
     thread: Thread.Thread;
@@ -115,6 +117,13 @@ export const ThreadArticle = Util.composable<HTMLDivElement, ThreadArticleProps>
       }
     };
 
+    const handleStop = (messageId: string) => {
+      const message = messages.find(({ id }) => id === messageId);
+      if (message) {
+        stop(message);
+      }
+    };
+
     if (!space) {
       return null;
     }
@@ -136,6 +145,7 @@ export const ThreadArticle = Util.composable<HTMLDivElement, ThreadArticleProps>
             onMessageReply={handleReply}
             onMessageReact={handleReact}
             onMessageDelete={handleDelete}
+            onMessageStop={handleStop}
             autoFocus={autoFocus}
             current={current}
             ref={forwardedRef}

@@ -195,13 +195,40 @@ describe('ChatAgentRunner', () => {
     const message = Message.make({ sender: { role: 'user' }, blocks: [{ _tag: 'text', text: '@Kai delete it' }] });
     await db.appendToFeed(feed, [message]);
     const runner = harness.get(AppCapabilities.ChatAgentRunner);
-    const run = runner.run({ chat, feed, message, messages: [{ text: '@Kai delete it' }], objects: [task] });
+    const steps: string[] = [];
+    const run = runner.run({
+      chat,
+      feed,
+      message,
+      messages: [{ text: '@Kai delete it' }],
+      objects: [task],
+      onStatus: (status) => steps.push(status),
+    });
     expect(await harness.runPromise(run)).toBe('Done.');
+    expect(steps.filter((step, index) => step !== steps[index - 1])).toEqual([
+      `${SpaceOperation.UpdateObject.meta.name}…`,
+      `${SpaceOperation.RemoveObjects.meta.name}…`,
+      'Writing a reply…',
+    ]);
 
     expect(requests).toHaveLength(3);
     expect(requests[2]).toContain('is destructive, which is not allowed here');
     const tasks = await db.query(Filter.type(Task.Task)).run();
     expect(tasks.map(({ title }) => title)).toEqual(['Final']);
+
+    // The session's trace still holds the first turn.
+    const next: string[] = [];
+    await harness.runPromise(
+      runner.run({
+        chat,
+        feed,
+        message,
+        messages: [{ text: '@Kai thanks' }],
+        objects: [],
+        onStatus: (status) => next.push(status),
+      }),
+    );
+    expect(new Set(next)).toEqual(new Set(['Writing a reply…']));
   });
 
   test('stops the turn when the caller gives up on it', { timeout: 120_000 }, async ({ expect }) => {

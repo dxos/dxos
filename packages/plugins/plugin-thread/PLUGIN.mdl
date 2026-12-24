@@ -217,6 +217,8 @@ feat F-1: Channel chat
     it…" at once, then the reply in its place, or that it could not respond. It MUST NOT answer a message that does not
     mention it. It reads that message, the up to 19 before it, the one it replies to and the objects it links; its work MUST
     stay in a thread of its own inside the chat's feed, and only its final reply MUST show in the chat.
+    Meanwhile that message MUST show the step the assistant is at, to everyone in the chat, and anyone in the chat MAY
+    stop it from the message's toolbar; it then shows "Stopped." and the turn MUST end.
     A reply that has not come after three minutes, waiting included, MUST show as failed, also when the app that was
     to write it has closed. It MAY create and change objects, and MUST NOT delete them, whoever asks.
 ```
@@ -704,4 +706,36 @@ decision D-50: The runtime refuses the assistant's chat turns every operation ma
   for: user:richburdon
   affects: [F-1.19]
   why: Instructions alone do not hold a model that also reads what others wrote, a run elsewhere would not have the limit, and code holds the database itself.
+```
+
+```mdl
+decision D-51: While the assistant works, its message in the chat shows the current step, to everyone.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.19, op:AnswerMention]
+```
+
+```mdl
+decision D-52: A step is shown as the name of the tool alone, and at most one a second is written. Fills in [D-51].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.19, op:AnswerMention]
+  why: What the assistant passes to a tool may not be for everyone in the chat, and each step written is stored and synced.
+```
+
+```mdl
+decision D-53: The toolbar of the assistant's message can stop its turn.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.19, op:AnswerMention]
+```
+
+```mdl
+decision D-54: Anyone in the chat can stop a turn, by marking its message, which the app that runs the turn reads. Fills in [D-53].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.19, op:AnswerMention]
+  why: The turn holds up everyone's next question, and may run on another device than the one that stops it.
 ```

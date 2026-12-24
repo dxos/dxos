@@ -50,6 +50,8 @@ export type MessageCallbacks = {
   onMessageReact?: (messageId: string, emoji: string, active: boolean) => void;
   /** Delete a message by id; offered to its author only (omit to hide the affordance). */
   onMessageDelete?: (messageId: string) => void;
+  /** Give up on a reply that is still being written; offered to everyone on a pending message (omit to hide the affordance). */
+  onMessageStop?: (messageId: string) => void;
   /** Accept an assistant proposal block on a message (omit to hide the affordance). */
   onAcceptProposal?: (messageId: string) => void;
   /** Accept a suggested-change block on a message (omit to hide the affordance). */

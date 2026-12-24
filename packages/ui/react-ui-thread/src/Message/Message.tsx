@@ -430,6 +430,7 @@ const MessageTile = ({
     onMessageReply,
     onMessageReact,
     onMessageDelete,
+    onMessageStop,
     onAcceptProposal,
     onAcceptChange,
     onRejectChange,
@@ -463,6 +464,7 @@ const MessageTile = ({
     }
     onMessageDelete?.(message.id);
   }, [onMessageDelete, onTargetChange, targeted, message.id]);
+  const handleStop = useCallback(() => onMessageStop?.(message.id), [onMessageStop, message.id]);
   const handleAcceptProposal = useCallback(() => onAcceptProposal?.(message.id), [onAcceptProposal, message.id]);
   const handleAcceptChange = useCallback(() => onAcceptChange?.(message.id), [onAcceptChange, message.id]);
   const handleRejectChange = useCallback(() => onRejectChange?.(message.id), [onRejectChange, message.id]);
@@ -474,8 +476,16 @@ const MessageTile = ({
   const showAcceptChange = hasChange && !!onAcceptChange;
   const showRejectChange = hasChange && !!onRejectChange;
   const showDelete = isAuthor && !!onMessageDelete;
+  const showStop = !!onMessageStop && blocks.some((block) => block._tag === 'text' && block.pending);
   const controls =
-    showReact || showReply || showEdit || showAccept || showAcceptChange || showRejectChange || showDelete ? (
+    showReact ||
+    showReply ||
+    showEdit ||
+    showAccept ||
+    showAcceptChange ||
+    showRejectChange ||
+    showDelete ||
+    showStop ? (
       <>
         {showReact &&
           QUICK_REACTIONS.map(({ emoji, label }) => {
@@ -564,6 +574,17 @@ const MessageTile = ({
             label={t('delete-message.label')}
             classNames={buttonClassNames}
             onClick={handleDelete}
+          />
+        )}
+        {showStop && (
+          <Button.Root
+            data-testid='thread.message.stop'
+            variant='ghost'
+            icon='ph--stop--regular'
+            iconOnly
+            label={t('stop-message.label')}
+            classNames={buttonClassNames}
+            onClick={handleStop}
           />
         )}
       </>

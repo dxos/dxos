@@ -126,6 +126,7 @@ const TestAccount = ({ children }: PropsWithChildren) => {
   return <>{children}</>;
 };
 
+const AGENT_STEP = 'Search messages…';
 const AGENT_REPLY = 'Three retries, ten seconds apart, then the file is marked as failed.';
 
 /** Answers as the assistant would, with no model behind it. */
@@ -139,7 +140,13 @@ const FakeAgentPlugin = Plugin.define(
     activate: () =>
       Effect.succeed(
         Capability.contribute(AppCapabilities.ChatAgentRunner, {
-          run: () => Effect.succeed(AGENT_REPLY).pipe(Effect.delay(1_500)),
+          run: ({ onStatus }) =>
+            Effect.gen(function* () {
+              yield* Effect.sleep(1_500);
+              onStatus?.(AGENT_STEP);
+              yield* Effect.sleep(3_000);
+              return AGENT_REPLY;
+            }),
         }),
       ),
   }),
@@ -377,7 +384,9 @@ export const AgentTest: Story = {
 
     const last = () => canvas.getAllByTestId('thread.message').at(-1);
     await waitFor(() => expect(last()).toHaveTextContent('Working on it…'), { timeout: 10_000 });
+    await waitFor(() => expect(last()).toHaveTextContent(AGENT_STEP), { timeout: 10_000 });
     await waitFor(() => expect(last()).toHaveTextContent(AGENT_REPLY), { timeout: 10_000 });
+    await expect(canvas.queryByTestId('thread.message.stop')).toBeNull();
     await expect(last()).toHaveTextContent('Kai');
     await expect(canvas.queryByText('Working on it…')).toBeNull();
     await expect(canvas.getAllByTestId('thread.message').length).toBeGreaterThan(count);
@@ -387,6 +396,30 @@ export const AgentTest: Story = {
     await waitFor(() => expect(option()).toBeVisible());
     await userEvent.keyboard(' ');
     await waitFor(() => expect(option()).toBeNull());
+  },
+};
+
+/** The toolbar of a message that waits for the assistant's reply stops the turn. */
+export const StopTest: Story = {
+  decorators: simulated,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const field = await canvas.findByTestId('thread.reply', undefined, { timeout: 30_000 });
+    await canvas.findByText(/Can someone start a call/, undefined, { timeout: 10_000 });
+    await userEvent.click(within(field).getByRole('textbox'));
+    await userEvent.keyboard('@Kai what did we decide?{Enter}');
+
+    const stop = await canvas.findByTestId('thread.message.stop', undefined, { timeout: 10_000 });
+    // Focus reveals the toolbar, which otherwise lets the pointer through.
+    stop.focus();
+    await userEvent.click(stop);
+    const last = () => canvas.getAllByTestId('thread.message').at(-1);
+    await waitFor(() => expect(last()).toHaveTextContent('Stopped.'));
+    await expect(canvas.queryByTestId('thread.message.stop')).toBeNull();
+    // Longer than the reply would have taken.
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    await expect(last()).toHaveTextContent('Stopped.');
+    await expect(canvas.queryByText(AGENT_REPLY)).toBeNull();
   },
 };
 

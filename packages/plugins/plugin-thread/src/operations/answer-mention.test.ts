@@ -23,7 +23,7 @@ import { Channel, Message, Thread } from '@dxos/types';
 import * as ThreadPlugin from '#meta';
 import { ThreadOperation } from '#types';
 
-import { FAILED_TEXT, PENDING_TEXT } from '../pending.ts';
+import { FAILED_TEXT, PENDING_TEXT, STOPPED_TEXT, isPending, stop } from '../pending.ts';
 
 const TYPES = [Channel.Channel, Feed.Feed, Message.Message, Thread.Thread];
 
@@ -104,6 +104,40 @@ describe('ThreadOperation.AnswerMention', () => {
     await Promise.all([answer(first), answer(second)]);
     expect(most).toBe(1);
     expect((await texts()).filter((text) => text === 'ok')).toHaveLength(2);
+  });
+
+  test('shows the step the agent is at', async ({ expect }) => {
+    const seen: string[] = [];
+    const { post, answer, texts } = await setup(({ onStatus }) =>
+      Effect.gen(function* () {
+        onStatus?.('Query…');
+        yield* Effect.sleep(1_500);
+        seen.push((yield* Effect.promise(texts)).at(-1) ?? '');
+        return 'Due Friday.';
+      }),
+    );
+    await answer(await post('@Kai when is it due?'));
+    expect(seen).toEqual(['Query…']);
+    expect((await texts()).at(-1)).toBe('Due Friday.');
+  });
+
+  test('ends the turn when its message is stopped, and answers the next one', async ({ expect }) => {
+    let ended = 0;
+    const { post, answer, read, texts, asked } = await setup(({ messages }) =>
+      messages.at(-1)?.text === '@Kai one'
+        ? Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => void ended++)))
+        : Effect.succeed('ok'),
+    );
+    const first = answer(await post('@Kai one'));
+    await expect.poll(() => asked.length).toBe(1);
+    const pending = (await read()).find(isPending);
+    invariant(pending);
+    stop(pending);
+    await first;
+    expect(ended).toBe(1);
+    await answer(await post('@Kai two'));
+    expect(await texts()).toEqual(['@Kai one', STOPPED_TEXT, '@Kai two', 'ok']);
+    expect(asked[1].messages.map(({ text }) => text)).toEqual(['@Kai one', '@Kai two']);
   });
 
   test('takes a reply that repeats the pending text for a reply', async ({ expect }) => {

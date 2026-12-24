@@ -542,6 +542,8 @@ export type ChatAgentRunner = Readonly<{
     repliedTo?: ChatAgentMessage;
     /** What the chat is about and what the message links to. */
     objects: readonly Obj.Unknown[];
+    /** Called with a short line on each step the agent takes, fit for everyone in the chat to read. */
+    onStatus?: (status: string) => void;
   }) => Effect$.Effect<string | undefined, Error, Capability$.Service>;
 }>;
 

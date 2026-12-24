@@ -37,6 +37,7 @@ export const translations = [
         'original-unavailable.message': 'Original message unavailable',
         'message-toolbar.label': 'Message actions',
         'delete-message.label': 'Delete',
+        'stop-message.label': 'Stop',
         'accept-proposal.label': 'Accept proposal',
         'accept-change.label': 'Accept change',
         'reject-change.label': 'Reject change',
