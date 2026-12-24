@@ -123,6 +123,8 @@ export const Attribution = Schema.Struct({
   /** The speaker's display name; `agent` stays the join key. */
   agentLabel: Schema.optional(Schema.String),
   source: SourceUri,
+  /** The conversation the source belongs to (a channel, an email thread), so its facts can be read on their own. */
+  conversation: Schema.optional(SourceUri),
   /** When it was said (ISO). */
   generatedAtTime: Schema.String,
   wasDerivedFrom: Schema.optional(Schema.Array(Schema.String)),

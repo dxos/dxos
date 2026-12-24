@@ -154,10 +154,14 @@ describe('MeetingOperation.EnsureExtraction', () => {
     'keeps the oldest of two routines two devices made at once, and turns off the other',
     Effect.fnUntraced(function* ({ expect }) {
       const { meeting, feed } = yield* makeMeeting;
-      const made = [
-        yield* Database.add(ExtractionRoutine.make({ feed, meeting })),
-        yield* Database.add(ExtractionRoutine.make({ feed, meeting })),
-      ].sort((left, right) => left.id.localeCompare(right.id));
+      const addRoutine = Effect.fnUntraced(function* () {
+        const routine = yield* Database.add(ExtractionRoutine.make({ feed }));
+        Obj.update(routine, (routine) => {
+          Obj.getMeta(routine).keys.push({ source: ExtractionRoutine.ROUTINE_KEY_SOURCE, id: meeting.id });
+        });
+        return routine;
+      });
+      const made = [yield* addRoutine(), yield* addRoutine()].sort((left, right) => left.id.localeCompare(right.id));
 
       const { routine, created } = yield* ensureExtraction.handler({ meeting: Ref.make(meeting) });
       expect(created).toBe(false);

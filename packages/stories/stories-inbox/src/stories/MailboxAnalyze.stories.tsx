@@ -18,7 +18,7 @@ import * as Surface from '@dxos/app-framework/Surface';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import * as Project from '@dxos/compute/Project';
-import { Feed, Filter, Obj, Query, Ref, Tag } from '@dxos/echo';
+import { Feed, Filter, Query, Ref, Tag } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as KvsStore from '@dxos/effect/KvsStore';
 import { DXN, PublicKey } from '@dxos/keys';
@@ -188,9 +188,7 @@ const ProcessModuleContainer = ({ space }: { space: Space }) => {
         },
       },
       {
-        // Every pipeline cursor at once: the tagged classify cursor (reset operation) and
-        // the analyze pipeline's UNTAGGED feed cursor (a plain object removal — it predates the
-        // tagged-consumer convention), so the next run of any cursored pipeline re-reads the feed.
+        // The analyze pipeline keeps no cursor: what it has read goes with the facts.
         id: 'reset',
         label: 'Cursors',
         run: async () => {
@@ -199,18 +197,7 @@ const ProcessModuleContainer = ({ space }: { space: Space }) => {
             { mailbox: Ref.make(mailbox), cursorId: 'classifyMailbox' },
             { spaceId: space.id },
           );
-          const feedUri = mailbox.feed.uri;
-          const cursors = await space.db.query(Filter.type(Cursor.Cursor)).run();
-          const analyze = cursors.find(
-            (cursor) =>
-              cursor.spec.kind === 'feed' &&
-              cursor.spec.source.uri === feedUri &&
-              Obj.getMeta(cursor).keys.length === 0,
-          );
-          if (analyze) {
-            space.db.remove(analyze);
-          }
-          return { classify, analyzeCursor: !!analyze };
+          return { classify };
         },
       },
     ];

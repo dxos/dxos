@@ -18,13 +18,15 @@ import * as Util from '@dxos/react-ui/Util';
 import { Message, Thread } from '@dxos/types';
 
 import { MessageThread } from '#components';
-import { useAgentName, useChatMenu, useStatus } from '#hooks';
+import { useAgentName, useChatMenu, useSelectedMessage, useStatus } from '#hooks';
 import { ThreadOperation } from '#types';
 
 export type ThreadArticleProps = Util.ThemedClassName<
   {
     thread: Thread.Thread;
     context?: Obj.Unknown;
+    /** The view a companion's selection is kept under. */
+    attendableId?: string;
     autoFocus?: boolean;
   } & Pick<ThreadContentProps, 'current'>
 >;
@@ -36,7 +38,7 @@ const NO_FEED = Query.select(Filter.type(Message.Message));
  * meeting in-call chat.
  */
 export const ThreadArticle = Util.composable<HTMLDivElement, ThreadArticleProps>(
-  ({ thread, context, autoFocus, current, ...props }, forwardedRef) => {
+  ({ thread, context, attendableId, autoFocus, current, ...props }, forwardedRef) => {
     // Members and presence are space-scoped; a thread outside a space has nothing to resolve against.
     const space = getSpace(thread);
     const id = Obj.getURI(thread);
@@ -45,6 +47,7 @@ export const ThreadArticle = Util.composable<HTMLDivElement, ThreadArticleProps>
     const activity = useStatus(space, id);
     const { invokePromise } = Hooks.useOperationInvoker();
     const agentName = useAgentName();
+    const selected = useSelectedMessage(attendableId);
     const chatMenu = useChatMenu({ db: space?.db, members, identity, agentName, subject: context ?? thread });
 
     const feed = useResolveRef(thread.feed);
@@ -140,6 +143,7 @@ export const ThreadArticle = Util.composable<HTMLDivElement, ThreadArticleProps>
             identity={identity}
             members={members}
             messages={messages}
+            {...selected}
             activity={activity}
             onSend={handleSend}
             onMessageUpdate={handleUpdate}

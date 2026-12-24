@@ -4,7 +4,7 @@
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Atom from 'effect/reactivity/Atom';
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
@@ -25,7 +25,7 @@ import { Channel, Message } from '@dxos/types';
 import { type Label } from '@dxos/ui-types';
 
 import { MessageThread } from '#components';
-import { type ChatCommand, useAgentName, useChatMenu, useMessages, useStatus } from '#hooks';
+import { type ChatCommand, useAgentName, useChatMenu, useMessages, useSelectedMessage, useStatus } from '#hooks';
 import { ChannelBackend, ThreadCapabilities, ThreadOperation } from '#types';
 
 import { ThreadNamespace } from '../../namespace.ts';
@@ -66,6 +66,7 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
   const providers = Hooks.useCapabilities(ThreadCapabilities.ChannelBackend);
   const provider = channel ? ChannelBackend.resolveProvider(providers, channel.backend.kind) : undefined;
   const messages = useMessages(channel);
+  const selected = useSelectedMessage(attendableId);
   const readOnly = channel ? (provider?.readOnly?.(channel) ?? Obj.getMeta(channel).keys.length > 0) : false;
   const hostReadOnly = ToolkitHooks.useReadOnly();
   ToolkitHooks.useSettleOverdue(messages, !readOnly && !hostReadOnly);
@@ -125,6 +126,7 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
   const {
     debouncedText,
     debouncedFilter,
+    applyText: applyFilterText,
     element: filterElement,
   } = useQueryFilter({
     db: space?.db,
@@ -144,6 +146,16 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
         : undefined,
     [debouncedText, debouncedFilter, members],
   );
+
+  // A message picked in a companion is shown even when the filter leaves it out.
+  const { jumpTo } = selected;
+  const target = jumpTo && messages.find(({ id }) => id === jumpTo);
+  const hidden = !!target && !!messageFilter && !messageFilter(target);
+  useEffect(() => {
+    if (hidden) {
+      applyFilterText('');
+    }
+  }, [hidden, applyFilterText]);
 
   const menuActions = useMenuBuilder(() => {
     const builder = MenuBuilder.make().root({ label: ['channel-toolbar.title', { ns: ThreadNamespace.key }] });
@@ -255,6 +267,7 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
             identity={identity ?? undefined}
             members={members}
             messages={messages}
+            {...selected}
             filter={messageFilter}
             activity={activity}
             onSend={handleSend}

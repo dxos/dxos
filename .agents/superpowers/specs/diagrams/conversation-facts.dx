@@ -1,0 +1,19 @@
+diagram flow=down
+group sources "Message feeds" {
+  node Channel "Channel, Thread" ref="packages/sdk/types/src/types/Channel.ts"
+  node Discord "Discord channel" ref="packages/plugins/plugin-discord/src/operations/sync.ts"
+  node Mailbox "Mailbox" ref="packages/plugins/plugin-inbox/src/types/Mailbox.ts"
+  node Transcript "Call transcript" ref="packages/plugins/plugin-meeting/src/extraction/ExtractionRoutine.ts"
+}
+group pipeline "One runner" below sources {
+  node Routine "Routine, trigger" ref="packages/plugins/plugin-meeting/src/extraction/ExtractionRoutine.ts"
+  node Analyze "analyze()" ref="packages/core/compute/pipeline-rdf/src/stages/index-facts.ts"
+}
+node Memory "Space memory" ref="packages/core/echo/echo-memory/src/MemoryService.ts"
+node Companion "Facts companion" ref="packages/plugins/plugin-brain/src/containers/FactsCompanion/FactsCompanion.tsx"
+node Answers "Answers (planned)" ref="packages/core/compute/pipeline-discord/src/stages/answer-questions.ts"
+edge Channel, Discord, Mailbox, Transcript -> Routine bus
+edge Routine -> Analyze "new, edited"
+edge Analyze -> Memory "replace facts"
+edge Memory -> Companion "by conversation"
+edge Memory -> Answers "questions" stroke=dashed
