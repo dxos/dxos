@@ -326,6 +326,7 @@ feat F-7: Quick Issue Report
   req F-7.10:
     when: a report is being filed
     then: one toast says so, and the outcome (filed, saved for a retry, or refused) replaces it.
+  req F-7.11: The issue names the reporter by display name as well as DID.
 ```
 
 ```mdl
@@ -522,4 +523,11 @@ decision D-9: A quick report does not use the image service or the log store at 
   date: 2026-12-24
   by: user:dmaretskyi
   affects: [F-7.9]
+```
+
+```mdl
+decision D-10: "Filed by" shows the reporter's display name in addition to the DID.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-7.11]
 ```

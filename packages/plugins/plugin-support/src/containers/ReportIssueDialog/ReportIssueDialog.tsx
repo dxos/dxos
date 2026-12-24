@@ -72,7 +72,9 @@ export const ReportIssueDialog = () => {
   const outbox = Hooks.useOptionalCapability(SupportCapabilities.ReportOutbox);
   const observability = Hooks.useOptionalCapability(ObservabilityCapabilities.Observability);
   const config = useConfig();
-  const did = useIdentity()?.did;
+  const identity = useIdentity();
+  const did = identity?.did;
+  const displayName = identity?.displayName;
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
   const captureRef = useRef<Promise<Blob | undefined> | undefined>(undefined);
@@ -109,6 +111,7 @@ export const ReportIssueDialog = () => {
               version: config.values.runtime?.app?.build?.version,
               includeLogs,
               did,
+              displayName,
               session: observability.support.sessionContext(),
             },
             screenshot: image ? captureRef.current : undefined,
@@ -122,7 +125,7 @@ export const ReportIssueDialog = () => {
       }
       await invokePromise(LayoutOperation.UpdateDialog, { state: false });
     },
-    [unavailable, pending, outbox, observability, config, did, invokePromise, t],
+    [unavailable, pending, outbox, observability, config, did, displayName, invokePromise, t],
   );
 
   return (

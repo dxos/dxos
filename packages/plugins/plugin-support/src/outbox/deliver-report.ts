@@ -31,7 +31,7 @@ export const deliverReport = Effect.fnUntraced(function* (
     return yield* Effect.fail(new SupportSubmitError({ message: 'The support service is not ready' }));
   }
 
-  const { did, session, body, ...report } = entry.payload;
+  const { did, displayName, session, body, ...report } = entry.payload;
   const notes = [`Reported at ${new Date(entry.createdAt).toISOString()}.`];
   const missing: string[] = [];
 
@@ -83,6 +83,7 @@ export const deliverReport = Effect.fnUntraced(function* (
     observability,
     report: { ...report, body: `${body}\n\n${notes.join(' ')}` },
     did,
+    displayName,
     screenshotUrl,
     uploadedLogs: { url: logUrl },
     session,

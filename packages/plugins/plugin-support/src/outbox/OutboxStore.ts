@@ -29,6 +29,7 @@ export const Payload = Schema.Struct({
   version: Schema.optional(Schema.String),
   includeLogs: Schema.Boolean,
   did: Schema.String,
+  displayName: Schema.optional(Schema.String),
   session: Schema.optional(
     Schema.Struct({
       distinctId: Schema.String,

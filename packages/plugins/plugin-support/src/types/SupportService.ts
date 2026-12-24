@@ -44,7 +44,7 @@ export const supportEndpoint = (config: Config): string | undefined =>
 const reportBody = (
   report: SupportOperation.SupportRequest,
   observability: Observability.Observability,
-  extra: { did?: string; screenshotUrl?: string; logKey?: string; logUrl?: string },
+  extra: { did?: string; displayName?: string; screenshotUrl?: string; logKey?: string; logUrl?: string },
   session: SupportSessionContext | undefined = observability.support.sessionContext(),
 ) => ({
   title: report.title,
@@ -172,6 +172,7 @@ export type SubmitSupportIssueOptions = {
   observability: Observability.Observability;
   report: SupportOperation.SupportRequest;
   did: string;
+  displayName?: string;
   screenshotUrl?: string;
   /** Where the caller already put the dump, if anywhere; without this it is uploaded here. */
   uploadedLogs?: { readonly key?: string; readonly url?: string };
@@ -188,6 +189,7 @@ export const submitSupportIssue = ({
   observability,
   report,
   did,
+  displayName,
   screenshotUrl,
   uploadedLogs,
   session,
@@ -197,7 +199,12 @@ export const submitSupportIssue = ({
     const logKey = uploadedLogs ? uploadedLogs.key : yield* uploadLogs(observability, includeLogs);
     const response = yield* postJson(
       `${endpoint}/issue`,
-      reportBody(report, observability, { did, screenshotUrl, logKey, logUrl: uploadedLogs?.url }, session),
+      reportBody(
+        report,
+        observability,
+        { did, displayName, screenshotUrl, logKey, logUrl: uploadedLogs?.url },
+        session,
+      ),
     );
     if (response.status === 403) {
       return yield* Effect.fail(new SupportForbiddenError());
