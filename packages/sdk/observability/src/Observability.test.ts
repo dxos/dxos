@@ -377,6 +377,8 @@ describe('Observability', () => {
         const uploadLogs = vi.fn(async () => 'logs/1.ndjson');
         const sessionContext = vi.fn(() => ({ distinctId: 'd', widgetSessionId: 'w' }));
         const flushLogs = vi.fn(async () => {});
+        const dump = new Blob(['{}']);
+        const exportLogs = vi.fn(async () => dump);
         const uploadNdjson = vi.fn(async () => 'trajectories/1.ndjson.gz');
         const supportExt = createMockExtension({
           apis: [
@@ -384,6 +386,7 @@ describe('Observability', () => {
               kind: 'support',
               isAvailable: () => Effect.succeed(true),
               uploadLogs,
+              exportLogs,
               uploadNdjson,
               sessionContext,
               flushLogs,
@@ -399,6 +402,7 @@ describe('Observability', () => {
         expect(yield* Effect.promise(() => obs.support.uploadNdjson('{}', 'trajectory'))).toBe(
           'trajectories/1.ndjson.gz',
         );
+        expect(yield* Effect.promise(() => obs.support.exportLogs())).toBe(dump);
         expect(uploadNdjson).toHaveBeenCalledWith('{}', 'trajectory');
         expect(obs.support.sessionContext()).toEqual({ distinctId: 'd', widgetSessionId: 'w' });
         yield* Effect.promise(() => obs.support.flushLogs({ ticketId: 'ticket-1' }));

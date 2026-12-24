@@ -81,9 +81,14 @@ export const toMemory = (store: FactStoreApi): MemoryService.Service => {
   return {
     put: (facts, options) =>
       Effect.gen(function* () {
+        for (const source of options?.replaces ?? []) {
+          if ((yield* store.query({ source })).length > 0) {
+            return yield* unsupported('replacing the facts of a source');
+          }
+        }
         yield* store.putFacts(facts);
-        if (options?.read) {
-          yield* store.setCursor(options.read.source, options.read.through);
+        for (const { source, through } of options?.read === undefined ? [] : [options.read].flat()) {
+          yield* store.setCursor(source, through);
         }
         return 0;
       }).pipe(Effect.mapError(wrap('Failed to put facts'))),

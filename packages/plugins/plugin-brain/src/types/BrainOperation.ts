@@ -8,29 +8,77 @@ import * as Schema from 'effect/Schema';
 
 import { AiService } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
+import * as Routine from '@dxos/compute/Routine';
 import * as Trace from '@dxos/compute/Trace';
-import { Database, DXN, Ref } from '@dxos/echo';
+import { Database, DXN, Obj, Ref } from '@dxos/echo';
 import { Fact } from '@dxos/echo-memory';
 import * as MemoryService from '@dxos/echo-memory/MemoryService';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import * as ReplyGeneration from '@dxos/plugin-inbox/ReplyGeneration';
 
-/** Default page size for {@link AnalyzeMailbox} fact-store commits. */
+/**
+ * Brings the space's memory in step with a conversation: reads its new and edited messages and forgets the deleted ones.
+ * What a conversation's routine runs each time a message arrives.
+ */
+export const AnalyzeConversation = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.brain.analyzeConversation'),
+    name: 'Analyze Conversation',
+    description: "Extracts facts from a chat's or mailbox's new and edited messages into the space's memory.",
+    icon: 'ph--brain--regular',
+  },
+  services: [AiService.AiService, Database.Service, MemoryService.MemoryService],
+  input: Schema.Struct({
+    subject: Ref.Ref(Obj.Unknown).annotate({ description: 'The channel, comment thread or mailbox to read.' }),
+    since: Schema.optional(
+      Schema.String.annotate({ description: 'ISO time; messages sent before it are never read.' }),
+    ),
+    routine: Schema.optional(
+      Ref.Ref(Routine.Routine).annotate({
+        description: 'The routine this run belongs to; a duplicate one stops itself.',
+      }),
+    ),
+  }),
+  output: Schema.Struct({
+    read: Schema.Number,
+    facts: Schema.Number,
+    forgotten: Schema.Number,
+  }),
+});
+
+/** Turns the reading of a conversation for facts on, from now, or off, for everyone in the space. */
+export const SetConversationAnalysis = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.brain.setConversationAnalysis'),
+    name: 'Set Conversation Analysis',
+    description: "Starts or stops extracting facts from a chat's or mailbox's new messages.",
+    icon: 'ph--brain--regular',
+  },
+  services: [Database.Service],
+  input: Schema.Struct({
+    subject: Ref.Ref(Obj.Unknown).annotate({ description: 'The channel, comment thread or mailbox.' }),
+    enabled: Schema.Boolean,
+    remote: Schema.optional(
+      Schema.Boolean.annotate({ description: 'Whether EDGE reads it (default) rather than this client.' }),
+    ),
+  }),
+  output: Schema.Void,
+});
+
+/** Default number of messages {@link AnalyzeMailbox} reads per commit. */
 export const DEFAULT_ANALYZE_MAILBOX_PAGE_SIZE = 10;
 
 /**
- * Cursored fact extraction over a mailbox feed.
+ * Fact extraction over a whole mailbox, reading only the messages the memory has not read as they stand.
  *
  * Lives in plugin-brain rather than plugin-inbox because brain owns everything it needs — the
  * space memory it writes to, the settings that parameterize it, and the surfaces that read the result.
- * inbox owns the Mailbox and the feed cursor helpers, which this reaches through the plugin's public
- * API; nothing here inverts that.
  */
 export const AnalyzeMailbox = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.brain.analyzeMailbox'),
     name: 'Analyze Mailbox',
-    description: 'Extracts RDF facts from every message in a mailbox feed into the shared space fact store.',
+    description: 'Extracts RDF facts from every message in a mailbox feed into the space memory.',
     icon: 'ph--brain--regular',
   },
   services: [AiService.AiService, Database.Service, MemoryService.MemoryService, Trace.TraceService],
@@ -40,7 +88,7 @@ export const AnalyzeMailbox = Operation.make({
     }),
     pageSize: Schema.optional(
       Schema.Number.pipe(Schema.check(Schema.isGreaterThan(0)), Schema.check(Schema.isInt())).annotate({
-        description: 'Number of messages processed per fact-store commit.',
+        description: 'Number of messages read per commit.',
       }),
     ),
     model: Schema.optional(

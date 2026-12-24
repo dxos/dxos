@@ -40,6 +40,7 @@ describe('submitSupportReport', () => {
         endpoint: 'https://edge.test/discord',
         observability: observabilityWith({
           uploadLogs: async () => 'logs/1.ndjson',
+          exportLogs: async () => undefined,
           sessionContext: () => ({ distinctId: 'did:dx:me', widgetSessionId: 'w-1', sessionId: 's-1' }),
           flushLogs,
         }),
@@ -73,7 +74,12 @@ describe('submitSupportReport', () => {
     const { error } = await run(
       SupportService.submitSupportReport({
         endpoint: 'https://edge.test/discord',
-        observability: observabilityWith({ uploadLogs, sessionContext: () => undefined, flushLogs }),
+        observability: observabilityWith({
+          uploadLogs,
+          exportLogs: async () => undefined,
+          sessionContext: () => undefined,
+          flushLogs,
+        }),
         report: { title: 'Broken', body: 'It broke.', includeLogs: false },
       }),
     );
@@ -93,6 +99,7 @@ describe('submitSupportReport', () => {
         endpoint: 'https://edge.test/discord',
         observability: observabilityWith({
           uploadLogs: async () => undefined,
+          exportLogs: async () => undefined,
           sessionContext: () => undefined,
           flushLogs: async () => {},
         }),
@@ -113,6 +120,7 @@ describe('submitSupportReport', () => {
         endpoint: 'https://edge.test/discord',
         observability: observabilityWith({
           uploadLogs: async () => undefined,
+          exportLogs: async () => undefined,
           sessionContext: () => undefined,
           flushLogs: async () => {},
         }),
@@ -145,6 +153,7 @@ describe('submitSupportIssue', () => {
         endpoint: 'https://edge.test/discord',
         observability: observabilityWith({
           uploadLogs: async () => 'logs/1.ndjson',
+          exportLogs: async () => undefined,
           sessionContext: () => ({ distinctId: 'did:dx:me', widgetSessionId: 'w-1', replayUrl: 'https://r' }),
           flushLogs,
         }),
@@ -182,6 +191,7 @@ describe('submitSupportIssue', () => {
         endpoint: 'https://edge.test/discord',
         observability: observabilityWith({
           uploadLogs: async () => undefined,
+          exportLogs: async () => undefined,
           sessionContext: () => undefined,
           flushLogs: async () => {},
         }),

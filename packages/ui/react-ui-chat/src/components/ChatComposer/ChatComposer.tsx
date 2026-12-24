@@ -27,6 +27,7 @@ type EditorProps = Pick<
   | 'autoFocus'
   | 'extensions'
   | 'markdown'
+  | 'maxLines'
   | 'menu'
   | 'onChange'
   | 'onSubmit'
@@ -69,6 +70,7 @@ export const ChatComposer = forwardRef<ChatEditorController, ChatComposerProps>(
       header,
       leading,
       markdown = true,
+      maxLines,
       menu,
       placeholder,
       selection,
@@ -131,6 +133,7 @@ export const ChatComposer = forwardRef<ChatEditorController, ChatComposerProps>(
             extensions={extensions}
             lineWrapping
             markdown={markdown}
+            maxLines={maxLines}
             menu={menu}
             placeholder={placeholder}
             selection={selection}

@@ -165,20 +165,47 @@ op summarizeSubject
   note: Returns { summary: '', factCount: 0 } when no facts match; never invents content.
 ```
 
+```mdl
+op analyzeConversation
+  key: org.dxos.operation.brain.analyzeConversation
+  desc: |
+    Brings the memory in step with one chat or mailbox: reads the messages it has not read, reads an edited one
+    again in place of what it said before, and forgets the facts and quotes of deleted ones.
+  input:
+    subject: Ref<Channel | Thread | Mailbox>
+    since?: string             # ISO time of the first message to read
+    routine?: Ref<Routine>     # The routine that runs it; a duplicate of an older one turns itself off
+  output: { read: number, facts: number, forgotten: number }
+  requires: [Database, MemoryService, AiService]
+  effects: [memory:write, llm]
+```
+
+```mdl
+op setConversationAnalysis
+  key: org.dxos.operation.brain.setConversationAnalysis
+  desc: Starts or stops a routine that runs op:analyzeConversation as messages arrive, for everyone in the space.
+  input:
+    subject: Ref<Channel | Thread | Mailbox>
+    enabled: boolean
+    remote?: boolean           # EDGE runs it (default); otherwise this client does
+  output: void
+  requires: [Database]
+```
+
 ## Components
 
 ```mdl
 component FactsCompanion
   desc: |
-    Companion surface over an article subject rendering the space's facts via the FactViewer
-    component (src/components/FactViewer, exported via ./components).
-    Facts are read from the space's memory (client.memory), refreshed whenever its store applies a batch. v0 shows
-    all space facts (the memory is per-space, matching its granularity) with FactViewer's
-    text filter; subject-scoped filtering by source DXN is roadmap.
+    Facts beside an object, over FactViewer (@dxos/react-ui-rdf), refreshed whenever the space's store applies a
+    batch. Beside a chat, the facts read from that chat; beside an email, those read from its thread; beside anything
+    else, the whole space's. A conversation's facts are listed under the message they were read from, newest first,
+    and a footer holds the switch that starts and stops reading it.
   props:
-    subject: Obj.Any           # The companioned ECHO object
+    companionTo?: Obj.Unknown  # The object beside it; none for the active space's facts
+    attendableId?: string      # That object's app-graph node, whose parent is an email's mailbox
   state:
-    facts: Fact[]              # Loaded from the store; refreshed on store writes
+    facts: Fact[]              # Loaded from the memory; refreshed on store writes
     filter: string             # Entity/predicate text filter (FactViewer built-in)
   slots: {}
   emits: {}
@@ -285,6 +312,18 @@ feat F-3: FactViewer companion surface
   req F-3.3:
     when: a plank shows an object whose type takes comments (a text document)
     then: a "Facts" companion tab beside it renders FactsCompanion over the facts of that object's space
+
+  req F-3.4:
+    when: a plank shows a chat whose messages are in the space, a comment thread or an email
+    then: the Facts tab shows only the facts read from that chat or that email's thread
+
+  req F-3.5:
+    when: a fact beside a chat or an email is picked
+    then: the message it was read from is shown
+
+  req F-3.6:
+    when: a message is deleted
+    then: its facts leave the companion at once, and the memory on the next run
 ```
 
 ```mdl
@@ -338,6 +377,33 @@ feat F-6: Pipeline state beside the memory
     when: the Pipeline panel is opened over a memory holding a run's state
     then: it draws the run as a diagram of channels, stages, model and facts, and lists its time, counters,
           cost and busiest channels in human-readable form
+```
+
+```mdl
+feat F-7: Facts from conversations as they happen
+  uses: [FactsCompanion]
+
+  req F-7.1:
+    when: nobody has turned reading on for a chat or mailbox
+    then: none of its messages are sent to a model, and the companion offers to start, saying that everyone in the
+          space sees the facts and that each new message uses the space's AI budget
+
+  req F-7.2:
+    when: a member turns it on
+    then: one routine reads that chat or mailbox for everyone, on EDGE where there is one and otherwise on this
+          client, starting with messages sent after that moment
+
+  req F-7.3:
+    when: a message is edited or deleted
+    then: the next run replaces or forgets the facts read from it
+
+  req F-7.5:
+    when: a message sent before reading was last turned on, and read before then, is edited
+    then: its facts are forgotten and its new text is not sent to a model
+
+  req F-7.4:
+    when: two members turn it on at the same time
+    then: the newer routine turns itself off, so each message is read once
 ```
 
 ## Acceptance
@@ -593,6 +659,81 @@ decision D-12: Facts are a plank companion of every object that takes comments, 
   for: user:richburdon
   affects: [F-3.3, FactsCompanion]
   rejected: A companion on every ECHO object, which would add a Facts tab to objects with no prose.
+```
+
+```mdl
+decision D-13: A companion in a chat shows the RDF facts extracted from that conversation, by the same background pipeline the call transcript uses, and the same mechanism analyzes email conversations.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-3.4, F-7, FactsCompanion, analyzeConversation]
+```
+
+```mdl
+decision D-14: EDGE reads a conversation once for everyone; any member can turn it on for a chat, and it is off until then.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-7.1, F-7.2, setConversationAnalysis]
+```
+
+```mdl
+decision D-15: Deleting a message forgets the facts and quotes read from it.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-3.6, F-7.3, analyzeConversation]
+```
+
+```mdl
+decision D-16: The memory records what was read of each message, in place of a feed cursor, so an edited message is read again and a run may start anywhere. Fills in [D-13] and [D-15].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [analyzeConversation, F-7.3]
+  why: A cursor only moves forward, so it cannot see a change behind it.
+```
+
+```mdl
+decision D-17: Turning reading on starts from that moment; earlier messages stay unread. Fills in [D-14].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.2]
+  why: The people who wrote them had not been told that a model would read them.
+```
+
+```mdl
+decision D-18: Without EDGE this client runs the routine, from a subscription to the messages, which wakes when one is sent; an edit is read with the next message. Fills in [D-14].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.2, F-7.3]
+  why: A feed trigger wakes only on EDGE, and the local dispatcher does not watch the content of the objects a trigger matches.
+```
+
+```mdl
+decision D-19: An edit to a message read before reading was turned off and on again forgets its facts without reading it. Fills in [D-15] and [D-17].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.5, analyzeConversation]
+  why: Its author took the words back, and the new ones were not sent while reading was on.
+```
+
+```mdl
+decision D-20: The routine's trigger on EDGE starts at the end of the feed when reading is turned on, and each run reads the feed itself rather than the index. Fills in [D-14] and [D-17].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.2, F-7.3, analyzeConversation]
+  why: From the start, a long feed wakes the routine once per page of messages it will not read; and EDGE wakes it before the index holds the new message.
+```
+
+```mdl
+decision D-21: A run forgets what was deleted or taken back before it asks a model for anything. Fills in [D-15].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.3, F-7.5, analyzeConversation]
+  why: A model outage would otherwise keep the facts of a deleted message until the model is back.
 ```
 
 

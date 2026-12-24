@@ -127,4 +127,22 @@ describe('System One extraction', () => {
       expect(report).toMatchObject({ dropped: 1, fallbackCalls: 0 });
     }),
   );
+
+  it.effect(
+    'a fact the fallback read from an earlier message is dropped',
+    Effect.fnUntraced(function* () {
+      const [juggles] = FALLBACK.facts;
+      const answer = {
+        facts: [
+          { ...juggles, quote: CLAIMS[1] },
+          { ...juggles, object: 'the release', quote: 'Mykola handles the release' },
+        ],
+      };
+      const { facts } = yield* extractSystemOneDocFacts(
+        { ...DOC, context: 'Alice: Mykola handles the release.' },
+        OPTIONS,
+      ).pipe(Effect.provide(systemOneAiService({ extract: clairic, decide: clef, fallback: [answer] })));
+      expect(facts.map(({ assertion }) => assertion.quote)).toEqual(CLAIMS);
+    }),
+  );
 });

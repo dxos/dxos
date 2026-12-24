@@ -15,6 +15,7 @@ export const translations = [
       [DebugNamespace.key]: {
         'plugin.name': 'Debug',
         'debug.label': 'Debug',
+        'report-issue.label': 'Report an issue',
         'refresh.label': 'Refresh',
         'kms-panel.title': 'KMS',
         'kms-panel.source.label': 'Source',
