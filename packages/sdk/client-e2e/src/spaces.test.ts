@@ -25,7 +25,7 @@ import { Context } from '@dxos/context';
 import { Feed, Filter, Obj, Query, Ref, Scope, Type } from '@dxos/echo';
 import { DatabaseImpl, Serializer } from '@dxos/echo-client';
 import { getObjectCore } from '@dxos/echo-client/testing';
-import { EncodedReference } from '@dxos/echo-protocol';
+import { type DatabaseDirectory, EncodedReference } from '@dxos/echo-protocol';
 import { TestSchema as TestSchema$ } from '@dxos/echo/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { HypercoreStoreService } from '@dxos/feed-store';
@@ -155,6 +155,73 @@ describe('Spaces', () => {
     await space.open();
     await expect.poll(() => space.state.get(), { timeout: 10_000 }).toBe(SpaceState.SPACE_READY);
     await space.waitUntilReady();
+  });
+
+  /** Two clients of one host, where the second opens the space on an older root that links no space properties. */
+  const openSpaceOnRootWithoutProperties = async () => {
+    const testBuilder = new TestBuilder();
+    onTestFinished(() => testBuilder.destroy());
+    const host = testBuilder.createClientServicesHost();
+    await host.open(new Context());
+    onTestFinished(() => host.close(Context.default()));
+
+    const [creator, creatorServer] = testBuilder.createClientServer(host);
+    void creatorServer.open();
+    onTestFinished(() => creatorServer.close());
+    await creator.initialize();
+    onTestFinished(() => creator.destroy());
+    await creator.halo.createIdentity(create(ProfileDocumentSchema, { displayName: 'test-user' }));
+    const creatorSpace = await creator.spaces.create({ name: 'Epoch' });
+    await creatorSpace.db.flush();
+    const creatorDb = creatorSpace.db;
+    invariant(creatorDb instanceof DatabaseImpl);
+    const root = creatorDb.getSpaceRootDocHandle();
+    const { version, access } = root.doc();
+    const olderRoot = creatorDb._repo.create<DatabaseDirectory>({ version, access, objects: {}, links: {} });
+    await creatorDb._repo.flush();
+    const olderRootUrl = olderRoot.url;
+    invariant(olderRootUrl);
+
+    const setSpaceRoot = DatabaseImpl.prototype.setSpaceRoot;
+    let opened = 0;
+    const rootSpy = vi.spyOn(DatabaseImpl.prototype, 'setSpaceRoot').mockImplementation(async function (
+      this: DatabaseImpl,
+      rootUrl,
+    ) {
+      if (rootUrl !== root.url) {
+        return setSpaceRoot.call(this, rootUrl);
+      }
+      opened++;
+      return setSpaceRoot.call(this, olderRootUrl);
+    });
+    onTestFinished(() => rootSpy.mockRestore());
+
+    const [client, server] = testBuilder.createClientServer(host);
+    void server.open();
+    onTestFinished(() => server.close());
+    await client.initialize();
+    await expect.poll(() => opened).toBeGreaterThan(0);
+    const space = client.spaces.get(creatorSpace.id);
+    invariant(space);
+    // The older root never makes the space ready on its own.
+    await expect(asyncTimeout(space.waitUntilReady(), 500)).rejects.toThrow();
+    return { creatorSpace, client, space };
+  };
+
+  test('a space opened on an older root becomes ready once a newer root links its properties', async () => {
+    const { creatorSpace, client, space } = await openSpaceOnRootWithoutProperties();
+    onTestFinished(() => client.destroy());
+
+    const migration = await creatorSpace.db.beginMigration();
+    await EffectEx.runPromise(migration.commit());
+
+    await asyncTimeout(space.waitUntilReady(), 5_000);
+    expect(space.properties.name).toEqual('Epoch');
+  });
+
+  test('a client is destroyed while one of its spaces still waits for its properties', async () => {
+    const { client } = await openSpaceOnRootWithoutProperties();
+    await asyncTimeout(client.destroy(), 5_000);
   });
 
   // TODO(dmaretskyi): Test suit for different conditions/storages.

@@ -10,6 +10,7 @@ import isEqualWith from 'lodash.isequalwith';
 import {
   Event,
   MulticastObservable,
+  Mutex,
   Trigger,
   asyncTimeout,
   scheduleMicroTask,
@@ -130,6 +131,18 @@ export class SpaceProxy implements Space, CustomInspectable {
 
   /** The root last handed to the database, so an unchanged root is not re-applied on every update. */
   private _appliedSpaceRoot: string | undefined;
+
+  /** The newest root the host reported, so an older update still queued on the lock cannot bring its root back. */
+  private _latestSpaceRoot: string | undefined;
+
+  /** Serializes root changes, which also run outside the instance lock while initialization holds it. */
+  private readonly _spaceRootMutex = new Mutex();
+
+  /** Set while initialization, holding the instance lock, waits for the space properties. */
+  private _awaitingProperties = false;
+
+  /** A destroyed proxy is never reused; updates still queued on the lock must not open its database again. */
+  private _destroyed = false;
 
   /**
    * @internal
@@ -366,8 +379,21 @@ export class SpaceProxy implements Space, CustomInspectable {
    * Called once on initial creation.
    * @internal Package-private.
    */
-  @synchronized
   async _processSpaceUpdate(ctx: Context, space: SpaceData): Promise<void> {
+    this._latestSpaceRoot = space.pipeline?.directoryUrl ?? this._latestSpaceRoot;
+    if (this._awaitingProperties) {
+      // The properties may be reachable only from this root, and the lock is not released until they are found.
+      await this._applyLatestSpaceRoot();
+    }
+    await this._applySpaceUpdate(ctx, space);
+  }
+
+  @synchronized
+  private async _applySpaceUpdate(ctx: Context, space: SpaceData): Promise<void> {
+    if (this._destroyed) {
+      return;
+    }
+
     // During reconnection, if we're waiting for the backend to re-initialize,
     // ignore all updates until it reaches READY (or REQUIRES_MIGRATION) again.
     if (this._awaitingBackendReady) {
@@ -425,12 +451,7 @@ export class SpaceProxy implements Space, CustomInspectable {
       // Transition onto new automerge root. The host re-sends the space several times a second while
       // its feeds advance, and the root is the same in nearly all of them, so the unchanged case is
       // dropped here rather than walked down into the database only to be discarded.
-      const automergeRoot = space.pipeline?.directoryUrl;
-      if (automergeRoot && automergeRoot !== this._appliedSpaceRoot) {
-        log('set space root', { spaceKey: this.key, automergeRoot });
-        this._appliedSpaceRoot = automergeRoot;
-        await this._db.setSpaceRoot(automergeRoot);
-      }
+      await this._applyLatestSpaceRoot();
     }
 
     this._anySpaceUpdate.emit(space);
@@ -443,6 +464,18 @@ export class SpaceProxy implements Space, CustomInspectable {
     if (emitMembersEvent) {
       this._membersUpdate.emit(space.members!);
     }
+  }
+
+  private async _applyLatestSpaceRoot(): Promise<void> {
+    await this._spaceRootMutex.executeSynchronized(async () => {
+      const automergeRoot = this._latestSpaceRoot;
+      if (this._destroyed || !automergeRoot || automergeRoot === this._appliedSpaceRoot) {
+        return;
+      }
+      log('set space root', { spaceKey: this.key, automergeRoot });
+      this._appliedSpaceRoot = automergeRoot;
+      await this._db.setSpaceRoot(automergeRoot);
+    });
   }
 
   private async _initialize(ctx: Context): Promise<void> {
@@ -541,9 +574,16 @@ export class SpaceProxy implements Space, CustomInspectable {
         { fire: true },
       );
     }
-    await warnAfterTimeout(5_000, 'Finding properties for a space', () =>
-      cancelWithContext(this._ctx, propertiesAvailable.wait()),
-    );
+    this._awaitingProperties = true;
+    try {
+      // A newer root may have arrived while the database was opening.
+      await this._applyLatestSpaceRoot();
+      await warnAfterTimeout(5_000, 'Finding properties for a space', () =>
+        cancelWithContext(this._ctx, propertiesAvailable.wait()),
+      );
+    } finally {
+      this._awaitingProperties = false;
+    }
   }
 
   /**
@@ -558,8 +598,14 @@ export class SpaceProxy implements Space, CustomInspectable {
    * Called by EchoProxy close.
    * @internal Package-private.
    */
-  @synchronized
   async _destroy(): Promise<void> {
+    this._destroyed = true;
+    // Initialization can hold the lock until the space properties are found; disposing cancels that wait.
+    await Promise.all([this._ctx.dispose(), this._destroyDatabase()]);
+  }
+
+  @synchronized
+  private async _destroyDatabase(): Promise<void> {
     // Unregistered before anything awaits: a space that returns under the same id gets a new proxy,
     // which constructs its own database straight away.
     const removed = this._echoClient.removeDatabase(this._db);
