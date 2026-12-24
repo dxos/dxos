@@ -78,7 +78,7 @@ export type CodeModeOptions = {
 };
 
 /**
- * Runs each turn in "code mode": the model carries ONE tool, `eval`, and reaches the workspace by
+ * Runs each turn in "code mode": the model carries ONE tool of its own, `eval`, and reaches the workspace by
  * writing code rather than by calling a tool per action. Operations bound by the conversation's
  * skills are not projected as tools at all — they are functions the code calls, so a task spanning
  * several of them costs one turn instead of one turn each.
@@ -166,7 +166,16 @@ const runCodeModeTurn = ({
           let labelCall = labelEvalCall([]);
           let labelRun = labelEvaluation([]);
           const evaluations = makeEvaluationLog();
+          // A summary says everything again, so the notes for a turn that only began are left out after one.
+          let compacted = false;
           const request = new AiRequest.Request({
+            toolGate: params.toolGate,
+            afterSummary: params.notes
+              ? Effect.suspend(() => {
+                  compacted = true;
+                  return params.notes?.('compacted') ?? Effect.succeed([]);
+                }).pipe(Effect.provide(runtime))
+              : undefined,
             onOutput: (message) =>
               message.id === promptId
                 ? Effect.void
@@ -183,6 +192,12 @@ const runCodeModeTurn = ({
             sender: params.sender,
             system: params.system,
           });
+
+          if (params.notes && !compacted) {
+            for (const note of yield* params.notes('began')) {
+              yield* request.submitNotice(note);
+            }
+          }
 
           // The system prompt the turn started with, kept for every model call of the turn: a skill, operation or
           // object bound mid-turn is announced in the conversation instead, since a changed system prompt discards the
@@ -243,7 +258,10 @@ const runCodeModeTurn = ({
                 timeout: options.timeout,
                 onEvaluated: evaluations.add,
               };
-              const toolkit = makeEvalToolkit(evalOptions);
+              // The harness's own tools stay tools rather than operations the code calls: the turn's mode allows or
+              // refuses each call by name, and a supervisor may plan while it may not run code.
+              const evalToolkit = makeEvalToolkit(evalOptions);
+              const toolkit = params.toolkit ? OpaqueToolkit.merge(evalToolkit, params.toolkit) : evalToolkit;
               const objects = session.context.getObjects();
               const operationNames = new Set(operations.map((operation) => operation.name));
               if (turnSystem === undefined) {
@@ -252,6 +270,7 @@ const runCodeModeTurn = ({
                 const text = yield* formatSystemPrompt({
                   system: [
                     dialect.instructions({ operations }),
+                    params.toolkit ? renderHarnessTools(params.toolkit) : undefined,
                     read ? renderSkillIndex(enabled, inlined, read) : undefined,
                     options.system,
                     params.system,
@@ -344,6 +363,15 @@ const runCodeModeTurn = ({
     Effect.provide(Operation.withInvocationOptions({ conversation: Obj.getURI(feed) })),
     Effect.withSpan('CodeMode.runTurn'),
   );
+
+/** Says which tools the turn has beside `eval`, since the dialect tells the model that `eval` is its one tool. */
+const renderHarnessTools = (toolkit: OpaqueToolkit.OpaqueToolkit): string | undefined => {
+  const names = Record.keys(toolkit.toolkit.tools);
+  return names.length === 0
+    ? undefined
+    : `Beside \`${EVAL_TOOL_NAME}\` you have these tools: ${names.map((name) => `\`${name}\``).join(', ')}. ` +
+        `Call them directly, as tools; code run by \`${EVAL_TOOL_NAME}\` cannot call them.`;
+};
 
 /** What {@link projectOperations} builds its toolkit against. */
 type ProjectionServices = ToolResolverService | ToolExecutionService;

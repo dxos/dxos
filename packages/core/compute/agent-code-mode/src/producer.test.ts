@@ -11,7 +11,7 @@ import { expect } from 'vitest';
 import { AgentService } from '@dxos/agent-runtime';
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
-import { TrajectoryStore } from '@dxos/assistant';
+import { Alarm, Goals, Supervisor, TrajectoryStore } from '@dxos/assistant';
 import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
@@ -22,7 +22,7 @@ import { TestHelpers } from '@dxos/effect/testing';
 import { DXN } from '@dxos/keys';
 import { AccessToken, Connection } from '@dxos/link';
 import { startTestServer } from '@dxos/mcp-client/testing';
-import { type ContentBlock } from '@dxos/types';
+import { type ContentBlock, Message } from '@dxos/types';
 
 import { EffectDialect } from './dialect-effect.ts';
 import { PlainDialect } from './dialect-plain.ts';
@@ -174,6 +174,106 @@ describe('turn cap', () => {
                 }
               : { parts: [text('I could not create the project.')] };
           }),
+        }),
+      ),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+});
+
+describe('harness extensions', () => {
+  const evalCall = toolCall(EVAL_TOOL_NAME, { title: 'Say hello', code: "yield* print('hello');" });
+  const nothingMore = Array.from({ length: 4 }, () => ({ parts: [text('Nothing more.')] }));
+
+  const readFeed = Effect.fnUntraced(function* (feed: Feed.Feed) {
+    const messages = yield* TrajectoryStore.history(feed);
+    return {
+      texts: messages.map((message) => Message.extractText(message)),
+      results: messages
+        .flatMap((message) => message.blocks)
+        .filter((block): block is ContentBlock.ToolResult => block._tag === 'toolResult'),
+      goals: yield* Goals.list(feed),
+    };
+  });
+
+  const offered: { tools: readonly string[]; system: string }[] = [];
+  it.effect(
+    'an agent that keeps goals has the goal tools beside eval, and an open goal continues the request',
+    Effect.fnUntraced(
+      function* (_) {
+        const session = yield* AgentService.createSession();
+        yield* session.submitPrompt('Say hello.');
+        yield* session.waitForCompletion();
+
+        const { texts, results, goals } = yield* readFeed(session.feed);
+        expect(goals).toEqual([{ id: 'g1', title: 'Say hello', state: 'completed', refs: [] }]);
+        expect(results.map(({ name, error }) => [name, error])).toEqual([
+          [Goals.GOAL_ADD, undefined],
+          [EVAL_TOOL_NAME, undefined],
+          [Goals.GOAL_UPDATE, undefined],
+        ]);
+        expect(texts.filter((line) => line.startsWith('These goals are still open'))).toHaveLength(1);
+        expect([...offered[0].tools].sort()).toEqual([EVAL_TOOL_NAME, ...Goals.TOOLS].sort());
+        expect(offered[0].system).toContain(`\`${Goals.GOAL_ADD}\``);
+      },
+      Effect.provide(
+        AssistantTestLayer({
+          types: [Alarm.Alarm],
+          agent: { makeTurnProducer: makeCodeModeTurnProducer(), extensions: () => ({ goals: true }) },
+          aiService: scriptedAiService((request, index) => {
+            offered.push({ tools: request.tools, system: request.system });
+            return (
+              [
+                { parts: [toolCall(Goals.GOAL_ADD, { title: 'Say hello' })] },
+                { parts: [text('I will say it.')] },
+                { parts: [evalCall] },
+                { parts: [toolCall(Goals.GOAL_UPDATE, { id: 'g1', state: 'completed' })] },
+              ][index] ?? { parts: [text('Nothing more.')] }
+            );
+          }),
+        }),
+      ),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.effect(
+    'a supervisor cannot run code until it hands over with start_work',
+    Effect.fnUntraced(
+      function* (_) {
+        const session = yield* AgentService.createSession();
+        yield* session.submitPrompt('Say hello.');
+        yield* session.waitForCompletion();
+
+        const { texts, results, goals } = yield* readFeed(session.feed);
+        const evals = results.filter(({ name }) => name === EVAL_TOOL_NAME);
+        expect(evals).toHaveLength(2);
+        expect(evals[0].error).toContain('not available in supervisor mode');
+        expect(evals[1].error).toBeUndefined();
+        expect(JSON.stringify(evals[1].result)).toContain('hello');
+        expect(goals.map(({ state }) => state)).toEqual(['completed']);
+        expect(texts.filter((line) => line.startsWith('Mode:')).map((note) => note.split('.')[0])).toEqual([
+          'Mode: supervisor',
+        ]);
+      },
+      Effect.provide(
+        AssistantTestLayer({
+          types: [Alarm.Alarm],
+          agent: {
+            makeTurnProducer: makeCodeModeTurnProducer(),
+            extensions: () => ({ goals: true, supervisor: true }),
+          },
+          aiService: scriptedAiService([
+            { parts: [evalCall] },
+            { parts: [toolCall(Goals.GOAL_ADD, { title: 'Say hello' })] },
+            { parts: [toolCall(Supervisor.START_WORK, {})] },
+            { parts: [evalCall] },
+            { parts: [toolCall(Goals.GOAL_UPDATE, { id: 'g1', state: 'completed' })] },
+            { parts: [text('Said hello.')] },
+            ...nothingMore,
+          ]),
         }),
       ),
       TestHelpers.provideTestContext,
