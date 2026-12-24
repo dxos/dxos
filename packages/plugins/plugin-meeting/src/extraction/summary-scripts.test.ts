@@ -5,6 +5,7 @@
 import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
+import * as Schema from 'effect/Schema';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import { TestDatabaseLayer } from '@dxos/compute-runtime/testing';
@@ -13,6 +14,7 @@ import { Cursor } from '@dxos/link';
 import { Text } from '@dxos/schema';
 import { Message, Organization, Outline, Person } from '@dxos/types';
 
+import AnnotateNouns from './annotate-nouns.script.ts';
 import MeetingNotes from './meeting-notes.script.ts';
 import SummarizeMeeting from './summarize-meeting.script.ts';
 
@@ -67,6 +69,23 @@ const setup = Effect.gen(function* () {
 });
 
 describe('meeting scripts', () => {
+  // EDGE runs a script through `wrapFunctionHandler`, which fails a result that holds more than its output schema.
+  it.effect('return no more than the output they declare', ({ expect }) =>
+    Effect.gen(function* () {
+      const { input } = yield* setup;
+      const { feed, cursor } = input;
+      const strict = { onExcessProperty: 'error' } as const;
+      const results = [
+        [AnnotateNouns.output, yield* AnnotateNouns.handler({ feed, cursor })],
+        [SummarizeMeeting.output, yield* SummarizeMeeting.handler(input)],
+        [MeetingNotes.output, yield* MeetingNotes.handler(input)],
+      ] as const;
+      for (const [output, result] of results) {
+        expect(Schema.decodeUnknownSync(Schema.toType(output), strict)(result)).toEqual(result);
+      }
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect('Summarize meeting keeps the outline and links no names in the transcript', ({ expect }) =>
     Effect.gen(function* () {
       const { annotations, content, expected, input } = yield* setup;

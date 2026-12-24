@@ -29,7 +29,7 @@ const SummarizeMeeting = Operation.make({
     // How the model keeps it: `rewrite` writes the whole outline each time, `edit` changes it in place with a tool.
     strategy: Schema.optional(Schema.Literals(['rewrite', 'edit'])),
   })),
-  output: Schema.Struct({ read: Schema.Number, summarized: Schema.Number }),
+  output: TranscriptFeed.Output,
   services: [Database.Service],
   // A deployed function's database knows only the types it declares.
   types: [Cursor.Cursor, ...SummaryStage.TYPES],

@@ -7,6 +7,7 @@
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
+import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 
 import { generateName } from '@dxos/display-name';
@@ -33,6 +34,15 @@ export type Tally = {
   /** Lines the outline was brought up to date with. */
   summarized: number;
 };
+
+/** What {@link commit} returns, which a script declares as its output: EDGE fails a run whose result holds more than that. */
+export const Output = Schema.Struct({
+  /** Messages the feed held. */
+  read: Schema.Number,
+  annotated: Schema.Number,
+  extracted: Schema.Number,
+  summarized: Schema.Number,
+});
 
 /** A transcript as one run reads it: everything the feed held when the run started, and what is new in it. */
 export type Reading = {

@@ -26,7 +26,7 @@ const AnnotateNouns = Operation.make({
     // Opt-in, since each new transcript line then costs a model request.
     facts: Schema.optional(Schema.Boolean),
   })),
-  output: Schema.Struct({ read: Schema.Number, annotated: Schema.Number, extracted: Schema.Number }),
+  output: TranscriptFeed.Output,
   services: [Database.Service],
   // A deployed function's database knows only the types it declares.
   types: [Cursor.Cursor],
