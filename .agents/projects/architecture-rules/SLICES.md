@@ -2,15 +2,16 @@
 
 A slice is a named group of packages with a fixed list of slices it may depend on. Every package belongs to exactly one slice.
 
-Audited at `7c72daffaeb`: 404 moon projects in 44 slices. The allowed relationships form a graph with no cycles. 27 production dependencies break them today and are listed below. Nothing is enforced yet.
+There are 19 slices for 404 moon projects. The central rule: product code depends on `core-api`, never on an implementation. Implementations are grouped by the runtime they serve, and `plugin-host` binds the two.
+
+This is a target. 177 production dependencies break it today: 136 are plugins that use an implementation directly, and 41 are other edges. Nothing is enforced yet.
 
 ## Rules
 
-1. A package may depend on packages in its own slice and in the slices listed for it. The lists are not transitive: a slice that is not listed is not allowed.
-2. Four slices are **universal**: `vendor`, `common`, `build` and `test-support`. Every slice after them may use them, so the tables leave them out. `build` and `test-support` are for `devDependencies` only.
-3. **Platform slices** are the 23 slices from `memory` to `edge-host`. **Plugin slices** are the 12 whose names start with `plugin-`.
-4. A new package joins the lowest slice that allows what it needs.
-5. A plugin that others need as a base moves to `plugin-platform`. Product plugins never import an integration; they go through a capability.
+1. A package may depend on its own slice and on the slices listed for it. The lists are not transitive.
+2. Every slice may use `common`, and every slice after `tooling` may use `tooling`. The table leaves them out.
+3. `plugin-core`, `plugin-features` and `plugin-integrations` never depend on a `runtime-*` slice. They reach an implementation only through a service or capability that `plugin-host` provides.
+4. `core-api` depends on nothing but `common` and `tooling`.
 
 ## Relationships
 
@@ -18,424 +19,230 @@ Slices are in dependency order: each one depends only on slices above it.
 
 | Slice | Packages | May depend on |
 | --- | ---: | --- |
-| [`vendor`](#vendor) | 5 | nothing |
-| [`common`](#common) | 36 | `vendor` |
-| [`build`](#build) | 15 | `vendor`, `common` |
-| [`test-support`](#test-support) | 3 | `vendor`, `common` |
-| [`memory`](#memory) | 4 | only the universal slices |
-| [`protocols`](#protocols) | 1 | `memory` |
-| [`credentials`](#credentials) | 3 | `protocols` |
-| [`mesh`](#mesh) | 10 | `protocols`, `credentials` |
-| [`echo`](#echo) | 7 | `protocols` |
-| [`echo-engine`](#echo-engine) | 8 | `protocols`, `mesh`, `echo` |
-| [`model`](#model) | 5 | `echo` |
-| [`compute`](#compute) | 6 | `protocols`, `mesh`, `echo`, `echo-engine`, `model` |
-| [`assistant`](#assistant) | 7 | `protocols`, `mesh`, `echo`, `echo-engine`, `model`, `compute` |
-| [`pipelines`](#pipelines) | 9 | `memory`, `echo`, `model`, `compute` |
-| [`client`](#client) | 10 | `memory`, `protocols`, `credentials`, `mesh`, `echo`, `echo-engine`, `model`, `compute` |
-| [`ui-theme`](#ui-theme) | 4 | only the universal slices |
-| [`graphics`](#graphics) | 3 | `echo`, `ui-theme` |
-| [`ui-primitives`](#ui-primitives) | 10 | `ui-theme` |
-| [`app-graph`](#app-graph) | 1 | `echo`, `ui-theme` |
-| [`ui-components`](#ui-components) | 22 | `ui-theme`, `graphics`, `ui-primitives` |
-| [`ui-data`](#ui-data) | 18 | `protocols`, `echo`, `model`, `ui-theme`, `graphics`, `ui-primitives`, `app-graph`, `ui-components` |
-| [`reflect`](#reflect) | 4 | only the universal slices |
-| [`ui-domain`](#ui-domain) | 11 | `memory`, `echo`, `model`, `compute`, `pipelines`, `ui-theme`, `graphics`, `ui-primitives`, `ui-components`, `ui-data`, `reflect` |
-| [`client-ui`](#client-ui) | 3 | `protocols`, `mesh`, `echo`, `client`, `ui-theme`, `ui-primitives`, `ui-components` |
-| [`app-framework`](#app-framework) | 1 | `protocols`, `mesh`, `echo`, `compute`, `ui-theme`, `ui-primitives` |
-| [`app-toolkit`](#app-toolkit) | 3 | `protocols`, `credentials`, `mesh`, `echo`, `model`, `compute`, `client`, `ui-theme`, `ui-primitives`, `app-graph`, `ui-components`, `ui-data`, `client-ui`, `app-framework` |
-| [`edge-host`](#edge-host) | 5 | `protocols`, `mesh`, `echo`, `echo-engine`, `model`, `compute`, `client`, `app-framework`, `app-toolkit` |
-| [`devtools`](#devtools) | 2 | `protocols`, `mesh`, `echo`, `echo-engine`, `model`, `compute`, `assistant`, `client`, `ui-theme`, `ui-primitives`, `ui-components`, `ui-data`, `ui-domain`, `client-ui`, `app-framework`, `app-toolkit` |
-| [`plugin-core`](#plugin-core) | 15 | **all platform slices** |
-| [`plugin-platform`](#plugin-platform) | 9 | **all platform slices**, `plugin-core` |
-| [`plugin-assistant`](#plugin-assistant) | 6 | **all platform slices**, `plugin-core`, `plugin-platform` |
-| [`plugin-comms`](#plugin-comms) | 6 | **all platform slices**, `plugin-core`, `plugin-platform` |
-| [`plugin-data`](#plugin-data) | 10 | **all platform slices**, `plugin-core`, `plugin-platform` |
-| [`plugin-drawing`](#plugin-drawing) | 8 | **all platform slices**, `plugin-core`, `plugin-platform` |
-| [`plugin-work`](#plugin-work) | 6 | **all platform slices**, `plugin-core`, `plugin-platform`, `plugin-assistant`, `plugin-comms` |
-| [`plugin-media`](#plugin-media) | 5 | **all platform slices**, `plugin-core`, `plugin-platform`, `plugin-work` |
-| [`plugin-apps`](#plugin-apps) | 14 | **all platform slices**, `plugin-core`, `plugin-platform`, `plugin-comms`, `plugin-data` |
-| [`plugin-integrations`](#plugin-integrations) | 38 | **all platform slices**, `plugin-core`, `plugin-platform`, `plugin-assistant`, `plugin-comms`, `plugin-data`, `plugin-work`, `plugin-media`, `plugin-apps` |
-| [`plugin-shell`](#plugin-shell) | 7 | **all platform slices**, `plugin-core`, `plugin-platform`, `plugin-assistant`, `plugin-comms`, `plugin-data`, `plugin-drawing`, `plugin-work`, `plugin-media`, `plugin-apps`, `plugin-integrations` |
-| [`plugin-dev`](#plugin-dev) | 12 | **all platform slices**, `devtools`, `plugin-core`, `plugin-platform`, `plugin-assistant`, `plugin-comms`, `plugin-data`, `plugin-drawing`, `plugin-work`, `plugin-media`, `plugin-apps`, `plugin-integrations` |
-| [`tools`](#tools) | 7 | **all platform slices**, `plugin-core`, `plugin-drawing` |
-| [`testing`](#testing) | 31 | **all platform slices**, **all plugin slices**, `devtools`, `tools` |
-| [`apps`](#apps) | 13 | **all platform slices**, **all plugin slices**, `devtools`, `tools` |
-| [`docs`](#docs) | 1 | **all platform slices**, **all plugin slices**, `devtools`, `tools`, `testing`, `apps` |
+| [`common`](#common) | 41 | – |
+| [`tooling`](#tooling) | 22 | – |
+| [`core-api`](#core-api) | 16 | – |
+| [`ai`](#ai) | 15 | `core-api` |
+| [`runtime-shared`](#runtime-shared) | 29 | `core-api`, `ai` |
+| [`runtime-worker`](#runtime-worker) | 1 | `core-api`, `ai`, `runtime-shared` |
+| [`ui`](#ui) | 34 | – |
+| [`ui-echo`](#ui-echo) | 38 | `core-api`, `ai`, `ui` |
+| [`runtime-tab`](#runtime-tab) | 7 | `core-api`, `ai`, `runtime-shared`, `runtime-worker`, `ui`, `ui-echo` |
+| [`app-framework`](#app-framework) | 4 | `core-api`, `ai`, `ui`, `ui-echo` |
+| [`runtime-workerd`](#runtime-workerd) | 5 | `core-api`, `ai`, `runtime-shared`, `app-framework` |
+| [`plugin-host`](#plugin-host) | 2 | `core-api`, `ai`, `runtime-shared`, `runtime-worker`, `ui`, `ui-echo`, `runtime-tab`, `app-framework`, `runtime-workerd` |
+| [`plugin-core`](#plugin-core) | 22 | `core-api`, `ai`, `ui`, `ui-echo`, `app-framework`, `plugin-host` |
+| [`plugin-features`](#plugin-features) | 55 | `core-api`, `ai`, `ui`, `ui-echo`, `app-framework`, `plugin-host`, `plugin-core` |
+| [`plugin-integrations`](#plugin-integrations) | 38 | `core-api`, `ai`, `ui`, `ui-echo`, `app-framework`, `plugin-host`, `plugin-core`, `plugin-features` |
+| [`plugin-shell`](#plugin-shell) | 21 | everything above |
+| [`runtime-cli`](#runtime-cli) | 3 | everything above |
+| [`testing`](#testing) | 31 | everything above |
+| [`apps`](#apps) | 20 | everything above |
 
 ## Members
 
-### Universal
+### common
 
-#### vendor
+Domain-free utilities, Node polyfills and vendored forks.
 
-Vendored third-party forks and Node polyfills. No DXOS concepts.
+`async`, `av`, `context`, `crx-protocol`, `crypto`, `datalog`, `debug`, `display-name`, `effect`, `effect-atom-solid`, `effect-zod`, `errors`, `graph`, `hypercore`, `i18n`, `invariant`, `keys`, `lock-file`, `log`, `log-store-idb`, `markdown`, `merkle-search-tree`, `node-std`, `permission`, `phoenix`, `process`, `progress`, `random`, `random-access-storage`, `sql-sqlite`, `timeframe`, `tracing`, `typings`, `util`, `vendor-hypercore`, `vendor-hyperformula`, `vendor-kbn-handlebars`, `vendor-quickjs`, `web-context`, `web-context-react`, `web-context-solid`
 
-`node-std`, `vendor-hypercore`, `vendor-hyperformula`, `vendor-kbn-handlebars`, `vendor-quickjs`
+### tooling
 
-#### common
+Build and lint plugins, codegen, test helpers, codebase introspection. Mostly used from `devDependencies`.
 
-Domain-free utilities: logging, async, Effect helpers, keys, errors, storage adapters.
+`codemorph`, `deus`, `dx-tools`, `dx-trace-imports`, `esbuild-plugins`, `eslint-plugin-rules`, `fixtures`, `introspect`, `introspect-mcp`, `introspect-tools`, `lockfile-explorer`, `moon-dependency-closure`, `perf-harness`, `protobuf-test`, `test-utils`, `toolbox`, `vite-plugin-icons`, `vite-plugin-import-source`, `vite-plugin-log`, `vite-plugin-module-url`, `vite-plugin-shutdown`, `x`
 
-`async`, `av`, `context`, `crx-protocol`, `crypto`, `datalog`, `debug`, `display-name`, `effect`, `effect-atom-solid`, `effect-zod`, `errors`, `graph`, `hypercore`, `i18n`, `invariant`, `keys`, `lock-file`, `log`, `log-store-idb`, `markdown`, `merkle-search-tree`, `permission`, `phoenix`, `process`, `progress`, `random`, `random-access-storage`, `sql-sqlite`, `timeframe`, `tracing`, `typings`, `util`, `web-context`, `web-context-react`, `web-context-solid`
+### core-api
 
-#### build
+The contracts product code is written against: `echo`, `echo-memory`, `halo` and `compute`, plus the schema and protocol packages their signatures need. No storage, network or process implementation.
 
-Compilers, bundler and lint plugins, codegen. Dev-time only.
+`ai`, `blob`, `compute`, `echo`, `echo-memory`, `echo-panproto`, `echo-protocol`, `echo-query`, `halo`, `link`, `operation`, `pipeline`, `protocols`, `schema`, `types`, `versioning`
 
-`codemorph`, `dx-tools`, `dx-trace-imports`, `esbuild-plugins`, `eslint-plugin-rules`, `lockfile-explorer`, `moon-dependency-closure`, `protobuf-test`, `toolbox`, `vite-plugin-icons`, `vite-plugin-import-source`, `vite-plugin-log`, `vite-plugin-module-url`, `vite-plugin-shutdown`, `x`
+### ai
 
-#### test-support
+Assistant sessions, skills, conductor, extraction and ingestion pipelines. Written against `core-api`.
 
-Helpers and fixtures that any package may use in tests.
+`assistant`, `assistant-toolkit`, `brain`, `compute-hyperformula`, `conductor`, `crawler`, `extractor`, `extractor-lib`, `mcp-client`, `nlp`, `pipeline-discord`, `pipeline-email`, `pipeline-rdf`, `pipeline-support`, `pipeline-transcription`
 
-`fixtures`, `perf-harness`, `test-utils`
+### runtime-shared
 
-### Platform
+Implementation of the APIs that more than one runtime uses: ECHO client and host, storage, mesh, credentials, process manager, agent runtime, EDGE client.
 
-#### memory
+`agent-code-mode`, `agent-runtime`, `client-protocol`, `compute-runtime`, `config`, `credentials`, `echo-client`, `echo-doc`, `echo-host`, `echo-memory-sqlite`, `echo-native`, `echo-sqlite`, `edge-client`, `feed`, `feed-store`, `index-core`, `keyring`, `mcp-server`, `messaging`, `network-manager`, `rpc`, `rpc-tunnel`, `sparql-sqlite`, `teleport`, `teleport-extension-automerge-replicator`, `teleport-extension-gossip`, `teleport-extension-replicator`, `websocket-rpc`, `worker-framework`
 
-Fact store, Datalog rules and SPARQL engine. Independent of ECHO.
+### runtime-worker
 
-`brain`, `echo-memory`, `echo-memory-sqlite`, `sparql-sqlite`
+What runs in the browser worker: the client services.
 
-#### protocols
+`client-services`
 
-Wire and storage protocol definitions.
+### ui
 
-`protocols`
+Theme, primitives and presentational components. No ECHO.
 
-#### credentials
+`brand`, `lit-grid`, `lit-ui`, `react-error-boundary`, `react-focus`, `react-hooks`, `react-list`, `react-ui`, `react-ui-attention`, `react-ui-audio`, `react-ui-calendar`, `react-ui-components`, `react-ui-dashboard`, `react-ui-debug`, `react-ui-diagram`, `react-ui-dnd`, `react-ui-experimental`, `react-ui-gameboard`, `react-ui-geo`, `react-ui-graph`, `react-ui-html`, `react-ui-list`, `react-ui-masonry`, `react-ui-pickers`, `react-ui-plot`, `react-ui-syntax-highlighter`, `react-ui-terminal`, `react-ui-virtual`, `solid-ui`, `solid-ui-geo`, `ui`, `ui-icons`, `ui-theme`, `ui-types`
 
-Keys, credential chains and the signed feed store they protect.
+### ui-echo
 
-`credentials`, `feed-store`, `keyring`
+Components and hooks that bind to the core APIs: editors, forms, tables, menus, chat.
 
-#### mesh
+`animation`, `app-graph`, `diagram`, `echo-react`, `echo-solid`, `halo-react`, `react-ui-animation`, `react-ui-assistant`, `react-ui-board`, `react-ui-canvas`, `react-ui-canvas-compute`, `react-ui-canvas-editor`, `react-ui-card`, `react-ui-chat`, `react-ui-document`, `react-ui-editor`, `react-ui-explorer`, `react-ui-feed`, `react-ui-form`, `react-ui-grid`, `react-ui-grid-layout`, `react-ui-introspect`, `react-ui-markdown`, `react-ui-mcp`, `react-ui-menu`, `react-ui-mosaic`, `react-ui-query`, `react-ui-rdf`, `react-ui-search`, `react-ui-slides`, `react-ui-table`, `react-ui-task`, `react-ui-thread`, `react-ui-trace`, `react-ui-transcription`, `scene`, `ui-editor`, `ui-template`
 
-Peer transport, RPC, signaling and the EDGE client.
+### runtime-tab
 
-`edge-client`, `messaging`, `network-manager`, `rpc`, `rpc-tunnel`, `teleport`, `teleport-extension-automerge-replicator`, `teleport-extension-gossip`, `teleport-extension-replicator`, `websocket-rpc`
+What runs in the browser tab: the client, its React bindings, the shell and observability.
 
-#### echo
+`client`, `halo-adapter-client`, `migrations`, `observability`, `react-client`, `react-edge-client`, `shell`
 
-Public ECHO API: objects, schema, queries, refs, blobs, framework bindings. What product code uses.
+### app-framework
 
-`blob`, `echo`, `echo-panproto`, `echo-protocol`, `echo-query`, `echo-react`, `echo-solid`
+Plugin manager, capabilities, surfaces and the conventions plugins share.
 
-#### echo-engine
+`app-framework`, `app-solid`, `app-toolkit`, `cli-util`
 
-ECHO implementation: client, host, storage, indexing, replication, CRDT documents.
+### runtime-workerd
 
-`echo-client`, `echo-doc`, `echo-host`, `echo-native`, `echo-sqlite`, `echo-sync-worker`, `feed`, `index-core`
+What runs in or deploys to Cloudflare workers: function and plugin hosts, the sync worker.
 
-#### model
+`echo-sync-worker`, `edge-compute`, `functions-runtime-cloudflare`, `functions-simulator-cloudflare`, `plugin-host-cloudflare`
 
-Shared schemas and base object types, plus generic pipeline and cursor primitives.
+### plugin-host
 
-`link`, `pipeline`, `schema`, `types`, `versioning`
+The only product plugins that may see a runtime. They bind the core APIs to an implementation.
 
-#### compute
+`plugin-client`, `plugin-observability`
 
-Operations, processes, tool calling, AI model access and their runtime.
+### plugin-core
 
-`ai`, `compute`, `compute-hyperformula`, `compute-runtime`, `mcp-client`, `operation`
+Base plugins that others extend: space, layout, markdown, files, tasks, connectors, routines.
 
-#### assistant
+`plugin-attention`, `plugin-connector`, `plugin-crx`, `plugin-deck`, `plugin-file`, `plugin-file-system`, `plugin-graph`, `plugin-markdown`, `plugin-ontology`, `plugin-preview`, `plugin-progress`, `plugin-registry`, `plugin-review`, `plugin-routine`, `plugin-search`, `plugin-settings`, `plugin-space`, `plugin-status-bar`, `plugin-tasks`, `plugin-testing`, `plugin-theme`, `plugin-transcription`
 
-Agent sessions, toolkits, code mode, conductor and the MCP server.
+### plugin-features
 
-`agent-claude`, `agent-code-mode`, `agent-runtime`, `assistant`, `assistant-toolkit`, `conductor`, `mcp-server`
+Product features: assistant, comms, data views, drawing, projects, media, games.
 
-#### pipelines
+`plugin-agent`, `plugin-animator`, `plugin-assistant`, `plugin-blogger`, `plugin-board`, `plugin-bookmarks`, `plugin-brain`, `plugin-budget`, `plugin-calls`, `plugin-canvas`, `plugin-chess`, `plugin-code`, `plugin-code-graph`, `plugin-commerce`, `plugin-conductor`, `plugin-crm`, `plugin-doctor`, `plugin-excalidraw`, `plugin-explorer`, `plugin-finance`, `plugin-game`, `plugin-handpan`, `plugin-illustrator`, `plugin-inbox`, `plugin-kanban`, `plugin-library`, `plugin-lingo`, `plugin-magazine`, `plugin-map`, `plugin-map-solid`, `plugin-meeting`, `plugin-meeting-recorder`, `plugin-mermaid`, `plugin-messenger`, `plugin-pipeline`, `plugin-presenter`, `plugin-projects`, `plugin-recorder`, `plugin-sandbox`, `plugin-sequencer`, `plugin-sheet`, `plugin-sidekick`, `plugin-stack`, `plugin-ste`, `plugin-studio`, `plugin-table`, `plugin-terra`, `plugin-thread`, `plugin-tldraw`, `plugin-trip`, `plugin-uml`, `plugin-video`, `plugin-viewport`, `plugin-voxel`, `plugin-zen`
 
-Extraction, crawling and domain ingestion pipelines.
+### plugin-integrations
 
-`crawler`, `extractor`, `extractor-lib`, `nlp`, `pipeline-discord`, `pipeline-email`, `pipeline-rdf`, `pipeline-support`, `pipeline-transcription`
-
-#### client
-
-The client SDK: config, services, HALO identity, migrations, observability.
-
-`client`, `client-protocol`, `client-services`, `config`, `halo`, `halo-adapter-client`, `halo-react`, `migrations`, `observability`, `worker-framework`
-
-#### ui-theme
-
-Design tokens, theme, icons and shared UI types. No components.
-
-`brand`, `ui-icons`, `ui-theme`, `ui-types`
-
-#### graphics
-
-Headless scene, diagram and animation models.
-
-`animation`, `diagram`, `scene`
-
-#### ui-primitives
-
-Base components and hooks, for React, Solid and Lit.
-
-`lit-grid`, `lit-ui`, `react-error-boundary`, `react-focus`, `react-hooks`, `react-list`, `react-ui`, `solid-ui`, `solid-ui-geo`, `ui`
-
-#### app-graph
-
-Headless graph of app nodes and actions. Its own slice so it stays free of React components.
-
-`app-graph`
-
-#### ui-components
-
-Presentational components. Props in, events out; no ECHO.
-
-`react-ui-animation`, `react-ui-attention`, `react-ui-audio`, `react-ui-calendar`, `react-ui-components`, `react-ui-dashboard`, `react-ui-debug`, `react-ui-diagram`, `react-ui-dnd`, `react-ui-experimental`, `react-ui-explorer`, `react-ui-gameboard`, `react-ui-geo`, `react-ui-graph`, `react-ui-html`, `react-ui-list`, `react-ui-masonry`, `react-ui-pickers`, `react-ui-plot`, `react-ui-syntax-highlighter`, `react-ui-terminal`, `react-ui-virtual`
-
-#### ui-data
-
-Components that bind to ECHO objects, schemas or the action graph: editors, forms, tables, menus.
-
-`react-ui-board`, `react-ui-canvas`, `react-ui-canvas-editor`, `react-ui-card`, `react-ui-document`, `react-ui-editor`, `react-ui-form`, `react-ui-grid`, `react-ui-grid-layout`, `react-ui-markdown`, `react-ui-menu`, `react-ui-mosaic`, `react-ui-query`, `react-ui-search`, `react-ui-slides`, `react-ui-table`, `ui-editor`, `ui-template`
-
-#### reflect
-
-Introspection of the codebase and `.mdl` specs.
-
-`deus`, `introspect`, `introspect-mcp`, `introspect-tools`
-
-#### ui-domain
-
-Components for one product domain: chat, tasks, threads, traces.
-
-`react-ui-assistant`, `react-ui-canvas-compute`, `react-ui-chat`, `react-ui-feed`, `react-ui-introspect`, `react-ui-mcp`, `react-ui-rdf`, `react-ui-task`, `react-ui-thread`, `react-ui-trace`, `react-ui-transcription`
-
-#### client-ui
-
-React bindings and the identity shell for the client.
-
-`react-client`, `react-edge-client`, `shell`
-
-#### app-framework
-
-Plugin manager, capabilities and surfaces.
-
-`app-framework`
-
-#### app-toolkit
-
-Conventions that plugins share, on top of the framework, client and UI.
-
-`app-solid`, `app-toolkit`, `cli-util`
-
-#### edge-host
-
-Hosting of functions and plugins on EDGE and Cloudflare.
-
-`edge-compute`, `functions-runtime-cloudflare`, `functions-simulator-cloudflare`, `plugin-builder`, `plugin-host-cloudflare`
-
-### Developer panels
-
-#### devtools
-
-Developer panels for the client, ECHO and mesh.
-
-`devtools`, `devtools-extension`
-
-### Plugins
-
-#### plugin-core
-
-Plugins every Composer build needs, and the base other plugins extend.
-
-`plugin-attention`, `plugin-client`, `plugin-deck`, `plugin-graph`, `plugin-observability`, `plugin-ontology`, `plugin-preview`, `plugin-progress`, `plugin-registry`, `plugin-search`, `plugin-settings`, `plugin-space`, `plugin-status-bar`, `plugin-testing`, `plugin-theme`
-
-#### plugin-platform
-
-Shared services that product plugins build on: connectors, routines, documents, files, tasks.
-
-`plugin-connector`, `plugin-crx`, `plugin-file`, `plugin-file-system`, `plugin-markdown`, `plugin-review`, `plugin-routine`, `plugin-tasks`, `plugin-transcription`
-
-#### plugin-assistant
-
-The assistant and the skills that extend it.
-
-`plugin-assistant`, `plugin-budget`, `plugin-doctor`, `plugin-sidekick`, `plugin-ste`, `plugin-viewport`
-
-#### plugin-comms
-
-Mail, threads, calls and meetings.
-
-`plugin-calls`, `plugin-inbox`, `plugin-meeting`, `plugin-meeting-recorder`, `plugin-messenger`, `plugin-thread`
-
-#### plugin-data
-
-Structured views of data: tables, boards, sheets, maps, graphs.
-
-`plugin-board`, `plugin-conductor`, `plugin-explorer`, `plugin-kanban`, `plugin-map`, `plugin-map-solid`, `plugin-pipeline`, `plugin-sheet`, `plugin-stack`, `plugin-table`
-
-#### plugin-drawing
-
-Canvas and diagram editors.
-
-`plugin-animator`, `plugin-canvas`, `plugin-code-graph`, `plugin-excalidraw`, `plugin-illustrator`, `plugin-mermaid`, `plugin-tldraw`, `plugin-uml`
-
-#### plugin-work
-
-Projects, agents, CRM and code: features that combine the assistant with comms.
-
-`plugin-agent`, `plugin-brain`, `plugin-code`, `plugin-crm`, `plugin-projects`, `plugin-sandbox`
-
-#### plugin-media
-
-Publishing, presentations, images and video.
-
-`plugin-blogger`, `plugin-presenter`, `plugin-recorder`, `plugin-studio`, `plugin-video`
-
-#### plugin-apps
-
-Self-contained end-user apps and games.
-
-`plugin-bookmarks`, `plugin-chess`, `plugin-commerce`, `plugin-finance`, `plugin-game`, `plugin-handpan`, `plugin-library`, `plugin-lingo`, `plugin-magazine`, `plugin-sequencer`, `plugin-terra`, `plugin-trip`, `plugin-voxel`, `plugin-zen`
-
-#### plugin-integrations
-
-Adapters to external services and devices. Leaves: only `plugin-shell` and `plugin-dev` may depend on them.
+Adapters to external services and devices.
 
 `plugin-apify`, `plugin-apis-guru`, `plugin-atproto`, `plugin-bitcoin`, `plugin-bluesky`, `plugin-chess-com`, `plugin-claude`, `plugin-cloudflare`, `plugin-cloudflare-ai`, `plugin-cloudflare-os`, `plugin-deepseek`, `plugin-discord`, `plugin-duffel`, `plugin-edgar`, `plugin-ethereum`, `plugin-freeq`, `plugin-github`, `plugin-google`, `plugin-heygen`, `plugin-higgsfield`, `plugin-ibkr`, `plugin-ideogram`, `plugin-iroh-beacon`, `plugin-jmap`, `plugin-lametric`, `plugin-lighthouse`, `plugin-linear`, `plugin-modelcontextprotocol`, `plugin-osrm`, `plugin-payments`, `plugin-s3`, `plugin-slack`, `plugin-stream-deck`, `plugin-trello`, `plugin-typefully`, `plugin-typesafe`, `plugin-wnfs`, `plugin-yahoo`
 
-#### plugin-shell
+### plugin-shell
 
-Application chrome, native hosts and onboarding. Composes other plugins.
+Application chrome, native hosts, onboarding, and developer plugins and panels.
 
-`plugin-mobile`, `plugin-native`, `plugin-navtree`, `plugin-onboarding`, `plugin-pwa`, `plugin-spotlight`, `plugin-support`
+`autocue`, `devtools`, `devtools-extension`, `plugin-autocue`, `plugin-compute-samples`, `plugin-debug`, `plugin-dev-shell`, `plugin-devtools`, `plugin-inspector`, `plugin-mobile`, `plugin-native`, `plugin-navtree`, `plugin-onboarding`, `plugin-pwa`, `plugin-qa`, `plugin-sample`, `plugin-script`, `plugin-spotlight`, `plugin-support`, `plugin-template`, `plugin-transformer`
 
-#### plugin-dev
+### runtime-cli
 
-Plugins for DXOS developers, samples and templates.
+What runs in the terminal: the CLI, the Claude SDK host and the plugin builder.
 
-`autocue`, `plugin-autocue`, `plugin-compute-samples`, `plugin-debug`, `plugin-dev-shell`, `plugin-devtools`, `plugin-inspector`, `plugin-qa`, `plugin-sample`, `plugin-script`, `plugin-template`, `plugin-transformer`
+`agent-claude`, `cli`, `plugin-builder`
 
-### Consumers
-
-#### tools
-
-Internal developer tools and editor extensions.
-
-`code-index`, `code-index-native`, `mdl-language-server`, `session-board`, `tree-sitter-mdl`, `vscode-impl-fold`, `vscode-mdl`
-
-#### testing
+### testing
 
 Storybooks, end-to-end suites, evals and benchmarks.
 
 `assistant-e2e`, `assistant-evals`, `blade-runner`, `client-e2e`, `composer-e2e`, `echo-client-e2e`, `echo-generator`, `env-tests`, `functions-testing`, `halo-e2e`, `proto-guard`, `rpc-tunnel-e2e`, `stories-agent`, `stories-assistant`, `stories-brain`, `stories-compute`, `stories-echo`, `stories-finance`, `stories-inbox`, `stories-lens`, `stories-meeting`, `stories-projects`, `stories-services`, `stories-support`, `storybook-addon-logger`, `storybook-lit`, `storybook-react`, `storybook-solid`, `storybook-testing`, `storybook-utils`, `teleport-e2e`
 
-#### apps
+### apps
 
-Shipped applications, CLIs, bots and examples.
+Shipped applications, bots, examples, internal tools and docs.
 
-`cli`, `composer-app`, `composer-crx`, `composer-stream-deck`, `discord-bot`, `drawing`, `drawing-app`, `echo-sqlite-demo`, `examples`, `ner`, `tasks`, `testbench-app`, `todomvc`
+`code-index`, `code-index-native`, `composer-app`, `composer-crx`, `composer-stream-deck`, `discord-bot`, `docs`, `drawing`, `drawing-app`, `echo-sqlite-demo`, `examples`, `mdl-language-server`, `ner`, `session-board`, `tasks`, `testbench-app`, `todomvc`, `tree-sitter-mdl`, `vscode-impl-fold`, `vscode-mdl`
 
-#### docs
+## Core API
 
-The documentation site.
+`echo`, `echo-memory`, `halo` and `compute` are the APIs. The other members are there because the APIs depend on them, directly or through each other, or are thin additions to them (`echo-query`, `operation`, `versioning`). `ai` is the weakest fit: `compute` depends on it, but it also holds model resolvers, which are implementation.
 
-`docs`
+React bindings to the APIs (`echo-react`, `halo-react`) are in `ui-echo`, so `core-api` stays free of UI frameworks.
 
-## Production dependencies that break the rules
+## Packages that span runtimes
 
-27 edges, from `dependencies`, `peerDependencies` and `optionalDependencies`. The notes come from a search of import statements, so confirm them before removing a dependency.
+Grouping by runtime works only as far as packages are split by runtime. These hold code for several and are placed by their main use:
+
+| Package | Slice | Also contains |
+| --- | --- | --- |
+| `client` | `runtime-tab` | Dedicated, coordinator and OPFS worker entry points, and a local mode the CLI can use |
+| `compute-runtime` | `runtime-shared` | Node and Tauri machine implementations |
+| `agent-code-mode` | `runtime-shared` | Browser worker and workerd entry points |
+| `edge-compute` | `runtime-workerd` | Deploy and remote-control code that runs outside workerd |
+
+## Plugins that use an implementation
+
+136 edges. This is the migration backlog for rule 3.
+
+| Implementation | Plugins | What they use | Where it should come from |
+| --- | ---: | --- | --- |
+| `edge-client` | 28 | `proxyFetchLegacy`, `EdgeHttpClient` | An HTTP proxy service contract in `core-api` |
+| `react-client` | 25 | `useClient`, `Space`, `getSpace` | Hooks over `echo` and `halo` in `ui-echo` |
+| `client` | 20 | `ClientService`, `Client`, `Space` | `halo` and `echo` services, provided by `plugin-client` |
+| `echo-doc` | 14 | `Doc` accessor | Move the `Doc` accessor into `echo` |
+| `echo-client` | 11 | Text cursors and ranges, `updateText` | Move text cursors into `echo` |
+| `config` | 10 | `ConfigService`, `getEnvString`, EDGE endpoints | A config capability from `plugin-host` |
+| `compute-runtime` | 9 | `withAuthorization`, `ProcessManager`, `RemoteProcessManager` | Service tags in `compute` |
+| `client-protocol` | 5 | `SpaceProperties`, profile paths | Move `SpaceProperties` into `halo` or `types` |
+| `agent-runtime` | 4 | Mostly the `MakeTurnProducer` and session types | A service contract in `compute` |
+| `edge-compute` | 3 | Function deploy and remote process control | Remote process and deploy contracts in `compute` |
+
+By package:
+
+- `edge-client`: `plugin-agent`, `plugin-apify`, `plugin-apis-guru`, `plugin-assistant`, `plugin-bookmarks`, `plugin-chess-com`, `plugin-claude`, `plugin-cloudflare`, `plugin-cloudflare-ai`, `plugin-commerce`, `plugin-connector`, `plugin-crm`, `plugin-discord`, `plugin-duffel`, `plugin-edgar`, `plugin-heygen`, `plugin-higgsfield`, `plugin-ibkr`, `plugin-ideogram`, `plugin-modelcontextprotocol`, `plugin-payments`, `plugin-registry`, `plugin-routine`, `plugin-sandbox`, `plugin-typefully`, `plugin-typesafe`, `plugin-video`, `plugin-yahoo`
+- `react-client`: `plugin-assistant`, `plugin-atproto`, `plugin-calls`, `plugin-canvas`, `plugin-code`, `plugin-connector`, `plugin-crm`, `plugin-discord`, `plugin-file`, `plugin-file-system`, `plugin-github`, `plugin-library`, `plugin-markdown`, `plugin-projects`, `plugin-review`, `plugin-routine`, `plugin-search`, `plugin-sheet`, `plugin-space`, `plugin-status-bar`, `plugin-table`, `plugin-tasks`, `plugin-thread`, `plugin-transcription`, `plugin-wnfs`
+- `client`: `plugin-agent`, `plugin-assistant`, `plugin-blogger`, `plugin-brain`, `plugin-calls`, `plugin-claude`, `plugin-code`, `plugin-connector`, `plugin-file-system`, `plugin-finance`, `plugin-inbox`, `plugin-markdown`, `plugin-meeting`, `plugin-messenger`, `plugin-registry`, `plugin-routine`, `plugin-sheet`, `plugin-space`, `plugin-transcription`, `plugin-wnfs`
+- `echo-doc`: `plugin-bookmarks`, `plugin-code`, `plugin-excalidraw`, `plugin-github`, `plugin-inbox`, `plugin-markdown`, `plugin-presenter`, `plugin-projects`, `plugin-review`, `plugin-routine`, `plugin-sheet`, `plugin-tasks`, `plugin-tldraw`, `plugin-video`
+- `echo-client`: `plugin-assistant`, `plugin-code`, `plugin-discord`, `plugin-file-system`, `plugin-inbox`, `plugin-markdown`, `plugin-projects`, `plugin-review`, `plugin-space`, `plugin-tasks`, `plugin-trip`
+- `config`: `plugin-assistant`, `plugin-atproto`, `plugin-bluesky`, `plugin-calls`, `plugin-crm`, `plugin-discord`, `plugin-finance`, `plugin-google`, `plugin-sandbox`, `plugin-transcription`
+- `compute-runtime`: `plugin-assistant`, `plugin-budget`, `plugin-claude`, `plugin-google`, `plugin-jmap`, `plugin-progress`, `plugin-routine`, `plugin-s3`, `plugin-transcription`
+- `client-protocol`: `plugin-markdown`, `plugin-messenger`, `plugin-ontology`, `plugin-registry`, `plugin-space`
+- `agent-runtime`: `plugin-assistant`, `plugin-claude`, `plugin-cloudflare-os`, `plugin-routine`
+- `edge-compute`: `plugin-claude`, `plugin-connector`, `plugin-routine`
+- `halo-adapter-client`: `plugin-kanban`, `plugin-review`
+- `observability`: `plugin-assistant`, `plugin-review`
+- `mcp-server`: `plugin-claude`
+- `migrations`: `plugin-space`
+- `shell`: `plugin-space`
+
+## Other production violations
+
+41 edges.
 
 | Package | Depends on | Slices | Note |
 | --- | --- | --- | --- |
-| `schema` | `echo-client` | `model` → `echo-engine` | Used only in tests. Move to `devDependencies`. |
-| `types` | `echo-client` | `model` → `echo-engine` | Used only in tests. Move to `devDependencies`. |
-| `versioning` | `echo-client` | `model` → `echo-engine` | `checkoutVersion` belongs behind the `echo` API. |
-| `compute-hyperformula` | `client` | `compute` → `client` | Uses the client `Space` type. Take an ECHO database instead, or move the package up. |
-| `agent-code-mode` | `client-protocol` | `assistant` → `client` | Uses client protocol types in `WorkerSandbox.ts`. |
-| `assistant-toolkit` | `app-toolkit` | `assistant` → `app-toolkit` | Uses `ContainerModel` in the skill manager. Move it down, or move the skill up. |
-| `assistant-toolkit` | `client-protocol` | `assistant` → `client` | Used only in tests. Move to `devDependencies`. |
-| `assistant-toolkit` | `react-ui` | `assistant` → `ui-primitives` | Used only by test plugins. Move to `devDependencies`. |
-| `assistant-toolkit` | `ui-theme` | `assistant` → `ui-theme` | No import found. Probably removable. |
-| `pipeline-transcription` | `assistant` | `pipelines` → `assistant` | Uses only `insertReferences`. Move that helper down to `compute`. |
-| `react-ui-document` | `echo-doc` | `ui-data` → `echo-engine` | Uses `Doc` from `echo-doc`. See the first open decision. |
-| `react-ui-form` | `echo-doc` | `ui-data` → `echo-engine` | Uses `Doc` from `echo-doc`. See the first open decision. |
-| `ui-editor` | `client` | `ui-data` → `client` | No import found. Probably removable. |
-| `ui-editor` | `echo-client` | `ui-data` → `echo-engine` | Cursor helpers. See the first open decision. |
-| `ui-editor` | `echo-doc` | `ui-data` → `echo-engine` | `Doc` accessor. See the first open decision. |
-| `ui-editor` | `nlp` | `ui-data` → `pipelines` | Uses the `Document` and `Upos` types and `sourceHash`. Move the decoration to its consumer. |
-| `react-ui-canvas-compute` | `app-framework` | `ui-domain` → `app-framework` | Really the conductor UI. Move it into `plugin-conductor` or split out the conductor shapes. |
-| `react-ui-canvas-compute` | `app-toolkit` | `ui-domain` → `app-toolkit` | Really the conductor UI. Move it into `plugin-conductor` or split out the conductor shapes. |
-| `react-ui-canvas-compute` | `conductor` | `ui-domain` → `assistant` | Really the conductor UI. Move it into `plugin-conductor` or split out the conductor shapes. |
-| `react-ui-canvas-compute` | `react-client` | `ui-domain` → `client-ui` | Really the conductor UI. Move it into `plugin-conductor` or split out the conductor shapes. |
-| `react-ui-trace` | `react-client` | `ui-domain` → `client-ui` | Uses the client `Space`. Take an ECHO database instead. |
-| `plugin-assistant` | `devtools` | `plugin-assistant` → `devtools` | Uses `InvocationTraceContainer`. Move it to `react-ui-trace`. |
-| `plugin-calls` | `devtools` | `plugin-comms` → `devtools` | Uses `JsonView` and `StatCard`. Move them to `ui-components`. |
-| `plugin-canvas` | `plugin-meeting` | `plugin-drawing` → `plugin-comms` | Uses meeting capabilities. Invert through a capability. |
-| `plugin-canvas` | `plugin-sheet` | `plugin-drawing` → `plugin-data` | Mostly sample content. Move the samples to a story or `testing`. |
-| `plugin-agent` | `plugin-explorer` | `plugin-work` → `plugin-data` | Uses `ForceGraph`. Move it to `react-ui-graph`. |
-| `plugin-code` | `plugin-github` | `plugin-work` → `plugin-integrations` | Uses GitHub capabilities directly. Invert it through a capability, or treat GitHub as platform. |
+| `schema` | `echo-client` | `core-api` → `runtime-shared` | Tests only. Move to `devDependencies`. |
+| `types` | `echo-client` | `core-api` → `runtime-shared` | Tests only. Move to `devDependencies`. |
+| `versioning` | `echo-client` | `core-api` → `runtime-shared` | `checkoutVersion` belongs behind `echo`. |
+| `assistant` | `compute-runtime`, `echo-client`, `echo-doc` | `ai` → `runtime-shared` | Depends on process, database and document implementations. Needs contracts in `compute` and `echo`. |
+| `assistant-toolkit` | `agent-runtime`, `client-protocol`, `compute-runtime`, `edge-client`, `app-toolkit`, `react-ui`, `ui-theme` | `ai` → `runtime-shared`, `ui`, `app-framework` | Mixed. `react-ui` and `client-protocol` are used only by tests and `ui-theme` has no import; the others need a contract in `core-api` or a move. |
+| `compute-hyperformula` | `client` | `ai` → `runtime-tab` | Uses the client `Space` type. Take an ECHO database instead. |
+| `conductor` | `echo-client` | `ai` → `runtime-shared` | Needs a contract in `echo`. |
+| `pipeline-rdf` | `sparql-sqlite` | `ai` → `runtime-shared` | Take the store as a service. |
+| `react-ui-canvas-compute` | `app-framework`, `app-toolkit`, `react-client` | `ui-echo` → `runtime-tab`, `app-framework` | Conductor UI. Move into `plugin-conductor`. |
+| `react-ui-document` | `echo-doc` | `ui-echo` → `runtime-shared` | Needs `Doc` in `echo`. |
+| `react-ui-form` | `echo-doc` | `ui-echo` → `runtime-shared` | Needs `Doc` in `echo`. |
+| `react-ui-trace` | `react-client`, `compute-runtime` | `ui-echo` → `runtime-shared`, `runtime-tab` | Take an ECHO database and the trace types from `compute`. |
+| `ui-editor` | `client`, `echo-client`, `echo-doc` | `ui-echo` → `runtime-shared`, `runtime-tab` | `client` has no import. The rest needs `Doc` and text cursors in `echo`. |
+| `app-framework` | `compute-runtime`, `edge-client` | `app-framework` → `runtime-shared` | Take the process manager and EDGE client as services. |
+| `app-toolkit` | `client`, `migrations`, `react-client`, `client-protocol`, `config`, `credentials`, `edge-client` | `app-framework` → `runtime-shared`, `runtime-tab` | The widest leak: plugins that use it get the client transitively. Replace with `echo` and `halo`. |
+| `cli-util` | `client`, `edge-client` | `app-framework` → `runtime-shared`, `runtime-tab` | Connects to a client. Split the runtime part into `runtime-cli`. |
+| `edge-compute` | `client` | `runtime-workerd` → `runtime-tab` | Mixes deploy code and worker code. Split it. |
+| `plugin-assistant` | `devtools` | `plugin-features` → `plugin-shell` | Move `InvocationTraceContainer` to `ui-echo`. |
+| `plugin-calls` | `devtools` | `plugin-features` → `plugin-shell` | Move `JsonView` and `StatCard` to `ui`. |
+| `plugin-code` | `plugin-github` | `plugin-features` → `plugin-integrations` | Invert through a capability. |
 
-## Dev dependencies that break the rules
+The notes come from a search of import statements, so confirm them before removing a dependency.
 
-64 edges, used by tests and stories. They matter because moon's `tagRelationships` checks dev dependencies the same way as production ones.
+## Dev dependencies
 
-| Slices | Edges |
-| --- | --- |
-| `build` → `plugin-apps` | `eslint-plugin-rules` → `plugin-chess` |
-| `echo` → `echo-engine` | `echo-react` → `echo-client`, `echo-solid` → `echo-client` |
-| `echo-engine` → `model` | `echo-sqlite` → `types` |
-| `echo-engine` → `compute` | `echo-sqlite` → `compute` |
-| `model` → `echo-engine` | `link` → `echo-client`, `pipeline` → `echo-client` |
-| `model` → `client` | `types` → `client-protocol` |
-| `assistant` → `client` | `agent-runtime` → `client-protocol`, `assistant-toolkit` → `client-protocol` |
-| `assistant` → `ui-theme` | `assistant-toolkit` → `ui-theme` |
-| `assistant` → `ui-components` | `assistant-toolkit` → `react-ui-syntax-highlighter` |
-| `assistant` → `app-framework` | `assistant-toolkit` → `app-framework` |
-| `assistant` → `edge-host` | `conductor` → `edge-compute` |
-| `assistant` → `plugin-platform` | `assistant-toolkit` → `plugin-markdown` |
-| `pipelines` → `echo-engine` | `crawler` → `echo-client`, `extractor-lib` → `echo-client`, `extractor` → `echo-client`, `pipeline-discord` → `echo-client`, `pipeline-email` → `echo-client`, `pipeline-support` → `echo-client`, `pipeline-transcription` → `echo-client` |
-| `client` → `ui-theme` | `worker-framework` → `ui-theme` |
-| `client` → `ui-primitives` | `worker-framework` → `react-ui` |
-| `ui-theme` → `ui-primitives` | `brand` → `react-ui`, `ui-icons` → `react-ui` |
-| `app-graph` → `ui-primitives` | `app-graph` → `react-ui` |
-| `app-graph` → `client-ui` | `app-graph` → `react-client` |
-| `ui-components` → `ui-data` | `react-ui-components` → `react-ui-markdown`, `react-ui-diagram` → `react-ui-editor`, `react-ui-diagram` → `ui-editor` |
-| `ui-data` → `echo-engine` | `react-ui-document` → `echo-client`, `react-ui-editor` → `echo-client`, `react-ui-editor` → `echo-doc`, `ui-template` → `echo-client` |
-| `ui-data` → `compute` | `react-ui-editor` → `ai` |
-| `ui-data` → `client-ui` | `react-ui-document` → `react-client`, `react-ui-editor` → `react-client`, `react-ui-form` → `react-client`, `react-ui-mosaic` → `react-client`, `react-ui-query` → `react-client`, `react-ui-table` → `react-client` |
-| `reflect` → `echo` | `introspect` → `echo`, `introspect` → `echo-react` |
-| `ui-domain` → `echo-engine` | `react-ui-trace` → `echo-client` |
-| `ui-domain` → `assistant` | `react-ui-canvas-compute` → `assistant`, `react-ui-canvas-compute` → `assistant-toolkit` |
-| `client-ui` → `model` | `react-client` → `schema` |
-| `app-framework` → `ui-components` | `app-framework` → `react-ui-list` |
-| `app-toolkit` → `echo-engine` | `app-toolkit` → `echo-client` |
-| `plugin-platform` → `plugin-integrations` | `plugin-tasks` → `plugin-github` |
-| `plugin-assistant` → `plugin-data` | `plugin-assistant` → `plugin-map`, `plugin-assistant` → `plugin-table` |
-| `plugin-assistant` → `plugin-apps` | `plugin-assistant` → `plugin-chess` |
-| `plugin-comms` → `plugin-assistant` | `plugin-meeting` → `plugin-assistant` |
-| `plugin-data` → `plugin-comms` | `plugin-pipeline` → `plugin-inbox` |
-| `plugin-data` → `plugin-drawing` | `plugin-stack` → `plugin-illustrator`, `plugin-stack` → `plugin-tldraw` |
-| `plugin-drawing` → `plugin-integrations` | `plugin-code-graph` → `plugin-typesafe` |
-| `plugin-drawing` → `testing` | `plugin-canvas` → `storybook-testing` |
-| `plugin-work` → `plugin-integrations` | `plugin-projects` → `plugin-github` |
-| `plugin-media` → `plugin-assistant` | `plugin-presenter` → `plugin-assistant` |
-| `plugin-media` → `plugin-drawing` | `plugin-presenter` → `plugin-illustrator` |
-| `plugin-dev` → `testing` | `plugin-debug` → `storybook-testing` |
-
-## Open decisions
-
-1. **Should `ui-data` see `echo-doc`?** The editors bind to CRDT documents, which live in `echo-engine`. The proposal is to expose the `Doc` accessor and cursor helpers from the `echo` slice, not to open the engine to UI.
-2. **How should tests get a database?** Most dev violations on `echo-engine` are uses of `@dxos/echo-client/testing`. A test-only package in a slice above the engine would not help lower slices, so the realistic choices are to exempt dev dependencies or to allow the edge.
-3. **Is `plugin-integrations` one slice?** It is the largest plugin slice. Splitting it by domain would be tighter, but would leave many small slices.
+163 dev dependencies also cross these lines, mostly tests and stories that start a real client or database. The proposal is to exempt them: a test has to run against some implementation.
 
 ## Enforcement
 
-In moon this becomes one `slice-<name>` tag per project and one `constraints.tagRelationships` entry per slice. Tested on moon 2.6.9:
-
-- A dependency needs any one of the listed tags. A slice's own tag is always allowed.
-- A dependency with no slice tag fails, so every project must be tagged before the rules are switched on.
-- Dev, build and peer dependencies are checked like production ones. The config schema has no option to exempt a scope or a single edge.
-- A violation fails project graph generation, not a lint task. `moon query projects` exits with an error, and any command that needs the graph should fail the same way.
-
-Because of the last two points, moon can enforce this only after both violation tables are empty. Until then, a script that reads the package manifests and carries a baseline of known violations is the practical way to stop new ones.
+Moon's `constraints.tagRelationships` can express these rules with one tag per project, but tested on moon 2.6.9 it checks dev dependencies like production ones, and a violation fails project graph generation. With this backlog, use a script that reads the package manifests, ignores dev dependencies, and carries a baseline of known violations that can only shrink.
 
 ## Not covered
 
