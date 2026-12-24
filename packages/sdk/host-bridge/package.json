@@ -1,0 +1,48 @@
+{
+  "name": "@dxos/host-bridge",
+  "version": "0.17.0",
+  "private": true,
+  "description": "Connects the CLI to the client services of a running Composer app.",
+  "homepage": "https://dxos.org",
+  "bugs": "https://github.com/dxos/dxos/issues",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dxos/dxos"
+  },
+  "license": "FSL-1.1-Apache-2.0",
+  "author": "DXOS.org",
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/types/src/index.d.ts",
+      "import": "./dist/lib/index.mjs"
+    },
+    "./vite-plugin": {
+      "source": "./src/vite-plugin/index.ts",
+      "types": "./dist/types/src/vite-plugin/index.d.ts",
+      "import": "./dist/lib/vite-plugin.mjs"
+    }
+  },
+  "types": "dist/types/src/index.d.ts",
+  "files": [
+    "dist",
+    "src"
+  ],
+  "dependencies": {
+    "@dxos/client-protocol": "workspace:*",
+    "@dxos/errors": "workspace:*",
+    "@dxos/log": "workspace:*",
+    "@dxos/websocket-rpc": "workspace:*",
+    "ws": "catalog:"
+  },
+  "devDependencies": {
+    "@bufbuild/protobuf": "catalog:",
+    "@dxos/client": "workspace:*",
+    "@dxos/protocols": "workspace:*",
+    "@types/ws": "catalog:",
+    "effect": "catalog:",
+    "vite": "catalog:"
+  }
+}

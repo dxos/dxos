@@ -13,6 +13,7 @@ import { CommandConfig, print } from '@dxos/cli-util';
 import { DX_DATA, getProfilePath } from '@dxos/client-protocol';
 import { ConfigService } from '@dxos/config';
 
+import { requireLocalProfile } from '../local.ts';
 import { printProfileReset } from './util.ts';
 
 export const reset = Command.make(
@@ -24,6 +25,7 @@ export const reset = Command.make(
     ),
   },
   Effect.fnUntraced(function* ({ force }) {
+    yield* requireLocalProfile('dx profile reset');
     const fs = yield* FileSystem.FileSystem;
     const config = yield* ConfigService;
     const { json, profile } = yield* CommandConfig;
