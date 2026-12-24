@@ -5,7 +5,7 @@
 
 import { renderHook } from '@testing-library/react';
 import React, { type PropsWithChildren } from 'react';
-import { describe, expect, test } from 'vitest';
+import { describe, test } from 'vitest';
 
 import { isErrorRow } from '@dxos/react-ui-assistant';
 import * as Theme from '@dxos/react-ui/Theme';
@@ -23,16 +23,7 @@ describe('useErrorRow', () => {
   const setup = (options: UseErrorRowOptions) =>
     renderHook((props: UseErrorRowOptions) => useErrorRow(props), { initialProps: options, wrapper });
 
-  /** The payload the row's widget renders. */
-  const payload = (row: ReturnType<typeof useErrorRow>) => {
-    const block = row?.blocks[0];
-    const [, json] = (block?._tag === 'text' ? block.text : '').match(/^<host-error-\w+>(.*)<\/host-error-\w+>$/) ?? [];
-    return JSON.parse(json ?? 'null');
-  };
-  const actions = (row: ReturnType<typeof useErrorRow>) =>
-    payload(row)?.actions.map(({ action, label }: { action: string; label: string }) => [action, label]);
-
-  test('a failed request is a row with its message and Retry', () => {
+  test('a failed request is a row with its message and Retry', ({ expect }) => {
     const { result } = setup({ error: new Error('Invalid request.'), retryable: true, viewUsage: true });
     expect(result.current && isErrorRow(result.current)).toBe(true);
     expect(payload(result.current).title).toBe('AI service error');
@@ -40,7 +31,7 @@ describe('useErrorRow', () => {
     expect(actions(result.current)).toEqual([['retry', 'Retry']]);
   });
 
-  test('a request over quota offers the usage dashboard, where the chat has one', () => {
+  test('a request over quota offers the usage dashboard, where the chat has one', ({ expect }) => {
     const error = parseError('Quota exhausted');
     expect(error).toBeInstanceOf(AiUsageQuotaError);
     const { result, rerender } = setup({ error, viewUsage: true });
@@ -49,7 +40,7 @@ describe('useErrorRow', () => {
     expect(actions(result.current)).toEqual([]);
   });
 
-  test('the row goes when the error does, and keeps its identity until then', () => {
+  test('the row goes when the error does, and keeps its identity until then', ({ expect }) => {
     const error = new Error('Invalid request.');
     const { result, rerender } = setup({ error, retryable: true });
     const row = result.current;
@@ -59,3 +50,13 @@ describe('useErrorRow', () => {
     expect(result.current).toBeUndefined();
   });
 });
+
+/** The payload the row's widget renders. */
+const payload = (row: ReturnType<typeof useErrorRow>) => {
+  const block = row?.blocks[0];
+  const [, json] = (block?._tag === 'text' ? block.text : '').match(/^<host-error-\w+>(.*)<\/host-error-\w+>$/) ?? [];
+  return JSON.parse(json ?? 'null');
+};
+
+const actions = (row: ReturnType<typeof useErrorRow>) =>
+  payload(row)?.actions.map(({ action, label }: { action: string; label: string }) => [action, label]);

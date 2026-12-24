@@ -211,25 +211,54 @@ describe('AiProtocolClient', () => {
     }),
   );
 
-  it.effect('fails a Gemini stream cut off inside a tool call', () =>
-    Effect.gen(function* () {
-      const error = yield* streamBlocks('hello').pipe(
-        Effect.provide(
-          lookLayer(
-            [],
-            () =>
-              sse([
-                { type: 'tool-params-start', id: 'call_1', name: 'look' },
-                { type: 'tool-params-delta', id: 'call_1', delta: '{"a":' },
-              ]),
-            GEMINI,
+  for (const { name, end, reason } of [
+    { name: 'cut off', end: [], reason: 'InvalidResponseError' },
+    {
+      name: 'failed',
+      end: [{ type: 'error', error: AiProtocol.makeError('rate-limited', 'slow down') }],
+      reason: 'RateLimitError',
+    },
+  ] satisfies { name: string; end: AiProtocol.StreamEvent[]; reason: string }[]) {
+    it.effect(`keeps the completed parts of a Gemini stream ${name} inside a tool call`, () =>
+      Effect.gen(function* () {
+        const signature = { google: { thoughtSignature: 'sig-1' } };
+        const parts: { type: string; id?: string; metadata?: unknown }[] = [];
+        const error = yield* Effect.gen(function* () {
+          const model = yield* LanguageModel.LanguageModel;
+          yield* model
+            .streamText({ prompt: 'hello', ...STREAM_OPTIONS })
+            .pipe(Stream.runForEach((part) => Effect.sync(() => parts.push(part))));
+        }).pipe(
+          Effect.provide(
+            lookLayer(
+              [],
+              () =>
+                sse([
+                  { type: 'tool-params-start', id: 'call_1', name: 'look' },
+                  { type: 'tool-params-delta', id: 'call_1', delta: '{"a":1}' },
+                  { type: 'tool-params-start', id: 'call_2', name: 'look' },
+                  { type: 'tool-params-end', id: 'call_1' },
+                  { type: 'tool-call', id: 'call_1', name: 'look', params: { a: 1 }, metadata: signature },
+                  { type: 'tool-params-delta', id: 'call_2', delta: '{"a":' },
+                  ...end,
+                ]),
+              GEMINI,
+            ),
           ),
-        ),
-        Effect.flip,
-      );
-      expect(reasonOf(error)).toBe('InvalidResponseError');
-    }),
-  );
+          Effect.flip,
+        );
+        expect(reasonOf(error)).toBe(reason);
+        // The open call is left out: it has no signature to be sent back with.
+        expect(parts.map(({ type, id }) => [type, id])).toEqual([
+          ['tool-params-start', 'call_1'],
+          ['tool-params-delta', 'call_1'],
+          ['tool-params-end', 'call_1'],
+          ['tool-call', 'call_1'],
+        ]);
+        expect(parts[0].metadata).toEqual(signature);
+      }),
+    );
+  }
 
   it.effect('streams the arguments of a model that does not sign its calls as they arrive', () =>
     Effect.gen(function* () {

@@ -633,7 +633,7 @@ export class LiveChatModel implements ChatModel {
       try {
         await this.#enqueue(request);
       } catch (err) {
-        this.#registry.set(this.error, Option.some(parseError(err)));
+        this.#setEnqueueError(Option.some(parseError(err)));
         throw err;
       }
       return;
@@ -758,7 +758,7 @@ export class LiveChatModel implements ChatModel {
       await this.#enqueue(requestProp);
     } catch (err) {
       log.error('enqueue failed', { error: err });
-      this.#registry.set(this.error, Option.some(parseError(err)));
+      this.#setEnqueueError(Option.some(parseError(err)));
     }
   }
 
@@ -775,8 +775,14 @@ export class LiveChatModel implements ChatModel {
     );
     // The accepted prompt supersedes the failure of an earlier one, but not one raised while it was on its way.
     if (this.#registry.get(this.error) === error) {
-      this.#registry.set(this.error, Option.none());
+      this.#setEnqueueError(Option.none());
     }
+  }
+
+  /** Retry would run {@link request}'s last request, which is not the one the outcome of a queued prompt is about. */
+  #setEnqueueError(error: Option.Option<Error>): void {
+    this.#registry.set(this.error, error);
+    this.#registry.set(this.retryable, false);
   }
 
   /**

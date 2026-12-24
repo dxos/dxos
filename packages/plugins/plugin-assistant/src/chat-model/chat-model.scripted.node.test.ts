@@ -529,6 +529,45 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
   );
 
   it.live(
+    'a queued prompt that fails does not offer to retry an older request',
+    Effect.fn(
+      function* ({ expect }) {
+        const { chat, chatModel, recorder, registry } = yield* setup({
+          skills: [GateSkill],
+          decorateAgent: (service) => ({
+            ...service,
+            submitPrompt: (session, prompt, options) =>
+              JSON.stringify(prompt).includes('Third.')
+                ? Effect.die(new Error('offline'))
+                : service.submitPrompt(session, prompt, options),
+          }),
+        });
+        const { started, release } = yield* makeGate;
+        chatModel.send({ message: 'First.' });
+        yield* awaitPromise(() => recorder.until((state) => state.error !== '-' && state.active === 'false'));
+        expect(registry.get(chatModel.retryable)).toBe(true);
+
+        // A turn started elsewhere leaves the failed request as the last one of this chat model.
+        const dispose = chatModel.adopt();
+        yield* Effect.addFinalizer(() => Effect.sync(dispose));
+        const agent = yield* AgentService.bindSession(chat, { location: 'local' });
+        yield* agent.submitPrompt('Second.');
+        yield* Deferred.await(started);
+        yield* awaitPromise(() => recorder.until((state) => state.active === 'true'));
+
+        chatModel.send({ message: 'Third.' });
+        yield* awaitPromise(() => recorder.until((state) => state.error === 'An unexpected error occurred.'));
+        expect(registry.get(chatModel.retryable)).toBe(false);
+
+        yield* Deferred.succeed(release, undefined);
+        yield* awaitPromise(() => recorder.until((state) => state.active === 'false'));
+      },
+      Effect.provide(testLayer([providerFailure('rejected'), gateCall, { parts: [text('Done.')] }])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
     'a prompt sent mid-turn joins the running turn after its tool returns, and the chat stays active throughout',
     Effect.fn(
       function* ({ expect }) {
