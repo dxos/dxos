@@ -198,7 +198,8 @@ jobs:
 
       - name: Check package dependencies against the slices
         if: ${{ !cancelled() && steps.affected.outcome == 'success' }}
-        run: pnpm run check-slices
+        # `moon setup` installs bun without a shim, so a bare `bun` is not on PATH here.
+        run: proto run bun -- scripts/check-slices.ts
 
       # Disabled: edge consumes new packages from pkg.pr.new builds, so a first npm publish is not a merge prerequisite.
       # - name: Check public packages are published

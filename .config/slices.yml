@@ -1,6 +1,6 @@
 # Package slices: every package names one in the `slice` field of its package.json, and may depend only on its own slice
 # and the slices listed for it. `pnpm check-slices --list` prints the members.
-# Checked by scripts/check-slices.mjs; the reasoning is in .agents/projects/architecture-rules/SLICES.md.
+# Checked by scripts/check-slices.ts; the reasoning is in .agents/projects/architecture-rules/SLICES.md.
 #
 # Slices are in dependency order: `dependsOn` may name only slices above.
 

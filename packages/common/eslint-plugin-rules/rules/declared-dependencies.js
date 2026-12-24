@@ -63,7 +63,7 @@ const declares = (manifest, fields, name) =>
  * everything it loads. Tests and stories may also import `devDependencies`, and anything the workspace root
  * declares, since shared test tooling is declared there once.
  *
- * Whether a package MAY be declared at all is a separate question, which `scripts/check-slices.mjs` answers.
+ * Whether a package MAY be declared at all is a separate question, which `scripts/check-slices.ts` answers.
  */
 export default {
   meta: {

@@ -1,4 +1,8 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
+
+//
+// Copyright 2026 DXOS.org
+//
 
 //
 // Checks workspace dependencies in every package.json against the slices in .config/slices.yml. Each package names its
@@ -9,41 +13,57 @@
 // `--update --allow-new` also records new ones.
 //
 
-import { globby } from 'globby';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { parse } from 'yaml';
 
 const SLICES_FILE = '.config/slices.yml';
 const BASELINE_FILE = '.config/dependency-baseline.json';
-const PRODUCTION_FIELDS = ['dependencies', 'peerDependencies', 'optionalDependencies'];
+
+type DependencyField = 'dependencies' | 'devDependencies' | 'peerDependencies' | 'optionalDependencies';
+
+type Manifest = { name?: string; slice?: string } & Partial<Record<DependencyField, Record<string, string>>>;
+
+type Config = {
+  universal: string[];
+  devDependsOn: string[];
+  slices: Record<string, { description: string; dependsOn: string[] }>;
+};
+
+/** Dependency names by package name. */
+type Violations = Record<string, string[]>;
+
+type Section = 'dependencies' | 'devDependencies' | 'imports';
+
+const SECTIONS: Section[] = ['dependencies', 'devDependencies', 'imports'];
+const PRODUCTION_FIELDS: DependencyField[] = ['dependencies', 'peerDependencies', 'optionalDependencies'];
+
+/** Manifests that belong to test fixtures, build output and templates rather than to workspace packages. */
+const IGNORED =
+  /(^|\/)(node_modules|dist|build|out)\/|(^|\/)(__fixtures__|fixtures)\/[^/]+\/|^packages\/sdk\/examples\/src\/template\//;
+const PACKAGE_FILES = [
+  '{packages,tools,vendor}/**/package.json',
+  'docs/package.json',
+  '.agents/skills/composer-forensics/scripts/package.json',
+].map((pattern) => new Bun.Glob(pattern));
 
 const update = process.argv.includes('--update');
 const allowNew = process.argv.includes('--allow-new');
 
-const config = parse(readFileSync(SLICES_FILE, 'utf8'));
-const baseline = JSON.parse(readFileSync(BASELINE_FILE, 'utf8'));
+const config: Config = Bun.YAML.parse(readFileSync(SLICES_FILE, 'utf8'));
+const baseline: Record<Section, Violations> = JSON.parse(readFileSync(BASELINE_FILE, 'utf8'));
 
-const readPackages = async () => {
-  const files = await globby(
-    [
-      '{packages,tools,vendor}/**/package.json',
-      'docs/package.json',
-      '.agents/skills/composer-forensics/scripts/package.json',
-    ],
-    {
-      ignore: [
-        '**/node_modules/**',
-        '**/{__fixtures__,fixtures}/*/**',
-        '**/{dist,build,out}/**',
-        'packages/sdk/examples/src/template/**',
-      ],
-    },
-  );
-  const packages = new Map();
+const readPackages = () => {
+  // Untracked files too, so a new package is checked before it is committed.
+  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '*package.json'], {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  })
+    .split('\n')
+    .filter((file) => PACKAGE_FILES.some((glob) => glob.match(file)) && !IGNORED.test(file) && existsSync(file));
+  const packages = new Map<string, { file: string; manifest: Manifest }>();
   for (const file of files) {
-    const manifest = JSON.parse(readFileSync(file, 'utf8'));
+    const manifest: Manifest = JSON.parse(readFileSync(file, 'utf8'));
     // A nameless manifest only sets options such as `type` for its directory.
     if (manifest.name) {
       packages.set(manifest.name, { file, manifest });
@@ -52,12 +72,12 @@ const readPackages = async () => {
   return packages;
 };
 
-const packages = await readPackages();
-const errors = [];
+const packages = readPackages();
+const errors: string[] = [];
 
 /** Slice names in dependency order. */
 const order = Object.keys(config.slices);
-const sliceOf = new Map();
+const sliceOf = new Map<string, string>();
 
 for (const [slice, { dependsOn }] of Object.entries(config.slices)) {
   for (const dependency of dependsOn) {
@@ -72,7 +92,7 @@ for (const slice of [...config.universal, ...config.devDependsOn]) {
   }
 }
 for (const [name, { file, manifest }] of packages) {
-  if (order.includes(manifest.slice)) {
+  if (manifest.slice !== undefined && order.includes(manifest.slice)) {
     sliceOf.set(name, manifest.slice);
   } else {
     errors.push(
@@ -91,20 +111,25 @@ if (process.argv.includes('--list') && errors.length === 0) {
   process.exit(0);
 }
 
-const isAllowed = (from, to, dev) =>
+const isAllowed = (from: string, to: string, dev: boolean) =>
   from === to ||
   config.slices[from].dependsOn.includes(to) ||
   (config.universal.includes(to) && !config.universal.includes(from)) ||
   (dev && config.devDependsOn.includes(to));
 
-const findViolations = (fields, dev) => {
-  const violations = {};
-  for (const name of [...sliceOf.keys()].sort()) {
-    const { manifest } = packages.get(name);
+const findViolations = (fields: DependencyField[], dev: boolean): Violations => {
+  const violations: Violations = {};
+  for (const [name, { manifest }] of [...packages].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const from = sliceOf.get(name);
+    if (from === undefined) {
+      continue;
+    }
     const dependencies = new Set(fields.flatMap((field) => Object.keys(manifest[field] ?? {})));
     const broken = [...dependencies]
-      .filter((dependency) => sliceOf.has(dependency))
-      .filter((dependency) => !isAllowed(sliceOf.get(name), sliceOf.get(dependency), dev))
+      .filter((dependency) => {
+        const to = sliceOf.get(dependency);
+        return to !== undefined && !isAllowed(from, to, dev);
+      })
       .sort();
     if (broken.length > 0) {
       violations[name] = broken;
@@ -113,8 +138,7 @@ const findViolations = (fields, dev) => {
   return violations;
 };
 
-const isUsedInSource = (name, dependency) => {
-  const { file } = packages.get(name);
+const isUsedInSource = (file: string, dependency: string) => {
   try {
     execFileSync('git', ['grep', '-qE', `['"]${dependency}['"/?]`, '--', path.dirname(file), `:!${file}`]);
     return true;
@@ -124,15 +148,18 @@ const isUsedInSource = (name, dependency) => {
 };
 
 /** Import exceptions are applied by the `declared-dependencies` lint rule, which cannot tell that one went stale. */
-const findImportExceptions = () => {
-  const live = {};
+const findImportExceptions = (): Violations => {
+  const live: Violations = {};
   for (const [name, dependencies] of Object.entries(baseline.imports)) {
-    const manifest = packages.get(name)?.manifest;
+    const entry = packages.get(name);
+    if (!entry) {
+      continue;
+    }
+    const { file, manifest } = entry;
     const kept = dependencies.filter(
       (dependency) =>
-        manifest &&
         !PRODUCTION_FIELDS.some((field) => manifest[field]?.[dependency] !== undefined) &&
-        isUsedInSource(name, dependency),
+        isUsedInSource(file, dependency),
     );
     if (kept.length > 0) {
       live[name] = kept;
@@ -141,27 +168,29 @@ const findImportExceptions = () => {
   return live;
 };
 
-const current = {
+const current: Record<Section, Violations> = {
   dependencies: findViolations(PRODUCTION_FIELDS, false),
   devDependencies: findViolations(['devDependencies'], true),
   imports: findImportExceptions(),
 };
 
-const pairs = (record) =>
-  Object.entries(record).flatMap(([name, dependencies]) => dependencies.map((dependency) => [name, dependency]));
+const pairs = (record: Violations): [string, string][] =>
+  Object.entries(record).flatMap(([name, dependencies]) =>
+    dependencies.map((dependency): [string, string] => [name, dependency]),
+  );
 
-const next = {};
-for (const [section, record] of Object.entries(current)) {
+const next: Record<Section, Violations> = { dependencies: {}, devDependencies: {}, imports: {} };
+for (const section of SECTIONS) {
+  const record = current[section];
   const known = new Set(pairs(baseline[section]).map(String));
   const found = new Set(pairs(record).map(String));
-  next[section] = {};
   for (const [name, dependency] of pairs(record)) {
     const isNew = !known.has(String([name, dependency]));
     if (isNew && !(update && allowNew)) {
       const from = sliceOf.get(name);
       const to = sliceOf.get(dependency);
       errors.push(
-        `${packages.get(name).file}: '${dependency}' (${to}) is not allowed in ${section} of a '${from}' package.`,
+        `${packages.get(name)?.file}: '${dependency}' (${to}) is not allowed in ${section} of a '${from}' package.`,
       );
     } else {
       (next[section][name] ??= []).push(dependency);
@@ -193,7 +222,7 @@ if (errors.length > 0) {
   process.exit(1);
 }
 
-const count = (record) => pairs(record).length;
+const count = (record: Violations) => pairs(record).length;
 console.log(
   `OK: ${sliceOf.size} packages in ${order.length} slices ` +
     `(baseline: ${count(next.dependencies)} production, ${count(next.devDependencies)} dev, ${count(next.imports)} imports).`,
