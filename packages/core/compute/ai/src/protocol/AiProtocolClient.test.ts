@@ -14,10 +14,17 @@ import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 
+import { Obj } from '@dxos/echo';
+import { Message } from '@dxos/types';
+
+import * as AiParser from '../AiParser.ts';
+import * as AiPreprocessor from '../AiPreprocessor.ts';
+import { withoutToolCallParsing } from '../util/tool-call-parsing.ts';
 import * as AiProtocol from './AiProtocol.ts';
 import * as AiProtocolClient from './AiProtocolClient.ts';
 
 const MODEL = 'dxn:com.anthropic.model.claude-sonnet-5.default';
+const GEMINI = 'dxn:com.google.model.gemini-3-5-flash.default';
 
 type Recorded = { url: string; body: unknown };
 
@@ -106,6 +113,64 @@ describe('AiProtocolClient', () => {
         .join('');
       expect(text).toBe('hello');
       expect(Schema.decodeUnknownSync(AiProtocol.GenerateRequest)(recorded[0].body).stream).toBe(true);
+    }),
+  );
+
+  it.effect('opens a signed tool call with the signature EDGE sends at its end', () =>
+    Effect.gen(function* () {
+      const signature = { google: { thoughtSignature: 'sig-1' } };
+      const toolkit = Toolkit.make(
+        Tool.make('look', { parameters: Schema.Struct({ a: Schema.Number }), success: Schema.String }),
+      );
+      const blocks = yield* Effect.gen(function* () {
+        const model = yield* LanguageModel.LanguageModel;
+        // As `AiRequest` streams a turn.
+        const options = { toolkit, disableToolCallResolution: true, toolCallValidation: 'deferred' } as const;
+        return yield* model
+          .streamText({ prompt: 'hello', ...options })
+          .pipe(withoutToolCallParsing, AiParser.parseResponse(), Stream.runCollect);
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            toolkit.toLayer({ look: () => Effect.succeed('ok') }),
+            modelLayer(
+              [],
+              () =>
+                sse([
+                  // Parallel calls: Gemini signs the first only, and EDGE closes both at the end of the stream.
+                  { type: 'tool-params-start', id: 'call_1', name: 'look' },
+                  { type: 'tool-params-delta', id: 'call_1', delta: '{"a":1}' },
+                  { type: 'tool-params-start', id: 'call_2', name: 'look' },
+                  { type: 'tool-params-delta', id: 'call_2', delta: '{"a":2}' },
+                  { type: 'tool-params-end', id: 'call_1' },
+                  { type: 'tool-call', id: 'call_1', name: 'look', params: { a: 1 }, metadata: signature },
+                  { type: 'tool-params-end', id: 'call_2' },
+                  { type: 'tool-call', id: 'call_2', name: 'look', params: { a: 2 } },
+                  { type: 'finish', reason: 'tool-calls', usage: { inputTokens: {}, outputTokens: {} } },
+                ]),
+              GEMINI,
+            ),
+          ),
+        ),
+      );
+      const calls = Array.from(blocks).filter((block) => block._tag === 'toolCall');
+      expect(calls.map(({ toolCallId, input, providerMetadata }) => [toolCallId, input, providerMetadata])).toEqual([
+        ['call_1', '{"a":1}', signature],
+        ['call_2', '{"a":2}', undefined],
+      ]);
+
+      // Stored on the block, the signature returns as the call's `options`, where EDGE reads it.
+      const prompt = yield* AiPreprocessor.preprocessPrompt([
+        Obj.make(Message.Message, {
+          created: new Date(0).toISOString(),
+          sender: { role: 'assistant' },
+          blocks: calls,
+        }),
+      ]);
+      const options = prompt.content.flatMap(({ content }) =>
+        typeof content === 'string' ? [] : content.flatMap((part) => (part.type === 'tool-call' ? [part.options] : [])),
+      );
+      expect(options).toEqual([signature, {}]);
     }),
   );
 
@@ -226,8 +291,8 @@ const sse = (events: AiProtocol.StreamEvent[]) =>
     headers: { 'content-type': 'text/event-stream' },
   });
 
-const modelLayer = (recorded: Recorded[], respond: () => Response) =>
-  AiProtocolClient.layer({ baseUrl: 'http://edge.test/ai', model: MODEL, thinking: false }).pipe(
+const modelLayer = (recorded: Recorded[], respond: () => Response, model = MODEL) =>
+  AiProtocolClient.layer({ baseUrl: 'http://edge.test/ai', model, thinking: false }).pipe(
     Layer.provide(cannedClient(recorded, respond)),
   );
 
