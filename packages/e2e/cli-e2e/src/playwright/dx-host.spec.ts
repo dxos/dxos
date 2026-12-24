@@ -15,6 +15,7 @@ test.describe.serial('DX_HOST', () => {
 
   let home: string;
   let page: Page;
+  let dispose: (() => Promise<void>) | undefined;
 
   const dx = (...args: string[]) => runDx(args, { host: APP_URL, home });
 
@@ -31,12 +32,14 @@ test.describe.serial('DX_HOST', () => {
   test.beforeAll(async ({ browser }) => {
     home = await mkdtemp(join(tmpdir(), 'cli-e2e-'));
     page = await browser.newPage();
+    dispose = async () => {
+      await page.close();
+      await rm(home, { recursive: true, force: true });
+    };
   });
 
-  test.afterAll(async () => {
-    await page?.close();
-    await rm(home, { recursive: true, force: true });
-  });
+  // Runs in the browsers that skip the tests too, where there is nothing to dispose of.
+  test.afterAll(() => dispose?.());
 
   test('fails with a clear message while the app is not open', async () => {
     const { status, stderr, stdout } = await dx('space', 'list');
@@ -48,8 +51,11 @@ test.describe.serial('DX_HOST', () => {
   });
 
   test('lists the spaces of the app', async () => {
-    await page.goto(APP_URL);
-    await page.getByTestId('treeView.userAccount').waitFor({ timeout: 240_000 });
+    // A cold dev server can take longer to serve the app than its client waits to start, which only a reload recovers.
+    await expect(async () => {
+      await page.goto(APP_URL);
+      await page.getByTestId('treeView.userAccount').waitFor({ timeout: 90_000 });
+    }).toPass({ timeout: 240_000 });
     await page.waitForURL(/\/w\/B[A-Z0-9]{32}\//);
     const [, current] = page.url().match(/\/w\/(B[A-Z0-9]{32})\//) ?? [];
 
