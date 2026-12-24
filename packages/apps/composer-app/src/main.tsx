@@ -520,7 +520,7 @@ const main = async () => {
       Hooks.STARTUP_ACTIVATED_EVENT,
       () => {
         // Asked on every boot because Chromium grants by site engagement, so an early denial can later succeed.
-        void EffectEx.runPromise(requestPersistentStorage());
+        void EffectEx.runPromise(requestPersistentStorage(navigator.storage));
 
         const failure = readBootAssetFailure();
         void observability

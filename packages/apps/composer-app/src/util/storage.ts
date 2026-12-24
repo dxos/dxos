@@ -77,10 +77,10 @@ export const defaultStorageIsEmpty = async (config?: defs.Runtime_Client_Storage
  * Asks the browser to exempt this origin's storage (OPFS, IndexedDB, caches) from eviction.
  * Returns whether storage is persistent; never fails, since the app still works on best-effort storage.
  */
-export const requestPersistentStorage = (
-  storage: Pick<StorageManager, 'persist' | 'persisted'> | undefined = globalThis.navigator?.storage,
-): Effect.Effect<boolean> =>
-  Effect.gen(function* () {
+export const requestPersistentStorage: (
+  storage: Pick<StorageManager, 'persist' | 'persisted'> | undefined,
+) => Effect.Effect<boolean> = Effect.fnUntraced(
+  function* (storage) {
     // Absent outside secure contexts.
     if (!storage) {
       log.warn('persistent storage is not supported');
@@ -98,11 +98,11 @@ export const requestPersistentStorage = (
       log.warn('persistent storage denied; the browser may evict local data');
     }
     return granted;
-  }).pipe(
-    Effect.catch((error) =>
-      Effect.sync(() => {
-        log.warn('persistent storage request failed', { error });
-        return false;
-      }),
-    ),
-  );
+  },
+  Effect.catch((error) =>
+    Effect.sync(() => {
+      log.warn('persistent storage request failed', { error });
+      return false;
+    }),
+  ),
+);
