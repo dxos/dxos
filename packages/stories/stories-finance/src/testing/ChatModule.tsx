@@ -58,7 +58,7 @@ const ChatModuleContainer = ({ space, suggestions = [] }: ChatModuleData & { spa
             <div className='flex flex-col gap-1 p-1'>
               <Chat.Activity />
               <Chat.Suggestions suggestions={suggestions.slice(sent, sent + 1)} onSelect={handleSelect} />
-              <Chat.Prompt {...chatProps} outline preset={preset?.id} />
+              <Chat.Prompt {...chatProps} preset={preset?.id} />
             </div>
           </Chat.Content>
         </Panel.Body>

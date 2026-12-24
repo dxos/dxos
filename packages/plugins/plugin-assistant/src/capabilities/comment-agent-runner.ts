@@ -17,6 +17,8 @@ import { trim } from '@dxos/util';
 import { AssistantOperation } from '#types';
 
 import { CommentThreadNotPersistedError, ReadOnlyHostError } from '../errors.ts';
+import { runAgentTurn } from '../util/agent-turn.ts';
+import { objectLinkPrompt } from '../util/reply-prompt.ts';
 
 /**
  * Runs a comment thread's agent turns as ordinary assistant turns: one chat per thread, parented to the thread and
@@ -30,7 +32,7 @@ export default Capability.makeModule(
     const manager = yield* Capability.Service;
 
     const runner: AppCapabilities.CommentAgentRunner = {
-      run: ({ thread, subject, message }) =>
+      run: ({ thread, subject, message, onStatus }) =>
         Effect.gen(function* () {
           if (ReadOnly.isActive(manager)) {
             return yield* Effect.fail(new ReadOnlyHostError());
@@ -62,11 +64,15 @@ export default Capability.makeModule(
           const anchorText = yield* Effect.promise(() => resolveAnchorText(thread, subject, resolvers));
           const readMessages = TrajectoryStore.messages(feed).pipe(Effect.provide(Database.layer(db)));
           const earlier = new Set((yield* readMessages).map(({ id }) => id));
-          yield* invoker.invoke(
-            AssistantOperation.RunPromptInChat,
-            { chat, disposition: 'synthetic', prompt: commentPrompt({ subject, message, anchorText }), wait: true },
-            { spaceId },
-          );
+          yield* runAgentTurn({
+            session: chat,
+            onStatus,
+            submit: invoker.invoke(
+              AssistantOperation.RunPromptInChat,
+              { chat, disposition: 'synthetic', prompt: commentPrompt({ subject, message, anchorText }) },
+              { spaceId },
+            ),
+          });
           return finalReply((yield* readMessages).filter(({ id }) => !earlier.has(id)));
         }),
     };
@@ -113,6 +119,8 @@ const commentPrompt = ({
   to edit the object in place: ${anchorText ? 'replace the text in <selection> (and nothing else) ' : 'change the object '}with your tools, and do not paste the new content into the reply.
   Your final message is posted to the thread as your reply, as it is: after an edit, say in one line what you changed;
   for a question, answer in under 80 words.
+  ${objectLinkPrompt}
+  The object this thread is on needs no link.
 `;
 
 const textOf = (message: Message.Message): string =>

@@ -12,14 +12,7 @@ import React, {
   useState,
 } from 'react';
 
-import {
-  type FeedModel,
-  MessageList,
-  type MessageListController,
-  type MessageRange,
-  useMessageList,
-} from '@dxos/react-ui-feed';
-import * as Button from '@dxos/react-ui/Button';
+import { type FeedModel, MessageList, type MessageListController, type MessageRange } from '@dxos/react-ui-feed';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import { type Actor, type Message } from '@dxos/types';
 import {
@@ -315,36 +308,11 @@ const toThreadEvent = (action: string | null | undefined, value: string): ChatTh
 
 const CHAT_THREAD_SCROLL_TO_BOTTOM_NAME = 'ChatThread.ScrollToBottom';
 
-/**
- * Returns the reader to the tail, and re-arms the follow with it (`scrollToBottom` does both).
- *
- * Hidden by opacity rather than unmounted, because a control leaving the layout would move the
- * scroller's own box — which the placement measures; `disabled` and `aria-hidden` then keep the
- * invisible button out of the focus order and off the accessibility tree.
- */
+/** The feed's own control, with the assistant's label. */
 const ScrollToBottom = () => {
   const { t } = Hooks.useTranslation(translationKey);
-  const { atEnd, following, scrollToBottom } = useMessageList(CHAT_THREAD_SCROLL_TO_BOTTOM_NAME);
-  // Hidden while the list follows the tail itself: a streaming turn outruns the glide a frame at a
-  // time, and `atEnd` alone would blink the button through every response.
-  const hidden = atEnd || following;
-
   return (
-    <Button.Root
-      variant='primary'
-      icon='ph--arrow-line-down--regular'
-      iconOnly
-      size='lg'
-      label={t('scroll-to-bottom.label')}
-      disabled={hidden}
-      aria-hidden={hidden}
-      classNames={[
-        'absolute bottom-2 left-1/2 -translate-x-1/2 z-10 transition-opacity duration-300',
-        hidden && 'opacity-0 pointer-events-none',
-      ]}
-      data-testid='assistant.thread.scroll-to-bottom'
-      onClick={() => scrollToBottom({ behavior: 'smooth' })}
-    />
+    <MessageList.ScrollToBottom label={t('scroll-to-bottom.label')} data-testid='assistant.thread.scroll-to-bottom' />
   );
 };
 

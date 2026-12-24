@@ -30,13 +30,16 @@ import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Theme from '@dxos/react-ui/Theme';
 import * as Toast from '@dxos/react-ui/Toast';
 import * as VirtualAnchor from '@dxos/react-ui/VirtualAnchor';
-import { descriptionMessage, mx } from '@dxos/ui-theme';
+import { descriptionMessage, mx, popoverExitDuration } from '@dxos/ui-theme';
 
 import { StorybookCapabilities } from '#types';
 
 import { StorybookNamespace } from '../../namespace.ts';
 
 const debounce_delay = 100;
+
+/** A few frames past the exit, so the clear lands after the last frame it paints. */
+const POPOVER_CLEAR_DELAY = popoverExitDuration + 50;
 
 type FocusOutsideEvent = Parameters<NonNullable<ComponentProps<typeof Popover.Root>['onFocusOutside']>>[0];
 
@@ -110,14 +113,28 @@ export const Layout = ({ children }: PropsWithChildren<{}>) => {
     }
   }, [layout.popoverAnchor, layout.popoverContent, layout.popoverOpen]);
 
+  // Here rather than where it is closed, as there are two ways to, and opening another cancels it.
+  useEffect(() => {
+    if (layout.popoverOpen) {
+      return;
+    }
+    const timeout = setTimeout(
+      () =>
+        updateState({
+          popoverTitle: undefined,
+          popoverContent: undefined,
+          popoverSide: undefined,
+          popoverAnchor: undefined,
+          popoverAnchorId: undefined,
+        }),
+      POPOVER_CLEAR_DELAY,
+    );
+    return () => clearTimeout(timeout);
+  }, [layout.popoverOpen, updateState]);
+
   const handleClose = useCallback(() => {
     setOpen(false);
-    updateState({
-      popoverOpen: false,
-      popoverAnchor: undefined,
-      popoverAnchorId: undefined,
-      popoverSide: undefined,
-    });
+    updateState({ popoverOpen: false });
   }, [updateState]);
 
   const handleFocusOutside = useCallback(

@@ -4,6 +4,8 @@
 
 import React, { type MouseEvent as ReactMouseEvent, useCallback, useMemo } from 'react';
 
+import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
+import * as PendingReply from '@dxos/app-toolkit/PendingReply';
 import { Obj, Relation } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
 import {
@@ -19,8 +21,8 @@ import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Tag from '@dxos/react-ui/Tag';
 import * as Tooltip from '@dxos/react-ui/Tooltip';
-import { type AnchoredTo, type Message, Thread as ThreadType } from '@dxos/types';
-import { mention } from '@dxos/ui-editor';
+import { type AnchoredTo, Message, Thread as ThreadType } from '@dxos/types';
+import { type ObjectLinkResolver, mention } from '@dxos/ui-editor';
 import { hoverableControlItem } from '@dxos/ui-theme';
 
 import { useThreadMessages } from '#hooks';
@@ -55,7 +57,11 @@ export type CommentThreadProps = Pick<ThreadStatusProps, 'activity'> & {
    * that their mention pills take.
    */
   mentions?: Mention[];
+  /** Loads what a link to an object shows; when given, such links render as chips. */
+  resolveLink?: ObjectLinkResolver;
   current?: boolean;
+  /** Nothing may be written, so an agent's reply that is overdue is left as it is, and cannot be stopped. */
+  readOnly?: boolean;
   /** Resolve a message author's presentational metadata; supplied by the container (space-aware). */
   getMetadata: (message: Message.Message) => MessageMetadata;
   onAttend?: (anchor: AnchoredTo.AnchoredTo) => void;
@@ -90,7 +96,9 @@ export const CommentThread = ({
   authorMetadata,
   identityDid,
   mentions,
+  resolveLink,
   current,
+  readOnly,
   getMetadata,
   onAttend,
   onActivate,
@@ -117,6 +125,7 @@ export const CommentThread = ({
     [mentions],
   );
   const loadedMessages = messages ?? feedMessages;
+  ToolkitHooks.useSettleOverdue(feedMessages, !readOnly);
 
   const handleAttend = useCallback(() => onAttend?.(anchor), [onAttend, anchor]);
   const handleActivate = useCallback(() => onActivate?.(anchor), [onActivate, anchor]);
@@ -133,6 +142,15 @@ export const CommentThread = ({
     [handleActivate],
   );
   const handleResolve = useCallback(() => onResolve?.(anchor), [onResolve, anchor]);
+  const handleMessageUpdate = useCallback(
+    (messageId: string, text: string) => {
+      const message = loadedMessages.find(({ id }) => id === messageId);
+      if (message) {
+        Message.setText(message, text);
+      }
+    },
+    [loadedMessages],
+  );
   const handleMessageDelete = useCallback(
     (messageId: string) => {
       // `Thread.Root` (react-ui-thread) hands back the bare entity id it renders each tile under.
@@ -142,6 +160,15 @@ export const CommentThread = ({
       }
     },
     [onMessageDelete, anchor, loadedMessages],
+  );
+  const handleMessageStop = useCallback(
+    (messageId: string) => {
+      const message = loadedMessages.find(({ id }) => id === messageId);
+      if (message) {
+        PendingReply.stop(message);
+      }
+    },
+    [loadedMessages],
   );
   const handleThreadDelete = useCallback(() => onThreadDelete?.(anchor), [onThreadDelete, anchor]);
   const handleAcceptChange = useCallback(() => onAcceptChange?.(anchor), [onAcceptChange, anchor]);
@@ -192,7 +219,7 @@ export const CommentThread = ({
   }
 
   const headerControls = (
-    <Layout.Flex align='center' classNames='gap-0.5 pe-2'>
+    <Layout.Flex align='center' classNames='pe-2'>
       {status === 'staged' && <Tag.Tag hue='neutral'>{t('draft.button')}</Tag.Tag>}
       {onAcceptChange && !detached && status !== 'resolved' && (
         <Button.Root
@@ -201,7 +228,7 @@ export const CommentThread = ({
           icon='ph--check-circle--regular'
           iconOnly
           label={t('accept-change.label')}
-          classNames={['p-1! transition-opacity', hoverableControlItem]}
+          classNames={['p-1! mx-0! transition-opacity', hoverableControlItem]}
           onClick={handleAcceptChange}
         />
       )}
@@ -212,7 +239,7 @@ export const CommentThread = ({
           icon={status === 'resolved' ? 'ph--check--fill' : 'ph--check--regular'}
           iconOnly
           label={t('resolve-thread.label')}
-          classNames={['p-1! transition-opacity', status !== 'resolved' && hoverableControlItem]}
+          classNames={['p-1! mx-0! transition-opacity', status !== 'resolved' && hoverableControlItem]}
           onClick={handleResolve}
         />
       )}
@@ -223,7 +250,7 @@ export const CommentThread = ({
           icon='ph--x--regular'
           iconOnly
           label={t('delete-thread.label')}
-          classNames={['p-1! transition-opacity', hoverableControlItem]}
+          classNames={['p-1! mx-0! transition-opacity', hoverableControlItem]}
           onClick={handleThreadDelete}
         />
       )}
@@ -253,12 +280,14 @@ export const CommentThread = ({
 
   return (
     <Thread.Root
-      editable
       components={components}
       identityDid={identityDid}
       getMetadata={getMetadata}
       mentions={mentions}
+      resolveLink={resolveLink}
+      onMessageUpdate={handleMessageUpdate}
       onMessageDelete={onMessageDelete ? handleMessageDelete : undefined}
+      onMessageStop={readOnly ? undefined : handleMessageStop}
       onAcceptProposal={onAcceptProposal ? handleAcceptProposal : undefined}
       onAcceptChange={onApplyChange && suggesting ? handleApplyChange : undefined}
       onRejectChange={onDismissChange && suggesting ? handleDismissChange : undefined}
@@ -275,14 +304,19 @@ export const CommentThread = ({
         {/*
           Comment threads have few messages and live inside the companion's outer
           scroll area, so render tiles inline (not the virtual stack) — this keeps
-          them at full width so their controls align with the header's controls.
+          them at full width.
         */}
         {/*
           Keyed by the object id, not the URI (see `CommentState`): a URI's spelling changes as the
           thread persists, remounting the tile and destroying an editor holding in-progress text.
         */}
-        {loadedMessages.map((message) => (
-          <MessageComponent.Tile key={message.id} message={message} />
+        {loadedMessages.map((message, index) => (
+          <MessageComponent.Tile
+            key={message.id}
+            message={message}
+            // The thread's own buttons are right above the first message.
+            controlsPosition={index === 0 ? 'inside' : 'above'}
+          />
         ))}
 
         {/*

@@ -2,7 +2,7 @@
 // Copyright 2025 DXOS.org
 //
 
-import { type Extension, Prec } from '@codemirror/state';
+import { type Extension, Prec, Transaction } from '@codemirror/state';
 import { type EditorView, keymap } from '@codemirror/view';
 
 export type SubmitOptions = {
@@ -32,6 +32,8 @@ export const submit = ({ fireIfEmpty = false, onSubmit }: SubmitOptions = {}): E
                     to: view.state.doc.length,
                     insert: '',
                   },
+                  // Undo must not bring back a message that was sent.
+                  annotations: Transaction.addToHistory.of(false),
                 });
               }
             }

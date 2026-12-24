@@ -7,7 +7,7 @@ import React, { useCallback, useMemo } from 'react';
 import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { type Identity, type Space } from '@dxos/halo';
-import { type ObjectTileComponent, Thread } from '@dxos/react-ui-thread';
+import { type ObjectTileComponent, Thread, type ThreadRootProps, type ThreadTextboxProps } from '@dxos/react-ui-thread';
 import * as Card from '@dxos/react-ui/Card';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Util from '@dxos/react-ui/Util';
@@ -17,34 +17,46 @@ import { hoverableControls, hoverableFocusedWithinControls, mx } from '@dxos/ui-
 import { ThreadNamespace } from '../../namespace.ts';
 import { getMessageMetadata } from '../../util.ts';
 
-export type MessageThreadProps = Util.ThemedClassName<{
-  /** Stable id used for the underlying thread root and message metadata. */
-  id: string;
-  /** Identity used to attribute outgoing messages in the textbox metadata. */
-  identity?: Identity.Info;
-  /** Space members for rendering sender names/avatars on incoming messages. */
-  members: readonly Space.Member[];
-  /** Messages to render in order. */
-  messages: readonly Message.Message[];
-  /** Activity indicator (e.g. processing) shown beneath the textbox. */
-  activity?: boolean;
-  /** Autofocus textbox */
-  autoFocus?: boolean;
-  /** Marks the thread as the current/attended one. */
-  current?: boolean | string;
-  /**
-   * When true, hide the composer textbox and activity indicator. Used for
-   * channels whose source-of-truth lives elsewhere (e.g. externally-synced
-   * Slack/Discord channels keyed by a foreign id) — sending isn't meaningful
-   * because there is no local-write path back to the source.
-   */
-  readOnly?: boolean;
-  /**
-   * Called with the user's textbox content when they press send.
-   * Returning `true` signals the message was accepted; the textbox is then cleared.
-   */
-  onSend: (text: string) => boolean;
-}>;
+export type MessageThreadProps = Util.ThemedClassName<
+  {
+    /** Stable id used for the underlying thread root and message metadata. */
+    id: string;
+    /** Identity used to attribute outgoing messages in the textbox metadata. */
+    identity?: Identity.Info;
+    /** Space members for rendering sender names/avatars on incoming messages. */
+    members: readonly Space.Member[];
+    /** Messages to render in order. */
+    messages: readonly Message.Message[];
+    /** Activity indicator (e.g. processing) shown beneath the textbox. */
+    activity?: boolean;
+    /** Autofocus textbox */
+    autoFocus?: boolean;
+    /** Marks the thread as the current/attended one. */
+    current?: boolean | string;
+    /**
+     * When true, hide the composer textbox and activity indicator. Used for
+     * channels whose source-of-truth lives elsewhere (e.g. externally-synced
+     * Slack/Discord channels keyed by a foreign id) — sending isn't meaningful
+     * because there is no local-write path back to the source.
+     */
+    readOnly?: boolean;
+    /**
+     * Called with the user's textbox content when they press send.
+     * Returning `true` signals the message was accepted; the textbox is then cleared.
+     */
+    onSend: (text: string) => boolean;
+  } & Pick<
+    ThreadRootProps,
+    | 'mentions'
+    | 'resolveLink'
+    | 'onMessageUpdate'
+    | 'onMessageReply'
+    | 'onMessageReact'
+    | 'onMessageDelete'
+    | 'onMessageStop'
+  > &
+    Pick<ThreadTextboxProps, 'menu'>
+>;
 
 /**
  * Pure message-thread UI: message list + composer textbox + activity
@@ -53,7 +65,29 @@ export type MessageThreadProps = Util.ThemedClassName<{
  * callback. Used by `ChannelArticle` and `ThreadArticle`.
  */
 export const MessageThread = Util.composable<HTMLDivElement, MessageThreadProps>(
-  ({ id, identity, members, messages, activity, onSend, autoFocus, current, readOnly, classNames }, forwardedRef) => {
+  (
+    {
+      id,
+      identity,
+      members,
+      messages,
+      activity,
+      onSend,
+      autoFocus,
+      current,
+      readOnly,
+      mentions,
+      resolveLink,
+      onMessageUpdate,
+      onMessageReply,
+      onMessageReact,
+      onMessageDelete,
+      onMessageStop,
+      menu,
+      ...props
+    },
+    forwardedRef,
+  ) => {
     const { t } = Hooks.useTranslation(ThreadNamespace.key);
 
     const components = useMemo(() => ({ Object: ObjectTile }), []);
@@ -78,13 +112,32 @@ export const MessageThread = Util.composable<HTMLDivElement, MessageThreadProps>
     );
 
     return (
-      <Thread.Root getMetadata={getMetadata} components={components} identityDid={identity?.did} editable={false}>
-        <Thread.Content id={id} current={current} classNames={['dx-expand border', classNames]} ref={forwardedRef}>
+      <Thread.Root
+        getMetadata={getMetadata}
+        components={components}
+        identityDid={identity?.did}
+        mentions={mentions}
+        strictMentions
+        resolveLink={resolveLink}
+        onMessageUpdate={onMessageUpdate}
+        onMessageReply={onMessageReply}
+        onMessageReact={onMessageReact}
+        onMessageDelete={onMessageDelete}
+        onMessageStop={onMessageStop}
+      >
+        <Thread.Content
+          {...Util.composableProps(props, { classNames: 'dx-expand' })}
+          id={id}
+          current={current}
+          ref={forwardedRef}
+        >
           <Thread.Messages id={id} messages={messages} />
           {!readOnly && (
             <>
               <Thread.Textbox
                 {...textboxMetadata}
+                variant='field'
+                menu={menu}
                 autoFocus={autoFocus}
                 placeholder={t('message.placeholder')}
                 onSend={onSend}

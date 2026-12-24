@@ -75,6 +75,9 @@ workerd:
     # The editor's word-level text diff, which accept/reject-change handlers apply on the server.
     - '@dxos/ui-editor/hunks'
 
+    # The text of mentions and object links, which a chat's alerts read on the server.
+    - '@dxos/ui-editor/mentions'
+
     # Lezer's LR parser runtime, not an editor: `@dxos/diagram` parses its DSL with it when the
     # illustrator `generate` operation compiles a drawing.
     - '@lezer/common'

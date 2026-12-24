@@ -6,19 +6,16 @@ import * as Effect from 'effect/Effect';
 
 import * as Capability from '@dxos/app-framework/Capability';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
+import * as PendingReply from '@dxos/app-toolkit/PendingReply';
 import * as Operation from '@dxos/compute/Operation';
-import { Database, Obj } from '@dxos/echo';
+import { Database, Feed, Obj } from '@dxos/echo';
 import { log } from '@dxos/log';
 import * as ObservabilityOperation from '@dxos/plugin-observability/ObservabilityOperation';
-import { Message, Thread } from '@dxos/types';
+import { Thread } from '@dxos/types';
 
 import { AgentIdentity, CommentOperation } from '#types';
 
-import { restoreAnchor, snapshotAnchor } from '../anchor-preservation.ts';
-import { FAILED_TEXT, PENDING_TEXT } from '../util/pending.ts';
-
-/** A turn this long without settling is treated as failed, so the thread never waits on it forever. */
-const TURN_TIMEOUT = '3 minutes';
+import { type AnchorSnapshot, restoreAnchor, snapshotAnchor } from '../anchor-preservation.ts';
 
 const handler: Operation.WithHandler<typeof CommentOperation.RespondToThread> = CommentOperation.RespondToThread.pipe(
   Operation.withHandler(
@@ -37,43 +34,38 @@ const handler: Operation.WithHandler<typeof CommentOperation.RespondToThread> = 
         return;
       }
 
-      // A pending reply in the agent's name shows the turn has started; the real reply replaces it.
+      // A pending reply in the agent's name shows the turn has started; the real reply takes its place.
       const [identity] = yield* Capability.getAll(AgentIdentity.AgentIdentity);
       const feed = yield* Effect.promise(() => thread.feed.load());
-      const sender = { role: 'assistant' as const, name: identity?.name, identityDid: identity?.identityDid };
-      const pending = { id: Obj.ID.random(), created: new Date().toISOString(), sender };
-      const writePending = (text: string) =>
-        Effect.promise(() =>
-          db.appendToFeed(feed, [Obj.make(Message.Message, { ...pending, blocks: [{ _tag: 'text', text }] })]),
-        );
-      yield* writePending(PENDING_TEXT);
+      const pending = PendingReply.make({ name: identity?.name, identityDid: identity?.identityDid });
+      yield* Feed.append(feed, [pending]).pipe(Effect.provide(Database.layer(db)));
 
-      const snapshot = yield* Effect.promise(() => snapshotAnchor(thread, subject));
-      yield* runner.run({ thread, subject, message }).pipe(
-        Effect.timeout(TURN_TIMEOUT),
+      let snapshot: AnchorSnapshot | undefined;
+      yield* PendingReply.run({
+        db,
+        feed,
+        pending,
+        turn: (onStatus) =>
+          Effect.gen(function* () {
+            // Only once the turn has come, as the ones before it may edit the text too.
+            snapshot = yield* Effect.promise(() => snapshotAnchor(thread, subject));
+            return yield* runner.run({ thread, subject, message, onStatus });
+          }),
+      }).pipe(
         Effect.andThen((reply) =>
           Effect.promise(async () => {
-            // The reply lands before the pending message goes, so the thread never shows neither.
             if (reply) {
-              await db.appendToFeed(feed, [
-                Obj.make(Message.Message, {
-                  created: new Date().toISOString(),
-                  sender,
-                  blocks: [{ _tag: 'text', text: reply }],
-                }),
-              ]);
-            }
-            await db.removeFeedItemsByIds(feed, [pending.id]);
-            if (snapshot) {
-              restoreAnchor(snapshot);
+              PendingReply.settle(pending, reply);
+            } else if (PendingReply.isPending(pending)) {
+              await db.removeFeedItemsByIds(feed, [pending.id]);
             }
           }),
         ),
         // The user's message is already in the thread; a failed turn says so in place of the pending reply.
-        Effect.catch((error) =>
+        Effect.catchCause((cause) =>
           Effect.gen(function* () {
-            log.warn('comment-thread agent failed', { threadId: thread.id, error });
-            yield* writePending(FAILED_TEXT);
+            log.warn('comment-thread agent failed', { threadId: thread.id, cause });
+            PendingReply.settle(pending, undefined);
             yield* Operation.schedule(ObservabilityOperation.SendEvent, {
               name: 'comments.agent.failed',
               properties: {
@@ -84,6 +76,10 @@ const handler: Operation.WithHandler<typeof CommentOperation.RespondToThread> = 
           }),
         ),
       );
+      // Also after a turn that was stopped or failed, which may have edited the text before it ended.
+      if (snapshot) {
+        restoreAnchor(snapshot);
+      }
     }),
   ),
 );

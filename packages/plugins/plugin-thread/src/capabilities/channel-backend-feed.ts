@@ -8,9 +8,21 @@ import * as Schema from 'effect/Schema';
 import * as Capability from '@dxos/app-framework/Capability';
 import { Database, Feed, Obj } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
-import { Channel } from '@dxos/types';
+import { Channel, Message } from '@dxos/types';
 
 import { ChannelBackend, ThreadCapabilities } from '#types';
+
+const withFeed = (channel: Channel.Channel, run: (feed: Feed.Feed) => Effect.Effect<void, never, Database.Service>) =>
+  Effect.gen(function* () {
+    const db = Obj.getDatabase(channel);
+    invariant(db, 'Database not found');
+    invariant(channel.backend.kind === Channel.FeedBackendKind, 'Channel is not feed-backed');
+    // Loaded rather than read off `getFeed`: a channel loaded in this invocation (a headless host, an operation
+    // given the channel by reference) has not resolved its config ref yet, so its target is still undefined.
+    const feed = yield* Database.load(channel.backend.config);
+    invariant(Obj.instanceOf(Feed.Feed, feed), 'Channel is not feed-backed');
+    yield* run(feed).pipe(Effect.provide(Database.layer(db)));
+  });
 
 /**
  * Default local ECHO-feed-backed channel provider. Stores messages in a `Feed`
@@ -33,17 +45,11 @@ export const feedChannelBackend: ThreadCapabilities.ChannelBackendProvider = {
 
     return ChannelBackend.subscribeFeed(db, feed, onMessages);
   },
-  send: (channel, message) =>
-    Effect.gen(function* () {
-      const db = Obj.getDatabase(channel);
-      invariant(db, 'Database not found');
-      invariant(channel.backend.kind === Channel.FeedBackendKind, 'Channel is not feed-backed');
-      // Loaded rather than read off `getFeed`: a channel loaded in this invocation (a headless host, an operation
-      // given the channel by reference) has not resolved its config ref yet, so its target is still undefined.
-      const feed = yield* Database.load(channel.backend.config);
-      invariant(Obj.instanceOf(Feed.Feed, feed), 'Channel is not feed-backed');
-      yield* Feed.append(feed, [message]).pipe(Effect.provide(Database.layer(db)));
-    }),
+  send: (channel, message) => withFeed(channel, (feed) => Feed.append(feed, [message])),
+  updateMessage: (_channel, message, text) => Effect.sync(() => Message.setText(message, text)),
+  deleteMessage: (channel, message) => withFeed(channel, (feed) => Feed.remove(feed, [message])),
+  replies: true,
+  reactions: true,
   readOnly: (channel) => Obj.getMeta(channel).keys.length > 0,
 };
 

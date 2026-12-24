@@ -769,9 +769,28 @@ export const boundConnections = (
  * set at one moment without holding a {@link Binder} open.
  */
 export const boundObjects = (feed: Feed.Feed): Effect.Effect<Ref.Ref<Obj.Unknown>[], never, Database.Service> =>
+  Effect.map(readBindings(feed), ({ objects }) => [...objects]);
+
+/** The skills and objects a conversation's feed currently binds, read once. */
+export const readBindings = (feed: Feed.Feed): Effect.Effect<Bindings, never, Database.Service> =>
   Feed.walk(feed, Filter.or(Filter.type(Binding), Filter.type(Trajectory.Event)), { branch: 'all' }).run.pipe(
-    Effect.map((items) => [...reduce(toDeltas(items)).objects]),
+    Effect.map((items) => reduce(toDeltas(items))),
   );
+
+/** Unbinds the skills and objects bound to a conversation since `before` was read. */
+export const unbindSince = Effect.fnUntraced(function* (feed: Feed.Feed, before: Bindings) {
+  const { skills, objects } = yield* readBindings(feed);
+  const runtime = yield* Effect.context<Database.Service>();
+  const binder = new Binder({ feed, runtime });
+  yield* Effect.promise(() =>
+    binder.use((binder: Binder) =>
+      binder.unbind({
+        skills: [...skills].filter((ref) => !before.skills.has(ref)),
+        objects: [...objects].filter((ref) => !before.objects.has(ref)),
+      }),
+    ),
+  );
+});
 
 /** The entity id an ECHO URI names; none for any other URI. */
 const entityIdOf = (uri: URI.URI): string | undefined => {

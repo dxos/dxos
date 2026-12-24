@@ -135,6 +135,8 @@ const scriptHandler = <I, O>(
                 name: op.meta.name,
                 icon: op.meta.icon,
               });
+              // Here rather than where a script is invoked, since one can be spawned directly.
+              yield* Verifier.refuseRestricted(`Script operation "${op.meta.key}"`);
               if (Option.isNone(runner)) {
                 return yield* Effect.fail(
                   new Operation.ScriptError({
@@ -661,9 +663,16 @@ export class Impl implements Manager {
   #admission(pid: Process.ID, scope: Scope.Scope, context: ServiceBroker.ResolutionContext): Verifier.AdmissionApi {
     const deny = (op: Operation.Definition.Any, message: string, details: Record<string, unknown> = {}) =>
       Effect.die(new Operation.OperationDeniedError({ message, context: { key: op.meta.key, ...details } }));
+    const withholds = (mutation: Operation.Mutation) =>
+      this.#authoritiesOf(pid).some(({ withhold }) => withhold?.includes(mutation));
     return {
+      isRestricted: () => this.#authoritiesOf(pid).some(({ withhold }) => !!withhold?.length),
       admit: (op, input) =>
         Effect.gen({ self: this }, function* () {
+          const mutation = Operation.getMutationOf(op);
+          if (mutation !== undefined && withholds(mutation)) {
+            return yield* deny(op, `Operation "${op.meta.key}" is ${mutation}, which is not allowed here`);
+          }
           if (Operation.getRequirements(op).length === 0) {
             return;
           }

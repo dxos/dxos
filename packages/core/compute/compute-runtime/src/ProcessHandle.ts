@@ -343,6 +343,15 @@ export class Impl<I, O, R> implements Process.Process<I, O, any> {
         const snapshot = replay ? [...this.#ephemeralBuffer.buffer] : [];
         const queue = yield* Queue.unbounded<Option.Option<Trace.Message>>();
         this.#ephemeralSubscribers.push(queue);
+        // A process outlives its readers, and would go on filling the queue of one that left.
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            const index = this.#ephemeralSubscribers.indexOf(queue);
+            if (index !== -1) {
+              this.#ephemeralSubscribers.splice(index, 1);
+            }
+          }),
+        );
         return Stream.concat(
           Stream.fromIterable(snapshot),
           Stream.fromQueue(queue).pipe(Stream.takeWhile(Option.isSome), Stream.map(Option.getOrThrow)),

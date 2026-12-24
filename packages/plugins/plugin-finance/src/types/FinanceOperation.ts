@@ -261,7 +261,7 @@ export const RemoveOrphanedRows = Operation.make({
   }),
   types: [Finance.Portfolio, Finance.Account, Finance.Transaction, Finance.Valuation, Feed.Feed],
   services: [Database.Service],
-});
+}).pipe(Operation.mutation('destructive'));
 
 /** Moves an account, with its feed and lots, to another portfolio. */
 export const MoveAccount = Operation.make({

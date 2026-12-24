@@ -2,49 +2,108 @@
 // Copyright 2023 DXOS.org
 //
 
-import { EditorView } from '@codemirror/view';
-import { format } from 'date-fns/format';
 import React, {
   type ComponentPropsWithoutRef,
   type ComponentPropsWithRef,
+  type MouseEvent,
+  type PropsWithChildren,
   type ReactNode,
   forwardRef,
   useCallback,
-  useEffect,
-  useImperativeHandle,
-  useRef,
-  useState,
+  useMemo,
 } from 'react';
 
 import { Obj, Ref } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
-import { type UseTextEditorProps, useTextEditor } from '@dxos/react-ui-editor';
+import { Shimmer } from '@dxos/react-ui-components';
+import { MarkdownBlock } from '@dxos/react-ui-feed';
 import * as Avatar from '@dxos/react-ui/Avatar';
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
+import * as Icon from '@dxos/react-ui/Icon';
+import * as Tooltip from '@dxos/react-ui/Tooltip';
+import * as Typography from '@dxos/react-ui/Typography';
 import type * as Util from '@dxos/react-ui/Util';
 import { type ContentBlock, type Message as MessageType } from '@dxos/types';
-import { createBasicExtensions, createThemeExtensions, keymap, listener } from '@dxos/ui-editor';
-import { hoverableControlItem, hoverableControls, hoverableFocusedWithinControls, mx } from '@dxos/ui-theme';
-import { hexToEmoji, hexToHue, isTruthy } from '@dxos/util';
+import { objectLinks } from '@dxos/ui-editor';
+import { mx } from '@dxos/ui-theme';
+import { hexToEmoji, hexToHue } from '@dxos/util';
 
 import { translationKey } from '#translations';
 
 import { command } from '../command.ts';
 import { useThreadContext } from '../context.ts';
+import { markdownOptions } from '../markdown.ts';
+import { type Reaction } from '../reactions.ts';
+import { getMessageSummary } from '../text.ts';
 import { type MessageMetadata } from '../types.ts';
 
 const avatarSize = 'md';
 
-const buttonGroupClassNames = 'flex flex-row items-center gap-0.5 pe-2';
-const buttonClassNames = 'p-1! transition-opacity';
+const buttonClassNames = 'p-1! m-0!';
+
+/** The reactions a message's toolbar offers. */
+const QUICK_REACTIONS = [
+  { emoji: '👍', label: 'react-plus-one.label' },
+  { emoji: '🙏', label: 'react-thanks.label' },
+  { emoji: '❤️', label: 'react-love.label' },
+] as const;
+
+/** Leaves the caret in the composer when a reaction is clicked. */
+const keepFocus = (event: MouseEvent) => event.preventDefault();
+
+//
+// Avatar
+//
+
+type MessageAvatarProps = Util.ThemedClassName<PropsWithChildren<MessageMetadata>>;
+
+/** The author's avatar, centred in the rail that every message and the composer below them share. */
+export const MessageAvatar = ({
+  authorImgSrc,
+  authorId,
+  authorName,
+  authorAvatarProps,
+  children,
+  classNames,
+}: MessageAvatarProps) => (
+  <div className={mx('flex flex-col shrink-0 items-center gap-2 w-(--dx-rail-size)', classNames)}>
+    <Avatar.Root
+      size={avatarSize}
+      hue={authorAvatarProps?.hue || hexToHue(authorId ?? '0')}
+      fallback={authorAvatarProps?.emoji || hexToEmoji(authorId ?? '0')}
+      src={authorImgSrc}
+      label={authorName}
+    />
+    {children}
+  </div>
+);
 
 //
 // Root
 //
 
+export type MessageGrouping = {
+  /** Another message of the same author's run is above this one, which then shows neither avatar nor heading. */
+  grouped?: boolean;
+  /** Another message of the same author's run is below this one. */
+  groupContinues?: boolean;
+};
+
 export type MessageRootProps = Util.ThemedClassName<
-  ComponentPropsWithRef<'div'> & MessageMetadata & Partial<{ continues: boolean; controls: ReactNode }>
+  ComponentPropsWithRef<'div'> &
+    MessageMetadata &
+    Partial<
+      {
+        continues: boolean;
+        /** What the message replies to, on a line above the author. */
+        quote: ReactNode;
+        /** Actions on the message, floating at its top right while it is hovered or the keyboard is on it. */
+        controls: ReactNode;
+        /** Whether the actions float above the row, or inside it where something above must stay in reach. */
+        controlsPosition: 'above' | 'inside';
+      } & MessageGrouping
+    >
 >;
 
 // TODO(burdon): Show authorName on tooltip.
@@ -56,40 +115,120 @@ const MessageRoot = forwardRef<HTMLDivElement, MessageRootProps>(
       authorName,
       authorAvatarProps,
       continues = true,
+      grouped = false,
+      groupContinues = false,
+      quote,
       controls,
+      controlsPosition = 'above',
       children,
       classNames,
       ...rootProps
     },
     forwardedRef,
   ) => {
-    // Columns mirror Thread.Header (avatar/rail · content · controls) so trailing
-    // controls align with the thread header's controls.
+    const line = continues && <div className={mx('w-px bg-separator', !grouped && 'grow')} />;
+
+    // The rail is as wide as Thread.Header's, so that the two share a content edge.
     return (
       <div
         data-testid='thread.message'
         {...rootProps}
-        className={mx('grid grid-cols-[var(--dx-rail-size)_1fr_min-content] w-full', classNames)}
+        className={mx('group/message relative grid grid-cols-[var(--dx-rail-size)_1fr] w-full', classNames)}
         ref={forwardedRef}
       >
-        <div className='flex flex-col items-center gap-2 pt-1'>
-          <Avatar.Root
-            size={avatarSize}
-            hue={authorAvatarProps?.hue || hexToHue(authorId ?? '0')}
-            fallback={authorAvatarProps?.emoji || hexToEmoji(authorId ?? '0')}
-            src={authorImgSrc}
-            label={authorName}
-          />
-          {continues && <div className='w-px grow bg-separator' />}
-        </div>
-        <div className='py-1 min-w-0'>{children}</div>
-        {controls && <div className='self-start'>{controls}</div>}
+        {controls && <MessageToolbar position={controlsPosition}>{controls}</MessageToolbar>}
+        {quote && <div className='col-start-2 min-w-0 pe-2 pt-1'>{quote}</div>}
+        {grouped ? (
+          <div className='flex justify-center w-(--dx-rail-size)'>{line}</div>
+        ) : (
+          <MessageAvatar {...{ authorImgSrc, authorId, authorName, authorAvatarProps }} classNames='pt-1'>
+            {line}
+          </MessageAvatar>
+        )}
+        <div className={mx('min-w-0', !grouped && 'pt-1', !groupContinues && 'pb-1')}>{children}</div>
       </div>
     );
   },
 );
 
 MessageRoot.displayName = 'Message.Root';
+
+//
+// Toolbar
+//
+
+type MessageToolbarProps = PropsWithChildren<{ position: NonNullable<MessageRootProps['controlsPosition']> }>;
+
+/**
+ * The message's actions, above its top right corner. While hidden it lets the pointer through, since it lies over the
+ * message above; `[:hover]` rather than `hover:`, so that a tap reveals it on a touch screen. Sticky, so that it stays
+ * in view on a message whose top is scrolled out.
+ */
+const MessageToolbar = ({ position, children }: MessageToolbarProps) => {
+  const { t } = Hooks.useTranslation(translationKey);
+  return (
+    <div
+      className={mx('absolute z-10 right-2 bottom-0 pointer-events-none', position === 'above' ? '-top-6.5' : 'top-0')}
+    >
+      <div
+        role='group'
+        aria-label={t('message-toolbar.label')}
+        data-testid='thread.message.toolbar'
+        className={mx(
+          'sticky top-1 flex items-center rounded-sm border border-separator bg-modal-surface shadow-sm',
+          'opacity-0 group-[:hover]/message:opacity-100 group-[:hover]/message:pointer-events-auto',
+          // Not any focus, since a clicked button would hold the toolbar open after the pointer has left.
+          'group-has-focus-visible/message:opacity-100 group-has-focus-visible/message:pointer-events-auto',
+        )}
+      >
+        {children}
+      </div>
+    </div>
+  );
+};
+
+MessageToolbar.displayName = 'Message.Toolbar';
+
+//
+// Quote
+//
+
+export type MessageQuoteProps = {
+  /** The message replied to; undefined when it can no longer be found. */
+  message?: MessageType.Message;
+  /** Goes to the message (omit where it cannot be reached). */
+  onSelect?: () => void;
+};
+
+/** One line naming the message that another one replies to. */
+const MessageQuote = ({ message, onSelect }: MessageQuoteProps) => {
+  const { t } = Hooks.useTranslation(translationKey);
+  if (!message) {
+    return <p className='truncate text-xs italic text-fg-subtle'>{t('original-unavailable.message')}</p>;
+  }
+  return <MessageQuoteText message={message} onSelect={onSelect} />;
+};
+
+MessageQuote.displayName = 'Message.Quote';
+
+const MessageQuoteText = ({ message, onSelect }: MessageQuoteProps & { message: MessageType.Message }) => {
+  const { t } = Hooks.useTranslation(translationKey);
+  const { getMetadata } = useThreadContext('Message.Quote');
+  useObject(message, 'blocks');
+  return (
+    <button
+      type='button'
+      data-testid='thread.message.quote'
+      className='flex items-center gap-1 max-w-full text-start text-xs text-fg-muted hover:text-fg'
+      disabled={!onSelect}
+      onClick={onSelect}
+    >
+      <Icon.Icon icon='ph--arrow-bend-up-left--regular' classNames='shrink-0 size-3' />
+      <span className='shrink-0 font-medium'>{getMetadata(message).authorName ?? t('anonymous.label')}</span>
+      <span className='truncate min-w-0'>{getMessageSummary(message)}</span>
+    </button>
+  );
+};
 
 //
 // Heading
@@ -100,11 +239,9 @@ export type MessageHeadingProps = Util.ThemedClassName<ComponentPropsWithoutRef<
 
 const MessageHeading = ({ children, classNames, timestamp, authorName, ...props }: MessageHeadingProps) => {
   return (
-    <div {...props} className={mx('flex gap-2 items-start', classNames)}>
-      <p className='grow flex items-baseline gap-2 min-w-0'>
-        <MessageAuthorName authorName={authorName} />
-        {timestamp && <MessageTime timestamp={timestamp} />}
-      </p>
+    <div {...props} className={mx('flex items-center gap-2 min-w-0 pe-2', classNames)}>
+      <MessageAuthorName authorName={authorName} />
+      {timestamp && <MessageTime timestamp={timestamp} />}
       {children}
     </div>
   );
@@ -117,7 +254,7 @@ export type MessageAuthorNameProps = Pick<MessageMetadata, 'authorName'>;
 const MessageAuthorName = ({ authorName }: MessageAuthorNameProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   return (
-    <span className='block truncate min-w-0 shrink text-sm text-fg-subtle'>{authorName ?? t('anonymous.label')}</span>
+    <span className='block truncate min-w-0 grow text-sm text-fg-subtle'>{authorName ?? t('anonymous.label')}</span>
   );
 };
 
@@ -126,13 +263,15 @@ MessageAuthorName.displayName = 'Message.AuthorName';
 export type MessageTimeProps = Pick<MessageMetadata, 'timestamp'>;
 
 const MessageTime = ({ timestamp }: MessageTimeProps) => {
-  const { dtLocale } = Hooks.useTranslation(translationKey);
-  const dt = timestamp ? new Date(timestamp) : undefined;
-  return (
-    <time className='shrink-0 text-fg-subtle text-xs' dateTime={dt?.toISOString()}>
-      {dt ? format(dt, 'p', { locale: dtLocale }) : ''}
-    </time>
-  );
+  const { t } = Hooks.useTranslation(translationKey);
+  return timestamp ? (
+    <Typography.Timestamp
+      date={timestamp}
+      variant='relative'
+      justNow={t('just-now.label')}
+      classNames='shrink-0 text-fg-subtle text-xs'
+    />
+  ) : null;
 };
 
 MessageTime.displayName = 'Message.Time';
@@ -144,19 +283,13 @@ MessageTime.displayName = 'Message.Time';
 export type MessageBodyProps = {
   /** The message whose content blocks are rendered. */
   message: MessageType.Message;
-  /** When true, the local user authored this message. */
-  isAuthor?: boolean;
-  /** When true, the text block is editable. */
-  editing?: boolean;
-  /** Persist an edited text block. */
-  onSave?: (text: string) => void;
 };
 
 /**
- * Renders a message's content blocks: text (via editor), proposal, and
+ * Renders a message's content blocks: text, proposal, and
  * object/reference tiles (delegated to the injected `Object` component).
  */
-const MessageBody = ({ message, isAuthor, editing, onSave }: MessageBodyProps) => {
+const MessageBody = ({ message }: MessageBodyProps) => {
   const { components } = useThreadContext('Message.Body');
   const [{ blocks }] = useObject(message);
   const textBlockIndex = blocks.findIndex((block) => block._tag === 'text');
@@ -178,7 +311,14 @@ const MessageBody = ({ message, isAuthor, editing, onSave }: MessageBodyProps) =
           {changeBlock.after && <span>{changeBlock.after}</span>}
         </p>
       )}
-      {textBlock && <TextBlock text={textBlock.text} isAuthor={isAuthor} editing={editing} onSave={onSave} />}
+      {textBlock &&
+        (textBlock.pending ? (
+          <p className='me-4 flex'>
+            <Shimmer>{textBlock.text}</Shimmer>
+          </p>
+        ) : (
+          <TextBlock text={textBlock.text} />
+        ))}
       {proposalBlock && <div className='me-4 italic'>{proposalBlock.text}</div>}
       {Object &&
         Ref.Array.targets(references).map((reference, index) => (
@@ -190,162 +330,77 @@ const MessageBody = ({ message, isAuthor, editing, onSave }: MessageBodyProps) =
 
 MessageBody.displayName = 'Message.Body';
 
-const TextBlock = ({
-  text,
-  isAuthor,
-  editing,
-  onSave,
-}: {
-  text: string;
-  isAuthor?: boolean;
-  editing?: boolean;
-  onSave?: (text: string) => void;
-}) => {
-  const themeMode = Hooks.useThemeMode();
-  const { mentions } = useThreadContext('Message.Text');
-  const inMemoryContentRef = useRef(text);
-
-  const handleDocumentChange = useCallback((next: string) => {
-    inMemoryContentRef.current = next;
-  }, []);
-
-  const saveDocumentChange = useCallback(() => {
-    onSave?.(inMemoryContentRef.current);
-  }, [onSave]);
-
-  Hooks.useOnTransition(editing, true, false, saveDocumentChange);
-
-  const { parentRef, focusAttributes, view } = useTextEditor(
-    () => ({
-      initialValue: text,
-      extensions: [
-        // Edit mode is authorisation enough — the control that gets here is already gated on
-        // `isAuthor` — and a mid-edit flip to read-only makes the editor drop input silently.
-        createBasicExtensions({ readOnly: !editing }),
-        createThemeExtensions({ themeMode }),
-        command({ mentions }),
-        EditorView.updateListener.of((update) => {
-          if (update.docChanged) {
-            handleDocumentChange(update.state.doc.toString());
-          }
-        }),
-      ],
-    }),
-    // While editing, the editor owns its content and its authorisation: pinning both keeps an incoming
-    // `text` update or member-list refresh from rebuilding the view being typed in. `editing` is
-    // itself a dep, so the flip still rebuilds.
-    [
-      editing,
-      editing ? undefined : text,
-      editing ? undefined : isAuthor,
-      themeMode,
-      handleDocumentChange,
-      editing ? undefined : mentions,
-    ],
+/** A message's text, drawn by the feed's markdown block. */
+const TextBlock = ({ text }: { text: string }) => {
+  const { mentions, strictMentions, resolveLink } = useThreadContext('Message.Text');
+  const extensions = useMemo(
+    () => [command({ mentions, strictMentions }), resolveLink ? objectLinks({ resolve: resolveLink }) : []],
+    [mentions, strictMentions, resolveLink],
   );
 
-  useEffect(() => {
-    if (editing) {
-      view?.focus();
-    }
-  }, [editing, view]);
-
-  return <div ref={parentRef} className='me-4' {...focusAttributes} />;
+  return <MarkdownBlock classNames='me-4' text={text} markdown={markdownOptions} extensions={extensions} />;
 };
 
 //
-// Textbox
+// Reactions
 //
 
-export type MessageTextboxProps = {
-  disabled?: boolean;
-  onSend?: () => void;
-  onClear?: () => void;
-  onEditorFocus?: () => void;
-} & MessageMetadata &
-  UseTextEditorProps;
+export type MessageReactionsProps = {
+  message: MessageType.Message;
+  reactions: readonly Reaction[];
+};
 
-const keyBindings = ({ onSend, onClear }: Pick<MessageTextboxProps, 'onSend' | 'onClear'>) => [
-  {
-    key: 'Enter',
-    run: () => {
-      if (onSend) {
-        onSend();
-        return true;
-      }
-      return false;
-    },
-  },
-  {
-    key: 'Meta+Backspace',
-    run: () => {
-      if (onClear) {
-        onClear();
-        return true;
-      }
-      return false;
-    },
-  },
-];
+/** The emojis on a message with how many people put each there; a click adds the reader's own, or takes it off, but not on their own message. */
+const MessageReactions = ({ message, reactions }: MessageReactionsProps) => {
+  const { t } = Hooks.useTranslation(translationKey);
+  const { getMetadata, identityDid, onMessageReact } = useThreadContext('Message.Reactions');
+  const canReact = !!onMessageReact && !(identityDid && getMetadata(message).authorId === identityDid);
+  return (
+    <div
+      role='group'
+      aria-label={t('reactions.label')}
+      data-testid='thread.message.reactions'
+      className='flex flex-wrap gap-1 me-4 py-1'
+    >
+      {reactions.map(({ emoji, reactions }) => {
+        const own = hasReacted(reactions, identityDid);
+        const names = reactions.map((reaction) => getMetadata(reaction).authorName ?? t('anonymous.label')).join(', ');
+        return (
+          <Tooltip.Trigger key={emoji} asChild side='top' content={names}>
+            <button
+              type='button'
+              data-testid='thread.message.reaction'
+              aria-label={`${emoji} ${reactions.length}: ${names}`}
+              aria-pressed={own}
+              // Not `disabled`, which would also keep the names from showing.
+              aria-disabled={!canReact}
+              className={mx(
+                'flex items-center gap-1 px-1.5 rounded-sm border text-xs leading-5 tabular-nums',
+                own ? 'border-accent-text text-accent-text' : 'border-separator text-fg-muted',
+                canReact ? 'hover:bg-hover-surface' : 'cursor-default',
+              )}
+              onMouseDown={keepFocus}
+              onClick={(event) => {
+                event.stopPropagation();
+                if (canReact) {
+                  onMessageReact(message.id, emoji, !own);
+                }
+              }}
+            >
+              <span>{emoji}</span>
+              <span>{reactions.length}</span>
+            </button>
+          </Tooltip.Trigger>
+        );
+      })}
+    </div>
+  );
+};
 
-export type MessageTextboxHandle = { focus: () => void };
+MessageReactions.displayName = 'Message.Reactions';
 
-const MessageTextbox = forwardRef<MessageTextboxHandle, MessageTextboxProps>(
-  (
-    {
-      id,
-      authorId,
-      authorName,
-      authorImgSrc,
-      authorAvatarProps,
-      disabled,
-      extensions,
-      onSend,
-      onClear,
-      onEditorFocus,
-      ...editorProps
-    },
-    forwardedRef,
-  ) => {
-    const { parentRef, focusAttributes, view } = useTextEditor(
-      () => ({
-        id,
-        extensions: [
-          keymap.of(keyBindings({ onSend, onClear })),
-          listener({
-            onFocus: ({ focusing }) => {
-              if (focusing) {
-                onEditorFocus?.();
-              }
-            },
-          }),
-          extensions,
-        ].filter(isTruthy),
-        ...editorProps,
-      }),
-      [id, extensions],
-    );
-
-    useImperativeHandle(forwardedRef, () => ({ focus: () => view?.focus() }), [view]);
-
-    return (
-      <MessageRoot {...{ id, authorId, authorName, authorImgSrc, authorAvatarProps }} continues={false}>
-        {/*
-          Addressable: the reply composer is the only textbox in a thread that is not a message body,
-          so without a testid a test can only guess at it by editor order.
-        */}
-        <div
-          ref={parentRef}
-          data-testid='thread.reply'
-          className={mx('py-0.5 me-1 rounded-xs dx-focus-ring', disabled && 'opacity-50')}
-          {...focusAttributes}
-        />
-      </MessageRoot>
-    );
-  },
-);
-
-MessageTextbox.displayName = 'Message.Textbox';
+const hasReacted = (reactions: readonly MessageType.Message[] | undefined, identityDid: string | undefined): boolean =>
+  !!identityDid && !!reactions?.some(({ sender }) => sender.identityDid === identityDid);
 
 //
 // Tile
@@ -353,71 +408,135 @@ MessageTextbox.displayName = 'Message.Textbox';
 
 export type MessageTileProps = {
   message: MessageType.Message;
+  reactions?: readonly Reaction[];
   classNames?: MessageRootProps['classNames'];
   /** Whether the avatar-rail continuation line is drawn below the tile; false for the last tile. */
   continues?: boolean;
-};
+} & Pick<MessageRootProps, 'quote' | 'controlsPosition'> &
+  MessageGrouping;
 
 /**
  * Full message tile (frame + heading + controls + body). Reads `Thread.Root`
  * context for metadata resolution, injected renderers, and callbacks. This is
  * the unit rendered by `Thread.Messages`.
  */
-const MessageTile = ({ message, classNames, continues = true }: MessageTileProps) => {
+const MessageTile = ({
+  message,
+  reactions,
+  classNames,
+  continues = true,
+  grouped,
+  groupContinues,
+  quote,
+  controlsPosition,
+}: MessageTileProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   const {
     getMetadata,
     identityDid,
-    editable,
+    onMessageUpdate,
+    onMessageReply,
+    onMessageReact,
     onMessageDelete,
+    onMessageStop,
     onAcceptProposal,
     onAcceptChange,
     onRejectChange,
     onMessageSelect,
     currentMessageId,
+    target,
+    onTargetChange,
   } = useThreadContext('Message.Tile');
-  const [editing, setEditing] = useState(false);
+  const targeted = target?.message.id === message.id;
+  const editing = targeted && target.mode === 'edit';
+  const replying = targeted && target.mode === 'reply';
 
   const [blocks] = useObject(message, 'blocks');
   const metadata = getMetadata(message);
   const isAuthor = !!identityDid && identityDid === metadata.authorId;
+  const hasText = blocks.some((block) => block._tag === 'text');
   const hasProposal = blocks.some((block) => block._tag === 'proposal');
   const hasChange = blocks.some((block) => block._tag === 'change');
 
-  const handleEdit = useCallback(() => setEditing((value) => !value), []);
-  const handleDelete = useCallback(() => onMessageDelete?.(message.id), [onMessageDelete, message.id]);
+  const handleReply = useCallback(
+    () => onTargetChange?.(replying ? undefined : { mode: 'reply', message }),
+    [onTargetChange, replying, message],
+  );
+  const handleEdit = useCallback(
+    () => onTargetChange?.(editing ? undefined : { mode: 'edit', message }),
+    [onTargetChange, editing, message],
+  );
+  const handleDelete = useCallback(() => {
+    if (targeted) {
+      onTargetChange?.(undefined);
+    }
+    onMessageDelete?.(message.id);
+  }, [onMessageDelete, onTargetChange, targeted, message.id]);
+  const handleStop = useCallback(() => onMessageStop?.(message.id), [onMessageStop, message.id]);
   const handleAcceptProposal = useCallback(() => onAcceptProposal?.(message.id), [onAcceptProposal, message.id]);
   const handleAcceptChange = useCallback(() => onAcceptChange?.(message.id), [onAcceptChange, message.id]);
   const handleRejectChange = useCallback(() => onRejectChange?.(message.id), [onRejectChange, message.id]);
   const handleSelect = useCallback(() => onMessageSelect?.(message.id), [onMessageSelect, message.id]);
-  const handleSave = useCallback(
-    (text: string) => {
-      Obj.update(message, (message) => {
-        const block = message.blocks.find((block) => block._tag === 'text');
-        if (block && block._tag === 'text') {
-          block.text = text;
-        }
-      });
-    },
-    [message],
-  );
-
-  const showEdit = isAuthor && editable;
+  const showEdit = isAuthor && hasText && !!onMessageUpdate && !!onTargetChange;
+  const showReact = !isAuthor && !!onMessageReact;
+  const showReply = !isAuthor && !!onMessageReply && !!onTargetChange;
   const showAccept = hasProposal && !!onAcceptProposal;
   const showAcceptChange = hasChange && !!onAcceptChange;
   const showRejectChange = hasChange && !!onRejectChange;
-  const showDelete = !!onMessageDelete;
+  const showDelete = isAuthor && !!onMessageDelete;
+  const showStop = !!onMessageStop && blocks.some((block) => block._tag === 'text' && block.pending);
   const controls =
-    showEdit || showAccept || showAcceptChange || showRejectChange || showDelete ? (
-      <div className={buttonGroupClassNames}>
+    showReact ||
+    showReply ||
+    showEdit ||
+    showAccept ||
+    showAcceptChange ||
+    showRejectChange ||
+    showDelete ||
+    showStop ? (
+      <>
+        {showReact &&
+          QUICK_REACTIONS.map(({ emoji, label }) => {
+            const own = hasReacted(reactions?.find((reaction) => reaction.emoji === emoji)?.reactions, identityDid);
+            return (
+              <Tooltip.Trigger key={emoji} asChild side='bottom' content={t(label)}>
+                <Button.Root
+                  data-testid='thread.message.react'
+                  variant='ghost'
+                  compact
+                  aria-pressed={own}
+                  classNames={['m-0! w-7', own && 'bg-current-surface']}
+                  onMouseDown={keepFocus}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onMessageReact(message.id, emoji, !own);
+                  }}
+                >
+                  <span aria-hidden>{emoji}</span>
+                  <span className='sr-only'>{t(label)}</span>
+                </Button.Root>
+              </Tooltip.Trigger>
+            );
+          })}
+        {showReply && (
+          <Button.Root
+            data-testid='thread.message.reply'
+            variant='ghost'
+            icon='ph--arrow-bend-up-left--regular'
+            iconOnly
+            label={t('reply-message.label')}
+            classNames={buttonClassNames}
+            onClick={handleReply}
+          />
+        )}
         {showEdit && (
           <Button.Root
-            data-testid={editing ? 'thread.message.save' : 'thread.message.edit'}
+            data-testid='thread.message.edit'
             variant='ghost'
-            icon={editing ? 'ph--check--regular' : 'ph--pencil-simple--regular'}
+            icon='ph--pencil-simple--regular'
             iconOnly
-            label={t(editing ? 'save-message.label' : 'edit-message.label')}
-            classNames={[buttonClassNames, hoverableControlItem]}
+            label={t('edit-message.label')}
+            classNames={buttonClassNames}
             onClick={handleEdit}
           />
         )}
@@ -428,7 +547,7 @@ const MessageTile = ({ message, classNames, continues = true }: MessageTileProps
             icon='ph--check--regular'
             iconOnly
             label={t('accept-proposal.label')}
-            classNames={[buttonClassNames, hoverableControlItem]}
+            classNames={buttonClassNames}
             onClick={handleAcceptProposal}
           />
         )}
@@ -439,7 +558,7 @@ const MessageTile = ({ message, classNames, continues = true }: MessageTileProps
             icon='ph--check--regular'
             iconOnly
             label={t('accept-change.label')}
-            classNames={[buttonClassNames, hoverableControlItem]}
+            classNames={buttonClassNames}
             onClick={handleAcceptChange}
           />
         )}
@@ -450,7 +569,7 @@ const MessageTile = ({ message, classNames, continues = true }: MessageTileProps
             icon='ph--x--regular'
             iconOnly
             label={t('reject-change.label')}
-            classNames={[buttonClassNames, hoverableControlItem]}
+            classNames={buttonClassNames}
             onClick={handleRejectChange}
           />
         )}
@@ -461,148 +580,52 @@ const MessageTile = ({ message, classNames, continues = true }: MessageTileProps
             icon='ph--x--regular'
             iconOnly
             label={t('delete-message.label')}
-            classNames={[buttonClassNames, hoverableControlItem]}
+            classNames={buttonClassNames}
             onClick={handleDelete}
           />
         )}
-      </div>
+        {showStop && (
+          <Button.Root
+            data-testid='thread.message.stop'
+            variant='ghost'
+            icon='ph--stop--regular'
+            iconOnly
+            label={t('stop-message.label')}
+            classNames={buttonClassNames}
+            onClick={handleStop}
+          />
+        )}
+      </>
     ) : undefined;
 
   return (
     <MessageRoot
       {...metadata}
       continues={continues}
+      grouped={grouped}
+      groupContinues={groupContinues}
+      quote={quote}
       controls={controls}
+      controlsPosition={controlsPosition}
       // Selecting a tile is how the host reveals what it refers to (a suggestion's range in the
       // document), so the whole tile is the target — the accent marks which one is showing.
       onClick={onMessageSelect ? handleSelect : undefined}
       aria-current={currentMessageId === message.id ? 'location' : undefined}
       classNames={[
-        hoverableControls,
-        hoverableFocusedWithinControls,
         onMessageSelect && 'cursor-pointer',
-        currentMessageId === message.id && 'bg-current-surface',
         classNames,
+        // Last, so that it also holds under the pointer.
+        (targeted || currentMessageId === message.id) && 'bg-current-surface hover:bg-current-surface',
       ]}
     >
-      <MessageHeading authorName={metadata.authorName} timestamp={metadata.timestamp} />
-      <MessageBody message={message} isAuthor={isAuthor} editing={editing} onSave={handleSave} />
+      {!grouped && <MessageHeading authorName={metadata.authorName} timestamp={metadata.timestamp} />}
+      <MessageBody message={message} />
+      {reactions && <MessageReactions message={message} reactions={reactions} />}
     </MessageRoot>
   );
 };
 
 MessageTile.displayName = 'Message.Tile';
-
-//
-// Group
-//
-
-export type MessageGroupProps = {
-  /** Consecutive same-sender messages, in ascending time order, rendered as one tile. */
-  messages: readonly MessageType.Message[];
-  /** Whether the avatar-rail continuation line is drawn below the tile; false for the last tile. */
-  continues?: boolean;
-  classNames?: MessageRootProps['classNames'];
-};
-
-/**
- * Groups consecutive same-sender messages (see `Thread.Messages`'s grouping
- * window) into a single tile: one heading (author + first message's
- * timestamp) followed by one body per message, stacked in order. Per-message
- * edit/delete controls are not shown per-row in a group — v1 shows them for
- * the group's first message only, since the heading/controls layout is keyed
- * to a single message.
- */
-const MessageGroup = ({ messages, continues = true, classNames }: MessageGroupProps) => {
-  const { t } = Hooks.useTranslation(translationKey);
-  const { getMetadata, identityDid, editable, onMessageDelete, onAcceptProposal } = useThreadContext('Message.Group');
-  const [editing, setEditing] = useState(false);
-
-  const first = messages[0];
-  const [blocks] = useObject(first, 'blocks');
-  const metadata = getMetadata(first);
-  const isAuthor = !!identityDid && identityDid === metadata.authorId;
-  const hasProposal = blocks.some((block) => block._tag === 'proposal');
-
-  const handleEdit = useCallback(() => setEditing((value) => !value), []);
-  const handleDelete = useCallback(() => onMessageDelete?.(first.id), [onMessageDelete, first.id]);
-  const handleAcceptProposal = useCallback(() => onAcceptProposal?.(first.id), [onAcceptProposal, first.id]);
-  const handleSave = useCallback(
-    (text: string) => {
-      Obj.update(first, (first) => {
-        const block = first.blocks.find((block) => block._tag === 'text');
-        if (block && block._tag === 'text') {
-          block.text = text;
-        }
-      });
-    },
-    [first],
-  );
-
-  const showEdit = isAuthor && editable;
-  const showAccept = hasProposal && !!onAcceptProposal;
-  const showDelete = !!onMessageDelete;
-  const controls =
-    showEdit || showAccept || showDelete ? (
-      <div className={buttonGroupClassNames}>
-        {showEdit && (
-          <Button.Root
-            data-testid={editing ? 'thread.message.save' : 'thread.message.edit'}
-            variant='ghost'
-            icon={editing ? 'ph--check--regular' : 'ph--pencil-simple--regular'}
-            iconOnly
-            label={t(editing ? 'save-message.label' : 'edit-message.label')}
-            classNames={[buttonClassNames, hoverableControlItem]}
-            onClick={handleEdit}
-          />
-        )}
-        {showAccept && (
-          <Button.Root
-            data-testid='thread.message.accept'
-            variant='ghost'
-            icon='ph--check--regular'
-            iconOnly
-            label={t('accept-proposal.label')}
-            classNames={[buttonClassNames, hoverableControlItem]}
-            onClick={handleAcceptProposal}
-          />
-        )}
-        {showDelete && (
-          <Button.Root
-            data-testid='thread.message.delete'
-            variant='ghost'
-            icon='ph--x--regular'
-            iconOnly
-            label={t('delete-message.label')}
-            classNames={[buttonClassNames, hoverableControlItem]}
-            onClick={handleDelete}
-          />
-        )}
-      </div>
-    ) : undefined;
-
-  return (
-    <MessageRoot
-      {...metadata}
-      continues={continues}
-      controls={controls}
-      classNames={[hoverableControls, hoverableFocusedWithinControls, classNames]}
-    >
-      <MessageHeading authorName={metadata.authorName} timestamp={metadata.timestamp} />
-      {messages.map((message) => (
-        <MessageBody
-          key={message.id}
-          message={message}
-          isAuthor={isAuthor}
-          editing={editing && message === first}
-          onSave={handleSave}
-        />
-      ))}
-    </MessageRoot>
-  );
-};
-
-MessageGroup.displayName = 'Message.Group';
 
 //
 // Message
@@ -614,7 +637,7 @@ export const Message = {
   AuthorName: MessageAuthorName,
   Time: MessageTime,
   Body: MessageBody,
-  Textbox: MessageTextbox,
+  Quote: MessageQuote,
+  Reactions: MessageReactions,
   Tile: MessageTile,
-  Group: MessageGroup,
 };

@@ -58,15 +58,13 @@ test.describe('Comments tests', () => {
 
     await expect(messageTextbox).toContainText(messageText);
 
-    const editButton = host.page.getByTestId('thread.message.edit');
-    await editButton.click();
+    await Thread.pressMessageButton(message, 'edit');
 
     const editedText = 'Edited';
 
-    // Edit mode autofocuses the message editor; wait for that rather than clicking, since a click
-    // inside the thread is the "reveal in the document" gesture and moves focus elsewhere. Keys stay
-    // page-level because clearing the text stops `message`'s hasText filter from matching.
-    await expect(messageTextbox).toBeFocused();
+    // Editing puts the message in the thread's composer and focuses it; wait for that rather than clicking, since a click
+    // inside the thread is the "reveal in the document" gesture and moves focus elsewhere.
+    await expect(Thread.getReplyInput(thread)).toBeFocused();
     await host.page.keyboard.press('ControlOrMeta+A');
     await host.page.keyboard.press('Backspace');
     await host.page.keyboard.type(editedText);
@@ -93,16 +91,16 @@ test.describe('Comments tests', () => {
     const thread = Thread.getThread(host.page, editorText);
     await expect(Thread.getComments(host.page)).toHaveCount(1);
     await expect(Thread.getThreads(host.page)).toHaveCount(1);
-    await expect(Thread.getMessages(thread)).toHaveCount(2);
+    await expect(Thread.getMessages(thread)).toHaveCount(1);
 
     // Add a second message to the thread.
     const secondMessage = random.lorem.sentence();
     await Thread.addMessage(thread, secondMessage);
-    await expect(Thread.getMessages(thread)).toHaveCount(3);
+    await expect(Thread.getMessages(thread)).toHaveCount(2);
 
     // Delete the second message.
     await Thread.deleteMessage(Thread.getMessage(thread, secondMessage));
-    await expect(Thread.getMessages(thread)).toHaveCount(2);
+    await expect(Thread.getMessages(thread)).toHaveCount(1);
 
     // Deleting last message should delete the thread.
     await Thread.deleteMessage(Thread.getMessage(thread, firstMessage));

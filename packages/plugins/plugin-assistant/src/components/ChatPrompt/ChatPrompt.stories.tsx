@@ -79,7 +79,7 @@ const DefaultStory = ({ tasksVisible: initialTasksVisible, running }: StoryArgs)
           {/* `attendableId` is the graph node contributed actions are filed under; the story's chat
               has no node, so the row shows only its own controls unless a plugin renders one. The
               checklist is the prompt's own disclosed region now, not a sibling the story places. */}
-          <Chat.Prompt {...chatProps} outline preset={preset?.id} />
+          <Chat.Prompt {...chatProps} preset={preset?.id} />
         </Chat.Root>
       </div>
     </div>

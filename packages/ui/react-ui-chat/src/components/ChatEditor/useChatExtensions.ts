@@ -7,6 +7,7 @@ import { useMemo } from 'react';
 
 import * as Hooks from '@dxos/react-ui/Hooks';
 import {
+  type DecorateOptions,
   createBasicExtensions,
   createMarkdownExtensions,
   createThemeExtensions,
@@ -23,6 +24,12 @@ import { type ChatEditorProps } from './ChatEditor.tsx';
 // exports are all components, so values exported beside them force a full page reload on
 // every edit.
 
+/** An image stays as source in an input, where showing it would request the address again with each letter typed. */
+const inputMarkdown = (options: DecorateOptions): DecorateOptions => ({
+  ...options,
+  skip: (node) => node.name === 'Image' || !!options.skip?.(node),
+});
+
 export const useChatExtensions = ({
   extensions,
   markdown = false,
@@ -35,10 +42,15 @@ export const useChatExtensions = ({
   return useMemo<Extension[]>(
     () =>
       [
-        createThemeExtensions({ themeMode, syntaxHighlighting: markdown }),
+        createThemeExtensions({ themeMode, syntaxHighlighting: !!markdown }),
         createBasicExtensions({ bracketMatching: false, lineWrapping, placeholder }),
         xmlFormatting(),
-        markdown && [createMarkdownExtensions({ fixedHeight: true }), decorateMarkdown(), formattingKeymap()],
+        markdown && [
+          // Tab leaves the input, as it does any other field.
+          createMarkdownExtensions({ fixedHeight: true, indentWithTab: false }),
+          decorateMarkdown(inputMarkdown(markdown === true ? {} : markdown)),
+          formattingKeymap(),
+        ],
         // Caller extensions (e.g. `commands()`'s completion-aware Enter binding) must precede
         // `submit()`: both bind Enter at `Prec.highest`, and CodeMirror breaks precedence ties by
         // extension order, so listing `submit()` first would always win and swallow the keystroke.

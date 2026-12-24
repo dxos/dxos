@@ -12,6 +12,7 @@ import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
 import * as CallsEvents from '@dxos/plugin-calls/CallsEvents';
 import * as ClientEvents from '@dxos/plugin-client/ClientEvents';
+import * as SpaceCapability from '@dxos/plugin-space/SpaceCapability';
 import { trim } from '@dxos/util';
 
 import { MeetingNamespace } from './src/namespace.ts';
@@ -104,6 +105,7 @@ const config: Plugin.PluginConfig = Plugin.config({
       },
       () => import('./src/capabilities/calls-wire.ts', { with: { type: 'module-url' } }),
     ),
+    SpaceCapability.createObject(() => import('./src/capabilities/create-object.ts', { with: { type: 'module-url' } })),
     AppCapability.operationHandler(
       () => import('./src/capabilities/operation-handler.ts', { with: { type: 'module-url' } }),
       {
