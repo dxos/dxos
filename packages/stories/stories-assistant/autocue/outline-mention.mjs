@@ -31,7 +31,7 @@ export const steps = [
     name: 'Add an item under "Book the venue"',
     narration: 'An outline for a launch, with a venue still to book.',
     run: async ({ demo }) => {
-      await demo.caption({ value: 'An outline with something to find out', subtitle: 'Enter, then Tab to nest' });
+      await demo.caption({ value: 'Add an item under "Book the venue"', subtitle: 'Enter, then Tab to nest' });
       await demo.sleep({ ms: 2_000 });
       await demo.click({ selector: `${LINE}:has-text("Book the venue")`, label: 'Book the venue' });
       await demo.press({ key: 'End' });
@@ -43,7 +43,7 @@ export const steps = [
     name: 'Mention @kai and ask for venues',
     narration: 'Mention Kai in an item, and ask.',
     run: async ({ demo, page }) => {
-      await demo.caption({ value: 'Mention @kai in the item', subtitle: 'Enter sends it' });
+      await demo.caption({ value: 'Mention @kai and ask for venues', subtitle: 'Enter sends it' });
       await demo.type({ selector: `${OUTLINE} .cm-content`, value: REQUEST, delay: 60 });
       await page.locator(OUTLINE).getByText('↵ to ask').waitFor({ state: 'visible', timeout: 10_000 });
       await demo.sleep({ ms: 1_500 });
@@ -56,7 +56,10 @@ export const steps = [
     name: 'Wait for the answer',
     narration: 'Kai renames the item, and nests the venues under it.',
     run: async ({ demo, page }) => {
-      await demo.caption({ value: 'Kai answers in the outline', subtitle: 'a title, with the venues nested under it' });
+      await demo.caption({
+        value: 'Wait for the answer',
+        subtitle: 'the item gets a title, with the venues nested under it',
+      });
       await demo.speed({ factor: 4 });
       await page.waitForFunction(
         ([selector, request]) => {
@@ -74,7 +77,10 @@ export const steps = [
     name: 'Read the session',
     narration: 'The conversation stays beside the outline, so a person and an agent work on the same list.',
     run: async ({ demo, page }) => {
-      await demo.caption({ value: 'The session is the outline’s companion', subtitle: 'ask a follow-up there' });
+      await demo.caption({
+        value: 'Read the session',
+        subtitle: 'it is the companion of the outline, ready for a follow-up',
+      });
       await page.locator(OUTLINE).getByText('Kai is working…').waitFor({ state: 'detached', timeout: 120_000 });
       await demo.hover({ selector: CHAT, label: 'Companion session' });
       await demo.sleep({ ms: 8_000 });
