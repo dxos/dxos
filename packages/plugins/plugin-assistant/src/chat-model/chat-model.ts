@@ -636,7 +636,7 @@ export class LiveChatModel implements ChatModel {
       try {
         await this.#enqueue(request);
       } catch (err) {
-        this.#setEnqueueError(Option.some(parseError(err)));
+        this.#registry.set(this.error, Option.some(parseError(err)));
         throw err;
       }
       return;
@@ -723,7 +723,7 @@ export class LiveChatModel implements ChatModel {
         throw EffectEx.causeToError(exit.cause);
       }
 
-      this.#registry.set(this.error, Option.none());
+      // Any error showing now is a queued prompt's: this request cleared the earlier ones when it started.
       this.#lastRequest = undefined;
       this.#requestFiber = undefined;
     } catch (err) {
@@ -761,7 +761,7 @@ export class LiveChatModel implements ChatModel {
       await this.#enqueue(requestProp);
     } catch (err) {
       log.error('enqueue failed', { error: err });
-      this.#setEnqueueError(Option.some(parseError(err)));
+      this.#registry.set(this.error, Option.some(parseError(err)));
     }
   }
 
@@ -778,19 +778,13 @@ export class LiveChatModel implements ChatModel {
     );
     // The accepted prompt supersedes the failure of an earlier one, but not one raised while it was on its way.
     if (this.#registry.get(this.error) === error) {
-      this.#setEnqueueError(Option.none());
+      this.#registry.set(this.error, Option.none());
     }
   }
 
   #setRetryable(retryable: boolean): void {
     this.#canRetry = retryable;
     this.#registry.set(this.retryable, retryable);
-  }
-
-  /** Retry would run {@link request}'s last request, which is not the one the outcome of a queued prompt is about. */
-  #setEnqueueError(error: Option.Option<Error>): void {
-    this.#registry.set(this.error, error);
-    this.#setRetryable(false);
   }
 
   /**
@@ -855,6 +849,9 @@ export class LiveChatModel implements ChatModel {
 
     log.info('observing agent turn', { feed: Obj.getURI(this._feed) });
     try {
+      // The conversation has moved past an earlier failure, so a retry would continue this turn instead.
+      this.#registry.set(this.error, Option.none());
+      this.#setRetryable(false);
       // Attaching is the `starting` phase; the agent's next report names the real one.
       this.#registry.set(this.activity, { phase: 'starting' });
       this.#registry.set(this.active, true);

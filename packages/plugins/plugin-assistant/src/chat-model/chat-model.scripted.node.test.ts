@@ -529,7 +529,37 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
   );
 
   it.live(
-    'a queued prompt that fails does not offer to retry an older request',
+    'the error of a queued prompt outlasts the turn it was queued behind',
+    Effect.fn(
+      function* ({ expect }) {
+        const { chatModel, recorder } = yield* setup({
+          skills: [GateSkill],
+          decorateAgent: (service) => ({
+            ...service,
+            submitPrompt: (session, prompt, options) =>
+              JSON.stringify(prompt).includes('Second.')
+                ? Effect.die(new Error('offline'))
+                : service.submitPrompt(session, prompt, options),
+          }),
+        });
+        const { started, release } = yield* makeGate;
+        chatModel.send({ message: 'First.' });
+        yield* Deferred.await(started);
+        chatModel.send({ message: 'Second.' });
+        yield* awaitPromise(() => recorder.until((state) => state.error !== '-'));
+
+        yield* Deferred.succeed(release, undefined);
+        yield* awaitPromise(() => recorder.until((state) => state.active === 'false'));
+        expect(recorder.state.thread).toContain('assistant:"Done."');
+        expect(recorder.state.error).toBe('An unexpected error occurred.');
+      },
+      Effect.provide(testLayer([gateCall, { parts: [text('Done.')] }])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
+    'a turn started elsewhere ends the offer to retry an earlier request',
     Effect.fn(
       function* ({ expect }) {
         const { chat, chatModel, recorder, registry } = yield* setup({
@@ -556,7 +586,8 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
         const agent = yield* AgentService.bindSession(chat, { location: 'local' });
         yield* agent.submitPrompt('Second.');
         yield* Deferred.await(started);
-        yield* awaitPromise(() => recorder.until((state) => state.active === 'true'));
+        yield* awaitPromise(() => recorder.until((state) => state.active === 'true' && state.error === '-'));
+        expect(registry.get(chatModel.retryable)).toBe(false);
 
         chatModel.send({ message: 'Third.' });
         yield* awaitPromise(() => recorder.until((state) => state.error === 'An unexpected error occurred.'));
@@ -564,6 +595,8 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
 
         yield* Deferred.succeed(release, undefined);
         yield* awaitPromise(() => recorder.until((state) => state.active === 'false'));
+        // The turn that ended is not the one that failed.
+        expect(recorder.state.error).toBe('An unexpected error occurred.');
       },
       Effect.provide(testLayer([providerFailure('rejected'), gateCall, { parts: [text('Done.')] }])),
       TestHelpers.provideTestContext,
