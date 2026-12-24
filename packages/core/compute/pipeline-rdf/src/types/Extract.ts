@@ -25,7 +25,7 @@ export type ExtractDocument = {
   readonly date?: string;
   /**
    * Earlier messages of the conversation this document continues, as `author: text` lines, read only to resolve its
-   * references; System One extracts one document at a time, so this is how it sees what a transcript would show it.
+   * references: with it, the LLM extractor keeps only facts that quote this document.
    */
   readonly context?: string;
 };
