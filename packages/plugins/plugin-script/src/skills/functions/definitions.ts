@@ -514,7 +514,7 @@ export const Delete = Operation.make({
   }),
   output: Schema.Void,
   services: [Database.Service],
-});
+}).pipe(Operation.mutation('destructive'));
 
 export const Deploy = Operation.make({
   meta: {

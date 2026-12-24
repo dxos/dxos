@@ -91,7 +91,7 @@ export const Delete = Operation.make({
     thread: Schema.optional(Type.getSchema(Thread.Thread)),
   }),
   output: DeleteOutput,
-});
+}).pipe(Operation.mutation('destructive'));
 
 export const Select = Operation.make({
   meta: {
@@ -197,7 +197,7 @@ export const DeleteMessage = Operation.make({
     message: Type.getSchema(Message.Message).annotate({ description: 'The comment message to delete.' }),
   }),
   output: DeleteMessageOutput,
-});
+}).pipe(Operation.mutation('destructive'));
 
 /**
  * Restore a deleted comment thread (inverse of Delete).

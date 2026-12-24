@@ -11,6 +11,7 @@ import * as Plugin from '@dxos/app-framework/Plugin';
 import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import { Obj } from '@dxos/echo';
+import { Principal } from '@dxos/permission';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 import { ContentBlock } from '@dxos/types';
 
@@ -22,7 +23,7 @@ import { ChatNotSpecifiedError } from '../errors.ts';
 const handler: Operation.WithHandler<typeof AssistantOperation.RunPromptInChat> =
   AssistantOperation.RunPromptInChat.pipe(
     Operation.withHandler(
-      Effect.fnUntraced(function* ({ chat: chatProp, companionTo, prompt, disposition, thread, wait }) {
+      Effect.fnUntraced(function* ({ chat: chatProp, companionTo, prompt, disposition, thread, wait, withhold }) {
         // Activation first: the state and session providers this reads come from lazy modules that
         // otherwise activate only once the assistant UI has been opened, so a caller arriving through
         // an operation alone (an agent) would find them missing.
@@ -63,6 +64,7 @@ const handler: Operation.WithHandler<typeof AssistantOperation.RunPromptInChat> 
         yield* Agent.open(chat, {
           provider: model ? providerForModel(model, preset?.provider) : preset?.provider,
           location,
+          ...(withhold ? { authority: { principal: Principal.make(Obj.getURI(chat)), grants: [], withhold } } : {}),
         });
         // A plain string is submitted as-is so the default path keeps its existing shape; a stated
         // disposition needs the block form, which is the only place it can be carried.

@@ -1277,6 +1277,12 @@ export const mutation = (value: Mutation) => annotate(MutationAnnotation, value)
 export const getMutation = (op: PersistentOperation): Mutation | undefined =>
   Option.getOrUndefined(Annotation.get(op, MutationAnnotation));
 
+/** As {@link getMutation}, of a definition. */
+export const getMutationOf = (op: Definition.Any): Mutation | undefined =>
+  op.meta.annotations
+    ? Option.getOrUndefined(Annotation.getDictionary(op.meta.annotations, MutationAnnotation))
+    : undefined;
+
 /**
  * Pipeable combinator that marks an operation visible. Apply at the definition site:
  * `Operation.make({ ... }).pipe(Operation.visible)`.

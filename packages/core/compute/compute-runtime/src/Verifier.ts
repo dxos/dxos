@@ -7,6 +7,7 @@
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
 
 import * as Operation from '@dxos/compute/Operation';
 import type * as Process from '@dxos/compute/Process';
@@ -83,8 +84,16 @@ export const make = ({ source }: Options = {}): Api => ({
 export interface AdmissionApi {
   /** Dies with `Operation.OperationDeniedError` when the process's authorities refuse the call and no consent admits it. */
   readonly admit: (op: Operation.Definition.Any, input: unknown) => Effect.Effect<void>;
+  /** Whether one of the process's authorities withholds operations of this class (`Process.Authority.withhold`). */
+  readonly withholds: (mutation: Operation.Mutation) => boolean;
 }
 
 export class Admission extends Context.Service<Admission, AdmissionApi>()('@dxos/compute-runtime/Verifier.Admission') {}
+
+/** Whether the running process is refused operations of this class; false outside a process. */
+export const withholds = (mutation: Operation.Mutation): Effect.Effect<boolean> =>
+  Effect.serviceOption(Admission).pipe(
+    Effect.map(Option.match({ onNone: () => false, onSome: (admission) => admission.withholds(mutation) })),
+  );
 
 export const layer = (options?: Options): Layer.Layer<Service> => Layer.succeed(Service, make(options));

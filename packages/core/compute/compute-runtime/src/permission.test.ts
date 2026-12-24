@@ -106,6 +106,26 @@ const RunScript = Operation.make({
   output: Schema.String,
 });
 
+/** Deletes, which an authority can withhold. */
+const Wipe = Operation.make({
+  meta: { key: DXN.make('com.example.operation.test.permission.wipe'), name: 'Wipe' },
+  input: Schema.Struct({ text: Schema.String }),
+  output: Schema.String,
+}).pipe(Operation.mutation('destructive'));
+
+const Write = Operation.make({
+  meta: { key: DXN.make('com.example.operation.test.permission.write'), name: 'Write' },
+  input: Schema.Struct({ text: Schema.String }),
+  output: Schema.String,
+}).pipe(Operation.mutation('write'));
+
+/** States no class itself and invokes `Wipe`. */
+const Tidy = Operation.make({
+  meta: { key: DXN.make('com.example.operation.test.permission.tidy'), name: 'Tidy' },
+  input: Schema.Struct({ text: Schema.String }),
+  output: Schema.String,
+});
+
 /** Opened by a test once it has changed the waiting process's grants. */
 let gate = Deferred.makeUnsafe<void>();
 
@@ -188,6 +208,9 @@ const handlers = OperationHandlerSet.make(
     ),
   ),
   Exec.pipe(Operation.withHandler(({ command }) => Effect.succeed(`ran ${command}`))),
+  Wipe.pipe(Operation.withHandler(({ text }) => Effect.succeed(`wiped ${text}`))),
+  Write.pipe(Operation.withHandler(({ text }) => Effect.succeed(`wrote ${text}`))),
+  Tidy.pipe(Operation.withHandler(({ text }) => Operation.invoke(Wipe, { text }))),
   SendEmail.pipe(Operation.withHandler(({ to }) => Effect.succeed(`sent to ${to}`))),
   RunScript.pipe(Operation.withHandler(({ command }) => Operation.invoke(Exec, { command }))),
   Post.pipe(Operation.withHandler(({ text }) => Effect.succeed(`posted ${text}`))),
@@ -282,6 +305,18 @@ describe('operation permissions', () => {
     Effect.fn(function* ({ expect }) {
       const exit = yield* run(Exec, { command: 'ls' });
       expect(denial(exit)).toContain('requires permissions and the invoking process holds none');
+    }, Effect.provide(TestLayer)),
+  );
+
+  it.effect(
+    'an authority withholds a class of operations from its process and from what that invokes',
+    Effect.fn(function* ({ expect }) {
+      const authority: Process.Authority = { ...noGrants, withhold: ['destructive'] };
+      expect(denial(yield* run(Wipe, { text: 'all' }, { authority }))).toContain('is destructive');
+      expect(denial(yield* run(Tidy, { text: 'all' }, { authority }))).toContain('is destructive');
+      expect(yield* run(Write, { text: 'one' }, { authority })).toEqual(Exit.succeed('wrote one'));
+      expect(yield* run(Tidy, { text: 'all' }, { authority: noGrants })).toEqual(Exit.succeed('wiped all'));
+      expect(yield* run(Wipe, { text: 'all' })).toEqual(Exit.succeed('wiped all'));
     }, Effect.provide(TestLayer)),
   );
 

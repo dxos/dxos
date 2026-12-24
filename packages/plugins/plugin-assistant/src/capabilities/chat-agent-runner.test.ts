@@ -7,6 +7,7 @@ import * as Option from 'effect/Option';
 import { describe, test } from 'vitest';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
+import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import { AiContext, TrajectoryStore } from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
@@ -20,14 +21,19 @@ import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ClientPlugin from '@dxos/plugin-client/ClientPlugin';
 import { initializeIdentity } from '@dxos/plugin-client/testing';
 import * as RoutinePlugin from '@dxos/plugin-routine/RoutinePlugin';
+import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
+import * as SpacePlugin from '@dxos/plugin-space/SpacePlugin';
 import * as Harness from '@dxos/plugin-testing/Harness';
 import { Channel, Message, Task, Thread } from '@dxos/types';
 
 import * as AssistantPlugin from '#meta';
+import { AssistantCapabilities } from '#types';
 
 const types = [Channel.Channel, Feed.Feed, Message.Message, Task.Task];
 
-await Harness.preload({ plugins: [ClientPlugin.make({ types }), AssistantPlugin.make(), RoutinePlugin.make()] });
+await Harness.preload({
+  plugins: [ClientPlugin.make({ types }), SpacePlugin.make({}), AssistantPlugin.make(), RoutinePlugin.make()],
+});
 
 EntityId.dangerouslyDisableRandomness();
 
@@ -146,6 +152,56 @@ describe('ChatAgentRunner', () => {
     const skill = db.add(Skill.make({ key: 'com.example.skill.review', name: 'Review' }));
     await ask([kept, skill, db.add(Task.make({ title: 'Linked' }))]);
     expect(await bound()).toEqual(before);
+  });
+
+  test('edits an object but does not delete one', { timeout: 120_000 }, async ({ expect }) => {
+    const requests: string[] = [];
+    const calls: ScriptedLanguageModel.ScriptedPart[] = [];
+    await using harness = await Harness.createComposerTestApp({
+      plugins: [
+        ClientPlugin.make({ types }),
+        SpacePlugin.make({}),
+        AssistantPlugin.make({
+          aiServiceMiddleware: ScriptedLanguageModel.scriptedAiServiceMiddleware(({ prompt }) => {
+            requests.push(JSON.stringify(prompt));
+            return { parts: [calls[requests.length - 1] ?? ScriptedLanguageModel.text('Done.')] };
+          }),
+          codeModeTurnProducer: () => () => Effect.die(new Error('Code mode holds the database.')),
+        }),
+        RoutinePlugin.make(),
+      ],
+    });
+    const { defaultSpace } = await EffectEx.runAndForwardErrors(
+      initializeIdentity(harness.get(ClientCapabilities.Client)),
+    );
+    const { db } = defaultSpace;
+    harness
+      .get(Capabilities.AtomRegistry)
+      .update(harness.get(AssistantCapabilities.Settings), (settings) => ({ ...settings, codeMode: true }));
+    const task = db.add(Task.make({ title: 'Draft' }));
+    const chat = db.add(Channel.make({ name: 'engineering' }));
+    await chat.backend.config.load();
+    const feed = Channel.getFeed(chat);
+    invariant(feed);
+    const uri = Obj.getURI(task);
+    calls.push(
+      ScriptedLanguageModel.toolCall(Skill.toolName(SpaceOperation.UpdateObject), {
+        object: uri,
+        properties: { title: 'Final' },
+      }),
+      ScriptedLanguageModel.toolCall(Skill.toolName(SpaceOperation.RemoveObjects), { refs: [uri] }),
+    );
+
+    const message = Message.make({ sender: { role: 'user' }, blocks: [{ _tag: 'text', text: '@Kai delete it' }] });
+    await db.appendToFeed(feed, [message]);
+    const runner = harness.get(AppCapabilities.ChatAgentRunner);
+    const run = runner.run({ chat, feed, message, messages: [{ text: '@Kai delete it' }], objects: [task] });
+    expect(await harness.runPromise(run)).toBe('Done.');
+
+    expect(requests).toHaveLength(3);
+    expect(requests[2]).toContain('is destructive, which is not allowed here');
+    const tasks = await db.query(Filter.type(Task.Task)).run();
+    expect(tasks.map(({ title }) => title)).toEqual(['Final']);
   });
 
   test('stops the turn when the caller gives up on it', { timeout: 120_000 }, async ({ expect }) => {

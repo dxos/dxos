@@ -218,7 +218,7 @@ feat F-1: Channel chat
     mention it. It reads that message, the up to 19 before it, the one it replies to and the objects it links; its work MUST
     stay in a thread of its own inside the chat's feed, and only its final reply MUST show in the chat.
     A reply that has not come after three minutes, waiting included, MUST show as failed, also when the app that was
-    to write it has closed.
+    to write it has closed. It MAY create and change objects, and MUST NOT delete them, whoever asks.
 ```
 
 ```mdl
@@ -688,4 +688,20 @@ decision D-48: Three minutes cover the wait for earlier turns as well as the tur
   for: user:richburdon
   affects: [F-1.19, op:AnswerMention]
   why: One limit from the moment of asking lets every device tell that a turn is over, even when the app that ran it has closed.
+```
+
+```mdl
+decision D-49: From a chat the assistant can create and edit objects, but not delete them. Amends [D-43].
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.19]
+```
+
+```mdl
+decision D-50: The runtime refuses the assistant's chat turns every operation marked as deleting, also those that other operations call; such a turn cannot delegate and does not run in code mode. Fills in [D-49].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.19]
+  why: Instructions alone do not hold a model that also reads what others wrote, another session would run without the limit, and code mode holds the database itself.
 ```

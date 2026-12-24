@@ -167,6 +167,8 @@ export const RunPromptInChat = Operation.make({
      * caller that acts on the outcome (the comment agent clears its pending message).
      */
     wait: Schema.optional(Schema.Boolean),
+    /** Operations of these classes are refused to the chat's session, which then cannot run on EDGE. */
+    withhold: Schema.optional(Schema.Array(Operation.MutationAnnotation.schema)),
   }),
   output: Schema.Void,
 });

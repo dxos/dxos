@@ -97,7 +97,7 @@ export const DeleteMessage = Operation.make({
     message: Type.getSchema(Message.Message),
   }),
   output: Schema.Void,
-});
+}).pipe(Operation.mutation('destructive'));
 
 /**
  * Alerts the space members a chat message mentions as `@name`, and the one it replies to, through their inboxes; its
@@ -204,7 +204,7 @@ export const DeleteThread = Operation.make({
     deleted: Schema.Boolean,
     reason: Schema.optional(Schema.String.annotate({ description: 'Why the thread was not deleted.' })),
   }),
-});
+}).pipe(Operation.mutation('destructive'));
 
 /** Opens (or finds) a direct conversation with a person through the channel's account. */
 export const OpenDirect = Operation.make({
