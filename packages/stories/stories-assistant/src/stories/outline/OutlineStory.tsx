@@ -26,7 +26,9 @@ import { useSpaces } from '@dxos/react-client/echo';
 import * as Layout from '@dxos/react-ui/Layout';
 import { withTheme } from '@dxos/react-ui/testing';
 import { Text } from '@dxos/schema';
-import { Outline, Person, Task } from '@dxos/types';
+import { Organization, Outline, Person, Task } from '@dxos/types';
+
+import { OutlineEntitiesPlugin } from './OutlineEntitiesPlugin.ts';
 
 export const PRICING = 'Review pricing page';
 
@@ -49,7 +51,15 @@ export const createOutlineDecorators = (script?: ScriptedLanguageModel.ScriptedT
     plugins: [
       ...CorePlugins.make(),
       ClientPlugin.make({
-        types: [Agent.Session, Feed.Feed, Outline.Outline, Person.Person, Task.Task, Text.Text],
+        types: [
+          Agent.Session,
+          Feed.Feed,
+          Organization.Organization,
+          Outline.Outline,
+          Person.Person,
+          Task.Task,
+          Text.Text,
+        ],
         config: new Config({ runtime: { services: SERVICES_CONFIG.REMOTE } }),
         onClientInitialized: ({ client }) =>
           Effect.gen(function* () {
@@ -71,6 +81,7 @@ export const createOutlineDecorators = (script?: ScriptedLanguageModel.ScriptedT
       PreviewPlugin.make(),
       SpacePlugin.make({}),
       TasksPlugin.make(),
+      OutlineEntitiesPlugin(),
       StorybookPlugin.make({}),
     ],
     capabilities,

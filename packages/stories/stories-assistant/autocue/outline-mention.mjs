@@ -4,8 +4,9 @@
 
 /**
  * An outline item that asks the assistant. Under "Book the venue" the author writes "@kai what are some good venues in
- * Florence" and carries on. Kai answers in the outline itself: the item gets a short title, and the venues become
- * items under it. The request runs in the outline's companion session, which appears beside it.
+ * Florence" and carries on. Kai answers in the outline itself: it creates an organization in the space for each venue,
+ * gives the item a short title, and nests the venues under it as references. Hovering over one shows its card. The
+ * request runs in the outline's companion session, which appears beside it.
  *
  * @title Ask @Kai from an outline
  * @mdl packages/plugins/plugin-tasks/PLUGIN.mdl test QA-4
@@ -17,6 +18,7 @@
 const OUTLINE = '[data-testid="story.outline"]';
 const CHAT = '[data-testid="story.chat"]';
 const LINE = `${OUTLINE} .cm-line`;
+const PILL = `${OUTLINE} .cm-content dx-anchor`;
 const REQUEST = '@kai what are some good venues in Florence';
 
 export const steps = [
@@ -54,22 +56,31 @@ export const steps = [
   },
   {
     name: 'Wait for the answer',
-    narration: 'Kai renames the item, and nests the venues under it.',
+    narration: 'Kai creates each venue in the space, and nests references to them under the item.',
     run: async ({ demo, page }) => {
       await demo.caption({
         value: 'Wait for the answer',
-        subtitle: 'the item gets a title, with the venues nested under it',
+        subtitle: 'Kai creates each venue in the space, and links it here',
       });
       await demo.speed({ factor: 4 });
       await page.waitForFunction(
-        ([selector, request]) => {
-          const lines = [...document.querySelectorAll(selector)].map((line) => line.textContent ?? '');
-          return !lines.some((line) => line.includes(request)) && lines.filter((line) => line.trim()).length >= 6;
-        },
-        [LINE, 'some good venues in Florence'],
+        ([line, pill, request]) =>
+          ![...document.querySelectorAll(line)].some(({ textContent }) => textContent?.includes(request)) &&
+          document.querySelectorAll(pill).length >= 3,
+        [LINE, PILL, 'some good venues in Florence'],
         { timeout: 120_000 },
       );
       await demo.speed({ factor: 1 });
+      await demo.sleep({ ms: 4_000 });
+    },
+  },
+  {
+    name: "Open a venue's card",
+    narration: 'Each venue is an object of its own, with its details on a card.',
+    run: async ({ demo, page }) => {
+      await demo.caption({ value: "Open a venue's card", subtitle: 'each venue is an organization in the space' });
+      await demo.hover({ selector: PILL, label: 'Venue' });
+      await page.locator('[role="dialog"]').waitFor({ state: 'visible', timeout: 10_000 });
       await demo.sleep({ ms: 4_000 });
     },
   },

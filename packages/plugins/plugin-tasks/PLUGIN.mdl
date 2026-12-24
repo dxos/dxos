@@ -484,6 +484,7 @@ test QA-4: Ask @Kai from an item
   given:
     - an identity exists
     - an outline with the item "Book the venue" is open beside the assistant, which has no session for it yet
+    - the assistant has a skill that keeps the organizations an outline names as objects in the space
   steps:
     - name: Add an item under "Book the venue"
       do: Put the caret at the end of "Book the venue", press Enter, then Tab.
@@ -493,8 +494,11 @@ test QA-4: Ask @Kai from an item
       expect: the item shows as pending, and the caret is in a new item below it
     - name: Wait for the answer
       do: Wait for Kai to finish.
-      expect: the item has a short title in place of the request, with the venues nested under it as items
+      expect: the item has a short title in place of the request, with the venues nested under it as references to new organizations
       note: The real model answers, so the venues and the title differ between runs.
+    - name: Open a venue's card
+      do: Hover over the first venue.
+      expect: its card shows the description and website Kai gave it
     - name: Read the session
       do: Read the chat beside the outline.
       expect: the request ran in the outline's companion session, which did not exist before
@@ -648,6 +652,22 @@ decision D-17: A view is configured with the view editor the rest of the app use
   date: 2026-12-24
   by: user:dmaretskyi
   affects: [F-1.6]
+```
+
+```mdl
+decision D-18: In the demo of asking Kai from an item, the answers are organizations that Kai creates in the space, shown as references.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [test:QA-4]
+```
+
+```mdl
+decision D-19: Creating objects for an answer is a skill the demo adds, not part of the outline skill. Fills in [D-18].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [test:QA-4]
+  why: Every question in an outline would otherwise add objects to the user's space.
 ```
 
 ## Appendix: Extension Definitions
