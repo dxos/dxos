@@ -12,22 +12,25 @@ import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import * as PendingReply from '@dxos/app-toolkit/PendingReply';
 import { Obj } from '@dxos/echo';
+import { matchesFilter } from '@dxos/echo-query';
 import { useIdentity, useMembers } from '@dxos/halo-react';
 import { log } from '@dxos/log';
 import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
 import { getSpace } from '@dxos/react-client/echo';
-import { Selection, useViewState } from '@dxos/react-ui-attention';
 import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
+import { useQueryFilter } from '@dxos/react-ui-query';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
-import { Channel, type Message } from '@dxos/types';
+import { Channel, Message } from '@dxos/types';
 import { type Label } from '@dxos/ui-types';
 
 import { MessageThread } from '#components';
-import { type ChatCommand, useAgentName, useChatMenu, useMessages, useStatus } from '#hooks';
+import { type ChatCommand, useAgentName, useChatMenu, useMessages, useSelectedMessage, useStatus } from '#hooks';
 import { ChannelBackend, ThreadCapabilities, ThreadOperation } from '#types';
 
 import { ThreadNamespace } from '../../namespace.ts';
+import { findSender, getMessageMetadata } from '../../util.ts';
+
 // Stable fallbacks so `useAtomValue` always receives an atom when plugin-calls isn't present.
 const NOT_JOINED = Atom.make(false);
 const NO_ROOM = Atom.make<string | undefined>(undefined);
@@ -63,8 +66,7 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
   const providers = Hooks.useCapabilities(ThreadCapabilities.ChannelBackend);
   const provider = channel ? ChannelBackend.resolveProvider(providers, channel.backend.kind) : undefined;
   const messages = useMessages(channel);
-  // A companion, such as the facts read from this channel, selects the message it refers to.
-  const selected = Selection.resolve(useViewState(Selection.aspect, attendableId), 'single');
+  const selected = useSelectedMessage(attendableId);
   const readOnly = channel ? (provider?.readOnly?.(channel) ?? Obj.getMeta(channel).keys.length > 0) : false;
   const hostReadOnly = ToolkitHooks.useReadOnly();
   ToolkitHooks.useSettleOverdue(messages, !readOnly && !hostReadOnly);
@@ -121,8 +123,42 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
     commands,
   });
 
+  const {
+    debouncedText,
+    debouncedFilter,
+    element: filterElement,
+  } = useQueryFilter({
+    db: space?.db,
+    placeholder: t('channel-filter.placeholder'),
+  });
+  // Matched in memory, since a backend hands over its messages rather than a feed to query.
+  const messageFilter = useMemo(
+    () =>
+      debouncedText.trim() && debouncedFilter
+        ? (message: Message.Message) =>
+            matchesFilter(debouncedFilter, message, {
+              text: (message) => [
+                Message.extractText(message),
+                getMessageMetadata(message.id, findSender(members, message), message.sender).authorName,
+              ],
+            })
+        : undefined,
+    [debouncedText, debouncedFilter, members],
+  );
+
   const menuActions = useMenuBuilder(() => {
     const builder = MenuBuilder.make().root({ label: ['channel-toolbar.title', { ns: ThreadNamespace.key }] });
+    if (!showCall) {
+      builder.action(
+        'filter',
+        {
+          variant: 'custom',
+          label: ['channel-filter.placeholder', { ns: ThreadNamespace.key }],
+          render: () => filterElement,
+        },
+        () => {},
+      );
+    }
     if (showStartCall) {
       builder.action(
         'start-video-call',
@@ -139,7 +175,7 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
       );
     }
     return builder.build();
-  }, [showStartCall, unavailable, handleStartCall]);
+  }, [showCall, filterElement, showStartCall, unavailable, handleStartCall]);
 
   const handleSend = (text: string, original?: Message.Message) => {
     if (!channel || !identity || readOnly) {
@@ -217,11 +253,11 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
             key={id}
             id={id}
             autoFocus={!chatOnly}
-            classNames='dx-document'
             identity={identity ?? undefined}
             members={members}
             messages={messages}
-            jumpTo={selected}
+            {...selected}
+            filter={messageFilter}
             activity={activity}
             onSend={handleSend}
             onMessageUpdate={provider?.updateMessage && !readOnly ? handleUpdate : undefined}

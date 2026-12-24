@@ -48,5 +48,6 @@
   "publishConfig": {
     "access": "public"
   },
-  "beast": {}
+  "beast": {},
+  "slice": "ai"
 }

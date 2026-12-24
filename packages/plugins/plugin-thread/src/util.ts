@@ -3,7 +3,9 @@
 //
 
 import { generateName } from '@dxos/display-name';
+import { type Space } from '@dxos/halo';
 import { type MessageMetadata } from '@dxos/react-ui-thread';
+import { type Message } from '@dxos/types';
 import { hexToFallback, toFallback } from '@dxos/util';
 
 /**
@@ -40,6 +42,14 @@ const hashString = (s: string): number => {
 /** An author's display name, or the name generated from their key. */
 export const getAuthorName = ({ displayName, identityKey }: MessageAuthor): string | undefined =>
   displayName || (identityKey ? generateName(identityKey) : undefined);
+
+/** The member who sent a message; none for one synced from elsewhere (Slack, etc.). */
+export const findSender = (members: readonly Space.Member[], { sender }: Message.Message): Space.Member | undefined =>
+  members.find(
+    (member) =>
+      (sender.identityDid && member.did === sender.identityDid) ||
+      (sender.identityKey && member.identityKey === sender.identityKey),
+  );
 
 export const getMessageMetadata = (
   id: string,

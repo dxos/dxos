@@ -15,12 +15,23 @@ import * as Wire from '@dxos/plugin-routine/Wire';
 import { type Meeting } from '#types';
 
 import ANNOTATE_NOUNS_SOURCE from './annotate-nouns.script.ts?raw';
+import MEETING_NOTES_SOURCE from './meeting-notes.script.ts?raw';
+import SUMMARIZE_MEETING_SOURCE from './summarize-meeting.script.ts?raw';
+
+/** The script as a user would write it: the module's source without its license header. */
+const withoutHeader = (source: string) => source.replace(/^(\/\/.*\n|\/\*.*\*\/\n)+\n/, '');
+
+/** Links the names each new transcript line says. */
+export const ANNOTATE_NOUNS = withoutHeader(ANNOTATE_NOUNS_SOURCE);
+
+/** Keeps an outline of the meeting up to date with its transcript. */
+export const SUMMARIZE_MEETING = withoutHeader(SUMMARIZE_MEETING_SOURCE);
+
+/** Both: links the names, then brings the outline up to date. */
+export const MEETING_NOTES = withoutHeader(MEETING_NOTES_SOURCE);
 
 /** The routine's name, and its script's. */
 export const ROUTINE_NAME = 'Annotate nouns';
-
-/** The script as a user would write it: the module's source without its license header. */
-export const ANNOTATE_NOUNS = ANNOTATE_NOUNS_SOURCE.replace(/^(\/\/.*\n|\/\*.*\*\/\n)+\n/, '');
 
 /** The foreign-key source of a meeting's entity extraction routine; its id is the meeting's object id. */
 export const ROUTINE_KEY_SOURCE = 'org.dxos.plugin.meeting.extraction';

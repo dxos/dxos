@@ -60,5 +60,6 @@
     "@types/react-dom": "catalog:",
     "esbuild-wasm": "catalog:",
     "vite": "catalog:"
-  }
+  },
+  "slice": "testing"
 }

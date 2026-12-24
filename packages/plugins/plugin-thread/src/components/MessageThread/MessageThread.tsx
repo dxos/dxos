@@ -7,15 +7,22 @@ import React, { useCallback, useMemo } from 'react';
 import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { type Identity, type Space } from '@dxos/halo';
-import { type ObjectTileComponent, Thread, type ThreadRootProps, type ThreadTextboxProps } from '@dxos/react-ui-thread';
+import {
+  type ObjectTileComponent,
+  Thread,
+  type ThreadMessagesProps,
+  type ThreadRootProps,
+  type ThreadTextboxProps,
+} from '@dxos/react-ui-thread';
 import * as Card from '@dxos/react-ui/Card';
 import * as Hooks from '@dxos/react-ui/Hooks';
+import * as Layout from '@dxos/react-ui/Layout';
 import * as Util from '@dxos/react-ui/Util';
 import { type Message } from '@dxos/types';
 import { hoverableControls, hoverableFocusedWithinControls, mx } from '@dxos/ui-theme';
 
 import { ThreadNamespace } from '../../namespace.ts';
-import { getMessageMetadata } from '../../util.ts';
+import { findSender, getMessageMetadata } from '../../util.ts';
 
 export type MessageThreadProps = Util.ThemedClassName<
   {
@@ -27,8 +34,12 @@ export type MessageThreadProps = Util.ThemedClassName<
     members: readonly Space.Member[];
     /** Messages to render in order. */
     messages: readonly Message.Message[];
-    /** Id of a message to scroll to when it changes. */
+    /** Id of a message to scroll to. */
     jumpTo?: string;
+    /** Called when that message has been scrolled to. */
+    onJumped?: () => void;
+    /** Hides the messages it does not match; undefined shows them all. */
+    filter?: ThreadMessagesProps['filter'];
     /** Activity indicator (e.g. processing) shown beneath the textbox. */
     activity?: boolean;
     /** Autofocus textbox */
@@ -74,6 +85,8 @@ export const MessageThread = Util.composable<HTMLDivElement, MessageThreadProps>
       members,
       messages,
       jumpTo,
+      onJumped,
+      filter,
       activity,
       onSend,
       autoFocus,
@@ -99,17 +112,10 @@ export const MessageThread = Util.composable<HTMLDivElement, MessageThreadProps>
 
     const getMetadata = useCallback(
       (message: Message.Message) => {
-        // TODO(burdon): Factor out.
-        const sender = members.find(
-          (member) =>
-            (message.sender.identityDid && member.did === message.sender.identityDid) ||
-            (message.sender.identityKey && member.identityKey === message.sender.identityKey),
-        );
-
         // Pass `message.sender` as the fallback so externally-synced messages
         // (Slack, etc.) display the source-side sender name instead of "Anonymous"
         // when no DXOS identity matches.
-        return getMessageMetadata(message.id, sender, message.sender, message.created);
+        return getMessageMetadata(message.id, findSender(members, message), message.sender, message.created);
       },
       [members],
     );
@@ -134,9 +140,16 @@ export const MessageThread = Util.composable<HTMLDivElement, MessageThreadProps>
           current={current}
           ref={forwardedRef}
         >
-          <Thread.Messages id={id} messages={messages} jumpTo={jumpTo} />
+          <Thread.Messages
+            id={id}
+            messages={messages}
+            jumpTo={jumpTo}
+            onJumped={onJumped}
+            filter={filter}
+            empty={t('channel-filter-empty.message')}
+          />
           {!readOnly && (
-            <>
+            <Layout.Flex column classNames='dx-document shrink-0'>
               <Thread.Textbox
                 {...textboxMetadata}
                 variant='field'
@@ -146,7 +159,7 @@ export const MessageThread = Util.composable<HTMLDivElement, MessageThreadProps>
                 onSend={onSend}
               />
               <Thread.Status activity={activity}>{t('activity.message')}</Thread.Status>
-            </>
+            </Layout.Flex>
           )}
         </Thread.Content>
       </Thread.Root>

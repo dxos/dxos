@@ -16,5 +16,6 @@
   "types": "dist/src/index.d.ts",
   "bin": {
     "dx-killorphans": "src/killorphans.mjs"
-  }
+  },
+  "slice": "tooling"
 }

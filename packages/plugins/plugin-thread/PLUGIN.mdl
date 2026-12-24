@@ -785,3 +785,42 @@ decision D-60: The messages of a chat fade out under its top edge while there ar
   by: user:richburdon
   affects: [F-1]
 ```
+
+```mdl
+decision D-61: The scrollbar of a chat is on the outer edge of its pane; the side margins are inside the scroll area.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1]
+```
+
+```mdl
+decision D-62: The messages show no focus ring; up and down move a current message, which is highlighted, and a click moves it too.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1]
+```
+
+```mdl
+decision D-63: The current message is shown only while the messages have the focus, and the first arrow takes the message nearest the end the arrow comes from. Fills in [D-62].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1]
+  why: Without the focus the arrows do nothing here, and the reader starts from what is in view.
+```
+
+```mdl
+decision D-64: The channel's toolbar has the message filter that the inbox has, with the same components and query language.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1]
+```
+
+```mdl
+decision D-65: The filter matches the text and the sender of the messages in memory, and a channel has no saved filters. Fills in [D-64].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1]
+  why: A backend hands over its messages rather than a feed to query, and a channel has nowhere to keep a filter.
+```

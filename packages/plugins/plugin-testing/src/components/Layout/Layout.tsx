@@ -208,7 +208,10 @@ export const Layout = ({ children }: PropsWithChildren<{}>) => {
             {/* Mirrors the deck's popover: a card is the unpadded content, sized by `dx-card-popover`, since a
                 `Popover.Body` would seat it in its gutter grid and clip it to the popover's minimum width. */}
             <PortalProviders>
-              <Popover.Content classNames={layout.popoverKind === 'card' ? 'p-0 rounded-md' : undefined}>
+              <Popover.Content
+                level={layout.popoverKind === 'card' ? 'raised' : 'popup'}
+                classNames={layout.popoverKind === 'card' ? 'p-0 rounded-md' : undefined}
+              >
                 {layout.popoverKind === 'card' && (
                   <ScrollArea.Root
                     width='thin'
@@ -217,7 +220,7 @@ export const Layout = ({ children }: PropsWithChildren<{}>) => {
                     <ScrollArea.Viewport>
                       {/* `border={false}`: the popover content already draws the surface and its border,
                           so a bordered card inside it reads as a second frame. */}
-                      <Card.Root grid border={false} classNames='rounded-md'>
+                      <Card.Root data-surface='raised' grid border={false} classNames='rounded-md'>
                         <Card.Header>
                           {/* Disabled drag handle keeps the toolbar slot layout consistent with regular cards. */}
                           <DragHandle.DragHandle />

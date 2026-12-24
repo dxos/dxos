@@ -90,5 +90,6 @@
     "log-update": "catalog:",
     "usearch": "catalog:",
     "vite": "catalog:"
-  }
+  },
+  "slice": "testing"
 }

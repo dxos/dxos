@@ -51,5 +51,6 @@
   },
   "peerDependencies": {
     "effect": "catalog:"
-  }
+  },
+  "slice": "ai"
 }

@@ -94,5 +94,6 @@
         "root": "src/network-manager.ts"
       }
     ]
-  }
+  },
+  "slice": "runtime-shared"
 }

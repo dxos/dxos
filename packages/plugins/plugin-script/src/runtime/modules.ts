@@ -38,5 +38,6 @@ export const SCRIPT_MODULES: Readonly<Record<string, ModuleRunner.ModuleLoader>>
   '@dxos/pipeline': () => import('@dxos/pipeline'),
   '@dxos/pipeline-email': () => import('@dxos/pipeline-email'),
   '@dxos/pipeline-rdf': () => import('@dxos/pipeline-rdf'),
+  '@dxos/pipeline-transcription/meeting': () => import('@dxos/pipeline-transcription/meeting'),
   '@dxos/types': () => import('@dxos/types'),
 };
