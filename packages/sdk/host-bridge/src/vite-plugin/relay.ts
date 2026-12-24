@@ -91,8 +91,9 @@ export class HostRelay {
 
   /** Handles an HTTP upgrade if it is for the bridge, and leaves every other one to the dev server. */
   readonly handleUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
-    const url = new URL(request.url ?? '/', 'http://localhost');
-    if (url.pathname !== HOST_PATH) {
+    // Any peer can send a target that does not parse, such as `//[`, and a throw here ends the dev server.
+    const url = URL.parse(request.url ?? '/', 'http://localhost');
+    if (url?.pathname !== HOST_PATH) {
       return;
     }
 

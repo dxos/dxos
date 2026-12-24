@@ -28,9 +28,18 @@ export type Host = {
   lost: Effect.Effect<never, CliError>;
 };
 
-/** Points the CLI's client at the app, and nothing else. */
-const withRemoteSource = (config: Config, { url }: HostAddress): Config =>
-  new Config({ runtime: { client: { remoteSource: url } } }, config.values);
+/** Points the CLI's client at the app, without the token meant for the services that its config names. */
+export const withRemoteSource = ({ values }: Config, { url }: HostAddress): Config =>
+  new Config(
+    { runtime: { client: { remoteSource: url } } },
+    {
+      ...values,
+      runtime: values.runtime && {
+        ...values.runtime,
+        client: values.runtime.client && { ...values.runtime.client, remoteSourceAuthenticationToken: undefined },
+      },
+    },
+  );
 
 /**
  * Takes over the app's network services, so that a command which calls EDGE or the hub directly acts in the same

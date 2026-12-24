@@ -6,6 +6,7 @@ import { create } from '@bufbuild/protobuf';
 import * as Effect from 'effect/Effect';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { connect, createServer as createTcpServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, onTestFinished, test, vi } from 'vitest';
@@ -145,6 +146,53 @@ describe('dev server bridge', () => {
 
   test('says so when nothing listens', async ({ expect }) => {
     await expect(getName(parseHostAddress('localhost:1'))).rejects.toThrow(/No connection/);
+  });
+
+  test('closing while connecting ends the attempt', async ({ expect }) => {
+    // Accepts connections, and never answers the handshake.
+    const { promise: dropped, resolve: onDropped } = Promise.withResolvers<void>();
+    const { promise: dialed, resolve: onDialed } = Promise.withResolvers<void>();
+    const server = createTcpServer((socket) => {
+      socket.on('close', () => onDropped()).on('error', () => {});
+      socket.once('data', () => onDialed());
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    onTestFinished(() => {
+      server.close();
+    });
+    const address = server.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+
+    const services = await createClientServices(
+      new Config({ runtime: { client: { remoteSource: `ws://127.0.0.1:${port}` } } }),
+    );
+    const opening = expect(services.open()).rejects.toThrow(/No connection/);
+    await dialed;
+    await services.close();
+    await opening;
+    await dropped;
+  });
+
+  test('sends a token to another machine only over TLS', async ({ expect }) => {
+    const create = (remoteSource: string) =>
+      createClientServices(
+        new Config({ runtime: { client: { remoteSource, remoteSourceAuthenticationToken: 'secret' } } }),
+      );
+    await expect(create('ws://services.example')).rejects.toThrow(/wss/);
+    await expect(create('wss://services.example')).resolves.toBeDefined();
+    await expect(create('ws://localhost:1')).resolves.toBeDefined();
+  });
+
+  test('survives a request target that does not parse', async ({ expect }) => {
+    const origin = await startRelay();
+    const socket = connect(Number(new URL(origin).port), '127.0.0.1');
+    socket.on('error', () => {});
+    socket.write('GET //[ HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n');
+    onTestFinished(() => {
+      socket.destroy();
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await expect(getName(parseHostAddress(origin))).rejects.toThrow(/Composer is not open/);
   });
 
   test('admits only the app itself and local processes', async ({ expect }) => {

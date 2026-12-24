@@ -27,6 +27,8 @@ export type CreateClientServicesOptions = {
   workerTakeover?: DedicatedWorkerClientServicesOptions['takeover'];
 };
 
+const isLoopback = (hostname: string): boolean => /^(localhost|\[::1\]|127(\.\d{1,3}){3})$/.test(hostname);
+
 /**
  * Create services from config.
  *
@@ -56,7 +58,13 @@ export const createClientServices = async (
         `createClientServices: runtime.client.remote_source (${remote}) must be a ws:, wss: or ws+unix: URL.`,
       );
     }
-    return fromSocket(remote, config.values.runtime?.client?.remoteSourceAuthenticationToken);
+    const token = config.values.runtime?.client?.remoteSourceAuthenticationToken;
+    if (token && remote.startsWith('ws:') && !isLoopback(new URL(remote).hostname)) {
+      throw new Error(
+        'createClientServices: runtime.client.remote_source must be a wss: URL to send an authentication token to another machine.',
+      );
+    }
+    return fromSocket(remote, token);
   }
 
   // UNSPECIFIED_SERVICES_MODE == 0, so falsy check also catches it.

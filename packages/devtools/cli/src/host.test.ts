@@ -17,7 +17,7 @@ import { createBuf } from '@dxos/protocols/buf';
 import { type Config as ConfigProto, ConfigSchema } from '@dxos/protocols/buf/dxos/config_pb';
 import { createWebSocketConnection } from '@dxos/websocket-rpc';
 
-import { needsHost, withHostEnvironment } from './host.ts';
+import { needsHost, withHostEnvironment, withRemoteSource } from './host.ts';
 import { runDx, runDxAsync } from './testing/index.ts';
 
 const HOST_CONFIG: ConfigProto = createBuf(ConfigSchema, {
@@ -33,6 +33,24 @@ describe('needsHost', () => {
     expect(needsHost([])).toBe(false);
     expect(needsHost(['--version'])).toBe(false);
     expect(needsHost(['space', '--help'])).toBe(false);
+  });
+});
+
+describe('withRemoteSource', () => {
+  test('does not pass the token for other services on to the app', ({ expect }) => {
+    const local = new Config({
+      runtime: {
+        client: {
+          remoteSource: 'wss://services.example',
+          remoteSourceAuthenticationToken: 'secret',
+          storage: { dataRoot: '/local' },
+        },
+      },
+    });
+    const { runtime } = withRemoteSource(local, { url: 'ws://localhost:5173', label: 'app' }).values;
+    expect(runtime?.client?.remoteSource).toBe('ws://localhost:5173');
+    expect(runtime?.client?.remoteSourceAuthenticationToken).toBeFalsy();
+    expect(runtime?.client?.storage?.dataRoot).toBe('/local');
   });
 });
 

@@ -24,7 +24,7 @@ export default defineConfig({
         reuseExistingServer: false,
         timeout: 300_000,
         // The page polls the debug port, which would only add noise here.
-        env: { DX_DEBUG_PORT: 'false' },
+        env: { DX_DEBUG_PORT: 'false', DX_HOST_BRIDGE: 'true' },
       }
     : undefined,
 });

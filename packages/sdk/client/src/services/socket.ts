@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { Event } from '@dxos/async';
+import { Event, asyncTimeout } from '@dxos/async';
 import { type ClientServicesProvider } from '@dxos/client-protocol';
 import { RemoteServiceConnectionError } from '@dxos/protocols';
 
@@ -18,6 +18,7 @@ export class SocketClientServices implements ClientServicesProvider {
   readonly #url: string;
   readonly #authenticationToken?: string;
   #connection?: { proxy: ClientServicesProxy; close: () => void };
+  #opening?: AbortController;
 
   constructor(url: string, authenticationToken?: string) {
     this.#url = url;
@@ -37,22 +38,32 @@ export class SocketClientServices implements ClientServicesProvider {
       return;
     }
 
+    const opening = new AbortController();
+    this.#opening = opening;
     // Loaded on demand: only a client of remote services needs it.
     const { connectWebSocket } = await import('@dxos/websocket-rpc');
+    if (opening.signal.aborted) {
+      throw this.#error('Closed while connecting to the remote client services.');
+    }
     const { connection: port, opened } = connectWebSocket(this.#url, this.#authenticationToken);
     const proxy = new ClientServicesProxy(port, CONNECT_TIMEOUT);
     const connection = { proxy, close: port.close };
     const lost = port.closed.then((reason) => {
-      throw new RemoteServiceConnectionError({
-        message: reason ?? 'No connection to the remote client services.',
-        context: { url: this.#url },
-      });
+      throw this.#error(reason ?? 'No connection to the remote client services.');
     });
+    opening.signal.addEventListener('abort', port.close);
     try {
-      await Promise.race([opened.then(() => proxy.open()), lost]);
+      // Also bounds the WebSocket handshake, which a server can leave unanswered.
+      await asyncTimeout(
+        Promise.race([opened.then(() => proxy.open()), lost]),
+        CONNECT_TIMEOUT,
+        this.#error('The remote client services did not answer.'),
+      );
     } catch (error) {
       port.close();
       throw error;
+    } finally {
+      opening.signal.removeEventListener('abort', port.close);
     }
 
     this.#connection = connection;
@@ -66,10 +77,16 @@ export class SocketClientServices implements ClientServicesProvider {
   }
 
   async close(): Promise<void> {
+    this.#opening?.abort();
+    this.#opening = undefined;
     const connection = this.#connection;
     this.#connection = undefined;
     await connection?.proxy.close();
     connection?.close();
+  }
+
+  #error(message: string): RemoteServiceConnectionError {
+    return new RemoteServiceConnectionError({ message, context: { url: this.#url } });
   }
 
   get #proxy(): ClientServicesProxy {
