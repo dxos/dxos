@@ -2,14 +2,14 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Effect from 'effect/Effect';
 import { afterEach, beforeEach, describe, test } from 'vitest';
 
-import { Feed, Ref } from '@dxos/echo';
+import { Database, Feed, Filter } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
-import { type ContentBlock, Transcript } from '@dxos/types';
+import { Transcript } from '@dxos/types';
 
-import { StageWrite } from '../types/index.ts';
 import { makeEchoCommit } from './dispatch.ts';
 
 describe('makeEchoCommit', () => {
@@ -21,17 +21,20 @@ describe('makeEchoCommit', () => {
     await builder.close();
   });
 
-  test('applies block patches to the window and summary to the transcript', async ({ expect }) => {
-    const { db } = await builder.createDatabase({ types: [Transcript.Transcript, Feed.Feed] });
+  test('appends annotations to the feed, after what was said', async ({ expect }) => {
+    const { db } = await builder.createDatabase({ types: [Transcript.TranscriptEntry, Feed.Feed] });
     const feed = db.add(Feed.make());
-    const transcript = db.add(Transcript.make(Ref.make(feed)));
-    const commit = makeEchoCommit(transcript);
+    const utterance = { _tag: 'utterance', id: 'u1', final: true, text: 'hi there', start: 0 } as const;
+    await EffectEx.runPromise(
+      Feed.append(feed, [Transcript.makeEntry(utterance)]).pipe(Effect.provide(Database.layer(db))),
+    );
 
-    const block: ContentBlock.Transcript = { _tag: 'transcript', started: 's', text: 'hi there' };
-    await EffectEx.runPromise(commit(StageWrite.blocks([{ index: 0, corrected: 'Hi there.' }]), [block]));
-    expect(block.corrected).toEqual('Hi there.');
+    await EffectEx.runPromise(makeEchoCommit(db, feed)([{ _tag: 'correction', utterance: 'u1', text: 'Hi there.' }]));
 
-    await EffectEx.runPromise(commit(StageWrite.transcript({ summary: 'A short summary.' }), []));
-    expect(transcript.summary).toEqual('A short summary.');
+    const entries = await EffectEx.runPromise(
+      Feed.query(feed, Filter.type(Transcript.TranscriptEntry)).run.pipe(Effect.provide(Database.layer(db))),
+    );
+    expect(entries[0].content).toEqual(utterance);
+    expect(Transcript.toLines(entries.map(({ content }) => content))).toMatchObject([{ id: 'u1', text: 'Hi there.' }]);
   });
 });

@@ -10,13 +10,13 @@ import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 
 import { log } from '@dxos/log';
-import { type Message } from '@dxos/types';
+import { type Transcript } from '@dxos/types';
 
 import { SummaryError } from './errors.ts';
 import { describeLine } from './model.ts';
 import { type OutlineLinks, makeOutlineLinks } from './outline-links.ts';
 import { OUTLINE_INSTRUCTIONS, type SummaryOptions, type SummaryStage, makeSummaryStage } from './summary.ts';
-import * as TranscriptFeed from './TranscriptFeed.ts';
+import type * as TranscriptFeed from './TranscriptFeed.ts';
 
 // Requests one batch of lines may cost; all but the first only correct edits that were returned.
 const MAX_TURNS = 4;
@@ -128,14 +128,14 @@ const open = ({
   outline,
 }: {
   readonly transcript: TranscriptFeed.Reading;
-  readonly lines: readonly Message.Message[];
-  readonly context: readonly Message.Message[];
+  readonly lines: readonly Transcript.Line[];
+  readonly context: readonly Transcript.Line[];
   readonly workspace: SummaryOptions['workspace'];
   readonly outline: string;
 }) => {
   const links = makeOutlineLinks({
     candidates: workspace.candidates,
-    text: [...context, ...lines].map(TranscriptFeed.textOf).join('\n'),
+    text: [...context, ...lines].map(({ text }) => text).join('\n'),
     outlines: [outline],
   });
   return {

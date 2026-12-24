@@ -12,7 +12,7 @@ import { AiService } from '@dxos/ai';
 import { Database, Obj, Text } from '@dxos/echo';
 import { log } from '@dxos/log';
 import { Stage } from '@dxos/pipeline';
-import { type Message, type Outline } from '@dxos/types';
+import { type Outline, type Transcript } from '@dxos/types';
 
 import { SummaryError } from './errors.ts';
 import { languageModel } from './model.ts';
@@ -34,7 +34,7 @@ export type SummaryOptions = {
 };
 
 /** Keeps an outline up to date with the lines that pass through. */
-export type SummaryStage = Stage.Stage<Message.Message, Message.Message, SummaryError, Database.Service>;
+export type SummaryStage = Stage.Stage<Transcript.Line, Transcript.Line, SummaryError, Database.Service>;
 
 /** The outline's text in the space. */
 export type OutlineDocument = {
@@ -90,9 +90,9 @@ export const makeSummaryStage = <E>(
   { transcript, outline }: SummaryOptions,
   options: {
     /** Whether the outline does not reflect a line yet. */
-    readonly isDue: (message: Message.Message) => boolean;
+    readonly isDue: (line: Transcript.Line) => boolean;
     readonly update: (
-      lines: readonly Message.Message[],
+      lines: readonly Transcript.Line[],
       document: OutlineDocument,
     ) => Effect.Effect<void, E, LanguageModel.LanguageModel | Database.Service>;
   },
@@ -118,8 +118,8 @@ export const makeSummaryStage = <E>(
         return self.pipe(
           Stage.batch(
             id,
-            { size: PAGE, weight: (message: Message.Message) => (isDue(message) ? 1 : 0) },
-            Effect.fnUntraced(function* (page: readonly Message.Message[]) {
+            { size: PAGE, weight: (line: Transcript.Line) => (isDue(line) ? 1 : 0) },
+            Effect.fnUntraced(function* (page: readonly Transcript.Line[]) {
               const due = page.filter(isDue);
               if (due.length > 0) {
                 yield* update(due, document).pipe(

@@ -276,6 +276,29 @@ export const cloudflareClairic: Model = make('com.cloudflare.model.clairic.defau
 export const extractionModels: readonly Model[] = [cloudflareClairic];
 
 /**
+ * Deepgram's Flux (`@cf/deepgram/flux`, https://developers.cloudflare.com/workers-ai/models/flux/) on Workers AI:
+ * live speech only, and it decides when a speaker's turn is over.
+ */
+export const deepgramFlux: Model = make('com.deepgram.model.flux.default', {
+  provider: Provider.workersAi.id,
+  backend: '@cf/deepgram/flux',
+  label: 'Deepgram Flux (Cloudflare Workers AI)',
+});
+
+/** Deepgram's Nova-3 (`@cf/deepgram/nova-3`, https://developers.cloudflare.com/workers-ai/models/nova-3/) on Workers AI. */
+export const deepgramNova3: Model = make('com.deepgram.model.nova-3.default', {
+  provider: Provider.workersAi.id,
+  backend: '@cf/deepgram/nova-3',
+  label: 'Deepgram Nova-3 (Cloudflare Workers AI)',
+});
+
+/** Every transcription model, for pickers; not in `all`, which lists language models. */
+export const transcriptionModels: readonly Model[] = [deepgramFlux, deepgramNova3];
+
+/** What live speech and whole recordings are transcribed with when the caller names no model. */
+export const defaultTranscriptionModels = { live: deepgramFlux, file: deepgramNova3 } as const;
+
+/**
  * Stands for whichever decision model the space is configured to use, so a consumer that has no reason
  * to pin one asks for this and follows the user's choice. Resolvers substitute it; it is not a model.
  */

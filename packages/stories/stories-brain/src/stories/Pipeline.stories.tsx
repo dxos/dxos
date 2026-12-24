@@ -48,6 +48,7 @@ import {
   TranscriptEvent,
   TranscriptionPipeline,
   makeDatabaseLookup,
+  markupEntities,
 } from '@dxos/pipeline-transcription';
 import * as BrainCapabilities from '@dxos/plugin-brain/BrainCapabilities';
 import * as BrainPlugin from '@dxos/plugin-brain/BrainPlugin';
@@ -60,7 +61,7 @@ import { useSpaces } from '@dxos/react-client/echo';
 import { Text } from '@dxos/schema';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 import * as StoryHarness from '@dxos/storybook-testing/StoryHarness';
-import { type ContentBlock, Message, Organization, Person } from '@dxos/types';
+import { Message, Organization, Person, Transcript } from '@dxos/types';
 import { trim } from '@dxos/util';
 
 import {
@@ -313,26 +314,21 @@ const DefaultStory = ({ ai }: StoryArgs) => {
         .split('\n')
         .map((line) => line.replace(/^\s*[-*]\s*/, '').trim())
         .filter((line) => line.length > 0);
-      const blocks: ContentBlock.Transcript[] = lines.map((line, index) => ({
-        _tag: 'transcript',
-        started: `s${index}`,
+      const utterances = lines.map((line, index): Transcript.Utterance => ({
+        _tag: 'utterance',
+        id: `s${index}`,
+        final: true,
         text: line,
+        start: index * 1_000,
       }));
       const source = Stream.fromIterable([
-        ...blocks.map((block) => TranscriptEvent.block(block)),
+        ...utterances.map((utterance) => TranscriptEvent.utterance(utterance)),
         TranscriptEvent.silence(5_000),
       ]);
-      let summary: string | undefined;
-      const commit: CommitFn = (write, window) =>
+      const annotations: Transcript.Annotation[] = [];
+      const commit: CommitFn = (added) =>
         Effect.sync(() => {
-          summary = write.transcriptUpdate?.summary ?? summary;
-          for (const update of write.blockUpdates ?? []) {
-            const block = window[update.index];
-            if (block) {
-              const { index: _index, ...patch } = update;
-              Object.assign(block, patch);
-            }
-          }
+          annotations.push(...added);
           handle.advance();
         });
 
@@ -341,16 +337,23 @@ const DefaultStory = ({ ai }: StoryArgs) => {
       );
       interruptRef.current = interrupt;
       return promise.then(() => {
-        const corrected = blocks.map((block) => block.corrected ?? block.text);
-        const linked = corrected.filter((line) => /\]\(echo:/.test(line)).length;
+        const annotated = Transcript.toLines([...utterances, ...annotations]).flatMap((line) =>
+          line._tag === 'utterance' ? [line] : [],
+        );
+        const linked = annotated.filter(({ entities }) => entities.some(({ reference }) => reference)).length;
+        const summary = annotations.findLast((annotation) => annotation._tag === 'outline')?.text;
         setStats([
-          { label: 'Blocks', value: blocks.length },
-          { label: 'Linked blocks', value: linked },
+          { label: 'Utterances', value: utterances.length },
+          { label: 'Linked utterances', value: linked },
           { label: 'Summary', value: summary ? 'yes' : 'no' },
-          ...rateStats(blocks.length, startedMs, 'blocks'),
+          ...rateStats(utterances.length, startedMs, 'utterances'),
         ]);
         setDetails([
-          { id: 'transcript', label: 'Transcript', content: <TranscriptView lines={corrected} summary={summary} /> },
+          {
+            id: 'transcript',
+            label: 'Transcript',
+            content: <TranscriptView lines={annotated.map(markupEntities)} summary={summary} />,
+          },
         ]);
       });
     },

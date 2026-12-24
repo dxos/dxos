@@ -16,7 +16,7 @@ import { Annotation, Database, Feed, Obj, Ref } from '@dxos/echo';
 import { EntityId, URI } from '@dxos/keys';
 import * as CallsService from '@dxos/plugin-calls/CallsService';
 import { Text } from '@dxos/schema';
-import { Message, Transcript } from '@dxos/types';
+import { type Actor, Message, Transcript } from '@dxos/types';
 
 import { Meeting } from '#types';
 
@@ -32,6 +32,7 @@ const TestLayer = TestDatabaseLayer({
   types: [
     Meeting.Meeting,
     Transcript.Transcript,
+    Transcript.TranscriptEntry,
     Feed.Feed,
     Message.Message,
     Text.Text,
@@ -45,33 +46,45 @@ const NOW = Date.parse('2026-12-11T10:00:00.000Z');
 
 describe('AgentActivity', () => {
   test('selects only the replies the agent wrote since the watch began', ({ expect }) => {
-    const old = line('An hour ago.', at(-3_600_000), { agent: true });
-    const spoken = line('Kai, what time is it?', at(1_000), { speaker: 'Astrid Holm' });
-    // A person named like the agent is a speaker: only `Reply` marks a line as the agent's.
-    const namesake = line('I am another Kai.', at(1_500));
-    const fresh = line('It is ten.', at(2_000), { agent: true });
-    const later = line('And a minute past.', at(60_000), { agent: true });
-
-    const selected = AgentActivity.selectReplies([later, old, spoken, namesake, fresh], {
-      since: NOW,
-      seen: new Set(),
+    const transcript = { started: at(-3_600_000) };
+    const say = (id: string, text: string, created: string, actor: Actor.Actor): Transcript.Utterance => ({
+      _tag: 'utterance',
+      id,
+      final: true,
+      text,
+      start: Date.parse(created) - Transcript.startedAt(transcript),
+      speaker: { id, actor },
     });
-    expect(selected.map((message) => message.id)).toEqual([fresh.id, later.id]);
+    const agent = { role: 'assistant', name: 'Kai' } as const;
+    const replies = AgentActivity.toReplies(transcript, [
+      say('later', 'And a minute past.', at(60_000), agent),
+      say('old', 'An hour ago.', at(-3_600_000), agent),
+      say('spoken', 'Kai, what time is it?', at(1_000), { name: 'Astrid Holm' }),
+      // A person named like the agent is a speaker: only `Reply` marks a line as the agent's.
+      say('namesake', 'I am another Kai.', at(1_500), { name: 'Kai' }),
+      say('fresh', 'It is\n  ten. ', at(2_000), agent),
+    ]);
+
+    const selected = AgentActivity.selectReplies(replies, { since: NOW, seen: new Set() });
+    expect(selected).toMatchObject([
+      { id: 'fresh', text: 'It is ten.', created: at(2_000) },
+      { id: 'later', text: 'And a minute past.' },
+    ]);
   });
 
   test('never selects a reply twice', ({ expect }) => {
-    const fresh = line('It is ten.', at(2_000), { agent: true });
+    const fresh = replyAt('It is ten.', at(2_000));
     expect(AgentActivity.selectReplies([fresh], { since: NOW, seen: new Set([fresh.id]) })).toEqual([]);
   });
 
   test("allows for the clock of the agent's host, and no more", ({ expect }) => {
-    const skewed = line('Stamped by a slow clock.', at(-AgentActivity.CLOCK_SKEW_MS), { agent: true });
-    const stale = line('Said before the watch.', at(-AgentActivity.CLOCK_SKEW_MS - 1), { agent: true });
+    const skewed = replyAt('Stamped by a slow clock.', at(-AgentActivity.CLOCK_SKEW_MS));
+    const stale = replyAt('Said before the watch.', at(-AgentActivity.CLOCK_SKEW_MS - 1));
     expect(AgentActivity.selectReplies([skewed, stale], { since: NOW, seen: new Set() })).toEqual([skewed]);
   });
 
   test('skips a reply with nothing to show', ({ expect }) => {
-    const empty = line('  ', at(1_000), { agent: true });
+    const empty = replyAt('', at(1_000));
     expect(AgentActivity.selectReplies([empty], { since: NOW, seen: new Set() })).toEqual([]);
   });
 
@@ -81,10 +94,6 @@ describe('AgentActivity', () => {
     expect(summary).toBe('The report is ready: revenue…');
     expect(summary.length).toBeLessThanOrEqual(30);
     expect(AgentActivity.summarize('a'.repeat(40), 10)).toBe(`${'a'.repeat(9)}…`);
-  });
-
-  test('reads the reply as one line', ({ expect }) => {
-    expect(AgentActivity.text(line('It is\n  ten. ', at(0), { agent: true }))).toBe('It is ten.');
   });
 
   test('selects only the hand-offs queued since the watch began, each once', ({ expect }) => {
@@ -117,23 +126,23 @@ describe('AgentWatcher', () => {
   it.effect(
     "announces the agent's reply once, and neither the history nor a speaker's line",
     Effect.fnUntraced(function* (_) {
-      const { meeting, feed } = yield* makeMeeting;
+      const { meeting, transcript, feed } = yield* makeMeeting;
       const created = new Date(Date.now() - 3_600_000).toISOString();
       // The meeting's history, already in the feed when the watch begins.
-      yield* Feed.append(feed, [line('An earlier answer.', created, { agent: true })]);
+      yield* Feed.append(feed, [agentLine(transcript, 'An earlier answer.', created)]);
       yield* Database.flush();
 
       const announced: { meeting: string; text: string }[] = [];
       const working: string[] = [];
       const watcher = new AgentWatcher({
-        onReply: (target, message) => announced.push({ meeting: target.id, text: AgentActivity.text(message) }),
+        onReply: (target, { text }) => announced.push({ meeting: target.id, text }),
         onWorking: (_target, prompt) => working.push(prompt.id),
       });
       watcher.setMeetings([meeting]);
       // Watching a meeting it already watches does not subscribe again.
       watcher.setMeetings([meeting]);
 
-      yield* Feed.append(feed, [line('Kai, what time is it?', new Date().toISOString(), { speaker: 'Astrid Holm' })]);
+      yield* Feed.append(feed, [spokenLine(transcript, 'Kai, what time is it?')]);
       yield* reply.handler({ meeting: Ref.make(meeting), text: 'It is half past ten.' });
       yield* Effect.promise(() => expect.poll(() => announced.length, { timeout: 5_000 }).toBeGreaterThan(0));
 
@@ -158,7 +167,7 @@ describe('AgentWatcher', () => {
   it.effect(
     'announces a turn handed to the agent once, when its session is made after the watch began',
     Effect.fnUntraced(function* (_) {
-      const { meeting, feed } = yield* makeMeeting;
+      const { meeting, transcript, feed } = yield* makeMeeting;
       const working: { meeting: string; prompt: string }[] = [];
       const watcher = new AgentWatcher({
         onWorking: (target, prompt) => working.push({ meeting: target.id, prompt: prompt.id }),
@@ -166,7 +175,7 @@ describe('AgentWatcher', () => {
       watcher.setMeetings([meeting]);
 
       // A human's line, even one naming the agent, is not a hand-off: only the session taking the turn is.
-      yield* Feed.append(feed, [line('Kai, what time is it?', new Date().toISOString(), { speaker: 'Astrid Holm' })]);
+      yield* Feed.append(feed, [spokenLine(transcript, 'Kai, what time is it?')]);
       yield* Database.flush();
 
       // The first hand-off makes the session, as the participant process does.
@@ -389,7 +398,7 @@ describe('AgentStatus', () => {
       const tracker = new AgentStatusTracker({ onChange: (status) => changes.push(status) });
       const watcher = new AgentWatcher({
         onWorking: (target, prompt) => tracker.handOff(target.id, prompt),
-        onReply: (target, message) => tracker.reply(target.id, message),
+        onReply: (target, reply) => tracker.reply(target.id, reply),
       });
       tracker.select(meeting.id);
       watcher.setMeetings([meeting]);
@@ -426,7 +435,7 @@ describe('AgentStatus', () => {
   it.effect(
     'applies a missed reply before a recent one, so each settles the turn it answers',
     Effect.fnUntraced(function* (_) {
-      const { meeting, feed } = yield* makeMeeting;
+      const { meeting, transcript, feed } = yield* makeMeeting;
       const tracker = new AgentStatusTracker({ onChange: () => {} });
       tracker.select(meeting.id);
       const now = Date.now();
@@ -437,24 +446,17 @@ describe('AgentStatus', () => {
       const [first] = Option.getOrThrow(
         Annotation.getDictionary(sources[0].annotations, Addressing.PromptSourceAnnotation),
       ).lines;
-      const agentLine = (text: string, created: string, replyTo?: string) =>
-        Obj.make(Message.Message, {
-          created,
-          sender: { name: 'Kai' },
-          blocks: [{ _tag: 'transcript', started: created, text }],
-          properties: { meeting: { agent: true, ...(replyTo ? { replyTo } : {}) } },
-        });
       // The answer to the first turn was written a minute ago, unwatched; the one naming no line just now.
       yield* Feed.append(feed, [
-        agentLine('It is ten.', new Date(now - 60_000).toISOString(), first),
-        agentLine('The eleventh.', new Date(now).toISOString()),
+        agentLine(transcript, 'It is ten.', new Date(now - 60_000).toISOString(), first),
+        agentLine(transcript, 'The eleventh.', new Date(now).toISOString()),
       ]);
       yield* Database.flush();
 
       const watcher = new AgentWatcher({
         onWorking: (target, prompt) => tracker.handOff(target.id, prompt),
-        onReply: (target, message) => tracker.reply(target.id, message),
-        onMissedReplies: (target, messages) => tracker.settle(target.id, messages),
+        onReply: (target, reply) => tracker.reply(target.id, reply),
+        onMissedReplies: (target, replies) => tracker.settle(target.id, replies),
         now: () => now,
       });
       watcher.setMeetings([meeting]);
@@ -472,8 +474,8 @@ describe('AgentStatus', () => {
       const tracker = new AgentStatusTracker({ onChange: () => {} });
       const watcher = new AgentWatcher({
         onWorking: (target, prompt) => tracker.handOff(target.id, prompt),
-        onReply: (target, message) => tracker.reply(target.id, message),
-        onMissedReplies: (target, messages) => tracker.settle(target.id, messages),
+        onReply: (target, reply) => tracker.reply(target.id, reply),
+        onMissedReplies: (target, replies) => tracker.settle(target.id, replies),
       });
       tracker.select(meeting.id);
       watcher.setMeetings([meeting]);
@@ -502,13 +504,36 @@ describe('AgentStatus', () => {
 
 const at = (offsetMs: number) => new Date(NOW + offsetMs).toISOString();
 
-const line = (text: string, created: string, options: { agent?: boolean; speaker?: string } = {}) =>
-  Obj.make(Message.Message, {
-    created,
-    sender: { name: options.speaker ?? 'Kai' },
-    blocks: [{ _tag: 'transcript', started: created, text }],
-    ...(options.agent ? { properties: { meeting: { agent: true } } } : {}),
-  });
+const replyAt = (text: string, created: string): AgentActivity.Reply => ({ id: EntityId.random(), text, created });
+
+const spokenLine = (transcript: Transcript.Transcript, text: string) =>
+  Transcript.makeUtteranceEntry(
+    transcript,
+    {
+      _tag: 'utterance',
+      id: EntityId.random(),
+      final: true,
+      text,
+      start: 0,
+      speaker: { id: 'astrid', actor: { name: 'Astrid Holm' } },
+    },
+    Date.now(),
+  );
+
+const agentLine = (transcript: Transcript.Transcript, text: string, created: string, replyTo?: string) =>
+  Transcript.makeUtteranceEntry(
+    transcript,
+    {
+      _tag: 'utterance',
+      id: EntityId.random(),
+      final: true,
+      text,
+      start: 0,
+      speaker: { id: 'agent', actor: { role: 'assistant', name: 'Kai' } },
+      replyTo,
+    },
+    Date.parse(created),
+  );
 
 /** The prompt of a turn addressed to the agent, as the participant process hands it to the meeting's session. */
 const handOffPrompt = (text: string) =>
@@ -549,7 +574,7 @@ const makeMeeting = Effect.gen(function* () {
       summary: Ref.make(yield* Database.add(Text.make({ content: '' }))),
     }),
   );
-  return { meeting, feed };
+  return { meeting, transcript, feed };
 });
 
 /** Queues a hand-off in the session's feed as the session process does when it takes one. */
@@ -573,10 +598,4 @@ const turn = (text: string) => {
   ).lines;
   return { prompt: promptEvent(at(0), source), line };
 };
-const answer = (replyTo?: string) =>
-  Obj.make(Message.Message, {
-    created: at(1_000),
-    sender: { name: 'Kai' },
-    blocks: [{ _tag: 'transcript', started: at(1_000), text: 'It is ten.' }],
-    properties: { meeting: { agent: true, ...(replyTo ? { replyTo } : {}) } },
-  });
+const answer = (replyTo?: string): AgentActivity.Reply => ({ ...replyAt('It is ten.', at(1_000)), replyTo });

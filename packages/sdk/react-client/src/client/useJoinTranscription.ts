@@ -11,8 +11,14 @@ import { invariant } from '@dxos/invariant';
 
 import { ClientContext } from './context.ts';
 
-/** Mints a participant token for this identity's one-person RealtimeKit transcription meeting. */
-export type JoinTranscription = () => Promise<{ authToken: string }>;
+/**
+ * Mints a participant token for this identity's one-person RealtimeKit transcription meeting. A recent token is
+ * answered again, without the requests that mint one, unless asked to `refresh`.
+ */
+export type JoinTranscription = (options?: { refresh?: boolean }) => Promise<{ authToken: string }>;
+
+/** How long a token is reused; calls-service issues them for 6 hours, and a session may outlast its start. */
+const TOKEN_REUSE_MS = 60 * 60 * 1_000;
 
 /**
  * Hook returning the authenticated join for live transcription (`CallsServiceClient.joinTranscription`), or `undefined` when
@@ -24,15 +30,28 @@ export type JoinTranscription = () => Promise<{ authToken: string }>;
 export const useJoinTranscription = (): JoinTranscription | undefined => {
   const client = useContext(ClientContext)?.client;
   const configured = client ? getEdgeServiceEndpoint(client.config, EdgeServiceName.Calls) !== undefined : false;
-  return useMemo(
-    () =>
-      client && configured
-        ? () => {
-            const identityDid = client.halo.identity.get()?.did;
-            invariant(identityDid, 'Transcription needs an identity.');
-            return new CallsServiceClient(client.edge.http).joinTranscription(Context.default(), identityDid);
-          }
-        : undefined,
-    [client, configured],
-  );
+  return useMemo(() => {
+    if (!client || !configured) {
+      return undefined;
+    }
+
+    let last: { identityDid: string; at: number; joined: ReturnType<JoinTranscription> } | undefined;
+    return ({ refresh = false } = {}) => {
+      const identityDid = client.halo.identity.get()?.did;
+      invariant(identityDid, 'Transcription needs an identity.');
+      if (!refresh && last?.identityDid === identityDid && Date.now() - last.at < TOKEN_REUSE_MS) {
+        return last.joined;
+      }
+      const joined = new CallsServiceClient(client.edge.http).joinTranscription(Context.default(), identityDid);
+      const current = { identityDid, at: Date.now(), joined };
+      last = current;
+      joined.catch(() => {
+        // A failed join is not worth repeating.
+        if (last === current) {
+          last = undefined;
+        }
+      });
+      return joined;
+    };
+  }, [client, configured]);
 };

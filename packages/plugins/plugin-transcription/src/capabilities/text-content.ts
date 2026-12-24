@@ -11,7 +11,7 @@ import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import { Feed, Filter, Obj, Query, Scope, Type } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
-import { Message, Transcript } from '@dxos/types';
+import { Transcript } from '@dxos/types';
 
 import { renderByline } from '../util/index.ts';
 
@@ -35,10 +35,11 @@ export default Capability.makeModule(
         if (!db || !feedDXN) {
           return undefined;
         }
-        const messages = await db.query(Query.select(Filter.type(Message.Message)).from(Scope.feed(feedDXN))).run();
-        return messages
-          .filter((message) => Obj.instanceOf(Message.Message, message))
-          .flatMap((message, index) => renderByline(members)(message, index))
+        const entries = await db
+          .query(Query.select(Filter.type(Transcript.TranscriptEntry)).from(Scope.feed(feedDXN)))
+          .run();
+        return Transcript.toLines(entries.map(({ content }) => content))
+          .flatMap((line) => renderByline(members)(line))
           .join('\n\n');
       },
     });

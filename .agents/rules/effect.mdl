@@ -199,6 +199,28 @@ rule effect-fn-not-hand-wrapped-gen: Define Effect-returning functions with Effe
   severity: warn
 ```
 
+```mdl
+rule no-layer-type-alias: Write a Layer's type where it is used, never behind an alias
+  `Layer.Layer<Out, E, In>` says which service a layer provides, how building it
+  fails and what it needs. An alias (`type FooLayer = Layer.Layer<Foo, FooError>`)
+  hides all three behind a name that repeats the service's, so a reader opens
+  another file to learn what a parameter accepts. Flag a `type` alias, exported or
+  local, whose right-hand side is a `Layer.Layer<...>`. Do not flag an options type
+  with a field of that type, an alias inferred from a value
+  (`Layer.Success<typeof layer>`), or a generic helper type that computes a layer
+  type from its parameters. Fix: delete the alias and write `Layer.Layer<...>` in
+  each signature.
+  Source: https://github.com/dxos/dxos/pull/14904#discussion_r5048254239.
+  scope: repo
+  files:
+    - packages/**/src/**/*.ts
+    - packages/**/src/**/*.tsx
+  grep: type \w+(<[^=]*>)? =\s*(\w+\.)?Layer(\.Layer)?<
+  unit: file
+  system-one: on
+  severity: warn
+```
+
 ## Appendix
 
 ```mdl

@@ -2,22 +2,32 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type ContentBlock } from '@dxos/types';
+import { type Transcript } from '@dxos/types';
 
 import { type LivePipeline, type RunOptions, runLivePipeline } from '../runtime/index.ts';
 import { SentenceBuffer } from './sentence-buffer.ts';
-import { type CreateTranscriber } from './transcriber.ts';
+import { type CreateTranscriber, type Transcriber } from './transcriber.ts';
 
 export type AsrPipelineOptions = Omit<RunOptions, 'source'> & {
-  /** The speech-to-text session: RealtimeKit in the browser, a scripted one offline. */
+  /** The speech-to-text session: a microphone's in the browser, a scripted one offline. */
   createTranscriber: CreateTranscriber;
   /**
    * Re-segment the ASR output into complete sentences before it enters the pipeline, merging
    * fragments that the transcriber cut mid-sentence. @default false
    */
   segmentSentences?: boolean;
-  /** Optional raw-segment hook invoked before each block enters the pipeline (e.g. live display). */
-  onSegment?: (block: ContentBlock.Transcript) => void;
+  /**
+   * Every final utterance before it enters the pipeline, whose stages only annotate it, so this is where it is stored
+   * or shown. Times are on the transcriber's clock, which began at `zero` (epoch milliseconds).
+   */
+  onFinal?: (utterance: Transcript.Utterance, zero: number) => void;
+  /**
+   * Text heard but not yet emitted as a final utterance, for live display: an utterance still being spoken, after any
+   * unfinished sentence held back by {@link segmentSentences}. Empty once all of it has been emitted.
+   */
+  onPartial?: (text: string) => void;
+  /** Whether audio reaches the model. */
+  onConnectedChange?: (connected: boolean) => void;
   /** Silence (ms) reported on `end` so on-silence stages fire over the final window. */
   drainSilenceMs?: number;
 };
@@ -45,38 +55,44 @@ export type AsrPipeline = {
 export const runAsrPipeline = ({
   createTranscriber,
   segmentSentences = false,
-  onSegment,
+  onFinal,
+  onPartial,
+  onConnectedChange,
   drainSilenceMs = 5_000,
   ...runOptions
 }: AsrPipelineOptions): AsrPipeline => {
   const live: LivePipeline = runLivePipeline(runOptions);
   // Optionally merge mid-sentence ASR fragments into complete sentences before the pipeline sees them.
   const sentences = segmentSentences ? new SentenceBuffer() : undefined;
-  const emit = (block: ContentBlock.Transcript) => {
-    onSegment?.(block);
-    live.block(block);
+  const emit = (utterance: Transcript.Utterance) => {
+    onFinal?.(utterance, transcriber.startedAt ?? 0);
+    live.utterance(utterance);
   };
-  const handle = (blocks: ContentBlock.Transcript[]) => {
-    for (const block of blocks) {
-      if (sentences) {
-        for (const sentence of sentences.push(block)) {
-          emit(sentence);
-        }
+  const transcriber: Transcriber = createTranscriber({
+    onUtterance: (utterance) => {
+      const { final, text } = utterance;
+      if (final) {
+        (sentences?.push(utterance) ?? [utterance]).forEach(emit);
+        onPartial?.(sentences?.pending ?? '');
       } else {
-        emit(block);
+        onPartial?.([sentences?.pending, text].filter(Boolean).join(' '));
       }
-    }
-  };
-  const transcriber = createTranscriber({ onSegments: async (blocks: ContentBlock.Transcript[]) => handle(blocks) });
+    },
+    onConnectedChange,
+  });
+  let opening: Promise<unknown> = Promise.resolve();
 
   return {
     open: async () => {
-      await transcriber.open();
+      opening = transcriber.open();
+      await opening;
     },
     start: () => transcriber.start(),
     stop: () => transcriber.stop(),
     abort: () => transcriber.abort(),
     end: async () => {
+      // Audio heard while connecting can be flushed only once connected.
+      await opening.catch(() => {});
       await transcriber.flush();
       // Emit any sentence still buffered after the final flush.
       if (sentences) {
@@ -84,6 +100,7 @@ export const runAsrPipeline = ({
           emit(sentence);
         }
       }
+      onPartial?.('');
       live.silence(drainSilenceMs);
       await live.end();
       await transcriber.close();

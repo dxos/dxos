@@ -29,7 +29,7 @@ const AnnotateNouns = Operation.make({
   output: TranscriptFeed.Output,
   services: [Database.Service],
   // A deployed function's database knows only the types it declares.
-  types: [Cursor.Cursor],
+  types: [Cursor.Cursor, ...TranscriptFeed.types],
 });
 
 export default AnnotateNouns.pipe(

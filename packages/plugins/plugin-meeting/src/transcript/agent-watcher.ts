@@ -9,7 +9,7 @@ import * as Trajectory from '@dxos/compute/Trajectory';
 import { Database, Feed, Filter, Obj, Query } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { log } from '@dxos/log';
-import { Message } from '@dxos/types';
+import { Transcript } from '@dxos/types';
 
 import { type Meeting } from '#types';
 
@@ -20,12 +20,12 @@ export type AgentWatcherOptions = {
   /** Called once per turn handed to the agent of a watched meeting while it is watched: the agent started working. */
   onWorking?: (meeting: Meeting.Meeting, prompt: Trajectory.Event) => void;
   /** Called once per reply the agent writes to a watched meeting while it is watched. */
-  onReply?: (meeting: Meeting.Meeting, message: Message.Message) => void;
+  onReply?: (meeting: Meeting.Meeting, reply: AgentActivity.Reply) => void;
   /**
    * Called once with the agent's replies in a watched meeting that were never announced, oldest first, so a meeting
    * watched again can settle the turns answered while it was not; nothing is announced from them.
    */
-  onMissedReplies?: (meeting: Meeting.Meeting, messages: readonly Message.Message[]) => void;
+  onMissedReplies?: (meeting: Meeting.Meeting, replies: readonly AgentActivity.Reply[]) => void;
   /** The clock an item's age is measured against; a test sets it. */
   now?: () => number;
 };
@@ -91,23 +91,27 @@ export class AgentWatcher {
       const transcript = await meeting.transcript.load();
       const feed = await transcript.feed.load();
       attach(() => {
-        const result = db.query(Query.select(Filter.type(Message.Message)).from(feed));
+        const result = db.query(Query.select(Filter.type(Transcript.TranscriptEntry)).from(feed));
         return result.subscribe(
           () => {
-            const announced = AgentActivity.selectReplies(result.results, options);
+            const replies = AgentActivity.toReplies(
+              transcript,
+              result.results.map(({ content }) => content),
+            );
+            const announced = AgentActivity.selectReplies(replies, options);
             const fresh = new Set(announced.map(({ id }) => id));
             // The missed replies are older than the announced ones and settle first, so replies apply in the order
             // written; each is marked seen, so it settles a turn once.
-            const missed = AgentActivity.selectReplies(result.results, { since: -Infinity, seen: this.#seen }).filter(
+            const missed = AgentActivity.selectReplies(replies, { since: -Infinity, seen: this.#seen }).filter(
               ({ id }) => !fresh.has(id),
             );
-            missed.forEach((message) => this.#seen.add(message.id));
+            missed.forEach(({ id }) => this.#seen.add(id));
             if (missed.length > 0) {
               this.#onMissedReplies?.(meeting, missed);
             }
-            for (const message of announced) {
-              this.#seen.add(message.id);
-              this.#onReply?.(meeting, message);
+            for (const reply of announced) {
+              this.#seen.add(reply.id);
+              this.#onReply?.(meeting, reply);
             }
           },
           { fire: true },

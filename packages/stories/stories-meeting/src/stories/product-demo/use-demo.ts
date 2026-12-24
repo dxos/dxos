@@ -19,7 +19,7 @@ import * as MeetingSession from '@dxos/plugin-meeting/MeetingSession';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 import { useClient } from '@dxos/react-client';
 import { useIdentity } from '@dxos/react-client/halo';
-import { Message } from '@dxos/types';
+import { Transcript } from '@dxos/types';
 
 import { type DemoCall, type Scene, type SpeakerState } from './call.ts';
 import { type Demo, type DemoArgs, HUB_URL, isOnline } from './demo.ts';
@@ -58,11 +58,11 @@ export type UseDemoOptions = DemoArgs & {
 const sleep = (millis: number) => new Promise((resolve) => setTimeout(resolve, millis));
 
 /** Kai's lines in the transcript, oldest first: the ones the meeting's reply operation wrote. */
-const agentLines = async ({ space, feed }: Scene): Promise<Message.Message[]> => {
-  const messages = await space.db.query(Query.select(Filter.type(Message.Message)).from(feed)).run();
-  return messages
-    .filter((message) => message.properties?.meeting?.agent === true)
-    .sort((left, right) => left.created.localeCompare(right.created));
+const agentLines = async ({ space, feed }: Scene): Promise<Transcript.Line[]> => {
+  const entries = await space.db.query(Query.select(Filter.type(Transcript.TranscriptEntry)).from(feed)).run();
+  return Transcript.toLines(entries.map(({ content }) => content)).flatMap((line) =>
+    line._tag === 'utterance' && line.speaker?.actor?.role === 'assistant' ? [line] : [],
+  );
 };
 
 /**
@@ -189,9 +189,9 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
 
   /** Waits for Kai's `count`th line, and links what it made where the line mentions it. */
   const awaitReply = useCallback(
-    async (scene: Scene, job: Job, count: number, signal: AbortSignal): Promise<Message.Message | undefined> => {
+    async (scene: Scene, job: Job, count: number, signal: AbortSignal): Promise<Transcript.Line | undefined> => {
       const deadline = Date.now() + REPLY_TIMEOUT;
-      let reply: Message.Message | undefined;
+      let reply: Transcript.Line | undefined;
       while (!reply && !signal.aborted && Date.now() < deadline) {
         reply = (await agentLines(scene)).at(count - 1);
         if (!reply) {
@@ -204,26 +204,18 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
 
       const { space, feed } = scene;
       const made = demo.jobs.find(({ id }) => id === job)?.made?.({ db: space.db, world: demo.world });
-      const text = reply.blocks.find((block) => block._tag === 'transcript')?.text ?? '';
       const quote = demo.script.replies[job]?.mention;
-      const start = quote ? text.indexOf(quote) : -1;
+      const start = quote ? reply.text.indexOf(quote) : -1;
       if (made && quote && start >= 0) {
         // An annotation, as the Annotate nouns routine writes for the people and companies a line names.
-        const annotation = Message.make({
-          parentMessage: reply.id,
-          sender: { role: 'assistant', name: AGENT_NAME },
-          blocks: [
-            {
-              _tag: 'annotation',
-              message: Ref.make(reply),
-              block: 0,
-              start,
-              end: start + quote.length,
-              quote,
-              kind: 'proper-noun',
-              reference: made,
-            },
-          ],
+        const annotation = Transcript.makeEntry({
+          _tag: 'entity',
+          utterance: reply.id,
+          start,
+          end: start + quote.length,
+          quote,
+          kind: 'proper-noun',
+          reference: made,
         });
         await EffectEx.runAndForwardErrors(
           Feed.append(feed, [annotation]).pipe(Effect.provide(Database.layer(space.db))),

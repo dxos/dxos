@@ -4,18 +4,18 @@
 
 import type * as Effect from 'effect/Effect';
 
-import { DXN, type Ref } from '@dxos/echo';
-import { type ContentBlock } from '@dxos/types';
+import { type DXN } from '@dxos/echo';
+import { type Transcript } from '@dxos/types';
 
 import { type EntityLookup } from './lookup.ts';
 
 /**
  * When a stage's discrete computation fires, relative to the pipeline stream.
- * - `per-block`: on every new transcript block.
+ * - `per-utterance`: on every new utterance.
  * - `on-silence`: when the speaker pauses (silence edge).
  * - `periodic`: on a timer tick.
  */
-export type StageTrigger = 'per-block' | 'on-silence' | 'periodic';
+export type StageTrigger = 'per-utterance' | 'on-silence' | 'periodic';
 
 /**
  * Policy applied when a stage is triggered while a previous invocation is still in flight.
@@ -23,36 +23,6 @@ export type StageTrigger = 'per-block' | 'on-silence' | 'periodic';
  * - `skip-if-busy`: drop the new trigger and let the in-flight invocation complete.
  */
 export type StageConcurrency = 'latest-wins' | 'skip-if-busy';
-
-/** Fields of a transcript block that stages may patch. */
-export type BlockPatch = Partial<{
-  corrected: string;
-  references: Ref.Ref<any>[];
-  candidates: ContentBlock.Candidate[];
-  translation: string;
-}>;
-
-/** A patch to a single block, keyed by its index within the window snapshot passed to the stage. */
-export type BlockUpdate = { index: number } & BlockPatch;
-
-/** A patch to the `Transcript` object itself. */
-export type TranscriptUpdate = Partial<{
-  summary: string;
-  summaryUpdatedAt: string;
-  resolvedReferents: { surface: string; referent: string; ref?: Ref.Ref<any> }[];
-}>;
-
-/** The result of a stage invocation: a typed description of ECHO mutations. */
-export type StageWrite = {
-  blockUpdates?: BlockUpdate[];
-  transcriptUpdate?: TranscriptUpdate;
-};
-
-export const StageWrite = Object.freeze({
-  blocks: (blockUpdates: BlockUpdate[]): StageWrite => ({ blockUpdates }),
-  transcript: (transcriptUpdate: TranscriptUpdate): StageWrite => ({ transcriptUpdate }),
-  empty: (): StageWrite => ({}),
-});
 
 /** Context supplied to a stage's `run` by the runtime. */
 export type StageContext = {
@@ -74,13 +44,16 @@ export type StageContext = {
 export interface Stage<In = unknown, E = unknown> {
   readonly id: string;
   readonly trigger: StageTrigger;
-  /** Sliding context size in blocks. Absent → the runtime passes the full current window. */
+  /** Sliding context size in utterances. Absent → the runtime passes the full current window. */
   readonly window?: { blocks: number };
   readonly concurrency: StageConcurrency;
   /** Default model for the stage; overridden by per-stage config in the runtime. */
   readonly model?: DXN.DXN;
   /** Build the stage input from the current window snapshot. Defaults to `{ window }`. */
-  readonly select?: (window: ContentBlock.Transcript[]) => In;
-  /** The discrete per-trigger computation. */
-  run(input: In, ctx: StageContext): Effect.Effect<StageWrite, E>;
+  readonly select?: (window: readonly Transcript.Line[]) => In;
+  /**
+   * The discrete per-trigger computation; returns what to append. The window's lines already show what any stage
+   * annotated in this session, so a stage can skip what is done.
+   */
+  run(input: In, ctx: StageContext): Effect.Effect<readonly Transcript.Annotation[], E>;
 }
