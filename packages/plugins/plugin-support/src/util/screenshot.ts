@@ -82,7 +82,7 @@ const JPEG_QUALITY = 0.8;
  * costs, and it blocks the page.
  */
 const VISIBLE_STYLE =
-  /^(align|aspect-ratio|background|(border|margin|padding)-(top|right|bottom|left|collapse|spacing|image)|bottom|box-|clip|color|column|content$|c[xy]$|d$|direction|display|dominant|fill|filter|flex|float|font-(family|size|style|weight|variant)|grid|height|hyphens|isolation|justify|left|letter|line-|list|mask|max-(width|height)|min-(width|height)|mix|object|opacity|order|outline|overflow-(x|y|wrap)|position$|r$|right|rotate|row|r[xy]$|scale|stroke|tab-size|table|text|top|transform|translate|vertical|visibility|white-space|width|word|writing|x$|y$|z-index|zoom|-webkit-(box|line-clamp|mask|text))/;
+  /^(align|aspect-ratio|background|(border|margin|padding)-(top|right|bottom|left|collapse|spacing|image)|bottom|box-|clip|color|column|content$|counter-|c[xy]$|d$|direction|display|dominant|fill|filter|flex|float|font-(family|size|style|weight|variant)|grid|height|hyphens|isolation|justify|left|letter|line-|list|mask|max-(width|height)|min-(width|height)|mix|object|opacity|order|outline|overflow-(x|y|wrap)|position$|r$|right|rotate|row|r[xy]$|scale|stroke|tab-size|table|text|top|transform|translate|vertical|visibility|white-space|width|word|writing|x$|y$|z-index|zoom|-webkit-(box|line-clamp|mask|text))/;
 
 const styleProperties = (): string[] =>
   Array.from(getComputedStyle(document.documentElement)).filter((name) => VISIBLE_STYLE.test(name));

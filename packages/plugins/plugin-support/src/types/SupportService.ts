@@ -40,6 +40,9 @@ export type SupportIssueResult = Schema.Schema.Type<typeof SupportIssueResult>;
 export const supportEndpoint = (config: Config): string | undefined =>
   getEnvString(config, 'DX_DISCORD_SERVICE_URL') ?? getEdgeServiceEndpoint(config, EdgeServiceName.Discord);
 
+/** Two uploads that hang must still leave a delivery time to file the report without them. */
+const UPLOAD_TIMEOUT = '2 minutes';
+
 /** What every report sends, whichever route files it. */
 const reportBody = (
   report: SupportOperation.SupportRequest,
@@ -87,11 +90,12 @@ const decodeBody = <A>(schema: Schema.Codec<A>, response: Response): Effect.Effe
  */
 export const uploadIssueFile = (endpoint: string, name: string, file: Blob): Effect.Effect<string | undefined> =>
   Effect.gen(function* () {
-    const response = yield* Effect.tryPromise(() =>
+    const response = yield* Effect.tryPromise((signal) =>
       fetch(`${endpoint}/issue/files?name=${encodeURIComponent(name)}`, {
         method: 'POST',
         headers: { 'Content-Type': file.type },
         body: file,
+        signal,
       }),
     );
     if (!response.ok) {
@@ -100,6 +104,7 @@ export const uploadIssueFile = (endpoint: string, name: string, file: Blob): Eff
     }
     return (yield* decodeBody(Schema.Struct({ url: Schema.String }), response)).url;
   }).pipe(
+    Effect.timeout(UPLOAD_TIMEOUT),
     Effect.catch((err) =>
       Effect.sync(() => {
         log.warn('issue file not uploaded', { name, bytes: file.size, err });

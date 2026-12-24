@@ -12,6 +12,9 @@ import type * as Observability from '@dxos/observability/Observability';
 import { deliverReport } from './deliver-report.ts';
 import type * as OutboxStore from './OutboxStore.ts';
 
+/** The outbox's limit on one delivery. */
+const DELIVERY_TIMEOUT_MS = 5 * 60 * 1000;
+
 const config = new Config({ runtime: { app: { env: { DX_DISCORD_SERVICE_URL: 'https://edge.test/discord' } } } });
 
 const entry: OutboxStore.Entry = {
@@ -32,12 +35,14 @@ const entry: OutboxStore.Entry = {
 
 type SetupOptions = {
   files?: boolean;
+  hang?: boolean;
   exportLogs?: () => Promise<Blob | undefined>;
 };
 
-/** `files` is whether the service takes uploads. */
+/** `files` is whether the service takes uploads; with `hang` it never answers them. */
 const setup = ({
   files = true,
+  hang = false,
   exportLogs = async () => new Blob(['{}'], { type: 'application/gzip' }),
 }: SetupOptions = {}) => {
   const issues: any[] = [];
@@ -47,6 +52,9 @@ const setup = ({
     vi.fn(async (url: URL | string, init: RequestInit) => {
       const { pathname, searchParams } = new URL(url);
       if (pathname === '/discord/issue/files') {
+        if (hang) {
+          return new Promise<Response>(() => {});
+        }
         const name = searchParams.get('name');
         if (!files || !(init.body instanceof Blob)) {
           return new Response('', { status: 404 });
@@ -85,6 +93,7 @@ const setup = ({
 describe('deliverReport', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   test('puts the screenshot and logs in the issue tracker for the issue to attach', async () => {
@@ -133,5 +142,15 @@ describe('deliverReport', () => {
     expect((await deliver({ attempts: 3 }))._tag).toBe('Success');
     expect(issues[0].screenshotUrl).toBeUndefined();
     expect(issues[0].body).toContain('Could not be uploaded: screenshot, debug logs.');
+  });
+
+  test('gives up on uploads that hang before the delivery itself times out', async () => {
+    vi.useFakeTimers();
+    const { deliver, issues } = setup({ hang: true });
+    const delivered = deliver({ attempts: 3 });
+    await vi.advanceTimersByTimeAsync(DELIVERY_TIMEOUT_MS - 1);
+    expect(issues).toHaveLength(1);
+    expect(issues[0].body).toContain('Could not be uploaded: screenshot, debug logs.');
+    expect((await delivered)._tag).toBe('Success');
   });
 });

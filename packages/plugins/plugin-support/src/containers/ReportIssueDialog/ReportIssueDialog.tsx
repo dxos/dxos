@@ -20,6 +20,7 @@ import * as SystemButton from '@dxos/react-ui/SystemButton';
 
 import { SupportCapabilities, SupportOperation, SupportService } from '#types';
 
+import { REPORT_ISSUE_DIALOG } from '../../constants.ts';
 import { SupportNamespace } from '../../namespace.ts';
 import { captureScreenshot } from '../../util/screenshot.ts';
 
@@ -123,7 +124,7 @@ export const ReportIssueDialog = () => {
         setPending(false);
         return;
       }
-      await invokePromise(LayoutOperation.UpdateDialog, { state: false });
+      await invokePromise(LayoutOperation.UpdateDialog, { subject: REPORT_ISSUE_DIALOG, state: false });
     },
     [unavailable, pending, outbox, observability, config, did, displayName, invokePromise, t],
   );
