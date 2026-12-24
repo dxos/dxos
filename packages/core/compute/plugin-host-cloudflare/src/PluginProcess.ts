@@ -341,8 +341,11 @@ export const make = (
         initPromise = undefined;
         throw error;
       }));
+    const settled = initPromise !== undefined;
     await memoize();
-    if (requested !== undefined && descriptor === undefined) {
+    // A start after a failed spawn that an earlier call settled tries the spawn again.
+    const failedEarlier = settled && handle === undefined && startFailure !== undefined;
+    if (requested !== undefined && (descriptor === undefined || failedEarlier)) {
       initPromise = undefined;
       await memoize();
     }
