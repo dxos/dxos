@@ -165,6 +165,20 @@ feat F-3: Join
     when: a thread merges while another is still running
     then: the running thread's prompt does not change; when it merges later, `stale` lists what it did not see
 
+  req F-3.5:
+    when: a light thread starts and its request overlaps the work of a running thread
+    then: its snapshot tells it to hand the request over with `thread_send { thread, message, finish: true }`: that
+      thread gets the message and the person's words, and the light thread may call no more tools and ends
+
+  req F-3.6:
+    when: a turn calls `thread_send { thread, message, when }`
+    then: with `now` the other thread reads the message at its next step boundary, or in a further turn of its own
+      when it has none left; with `after` it runs a further turn for it once its turn ends, before the thread merges
+
+  req F-3.7:
+    when: a turn calls `thread_stop { thread }`
+    then: that thread's turn ends as interrupted, what it did stays, and its prompt is not answered again
+
   req F-3.4:
     when: a person sends a prompt after threads have merged
     then: its prompt holds the closure of every merged thread in merge order
@@ -1103,4 +1117,38 @@ decision D-57: Blocks are ordered by when their requests were made, for lanes of
   why: The order never changes as rows arrive, and a thread opened later cannot take the colour a turn already wears.
   rejected:
     - Colouring by position in the group, since every new request would recolour the older ones.
+```
+
+```mdl
+decision D-58: A light thread that overlaps a running one can collapse into it: it sends that thread a message, immediate or queued, and finishes. Whether they overlap is judged when the thread starts.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-3.5, F-3.6]
+```
+
+```mdl
+decision D-59: `thread_list`, `thread_send` and `thread_stop` are tools of every turn but a subagent's, in code mode too, beside `thread_wait` and `thread_delegate`. A thread that handed its request over has every later call refused. A message to a finished thread is refused, as is one to another agent's thread. Fills in [D-58].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.5, F-3.6, F-3.7]
+  why: A model told to stop does not always stop, and work done twice is what the hand-over prevents.
+  rejected:
+    - A tool of its own for the hand-over, since it is a message that also ends the sender.
+```
+
+```mdl
+decision D-60: Where a message was sent is held by the running agent, not in the feed; after a restart a message not yet read runs as a prompt of its own. Fills in [D-58].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.6]
+  why: The threads themselves end with the process that ran them, and the request is still answered.
+```
+
+```mdl
+decision D-61: Three threads run at once; the prompts waiting behind them are not limited.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-1.4]
 ```

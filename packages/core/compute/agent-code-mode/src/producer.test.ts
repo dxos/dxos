@@ -11,10 +11,11 @@ import { expect } from 'vitest';
 import { AgentService } from '@dxos/agent-runtime';
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
-import { Alarm, Goals, Supervisor, TrajectoryStore } from '@dxos/assistant';
+import { Alarm, Goals, Lanes, Supervisor, TrajectoryStore } from '@dxos/assistant';
 import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Reducer from '@dxos/compute/Reducer';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { Database, Feed, Obj, Ref, Type } from '@dxos/echo';
@@ -397,6 +398,69 @@ const SCENARIOS = [
     ],
   },
 ];
+
+describe('parallel threads', () => {
+  const requests: ScriptedLanguageModel.ScriptedRequest[] = [];
+
+  it.live(
+    'the notes a turn is given open no threads, and a thread can hand its request to the one running',
+    Effect.fnUntraced(
+      function* (_) {
+        requests.length = 0;
+        const session = yield* AgentService.createSession();
+        yield* session.submitPrompt('Write a poem about the sea.');
+        yield* session.submitPrompt('Actually, make the poem short.');
+        yield* session.waitForCompletion();
+
+        const { state: view } = yield* TrajectoryStore.load(session.feed, Reducer.thread);
+        // One lane per prompt: a mode note is not a prompt.
+        expect(view.lanes.map((lane) => [lane.kind, lane.status])).toEqual([
+          ['turn', 'done'],
+          ['light', 'done'],
+        ]);
+        const notes = view.items.filter((item) =>
+          item.blocks.some((block) => block._tag === 'text' && block.text.startsWith('Mode: supervisor')),
+        );
+        expect(notes.map((item) => item.sender.role)).toEqual(['event', 'event']);
+        // The first turn read the handed-over request at its next step, and has the thread tools beside `eval`.
+        expect(requests.at(-1)?.text).toContain('Actually, make the poem short.');
+        expect(requests[0].tools).toEqual(
+          expect.arrayContaining([EVAL_TOOL_NAME, Lanes.THREAD_SEND, 'thread_wait', 'thread_delegate']),
+        );
+      },
+      Effect.provide(
+        AssistantTestLayer({
+          types: [Alarm.Alarm],
+          agent: {
+            makeTurnProducer: makeCodeModeTurnProducer({ dialect: EffectDialect }),
+            threading: () => ({ limit: 3 }),
+            extensions: () => ({ goals: true, supervisor: true }),
+          },
+          aiService: scriptedAiService((request) => {
+            requests.push(request);
+            const [, sibling] = /<thread id="([^"]+)"/.exec(request.text) ?? [];
+            const answered = request.prompt.content.at(-1)?.role === 'tool';
+            if (request.text.includes('You are thread')) {
+              return {
+                parts: [
+                  answered
+                    ? text('Handed over.')
+                    : toolCall(Lanes.THREAD_SEND, { thread: sibling, message: 'Make it short.', finish: true }),
+                ],
+              };
+            }
+            const started = JSON.stringify(request.prompt.content).includes('Mode: worker');
+            return started
+              ? { parts: [text('A short poem.')] }
+              : { delay: '3 seconds', parts: [toolCall(Supervisor.START_WORK, {})] };
+          }),
+        }),
+      ),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+});
 
 describe("code mode states the enabled skills and the Skill Manager's lookups", () => {
   describe.each(SCENARIOS)('$name dialect', ({ dialect, steps, querySkillsCall }) => {

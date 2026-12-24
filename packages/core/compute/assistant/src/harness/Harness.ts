@@ -28,7 +28,7 @@ import * as Process from '@dxos/compute/Process';
 import * as Reducer from '@dxos/compute/Reducer';
 import * as StorageService from '@dxos/compute/StorageService';
 import * as Trace from '@dxos/compute/Trace';
-import type * as Trajectory from '@dxos/compute/Trajectory';
+import * as Trajectory from '@dxos/compute/Trajectory';
 import { Annotation, Database, type Feed, Filter, Obj, type Registry } from '@dxos/echo';
 import { BaseError } from '@dxos/errors';
 import { DXN } from '@dxos/keys';
@@ -36,7 +36,7 @@ import { log } from '@dxos/log';
 import { ContentBlock, Message } from '@dxos/types';
 import { markWork, trim } from '@dxos/util';
 
-import { Alarm, type PendingState, SessionStore, TrajectoryStore } from '../session/index.ts';
+import { Alarm, type PendingState, SessionStore, ThreadToolkit, TrajectoryStore } from '../session/index.ts';
 import {
   getOperationFromTool,
   makeToolExecutionService,
@@ -44,6 +44,7 @@ import {
 } from '../tool-runtime/index.ts';
 import { type DelegationStrategy } from './delegation-strategy.ts';
 import { type Entry, type Extension, type Mode, modeNote, refusal } from './Extension.ts';
+import * as Lanes from './Lanes.ts';
 import { type ThreadingOptions, runLanes, tenantOf } from './thread-scheduler.ts';
 import {
   type MakeTurnProducer,
@@ -282,6 +283,13 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
     const wake = yield* Queue.sliding<void>(1);
     // Threads running a delegated subagent's task, as the lane scheduler found them.
     const subagentThreads = new Set<Trajectory.ThreadId>();
+    // The lanes with a turn running or about to: what a thread may message or stop. The turn on main
+    // is kept under `MAIN`, since only one runs there at a time.
+    const lanes = new Map<LaneKey, OpenLane>();
+    // Messages threads sent each other, by id, until a turn of the thread they were sent to answers them. Held in
+    // memory: after a restart a message still queued runs as a prompt of its own, so it is never lost.
+    const posts = new Map<string, Post>();
+    const pendingPosts = (to: LaneKey) => [...posts.values()].filter((post) => post.to === to && !post.taken);
     // KV holds only undelivered tool results; queued prompts and alarms live in the feed via
     // `sessionStore`.
     let toolResults: ToolResultEvent[] = [...(yield* ToolResultsCell.get)];
@@ -642,6 +650,113 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
         return prompts;
       });
 
+    // The messages other threads sent `lane` to read now, taken up at its next step boundary.
+    const steerLane = (lane: LaneKey, taken: string[]) =>
+      Effect.sync(() =>
+        pendingPosts(lane)
+          .filter((post) => post.when === 'now' && post.queued)
+          .map((post) => {
+            post.taken = true;
+            unseenWriteIds.delete(post.message.id);
+            taken.push(post.message.id);
+            return post.message;
+          }),
+      );
+
+    /** The running lane a model names by `id`; a string says why there is none. */
+    const findLane = Effect.fnUntraced(function* (id: string, self: LaneKey) {
+      const { state: view } = yield* TrajectoryStore.load(feed, Reducer.thread);
+      // The model may name a turn inside a thread, which stands for the thread.
+      const named = Option.getOrUndefined(Schema.decodeUnknownOption(Trajectory.ThreadId)(id));
+      const lane = named && view.lanes.find((lane) => lane.id === (view.laneOf[named] ?? named));
+      if (lane === undefined) {
+        return `There is no thread ${id}.`;
+      }
+      const key: LaneKey = lane.kind === 'turn' ? MAIN : lane.id;
+      const open = lanes.get(key);
+      if (open === undefined || (lane.status !== 'running' && lane.status !== 'waiting')) {
+        return `Thread ${id} has already finished. Call ${ThreadToolkit.THREAD_WAIT} with its id for what it did.`;
+      }
+      return key === self ? 'That is this thread.' : { key, open };
+    });
+
+    // What the thread tools of the turn answering `request` in `self` do.
+    const laneControl = (self: LaneKey, request: ContentBlock.Any[]): Lanes.Control => ({
+      list: Effect.map(TrajectoryStore.load(feed, Reducer.thread), ({ state: view }) => {
+        const running = view.lanes.filter((lane) => lane.status === 'running' || lane.status === 'waiting');
+        return running
+          .map((lane) => {
+            const items = view.items.filter((item) => item.lane === lane.id);
+            const latest = items.at(-1);
+            const own = (lane.kind === 'turn' ? MAIN : lane.id) === self ? ' (this thread)' : '';
+            // A turn on main has no title, so its prompt says what it is about.
+            const title = lane.purpose ?? (items[0] ? purposeOf(toMessage(items[0])) : undefined);
+            return (
+              `- ${lane.id}${own} [${lane.status}] ${title ?? 'untitled'}` +
+              (latest ? `; latest: ${purposeOf(toMessage(latest)) ?? latest.blocks.at(-1)?._tag}` : '')
+            );
+          })
+          .join('\n');
+      }).pipe(Effect.provideContext(runtime)),
+      send: ({ thread, message: text, when, finish }) =>
+        Effect.gen(function* () {
+          const target = yield* findLane(thread, self);
+          if (typeof target === 'string') {
+            return finish ? `${target} Do the request yourself.` : target;
+          }
+          const own = lanes.get(self);
+          if (target.open.handedTo !== undefined) {
+            return `Thread ${thread} has handed its own request over to thread ${target.open.handedTo}; send it there.`;
+          }
+          if (own?.tenant !== target.open.tenant) {
+            return `Thread ${thread} belongs to another agent, so it takes no messages from this one.`;
+          }
+          const words = finish
+            ? request.flatMap((block) =>
+                block._tag === 'text' && block.disposition !== 'synthetic' ? [block.text] : [],
+              )
+            : [];
+          const message = Message.make({
+            sender: { role: 'user', name: 'thread' },
+            blocks: [
+              {
+                _tag: 'text',
+                text: [
+                  finish ? `Another thread hands you its request: ${text}` : `Message from another thread: ${text}`,
+                  ...(words.length > 0 ? [`The request, in the person's words:`, ...words] : []),
+                ].join('\n\n'),
+              },
+              // Pictures and files of the request, which the words may refer to.
+              ...(finish ? request.filter((block) => block._tag !== 'text') : []),
+            ],
+          });
+          // No yield between the check of the target and these writes: the target may not end in between.
+          const post: Post = { to: target.key, when, message, queued: false, taken: false };
+          posts.set(message.id, post);
+          selfQueued.add(message.id);
+          unseenWriteIds.add(message.id);
+          if (finish && own !== undefined) {
+            own.handedTo = thread;
+          }
+          yield* sessionStore.enqueueMessage(feed, message);
+          post.queued = true;
+          Queue.offerUnsafe(wake, undefined);
+          yield* arm(0);
+          return finish
+            ? `Thread ${thread} now has the request. You are done: say in one short sentence that it was handed over, and call no more tools.`
+            : `Sent to thread ${thread}, which reads it ${when === 'now' ? 'at its next step' : 'when its current work is finished'}.`;
+        }).pipe(Effect.provideContext(runtime)),
+      stop: (thread) =>
+        Effect.gen(function* () {
+          const target = yield* findLane(thread, self);
+          if (typeof target === 'string') {
+            return target;
+          }
+          yield* Deferred.succeed(target.open.stop, undefined);
+          return `Thread ${thread} is stopped.`;
+        }).pipe(Effect.provideContext(runtime)),
+    });
+
     // One turn, answering a dequeued message or alarm (or a tool result, with none); in `thread` when it runs in a
     // light thread. Acks what it answered.
     const executeTurn = Effect.fnUntraced(function* ({
@@ -659,11 +774,17 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
       /** Another agent sharing the chat that runs this turn; the process's own when absent. */
       tenant?: { producer: TurnProducer; model?: DXN.DXN };
     }) {
+      const subagent = thread !== undefined && subagentThreads.has(thread);
       const entry: Entry =
         dequeued === undefined
           ? { kind: 'toolResult', external: false }
           : Obj.instanceOf(Message.Message, dequeued)
-            ? { kind: 'prompt', external: isUserPrompt(dequeued) && !selfQueued.has(dequeued.id), message: dequeued }
+            ? {
+                kind: 'prompt',
+                // A subagent's task comes from the turn that delegated it.
+                external: isUserPrompt(dequeued) && !selfQueued.has(dequeued.id) && !subagent,
+                message: dequeued,
+              }
             : { kind: 'alarm', external: false };
       let routed: Mode | undefined;
       for (const extension of extensions) {
@@ -671,11 +792,22 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
         const opinion = extension.route?.(entry);
         routed ??= opinion;
       }
-      const switched = routed !== undefined && routed.name !== lastMode;
+      // Lanes run side by side, so the turn before this one says nothing about what this one has been told.
+      const switched = routed !== undefined && (threading !== undefined || routed.name !== lastMode);
       // A switch tool moves the turn to another mode while it runs.
       let mode = routed;
-      lastMode = mode?.name ?? lastMode;
+      if (mode) {
+        lastMode = mode.name;
+      }
+      // A subagent sees nothing of the conversation, so it has no other thread to manage.
+      const lane = threading !== undefined && !subagent ? (thread ?? MAIN) : undefined;
+      const laneTools = lane !== undefined ? Lanes.makeToolkit(laneControl(lane, prompt)) : undefined;
+      const toolkits = [...(extensionTools ? [extensionTools] : []), ...(laneTools ? [laneTools] : [])];
       const toolGate = (tool: string) => {
+        const handedTo = lane !== undefined ? lanes.get(lane)?.handedTo : undefined;
+        if (handedTo !== undefined) {
+          return `Thread ${handedTo} has this request now, so nothing was called. End your turn.`;
+        }
         const refused = refusal(mode, tool);
         const next = refused === undefined ? switches[tool] : undefined;
         if (next !== undefined) {
@@ -713,9 +845,9 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           model: tenant?.model ?? model,
           thread,
           delegation,
-          steer: steerable ? steer(steered) : undefined,
-          ...(extensionTools !== undefined ? { toolkit: extensionTools } : {}),
-          ...(routed !== undefined ? { toolGate } : {}),
+          steer: steerable ? steer(steered) : lane !== undefined ? steerLane(lane, steered) : undefined,
+          ...(toolkits.length > 0 ? { toolkit: OpaqueToolkit.merge(...toolkits) } : {}),
+          ...(routed !== undefined || lane !== undefined ? { toolGate } : {}),
           ...(extensions.length > 0
             ? {
                 notes: (reason: 'began' | 'compacted') =>
@@ -876,22 +1008,56 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
             yield* runLanes(
               {
                 pending: Effect.map(sessionStore.loadPending(feed), ({ pendingMessages }) =>
-                  pendingMessages.filter((pending) => !ackedEntries.includes(pending.id)),
+                  pendingMessages.filter(
+                    // A message read mid-turn stays pending until that turn ends.
+                    (pending) => !ackedEntries.includes(pending.id) && !posts.get(pending.id)?.taken,
+                  ),
                 ),
                 run: (pending, thread) => {
                   // A subagent's task is never a person's prompt, so it runs on the process's own agent, and a
                   // subagent does not delegate in turn.
                   const subagent = thread !== undefined && subagentThreads.has(thread);
-                  const tenant = subagent ? undefined : addressee(pending);
+                  const key: LaneKey = thread ?? MAIN;
+                  const post = posts.get(pending.id);
+                  // A message from another thread runs on the agent whose thread it was sent to.
+                  const owner = post !== undefined ? lanes.get(key)?.tenant : addressee(pending)?.name;
+                  const tenant = subagent ? undefined : owner;
+                  const stop = Deferred.makeUnsafe<void>();
+                  lanes.set(key, { tenant, stop });
+                  posts.delete(pending.id);
+                  // Read back: the completion check need not wait for it any more.
+                  unseenWriteIds.delete(pending.id);
                   // A turn on main has no light thread yet runs beside the others, so the trace names its lane
                   // after the prompt it answers.
                   return executeTurn({
                     prompt: [...pending.blocks],
                     dequeued: pending,
                     thread,
-                    tenant: tenant ? tenants.get(tenant.name) : undefined,
+                    tenant: tenant !== undefined ? tenants.get(tenant) : undefined,
                     delegation: !subagent && tenant === undefined,
-                  }).pipe(Effect.provideService(Trace.CurrentThread, thread ?? pending.id), Effect.orDie);
+                  }).pipe(
+                    Effect.provideService(Trace.CurrentThread, thread ?? pending.id),
+                    Effect.orDie,
+                    Effect.as(false),
+                    Effect.raceFirst(Effect.as(Deferred.await(stop), true)),
+                    Effect.flatMap((stopped) =>
+                      Effect.gen(function* () {
+                        if (stopped) {
+                          log.info('thread stopped by another thread', { thread: key });
+                          turnRan = true;
+                          endHooksFired = false;
+                          // Closes the turn as interrupted, so its prompt is not answered again.
+                          yield* sessionStore.ack(feed, pending);
+                          ackedEntries = [...ackedEntries, pending.id];
+                          yield* AckedEntriesCell.set(ackedEntries);
+                        }
+                        // A thread off main ends when it merges.
+                        if (key === MAIN && pendingPosts(MAIN).length === 0) {
+                          lanes.delete(MAIN);
+                        }
+                      }),
+                    ),
+                  );
                 },
                 open: (pending) => {
                   // Sharing the chat, the process's own lanes are named after the model they run on.
@@ -907,7 +1073,19 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
                     ...(owner !== undefined ? { owner: { role: 'assistant', name: owner } } : {}),
                   });
                 },
-                merge: (thread) => TrajectoryStore.mergeThread(feed, thread, undefined, { policy: threadPolicy }),
+                merge: (thread) =>
+                  Effect.suspend(() => {
+                    // It still has a message to answer, in this thread.
+                    if (pendingPosts(thread).length > 0) {
+                      return Effect.void;
+                    }
+                    lanes.delete(thread);
+                    return TrajectoryStore.mergeThread(feed, thread, undefined, { policy: threadPolicy });
+                  }),
+                posted: (pending) => {
+                  const post = posts.get(pending.id);
+                  return post && { taken: post.taken, ...(post.to !== MAIN ? { thread: post.to } : {}) };
+                },
                 forked: (pending) => TrajectoryStore.forkOf(feed, pending.id),
                 interrupted: (pending) => TrajectoryStore.interruptedThread(feed, pending.id),
                 delegated: (pending) =>
@@ -1335,6 +1513,34 @@ const AckedEntriesCell = StorageService.cell(
 const SelfWakesCell = StorageService.cell(Schema.fromJsonString(Schema.Number), 'selfWakes').pipe(
   StorageService.withDefault(() => 0),
 );
+
+/** The lane of the turn on main, which has no thread of its own. */
+const MAIN = 'main';
+
+type LaneKey = Trajectory.ThreadId | typeof MAIN;
+
+type OpenLane = {
+  /** The agent sharing the chat that runs it; the process's own when absent. */
+  readonly tenant?: string;
+  /** Completed to stop its turn. */
+  readonly stop: Deferred.Deferred<void>;
+  /** The thread that took over its request, after which its turn may only end. */
+  handedTo?: string;
+};
+
+/** A message one thread sent another. */
+type Post = {
+  readonly to: LaneKey;
+  readonly when: Lanes.Delivery;
+  readonly message: Message.Message;
+  /** On the feed, so a turn can consume it. */
+  queued: boolean;
+  /** Read by the running turn of the thread it was sent to. */
+  taken: boolean;
+};
+
+const toMessage = (item: Reducer.ThreadItem): Message.Message =>
+  Message.make({ sender: TrajectoryStore.toActor(item.sender), blocks: [...item.blocks] });
 
 /** A prompt someone typed, as opposed to one the system wrote (a report, a tool result). */
 /** A light thread's title: the start of its prompt's text. */

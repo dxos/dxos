@@ -15,6 +15,7 @@ import {
   AiRequest,
   AiSession,
   type MakeTurnProducer,
+  ThreadToolkit,
   TrajectoryStore,
   type TurnBindings,
   type TurnProducer,
@@ -160,8 +161,20 @@ const runCodeModeTurn = ({
     return yield* TrajectoryStore.turn(
       feed,
       { prompt, source: params.source, model: params.model, thread: params.thread },
-      (append) =>
+      (append, turnThread) =>
         Effect.gen(function* () {
+          // Prompts taken up while the turn runs, which are on the feed already.
+          const steered = new Set<string>();
+          // The harness's tools and those for the threads beside this one, which stay tools rather than operations the
+          // code calls: the turn's mode allows or refuses each call by name.
+          const { db } = yield* Database.Service;
+          const ownTools = [
+            ...(params.toolkit ? [params.toolkit] : []),
+            ...(params.thread !== undefined || params.delegation
+              ? [ThreadToolkit.make(feed, turnThread, db, { delegate: params.delegation })]
+              : []),
+          ];
+          const harnessToolkit = ownTools.length > 0 ? OpaqueToolkit.merge(...ownTools) : undefined;
           // Rebound each turn below, since a skill enabled mid-request changes what the operations are.
           let labelCall = labelEvalCall([]);
           let labelRun = labelEvaluation([]);
@@ -179,7 +192,9 @@ const runCodeModeTurn = ({
             onOutput: (message) =>
               message.id === promptId
                 ? Effect.void
-                : append([annotateEvalBlocks(message, labelCall, labelRun, evaluations)]).pipe(Effect.provide(runtime)),
+                : append([annotateEvalBlocks(message, labelCall, labelRun, evaluations)], { steered }).pipe(
+                    Effect.provide(runtime),
+                  ),
           });
 
           yield* request.begin({
@@ -258,10 +273,8 @@ const runCodeModeTurn = ({
                 timeout: options.timeout,
                 onEvaluated: evaluations.add,
               };
-              // The harness's own tools stay tools rather than operations the code calls: the turn's mode allows or
-              // refuses each call by name, and a supervisor may plan while it may not run code.
               const evalToolkit = makeEvalToolkit(evalOptions);
-              const toolkit = params.toolkit ? OpaqueToolkit.merge(evalToolkit, params.toolkit) : evalToolkit;
+              const toolkit = harnessToolkit ? OpaqueToolkit.merge(evalToolkit, harnessToolkit) : evalToolkit;
               const objects = session.context.getObjects();
               const operationNames = new Set(operations.map((operation) => operation.name));
               if (turnSystem === undefined) {
@@ -270,7 +283,7 @@ const runCodeModeTurn = ({
                 const text = yield* formatSystemPrompt({
                   system: [
                     dialect.instructions({ operations }),
-                    params.toolkit ? renderHarnessTools(params.toolkit) : undefined,
+                    harnessToolkit ? renderHarnessTools(harnessToolkit) : undefined,
                     read ? renderSkillIndex(enabled, inlined, read) : undefined,
                     options.system,
                     params.system,
@@ -349,6 +362,10 @@ const runCodeModeTurn = ({
                 return 'continue' as const;
               }
               yield* request.runTools({ toolkit });
+              for (const message of params.steer ? yield* params.steer : []) {
+                steered.add(message.id);
+                yield* request.submitPrompt(message);
+              }
               return 'continue' as const;
             }).pipe(Effect.scoped);
 

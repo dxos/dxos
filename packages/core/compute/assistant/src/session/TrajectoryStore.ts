@@ -607,6 +607,8 @@ export type TurnSource = { readonly message: Trajectory.EventId } | { readonly a
 
 const ALARM: Trajectory.Sender = { role: 'event', name: 'alarm' };
 
+const SYSTEM: Trajectory.Sender = { role: 'event', name: 'system' };
+
 /**
  * Puts a direct prompt (one that was never queued) on the main thread, so the turn that answers it forks after it and
  * takes it as it takes a queued prompt. Returns the source that turn answers; a queued source or a resumed turn
@@ -812,14 +814,30 @@ export const turn = Effect.fnUntraced(function* <A, E, R>(
     thread?: Trajectory.ThreadId;
   },
   body: (
-    append: (messages: readonly Message.Message[]) => Effect.Effect<void, never, Database.Service>,
+    append: (
+      messages: readonly Message.Message[],
+      options?: { /** Queued prompts the turn took up while it ran. */ steered?: ReadonlySet<Trajectory.EventId> },
+    ) => Effect.Effect<void, never, Database.Service>,
+    turn: Trajectory.ThreadId,
   ) => Effect.Effect<A, E, R>,
 ): Effect.fn.Return<A, E, R | Database.Service> {
   const resumed = yield* resumeInterrupted(feed, source);
   const posted = yield* postPrompt(feed, prompt, source, { resumed });
   const begin = yield* beginTurn(feed, { model, thread });
   yield* append(feed, promptEvents(prompt, begin, posted, { resumed }));
-  return yield* body((messages) => appendMessages(feed, messages, { thread: begin })).pipe(
-    Effect.onExit((exit) => endTurn(feed, begin, exit, { source: posted })),
-  );
+  // A user message the turn writes is a note from the system, not a prompt: one recorded as a prompt this open turn
+  // consumed would read as owed a reply, and the lane scheduler would answer it in a thread of its own.
+  const write = (
+    messages: readonly Message.Message[],
+    { steered }: { steered?: ReadonlySet<Trajectory.EventId> } = {},
+  ) =>
+    append(
+      feed,
+      messages.map((message) =>
+        steered?.has(message.id)
+          ? consume(message.id, begin)
+          : promptMessage(message, begin, message.sender.role === 'user' ? SYSTEM : undefined),
+      ),
+    );
+  return yield* body(write, begin).pipe(Effect.onExit((exit) => endTurn(feed, begin, exit, { source: posted })));
 });

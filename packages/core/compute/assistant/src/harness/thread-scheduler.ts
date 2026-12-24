@@ -73,10 +73,20 @@ export type LaneRunner<R> = {
   readonly forked: (message: Message.Message) => Effect.Effect<Trajectory.ThreadId | undefined, never, R>;
   /** The light thread of a turn that answered `message` and died mid-way, so its redelivery runs there again. */
   readonly interrupted: (message: Message.Message) => Effect.Effect<Trajectory.ThreadId | undefined, never, R>;
+  /** Where `message` runs when another thread sent it; none for every other prompt. */
+  readonly posted: (message: Message.Message) => Posted | undefined;
   /** The subagent thread `message` was delegated to, which runs it; none for a person's prompt. */
   readonly delegated: (message: Message.Message) => Effect.Effect<Trajectory.ThreadId | undefined, never, R>;
   /** Whether the turn answering `message` has begun and taken it up, so a light thread opened now sees it. */
   readonly started: (message: Message.Message) => Effect.Effect<boolean, never, R>;
+};
+
+/** Where a message one thread sent another runs, when that thread did not read it while its turn ran. */
+export type Posted = {
+  /** The thread it was sent to; absent for the turn on main. */
+  readonly thread?: Trajectory.ThreadId;
+  /** The thread's running turn read it, so it needs no turn of its own. */
+  readonly taken: boolean;
 };
 
 type Finished = { readonly id: string; readonly thread?: Trajectory.ThreadId; readonly exit: Exit.Exit<void> };
@@ -85,7 +95,8 @@ type Finished = { readonly id: string; readonly thread?: Trajectory.ThreadId; re
  * Runs queued prompts in parallel lanes until the queue is drained and every lane has ended: the first prompt runs on
  * main, and a prompt that arrives while lanes run opens a light thread, up to `limit` of them; the rest wait in order.
  * A task delegated to a subagent runs in the thread it was delegated to, up to `limit` subagents besides, and a prompt
- * sent into a fork runs in the fork, one at a time. When a thread's turn ends the runner merges it into main if its
+ * sent into a fork runs in the fork, one at a time. A message one thread sent another runs in that thread once its
+ * turn has ended, before the thread merges. When a thread's turn ends the runner merges it into main if its
  * merge policy says so. `wake` signals a new prompt; a lane that fails fails the run once the others have ended.
  */
 export const runLanes = <R>(
@@ -156,8 +167,20 @@ export const runLanes = <R>(
 
     while (true) {
       if (failure === undefined) {
-        const queue = (yield* runner.pending).filter((message) => !handled.has(message.id));
+        const waiting = (yield* runner.pending).filter((message) => !handled.has(message.id));
+        // Messages between threads go first: their thread is open already, and new threads may fill the limit.
+        const queue = [
+          ...waiting.filter((message) => runner.posted(message) !== undefined),
+          ...waiting.filter((message) => runner.posted(message) === undefined),
+        ];
         for (const message of queue) {
+          const posted = runner.posted(message);
+          if (posted !== undefined) {
+            if (!posted.taken && ![...running.values()].includes(posted.thread)) {
+              yield* start(message, posted.thread);
+            }
+            continue;
+          }
           const resumed = yield* runner.interrupted(message);
           const subagent = resumed === undefined ? yield* runner.delegated(message) : undefined;
           const fork = resumed === undefined && subagent === undefined ? yield* runner.forked(message) : undefined;
