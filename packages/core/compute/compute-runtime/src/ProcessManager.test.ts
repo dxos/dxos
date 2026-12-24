@@ -827,6 +827,41 @@ describe('ManagerImpl', () => {
   );
 
   it.effect(
+    'runUntilSettled waits for a future alarm only when asked to',
+    Effect.fn(function* ({ expect }) {
+      const manager = yield* ProcessManager.Service;
+      const executable = Operation.makeDurable({
+        key: 'test.future-alarm',
+        input: Schema.Void,
+        output: Schema.Void,
+        services: [],
+      }).pipe(
+        Operation.withDurableHandler((ctx) =>
+          Effect.succeed({
+            onSpawn: () => Effect.void,
+            onInput: () => ctx.setAlarm(60_000),
+            onAlarm: () => Effect.void,
+            onChildEvent: () => Effect.void,
+          }),
+        ),
+      );
+
+      const handle = yield* manager.spawn(executable);
+      yield* handle.submitInput(undefined);
+      // The alarm lies a minute out, so a caller that does not wait for future alarms is released now.
+      yield* handle.runUntilSettled({ waitForFutureAlarms: false });
+      expect(handle.status.state).toEqual(Process.State.HYBERNATING);
+      expect(handle.alarmDueAt).not.toBeNull();
+
+      const waiting = yield* Effect.forkChild(handle.runUntilSettled());
+      yield* Effect.yieldNow;
+      expect(waiting.pollUnsafe()).toBeUndefined();
+      yield* handle.terminate();
+      yield* Fiber.join(waiting);
+    }, Effect.provide(TestLayer)),
+  );
+
+  it.effect(
     'termination',
     Effect.fn(function* ({ expect }) {
       const manager = yield* ProcessManager.Service;

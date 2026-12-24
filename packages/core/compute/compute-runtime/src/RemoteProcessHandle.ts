@@ -374,7 +374,7 @@ export class RemoteProcessHandle<_Input, _Output, _Rpcs extends Rpc.Any> impleme
     return this.#awaitState((state) => state === Process.State.IDLE || Process.isExited(state));
   }
 
-  runUntilSettled(): Effect.Effect<void> {
+  runUntilSettled({ waitForFutureAlarms = true }: Process.RunUntilSettledOptions = {}): Effect.Effect<void> {
     // Mirrors `ProcessHandle.runUntilSettled`: returns as soon as the foreground turn is done, so a
     // supervisor's reply does not wait on the sub-agents it delegated to. Hybernation with no
     // pending alarm means only background children remain, which is why the wire info carries
@@ -383,7 +383,8 @@ export class RemoteProcessHandle<_Input, _Output, _Rpcs extends Rpc.Any> impleme
       (state, info) =>
         state === Process.State.IDLE ||
         Process.isExited(state) ||
-        (state === Process.State.HYBERNATING && info.alarmDueAt === null),
+        (state === Process.State.HYBERNATING &&
+          (info.alarmDueAt === null || (!waitForFutureAlarms && info.alarmDueAt > Date.now()))),
     );
   }
 

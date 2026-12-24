@@ -92,7 +92,6 @@ the cheap response-only eval; `JUDGE=<name>` picks the grader (default `claude-s
 | -------------------- | ------------------------------------------------------------------ |
 | `MODELS`             | Model set: `local` \| `remote` \| comma-separated name substrings  |
 | `LIMIT`              | Message cap; results go to `results/partial/`                      |
-| `CONCURRENCY`        | extract-facts in-flight parallelism (default 10 remote / 1 local)  |
 | `TESTS`              | Comma-separated bench names (subset of the suite)                  |
 | `SUBJECT`            | Subject for subject-facts / brain-vs-rag                           |
 | `SKILL_MODES`        | brain-vs-rag arms to run (subset of source,facts,rag,hybrid)       |

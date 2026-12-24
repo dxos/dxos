@@ -221,9 +221,9 @@ verdict T-4: A story renders FactsCompanion over a seeded store; the empty state
 ```mdl
 verdict T-5: The fact pipeline test writes facts into a store and reads them back, but uses a stub extractor and no QueryFacts call.
   status: partial
-  evidence: [github:dxos/dxos/packages/core/compute/pipeline-email/src/fact-pipeline.ts#runFactPipeline]
+  evidence: [github:dxos/dxos/packages/core/compute/pipeline-conversation/src/analyze.ts#analyze]
   tests: [github:dxos/dxos/packages/plugins/plugin-brain/src/operations/analyze-mailbox.test.ts]
-  note: The test lives in plugin-brain, runs `runFactPipeline` with `stubExtract` and reads with `store.query({})`, not `QueryFacts` for a participant entity.
+  note: The test lives in plugin-brain, runs `analyze` with a stub extractor and reads the memory directly, not `QueryFacts` for a participant entity.
 ```
 
 ```mdl
