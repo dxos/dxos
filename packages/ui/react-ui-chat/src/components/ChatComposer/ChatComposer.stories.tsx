@@ -168,3 +168,29 @@ export const MarkdownTest: Story = {
     await sent.findByText('This is **bold** text');
   },
 };
+
+/** The input is as tall as its text up to five lines, and scrolls to the caret beyond them. */
+export const GrowTest: Story = {
+  tags: ['test'],
+  play: async ({ canvasElement }) => {
+    const { input } = await setup(canvasElement);
+    const scroller = input.closest<HTMLElement>('.cm-scroller');
+    if (!scroller) {
+      throw new Error('The editor has no scroller.');
+    }
+
+    const lineHeight = scroller.clientHeight;
+    for (let line = 2; line <= 7; line++) {
+      await userEvent.keyboard('{Shift>}{Enter}{/Shift}text');
+      await waitFor(() => expect(scroller.clientHeight).toBe(Math.min(line, 5) * lineHeight));
+      await waitFor(() => expect(scroller.scrollTop).toBe(Math.max(line - 5, 0) * lineHeight));
+    }
+
+    // A wrapped line counts as the lines it takes.
+    await userEvent.keyboard('{Control>}a{/Control}{Meta>}a{/Meta}{Backspace}');
+    await waitFor(() => expect(scroller.clientHeight).toBe(lineHeight));
+    await userEvent.keyboard('wrapped '.repeat(12));
+    await waitFor(() => expect(scroller.clientHeight).toBe(2 * lineHeight));
+    await expect(scroller.scrollTop).toBe(0);
+  },
+};
