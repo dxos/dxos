@@ -126,7 +126,7 @@ const TestAccount = ({ children }: PropsWithChildren) => {
   return <>{children}</>;
 };
 
-const AGENT_STEP = 'Search messages…';
+const AGENT_STEP = 'Searching messages…';
 const AGENT_REPLY = 'Three retries, ten seconds apart, then the file is marked as failed.';
 
 /** Answers as the assistant would, with no model behind it. */

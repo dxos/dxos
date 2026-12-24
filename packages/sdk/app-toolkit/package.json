@@ -252,6 +252,11 @@
       "types": "./dist/types/src/echo/Query.d.ts",
       "import": "./dist/lib/echo/Query.mjs"
     },
+    "./PendingReply": {
+      "source": "./src/app-framework/PendingReply.ts",
+      "types": "./dist/types/src/app-framework/PendingReply.d.ts",
+      "import": "./dist/lib/app-framework/PendingReply.mjs"
+    },
     "./ReadOnly": {
       "source": "./src/app-framework/ReadOnly.ts",
       "types": "./dist/types/src/app-framework/ReadOnly.d.ts",

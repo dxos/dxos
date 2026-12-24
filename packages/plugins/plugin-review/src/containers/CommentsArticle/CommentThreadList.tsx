@@ -12,6 +12,7 @@ import * as Surface from '@dxos/app-framework/Surface';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as CollaborationOperation from '@dxos/app-toolkit/CollaborationOperation';
+import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { Filter, Obj, Query, Ref, Relation } from '@dxos/echo';
 import { useObject, useQuery } from '@dxos/echo-react';
@@ -38,7 +39,8 @@ const CommentThreadItem = ({
   ...props
 }: { space?: Space; threadUri: string } & Omit<CommentThreadProps, 'activity'>) => {
   const activity = useStatus(space, threadUri);
-  return <CommentThread activity={activity} {...props} />;
+  const readOnly = ToolkitHooks.useReadOnly();
+  return <CommentThread activity={activity} readOnly={readOnly} {...props} />;
 };
 
 /**

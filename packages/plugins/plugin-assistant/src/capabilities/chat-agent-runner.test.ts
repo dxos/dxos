@@ -206,8 +206,8 @@ describe('ChatAgentRunner', () => {
     });
     expect(await harness.runPromise(run)).toBe('Done.');
     expect(steps.filter((step, index) => step !== steps[index - 1])).toEqual([
-      `${SpaceOperation.UpdateObject.meta.name}…`,
-      `${SpaceOperation.RemoveObjects.meta.name}…`,
+      'Updating object…',
+      'Removing objects…',
       'Writing a reply…',
     ]);
 

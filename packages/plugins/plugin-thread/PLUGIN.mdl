@@ -739,3 +739,19 @@ decision D-54: Anyone in the chat can stop a turn, by marking its message, which
   affects: [F-1.19, op:AnswerMention]
   why: The turn holds up everyone's next question, and may run on another device than the one that stops it.
 ```
+
+```mdl
+decision D-55: A step reads as what the assistant is doing ("Querying objects…"), and shimmers while it lasts.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.19]
+```
+
+```mdl
+decision D-56: The wording is made from the tool's name where the step is reported, and the tools keep their names; code that the assistant writes reads "Running code…", without the title it gives it. Fills in [D-52], [D-55].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.19]
+  why: Menus use the same names, and a title the model writes may say what is not for everyone in the chat.
+```

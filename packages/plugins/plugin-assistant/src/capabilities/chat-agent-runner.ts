@@ -4,8 +4,6 @@
 
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
-import * as Layer from 'effect/Layer';
-import * as Stream from 'effect/Stream';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
@@ -13,15 +11,13 @@ import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as ReadOnly from '@dxos/app-toolkit/ReadOnly';
 import { AiContext, TrajectoryStore } from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
-import * as ServiceBroker from '@dxos/compute/ServiceBroker';
-import * as Trace from '@dxos/compute/Trace';
 import { Database, Filter, Obj, Query } from '@dxos/echo';
-import { log } from '@dxos/log';
 import { trim } from '@dxos/util';
 
 import { AssistantOperation } from '#types';
 
 import { ChatNotPersistedError, ReadOnlyHostError } from '../errors.ts';
+import { runAgentTurn } from '../util/agent-turn.ts';
 
 /**
  * Answers a chat between people with an assistant turn. The turn works in a thread of its own on the chat's feed, opened
@@ -71,9 +67,10 @@ export default Capability.makeModule(
             );
           }
           const thread = yield* TrajectoryStore.openChatThread(feed, { message });
-          const started = Date.now();
-          return yield* invoker
-            .invoke(
+          return yield* runAgentTurn({
+            session,
+            onStatus,
+            submit: invoker.invoke(
               AssistantOperation.RunPromptInChat,
               {
                 chat: session,
@@ -84,16 +81,13 @@ export default Capability.makeModule(
                 withhold: ['destructive'],
               },
               { spaceId },
-            )
-            .pipe(
-              Effect.andThen(waitForTurn(session, { since: started, onStatus })),
-              // The turn runs in a process of its own, which outlives a caller that gives up on it.
-              Effect.onInterrupt(() => stop(session)),
-              Effect.andThen(TrajectoryStore.threadAnswer(feed, thread)),
-              Effect.onExit((exit) =>
-                TrajectoryStore.closeThread(feed, thread, Exit.isSuccess(exit) ? 'completed' : 'failed'),
-              ),
-            );
+            ),
+          }).pipe(
+            Effect.andThen(TrajectoryStore.threadAnswer(feed, thread)),
+            Effect.onExit((exit) =>
+              TrajectoryStore.closeThread(feed, thread, Exit.isSuccess(exit) ? 'completed' : 'failed'),
+            ),
+          );
         }).pipe(
           // The session is shared, so what this message or its turn added would otherwise be there for every later one.
           Effect.ensuring(
@@ -110,65 +104,6 @@ export default Capability.makeModule(
     return Capability.contribute(AppCapabilities.ChatAgentRunner, runner);
   }),
 );
-
-const withAgent = <A, E>(effect: Effect.Effect<A, E, Agent.Service>) =>
-  Effect.gen(function* () {
-    const serviceBroker = yield* Capability.get(Capabilities.ServiceBroker);
-    return yield* effect.pipe(
-      Effect.provide(
-        ServiceBroker.provide({}, Agent.Service).pipe(
-          Layer.provide(Layer.succeed(ServiceBroker.ServiceBroker, serviceBroker)),
-        ),
-      ),
-    );
-  });
-
-type WaitForTurnOptions = Pick<Parameters<AppCapabilities.ChatAgentRunner['run']>[0], 'onStatus'> & {
-  /** The session's trace still holds its earlier turns, which end before this time. */
-  since: number;
-};
-
-const waitForTurn = (session: Agent.Session, { since, onStatus }: WaitForTurnOptions) => {
-  const completed = Agent.waitForCompletion(session);
-  if (!onStatus) {
-    return withAgent(completed);
-  }
-  const report = Agent.subscribeEphemeral(session).pipe(
-    Stream.runForEach((message) =>
-      Effect.sync(() => {
-        const status = describeStep(message, since);
-        if (status) {
-          onStatus(status);
-        }
-      }),
-    ),
-    Effect.catchCause((cause) => Effect.sync(() => log.warn('chat agent steps not followed', { cause }))),
-    Effect.andThen(Effect.never),
-  );
-  return withAgent(Effect.raceFirst(completed, report));
-};
-
-/** The step a trace message shows the agent taking: by the tool's name only, as its input may not be for everyone. */
-const describeStep = ({ events }: Trace.Message, since: number): string | undefined => {
-  for (const event of events) {
-    if (!Trace.isOfType(Trace.PartialBlock, event) || event.timestamp < since || event.data.role !== 'assistant') {
-      continue;
-    }
-    const { block } = event.data;
-    if (block._tag === 'toolCall') {
-      return `${block.displayName ?? block.operationName ?? block.name}…`;
-    }
-    if (block._tag === 'text' && block.text.trim().length > 0) {
-      return 'Writing a reply…';
-    }
-  }
-  return undefined;
-};
-
-const stop = (session: Agent.Session) =>
-  withAgent(Agent.terminate(session)).pipe(
-    Effect.catchCause((cause) => Effect.sync(() => log.warn('chat agent turn not stopped', { cause }))),
-  );
 
 /** Takes off the instructions that binding a subject fills in on a session with none. */
 const restoreInstructions = (session: Agent.Session, instructions: Agent.Session['instructions']) => {

@@ -10,6 +10,7 @@ import * as ActivationEvents from '@dxos/app-framework/ActivationEvents';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
+import * as PendingReply from '@dxos/app-toolkit/PendingReply';
 import { Client } from '@dxos/client';
 import { TestBuilder } from '@dxos/client/testing';
 import { DXN, Feed, Obj, Ref } from '@dxos/echo';
@@ -22,8 +23,6 @@ import { Channel, Message, Thread } from '@dxos/types';
 
 import * as ThreadPlugin from '#meta';
 import { ThreadOperation } from '#types';
-
-import { FAILED_TEXT, PENDING_TEXT, STOPPED_TEXT, isPending, stop } from '../pending.ts';
 
 const TYPES = [Channel.Channel, Feed.Feed, Message.Message, Thread.Thread];
 
@@ -39,7 +38,7 @@ describe('ThreadOperation.AnswerMention', () => {
     const message = await chat.post('@kai when is it due?', { parentMessage: earlier.id });
     await chat.answer(message);
 
-    expect(seen).toEqual([['Shipping soon', '@kai when is it due?', PENDING_TEXT]]);
+    expect(seen).toEqual([['Shipping soon', '@kai when is it due?', PendingReply.PENDING_TEXT]]);
     const messages = await chat.read();
     expect(messages.map(Message.extractText)).toEqual(['Shipping soon', '@kai when is it due?', 'Due Friday.']);
     expect(messages.at(-1)?.sender).toMatchObject({ role: 'assistant', name: 'Kai' });
@@ -60,7 +59,7 @@ describe('ThreadOperation.AnswerMention', () => {
     await answer(await post('See [Call with @Kai](echo:///01J00000000000000000000000)'));
     await answer(await post('@Kai hello', { sender: { role: 'assistant', name: 'Kai' } }));
     expect(asked).toEqual([]);
-    expect(await texts()).not.toContain(PENDING_TEXT);
+    expect(await texts()).not.toContain(PendingReply.PENDING_TEXT);
   });
 
   test('reads what the message links to, and at most the last twenty messages', async ({ expect }) => {
@@ -80,7 +79,7 @@ describe('ThreadOperation.AnswerMention', () => {
     const { post, answer, texts } = await setup(() => replies.shift() ?? Effect.succeed('ok'));
     await answer(await post('@Kai one'));
     await answer(await post('@Kai two'));
-    expect(await texts()).toEqual(['@Kai one', FAILED_TEXT, '@Kai two', FAILED_TEXT]);
+    expect(await texts()).toEqual(['@Kai one', PendingReply.FAILED_TEXT, '@Kai two', PendingReply.FAILED_TEXT]);
   });
 
   test('answers one message at a time, but does not wait for a turn that never ended', async ({ expect }) => {
@@ -94,9 +93,9 @@ describe('ThreadOperation.AnswerMention', () => {
         return 'ok';
       }),
     );
-    await post(PENDING_TEXT, {
+    await post(PendingReply.PENDING_TEXT, {
       sender: { role: 'assistant', name: 'Kai' },
-      blocks: [{ _tag: 'text', text: PENDING_TEXT, pending: true }],
+      blocks: [{ _tag: 'text', text: PendingReply.PENDING_TEXT, pending: true }],
       created: new Date(Date.now() - 10 * 60_000).toISOString(),
     });
     const first = await post('@Kai one');
@@ -130,24 +129,26 @@ describe('ThreadOperation.AnswerMention', () => {
     );
     const first = answer(await post('@Kai one'));
     await expect.poll(() => asked.length).toBe(1);
-    const pending = (await read()).find(isPending);
+    const pending = (await read()).find(PendingReply.isPending);
     invariant(pending);
-    stop(pending);
+    PendingReply.stop(pending);
     await first;
     expect(ended).toBe(1);
     await answer(await post('@Kai two'));
-    expect(await texts()).toEqual(['@Kai one', STOPPED_TEXT, '@Kai two', 'ok']);
+    expect(await texts()).toEqual(['@Kai one', PendingReply.STOPPED_TEXT, '@Kai two', 'ok']);
     expect(asked[1].messages.map(({ text }) => text)).toEqual(['@Kai one', '@Kai two']);
   });
 
   test('takes a reply that repeats the pending text for a reply', async ({ expect }) => {
-    const { post, answer, read } = await setup(() => Effect.succeed(PENDING_TEXT));
+    const { post, answer, read } = await setup(() => Effect.succeed(PendingReply.PENDING_TEXT));
     await answer(await post('@Kai say that you are working on it'));
     const reply = (await read()).at(-1);
-    expect(reply?.blocks).toEqual([{ _tag: 'text', text: PENDING_TEXT }]);
+    expect(reply?.blocks).toEqual([{ _tag: 'text', text: PendingReply.PENDING_TEXT }]);
     // It would wait for the first otherwise.
     await answer(await post('@Kai again'));
-    expect((await read()).filter((message) => Message.extractText(message) === PENDING_TEXT)).toHaveLength(2);
+    expect((await read()).filter((message) => Message.extractText(message) === PendingReply.PENDING_TEXT)).toHaveLength(
+      2,
+    );
   });
 
   test('answers in a thread, and not in a channel kept elsewhere', async ({ expect }) => {

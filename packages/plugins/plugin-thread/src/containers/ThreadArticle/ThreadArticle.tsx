@@ -5,6 +5,8 @@
 import React, { useMemo } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
+import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
+import * as PendingReply from '@dxos/app-toolkit/PendingReply';
 import { Filter, Obj, Query, Ref } from '@dxos/echo';
 import { useQuery, useResolveRef } from '@dxos/echo-react';
 import { useIdentity, useMembers } from '@dxos/halo-react';
@@ -16,10 +18,8 @@ import * as Util from '@dxos/react-ui/Util';
 import { Message, Thread } from '@dxos/types';
 
 import { MessageThread } from '#components';
-import { useAgentName, useChatMenu, useSettlePending, useStatus } from '#hooks';
+import { useAgentName, useChatMenu, useStatus } from '#hooks';
 import { ThreadOperation } from '#types';
-
-import { stop } from '../../pending.ts';
 
 export type ThreadArticleProps = Util.ThemedClassName<
   {
@@ -50,7 +50,8 @@ export const ThreadArticle = Util.composable<HTMLDivElement, ThreadArticleProps>
     const feed = useResolveRef(thread.feed);
     const feedMessages = useQuery(feed ? space?.db : undefined, feed ? Thread.messagesQuery(feed) : NO_FEED);
     const messages = useMemo(() => Thread.sortMessages(feedMessages), [feedMessages]);
-    useSettlePending(messages);
+    const readOnly = ToolkitHooks.useReadOnly();
+    ToolkitHooks.useSettleOverdue(messages, !readOnly);
 
     const handleSend = (text: string, original?: Message.Message) => {
       if (!feed || !space) {
@@ -120,7 +121,7 @@ export const ThreadArticle = Util.composable<HTMLDivElement, ThreadArticleProps>
     const handleStop = (messageId: string) => {
       const message = messages.find(({ id }) => id === messageId);
       if (message) {
-        stop(message);
+        PendingReply.stop(message);
       }
     };
 

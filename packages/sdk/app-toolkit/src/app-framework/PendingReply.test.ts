@@ -6,11 +6,11 @@ import { describe, test } from 'vitest';
 
 import { Message } from '@dxos/types';
 
-import { FAILED_TEXT, PENDING_TEXT, settlePending } from './pending.ts';
+import { FAILED_TEXT, PENDING_TEXT, settleOverdue } from './PendingReply.ts';
 
 const NOW = Date.UTC(2026, 0, 1);
 
-describe('settlePending', () => {
+describe('settleOverdue', () => {
   test('marks only the overdue as failed, also beside a reply with the same text, and says when the next is due', ({
     expect,
   }) => {
@@ -21,12 +21,12 @@ describe('settlePending', () => {
       make(PENDING_TEXT, 200, true),
       make(PENDING_TEXT, 10, true),
     ];
-    expect(settlePending(messages, NOW)).toBe(10_000);
+    expect(settleOverdue(messages, NOW)).toBe(10_000);
     const texts = [FAILED_TEXT, PENDING_TEXT, 'Due Friday.', PENDING_TEXT, PENDING_TEXT];
     expect(messages.map(Message.extractText)).toEqual(texts);
 
-    expect(settlePending(messages, NOW + 10_000)).toBe(190_000);
-    expect(settlePending(messages, NOW + 200_000)).toBeUndefined();
+    expect(settleOverdue(messages, NOW + 10_000)).toBe(190_000);
+    expect(settleOverdue(messages, NOW + 200_000)).toBeUndefined();
   });
 });
 

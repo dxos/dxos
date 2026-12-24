@@ -39,6 +39,9 @@
       "path": "../react-ui-chat"
     },
     {
+      "path": "../react-ui-components"
+    },
+    {
       "path": "../react-ui-feed"
     },
     {

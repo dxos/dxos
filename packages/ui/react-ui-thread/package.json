@@ -43,6 +43,7 @@
     "@dxos/echo-react": "workspace:*",
     "@dxos/react-hooks": "workspace:*",
     "@dxos/react-ui-chat": "workspace:*",
+    "@dxos/react-ui-components": "workspace:*",
     "@dxos/react-ui-feed": "workspace:*",
     "@dxos/types": "workspace:*",
     "@dxos/ui-editor": "workspace:*",

@@ -51,7 +51,11 @@ describe('CommentAgentRunner', () => {
     await defaultSpace.db.appendToFeed(await thread.feed.load(), [message]);
 
     const runner = harness.get(AppCapabilities.CommentAgentRunner);
-    const reply = await harness.runPromise(runner.run({ thread, subject, message }));
+    const steps: string[] = [];
+    const reply = await harness.runPromise(
+      runner.run({ thread, subject, message, onStatus: (status) => steps.push(status) }),
+    );
     expect(reply).toBe('Due Friday.');
+    expect(new Set(steps)).toEqual(new Set(['Writing a reply…']));
   });
 });

@@ -4,6 +4,8 @@
 
 import React, { type MouseEvent as ReactMouseEvent, useCallback, useMemo } from 'react';
 
+import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
+import * as PendingReply from '@dxos/app-toolkit/PendingReply';
 import { Obj, Relation } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
 import {
@@ -56,6 +58,8 @@ export type CommentThreadProps = Pick<ThreadStatusProps, 'activity'> & {
    */
   mentions?: Mention[];
   current?: boolean;
+  /** Nothing may be written, so an agent's reply that is overdue is left as it is, and cannot be stopped. */
+  readOnly?: boolean;
   /** Resolve a message author's presentational metadata; supplied by the container (space-aware). */
   getMetadata: (message: Message.Message) => MessageMetadata;
   onAttend?: (anchor: AnchoredTo.AnchoredTo) => void;
@@ -91,6 +95,7 @@ export const CommentThread = ({
   identityDid,
   mentions,
   current,
+  readOnly,
   getMetadata,
   onAttend,
   onActivate,
@@ -117,6 +122,7 @@ export const CommentThread = ({
     [mentions],
   );
   const loadedMessages = messages ?? feedMessages;
+  ToolkitHooks.useSettleOverdue(feedMessages, !readOnly);
 
   const handleAttend = useCallback(() => onAttend?.(anchor), [onAttend, anchor]);
   const handleActivate = useCallback(() => onActivate?.(anchor), [onActivate, anchor]);
@@ -151,6 +157,15 @@ export const CommentThread = ({
       }
     },
     [onMessageDelete, anchor, loadedMessages],
+  );
+  const handleMessageStop = useCallback(
+    (messageId: string) => {
+      const message = loadedMessages.find(({ id }) => id === messageId);
+      if (message) {
+        PendingReply.stop(message);
+      }
+    },
+    [loadedMessages],
   );
   const handleThreadDelete = useCallback(() => onThreadDelete?.(anchor), [onThreadDelete, anchor]);
   const handleAcceptChange = useCallback(() => onAcceptChange?.(anchor), [onAcceptChange, anchor]);
@@ -268,6 +283,7 @@ export const CommentThread = ({
       mentions={mentions}
       onMessageUpdate={handleMessageUpdate}
       onMessageDelete={onMessageDelete ? handleMessageDelete : undefined}
+      onMessageStop={readOnly ? undefined : handleMessageStop}
       onAcceptProposal={onAcceptProposal ? handleAcceptProposal : undefined}
       onAcceptChange={onApplyChange && suggesting ? handleApplyChange : undefined}
       onRejectChange={onDismissChange && suggesting ? handleDismissChange : undefined}

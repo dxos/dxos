@@ -361,8 +361,9 @@ op RespondToThread
   input: { thread: Ref<Thread>, subject: Ref<Obj.Any>, messageId: ObjectId }
   note: |
     Writes a pending reply in the agent's name, runs the turn through `AppCapabilities.CommentAgentRunner` (3-minute
-    timeout), posts the reply text the run returns in the agent's name, then removes the pending reply, or rewrites it
-    as a failure notice when the turn fails. An edit that
+    timeout), and puts the reply text the run returns in its place, or a failure notice when the turn fails. Meanwhile the
+    pending reply shows the step the agent is at, and its toolbar stops the turn, which then ends and leaves "Stopped.".
+    Turns on one thread run one at a time. An edit that
     collapsed the thread's anchored range is re-anchored to the changed text.
 ```
 
@@ -960,4 +961,20 @@ decision D-11: QA-2 reads the subscriber at `org.dxos.annotation.subscription/<d
   for: user:wittjosiah
   affects: [QA-2]
   why: Under D-10 a fresh document never gets the single map, so QA-2's asserts read nothing after a successful subscribe.
+```
+
+```mdl
+decision D-12: While the agent works, its message in a comment thread shows the current step and can stop the turn, as in chats ([org.dxos.plugin.thread#D-51], [org.dxos.plugin.thread#D-53]).
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [RespondToThread, F-6.2]
+```
+
+```mdl
+decision D-13: The reply takes the place of the pending message instead of being posted after it, and turns on one thread run one at a time. Both come from `PendingReply` in `@dxos/app-toolkit`, which chats use too. Fills in [D-12].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [RespondToThread]
+  why: Stopping marks the one message everyone sees, and the turns of a thread share a session, so stopping one would end the others.
 ```

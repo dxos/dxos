@@ -29483,6 +29483,9 @@ importers:
       '@dxos/react-ui-chat':
         specifier: workspace:*
         version: link:../react-ui-chat
+      '@dxos/react-ui-components':
+        specifier: workspace:*
+        version: link:../react-ui-components
       '@dxos/react-ui-feed':
         specifier: workspace:*
         version: link:../react-ui-feed

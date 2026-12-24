@@ -514,6 +514,8 @@ export type CommentAgentRunner = Readonly<{
     thread: Thread.Thread;
     subject: Obj.Unknown;
     message: Message.Message;
+    /** Called with a short line on each step the agent takes, fit for everyone who reads the thread. */
+    onStatus?: (status: string) => void;
   }) => Effect$.Effect<string | undefined, Error, Capability$.Service>;
 }>;
 

@@ -15,6 +15,7 @@ import React, {
 
 import { Obj, Ref } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
+import { Shimmer } from '@dxos/react-ui-components';
 import { MarkdownBlock } from '@dxos/react-ui-feed';
 import * as Avatar from '@dxos/react-ui/Avatar';
 import * as Button from '@dxos/react-ui/Button';
@@ -310,7 +311,14 @@ const MessageBody = ({ message }: MessageBodyProps) => {
           {changeBlock.after && <span>{changeBlock.after}</span>}
         </p>
       )}
-      {textBlock && <TextBlock text={textBlock.text} />}
+      {textBlock &&
+        (textBlock.pending ? (
+          <p className='me-4 flex'>
+            <Shimmer>{textBlock.text}</Shimmer>
+          </p>
+        ) : (
+          <TextBlock text={textBlock.text} />
+        ))}
       {proposalBlock && <div className='me-4 italic'>{proposalBlock.text}</div>}
       {Object &&
         Ref.Array.targets(references).map((reference, index) => (

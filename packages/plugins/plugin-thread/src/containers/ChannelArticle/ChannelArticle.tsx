@@ -9,6 +9,8 @@ import React, { useCallback, useMemo } from 'react';
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
+import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
+import * as PendingReply from '@dxos/app-toolkit/PendingReply';
 import { Obj } from '@dxos/echo';
 import { useIdentity, useMembers } from '@dxos/halo-react';
 import { log } from '@dxos/log';
@@ -21,12 +23,10 @@ import { Channel, type Message } from '@dxos/types';
 import { type Label } from '@dxos/ui-types';
 
 import { MessageThread } from '#components';
-import { type ChatCommand, useAgentName, useChatMenu, useMessages, useSettlePending, useStatus } from '#hooks';
+import { type ChatCommand, useAgentName, useChatMenu, useMessages, useStatus } from '#hooks';
 import { ChannelBackend, ThreadCapabilities, ThreadOperation } from '#types';
 
 import { ThreadNamespace } from '../../namespace.ts';
-import { stop } from '../../pending.ts';
-
 // Stable fallbacks so `useAtomValue` always receives an atom when plugin-calls isn't present.
 const NOT_JOINED = Atom.make(false);
 const NO_ROOM = Atom.make<string | undefined>(undefined);
@@ -63,7 +63,8 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
   const provider = channel ? ChannelBackend.resolveProvider(providers, channel.backend.kind) : undefined;
   const messages = useMessages(channel);
   const readOnly = channel ? (provider?.readOnly?.(channel) ?? Obj.getMeta(channel).keys.length > 0) : false;
-  useSettlePending(messages, !readOnly);
+  const hostReadOnly = ToolkitHooks.useReadOnly();
+  ToolkitHooks.useSettleOverdue(messages, !readOnly && !hostReadOnly);
 
   const callProvider = Hooks.useCapabilities(CallsCapabilities.CallTransportProvider)[0];
   const callManager = Hooks.useCapabilities(CallsCapabilities.Manager)[0];
@@ -188,7 +189,7 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
   const handleStop = (messageId: string) => {
     const message = messages.find(({ id }) => id === messageId);
     if (message) {
-      stop(message);
+      PendingReply.stop(message);
     }
   };
 
