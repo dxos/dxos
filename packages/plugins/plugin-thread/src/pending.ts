@@ -4,6 +4,7 @@
 
 import * as Duration from 'effect/Duration';
 
+import { Obj } from '@dxos/echo';
 import { Message } from '@dxos/types';
 
 /** Shown in the chat from the moment the assistant is asked until its reply takes this place. */
@@ -18,8 +19,23 @@ export const TURN_TIMEOUT = Duration.minutes(3);
 /** Left to a reply that is still on its way from another device, or whose clock is behind. */
 const GRACE = Duration.seconds(30);
 
+/** The message that stands for a reply until {@link settle} puts the reply in its place. */
+export const makePending = (sender: Pick<Message.Message['sender'], 'name' | 'identityDid'>): Message.Message =>
+  Message.make({
+    sender: { ...sender, role: 'assistant' },
+    blocks: [{ _tag: 'text', text: PENDING_TEXT, pending: true }],
+  });
+
+/** By its mark rather than its text, which a reply may repeat. */
 export const isPending = (message: Message.Message): boolean =>
-  message.sender.role === 'assistant' && Message.extractText(message) === PENDING_TEXT;
+  message.sender.role === 'assistant' && message.blocks.some((block) => block._tag === 'text' && block.pending);
+
+/** Puts the reply in the place of a pending message; none means that the turn failed. */
+export const settle = (message: Message.Message, reply: string | undefined): void => {
+  Obj.update(message, (message) => {
+    message.blocks = [{ _tag: 'text', text: reply ?? FAILED_TEXT }];
+  });
+};
 
 /** Whether a message stands for a reply rather than being one. */
 export const isPlaceholder = (message: Message.Message): boolean =>
@@ -34,7 +50,7 @@ export const settlePending = (messages: readonly Message.Message[], now = Date.n
   for (const message of messages.filter(isPending)) {
     const remaining = Date.parse(message.created) + Duration.toMillis(TURN_TIMEOUT) + Duration.toMillis(GRACE) - now;
     if (remaining <= 0) {
-      Message.setText(message, FAILED_TEXT);
+      settle(message, undefined);
     } else {
       next = Math.min(next ?? remaining, remaining);
     }

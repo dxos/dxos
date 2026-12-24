@@ -31,53 +31,6 @@ class OfflineError extends BaseError.extend('OfflineError', 'Offline.') {}
 
 type Input = Parameters<AppCapabilities.ChatAgentRunner['run']>[0];
 
-/** Alice's app with an agent that answers as `run` does, and what it was asked. */
-const setup = async (run: (input: Input) => Effect.Effect<string | undefined, Error> = () => Effect.succeed('ok')) => {
-  const testBuilder = new TestBuilder();
-  onTestFinished(() => testBuilder.destroy());
-  const client = new Client({ services: testBuilder.createLocalClientServices(), types: TYPES });
-  await client.initialize();
-  onTestFinished(() => client.destroy());
-  await client.halo.createIdentity(create(ProfileDocumentSchema, { displayName: 'Alice' }));
-  const space = await client.spaces.create();
-  await space.waitUntilReady();
-  const identityDid = client.halo.identity.get()?.did;
-
-  const asked: Input[] = [];
-  const host = Plugin.define(Plugin.makeMeta({ key: DXN.make('com.example.plugin.host'), name: 'Host' })).pipe(
-    Plugin.addModule({
-      id: 'host',
-      provides: [AppCapabilities.ChatAgentRunner, ClientCapabilities.Client],
-      activatesOn: ActivationEvents.Startup,
-      activate: () =>
-        Effect.succeed([
-          Capability.contribute(AppCapabilities.ChatAgentRunner, {
-            run: (input) => Effect.suspend(() => (asked.push(input), run(input))),
-          }),
-          Capability.contribute(ClientCapabilities.Client, client),
-        ]),
-    }),
-    Plugin.make,
-  );
-  const harness = await Harness.createComposerTestApp({ plugins: [host(), ThreadPlugin.make()] });
-  onTestFinished(() => harness[Symbol.asyncDispose]());
-
-  const channel = space.db.add(Channel.make({ name: 'engineering' }));
-  await channel.backend.config.load();
-  const feed = Channel.getFeed(channel);
-  invariant(feed);
-  const read = async () => Thread.sortMessages(await space.db.query(Thread.messagesQuery(feed)).run());
-  const texts = async () => (await read()).map(Message.extractText);
-  const post = async (text: string, props: Partial<Parameters<typeof Message.make>[0]> = {}) => {
-    const message = Message.make({ sender: { identityDid }, blocks: [{ _tag: 'text', text }], ...props });
-    await space.db.appendToFeed(feed, [message]);
-    return message;
-  };
-  const answer = (message: Message.Message, chat: Obj.Unknown = channel) =>
-    harness.invoke(ThreadOperation.AnswerMention, { chat: Ref.make(chat), message: message.id });
-  return { db: space.db, channel, feed, asked, read, texts, post, answer };
-};
-
 describe('ThreadOperation.AnswerMention', () => {
   test('shows that it works, then its reply in the same message', async ({ expect }) => {
     const seen: string[][] = [];
@@ -143,6 +96,7 @@ describe('ThreadOperation.AnswerMention', () => {
     );
     await post(PENDING_TEXT, {
       sender: { role: 'assistant', name: 'Kai' },
+      blocks: [{ _tag: 'text', text: PENDING_TEXT, pending: true }],
       created: new Date(Date.now() - 10 * 60_000).toISOString(),
     });
     const first = await post('@Kai one');
@@ -150,6 +104,16 @@ describe('ThreadOperation.AnswerMention', () => {
     await Promise.all([answer(first), answer(second)]);
     expect(most).toBe(1);
     expect((await texts()).filter((text) => text === 'ok')).toHaveLength(2);
+  });
+
+  test('takes a reply that repeats the pending text for a reply', async ({ expect }) => {
+    const { post, answer, read } = await setup(() => Effect.succeed(PENDING_TEXT));
+    await answer(await post('@Kai say that you are working on it'));
+    const reply = (await read()).at(-1);
+    expect(reply?.blocks).toEqual([{ _tag: 'text', text: PENDING_TEXT }]);
+    // It would wait for the first otherwise.
+    await answer(await post('@Kai again'));
+    expect((await read()).filter((message) => Message.extractText(message) === PENDING_TEXT)).toHaveLength(2);
   });
 
   test('answers in a thread, and not in a channel kept elsewhere', async ({ expect }) => {
@@ -168,3 +132,50 @@ describe('ThreadOperation.AnswerMention', () => {
     expect(asked).toHaveLength(1);
   });
 });
+
+/** Alice's app with an agent that answers as `run` does, and what it was asked. */
+const setup = async (run: (input: Input) => Effect.Effect<string | undefined, Error> = () => Effect.succeed('ok')) => {
+  const testBuilder = new TestBuilder();
+  onTestFinished(() => testBuilder.destroy());
+  const client = new Client({ services: testBuilder.createLocalClientServices(), types: TYPES });
+  await client.initialize();
+  onTestFinished(() => client.destroy());
+  await client.halo.createIdentity(create(ProfileDocumentSchema, { displayName: 'Alice' }));
+  const space = await client.spaces.create();
+  await space.waitUntilReady();
+  const identityDid = client.halo.identity.get()?.did;
+
+  const asked: Input[] = [];
+  const host = Plugin.define(Plugin.makeMeta({ key: DXN.make('com.example.plugin.host'), name: 'Host' })).pipe(
+    Plugin.addModule({
+      id: 'host',
+      provides: [AppCapabilities.ChatAgentRunner, ClientCapabilities.Client],
+      activatesOn: ActivationEvents.Startup,
+      activate: () =>
+        Effect.succeed([
+          Capability.contribute(AppCapabilities.ChatAgentRunner, {
+            run: (input) => Effect.suspend(() => (asked.push(input), run(input))),
+          }),
+          Capability.contribute(ClientCapabilities.Client, client),
+        ]),
+    }),
+    Plugin.make,
+  );
+  const harness = await Harness.createComposerTestApp({ plugins: [host(), ThreadPlugin.make()] });
+  onTestFinished(() => harness[Symbol.asyncDispose]());
+
+  const channel = space.db.add(Channel.make({ name: 'engineering' }));
+  await channel.backend.config.load();
+  const feed = Channel.getFeed(channel);
+  invariant(feed);
+  const read = async () => Thread.sortMessages(await space.db.query(Thread.messagesQuery(feed)).run());
+  const texts = async () => (await read()).map(Message.extractText);
+  const post = async (text: string, props: Partial<Parameters<typeof Message.make>[0]> = {}) => {
+    const message = Message.make({ sender: { identityDid }, blocks: [{ _tag: 'text', text }], ...props });
+    await space.db.appendToFeed(feed, [message]);
+    return message;
+  };
+  const answer = (message: Message.Message, chat: Obj.Unknown = channel) =>
+    harness.invoke(ThreadOperation.AnswerMention, { chat: Ref.make(chat), message: message.id });
+  return { db: space.db, channel, feed, asked, read, texts, post, answer };
+};

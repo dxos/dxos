@@ -8,10 +8,11 @@ import { describe, test } from 'vitest';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
-import { TrajectoryStore } from '@dxos/assistant';
+import { AiContext, TrajectoryStore } from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
 import * as Reducer from '@dxos/compute/Reducer';
-import { Database, Feed, Filter, Obj, Query } from '@dxos/echo';
+import * as Skill from '@dxos/compute/Skill';
+import { Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
 import { EntityId } from '@dxos/keys';
@@ -100,6 +101,52 @@ describe('ChatAgentRunner', () => {
       expect(children.some(Obj.instanceOf(Agent.Session))).toBe(false);
     },
   );
+
+  test('leaves the shared session with the bindings it had', { timeout: 120_000 }, async ({ expect }) => {
+    await using harness = await Harness.createComposerTestApp({
+      plugins: [
+        ClientPlugin.make({ types: [...types, Skill.Skill] }),
+        AssistantPlugin.make({
+          aiServiceMiddleware: ScriptedLanguageModel.scriptedAiServiceMiddleware(() => ({
+            parts: [ScriptedLanguageModel.text('Done.')],
+          })),
+        }),
+        RoutinePlugin.make(),
+      ],
+    });
+    const { defaultSpace } = await EffectEx.runAndForwardErrors(
+      initializeIdentity(harness.get(ClientCapabilities.Client)),
+    );
+    const { db } = defaultSpace;
+    const chat = db.add(Channel.make({ name: 'engineering' }));
+    await chat.backend.config.load();
+    const feed = Channel.getFeed(chat);
+    invariant(feed);
+    const runner = harness.get(AppCapabilities.ChatAgentRunner);
+    const ask = async (objects: Obj.Unknown[]) => {
+      const message = Message.make({ sender: { role: 'user' }, blocks: [{ _tag: 'text', text: '@Kai hi' }] });
+      await db.appendToFeed(feed, [message]);
+      await harness.runPromise(runner.run({ chat, feed, message, messages: [{ text: '@Kai hi' }], objects }));
+    };
+    const provideDatabase = Effect.provide(Database.layer(db));
+    const bound = async () => (await EffectEx.runPromise(AiContext.readBindings(feed).pipe(provideDatabase))).toJSON();
+
+    await ask([]);
+    const kept = db.add(Task.make({ title: 'Kept' }));
+    await EffectEx.runPromise(
+      Effect.gen(function* () {
+        const runtime = yield* Effect.context<Database.Service>();
+        const binder = new AiContext.Binder({ feed, runtime });
+        yield* Effect.promise(() => binder.use((binder) => binder.bind({ objects: [Ref.make(kept)] })));
+      }).pipe(provideDatabase),
+    );
+    const before = await bound();
+    expect(before.objects).toHaveLength(2);
+
+    const skill = db.add(Skill.make({ key: 'com.example.skill.review', name: 'Review' }));
+    await ask([kept, skill, db.add(Task.make({ title: 'Linked' }))]);
+    expect(await bound()).toEqual(before);
+  });
 
   test('stops the turn when the caller gives up on it', { timeout: 120_000 }, async ({ expect }) => {
     let requests = 0;

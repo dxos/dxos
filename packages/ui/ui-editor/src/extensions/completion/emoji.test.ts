@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { acceptCompletion, completionStatus, currentCompletions } from '@codemirror/autocomplete';
+import { acceptCompletion, completionStatus, currentCompletions, startCompletion } from '@codemirror/autocomplete';
 import { EditorSelection, EditorState, type Extension } from '@codemirror/state';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
 import { describe, onTestFinished, test } from 'vitest';
@@ -154,6 +154,18 @@ describe('emojiCompletion', () => {
       }
       await expect.poll(() => labels(view)).to.include(':lock');
     }
+  });
+
+  test('adds the loaded emojis to a list opened again after it was dismissed', async ({ expect }) => {
+    let resolve = (_emojis: EmojiShortcode[]) => {};
+    const view = createView(emojiCompletion({ loadEmojis: () => new Promise((done) => (resolve = done)) }));
+    type(view, ':lo');
+    await expect.poll(() => labels(view)).to.include(':lol');
+    runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'Escape' }), 'editor');
+    startCompletion(view);
+    await expect.poll(() => labels(view)).to.include(':lol');
+    resolve([{ emoji: '🔒', names: ['lock'] }]);
+    await expect.poll(() => labels(view)).to.include(':lock');
   });
 
   test('a closing colon replaces a name of one character', async ({ expect }) => {

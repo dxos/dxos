@@ -4,6 +4,7 @@
 
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Semaphore from 'effect/Semaphore';
 
 import * as Capability from '@dxos/app-framework/Capability';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
@@ -18,7 +19,7 @@ import { isNonNullable } from '@dxos/util';
 
 import { ThreadOperation } from '#types';
 
-import { FAILED_TEXT, PENDING_TEXT, TURN_TIMEOUT, isPending, isPlaceholder } from '../pending.ts';
+import { TURN_TIMEOUT, isPending, isPlaceholder, makePending, settle } from '../pending.ts';
 import { getMembers } from './members.ts';
 
 /** How often a message that waits for the agent looks whether it is free. */
@@ -73,10 +74,7 @@ const handler: Operation.WithHandler<typeof ThreadOperation.AnswerMention> = Thr
       const context = contextRef && (yield* Database.load(contextRef));
       const linked = yield* Effect.forEach(findObjectLinks(text), (uri) => loadObject(db, uri));
 
-      const pending = Message.make({
-        sender: { role: 'assistant', name: identity.name, identityDid: identity.identityDid },
-        blocks: [{ _tag: 'text', text: PENDING_TEXT }],
-      });
+      const pending = makePending(identity);
       yield* Feed.append(feed, [pending]).pipe(Effect.provide(Database.layer(db)));
 
       const reply = yield* runner
@@ -93,8 +91,11 @@ const handler: Operation.WithHandler<typeof ThreadOperation.AnswerMention> = Thr
           objects: [context, ...linked].filter(isNonNullable),
         })
         .pipe(
+          // Held until a turn that timed out has been stopped and cleaned up after, however long that takes.
+          lockFor(feed).withPermits(1),
           (run) => Effect.andThen(awaitTurn(db, feed, pending), run),
-          Effect.timeout(TURN_TIMEOUT),
+          // From when it was made, as those who wait for it reckon.
+          Effect.timeout(Math.max(0, Date.parse(pending.created) + Duration.toMillis(TURN_TIMEOUT) - Date.now())),
           Effect.catchCause((cause) =>
             Effect.sync(() => {
               log.warn('chat agent failed', { chatId: chat.id, cause });
@@ -102,12 +103,21 @@ const handler: Operation.WithHandler<typeof ThreadOperation.AnswerMention> = Thr
             }),
           ),
         );
-      Message.setText(pending, reply ?? FAILED_TEXT);
+      settle(pending, reply);
     }),
   ),
 );
 
 export default handler;
+
+/** One per feed: turns in this app exclude each other by it, and those on other devices only by {@link awaitTurn}. */
+const locks = new Map<string, Semaphore.Semaphore>();
+
+const lockFor = (feed: Feed.Feed): Semaphore.Semaphore => {
+  const lock = locks.get(feed.id) ?? Semaphore.makeUnsafe(1);
+  locks.set(feed.id, lock);
+  return lock;
+};
 
 /** The feed that holds a chat's messages; a channel with another backend, or synced from elsewhere, has none to write. */
 const loadFeed = Effect.fnUntraced(function* (chat: Obj.Unknown) {

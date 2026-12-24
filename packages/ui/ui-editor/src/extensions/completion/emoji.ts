@@ -139,7 +139,7 @@ export const emojiCompletion = ({ emojis = commonEmojis, loadEmojis }: EmojiComp
         if (
           view?.dom.isConnected &&
           state &&
-          state.doc !== dismissed &&
+          (state.doc !== dismissed || completionStatus(state)) &&
           COMPLETE_SHORTCODE.test(state.sliceDoc(state.doc.lineAt(head).from, head))
         ) {
           startCompletion(view);

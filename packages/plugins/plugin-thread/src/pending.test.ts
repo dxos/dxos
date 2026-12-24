@@ -10,21 +10,16 @@ import { FAILED_TEXT, PENDING_TEXT, settlePending } from './pending.ts';
 
 const NOW = Date.UTC(2026, 0, 1);
 
-const make = (text: string, age: number, role: 'assistant' | 'user' = 'assistant') =>
-  Message.make({
-    sender: { role },
-    created: new Date(NOW - age * 1_000).toISOString(),
-    blocks: [{ _tag: 'text', text }],
-  });
-
 describe('settlePending', () => {
-  test('marks only the overdue as failed, and says when the next is due', ({ expect }) => {
+  test('marks only the overdue as failed, also beside a reply with the same text, and says when the next is due', ({
+    expect,
+  }) => {
     const messages = [
+      make(PENDING_TEXT, 600, true),
       make(PENDING_TEXT, 600),
-      make(PENDING_TEXT, 600, 'user'),
       make('Due Friday.', 600),
-      make(PENDING_TEXT, 200),
-      make(PENDING_TEXT, 10),
+      make(PENDING_TEXT, 200, true),
+      make(PENDING_TEXT, 10, true),
     ];
     expect(settlePending(messages, NOW)).toBe(10_000);
     const texts = [FAILED_TEXT, PENDING_TEXT, 'Due Friday.', PENDING_TEXT, PENDING_TEXT];
@@ -34,3 +29,10 @@ describe('settlePending', () => {
     expect(settlePending(messages, NOW + 200_000)).toBeUndefined();
   });
 });
+
+const make = (text: string, age: number, pending = false) =>
+  Message.make({
+    sender: { role: 'assistant' },
+    created: new Date(NOW - age * 1_000).toISOString(),
+    blocks: [{ _tag: 'text', text, pending }],
+  });

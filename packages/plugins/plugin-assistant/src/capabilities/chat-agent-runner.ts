@@ -13,7 +13,7 @@ import * as ReadOnly from '@dxos/app-toolkit/ReadOnly';
 import { AiContext, TrajectoryStore } from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
-import { Database, type Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
+import { Database, Filter, Obj, Query } from '@dxos/echo';
 import { log } from '@dxos/log';
 import { trim } from '@dxos/util';
 
@@ -57,11 +57,17 @@ export default Capability.makeModule(
           // Of the feed rather than the chat, whose assistant panel would take the session for its own.
           Agent.linkCompanion({ session, subject: feed });
         }
-        for (const subject of objects) {
-          yield* invoker.invoke(AssistantOperation.BindChatContext, { chat: session, subject }, { spaceId });
-        }
-
+        const { instructions } = session;
+        const before = yield* AiContext.readBindings(feed).pipe(Effect.provide(Database.layer(db)));
         return yield* Effect.gen(function* () {
+          for (const subject of objects) {
+            yield* (
+              invoker
+                .invoke(AssistantOperation.BindChatContext, { chat: session, subject }, { spaceId })
+                // It outlives a caller that gives up on it, and would then bind after the cleanup below.
+                .pipe(Effect.uninterruptible)
+            );
+          }
           const thread = yield* TrajectoryStore.openChatThread(feed, { message });
           return yield* invoker
             .invoke(
@@ -84,8 +90,13 @@ export default Capability.makeModule(
               ),
             );
         }).pipe(
-          // Bindings are the session's, so what this message linked would otherwise be read for every later one.
-          Effect.ensuring(unbind(feed, objects)),
+          // The session is shared, so what this message or its turn added would otherwise be there for every later one.
+          Effect.ensuring(
+            Effect.andThen(
+              AiContext.unbindSince(feed, before),
+              Effect.sync(() => restoreInstructions(session, instructions)),
+            ),
+          ),
           Effect.provide(Database.layer(db)),
         );
       }),
@@ -107,13 +118,14 @@ const stop = (session: Agent.Session) =>
     );
   }).pipe(Effect.catchCause((cause) => Effect.sync(() => log.warn('chat agent turn not stopped', { cause }))));
 
-const unbind = Effect.fnUntraced(function* (feed: Feed.Feed, objects: readonly Obj.Unknown[]) {
-  const runtime = yield* Effect.context<Database.Service>();
-  const binder = new AiContext.Binder({ feed, runtime });
-  yield* Effect.promise(() =>
-    binder.use((binder: AiContext.Binder) => binder.unbind({ objects: objects.map((object) => Ref.make(object)) })),
-  );
-});
+/** Takes off the instructions that binding a subject fills in on a session with none. */
+const restoreInstructions = (session: Agent.Session, instructions: Agent.Session['instructions']) => {
+  if (!instructions && session.instructions) {
+    Obj.update(session, (session) => {
+      delete session.instructions;
+    });
+  }
+};
 
 type ChatPromptProps = Pick<Parameters<AppCapabilities.ChatAgentRunner['run']>[0], 'chat' | 'messages' | 'repliedTo'>;
 
