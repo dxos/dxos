@@ -389,6 +389,30 @@ describe('analyze', () => {
       expect(systems.join()).not.toContain('Northpine');
     }));
 
+  test("a member's own facts are not stored under another member of the same name", () =>
+    Effect.gen(function* () {
+      const other = 'did:halo:other';
+      yield* Database.add(Obj.make(Person.Person, { fullName: 'Alice', identities: [{ value: other }] }));
+      const { run, memory } = yield* setup([
+        say(0, 'I own the parser.', { name: 'Alice', identityDid: 'did:halo:speaker' }),
+        say(1, 'I own the mailer.', { name: 'Alice', identityDid: other }),
+      ]);
+      yield* run({ batchSize: 1 });
+      const facts = yield* memory.query(MemoryQuery.facts());
+      const find = (object: string) => facts.find(({ assertion }) => termText(assertion.object) === object);
+      expect(find('the parser')?.attribution.agent).toBe('did:halo:speaker');
+      expect(find('the parser')?.assertion.subject).not.toMatchObject({ entity: other });
+    }));
+
+  test('a person with a blank preferred name is known by their full name', () =>
+    Effect.gen(function* () {
+      const priya = yield* Database.add(Obj.make(Person.Person, { fullName: 'Priya Raman', preferredName: '' }));
+      const { run, memory } = yield* setup([say(0, 'Priya Raman owns the parser.', { name: 'Bob' })]);
+      yield* run();
+      const [fact] = yield* memory.query(MemoryQuery.facts());
+      expect(fact.assertion.subject).toMatchObject({ entity: Obj.getURI(priya), label: 'Priya Raman' });
+    }));
+
   test('email: each thread is a conversation, quoted history is not read, and facts under the old id go', () =>
     Effect.gen(function* () {
       const first = Message.make({

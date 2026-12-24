@@ -20,7 +20,7 @@ import {
 } from '@dxos/pipeline-rdf';
 import { Message, Person, Thread } from '@dxos/types';
 
-import { makeEntityFinder } from './entities.ts';
+import { makeEntityFinder, withNamesakes } from './entities.ts';
 import * as Profile from './Profile.ts';
 import { makeResolver } from './speaker.ts';
 
@@ -298,11 +298,13 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
       }
     });
 
+    const toLine = ({ author, text }: Pick<ExtractDocument, 'author' | 'text'>) => `${author}: ${text}`;
+
     const extract = Effect.fnUntraced(function* (batch: readonly Entry[]) {
       const siblings = byConversation.get(batch[0].conversation) ?? [];
       const start = siblings.indexOf(batch[0]);
       const context = yield* Effect.forEach(siblings.slice(Math.max(0, start - CONTEXT_MESSAGES), start), (entry) =>
-        speakerOf(entry.message).pipe(Effect.map(({ author }) => `${author}: ${entry.text}`)),
+        speakerOf(entry.message).pipe(Effect.map((speaker) => ({ ...speaker, text: entry.text }))),
       );
       const docs = yield* Effect.forEach(batch, ({ message, source, conversation, text }) =>
         speakerOf(message).pipe(
@@ -312,7 +314,7 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
             source,
             conversation,
             date: message.created,
-            ...(context.length > 0 ? { context: context.join('\n') } : {}),
+            ...(context.length > 0 ? { context: context.map(toLine).join('\n') } : {}),
           })),
         ),
       );
@@ -323,7 +325,7 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
         rules: profile.rules,
         ontology: Vocabularies.DEFAULT.include(learned),
         // The authors too, as "I" and "we" are stored under who said it.
-        entities: findEntities([...context, ...docs.map(({ author, text }) => `${author}: ${text}`)].join('\n')),
+        entities: withNamesakes(findEntities([...context, ...docs].map(toLine).join('\n')), [...context, ...docs]),
       };
       return docs.length === 1
         ? [{ doc: docs[0], facts: yield* extractDocFacts(docs[0], extractOptions) }]

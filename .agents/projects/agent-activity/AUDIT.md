@@ -381,7 +381,8 @@ Respect the reduced-motion setting.
 
 The editor extension takes a `CommentSource` (`P/review/src/extensions/comment-source.ts`) whose comments are
 `{ id, cursor }`. Extend that item with `kind` and `state` so that one extension draws both, in CodeMirror and in the rich
-text editor.
+text editor. The source itself must change too: `createCommentSource` drops every anchor whose source is not a `Thread`, and
+it does not subscribe to tasks, so it must let task anchors through and redraw when a task's status changes.
 
 ### 8.4 Automatic assignment
 

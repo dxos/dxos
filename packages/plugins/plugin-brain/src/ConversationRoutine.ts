@@ -108,8 +108,11 @@ export const find = Effect.fnUntraced(function* (subject: Subject) {
 /** Whether the conversation's new messages are being read. */
 export const isEnabled = Effect.fnUntraced(function* (subject: Subject) {
   const routine = yield* find(subject);
-  const triggers = yield* Effect.forEach(routine?.triggers ?? [], (ref) => Database.load(ref));
-  return triggers.some(({ enabled }) => enabled);
+  const triggers = yield* Effect.forEach(routine?.triggers ?? [], (ref) =>
+    // A trigger deleted on its own leaves its reference behind.
+    Database.load(ref).pipe(Effect.orElseSucceed(() => undefined)),
+  );
+  return triggers.some((trigger) => trigger?.enabled);
 });
 
 /** Whether `routine` is one that another, older routine for the same conversation replaces. */

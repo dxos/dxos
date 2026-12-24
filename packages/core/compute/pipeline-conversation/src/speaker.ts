@@ -11,11 +11,14 @@ import { type Message, type Person } from '@dxos/types';
 /** Who said a message, as extraction takes it: the name the model reads and the id the facts are stored under. */
 export type Speaker = Pick<ExtractDocument, 'author' | 'agent'>;
 
-const nameKey = (name: string): string => name.trim().toLowerCase().replace(/\s+/g, ' ');
+/** A name as it is compared with another. */
+export const nameKey = (name: string): string => name.trim().toLowerCase().replace(/\s+/g, ' ');
+
+export const isName = (name: string | undefined): name is string => name !== undefined && name.trim().length > 0;
 
 /** The name a person goes by. */
 export const nameOf = (person: Person.Person): string | undefined =>
-  person.preferredName ?? person.fullName ?? person.nickname;
+  [person.preferredName, person.fullName, person.nickname].find(isName);
 
 /** A member is known by their DID in every conversation; anyone else by their contact. */
 export const personId = (person: Person.Person): string =>

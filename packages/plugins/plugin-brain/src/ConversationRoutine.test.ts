@@ -74,6 +74,17 @@ describe('ConversationRoutine', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
+  it.live('is off when its trigger was deleted', () =>
+    Effect.gen(function* () {
+      const { channel } = yield* setup;
+      const routine = yield* ConversationRoutine.enable(channel, { remote: false });
+      invariant(routine);
+      yield* Database.remove(yield* triggerOf(routine));
+      yield* Database.flush();
+      expect(yield* ConversationRoutine.isEnabled(channel)).toBe(false);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.live('turned off and on again, it starts from then', () =>
     Effect.gen(function* () {
       const { channel } = yield* setup;

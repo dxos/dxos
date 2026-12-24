@@ -115,6 +115,14 @@ const UnhandledOp = Operation.make({
   output: Schema.Void,
 });
 
+/** Loads an object that no longer exists, so its handler, and not the trigger's reference, is what fails. */
+const DanglingLoadOp = Operation.make({
+  meta: { key: DXN.make('com.example.operation.triggerDispatcher.danglingLoad'), name: 'Dangling load' },
+  input: Schema.Any,
+  output: Schema.Void,
+  services: [Database.Service],
+});
+
 /** Shape of the uris seen in production, referencing an object that no longer exists. */
 const DANGLING_URI = URI.make('echo:///01KYMGPJCXG398JQYERR2BJ80W');
 
@@ -157,6 +165,14 @@ const dispatcherSpans: Tracer.Span[] = [];
 
 const TestHanlers = OperationHandlerSet.make(
   PriorityOp.pipe(Operation.withHandler(() => Effect.void)),
+  DanglingLoadOp.pipe(
+    Operation.withHandler(
+      Effect.fn(function* () {
+        const { db } = yield* Database.Service;
+        yield* Database.load(db.makeRef(DANGLING_URI)).pipe(Effect.orDie);
+      }),
+    ),
+  ),
   ResetFeedTriggersOp.pipe(
     Operation.withHandler(
       Effect.fn(function* () {
@@ -2301,6 +2317,31 @@ describe('TriggerDispatcher', () => {
         },
         Effect.provide(TestLayer({ failureCooldown: Duration.minutes(5) })),
       ),
+    );
+
+    it.effect.each([
+      { operation: DanglingLoadOp, runs: 2, name: 'goes on to the next object when a handler loads a deleted one' },
+      { operation: UnhandledOp, runs: 1, name: 'stops at the first object when its operation has no handler' },
+    ])(
+      'a subscription pass $name',
+      Effect.fnUntraced(function* ({ operation, runs }, { expect }) {
+        const functionObj = yield* registerOperation(operation);
+        yield* Database.add(
+          Trigger.make({
+            runnable: Ref.make(functionObj),
+            enabled: true,
+            spec: Trigger.specSubscription(Query.select(Filter.type(Person.Person))),
+          }),
+        );
+        yield* Database.add(Obj.make(Person.Person, { fullName: 'John Doe' }));
+        yield* Database.add(Obj.make(Person.Person, { fullName: 'Jane Doe' }));
+        yield* Database.flush({ indexes: true });
+
+        const dispatcher = yield* TriggerDispatcher;
+        yield* dispatcher.refreshTriggers();
+        const results = yield* dispatcher.invokeScheduledTriggers({ kinds: ['subscription'] });
+        expect(results.map(({ result }) => Exit.isFailure(result))).toEqual(Array(runs).fill(true));
+      }, Effect.provide(TestLayer())),
     );
 
     it.effect(

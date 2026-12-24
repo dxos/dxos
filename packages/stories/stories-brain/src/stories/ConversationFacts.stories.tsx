@@ -368,10 +368,7 @@ export const Chat: Story = { decorators: decorators(seedChat, scripted) };
 /** Press Start, then Receive next email. */
 export const Email: Story = { render: EmailStory, decorators: decorators(seedEmail, scripted) };
 
-/**
- * Ask "@Kai what does Priya own?", or about something that was corrected, such as "@Kai where is Okapi based?". The
- * assistant is not given the messages that say it, so it looks the facts up.
- */
+/** Ask "@Kai what does Priya own?". The assistant is not given the messages that say it, so it looks the facts up. */
 export const Assistant: Story = { decorators: assistantDecorators(scriptedAssistant) };
 
 /** As `Chat`, with a model on EDGE reading the messages. */
@@ -380,7 +377,10 @@ export const LiveChat: Story = { decorators: decorators(seedChat, live), tags: [
 /** As `Email`, with a model on EDGE reading the messages. */
 export const LiveEmail: Story = { ...Email, decorators: decorators(seedEmail, live), tags: ['!test'] };
 
-/** As `Assistant`, with a model on EDGE that reads the messages and answers. */
+/**
+ * As `Assistant`, with a model on EDGE that reads the messages and answers. Ask also about something that was
+ * corrected, such as "@Kai where is Okapi based?".
+ */
 export const LiveAssistant: Story = { decorators: assistantDecorators(liveAssistant), tags: ['!test'] };
 
 const BOOT = { timeout: 45_000 };

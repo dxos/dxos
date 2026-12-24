@@ -8,13 +8,11 @@ import { Database, Filter, Obj } from '@dxos/echo';
 import { type KnownEntity } from '@dxos/pipeline-rdf';
 import { Organization, type Person } from '@dxos/types';
 
-import { nameOf, personId } from './speaker.ts';
-
-const isName = (name: string | undefined): name is string => name !== undefined && name.trim().length > 0;
+import { type Speaker, isName, nameKey, nameOf, personId } from './speaker.ts';
 
 const personEntity = (person: Person.Person): KnownEntity | undefined => {
   const label = nameOf(person);
-  if (!isName(label)) {
+  if (!label) {
     return undefined;
   }
   const aliases = [person.fullName, person.nickname].filter(isName).filter((name) => name !== label);
@@ -23,6 +21,24 @@ const personEntity = (person: Person.Person): KnownEntity | undefined => {
 
 const organizationEntity = (organization: Organization.Organization): KnownEntity | undefined =>
   isName(organization.name) ? { iri: Obj.getURI(organization), label: organization.name, type: 'org' } : undefined;
+
+const isMember = (id: string | undefined): id is string => id?.startsWith('did:') ?? false;
+
+/**
+ * Adds each member who shares a name with another member among `entities`. Extraction links a name that two entities
+ * have to neither, so what one of them says of themselves is not stored under the other.
+ */
+export const withNamesakes = (entities: readonly KnownEntity[], speakers: readonly Speaker[]): KnownEntity[] => {
+  const namesakes = speakers.flatMap(({ author, agent }): KnownEntity[] => {
+    if (!author || !isMember(agent)) {
+      return [];
+    }
+    const isNamesake = ({ iri, label, aliases = [] }: KnownEntity) =>
+      isMember(iri) && iri !== agent && [label, ...aliases].some((name) => nameKey(name) === nameKey(author));
+    return entities.some(isNamesake) ? [{ iri: agent, label: author, type: 'person' }] : [];
+  });
+  return [...new Map([...namesakes, ...entities].map((entity) => [entity.iri, entity])).values()];
+};
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
