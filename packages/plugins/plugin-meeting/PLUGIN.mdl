@@ -460,6 +460,10 @@ feat F-11: Live Outline
   req F-11.9:
     when: a request fails twice
     then: the run fails and its position stays, so the next run summarizes the same lines; the names already linked in the transcript stay linked
+
+  req F-11.10:
+    when: a line names its speaker by identity DID alone, as a live call's do
+    then: the model reads the speaker's name in the space, so an action item they take on is theirs; where the host cannot read the space's members, the speaker is unknown to it
 ```
 
 ```mdl
@@ -1799,6 +1803,17 @@ decision D-72: The model that keeps the outline thinks before it answers. The mo
   why: On the call of QA-17 the outline without thinking left finished work open and repeated points under two headings. With thinking it was shorter and correct, about four seconds after a line instead of two.
   rejected:
     - Thinking off for both: half the delay, for an outline a person has to correct.
+```
+
+```mdl
+decision D-73: A script finds the name of a speaker known by DID when it reads the transcript, from the members of the space, with the generated name for one who chose none.
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11, TranscriptFeed]
+  why: A real call's lines carry only the verified DID, so the outline could not say who took an action item on.
+  rejected:
+    - Writing the name into the line as it is transcribed: it would stay as it was then after the member changes it.
 ```
 
 ## Appendix: Extension Definitions

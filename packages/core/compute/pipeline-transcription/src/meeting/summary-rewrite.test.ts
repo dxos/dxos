@@ -5,11 +5,16 @@
 import { describe, it } from '@effect/vitest';
 import * as AiError from 'effect/ai/AiError';
 import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Stream from 'effect/Stream';
 import { expect } from 'vitest';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import { TestDatabaseLayer } from '@dxos/compute-runtime/testing';
+import { generateName } from '@dxos/display-name';
 import { Database, Feed, Obj, Ref } from '@dxos/echo';
+import { Space } from '@dxos/halo';
+import { IdentityDid } from '@dxos/keys';
 import { Cursor } from '@dxos/link';
 import { Pipeline } from '@dxos/pipeline';
 import { Text } from '@dxos/schema';
@@ -53,6 +58,37 @@ describe('SummaryStage.rewrite', () => {
           ['user', '"Astrid Holm": "Billing moves on the second."'],
           ['assistant', '- Billing\n  - moves on 2 November'],
           ['user', '"Astrid Holm": "No, the sixteenth."\n"Astrid Holm": "Agreed."'],
+        ],
+      ]);
+    }, Effect.provide(TestLayer)),
+  );
+
+  it.effect(
+    'names a speaker known by DID alone as the space does',
+    Effect.fnUntraced(function* () {
+      const meeting = yield* makeMeeting();
+      const { ai, requests } = script(['- Billing', '- Billing']);
+      const [sam, unnamed, stranger] = [IdentityDid.random(), IdentityDid.random(), IdentityDid.random()];
+      const members = Layer.mock(Space.Service, {
+        members: () =>
+          Stream.make<Space.Member[][]>([
+            { did: sam, identityKey: '0a0b0c', displayName: 'Sam Rivera', role: 'admin', online: true },
+            { did: unnamed, identityKey: '0a0b0c', role: 'edit', online: true },
+          ]),
+      });
+
+      yield* Effect.forEach([sam, unnamed, stranger], (identityDid) =>
+        meeting.sayAs({ identityDid }, 'Billing first.'),
+      );
+      yield* meeting.summarize(ai).pipe(Effect.provide(members));
+      expect(requests[0]).toEqual([
+        [
+          'user',
+          [
+            '"Sam Rivera": "Billing first."',
+            `${JSON.stringify(generateName('0a0b0c'))}: "Billing first."`,
+            '"Unknown": "Billing first."',
+          ].join('\n'),
         ],
       ]);
     }, Effect.provide(TestLayer)),
@@ -344,6 +380,16 @@ const makeMeeting = Effect.fnUntraced(function* (initial = '', transcript?: Feed
   yield* Database.flush({ indexes: true });
   const open = TranscriptFeed.open({ feed: Ref.make(feed), cursor: Ref.make(cursor) });
   const messages = () => Effect.map(open, (reading) => reading.messages);
+  const sayAs = Effect.fnUntraced(function* (sender: Message.Message['sender'], ...lines: string[]) {
+    const created = new Date().toISOString();
+    const said = lines.map((line) =>
+      Message.make({ created, sender, blocks: [{ _tag: 'transcript', started: created, text: line }] }),
+    );
+    yield* Feed.append(feed, said);
+    yield* Database.flush({ indexes: true });
+    return said;
+  });
+  const say = (...lines: string[]) => sayAs({ name: 'Astrid Holm' }, ...lines);
 
   return {
     feed,
@@ -352,19 +398,8 @@ const makeMeeting = Effect.fnUntraced(function* (initial = '', transcript?: Feed
     content: () => text.content,
     snapshots: () =>
       Effect.map(messages(), (all) => all.filter(({ blocks }) => blocks.some(({ _tag }) => _tag === 'summary'))),
-    say: Effect.fnUntraced(function* (...lines: string[]) {
-      const created = new Date().toISOString();
-      const said = lines.map((line) =>
-        Message.make({
-          created,
-          sender: { name: 'Astrid Holm' },
-          blocks: [{ _tag: 'transcript', started: created, text: line }],
-        }),
-      );
-      yield* Feed.append(feed, said);
-      yield* Database.flush({ indexes: true });
-      return said;
-    }),
+    say,
+    sayAs,
     edit: (content: string) =>
       Effect.sync(() =>
         Obj.update(text, (text) => {

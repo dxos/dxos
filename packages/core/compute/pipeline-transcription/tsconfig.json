@@ -10,10 +10,16 @@
       "path": "../../../common/async"
     },
     {
+      "path": "../../../common/display-name"
+    },
+    {
       "path": "../../../common/effect"
     },
     {
       "path": "../../../common/errors"
+    },
+    {
+      "path": "../../../common/keys"
     },
     {
       "path": "../../../common/log"
@@ -32,6 +38,9 @@
     },
     {
       "path": "../../echo/echo-memory"
+    },
+    {
+      "path": "../../halo/halo"
     },
     {
       "path": "../ai"

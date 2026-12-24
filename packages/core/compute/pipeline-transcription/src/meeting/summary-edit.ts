@@ -73,7 +73,8 @@ export const edit = (options: SummaryOptions): SummaryStage => {
 
       return Effect.gen(function* () {
         while (turns < MAX_TURNS) {
-          const { prompt, links } = conversation ?? open({ lines, context, workspace, outline: document.read() });
+          const { prompt, links } =
+            conversation ?? open({ transcript, lines, context, workspace, outline: document.read() });
           let rejected = 0;
           const handlers = yield* EditToolkit.toHandlers({
             edit_outline: ({ edits }) =>
@@ -118,11 +119,13 @@ export const edit = (options: SummaryOptions): SummaryStage => {
 
 /** The first request for a batch of lines, and the links its ids stand for. */
 const open = ({
+  transcript,
   lines,
   context,
   workspace,
   outline,
 }: {
+  readonly transcript: TranscriptFeed.Reading;
   readonly lines: readonly Message.Message[];
   readonly context: readonly Message.Message[];
   readonly workspace: SummaryOptions['workspace'];
@@ -147,10 +150,10 @@ const open = ({
           describeOutline(links.toModel(outline)),
           '',
           ...(context.length > 0
-            ? ['Earlier lines, which the outline covers:', ...context.map((line) => describeLine(line)), '']
+            ? ['Earlier lines, which the outline covers:', ...context.map((line) => describeLine(transcript, line)), '']
             : []),
           'New lines:',
-          ...lines.map((line) => describeLine(line)),
+          ...lines.map((line) => describeLine(transcript, line)),
         ].join('\n'),
       },
     ]),

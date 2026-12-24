@@ -6,12 +6,17 @@
 
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 import * as Stream from 'effect/Stream';
 
+import { generateName } from '@dxos/display-name';
 import { Database, EID, Feed, Filter, Query, type Ref } from '@dxos/echo';
+import { Space } from '@dxos/halo';
 import { Cursor } from '@dxos/link';
 import { log } from '@dxos/log';
 import { Message } from '@dxos/types';
+
+import { optionalService } from './optional-service.ts';
 
 /** What a routine binds for a script that reads a transcript: its feed, and the routine's position in it. */
 export type Options = {
@@ -41,6 +46,8 @@ export type Reading = {
   readonly isFresh: (message: Message.Message) => boolean;
   /** Whether an earlier run annotated a line. */
   readonly isAnnotated: (message: Message.Message) => boolean;
+  /** Who said a line; nothing for one whose speaker is known only by an id the run cannot resolve. */
+  readonly nameOf: (message: Message.Message) => string | undefined;
   readonly tally: Tally;
 };
 
@@ -50,6 +57,24 @@ export const isLine = (message: Message.Message): boolean => message.blocks.some
 /** What a message says, a block per line. */
 export const textOf = (message: Message.Message): string =>
   message.blocks.flatMap((block) => (block._tag === 'transcript' ? [block.text] : [])).join('\n');
+
+/**
+ * The names of the space's members by DID, since a line of a live call names its speaker by DID alone; one who chose no
+ * name has the generated one the app shows. Empty where the run has no membership to read.
+ */
+const loadMemberNames = Effect.gen(function* () {
+  const spaces = yield* optionalService(Space.Service);
+  if (Option.isNone(spaces)) {
+    return new Map<string, string>();
+  }
+  const members = yield* spaces.value.members(yield* Database.spaceId).pipe(Stream.runHead);
+  return new Map<string, string>(
+    Option.getOrElse(members, () => []).flatMap(({ did, displayName, identityKey }) => {
+      const name = displayName ?? (identityKey ? generateName(identityKey) : undefined);
+      return did && name ? [[did, name] as const] : [];
+    }),
+  );
+}).pipe(Effect.scoped);
 
 /** Reads the transcript for one run. */
 export const open = Effect.fnUntraced(function* (options: Options) {
@@ -70,6 +95,8 @@ export const open = Effect.fnUntraced(function* (options: Options) {
     ),
   );
 
+  const memberNames = yield* loadMemberNames;
+
   const reading: Reading = {
     feed,
     cursor,
@@ -77,6 +104,7 @@ export const open = Effect.fnUntraced(function* (options: Options) {
     lines: messages.filter(isLine),
     isFresh: ({ id }) => fresh.has(id),
     isAnnotated: ({ id }) => annotated.has(id),
+    nameOf: ({ sender }) => sender.name ?? (sender.identityDid ? memberNames.get(sender.identityDid) : undefined),
     tally: { annotated: 0, extracted: 0, summarized: 0 },
   };
   return reading;

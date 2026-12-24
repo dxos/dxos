@@ -9,11 +9,9 @@ import type * as Process from '@dxos/compute/Process';
 import { Filter, Obj, Query } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { log } from '@dxos/log';
-import * as CallsService from '@dxos/plugin-calls/CallsService';
-import * as ParticipantControl from '@dxos/plugin-meeting/ParticipantControl';
 import { Message } from '@dxos/types';
 
-import { type DemoCall, type Scene, type SpeakerState, stopListening } from '../call.ts';
+import { type DemoCall, type Scene, type SpeakerState, startListening, stopListening } from '../call.ts';
 import { type RealCallOptions } from '../real-call.ts';
 import * as AvatarProcess from './AvatarProcess.ts';
 import { NO_SESSIONS, type Sessions, loadSessions, makeStage } from './stage.ts';
@@ -175,18 +173,9 @@ export const makeAvatarCall = ({
       await callManager
         .turnAudioOn()
         .catch((error) => log.warn("the microphone was not turned on; use the call's own control", { error }));
-      // The device's transcript exists once its session is in the meeting, so the process starts after the join.
-      const meetingId = await EffectEx.runAndForwardErrors(
-        calls.findMeeting({ roomId: CallsService.RoomId.make(roomId) }),
-      );
-      if (!meetingId) {
-        throw new Error(`The room ${roomId} has no meeting after the join.`);
-      }
       // Before the start, so a close while it is pending stops the listener it registers.
       listening = meeting;
-      await EffectEx.runAndForwardErrors(
-        ParticipantControl.start(processManager, { roomId, meeting, meetingId, location: 'local' }),
-      );
+      await startListening(processManager, calls, meeting);
       if (closed) {
         throw new Error('The call was closed while it started.');
       }

@@ -9,9 +9,8 @@ import { log } from '@dxos/log';
 import * as CallGuest from '@dxos/plugin-calls/CallGuest';
 import type * as CallManager from '@dxos/plugin-calls/CallManager';
 import * as CallsService from '@dxos/plugin-calls/CallsService';
-import * as ParticipantControl from '@dxos/plugin-meeting/ParticipantControl';
 
-import { type DemoCall, type Scene, stopListening } from './call.ts';
+import { type DemoCall, type Scene, startListening, stopListening } from './call.ts';
 import { NO_TRACK, makeCast } from './cast.ts';
 import type * as FakeSpeakerProcess from './FakeSpeakerProcess.ts';
 import { type Script } from './script.ts';
@@ -73,18 +72,8 @@ export const makeRealCall = ({ callManager, processManager, calls, script }: Rea
       const roomId = Obj.getURI(meeting);
       await callManager.join();
       log('device joined the call', { roomId });
-      // The device's transcript exists once its session is in the meeting, so the process starts after the join.
-      const meetingId = await EffectEx.runAndForwardErrors(
-        calls.findMeeting({ roomId: CallsService.RoomId.make(roomId) }),
-      );
-      if (!meetingId) {
-        throw new Error(`The room ${roomId} has no meeting after the join.`);
-      }
-      log('room meeting found', { meetingId });
       listening = meeting;
-      await EffectEx.runAndForwardErrors(
-        ParticipantControl.start(processManager, { roomId, meeting, meetingId, location: 'local' }),
-      );
+      await startListening(processManager, calls, meeting);
       // On one cue, once every speaker is in the room, so the conversation keeps its timing.
       await cast.join(scene);
       await cast.play(scene);

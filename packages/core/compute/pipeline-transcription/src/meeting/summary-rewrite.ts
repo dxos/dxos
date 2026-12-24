@@ -72,13 +72,13 @@ export const rewrite = (options: SummaryOptions): SummaryStage => {
               ].join('\n\n'),
             },
             ...turns.flatMap((turn): Prompt.MessageEncoded[] => [
-              { role: 'user', content: describeLines(turn.lines) },
+              { role: 'user', content: describeLines(transcript, turn.lines) },
               { role: 'assistant', content: links.toModel(turn.outline) },
             ]),
             // The next prompt starts with this one, so everything up to here can be read from the provider's cache.
             {
               role: 'user',
-              content: describeLines(said),
+              content: describeLines(transcript, said),
               options: { anthropic: { cacheControl: { type: 'ephemeral' } } },
             },
           ],
@@ -182,8 +182,10 @@ const makeTurns = ({
   };
 };
 
-const describeLines = (lines: readonly Message.Message[]): string =>
-  lines.length > 0 ? lines.map((line) => describeLine(line)).join('\n') : '(The notes began before these lines.)';
+const describeLines = (transcript: TranscriptFeed.Reading, lines: readonly Message.Message[]): string =>
+  lines.length > 0
+    ? lines.map((line) => describeLine(transcript, line)).join('\n')
+    : '(The notes began before these lines.)';
 
 const BULLET = /^\s*(?:[-*+]|\d+\.)\s+\S/;
 const FENCED = /```[^\n]*\n([\s\S]*?)\n?```/;

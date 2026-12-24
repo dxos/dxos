@@ -15,7 +15,8 @@ import { Stage } from '@dxos/pipeline';
 import { type Message, type Outline } from '@dxos/types';
 
 import { SummaryError } from './errors.ts';
-import { languageModel, optionalService } from './model.ts';
+import { languageModel } from './model.ts';
+import { optionalService } from './optional-service.ts';
 import type * as TranscriptFeed from './TranscriptFeed.ts';
 import type * as Workspace from './Workspace.ts';
 

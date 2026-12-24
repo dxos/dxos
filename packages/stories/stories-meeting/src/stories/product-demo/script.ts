@@ -19,6 +19,9 @@ export type Person = keyof typeof PEOPLE;
 
 export type Speaker = Person | 'kai';
 
+/** The person at the screen: a transcript line of theirs is headed by it, as their tile in the call is. */
+export const LOCAL_USER = 'Sam Rivera';
+
 export const AGENT_NAME = 'Kai';
 
 export const MEETING_NAME = 'Q3 revenue review';

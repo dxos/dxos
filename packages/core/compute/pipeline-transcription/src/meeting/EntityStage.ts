@@ -26,8 +26,9 @@ import {
 } from '@dxos/pipeline-rdf';
 import { type ContentBlock, Message } from '@dxos/types';
 
-import { describeLine, languageModel, optionalService } from './model.ts';
+import { describeLine, languageModel } from './model.ts';
 import { findNames, findQuote, matchName, matchNoun, nearestCandidates, personAliases } from './names.ts';
+import { optionalService } from './optional-service.ts';
 import * as TranscriptFeed from './TranscriptFeed.ts';
 import * as Workspace from './Workspace.ts';
 
@@ -75,7 +76,7 @@ export const annotate = ({
           }
           const first = transcript.lines.findIndex(({ id }) => id === page[0]?.id);
           const context = transcript.lines.slice(Math.max(0, first - CONTEXT_LINES), Math.max(0, first));
-          return annotateWithModel(page, context, workspace).pipe(
+          return annotateWithModel(transcript, page, context, workspace).pipe(
             Effect.provide(languageModel(ai.value)),
             Effect.timeout(NOUN_TIMEOUT),
             Effect.catchCause((cause) => {
@@ -140,7 +141,7 @@ export const facts = ({
         }
 
         const entities = knownEntities(workspace);
-        const speakerOf = makeSpeakerOf(workspace);
+        const speakerOf = makeSpeakerOf(transcript, workspace);
         return self.pipe(
           // The space's memory keeps a content hash per message beside its facts (the FactStore's own cursor), so a
           // line it has read is never sent to the model again, whatever the routine's position says.
@@ -154,7 +155,7 @@ export const facts = ({
               indexFactsBatch(
                 page
                   .filter(transcript.isFresh)
-                  .map((message) => transcriptDocument(message, speakerOf(message)))
+                  .map((message) => transcriptDocument(message, transcript.nameOf(message), speakerOf(message)))
                   .filter(({ text }) => text.trim().length > 0),
                 { entities },
               ).pipe(
@@ -189,25 +190,26 @@ const knownEntities = ({ people, organizations }: Workspace.Workspace): KnownEnt
     return label ? [{ iri: Obj.getURI(entity), label, type }] : [];
   });
 
-/** Finds a speaker's person: the sender's contact, else the one person whose full name the sender carries. */
-const makeSpeakerOf = ({ people }: Workspace.Workspace) => {
+/** Finds a speaker's person: the sender's contact, else the one person whose full name is the speaker's. */
+const makeSpeakerOf = ({ nameOf }: TranscriptFeed.Reading, { people }: Workspace.Workspace) => {
   // The full name beside the label: a transcript names its speaker in full, and the label is the preferred name.
   const speakers = people.flatMap((person) =>
     [person.fullName, Obj.getLabel(person)]
       .filter((name): name is string => !!name)
       .flatMap((name) => personAliases(Obj.getURI(person), name).slice(0, 1)),
   );
-  return ({ sender }: Message.Message): string | undefined => {
-    const match = sender.name ? matchName(speakers, sender.name) : undefined;
-    return sender.contact?.uri ?? (match?._tag === 'match' && match.exact ? match.entity : undefined);
+  return (message: Message.Message): string | undefined => {
+    const name = nameOf(message);
+    const match = name ? matchName(speakers, name) : undefined;
+    return message.sender.contact?.uri ?? (match?._tag === 'match' && match.exact ? match.entity : undefined);
   };
 };
 
 /** What the extractor reads of a transcript message; facts cite the message's URI, and the speaker by `agent`. */
-const transcriptDocument = (message: Message.Message, agent?: string): ExtractDocument => ({
+const transcriptDocument = (message: Message.Message, author?: string, agent?: string): ExtractDocument => ({
   text: TranscriptFeed.textOf(message),
   source: Obj.getURI(message),
-  ...(message.sender.name && { author: message.sender.name }),
+  ...(author && { author }),
   ...(agent && { agent }),
   date: message.created,
 });
@@ -277,6 +279,7 @@ const NOUN_INSTRUCTIONS = [
  * a quote its line does not hold and a candidate that was not listed are dropped.
  */
 const annotateWithModel = (
+  transcript: TranscriptFeed.Reading,
   messages: readonly Message.Message[],
   context: readonly Message.Message[],
   { candidates }: Workspace.Workspace,
@@ -298,10 +301,10 @@ const annotateWithModel = (
       ...listed.map((candidate, index) => Workspace.describeCandidate(candidate, `c${index + 1}`)),
       '',
       'Earlier lines:',
-      ...context.map((message) => describeLine(message)),
+      ...context.map((message) => describeLine(transcript, message)),
       '',
       'Lines:',
-      ...lines.map(({ message, text }, index) => `l${index + 1} ${describeLine(message, text)}`),
+      ...lines.map(({ message, text }, index) => `l${index + 1} ${describeLine(transcript, message, text)}`),
     ].join('\n');
 
     const { value } = yield* LanguageModel.generateObject({

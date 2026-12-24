@@ -82,5 +82,5 @@ transcript feed. Works both locally (in the tab) and on EDGE.
 - [ ] Bump the dxos catalog in dxos/edge right after #14888 lands, and declare `@dxos/pipeline-transcription/meeting`
       to EDGE's scripts: until then entity extraction of a new meeting fails on EDGE.
 - [ ] Choose one strategy, or keep both, after they have been used in real meetings.
-- [ ] Give the scripts a name for a speaker known only by a DID: the transcript shows their display name, but the
-      outline's model reads the line as said by "Unknown", so it cannot name them as an owner.
+- [x] Give the scripts a name for a speaker known only by a DID, so the outline can name them as an owner (D-73).
+- [ ] Serve the space's members to scripts on EDGE: a run there cannot name such a speaker and reads "Unknown".

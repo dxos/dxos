@@ -6580,6 +6580,9 @@ importers:
       '@dxos/compute':
         specifier: workspace:*
         version: link:../compute
+      '@dxos/display-name':
+        specifier: workspace:*
+        version: link:../../../common/display-name
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../echo/echo
@@ -6592,6 +6595,9 @@ importers:
       '@dxos/errors':
         specifier: workspace:*
         version: link:../../../common/errors
+      '@dxos/halo':
+        specifier: workspace:*
+        version: link:../../halo/halo
       '@dxos/link':
         specifier: workspace:*
         version: link:../link
@@ -6620,6 +6626,9 @@ importers:
       '@dxos/echo-client':
         specifier: workspace:*
         version: link:../../echo/echo-client
+      '@dxos/keys':
+        specifier: workspace:*
+        version: link:../../../common/keys
       effect:
         specifier: 4.1.5
         version: 4.1.5
