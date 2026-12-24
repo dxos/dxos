@@ -21,12 +21,15 @@ describe('TranscriptSink', () => {
         const { db } = yield* Database.Service;
         const feed = db.add(Feed.make());
         const transcript = db.add(Transcript.make(Ref.make(feed)));
-        let delay = 60;
+        const found = Promise.withResolvers<void>();
+        let first = true;
         const sink = new TranscriptSink({
           resolveTranscript: async () => {
-            // The first line takes longest to find its transcript.
-            delay /= 2;
-            await new Promise((resolve) => setTimeout(resolve, delay));
+            // Only the first line has to wait for its transcript, so the others could overtake it.
+            if (first) {
+              first = false;
+              await found.promise;
+            }
             return transcript;
           },
         });
@@ -35,6 +38,7 @@ describe('TranscriptSink', () => {
         void sink.write('two', SPEAKER);
         void sink.write('three', SPEAKER);
         const said = Date.now() - Transcript.startedAt(transcript);
+        found.resolve();
         yield* Effect.promise(() => sink.flush());
 
         const entries = yield* Feed.query(feed, Filter.type(Transcript.TranscriptEntry)).run;

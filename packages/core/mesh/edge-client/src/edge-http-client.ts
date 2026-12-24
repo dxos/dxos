@@ -1087,6 +1087,8 @@ export class EdgeHttpClient extends BaseHttpClient {
       }
 
       const headers = new Headers(request.headers);
+      // `fetch` measures the body itself; outside a browser a forwarded length is sent beside its own, or is stale.
+      headers.delete('content-length');
       if (this._authHeader) {
         headers.set('Authorization', this._authHeader);
       }
