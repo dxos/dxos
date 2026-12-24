@@ -16,6 +16,7 @@ import { useIdentity, useMembers } from '@dxos/halo-react';
 import { log } from '@dxos/log';
 import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
 import { getSpace } from '@dxos/react-client/echo';
+import { Selection, useViewState } from '@dxos/react-ui-attention';
 import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
@@ -62,6 +63,8 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
   const providers = Hooks.useCapabilities(ThreadCapabilities.ChannelBackend);
   const provider = channel ? ChannelBackend.resolveProvider(providers, channel.backend.kind) : undefined;
   const messages = useMessages(channel);
+  // A companion, such as the facts read from this channel, selects the message it refers to.
+  const selected = Selection.resolve(useViewState(Selection.aspect, attendableId), 'single');
   const readOnly = channel ? (provider?.readOnly?.(channel) ?? Obj.getMeta(channel).keys.length > 0) : false;
   const hostReadOnly = ToolkitHooks.useReadOnly();
   ToolkitHooks.useSettleOverdue(messages, !readOnly && !hostReadOnly);
@@ -218,6 +221,7 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
             identity={identity ?? undefined}
             members={members}
             messages={messages}
+            jumpTo={selected}
             activity={activity}
             onSend={handleSend}
             onMessageUpdate={provider?.updateMessage && !readOnly ? handleUpdate : undefined}

@@ -161,9 +161,7 @@ describe('MeetingOperation.EnsureExtraction', () => {
         });
         return routine;
       });
-      const made = [yield* addRoutine(), yield* addRoutine()].sort((left, right) =>
-        left.id.localeCompare(right.id),
-      );
+      const made = [yield* addRoutine(), yield* addRoutine()].sort((left, right) => left.id.localeCompare(right.id));
 
       const { routine, created } = yield* ensureExtraction.handler({ meeting: Ref.make(meeting) });
       expect(created).toBe(false);

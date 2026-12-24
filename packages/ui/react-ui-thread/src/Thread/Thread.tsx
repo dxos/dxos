@@ -372,6 +372,8 @@ export type ThreadMessagesProps = Util.ThemedClassName<{
   messages: readonly MessageType.Message[];
   /** Stable id of the owning thread; another thread opens afresh, at its newest message. */
   id?: string;
+  /** Id of a message to scroll to when it changes, such as one picked in a companion. */
+  jumpTo?: string;
   /** Estimated height of a message, until it is measured. */
   estimateSize?: number;
   /** Consecutive same-sender messages within this window (ms) share one avatar and heading. */
@@ -389,6 +391,7 @@ const DEFAULT_GAP_DIVIDER_MS = 3 * 60 * 60 * 1000;
 const ThreadMessages = ({
   messages: messagesProp,
   id,
+  jumpTo,
   estimateSize = 64,
   groupWindowMs = DEFAULT_GROUP_WINDOW_MS,
   dayDivider = true,
@@ -414,6 +417,12 @@ const ThreadMessages = ({
     },
     [messagesRef],
   );
+  useEffect(() => {
+    const message = jumpTo && messagesRef.current.find((message) => message.id === jumpTo);
+    if (message) {
+      handleJump(message);
+    }
+  }, [jumpTo, handleJump, messagesRef]);
   const placesContext = useMemo(() => ({ places, reactions, onJump: handleJump }), [places, reactions, handleJump]);
 
   return (

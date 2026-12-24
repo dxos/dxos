@@ -27,6 +27,8 @@ export type MessageThreadProps = Util.ThemedClassName<
     members: readonly Space.Member[];
     /** Messages to render in order. */
     messages: readonly Message.Message[];
+    /** Id of a message to scroll to when it changes. */
+    jumpTo?: string;
     /** Activity indicator (e.g. processing) shown beneath the textbox. */
     activity?: boolean;
     /** Autofocus textbox */
@@ -71,6 +73,7 @@ export const MessageThread = Util.composable<HTMLDivElement, MessageThreadProps>
       identity,
       members,
       messages,
+      jumpTo,
       activity,
       onSend,
       autoFocus,
@@ -131,7 +134,7 @@ export const MessageThread = Util.composable<HTMLDivElement, MessageThreadProps>
           current={current}
           ref={forwardedRef}
         >
-          <Thread.Messages id={id} messages={messages} />
+          <Thread.Messages id={id} messages={messages} jumpTo={jumpTo} />
           {!readOnly && (
             <>
               <Thread.Textbox

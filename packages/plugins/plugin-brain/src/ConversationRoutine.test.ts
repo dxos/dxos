@@ -83,7 +83,9 @@ describe('ConversationRoutine', () => {
       const { channel, feed } = yield* setup;
       const since = new Date(0).toISOString();
       const add = Effect.fnUntraced(function* () {
-        const routine = yield* Database.add(ConversationRoutine.make({ subject: channel, feed }, { since, remote: true }));
+        const routine = yield* Database.add(
+          ConversationRoutine.make({ subject: channel, feed }, { since, remote: true }),
+        );
         Obj.update(routine, (routine) => {
           Obj.getMeta(routine).keys.push({ ...ConversationRoutine.routineKey(channel) });
         });

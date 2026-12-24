@@ -361,8 +361,8 @@ look bigger than it was. See the D6 entry in [`TASKS.md`](TASKS.md).
   soft set is not a property of a processor, it is whatever the deployment did not contribute.
 - **The analysis cursor was identified by having no foreign key.** "Untagged" is the absence of an
   identity, so any later consumer that forgot to tag its own was silently adopted and analysis resumed
-  from that consumer's watermark. It now carries `ANALYZE_CURSOR_KEY_ID`, and a legacy untagged cursor
-  is adopted **in place** so existing mailboxes keep their position.
+  from that consumer's watermark. Analysis no longer keeps a cursor: the space's memory records what
+  it read of each message, so an edited message is read again and a deleted one is forgotten.
 
 ## Open
 

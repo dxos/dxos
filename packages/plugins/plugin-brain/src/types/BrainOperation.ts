@@ -8,8 +8,8 @@ import * as Schema from 'effect/Schema';
 
 import { AiService } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
-import * as Trace from '@dxos/compute/Trace';
 import * as Routine from '@dxos/compute/Routine';
+import * as Trace from '@dxos/compute/Trace';
 import { Database, DXN, Obj, Ref } from '@dxos/echo';
 import { Fact } from '@dxos/echo-memory';
 import * as MemoryService from '@dxos/echo-memory/MemoryService';
@@ -34,7 +34,9 @@ export const AnalyzeConversation = Operation.make({
       Schema.String.annotate({ description: 'ISO time; messages sent before it are never read.' }),
     ),
     routine: Schema.optional(
-      Ref.Ref(Routine.Routine).annotate({ description: 'The routine this run belongs to; a duplicate one stops itself.' }),
+      Ref.Ref(Routine.Routine).annotate({
+        description: 'The routine this run belongs to; a duplicate one stops itself.',
+      }),
     ),
   }),
   output: Schema.Struct({
@@ -42,6 +44,25 @@ export const AnalyzeConversation = Operation.make({
     facts: Schema.Number,
     forgotten: Schema.Number,
   }),
+});
+
+/** Turns the reading of a conversation for facts on, from now, or off, for everyone in the space. */
+export const SetConversationAnalysis = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.brain.setConversationAnalysis'),
+    name: 'Set Conversation Analysis',
+    description: "Starts or stops extracting facts from a chat's or mailbox's new messages.",
+    icon: 'ph--brain--regular',
+  },
+  services: [Database.Service],
+  input: Schema.Struct({
+    subject: Ref.Ref(Obj.Unknown).annotate({ description: 'The channel, comment thread or mailbox.' }),
+    enabled: Schema.Boolean,
+    remote: Schema.optional(
+      Schema.Boolean.annotate({ description: 'Whether EDGE reads it (default) rather than this client.' }),
+    ),
+  }),
+  output: Schema.Void,
 });
 
 /** Default number of messages {@link AnalyzeMailbox} reads per commit. */

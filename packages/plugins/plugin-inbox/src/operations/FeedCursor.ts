@@ -11,8 +11,6 @@ import { invariant } from '@dxos/invariant';
 import { Cursor } from '@dxos/link';
 import { getFeedRef } from '@dxos/schema';
 
-import { Mailbox } from '#types';
-
 import { InboxNamespace } from '../namespace.ts';
 
 /**

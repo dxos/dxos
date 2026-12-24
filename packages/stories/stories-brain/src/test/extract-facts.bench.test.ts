@@ -46,12 +46,8 @@ describe.skipIf(!fixtureExists())('extract facts to fact store (multi-model)', (
 
           const progress = trackProgress(`extract-facts:${variant.name}`, messages.length);
           const start = performance.now();
-          const { processed, facts } = await extractFactsForVariant(
-            variant,
-            feed,
-            db,
-            DEFAULT_BATCH_SIZE,
-            () => progress.advance(),
+          const { processed, facts } = await extractFactsForVariant(variant, feed, db, DEFAULT_BATCH_SIZE, () =>
+            progress.advance(),
           );
           progress.done();
           const durationMs = Math.round(performance.now() - start);

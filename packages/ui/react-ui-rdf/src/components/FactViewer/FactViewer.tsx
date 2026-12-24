@@ -23,6 +23,7 @@ import { mx } from '@dxos/ui-theme';
 import { formatRawFact } from '../../model/index.ts';
 import {
   type Group,
+  type GroupBy,
   factualityColor,
   formatDate,
   formatTerm,
@@ -55,6 +56,8 @@ type FactViewerContextValue = {
   /** Whether each fact row also shows the fact as stored, in TriG. */
   turtle: boolean;
   setTurtle: (turtle: boolean) => void;
+  groupBy: GroupBy;
+  onSelect?: (fact: Fact.Fact) => void;
 };
 
 const FactViewerContext = createContext<FactViewerContextValue | null>(null);
@@ -77,6 +80,12 @@ type FactViewerRootProps = Util.ThemedClassName<{
   context?: string;
   /** Predicate filter; when set, only facts with this predicate are shown. */
   predicate?: string;
+  /** Lists facts by the entity they are about (default), or by the source they were read from, newest first. */
+  groupBy?: GroupBy;
+  /** Heading of a source's group. */
+  sourceLabel?: (source: string) => string | undefined;
+  /** Called with a fact the user picks. */
+  onSelect?: (fact: Fact.Fact) => void;
   /** Custom composition; when omitted the default toolbar + list/graph body is rendered. */
   children?: ReactNode;
 }>;
@@ -90,7 +99,7 @@ type FactViewerRootProps = Util.ThemedClassName<{
  * (`FactViewer.Toolbar`, `FactViewer.List`, `FactViewer.Graph`) directly.
  */
 const FactViewerRoot = forwardRef<HTMLDivElement, FactViewerRootProps>(
-  ({ classNames, facts, context, predicate, children }, forwardedRef) => {
+  ({ classNames, facts, context, predicate, groupBy = 'subject', sourceLabel, onSelect, children }, forwardedRef) => {
     const [filter, setFilter] = useState('');
     const [view, setView] = useState<View>('list');
     const [turtle, setTurtle] = useState(false);
@@ -105,7 +114,10 @@ const FactViewerRoot = forwardRef<HTMLDivElement, FactViewerRootProps>(
         ),
       [facts, context, predicate],
     );
-    const groups = useMemo(() => groupFacts(scoped, filter), [scoped, filter]);
+    const groups = useMemo(
+      () => groupFacts(scoped, filter, { by: groupBy, sourceLabel }),
+      [scoped, filter, groupBy, sourceLabel],
+    );
     const graph = useMemo(
       () =>
         context == null ? undefined : graphToTreeNode(buildFactGraph(context, factSourceFromFacts(facts)), context),
@@ -113,8 +125,22 @@ const FactViewerRoot = forwardRef<HTMLDivElement, FactViewerRootProps>(
     );
 
     const value = useMemo<FactViewerContextValue>(
-      () => ({ facts, context, predicate, groups, graph, filter, setFilter, view, setView, turtle, setTurtle }),
-      [facts, context, predicate, groups, graph, filter, view, turtle],
+      () => ({
+        facts,
+        context,
+        predicate,
+        groups,
+        graph,
+        filter,
+        setFilter,
+        view,
+        setView,
+        turtle,
+        setTurtle,
+        groupBy,
+        onSelect,
+      }),
+      [facts, context, predicate, groups, graph, filter, view, turtle, groupBy, onSelect],
     );
 
     return (
@@ -210,7 +236,7 @@ const FactViewerList = ({ classNames }: FactViewerListProps) => {
             // Groups have no fixed height (a quote, a TriG snippet), so each is measured as it scrolls into view.
             <VirtualList
               count={groups.length}
-              getKey={(index) => groups[index].subject}
+              getKey={(index) => groups[index].key}
               renderItem={(index) => <FactViewerGroup group={groups[index]} />}
               scrollElement={viewport}
               estimateSize={ESTIMATED_GROUP_HEIGHT}
@@ -253,29 +279,41 @@ FactViewerGraph.displayName = 'FactViewer.Graph';
 
 type FactViewerGroupProps = Util.ThemedClassName<{ group: Group }>;
 
-const FactViewerGroup = forwardRef<HTMLDivElement, FactViewerGroupProps>(({ classNames, group }, forwardedRef) => (
-  <div className={styles.group({ class: mx(classNames) })} ref={forwardedRef}>
-    <div className={styles.groupHeader()}>
-      <h3>{group.subject}</h3>
-      {group.conflicted && (
-        <Tag.Tag hue='warning'>
-          <span className={styles.groupConflict()}>
-            <Icon.Icon icon='ph--warning--regular' size='xs' />
-            conflict
-          </span>
-        </Tag.Tag>
-      )}
+const FactViewerGroup = forwardRef<HTMLDivElement, FactViewerGroupProps>(({ classNames, group }, forwardedRef) => {
+  const onSelect = useContext(FactViewerContext)?.onSelect;
+  const handleSelect = (id: string) => {
+    const fact = group.facts.find((fact) => fact.id === id);
+    if (fact) {
+      onSelect?.(fact);
+    }
+  };
+  return (
+    <div data-testid='fact-viewer-group' className={styles.group({ class: mx(classNames) })} ref={forwardedRef}>
+      <div className={styles.groupHeader()}>
+        <h3>{group.subject}</h3>
+        {group.conflicted && (
+          <Tag.Tag hue='warning'>
+            <span className={styles.groupConflict()}>
+              <Icon.Icon icon='ph--warning--regular' size='xs' />
+              conflict
+            </span>
+          </Tag.Tag>
+        )}
+      </div>
+      {/* Bare content, so the list's one ScrollArea scrolls every group and each keeps its natural height. */}
+      <Listbox.Root
+        items={group.facts.map((fact) => ({ value: fact.id, label: fact.assertion.predicate }))}
+        {...(onSelect ? { onValueChange: handleSelect } : {})}
+      >
+        <Listbox.Content aria-label={group.subject}>
+          {group.facts.map((fact) => (
+            <FactViewerRow key={fact.id} fact={fact} conflicting={group.conflictedIds.has(fact.id)} />
+          ))}
+        </Listbox.Content>
+      </Listbox.Root>
     </div>
-    {/* Bare content, so the list's one ScrollArea scrolls every group and each keeps its natural height. */}
-    <Listbox.Root items={group.facts.map((fact) => ({ value: fact.id, label: fact.assertion.predicate }))}>
-      <Listbox.Content aria-label={group.subject}>
-        {group.facts.map((fact) => (
-          <FactViewerRow key={fact.id} fact={fact} conflicting={group.conflictedIds.has(fact.id)} />
-        ))}
-      </Listbox.Content>
-    </Listbox.Root>
-  </div>
-));
+  );
+});
 
 FactViewerGroup.displayName = 'FactViewer.Group';
 
@@ -289,7 +327,7 @@ const FactViewerRow = forwardRef<HTMLDivElement, FactViewerRowProps>(
   ({ classNames, fact, conflicting }, forwardedRef) => {
     const { assertion, factuality, attribution } = fact;
     // A row can render outside a Root (composed by hand), where it has no Turtle toggle.
-    const turtle = useContext(FactViewerContext)?.turtle ?? false;
+    const { turtle = false, groupBy = 'subject' } = useContext(FactViewerContext) ?? {};
     const source = useMemo(() => (turtle ? formatRawFact(fact) : undefined), [turtle, fact]);
     return (
       <Listbox.Item id={fact.id} classNames={styles.row({ conflicting, class: mx(classNames) })} ref={forwardedRef}>
@@ -312,9 +350,13 @@ const FactViewerRow = forwardRef<HTMLDivElement, FactViewerRowProps>(
           </div>
         </div>
 
-        <div className={styles.rowAttribution()}>
-          {[attribution.agent, attribution.source, formatDate(attribution.generatedAtTime)].filter(Boolean).join(' · ')}
-        </div>
+        {groupBy !== 'source' && (
+          <div className={styles.rowAttribution()}>
+            {[attribution.agent, attribution.source, formatDate(attribution.generatedAtTime)]
+              .filter(Boolean)
+              .join(' · ')}
+          </div>
+        )}
 
         {source && (
           <TurtleSnippet data-testid='fact-viewer-turtle-snippet' className={styles.rowTurtle()} source={source} />
