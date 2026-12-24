@@ -1,0 +1,102 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { describe, it } from '@effect/vitest';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import { expect } from 'vitest';
+
+import { ScriptedLanguageModel } from '@dxos/ai/testing';
+import * as Routine from '@dxos/compute/Routine';
+import * as Trigger from '@dxos/compute/Trigger';
+import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
+import { TestDatabaseLayer } from '@dxos/echo-client/testing';
+import { MemorySqlite } from '@dxos/echo-memory-sqlite';
+import { invariant } from '@dxos/invariant';
+import { ScriptedExtractor } from '@dxos/pipeline-conversation/testing';
+import { Channel, Message, Person } from '@dxos/types';
+
+import * as ConversationRoutine from './ConversationRoutine.ts';
+import analyzeConversation from './operations/analyze-conversation.ts';
+
+const TestLayer = Layer.mergeAll(
+  TestDatabaseLayer({
+    types: [Channel.Channel, Feed.Feed, Message.Message, Person.Person, Routine.Routine, Trigger.Trigger],
+  }),
+  MemorySqlite.layerMemory,
+  ScriptedLanguageModel.scriptedAiService(ScriptedExtractor.make()),
+);
+
+const setup = Effect.gen(function* () {
+  const channel = yield* Database.add(Channel.make({ name: 'general' }));
+  const feed = Channel.getFeed(channel);
+  invariant(feed);
+  return { channel, feed };
+});
+
+const triggerOf = (routine: Routine.Routine) => Database.load(routine.triggers[0]);
+
+const say = (created: Date, text: string) =>
+  Message.make({ created: created.toISOString(), sender: { name: 'Alice' }, blocks: [{ _tag: 'text', text }] });
+
+describe('ConversationRoutine', () => {
+  it.live('makes one routine per conversation, which reads messages sent after it was turned on', () =>
+    Effect.gen(function* () {
+      const { channel, feed } = yield* setup;
+      yield* Feed.append(feed, [say(new Date(Date.now() - 60_000), 'I own the past.')]);
+      const routine = yield* ConversationRoutine.enable(channel, { remote: true });
+      invariant(routine);
+      expect((yield* ConversationRoutine.enable(channel, { remote: true }))?.id).toBe(routine.id);
+      expect(yield* Database.query(Filter.type(Routine.Routine)).run).toHaveLength(1);
+
+      const trigger = yield* triggerOf(routine);
+      expect(trigger).toMatchObject({ enabled: true, remote: true, concurrency: 1 });
+      expect(trigger.spec?.kind === 'feed' && trigger.spec.feed?.uri).toBe(Ref.make(feed).uri);
+
+      yield* Feed.append(feed, [say(new Date(Date.now() + 1_000), 'I own the future.')]);
+      const since = trigger.input?.since;
+      invariant(typeof since === 'string');
+      const input = { subject: Ref.make(channel), since, routine: Ref.make(routine) };
+      expect(yield* analyzeConversation.handler(input)).toEqual({ read: 1, facts: 1, forgotten: 0 });
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live('turned off and on again, it starts from then', () =>
+    Effect.gen(function* () {
+      const { channel } = yield* setup;
+      const routine = yield* ConversationRoutine.enable(channel, { remote: true });
+      invariant(routine);
+      const trigger = yield* triggerOf(routine);
+      const first = String(trigger.input?.since);
+      yield* ConversationRoutine.disable(channel);
+      expect(trigger.enabled).toBe(false);
+      yield* Effect.sleep('5 millis');
+      yield* ConversationRoutine.enable(channel, { remote: true });
+      expect(trigger.enabled).toBe(true);
+      expect(String(trigger.input?.since) > first).toBe(true);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live('of two that devices made at once, the newer turns itself off when it wakes', () =>
+    Effect.gen(function* () {
+      const { channel, feed } = yield* setup;
+      const since = new Date(0).toISOString();
+      const add = Effect.fnUntraced(function* () {
+        const routine = yield* Database.add(ConversationRoutine.make({ subject: channel, feed }, { since, remote: true }));
+        Obj.update(routine, (routine) => {
+          Obj.getMeta(routine).keys.push({ ...ConversationRoutine.routineKey(channel) });
+        });
+        return routine;
+      });
+      const [older, newer] = [yield* add(), yield* add()].sort((left, right) => left.id.localeCompare(right.id));
+      yield* Feed.append(feed, [say(new Date(), 'I own the parser.')]);
+      const run = (routine: Routine.Routine) =>
+        analyzeConversation.handler({ subject: Ref.make(channel), since, routine: Ref.make(routine) });
+      expect(yield* run(newer)).toMatchObject({ read: 0 });
+      expect((yield* triggerOf(newer)).enabled).toBe(false);
+      expect(yield* run(older)).toMatchObject({ read: 1 });
+      expect((yield* triggerOf(older)).enabled).toBe(true);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+});

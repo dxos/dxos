@@ -100,7 +100,7 @@ Mailbox
             ├── crm            [crm]         after: contacts
             ├── summarize      [inbox]       after: contacts, classify
             └── analyze        [brain]       after: summarize · opt-in, not in the default tiers
-                └── runFactPipeline ⇒ putFacts + advance
+                └── pipeline-conversation `analyze` ⇒ MemoryService.put (no cursor; the memory keeps a hash per message)
 
 NOT CONTRIBUTED — same feed, outside the topology
     ├── UpdateProjectTasks / UpdateTravelLog / UpdateInvestorLog   projects · project routines

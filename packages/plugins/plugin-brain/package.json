@@ -96,6 +96,11 @@
       "types": "./dist/types/src/types/BrainSurface.d.ts",
       "import": "./dist/lib/BrainSurface.mjs"
     },
+    "./ConversationRoutine": {
+      "source": "./src/ConversationRoutine.ts",
+      "types": "./dist/types/src/ConversationRoutine.d.ts",
+      "import": "./dist/lib/ConversationRoutine.mjs"
+    },
     "./RemoteFactStorePlugin": {
       "source": "./src/RemoteFactStorePlugin.ts",
       "types": "./dist/types/src/RemoteFactStorePlugin.d.ts",
@@ -148,8 +153,8 @@
     "@dxos/graph": "workspace:*",
     "@dxos/invariant": "workspace:*",
     "@dxos/keys": "workspace:*",
-    "@dxos/link": "workspace:*",
     "@dxos/log": "workspace:*",
+    "@dxos/pipeline-conversation": "workspace:*",
     "@dxos/pipeline-email": "workspace:*",
     "@dxos/pipeline-rdf": "workspace:*",
     "@dxos/plugin-inbox": "workspace:*",
@@ -172,6 +177,7 @@
     "@dxos/plugin-client": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
     "@dxos/react-ui": "workspace:*",
+    "@effect/vitest": "catalog:",
     "@storybook/react-vite": "catalog:",
     "@types/react": "catalog:",
     "react": "catalog:",

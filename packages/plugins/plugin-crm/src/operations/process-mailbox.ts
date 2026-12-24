@@ -31,7 +31,7 @@ const handler: Operation.WithHandler<typeof CrmOperation.ProcessMailbox> = CrmOp
       const index = overlayIdentityIndex(identitySpecs, yield* getIdentityIndex(db, { refresh: true }));
 
       // NOTE(workaround): keyed on `message.created` epoch-ms because ECHO's native feed cursor is
-      // unimplemented (`Feed.cursor` is stubbed) — same as `runFactPipeline`. The cursor is a coarse
+      // unimplemented (`Feed.cursor` is stubbed). The cursor is a coarse
       // skip (`< cursorKey`); the identity index is the precise idempotency backstop.
       let cursorKey = Cursor.parseKey(cursor.max);
       const messages = yield* Feed.query(feed, Filter.type(Message.Message)).run;

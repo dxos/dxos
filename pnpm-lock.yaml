@@ -10689,12 +10689,12 @@ importers:
       '@dxos/keys':
         specifier: workspace:*
         version: link:../../common/keys
-      '@dxos/link':
-        specifier: workspace:*
-        version: link:../../core/compute/link
       '@dxos/log':
         specifier: workspace:*
         version: link:../../common/log
+      '@dxos/pipeline-conversation':
+        specifier: workspace:*
+        version: link:../../core/compute/pipeline-conversation
       '@dxos/pipeline-email':
         specifier: workspace:*
         version: link:../../core/compute/pipeline-email
@@ -10756,6 +10756,9 @@ importers:
       '@dxos/react-ui':
         specifier: workspace:*
         version: link:../../ui/react-ui
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(vitest@5.1.2)
       '@storybook/react-vite':
         specifier: 'catalog:'
         version: 10.6.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rollup@3.30.0)(storybook@10.6.1(@types/react@19.3.0)(prettier@3.6.2)(react@19.3.1))(supports-color@10.2.2)(vite@8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
@@ -24771,6 +24774,9 @@ importers:
       '@dxos/echo-memory':
         specifier: workspace:*
         version: link:../../core/echo/echo-memory
+      '@dxos/echo-memory-sqlite':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-memory-sqlite
       '@dxos/effect':
         specifier: workspace:*
         version: link:../../common/effect
@@ -24789,6 +24795,9 @@ importers:
       '@dxos/nlp':
         specifier: workspace:*
         version: link:../../core/compute/nlp
+      '@dxos/pipeline-conversation':
+        specifier: workspace:*
+        version: link:../../core/compute/pipeline-conversation
       '@dxos/pipeline-discord':
         specifier: workspace:*
         version: link:../../core/compute/pipeline-discord

@@ -1,0 +1,119 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+// @import-as-namespace
+
+import * as Effect from 'effect/Effect';
+
+import * as Routine from '@dxos/compute/Routine';
+import * as Trigger from '@dxos/compute/Trigger';
+import { Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
+import { type Conversation, Profile } from '@dxos/pipeline-conversation';
+import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
+import * as Wire from '@dxos/plugin-routine/Wire';
+import { Channel, Message, Thread } from '@dxos/types';
+
+import { BrainOperation } from '#types';
+
+/** The foreign-key source of a conversation's fact extraction routine; its id is the object that owns the messages. */
+export const ROUTINE_KEY_SOURCE = 'org.dxos.plugin.brain.conversation';
+
+export const ROUTINE_NAME = 'Extract facts';
+
+/** An object whose messages can be read for facts. */
+export type Subject = Channel.Channel | Thread.Thread | Mailbox.Mailbox;
+
+export const isSubject = (value: unknown): value is Subject =>
+  Channel.instanceOf(value) || Obj.instanceOf(Thread.Thread, value) || Mailbox.instanceOf(value);
+
+export const profileOf = (subject: Subject): Profile.Profile =>
+  Mailbox.instanceOf(subject) ? Profile.email : Profile.chat;
+
+export const routineKey = (subject: Subject): Wire.RoutineKey => ({ source: ROUTINE_KEY_SOURCE, id: subject.id });
+
+/** The subject with the feed of its messages; undefined for a channel whose messages are kept elsewhere. */
+export const load = Effect.fnUntraced(function* (subject: Subject) {
+  if (!Channel.instanceOf(subject)) {
+    return { subject, feed: yield* Database.load(subject.feed) } satisfies Conversation;
+  }
+  yield* Database.load(subject.backend.config);
+  const feed = Channel.getFeed(subject);
+  return feed && ({ subject, feed } satisfies Conversation);
+});
+
+export type MakeOptions = {
+  /** ISO time of the first message to read; earlier ones are never read, since nobody had agreed to it then. */
+  readonly since: string;
+  /** Whether EDGE runs it, once for everyone. Otherwise this client does, which suits one device with no EDGE. */
+  readonly remote: boolean;
+};
+
+/** A routine that reads a conversation's messages for facts as they arrive. */
+export const make = ({ subject, feed }: { subject: Subject; feed: Feed.Feed }, { since, remote }: MakeOptions) => {
+  const trigger = Trigger.make({
+    enabled: true,
+    remote,
+    // A feed trigger wakes only on EDGE; a subscription runs here, and wakes for edits and deletions too.
+    spec: remote
+      ? Trigger.specFeed(feed, { batchSize: Trigger.MAX_FEED_BATCH_SIZE })
+      : Trigger.specSubscription(Query.select(Filter.type(Message.Message)).from(feed)),
+    input: { subject: Ref.make(subject), since },
+    // Two runs at once would read the same messages.
+    concurrency: 1,
+  });
+  const routine = Wire.makeRoutine({
+    name: ROUTINE_NAME,
+    description: "Extracts facts from new messages into the space's memory.",
+    spec: { kind: 'runnable', runnable: Ref.fromURI(BrainOperation.AnalyzeConversation.meta.key) },
+    trigger,
+  });
+  Obj.update(trigger, (trigger) => {
+    trigger.input = { ...trigger.input, routine: Ref.make(routine) };
+  });
+  return routine;
+};
+
+/** The conversation's routine, the oldest if more than one was made. */
+export const find = Effect.fnUntraced(function* (subject: Subject) {
+  return (yield* Wire.findRoutines(routineKey(subject))).at(0);
+});
+
+/** Whether `routine` is one that another, older routine for the same conversation replaces. */
+export const isDuplicate = Effect.fnUntraced(function* (subject: Subject, routine: Routine.Routine) {
+  const current = yield* find(subject);
+  return current !== undefined && current.id !== routine.id;
+});
+
+/** Starts reading the conversation, from now: messages sent while it was off stay unread. */
+export const enable = Effect.fnUntraced(function* (subject: Subject, { remote }: Pick<MakeOptions, 'remote'>) {
+  const conversation = yield* load(subject);
+  if (!conversation) {
+    return undefined;
+  }
+  const since = new Date().toISOString();
+  const { routine, created } = yield* Wire.ensureRoutine({
+    key: routineKey(subject),
+    make: () => Effect.sync(() => make(conversation, { since, remote })),
+  });
+  if (!created) {
+    for (const trigger of yield* Effect.forEach(routine.triggers, (ref) => Database.load(ref))) {
+      if (!trigger.enabled) {
+        Obj.update(trigger, (trigger) => {
+          trigger.input = { ...trigger.input, since };
+        });
+      }
+    }
+    yield* Wire.setRoutineEnabled(routine, true);
+  }
+  return routine;
+});
+
+/** Stops reading the conversation; the facts already extracted stay. */
+export const disable = Effect.fnUntraced(function* (subject: Subject) {
+  yield* Effect.forEach(
+    yield* Wire.findRoutines(routineKey(subject)),
+    (routine) => Wire.setRoutineEnabled(routine, false),
+    { discard: true },
+  );
+});

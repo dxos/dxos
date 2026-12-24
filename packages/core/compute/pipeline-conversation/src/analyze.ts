@@ -31,9 +31,7 @@ export type Conversation = {
 
 export type AnalyzeOptions = {
   readonly profile: Profile.Profile;
-  /** Messages to look at besides the latest ones, such as those that woke the run. */
-  readonly items?: readonly Message.Message[];
-  /** How many of the latest messages to look at (default {@link DEFAULT_LOOKBACK}). */
+  /** Looks back from the newest message until this many in a row are already read (default {@link DEFAULT_LOOKBACK}). */
   readonly lookback?: number;
   /** ISO time; a message sent before it is never read, not even as context. */
   readonly since?: string;
@@ -53,7 +51,7 @@ export type AnalyzeResult = {
   readonly forgotten: number;
 };
 
-/** Enough that a run catches up on what failed or was deleted while nothing was running. */
+/** Enough to find a message that failed among later ones that were read. */
 export const DEFAULT_LOOKBACK = 100;
 
 export const DEFAULT_BATCH_SIZE = 25;
@@ -167,14 +165,6 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
     );
 
   const inScope = (yield* query('exclude')).filter(({ created }) => since === undefined || created >= since);
-  const wanted = new Set(options.items?.map(({ id }) => id));
-  for (const { id } of Thread.sortMessages(inScope)
-    // An edit takes a new position, so an old message edited just now is among the latest.
-    .sort((left, right) => comparePositions(Feed.getPosition(left), Feed.getPosition(right)))
-    .slice(-lookback)) {
-    wanted.add(id);
-  }
-
   const entries: Entry[] = [];
   const emptied: Fact.SourceUri[] = [];
   for (const message of Thread.sortMessages(inScope)) {
@@ -183,22 +173,34 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
     if (text !== undefined) {
       const conversation = profile.conversation(subject, message);
       entries.push({ message, source, conversation, text, hash: Hash.text(text) });
-    } else if (wanted.has(message.id)) {
+    } else {
       emptied.push(source);
     }
   }
 
   const cursors = new Map<Entry, string | undefined>();
-  yield* Effect.forEach(
-    entries.filter(({ message }) => wanted.has(message.id) && Profile.isSource(message)),
-    (entry) =>
-      memory.query(MemoryQuery.cursor(entry.source)).pipe(
-        Effect.mapError(memoryFailed),
-        Effect.map((cursor) => cursors.set(entry, cursor)),
-      ),
-    { concurrency: 8, discard: true },
-  );
-  const unread = new Set([...cursors].flatMap(([entry, cursor]) => (isRead(cursor, entry.hash) ? [] : [entry])));
+  const unread = new Set<Entry>();
+  const newestFirst = entries
+    .filter(({ message }) => Profile.isSource(message))
+    // An edit takes a new position, so an old message edited just now is among the newest.
+    .sort((left, right) => comparePositions(Feed.getPosition(right.message), Feed.getPosition(left.message)));
+  for (let start = 0, before = -1; start < newestFirst.length && before !== unread.size; start += lookback) {
+    before = unread.size;
+    yield* Effect.forEach(
+      newestFirst.slice(start, start + lookback),
+      (entry) =>
+        memory.query(MemoryQuery.cursor(entry.source)).pipe(
+          Effect.mapError(memoryFailed),
+          Effect.map((cursor) => {
+            cursors.set(entry, cursor);
+            if (!isRead(cursor, entry.hash)) {
+              unread.add(entry);
+            }
+          }),
+        ),
+      { concurrency: 8, discard: true },
+    );
+  }
 
   let read = 0;
   let facts = 0;

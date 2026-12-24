@@ -156,19 +156,19 @@ describe('analyze', () => {
       yield* run({ since: at(3) });
       Message.setText(old, 'I work on the mailer.');
       yield* Database.flush();
-      yield* run({ since: at(3), items: [old] });
+      yield* run({ since: at(3) });
       expect(yield* objects()).toEqual(['the parser']);
       expect(requests.join()).not.toContain('I work on');
     }));
 
-  test('looks past the latest messages only for those it is given', () =>
+  test('looks back past a window with anything unread, and stops at one already read', () =>
     Effect.gen(function* () {
       const messages = [say(0, 'I own the first.'), say(1, 'I own the second.'), say(2, 'I own the third.')];
-      const { run, objects } = yield* setup(messages);
-      yield* run({ lookback: 1 });
-      expect(yield* objects()).toEqual(['the third']);
-      yield* run({ lookback: 1, items: [messages[0]] });
-      expect(yield* objects()).toEqual(['the first', 'the third']);
+      const { feed, run, objects } = yield* setup(messages);
+      expect(yield* run({ lookback: 1 })).toMatchObject({ read: 3 });
+      yield* Feed.append(feed, [say(3, 'I own the fourth.'), say(4, 'I own the fifth.')]);
+      expect(yield* run({ lookback: 1 })).toMatchObject({ read: 2 });
+      expect(yield* objects()).toHaveLength(5);
     }));
 
   test('a message the model cannot read holds back only itself, until it is edited', () =>

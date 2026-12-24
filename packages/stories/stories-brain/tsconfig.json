@@ -71,6 +71,9 @@
       "path": "../../core/compute/pipeline"
     },
     {
+      "path": "../../core/compute/pipeline-conversation"
+    },
+    {
       "path": "../../core/compute/pipeline-discord"
     },
     {
@@ -90,6 +93,9 @@
     },
     {
       "path": "../../core/echo/echo-memory"
+    },
+    {
+      "path": "../../core/echo/echo-memory-sqlite"
     },
     {
       "path": "../../core/protocols"

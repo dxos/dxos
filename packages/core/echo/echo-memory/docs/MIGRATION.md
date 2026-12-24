@@ -139,7 +139,7 @@ two together over native SQLite for the CLI and tests. The package depends on no
       require `MemoryService`; remove `src/store` once empty. (Type imports already point at echo-memory.)
       `fact-graph.ts` (graph view over facts) moves to echo-memory if it stays pure, else to react-ui-rdf.
 - [x] `@dxos/brain`: `Encoding` and the evaluator take `Fact` from echo-memory.
-- [ ] `@dxos/pipeline-email` (`fact-pipeline.ts`, `corpus/ledger.ts`, `stages/extract-facts.ts`),
+- [ ] `@dxos/pipeline-email` (`corpus/ledger.ts`, `stages/extract-facts.ts`),
       `@dxos/pipeline-discord` (`pipeline.ts`, `stages/*`, `testing`), `@dxos/crawler`
       (`stages/extract-facts.ts`, `stages/topics.ts`, `testing`).
 - [x] `@dxos/react-ui-rdf`: fact type imports. (`SparqlRow` still from pipeline-rdf.)
