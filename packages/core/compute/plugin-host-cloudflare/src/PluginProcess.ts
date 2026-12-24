@@ -485,7 +485,8 @@ const failedInfo = (
   parentPid: descriptor.parentPid ?? null,
   key: descriptor.key,
   params: { name: descriptor.name ?? null, annotations: descriptor.annotations ?? {} },
-  environment: descriptor.environment ?? {},
+  // The space that routed the spawn, as a started process records it, so the space's routes still find it.
+  environment: { ...descriptor.environment, space: descriptor.spaceId },
   state: Process.State.FAILED,
   alarmDueAt: null,
   error: failure.error,
