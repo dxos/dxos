@@ -330,3 +330,12 @@ export const outlinerTree = (_options: TreeOptions = {}): Extension => {
     }),
   ];
 };
+
+/**
+ * Items that take no authored children, such as one whose children are the live results of a view. Indenting and
+ * dragging leave them childless.
+ */
+export const sealedItems = Facet.define<(state: EditorState, item: Item) => boolean>();
+
+export const isSealedItem = (state: EditorState, item: Item): boolean =>
+  state.facet(sealedItems).some((sealed) => sealed(state, item));

@@ -95,6 +95,9 @@
       "path": "../../core/mesh/network-manager"
     },
     {
+      "path": "../../core/mesh/websocket-rpc"
+    },
+    {
       "path": "../../core/protocols"
     },
     {
@@ -186,6 +189,9 @@
     },
     {
       "path": "../../sdk/client-protocol"
+    },
+    {
+      "path": "../../sdk/host-bridge"
     },
     {
       "path": "../../sdk/observability"

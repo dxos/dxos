@@ -376,6 +376,8 @@ Do not paste real credential values into any shell command, and do not paste the
 - **Diagrams, anywhere** — Artifact pages, PR bodies, docs: plugin-illustrator `.dx` renders →
   `drawing-diagrams` skill. This overrides the harness's `artifact-diagramming` skill: never
   hand-author `<svg>` or Mermaid.
+- **Reading or changing data in a running Composer** — `DX_HOST` and `dx eval` → `composer-cli` skill
+  (`.agents/skills/composer-cli/SKILL.md`).
 - **Sharing a spec with the team** — Composer's spec viewer (inline diagrams, decision graph) as a
   commentable Claude Artifact → `sharing-specs` skill (`.agents/skills/sharing-specs/SKILL.md`).
 - **Cloud sandbox / Claude Code on the web** — hooks that don't run, missing tooling, and the

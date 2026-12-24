@@ -195,6 +195,17 @@ const config: Plugin.PluginConfig<AssistantOptions.AssistantPluginOptions | void
         },
         () => import('./src/capabilities/chat-agent-runner.ts', { with: { type: 'module-url' } }),
       ),
+      // As for comments: an outline can ask the agent before the assistant UI opens.
+      Capability.lazyModule(
+        'CompanionAgentRunner',
+        {
+          requires: [Capabilities.OperationInvoker],
+          provides: [AppCapabilities.CompanionAgentRunner],
+          activatesOn: ActivationEvents.Startup,
+          environments: ['browser', 'node', 'tauri'],
+        },
+        () => import('./src/capabilities/companion-agent-runner.ts', { with: { type: 'module-url' } }),
+      ),
       Capability.lazyModule(
         'Agents',
         {

@@ -360,6 +360,9 @@ export class LiveChatModel implements ChatModel {
   /** Last request (for retries). */
   #lastRequest: ChatRequest | undefined;
 
+  /** What {@link retryable} shows, held here since an atom nobody reads is reset. */
+  #canRetry = false;
+
   /** Whether {@link #lastRequest} reached the agent, which then already holds it in its trajectory. */
   #lastRequestSubmitted = false;
 
@@ -661,7 +664,7 @@ export class LiveChatModel implements ChatModel {
       this.#lastRequest = requestProp;
       this.#lastRequestSubmitted = false;
       this.#registry.set(this.error, Option.none());
-      this.#registry.set(this.retryable, false);
+      this.#setRetryable(false);
       this.#registry.set(this.mcpErrors, []);
       // Set locally: spawning or attaching the agent process happens before it can emit anything, and
       // that resolve is itself part of the wait the reader is watching.
@@ -720,7 +723,7 @@ export class LiveChatModel implements ChatModel {
         throw EffectEx.causeToError(exit.cause);
       }
 
-      this.#registry.set(this.error, Option.none());
+      // Any error showing now is a queued prompt's: this request cleared the earlier ones when it started.
       this.#lastRequest = undefined;
       this.#requestFiber = undefined;
     } catch (err) {
@@ -732,7 +735,7 @@ export class LiveChatModel implements ChatModel {
       const error = parseError(err);
       this.#registry.set(this.error, Option.some(error));
       // Running an over-quota request again only meets the same limit.
-      this.#registry.set(this.retryable, this.#lastRequest !== undefined && !(error instanceof AiUsageQuotaError));
+      this.#setRetryable(this.#lastRequest !== undefined && !(error instanceof AiUsageQuotaError));
     } finally {
       log.info('setting active to false');
       this.#registry.set(this.active, false);
@@ -763,6 +766,7 @@ export class LiveChatModel implements ChatModel {
   }
 
   async #enqueue(requestProp: ChatRequest): Promise<void> {
+    const error = this.#registry.get(this.error);
     await this._runtime.runPromise(
       Effect.gen({ self: this }, function* () {
         const session = yield* this.#getSession();
@@ -772,6 +776,15 @@ export class LiveChatModel implements ChatModel {
         yield* this.#nameAfter(requestProp);
       }).pipe(Effect.provide(this._spaceLayer)),
     );
+    // The accepted prompt supersedes the failure of an earlier one, but not one raised while it was on its way.
+    if (this.#registry.get(this.error) === error) {
+      this.#registry.set(this.error, Option.none());
+    }
+  }
+
+  #setRetryable(retryable: boolean): void {
+    this.#canRetry = retryable;
+    this.#registry.set(this.retryable, retryable);
   }
 
   /**
@@ -836,6 +849,9 @@ export class LiveChatModel implements ChatModel {
 
     log.info('observing agent turn', { feed: Obj.getURI(this._feed) });
     try {
+      // The conversation has moved past an earlier failure, so a retry would continue this turn instead.
+      this.#registry.set(this.error, Option.none());
+      this.#setRetryable(false);
       // Attaching is the `starting` phase; the agent's next report names the real one.
       this.#registry.set(this.activity, { phase: 'starting' });
       this.#registry.set(this.active, true);
@@ -974,7 +990,8 @@ export class LiveChatModel implements ChatModel {
    */
   async retry(): Promise<void> {
     const request = this.#lastRequest;
-    if (!request) {
+    // Only a request that failed can be retried; one still running would be cancelled.
+    if (!request || !this.#canRetry) {
       return;
     }
 
@@ -986,7 +1003,7 @@ export class LiveChatModel implements ChatModel {
 
     // One sent from the prompt box failed in its outbox row, which is dispatched again in place.
     this.#registry.set(this.error, Option.none());
-    this.#registry.set(this.retryable, false);
+    this.#setRetryable(false);
     if (!this.#outbox.resend((payload) => payload.request === request)) {
       return this.request(request);
     }

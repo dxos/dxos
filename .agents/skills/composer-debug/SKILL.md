@@ -19,7 +19,8 @@ a retry, not a round trip.
 (`/recovery.html`) port and everything storage-level — export, import, SQLite, Automerge,
 compaction. [`composer-qa`](../composer-qa/SKILL.md) runs the `test` / `suite` blocks of `.mdl`
 specs on a disposable dev server it starts itself — mutating by design, with its own consent
-model. This skill covers the **running app on the user's own profile**: the live client, plugins
+model. [`composer-cli`](../composer-cli/SKILL.md) reads and writes the app's data with `dx eval`, which
+needs no debug port. This skill covers the **running app on the user's own profile**: the live client, plugins
 and operations, read-only unless told otherwise. Same wire protocol, same `composer-recovery.js`,
 different scope.
 

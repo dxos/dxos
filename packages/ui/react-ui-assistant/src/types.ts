@@ -83,7 +83,11 @@ export type ChatThreadEvent =
   /** Stop the running turn and send a queued prompt next (its delivery row's send now). */
   | { type: 'send-now'; id: string }
   /** A person chose one of a request block's options (allow or refuse an agent's tool call). */
-  | { type: 'respond'; messageId: string; requestId: string; optionId: string };
+  | { type: 'respond'; messageId: string; requestId: string; optionId: string }
+  /** Run the failed request again (an error row's action). */
+  | { type: 'retry' }
+  /** Open the account's usage (an error row's action). */
+  | { type: 'view-usage' };
 
 /**
  * Where a prompt the reader sent stands on its way to the agent, messenger style.
@@ -147,12 +151,43 @@ export type LaneLine = { readonly role: string; readonly name?: string; readonly
 export type LaneCardData = { readonly lane: ThreadLane; readonly lines: readonly LaneLine[] };
 
 /** The text of a row standing for lanes working in the background, which renders as their cards, side by side. */
-export const laneTag = (cards: readonly LaneCardData[]): string =>
-  `<lane>${JSON.stringify(cards).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</lane>`;
+export const laneTag = (cards: readonly LaneCardData[]): string => `<lane>${escapeXml(JSON.stringify(cards))}</lane>`;
 
 /** A row standing for lanes working in the background (their cards) rather than a message of the conversation. */
 export const isLaneRow = (message: Message.Message): boolean =>
   message.blocks.length === 1 && message.blocks[0]._tag === 'text' && message.blocks[0].text.startsWith('<lane>');
+
+/** What the reader can do about an error; each is a {@link ChatThreadEvent} of the same type. */
+export const ErrorAction = Schema.Literals(['retry', 'view-usage']);
+export type ErrorAction = Schema.Schema.Type<typeof ErrorAction>;
+
+/** A failed request, as the row that ends the thread shows it. The host supplies the labels, already translated. */
+export const ErrorRow = Schema.Struct({
+  title: Schema.String,
+  message: Schema.String,
+  actions: Schema.Array(Schema.Struct({ action: ErrorAction, label: Schema.String })),
+});
+export type ErrorRow = Schema.Schema.Type<typeof ErrorRow>;
+
+/**
+ * The tag of an error row. Random per session, so a prompt or an answer that spells out an error stays text and
+ * cannot offer the host's actions.
+ */
+export const ERROR_TAG = `host-error-${Math.random().toString(36).slice(2)}`;
+
+/** The text of a row standing for a failed request, which renders as its message and the actions it offers. */
+export const errorTag = (row: ErrorRow): string => `<${ERROR_TAG}>${escapeXml(JSON.stringify(row))}</${ERROR_TAG}>`;
+
+/** A row standing for a failed request rather than a message of the conversation. */
+export const isErrorRow = (message: Message.Message): boolean =>
+  message.blocks.length === 1 &&
+  message.blocks[0]._tag === 'text' &&
+  message.blocks[0].text.startsWith(`<${ERROR_TAG}>`);
+
+/** A row the host adds to the thread, which carries no block info, turn or toolbar of its own. */
+export const isHostRow = (message: Message.Message): boolean => isLaneRow(message) || isErrorRow(message);
+
+const escapeXml = (raw: string): string => raw.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 const LaneCards = Schema.Array(
   Schema.Struct({
