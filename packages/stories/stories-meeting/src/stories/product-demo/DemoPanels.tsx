@@ -187,7 +187,7 @@ export const DemoCell = ({ testId, children }: DemoCellProps) => (
 );
 
 /** An object's article as a plank shows it in the app, in a cell the flows find by `testId`. */
-const makeArticle = (testId: string): FC<ModuleContainer.ResolvedCellProps> => {
+export const makeArticle = (testId: string): FC<ModuleContainer.ResolvedCellProps> => {
   const Article = ({ object, attendableId }: ModuleContainer.ResolvedCellProps) => (
     <DemoCell testId={testId}>
       <Surface.Surface type={AppSurface.Article} data={{ subject: object, attendableId }} limit={1} />
@@ -300,18 +300,29 @@ const SIMULATOR_ID = 'product-demo.simulator';
 /** The meeting's row and the simulator's, in the left column: the simulator holds a few rows and scrolls past them. */
 const LEFT_ROWS = 'minmax(0,3fr)_minmax(0,1fr)';
 
-type DemoGridProps = Pick<DemoPanelsProps, 'artifact' | 'useCells'> & { scene: Scene; chat: boolean };
+/** The columns' widths when the call's tiles have one of their own. */
+const ROOM_COLUMNS = '3fr_4fr_4fr';
+
+type DemoGridProps = Pick<DemoPanelsProps, 'artifact' | 'useCells' | 'room'> & { scene: Scene; chat: boolean };
 
 /** The story's cells in the grid most multi-panel stories share, over the space the demo made. */
-const DemoGrid = ({ scene, artifact, chat, useCells }: DemoGridProps) => {
+const DemoGrid = ({ scene, artifact, chat, useCells, room }: DemoGridProps) => {
   const artifactCells = useArtifactCells(scene, artifact, chat);
   // A hook the story names once, so it is called on every render of this grid or on none.
   const storyCells = useCells?.(scene);
   const layout: ModuleContainer.Layout = [
     [{ object: scene.meeting, component: MeetingArticle }, storyCell(scene, SIMULATOR_ID, SimulatorCell)],
+    ...(room ? [[roomCell(scene)]] : []),
     storyCells ?? artifactCells,
   ];
-  return <ModuleContainer.Root layout={layout} rows={[LEFT_ROWS]} spaceId={scene.space.id} />;
+  return (
+    <ModuleContainer.Root
+      layout={layout}
+      rows={[LEFT_ROWS]}
+      spaceId={scene.space.id}
+      {...(room && { columns: ROOM_COLUMNS })}
+    />
+  );
 };
 
 /** A cell of the grid before the space exists, drawn as `ModuleContainer` draws one. */
@@ -321,14 +332,22 @@ const SKELETON_CELL = 'dx-attention-surface relative overflow-hidden rounded-sm 
  * The grid's shape while the space is seeded, so the simulator sits where it stays and nothing moves when the other
  * cells fill; `ModuleContainer` lays out only cells bound to an object, and there is none yet.
  */
-const DemoSkeleton = ({ state, boundaries }: Pick<DemoContextValue, 'state' | 'boundaries'>) => (
-  <div className='dx-fill dx-cover grid grid-cols-2 gap-2 p-2'>
+const DemoSkeleton = ({
+  state,
+  boundaries,
+  room,
+}: Pick<DemoContextValue, 'state' | 'boundaries'> & Pick<DemoPanelsProps, 'room'>) => (
+  <div
+    className='dx-fill dx-cover grid gap-2 p-2'
+    style={{ gridTemplateColumns: (room ? ROOM_COLUMNS : '1fr_1fr').replaceAll('_', ' ') }}
+  >
     <div className='dx-expand grid gap-2' style={{ gridTemplateRows: LEFT_ROWS.replaceAll('_', ' ') }}>
       <div className={SKELETON_CELL} />
       <div className={SKELETON_CELL}>
         <CallSimulator state={state} boundaries={boundaries} />
       </div>
     </div>
+    {room && <div className={SKELETON_CELL} />}
     <div className='dx-expand grid gap-2'>
       <div className={SKELETON_CELL} />
     </div>
@@ -348,6 +367,8 @@ export type DemoPanelsProps = DemoArgs & {
   useCells?: (scene: Scene) => DemoCellSpec[];
   /** The legend's boundaries, for a story that has fewer than the harness names; all of the demo's by default. */
   boundaries?: readonly Boundary[];
+  /** Whether the call's tiles have a column of their own between the meeting and the story's cells. */
+  room?: boolean;
   /** The view the meeting opens on: its transcript by default, since that is what a call fills. */
   meetingView?: MeetingView;
 };
@@ -364,6 +385,7 @@ export const DemoPanels = ({
   artifact,
   chat = true,
   useCells,
+  room,
   boundaries = demoBoundaries(demo, { call, model }),
   meetingView = 'transcript',
 }: DemoPanelsProps) => {
@@ -373,10 +395,10 @@ export const DemoPanels = ({
     <div className='relative h-dvh w-dvw' data-testid='product-demo.panels'>
       {scene ? (
         <DemoContext.Provider value={{ state, scene, boundaries, meetingView }}>
-          <DemoGrid scene={scene} artifact={artifact} chat={chat} useCells={useCells} />
+          <DemoGrid scene={scene} artifact={artifact} chat={chat} useCells={useCells} room={room} />
         </DemoContext.Provider>
       ) : (
-        <DemoSkeleton state={state} boundaries={boundaries} />
+        <DemoSkeleton state={state} boundaries={boundaries} room={room} />
       )}
     </div>
   );

@@ -52,13 +52,24 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { AVATAR_IMAGES } from '../../../plugins/plugin-debug/src/samples/fieldstone/avatar-images.ts';
-import { SPEAKERS } from '../src/stories/product-demo/script.ts';
+import { PEOPLE, speakersOf } from '../src/stories/product-demo/script.ts';
 
 /** Bumped when the way a track is made changes, so every story renders again. */
 const VERSION = 1;
 
 /** Every story with a call; the product demo's own is the empty name. */
-const STORIES = ['', 'spreadsheet', 'diagram', 'web-search', 'entities', 'facts', 'speakers', 'tasks', 'support'];
+const STORIES = [
+  '',
+  'spreadsheet',
+  'diagram',
+  'web-search',
+  'entities',
+  'facts',
+  'speakers',
+  'summary',
+  'tasks',
+  'support',
+];
 
 const flags = process.argv.slice(2).filter((argument) => argument.startsWith('--'));
 const names = process.argv.slice(2).filter((argument) => !argument.startsWith('--'));
@@ -83,14 +94,16 @@ const UPLOAD = path.join(ROOT, '.agents/skills/hosting-artifacts/scripts/upload-
 const ORIGIN = 'http://localhost:9009';
 
 /** macOS voices, used when there is no HeyGen key. */
-const SAY = { astrid: 'Samantha', kofi: 'Daniel', kai: 'Fred' };
+const SAY = { astrid: 'Samantha', kofi: 'Daniel', lucia: 'Moira', omar: 'Rishi', kai: 'Fred' };
 const RATE = 185;
 
 const HEYGEN = 'https://api.heygen.com';
-/** The cast: HeyGen's public British voices Prudence, Roderic (old, deep, rich) and Lewis. */
+/** The cast: HeyGen's public British voices Prudence, Roderic (old, deep, rich), Joanna, Callan and Lewis. */
 const CAST = {
   astrid: 'f264d09b4320461b9873abbe9283b505',
   kofi: 'b5c5b28db1ea408abc7d851202983bdb',
+  lucia: '776f9d2ff401499a8f1f2bcb4ca46004',
+  omar: 'bd24de5f981543f1a03dfbee6d4db375',
   kai: '80b17a1be1594e578b92c0ddf4a37fc8',
 };
 const key = process.env.HEYGEN_API_KEY;
@@ -223,7 +236,7 @@ const animate = async (speaker, audio, motion) => {
   const sound = readFileSync(audio);
   const base = path.join(
     FACES,
-    digest(`${AVATAR_MODEL}\n${AVATAR_IMAGES[SPEAKERS[speaker]]}\n${digest(sound)}\n${motion}`).slice(0, 16),
+    digest(`${AVATAR_MODEL}\n${AVATAR_IMAGES[PEOPLE[speaker]]}\n${digest(sound)}\n${motion}`).slice(0, 16),
   );
   const clip = `${base}.mp4`;
   if (existsSync(clip)) {
@@ -235,7 +248,7 @@ const animate = async (speaker, audio, motion) => {
     try {
       const small = path.join(scratch, 'face.webp');
       const large = path.join(scratch, 'face.png');
-      writeFileSync(small, Buffer.from(AVATAR_IMAGES[SPEAKERS[speaker]].split(',')[1], 'base64'));
+      writeFileSync(small, Buffer.from(AVATAR_IMAGES[PEOPLE[speaker]].split(',')[1], 'base64'));
       run('ffmpeg', ['-y', '-loglevel', 'error', '-i', small, '-vf', 'scale=720:720:flags=lanczos', large]);
       const { video_id: id } = await heygen('POST', '/v3/models/avatars', {
         model: AVATAR_MODEL,
@@ -275,20 +288,20 @@ const rendered = { voices: 0, faces: 0 };
 
 const loadScript = async (story) => {
   const {
-    SCRIPT: { cues, replies },
+    SCRIPT: { cues, replies, speakers },
   } = await import(`../src/stories/product-demo/${story ? `${story}/` : ''}script.ts`);
-  return { cues, replies };
+  return { cues, replies, speakers };
 };
 
 /** Everything that decides a story's tracks; two stories with the same call share them. */
-const hashOf = ({ cues, replies }) =>
+const hashOf = ({ cues, replies, speakers }) =>
   digest(
     JSON.stringify({
       version: VERSION,
       style: STYLE === 'talking' ? { model: AVATAR_MODEL, motion: MOTION, idle: IDLE } : 'still',
       leadIn: LEAD_IN,
       gap: GAP,
-      speakers: Object.entries(SPEAKERS).map(([id, name]) => [id, name, digest(AVATAR_IMAGES[name]), voices[id]]),
+      speakers: speakersOf({ speakers }).map(([id, name]) => [id, name, digest(AVATAR_IMAGES[name]), voices[id]]),
       kai: voices.kai,
       cues,
       replies: Object.fromEntries(Object.entries(replies).map(([job, { text, work }]) => [job, { text, work }])),
@@ -343,7 +356,7 @@ const tile = (source, fps) =>
 /** A speaker's track with their headshot held still. */
 const still = (speaker, own, duration, scratch, out) => {
   const image = path.join(scratch, `${speaker}.webp`);
-  writeFileSync(image, Buffer.from(AVATAR_IMAGES[SPEAKERS[speaker]].split(',')[1], 'base64'));
+  writeFileSync(image, Buffer.from(AVATAR_IMAGES[PEOPLE[speaker]].split(',')[1], 'base64'));
   const { inputs, filter } = voice(own, 1);
   run('ffmpeg', [
     '-y', '-loglevel', 'error', '-loop', '1', '-i', image, ...inputs,
@@ -363,9 +376,9 @@ const quiet = (scratch) => {
 };
 
 /** Renders every face clip a call needs, a few at a time: each takes about a minute, and composing then finds them made. */
-const animateAll = async (lines, scratch) => {
+const animateAll = async (script, lines, scratch) => {
   const wanted = [
-    ...Object.keys(SPEAKERS).map((speaker) => [speaker, quiet(scratch), MOTION.listening]),
+    ...speakersOf(script).map(([speaker]) => [speaker, quiet(scratch), MOTION.listening]),
     ...lines.filter(({ speaker }) => speaker !== 'kai').map(({ speaker, clip }) => [speaker, clip, MOTION.speaking]),
   ];
   const workers = Array.from({ length: PARALLEL }, async () => {
@@ -418,10 +431,10 @@ const render = async (story, script, hash) => {
   try {
     const { lines, duration } = await place(script, scratch);
     if (STYLE === 'talking') {
-      await animateAll(lines, scratch);
+      await animateAll(script, lines, scratch);
     }
     const tracks = {};
-    for (const speaker of Object.keys(SPEAKERS)) {
+    for (const [speaker] of speakersOf(script)) {
       const own = lines.filter((line) => line.speaker === speaker);
       const file = path.join(out, `${speaker}.webm`);
       await (STYLE === 'talking' ? talking : still)(speaker, own, duration, scratch, file);

@@ -486,7 +486,10 @@ describe('patchBlock over the repository', { timeout: 60_000 }, () => {
         }
         parts++;
         const map = offsetMap(source.value, text.slice(source.from, source.to), source.from);
-        const misplaced = [...source.value].findIndex((char, i) => /\S/.test(char) && text[map.toSource(i)] !== char);
+        // Offsets count UTF-16 units, so an emoji is compared as its two surrogates.
+        const misplaced = source.value
+          .split('')
+          .findIndex((char, i) => /\S/.test(char) && text[map.toSource(i)] !== char);
         const next = `${source.value} Edited.`;
         const changes = patchPart(text, block, schema, part, next);
         const out = applyChanges(text, changes);

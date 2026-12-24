@@ -43,5 +43,14 @@
     "@types/ws": "catalog:",
     "effect": "catalog:",
     "vite": "catalog:"
-  }
+  },
+  "peerDependencies": {
+    "vite": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    }
+  },
+  "slice": "runtime-shared"
 }

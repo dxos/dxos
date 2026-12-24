@@ -96,6 +96,7 @@
   "publishConfig": {
     "access": "public"
   },
+  "slice": "runtime-tab",
   "typedoc": {
     "entryPoint": "src/index.ts"
   }

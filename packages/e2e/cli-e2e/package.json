@@ -19,5 +19,6 @@
   "devDependencies": {
     "@dxos/test-utils": "workspace:*",
     "@playwright/test": "catalog:"
-  }
+  },
+  "slice": "testing"
 }

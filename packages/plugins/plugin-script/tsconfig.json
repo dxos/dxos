@@ -80,6 +80,9 @@
       "path": "../../core/compute/pipeline-support"
     },
     {
+      "path": "../../core/compute/pipeline-transcription"
+    },
+    {
       "path": "../../core/echo/echo"
     },
     {

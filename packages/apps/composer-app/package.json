@@ -275,5 +275,6 @@
     "vite-plugin-solid": "catalog:",
     "vite-plugin-wasm": "catalog:",
     "workbox-window": "catalog:"
-  }
+  },
+  "slice": "apps"
 }

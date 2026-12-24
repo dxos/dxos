@@ -10,13 +10,22 @@
       "path": "../../../common/async"
     },
     {
+      "path": "../../../common/display-name"
+    },
+    {
       "path": "../../../common/effect"
     },
     {
       "path": "../../../common/errors"
     },
     {
+      "path": "../../../common/keys"
+    },
+    {
       "path": "../../../common/log"
+    },
+    {
+      "path": "../../../sdk/schema"
     },
     {
       "path": "../../../sdk/types"
@@ -28,13 +37,34 @@
       "path": "../../echo/echo-client"
     },
     {
+      "path": "../../echo/echo-memory"
+    },
+    {
+      "path": "../../halo/halo"
+    },
+    {
       "path": "../ai"
     },
     {
       "path": "../assistant"
     },
     {
+      "path": "../compute"
+    },
+    {
+      "path": "../compute-runtime"
+    },
+    {
+      "path": "../link"
+    },
+    {
+      "path": "../nlp"
+    },
+    {
       "path": "../pipeline"
+    },
+    {
+      "path": "../pipeline-rdf"
     }
   ]
 }

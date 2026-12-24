@@ -34,5 +34,6 @@
   "devDependencies": {
     "@dxos/test-utils": "workspace:*",
     "@storybook/react-vite": "catalog:"
-  }
+  },
+  "slice": "apps"
 }

@@ -104,5 +104,6 @@
     "@types/wtfnode": "catalog:",
     "typescript": "catalog:",
     "ws": "catalog:"
-  }
+  },
+  "slice": "runtime-cli"
 }

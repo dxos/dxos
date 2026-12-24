@@ -8,7 +8,19 @@ export const SPEAKERS = {
   kofi: 'Kofi Mensah',
 } as const;
 
-export type Speaker = keyof typeof SPEAKERS | 'kai';
+/** Everyone a story may put on its call; a script that wants more than the two above names its speakers. */
+export const PEOPLE = {
+  ...SPEAKERS,
+  lucia: 'Lucía Ferreira',
+  omar: 'Omar Haddad',
+} as const;
+
+export type Person = keyof typeof PEOPLE;
+
+export type Speaker = Person | 'kai';
+
+/** The person at the screen: a transcript line of theirs is headed by it, as their tile in the call is. */
+export const LOCAL_USER = 'Sam Rivera';
 
 export const AGENT_NAME = 'Kai';
 
@@ -81,12 +93,21 @@ export type Job = string;
 
 export type Cue =
   /** A person speaks: the line is voiced, and the call's transcription delivers it. A line that names Kai addresses it. */
-  | { readonly kind: 'say'; readonly speaker: keyof typeof SPEAKERS; readonly text: string }
+  | { readonly kind: 'say'; readonly speaker: Person; readonly text: string }
   /** The call waits here for Kai's answer to that job, which is then voiced. */
   | { readonly kind: 'kai'; readonly job: Job };
 
 /** A story's call: its lines in order, and Kai's replies by the job each `kai` cue names. */
-export type Script = { readonly cues: readonly Cue[]; readonly replies: Readonly<Record<Job, Reply>> };
+export type Script = {
+  readonly cues: readonly Cue[];
+  readonly replies: Readonly<Record<Job, Reply>>;
+  /** Who is on the call, in the order the grid shows them; Astrid and Kofi unless the script says. */
+  readonly speakers?: readonly Person[];
+};
+
+/** The people on a script's call, by id, with their names. */
+export const speakersOf = ({ speakers }: Pick<Script, 'speakers'>): [id: Person, name: string][] =>
+  (speakers ?? (['astrid', 'kofi'] as const)).map((id) => [id, PEOPLE[id]]);
 
 /**
  * The call. People name the space's contacts and companies the way they talk (a first name, part of a company's
