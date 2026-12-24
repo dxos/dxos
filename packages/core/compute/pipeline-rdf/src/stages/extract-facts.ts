@@ -177,6 +177,7 @@ const toFact = (
           : {}),
       ...(doc.agent && doc.author ? { agentLabel: doc.author } : {}),
       source: Fact.SourceUri.make(doc.source),
+      ...(doc.conversation ? { conversation: Fact.SourceUri.make(doc.conversation) } : {}),
       generatedAtTime: doc.date ?? context.recordedAt,
     },
     recordedAt: context.recordedAt,
