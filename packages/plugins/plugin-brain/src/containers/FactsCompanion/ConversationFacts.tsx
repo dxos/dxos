@@ -16,10 +16,10 @@ import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import { Selection, useViewStateActions } from '@dxos/react-ui-attention';
 import { FactViewer } from '@dxos/react-ui-rdf';
+import * as Banner from '@dxos/react-ui/Banner';
 import * as Button from '@dxos/react-ui/Button';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
-import * as Toolbar from '@dxos/react-ui/Toolbar';
 
 import { BrainOperation } from '#types';
 
@@ -107,24 +107,31 @@ export const ConversationFacts = ({ conversation, attendableId }: ConversationFa
       <FactViewer.List />
       {!readOnly && (
         <Panel.Footer>
-          <p className='px-2 pt-2 text-sm text-fg-muted'>
-            {error ? t('extract-failed.message', { error }) : t(enabled ? 'extract-on.message' : 'extract-off.message')}
-          </p>
-          <Toolbar.Root>
-            <Button.Root
-              icon={enabled ? 'ph--stop--regular' : 'ph--brain--regular'}
-              label={t(
+          <Banner.Root valence={error ? 'error' : 'neutral'} icon='ph--brain--regular'>
+            <Banner.Title>
+              {t(
                 enabled
-                  ? 'extract-stop.button'
+                  ? 'extract-on.title'
                   : Mailbox.instanceOf(owner)
-                    ? 'extract-mailbox.button'
-                    : 'extract-chat.button',
+                    ? 'extract-mailbox.title'
+                    : 'extract-chat.title',
               )}
-              variant={enabled ? 'default' : 'primary'}
-              data-testid='brain.facts.toggle'
-              onClick={handleToggle}
-            />
-          </Toolbar.Root>
+            </Banner.Title>
+            <Banner.Body>
+              {error
+                ? t('extract-failed.message', { error })
+                : t(enabled ? 'extract-on.message' : 'extract-off.message')}
+            </Banner.Body>
+            <Button.Group>
+              <Button.Root
+                variant={enabled ? 'default' : 'primary'}
+                data-testid='brain.facts.toggle'
+                onClick={handleToggle}
+              >
+                {t(enabled ? 'extract-stop.button' : 'extract-start.button')}
+              </Button.Root>
+            </Button.Group>
+          </Banner.Root>
         </Panel.Footer>
       )}
     </FactViewer.Root>

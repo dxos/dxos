@@ -187,15 +187,16 @@ export const GrowTest: Story = {
     }
 
     // A new line is in view before anything is typed on it.
-    await userEvent.keyboard('{Control>}a{/Control}{Meta>}a{/Meta}{Backspace}');
+    await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(scroller.clientHeight).toBe(lineHeight));
+    await userEvent.keyboard('text');
     for (let line = 2; line <= 7; line++) {
       await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
       await waitFor(() => expect(scroller.scrollTop).toBe(Math.max(line - 5, 0) * lineHeight));
     }
 
     // A wrapped line counts as the lines it takes.
-    await userEvent.keyboard('{Control>}a{/Control}{Meta>}a{/Meta}{Backspace}');
+    await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(scroller.clientHeight).toBe(lineHeight));
     await userEvent.keyboard('wrapped '.repeat(12));
     await waitFor(() => expect(scroller.clientHeight).toBe(2 * lineHeight));
