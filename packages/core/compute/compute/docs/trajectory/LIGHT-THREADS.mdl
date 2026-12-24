@@ -174,21 +174,19 @@ feat F-3: Join
 feat F-4: Show threads in the chat
 
   req F-4.1:
-    when: two or more lanes overlapped in time
-    then: each of them gets a colour-coded left gutter; a lane that never overlapped another looks as it does today.
-      Lanes of different owners (several agents talking to the reader at once) show in place, interleaved
+    when: two or more requests ran at the same time
+    then: each reads as one block, in the order the requests were made, however their rows interleave in the feed;
+      a lane that never overlapped another looks as it does today
 
   req F-4.2:
-    when: a newer lane of the same owner opens while a lane runs
-    then: the older lane goes to the background for good: it renders as one fixed-height scroll container in its
-      original position, holding all of its work and following its tail, with a header showing the colour, the
-      purpose, the status and how long it has run; the container expands on request. Its rows never interleave with
-      the newer lane's
+    when: requests are shown as blocks
+    then: the newest one, which the reader is in, has no gutter; every older one, a turn on main included, has a
+      gutter in its colour under a header with the purpose and the status
 
   req F-4.3:
-    when: a background lane ends
-    then: its final assistant message shows full height at the point in the transcript where it completed, under the
-      lane's header and gutter; its container stays in its original position
+    when: a newer request moves past a light thread
+    then: the light thread is one row pinned after the transcript while it works, and its final answer is its block
+      once it ends
 
   req F-4.4:
     when: a lane waits on another lane
@@ -1087,4 +1085,22 @@ decision D-55: The global view is the second column, beside the agent's chat and
   for: user:richburdon
   affects: [F-8]
   why: After the subagents' columns it would be pushed past the edge of the strip as soon as they open.
+```
+
+```mdl
+decision D-56: Requests that ran at the same time show as separate blocks instead of interleaving, and the newest, active one has no gutter while the others do.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-4.1, F-4.2]
+```
+
+```mdl
+decision D-57: Blocks are ordered by when their requests were made, for lanes of every owner, and a turn on main takes its colour from the other end of the palette than threads do. A delegated thread is no block: its answer stays where it landed. Fills in [D-56].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.1, F-4.2, F-4.3]
+  why: The order never changes as rows arrive, and a thread opened later cannot take the colour a turn already wears.
+  rejected:
+    - Colouring by position in the group, since every new request would recolour the older ones.
 ```

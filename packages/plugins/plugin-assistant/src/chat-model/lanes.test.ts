@@ -69,21 +69,51 @@ describe('arrangeLanes', () => {
     expect(arranged.lanes.size).to.eq(0);
   });
 
-  test('main keeps every row of its turns, with no gutter, even once a newer request sends one to the background', ({
-    expect,
-  }) => {
+  test('requests that ran at once read as one block each, in the order they were made', ({ expect }) => {
     const arranged = arrangeLanes({
       messages,
       tail: 1,
       lanes: [lane('a', 'running', { backgrounded: true }), lane('b', 'done'), lane('c', 'waiting')],
       laneOf,
     });
-    expect(texts(arranged.messages)).to.deep.eq(['research', '17 x 23', 'computing', '391', 'translate', 'queued']);
-    expect(arranged.lanes.has(idOf('a1'))).to.eq(false);
-    expect(arranged.lanes.get(idOf('c1'))?.status).to.eq('waiting');
-    expect(arranged.lanes.get(idOf('b1'))?.first).to.eq(idOf('b1'));
-    // Each lane beside main wears its own colour.
-    expect(arranged.lanes.get(idOf('b1'))?.hue).not.to.eq(arranged.lanes.get(idOf('c1'))?.hue);
+    expect(texts(arranged.messages)).to.deep.eq(['research', 'computing', '17 x 23', '391', 'translate', 'queued']);
+  });
+
+  test('the newest request takes no gutter; every older one does, main included', ({ expect }) => {
+    const lanes = [lane('a', 'running', { backgrounded: true }), lane('b', 'done')];
+    const two = arrangeLanes({ messages: messages.slice(0, 4), tail: 0, lanes, laneOf });
+    expect(two.lanes.get(idOf('a1'))?.first).to.eq(idOf('a1'));
+    expect(two.lanes.has(idOf('a2'))).to.eq(true);
+    expect(two.lanes.has(idOf('b1'))).to.eq(false);
+
+    // A third request makes the second an older one, and changes no colour already worn.
+    const three = arrangeLanes({ messages, tail: 1, lanes: [...lanes, lane('c', 'running')], laneOf });
+    expect(three.lanes.get(idOf('a1'))?.hue).to.eq(two.lanes.get(idOf('a1'))?.hue);
+    expect(three.lanes.get(idOf('b1'))?.hue).not.to.eq(three.lanes.get(idOf('a1'))?.hue);
+    expect(three.lanes.has(idOf('c1'))).to.eq(false);
+  });
+
+  test('requests that ran at different times are separate groups, each with a newest one', ({ expect }) => {
+    const later = [message('d1', 'user', 'd'), message('e1', 'user', 'e'), message('d2', 'assistant', 'd done')];
+    const arranged = arrangeLanes({
+      messages: [...messages.slice(0, 4), ...later],
+      tail: 0,
+      lanes: [lane('a', 'done'), lane('b', 'done'), lane('d', 'done', { kind: 'turn' }), lane('e', 'done')],
+      laneOf: new Map([...laneOf, [idOf('d1'), 'd'], [idOf('d2'), 'd'], [idOf('e1'), 'e']]),
+    });
+    expect(texts(arranged.messages)).to.deep.eq(['research', 'computing', '17 x 23', '391', 'd', 'd done', 'e']);
+    expect([...arranged.lanes.keys()]).to.deep.eq(['a1', 'a2', 'd1', 'd2'].map(idOf));
+  });
+
+  test('a light thread a newer request moved past is its answer, above the newest request', ({ expect }) => {
+    const arranged = arrangeLanes({
+      messages: [...messages.slice(0, 5), message('b3', 'assistant', 'b answer')],
+      tail: 0,
+      lanes: [lane('a', 'done'), lane('b', 'done', { backgrounded: true }), lane('c', 'running')],
+      laneOf: new Map([...laneOf, [idOf('b3'), 'b']]),
+    });
+    expect(texts(arranged.messages)).to.deep.eq(['research', 'computing', 'b answer', 'translate']);
+    expect(arranged.lanes.get(idOf('b3'))?.first).to.eq(idOf('b3'));
   });
 
   test('a thread working out of view is one row pinned after the transcript, before the queued tail', ({ expect }) => {
@@ -122,8 +152,8 @@ describe('arrangeLanes', () => {
     expect(laneHues([lane('a', 'done'), lane('a2', 'done', { kind: 'turn' }), ...threads])).to.deep.eq(hues);
   });
 
-  test('lanes of different agents are not backgrounded, so they interleave', ({ expect }) => {
+  test('different agents answering at once are blocks too', ({ expect }) => {
     const arranged = arrangeLanes({ messages, tail: 1, lanes: [lane('a', 'running'), lane('b', 'running')], laneOf });
-    expect(texts(arranged.messages)).to.deep.eq(['research', '17 x 23', 'computing', '391', 'translate', 'queued']);
+    expect(texts(arranged.messages)).to.deep.eq(['research', 'computing', '17 x 23', '391', 'translate', 'queued']);
   });
 });
