@@ -23,7 +23,7 @@ import { Channel, Message, Thread } from '@dxos/types';
 import * as ThreadPlugin from '#meta';
 import { ThreadOperation } from '#types';
 
-import { FAILED_TEXT, PENDING_TEXT } from './answer-mention.ts';
+import { FAILED_TEXT, PENDING_TEXT } from '../pending.ts';
 
 const TYPES = [Channel.Channel, Feed.Feed, Message.Message, Thread.Thread];
 

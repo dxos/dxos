@@ -13,6 +13,7 @@ const handler: Operation.WithHandler<typeof ThreadOperation.SetReaction> = Threa
   Operation.withHandler(
     Effect.fnUntraced(function* ({ channel, ...reaction }) {
       const provider = yield* ChannelBackend.getProvider(channel);
+      yield* ChannelBackend.requireMember(provider, 'reactions');
       yield* provider.send(channel, Message.makeReaction(reaction));
     }),
   ),

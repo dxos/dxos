@@ -16,7 +16,7 @@ import * as Util from '@dxos/react-ui/Util';
 import { Message, Thread } from '@dxos/types';
 
 import { MessageThread } from '#components';
-import { useAgentName, useChatMenu, useStatus } from '#hooks';
+import { useAgentName, useChatMenu, useSettlePending, useStatus } from '#hooks';
 import { ThreadOperation } from '#types';
 
 export type ThreadArticleProps = Util.ThemedClassName<
@@ -48,6 +48,7 @@ export const ThreadArticle = Util.composable<HTMLDivElement, ThreadArticleProps>
     const feed = useResolveRef(thread.feed);
     const feedMessages = useQuery(feed ? space?.db : undefined, feed ? Thread.messagesQuery(feed) : NO_FEED);
     const messages = useMemo(() => Thread.sortMessages(feedMessages), [feedMessages]);
+    useSettlePending(messages);
 
     const handleSend = (text: string, original?: Message.Message) => {
       if (!feed || !space) {

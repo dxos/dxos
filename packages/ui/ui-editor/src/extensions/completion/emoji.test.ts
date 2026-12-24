@@ -7,7 +7,7 @@ import { EditorSelection, EditorState, type Extension } from '@codemirror/state'
 import { EditorView, runScopeHandlers } from '@codemirror/view';
 import { describe, onTestFinished, test } from 'vitest';
 
-import { commonEmojis, emojiCompletion } from './emoji.ts';
+import { type EmojiShortcode, commonEmojis, emojiCompletion } from './emoji.ts';
 import { mention } from './mention.ts';
 
 describe('emojiCompletion', () => {
@@ -133,6 +133,36 @@ describe('emojiCompletion', () => {
     await new Promise((resolve) => setTimeout(resolve));
     type(view, 'avo');
     await expect.poll(() => labels(view)).to.deep.eq([':avocado']);
+  });
+
+  test('stays dismissed when the rest of the emojis arrive', async ({ expect }) => {
+    for (const dismiss of [false, true]) {
+      let resolve = (_emojis: EmojiShortcode[]) => {};
+      const view = createView(emojiCompletion({ loadEmojis: () => new Promise((done) => (resolve = done)) }));
+      type(view, ':lo');
+      await expect.poll(() => labels(view)).to.deep.eq([':looking', ':love', ':lol']);
+      if (dismiss) {
+        runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'Escape' }), 'editor');
+        expect(completionStatus(view.state)).to.eq(null);
+      }
+      resolve([{ emoji: '🔒', names: ['lock'] }]);
+      if (dismiss) {
+        // Longer than the delay before a source is queried.
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        expect(completionStatus(view.state)).to.eq(null);
+        type(view, 'c');
+      }
+      await expect.poll(() => labels(view)).to.include(':lock');
+    }
+  });
+
+  test('a closing colon replaces a name of one character', async ({ expect }) => {
+    const view = createView(emojiCompletion({ loadEmojis: async () => [{ emoji: '✌️', names: ['v'] }] }));
+    type(view, ':');
+    await new Promise((resolve) => setTimeout(resolve));
+    type(view, 'v');
+    type(view, ':');
+    expect(view.state.doc.toString()).to.eq('✌️');
   });
 
   test('works beside mentions', async ({ expect }) => {

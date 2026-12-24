@@ -148,6 +148,53 @@ describe('channel operations', () => {
     }).pipe(Effect.provide(testLayer())),
   );
 
+  it.effect('setReaction fails on a backend that does not keep reactions', () =>
+    Effect.gen(function* () {
+      const { provider, sent } = makeFakeBackend();
+      const channel = yield* Database.add(Channel.make({ backend: { kind: FAKE_KIND, config: Feed.make() } }));
+      const exit = yield* setReaction
+        .handler({ channel, sender: { identityDid: 'did:halo:alice' }, message: Obj.ID.random(), emoji: '👍' })
+        .pipe(Effect.provideService(Capability.Service, capabilities(provider)), Effect.exit);
+      expect(failureOf(exit)).toContain('ChannelBackendUnsupportedError');
+      expect(sent).toEqual([]);
+    }).pipe(Effect.provide(testLayer())),
+  );
+
+  it.effect('the feed backend lists messages in the order they were sent', () =>
+    Effect.gen(function* () {
+      const channel = yield* Database.add(Channel.make({ name: 'general' }));
+      yield* Database.flush();
+      const feed = Channel.getFeed(channel);
+      invariant(feed);
+      const sender = { identityDid: 'did:halo:alice' };
+      const at = (second: number) => ({ created: new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString() });
+      const first = Message.make({ ...at(1), sender, blocks: [{ _tag: 'text', text: 'one' }] });
+      const reaction = { sender, message: first.id, emoji: '👍' };
+      // The removal is stored before the reaction it takes off.
+      yield* Feed.append(feed, [
+        first,
+        Message.make({ ...at(2), sender, blocks: [{ _tag: 'text', text: 'two' }] }),
+        Obj.make(Message.Message, { ...Message.makeReaction({ ...reaction, removed: true }), ...at(4) }),
+        Obj.make(Message.Message, { ...Message.makeReaction(reaction), ...at(3) }),
+      ]);
+
+      let listed: readonly Message.Message[] = [];
+      const unsubscribe = feedChannelBackend.subscribe(channel, (messages) => (listed = messages));
+      yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
+      const created = () => listed.map((message) => message.created);
+      const sent = [1, 2, 3, 4].map((second) => at(second).created);
+      yield* Effect.promise(() => expect.poll(created).toEqual(sent));
+
+      const stored = listed[0];
+      yield* updateMessage
+        .handler({ channel, message: stored, text: 'edited' })
+        .pipe(Effect.provideService(Capability.Service, capabilities(feedChannelBackend)));
+      yield* Database.flush();
+      yield* Effect.promise(() => expect.poll(() => listed.map(Message.extractText)[0]).toBe('edited'));
+      expect(created()).toEqual(sent);
+    }).pipe(Effect.scoped, Effect.provide(testLayer())),
+  );
+
   it.effect('updateMessage replaces the text of a stored message, and deleteMessage removes it', () =>
     Effect.gen(function* () {
       const channel = yield* Database.add(Channel.make({ name: 'general' }));

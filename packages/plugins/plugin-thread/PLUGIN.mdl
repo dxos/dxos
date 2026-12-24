@@ -217,6 +217,8 @@ feat F-1: Channel chat
     it…" at once, then the reply in its place, or that it could not respond. It MUST NOT answer a message that does not
     mention it. It reads that message, the up to 19 before it, the one it replies to and the objects it links; its work MUST
     stay in a thread of its own inside the chat's feed, and only its final reply MUST show in the chat.
+    A reply that has not come after three minutes, waiting included, MUST show as failed, also when the app that was
+    to write it has closed.
 ```
 
 ```mdl
@@ -669,5 +671,21 @@ decision D-46: The assistant answers a chat's mentions one at a time, and the sy
   by: agent:claude-code
   for: user:richburdon
   affects: [F-1.19, op:AnswerMention]
-  why: Prompts on a feed share one queue, which an agent that starts on another device clears. Two mentions sent before either device has synced, or a queue that keeps a mention waiting past three minutes, can still overlap, and closing the app during a turn leaves its "Working on it…".
+  why: Prompts on a feed share one queue, which an agent that starts on another device clears. Two mentions sent before either device has synced can still overlap.
+```
+
+```mdl
+decision D-47: A "Working on it…" whose time is up is shown as failed.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.19]
+```
+
+```mdl
+decision D-48: Three minutes cover the wait for earlier turns as well as the turn, and whoever has the chat open marks an overdue reply as failed, half a minute later. Fills in [D-47].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.19, op:AnswerMention]
+  why: One limit from the moment of asking lets every device tell that a turn is over, even when the app that ran it has closed.
 ```

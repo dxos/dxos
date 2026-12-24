@@ -18,16 +18,8 @@ import { isNonNullable } from '@dxos/util';
 
 import { ThreadOperation } from '#types';
 
+import { FAILED_TEXT, PENDING_TEXT, TURN_TIMEOUT, isPending, isPlaceholder } from '../pending.ts';
 import { getMembers } from './members.ts';
-
-/** Shown in the chat from the moment the turn starts until the reply takes its place. */
-export const PENDING_TEXT = 'Working on it…';
-
-/** Takes the place of the pending message when the turn fails, says nothing or never settles. */
-export const FAILED_TEXT = 'Sorry, I couldn’t respond.';
-
-/** A turn this long without settling has failed, so the chat never waits on it forever. */
-const TURN_TIMEOUT = Duration.minutes(3);
 
 /** How often a message that waits for the agent looks whether it is free. */
 const POLL_INTERVAL = Duration.seconds(1);
@@ -86,7 +78,6 @@ const handler: Operation.WithHandler<typeof ThreadOperation.AnswerMention> = Thr
         blocks: [{ _tag: 'text', text: PENDING_TEXT }],
       });
       yield* Feed.append(feed, [pending]).pipe(Effect.provide(Database.layer(db)));
-      yield* awaitTurn(db, feed, pending);
 
       const reply = yield* runner
         .run({
@@ -102,6 +93,7 @@ const handler: Operation.WithHandler<typeof ThreadOperation.AnswerMention> = Thr
           objects: [context, ...linked].filter(isNonNullable),
         })
         .pipe(
+          (run) => Effect.andThen(awaitTurn(db, feed, pending), run),
           Effect.timeout(TURN_TIMEOUT),
           Effect.catchCause((cause) =>
             Effect.sync(() => {
@@ -155,9 +147,3 @@ const loadObject = (db: Database.Database, uri: string): Effect.Effect<Obj.Unkno
     ? Effect.tryPromise(() => db.makeRef<Obj.Unknown>(eid).load()).pipe(Effect.orElseSucceed(() => undefined))
     : Effect.succeed(undefined);
 };
-
-const isPending = (message: Message.Message): boolean =>
-  message.sender.role === 'assistant' && Message.extractText(message) === PENDING_TEXT;
-
-const isPlaceholder = (message: Message.Message): boolean =>
-  isPending(message) || (message.sender.role === 'assistant' && Message.extractText(message) === FAILED_TEXT);

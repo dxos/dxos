@@ -11,7 +11,7 @@ import {
   completionStatus,
   startCompletion,
 } from '@codemirror/autocomplete';
-import { EditorSelection, EditorState, type Extension, Prec } from '@codemirror/state';
+import { EditorSelection, EditorState, type Extension, Prec, type Text } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 
 import { log } from '@dxos/log';
@@ -75,6 +75,8 @@ export type EmojiCompletionOptions = {
  */
 const SHORTCODE = /(?<![\p{L}\p{N}:]):([\w+-]{2,})/u;
 const COMPLETE_SHORTCODE = new RegExp(`${SHORTCODE.source}$`, 'u');
+/** One character is enough before a closing colon (`:v:`). */
+const CLOSED_SHORTCODE = new RegExp(COMPLETE_SHORTCODE.source.replace('{2,}', '+'), 'u');
 
 /** As many as are worth scrolling; two letters can match hundreds. */
 const MAX_OPTIONS = 50;
@@ -120,6 +122,8 @@ const makeTable = (emojis: readonly EmojiShortcode[]) => {
 export const emojiCompletion = ({ emojis = commonEmojis, loadEmojis }: EmojiCompletionOptions = {}): Extension => {
   let table = makeTable(emojis);
   let loading = !loadEmojis;
+  /** The text the list was dismissed on, which must not bring it back by itself. */
+  let dismissed: Text | undefined;
 
   /** Adds the rest of the emojis, and offers them for a name being typed meanwhile. */
   const load = (view: EditorView | undefined) => {
@@ -135,6 +139,7 @@ export const emojiCompletion = ({ emojis = commonEmojis, loadEmojis }: EmojiComp
         if (
           view?.dom.isConnected &&
           state &&
+          state.doc !== dismissed &&
           COMPLETE_SHORTCODE.test(state.sliceDoc(state.doc.lineAt(head).from, head))
         ) {
           startCompletion(view);
@@ -176,7 +181,8 @@ export const emojiCompletion = ({ emojis = commonEmojis, loadEmojis }: EmojiComp
     let replaced = false;
     const spec = state.changeByRange((range) => {
       const line = state.doc.lineAt(range.head);
-      const match = range.empty && COMPLETE_SHORTCODE.exec(line.text.slice(0, range.head - line.from));
+      const match =
+        range.empty && (typed ? CLOSED_SHORTCODE : COMPLETE_SHORTCODE).exec(line.text.slice(0, range.head - line.from));
       const emoji = match && table.find(match[1]);
       if (emoji) {
         replaced = true;
@@ -202,6 +208,18 @@ export const emojiCompletion = ({ emojis = commonEmojis, loadEmojis }: EmojiComp
   return [
     // Language data rather than `override`, which would exclude every other source in the editor.
     EditorState.languageData.of(() => [{ autocomplete: source }]),
+    // Ahead of the list's own bindings, which close it and end the key's handling.
+    Prec.highest(
+      keymap.of([
+        {
+          key: 'Escape',
+          run: ({ state }) => {
+            dismissed = state.doc;
+            return false;
+          },
+        },
+      ]),
+    ),
     // No delay before the list can be accepted, during which Enter would fall through to the editor's own.
     autocompletion({ icons: false, interactionDelay: 0 }),
     Prec.highest(

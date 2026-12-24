@@ -21,7 +21,7 @@ import { Channel, type Message } from '@dxos/types';
 import { type Label } from '@dxos/ui-types';
 
 import { MessageThread } from '#components';
-import { type ChatCommand, useAgentName, useChatMenu, useMessages, useStatus } from '#hooks';
+import { type ChatCommand, useAgentName, useChatMenu, useMessages, useSettlePending, useStatus } from '#hooks';
 import { ChannelBackend, ThreadCapabilities, ThreadOperation } from '#types';
 
 import { ThreadNamespace } from '../../namespace.ts';
@@ -62,6 +62,7 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
   const provider = channel ? ChannelBackend.resolveProvider(providers, channel.backend.kind) : undefined;
   const messages = useMessages(channel);
   const readOnly = channel ? (provider?.readOnly?.(channel) ?? Obj.getMeta(channel).keys.length > 0) : false;
+  useSettlePending(messages, !readOnly);
 
   const callProvider = Hooks.useCapabilities(CallsCapabilities.CallTransportProvider)[0];
   const callManager = Hooks.useCapabilities(CallsCapabilities.Manager)[0];
