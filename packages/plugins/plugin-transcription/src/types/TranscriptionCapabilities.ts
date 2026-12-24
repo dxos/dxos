@@ -9,7 +9,7 @@ import type * as Atom from 'effect/reactivity/Atom';
 import * as Capability from '@dxos/app-framework/Capability';
 import { type Database, type Feed } from '@dxos/echo';
 import { type EntityLookup as EntityLookupFn } from '@dxos/pipeline-transcription';
-import { type Message } from '@dxos/types';
+import { type Message, type Transcript } from '@dxos/types';
 
 import { TranscriptionNamespace } from '../namespace.ts';
 import * as SettingsModule from './Settings.ts';
@@ -59,6 +59,19 @@ export type RecordingSession = { id: string; recording: boolean };
 
 export const RecordingSession = Capability.makeSingleton<Atom.Writable<RecordingSession | null>>()(
   `${TranscriptionNamespace.key}.capability.recordingSession`,
+);
+
+/**
+ * App-wide owner of live transcript recordings, keyed by the transcript's URI, so a view that remounts reads the
+ * recording it started and can still stop it.
+ */
+export interface TranscriptRecorder {
+  recordingAtom(key: string): Atom.Atom<boolean>;
+  toggle(key: string, transcript: Transcript.Transcript): Promise<void>;
+}
+
+export const TranscriptRecorder = Capability.makeSingleton<TranscriptRecorder>()(
+  `${TranscriptionNamespace.key}.capability.transcriptRecorder`,
 );
 
 /**
