@@ -1,0 +1,80 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { EditorSelection, EditorState } from '@codemirror/state';
+import { EditorView, runScopeHandlers } from '@codemirror/view';
+import { describe, onTestFinished, test } from 'vitest';
+
+import { Trigger } from '@dxos/async';
+
+import { createMarkdownExtensions } from '../../language/markdown/index.ts';
+import { type ItemRequest, itemRequests } from './item-request.ts';
+import { outliner } from './outliner.ts';
+
+const setup = (doc: string, caret = doc.length) => {
+  const requests: ItemRequest[] = [];
+  const answered = new Trigger();
+  const view = new EditorView({
+    state: EditorState.create({
+      doc,
+      selection: EditorSelection.cursor(caret),
+      extensions: [
+        itemRequests({
+          names: ['Kai'],
+          pending: 'Working',
+          onRequest: async (request) => {
+            requests.push(request);
+            await answered.wait();
+          },
+        }),
+        createMarkdownExtensions(),
+        outliner(),
+      ],
+    }),
+    parent: document.body,
+  });
+  onTestFinished(() => view.destroy());
+  const enter = () => runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'Enter' }), 'editor');
+  const pending = () => view.dom.querySelectorAll('[role="status"]').length;
+  return { view, requests, answered, enter, pending };
+};
+
+describe('itemRequests', () => {
+  test('Enter sends the item that mentions a name and continues below it', ({ expect }) => {
+    // The caret is inside the request, which Enter must not split.
+    const { view, requests, enter } = setup('- [ ] One\n- [ ] @kai find pricing', 22);
+    enter();
+    expect(requests).toEqual([{ text: '@kai find pricing', anchor: '16:33' }]);
+    expect(view.state.doc.toString()).toBe('- [ ] One\n- [ ] @kai find pricing\n- [ ] ');
+  });
+
+  test('an item is pending, and not sent again, until its request settles', async ({ expect }) => {
+    const { view, requests, answered, enter, pending } = setup('- One\n- find pricing @Kai');
+    enter();
+    expect(pending()).toBe(1);
+
+    // An edit above moves the item; it is still the pending one.
+    view.dispatch({ changes: { from: 2, insert: 'Number ' } });
+    view.dispatch({ selection: EditorSelection.cursor(view.state.doc.line(2).to) });
+    enter();
+    expect(requests).toHaveLength(1);
+
+    answered.wake();
+    await expect.poll(pending).toBe(0);
+  });
+
+  test('leaves other items alone', ({ expect }) => {
+    for (const doc of [
+      '- [ ] One',
+      '- [ ] mail kai@example.com',
+      '- [ ] @Kai ',
+      '- [ ] @Kaiser roll',
+      '- [ ] Kai said',
+    ]) {
+      const { requests, enter } = setup(doc);
+      enter();
+      expect(requests).toEqual([]);
+    }
+  });
+});

@@ -15,7 +15,7 @@ import {
   createBlockSelection,
   setBlockSelection,
 } from '../blocks/index.ts';
-import { type Item, type Tree, getRange, treeFacet } from './tree.ts';
+import { type Item, type Tree, getRange, isSealedItem, treeFacet } from './tree.ts';
 
 /**
  * Flattens the tree into draggable units in document order, one per item. Each unit spans only the
@@ -106,7 +106,7 @@ export const getDropIndent = (
   const aboveIndent = above ? indentAt(state, above.lineRange.from) : 0;
   // Valid range for the slot: a sibling of the target (shallowest) up to a child of the item above.
   const minIndent = target ? indentAt(state, target.lineRange.from) : 0;
-  const maxIndent = above ? aboveIndent + unit : minIndent;
+  const maxIndent = above ? aboveIndent + (isSealedItem(state, above) ? 0 : unit) : minIndent;
   const clamp = (value: number) => Math.max(minIndent, Math.min(maxIndent, value));
 
   // Default: keep the dragged item at its own level (staying in its branch), clamped to the slot's range.
