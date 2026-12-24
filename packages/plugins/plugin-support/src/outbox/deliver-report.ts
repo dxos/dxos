@@ -10,23 +10,21 @@ import type * as Observability from '@dxos/observability/Observability';
 
 import { type SupportForbiddenError, SupportSubmitError } from '../errors.ts';
 import * as SupportService from '../types/SupportService.ts';
-import { uploadScreenshot } from '../util/screenshot.ts';
 import type * as OutboxStore from './OutboxStore.ts';
 
-/** Failed screenshot uploads after which the report is filed without the picture. */
-const MAX_SCREENSHOT_ATTEMPTS = 3;
+/** Failed deliveries after which the report is filed without the files that could not be uploaded. */
+const MAX_UPLOAD_ATTEMPTS = 3;
 
 export type DeliverReportOptions = {
   config: Config;
   observability: Observability.Observability | undefined;
-  imageServiceUrl: string | undefined;
   save: (uploads: OutboxStore.Uploads) => Effect.Effect<void, SupportSubmitError>;
 };
 
 /** Uploads what a queued report still lacks, then files it as a Linear issue. */
 export const deliverReport = Effect.fnUntraced(function* (
   entry: OutboxStore.Entry,
-  { config, observability, imageServiceUrl, save }: DeliverReportOptions,
+  { config, observability, save }: DeliverReportOptions,
 ): Effect.fn.Return<SupportService.SupportIssueResult, SupportSubmitError | SupportForbiddenError> {
   const endpoint = SupportService.supportEndpoint(config);
   if (!endpoint || !observability) {
@@ -35,26 +33,23 @@ export const deliverReport = Effect.fnUntraced(function* (
 
   const { did, session, body, ...report } = entry.payload;
   const notes = [`Reported at ${new Date(entry.createdAt).toISOString()}.`];
+  const missing: string[] = [];
 
   let screenshotUrl = entry.screenshotUrl;
   const { screenshot } = entry;
   if (!screenshotUrl && screenshot) {
     // Copied because a Blob part must be backed by an ArrayBuffer, which a driver's bytes need not be.
     const blob = new Blob([new Uint8Array(screenshot.bytes)], { type: screenshot.type });
-    screenshotUrl =
-      (yield* SupportService.uploadIssueFile(endpoint, 'screenshot.jpg', blob)) ??
-      (yield* Effect.promise(() => uploadScreenshot(blob, imageServiceUrl)));
+    screenshotUrl = yield* SupportService.uploadIssueFile(endpoint, 'screenshot.jpg', blob);
     if (screenshotUrl) {
       yield* save({ screenshotUrl });
-    } else if (imageServiceUrl && entry.attempts < MAX_SCREENSHOT_ATTEMPTS) {
-      return yield* Effect.fail(new SupportSubmitError({ message: 'Failed to upload the screenshot' }));
     } else {
-      notes.push('The screenshot could not be uploaded.');
+      missing.push('screenshot');
     }
   }
 
-  let { logKey, logUrl } = entry;
-  if (!logKey && !logUrl && report.includeLogs) {
+  let logUrl = entry.logUrl;
+  if (!logUrl && report.includeLogs) {
     // A report is worth filing without its logs, so a store that cannot be read does not hold it back.
     const logs = yield* Effect.tryPromise(() => observability.support.exportLogs()).pipe(
       Effect.catch(({ cause }) =>
@@ -64,17 +59,23 @@ export const deliverReport = Effect.fnUntraced(function* (
         }),
       ),
     );
-    logUrl = logs && (yield* SupportService.uploadIssueFile(endpoint, 'composer-logs.ndjson.gz', logs));
-    if (!logUrl) {
-      logKey = yield* SupportService.uploadLogs(observability, true);
-    }
-    if (logUrl) {
-      yield* save({ logUrl });
-    } else if (logKey) {
-      yield* save({ logKey });
+    if (!logs) {
+      notes.push('There were no debug logs to attach.');
     } else {
-      notes.push('The debug logs could not be uploaded.');
+      logUrl = yield* SupportService.uploadIssueFile(endpoint, 'composer-logs.ndjson.gz', logs);
+      if (logUrl) {
+        yield* save({ logUrl });
+      } else {
+        missing.push('debug logs');
+      }
     }
+  }
+
+  if (missing.length > 0) {
+    if (entry.attempts < MAX_UPLOAD_ATTEMPTS) {
+      return yield* Effect.fail(new SupportSubmitError({ message: `Failed to upload: ${missing.join(', ')}` }));
+    }
+    notes.push(`Could not be uploaded: ${missing.join(', ')}.`);
   }
 
   return yield* SupportService.submitSupportIssue({
@@ -83,7 +84,7 @@ export const deliverReport = Effect.fnUntraced(function* (
     report: { ...report, body: `${body}\n\n${notes.join(' ')}` },
     did,
     screenshotUrl,
-    uploadedLogs: { key: logKey, url: logUrl },
+    uploadedLogs: { url: logUrl },
     session,
   });
 });

@@ -1,2 +1,2 @@
--- URL of the log dump in the issue tracker; `log_key` is its key in object storage, for a service without that route.
+-- URL of the log dump in Linear, which replaces the image and log stores; `log_key` is no longer used.
 ALTER TABLE support_report ADD COLUMN log_url TEXT;

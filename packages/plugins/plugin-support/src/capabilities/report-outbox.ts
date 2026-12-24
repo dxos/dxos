@@ -10,7 +10,6 @@ import * as Capability from '@dxos/app-framework/Capability';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as SqlService from '@dxos/compute/SqlService';
-import { EdgeServiceName, getEdgeServiceEndpoint, getEnvString } from '@dxos/config';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ObservabilityCapabilities from '@dxos/plugin-observability/ObservabilityCapabilities';
 import { osTranslations } from '@dxos/ui-theme';
@@ -52,9 +51,6 @@ export default Capability.makeModule(
           config: client.config,
           // Read per delivery: observability is contributed on its own schedule.
           observability: manager.getAll(ObservabilityCapabilities.Observability)[0],
-          imageServiceUrl:
-            getEnvString(client.config, 'DX_IMAGE_SERVICE_URL') ??
-            getEdgeServiceEndpoint(client.config, EdgeServiceName.Image),
           save,
         }),
       onStarted: (entry) =>

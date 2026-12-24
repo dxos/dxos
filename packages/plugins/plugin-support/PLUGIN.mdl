@@ -322,7 +322,7 @@ feat F-7: Quick Issue Report
   req F-7.8:
     when: the service refuses the identity as not internal
     then: the report is dropped and a toast says why.
-  req F-7.9: The screenshot and gzipped debug logs are stored in Linear and attached to the issue; a service without that route gets the image and log stores instead.
+  req F-7.9: The screenshot and gzipped debug logs are stored in Linear and attached to the issue. After three failed attempts the report is filed without them and says so.
   req F-7.10:
     when: a report is being filed
     then: one toast says so, and the outcome (filed, saved for a retry, or refused) replaces it.
@@ -515,4 +515,11 @@ decision D-8: The files live in Linear's private storage, uploaded through the s
   for: user:dmaretskyi
   affects: [F-7.9]
   why: A screenshot can show private content, and the log store's route exists only on the deployed app, so a local build could not attach logs.
+```
+
+```mdl
+decision D-9: A quick report does not use the image service or the log store at all: its files go only to Linear.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-7.9]
 ```

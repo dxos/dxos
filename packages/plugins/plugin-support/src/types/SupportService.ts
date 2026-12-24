@@ -83,7 +83,7 @@ const decodeBody = <A>(schema: Schema.Codec<A>, response: Response): Effect.Effe
 
 /**
  * Puts a file in the issue tracker, private to the team, and returns the URL an issue can attach. Undefined when the
- * service cannot take it, such as a deployment older than this route.
+ * upload fails.
  */
 export const uploadIssueFile = (endpoint: string, name: string, file: Blob): Effect.Effect<string | undefined> =>
   Effect.gen(function* () {
@@ -173,7 +173,7 @@ export type SubmitSupportIssueOptions = {
   report: SupportOperation.SupportRequest;
   did: string;
   screenshotUrl?: string;
-  /** The outcome of an earlier {@link uploadLogs}, so that a retried report does not upload the dump again. */
+  /** Where the caller already put the dump, if anywhere; without this it is uploaded here. */
   uploadedLogs?: { readonly key?: string; readonly url?: string };
   /** The telemetry session the report was written in, when that may no longer be the current one. */
   session?: SupportSessionContext;

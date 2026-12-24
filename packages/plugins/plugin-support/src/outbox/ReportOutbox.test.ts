@@ -114,7 +114,7 @@ describe('ReportOutbox', () => {
       const outbox = yield* start;
       yield* outbox.enqueue({ payload });
       const first = yield* Queue.take(attempts);
-      yield* first.save({ logKey: 'logs/1', logUrl: 'https://uploads.test/1', screenshotUrl: 'https://img.test/1' });
+      yield* first.save({ logUrl: 'https://uploads.test/1', screenshotUrl: 'https://img.test/1' });
       yield* Deferred.fail(first.reply, new SupportSubmitError());
 
       // The clock only moves on adjustment, so advance until the drain has gone to sleep and been woken.
@@ -124,7 +124,6 @@ describe('ReportOutbox', () => {
       );
       expect(second.entry).toMatchObject({
         attempts: 2,
-        logKey: 'logs/1',
         logUrl: 'https://uploads.test/1',
         screenshotUrl: 'https://img.test/1',
       });
