@@ -153,4 +153,19 @@ describe('ConversationRoutine', () => {
       expect((yield* triggerOf(older)).enabled).toBe(true);
     }).pipe(Effect.provide(TestLayer)),
   );
+
+  it.live('a routine that belongs to something else is left on', () =>
+    Effect.gen(function* () {
+      const { channel, feed } = yield* setup;
+      yield* ConversationRoutine.enable(channel, { remote: true });
+      const other = yield* Database.add(Channel.make({ name: 'other' }));
+      const routine = yield* ConversationRoutine.enable(other, { remote: true });
+      invariant(routine);
+      yield* Feed.append(feed, [say(new Date(), 'I own the parser.')]);
+      const since = new Date(0).toISOString();
+      const input = { subject: Ref.make(channel), since, routine: Ref.make(routine) };
+      expect(yield* analyzeConversation.handler(input)).toMatchObject({ read: 1 });
+      expect((yield* triggerOf(routine)).enabled).toBe(true);
+    }).pipe(Effect.provide(TestLayer)),
+  );
 });

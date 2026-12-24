@@ -103,8 +103,8 @@ export const find = Effect.fnUntraced(function* (subject: Subject) {
 
 /** Whether `routine` is one that another, older routine for the same conversation replaces. */
 export const isDuplicate = Effect.fnUntraced(function* (subject: Subject, routine: Routine.Routine) {
-  const current = yield* find(subject);
-  return current !== undefined && current.id !== routine.id;
+  const [, ...duplicates] = yield* Wire.findRoutines(routineKey(subject));
+  return duplicates.some(({ id }) => id === routine.id);
 });
 
 /** Starts reading the conversation, from now: messages sent while it was off stay unread. */
