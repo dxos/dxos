@@ -42,5 +42,6 @@
     "vite": "catalog:",
     "vite-plugin-wasm": "catalog:",
     "web-ext": "catalog:"
-  }
+  },
+  "slice": "plugin-shell"
 }

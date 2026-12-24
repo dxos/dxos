@@ -38,5 +38,6 @@
   "devDependencies": {},
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "slice": "runtime-shared"
 }

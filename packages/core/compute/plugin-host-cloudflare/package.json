@@ -66,5 +66,6 @@
     "@cloudflare/workers-types": "catalog:",
     "@dxos/echo-client": "workspace:*",
     "vitest": "catalog:"
-  }
+  },
+  "slice": "runtime-workerd"
 }

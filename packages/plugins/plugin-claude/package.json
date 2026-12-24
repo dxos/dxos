@@ -241,5 +241,6 @@
   "peerDependencies": {
     "@dxos/react-ui": "workspace:^",
     "react": "catalog:"
-  }
+  },
+  "slice": "plugin-integrations"
 }
