@@ -7,6 +7,7 @@ import * as Effect from 'effect/Effect';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as Operation from '@dxos/compute/Operation';
+import * as Project from '@dxos/compute/Project';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Obj } from '@dxos/echo';
 import { trim } from '@dxos/util';
@@ -32,8 +33,12 @@ const handler: Operation.WithHandler<typeof OutlineOperation.AnswerMention> = Ou
       }
 
       const prompt = content.slice(range.from, range.to);
+      // A project has one main session, so a mention in its outline goes there rather than to a session of the outline's.
+      const parent = Obj.getParent(outline);
+      const subject = Obj.instanceOf(Project.Project, parent) ? parent : outline;
+
       yield* runner.run({
-        subject: outline,
+        subject,
         prompt,
         context: trim`
           The user wrote this message as an item of the outline "${Obj.getLabel(outline) ?? 'Untitled'}" ({"/": "${Obj.getURI(outline)}"}).

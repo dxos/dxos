@@ -101,6 +101,8 @@ export const snapshot = (siblings: readonly Thread[], self: string): string =>
     `You are thread ${self}. Answer only the request that follows.`,
     "If it depends on a result one of those threads has not produced yet, call `thread_wait` with that thread's id;",
     'it returns once the thread ends, with what the thread did.',
+    'If one of those threads already does what the request asks, or both would change the same things, do not work on',
+    "it twice: call `thread_send` with that thread's id and `finish: true`, which hands the request over to it.",
   ].join('\n');
 
 /**

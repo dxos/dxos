@@ -34,6 +34,7 @@ export const LoggerPanel: ComponentType<any> = lazy(() =>
   import('./LoggerPanel/index.ts').then((module) => ({ default: module.LoggerPanel })),
 );
 export const SpaceGenerator: ComponentType<any> = lazy(() => import('./SpaceGenerator/index.ts'));
+export const TestAccountField: ComponentType = lazy(() => import('./TestAccountField/index.ts'));
 export const Wireframe: ComponentType<any> = lazy(() => import('./Wireframe/index.ts'));
 export const StatsPanel: ComponentType<any> = lazy(() =>
   import('./StatsPanel/index.ts').then((module) => ({ default: module.StatsPanel })),

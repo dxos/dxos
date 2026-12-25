@@ -87,6 +87,7 @@ export const Toolbar = ({
     >
       <UiToolbar.Root classNames={['p-2 dx-modal-surface rounded-md shadow-md', classNames]}>
         <ToggleButton
+          testId='call.toolbar.microphone'
           active={audioEnabled}
           state={{
             on: {
@@ -103,6 +104,7 @@ export const Toolbar = ({
           }}
         />
         <ToggleButton
+          testId='call.toolbar.camera'
           active={videoEnabled}
           state={{
             on: {
@@ -183,6 +185,7 @@ export const Toolbar = ({
             variant='destructive'
             icon='ph--phone-x--regular'
             label={t('leave-call.button')}
+            data-testid='call.toolbar.leave'
             onClick={onLeave}
           />
         ) : (
@@ -219,6 +222,7 @@ type ToggleButtonState = Pick<ButtonProps, 'icon' | 'label' | 'onClick'> & { cla
 
 type ToolbarButtonProps = Pick<ButtonProps, 'disabled'> & {
   active?: boolean;
+  testId?: string;
   state: {
     on: ToggleButtonState;
     off: ToggleButtonState;
@@ -230,10 +234,11 @@ const defaultButtonProps = {
   iconOnly: true,
 } as const satisfies Partial<ButtonProps>;
 
-const ToggleButton = ({ active, disabled, state }: ToolbarButtonProps) => (
+const ToggleButton = ({ active, disabled, testId, state }: ToolbarButtonProps) => (
   <Button.Root
     {...defaultButtonProps}
     disabled={disabled}
+    data-testid={testId}
     classNames={[active ? (state.on.classNames ?? 'bg-accent-bg') : state.off.classNames]}
     icon={active ? state.on.icon : state.off.icon}
     label={active ? state.on.label : state.off.label}

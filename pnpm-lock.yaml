@@ -5456,6 +5456,9 @@ importers:
       '@dxos/plugin-attention':
         specifier: workspace:*
         version: link:../../../plugins/plugin-attention
+      '@dxos/plugin-brain':
+        specifier: workspace:*
+        version: link:../../../plugins/plugin-brain
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../../../plugins/plugin-client
@@ -11512,9 +11515,6 @@ importers:
       '@tauri-apps/api':
         specifier: 'catalog:'
         version: 2.12.0
-      '@tauri-apps/plugin-dialog':
-        specifier: 'catalog:'
-        version: 2.8.0
       '@tauri-apps/plugin-shell':
         specifier: 'catalog:'
         version: 2.4.0
@@ -11600,9 +11600,6 @@ importers:
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../core/echo/echo
-      '@dxos/echo-memory':
-        specifier: workspace:*
-        version: link:../../core/echo/echo-memory
       '@dxos/edge-client':
         specifier: workspace:*
         version: link:../../core/mesh/edge-client
@@ -13202,6 +13199,9 @@ importers:
       '@dxos/plugin-projects':
         specifier: workspace:*
         version: link:../plugin-projects
+      '@dxos/react-ui-form':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-form
       '@dxos/types':
         specifier: workspace:*
         version: link:../../sdk/types
@@ -13224,6 +13224,12 @@ importers:
       '@dxos/schema':
         specifier: workspace:*
         version: link:../../sdk/schema
+      '@types/react':
+        specifier: ~19.3.0
+        version: 19.3.0
+      react:
+        specifier: ~19.3.1
+        version: 19.3.1
       vite:
         specifier: ^8.4.2
         version: 8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1)
@@ -13499,6 +13505,9 @@ importers:
       '@dxos/effect':
         specifier: workspace:*
         version: link:../../common/effect
+      '@dxos/plugin-brain':
+        specifier: workspace:*
+        version: link:../plugin-brain
       '@dxos/plugin-testing':
         specifier: workspace:*
         version: link:../plugin-testing
@@ -13701,6 +13710,9 @@ importers:
       '@dxos/react-ui-dnd':
         specifier: workspace:*
         version: link:../../ui/react-ui-dnd
+      '@dxos/react-ui-document':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-document
       '@dxos/react-ui-editor':
         specifier: workspace:*
         version: link:../../ui/react-ui-editor
@@ -13746,6 +13758,9 @@ importers:
       typo-js:
         specifier: 'catalog:'
         version: 2.0.0
+      wordgard:
+        specifier: 'catalog:'
+        version: 0.7.0
     devDependencies:
       '@dxos/agent-runtime':
         specifier: workspace:*
@@ -13768,9 +13783,6 @@ importers:
       '@dxos/react-ui':
         specifier: workspace:*
         version: link:../../ui/react-ui
-      '@dxos/react-ui-document':
-        specifier: workspace:*
-        version: link:../../ui/react-ui-document
       '@dxos/react-ui-mosaic':
         specifier: workspace:*
         version: link:../../ui/react-ui-mosaic
@@ -13801,9 +13813,6 @@ importers:
       vite:
         specifier: ^8.4.2
         version: 8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1)
-      wordgard:
-        specifier: 'catalog:'
-        version: 0.7.0
 
   packages/plugins/plugin-duffel:
     dependencies:
@@ -17273,6 +17282,9 @@ importers:
       '@tauri-apps/api':
         specifier: 'catalog:'
         version: 2.12.0
+      '@tauri-apps/plugin-dialog':
+        specifier: 'catalog:'
+        version: 2.8.0
       '@tauri-apps/plugin-os':
         specifier: 'catalog:'
         version: 2.3.2
@@ -24592,6 +24604,9 @@ importers:
       '@dxos/link':
         specifier: workspace:*
         version: link:../../core/compute/link
+      '@dxos/plugin-brain':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-brain
       '@dxos/plugin-canvas':
         specifier: workspace:*
         version: link:../../plugins/plugin-canvas
@@ -25902,6 +25917,9 @@ importers:
       '@dxos/plugin-attention':
         specifier: workspace:*
         version: link:../../plugins/plugin-attention
+      '@dxos/plugin-brain':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-brain
       '@dxos/plugin-canvas':
         specifier: workspace:*
         version: link:../../plugins/plugin-canvas

@@ -7,17 +7,17 @@ import { describe, test } from 'vitest';
 
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { Fact, MemoryQuery, MemoryService } from '@dxos/echo-memory';
-// Resolves to `plugin.node.ts` under the source condition vitest uses.
+import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ClientPlugin from '@dxos/plugin-client/ClientPlugin';
 import * as Harness from '@dxos/plugin-testing/Harness';
 
-import { ClientCapabilities } from '#types';
+import * as BrainPlugin from '#meta';
 
-await Harness.preload({ plugins: [ClientPlugin.make({})] });
+await Harness.preload({ plugins: [ClientPlugin.make({}), BrainPlugin.make()] });
 
 describe('MemoryService layer', () => {
   test('an operation asking for MemoryService gets the memory of its space', async ({ expect }) => {
-    await using harness = await Harness.createComposerTestApp({ plugins: [ClientPlugin.make({})] });
+    await using harness = await Harness.createComposerTestApp({ plugins: [ClientPlugin.make({}), BrainPlugin.make()] });
     const client = harness.get(ClientCapabilities.Client);
     await client.waitUntilInitialized();
     await client.halo.createIdentity();

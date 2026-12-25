@@ -153,7 +153,7 @@ const threads = (recorder: ChatModelRecorder) => recorder.values('thread');
 
 describe('ChatModel light threads (scripted agent)', { timeout: 30_000 }, () => {
   it.live(
-    'main keeps its turn in place while a quick request runs beside it, and its answer lands where it completes',
+    'a request that runs beside main is a block of its own under it, and main finishes in its own block',
     Effect.fn(
       function* ({ expect }) {
         const { chatModel, recorder } = yield* setup();
@@ -161,34 +161,29 @@ describe('ChatModel light threads (scripted agent)', { timeout: 30_000 }, () => 
         chatModel.send({ message: 'Research the sea.' });
         yield* Deferred.await(started);
 
-        // The quick question runs beside the research, in a gutter of its own; the research is main, so it keeps
-        // its rows where they are, with no gutter.
+        // The quick question is the newest request, so it takes no gutter; the research is now the older one.
         chatModel.send({ message: 'Quick: what is 17 × 23?' });
-        yield* until(recorder, (thread) => thread.includes('assistant<Quick:>:"391."'));
+        yield* until(recorder, (thread) => thread.includes('assistant:"391."'));
         expect(recorder.state.thread).toBe(
           [
-            'user[read]:"Research the sea."',
-            'assistant:call(com-example-operation-lanes-gate)',
-            'user[read]<Quick:>:"Quick: what is 17 × 23?"',
-            'assistant<Quick:>:"391."',
+            'user[read]<Research>:"Research the sea."',
+            'assistant<Research>:call(com-example-operation-lanes-gate)',
+            'user[read]:"Quick: what is 17 × 23?"',
+            'assistant:"391."',
           ].join(' | '),
         );
 
-        // The research finishes: its answer lands after what came meanwhile, still on main.
+        // The research finishes after the quick answer, in its own block above it.
         yield* Deferred.succeed(release, undefined);
         yield* Effect.promise(() => recorder.untilSettled());
         yield* until(recorder, (thread) => thread.includes('The sea is wide.'));
         const rows = recorder.state.thread.split(' | ');
-        expect(rows[0]).toBe('user[read]:"Research the sea."');
-        expect(rows.findIndex((row) => row.includes('The sea is wide.'))).toBeGreaterThan(
-          rows.findIndex((row) => row.includes('391.')),
+        expect(rows[0]).toBe('user[read]<Research>:"Research the sea."');
+        expect(rows.findIndex((row) => row.includes('The sea is wide.'))).toBeLessThan(
+          rows.findIndex((row) => row.startsWith('user') && row.includes('Quick:')),
         );
+        expect(rows.at(-1)).toBe('assistant:"391."');
 
-        // Main never wore a gutter and never folded into a row of its own.
-        for (const thread of threads(recorder)) {
-          expect(thread).not.toMatch(/<Research/);
-          expect(thread).not.toMatch(/^card</);
-        }
         expect(recorder.violations).toEqual([]);
       },
       Effect.provide(testLayer()),
@@ -207,18 +202,18 @@ describe('ChatModel light threads (scripted agent)', { timeout: 30_000 }, () => 
 
         chatModel.send({ message: 'Translate the research into French.' });
         yield* until(recorder, (thread) => thread.includes('call(thread_wait)'));
-        expect(recorder.state.thread.startsWith('user[read]:"Research the sea."')).toBe(true);
+        expect(recorder.state.thread.startsWith('user[read]<Research>:"Research the sea."')).toBe(true);
 
         yield* Deferred.succeed(release, undefined);
         yield* until(recorder, (thread) => thread.includes('"La mer est vaste."'));
         yield* Effect.promise(() => recorder.untilSettled());
         const rows = recorder.state.thread.split(' | ');
-        expect(rows[0]).toBe('user[read]:"Research the sea."');
-        // The research answer lands at its completion, before the answer that waited for it.
+        expect(rows[0]).toBe('user[read]<Research>:"Research the sea."');
+        // The research answer is in the research's block, above the request that waited for it.
         expect(rows.findIndex((row) => row.includes('The sea is wide.'))).toBeLessThan(
           rows.findIndex((row) => row.includes('La mer est vaste.')),
         );
-        expect(rows.filter((row) => row.includes('<Research'))).toEqual([]);
+        expect(rows.filter((row) => row.includes('<Translate'))).toEqual([]);
       },
       Effect.provide(testLayer()),
       TestHelpers.provideTestContext,

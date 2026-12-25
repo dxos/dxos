@@ -18,6 +18,14 @@ fn main() {
         // Add rpath for Swift concurrency runtime.
         println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
         println!("cargo:rustc-link-arg=-Wl,-rpath,@executable_path/../Frameworks");
+
+        // The automation build runs unbundled, and WebKit offers a page no `navigator.mediaDevices` unless the app
+        // declares its capture usage strings; `tauri dev` embeds the file itself.
+        if std::env::var_os("CARGO_FEATURE_WEBDRIVER").is_some() && !tauri_build::is_dev() {
+            let info_plist = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Info.plist");
+            println!("cargo:rerun-if-changed={}", info_plist.display());
+            println!("cargo:rustc-link-arg-bins=-Wl,-sectcreate,__TEXT,__info_plist,{}", info_plist.display());
+        }
     }
 
     // Every command the app registers, so tauri-build autogenerates its `allow-*` permission.

@@ -8,4 +8,5 @@ export * as Harness from './Harness.ts';
 export * from './delegation-strategy.ts';
 export * as Extension from './Extension.ts';
 export * as Goals from './Goals.ts';
+export * as Lanes from './Lanes.ts';
 export * as Supervisor from './Supervisor.ts';

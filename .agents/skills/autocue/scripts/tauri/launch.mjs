@@ -62,6 +62,9 @@ const waitForHttp = async (url, timeout, what) => {
 const TEST_IDENTIFIER = 'org.dxos.composer.test';
 const WEBDRIVER_MARKER = 'TAURI_WEBDRIVER_PORT';
 
+/** Where every running test build serves its frontend (`ReleaseChannel::Test` in `src-tauri/src/channel.rs`). */
+const TEST_APP_URL = 'http://localhost:26781';
+
 /** The WebKit data store a `webdriver` build keeps its web storage in (`data_store_identifier` in `src-tauri/src/lib.rs`). */
 const DATA_STORE = '6175746f-6375-6500-0000-000000000001';
 
@@ -120,16 +123,21 @@ const launchEmbedded = async ({ app, width, height, theme, port, log, fresh, onE
   }
   const server = `http://127.0.0.1:${port}`;
   // Bounded: a listener that accepts the connection but never answers would otherwise stall the launch.
-  const probe = () => fetch(`${server}/status`, { signal: AbortSignal.timeout(2_000) });
-  // Another app's server on the port would take the session, and drive that app instead.
-  if (
-    await probe().then(
+  const probe = (url = `${server}/status`) => fetch(url, { signal: AbortSignal.timeout(2_000) });
+  const taken = (url) =>
+    probe(url).then(
       () => true,
       // Refused is free; a listener that accepts and never answers holds the port all the same.
       (error) => error.name === 'TimeoutError',
-    )
-  ) {
+    );
+  // Another app's server on the port would take the session, and drive that app instead.
+  if (await taken()) {
     throw new Error(`something already listens on ${server}: quit it, or pass --driver-port`);
+  }
+
+  // Every test build shares one profile, so resetting it would pull it from under one that is running.
+  if (await taken(TEST_APP_URL)) {
+    throw new Error(`a test build is already running (it serves ${TEST_APP_URL}): quit it first`);
   }
 
   // A first-run take: a new identity, no window state, no plugins switched on by an earlier run.
