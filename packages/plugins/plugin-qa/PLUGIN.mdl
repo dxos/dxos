@@ -68,8 +68,8 @@ starts from who opens a dashboard and what they came to ask, because the words a
 | Who                                | Asks                                           | Answered by                    |
 |------------------------------------|------------------------------------------------|--------------------------------|
 | Anyone, before or after merging    | Is something broken, and since which commit?   | The overview, named “Testing”  |
-| The owner of a package             | How do my tests do, run by run?                | Tests, as a table              |
-| Whoever works on speed or memory   | Is it getting worse, since when, in which part? | Tests, as charts              |
+| The owner of a package             | How do my tests do, run by run?                | Tests, by run                  |
+| Whoever works on speed or memory   | Is it getting worse, since when, in which part? | Tests, by metric, then the charts of a test |
 | Whoever answers for a feature      | Does this flow work, and does anything check it? | Flows                        |
 | Whoever has one red or slow test   | What happened in this run, and is it new?      | The detail, beside any of them |
 
@@ -312,14 +312,23 @@ feat F-6: The dashboards of the QA service
   req F-6.1: The plugin adds a connector that takes a token and the service's address, which is filled in with that of
     the deployed service and can be changed. The form reads one run with them, and refuses a wrong address or token with the reason.
   req F-6.2: A space with such a connection has a section “Development” in its navigation tree, with the overview,
-    named “Testing”, and Tests and Flows under it. They go when the connection goes. No object is created.
+    named “Testing”, and Tests, Flows and Demos under it. They go when the connection goes. No object is created.
   req F-6.3: The overview is a board of tiles that the viewer moves and resizes, as a portfolio's is: the latest run,
     the recent runs, what is broken, flaky, worse and better now, the trends that moved most, the packages and the
     flows. The layout is kept for each viewer, and tiles stack in one column where the plank is narrow.
-  req F-6.4: Tests and Flows are one view with two trees in its sidebar: the tests by where their code is, and by the
-    flows of the specs. Beside the tree is the content of the node chosen in it.
-  req F-6.5: A toggle shows the content as a table, of tests against runs, metrics or the score, or as charts over the
-    runs, each against its own earlier values. The node, the filters and the run stay when it is switched.
+  req F-6.4: Tests and Flows are each one table over the full width, whose rows are a tree: of the tests by where their
+    code is, and by the flows of the specs. There is no second list beside it.
+  req F-6.5: A toggle sets what the columns are: the runs, with one measure in all of them, or the metrics, with the
+    latest value of each in a row. The filters, the rows that are open and the node in focus stay when it is switched.
+  req F-6.24: A button on a row with others under it, and on a flow, puts it in focus: the table then shows only what is
+    under it. Pills above the table name what is shown, from “All tests” or “All flows” down to that node, and each leads
+    back to its level. A flow in focus shows its title, its spec, and why it has no tests or runs.
+  req F-6.25: Beside the names, a column shows the latest score of every row that has one, or the latest of the measure
+    chosen for the runs. The sparkline is beside it from the second value on, and the change when there is a trend.
+  req F-6.26: The detail of a test has a chart over the runs for each metric that at least two runs measured, for the
+    test or for the stage chosen in it. A metric with one value is a number.
+  req F-6.27: Demos, under “Testing”, shows every recorded demo, newest first, as cards or as a list, by a toggle.
+    Choosing one plays it, with its chapters, its flow, its commit and a link to its page.
   req F-6.20: A flow holds the tests its spec lists under `automated:` and those that name the flow themselves. A flow
     with none stays in the tree and says so, apart from one whose tests have not run.
   req F-6.21: The flows come from the repository's specs when the plugin is built, so a flow is known before it runs.
@@ -655,7 +664,7 @@ scenario T-8: A mid-run plan edit does not reject a captured case
 scenario T-9: A connection brings the dashboards
   given: a space without a connection to the QA service, and no dashboards in its navigation tree
   when: the connector's form is submitted with an address and a token
-  then: “Testing” is in the section “Development”, with Tests and Flows under it
+  then: “Testing” is in the section “Development”, with Tests, Flows and Demos under it
 ```
 
 ```mdl
@@ -676,7 +685,7 @@ scenario T-11: Results without their history
 scenario T-12: A flow that nothing tests
   given: a spec with a flow whose `automated:` lists a test that ran, one whose test did not run, and one without any
   when: Flows is opened
-  then: all three are in the sidebar, the first with its test, and the others say which of the two they are
+  then: all three are in the table, the first with its test, and the others say which of the two they are
 ```
 
 ```mdl
@@ -978,6 +987,78 @@ decision D-26: The section belongs to this plugin and appears with its connectio
   for: user:dmaretskyi
   affects: [F-6.2]
   why: No other plugin has anything in it yet, and an empty section would tell nobody anything.
+```
+
+```mdl
+decision D-27: All tests, or all flows, are one list: the sidebar is merged into the table, which goes straight through. “All tests” or “All flows” is a pill at the root, and focusing is a button on an item.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-6.4, F-6.24]
+  supersedes: D-20
+```
+
+```mdl
+decision D-28: Charts are not shown for a group of tests. They are in the detail of a test.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-6.5, F-6.26]
+```
+
+```mdl
+decision D-29: The score column shows the current score whenever there is a run, and the trend as well when there is data for one.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-6.25]
+```
+
+```mdl
+decision D-30: The horizontal axis toggles between time and metrics. By metrics, each column shows the latest value of a different one.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-6.5]
+```
+
+```mdl
+decision D-31: A page named Demos has all the submissions that are only autocue demos, as cards or as a list, by a toggle, in reverse chronological order.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-6.27]
+```
+
+```mdl
+decision D-32: By metrics, each cell is the latest run that measured it, and not one run for all. Fills in [D-30].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.5]
+  why: CI runs different suites in turn, so the cells of any single run are mostly empty.
+```
+
+```mdl
+decision D-33: The columns no longer offer the score alone. Fills in [D-29] and [D-30].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.5, F-6.25]
+  why: The score now has a column of its own in every view, and the toggle was asked for with two sides.
+```
+
+```mdl
+decision D-34: A row's focus is also the key F, and an empty flow opens in focus when it is chosen. Fills in [D-27].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.24]
+  why: The button shows only on hover, and an empty flow has nothing to unfold but a reason to give.
+```
+
+```mdl
+decision D-35: A metric is drawn from its second value on. Fills in [D-28].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.26]
+  why: A chart of one dot says less than the number.
 ```
 
 ---

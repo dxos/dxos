@@ -5,6 +5,7 @@
 import React, { memo, useMemo } from 'react';
 
 import { type Matrix } from '@dxos/qa';
+import * as Button from '@dxos/react-ui/Button';
 import * as Icon from '@dxos/react-ui/Icon';
 import * as Layout from '@dxos/react-ui/Layout';
 import { useTranslation } from '@dxos/react-ui/Theme';
@@ -16,6 +17,7 @@ import {
   type ResultNode,
   type Trend,
   formatChange,
+  formatValue,
   infoOf,
   medianOf,
   trendOf,
@@ -25,13 +27,16 @@ import {
 import { QaNamespace } from '../../namespace.ts';
 import { FlowStateLabel, NodeIcon, NodeName, isUntested } from '../NodeLabel/index.ts';
 import { Sparkline } from '../Sparkline/index.ts';
-import { type GridColumn, ROW_HEIGHT, TREND_WIDTH } from './columns.ts';
-import { CellContent, ScoreBar, TroubleBadge } from './GridCell.tsx';
+import { CURRENT_WIDTH, type GridColumn, ROW_HEIGHT, cellIndexOf } from './columns.ts';
+import { CellContent, TroubleBadge } from './GridCell.tsx';
 import { domainOf } from './heat.ts';
 
 const INDENT = 14;
 
-const SPARKLINE_WIDTH = 54;
+const SPARKLINE_WIDTH = 48;
+
+/** Whether the row can be shown alone: it has something under it, or is a flow, which says why it has not. */
+export const canFocus = ({ children, flow }: ResultNode): boolean => children.length > 0 || flow !== undefined;
 
 const TREND_ICON: Record<Trend['direction'], string> = {
   better: 'text-green-text',
@@ -66,7 +71,8 @@ export type GridRowProps = {
   runIndex: number;
   treeWidth: number;
   columns: readonly GridColumn[];
-  trend: Measure;
+  /** What the column beside the name shows. */
+  current: Measure;
   metrics: Matrix['metrics'];
 };
 
@@ -84,15 +90,15 @@ export const GridRow = memo(
     runIndex,
     treeWidth,
     columns,
-    trend: trendMeasure,
+    current: measure,
     metrics,
   }: GridRowProps) => {
     const { t } = useTranslation(QaNamespace.key);
     const { values, info, trend, domain } = useMemo(() => {
-      const info = infoOf(trendMeasure, metrics);
-      const values = node.cells.map((cell) => valueOf(cell, trendMeasure));
+      const info = infoOf(measure, metrics);
+      const values = node.cells.map((cell) => valueOf(cell, measure));
       return { values, info, trend: trendOf(values, info), domain: domainOf(values, info) };
-    }, [node, trendMeasure, metrics]);
+    }, [node, measure, metrics]);
     const typical = useMemo(
       () =>
         new Map(
@@ -104,7 +110,7 @@ export const GridRow = memo(
       [node, columns],
     );
     const hasChildren = node.children.length > 0;
-    const hasChange = columns.some(({ type }) => type === 'change');
+    const latest = values.findLast((value) => value !== undefined);
 
     return (
       <Layout.Flex asChild>
@@ -153,15 +159,37 @@ export const GridRow = memo(
               <FlowStateLabel state={flowState} />
               <TroubleBadge node={node} runIndex={runIndex} />
             </span>
+            {canFocus(node) && (
+              <span
+                data-focus=''
+                className={mx('shrink-0 opacity-0 group-hover/row:opacity-100', active && 'opacity-100')}
+              >
+                {/* Out of the tab order, since the grid is one stop and has a key for it. */}
+                <Button.Root
+                  variant='ghost'
+                  size='xs'
+                  iconOnly
+                  tabIndex={-1}
+                  icon='ph--crosshair-simple--regular'
+                  label={t('table.focus.label', { name: node.name })}
+                />
+              </span>
+            )}
           </Layout.Flex>
           <Layout.Flex
             align='center'
             gap='xs'
             role='gridcell'
             classNames='sticky z-10 shrink-0 border-e border-separator bg-inherit text-xs'
-            style={{ width: TREND_WIDTH, insetInlineStart: treeWidth }}
+            style={{ width: CURRENT_WIDTH, insetInlineStart: treeWidth }}
           >
-            {values.some((value) => value !== undefined) && (
+            {latest !== undefined && (
+              <span className='w-11 shrink-0 text-end tabular-nums' data-testid='qa.grid.current'>
+                {formatValue(latest, info)}
+              </span>
+            )}
+            {/* One run is a value and not a trend. */}
+            {values.filter((value) => value !== undefined).length > 1 && (
               <Sparkline
                 values={values}
                 info={info}
@@ -171,11 +199,11 @@ export const GridRow = memo(
                 label={t(`table.trend.${trend.direction}.label`)}
               />
             )}
-            {!hasChange && <TrendChange trend={trend} info={info} />}
+            <TrendChange trend={trend} info={info} />
           </Layout.Flex>
           {columns.map((column, columnIndex) => {
-            const cell = node.cells[column.runIndex] ?? null;
-            const inSelectedRun = column.type === 'run' && column.runIndex === selectedRunIndex;
+            const cell = node.cells[cellIndexOf(node, column)] ?? null;
+            const inSelectedRun = column.runIndex !== undefined && column.runIndex === selectedRunIndex;
             return (
               <div
                 key={column.id}
@@ -185,21 +213,13 @@ export const GridRow = memo(
                 style={{ width: column.width }}
               >
                 <div className={mx('h-full rounded-xs', selected && inSelectedRun && 'outline-2 outline-focus')}>
-                  {column.type === 'bar' ? (
-                    <ScoreBar cell={cell} typical={typical.get(column.measure)} />
-                  ) : column.type === 'change' ? (
-                    <span className='flex h-full items-center ps-4'>
-                      <TrendChange trend={trend} info={info} />
-                    </span>
-                  ) : (
-                    <CellContent
-                      cell={cell}
-                      measure={column.measure}
-                      typical={typical.get(column.measure)}
-                      metrics={metrics}
-                      showSkipped={column.type === 'run'}
-                    />
-                  )}
+                  <CellContent
+                    cell={cell}
+                    measure={column.measure}
+                    typical={typical.get(column.measure)}
+                    metrics={metrics}
+                    showSkipped={column.runIndex !== undefined}
+                  />
                 </div>
               </div>
             );

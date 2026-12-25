@@ -11,11 +11,11 @@ import { useTranslation } from '@dxos/react-ui/Theme';
 import * as Tooltip from '@dxos/react-ui/Tooltip';
 import { mx } from '@dxos/ui-theme';
 
-import { type Axis, FIXED_MEASURES, type Measure, formatValue, infoOf } from '#model';
+import { FIXED_MEASURES, type Measure, formatValue, infoOf } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
 import { RunCommit } from '../Commits/index.ts';
-import { type GridColumn, HEADER_HEIGHT, TREND_WIDTH } from './columns.ts';
+import { CURRENT_WIDTH, type GridColumn, HEADER_HEIGHT } from './columns.ts';
 import { runDate, runDateTime, runDay, runMonth, shortCommit } from './format.ts';
 
 const RunDetails = ({ summary }: { summary: RunSummary }) => {
@@ -46,33 +46,28 @@ const RunDetails = ({ summary }: { summary: RunSummary }) => {
 };
 
 export type GridHeaderProps = {
-  axis: Axis;
   runs: Matrix['runs'];
   columns: readonly GridColumn[];
-  runIndex: number;
   selectedRunIndex?: number;
   treeWidth: number;
-  /** What the trend column follows. */
-  trend: Measure;
+  /** What the column beside the names shows. */
+  current: Measure;
   onExpandAll: () => void;
   onCollapseAll: () => void;
 };
 
 export const GridHeader = ({
-  axis,
   runs,
   columns,
-  runIndex,
   selectedRunIndex,
   treeWidth,
-  trend,
+  current: measure,
   onExpandAll,
   onCollapseAll,
 }: GridHeaderProps) => {
   const { t } = useTranslation(QaNamespace.key);
-  const current = runs.at(runIndex);
-  // A status has no size, so its trend is of the score behind it.
-  const followed = trend === 'status' ? 'score' : trend;
+  // A status has no size, so the number is of the score behind it.
+  const followed = measure === 'status' ? 'score' : measure;
   return (
     <Layout.Flex
       role='row'
@@ -103,30 +98,20 @@ export const GridHeader = ({
           label={t('table.collapse-all.label')}
           onClick={onCollapseAll}
         />
-        {/* Every column reads one run here, so the run is named once, beside them. */}
-        {axis !== 'runs' && current && (
-          <Tooltip.Trigger asChild content={<RunDetails summary={current} />}>
-            <span className='ms-auto truncate tabular-nums'>
-              {runDate(current)} · <span className='font-mono'>{shortCommit(current)}</span>
-            </span>
-          </Tooltip.Trigger>
-        )}
       </Layout.Flex>
       <Layout.Flex
         role='columnheader'
         align='end'
-        classNames='sticky z-10 shrink-0 border-e border-separator bg-inherit pb-1.5'
-        style={{ width: TREND_WIDTH, insetInlineStart: treeWidth }}
+        classNames='sticky z-10 shrink-0 border-e border-separator bg-inherit ps-2 pb-1.5'
+        style={{ width: CURRENT_WIDTH, insetInlineStart: treeWidth }}
       >
-        <span className='truncate' title={t('table.trend.description')}>
-          {t('table.trend.label', {
-            measure: FIXED_MEASURES.some((name) => name === followed) ? t(`measure.${followed}.label`) : followed,
-          })}
+        <span className='truncate' title={t('table.current.description')}>
+          {FIXED_MEASURES.some((name) => name === followed) ? t(`measure.${followed}.label`) : followed}
         </span>
       </Layout.Flex>
       {columns.map((column) => {
-        const summary = runs.at(column.runIndex);
-        if (column.type === 'run' && summary) {
+        const summary = column.runIndex === undefined ? undefined : runs[column.runIndex];
+        if (summary) {
           const narrow = column.measure === 'status';
           const before = runs.slice(0, column.runIndex).at(-1);
           // A narrow column has room for the day alone, so the month is named where it starts.
@@ -157,22 +142,12 @@ export const GridHeader = ({
             role='columnheader'
             className={mx(
               'flex shrink-0 items-end pb-1.5',
-              column.type === 'bar'
-                ? 'ps-10'
-                : column.type === 'change'
-                  ? 'ps-4'
-                  : column.measure === 'status'
-                    ? 'justify-center'
-                    : 'justify-end pe-2',
+              column.measure === 'status' ? 'justify-center' : 'justify-end pe-2',
             )}
             style={{ width: column.width }}
           >
             <span className='truncate' title={column.measure}>
-              {column.type === 'change'
-                ? t('table.change.label')
-                : fixed
-                  ? t(`measure.${column.measure}.label`)
-                  : column.measure}
+              {fixed ? t(`measure.${column.measure}.label`) : column.measure}
             </span>
           </div>
         );

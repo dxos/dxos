@@ -20,6 +20,7 @@ import { useTranslation } from '@dxos/react-ui/Theme';
 
 import {
   type DashboardProps,
+  FIXED_MEASURES,
   type FlowState,
   type ResultNode,
   type Selection,
@@ -29,34 +30,47 @@ import {
 
 import { QaNamespace } from '../../namespace.ts';
 import { CellTooltip } from './CellTooltip.tsx';
-import { HEADER_HEIGHT, ROW_HEIGHT, TREND_WIDTH, currentRunIndex, makeColumns, trendMeasure } from './columns.ts';
+import {
+  CURRENT_WIDTH,
+  HEADER_HEIGHT,
+  ROW_HEIGHT,
+  cellIndexOf,
+  currentMeasure,
+  currentRunIndex,
+  makeColumns,
+} from './columns.ts';
 import { ancestorsOf, countTests, defaultExpanded, expandableIds } from './expansion.ts';
 import { GridFooter } from './GridFooter.tsx';
 import { GridHeader } from './GridHeader.tsx';
-import { GridRow } from './GridRow.tsx';
+import { GridRow, canFocus } from './GridRow.tsx';
 import { cellAt } from './useHoveredCell.ts';
 import { useRowWindow } from './useRowWindow.ts';
 
 /** The tree's share of the frame, so a narrow pane still has room for runs. */
-const treeWidthOf = (width: number): number => Math.round(Math.min(320, Math.max(168, width * 0.3)));
+const treeWidthOf = (width: number): number => Math.round(Math.min(560, Math.max(168, width * 0.36)));
 
 /** A group has no test, so it cannot be selected. */
 const selectionOf = ({ row }: ResultNode): Selection | undefined =>
   row && { testId: row.testId, ...(row.stage === undefined ? {} : { stage: row.stage }) };
 
 export type ResultsTableProps = Pick<DashboardProps, 'matrix' | 'view' | 'selection' | 'onSelectionChange'> & {
-  /** The rows: what is under the node chosen beside the table, or everything. */
+  /** The rows: what is under the node in focus, or everything. */
   tree: readonly ResultNode[];
+  /** The node in focus, whose own row is not among them. */
+  focusId?: string;
+  onFocus: (id: string) => void;
   /** The run to mark, whether or not a test is selected in it. */
   runId?: string;
   flowStates?: ReadonlyMap<string, FlowState>;
 };
 
-/** Tests against runs, against the metrics of one run, or against the score alone. */
+/** Tests against runs, or against their latest metrics. */
 export const ResultsTable = ({
   matrix,
   view,
   tree,
+  focusId,
+  onFocus,
   runId,
   flowStates,
   selection,
@@ -86,14 +100,9 @@ export const ResultsTable = ({
   const rows = useMemo(() => flattenTree(tree, expanded), [tree, expanded]);
   const { first, last, width } = useRowWindow({ viewportRef, count: rows.length, rowHeight: ROW_HEIGHT });
   const treeWidth = treeWidthOf(width);
-  // Runs read neither the current run nor the room, and new columns would render every row again.
   const isRuns = view.axis === 'runs';
-  const columnRun = isRuns ? 0 : runIndex;
-  const available = view.axis === 'score' ? width - treeWidth - TREND_WIDTH : 0;
-  const columns = useMemo(
-    () => makeColumns(runs, tree, view.axis, view.measure, columnRun, available),
-    [runs, tree, view.axis, view.measure, columnRun, available],
-  );
+  const { axis, measure } = view;
+  const columns = useMemo(() => makeColumns(runs, tree, { axis, measure }), [runs, tree, axis, measure]);
 
   // The newest run is at the end, so that is where a grid of runs starts.
   const columnsWidth = columns.reduce((total, column) => total + column.width, 0);
@@ -125,6 +134,23 @@ export const ResultsTable = ({
     // Only a new selection moves the scroll; opening a group elsewhere must not.
   }, [selectedId, revealRow]);
 
+  const previousFocus = useRef(focusId);
+  useLayoutEffect(() => {
+    const left = previousFocus.current;
+    if (left === focusId) {
+      return;
+    }
+    previousFocus.current = focusId;
+    if (viewportRef.current) {
+      viewportRef.current.scrollTop = 0;
+    }
+    // Going back up, the reader looks for where they were.
+    const index = rows.findIndex(({ node }) => node.id === left);
+    setActiveId(index < 0 ? undefined : left);
+    revealRow(index);
+    // Only a new focus moves the scroll; opening a group must not.
+  }, [focusId, revealRow]);
+
   const toggle = useCallback((id: string, open: boolean) => {
     setOverrides((current) => new Map(current).set(id, open));
   }, []);
@@ -135,12 +161,17 @@ export const ResultsTable = ({
 
   const activate = (node: ResultNode, column?: number) => {
     const selected = selectionOf(node);
+    if (node.flow && node.children.length === 0) {
+      // There is nothing to open, and in focus it says why.
+      onFocus(node.id);
+      return;
+    }
     if (!selected) {
       toggle(node.id, !expanded.has(node.id));
       return;
     }
     const clicked = column === undefined ? undefined : columns.at(column);
-    const nextRunId = clicked?.type === 'run' ? runs[clicked.runIndex].run.id : runId;
+    const nextRunId = (clicked && runs[cellIndexOf(node, clicked)]?.run.id) ?? runId;
     onSelectionChange({ ...selected, ...(nextRunId === undefined ? {} : { runId: nextRunId }) });
   };
 
@@ -151,7 +182,9 @@ export const ResultsTable = ({
       return;
     }
     setActiveId(node.id);
-    if (event.target instanceof Element && event.target.closest('[data-toggle]')) {
+    if (event.target instanceof Element && event.target.closest('[data-focus]')) {
+      onFocus(node.id);
+    } else if (event.target instanceof Element && event.target.closest('[data-toggle]')) {
       toggle(node.id, !expanded.has(node.id));
     } else {
       activate(node, column);
@@ -208,6 +241,12 @@ export const ResultsTable = ({
           activate(active.node);
         }
         break;
+      case 'f':
+        if (index >= 0 && active && !event.metaKey && !event.ctrlKey && canFocus(active.node)) {
+          onFocus(active.node.id);
+          break;
+        }
+        return;
       case 'Escape':
         onSelectionChange(undefined);
         break;
@@ -219,12 +258,12 @@ export const ResultsTable = ({
 
   const rowId = (index: number) => `${gridId}-row-${index}`;
   const activeIndex = activeId === undefined ? -1 : rows.findIndex(({ node }) => node.id === activeId);
-  const trend = trendMeasure(view);
+  const current = currentMeasure(view);
 
   return (
     <Panel.Root>
       <Panel.Body asChild>
-        <ScrollArea.Root orientation='all' trackStart={treeWidth + TREND_WIDTH}>
+        <ScrollArea.Root orientation='all' trackStart={treeWidth + CURRENT_WIDTH}>
           <ScrollArea.Viewport asChild ref={viewportRef}>
             <div
               role='treegrid'
@@ -236,15 +275,17 @@ export const ResultsTable = ({
               onClick={handleClick}
               onKeyDown={handleKeyDown}
             >
-              <div role='presentation' className='min-w-full' style={{ width: treeWidth + TREND_WIDTH + columnsWidth }}>
+              <div
+                role='presentation'
+                className='min-w-full'
+                style={{ width: treeWidth + CURRENT_WIDTH + columnsWidth }}
+              >
                 <GridHeader
-                  axis={view.axis}
                   runs={runs}
                   columns={columns}
-                  runIndex={runIndex}
                   selectedRunIndex={selectedRunIndex}
                   treeWidth={treeWidth}
-                  trend={trend}
+                  current={current}
                   onExpandAll={() => setAll(true)}
                   onCollapseAll={() => setAll(false)}
                 />
@@ -264,7 +305,7 @@ export const ResultsTable = ({
                       runIndex={runIndex}
                       treeWidth={treeWidth}
                       columns={columns}
-                      trend={trend}
+                      current={current}
                       metrics={metrics}
                     />
                   ))}
@@ -280,7 +321,12 @@ export const ResultsTable = ({
         </ScrollArea.Root>
       </Panel.Body>
       <Panel.Footer>
-        <GridFooter matrix={matrix} tests={tests} statuses={isRuns && view.measure === 'status'} />
+        <GridFooter
+          matrix={matrix}
+          tests={tests}
+          statuses={isRuns && view.measure === 'status'}
+          noMetrics={!isRuns && columns.every(({ measure }) => FIXED_MEASURES.some((fixed) => fixed === measure))}
+        />
       </Panel.Footer>
       <CellTooltip viewportRef={viewportRef} matrix={matrix} rows={rows} columns={columns} />
     </Panel.Root>

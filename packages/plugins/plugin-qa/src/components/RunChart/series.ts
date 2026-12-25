@@ -2,9 +2,9 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Cell, type MetricInfo } from '@dxos/qa';
+import { type MetricInfo } from '@dxos/qa';
 
-import { type Measure, type ResultNode, formatValue, valueOf } from '#model';
+import { formatValue } from '#model';
 
 /** From one run to the next: the difference for a ratio, a relative change for the rest; absent when it was zero before. */
 export const changeOf = (value: number, before: number, { unit }: MetricInfo): number | undefined =>
@@ -52,6 +52,3 @@ export const formatTicks = (ticks: readonly number[], info: MetricInfo): string[
   const labels = ticks.map((tick) => formatValue(tick, info));
   return new Set(labels).size === labels.length ? labels : ticks.map((tick) => tick.toLocaleString());
 };
-
-export const seriesOf = (node: ResultNode, measure: Measure): (number | undefined)[] =>
-  node.cells.map((cell: Cell | null) => valueOf(cell, measure));

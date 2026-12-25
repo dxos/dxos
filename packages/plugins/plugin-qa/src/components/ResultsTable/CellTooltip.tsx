@@ -22,7 +22,7 @@ import {
 
 import { QaNamespace } from '../../namespace.ts';
 import { RunCommit } from '../Commits/index.ts';
-import { type GridColumn } from './columns.ts';
+import { type GridColumn, cellIndexOf } from './columns.ts';
 import { runDateTime, shortCommit } from './format.ts';
 import { useHoveredCell } from './useHoveredCell.ts';
 
@@ -30,11 +30,12 @@ type CellDetailsProps = { matrix: Matrix; node: ResultNode; column: GridColumn }
 
 const CellDetails = ({ matrix, node, column }: CellDetailsProps) => {
   const { t } = useTranslation(QaNamespace.key);
-  const summary = matrix.runs.at(column.runIndex);
+  const index = cellIndexOf(node, column);
+  const summary = matrix.runs[index];
   if (!summary) {
     return null;
   }
-  const cell = node.cells[column.runIndex] ?? null;
+  const cell = node.cells[index] ?? null;
   const measures: Measure[] = [...new Set<Measure>(['score', 'durationMs', column.measure])].filter(
     (measure) => measure !== 'status',
   );

@@ -21,7 +21,7 @@ const countLeaves = (nodes: readonly ResultNode[]): number =>
   );
 
 /** Whether all of a tree can be open at once and still be read. */
-export const isSmall = (nodes: readonly ResultNode[]): boolean => countLeaves(nodes) <= SMALL;
+const isSmall = (nodes: readonly ResultNode[]): boolean => countLeaves(nodes) <= SMALL;
 
 const isWorse = ({ cells }: ResultNode): boolean => {
   const score = infoOf('score', {});

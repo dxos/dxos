@@ -15,10 +15,16 @@ import { heatClasses } from './GridCell.tsx';
 
 const SCALE = [-3, -2, -1, 0, 1, 2, 3] as const;
 
-export type GridFooterProps = { matrix: Matrix; tests: number; statuses: boolean };
+export type GridFooterProps = {
+  matrix: Matrix;
+  tests: number;
+  statuses: boolean;
+  /** The columns are metrics, and nothing shown has any of its own. */
+  noMetrics: boolean;
+};
 
 /** What is shown and how to read it. */
-export const GridFooter = ({ matrix, tests, statuses }: GridFooterProps) => {
+export const GridFooter = ({ matrix, tests, statuses, noMetrics }: GridFooterProps) => {
   const { t } = useTranslation(QaNamespace.key);
   return (
     <Layout.Flex align='center' gap='md' classNames='h-7 overflow-hidden px-3 text-xs whitespace-nowrap text-fg-muted'>
@@ -26,6 +32,7 @@ export const GridFooter = ({ matrix, tests, statuses }: GridFooterProps) => {
         {t('table.tests.label', { count: tests })} · {t('table.runs.label', { count: matrix.runs.length })}
       </span>
       {matrix.truncated && <span className='text-orange-text'>{t('table.truncated.message')}</span>}
+      {noMetrics && <span className='truncate'>{t('table.no-metrics.message')}</span>}
       <span className='grow' />
       {statuses ? (
         TestStatus.literals.map((status) => (

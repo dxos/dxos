@@ -21,11 +21,12 @@ import { StatusMark } from '../StatusMark/index.ts';
 import { Artifacts } from './Artifacts.tsx';
 import { budgetsOf } from './budget.ts';
 import { BudgetLegend, BudgetList } from './BudgetList.tsx';
-import { CHARTED, type Charted, changeOf, pointsOf } from './change.ts';
+import { CHARTED, type Charted, changeOf, chartedMetrics, pointsOf } from './change.ts';
 import { CommitTimeline } from './CommitTimeline.tsx';
 import { formatDay, formatMoment, viewOf } from './detail.ts';
 import { Facts } from './Facts.tsx';
 import { HistoryChart } from './HistoryChart.tsx';
+import { MetricCharts } from './MetricCharts.tsx';
 import { Notice } from './Notice.tsx';
 import { Section } from './Section.tsx';
 import { StageTimeline } from './StageTimeline.tsx';
@@ -95,6 +96,8 @@ export const TestDetail = ({
   const scored = entries.some(({ cell: { score } }) => score !== undefined && score > 0 && score < 1);
 
   const { budgeted, listed, met, plain } = useMemo(() => budgetsOf(view?.test, stage), [view, stage]);
+  const charted = useMemo(() => chartedMetrics(view?.test, entries, stage), [view, entries, stage]);
+  const single = plain.filter(({ name }) => !(name in charted));
 
   const readout = points.find(({ run }) => run.run.id === (hoveredId ?? selectedId));
   const lastFailed = entries.find(({ cell }) => cell.status === 'failed');
@@ -303,11 +306,29 @@ export const TestDetail = ({
         </Section>
       )}
 
-      {plain.length > 0 && (
+      {Object.keys(charted).length > 0 && (
+        <Section
+          title={
+            stage === undefined
+              ? t('detail.metric-history.title')
+              : t('detail.metric-history-of-stage.title', { stage })
+          }
+        >
+          <MetricCharts
+            entries={entries}
+            metrics={charted}
+            stage={stage}
+            selectedId={selectedId}
+            onSelectRun={onSelectRun}
+          />
+        </Section>
+      )}
+
+      {single.length > 0 && (
         <Section title={t('detail.metrics.title')}>
           <Layout.Grid asChild gap='sm' classNames='grid-cols-[repeat(auto-fill,minmax(7rem,1fr))]'>
             <dl>
-              {plain.map(({ name, metric }) => (
+              {single.map(({ name, metric }) => (
                 <div key={name}>
                   <dt className='truncate text-xs text-fg-muted' title={name}>
                     {name}

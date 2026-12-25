@@ -18,7 +18,7 @@ import { FIXED_MEASURES, type FlowState, type Measure, infoOf, valueOf } from '#
 import { QaNamespace } from '../../namespace.ts';
 import { RunCommit } from '../Commits/index.ts';
 import { NodeName } from '../NodeLabel/index.ts';
-import { RunChart, TrendHeadline } from '../ResultsCharts/index.ts';
+import { RunChart, TrendHeadline } from '../RunChart/index.ts';
 import { StatusMark } from '../StatusMark/index.ts';
 import { type LineContext } from './LineList.tsx';
 import { RunColumns, shortCommit } from './RunColumns.tsx';

@@ -2,10 +2,11 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type History, type RunSummary, type TestStatus } from '@dxos/qa';
+import { type History, type Metrics, type RunSummary, type TestResult, type TestStatus } from '@dxos/qa';
 
 import {
   type CommitHistory,
+  type Measure,
   type Suspects,
   type Turn,
   failureTurn,
@@ -28,13 +29,23 @@ export type HistoryPoint = {
 };
 
 /** Oldest first. */
-export const pointsOf = (entries: History['entries'], measure: Charted, stage?: string): HistoryPoint[] =>
+export const pointsOf = (entries: History['entries'], measure: Measure, stage?: string): HistoryPoint[] =>
   entries
     .map(({ run, cell, stages }) => {
       const own = stage === undefined ? cell : (stages.find(({ name }) => name === stage)?.cell ?? null);
       return { run, status: own?.status ?? 'skipped', value: valueOf(own, measure) };
     })
     .reverse();
+
+/** The metrics of a test, or of one stage of it, that enough runs measured for a chart to say more than the number. */
+export const chartedMetrics = (test: TestResult | undefined, entries: History['entries'], stage?: string): Metrics => {
+  const metrics = stage === undefined ? test?.metrics : test?.stages?.find(({ name }) => name === stage)?.metrics;
+  return Object.fromEntries(
+    Object.entries(metrics ?? {}).filter(
+      ([name]) => pointsOf(entries, name, stage).filter(({ value }) => value !== undefined).length > 1,
+    ),
+  );
+};
 
 /** What happened to the test after the suspects. */
 export type Turned = 'failed' | 'worse' | 'better';

@@ -54,6 +54,8 @@ export const testDetailTranslations = {
   'detail.budgets.title': 'Budgets',
   'detail.budgets-of-stage.title': 'Budgets of “{{stage}}”',
   'detail.metrics.title': 'Metrics',
+  'detail.metric-history.title': 'Metrics over runs',
+  'detail.metric-history-of-stage.title': 'Metrics of “{{stage}}” over runs',
   'detail.budgets.summary': '{{met}} of {{total}} met',
   'detail.budgets.all-met.message': 'Every stage is within its budgets.',
   'detail.budget.pass.label': 'Within target',

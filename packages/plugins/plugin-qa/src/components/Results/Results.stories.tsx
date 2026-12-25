@@ -16,8 +16,7 @@ import { translations } from '#translations';
 
 import { seedClient, seedFlows } from '../../testing/seed.ts';
 import { CommitsProvider } from '../Commits/index.ts';
-import { Results, type ResultsContent } from './Results.tsx';
-import { type Structure } from './TestTree.tsx';
+import { Results } from './Results.tsx';
 
 const seeded = Effect.runSync(seedClient.getMatrix({}));
 
@@ -51,19 +50,17 @@ const testIdOf = (title: string): string => {
 };
 
 type StoryArgs = {
-  structure?: Structure;
+  by?: 'package' | 'flow';
   matrix?: () => Matrix;
-  content?: ResultsContent;
   view?: Partial<DashboardView>;
-  /** The id of the node chosen in the tree. */
+  /** The id of the node in focus. */
   chosenId?: string;
   selection?: Selection;
 };
 
 const DefaultStory = ({
-  structure = 'code',
+  by = 'package',
   matrix: read = () => seeded,
-  content,
   view: initial,
   chosenId,
   selection: selected,
@@ -78,9 +75,8 @@ const DefaultStory = ({
         matrix={matrix}
         view={view}
         onViewChange={setView}
-        flows={structure === 'flows' ? seedFlows : undefined}
+        flows={by === 'flow' ? seedFlows : undefined}
         chosen={chosen}
-        content={content}
         selection={selection}
         onSelectionChange={setSelection}
       />
@@ -99,34 +95,58 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
+/** The last run of tests; a demo was uploaded after it. */
+const NIGHTLY = seeded.runs.findLastIndex(({ run }) => run.name !== 'Demo');
+
 const PROJECTS = testIdOf('Projects with tasks');
 
-/** What is chosen in the tree stays chosen when the table gives way to charts, and back. */
+/** The button on a row shows only what is under it, and the pills lead back. */
 export const Table: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const tree = await canvas.findByRole('tree', { name: 'Tests by package' });
-    await userEvent.click(await within(tree).findByText('echo-client'));
+    const grid = await canvas.findByRole('treegrid');
+    const row = within(grid).getByText('echo-client').closest<HTMLElement>('[role=row]');
+    if (!row) {
+      throw new Error('The package has no row.');
+    }
+    await userEvent.hover(row);
+    await userEvent.click(within(row).getByRole('button', { name: 'Show only echo-client' }));
     const trail = canvas.getByRole('navigation', { name: 'What is shown' });
     await waitFor(() => expect(trail).toHaveTextContent('echo-client'));
-    await expect(within(canvas.getByRole('treegrid')).queryByText('sends a reply')).toBeNull();
-    await userEvent.click(canvas.getByRole('radio', { name: 'Charts' }));
-    await waitFor(() => expect(canvas.queryByRole('treegrid')).toBeNull());
-    await expect(trail).toHaveTextContent('echo-client');
-    await userEvent.click(canvas.getByRole('radio', { name: 'Table' }));
-    await expect(await canvas.findByRole('treegrid')).toBeInTheDocument();
-    await expect(trail).toHaveTextContent('echo-client');
+    await expect(within(grid).queryByText('sends a reply')).toBeNull();
+    await userEvent.click(within(trail).getByRole('button', { name: 'All tests' }));
+    await expect(await within(grid).findByText('sends a reply')).toBeInTheDocument();
+    await expect(trail).not.toHaveTextContent('echo-client');
+  },
+};
+
+/** One run says what the score is, and not where it is going. */
+export const FirstRun: Story = {
+  args: {
+    matrix: () => ({
+      ...seeded,
+      runs: [seeded.runs[NIGHTLY]],
+      rows: seeded.rows.map((row) => ({ ...row, cells: [row.cells[NIGHTLY]] })),
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect((await canvas.findAllByTestId('qa.grid.current')).length).toBeGreaterThan(0);
+    await expect(canvas.queryByRole('img', { name: 'Steady' })).toBeNull();
   },
 };
 
 /** The regression and the improvement side by side, each against its own row. */
 export const Duration: Story = { args: { view: { measure: 'durationMs' } } };
 
-/** One column per metric of the latest run. */
-export const Metrics: Story = { args: { view: { axis: 'metrics' } } };
-
-/** The score to scale, with a tick at the usual score, and the change. */
-export const ScoreOnly: Story = { args: { view: { axis: 'score' } } };
+/** One column per metric, each row with the latest run that measured it. */
+export const Metrics: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('radio', { name: 'Metrics' }));
+    await expect(await canvas.findByRole('columnheader', { name: 'heapBytes' })).toBeInTheDocument();
+  },
+};
 
 /** Only tests that failed or were flaky in a run shown. */
 export const OnlyFailing: Story = { args: { view: { onlyTroubled: true } } };
@@ -139,42 +159,17 @@ export const Selected: Story = {
   },
 };
 
-/** A chart per package. */
-export const Charts: Story = { args: { content: 'charts' } };
-
-/** "open project" climbs out of its band; the other stages stay in theirs. */
-export const ChartsOfStages: Story = {
-  args: { content: 'charts', chosenId: PROJECTS, view: { measure: 'durationMs' } },
-};
-
-export const ChartsByMetric: Story = {
-  args: { content: 'charts', chosenId: PROJECTS, view: { axis: 'metrics' } },
-};
-
-export const ChartOfScore: Story = {
-  args: { content: 'charts', chosenId: PROJECTS, view: { axis: 'score' } },
-};
-
-export const ChartsOfSelectedRun: Story = {
-  args: {
-    content: 'charts',
-    chosenId: PROJECTS,
-    view: { measure: 'durationMs' },
-    selection: { testId: PROJECTS, stage: 'open project', runId: seeded.runs[20].run.id },
-  },
-};
-
 /** The specs' flows, most of which no test automates. */
-export const Flows: Story = { args: { structure: 'flows' } };
+export const Flows: Story = { args: { by: 'flow' } };
 
 /** A flow whose test fails. */
 export const FlowWithTests: Story = {
-  args: { structure: 'flows', chosenId: 'org.dxos.plugin.inbox#QA-3' },
+  args: { by: 'flow', chosenId: 'org.dxos.plugin.inbox#QA-3' },
 };
 
 /** No test runs this flow, but someone recorded it. */
 export const FlowWithDemo: Story = {
-  args: { structure: 'flows', chosenId: 'org.dxos.plugin.qa#QA-1' },
+  args: { by: 'flow', chosenId: 'org.dxos.plugin.qa#QA-1' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText('No automated test covers this flow')).toBeInTheDocument();
@@ -184,7 +179,7 @@ export const FlowWithDemo: Story = {
 
 /** The tests named by the spec have never been pushed. */
 export const FlowWithoutRuns: Story = {
-  args: { structure: 'flows', chosenId: 'org.dxos.app.composer#QA-1' },
+  args: { by: 'flow', chosenId: 'org.dxos.app.composer#QA-1' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText('The tests of this flow have no runs yet')).toBeInTheDocument();

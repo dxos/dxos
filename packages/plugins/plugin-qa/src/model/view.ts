@@ -15,10 +15,10 @@ import {
   isTroubled,
 } from './tree.ts';
 
-/** What the columns are: one per run, one per metric of a single run, or the score alone. */
-export type Axis = 'runs' | 'metrics' | 'score';
+export const AXES = ['runs', 'metrics'] as const;
 
-export const AXES: readonly Axis[] = ['runs', 'metrics', 'score'];
+/** What the columns are: one measure in each run, or the latest of every measure. */
+export type Axis = (typeof AXES)[number];
 
 export type DashboardView = {
   axis: Axis;

@@ -93,49 +93,6 @@ export const CellContent = ({ cell, measure, typical, metrics, showSkipped }: Ce
   );
 };
 
-export type ScoreBarProps = { cell: NodeCell | null; typical?: number };
-
-/** The score to scale, with a tick at what the row usually scores. */
-export const ScoreBar = ({ cell, typical }: ScoreBarProps) => {
-  const { t } = useTranslation(QaNamespace.key);
-  const score = valueOf(cell, 'score');
-  if (!cell || score === undefined) {
-    return cell ? (
-      <span className='flex h-full w-8 items-center justify-end'>
-        <StatusMark status={cell.status} size='xs' />
-      </span>
-    ) : null;
-  }
-  const heat = heatOf(score, typical, infoOf('score', {}));
-  return (
-    <span className='flex h-full items-center gap-2 ps-3 tabular-nums'>
-      <span className='flex w-4 shrink-0 justify-center'>
-        <StatusMark status={cell.status} size='xs' />
-      </span>
-      <span className={mx('w-8 shrink-0 text-end', heat < 0 ? 'font-medium text-fg' : 'text-fg-muted')}>
-        {formatValue(score, infoOf('score', {}))}
-      </span>
-      <span className='relative h-2 grow rounded-xs bg-group-surface'>
-        <span
-          className={mx(
-            'absolute inset-y-0 start-0 rounded-xs',
-            heat < 0 ? 'bg-red-bg/80' : heat > 0 ? 'bg-green-bg/80' : 'bg-fg-subtle/60',
-          )}
-          style={{ width: `${score * 100}%` }}
-        />
-        {typical !== undefined && heat !== 0 && (
-          <span
-            role='img'
-            aria-label={`${t('table.typical.label')}: ${typical.toFixed(2)}`}
-            className='absolute -inset-y-0.5 w-0.5 -translate-x-1/2 bg-fg'
-            style={{ insetInlineStart: `${typical * 100}%` }}
-          />
-        )}
-      </span>
-    </span>
-  );
-};
-
 /** Whether anything under a node went wrong in the current run, for a node whose children may be out of sight. */
 export const TroubleBadge = ({ node, runIndex }: { node: ResultNode; runIndex: number }) => {
   const { t } = useTranslation(QaNamespace.key);

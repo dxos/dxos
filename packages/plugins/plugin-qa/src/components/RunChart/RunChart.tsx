@@ -5,7 +5,7 @@
 import React, { type KeyboardEvent, type MouseEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { type MetricInfo, type RunSummary, type TestStatus } from '@dxos/qa';
-import { Flex, Grid } from '@dxos/react-ui/Layout';
+import { Flex } from '@dxos/react-ui/Layout';
 import * as Status from '@dxos/react-ui/Status';
 import { useTranslation } from '@dxos/react-ui/Theme';
 import { mx } from '@dxos/ui-theme';
@@ -21,9 +21,6 @@ import { changeOf, domainOf, formatTicks, ticksOf } from './series.ts';
 /** One run on a chart: absent (null) when nothing ran, and without a value when it ran but did not measure this. */
 export type RunPoint = { status: TestStatus; value?: number };
 
-/** A series drawn muted behind the main one, such as a stage behind its test. */
-export type RunContextSeries = { id: string; label: string; values: readonly (number | undefined)[] };
-
 export type RunChartProps = {
   label: string;
   /** Oldest first; charts given the same runs share an x axis. */
@@ -31,7 +28,6 @@ export type RunChartProps = {
   /** One per run. */
   points: readonly (RunPoint | null)[];
   info: MetricInfo;
-  context?: readonly RunContextSeries[];
   height?: number;
   /** The run under the crosshair, held by the host so that several charts show the same one. */
   activeRunId?: string;
@@ -44,11 +40,8 @@ const TOP = 8;
 const BOTTOM = 20;
 const LEFT = 48;
 const RIGHT = 12;
-/** Room for the names of the context series at the end of their lines. */
-const RIGHT_NAMED = 132;
 const TICK_SPACING = 44;
 const DATE_WIDTH = 64;
-const LABEL_HEIGHT = 14;
 const TOOLTIP_WIDTH = 184;
 const TOOLTIP_GAP = 10;
 
@@ -60,22 +53,6 @@ const BETTER: Tone = { stroke: 'stroke-green-text', fill: 'fill-green-text' };
 
 export const shortDate = (startedAt: string): string =>
   new Date(startedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-
-/** Moves labels down, then back up from the bottom, by just enough that names at close values stay readable. */
-const spreadLabels = <T extends { y: number }>(labels: readonly T[], bottom: number): T[] => {
-  let above = TOP - LABEL_HEIGHT;
-  const down = [...labels]
-    .sort((left, right) => left.y - right.y)
-    .map((label) => {
-      above = Math.max(label.y, above + LABEL_HEIGHT);
-      return { ...label, y: above };
-    });
-  let below = bottom + LABEL_HEIGHT;
-  return down.reverse().map((label) => {
-    below = Math.min(label.y, below - LABEL_HEIGHT);
-    return { ...label, y: below };
-  });
-};
 
 const Mark = ({ status, x, y }: { status: 'failed' | 'flaky'; x: number; y: number }) => {
   const path = status === 'failed' ? 'M-4 -4L4 4M4 -4L-4 4' : 'M0 -5L5 0L0 5L-5 0Z';
@@ -98,7 +75,6 @@ export const RunChart = ({
   runs,
   points,
   info,
-  context = [],
   height = 148,
   activeRunId,
   onActiveRunChange,
@@ -122,33 +98,26 @@ export const RunChart = ({
     return () => observer.disconnect();
   }, []);
 
-  const right = context.length > 0 ? RIGHT_NAMED : RIGHT;
-  const innerWidth = Math.max(0, width - LEFT - right);
+  const innerWidth = Math.max(0, width - LEFT - RIGHT);
   const innerHeight = height - TOP - BOTTOM;
   const bottom = TOP + innerHeight;
   const step = runs.length > 1 ? innerWidth / (runs.length - 1) : 0;
 
   const values = useMemo(() => points.map((point) => point?.value), [points]);
-  const { baseline, trend, contextTrends, domain, ticks, tickLabels } = useMemo(() => {
+  const { baseline, trend, domain, ticks, tickLabels } = useMemo(() => {
     const baseline = baselineOf(values, info);
     // A run that failed stopped early or timed out, so its number says nothing about the trend.
     const trend = trendLineOf(
       points.map((point) => (point?.status === 'failed' ? undefined : point?.value)),
       info,
     );
-    const contextTrends = context.map(({ id, label, values }) => ({ id, label, trend: trendLineOf(values, info) }));
     const domain = domainOf(
-      [
-        ...values,
-        baseline?.median,
-        ...trend.flatMap((point) => (point ? [point.low, point.high] : [])),
-        ...contextTrends.flatMap(({ trend }) => trend.map((point) => point?.value)),
-      ],
+      [...values, baseline?.median, ...trend.flatMap((point) => (point ? [point.low, point.high] : []))],
       info,
     );
     const ticks = ticksOf(domain, Math.max(2, Math.round(innerHeight / TICK_SPACING)));
-    return { baseline, trend, contextTrends, domain, ticks, tickLabels: formatTicks(ticks, info) };
-  }, [points, values, context, info, innerHeight]);
+    return { baseline, trend, domain, ticks, tickLabels: formatTicks(ticks, info) };
+  }, [points, values, info, innerHeight]);
 
   const xOf = (index: number) => (step === 0 ? LEFT + innerWidth / 2 : LEFT + index * step);
   const yOf = (value: number) => bottom - ((value - domain[0]) / (domain[1] - domain[0])) * innerHeight;
@@ -215,14 +184,6 @@ export const RunChart = ({
       ]
     : [{ key: 'within', top: 0, bottom: height, ...WITHIN }];
   const lastY = lastValue === undefined ? undefined : yOf(lastValue);
-
-  const names = spreadLabels(
-    contextTrends.flatMap(({ id, label, trend }) => {
-      const last = trend.findLast((point) => point !== undefined);
-      return last === undefined ? [] : [{ id, label, y: yOf(last.value) }];
-    }),
-    bottom,
-  );
 
   const active = runs[activeIndex];
   const current = runs[activeIndex >= 0 ? activeIndex : lastIndex];
@@ -316,8 +277,8 @@ export const RunChart = ({
               key={index}
               x={xOf(index)}
               y={height - 4}
-              textAnchor={index === runs.length - 1 && context.length === 0 ? 'end' : index === 0 ? 'start' : 'middle'}
-              dx={index === runs.length - 1 && context.length === 0 ? RIGHT : 0}
+              textAnchor={index === runs.length - 1 ? 'end' : index === 0 ? 'start' : 'middle'}
+              dx={index === runs.length - 1 ? RIGHT : 0}
               className='fill-fg-muted text-[0.6875rem] tabular-nums'
             >
               {text}
@@ -341,14 +302,6 @@ export const RunChart = ({
           {active && (
             <line x1={xOf(activeIndex)} x2={xOf(activeIndex)} y1={0} y2={bottom} className='stroke-fg-muted' />
           )}
-          {contextTrends.map(({ id, trend }) => (
-            <TrendLine key={id} trend={trend} xOf={xOf} yOf={yOf} className='stroke-fg-muted stroke-1 opacity-70' />
-          ))}
-          {names.map(({ id, label, y }) => (
-            <text key={id} x={LEFT + innerWidth + 10} y={y} dy='0.32em' className='fill-fg-muted text-[0.6875rem]'>
-              {label}
-            </text>
-          ))}
           {points.map((point, index) =>
             point?.value !== undefined && point.status === 'passed' && index !== lastIndex ? (
               <circle
@@ -403,7 +356,6 @@ export const RunChart = ({
           point={points[activeIndex] ?? null}
           previous={values.slice(0, activeIndex).findLast((value) => value !== undefined)}
           info={info}
-          context={context.map(({ id, label, values }) => ({ id, label, value: values[activeIndex] }))}
           detailed={pointed}
           x={xOf(activeIndex)}
           width={width}
@@ -420,14 +372,13 @@ type RunReadoutProps = {
   point: RunPoint | null;
   previous?: number;
   info: MetricInfo;
-  context: { id: string; label: string; value?: number }[];
   /** The chart under the pointer names the run; the linked ones only say what they measured in it. */
   detailed: boolean;
   x: number;
   width: number;
 };
 
-const RunReadout = ({ run: { run, source }, point, previous, info, context, detailed, x, width }: RunReadoutProps) => {
+const RunReadout = ({ run: { run, source }, point, previous, info, detailed, x, width }: RunReadoutProps) => {
   const { t } = useTranslation(QaNamespace.key);
   const change =
     point?.value === undefined || previous === undefined ? undefined : changeOf(point.value, previous, info);
@@ -459,16 +410,6 @@ const RunReadout = ({ run: { run, source }, point, previous, info, context, deta
       </Flex>
       {detailed && (
         <>
-          {context.length > 0 && (
-            <Grid cols={['fill', 'auto']} classNames='mt-1 text-fg-muted'>
-              {context.map(({ id, label, value }) => (
-                <React.Fragment key={id}>
-                  <span className='truncate'>{label}</span>
-                  <span className='text-end'>{formatValue(value, info)}</span>
-                </React.Fragment>
-              ))}
-            </Grid>
-          )}
           <Flex gap='xs' classNames='mt-1 text-fg-muted whitespace-nowrap'>
             <span>{shortDate(run.startedAt)}</span>
             <span className='font-mono'>{source.commit.slice(0, 7)}</span>

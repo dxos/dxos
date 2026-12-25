@@ -10,9 +10,14 @@ import { useTranslation } from '@dxos/react-ui/Theme';
 import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 
-import { AXES, type DashboardView, FIXED_MEASURES, measuresOf } from '#model';
+import { AXES, type Axis, type DashboardView, FIXED_MEASURES, measuresOf } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
+
+const AXIS_ICON: Record<Axis, string> = {
+  runs: 'ph--clock-counter-clockwise--regular',
+  metrics: 'ph--gauge--regular',
+};
 
 const ANY = 'any';
 const TROUBLED = 'troubled';
@@ -48,24 +53,13 @@ export type DashboardControlsProps = {
   matrix: Matrix;
   view: DashboardView;
   onViewChange: (view: DashboardView) => void;
-  /** What the axis divides the view into: the columns of a table, or charts. */
-  divides?: 'axis' | 'charts';
-  /** Placed ahead of the selectors, and at the end of the bar. */
-  start?: ReactNode;
+  /** Placed at the end of the bar. */
   end?: ReactNode;
 };
 
-/** The selectors of what results show: columns or charts, measure, kind, and only what failed. */
-export const DashboardControls = ({
-  matrix,
-  view,
-  onViewChange,
-  divides = 'axis',
-  start,
-  end,
-}: DashboardControlsProps) => {
+/** The selectors of what results show: columns, measure, kind, and only what failed. */
+export const DashboardControls = ({ matrix, view, onViewChange, end }: DashboardControlsProps) => {
   const { t } = useTranslation(QaNamespace.key);
-  const axes = useMemo(() => AXES.map((value) => ({ value, label: t(`${divides}.${value}.label`) })), [t, divides]);
   const measures = useMemo(
     () =>
       measuresOf(matrix).map((value) => ({
@@ -85,13 +79,16 @@ export const DashboardControls = ({
   );
   return (
     <Toolbar.Root>
-      {start}
-      <Choice
-        label={t(`${divides}.label`)}
+      <Toolbar.ToggleGroup
+        type='single'
+        aria-label={t('axis.label')}
         value={view.axis}
-        options={axes}
-        onChange={(axis) => onViewChange({ ...view, axis })}
-      />
+        onValueChange={(value) => onViewChange({ ...view, axis: AXES.find((axis) => axis === value) ?? view.axis })}
+      >
+        {AXES.map((axis) => (
+          <ToggleGroup.Item key={axis} value={axis} icon={AXIS_ICON[axis]} label={t(`axis.${axis}.label`)} />
+        ))}
+      </Toolbar.ToggleGroup>
       {view.axis === 'runs' && (
         <Choice
           label={t('measure.label')}

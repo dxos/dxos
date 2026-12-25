@@ -10,8 +10,8 @@ import { TestCase, TestPlan, TestRun } from '#types';
 
 import { overviewTranslations } from './components/Overview/translations.ts';
 import { resultsTranslations } from './components/Results/translations.ts';
-import { resultsChartsTranslations } from './components/ResultsCharts/translations.ts';
 import { resultsTableTranslations } from './components/ResultsTable/translations.ts';
+import { runChartTranslations } from './components/RunChart/translations.ts';
 import { testDetailTranslations } from './components/TestDetail/translations.ts';
 import { QaNamespace } from './namespace.ts';
 
@@ -58,13 +58,8 @@ export const translations = [
         'dashboard.empty.message': 'No results have been pushed yet.',
         'dashboard.not-connected.message': 'Connect the QA service to see test results.',
         'axis.label': 'Columns',
-        'axis.runs.label': 'By run',
-        'axis.metrics.label': 'By metric',
-        'axis.score.label': 'Score only',
-        'charts.label': 'Charts',
-        'charts.runs.label': 'By part',
-        'charts.metrics.label': 'By metric',
-        'charts.score.label': 'Score only',
+        'axis.runs.label': 'Runs',
+        'axis.metrics.label': 'Metrics',
         'node.package.label': 'Package',
         'node.suite.label': 'Suite',
         'node.stage.label': 'Stage',
@@ -93,7 +88,7 @@ export const translations = [
         'status.skipped.label': 'Skipped',
         ...overviewTranslations,
         ...resultsTranslations,
-        ...resultsChartsTranslations,
+        ...runChartTranslations,
         ...resultsTableTranslations,
         ...testDetailTranslations,
       },
