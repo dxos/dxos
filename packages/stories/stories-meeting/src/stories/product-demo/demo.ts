@@ -129,12 +129,22 @@ export type Demo = DemoDefinition & { readonly world: World };
 
 export const defineDemo = (definition: DemoDefinition): Demo => ({ ...definition, world: {} });
 
+/** Where Kai's session runs: beside the participant process, which every demo's call starts in the page. */
+const kaiBoundary = (demo: Demo, { model }: DemoArgs): Boundary => ({
+  name: 'Kai',
+  kind: 'local',
+  fake: false,
+  // The scripted model has nothing to say in a story that gives it no jobs.
+  label: model === 'scripted' && demo.jobs.length === 0 ? 'in this tab, not asked here' : 'in this tab',
+});
+
 /** What stands behind each boundary of `demo` under `args`. */
 export const demoBoundaries = (demo: Demo, args: DemoArgs): readonly Boundary[] => [
   args.call === 'simulated'
     ? { name: 'Call', kind: args.call, fake: true, label: 'simulated participants' }
     : { name: 'Call', kind: args.call, fake: false },
   { name: 'Model', kind: args.model, fake: args.model === 'scripted' },
+  kaiBoundary(demo, args),
   ...(demo.services?.(args) ?? []),
 ];
 
