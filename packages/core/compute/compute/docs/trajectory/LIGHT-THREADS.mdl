@@ -168,7 +168,8 @@ feat F-3: Join
   req F-3.5:
     when: a light thread starts and its request overlaps the work of a running thread
     then: its snapshot tells it to hand the request over with `thread_send { thread, message, finish: true }`: that
-      thread gets the message and the person's words, and the light thread may call no more tools and ends
+      thread gets the message, the person's words and every request the light thread had itself taken over, and the
+      light thread may call no more tools and ends
 
   req F-3.6:
     when: a turn calls `thread_send { thread, message, when }`
@@ -1182,4 +1183,13 @@ decision D-64: `thread_stop` returns the requests the stopped thread had taken o
   why: The thread that handed the request over has ended, so nobody else would answer it.
   rejected:
     - Running each one again by itself, since the stop may be meant for exactly that work.
+```
+
+```mdl
+decision D-65: A thread that hands its request over passes on the requests it had taken over too, and of several threads that stop another one only one gets its requests. Fills in [D-59] and [D-64].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.5, F-3.7]
+  why: Each request is answered once, by whichever thread holds it last.
 ```

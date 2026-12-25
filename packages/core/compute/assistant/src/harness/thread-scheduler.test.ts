@@ -54,4 +54,39 @@ describe('runLanes', () => {
       ]);
     }),
   );
+
+  it.live('two prompts the same interrupted turn had read run one after the other', () =>
+    Effect.gen(function* () {
+      const thread = Trajectory.ThreadId.make('interrupted');
+      const [first, handed] = [prompt('first'), prompt('handed over')];
+      let dead = true;
+      let active = 0;
+      const ran: [string, string | undefined, number][] = [];
+      yield* runLanes(
+        {
+          // Running either one closes the turn that died, and with it what made the other pending.
+          pending: Effect.sync(() => (dead ? [first, handed] : [])),
+          run: (message, thread) =>
+            Effect.gen(function* () {
+              dead = false;
+              ran.push([Message.extractText(message), thread, active++]);
+              yield* Effect.sleep(20);
+              active--;
+            }),
+          open: () => Effect.succeed(Trajectory.ThreadId.make('light')),
+          merge: () => Effect.void,
+          forked: () => Effect.succeed(undefined),
+          interrupted: () => Effect.sync(() => (dead ? thread : undefined)),
+          posted: () => undefined,
+          delegated: () => Effect.succeed(undefined),
+          started: () => Effect.succeed(true),
+        },
+        { wake: yield* Queue.sliding<void>(1) },
+      );
+      expect(ran).toEqual([
+        ['first', 'interrupted', 0],
+        ['handed over', undefined, 0],
+      ]);
+    }),
+  );
 });

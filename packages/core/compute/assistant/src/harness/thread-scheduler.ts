@@ -136,6 +136,9 @@ export const runLanes = <R>(
     });
     // Handled in this run: the queue read is eventually consistent, so an acked prompt can still read as pending.
     const handled = new Set<string>();
+    // Prompts of turns that died mid-way, kept here with their thread: running one closes the dead turn, after which
+    // the others that turn had read no longer read as pending.
+    const interrupted = new Map<string, { message: Message.Message; thread: Trajectory.ThreadId }>();
     let failure: Cause.Cause<never> | undefined;
 
     const start = (message: Message.Message, thread: Trajectory.ThreadId | undefined) =>
@@ -169,7 +172,21 @@ export const runLanes = <R>(
 
     while (true) {
       if (failure === undefined) {
-        const waiting = (yield* runner.pending).filter((message) => !handled.has(message.id));
+        const pending = yield* runner.pending;
+        const waiting = [
+          ...pending,
+          ...[...interrupted.values()].flatMap(({ message }) =>
+            pending.some(({ id }) => id === message.id) ? [] : [message],
+          ),
+        ].filter((message) => !handled.has(message.id));
+        const resumable = new Map<string, Trajectory.ThreadId>();
+        for (const message of waiting) {
+          const thread = runner.posted(message) === undefined ? yield* runner.interrupted(message) : undefined;
+          if (thread !== undefined) {
+            resumable.set(message.id, thread);
+            interrupted.set(message.id, { message, thread });
+          }
+        }
         // Messages between threads go first: their thread is open already, and new threads may fill the limit.
         const queue = [
           ...waiting.filter((message) => runner.posted(message) !== undefined),
@@ -186,7 +203,11 @@ export const runLanes = <R>(
             }
             continue;
           }
-          const resumed = yield* runner.interrupted(message);
+          const died = interrupted.get(message.id)?.thread;
+          if (died !== undefined && [...running.values()].includes(died)) {
+            continue;
+          }
+          const resumed = resumable.get(message.id);
           const subagent = resumed === undefined ? yield* runner.delegated(message) : undefined;
           const fork = resumed === undefined && subagent === undefined ? yield* runner.forked(message) : undefined;
           const lights = [...running.values()].filter(

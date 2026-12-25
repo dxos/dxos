@@ -208,6 +208,99 @@ describe('Harness threads', () => {
   }
 
   it.live(
+    'of two threads that stop another one, one gets the request it had taken over',
+    Effect.fnUntraced(
+      function* (_) {
+        const handed = yield* Deferred.make<void>();
+        const read = yield* Deferred.make<void>();
+        const asked: string[] = [];
+        const answers: string[] = [];
+        const { open } = yield* makeConversation;
+        const agent = yield* open({
+          threading: {},
+          makeTurnProducer: scripted(asked, (request, feed, append) =>
+            Effect.gen(function* () {
+              const text = promptText(request.prompt);
+              if (text === 'main') {
+                yield* Deferred.await(handed);
+                const messages = yield* request.steer ?? Effect.succeed([]);
+                yield* append(messages, { steered: new Set(messages.map((message) => message.id)) });
+                yield* Deferred.succeed(read, undefined);
+                // Slow to end, so that both calls find it running.
+                return yield* Effect.never.pipe(Effect.onInterrupt(() => Effect.sleep(500)));
+              } else if (text === 'paint it') {
+                const thread = yield* firstLane(feed);
+                yield* callTool(request, Lanes.THREAD_SEND, { thread, message: 'yours', finish: true });
+                yield* Deferred.succeed(handed, undefined);
+              } else {
+                yield* Deferred.await(read);
+                const answer = yield* callTool(request, Lanes.THREAD_STOP, { thread: yield* firstLane(feed) });
+                answers.push(JSON.stringify(answer));
+              }
+            }),
+          ),
+        });
+        yield* agent.submit('main');
+        yield* agent.submit('paint it');
+        yield* agent.submit('stop');
+        yield* agent.submit('stop too');
+        yield* agent.run;
+        expect(answers.map((answer) => answer.includes('is stopped'))).toEqual([true, true]);
+        expect(answers.filter((answer) => answer.includes('paint it'))).toHaveLength(1);
+      },
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.live(
+    'a thread that hands its request over passes on the one it had taken over',
+    Effect.fnUntraced(
+      function* (_) {
+        const handed = yield* Deferred.make<void>();
+        const passed = yield* Deferred.make<void>();
+        const asked: string[] = [];
+        const { open } = yield* makeConversation;
+        const agent = yield* open({
+          threading: {},
+          makeTurnProducer: scripted(asked, (request, feed, append) =>
+            Effect.gen(function* () {
+              const text = promptText(request.prompt);
+              if (text === 'main') {
+                yield* Deferred.await(handed);
+                const messages = yield* request.steer ?? Effect.succeed([]);
+                yield* append(messages, { steered: new Set(messages.map((message) => message.id)) });
+                const { state } = yield* TrajectoryStore.load(feed, Reducer.thread);
+                const thread = String(state.lanes.find((lane) => lane.purpose === 'taker')?.id);
+                yield* callTool(request, Lanes.THREAD_SEND, { thread, message: 'yours', when: 'after', finish: true });
+                yield* Deferred.succeed(passed, undefined);
+              } else if (text === 'paint it') {
+                const thread = yield* firstLane(feed);
+                yield* callTool(request, Lanes.THREAD_SEND, { thread, message: 'yours', finish: true });
+              } else if (text === 'taker') {
+                yield* Deferred.succeed(handed, undefined);
+                yield* Deferred.await(passed);
+              }
+            }),
+          ),
+        });
+        yield* agent.submit('main');
+        yield* agent.submit('paint it');
+        yield* agent.submit('taker');
+        yield* agent.run;
+        const last = asked.at(-1);
+        expect(asked).toHaveLength(4);
+        expect(last).toContain('main');
+        expect(last).toContain('paint it');
+      },
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.live(
     'a message between threads that stop withdrew reaches no later turn',
     Effect.fnUntraced(
       function* (_) {

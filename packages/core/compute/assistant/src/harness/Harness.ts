@@ -670,7 +670,8 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
     const steerLane = (lane: LaneKey, taken: string[]) =>
       Effect.sync(() =>
         pendingPosts(lane)
-          .filter((post) => post.when === 'now' && post.queued)
+          // Having handed its request over, the turn may only end, so what comes now waits for a further one.
+          .filter((post) => post.when === 'now' && post.queued && lanes.get(lane)?.handedTo === undefined)
           .map((post) => {
             post.taken = true;
             if (post.request !== undefined) {
@@ -754,11 +755,18 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           if (own?.tenant !== target.open.tenant) {
             return `Thread ${thread} belongs to another agent, so it takes no messages from this one.`;
           }
-          const words = finish
-            ? request.flatMap((block) =>
-                block._tag === 'text' && block.disposition !== 'synthetic' ? [block.text] : [],
-              )
-            : [];
+          // What it had taken over goes along: the request its turn began with, or those it read while it ran.
+          const tookOver = finish ? (own?.tookOver ?? []) : [];
+          const began = tookOver.find((post) => !posts.has(post.message.id));
+          const inherited = tookOver.filter((post) => post !== began);
+          const words = !finish
+            ? []
+            : began?.request !== undefined
+              ? [began.request]
+              : request.flatMap((block) =>
+                  block._tag === 'text' && block.disposition !== 'synthetic' ? [block.text] : [],
+                );
+          const inheritedWords = inherited.flatMap((post) => post.request ?? []);
           const message = Message.make({
             sender: { role: 'user', name: 'thread' },
             blocks: [
@@ -767,10 +775,17 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
                 text: [
                   finish ? `Another thread hands you its request: ${text}` : `Message from another thread: ${text}`,
                   ...(words.length > 0 ? [`The request, in the person's words:`, ...words] : []),
+                  ...(inheritedWords.length > 0
+                    ? ['Requests it had itself taken over, for you to do as well:', ...inheritedWords]
+                    : []),
                 ].join('\n\n'),
               },
               // Pictures and files of the request, which the words may refer to.
-              ...(finish ? request.filter((block) => block._tag !== 'text') : []),
+              ...(finish
+                ? [request, ...inherited.map((post) => post.message.blocks)].flatMap((blocks) =>
+                    blocks.filter((block) => block._tag !== 'text'),
+                  )
+                : []),
             ],
           });
           // No yield between the check of the target and these writes: the target may not end in between.
@@ -778,7 +793,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
             to: target.key,
             when,
             message,
-            ...(finish ? { request: words.join('\n\n') || text } : {}),
+            ...(finish ? { request: [...words, ...inheritedWords].join('\n\n') || text } : {}),
             queued: false,
             taken: false,
           };
@@ -787,6 +802,8 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           unseenWriteIds.add(message.id);
           if (finish && own !== undefined) {
             own.handedTo = thread;
+            // The other thread answers for them now, also when this one is stopped.
+            own.tookOver.length = 0;
           }
           if (target.open.tenant !== undefined) {
             postOwners = { ...postOwners, [message.id]: target.open.tenant };
@@ -817,15 +834,20 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           if (lost === undefined) {
             return `Thread ${thread} finished before it could be stopped.`;
           }
+          // Claimed on waking, so of several that stop it one gets the requests, and never one stopped meanwhile itself.
+          const claimed = target.open.claimed;
+          target.open.claimed = true;
           return [
             `Thread ${thread} is stopped.`,
-            ...(lost.length > 0
-              ? [
-                  'It had taken over requests from other threads, which nobody answers now. Do each one yourself, ' +
-                    'unless the person no longer wants it:',
-                  ...lost,
-                ]
-              : []),
+            ...(lost.length > 0 && claimed
+              ? ['Another thread stopped it too and does the requests it had taken over.']
+              : lost.length > 0
+                ? [
+                    'It had taken over requests from other threads, which nobody answers now. Do each one yourself, ' +
+                      'unless the person no longer wants it:',
+                    ...lost,
+                  ]
+                : []),
           ].join('\n\n');
         }).pipe(Effect.provideContext(runtime)),
     });
@@ -1619,6 +1641,8 @@ type OpenLane = {
   readonly stop: Deferred.Deferred<void>;
   /** Completed once its turn has ended: with the requests it leaves unanswered, or nothing when it was not stopped. */
   readonly stopped: Deferred.Deferred<string[] | undefined>;
+  /** A thread that stopped it has been given those requests. */
+  claimed?: boolean;
   /** The thread that took over its request, after which its turn may only end. */
   handedTo?: string;
   /** The requests handed over to it that its turn took up. */

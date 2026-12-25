@@ -117,6 +117,17 @@ void test('pins a commit, moves only on bump, and stops cleanly', async () => {
   chmodSync(dir, 0o755);
   chmodSync(path.join(dir, 'state.json'), 0o644);
 
+  // The same commit again leaves a server alone once it has answered, and starts it again when it never did.
+  const stateFile = path.join(dir, 'state.json');
+  const readState = () => JSON.parse(readFileSync(stateFile, 'utf8'));
+  const { pid } = readState();
+  assert.match(ok('bump', 'app'), /Already serving/);
+  assert.equal(readState().pid, pid);
+  writeFileSync(stateFile, JSON.stringify({ ...readState(), answered: false }));
+  ok('bump', 'app');
+  assert.notEqual(readState().pid, pid);
+  assert.equal((await served()).version, 'v2');
+
   // Someone edited the pinned tree: refuse before stopping the server, and lose nothing.
   writeFileSync(path.join(tree, 'version.txt'), 'edited');
   const refused = runner('bump', 'app');

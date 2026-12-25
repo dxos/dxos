@@ -269,6 +269,7 @@ const serve = async (name, state) => {
   if (child.pid !== undefined) {
     state.pid = child.pid;
     state.birth = birthOf(child.pid);
+    state.answered = false;
     save(name, state);
     child.stdin.end('\n');
   }
@@ -283,6 +284,8 @@ const serve = async (name, state) => {
     }
     await sleep(500);
   }
+  state.answered = true;
+  save(name, state);
   info(`Serving ${describe(git(tree, 'rev-parse', 'HEAD').trim())}\n${state.url}`);
 };
 
@@ -389,7 +392,8 @@ const commands = {
       warnUncommitted();
     }
     const previous = git(tree, 'rev-parse', 'HEAD').trim();
-    if (previous === commit && isRunning(state)) {
+    // A launch cut short leaves a process that may never have answered; that one is started again.
+    if (previous === commit && isRunning(state) && state.answered !== false) {
       info(`Already serving ${describe(commit)}\n${state.url}`);
       return;
     }

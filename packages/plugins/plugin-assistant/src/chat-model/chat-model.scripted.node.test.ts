@@ -472,14 +472,34 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
         const second = registry.get(chatModel.thread).messages.find((row) => Message.extractText(row) === 'Second.');
 
         // The press waits for the third prompt's dispatch; the fourth joins the outbox behind it.
-        chatModel.send({ message: 'Third.' });
+        const [third, preparing, fourth] = [
+          Promise.withResolvers<void>(),
+          Promise.withResolvers<void>(),
+          Promise.withResolvers<void>(),
+        ];
+        const macrotask = () => new Promise((resolve) => setTimeout(resolve));
         yield* awaitPromise(async () => {
-          const pressed = chatModel.sendNow(second?.id ?? '');
-          for (let turn = 0; turn < 10; turn++) {
-            await Promise.resolve();
-          }
-          // Still being dispatched long after the third one is delivered.
-          chatModel.send({ message: 'Fourth.' }, { prepare: () => new Promise((resolve) => setTimeout(resolve, 300)) });
+          chatModel.send({ message: 'Third.' }, { prepare: () => third.promise });
+          let settled = false;
+          const pressed = chatModel.sendNow(second?.id ?? '').finally(() => (settled = true));
+          // Every step the press can take before the third prompt is let go.
+          await macrotask();
+          chatModel.send(
+            { message: 'Fourth.' },
+            {
+              prepare: () => {
+                preparing.resolve();
+                return fourth.promise;
+              },
+            },
+          );
+          third.resolve();
+          await preparing.promise;
+          await recorder.until((state) => state.thread.includes('user[delivered]:"Third."'));
+          await macrotask();
+          expect(settled).toBe(false);
+          expect(recorder.state.thread).toContain('user[delivered]:"Second."');
+          fourth.resolve();
           await pressed;
         });
 
