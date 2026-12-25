@@ -400,6 +400,12 @@ const pushLocalTags = Effect.fn('mail-sync.pushTags')(function* ({
   return { nextHeads, pending: result.pending };
 });
 
+/**
+ * How far a provider's newest-first listing may stray from message dates. Gmail inserts at most 10 messages a second
+ * per user, so the mail inside it fits the cursor's 500-message dedup seed.
+ */
+const LISTING_ORDER_SLACK_MS = 30_000;
+
 export type RunMailSyncOptions = {
   readonly binding: Ref.Ref<Cursor.Cursor>;
   /** Candidate messages this run considers before requesting `Operation.runAgain()`. */
@@ -809,6 +815,7 @@ export const runMailSync = (
           maxKey,
           minKey,
           trackRange: true,
+          minKeySlack: LISTING_ORDER_SLACK_MS,
           stats,
           extent,
           deltaHandled,
