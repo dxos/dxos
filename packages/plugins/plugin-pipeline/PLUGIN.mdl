@@ -213,12 +213,20 @@ feat F-4: Drag and Drop
   req F-4.3: Only Pipeline.Column objects are accepted as column drop targets (isColumn guard).
 
   req F-4.4:
-    when: user drags a Column tile to another pipeline
+    when: user drags a Column tile to another pipeline in the same space
     then: the column leaves the first pipeline, also when the other one already holds it
 
   req F-4.5:
     when: user drags a Column tile between two views of one pipeline
     then: pipeline.columns is reordered; the column is not removed
+
+  req F-4.6:
+    when: user drags a Column tile to a pipeline in another space
+    then: the drop is refused; both pipelines stay as they were
+
+  req F-4.7:
+    when: a column leaves the pipeline while its deletion in the object settings is still loading the view
+    then: the view is kept
 ```
 
 ```mdl
@@ -359,6 +367,25 @@ decision D-2: |
   date: 2026-12-23
   by: user:richburdon
   affects: [F-4.4, F-4.5]
+```
+
+```mdl
+decision D-3: A pipeline refuses a column whose view is in another space. Narrows [D-2].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.4, F-4.6]
+  why: The column refers to its view, and a reader without access to that space would see no column.
+  rejected: Copying the view into the target space, which would leave two views to keep in step.
+```
+
+```mdl
+decision D-4: Deleting a column removes its view only when the pipeline still has the column.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.7]
+  why: After a drag to another pipeline, that pipeline shows the same view.
 ```
 
 ## Appendix: Extension Definitions

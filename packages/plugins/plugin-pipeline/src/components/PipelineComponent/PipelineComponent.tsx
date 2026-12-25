@@ -18,6 +18,7 @@ import { type ProjectionModel } from '@dxos/schema';
 import { type Pipeline } from '@dxos/types';
 
 import { PipelineNamespace } from '../../namespace.ts';
+import { canHoldColumn } from './columns.ts';
 import { PipelineColumn } from './PipelineColumn.tsx';
 import { PIPELINE_ROOT, PipelineRootContext, usePipeline } from './PipelineContext.tsx';
 
@@ -90,7 +91,7 @@ const PipelineColumns = Util.composable<HTMLDivElement, PipelineColumnsProps>(({
     id: useContainerId(listId),
     listId,
     ids: columns.map(model.getColumnId),
-    canDrop: ({ source }) => model.isColumn(source.data),
+    canDrop: ({ source }) => model.isColumn(source.data) && canHoldColumn(pipeline, source.data),
     onMove: (move, source) => {
       let moved = false;
       Obj.update(pipeline, (pipeline) => {
