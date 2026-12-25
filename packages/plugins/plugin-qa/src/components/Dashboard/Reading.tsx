@@ -56,21 +56,20 @@ export const Reading = <A, E>({ atom, title, describe, children }: ReadingProps<
   return problem === undefined ? (
     <DashboardLoading />
   ) : (
-    <Banner.Root valence='error'>
-      <Banner.Title>{title}</Banner.Title>
-      <Banner.Body asChild>
-        <Layout.Flex column align='start' gap='sm'>
-          <span>{problem}</span>
-          <Button.Root
-            icon='ph--arrow-clockwise--regular'
-            spin={result.waiting}
-            disabled={result.waiting}
-            label={t('dashboard.retry.label')}
-            onClick={refresh}
-          />
-        </Layout.Flex>
-      </Banner.Body>
-    </Banner.Root>
+    <Layout.Flex column grow align='start' gap='sm' classNames='min-w-0 p-2'>
+      <Banner.Root valence='error'>
+        <Banner.Title>{title}</Banner.Title>
+        <Banner.Body>{problem}</Banner.Body>
+      </Banner.Root>
+      <Button.Root
+        icon='ph--arrow-clockwise--regular'
+        spin={result.waiting}
+        disabled={result.waiting}
+        label={t('dashboard.retry.label')}
+        classNames='ms-2 self-start'
+        onClick={refresh}
+      />
+    </Layout.Flex>
   );
 };
 

@@ -117,6 +117,8 @@ export const Cards: Story = {
     await expect(cards[0]).toHaveTextContent(NEWEST);
     await userEvent.click(canvas.getByRole('radio', { name: 'List' }));
     await expect((await canvas.findAllByTestId('qa.demos.row'))[0]).toHaveTextContent(NEWEST);
+    await userEvent.click(canvas.getByRole('radio', { name: 'Cards' }));
+    await expect(await canvas.findAllByTestId('qa.demos.card')).toHaveLength(recorded.length);
   },
 };
 
