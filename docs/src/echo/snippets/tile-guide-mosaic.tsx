@@ -120,8 +120,10 @@ const useTaskBoard = () => {
   const columnHandler: DndContainerHandler<Column> = {
     id: 'columns',
     canDrop: ({ source }) => isColumn(source.data),
-    onDrop: ({ source, target }) =>
-      registry.set(columns, place(registry.get(columns), source, target)),
+    onDrop: ({ source, target }) => {
+      registry.set(columns, place(registry.get(columns), source, target));
+      return true;
+    },
   };
 
   return { model, setTasks, columnHandler };
@@ -175,8 +177,10 @@ const TaskColumn = ({
               tasks.filter((task) => task.id !== source.id),
             ),
         ),
-      onDrop: ({ source, target }) =>
-        setTasks(column.id, (tasks) => place(tasks, source, target)),
+      onDrop: ({ source, target }) => {
+        setTasks(column.id, (tasks) => place(tasks, source, target));
+        return true;
+      },
     }),
     [column.id, setTasks],
   );

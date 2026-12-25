@@ -70,7 +70,10 @@ export const CreateRoutinePanel = ({
     () => templates.filter((template) => !template.hidden).sort((a, b) => a.label.localeCompare(b.label)),
     [templates],
   );
-  const { results, handleSearch } = useSearchListResults({ items: sorted, extract: (template) => template.label });
+  const { results, query, handleSearch } = useSearchListResults({
+    items: sorted,
+    extract: (template) => template.label,
+  });
   const [selectedId, setSelectedId] = useState<string>();
   // Preselected so Continue is ready without a pick; kept among the visible results so a filter
   // never leaves Continue acting on a row it hid.
@@ -167,7 +170,7 @@ export const CreateRoutinePanel = ({
       onCancel={onCancel}
     >
       <Form.Content>
-        <SearchList.Root onSearch={handleSearch}>
+        <SearchList.Root defaultValue={query} onSearch={handleSearch}>
           <SearchList.Input
             classNames='mb-form-gap'
             autoFocus

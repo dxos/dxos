@@ -756,6 +756,7 @@ export default Capability.makeModule(
       db,
       connection: connectionRef,
       selected,
+      stopped,
       existingTarget,
     }) =>
       Effect.gen(function* () {
@@ -767,6 +768,7 @@ export default Capability.makeModule(
           connection,
           connector,
           selected,
+          stopped,
           existingTarget,
         });
         // Initial setup of a multi-target connector: the connection had no bindings until this

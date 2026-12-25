@@ -37,6 +37,7 @@ export type UseEventHandlerProps<TItem = any, TObject extends Obj.Unknown = Obj.
    * Optional change callback for wrapping mutations in Obj.update style.
    * When provided, all array mutations will be wrapped in this callback.
    * When not provided, mutations happen directly on the items array.
+   * Must run the mutator before it returns: a drop counts as accepted only once the item is in the array.
    */
   onChange?: (mutator: (items: TItem[]) => void) => void;
 };
@@ -56,9 +57,14 @@ export const useEventHandlerAdapter = <TItem = any, TObject extends Obj.Unknown 
   return useMemo<DndContainerHandler<TItem>>(
     () => ({
       ...props,
-      onTake: ({ source }, cb) => {
+      onTake: async ({ source }, cb) => {
         log.info('onTake', { source });
-        const mutate = (items: TItem[]) => {
+        // The item stays until the target has it, so a drop that the target refuses loses nothing.
+        if (!(await cb(source.data))) {
+          return;
+        }
+
+        const remove = (items: TItem[]) => {
           const from = items.findIndex((item) => getId(item) === source.id);
           if (from !== -1) {
             items.splice(from, 1);
@@ -66,17 +72,16 @@ export const useEventHandlerAdapter = <TItem = any, TObject extends Obj.Unknown 
         };
 
         if (onChange) {
-          onChange(mutate);
+          onChange(remove);
         } else {
-          mutate(items);
+          remove(items);
         }
-
-        void cb(source.data);
       },
       onDrop: ({ source, target }) => {
         log.info('onDrop', { source, target });
 
-        const mutate = (items: TItem[]) => {
+        let accepted = false;
+        const insert = (items: TItem[]) => {
           const from = items.findIndex((item) => getId(item) === source.id);
 
           // `none` when the drop resolves to no position. A tile target's index comes from its id
@@ -97,31 +102,27 @@ export const useEventHandlerAdapter = <TItem = any, TObject extends Obj.Unknown 
 
           Option.match(resolveInsertIndex(), {
             onNone: () => {},
-            // Clamped against the length read AFTER the removal: the index is measured against the list
-            // including the dragged item, so one past the end makes an ECHO array throw rather than
-            // append, and the removal has already committed, destroying the item.
             onSome: (insertIndex) => {
-              if (from !== -1) {
-                // Read before removing, because an ECHO array's `splice` returns the stored wire form,
-                // which its own schema rejects on re-insert.
-                const item = items[from];
-                items.splice(from, 1);
-                items.splice(Math.min(insertIndex, items.length), 0, item);
-              } else {
-                // TODO(burdon): This should be the responsibility of the source container.
-                items.splice(Math.min(insertIndex, items.length), 0, make(get(source.data)));
-              }
+              // Taken from the removal rather than read beforehand: a struct read from an ECHO array is a view
+              // of its position, which after the removal is its neighbour.
+              const [item] = from !== -1 ? items.splice(from, 1) : [make(get(source.data))];
+              items.splice(insertIndex, 0, item);
+              // Already here though dragged from another container: both show this list, so nothing was transferred,
+              // and the source would remove the item just placed.
+              accepted = from === -1 || source.containerId === props.id;
             },
           });
         };
 
         if (onChange) {
-          onChange(mutate);
+          onChange(insert);
         } else {
-          mutate(items);
+          insert(items);
         }
+
+        return accepted;
       },
     }),
-    [items, onChange],
+    [items, onChange, props.id],
   );
 };
