@@ -278,16 +278,17 @@ export type DemoArtifact = {
   readonly label: string;
   readonly filter: Filter.Any;
   /** Picks the object among the filter's matches; the first when absent. */
-  readonly select?: (objects: readonly Obj.Unknown[]) => Obj.Unknown | undefined;
+  readonly select?: (objects: readonly Obj.Unknown[], scene: Scene) => Obj.Unknown | undefined;
 };
 
 /** A query that is never run: the hook needs one while the story has no artifact to look for. */
 const NOTHING: Filter.Any = Filter.nothing();
 
 /** Kai's chat, and above it the story's artifact from the moment it exists. */
-const useArtifactCells = ({ space, session }: Scene, artifact: DemoArtifact | undefined, chat: boolean) => {
+const useArtifactCells = (scene: Scene, artifact: DemoArtifact | undefined, chat: boolean) => {
+  const { space, session } = scene;
   const matches: Obj.Unknown[] = useQuery(artifact ? space.db : undefined, artifact?.filter ?? NOTHING);
-  const made = artifact && (artifact.select ? artifact.select(matches) : matches.at(0));
+  const made = artifact && (artifact.select ? artifact.select(matches, scene) : matches.at(0));
   return [
     ...(made ? [artifactCell(made)] : []),
     ...(chat || !made ? [{ object: session, component: ChatArticle }] : []),

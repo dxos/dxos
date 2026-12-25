@@ -16,7 +16,7 @@ import { Transcript } from '@dxos/types';
 import { useTranscriptionRecording } from '#hooks';
 
 import { TranscriptionNamespace } from '../../namespace.ts';
-import { renderByline } from '../../util/index.ts';
+import { renderByline, toSentences } from '../../util/index.ts';
 
 export type TranscriptionArticleProps = AppSurface.ObjectArticleProps<Transcript.Transcript>;
 
@@ -28,7 +28,7 @@ export const TranscriptionArticle = ({ role, subject: transcript, attendableId }
     db,
     feed ? Query.select(Filter.type(Transcript.TranscriptEntry)).from(feed) : Query.select(Filter.nothing()),
   );
-  const lines = useMemo(() => Transcript.toLines(entries.map(({ content }) => content)), [entries]);
+  const lines = useMemo(() => toSentences(entries.map(({ content }) => content)), [entries]);
   // The adapter rebuilds its model when the renderer changes, which a fresh closure on every render would do each time.
   const renderer = useMemo(() => renderByline(members), [members]);
   const model = useFeedModelAdapter(renderer, lines);
