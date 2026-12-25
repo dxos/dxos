@@ -20,7 +20,7 @@ let seen = [];
 
 const listen = (server) => new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 
-const call = (path, { method = 'GET', headers = {} } = {}) =>
+const call = (path, { method = 'GET', headers = {}, body: payload } = {}) =>
   new Promise((resolve, reject) => {
     const req = http.request({ host: '127.0.0.1', port: guard.address().port, path, method, headers }, (res) => {
       let body = '';
@@ -32,13 +32,14 @@ const call = (path, { method = 'GET', headers = {} } = {}) =>
       resolve({ status: res.statusCode, headers: res.headers });
     });
     req.on('error', reject);
-    req.end();
+    req.end(payload);
   });
 
 before(async () => {
   dev = http.createServer((req, res) => {
     seen.push(req);
-    res.end('dev');
+    res.write('dev');
+    req.pipe(res);
   });
   dev.on('upgrade', (req, socket) => {
     seen.push(req);
@@ -67,10 +68,30 @@ test('refuses a caller without the key', async () => {
 
 test('exchanges the key for a cookie and keeps the rest of the query', async () => {
   const res = await call(`/?path=/story/a--b&tunnel-key=${KEY}`);
-  assert.equal(res.status, 302);
-  assert.equal(res.headers.location, '/?path=/story/a--b');
+  assert.equal(res.status, 200);
+  assert.ok(res.body.includes('window.location.replace("/?path=/story/a--b")'));
+  assert.ok(!res.body.includes(KEY));
   assert.match(res.headers['set-cookie'][0], /HttpOnly; Secure/);
-  assert.equal((await call(`//evil.example?tunnel-key=${KEY}`)).headers.location, '/evil.example');
+  assert.ok((await call(`//evil.example?tunnel-key=${KEY}`)).body.includes('replace("/evil.example")'));
+  const injected = await call(`/</script><script>?tunnel-key=${KEY}`);
+  assert.equal(injected.body.match(/<\/script>/g).length, 1);
+});
+
+test('serves the retry worker for the whole origin, only with the key', async () => {
+  assert.equal((await call('/@dx-tunnel/retry.js')).status, 401);
+  const res = await call('/@dx-tunnel/retry.js', { headers: { cookie } });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers['service-worker-allowed'], '/');
+  assert.doesNotThrow(() => new Function(res.body));
+});
+
+test('passes browser logs to the log sink, and no other POST', async () => {
+  assert.equal((await call('/@dxos-plugin-log/sink', { method: 'POST', body: 'line' })).status, 401);
+  const res = await call('/@dxos-plugin-log/sink', { method: 'POST', headers: { cookie }, body: 'line' });
+  assert.equal(res.body, 'devline');
+  for (const path of ['/', '/@dxos-plugin-log/sink/x', '/@dxos-plugin-log/sink?x', '/api/dev-shell/exec']) {
+    assert.equal((await call(path, { method: 'POST', headers: { cookie } })).status, 403);
+  }
 });
 
 test('proxies as the dev server itself, without leaking the key', async () => {
@@ -102,7 +123,7 @@ test('logs each request as it starts and ends, without the key', async () => {
       await new Promise((resolve) => setImmediate(resolve));
     }
     assert.match(lines[0], /^> #1 GET \/a open=1$/);
-    assert.match(lines[1], /^< #1 GET \/a 302 done \d+ms open=0$/);
+    assert.match(lines[1], /^< #1 GET \/a 200 done \d+ms open=0$/);
     assert.match(lines[3], /^< #2 GET \/b 200 done \d+ms open=0$/);
     assert.ok(!lines.join().includes(KEY));
   } finally {

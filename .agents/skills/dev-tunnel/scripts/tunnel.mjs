@@ -29,6 +29,62 @@ const HOSTC_ENV = ['PATH', 'HOME', 'HTTPS_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CER
 /** Dev-server routes that run code, or read and write files, on this machine. */
 const BLOCKED_ROUTES = ['/api', '/__dx', '/__open-in-editor', '/__inspect'];
 
+/** Where `@dxos/vite-plugin-log` receives browser logs; it only appends to the dev server's `app.log`. */
+const LOG_SINK = '/@dxos-plugin-log/sink';
+
+const RETRY_WORKER = '/@dx-tunnel/retry.js';
+
+/**
+ * Fetches scripts and styles again when they are cut off. Browsers never retry a failed module import, so one lost
+ * file among the thousands an unbundled page loads would stop the app.
+ */
+const RETRY_WORKER_SOURCE = `
+const RETRIED = ['script', 'style', 'worker', 'sharedworker'];
+const DELAYS = [100, 300, 1000, 3000];
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET' || !RETRIED.includes(request.destination) || new URL(request.url).origin !== location.origin) {
+    return;
+  }
+  event.respondWith((async () => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const response = await fetch(request, attempt > 0 ? { cache: 'reload' } : undefined);
+        // Read whole, because a file can be cut off after its headers arrive.
+        const body = await response.arrayBuffer();
+        const { status, statusText, headers } = response;
+        return new Response([204, 304].includes(status) ? null : body, { status, statusText, headers });
+      } catch (error) {
+        if (attempt === DELAYS.length) {
+          throw error;
+        }
+        await new Promise((resolve) => setTimeout(resolve, DELAYS[attempt]));
+      }
+    }
+  })());
+});
+`;
+
+/** Opens `location` once the retry worker controls the page, or without it where service workers are unavailable. */
+const openPage = (location) => `<!doctype html>
+<meta charset="utf-8">
+<title>Opening the dev server</title>
+<script type="module">
+  const open = () => window.location.replace(${JSON.stringify(location).replace(/</g, '\\u003c')});
+  setTimeout(open, 5000);
+  try {
+    const controlled = new Promise((resolve) => navigator.serviceWorker.addEventListener('controllerchange', resolve));
+    await navigator.serviceWorker.register('${RETRY_WORKER}', { scope: '/' });
+    if (!navigator.serviceWorker.controller) {
+      await controlled;
+    }
+  } catch {}
+  open();
+</script>
+`;
+
 /** Path segments that hold credentials; Composer's dev server runs with `fs.strict: false`, so it would serve them. */
 const SECRET_SEGMENT = /^(\.env.*|\.secrets|\.git|\.ssh|\.aws|\.npmrc|\.dev\.vars.*|.*\.(pem|key|p12))$/;
 
@@ -39,7 +95,7 @@ const isUnder = (file, dir) => file === dir || file.startsWith(`${dir}/`);
  * that an encoded or dotted spelling is judged as the file it resolves to.
  */
 export const refusal = (method, url, repoRoot = REPO_ROOT) => {
-  if (method !== 'GET' && method !== 'HEAD') {
+  if (method !== 'GET' && method !== 'HEAD' && !(method === 'POST' && url === LOG_SINK)) {
     return 'method not allowed through the tunnel';
   }
   if (!url.startsWith('/')) {
@@ -132,14 +188,15 @@ export const createGuard = ({ target, key, repoRoot = REPO_ROOT, log }) => {
     const given = params.find((param) => param.startsWith(`${KEY_PARAM}=`));
     if (given && sameKey(given.slice(KEY_PARAM.length + 1), key)) {
       const rest = params.filter((param) => param !== given).join('&');
-      res.writeHead(302, {
-        // One leading slash: `//host` would redirect off-site.
-        'location': `${pathname.replace(/^\/*/, '/')}${rest ? `?${rest}` : ''}`,
+      // One leading slash: `//host` would redirect off-site.
+      const location = `${pathname.replace(/^\/*/, '/')}${rest ? `?${rest}` : ''}`;
+      res.writeHead(200, {
+        'content-type': 'text/html',
         'set-cookie': `${prefix}${key}; Path=/; HttpOnly; Secure; SameSite=Lax`,
         'cache-control': 'no-store',
         'referrer-policy': 'no-referrer',
       });
-      return res.end();
+      return res.end(openPage(location));
     }
     if (!authorized(req)) {
       return deny(401, 'Open the full link, including its tunnel-key.');
@@ -149,8 +206,17 @@ export const createGuard = ({ target, key, repoRoot = REPO_ROOT, log }) => {
       return deny(403, reason);
     }
 
+    if (pathname === RETRY_WORKER) {
+      res.writeHead(200, {
+        'content-type': 'text/javascript',
+        'service-worker-allowed': '/',
+        'cache-control': 'no-store',
+      });
+      return res.end(RETRY_WORKER_SOURCE);
+    }
+
+    const hasBody = req.method === 'POST';
     const isViteClient = pathname.endsWith('/@vite/client');
-    // Only bodiless methods get this far, so a request can be sent again.
     const forward = () => {
       const options = upstreamOptions(req);
       if (isViteClient) {
@@ -176,13 +242,16 @@ export const createGuard = ({ target, key, repoRoot = REPO_ROOT, log }) => {
         if (res.headersSent || res.destroyed) {
           return res.destroy();
         }
-        // The dev server may close a kept-alive socket just as it is reused.
-        return upstream.reusedSocket ? forward() : deny(502, `dev server: ${error.message}`);
+        // The dev server may close a kept-alive socket just as it is reused; a body is already spent by then.
+        return upstream.reusedSocket && !hasBody ? forward() : deny(502, `dev server: ${error.message}`);
       });
       res.on('close', () => upstream.destroy());
+      if (hasBody) {
+        return req.pipe(upstream);
+      }
+      req.resume();
       upstream.end();
     };
-    req.resume();
     forward();
   });
 

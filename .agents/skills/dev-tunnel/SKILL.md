@@ -27,7 +27,7 @@ node .agents/skills/dev-tunnel/scripts/tunnel.mjs --port 9009
 It prints `Tunnel: https://<id>.hostc.app/?tunnel-key=<key>`. To link to one story, add
 `--path '/?path=/story/<story-id>'`.
 
-3. Open the link yourself before handing it over. The first open swaps the key for a cookie.
+3. Open the link yourself before handing it over. The first open swaps the key for a cookie and installs the retry worker.
 4. Stop the script when the user is done. Each run gets a new URL and a new key. In the cloud sandbox the link
    also dies with the container.
 
@@ -41,7 +41,10 @@ The link is a credential: give it only to the user, never put it in a PR, issue 
 ## What the guard does
 
 - Answers 401 to anyone without the key.
-- Allows only `GET`, `HEAD` and WebSockets, so hot reload works.
+- Allows only `GET`, `HEAD` and WebSockets, so hot reload works, plus `POST` to the log sink, so the visitor's browser
+  logs reach the dev server's `app.log` (`packages/apps/composer-app/app.log`, `tools/storybook-react/app.log`).
+- Installs a service worker that fetches cut-off scripts again. The path from the relay to the browser drops a file now
+  and then (`ERR_QUIC_PROTOCOL_ERROR`), and one missing module stops the app.
 - Blocks `/api`, `/__dx`, `/__inspect` and `/__open-in-editor`; credential files such as `.env*`, `.secrets` and
   `*.pem`; and `/@fs` outside the repository.
 - Sends the dev server its own `Host`, so no `allowedHosts` change is needed.
