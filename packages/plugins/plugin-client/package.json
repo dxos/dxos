@@ -108,6 +108,11 @@
       "node": "./dist/lib/ClientPlugin.node.mjs",
       "import": "./dist/lib/ClientPlugin.mjs"
     },
+    "./ClientSurface": {
+      "source": "./src/types/ClientSurface.ts",
+      "types": "./dist/types/src/types/ClientSurface.d.ts",
+      "import": "./dist/lib/ClientSurface.mjs"
+    },
     "./CliLogin": {
       "source": "./src/types/CliLogin.ts",
       "types": "./dist/types/src/types/CliLogin.d.ts",
@@ -127,6 +132,11 @@
       "source": "./src/types/PasskeyError.ts",
       "types": "./dist/types/src/types/PasskeyError.d.ts",
       "import": "./dist/lib/PasskeyError.mjs"
+    },
+    "./TestAccount": {
+      "source": "./src/TestAccount.ts",
+      "types": "./dist/types/src/TestAccount.d.ts",
+      "import": "./dist/lib/ns/TestAccount.mjs"
     },
     "./testing": {
       "source": "./src/testing/index.ts",

@@ -6,6 +6,7 @@ import { useAtom, useAtomSet } from '@effect/atom-react/Hooks';
 import React, { type FormEvent, useCallback, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
+import * as Surface from '@dxos/app-framework/Surface';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { Context } from '@dxos/context';
 import { useIdentity } from '@dxos/halo-react';
@@ -18,7 +19,7 @@ import * as Icon from '@dxos/react-ui/Icon';
 import * as Input from '@dxos/react-ui/Input';
 import * as Layout from '@dxos/react-ui/Layout';
 
-import { ClientCapabilities } from '#types';
+import { ClientCapabilities, ClientSurface } from '#types';
 
 import { RESET_DIALOG } from '../../constants.ts';
 import { useAccountUrl, useHubHttpClient } from '../../hooks/index.ts';
@@ -34,7 +35,9 @@ export const AccountContainer = () => {
   const [cache] = useAtom(accountCacheAtom);
   const setCache = useAtomSet(accountCacheAtom);
   const [resendStatus, setResendStatus] = useState<string | null>(null);
-  const [accountState, setAccountState] = useState<AccountState>(cache.account ? 'present' : 'loading');
+  const [lookupState, setLookupState] = useState<AccountState>(cache.account ? 'present' : 'loading');
+  // The cache also gains an account made elsewhere in the app, after the lookup here found none.
+  const accountState: AccountState = cache.account ? 'present' : lookupState;
   const [requestEmail, setRequestEmail] = useState('');
   const [requestSubmitted, setRequestSubmitted] = useState(false);
 
@@ -50,13 +53,13 @@ export const AccountContainer = () => {
     try {
       const account = await hubHttp.getAccount(new Context());
       setCache((prev) => ({ ...prev, account, fetchedAt: Date.now() }));
-      setAccountState('present');
+      setLookupState('present');
     } catch (err: any) {
       if (err?.data?.type === 'no_account') {
         setCache((prev) => ({ ...prev, account: undefined, fetchedAt: Date.now() }));
-        setAccountState('missing');
+        setLookupState('missing');
       } else {
-        setAccountState((prev) => (prev === 'present' ? 'present' : 'error'));
+        setLookupState((prev) => (prev === 'present' ? 'present' : 'error'));
       }
     }
   }, [hubHttp, setCache]);
@@ -151,6 +154,7 @@ export const AccountContainer = () => {
                     </form>
                   )}
                 </Form.Field>
+                <Surface.Surface type={ClientSurface.AccountMissing} data={{}} />
               </>
             ) : accountState === 'error' && !account ? (
               <Banner.Root valence='error'>
