@@ -112,6 +112,7 @@ describe('Harness threads', () => {
     'a message a stopped thread took up but never read runs in a turn of its own',
     Effect.fnUntraced(
       function* (_) {
+        const sent = yield* Deferred.make<void>();
         const taken = yield* Deferred.make<void>();
         const asked: string[] = [];
         const { open } = yield* makeConversation;
@@ -122,14 +123,14 @@ describe('Harness threads', () => {
               const text = promptText(request.prompt);
               if (text === 'main') {
                 // Stopped between taking the message up and recording that it was read.
-                while ((yield* request.steer ?? Effect.succeed([])).length === 0) {
-                  yield* Effect.sleep(5);
-                }
+                yield* Deferred.await(sent);
+                expect(yield* request.steer ?? Effect.succeed([])).toHaveLength(1);
                 yield* Deferred.succeed(taken, undefined);
                 return yield* Effect.never;
               } else if (text === 'other') {
                 const thread = yield* firstLane(feed);
                 yield* callTool(request, Lanes.THREAD_SEND, { thread, message: 'heads up' });
+                yield* Deferred.succeed(sent, undefined);
                 yield* Deferred.await(taken);
                 yield* callTool(request, Lanes.THREAD_STOP, { thread });
               }
@@ -353,6 +354,46 @@ describe('Harness threads', () => {
         yield* agent.run;
         expect(asked).toHaveLength(5);
         expect(asked.at(-1)).toContain('main');
+        expect(asked.at(-1)).toContain('paint it');
+      },
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.live(
+    'a turn that a message began hands over what the message said',
+    Effect.fnUntraced(
+      function* (_) {
+        const opened = yield* Deferred.make<void>();
+        const passed = yield* Deferred.make<void>();
+        const asked: string[] = [];
+        const { open } = yield* makeConversation;
+        const agent = yield* open({
+          threading: {},
+          makeTurnProducer: scripted(asked, (request, feed) =>
+            Effect.gen(function* () {
+              const text = promptText(request.prompt);
+              const thread = yield* laneOf(feed, 'taker');
+              if (text === 'main') {
+                yield* Deferred.await(opened);
+              } else if (text === 'taker') {
+                const main = yield* mainTurn(feed);
+                yield* callTool(request, Lanes.THREAD_SEND, { thread: main, message: 'paint it', when: 'after' });
+                yield* Deferred.succeed(opened, undefined);
+                yield* Deferred.await(passed);
+              } else if (!text.includes('yours')) {
+                yield* callTool(request, Lanes.THREAD_SEND, { thread, message: 'yours', when: 'after', finish: true });
+                yield* Deferred.succeed(passed, undefined);
+              }
+            }),
+          ),
+        });
+        yield* agent.submit('main');
+        yield* agent.submit('taker');
+        yield* agent.run;
+        expect(asked).toHaveLength(4);
         expect(asked.at(-1)).toContain('paint it');
       },
       Effect.provide(layer()),

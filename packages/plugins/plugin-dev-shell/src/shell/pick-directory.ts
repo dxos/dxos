@@ -6,7 +6,7 @@ import { DevShellError } from './errors.ts';
 import * as Shell from './Shell.ts';
 
 /** The time a person may leave the dialog open; the host clamps it to its own maximum. */
-const DIALOG_TIMEOUT_MS = 600_000;
+const DIALOG_TIMEOUT_MS = 10 * 60_000;
 
 /**
  * Prints the chosen folder, or nothing when cancelled. The current folder arrives on stdin, ended by a NUL since

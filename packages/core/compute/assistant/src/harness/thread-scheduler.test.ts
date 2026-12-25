@@ -3,6 +3,7 @@
 //
 
 import { describe, it } from '@effect/vitest';
+import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as Queue from 'effect/Queue';
 import { expect } from 'vitest';
@@ -21,22 +22,22 @@ describe('runLanes', () => {
       const [first, posted, next] = [prompt('fork prompt'), prompt('message to the fork'), prompt('next')];
       const queue = [first];
       const ran: [string, string | undefined][] = [];
+      const nextRan = yield* Deferred.make<void>();
       yield* runLanes(
         {
           pending: Effect.sync(() => [...queue]),
-          run: (message, thread) =>
-            Effect.gen(function* () {
-              ran.push([Message.extractText(message), thread]);
-              if (message === first) {
-                queue.push(posted);
-              } else if (message === posted) {
-                queue.push(next);
-                // Ends only once the next prompt has run beside it.
-                while (!ran.some(([text]) => text === 'next')) {
-                  yield* Effect.sleep(5);
-                }
-              }
-            }),
+          run: Effect.fnUntraced(function* (message, thread) {
+            ran.push([Message.extractText(message), thread]);
+            if (message === first) {
+              queue.push(posted);
+            } else if (message === posted) {
+              queue.push(next);
+              // Ends only once the next prompt has run beside it.
+              yield* Deferred.await(nextRan);
+            } else {
+              yield* Deferred.succeed(nextRan, undefined);
+            }
+          }),
           open: () => Effect.succeed(Trajectory.ThreadId.make('light')),
           merge: () => Effect.void,
           forked: (message) => Effect.succeed(message === first ? fork : undefined),

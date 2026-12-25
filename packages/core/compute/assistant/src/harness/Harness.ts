@@ -759,8 +759,8 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           const inherited = tookOver.filter((post) => post !== began);
           const words = !finish
             ? []
-            : began?.request !== undefined
-              ? [began.request]
+            : began !== undefined
+              ? [began.request ?? Message.extractText(began.message)]
               : request.flatMap((block) =>
                   block._tag === 'text' && block.disposition !== 'synthetic' ? [block.text] : [],
                 );
@@ -777,6 +777,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
                     ? ['Requests it had itself taken over, for you to do as well:', ...inheritedWords]
                     : []),
                 ].join('\n\n'),
+                disposition: 'synthetic',
               },
               // Pictures and files of the request, which the words may refer to.
               ...(finish
@@ -1124,13 +1125,12 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
                   const owner = post !== undefined ? lanes.get(key)?.tenant : addressee(pending)?.name;
                   const tenant = subagent ? undefined : owner;
                   const stop = Deferred.makeUnsafe<void>();
-                  const began = post?.request !== undefined ? post : undefined;
                   const open: OpenLane = {
                     tenant,
                     stop,
                     stopped: Deferred.makeUnsafe(),
-                    began,
-                    tookOver: began !== undefined ? [began] : [],
+                    began: post,
+                    tookOver: post?.request !== undefined ? [post] : [],
                   };
                   lanes.set(key, open);
                   posts.delete(pending.id);
@@ -1653,7 +1653,7 @@ type OpenLane = {
   claimed?: boolean;
   /** The thread that took over its request, after which its turn may only end. */
   handedTo?: string;
-  /** The handed-over request its turn began with; also in `tookOver`. */
+  /** The message from another thread its turn began with; also in `tookOver` when it handed over a request. */
   readonly began?: Post;
   /** The requests handed over to it that its turn took up, and those of threads it stopped. */
   readonly tookOver: Post[];
