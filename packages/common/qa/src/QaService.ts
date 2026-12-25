@@ -9,9 +9,11 @@ import * as Schema from 'effect/Schema';
 import * as Service from '@dxos/compute/Service';
 import * as ServiceStub from '@dxos/compute/ServiceStub';
 
+import { DemoList } from './demos.ts';
 import { SERVICE_KEY } from './key.ts';
 import { CommitList, History, Matrix, RunDetail, RunList } from './matrix.ts';
-import { RunReport, TestKind, Trigger } from './report.ts';
+import { RunReport, TestKind, Timestamp, Trigger } from './report.ts';
+import { TestTotalsList } from './totals.ts';
 
 const limit = (max: number) => Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: max })));
 
@@ -46,6 +48,21 @@ export const HistoryQuery = Schema.Struct({
 });
 export interface HistoryQuery extends Schema.Schema.Type<typeof HistoryQuery> {}
 
+export const TestTotalsQuery = Schema.Struct({
+  /** Only runs that started at this time or later. */
+  since: Timestamp,
+  branch: Schema.optional(Schema.String),
+});
+export interface TestTotalsQuery extends Schema.Schema.Type<typeof TestTotalsQuery> {}
+
+export const DemosQuery = Schema.Struct({
+  /** 50 when absent. */
+  limit: limit(200),
+  /** Only demos of runs that started before this time, which for the next page is that of the last demo. */
+  before: Schema.optional(Timestamp),
+});
+export interface DemosQuery extends Schema.Schema.Type<typeof DemosQuery> {}
+
 export const CommitsQuery = Schema.Struct({
   repository: Schema.String,
   /** The full hash of the newest commit to list. */
@@ -72,6 +89,8 @@ export const Contract = Service.make(SERVICE_KEY, {
     getRun: { payload: RunQuery, success: Schema.NullOr(RunDetail) },
     getMatrix: { payload: MatrixQuery, success: Matrix },
     getHistory: { payload: HistoryQuery, success: Schema.NullOr(History) },
+    getTestTotals: { payload: TestTotalsQuery, success: TestTotalsList },
+    listDemos: { payload: DemosQuery, success: DemoList },
     listCommits: { payload: CommitsQuery, success: CommitList },
   },
   properties: {},
@@ -100,6 +119,7 @@ export const describeFailure = (failure: Service.Failure): string => {
     case 'forbidden':
       return 'The token may not do this.';
     case 'version-mismatch':
+    case 'member-not-found':
       return 'The QA service is at another version.';
     default:
       return `The QA service answered ${cause.context.status}.`;

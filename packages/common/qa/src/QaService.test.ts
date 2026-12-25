@@ -12,10 +12,10 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 
 import * as QaService from './QaService.ts';
 import { type RunReport } from './report.ts';
-import { makeMemoryClient, seedReports } from './testing/seed.ts';
+import { makeMemoryClient, seedDemos, seedReports } from './testing/seed.ts';
 
 const reports = seedReports();
-const memory = makeMemoryClient(reports);
+const memory = makeMemoryClient([...reports, ...seedDemos(reports)]);
 
 const connect = () => {
   const pushed: RunReport[] = [];
@@ -49,7 +49,14 @@ describe('QaService over HTTP', () => {
     expect(await EffectEx.runPromise(remote.getRun({ runId: run.id }))).toEqual(
       await EffectEx.runPromise(memory.getRun({ runId: run.id })),
     );
-    expect((await EffectEx.runPromise(remote.listRuns({}))).runs).toHaveLength(30);
+    expect((await EffectEx.runPromise(remote.listRuns({}))).runs).toHaveLength(34);
+    expect(await EffectEx.runPromise(remote.listDemos({ limit: 3 }))).toEqual(
+      await EffectEx.runPromise(memory.listDemos({ limit: 3 })),
+    );
+    const since = '2026-12-01T00:00:00.000Z';
+    expect(await EffectEx.runPromise(remote.getTestTotals({ since }))).toEqual(
+      await EffectEx.runPromise(memory.getTestTotals({ since })),
+    );
   });
 
   test('what is not there is null', async ({ expect }) => {

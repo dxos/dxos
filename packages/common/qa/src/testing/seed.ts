@@ -4,6 +4,7 @@
 
 import * as Effect from 'effect/Effect';
 
+import { type Demo, takePage } from '../demos.ts';
 import { reportId } from '../identity.ts';
 import { buildMatrix, summarizeReport, summarizeRun, toCell, toRows } from '../matrix.ts';
 import type * as QaService from '../QaService.ts';
@@ -17,9 +18,11 @@ import {
   type Stage,
   type TestResult,
 } from '../report.ts';
+import { MAX_TEST_TOTALS, totalTests } from '../totals.ts';
 
 const RUNS = 30;
-const DAY = 24 * 60 * 60 * 1000;
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
 const LAST_RUN = Date.parse('2026-12-24T02:00:00.000Z');
 
 /** Mulberry32: the same seed gives the same history, so a screenshot is comparable with the last one. */
@@ -306,6 +309,79 @@ export const seedDemo = (reports: readonly RunReport[]): RunReport => {
   };
 };
 
+type SeedDemo = {
+  id: string;
+  path: string[];
+  flow: string;
+  /** Hours after the last nightly run. */
+  hoursAfter: number;
+  chapters: [name: string, seconds: number][];
+};
+
+const DEMOS: SeedDemo[] = [
+  {
+    id: 'inbox',
+    path: ['@dxos/plugin-inbox', 'Answer a message with a draft'],
+    flow: 'org.dxos.plugin.inbox#QA-3',
+    hoursAfter: -20,
+    chapters: [
+      ['Open the message', 3.1],
+      ['Ask for a draft', 14.8],
+      ['Edit the draft', 9.5],
+      ['Send it', 2.7],
+    ],
+  },
+  {
+    id: 'projects',
+    path: ['@dxos/plugin-projects', 'Plan a launch together'],
+    flow: 'org.dxos.plugin.projects#QA-2',
+    hoursAfter: -4 * 24,
+    chapters: [
+      ['Create the project', 5.4],
+      ['Invite a guest', 21.2],
+      ['Assign the tasks', 33.6],
+      ['Follow the guest', 18.3],
+      ['Close the project', 6.1],
+    ],
+  },
+  {
+    id: 'sketch',
+    path: ['@dxos/plugin-sketch', 'Draw a diagram'],
+    flow: 'org.dxos.plugin.sketch#QA-1',
+    hoursAfter: -17 * 24,
+    chapters: [['Draw two boxes', 7.9]],
+  },
+];
+
+/** Recorded walks through several flows, newest first: that of `seedDemo` and older ones, of other lengths. */
+export const seedDemos = (reports: readonly RunReport[]): RunReport[] => {
+  const newest = seedDemo(reports);
+  return [
+    newest,
+    ...DEMOS.map(({ id, path, flow, hoursAfter, chapters }): RunReport => {
+      const startedAt = new Date(LAST_RUN + hoursAfter * HOUR).toISOString();
+      let offsetMs = 0;
+      const stages = chapters.map(([name, seconds]): Stage => {
+        const stage: Stage = { name, status: 'passed', offsetMs, durationMs: seconds * 1000, metrics: {} };
+        offsetMs += stage.durationMs;
+        return stage;
+      });
+      const [test] = newest.tests;
+      return {
+        ...newest,
+        id: reportId({ runId: `demo-${id}` }),
+        run: {
+          ...newest.run,
+          id: `demo-${id}`,
+          startedAt,
+          url: `https://dx.pub/demo/${startedAt.slice(0, 10)}-${id}/`,
+        },
+        tests: [{ ...test, path, flows: [flow], startedAt, durationMs: offsetMs, stages }],
+      };
+    }),
+  ];
+};
+
 /** The run in which the performance job did not report, so its cells are empty. */
 const RUN_WITHOUT_PERF = 21;
 
@@ -322,8 +398,6 @@ const CHANGES: readonly (readonly [title: string, author: string])[] = [
   ['docs: how to write a query', 'Chen Wei'],
 ];
 const COMMITS_PER_RUN = 4;
-
-const HOUR = 60 * 60 * 1000;
 
 const makeHash = (random: Random) => Array.from({ length: 40 }, () => Math.floor(random() * 16).toString(16)).join('');
 
@@ -425,6 +499,31 @@ export const makeMemoryClient = (reports: readonly RunReport[]): QaService.Reade
           readAt: new Date(LAST_RUN).toISOString(),
         }),
       ),
+    getTestTotals: ({ since, branch }) =>
+      Effect.sync(() => {
+        const from = new Date(since).toISOString();
+        const tests = totalTests(
+          rows.filter((row) => row.run_started_at >= from && (branch === undefined || row.branch === branch)),
+        );
+        return {
+          tests: tests.slice(0, MAX_TEST_TOTALS),
+          since,
+          readAt: new Date(LAST_RUN).toISOString(),
+          truncated: tests.length > MAX_TEST_TOTALS,
+        };
+      }),
+    listDemos: ({ limit = 50, before }) =>
+      Effect.sync(() => {
+        const demos = runs.flatMap((run) =>
+          (byRun.get(run.run.id) ?? [])
+            .flatMap(({ tests }) => tests)
+            .flatMap((test): Demo[] => (test.kind === 'demo' ? [{ run, test }] : [])),
+        );
+        const earlier = demos.filter(
+          ({ run }) => before === undefined || Date.parse(run.run.startedAt) < Date.parse(before),
+        );
+        return { demos: takePage(earlier, limit, ({ run }) => run.run.startedAt) };
+      }),
     listCommits: ({ head, limit = 100 }) =>
       Effect.sync(() => {
         const line: Commit[] = [];

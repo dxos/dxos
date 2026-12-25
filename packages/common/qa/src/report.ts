@@ -9,7 +9,7 @@ export const REPORT_FORMAT = 'qa-report@1';
 const Id = Schema.String.check(Schema.isMinLength(1));
 
 /** ISO 8601 with a zone; Basin drops a row with any other time, and says nothing. */
-const Timestamp = Schema.String.check(
+export const Timestamp = Schema.String.check(
   Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/),
 );
 
