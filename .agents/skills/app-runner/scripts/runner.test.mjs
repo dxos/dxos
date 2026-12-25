@@ -187,7 +187,23 @@ void test('runs one command at a time on a runner, and takes over from one that 
   const exited = once(holder, 'exit');
   holder.kill('SIGKILL');
   await exited;
-  assert.match(runner('stop', 'locked').stderr, /^no runner named/);
+  // Several find the killed holder's lock at the same moment: one gets it, and only that one starts a server.
+  const start = async () => {
+    const args = ['start', 'locked', '--port', String(port), '--link', 'secret.env'];
+    const child = spawn(process.execPath, [RUNNER, ...args, '--', 'node', 'server.mjs', String(port)], { cwd: repo });
+    let errors = '';
+    child.stderr.on('data', (data) => (errors += data));
+    const [status] = await once(child, 'close');
+    return { status, errors };
+  };
+  const results = await Promise.all(Array.from({ length: 6 }, start));
+  assert.equal(results.filter(({ status }) => status === 0).length, 1);
+  for (const { errors } of results.filter(({ status }) => status !== 0)) {
+    assert.match(errors, /another command|already running/);
+  }
+  await served();
+  ok('remove', 'locked');
+  await assert.rejects(served(), 'the recorded server is the one that ran');
 });
 
 void test('a failed install is not taken for the one before it', () => {
