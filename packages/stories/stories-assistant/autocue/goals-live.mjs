@@ -15,7 +15,7 @@
  */
 
 const GOALS = '[data-testid="assistant.chat-goals"]';
-const GOAL = '[data-testid="assistant.chat-goals.goal"]';
+const GOAL = '[data-testid="assistant.chat-goals"] [data-testid="taskList.item.status"]';
 const PROGRESS = '[data-testid="assistant.chat-goals.progress"]';
 const SUGGESTION = '[data-testid="chat.suggestion"]';
 
@@ -84,7 +84,7 @@ export const steps = [
       await page.waitForFunction(
         (selector) => {
           const goals = [...document.querySelectorAll(selector)];
-          return goals.length > 0 && goals.every((goal) => goal.getAttribute('data-state') === 'completed');
+          return goals.length > 0 && goals.every((goal) => goal.textContent === 'Done');
         },
         GOAL,
         { timeout: 600_000 },

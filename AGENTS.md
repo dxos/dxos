@@ -104,6 +104,8 @@ Treat the user as an expensive, intermittent resource — minimize round-trips.
   - **The one exception is `EnterWorktree` on a session sitting on `main`.**
     There the harness assigned nothing, so the tool is how you get a workspace,
     not how you escape one. Call it without asking (see Start of session).
+  - The `app-runner` skill's script also makes a worktree: detached, only to serve
+    an app, never to work in. Use it when the user wants a pinned running copy.
   - Work only in the assigned directory; if you need a different branch, ask the
     user rather than switching.
 - **Test after every step.** Never claim work is done without running the
@@ -385,6 +387,8 @@ Do not paste real credential values into any shell command, and do not paste the
   commentable Claude Artifact → `sharing-specs` skill (`.agents/skills/sharing-specs/SKILL.md`).
 - **Cloud sandbox / Claude Code on the web** — hooks that don't run, missing tooling, and the
   HTTPS egress proxy → `cloud-sandbox` skill (`.agents/skills/cloud-sandbox/SKILL.md`).
+- **Sharing a dev server at a public URL (tunnel)** — never tunnel straight to a dev server: it mounts a
+  shell route. Use the guarded script → `dev-tunnel` skill (`.agents/skills/dev-tunnel/SKILL.md`).
 - **`.agents/`** — everything for and from agents: skills, rules, the project registry,
   reviews, instructions, prompts, routines, sessions and superpowers specs/plans/handoffs.
   There is no `agents/` (no dot); `npx skills` and `.claude/skills` need the dot.
@@ -402,6 +406,8 @@ Do not paste real credential values into any shell command, and do not paste the
 - **Writing in Simplified Technical English (ASD-STE100)** — the rules, the approved word
   list, and `scripts/ste_check.py` → `simplified-technical-english` skill
   (`.agents/skills/simplified-technical-english/SKILL.md`).
+- **A running app that does not reload while you edit** — a worktree pinned to a commit that serves it, bumped when
+  work is ready → `app-runner` skill (`.agents/skills/app-runner/SKILL.md`).
 - **Performance** — `perf` skill (`.agents/skills/perf/SKILL.md`). Perf numbers come only from
   `pnpm perf` output (verdict, interval, rounds), never a one-off timing or a devtools recording.
   - Did this change make it faster or slower? `pnpm perf compare --base main --metric '<id>'`.

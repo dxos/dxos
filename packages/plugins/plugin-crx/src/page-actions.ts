@@ -110,13 +110,14 @@ export const handleInvokeEvent = async (detail: unknown, deps: InvokeDeps): Prom
 };
 
 /**
- * Attach the page-actions window event listeners. Returns a disposer.
+ * Attach the page-actions window event listeners, and announce the page to the extension now and each time the
+ * contributed actions change. Returns a disposer.
  * Actions are resolved per-event via `getAll` so late-activating plugins are
  * always included.
  */
 export const installPageActionListeners = (
   capabilities: CapabilityManager.CapabilityManager,
-  invoker: Capabilities.OperationInvoker,
+  invoker: Pick<Capabilities.OperationInvoker, 'invokePromise'>,
   onResult?: (ack: PageAction.InvokeAck, label?: string, spaceId?: SpaceId) => void,
 ): (() => void) => {
   const getActions = () => capabilities.getAll(CrxCapabilities.PageAction).flat();
@@ -159,12 +160,18 @@ export const installPageActionListeners = (
   window.addEventListener(PageAction.LIST_EVENT, onList as EventListener);
   window.addEventListener(PageAction.INVOKE_EVENT, onInvoke as EventListener);
 
-  // Announce that the page-side listeners are ready so the extension relay
-  // can trigger a registry refresh even when Composer boots after the
-  // content script has already installed.
-  window.dispatchEvent(new CustomEvent(PageAction.READY_EVENT));
+  // The extension caches the list it reads on each announcement, so a plugin that contributes an action later must
+  // cause another one.
+  const unsubscribe = capabilities
+    .get(Capabilities.AtomRegistry)
+    .subscribe(
+      capabilities.atom(CrxCapabilities.PageAction),
+      () => window.dispatchEvent(new CustomEvent(PageAction.READY_EVENT)),
+      { immediate: true },
+    );
 
   return () => {
+    unsubscribe();
     window.removeEventListener(PageAction.LIST_EVENT, onList as EventListener);
     window.removeEventListener(PageAction.INVOKE_EVENT, onInvoke as EventListener);
   };

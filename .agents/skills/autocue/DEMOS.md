@@ -5,7 +5,7 @@ bundle on dx.pub. **Regenerate it, do not add rows by hand:** run `node .agents/
 after committing a flow and after `pack.mjs --upload`. Shows is kept across runs, so edit it freely; an empty one
 is filled from the flow's doc comment. `+N` counts a flow's earlier takes, listed under Bundles.
 
-166 flows, 103 bundles (listed from the `agent-artifacts` bucket).
+168 flows, 104 bundles (listed from the `agent-artifacts` bucket).
 
 ## Apps
 
@@ -40,6 +40,7 @@ is filled from the flow's doc comment. `+N` counts a flow's earlier takes, liste
 | [plugin-assistant/mcp-connections](../../../packages/plugins/plugin-assistant/autocue/mcp-connections.mjs) | The agent turns the built-in Browser server on; a Custom MCP Server is added and used in the chat. | plugin-assistant QA-4 | — |
 | [plugin-assistant/navtree-activity](../../../packages/plugins/plugin-assistant/autocue/navtree-activity.mjs) | A working chat and a companion chat each mark their navtree row with a pulsing star while it works and a still amber star once it finishes unseen. | plugin-assistant QA-5, QA-8 | — |
 | [plugin-assistant/prompt-redesign](../../../packages/plugins/plugin-assistant/autocue/prompt-redesign.mjs) | The chat prompt: the task and context drawers, the "+" menu, `@` mentions, `/` commands and skills, and the agent picker. | plugin-assistant QA-3 | [2026-11-03 · 2:54](https://dx.pub/demo/2026-11-03-trajectory-chat-prompt/) |
+| [plugin-assistant/trace-panel-groups](../../../packages/plugins/plugin-assistant/autocue/trace-panel-groups.mjs) | The trace panel files each process under the object it works for: a mailbox holds its routines and their runs, and a chat holds its working agent. | plugin-assistant QA-13 | [2026-12-25 · 0:40](https://dx.pub/demo/2026-12-25-trace-panel-groups/) |
 | [plugin-assistant/try-again](../../../packages/plugins/plugin-assistant/autocue/try-again.mjs) | A request fails because the AI service is unreachable, and "Try again" on the error answers it without sending the prompt a second time. | plugin-assistant QA-7 | — |
 | [plugin-autocue/qa-1](../../../packages/plugins/plugin-autocue/autocue/qa-1.mjs) | Link a hosted bundle as a Flow, play it, and step through its chapters with the keys scoped to the article. | plugin-autocue QA-1 | [2026-11-01 · 0:25](https://dx.pub/demo/2026-11-01-plugin-autocue-qa-1/) |
 | [plugin-board/showcase](../../../packages/plugins/plugin-board/autocue/showcase.mjs) | Showcase clip (10s): Open a new card board. | plugin-board QA-2 | — |
@@ -103,6 +104,7 @@ is filled from the flow's doc comment. `+N` counts a flow's earlier takes, liste
 | [plugin-meeting/cache-hit-rate-screenshare](../../../packages/plugins/plugin-meeting/autocue/cache-hit-rate-screenshare.mjs) | The screen Lucía shares in the four-person meeting: the Alien Labs template's "Cache hit rate, last 60 days" sheet, whose chart she opens and runs the pointer along. | — | — |
 | [plugin-meeting/four-person-call](../../../packages/plugins/plugin-meeting/autocue/four-person-call.mjs) | Astrid finds the Cairn dashboard scoping call in the Alien Labs calendar, creates and opens its meeting, and joins the four-person call; Lucía shares the cache hit rate sheet and Astrid notes the action items. | plugin-meeting QA-2 | [2026-12-14 · 1:27](https://dx.pub/demo/2026-12-14-meeting-captioned/) +4 |
 | [plugin-meeting/meeting-call-live](../../../packages/plugins/plugin-meeting/autocue/meeting-call-live.mjs) | The Meeting story joins its meeting's call room on the preview EDGE, turns transcription on from the call's menu, and the speaker's words land in the meeting's Transcript tab. | plugin-meeting QA-4 | [2026-11-11 · 0:47](https://dx.pub/demo/2026-11-11-live-transcription-preview/#plugin-meeting-transcribe-a-live-call-into-its-m) +1 |
+| [plugin-meeting/real-call-kai](../../../packages/plugins/plugin-meeting/autocue/real-call-kai.mjs) | Two people meet on a real call in Composer. | plugin-meeting QA-19 | — |
 | [plugin-mermaid/showcase](../../../packages/plugins/plugin-mermaid/autocue/showcase.mjs) | Showcase clip (10s): A diagram in a document grows as edges are typed. | plugin-mermaid QA-2 | — |
 | [plugin-onboarding/bramble-spring-blend](../../../packages/plugins/plugin-onboarding/autocue/bramble-spring-blend.mjs) | Bramble story: Kai locks the Spring Blend. | composer-app QA-14 | — |
 | [plugin-presenter/build-a-deck](../../../packages/plugins/plugin-presenter/autocue/build-a-deck.mjs) | Build a Presentation in the Bramble Coffee Roasters space from slides that embed the space's own objects, a drawing and a board, then present it. | plugin-presenter QA-3 | [2026-12-14 · 0:38](https://dx.pub/demo/2026-12-14-presenter-build-a-deck/) |
@@ -199,6 +201,7 @@ Every bundle on dx.pub, newest first. A flow outside the repository was a rehear
 
 | Bundle | Demos | Length |
 | --- | --- | --- |
+| [Trace panel: who is running what](https://dx.pub/demo/2026-12-25-trace-panel-groups/) `2026-12-25-trace-panel-groups` | Trace panel: who is running what ([flow](../../../packages/plugins/plugin-assistant/autocue/trace-panel-groups.mjs)) | 0:40 |
 | [Ask @Kai from an outline](https://dx.pub/demo/2026-12-24-outline-venues/) `2026-12-24-outline-venues` | Ask @Kai from an outline ([flow](../../../packages/stories/stories-assistant/autocue/outline-mention.mjs)) | 0:34 |
 | [Ask @Kai from an outline](https://dx.pub/demo/2026-12-24-outline-mention/) `2026-12-24-outline-mention` | Ask @Kai from an outline ([flow](../../../packages/stories/stories-assistant/autocue/outline-mention.mjs)) | 0:27 |
 | [A live outline of a call, two ways](https://dx.pub/demo/2026-12-23-meeting-live-outline/) `2026-12-23-meeting-live-outline` | A live outline of a call, rewritten by the model after every line ([flow](../../../packages/stories/stories-meeting/autocue/demo-summary-rewrite.mjs)); A live outline of a call, edited in place by the model ([flow](../../../packages/stories/stories-meeting/autocue/demo-summary-edit.mjs)) | 5:00 |

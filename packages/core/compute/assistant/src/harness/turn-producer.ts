@@ -74,6 +74,8 @@ export type MakeTurnProducerOptions = {
   feed: Feed.Feed;
   runtime: Context.Context<Database.Service>;
   instructions: Instructions.Instructions[];
+  /** Skills the host gives every conversation (see `AiContext.BinderOptions.defaultSkills`). */
+  defaultSkills?: AiSession.Options['defaultSkills'];
 };
 
 /**
@@ -87,8 +89,8 @@ export type MakeTurnProducer = (options: MakeTurnProducerOptions) => Effect.Effe
  * The default producer: `AiSession.Session`, which resolves the model, binds skills and context
  * objects as tools, and appends each message to the feed via its `onOutput` hook.
  */
-export const makeAiSessionTurnProducer: MakeTurnProducer = ({ feed, runtime, instructions }) =>
-  EffectEx.acquireReleaseResource(() => new AiSession.Session({ feed, runtime, instructions })).pipe(
+export const makeAiSessionTurnProducer: MakeTurnProducer = ({ feed, runtime, instructions, defaultSkills }) =>
+  EffectEx.acquireReleaseResource(() => new AiSession.Session({ feed, runtime, instructions, defaultSkills })).pipe(
     Effect.map((session) => ({
       runTurn: (params: TurnRequest) => session.createRequest(params),
       getSkills: () => session.context.getSkills(),

@@ -21,7 +21,8 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
 import { log } from '@dxos/log';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
-import { ClientPlugin, bindTestAccount, initializeIdentity } from '@dxos/plugin-client/testing';
+import * as TestAccount from '@dxos/plugin-client/TestAccount';
+import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
 import * as RoutinePlugin from '@dxos/plugin-routine/RoutinePlugin';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 import { SpacePlugin } from '@dxos/plugin-space/testing';
@@ -64,10 +65,9 @@ const FOREX_INPUT = { from: 'usd', to: 'eur' };
  * Disposing deletes the account, and EDGE then deletes everything the identity owns, the uploaded function included.
  */
 const bindDisposableAccount = async (client: Client): Promise<AsyncDisposable> => {
-  const edgeUrl = client.config.values.runtime?.services?.edge?.url;
-  invariant(edgeUrl);
-  const hubUrl = new URL('hub/', edgeUrl.replace(/\/*$/, '/')).href;
-  await EffectEx.runPromise(bindTestAccount(client, { hubUrl }));
+  const hubUrl = TestAccount.getHubUrl(client.config);
+  invariant(hubUrl);
+  await EffectEx.runPromise(TestAccount.bind(client, { hubUrl }));
   const hub = new HubHttpClient(hubUrl);
   hub.setIdentity(createEdgeIdentity(client));
   return {

@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { EditorState, type Extension } from '@codemirror/state';
+import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -45,7 +45,7 @@ export type MarkdownBlockProps = Util.ThemedClassName<{
   objectImage?: WidgetDef<ObjectLinkProps>;
   /** Loads a linked object (`[label](echo://…)`) so its chip leads with the object's icon. */
   resolveObjectLink?: ObjectLinkResolver;
-  /** Host extensions appended to the block's own; keep the identity stable, a new one rebuilds the view. */
+  /** Host extensions appended to the block's own; keep the identity stable, a new one is applied to the view. */
   extensions?: Extension;
   hits?: readonly HighlightRange[];
   /** Number of block widgets this item currently has mounted; 0 once it unmounts. */
@@ -99,15 +99,20 @@ export const MarkdownBlock = memo(
           themeMode,
           setWidgets,
         }),
-        hostExtensions ?? [],
         EditorView.updateListener.of((update) => {
           if (update.selectionSet && !update.state.selection.main.empty) {
             selectionGroupRef.current.claim(update.view);
           }
         }),
       ],
-      [markdown, editable, themeMode, registry, objectImage, resolveObjectLink, hostExtensions],
+      [markdown, editable, themeMode, registry, objectImage, resolveObjectLink],
     );
+
+    // Applied to the view that is there, since a rebuild would discard the reader's selection.
+    const [hostCompartment] = useState(() => new Compartment());
+    const hostExtensionsRef = useRef(hostExtensions);
+    const appliedHostExtensions = useRef<Extension>(undefined);
+    hostExtensionsRef.current = hostExtensions;
 
     // Deliberately NOT `useTextEditor`, which builds the view in a passive effect — i.e. after paint.
     // The virtualizer measures each row as it mounts, so a row whose document does not exist yet
@@ -134,8 +139,12 @@ export const MarkdownBlock = memo(
       // Built detached and attached once: given a `parent`, the view writes its attributes on a live
       // element, and each write invalidates the document's style for every row that mounts.
       const instance = new EditorView({
-        state: EditorState.create({ doc: latestTextRef.current, extensions }),
+        state: EditorState.create({
+          doc: latestTextRef.current,
+          extensions: [extensions, hostCompartment.of(hostExtensionsRef.current ?? [])],
+        }),
       });
+      appliedHostExtensions.current = hostExtensionsRef.current;
       cancelAnimationFrame(dripRaf.current);
       dripRaf.current = 0;
       dispatchedRef.current = latestTextRef.current;
@@ -148,7 +157,14 @@ export const MarkdownBlock = memo(
         instance.destroy();
         setView(null);
       };
-    }, [extensions]);
+    }, [extensions, hostCompartment]);
+
+    useLayoutEffect(() => {
+      if (view && appliedHostExtensions.current !== hostExtensions) {
+        appliedHostExtensions.current = hostExtensions;
+        view.dispatch({ effects: hostCompartment.reconfigure(hostExtensions ?? []) });
+      }
+    }, [view, hostExtensions, hostCompartment]);
 
     useEffect(() => {
       if (!view) {

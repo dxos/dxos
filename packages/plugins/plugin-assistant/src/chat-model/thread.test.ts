@@ -6,12 +6,14 @@ import * as Array from 'effect/Array';
 import { describe, test } from 'vitest';
 
 import { Legacy } from '@dxos/assistant';
+import type * as Reducer from '@dxos/compute/Reducer';
+import * as Trajectory from '@dxos/compute/Trajectory';
 import { Annotation, Feed, Obj } from '@dxos/echo';
 import { getDelivery } from '@dxos/react-ui-assistant/types';
 import { ContentBlock, Message } from '@dxos/types';
 
 import { type OutboxEntry } from './outbox.ts';
-import { byAppendOrder, collapseToolRuns, projectThread, resolveRewind } from './thread.ts';
+import { byAppendOrder, collapseToolRuns, projectThread, resolveRewind, streamedLanes } from './thread.ts';
 
 describe('byAppendOrder', () => {
   test('orders by feed position when it discriminates', ({ expect }) => {
@@ -451,6 +453,35 @@ describe('collapseToolRuns', () => {
     const { messages } = projectThread({ feedMessages: recorded, pendingMessages: [streaming], laneOf });
     expect(messages.map((entry) => entry.id)).toEqual([prompt.id, first.id]);
     expect(messages[1].blocks.map((block) => block._tag)).toEqual(['toolCall', 'toolResult', 'toolCall']);
+  });
+
+  test('a streamed reply is in the lane its stream names, not that of the row before it', ({ expect }) => {
+    const first = message('first');
+    const second = message('second');
+    const answer = message('second answer', 'assistant');
+    const streaming = message('first answer', 'assistant');
+    const laneOf = new Map([
+      [first.id, 'a'],
+      [second.id, 'b'],
+      [answer.id, 'b'],
+    ]);
+    const lane = (id: string): Reducer.Lane => ({
+      id: Trajectory.ThreadId.make(id),
+      kind: 'turn',
+      status: 'running',
+      owner: { role: 'assistant' },
+      created: '2026-10-21T00:00:00.000Z',
+    });
+    // A turn on main names the prompt it answers; a light thread names itself.
+    for (const thread of [first.id, 'a']) {
+      const projection = projectThread({
+        feedMessages: [first, second, answer],
+        pendingMessages: [streaming],
+        laneOf,
+        streamedLanes: streamedLanes(new Map([[streaming.id, thread]]), { lanes: [lane('a'), lane('b')], laneOf }),
+      });
+      expect(projection.laneOf?.get(streaming.id)).toBe('a');
+    }
   });
 
   test('a lone tool message is passed through unchanged', ({ expect }) => {

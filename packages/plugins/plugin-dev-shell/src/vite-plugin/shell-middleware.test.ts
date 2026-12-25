@@ -12,7 +12,7 @@ import { Shell } from '#shell';
 
 import * as ExecRunner from './exec-runner.ts';
 import { isLoopback } from './shell-middleware.ts';
-import { type Host, startHost } from './testing.ts';
+import { type Host, startHost, startHttp2Host } from './testing.ts';
 
 describe('shell middleware', () => {
   let root: string;
@@ -154,6 +154,17 @@ describe('shell middleware', () => {
       body: JSON.stringify({ script: 'echo pwned' }),
     });
     expect(response.status).to.eq(403);
+  });
+
+  // A browser on an HTTPS dev server sends HTTP/2, which names the host in `:authority` and sends no `host`.
+  test('checks the origin of an HTTP/2 request', async ({ expect }) => {
+    const http2Host = await startHttp2Host({ root });
+    try {
+      expect(await http2Host.request({ origin: http2Host.origin, script: 'echo ok' })).to.eq(200);
+      expect(await http2Host.request({ origin: 'https://evil.example', script: 'echo pwned' })).to.eq(403);
+    } finally {
+      await http2Host.close();
+    }
   });
 
   test('falls back to the default timeout when the requested one is unusable', async ({ expect }) => {

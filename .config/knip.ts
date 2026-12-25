@@ -64,6 +64,8 @@ const AUXILIARY_ENTRY = [
   // ./src/testing/build.js`), which nothing imports.
   'src/testing/**/*.{ts,tsx,js,mjs,cjs}',
   'src/playwright/**/*.{ts,tsx}',
+  // The desktop app's end-to-end tests; `.js` for the script injected into its webview by path.
+  'src/tauri/**/*.{ts,tsx,js}',
   'src/vitest-setup.{ts,tsx}',
   // Spawned as their own process, so nothing imports them.
   'src/**/*-subprocess.{ts,tsx}',

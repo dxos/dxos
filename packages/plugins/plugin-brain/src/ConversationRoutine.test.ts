@@ -11,18 +11,22 @@ import { expect } from 'vitest';
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import * as Agent from '@dxos/compute/Agent';
 import * as Routine from '@dxos/compute/Routine';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Annotation, Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
+import { Pipeline } from '@dxos/echo-memory';
 import { MemorySqlite } from '@dxos/echo-memory-sqlite';
+import * as RdfStore from '@dxos/echo-memory/RdfStore';
 import { invariant } from '@dxos/invariant';
+import { Profile } from '@dxos/pipeline-conversation';
 import { ScriptedExtractor } from '@dxos/pipeline-conversation/testing';
 import { Channel, Message, Person } from '@dxos/types';
 
 import * as ConversationRoutine from './ConversationRoutine.ts';
 import { FactLookupOffError } from './errors.ts';
 import analyzeConversation from './operations/analyze-conversation.ts';
-import { prepareLookup } from './operations/lookup.ts';
+import { prepareCurrentLookup, prepareLookup } from './operations/lookup.ts';
 import { queryCompactFacts } from './operations/query-facts.ts';
 
 const TestLayer = Layer.mergeAll(
@@ -37,7 +41,7 @@ const TestLayer = Layer.mergeAll(
       Trigger.Trigger,
     ],
   }),
-  MemorySqlite.layerMemory,
+  ServiceBroker.layerRequirements(RdfStore.RdfStore).pipe(Layer.provideMerge(MemorySqlite.layerMemory)),
   ScriptedLanguageModel.scriptedAiService(ScriptedExtractor.make()),
 );
 
@@ -72,6 +76,42 @@ describe('ConversationRoutine', () => {
       invariant(typeof since === 'string');
       const input = { subject: Ref.make(channel), since, routine: Ref.make(routine) };
       expect(yield* analyzeConversation.handler(input)).toEqual({ read: 1, facts: 1, forgotten: 0 });
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live('records what its runs did beside the facts, in one state per conversation', () =>
+    Effect.gen(function* () {
+      const { channel, feed } = yield* setup;
+      const store = yield* RdfStore.RdfStore;
+      const states = store
+        .query(Pipeline.SPARQL)
+        .pipe(Effect.map((rows) => Pipeline.fromValues(rows.map(({ state }) => state.value))));
+      const run = analyzeConversation.handler({ subject: Ref.make(channel) });
+
+      yield* run;
+      expect(yield* states).toEqual([]);
+
+      const [first, second] = [new Date(1_000), new Date(2_000)];
+      yield* Feed.append(feed, [say(first, 'I own the parser.')]);
+      yield* run;
+      yield* Feed.append(feed, [say(second, 'I own the lexer.')]);
+      yield* run;
+      yield* run;
+
+      const [state, ...others] = yield* states;
+      expect(others).toEqual([]);
+      expect(state).toMatchObject({
+        id: Profile.uriOf(channel),
+        name: 'general',
+        status: 'done',
+        facts: 2,
+        sources: [{ items: 2, firstItemAt: first.toISOString(), lastItemAt: second.toISOString() }],
+      });
+      expect(state.stages.map(({ id, models }) => [id, models.reduce((sum, { calls }) => sum + calls, 0)])).toEqual([
+        ['read', 0],
+        ['match-contacts', 0],
+        ['extract-facts', 2],
+      ]);
     }).pipe(Effect.provide(TestLayer)),
   );
 
@@ -239,7 +279,8 @@ describe('ConversationRoutine', () => {
       yield* Feed.append(feed, messages);
       yield* analyzeConversation.handler({ subject: Ref.make(channel), since: new Date(0).toISOString() });
       yield* Feed.remove(feed, [messages[0]]);
-      yield* prepareLookup(undefined);
+      // Called by no assistant, where EDGE provides no `Agent.Service`.
+      yield* prepareCurrentLookup;
       const { facts } = yield* queryCompactFacts({});
       expect(facts.map(({ object }) => object)).toEqual(['the mailer']);
     }).pipe(Effect.provide(TestLayer)),

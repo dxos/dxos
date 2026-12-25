@@ -60,6 +60,18 @@ tasks:
       - /packages/apps/composer-app/out/composer/index.html
       - /packages/apps/composer-crx/dist/manifest.json
 
+  # The real macOS desktop app against the preview EDGE and Cloudflare RealtimeKit (README.md §Desktop app). Never in CI,
+  # which has no Mac with a window server; its config is apart from `e2e`'s, so that suite does not list these tests.
+  e2e-tauri:
+    command: pnpm exec playwright test --config=src/tauri/playwright.config.ts
+    deps:
+      - ^:build
+      - composer-app:tauri-build-e2e
+    options:
+      cache: false
+      mutex: e2e-ports
+      runInCI: false
+
   # Publishes the Playwright JSON report of the run that just finished to PostHog. Its own task
   # rather than a step inside `e2e`: a publish must never fail the suite, and the suite's exit code
   # has to survive for the CI job to report on. Not cacheable — the point is to send THIS run.

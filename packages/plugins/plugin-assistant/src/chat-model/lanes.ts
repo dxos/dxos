@@ -7,6 +7,8 @@ import { EntityId } from '@dxos/keys';
 import { type LaneLine, type ThreadLane, laneTag } from '@dxos/react-ui-assistant/types';
 import { Message } from '@dxos/types';
 
+import { collapseToolRuns } from './thread.ts';
+
 /** Gutter colours, in the order lanes take them; distinct from one another at a glance. */
 export const LANE_HUES = ['sky', 'amber', 'emerald', 'fuchsia', 'rose', 'indigo', 'lime', 'orange'] as const;
 
@@ -80,12 +82,14 @@ export const laneHues = (lanes: readonly Reducer.Lane[]): ReadonlyMap<string, st
 const isActive = (lane: Reducer.Lane): boolean => lane.status === 'running' || lane.status === 'waiting';
 
 /**
- * Arranges the thread's rows for a chat that ran several requests at once (light threads). Main reads as one thread:
- * its turns keep every row, in feed order, with no gutter. A lane in the background (a delegated thread, or a request
- * a newer one of the same owner moved past) keeps its work out of the transcript: while it works it is one row, pinned
- * after the transcript, and once it has finished its final answer shows where it landed, in the lane's colour. Every
- * other lane that overlapped one shows in place with its gutter, which is how agents talking to the reader at once
- * stay side by side. A chat whose lanes never overlapped is returned as it is.
+ * Arranges the thread's rows for a chat that ran several requests at once (light threads). Requests that ran at the same
+ * time read as one block each, in the order they were made, however their rows interleave in the feed. The newest of
+ * them is the thread the reader is in, so it takes no gutter; every older one takes its lane's colour, a turn on main
+ * included. A light thread a newer request moved past keeps its work out of the transcript: while it works it is one
+ * row, pinned after the transcript, and once it has finished its final answer is its block.
+ *
+ * A delegated thread was never asked for by the reader, so it is no block: it is pinned in the same way, and its final
+ * answer shows where it landed, in its colour. A chat whose lanes never overlapped is returned as it is.
  *
  * `tail` rows at the end (prompts not taken up yet) stay last.
  */
@@ -93,7 +97,7 @@ export const arrangeLanes = ({
   messages,
   tail,
   lanes,
-  laneOf: laneOfMessage,
+  laneOf: laneOfMessage = new Map(),
   delivery,
   cache = makeLaneRowCache(),
 }: {
@@ -101,7 +105,7 @@ export const arrangeLanes = ({
   tail: number;
   lanes: readonly Reducer.Lane[];
   /** The lane of each message, by id. */
-  laneOf: ReadonlyMap<string, string>;
+  laneOf?: ReadonlyMap<string, string>;
   /** A prompt's row is keyed by its outbox id; its delivery names the message it became. */
   delivery?: ReadonlyMap<string, { entryId?: string; turnId?: string }>;
   /** Rows kept from the chat's previous arrangement; a fresh cache when absent. */
@@ -120,20 +124,38 @@ export const arrangeLanes = ({
     return { messages: [...messages], lanes: new Map() };
   }
 
-  const hues = laneHues(lanes);
-  // Turns on main are main itself, so they are never set apart from it.
+  const threadHues = laneHues(lanes);
+  // Turns take colours from the other end, so a thread that opens later does not take the colour a turn already wears.
+  const turnHues = new Map(
+    overlapped
+      .filter((lane) => lane.kind === 'turn')
+      .map((lane, index) => [lane.id, LANE_HUES[LANE_HUES.length - 1 - (index % LANE_HUES.length)]] as const),
+  );
+  const hueOf = (lane: Reducer.Lane): string => threadHues.get(lane.id) ?? turnHues.get(lane.id) ?? LANE_HUES[0];
+  const laneById = new Map<string, Reducer.Lane>(overlapped.map((lane) => [lane.id, lane]));
+  // The lanes beside main: the ones that can work out of view.
   const byId = new Map<string, Reducer.Lane>(
     overlapped.filter((lane) => lane.kind !== 'turn').map((lane) => [lane.id, lane]),
   );
 
   const body = messages.slice(0, messages.length - tail);
   const buckets = new Map<string, Message.Message[]>();
-  for (const message of body) {
-    const lane = laneOf(message.id);
-    if (lane !== undefined && byId.has(lane)) {
-      buckets.set(lane, [...(buckets.get(lane) ?? []), message]);
+  const spans = new Map<string, { start: number; end: number }>();
+  body.forEach((message, index) => {
+    const id = laneOf(message.id);
+    const lane = id !== undefined ? laneById.get(id) : undefined;
+    if (lane) {
+      const bucket = buckets.get(lane.id);
+      if (bucket) {
+        bucket.push(message);
+      } else {
+        buckets.set(lane.id, [message]);
+      }
+      // A lane that is still running may have written nothing since a newer one opened.
+      const end = isActive(lane) ? Number.POSITIVE_INFINITY : index;
+      spans.set(lane.id, { start: spans.get(lane.id)?.start ?? index, end });
     }
-  }
+  });
 
   // A finished background lane's answer: its last message from the agent with prose in it.
   const finals = new Map(
@@ -153,7 +175,7 @@ export const arrangeLanes = ({
     const waitingOn = lane.waitingOn !== undefined ? byId.get(lane.waitingOn) : undefined;
     return {
       id: lane.id,
-      hue: hues.get(lane.id) ?? LANE_HUES[0],
+      hue: hueOf(lane),
       title: lane.purpose ?? titleOf(buckets.get(lane.id) ?? []),
       // A delegated lane is a thread of this chat, whoever runs it.
       ...(lane.kind === 'fresh'
@@ -162,25 +184,68 @@ export const arrangeLanes = ({
           ? { owner: lane.owner.name }
           : {}),
       status: lane.status,
-      ...(waitingOn ? { waitingOn: { hue: hues.get(waitingOn.id) ?? LANE_HUES[0], title: waitingOn.purpose } } : {}),
+      ...(waitingOn ? { waitingOn: { hue: hueOf(waitingOn), title: waitingOn.purpose } } : {}),
       started: lane.created,
       // A background lane's header rides on its final answer.
       first: finals.get(lane.id) ?? buckets.get(lane.id)?.[0]?.id,
     };
   };
 
-  const arranged: Message.Message[] = [];
+  /** The rows of a lane the transcript shows. */
+  const shownRows = (lane: Reducer.Lane): readonly Message.Message[] => {
+    const rows = buckets.get(lane.id) ?? [];
+    return lane.kind !== 'turn' && lane.backgrounded ? rows.filter(({ id }) => id === finals.get(lane.id)) : rows;
+  };
+
   const chrome = new Map<string, ThreadLane>();
-  const threadLanes = new Map<string, ThreadLane>();
+  const setLane = (lane: Reducer.Lane) => {
+    const threadLane = toThreadLane(lane);
+    shownRows(lane).forEach(({ id }) => chrome.set(id, threadLane));
+  };
+
+  // The requests that ran at the same time, group by group; `lanes` lists them in the order they opened.
+  const groups: { lanes: Reducer.Lane[]; end: number }[] = [];
+  for (const lane of overlapped) {
+    const span = spans.get(lane.id);
+    if (lane.kind === 'fresh' || !span) {
+      continue;
+    }
+    const group = groups.at(-1);
+    // The rows alone can miss an overlap: a request may end without a row after a newer one's first.
+    if (group && (span.start <= group.end || group.lanes.some((other) => lane.beside?.includes(other.id)))) {
+      group.lanes.push(lane);
+      group.end = Math.max(group.end, span.end);
+    } else {
+      groups.push({ lanes: [lane], end: span.end });
+    }
+  }
+
+  const groupOf = new Map<string, Reducer.Lane[]>();
+  for (const { lanes: members } of groups) {
+    const newest = members.at(-1);
+    for (const lane of members) {
+      groupOf.set(lane.id, members);
+      // A light thread shown by its answer alone keeps its header even as the newest: its request is not in view.
+      if (lane !== newest || (lane.kind !== 'turn' && lane.backgrounded)) {
+        setLane(lane);
+      }
+    }
+  }
+  overlapped.filter((lane) => lane.kind === 'fresh').forEach(setLane);
+
+  const arranged: Message.Message[] = [];
+  const placed = new Set<readonly Reducer.Lane[]>();
   for (const message of body) {
     const id = laneOf(message.id);
-    const lane = id !== undefined ? byId.get(id) : undefined;
-    if (lane && (!lane.backgrounded || finals.get(lane.id) === message.id)) {
-      const threadLane = threadLanes.get(lane.id) ?? toThreadLane(lane);
-      threadLanes.set(lane.id, threadLane);
-      chrome.set(message.id, threadLane);
-      arranged.push(message);
-    } else if (!lane) {
+    const lane = id !== undefined ? laneById.get(id) : undefined;
+    const group = lane && groupOf.get(lane.id);
+    if (group && group.length > 1) {
+      if (!placed.has(group)) {
+        placed.add(group);
+        // Each run was folded in feed order, where the other requests' rows split it.
+        arranged.push(...group.flatMap((member) => collapseToolRuns(shownRows(member))));
+      }
+    } else if (!lane || shownRows(lane).includes(message)) {
       arranged.push(message);
     }
   }

@@ -6,7 +6,7 @@ import * as Effect from 'effect/Effect';
 
 import { Database, Filter, Obj } from '@dxos/echo';
 import { type KnownEntity } from '@dxos/pipeline-rdf';
-import { Organization, type Person } from '@dxos/types';
+import { Organization, Person } from '@dxos/types';
 
 import { type Speaker, isName, nameKey, nameOf, personId } from './speaker.ts';
 
@@ -21,6 +21,21 @@ const personEntity = (person: Person.Person): KnownEntity | undefined => {
 
 const organizationEntity = (organization: Organization.Organization): KnownEntity | undefined =>
   isName(organization.name) ? { iri: Obj.getURI(organization), label: organization.name, type: 'org' } : undefined;
+
+/** A person or organization of the space: the id its facts are stored under, its object, and the names it goes by. */
+export type Contact = { readonly id: string; readonly uri: string; readonly names: readonly string[] };
+
+/** The contact that an object of the space is; one without a name goes by none. */
+export const contactOf = (object: Person.Person | Organization.Organization): Contact => {
+  const isPerson = Obj.instanceOf(Person.Person, object);
+  const entity = isPerson ? personEntity(object) : organizationEntity(object);
+  const uri = Obj.getURI(object);
+  return {
+    id: isPerson ? personId(object) : uri,
+    uri,
+    names: entity ? [entity.label, ...(entity.aliases ?? [])] : [],
+  };
+};
 
 const isMember = (id: string | undefined): id is string => id?.startsWith('did:') ?? false;
 

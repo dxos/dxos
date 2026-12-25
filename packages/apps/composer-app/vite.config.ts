@@ -351,6 +351,8 @@ export default defineConfig((env) => ({
     // Hardcoded empty for `build`: the port is arbitrary eval and must not reach a deployed origin.
     '__DX_DEBUG_PORT_SESSION__': JSON.stringify(env.command === 'serve' ? debugPortSession : ''),
     '__DX_HOST_BRIDGE__': JSON.stringify(env.command === 'serve' && isHostBridgeEnabled()),
+    // The client's worker has none of Tauri's globals to tell the native app by.
+    '__DX_TAURI__': JSON.stringify(isTauriBuild),
     // Pins the desktop app's Composer Plugin template (plugin-projects) to what this bundle was built from.
     'import.meta.env.VITE_DX_PLUGIN_TOOLCHAIN': JSON.stringify(pluginToolchain()),
   },
@@ -626,9 +628,15 @@ export default defineConfig((env) => ({
       },
     },
 
-    // Hosts the dev shell's shell route against the vite process cwd. Imported dynamically
-    // because this config's static imports are bundled as CJS `require` and the package is ESM-only.
-    import('@dxos/plugin-dev-shell/vite-plugin').then(({ DevShellVitePlugin }) => DevShellVitePlugin()),
+    // Hosts the dev shell's shell route against DX_AGENT_CWD (default: the vite process cwd), so an app served from
+    // a pinned worktree can work in another tree. Imported dynamically because this config's static imports are
+    // bundled as CJS `require` and the package is ESM-only.
+    import('@dxos/plugin-dev-shell/vite-plugin').then(({ DevShellVitePlugin }) =>
+      DevShellVitePlugin({
+        root: process.env.DX_AGENT_CWD,
+        agentHost: { folder: process.env.DX_AGENT_CWD },
+      }),
+    ),
 
     // Runs local sandboxes for the page through the desktop app's sandbox helper; ESM-only, so imported dynamically.
     import('@dxos/plugin-sandbox/vite-plugin').then(({ SandboxVitePlugin }) => SandboxVitePlugin()),

@@ -25,7 +25,15 @@ import { Channel, Message } from '@dxos/types';
 import { type Label } from '@dxos/ui-types';
 
 import { MessageThread } from '#components';
-import { type ChatCommand, useAgentName, useChatMenu, useMessages, useSelectedMessage, useStatus } from '#hooks';
+import {
+  type ChatCommand,
+  useAgentName,
+  useChatMenu,
+  useMessages,
+  useNamedObjects,
+  useSelectedMessage,
+  useStatus,
+} from '#hooks';
 import { ChannelBackend, ThreadCapabilities, ThreadOperation } from '#types';
 
 import { ThreadNamespace } from '../../namespace.ts';
@@ -66,6 +74,7 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
   const providers = Hooks.useCapabilities(ThreadCapabilities.ChannelBackend);
   const provider = channel ? ChannelBackend.resolveProvider(providers, channel.backend.kind) : undefined;
   const messages = useMessages(channel);
+  const namedObjects = useNamedObjects(channel);
   const selected = useSelectedMessage(attendableId);
   const readOnly = channel ? (provider?.readOnly?.(channel) ?? Obj.getMeta(channel).keys.length > 0) : false;
   const hostReadOnly = ToolkitHooks.useReadOnly();
@@ -267,6 +276,7 @@ export const ChannelArticle = ({ role, subject: channel, attendableId, chatOnly 
             identity={identity ?? undefined}
             members={members}
             messages={messages}
+            namedObjects={namedObjects}
             {...selected}
             filter={messageFilter}
             activity={activity}
