@@ -33,6 +33,7 @@
   ],
   "dependencies": {
     "@dxos/compute": "workspace:*",
+    "@dxos/errors": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

@@ -109,21 +109,20 @@ const readPassedOnMain = (client: QaService.Reader, id: string, before: RunSumma
   );
 
 /** When the latest failures of a test began, and what can have caused them. */
-export const readBeginning = (client: QaService.Reader, { testId: id, entries }: History) =>
-  Effect.gen(function* () {
-    const runs = [...entries].reverse().map(({ run, cell }) => ({ run, status: cell.status }));
-    const turn = failureTurn(runs, runs.length - 1);
-    if (!turn) {
-      return undefined;
-    }
-    const failedAt = runs[turn.at].run;
-    // A new branch has no good run of its own, but the test passed on main before.
-    const passedAt = turn.before === undefined ? yield* readPassedOnMain(client, id, failedAt) : runs[turn.before].run;
-    const { source } = failedAt;
-    const { commits } = yield* client.listCommits({ repository: source.repository, head: source.commit, limit: 500 });
-    const suspects = suspectsOf(historyOf([commits]), passedAt?.source, source);
-    return { failedAt, ...(passedAt ? { passedAt } : {}), ...(suspects ? { suspects } : {}) } satisfies Beginning;
-  });
+export const readBeginning = Effect.fnUntraced(function* (client: QaService.Reader, { testId: id, entries }: History) {
+  const runs = [...entries].reverse().map(({ run, cell }) => ({ run, status: cell.status }));
+  const turn = failureTurn(runs, runs.length - 1);
+  if (!turn) {
+    return undefined;
+  }
+  const failedAt = runs[turn.at].run;
+  // A new branch has no good run of its own, but the test passed on main before.
+  const passedAt = turn.before === undefined ? yield* readPassedOnMain(client, id, failedAt) : runs[turn.before].run;
+  const { source } = failedAt;
+  const { commits } = yield* client.listCommits({ repository: source.repository, head: source.commit, limit: 500 });
+  const suspects = suspectsOf(historyOf([commits]), passedAt?.source, source);
+  return { failedAt, ...(passedAt ? { passedAt } : {}), ...(suspects ? { suspects } : {}) } satisfies Beginning;
+});
 
 export type Failure = { test: TestTotals; beginning?: Beginning; command?: string };
 
