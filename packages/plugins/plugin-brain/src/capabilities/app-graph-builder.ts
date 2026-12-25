@@ -23,14 +23,17 @@ import {
   MEMORY_SECTION_ID,
   MEMORY_SECTION_TYPE,
   PIPELINE_COMPANION_ID,
+  PIPELINE_COMPANION_VARIANT,
 } from '../constants.ts';
 import { BrainNamespace } from '../namespace.ts';
 
-/** A chat whose messages are in the space, or an email: what a routine reads for facts. */
+/** A chat whose messages are in the space. */
+const isChat = (value: unknown): boolean =>
+  (Channel.instanceOf(value) && value.backend.kind === Channel.FeedBackendKind) || Obj.instanceOf(Thread.Thread, value);
+
+/** Such a chat, or an email: what a routine reads for facts. */
 const isConversation = (value: unknown): boolean =>
-  (Channel.instanceOf(value) && value.backend.kind === Channel.FeedBackendKind) ||
-  Obj.instanceOf(Thread.Thread, value) ||
-  (Obj.instanceOf(Message.Message, value) && !DraftMessage.instanceOf(value));
+  isChat(value) || (Obj.instanceOf(Message.Message, value) && !DraftMessage.instanceOf(value));
 
 /**
  * The memory view in two places: a "Memory" section under each space's settings, and a panel in the deck's context
@@ -99,6 +102,22 @@ export default Capability.makeModule(
               label: ['facts-companion.label', { ns: BrainNamespace.key }],
               icon: 'ph--graph--regular',
               data: FACTS_COMPANION_VARIANT,
+              position: Position.last,
+            }),
+          ]),
+      }),
+      AppGraphBuilder.createExtension({
+        id: 'chatPipelineCompanion',
+        relation: AppNode.companion,
+        // Not beside an email, which is read as part of its whole mailbox.
+        match: (node) => (isChat(node.data) ? Option.some(node) : Option.none()),
+        connector: () =>
+          Effect.succeed([
+            AppNode.makeCompanion({
+              variant: PIPELINE_COMPANION_VARIANT,
+              label: ['pipeline-companion.label', { ns: BrainNamespace.key }],
+              icon: 'ph--flow-arrow--regular',
+              data: PIPELINE_COMPANION_VARIANT,
               position: Position.last,
             }),
           ]),

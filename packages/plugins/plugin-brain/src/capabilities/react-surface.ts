@@ -18,6 +18,7 @@ import {
   MEMORY_COMPANION_ID,
   MEMORY_SECTION_TYPE,
   PIPELINE_COMPANION_ID,
+  PIPELINE_COMPANION_VARIANT,
 } from '../constants.ts';
 
 /** React surfaces contributed by plugin-brain: the per-space facts panel and the memory view under space settings. */
@@ -53,6 +54,15 @@ export default Capability.makeModule(() =>
         id: 'brain.pipeline.companion',
         filter: Surface.makeFilter(AppSurface.deckCompanion(PIPELINE_COMPANION_ID)),
         component: PipelineCompanion,
+      }),
+      Surface.create({
+        id: 'brain.pipeline.chat',
+        filter: AppSurface.allOf(
+          AppSurface.literal(AppSurface.Article, PIPELINE_COMPANION_VARIANT),
+          AppSurface.companion(AppSurface.Article, Obj.isObject),
+        ),
+        component: PipelineCompanion,
+        props: ({ data: { companionTo } }) => ({ companionTo }),
       }),
     ]),
   ),

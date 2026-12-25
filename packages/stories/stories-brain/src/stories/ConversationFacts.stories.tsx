@@ -37,7 +37,7 @@ import * as StoryAiPlugin from '@dxos/storybook-testing/StoryAiPlugin';
 import * as StoryHarness from '@dxos/storybook-testing/StoryHarness';
 import { Channel, Message, Organization, Person, Thread } from '@dxos/types';
 
-const COMPANIONS = ['facts'];
+const COMPANIONS = ['facts', 'pipeline'];
 
 const LUCIA = { name: 'Lucía Ferreira', email: 'lucia@example.com' };
 const BEN = { name: 'Ben Achterberg', email: 'ben@example.com' };
@@ -62,6 +62,19 @@ const DISCUSSION: Line[] = [
   { sender: NORA, text: 'It is not Idris any more. Mei leads the Northpine rollout. Idris moved to Halden Labs.' },
   { sender: LUCIA, text: 'Halden Labs is based in Oslo. Halden Labs prefers annual billing.' },
 ];
+
+/** What the scripted reader takes the names in `DISCUSSION` for, as a model would. */
+const KINDS: Record<string, 'person' | 'org' | 'place'> = {
+  'Priya': 'person',
+  'Idris': 'person',
+  'Mei': 'person',
+  'Northpine': 'org',
+  'Okapi': 'org',
+  'Halden Labs': 'org',
+  'Lisbon': 'place',
+  'Porto': 'place',
+  'Oslo': 'place',
+};
 
 const ORGANIZATIONS = ['Northpine', 'Okapi', 'Halden Labs'];
 
@@ -89,6 +102,8 @@ const SMALL_TALK = [
   'Sounds good',
   'The usual place?',
 ];
+
+const TALK: Line[] = [...SMALL_TALK, ...SMALL_TALK].map((text, index) => ({ sender: index % 2 ? BEN : NORA, text }));
 
 type EmailThread = { id: string; subject: string; first: Line; next: Line[] };
 
@@ -130,11 +145,18 @@ const makeEmail = ({ id, subject }: EmailThread, { sender, text }: Line, created
 
 const hourAgo = () => new Date(Date.now() - 3_600_000);
 
-const seedDirectory = ({ space }: Pick<StoryHarness.InitProps, 'space'>) => {
+/** Adds the contacts, but for the people and organizations named in `without`. */
+const seedDirectory = (
+  { space }: Pick<StoryHarness.InitProps, 'space'>,
+  { without = [] }: { without?: readonly string[] } = {},
+) => {
   const organizations = new Map(
-    ORGANIZATIONS.map((name) => [name, space.db.add(Organization.make({ name }))] as const),
+    ORGANIZATIONS.filter((name) => !without.includes(name)).map(
+      (name) => [name, space.db.add(Organization.make({ name }))] as const,
+    ),
   );
-  for (const { fullName, preferredName, email, at } of PEOPLE) {
+  const people = PEOPLE.filter(({ preferredName }) => !preferredName || !without.includes(preferredName));
+  for (const { fullName, preferredName, email, at } of people) {
     const organization = at && organizations.get(at);
     space.db.add(
       Person.make({
@@ -166,18 +188,27 @@ const seedChat = async ({ space }: Pick<StoryHarness.InitProps, 'space'>) => {
 /** A chat whose messages are already being read for facts, so that an early one is a fact by the time it scrolls away. */
 const seedReadChat = async ({ space }: Pick<StoryHarness.InitProps, 'space'>) => {
   seedDirectory({ space });
+  await seedReading({ space }, [...DISCUSSION, ...TALK]);
+};
+
+/** A chat being read whose messages name some people and organizations the space has no contact for. */
+const seedEntities = async ({ space }: Pick<StoryHarness.InitProps, 'space'>) => {
+  seedDirectory({ space }, { without: ['Idris', 'Mei', 'Halden Labs'] });
+  await seedReading({ space }, DISCUSSION);
+};
+
+const seedReading = async ({ space }: Pick<StoryHarness.InitProps, 'space'>, lines: readonly Line[]) => {
   const channel = space.db.add(Channel.make({ name: 'engineering' }));
   await channel.backend.config.load();
   const feed = Channel.getFeed(channel);
   invariant(feed, 'Channel is not feed-backed');
-  const talk = [...SMALL_TALK, ...SMALL_TALK].map((text, index) => ({ sender: index % 2 ? BEN : NORA, text }));
   await EffectEx.runPromise(
     Effect.gen(function* () {
       yield* ConversationRoutine.enable(channel, { remote: false });
       const start = Date.now();
       yield* Feed.append(
         feed,
-        [...DISCUSSION, ...talk].map(({ sender, text }, index) =>
+        lines.map(({ sender, text }, index) =>
           Message.make({
             created: new Date(start + index).toISOString(),
             sender: { role: 'user', ...sender },
@@ -199,6 +230,18 @@ const seedEmail = async ({ space }: Pick<StoryHarness.InitProps, 'space'>) => {
 
 /** Finds "X works on Y" sentences; everything else, from the routine to the memory, is what the app runs. */
 const scripted = () => ScriptedLanguageModel.scriptedAiService(ScriptedExtractor.make());
+
+/** As `scripted`, and says what kind of thing each name in `KINDS` is. */
+const scriptedEntities = () =>
+  ScriptedLanguageModel.scriptedAiService(
+    ScriptedExtractor.make((text, author) =>
+      ScriptedExtractor.readSentences(text, author).map((statement) => ({
+        ...statement,
+        subjectType: KINDS[statement.subject],
+        objectType: KINDS[statement.object],
+      })),
+    ),
+  );
 
 /** A real model on EDGE. */
 const live = () => AiServiceTestingPreset('edge-remote').pipe(Layer.orDie);
@@ -371,6 +414,12 @@ export const Email: Story = { render: EmailStory, decorators: decorators(seedEma
 /** Ask "@Kai what does Priya own?". The assistant is not given the messages that say it, so it looks the facts up. */
 export const Assistant: Story = { decorators: assistantDecorators(scriptedAssistant) };
 
+/**
+ * People, organizations and places are found in the messages. Priya, Northpine and Okapi are contacts of the space and
+ * are linked to them; Idris, Mei and Halden Labs are not, so they stay names. The Pipeline tab lists them.
+ */
+export const Entities: Story = { decorators: decorators(seedEntities, scriptedEntities) };
+
 /** As `Chat`, with a model on EDGE reading the messages. */
 export const LiveChat: Story = { decorators: decorators(seedChat, live), tags: ['!test'] };
 
@@ -382,6 +431,9 @@ export const LiveEmail: Story = { ...Email, decorators: decorators(seedEmail, li
  * corrected, such as "@Kai where is Okapi based?".
  */
 export const LiveAssistant: Story = { decorators: assistantDecorators(liveAssistant), tags: ['!test'] };
+
+/** As `Entities`, with a model on EDGE reading the messages. */
+export const LiveEntities: Story = { decorators: decorators(seedEntities, live), tags: ['!test'] };
 
 const BOOT = { timeout: 45_000 };
 const RUN = { timeout: 5_000 };
@@ -491,5 +543,26 @@ export const TestAssistant: Story = {
         expect(canvas.getAllByTestId('thread.message').slice(-1)[0]).toHaveTextContent('Priya owns the billing page.'),
       { timeout: 20_000 },
     );
+  },
+};
+
+/** The Pipeline tab shows the run that read the chat, and each name found with whether it is a contact. */
+export const TestEntities: Story = {
+  ...Entities,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('tab', { name: 'Pipeline' }, BOOT));
+    const names = await canvas.findByTestId('brain.pipeline.entities', undefined, BOOT);
+    const cells = (name: string) =>
+      within(within(names).getByText(name).closest<HTMLElement>('tr') ?? names)
+        .getAllByRole('cell')
+        .map(({ textContent }) => textContent)
+        .slice(1, 3);
+    await waitFor(() => expect(cells('Priya')).toEqual(['Person', 'Linked']), RUN);
+    await expect(cells('Okapi')).toEqual(['Organization', 'Linked']);
+    await expect(cells('Mei')).toEqual(['Person', '–']);
+    await expect(cells('Halden Labs')).toEqual(['Organization', '–']);
+    await expect(cells('Porto')).toEqual(['Place', '–']);
+    await expect(canvas.getByTestId('brain.pipeline')).toHaveTextContent('Extract facts');
   },
 };

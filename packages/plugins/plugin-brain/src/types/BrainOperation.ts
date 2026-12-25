@@ -11,6 +11,7 @@ import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import * as Process from '@dxos/compute/Process';
 import * as Routine from '@dxos/compute/Routine';
+import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, DXN, Obj, Ref } from '@dxos/echo';
 import { Fact } from '@dxos/echo-memory';
@@ -29,7 +30,8 @@ export const AnalyzeConversation = Operation.make({
     description: "Extracts facts from a chat's or mailbox's new and edited messages into the space's memory.",
     icon: 'ph--brain--regular',
   },
-  services: [AiService.AiService, Database.Service, MemoryService.MemoryService],
+  // The broker reaches the space's store, which a host may lack: declared, the store would fail the run there.
+  services: [AiService.AiService, Database.Service, MemoryService.MemoryService, ServiceBroker.ServiceBroker],
   input: Schema.Struct({
     subject: Ref.Ref(Obj.Unknown).annotate({ description: 'The channel, comment thread or mailbox to read.' }),
     since: Schema.optional(
