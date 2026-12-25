@@ -5440,6 +5440,9 @@ importers:
       '@dxos/plugin-attention':
         specifier: workspace:*
         version: link:../../../plugins/plugin-attention
+      '@dxos/plugin-brain':
+        specifier: workspace:*
+        version: link:../../../plugins/plugin-brain
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../../../plugins/plugin-client
@@ -10743,6 +10746,9 @@ importers:
       '@dxos/effect':
         specifier: workspace:*
         version: link:../../common/effect
+      '@dxos/errors':
+        specifier: workspace:*
+        version: link:../../common/errors
       '@dxos/graph':
         specifier: workspace:*
         version: link:../../common/graph
@@ -10764,6 +10770,9 @@ importers:
       '@dxos/pipeline-rdf':
         specifier: workspace:*
         version: link:../../core/compute/pipeline-rdf
+      '@dxos/plugin-assistant':
+        specifier: workspace:*
+        version: link:../plugin-assistant
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../plugin-client
@@ -11481,9 +11490,6 @@ importers:
       '@tauri-apps/api':
         specifier: 'catalog:'
         version: 2.12.0
-      '@tauri-apps/plugin-dialog':
-        specifier: 'catalog:'
-        version: 2.8.0
       '@tauri-apps/plugin-shell':
         specifier: 'catalog:'
         version: 2.4.0
@@ -11569,9 +11575,6 @@ importers:
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../core/echo/echo
-      '@dxos/echo-memory':
-        specifier: workspace:*
-        version: link:../../core/echo/echo-memory
       '@dxos/edge-client':
         specifier: workspace:*
         version: link:../../core/mesh/edge-client
@@ -13171,6 +13174,9 @@ importers:
       '@dxos/plugin-projects':
         specifier: workspace:*
         version: link:../plugin-projects
+      '@dxos/react-ui-form':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-form
       '@dxos/types':
         specifier: workspace:*
         version: link:../../sdk/types
@@ -13193,6 +13199,12 @@ importers:
       '@dxos/schema':
         specifier: workspace:*
         version: link:../../sdk/schema
+      '@types/react':
+        specifier: ~19.3.0
+        version: 19.3.0
+      react:
+        specifier: ~19.3.1
+        version: 19.3.1
       vite:
         specifier: ^8.4.2
         version: 8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1)
@@ -13468,6 +13480,9 @@ importers:
       '@dxos/effect':
         specifier: workspace:*
         version: link:../../common/effect
+      '@dxos/plugin-brain':
+        specifier: workspace:*
+        version: link:../plugin-brain
       '@dxos/plugin-testing':
         specifier: workspace:*
         version: link:../plugin-testing
@@ -16905,6 +16920,12 @@ importers:
       '@dxos/plugin-testing':
         specifier: workspace:*
         version: link:../plugin-testing
+      '@dxos/schema':
+        specifier: workspace:*
+        version: link:../../sdk/schema
+      '@storybook/react-vite':
+        specifier: 'catalog:'
+        version: 10.6.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rollup@3.30.0)(storybook@10.6.1(@types/react@19.3.0)(prettier@3.6.2)(react@19.3.1))(supports-color@10.2.2)(vite@8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
       '@types/react':
         specifier: ~19.3.0
         version: 19.3.0
@@ -17236,6 +17257,9 @@ importers:
       '@tauri-apps/api':
         specifier: 'catalog:'
         version: 2.12.0
+      '@tauri-apps/plugin-dialog':
+        specifier: 'catalog:'
+        version: 2.8.0
       '@tauri-apps/plugin-os':
         specifier: 'catalog:'
         version: 2.3.2
@@ -21781,15 +21805,15 @@ importers:
       '@dxos/graph':
         specifier: workspace:*
         version: link:../../common/graph
+      '@dxos/halo':
+        specifier: workspace:*
+        version: link:../../core/halo/halo
       '@dxos/halo-react':
         specifier: workspace:*
         version: link:../../core/halo/halo-react
       '@dxos/invariant':
         specifier: workspace:*
         version: link:../../common/invariant
-      '@dxos/keys':
-        specifier: workspace:*
-        version: link:../../common/keys
       '@dxos/log':
         specifier: workspace:*
         version: link:../../common/log
@@ -21802,9 +21826,6 @@ importers:
       '@dxos/plugin-document':
         specifier: workspace:*
         version: link:../plugin-document
-      '@dxos/react-client':
-        specifier: workspace:*
-        version: link:../../sdk/react-client
       '@dxos/react-ui-audio':
         specifier: workspace:*
         version: link:../../ui/react-ui-audio
@@ -21836,9 +21857,9 @@ importers:
       '@dxos/plugin-testing':
         specifier: workspace:*
         version: link:../plugin-testing
-      '@dxos/random':
+      '@dxos/react-client':
         specifier: workspace:*
-        version: link:../../common/random
+        version: link:../../sdk/react-client
       '@dxos/react-ui':
         specifier: workspace:*
         version: link:../../ui/react-ui
@@ -24519,6 +24540,9 @@ importers:
       '@dxos/link':
         specifier: workspace:*
         version: link:../../core/compute/link
+      '@dxos/plugin-brain':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-brain
       '@dxos/plugin-canvas':
         specifier: workspace:*
         version: link:../../plugins/plugin-canvas
@@ -25829,6 +25853,9 @@ importers:
       '@dxos/plugin-attention':
         specifier: workspace:*
         version: link:../../plugins/plugin-attention
+      '@dxos/plugin-brain':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-brain
       '@dxos/plugin-canvas':
         specifier: workspace:*
         version: link:../../plugins/plugin-canvas
@@ -29841,6 +29868,9 @@ importers:
       '@codemirror/view':
         specifier: 'catalog:'
         version: 6.43.13
+      '@dxos/ai':
+        specifier: workspace:*
+        version: link:../../core/compute/ai
       '@dxos/async':
         specifier: workspace:*
         version: link:../../common/async
@@ -29853,6 +29883,9 @@ importers:
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../core/echo/echo
+      '@dxos/effect':
+        specifier: workspace:*
+        version: link:../../common/effect
       '@dxos/invariant':
         specifier: workspace:*
         version: link:../../common/invariant
@@ -30874,6 +30907,9 @@ importers:
       '@types/react-dom':
         specifier: ~19.3.0
         version: 19.3.0(@types/react@19.3.0)
+      '@types/ws':
+        specifier: 'catalog:'
+        version: 8.18.2
       '@vitejs/plugin-react':
         specifier: 'catalog:'
         version: 6.3.1(oxc-transform-react@0.156.0)(vite@8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
@@ -30898,6 +30934,9 @@ importers:
       vite-plugin-turbosnap:
         specifier: 'catalog:'
         version: 1.0.3
+      ws:
+        specifier: '>=8.17.1'
+        version: 8.18.3
 
   tools/storybook-solid:
     dependencies:

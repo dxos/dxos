@@ -18,9 +18,10 @@ import * as Script from '@dxos/compute/Script';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
+import { EntityId } from '@dxos/keys';
 import { Cursor } from '@dxos/link';
 import { Text } from '@dxos/schema';
-import { Message, Organization, Outline, Person, Transcript } from '@dxos/types';
+import { Organization, Outline, Person, Transcript } from '@dxos/types';
 
 import { Meeting, MeetingCapabilities, Settings } from '#types';
 
@@ -48,7 +49,7 @@ const TestLayer = (liveSummary = true) =>
         Meeting.Meeting,
         Transcript.Transcript,
         Feed.Feed,
-        Message.Message,
+        Transcript.TranscriptEntry,
         Text.Text,
         Outline.Outline,
         Routine.Routine,
@@ -118,12 +119,14 @@ describe('MeetingOperation.EnsureSummary', () => {
       const routine = yield* SummaryRoutine.find(meeting);
       invariant(routine?.cursor);
       const [outline] = yield* outlines;
-      const created = new Date().toISOString();
       yield* Feed.append(feed, [
-        Message.make({
-          created,
-          sender: { name: 'Astrid Holm' },
-          blocks: [{ _tag: 'transcript', started: created, text: 'The cache ships Friday.' }],
+        Transcript.makeEntry({
+          _tag: 'utterance',
+          id: EntityId.random(),
+          final: true,
+          text: 'The cache ships Friday.',
+          start: 0,
+          speaker: { id: 'astrid', actor: { name: 'Astrid Holm' } },
         }),
       ]);
       yield* Database.flush({ indexes: true });

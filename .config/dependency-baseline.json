@@ -134,7 +134,7 @@
     "@dxos/plugin-tasks": ["@dxos/echo-client", "@dxos/echo-doc", "@dxos/react-client"],
     "@dxos/plugin-thread": ["@dxos/observability", "@dxos/react-client"],
     "@dxos/plugin-tldraw": ["@dxos/echo-doc"],
-    "@dxos/plugin-transcription": ["@dxos/client", "@dxos/compute-runtime", "@dxos/config", "@dxos/react-client"],
+    "@dxos/plugin-transcription": ["@dxos/client", "@dxos/compute-runtime", "@dxos/config"],
     "@dxos/plugin-trip": ["@dxos/echo-client"],
     "@dxos/plugin-typefully": ["@dxos/edge-client"],
     "@dxos/plugin-typesafe": ["@dxos/edge-client"],

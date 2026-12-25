@@ -103,6 +103,9 @@ const PARTICIPANTS_PAGE_SIZE = 100;
 /** Upper bound on participant pages scanned, so a pathological meeting cannot stall a join. */
 const MAX_PARTICIPANT_PAGES = 10;
 
+/** The meeting a join settled on, and whether the join created it. */
+type JoinedMeeting = { meetingId: string; created: boolean };
+
 /**
  * Client for EDGE's calls-service, which proxies the RealtimeKit REST API (`<edge>/calls/realtimekit/*`) and adds the
  * API token, our preset and a short token lifetime. It finds, creates and joins meetings; a room's meeting is its oldest
@@ -128,15 +131,19 @@ export class CallsServiceClient {
     if (meetingId !== undefined && !meetings.some((meeting) => meeting.id === meetingId)) {
       throw new Error(`Meeting ${meetingId} is not an active meeting of this room.`);
     }
-    const id = meetingId ?? (await this.#oldestOrCreate(ctx, roomId, meetings));
-    return { meetingId: id, authToken: await this.#mintParticipantToken(ctx, id, deviceKey, guestName) };
+    const meeting =
+      meetingId === undefined ? await this.#oldestOrCreate(ctx, roomId, meetings) : { meetingId, created: false };
+    return {
+      meetingId: meeting.meetingId,
+      authToken: await this.#mintParticipantToken(ctx, meeting, deviceKey, guestName),
+    };
   }
 
   /** Joins the identity's one-person meeting, where live transcription runs with nobody else in the room. */
   async joinTranscription(ctx: Context, identityDid: string): Promise<JoinCallResponse> {
     const title = `transcription:${identityDid}`;
-    const meetingId = await this.#oldestOrCreate(ctx, title, await this.#listMeetings(ctx, title));
-    return { meetingId, authToken: await this.#mintParticipantToken(ctx, meetingId, identityDid) };
+    const meeting = await this.#oldestOrCreate(ctx, title, await this.#listMeetings(ctx, title));
+    return { meetingId: meeting.meetingId, authToken: await this.#mintParticipantToken(ctx, meeting, identityDid) };
   }
 
   /** The room's meeting, the oldest active one titled after the room, without creating one or adding a participant. */
@@ -242,8 +249,11 @@ export class CallsServiceClient {
     );
   }
 
-  async #oldestOrCreate(ctx: Context, title: string, meetings: readonly Meeting[]): Promise<string> {
-    return meetings[0]?.id ?? (await this.#call(ctx, Meeting, 'POST', '/meetings', { title })).id;
+  async #oldestOrCreate(ctx: Context, title: string, meetings: readonly Meeting[]): Promise<JoinedMeeting> {
+    const [oldest] = meetings;
+    return oldest
+      ? { meetingId: oldest.id, created: false }
+      : { meetingId: (await this.#call(ctx, Meeting, 'POST', '/meetings', { title })).id, created: true };
   }
 
   /**
@@ -252,12 +262,13 @@ export class CallsServiceClient {
    */
   async #mintParticipantToken(
     ctx: Context,
-    meetingId: string,
+    { meetingId, created }: JoinedMeeting,
     participantId: string,
     guestName?: string,
   ): Promise<string> {
     const meeting = `/meetings/${encodeURIComponent(meetingId)}`;
-    const existing = await this.#findParticipant(ctx, meeting, participantId);
+    // A meeting just created has no participants to look through.
+    const existing = created ? undefined : await this.#findParticipant(ctx, meeting, participantId);
     const { token } = existing
       ? await this.#call(ctx, Token, 'POST', `${meeting}/participants/${encodeURIComponent(existing)}/token`, {})
       : await this.#call(ctx, Token, 'POST', `${meeting}/participants`, {

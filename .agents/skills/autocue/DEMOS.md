@@ -5,7 +5,7 @@ bundle on dx.pub. **Regenerate it, do not add rows by hand:** run `node .agents/
 after committing a flow and after `pack.mjs --upload`. Shows is kept across runs, so edit it freely; an empty one
 is filled from the flow's doc comment. `+N` counts a flow's earlier takes, listed under Bundles.
 
-166 flows, 103 bundles (listed from the `agent-artifacts` bucket).
+167 flows, 103 bundles (listed from the links already here).
 
 ## Apps
 
@@ -103,6 +103,7 @@ is filled from the flow's doc comment. `+N` counts a flow's earlier takes, liste
 | [plugin-meeting/cache-hit-rate-screenshare](../../../packages/plugins/plugin-meeting/autocue/cache-hit-rate-screenshare.mjs) | The screen Lucía shares in the four-person meeting: the Alien Labs template's "Cache hit rate, last 60 days" sheet, whose chart she opens and runs the pointer along. | — | — |
 | [plugin-meeting/four-person-call](../../../packages/plugins/plugin-meeting/autocue/four-person-call.mjs) | Astrid finds the Cairn dashboard scoping call in the Alien Labs calendar, creates and opens its meeting, and joins the four-person call; Lucía shares the cache hit rate sheet and Astrid notes the action items. | plugin-meeting QA-2 | [2026-12-14 · 1:27](https://dx.pub/demo/2026-12-14-meeting-captioned/) +4 |
 | [plugin-meeting/meeting-call-live](../../../packages/plugins/plugin-meeting/autocue/meeting-call-live.mjs) | The Meeting story joins its meeting's call room on the preview EDGE, turns transcription on from the call's menu, and the speaker's words land in the meeting's Transcript tab. | plugin-meeting QA-4 | [2026-11-11 · 0:47](https://dx.pub/demo/2026-11-11-live-transcription-preview/#plugin-meeting-transcribe-a-live-call-into-its-m) +1 |
+| [plugin-meeting/real-call-kai](../../../packages/plugins/plugin-meeting/autocue/real-call-kai.mjs) | Two people meet on a real call in Composer. | plugin-meeting QA-19 | — |
 | [plugin-mermaid/showcase](../../../packages/plugins/plugin-mermaid/autocue/showcase.mjs) | Showcase clip (10s): A diagram in a document grows as edges are typed. | plugin-mermaid QA-2 | — |
 | [plugin-onboarding/bramble-spring-blend](../../../packages/plugins/plugin-onboarding/autocue/bramble-spring-blend.mjs) | Bramble story: Kai locks the Spring Blend. | composer-app QA-14 | — |
 | [plugin-presenter/build-a-deck](../../../packages/plugins/plugin-presenter/autocue/build-a-deck.mjs) | Build a Presentation in the Bramble Coffee Roasters space from slides that embed the space's own objects, a drawing and a board, then present it. | plugin-presenter QA-3 | [2026-12-14 · 0:38](https://dx.pub/demo/2026-12-14-presenter-build-a-deck/) |

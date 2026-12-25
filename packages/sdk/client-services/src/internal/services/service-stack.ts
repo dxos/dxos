@@ -38,7 +38,7 @@ import { type DataSpaceManagerRuntimeProps } from '../spaces/index.ts';
 
 export type ServiceContextRuntimeProps = Pick<
   IdentityManagerProps,
-  'devicePresenceOfflineTimeout' | 'devicePresenceAnnounceInterval'
+  'devicePresenceOfflineTimeout' | 'devicePresenceAnnounceInterval' | 'isNativeApp'
 > &
   DataSpaceManagerRuntimeProps & {
     invitationConnectionDefaultProps?: InvitationConnectionProps;

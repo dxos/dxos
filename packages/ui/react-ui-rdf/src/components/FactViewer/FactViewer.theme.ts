@@ -15,8 +15,8 @@ const factViewerStyles = tv({
     toolbarSpacer: 'grow',
 
     // List view.
-    // The list virtualizes its groups, which space and pad themselves.
-    listViewport: 'flex flex-col',
+    // The list virtualizes its groups, which space themselves along the scroll axis only.
+    listViewport: 'flex flex-col px-2',
 
     // Graph view.
     graphContent: 'overflow-hidden',
@@ -24,15 +24,17 @@ const factViewerStyles = tv({
 
     // Subject group card.
     group: 'shrink-0 flex flex-col dx-card-surface border border-separator-subtle rounded-sm overflow-hidden',
-    groupHeader: 'flex px-3 py-1 items-center justify-between',
+    groupHeader: 'flex px-4 pt-2 items-center justify-between',
+    groupRows: 'flex flex-col gap-2 p-2',
     groupConflict: 'flex items-center gap-1',
 
     // Fact row.
-    row: 'flex flex-col items-stretch gap-2 px-3 py-1',
+    row: 'flex flex-col items-stretch gap-2 px-2 py-1',
     rowQuote: 'text-sm text-fg-muted italic',
     rowGrid: 'grid grid-cols-[1fr_5rem] items-center justify-between gap-2',
     rowTriple: 'w-full grid grid-cols-[1fr_1rem_1fr_1rem_1fr] items-center flex-wrap',
     cell: 'bg-input-surface border border-separator-subtle rounded-sm px-2 py-0.5 font-medium whitespace-nowrap truncate',
+    term: 'flex items-center gap-1 min-w-0 bg-input-surface border border-separator-subtle rounded-sm px-2 py-0.5 font-medium',
     cellDivider: 'border border-separator-subtle',
     rowMeta: 'flex items-center justify-end gap-2 shrink-0',
     rowConfidence: 'text-xs text-fg-subtle',

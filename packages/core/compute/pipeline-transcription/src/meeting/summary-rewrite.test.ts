@@ -14,14 +14,14 @@ import { TestDatabaseLayer } from '@dxos/compute-runtime/testing';
 import { generateName } from '@dxos/display-name';
 import { Database, Feed, Obj, Ref } from '@dxos/echo';
 import { Space } from '@dxos/halo';
-import { IdentityDid } from '@dxos/keys';
+import { EntityId, IdentityDid } from '@dxos/keys';
 import { Cursor } from '@dxos/link';
 import { Pipeline } from '@dxos/pipeline';
 import { Text } from '@dxos/schema';
-import { Message, Organization, Outline, Person } from '@dxos/types';
+import { Organization, Outline, Person, Transcript } from '@dxos/types';
 
 import { SummaryError } from './errors.ts';
-import { SUMMARIZER_NAME, rewrite } from './summary-rewrite.ts';
+import { rewrite } from './summary-rewrite.ts';
 import * as TranscriptFeed from './TranscriptFeed.ts';
 import * as Workspace from './Workspace.ts';
 
@@ -29,11 +29,11 @@ const TestLayer = TestDatabaseLayer({
   types: [
     Cursor.Cursor,
     Feed.Feed,
-    Message.Message,
     Organization.Organization,
     Outline.Outline,
     Person.Person,
     Text.Text,
+    ...TranscriptFeed.types,
   ],
 });
 
@@ -78,7 +78,7 @@ describe('SummaryStage.rewrite', () => {
       });
 
       yield* Effect.forEach([sam, unnamed, stranger], (identityDid) =>
-        meeting.sayAs({ identityDid }, 'Billing first.'),
+        meeting.sayAs({ id: identityDid, actor: { identityDid } }, 'Billing first.'),
       );
       yield* meeting.summarize(ai).pipe(Effect.provide(members));
       expect(requests[0]).toEqual([
@@ -113,10 +113,7 @@ describe('SummaryStage.rewrite', () => {
         `- [Okapi](${Obj.getURI(okapi)}) audit, by [Omar](${Obj.getURI(omar)}), not Nadia`,
       );
       expect(yield* meeting.snapshots()).toMatchObject([
-        {
-          sender: { role: 'assistant', name: SUMMARIZER_NAME },
-          blocks: [{ _tag: 'summary', content: meeting.content() }],
-        },
+        { text: meeting.content(), document: Ref.make(meeting.outline) },
       ]);
 
       yield* meeting.say('It is done.');
@@ -152,12 +149,12 @@ describe('SummaryStage.rewrite', () => {
       const [billing] = yield* meeting.say('Billing first.');
       expect(yield* meeting.summarize(ai)).toMatchObject({ read: 1, summarized: 1 });
       // The snapshot landed after the second line, and says that it covers only the first.
-      expect((yield* meeting.messages()).map(({ blocks }) => blocks[0]._tag)).toEqual([
-        'transcript',
-        'transcript',
-        'summary',
+      expect((yield* meeting.entries()).map(({ content }) => content._tag)).toEqual([
+        'utterance',
+        'utterance',
+        'outline',
       ]);
-      expect(yield* meeting.snapshots()).toMatchObject([{ parentMessage: billing.id }]);
+      expect(yield* meeting.snapshots()).toMatchObject([{ through: billing }]);
 
       expect(yield* meeting.summarize(ai)).toMatchObject({ summarized: 1 });
       expect(requests[1]).toEqual([
@@ -398,25 +395,32 @@ const makeMeeting = Effect.fnUntraced(function* (initial = '', transcript?: Feed
   const cursor = yield* Database.add(Cursor.makeFeed({ source: Ref.make(feed), target: Ref.make(outline) }));
   yield* Database.flush({ indexes: true });
   const open = TranscriptFeed.open({ feed: Ref.make(feed), cursor: Ref.make(cursor) });
-  const messages = () => Effect.map(open, (reading) => reading.messages);
-  const sayAs = Effect.fnUntraced(function* (sender: Message.Message['sender'], ...lines: string[]) {
-    const created = new Date().toISOString();
-    const said = lines.map((line) =>
-      Message.make({ created, sender, blocks: [{ _tag: 'transcript', started: created, text: line }] }),
-    );
-    yield* Feed.append(feed, said);
+  /** Returns the ids of what was said. */
+  const sayAs = Effect.fnUntraced(function* (speaker: Transcript.Speaker, ...lines: string[]) {
+    const said = lines.map((text) => ({
+      _tag: 'utterance' as const,
+      id: EntityId.random(),
+      final: true,
+      text,
+      start: 0,
+      speaker,
+    }));
+    yield* Feed.append(feed, said.map(Transcript.makeEntry));
     yield* Database.flush({ indexes: true });
-    return said;
+    return said.map(({ id }) => id);
   });
-  const say = (...lines: string[]) => sayAs({ name: 'Astrid Holm' }, ...lines);
+  const say = (...lines: string[]) => sayAs({ id: 'astrid', actor: { name: 'Astrid Holm' } }, ...lines);
 
   return {
     feed,
     cursor,
-    messages,
+    outline,
+    entries: () => Effect.map(open, (reading) => reading.entries),
     content: () => text.content,
     snapshots: () =>
-      Effect.map(messages(), (all) => all.filter(({ blocks }) => blocks.some(({ _tag }) => _tag === 'summary'))),
+      Effect.map(open, (reading) =>
+        reading.entries.flatMap(({ content }) => (content._tag === 'outline' ? [content] : [])),
+      ),
     say,
     sayAs,
     edit: (content: string) =>

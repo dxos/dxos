@@ -104,6 +104,8 @@ Treat the user as an expensive, intermittent resource — minimize round-trips.
   - **The one exception is `EnterWorktree` on a session sitting on `main`.**
     There the harness assigned nothing, so the tool is how you get a workspace,
     not how you escape one. Call it without asking (see Start of session).
+  - The `app-runner` skill's script also makes a worktree: detached, only to serve
+    an app, never to work in. Use it when the user wants a pinned running copy.
   - Work only in the assigned directory; if you need a different branch, ask the
     user rather than switching.
 - **Test after every step.** Never claim work is done without running the
@@ -118,6 +120,9 @@ Treat the user as an expensive, intermittent resource — minimize round-trips.
   teardown race hides real failures). Tolerate a specific known signature only
   via a narrowly-scoped `onUnhandledError`, never a blanket ignore. Full rule →
   `code-style` skill.
+- **Fix flaky and slow tests as you go.** When a run or a CI log shows one, find the cause and fix it on your
+  branch, even if your change did not cause it; a rerun is not a fix. Never fix one by raising a timeout, adding a
+  retry or skipping it. Batch these fixes into one push. Quarantine → `trunk-quarantine` skill.
 - **Never change or remove a copyright notice.** A contributor's copyright line
   stays exactly as written. The only permitted edit — when the lint header rule
   demands it — is ADDING a `Copyright <year> DXOS.org` line alongside the
@@ -399,6 +404,8 @@ Do not paste real credential values into any shell command, and do not paste the
 - **Writing in Simplified Technical English (ASD-STE100)** — the rules, the approved word
   list, and `scripts/ste_check.py` → `simplified-technical-english` skill
   (`.agents/skills/simplified-technical-english/SKILL.md`).
+- **A running app that does not reload while you edit** — a worktree pinned to a commit that serves it, bumped when
+  work is ready → `app-runner` skill (`.agents/skills/app-runner/SKILL.md`).
 - **Performance** — `perf` skill (`.agents/skills/perf/SKILL.md`). Perf numbers come only from
   `pnpm perf` output (verdict, interval, rounds), never a one-off timing or a devtools recording.
   - Did this change make it faster or slower? `pnpm perf compare --base main --metric '<id>'`.

@@ -17,7 +17,11 @@ import { MemoryTransportFactory, SwarmNetworkManager } from '@dxos/network-manag
 import { fromPublicKey, requirePublicKey } from '@dxos/protocols/buf';
 import type { FeedMessage } from '@dxos/protocols/buf/dxos/echo/feed_pb';
 import { PeerSchema } from '@dxos/protocols/buf/dxos/edge/messenger_pb';
-import { AuthorizedDeviceSchema, ProfileDocumentSchema } from '@dxos/protocols/buf/dxos/halo/credentials_pb';
+import {
+  AuthorizedDeviceSchema,
+  DeviceType,
+  ProfileDocumentSchema,
+} from '@dxos/protocols/buf/dxos/halo/credentials_pb';
 import { type Storage, StorageType, createStorage } from '@dxos/random-access-storage';
 
 import { openCredentialsDocument } from '../../CredentialsDocument.ts';
@@ -84,6 +88,17 @@ describe('identity/identity-manager', () => {
 
     const identity = await identityManager.createIdentity();
     expect(identity).to.exist;
+  });
+
+  test('lists a device of a native app as the app, whichever realm its services run in', async () => {
+    const peer = await createServiceContext({ runtimeProps: { isNativeApp: true } });
+    await peer.open(new Context());
+    onTestFinished(() => peer.close());
+
+    const identity = await peer.createIdentity();
+    const [device] = identity.authorizedDeviceKeys.values();
+    expect(device.type).toBe(DeviceType.NATIVE);
+    expect(device.platform).toBe('App');
   });
 
   test('anchors the halo space on a space root document and mirrors its credentials', async () => {

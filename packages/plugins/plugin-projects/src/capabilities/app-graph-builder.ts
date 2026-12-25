@@ -333,6 +333,7 @@ export const createProjectActionExtension = Effect.fnUntraced(function* () {
               // Parent edge before the add: it files the chat under the project, not the space root.
               Agent.linkCompanion({ session: chat, subject: project });
               yield* Operation.invoke(SpaceOperation.AddObject, { object: chat }, { spaceId });
+              yield* Operation.invoke(AssistantOperation.BindChatContext, { chat, subject: project }, { spaceId });
               yield* Operation.invoke(AssistantOperation.SetCurrentChat, { companionTo: project, chat }, { spaceId });
             }),
           properties: {

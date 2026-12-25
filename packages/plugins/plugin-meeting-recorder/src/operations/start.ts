@@ -59,7 +59,7 @@ const handler: Operation.WithHandler<typeof MeetingRecorderOperation.Start> = Me
       );
 
       const recorder = yield* Capability.get(MeetingRecorderCapabilities.Recorder);
-      const { systemAudio } = yield* Effect.promise(() => recorder.start({ db, meeting, app })).pipe(
+      const { systemAudio } = yield* Effect.promise(() => recorder.start({ meeting, app })).pipe(
         // Nothing was recorded (e.g. the microphone was refused), so leave no empty meeting behind.
         Effect.onError(() => Effect.sync(() => db.remove(meeting))),
         resetOnFailure,

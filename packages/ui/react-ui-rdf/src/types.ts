@@ -138,6 +138,14 @@ export const graphToTreeNode = (graph: FactGraph, rootId: string): TreeNode | un
   return build(rootId);
 };
 
+/** Icons of the kinds of entity worth telling apart at a glance; a concept or a thing gets none. */
+export const ENTITY_ICONS: Readonly<Partial<Record<Fact.EntityKind, string>>> = {
+  person: 'ph--user--regular',
+  org: 'ph--building-office--regular',
+  place: 'ph--map-pin--regular',
+  event: 'ph--calendar-blank--regular',
+};
+
 /** Render ids like `q3-board-meeting` as `Q3 Board Meeting`. */
 export const humanize = (value: string): string =>
   value.replace(/[-_]/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());

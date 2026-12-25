@@ -3,7 +3,8 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import { expect, within } from 'storybook/test';
+import React, { useState } from 'react';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { type Goals } from '@dxos/assistant';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
@@ -55,5 +56,32 @@ export const EveryState: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByTestId('assistant.chat-goals.progress')).toHaveTextContent('3 of 7 done');
+    const statuses = canvas.getAllByTestId('taskList.item.status').map((status) => status.textContent);
+    await expect(statuses).toEqual(['Done', 'Started', 'To Do', 'Blocked', 'Backlog', 'Cancelled', 'Failed']);
+    // Read-only: the agent keeps its goals, so no row offers a control.
+    await expect(canvas.queryAllByRole('button')).toHaveLength(0);
+  },
+};
+
+const ChangingStory = () => {
+  const [state, setState] = useState<Goals.State>('todo');
+  return (
+    <>
+      <ChatGoals goals={[goal('g1', 'Write the changelog', state), goal('g2', 'Update the pricing page', 'todo')]} />
+      <button onClick={() => setState('completed')}>Complete</button>
+    </>
+  );
+};
+
+/** A row follows its goal as the agent works it. */
+export const Changing: Story = {
+  args: { goals: [] },
+  render: () => <ChangingStory />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const statuses = () => canvas.getAllByTestId('taskList.item.status').map((status) => status.textContent);
+    await expect(statuses()).toEqual(['To Do', 'To Do']);
+    await userEvent.click(canvas.getByRole('button', { name: 'Complete' }));
+    await waitFor(() => expect(statuses()).toEqual(['Done', 'To Do']));
   },
 };

@@ -7,7 +7,6 @@
 import type * as Atom from 'effect/reactivity/Atom';
 
 import * as Capability from '@dxos/app-framework/Capability';
-import { type Database } from '@dxos/echo';
 import type * as Meeting from '@dxos/plugin-meeting/Meeting';
 
 import { MeetingRecorderNamespace } from '../namespace.ts';
@@ -77,7 +76,7 @@ export const Settings = Capability.makeSingleton<Atom.Writable<SettingsModule.Se
 /** Owns the live audio pipeline of the current recording; the operations drive it. */
 export interface Recorder {
   /** Starts transcribing into `meeting`; resolves with whether the other participants are captured too. */
-  start(options: { db: Database.Database; meeting: Meeting.Meeting; app?: MicApp }): Promise<{ systemAudio: boolean }>;
+  start(options: { meeting: Meeting.Meeting; app?: MicApp }): Promise<{ systemAudio: boolean }>;
   /** Stops capture after the buffered audio has been transcribed. */
   stop(): Promise<void>;
 }

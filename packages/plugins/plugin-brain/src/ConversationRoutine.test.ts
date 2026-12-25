@@ -9,6 +9,7 @@ import * as Option from 'effect/Option';
 import { expect } from 'vitest';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
+import * as Agent from '@dxos/compute/Agent';
 import * as Routine from '@dxos/compute/Routine';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Annotation, Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
@@ -19,11 +20,22 @@ import { ScriptedExtractor } from '@dxos/pipeline-conversation/testing';
 import { Channel, Message, Person } from '@dxos/types';
 
 import * as ConversationRoutine from './ConversationRoutine.ts';
+import { FactLookupOffError } from './errors.ts';
 import analyzeConversation from './operations/analyze-conversation.ts';
+import { prepareCurrentLookup, prepareLookup } from './operations/lookup.ts';
+import { queryCompactFacts } from './operations/query-facts.ts';
 
 const TestLayer = Layer.mergeAll(
   TestDatabaseLayer({
-    types: [Channel.Channel, Feed.Feed, Message.Message, Person.Person, Routine.Routine, Trigger.Trigger],
+    types: [
+      Agent.Session,
+      Channel.Channel,
+      Feed.Feed,
+      Message.Message,
+      Person.Person,
+      Routine.Routine,
+      Trigger.Trigger,
+    ],
   }),
   MemorySqlite.layerMemory,
   ScriptedLanguageModel.scriptedAiService(ScriptedExtractor.make()),
@@ -60,6 +72,47 @@ describe('ConversationRoutine', () => {
       invariant(typeof since === 'string');
       const input = { subject: Ref.make(channel), since, routine: Ref.make(routine) };
       expect(yield* analyzeConversation.handler(input)).toEqual({ read: 1, facts: 1, forgotten: 0 });
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live('says whether it is on', () =>
+    Effect.gen(function* () {
+      const { channel } = yield* setup;
+      expect(yield* ConversationRoutine.isEnabled(channel)).toBe(false);
+      yield* ConversationRoutine.enable(channel, { remote: false });
+      expect(yield* ConversationRoutine.isEnabled(channel)).toBe(true);
+      yield* ConversationRoutine.disable(channel);
+      expect(yield* ConversationRoutine.isEnabled(channel)).toBe(false);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live('counts for a mention in its own chat, not in one that links to it', () =>
+    Effect.gen(function* () {
+      const { channel, feed } = yield* setup;
+      yield* ConversationRoutine.enable(channel, { remote: false });
+      const other = yield* Database.add(Channel.make({ name: 'other' }));
+      const otherFeed = Channel.getFeed(other);
+      invariant(otherFeed);
+      const sessionOn = Effect.fnUntraced(function* (subject: Obj.Unknown) {
+        const session = yield* Database.add(Agent.makeSession({ feed: Ref.make(yield* Database.add(Feed.make())) }));
+        Agent.linkCompanion({ session, subject });
+        return session;
+      });
+      expect(yield* ConversationRoutine.isEnabledFor(channel, yield* sessionOn(feed))).toBe(true);
+      expect(yield* ConversationRoutine.isEnabledFor(channel, yield* sessionOn(otherFeed))).toBe(false);
+      // An assistant panel beside the chat is the reader's own.
+      expect(yield* ConversationRoutine.isEnabledFor(channel, yield* sessionOn(channel))).toBe(true);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live('is off when its trigger was deleted', () =>
+    Effect.gen(function* () {
+      const { channel } = yield* setup;
+      const routine = yield* ConversationRoutine.enable(channel, { remote: false });
+      invariant(routine);
+      yield* Database.remove(yield* triggerOf(routine));
+      yield* Database.flush();
+      expect(yield* ConversationRoutine.isEnabled(channel)).toBe(false);
     }).pipe(Effect.provide(TestLayer)),
   );
 
@@ -151,6 +204,45 @@ describe('ConversationRoutine', () => {
       expect((yield* triggerOf(newer)).enabled).toBe(false);
       expect(yield* run(older)).toMatchObject({ read: 1 });
       expect((yield* triggerOf(older)).enabled).toBe(true);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live('a session keeps no lookups in a chat whose reading was turned off, unlike one it was never on for', () =>
+    Effect.gen(function* () {
+      const { channel, feed } = yield* setup;
+      const never = yield* Database.add(Channel.make({ name: 'never' }));
+      const neverFeed = Channel.getFeed(never);
+      invariant(neverFeed);
+      const sessionOf = Effect.fnUntraced(function* (subject: Obj.Unknown) {
+        const session = yield* Database.add(Agent.makeSession({ feed: Ref.make(yield* Database.add(Feed.make())) }));
+        Agent.linkCompanion({ session, subject });
+        return session;
+      });
+      const inChat = [yield* sessionOf(channel), yield* sessionOf(feed)];
+      const elsewhere = [yield* sessionOf(never), yield* sessionOf(neverFeed)];
+
+      yield* ConversationRoutine.enable(channel, { remote: true });
+      yield* Effect.forEach([undefined, ...inChat, ...elsewhere], prepareLookup);
+
+      yield* ConversationRoutine.disable(channel);
+      for (const session of inChat) {
+        expect(yield* Effect.flip(prepareLookup(session))).toBeInstanceOf(FactLookupOffError);
+      }
+      yield* Effect.forEach([undefined, ...elsewhere], prepareLookup);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live("a lookup leaves out a deleted message's facts before any run has seen the deletion", () =>
+    Effect.gen(function* () {
+      const { channel, feed } = yield* setup;
+      const messages = [say(new Date(), 'I own the parser.'), say(new Date(), 'I own the mailer.')];
+      yield* Feed.append(feed, messages);
+      yield* analyzeConversation.handler({ subject: Ref.make(channel), since: new Date(0).toISOString() });
+      yield* Feed.remove(feed, [messages[0]]);
+      // Called by no assistant, where EDGE provides no `Agent.Service`.
+      yield* prepareCurrentLookup;
+      const { facts } = yield* queryCompactFacts({});
+      expect(facts.map(({ object }) => object)).toEqual(['the mailer']);
     }).pipe(Effect.provide(TestLayer)),
   );
 

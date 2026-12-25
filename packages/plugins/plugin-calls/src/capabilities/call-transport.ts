@@ -8,6 +8,7 @@ import * as Atom from 'effect/reactivity/Atom';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
+import * as ToolkitAccount from '@dxos/app-toolkit/Account';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { EdgeServiceName, getEdgeServiceEndpoint } from '@dxos/config';
 import { Context } from '@dxos/context';
@@ -19,7 +20,7 @@ import { type Label } from '@dxos/ui-types';
 
 import { CallsCapabilities } from '#types';
 
-import { isAccountMissing, makeAccountCheck } from '../calls/account-check.ts';
+import { makeAccountCheck } from '../calls/account-check.ts';
 import { CallsNamespace } from '../namespace.ts';
 
 const ACCOUNT_REQUIRED: Label = ['account-required.message', { ns: CallsNamespace.key }];
@@ -68,7 +69,7 @@ export default Capability.makeModule(
     /** Explains a missing account and leads to where to get one; anything else shows as the service put it. */
     const showError = async (error: unknown) => {
       const { invokePromise } = capabilities.get(Capabilities.OperationInvoker);
-      const accountRequired = isAccountMissing(error);
+      const accountRequired = ToolkitAccount.isAccountMissing(error);
       if (accountRequired) {
         capabilities.get(Capabilities.AtomRegistry).update(accountCheck.refusals, (count) => count + 1);
       }

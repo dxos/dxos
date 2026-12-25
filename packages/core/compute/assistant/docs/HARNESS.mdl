@@ -357,7 +357,7 @@ service Lanes
   ops:
     Lanes.list() → Lane[]
     Lanes.start(prompt: ContentBlock[], purpose?: string) → ThreadId    # a new worker lane, as a queued prompt would get
-    Lanes.steer(lane: ThreadId, content: ContentBlock[]) → void         # taken up at the lane's next step boundary
+    Lanes.send(lane: ThreadId, content: ContentBlock[], when: now | after, finish: boolean) → void   # `finish` hands the request over
     Lanes.stop(lane: ThreadId) → void                                   # ends the lane's turn as stopped, not failed
 ```
 
@@ -488,13 +488,14 @@ feat F-7: The supervisor
     then: the harness starts a worker turn on main, whose prompt is the goals and not the event again
   req F-7.5:
     when: a prompt arrives while workers run
-    then: the supervisor turn runs beside them, and may start, steer or stop a lane through [Lanes]
+    then: the supervisor turn runs beside them, and may start, message or stop a lane through [Lanes], or hand the
+          prompt over to one instead of calling `start_work`
   req F-7.6:
     when: a tool result, an alarm or an input with `self` set is taken from the queue
     then: it goes to a worker and no supervisor turn runs
   req F-7.7:
     when: a worker turn runs under the supervisor extension
-    then: its mode `worker` allows every tool but those of [Lanes], so the lane that finishes a goal marks it
+    then: its mode `worker` allows every tool, those of [Lanes] included, and the lane that finishes a goal marks it
   req F-7.8:
     when: a supervisor turn calls `start_work`
     then: the same turn goes on in the mode `worker`: the call's result is the note of [F-8.2] for that mode, and
@@ -1198,4 +1199,29 @@ decision D-58: The `Harness` note describes `SessionProcess` as a binding over a
   for: user:dmaretskyi
   affects: [Harness, F-7.2]
   why: The note still described the loop as a closure of `SessionProcess` with no `stop`, and [F-7.2] predated `start_work`.
+```
+
+```mdl
+decision D-59: The supervisor can manage threads.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-7.2, F-7.5, Lanes]
+```
+
+```mdl
+decision D-60: With parallel threads on, each prompt's lane starts as a supervisor, which may call `thread_list`, `thread_send`, `thread_stop`, `thread_wait` and `thread_delegate` beside the goal tools, and goes on as the worker after `start_work`. Every lane is told its mode. A delegated subagent is a worker from the start. Workers keep the thread tools. Fills in [D-59] and replaces the deferral of `Lanes` in [D-52].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.2, F-7.5, F-7.7, F-8.2, Lanes]
+  why: A lane was told its mode only when the turn before it, of any lane, ran in another one, so of two prompts sent together the second planned nothing. A worker may find the overlap later than its planner.
+```
+
+```mdl
+decision D-61: A note a code-mode turn is given is an event of the system in the feed, as in a tool-calling turn, and not a user message. Fills in [F-8.3].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.3]
+  why: A user message consumed by an open turn reads as owed a reply, so with parallel threads every note opened a thread that answered it.
 ```

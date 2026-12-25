@@ -3,6 +3,7 @@
 //
 
 export * from './assistant.ts';
+export * from './calls.ts';
 export * from './deck.ts';
 export * from './drawing.ts';
 export * from './grid.ts';

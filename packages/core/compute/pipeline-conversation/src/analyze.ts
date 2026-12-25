@@ -10,6 +10,7 @@ import { type AiService } from '@dxos/ai';
 import { Database, Feed, Filter, Obj, Query, Scope } from '@dxos/echo';
 import { Fact, Hash, MemoryQuery, MemoryService, Sparql, Vocab, Vocabularies } from '@dxos/echo-memory';
 import { log } from '@dxos/log';
+import { messageSource } from '@dxos/pipeline-email';
 import {
   type DocumentFacts,
   type ExtractDocument,
@@ -18,8 +19,9 @@ import {
   extractDocFacts,
   extractTranscriptFacts,
 } from '@dxos/pipeline-rdf';
-import { Message, Thread } from '@dxos/types';
+import { Message, Person, Thread } from '@dxos/types';
 
+import { makeEntityFinder, withNamesakes } from './entities.ts';
 import * as Profile from './Profile.ts';
 import { makeResolver } from './speaker.ts';
 
@@ -37,7 +39,7 @@ export type AnalyzeOptions = {
   readonly since?: string;
   /** Messages per model request (default {@link DEFAULT_BATCH_SIZE}). */
   readonly batchSize?: number;
-  readonly extract?: Omit<ExtractOptions, 'rules' | 'ontology'>;
+  readonly extract?: Omit<ExtractOptions, 'rules' | 'ontology' | 'entities'>;
   /** Called with how many messages there are to read, then after each batch. */
   readonly onProgress?: (progress: { readonly read: number; readonly facts: number; readonly total: number }) => void;
 };
@@ -154,6 +156,45 @@ const outdatedSources = Effect.fnUntraced(function* (
 });
 
 /**
+ * Forgets the facts of every deleted message in the space, whichever conversation it was in, so that what reads the
+ * memory next does not repeat what was taken back before a run of {@link analyze} has seen the deletion.
+ */
+export const forgetDeleted = Effect.fn('Conversation.forgetDeleted')(function* (): Effect.fn.Return<
+  number,
+  SemanticIndexError,
+  Database.Service | MemoryService.MemoryService
+> {
+  const memory = yield* MemoryService.MemoryService;
+  const { db } = yield* Database.Service;
+  // Only the index knows every deletion without loading every message, and it lags behind one made just now.
+  yield* Database.flush();
+  const messages = Query.select(Filter.type(Message.Message)).from(db, { includeFeeds: true });
+  const deleted = yield* Database.query(messages.options({ deleted: 'only' })).run.pipe(
+    Effect.mapError((cause) => new SemanticIndexError({ message: 'Failed to read the deleted messages', cause })),
+  );
+  const gone = yield* sourcesWithFacts(
+    memory,
+    deleted.map((message) => Profile.uriOf(message)),
+  );
+  const former = yield* sourcesWithFacts(memory, deleted.map(messageSource));
+  if (former.length > 0) {
+    // Different messages can share a former key, so only another copy of the email, with the same text, keeps its facts.
+    const remaining = yield* Database.query(messages).run.pipe(
+      Effect.mapError((cause) => new SemanticIndexError({ message: 'Failed to read the messages', cause })),
+    );
+    const contentOf = (message: Message.Message) =>
+      JSON.stringify([messageSource(message), Message.extractText(message)]);
+    const copies = new Set(remaining.map(contentOf));
+    const unsupported = new Set(deleted.filter((message) => !copies.has(contentOf(message))).map(messageSource));
+    gone.push(...former.filter((source) => unsupported.has(source)));
+  }
+  if (gone.length > 0) {
+    yield* memory.put([], { replaces: gone }).pipe(Effect.mapError(memoryFailed));
+  }
+  return gone.length;
+});
+
+/**
  * Consecutive unread messages of one conversation, split into batches. A message already read ends a run, and so does an
  * assistant's, which the model is shown only as what came before a batch.
  */
@@ -263,7 +304,9 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
   onProgress?.({ read, facts, total: unread.size });
 
   if (unread.size > 0) {
-    const speakerOf = yield* makeResolver();
+    const people = yield* Database.query(Filter.type(Person.Person)).run;
+    const speakerOf = makeResolver(people);
+    const findEntities = yield* makeEntityFinder(people);
     const byConversation = Map.groupBy(entries, ({ conversation }) => conversation);
 
     const store = Effect.fnUntraced(function* (batch: readonly Entry[], results: readonly DocumentFacts[]) {
@@ -295,11 +338,13 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
       }
     });
 
+    const toLine = ({ author, text }: Pick<ExtractDocument, 'author' | 'text'>) => `${author}: ${text}`;
+
     const extract = Effect.fnUntraced(function* (batch: readonly Entry[]) {
       const siblings = byConversation.get(batch[0].conversation) ?? [];
       const start = siblings.indexOf(batch[0]);
       const context = yield* Effect.forEach(siblings.slice(Math.max(0, start - CONTEXT_MESSAGES), start), (entry) =>
-        speakerOf(entry.message).pipe(Effect.map(({ author }) => `${author}: ${entry.text}`)),
+        speakerOf(entry.message).pipe(Effect.map((speaker) => ({ ...speaker, text: entry.text }))),
       );
       const docs = yield* Effect.forEach(batch, ({ message, source, conversation, text }) =>
         speakerOf(message).pipe(
@@ -309,7 +354,7 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
             source,
             conversation,
             date: message.created,
-            ...(context.length > 0 ? { context: context.join('\n') } : {}),
+            ...(context.length > 0 ? { context: context.map(toLine).join('\n') } : {}),
           })),
         ),
       );
@@ -319,6 +364,8 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
         ...options.extract,
         rules: profile.rules,
         ontology: Vocabularies.DEFAULT.include(learned),
+        // The authors too, as "I" and "we" are stored under who said it.
+        entities: withNamesakes(findEntities([...context, ...docs].map(toLine).join('\n')), [...context, ...docs]),
       };
       return docs.length === 1
         ? [{ doc: docs[0], facts: yield* extractDocFacts(docs[0], extractOptions) }]

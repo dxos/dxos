@@ -100,6 +100,12 @@ export const accountErrorType = (error: unknown): AccountErrorType | undefined =
   return undefined;
 };
 
+/** Whether a call failed because the identity has no account. */
+export const isAccountMissing = (error: unknown): boolean => {
+  const type = accountErrorType(error);
+  return type === 'no_account' || type === 'identity_not_associated_with_account';
+};
+
 //
 // Hub client
 //

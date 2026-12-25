@@ -95,6 +95,6 @@ plugin-brain operation runs it from a routine, and `AnalyzeMailbox` calls it too
 
 **Files:** create `packages/stories/stories-brain/src/stories/ConversationFacts.stories.tsx` and its scripted extractor.
 
-- [ ] `Chat`, `Email`, `ChatTest` (turn on, send, see the fact; edit, see it change; delete, see it go), `EmailTest` (the other
+- [ ] `Chat`, `Email`, `TestChat` (turn on, send, see the fact; edit, see it change; delete, see it go), `TestEmail` (the other
   thread's facts are absent), and `LiveChat` and `LiveEmail` tagged `!test`.
 - [ ] Look at both in a browser, then run touched packages' build, test and lint. Changeset, PR.

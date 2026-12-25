@@ -61,9 +61,6 @@ import { type Attachment, ChatAttachments } from './ChatAttachments.tsx';
 import { ChatMcpErrors } from './ChatMcpErrors.tsx';
 import { useChatVoiceInput } from './useChatVoiceInput.ts';
 
-/** Prompts that may wait behind a running turn, by default. */
-export const DEFAULT_MAX_QUEUE = 3;
-
 export type ChatPromptProps = Merge<
   Util.ThemedClassName<{
     settings?: boolean;
@@ -92,10 +89,6 @@ export type ChatPromptProps = Merge<
     nodeId?: string;
     placeholder?: ChatEditorProps['placeholder'];
     autoFocus?: boolean;
-    /** How many prompts are waiting behind the running turn. */
-    queueSize?: number;
-    /** The most prompts that may wait behind a running turn; past it the prompt takes no more until one is taken up. */
-    maxQueue?: number;
     /** Whether the conversation has begun, which fixes its agent. */
     started?: boolean;
     /** Object the chat is attached to; its project instructions (if any) supply sentinel-command completion. */
@@ -120,8 +113,6 @@ export const ChatPrompt = ({
   nodeId,
   placeholder,
   autoFocus = true,
-  queueSize = 0,
-  maxQueue = DEFAULT_MAX_QUEUE,
   settings = true,
   presets,
   preset,
@@ -319,9 +310,7 @@ export const ChatPrompt = ({
     [],
   );
 
-  // A full queue stops taking prompts: what is typed stays in the editor until the agent takes one up.
-  const queueFull = active && queueSize >= maxQueue;
-  const canSend = hasText && context != null && !queueFull && pending.length === 0;
+  const canSend = hasText && context != null && pending.length === 0;
 
   const extensions = useMemo(
     () => [
@@ -340,13 +329,13 @@ export const ChatPrompt = ({
   // outbox, which queues it while the agent is busy).
   const handleSubmit = useCallback<NonNullable<ChatEditorProps['onSubmit']>>(
     (text) => {
-      if (!context || queueFull || pending.length > 0) {
+      if (!context || pending.length > 0) {
         return false;
       }
       event.emit({ type: 'submit', text });
       return true;
     },
-    [event, context, queueFull, pending],
+    [event, context, pending],
   );
 
   // Routed through `handleSubmit` so the button and the Enter keybinding share one submit path;

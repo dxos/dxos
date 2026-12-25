@@ -35,7 +35,9 @@ middleware, not by the developer.
 ## Enabling it
 
 1. Start the Composer dev server from the tree the harness may work in (`moon run
-   composer-app:serve`). The shell route mounts against that process's cwd.
+   composer-app:serve`). The shell route mounts against that process's cwd, or against `DX_AGENT_CWD`
+   when it is set: use that to serve the app from one worktree and let the harness work in another
+   (the `app-runner` skill).
 
 2. Enable the **Dev Shell** plugin in Composer's settings (it is registered only in dev/labs
    builds and is off by default), then enable the **Dev Shell** skill in the conversation.

@@ -12,6 +12,7 @@ export const handlers = OperationHandlerSet.lazy([
   DebugOperation.OpenPage.pipe(Operation.lazyHandler(() => import('./open-page.ts'))),
   DebugOperation.Snapshot.pipe(Operation.lazyHandler(() => import('./snapshot.ts'))),
   DebugOperation.CreateSpaceFromTemplate.pipe(Operation.lazyHandler(() => import('./create-space-from-template.ts'))),
+  DebugOperation.CreateTestAccount.pipe(Operation.lazyHandler(() => import('./create-test-account.ts'))),
   DebugOperation.Uppercase.pipe(Operation.lazyHandler(() => import('./uppercase.ts'))),
   DebugOperation.Undo.pipe(Operation.lazyHandler(() => import('./undo.ts'))),
   DebugOperation.SendSampleMail.pipe(Operation.lazyHandler(() => import('./send-sample-mail.ts'))),

@@ -122,9 +122,10 @@ export const ComplementarySidebar = ({ current }: ComplementarySidebarProps) => 
               />
             ))}
           </Tabs.List>
+          {/* Rows grow, since an item may show more than one control (a recording's timer sits under its button). */}
           <Layout.Grid
             cols={1}
-            classNames='justify-items-center auto-rows-(--dx-rail-item) py-0.5 gap-0.5 overflow-y-auto scrollbar-none'
+            classNames='justify-items-center auto-rows-[minmax(var(--dx-rail-item),max-content)] py-0.5 gap-0.5 overflow-y-auto scrollbar-none'
             style={iconSize(4)}
           >
             <Surface.Surface type={AppSurface.StatusIndicator} />

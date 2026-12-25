@@ -13,6 +13,7 @@ import * as AgentPlugin from '@dxos/plugin-agent/AgentPlugin';
 import * as Goal from '@dxos/plugin-agent/Goal';
 import * as MemoryOperation from '@dxos/plugin-agent/MemoryOperation';
 import { translations as agentTranslations } from '@dxos/plugin-agent/translations';
+import * as BrainPlugin from '@dxos/plugin-brain/BrainPlugin';
 import * as ThreadPlugin from '@dxos/plugin-thread/ThreadPlugin';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 import { HasSubject, Organization, Person, ProfileOf } from '@dxos/types';
@@ -194,7 +195,7 @@ const INTERLOCUTOR = {
 
 const decorators = createDecorators({
   createAgent: INTERLOCUTOR,
-  plugins: [ThreadPlugin.make(), AgentPlugin.make()],
+  plugins: [ThreadPlugin.make(), BrainPlugin.make(), AgentPlugin.make()],
   types: INTERVIEW_TYPES,
   skills: [INTERVIEW_SKILL_KEY],
   onChatCreated: captureDatabase,
@@ -358,7 +359,7 @@ const LIVE_REQUESTS = ['Hi, I am Rich.', 'Get the interlocutor demo working end 
 export const Live: Story = {
   decorators: createDecorators({
     createAgent: INTERLOCUTOR,
-    plugins: [ThreadPlugin.make(), AgentPlugin.make()],
+    plugins: [ThreadPlugin.make(), BrainPlugin.make(), AgentPlugin.make()],
     types: INTERVIEW_TYPES,
     skills: [INTERVIEW_SKILL_KEY],
     // Set before the first turn so the interview runs on the model it is evaluated on.

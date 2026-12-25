@@ -22,6 +22,7 @@ import { mx } from '@dxos/ui-theme';
 
 import { formatRawFact } from '../../model/index.ts';
 import {
+  ENTITY_ICONS,
   type Group,
   type GroupBy,
   factualityColor,
@@ -248,7 +249,7 @@ const FactViewerList = ({ classNames }: FactViewerListProps) => {
               scrollElement={viewport}
               estimateSize={ESTIMATED_GROUP_HEIGHT}
               gap={GROUP_GAP}
-              padding={GROUP_GAP / 2}
+              padding={GROUP_GAP}
             />
           )}
         </ScrollArea.Viewport>
@@ -315,7 +316,7 @@ const FactViewerGroup = forwardRef<HTMLDivElement, FactViewerGroupProps>(({ clas
         // A second click on a fact asks for it again, as its message may have been closed or scrolled away since.
         {...(onSelect ? { onValueChange: handleSelect, onDeselect: () => handleSelect(selectedRef.current) } : {})}
       >
-        <Listbox.Content aria-label={group.subject}>
+        <Listbox.Content aria-label={group.subject} classNames={styles.groupRows()}>
           {group.facts.map((fact) => (
             <FactViewerRow key={fact.id} fact={fact} conflicting={group.conflictedIds.has(fact.id)} />
           ))}
@@ -326,6 +327,26 @@ const FactViewerGroup = forwardRef<HTMLDivElement, FactViewerGroupProps>(({ clas
 });
 
 FactViewerGroup.displayName = 'FactViewer.Group';
+
+//
+// Term
+//
+
+type FactViewerTermProps = Util.ThemedClassName<{ term: Fact.Term }>;
+
+/** A subject or object, with an icon for the sort of thing it is when that is known. */
+const FactViewerTerm = ({ classNames, term }: FactViewerTermProps) => {
+  const kind = term.kind === 'entity' ? term.type : undefined;
+  const icon = kind && ENTITY_ICONS[kind];
+  return (
+    <span className={styles.term({ class: mx(classNames) })} data-entity-kind={kind}>
+      {icon && <Icon.Icon icon={icon} size='xs' classNames='shrink-0' />}
+      <span className='truncate'>{formatTerm(term)}</span>
+    </span>
+  );
+};
+
+FactViewerTerm.displayName = 'FactViewer.Term';
 
 //
 // Row
@@ -345,11 +366,11 @@ const FactViewerRow = forwardRef<HTMLDivElement, FactViewerRowProps>(
 
         <div className={styles.rowGrid()}>
           <div className={styles.rowTriple()}>
-            <span className={styles.cell({ class: 'text-right' })}>{formatTerm(assertion.subject)}</span>
+            <FactViewerTerm term={assertion.subject} classNames='justify-end' />
             <span className={styles.cellDivider()} />
             <span className={styles.cell({ class: 'text-center text-fg-muted' })}>{assertion.predicate}</span>
             <span className={styles.cellDivider()} />
-            <span className={styles.cell()}>{formatTerm(assertion.object)}</span>
+            <FactViewerTerm term={assertion.object} />
           </div>
 
           <div className={styles.rowMeta()}>
