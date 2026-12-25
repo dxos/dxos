@@ -20,8 +20,9 @@ export type QaReporterOptions = {
   projectType?: string;
 };
 
-const kindOf = (projectType: string | undefined): TestKind =>
-  projectType === 'browser' || projectType === 'storybook' ? projectType : 'unit';
+/** By the test's own project, since one process can run several; its name is e.g. `storybook (chromium)`. */
+const kindOf = ({ project }: TestCase): TestKind =>
+  project.name.startsWith('storybook') ? 'storybook' : project.name.startsWith('browser') ? 'browser' : 'unit';
 
 const pathOf = (test: TestCase): string[] => {
   const names = [test.name];
@@ -30,7 +31,10 @@ const pathOf = (test: TestCase): string[] => {
     names.unshift(parent.name);
     parent = parent.parent;
   }
-  return names;
+  // A story is named by its export alone, so `Default` of two components would be one test.
+  return kindOf(test) === 'storybook'
+    ? [path.basename(test.module.moduleId.split('?')[0]).split('.')[0], ...names]
+    : names;
 };
 
 const statusOf = (test: TestCase): TestStatus => {
@@ -44,7 +48,7 @@ const statusOf = (test: TestCase): TestStatus => {
   }
 };
 
-const toResult = (test: TestCase, { workspaceRoot, packageName, projectType }: QaReporterOptions): TestResult => {
+const toResult = (test: TestCase, { workspaceRoot, packageName }: QaReporterOptions): TestResult => {
   const status = statusOf(test);
   const diagnostic = test.diagnostic();
   const message = test.result().errors?.at(0)?.message;
@@ -53,7 +57,7 @@ const toResult = (test: TestCase, { workspaceRoot, packageName, projectType }: Q
   return {
     path: [packageName, ...pathOf(test)],
     ...(variant ? { variant } : {}),
-    kind: kindOf(projectType),
+    kind: kindOf(test),
     file: path.relative(workspaceRoot, test.module.moduleId.split('?')[0]),
     status,
     ...(diagnostic ? { startedAt: new Date(diagnostic.startTime).toISOString() } : {}),

@@ -117,7 +117,7 @@ type Machine
 type TestResult
   desc: One test in one run.
   fields:
-    path: string[]             # the hierarchical name, outermost first: package, describe blocks, title
+    path: string[]             # the hierarchical name, outermost first: package, describe blocks, title; a story has its file's name in place of the blocks
     variant?: string           # what the same test was repeated over: a browser, a fixture size
     kind: unit | browser | storybook | e2e | perf
     file?: string              # relative to the repository root
@@ -574,9 +574,11 @@ table reports: One stored report, with enough of it to list runs without reading
 
 ```mdl
 type ReportSummary
-  desc: What a report adds to its run's summary.
+  desc: >
+    What a report adds to its run's summary. Of several attempts at one shard, only the last counts.
   fields:
     run: Run
+    shard?: string
     source: Source
     machine: Machine
     counts: Counts
@@ -644,6 +646,11 @@ table test_rows: One test, or one stage of a test, in one run.
     A Basin stream's schema cannot change after it is created. `metrics` is JSON so that a new
     metric needs no new column.
 ```
+
+### Local development
+
+Pipelines and Basin have no local emulation. In local mode and in tests, `qa-service` keeps the same rows in a
+`test_rows` table that it creates in its local D1 database. A deployed database has no such table.
 
 ### Not a store
 
@@ -966,4 +973,31 @@ decision D-26: Each ECHO benchmark is a performance test of its own, with its ti
   for: user:dmaretskyi
   affects: [op:push]
   why: A benchmark has a budget and a score like a flow, but no stages.
+```
+
+```mdl
+decision D-27: A re-run of a CI job replaces the attempt before it in the run's counts and score.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ReportSummary]
+  why: Counting both attempts would show a failure that the re-run fixed, and every other test of the job twice.
+```
+
+```mdl
+decision D-28: The name of a story includes the name of its file.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [TestResult]
+  why: Stories of different components share names such as "Default", which made them one test.
+```
+
+```mdl
+decision D-29: In local mode the rows are kept in D1 instead of Basin. Fills in [D-10].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [test_rows]
+  why: Pipelines and Basin have no local emulation, and the service must run on a developer's machine.
 ```

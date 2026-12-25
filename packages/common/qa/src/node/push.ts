@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 
-import { reportId } from '../identity.ts';
+import { reportId, testId } from '../identity.ts';
 import { SERVICE_KEY } from '../key.ts';
 import { type Artifact, REPORT_FORMAT, type RunReport, type TestResult } from '../report.ts';
 import { type Context, readContext } from './context.ts';
@@ -56,6 +56,19 @@ const withArtifacts = ({ result, files }: LocalResult, uploads: Map<string, Loca
     return [{ name, kind, contentType, sha256, size: statSync(file).size }];
   });
   return artifacts.length > 0 ? { ...result, artifacts } : result;
+};
+
+/** Each test once, as it last ran: a package's projects write a file when run together and one each when run alone. */
+export const latestOfEach = (tests: readonly TestResult[]): TestResult[] => {
+  const latest = new Map<string, TestResult>();
+  for (const test of tests) {
+    // With the file, so that two tests of one name are both counted.
+    const key = `${testId(test)}/${test.file ?? ''}`;
+    if ((test.startedAt ?? '') >= (latest.get(key)?.startedAt ?? '')) {
+      latest.set(key, test);
+    }
+  }
+  return [...latest.values()];
 };
 
 export type CollectOptions = {
@@ -130,7 +143,7 @@ export const collect = ({ workspaceRoot, env, warn }: CollectOptions): Collected
       ...(shard ? { shard } : {}),
       source: context.source,
       machine: context.machine,
-      tests,
+      tests: latestOfEach(tests),
     },
     files: [...uploads.values()],
   };

@@ -32,6 +32,15 @@ describe('seeded reports', () => {
     }
   });
 
+  test('a time without a zone, an empty id and a wrong hash are refused', ({ expect }) => {
+    const [report] = reports;
+    const decode = Schema.decodeUnknownSync(RunReport);
+    expect(() => decode({ ...report, run: { ...report.run, startedAt: '2026-12-25' } })).toThrow(/startedAt/);
+    expect(() => decode({ ...report, id: '' })).toThrow(/id/);
+    const artifact = { name: 'a', kind: 'log', contentType: 'text/plain', sha256: 'abc', size: 1 };
+    expect(() => decode({ ...report, tests: [{ ...report.tests[0], artifacts: [artifact] }] })).toThrow(/sha256/);
+  });
+
   test('a report with a malformed test is refused', ({ expect }) => {
     const [report] = reports;
     const broken = { ...report, tests: [{ ...report.tests[0], status: 'green' }] };
@@ -48,6 +57,19 @@ describe('projections', () => {
     const summary = summarizeRun([summarizeReport(first), summarizeReport(second)]);
     const { passed, failed, flaky, skipped } = summary!.counts;
     expect(passed + failed + flaky + skipped).toBe(first.tests.length + second.tests.length);
+  });
+
+  test('a re-run part of a run replaces the attempt before it', ({ expect }) => {
+    const [report] = reports;
+    const attempt = (number: number, shard: string, status: TestResult['status']) =>
+      summarizeReport({
+        ...report,
+        shard,
+        run: { ...report.run, attempt: number },
+        tests: [{ ...report.tests[0], status }],
+      });
+    const summary = summarizeRun([attempt(1, 'a', 'failed'), attempt(1, 'b', 'passed'), attempt(2, 'a', 'passed')]);
+    expect(summary?.counts).toEqual({ passed: 2, failed: 0, flaky: 0, skipped: 0 });
   });
 
   test('a skipped test is left out of the score', ({ expect }) => {

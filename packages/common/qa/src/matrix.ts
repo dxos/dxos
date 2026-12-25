@@ -93,6 +93,7 @@ export interface History extends Schema.Schema.Type<typeof History> {}
 /** What a stored report contributes to its run's summary; kept beside it so listing runs reads no reports. */
 export const ReportSummary = Schema.Struct({
   run: Run,
+  shard: Schema.optional(Schema.String),
   source: Source,
   machine: Machine,
   counts: Counts,
@@ -178,7 +179,7 @@ export const toRows = (report: RunReport): TestRow[] => {
   });
 };
 
-export const summarizeReport = ({ run, source, machine, tests }: RunReport): ReportSummary => {
+export const summarizeReport = ({ run, shard, source, machine, tests }: RunReport): ReportSummary => {
   const counts = { passed: 0, failed: 0, flaky: 0, skipped: 0 };
   let scoreSum = 0;
   let durationMs = 0;
@@ -189,7 +190,7 @@ export const summarizeReport = ({ run, source, machine, tests }: RunReport): Rep
       scoreSum += test.score;
     }
   }
-  return { run, source, machine, counts, scoreSum, durationMs };
+  return { run, ...(shard ? { shard } : {}), source, machine, counts, scoreSum, durationMs };
 };
 
 /** Combines the reports of one run; `undefined` for none. */
@@ -203,7 +204,13 @@ export const summarizeRun = (reports: readonly ReportSummary[]): RunSummary | un
   const machines = new Map<string, Machine>();
   let scoreSum = 0;
   let durationMs = 0;
+  // Re-running a failed CI job repeats its whole part of the run, so only the last attempt at each part counts.
+  const attemptOf = ({ run }: ReportSummary) => run.attempt ?? 1;
+  const lastAttempt = new Map<string | undefined, number>();
   for (const report of sorted) {
+    lastAttempt.set(report.shard, Math.max(attemptOf(report), lastAttempt.get(report.shard) ?? 0));
+  }
+  for (const report of sorted.filter((report) => attemptOf(report) === lastAttempt.get(report.shard))) {
     counts.passed += report.counts.passed;
     counts.failed += report.counts.failed;
     counts.flaky += report.counts.flaky;

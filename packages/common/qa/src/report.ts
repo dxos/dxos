@@ -6,6 +6,13 @@ import * as Schema from 'effect/Schema';
 
 export const REPORT_FORMAT = 'qa-report@1';
 
+const Id = Schema.String.check(Schema.isMinLength(1));
+
+/** ISO 8601 with a zone; Basin drops a row with any other time, and says nothing. */
+const Timestamp = Schema.String.check(
+  Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/),
+);
+
 /** `flaky` is a test that failed and then passed in the same run. */
 export const TestStatus = Schema.Literals(['passed', 'failed', 'flaky', 'skipped']);
 export type TestStatus = Schema.Schema.Type<typeof TestStatus>;
@@ -61,7 +68,7 @@ export const Artifact = Schema.Struct({
   name: Schema.String,
   kind: Schema.Literals(['video', 'screenshot', 'trace', 'profile', 'log', 'autocue', 'other']),
   contentType: Schema.String,
-  sha256: Schema.String,
+  sha256: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
   size: Schema.Finite,
   stage: Schema.optional(Schema.String),
   /** Set by the service when a run is read: a signed link that expires. */
@@ -96,11 +103,11 @@ export interface TestResult extends Schema.Schema.Type<typeof TestResult> {}
 
 /** One execution of a set of tests; every report of it shares the id. */
 export const Run = Schema.Struct({
-  id: Schema.String,
+  id: Id,
   attempt: Schema.optional(Schema.Finite),
   name: Schema.String,
   trigger: Trigger,
-  startedAt: Schema.String,
+  startedAt: Timestamp,
   finishedAt: Schema.optional(Schema.String),
   url: Schema.optional(Schema.String),
 });
@@ -130,7 +137,7 @@ export interface Machine extends Schema.Schema.Type<typeof Machine> {}
 /** What one process pushes: the results of the tests it ran. */
 export const RunReport = Schema.Struct({
   format: Schema.Literal(REPORT_FORMAT),
-  id: Schema.String,
+  id: Id,
   run: Run,
   /** Which part of the run this is, when CI split it over cells. */
   shard: Schema.optional(Schema.String),
