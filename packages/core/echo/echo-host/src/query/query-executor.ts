@@ -2390,6 +2390,9 @@ export class QueryExecutor extends Resource {
                 return;
               }
               for (const { anchor, propPath } of referrers.get(metas[index].recordId) ?? []) {
+                if (!QueryExecutor._referencesAnchorSpace(item, propPath, anchor)) {
+                  continue;
+                }
                 reached.push({ item, from: anchor, edge: { kind: 'incoming-ref', property: propPath, holder: item } });
               }
             });
@@ -2862,6 +2865,19 @@ export class QueryExecutor extends Resource {
     }
     const metas = await this._runInRuntime(this._indexEngine.lookupByRecordIds([...referrers.keys()]));
     return { metas, referrers };
+  }
+
+  /**
+   * Whether the reference `referrer` holds at `propPath` can mean `anchor`: the reverse index keys targets by
+   * their local form, so a referrer in another space must name the anchor's space.
+   */
+  private static _referencesAnchorSpace(referrer: QueryItem, propPath: string, anchor: QueryItem): boolean {
+    if (referrer.spaceId === anchor.spaceId) {
+      return true;
+    }
+    const ref = QueryItem.getProperty(referrer, EscapedPropPath.unescape(propPath));
+    const eid = isEncodedReference(ref) ? EID.tryParse(EncodedReference.toURI(ref)) : undefined;
+    return eid !== undefined && EID.getSpaceId(eid) === anchor.spaceId;
   }
 
   private static _anchorTargetDxn(item: QueryItem): EID.EID {

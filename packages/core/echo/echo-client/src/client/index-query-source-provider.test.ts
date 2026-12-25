@@ -10,7 +10,7 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 
 import { Event, sleep } from '@dxos/async';
 import { Context, ContextDisposedError } from '@dxos/context';
-import { type Entity, type Hypergraph, Scope } from '@dxos/echo';
+import { type Entity, Filter, type Hypergraph, Query, Scope } from '@dxos/echo';
 import { type QueryAST } from '@dxos/echo-protocol';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
@@ -237,6 +237,52 @@ describe('IndexQuerySource', () => {
     expect(source.getResults().map((entry) => entry.id)).toEqual([objectId]);
 
     void ctx.dispose();
+  });
+
+  describe('a hit from a space outside the query scope', () => {
+    const runWithForeignHit = async (makeTestQuery: (spaceId: SpaceId) => QueryAST.Query) => {
+      const objectId = EntityId.random();
+      const service = await makeQueryClient({
+        'QueryService.setConfig': () => Effect.void,
+        'QueryService.execQuery': (request) =>
+          EffectEx.streamFromEmitter<QueryService.QueryResponse>((emit) => {
+            queueMicrotask(
+              () =>
+                void emit.single({
+                  queryId: request.queryId,
+                  results: [{ id: objectId, spaceId: SpaceId$.random(), rank: 0 }],
+                }),
+            );
+          }),
+        'QueryService.reindex': () => Effect.void,
+      });
+      const source = new IndexQuerySource({
+        service,
+        runtime: EffectContext.empty(),
+        objectLoader: {
+          loadObject: async ({ objectId }) => ({ id: objectId }) as unknown as Entity.Unknown,
+          updateEvent: noopUpdateEvent,
+        },
+        graph: mockGraph,
+      });
+      onTestFinished(() => source.close());
+      const results = await source.run(Context.default(), makeTestQuery(SpaceId$.random()));
+      return { objectId, results };
+    };
+
+    test('is returned when a traversal reached it', async () => {
+      const { objectId, results } = await runWithForeignHit(
+        (spaceId) =>
+          Query.select(Filter.id(EntityId.random()))
+            .referencedBy()
+            .from([Scope.space({ id: spaceId })]).ast,
+      );
+      expect(results.map((entry) => entry.id)).toEqual([objectId]);
+    });
+
+    test('fails a plain selection', async () => {
+      await expect(runWithForeignHit(makeQuery)).rejects.toThrow('Result spaceId mismatch');
+    });
   });
 
   // Regression: a per-hit 2-second budget dropped any object whose load outran it, with only a log
