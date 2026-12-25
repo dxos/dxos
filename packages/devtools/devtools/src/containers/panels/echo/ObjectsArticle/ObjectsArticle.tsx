@@ -32,6 +32,7 @@ import {
   PropertyTree,
   elideBytes,
   findBlob,
+  redactLabel,
 } from '../../../../components/index.ts';
 import { DataSpaceSelector } from '../../../../containers/index.ts';
 import { useDevtoolsState } from '../../../../hooks/index.ts';
@@ -258,7 +259,7 @@ const ObjectsTable = ({ items, onSelect }: { items: Entity.Unknown[]; onSelect: 
         const type = Obj.isObject(item) ? Obj.getType(item) : undefined;
         return {
           id: item.id,
-          label: Entity.getLabel(item) ?? '',
+          label: redactLabel(item, Entity.getLabel(item)) ?? '',
           type: Entity.getTypename(item),
           version: type ? Type.getVersion(type) : undefined,
           deleted: Entity.isDeleted(item) ? 'DELETED' : ' ',
@@ -323,7 +324,7 @@ const Inspector = ({
         <div className='flex items-center gap-2 min-w-0'>
           <Icon.Icon icon={icon?.icon ?? 'ph--cube--regular'} size='md' />
           <span className={mx('truncate grow', deleted && 'line-through opacity-60')}>
-            {Entity.getLabel(entity) ?? Entity.getTypename(entity) ?? entity.id}
+            {redactLabel(entity, Entity.getLabel(entity)) ?? Entity.getTypename(entity) ?? entity.id}
           </span>
           <SystemButton.Clipboard iconOnly label='Copy URI' value={uri} />
           <SystemButton.Clipboard

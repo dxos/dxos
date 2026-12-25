@@ -30,6 +30,7 @@ import {
   preview,
   toJson,
 } from './PropertyTree/json.ts';
+import { redactLabel, redactSecret } from './PropertyTree/redact.ts';
 
 export interface ObjectsTreeProps {
   db: Database.Database;
@@ -657,13 +658,6 @@ const isFeedItem = (entity: Entity.Unknown): boolean =>
 /** Shown by the row itself or as a link, rather than as properties. */
 const HIDDEN_KEYS = new Set(['@type', '@uri', '@parent', '@relationSource', '@relationTarget', '@deleted']);
 
-/** Properties whose text is a secret, which a debug view must not put on screen. */
-const SECRET_KEYS = new Set(['token', 'accessToken', 'refreshToken', 'apiKey', 'secret', 'password']);
-
-/** Replaces the text of a secret property; every other value is returned as it is. */
-export const redactSecret = <T,>(key: string, value: T): T | string =>
-  SECRET_KEYS.has(key) && typeof value === 'string' && value.length > 0 ? '[redacted]' : value;
-
 const makeProperty = (id: string, name: string, value: JsonValue): ObjectsTreeItem => {
   const shown = redactSecret(name, value);
   return { id: childId(id, name), kind: kindOf(shown), name, value: shown };
@@ -688,12 +682,6 @@ const describe = (entity: Entity.Snapshot) => {
     typename,
     deleted: Entity.isDeleted(entity),
   };
-};
-
-/** A schema can name a secret property as its label, which only the value gives away. */
-const redactLabel = (entity: Entity.Snapshot, label: string | undefined): string | undefined => {
-  const secret = [...SECRET_KEYS].find((key) => Reflect.get(entity, key) === label);
-  return secret && label ? redactSecret(secret, label) : label;
 };
 
 /** Text of an entity made of content blocks (a message), on one line. */

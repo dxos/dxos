@@ -26,6 +26,7 @@ import {
   preview,
   toJson,
 } from './json.ts';
+import { redactLabel, redactSecret } from './redact.ts';
 
 export type PropertyTreeProps = {
   /** The value to inspect; serialized through `JSON.stringify`, so an ECHO object shows its `toJSON` shape. */
@@ -101,16 +102,18 @@ const PropertyRow = ({ item }: { item: PropertyNode }) => (
 
 /**
  * The referenced entity as the rest of the app shows it: its own (hued) icon and label, which selects it.
- * A dangling reference, or one outside this database, falls back to its raw uri.
+ * A reference to an entity that is not stored here falls back to its raw uri.
  */
 const RefValue = ({ item }: { item: PropertyNode }) => {
   const { model, onNavigate } = useContext(PropertyTreeContext) ?? raise(new Error('PropertyTreeContext not found'));
   const target = useAtomValue(model.target(item.id));
   const id = getRefEntityId(item.value);
   if (!target) {
+    // The row opens to a target inlined in the reference, which is then not broken, only not stored.
+    const inlined = entries(item.value).length > 0;
     return (
       <span className='flex items-center gap-1 min-w-0 text-fg-subtle'>
-        <Icon.Icon icon='ph--link-break--regular' size='sm' classNames='shrink-0' />
+        <Icon.Icon icon={inlined ? 'ph--cube--regular' : 'ph--link-break--regular'} size='sm' classNames='shrink-0' />
         <span className='truncate'>{isRecord(item.value) ? String(item.value['/']) : ''}</span>
       </span>
     );
@@ -162,7 +165,7 @@ type RefTarget = { label: string; icon?: string; hue?: string; json: JsonValue }
 
 const ROOT_ID = 'root';
 
-class PropertyTreeModel {
+export class PropertyTreeModel {
   readonly #db?: Database.Database;
   readonly #defaultDepth: number;
   /** The inspected value; replacing it keeps the open state, which is keyed by path. */
@@ -273,7 +276,7 @@ class PropertyTreeModel {
     }
 
     const entities = this.#db.query(
-      Query.select(Filter.id(entityId)).options({ deleted: 'include' }).from(this.#db),
+      Query.select(Filter.id(entityId)).options({ deleted: 'include' }).from(this.#db, { includeFeeds: true }),
     ).atom;
     return Atom.make((get): RefTarget => {
       const entity = get(entities)[0];
@@ -283,7 +286,7 @@ class PropertyTreeModel {
       // Read through the entity's atom so an edit to the target re-renders the rows showing it.
       const snapshot = get(Entity.atom(entity));
       return {
-        label: Entity.getLabel(snapshot) ?? Entity.getTypename(snapshot) ?? entity.id,
+        label: redactLabel(snapshot, Entity.getLabel(snapshot)) ?? Entity.getTypename(snapshot) ?? entity.id,
         icon: Entity.getIcon(snapshot)?.icon,
         hue: Entity.getIcon(snapshot)?.hue,
         json: toJson(entity),
@@ -297,9 +300,7 @@ const NEVER_CURRENT = Atom.make(false);
 /** A larger container (e.g. a blob's inline bytes) stays closed by default, so it does not bury its siblings. */
 const MAX_DEFAULT_OPEN_ENTRIES = 20;
 
-const makeNode = (id: string, key: string, value: JsonValue): PropertyNode => ({
-  id,
-  key,
-  kind: kindOf(value),
-  value,
-});
+const makeNode = (id: string, key: string, value: JsonValue): PropertyNode => {
+  const shown = redactSecret(key, value);
+  return { id, key, kind: kindOf(shown), value: shown };
+};
