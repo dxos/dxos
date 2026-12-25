@@ -10,7 +10,7 @@ import { TestDatabaseLayer } from '@dxos/compute-runtime/testing';
 import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
 import { EntityId } from '@dxos/keys';
 import { Text } from '@dxos/schema';
-import { Message, Transcript } from '@dxos/types';
+import { Transcript } from '@dxos/types';
 
 import { Meeting } from '#types';
 
@@ -18,7 +18,7 @@ import * as Addressing from '../process/Addressing.ts';
 import reply from './reply.ts';
 
 const TestLayer = TestDatabaseLayer({
-  types: [Meeting.Meeting, Transcript.Transcript, Feed.Feed, Message.Message, Text.Text],
+  types: [Meeting.Meeting, Transcript.Transcript, Feed.Feed, Transcript.TranscriptEntry, Text.Text],
 });
 
 const makeMeeting = Effect.gen(function* () {
@@ -44,14 +44,14 @@ describe('MeetingOperation.Reply', () => {
       const replyTo = EntityId.random();
       const { line } = yield* reply.handler({ meeting: Ref.make(meeting), text: 'It is half past ten.', replyTo });
 
-      const [message] = yield* Feed.query(feed, Filter.type(Message.Message)).run;
-      expect(message.id).toBe(line);
-      // A named participant, as the transcript shows a speaker's byline; an assistant-role line renders as a marker.
-      expect(message.sender).toEqual({ name: Addressing.AGENT_NAME });
-      expect(message.blocks).toEqual([
-        { _tag: 'transcript', started: expect.any(String), text: 'It is half past ten.' },
-      ]);
-      expect(message.properties).toEqual({ meeting: { agent: true, replyTo } });
+      const [{ content }] = yield* Feed.query(feed, Filter.type(Transcript.TranscriptEntry)).run;
+      expect(content).toMatchObject({
+        _tag: 'utterance',
+        id: line,
+        text: 'It is half past ten.',
+        speaker: { actor: { role: 'assistant', name: Addressing.AGENT_NAME } },
+        replyTo,
+      });
     }, Effect.provide(TestLayer)),
   );
 
@@ -60,8 +60,8 @@ describe('MeetingOperation.Reply', () => {
     Effect.fnUntraced(function* (_) {
       const { meeting, feed } = yield* makeMeeting;
       yield* reply.handler({ meeting: Ref.make(meeting), text: 'Kai here: hello Kai.' });
-      const [message] = yield* Feed.query(feed, Filter.type(Message.Message)).run;
-      const speaker = message.sender.name ?? '';
+      const [{ content }] = yield* Feed.query(feed, Filter.type(Transcript.TranscriptEntry)).run;
+      const speaker = (content._tag === 'utterance' && content.speaker?.actor?.name) || '';
       expect(Addressing.isAgentSpeaker(speaker, [Addressing.AGENT_NAME])).toBe(true);
     }, Effect.provide(TestLayer)),
   );

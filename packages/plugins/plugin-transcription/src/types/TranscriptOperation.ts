@@ -6,13 +6,10 @@
 
 import * as Schema from 'effect/Schema';
 
-import { AiService } from '@dxos/ai';
+import { AiService, TranscriptionService } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
 import { Database, DXN, Ref, Type } from '@dxos/echo';
-import * as SchemaAST from '@dxos/effect/SchemaAST';
-// Message and Person are used via Type.getSchema(Message.Message); they also appear in emitted .d.ts.
-// eslint-disable-next-line unused-imports/no-unused-imports
-import { Message, type Person, Transcript } from '@dxos/types';
+import { File, Transcript } from '@dxos/types';
 
 export const Create = Operation.make({
   meta: {
@@ -28,21 +25,6 @@ export const Create = Operation.make({
     object: Type.getSchema(Transcript.Transcript),
   }),
 });
-
-// `SchemaAST.assignFields`, not `mapFields`: `Type.getSchema` returns a `Codec`, which carries no
-// field literals for a struct operation.
-export const MessageWithRangeId = Schema.make<Schema.Codec<any, any>>(
-  SchemaAST.assignFields(
-    Type.getSchema(Message.Message).ast,
-    Schema.Struct({
-      rangeId: Schema.optional(Schema.Array(Schema.String)).annotate({
-        description: 'The IDs of the messages that contain the sentences.',
-      }),
-    }).ast,
-  ),
-);
-
-export type MessageWithRangeIdType = Schema.Schema.Type<typeof MessageWithRangeId>;
 
 export const Open = Operation.make({
   meta: {
@@ -85,45 +67,42 @@ export const Summarize = Operation.make({
   services: [AiService.AiService],
 }).pipe(Operation.visible);
 
-export const EnrichMessage = Operation.make({
+export const TranscribeFile = Operation.make({
   meta: {
-    key: DXN.make('org.dxos.operation.transcription.enrichMessage'),
-    name: 'Enrich Transcript Message',
+    key: DXN.make('org.dxos.operation.transcription.transcribeFile'),
+    name: 'Transcribe File',
+    description: 'Transcribes an audio recording into a new transcript.',
+    icon: 'ph--file-audio--regular',
+  },
+  input: Schema.Struct({
+    file: Ref.Ref(File.File).annotate({
+      description: 'The audio file to transcribe.',
+    }),
+    started: Schema.String.annotate({
+      description: 'When the recording began, as an ISO-8601 date and time.',
+    }),
+  }),
+  output: Schema.Struct({
+    transcript: Ref.Ref(Transcript.Transcript).annotate({
+      description: 'The new transcript.',
+    }),
+  }),
+  services: [Database.Service, TranscriptionService.TranscriptionService],
+}).pipe(Operation.visible);
+
+export const AnnotateUtterance = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.transcription.annotateUtterance'),
+    name: 'Annotate Utterance',
     description:
-      'Link the people and organizations a transcript message names to objects in the space, keeping ambiguous names as candidates.',
+      'Find the names in an utterance and link the people and organizations they mean to objects in the space.',
     icon: 'ph--text-t--regular',
   },
   input: Schema.Struct({
-    message: Type.getSchema(Message.Message),
+    utterance: Schema.Struct({ id: Schema.String, text: Schema.String }),
   }),
   output: Schema.Struct({
-    message: Type.getSchema(Message.Message),
+    annotations: Schema.Array(Transcript.EntityAnnotation),
   }),
   services: [Database.Service],
-});
-
-export const SentenceNormalizationInput = Schema.Struct({
-  messages: Schema.Array(MessageWithRangeId).annotate({
-    description: 'Messages to normalize into sentences.',
-  }),
-});
-
-export type SentenceNormalizationInputType = Schema.Schema.Type<typeof SentenceNormalizationInput>;
-
-export const SentenceNormalizationOutput = Schema.Struct({
-  sentences: Schema.Array(MessageWithRangeId).pipe(Schema.mutable).annotate({
-    description: 'The sentences of the transcript.',
-  }),
-});
-
-export const SentenceNormalization = Operation.make({
-  meta: {
-    key: DXN.make('org.dxos.operation.transcription.normalizeSentence'),
-    name: 'Sentence Normalization',
-    description: 'Post process of transcription for sentence normalization',
-    icon: 'ph--text-t--regular',
-  },
-  input: SentenceNormalizationInput,
-  output: SentenceNormalizationOutput,
-  services: [],
 });

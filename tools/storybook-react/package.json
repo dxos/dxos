@@ -42,13 +42,16 @@
     "@storybook/react-vite": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "@types/ws": "catalog:",
     "@vitejs/plugin-react": "catalog:",
     "chromatic": "catalog:",
+    "happy-dom": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "storybook": "catalog:",
     "vite": "catalog:",
-    "vite-plugin-turbosnap": "catalog:"
+    "vite-plugin-turbosnap": "catalog:",
+    "ws": "catalog:"
   },
   "peerDependencies": {
     "react": "catalog:",
@@ -56,5 +59,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "slice": "testing"
 }

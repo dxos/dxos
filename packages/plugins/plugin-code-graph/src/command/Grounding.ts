@@ -67,7 +67,7 @@ export const words = (command: string): string[] =>
     .filter((word) => word.length >= 3 && !STOP_WORDS.has(word));
 
 /**
- * Packages a command names: by full name (`@dxos/echo`), by name without scope (`echo`, `plugin-markdown`), or by a
+ * Packages a command names: by full name (`@dxos/echo`), by name without scope (`echo`, `plugin-document`), or by a
  * directory on their path (`halo` matches everything under `packages/core/halo/`). Exact names rank first.
  */
 export const matchPackages = (

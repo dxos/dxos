@@ -15,7 +15,7 @@ import {
   createBlockSelection,
   setBlockSelection,
 } from '../blocks/index.ts';
-import { type Item, type Tree, getRange, treeFacet } from './tree.ts';
+import { type Item, type Tree, getRange, isSealedItem, treeFacet } from './tree.ts';
 
 /**
  * Flattens the tree into draggable units in document order, one per item. Each unit spans only the
@@ -65,6 +65,22 @@ const indentAt = (state: EditorState, pos: number): number => {
   return text.length - text.trimStart().length;
 };
 
+/** The item that will be directly above the slot before `dropIndex` once the items that `isMoved` names have left. */
+const getItemAbove = (items: Item[], dropIndex: number, isMoved: (index: number) => boolean): Item | undefined => {
+  let index = dropIndex - 1;
+  while (index >= 0 && isMoved(index)) {
+    index--;
+  }
+  return items[index];
+};
+
+/** Whether the slot between `above` and `target` is among children that `above` had before it was sealed. */
+const isSealedSlot = (state: EditorState, above: Item | undefined, target: Item | undefined): boolean =>
+  !!above &&
+  !!target &&
+  isSealedItem(state, above) &&
+  indentAt(state, target.lineRange.from) > indentAt(state, above.lineRange.from);
+
 /**
  * Resolves the drop indentation for a single-item drag (see DESIGN "Drag reindent — drop level rules").
  * The dragged subtree stays in the branch of the item above the drop slot by default, outdenting to a
@@ -92,21 +108,20 @@ export const getDropIndent = (
   // The item directly above the drop slot, skipping the dragged subtree (the source's children are
   // collapsed with it, so they cannot serve as the indent reference).
   const [sourceFrom, sourceTo] = getRange(state.facet(treeFacet), sourceItem);
-  let aboveIndex = dropIndex - 1;
-  while (
-    aboveIndex >= 0 &&
-    items[aboveIndex].lineRange.from >= sourceFrom &&
-    items[aboveIndex].lineRange.from <= sourceTo
-  ) {
-    aboveIndex--;
+  const above = getItemAbove(
+    items,
+    dropIndex,
+    (index) => items[index].lineRange.from >= sourceFrom && items[index].lineRange.from <= sourceTo,
+  );
+  const target = dropIndex < count ? items[dropIndex] : undefined;
+  if (isSealedSlot(state, above, target)) {
+    return null;
   }
-  const above = aboveIndex >= 0 ? items[aboveIndex] : null;
-  const target = dropIndex < count ? items[dropIndex] : null;
 
   const aboveIndent = above ? indentAt(state, above.lineRange.from) : 0;
   // Valid range for the slot: a sibling of the target (shallowest) up to a child of the item above.
   const minIndent = target ? indentAt(state, target.lineRange.from) : 0;
-  const maxIndent = above ? aboveIndent + unit : minIndent;
+  const maxIndent = above ? aboveIndent + (isSealedItem(state, above) ? 0 : unit) : minIndent;
   const clamp = (value: number) => Math.max(minIndent, Math.min(maxIndent, value));
 
   // Default: keep the dragged item at its own level (staying in its branch), clamped to the slot's range.
@@ -165,6 +180,15 @@ const moveItem = (view: EditorView, sourceIndex: number, dropIndex: number, inde
   const insertAt = dropIndex < count ? items[dropIndex].lineRange.from : state.doc.length;
   // Dropping inside the item's own subtree (including immediately after its own line) is a no-op.
   if (insertAt > from && insertAt <= to) {
+    return;
+  }
+
+  const above = getItemAbove(
+    items,
+    dropIndex,
+    (index) => items[index].lineRange.from >= from && items[index].lineRange.from <= to,
+  );
+  if (isSealedSlot(state, above, items[dropIndex])) {
     return;
   }
 
@@ -253,7 +277,18 @@ export const moveBlocks = (view: EditorView, sourceIndices: number[], dropIndex:
   }
 
   const blocks = getBlocks(state);
-  const text = sources.map((index) => state.doc.sliceString(blocks[index].from, blocks[index].to)).join('\n');
+  const above = getItemAbove(items, dropIndex, (index) => sources.includes(index));
+  if (isSealedSlot(state, above, items[dropIndex])) {
+    return;
+  }
+  // The group keeps its levels, except below a sealed item, which it lands beside rather than under.
+  const groupIndent = indentAt(state, blocks[sources[0]].from);
+  const dropIndent =
+    above && isSealedItem(state, above) ? Math.min(groupIndent, indentAt(state, above.lineRange.from)) : groupIndent;
+  const texts = sources.map((index) =>
+    reindent(state.doc.sliceString(blocks[index].from, blocks[index].to), groupIndent, dropIndent),
+  );
+  const text = texts.join('\n');
   const deletes = deleteRanges(state, blocks, sources);
   const insertAt = dropIndex < count ? blocks[dropIndex].from : state.doc.length;
   if (deletes.some((range) => insertAt > range.from && insertAt < range.to)) {
@@ -268,9 +303,9 @@ export const moveBlocks = (view: EditorView, sourceIndices: number[], dropIndex:
   // text, joined by a single newline (item length + 1). The caret lands at the end of the moved content.
   const anchors: number[] = [];
   let anchor = textStart;
-  for (const index of sources) {
+  for (const { length } of texts) {
     anchors.push(anchor);
-    anchor += blocks[index].to - blocks[index].from + 1;
+    anchor += length + 1;
   }
   const caret = textStart + text.length;
   view.dispatch({

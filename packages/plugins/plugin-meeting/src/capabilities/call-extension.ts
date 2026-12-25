@@ -21,14 +21,7 @@ import { Meeting, MeetingActivity, MeetingCapabilities, MeetingOperation } from 
 import { MeetingNamespace } from '../namespace.ts';
 import { resolveUri } from '../operations/resolve-uri.ts';
 import * as Addressing from '../process/Addressing.ts';
-import {
-  AgentActivity,
-  AgentStatus,
-  AgentStatusTracker,
-  AgentWatcher,
-  TranscriptSink,
-  type TranscriptTarget,
-} from '../transcript/index.ts';
+import { AgentActivity, AgentStatus, AgentStatusTracker, AgentWatcher, TranscriptSink } from '../transcript/index.ts';
 
 /** Long enough to read a reply of a few sentences while looking at something else. */
 const REPLY_TOAST_DURATION = 12_000;
@@ -47,19 +40,10 @@ export default Capability.makeModule(
     const callManager = yield* Capability.get(CallsCapabilities.Manager);
     const registry = yield* Capability.get(Capabilities.AtomRegistry);
 
-    /** The active meeting's transcript feed, resolved per segment so a meeting selected mid-call is written to. */
-    const resolveTarget = async (): Promise<TranscriptTarget | undefined> => {
-      const meeting = store.state.activeMeeting;
-      const db = meeting && Obj.getDatabase(meeting);
-      if (!meeting || !db) {
-        return undefined;
-      }
-      const transcript = await meeting.transcript.load();
-      return { db, feed: await transcript.feed.load() };
-    };
-
     // A simulated call's scripted lines are written as spoken; a live call's are written by its participant process.
-    const simulatedSink = new TranscriptSink({ resolveTarget });
+    const simulatedSink = new TranscriptSink({
+      resolveTranscript: async () => store.state.activeMeeting?.transcript.load(),
+    });
 
     const cues = {
       AgentWorking: createSoundEffect('AgentWorking'),
@@ -97,15 +81,15 @@ export default Capability.makeModule(
 
     // Read from ECHO rather than raised where it happens: the agent's session and `Reply` may run on EDGE.
     const agent = new AgentWatcher({
-      onMissedReplies: (meeting, messages) => agentStatus.settle(meeting.id, messages),
+      onMissedReplies: (meeting, replies) => agentStatus.settle(meeting.id, replies),
       onWorking: (meeting, prompt) => {
         agentStatus.handOff(meeting.id, prompt);
         if (isCallMeeting(meeting)) {
           playCue('AgentWorking');
         }
       },
-      onReply: (meeting, message) => {
-        agentStatus.reply(meeting.id, message);
+      onReply: (meeting, reply) => {
+        agentStatus.reply(meeting.id, reply);
         if (isCallMeeting(meeting)) {
           playCue('AgentAnswered');
         }
@@ -113,10 +97,10 @@ export default Capability.makeModule(
         const open: LayoutOperation.Toast['actionLabel'] = ['open-meeting.label', { ns: MeetingNamespace.key }];
         void invokePromise(LayoutOperation.AddToast, {
           // Keyed by the line, so a reply announced again replaces its toast.
-          id: `${MeetingNamespace.key}/reply/${message.id}`,
+          id: `${MeetingNamespace.key}/reply/${reply.id}`,
           icon: 'ph--chat-circle-text--regular',
-          title: message.sender.name ?? Addressing.AGENT_NAME,
-          description: AgentActivity.summarize(AgentActivity.text(message)),
+          title: reply.name ?? Addressing.AGENT_NAME,
+          description: AgentActivity.summarize(reply.text),
           duration: REPLY_TOAST_DURATION,
           actionLabel: open,
           actionAlt: open,
@@ -189,10 +173,7 @@ export default Capability.makeModule(
       registry.subscribe(callManager.roomIdAtom, watchRoom),
       registry.subscribe(store.stateAtom, watchMeetings),
       callManager.simulatedUtterance.on(({ speaker, text }) => {
-        const started = new Date().toISOString();
-        void simulatedSink
-          .write({ _tag: 'transcript', started, text }, { name: speaker })
-          .catch((error) => log.catch(error));
+        void simulatedSink.write(text, { id: speaker, actor: { name: speaker } }).catch((error) => log.catch(error));
       }),
       callManager.left.on(() => {
         handledMeetingId = undefined;

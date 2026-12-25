@@ -67,10 +67,10 @@
       "path": "../plugin-client"
     },
     {
-      "path": "../plugin-illustrator"
+      "path": "../plugin-document"
     },
     {
-      "path": "../plugin-markdown"
+      "path": "../plugin-illustrator"
     },
     {
       "path": "../plugin-space"

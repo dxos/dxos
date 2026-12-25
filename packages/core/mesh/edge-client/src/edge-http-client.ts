@@ -23,6 +23,7 @@ import {
   type CreateAgentRequestBody,
   type CreateAgentResponseBody,
   EDGE_CLIENT_TAG_HEADER,
+  EdgeCredentialsHeaderCodec,
   type EdgeStatus,
   type ExecuteWorkflowResponseBody,
   type FeedProtocol,
@@ -54,9 +55,11 @@ import {
 } from '@dxos/protocols/buf/dxos/echo/query_pb';
 import { createUrl } from '@dxos/util';
 
+import { authenticateViaChallengeEndpoint } from './auth-challenge.ts';
 import { BaseHttpClient, type BaseHttpClientOptions, type EdgeHttpCallArgs } from './base-http-client.ts';
 import { proxyFetchLegacy } from './cors-proxy.ts';
 import { HttpConfig, withLogging, withRetryConfig } from './http-client.ts';
+import { getEdgeUrlWithProtocol } from './utils.ts';
 
 export type { EdgeHttpCallArgs, RetryConfig } from './base-http-client.ts';
 
@@ -1084,6 +1087,8 @@ export class EdgeHttpClient extends BaseHttpClient {
       }
 
       const headers = new Headers(request.headers);
+      // `fetch` measures the body itself; outside a browser a forwarded length is sent beside its own, or is stale.
+      headers.delete('content-length');
       if (this._authHeader) {
         headers.set('Authorization', this._authHeader);
       }
@@ -1106,6 +1111,24 @@ export class EdgeHttpClient extends BaseHttpClient {
 
       return response;
     }
+  }
+
+  /**
+   * Where to open a WebSocket on EDGE's AI routes, `path` being the route and query under `/ai`. The credential is a
+   * subprotocol, the only header a browser can set on a WebSocket, and is signed anew on every call, since a refused
+   * upgrade carries no status that could tell a stale one apart.
+   */
+  public async aiSocketTarget(path: string): Promise<{ url: string; protocols: string[] }> {
+    const identity = this._edgeIdentity;
+    invariant(identity, 'EDGE AI sockets need an identity.');
+    const authentication = await authenticateViaChallengeEndpoint(this.baseUrl, identity);
+    const base = getEdgeUrlWithProtocol(this.baseUrl, 'ws').replace(/\/$/, '');
+    return {
+      url: `${base}/ai${path}`,
+      protocols: authentication
+        ? [EdgeCredentialsHeaderCodec.encodeWebSocketProtocol(authentication.presentation)]
+        : [],
+    };
   }
 
   //

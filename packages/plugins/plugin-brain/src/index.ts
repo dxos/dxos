@@ -7,3 +7,4 @@ export * from '#operations';
 export * from '#skills';
 export * from '#types';
 export * as RemoteFactStorePlugin from './RemoteFactStorePlugin.ts';
+export * as ConversationRoutine from './ConversationRoutine.ts';

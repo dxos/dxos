@@ -161,7 +161,7 @@ op SetTranscription
   output: void
   effects: [calls:activity, echo:write]
   requires: [CallsCapabilities.Manager]
-  note: The only toggle is the call menu's item (org.dxos.plugin.calls#CallsCapabilities.CallMenu), offered while joined to that room. Starting invokes op:EnsureExtraction for the room's meeting [F-6.4]; transcription starts whether or not it succeeds.
+  note: The only toggle is the call menu's item (org.dxos.plugin.calls#CallsCapabilities.CallMenu), offered while joined to that room. Starting invokes op:EnsureExtraction [F-6.4] and op:EnsureSummary [F-12.3] for the room's meeting; transcription starts whether or not they succeed. With the `autoTranscribe` setting on, the first device in a call invokes it too [F-12.1].
 ```
 
 ```mdl
@@ -179,6 +179,20 @@ op EnsureExtraction
 ```
 
 ```mdl
+op EnsureSummary
+  key: org.dxos.operation.meeting.ensureSummary
+  desc: Makes the routine that keeps the meeting's summary up to date [F-12.3] in the meeting's space when it has none and the `liveSummary` setting is on; returns the routine in use.
+  input:
+    meeting: Ref<Meeting>
+  output:
+    routine?: Ref<Routine>      # none when the live summary is off
+    created: boolean            # whether this call made the routine
+  effects: [echo:write]
+  requires: [Database, MeetingCapabilities.SettingsAtom]
+  note: Found by its foreign key (source org.dxos.plugin.meeting.summary, id the meeting's id), with duplicates handled as op:EnsureExtraction handles them.
+```
+
+```mdl
 op Summarize
   key: org.dxos.operation.meeting.summarize
   desc: Reads transcript and notes content from the active Meeting, sends them to the AI model, and writes the resulting markdown back to meeting.summary.
@@ -193,7 +207,7 @@ op Summarize
 ```mdl
 op Reply
   key: org.dxos.operation.meeting.sendReply
-  desc: Appends the meeting agent's reply to the meeting's transcript feed, as a transcript line whose sender is Kai.
+  desc: Appends the meeting agent's reply to the meeting's transcript feed, as an utterance whose speaker is Kai, in the role `assistant`.
   input:
     meeting: Ref<Meeting>
     text: string
@@ -242,7 +256,7 @@ feat F-3: Real-Time Transcription
 
   req F-3.1:
     when: a transcript segment is written
-    then: the transcript sink enriches it with entity extraction before it is appended
+    then: it is appended as it was heard, and the names in it are appended later as annotations [F-6]
 
   req F-3.2:
     when: the call's transcription activity is on
@@ -259,7 +273,7 @@ feat F-3: Real-Time Transcription
 
   req F-3.5:
     when: a segment is written
-    then: the sink resolves the active meeting's feed at that moment and appends in arrival order, so a slow enrichment
+    then: the sink resolves the active meeting's feed at that moment and appends in arrival order, so a slow lookup
       never reorders the feed and a meeting selected mid-call still receives the segments that follow
 
   req F-3.6:
@@ -334,16 +348,16 @@ feat F-5: Notes
 feat F-6: Entity Extraction
 
   req F-6.1:
-    when: entityExtraction setting is true and a transcript message arrives
-    then: each mention of a person, an organization, the meeting's agent, or an object the space holds under a title (a document, a project, a drawing, a sheet) that finds one clear match is linked to it in the message
+    when: entityExtraction setting is true and a transcript line arrives
+    then: each mention of a person, an organization, the meeting's agent, or an object the space holds under a title (a document, a project, a drawing, a sheet) that finds one clear match is linked to it by an `entity` annotation
 
   req F-6.2:
     when: entityExtraction setting is false
-    then: messages are stored without annotation enrichment
+    then: lines are stored without annotations
 
   req F-6.3:
     when: a mention matches several objects equally, or none
-    then: it is left unlinked and kept on the message as a candidate
+    then: it is left unlinked and annotated without a reference
 
   req F-6.4:
     when: transcription is turned on for a meeting that has no entity extraction routine, and the entityExtraction setting is true
@@ -405,6 +419,119 @@ feat F-9: Routing a Turn to the Space's Agent
       agent's router (on EDGE its `Agent` object, which queues the turn and delivers it to the session's process); with
       none, it goes to the meeting's own session; either way it carries the same prompt, sender and annotations, and
       the process's trace says which agent and session it went to
+```
+
+```mdl
+feat F-10: New Meeting
+  uses: [Meeting, MeetingArticle, Create]
+
+  req F-10.1:
+    when: the user picks Meeting in the create-object dialog
+    then: op:Create makes a Meeting with the name given and stores it in the space, and it opens on its Call tab
+
+  req F-10.2:
+    when: a space has a Meeting that no other object owns
+    then: the sidebar lists it in a Meetings section under Communications, whose + makes another
+```
+
+```mdl
+feat F-11: Live Outline
+  uses: [Meeting, TranscriptFeed, Workspace, EntityStage, SummaryStage]
+  desc: While a meeting goes on, an outline of it is kept up to date with the transcript, by a routine a user adds from a template.
+
+  req F-11.1:
+    when: new lines reach a transcript whose routine runs the Summarize meeting or the Meeting notes script
+    then: the outline says where the meeting stands after those lines; lines that arrive during a run go together into the next one
+
+  req F-11.2:
+    when: the outline is written
+    then: it holds one bullet per topic with its points nested under it, then Decisions, then Action items as checkboxes with the owner and date that were said
+
+  req F-11.3:
+    when: the talk corrects, reverses or completes something already noted
+    then: that point, decision or action item changes in place; an action item said to be done is ticked
+
+  req F-11.4:
+    when: a point names an object of the space
+    then: the name is a link to that object, made by the request that writes the point; a link to anything that was not offered to the model keeps only its text
+
+  req F-11.5:
+    when: only some lines of the outline change
+    then: the others are left alone in the document, so a reader's cursor and an edit made meanwhile survive
+
+  req F-11.6:
+    when: a person edits the outline during the meeting
+    then: the next update builds on their text; under `rewrite`, an update they type through twice is given up on and its lines wait for the next run
+
+  req F-11.7:
+    when: the routine's `strategy` is `rewrite`, or is not set
+    then: the model reads the recent lines interleaved with the outline as it stood after them, and answers with the whole outline; no tool is called
+
+  req F-11.8:
+    when: the routine's `strategy` is `edit`
+    then: the model reads the outline as it stands and the new lines, and changes it with a find-and-replace tool; an edit whose text is not found is returned to the model, for a bounded number of turns
+
+  req F-11.9:
+    when: a request fails twice
+    then: the run fails and its position stays, so the next run summarizes the same lines; the names already linked in the transcript stay linked
+
+  req F-11.10:
+    when: a line names its speaker by identity DID alone, as a live call's do
+    then: the model reads the speaker's name in the space, so an action item they take on is theirs; where the host cannot read the space's members, the speaker is unknown to it
+```
+
+```mdl
+feat F-12: Notes from the Start of a Call
+  uses: [SetTranscription, EnsureExtraction, EnsureSummary]
+  desc: A call takes its own notes with nothing to turn on. The build decides whether it is on (`MeetingOptions`); the preview Composer has it on, and every other build has it off.
+
+  req F-12.1:
+    when: a device joins a call whose transcription nobody has started or stopped, and the `autoTranscribe` setting is on
+    then: it starts transcription as the call menu would, so the agent joins, a line that names Kai reaches the meeting's agent session, and the names routine [F-6.4] is made
+
+  req F-12.2:
+    when: somebody stops transcription in the call
+    then: it stays off for the rest of the call, whoever joins after, and a start still under way on another device is given up
+
+  req F-12.3:
+    when: transcription starts for a meeting that has no summary routine, by hand or by itself, and the `liveSummary` setting is on
+    then: op:EnsureSummary makes one that runs the Summarize meeting script on EDGE [F-11], and starting transcription again makes no second one
+
+  req F-12.4:
+    when: that routine writes its outline
+    then: the text is the meeting's own `summary`, so the Summary tab shows it as it grows; the Outline object is an attachment of the meeting and is deleted with it
+```
+
+```mdl
+service TranscriptFeed
+  desc: What one run of a meeting script reads, from `@dxos/pipeline-transcription/meeting`, a library whose stages a script composes.
+  ops:
+    TranscriptFeed.open(options: { feed, cursor? }) → Reading      # every line of the transcript, and which are new
+    TranscriptFeed.lines(reading: Reading) → Stream<Line>
+    TranscriptFeed.commit(reading: Reading) → Tally                # advances the routine's position, or records why the run failed
+```
+
+```mdl
+service Workspace
+  desc: The objects of the space a line may name.
+  ops:
+    Workspace.load() → Workspace
+```
+
+```mdl
+service EntityStage
+  desc: The names of the transcript [F-6]; each stage passes every line through.
+  ops:
+    EntityStage.annotate(options: { transcript, workspace }) → Stage
+    EntityStage.facts(options: { transcript, workspace, enabled? }) → Stage
+```
+
+```mdl
+service SummaryStage
+  desc: The two ways to keep the outline, interchangeable in a script; each passes every line through.
+  ops:
+    SummaryStage.rewrite(options: { transcript, workspace, outline }) → Stage   # [F-11.7]
+    SummaryStage.edit(options: { transcript, workspace, outline }) → Stage      # [F-11.8]
 ```
 
 ## Acceptance
@@ -994,6 +1121,61 @@ test QA-16: One agent answers on email, Discord and a call from the space's docu
     - name: Ask on the call
       do: Open the Call chapter and click Play the call.
       expect: Kai's line in the transcript says a module has 30 seconds to activate, and the control reads "The call has ended."
+```
+
+```mdl
+test QA-17: An outline of a call is kept up to date while people speak
+  desc: |
+    The Summary demo story: four people review a launch, change their minds and take on work, and the Meeting notes
+    routine keeps an outline of it. The call is simulated; the `Real model` stories run the routine on the real model.
+  actors: human
+  covers: [F-11.1, F-11.2, F-11.3, F-11.4, F-11.7, F-11.8]
+  status: unverified
+  given:
+    - storybook serves `stories/stories-meeting/demos/Summary` in isolation mode
+  steps:
+    - name: Play the call
+      do: Click Play the call.
+      expect: the four speakers show in the grid, and each line appears in the transcript under its speaker
+    - name: The outline follows the talk
+      do: Watch the outline on the right.
+      expect: a topic appears within seconds of being raised, and grows while its lines arrive
+    - name: Names are links
+      do: Read the outline.
+      expect: a person, company or document the space holds is a chip that opens its card
+    - name: A changed plan changes the outline
+      do: Wait for the launch date to move, and for the overcharge to be corrected.
+      expect: the outline shows the later date and the corrected amount, and not the earlier ones
+    - name: Work is tracked
+      do: Wait for the call to end.
+      expect: Decisions and Action items close the outline, each action item names its owner, and Meridian is noted as switched on, in words or as a ticked item
+```
+
+```mdl
+test QA-18: A call on the preview Composer takes its own notes
+  desc: |
+    Two people meet on preview.composer.space and turn nothing on. The call, the speech, the agent and the models are real.
+  actors: human
+  covers: [F-6.4, F-12.1, F-12.2, F-12.3, F-12.4]
+  status: unverified
+  given:
+    - preview.composer.space is open with an identity whose space holds a person named Omar Haddad
+  steps:
+    - name: Start the call
+      do: Create a meeting and join its call.
+      expect: Kai joins within half a minute, and the call menu's Start transcription item shows as on
+    - name: Speak
+      do: Say "Omar Haddad will ship the cache on Friday."
+      expect: the Transcript tab shows the line, and "Omar Haddad" becomes a chip in it
+    - name: Read the summary
+      do: Open the Summary tab.
+      expect: it says that Omar Haddad ships the cache on Friday, with an action item of his
+    - name: Ask Kai
+      do: Say "Kai, when does the cache ship?"
+      expect: Kai answers in the transcript that it ships on Friday
+    - name: Stop
+      do: Stop transcription, then have a second person join.
+      expect: Kai leaves, and transcription stays off
 ```
 
 ---
@@ -1635,6 +1817,122 @@ decision D-67: QA-16's Discord chapter can run over a local EDGE with edge's Fak
   why: The user asked for the demo to run on a local EDGE with a fake Discord, for the email not to appear as a raw user block, and for the call to read as a call.
   rejected:
     - Running the email and call turns on the local EDGE's model too: its ai-service refuses the page's requests without the hub's key pair, which the local stack does not host.
+```
+
+```mdl
+decision D-68: A meeting can be made without a calendar event, from the create-object dialog or the sidebar's Meetings section. There is no action to call a person.
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-10]
+  rejected:
+    - Call a person: a call starts from a meeting or a chat channel.
+```
+
+```mdl
+decision D-69: A meeting made from the dialog opens on its Call tab, while one made any other way still opens on its notes. Fills in [D-68].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-10]
+  why: A meeting made by hand is made to be held, and its notes start empty.
+```
+
+```mdl
+decision D-70: A meeting is summarized while it goes on, into an outline that is rewritten on every batch of transcript lines rather than at the end, by a small, cheap model (Haiku). Both ways of keeping it are built and compared: the model answers with the whole outline each time from a buffer of transcript and earlier outlines, or it edits the outline with a find-and-replace tool. The outline links the objects it names, in the same request that writes it. There are three scripts (names only, summary only, both), and a script only assembles library stages.
+  date: 2026-12-23
+  by: user:dmaretskyi
+  affects: [F-11]
+```
+
+```mdl
+decision D-71: The transcript's feed is the buffer of the `rewrite` strategy: each outline the model writes is appended there as a message with a `summary` block that names the last line it covers and, as its `threadId`, the outline it is of, so a run in any host rebuilds the interleaved conversation from the feed. The model reads and writes a link as the short id of a listed candidate, and the stage turns ids into object URIs. The noun script's logic moves into `@dxos/pipeline-transcription/meeting` beside the two summary stages; meetings keep making the names-only routine [F-6.4], and the other two scripts are routine templates. Fills in [D-70]; amends [D-60].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6, F-11, TranscriptFeed, Workspace, EntityStage, SummaryStage]
+  why: A script runs once per batch and keeps nothing between runs, and lines that arrive during a request land in the feed before its answer, so the position of a snapshot in the feed does not say what it covers. A model that copies a long URI may get it wrong, and an id that was not listed is easy to drop. A summary costs a model request every few seconds of talk, so nobody gets one without asking.
+  rejected:
+    - A history object beside the outline: one more thing to create, bind and delete, holding what the transcript's feed already orders.
+    - A second pass that links the outline's names, as the transcript's are: another request per batch, and names in a summary are often not the words that were said.
+    - Turning the outline on for every transcribed meeting now: it would spend on a model in every meeting before anyone compared the two strategies.
+```
+
+```mdl
+decision D-72: The model that keeps the outline thinks before it answers. The model that finds the names in the transcript still does not [D-63].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11]
+  why: On the call of QA-17 the outline without thinking left finished work open and repeated points under two headings. With thinking it was shorter and correct, about four seconds after a line instead of two.
+  rejected:
+    - Thinking off for both: half the delay, for an outline a person has to correct.
+```
+
+```mdl
+decision D-73: A script finds the name of a speaker known by DID when it reads the transcript, from the members of the space, with the generated name for one who chose none.
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11, TranscriptFeed]
+  why: A real call's lines carry only the verified DID, so the outline could not say who took an action item on.
+  rejected:
+    - Writing the name into the line as it is transcribed: it would stay as it was then after the member changes it.
+```
+
+```mdl
+decision D-74: On the preview Composer a new call starts entity extraction, the live summary and Kai's name detection by itself, and the summary goes into the meeting's existing summary.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-12, SetTranscription, EnsureSummary]
+```
+
+```mdl
+decision D-75: The first device in a call starts its transcription, decided once per join from the call's shared activity. The live summary is a routine of its own beside the names routine, over an Outline whose content is the meeting's summary document. Both are settings whose defaults the build passes to the plugin. Fills in [D-74]; amends [D-71].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.4, F-11, F-12, SetTranscription, EnsureSummary]
+  why: Transcription is what the names, the summary and Kai all read, so starting it starts all of them. A routine of its own reaches meetings that already have a names routine, and either can be turned off alone.
+  rejected:
+    - Making the Meeting notes script the one routine: a meeting that already has the names routine would get no summary, or have its names found twice.
+    - An outline with a text of its own: the Summary tab, the Summarize operation and the agent all read the meeting's summary, and would not see it.
+    - Checking the preview environment inside the plugin: a plugin does not know which app it is in.
+```
+
+```mdl
+decision D-76: A pending start of transcription gives way to a Stop from any device in the call, and undoes the listener it has started by then. Amends [D-75].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-12.2, SetTranscription]
+  why: Every device that joins may now start transcription, and a start waits several seconds for the meeting and the call, so one could turn it back on after somebody stopped it.
+  rejected:
+    - Giving way only on the device that stopped: that was the rule while a person had to press Start on each device.
+```
+
+```mdl
+decision D-77: A meeting's transcript is stored as its own data type rather than as Messages, and transcripts already stored are not migrated.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-3, F-6, Reply]
+```
+
+```mdl
+decision D-78: The Meeting Participant Process writes each segment as an `Utterance` whose id is its entry's id, and each time it was not listening as a `Gap`. Fills in [D-77].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3, Reply]
+  why: The agent's prompt, its reply and every annotation name a line by id, and one id for both lets any of them find the entry.
+```
+
+```mdl
+decision D-79: An outline snapshot is an `outline` annotation of the transcript that names its document. Fills in [D-77]; amends [D-71].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11, F-12]
+  why: The `summary` block and the `threadId` that carried this belonged to Message.
 ```
 
 ## Appendix: Extension Definitions

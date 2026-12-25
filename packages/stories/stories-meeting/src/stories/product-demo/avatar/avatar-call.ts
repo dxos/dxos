@@ -9,11 +9,9 @@ import type * as Process from '@dxos/compute/Process';
 import { Filter, Obj, Query } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { log } from '@dxos/log';
-import * as CallsService from '@dxos/plugin-calls/CallsService';
-import * as ParticipantControl from '@dxos/plugin-meeting/ParticipantControl';
-import { Message } from '@dxos/types';
+import { Transcript } from '@dxos/types';
 
-import { type DemoCall, type Scene, type SpeakerState, stopListening } from '../call.ts';
+import { type DemoCall, type Scene, type SpeakerState, startListening, stopListening } from '../call.ts';
 import { type RealCallOptions } from '../real-call.ts';
 import * as AvatarProcess from './AvatarProcess.ts';
 import { NO_SESSIONS, type Sessions, loadSessions, makeStage } from './stage.ts';
@@ -34,9 +32,6 @@ export type AvatarCallOptions = RealCallOptions & {
   /** What the avatar says once it is in the call. */
   introduction: string;
 };
-
-const transcriptText = (message: Message.Message): string | undefined =>
-  message.blocks.find((block) => block._tag === 'transcript')?.text;
 
 /**
  * A real call on the configured EDGE with one other participant: a realtime avatar of an external service, played by
@@ -88,11 +83,11 @@ export const makeAvatarCall = ({
   /** Tells the avatar's process of each line that reaches the transcript from now on. */
   const watch = async ({ space, feed }: Scene) => {
     const read = async () => {
-      const messages = await space.db.query(Query.select(Filter.type(Message.Message)).from(feed)).run();
-      return messages.sort((left, right) => left.created.localeCompare(right.created));
+      const entries = await space.db.query(Query.select(Filter.type(Transcript.TranscriptEntry)).from(feed)).run();
+      return Transcript.toLines(entries.map(({ content }) => content)).filter((line) => line._tag === 'utterance');
     };
     // What was said before the avatar joined is not put to it.
-    const told = new Set((await read()).map((message) => message.id));
+    const told = new Set((await read()).map(({ id }) => id));
     // Closed while the transcript was read: an interval set now would never be cleared.
     if (closed) {
       return;
@@ -104,19 +99,18 @@ export const makeAvatarCall = ({
       }
       reading = true;
       try {
-        for (const message of await read()) {
-          const text = transcriptText(message);
-          if (told.has(message.id) || text === undefined) {
+        for (const { id, text, speaker } of await read()) {
+          if (told.has(id)) {
             continue;
           }
-          told.add(message.id);
+          told.add(id);
           await submit({
             _tag: 'heard',
             line: {
-              id: message.id,
+              id,
               text,
-              ...(message.sender.name ? { name: message.sender.name } : {}),
-              ...(message.properties?.meeting?.agent === true ? { agent: true } : {}),
+              ...(speaker?.actor?.name ? { name: speaker.actor.name } : {}),
+              ...(speaker?.actor?.role === 'assistant' ? { agent: true } : {}),
             },
           });
         }
@@ -175,18 +169,9 @@ export const makeAvatarCall = ({
       await callManager
         .turnAudioOn()
         .catch((error) => log.warn("the microphone was not turned on; use the call's own control", { error }));
-      // The device's transcript exists once its session is in the meeting, so the process starts after the join.
-      const meetingId = await EffectEx.runAndForwardErrors(
-        calls.findMeeting({ roomId: CallsService.RoomId.make(roomId) }),
-      );
-      if (!meetingId) {
-        throw new Error(`The room ${roomId} has no meeting after the join.`);
-      }
       // Before the start, so a close while it is pending stops the listener it registers.
       listening = meeting;
-      await EffectEx.runAndForwardErrors(
-        ParticipantControl.start(processManager, { roomId, meeting, meetingId, location: 'local' }),
-      );
+      await startListening(processManager, calls, meeting);
       if (closed) {
         throw new Error('The call was closed while it started.');
       }

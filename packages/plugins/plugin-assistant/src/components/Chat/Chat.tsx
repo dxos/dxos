@@ -22,7 +22,7 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import { useIdentity, useMembers } from '@dxos/halo-react';
 import { PublicKey, type URI } from '@dxos/keys';
 import { log } from '@dxos/log';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
 import {
   type ChatThreadController,
   type ChatThreadEvent,
@@ -55,7 +55,6 @@ import { type ChatSwitcher, bindMentions, useChatToolbarActions, useDebug, useSl
 import { AssistantOperation, AssistantSurface } from '#types';
 
 import {
-  AiUsageQuotaError,
   type ChatRequestContext,
   getBlockInfo,
   getChatModelState,
@@ -85,6 +84,7 @@ import { LaneSurfaceWidget } from './LaneSurfaceWidget.tsx';
 import { objectCardWidget } from './ObjectCardWidget.tsx';
 import { SurfaceWidget } from './SurfaceWidget.tsx';
 import { ToolkitWidget } from './ToolkitWidget.tsx';
+import { useErrorRow } from './useErrorRow.ts';
 
 //
 // Root
@@ -153,14 +153,6 @@ const ChatRoot = ({
   const { alarms, selfWakes, forks, goals } = useAtomValue(chatModelState.trajectory);
 
   const dump = useDebug({ chatModel });
-
-  // Surface chat model failures (e.g., AI service unavailable) to subscribers via the event bus.
-  const error = useAtomValue(chatModelState.error);
-  useEffect(() => {
-    if (Option.isSome(error)) {
-      event.emit({ type: 'error', error: error.value });
-    }
-  }, [event, error]);
 
   useEffect(() => {
     return event.on((ev) => {
@@ -620,7 +612,7 @@ type ChatThreadProps = Util.ThemedClassName<{
   userHue?: string;
   /** Shows each block's estimated token count beside it. */
   showTokens?: boolean;
-  /** Invoked from the over-quota error toast to open the usage dashboard. */
+  /** Invoked from the over-quota error to open the usage dashboard. */
   onViewUsage?: () => void;
 }>;
 
@@ -698,20 +690,23 @@ const ChatThread = ({
     [getObject],
   );
   const [toastError, setToastError] = useState<Error | undefined>(undefined);
-  // The toast renders whatever action the error declares (data-driven) rather than branching on type.
-  const toastAction = toastError instanceof AiUsageQuotaError ? toastError.action : undefined;
+  const retryable = useAtomValue(getChatModelState(chatModel).retryable);
+  const modelError = Option.getOrUndefined(useAtomValue(getChatModelState(chatModel).error));
+  // A failed request ends the thread until it is retried or another prompt is sent. A row of the thread and not of
+  // `messages`, which the outline and the streaming row index into.
+  const errorRow = useErrorRow({
+    error: modelError,
+    retryable: retryable && !readonly,
+    viewUsage: onViewUsage !== undefined,
+  });
+  const rows = useMemo(() => (errorRow ? [...messages, errorRow] : messages), [messages, errorRow]);
 
   // The model is the adapter: the projected array is folded in with `replace`, streaming chunks
   // arrive as updates on one identity, and the window is told — the old `MessageSyncer`'s cursor
   // and range table have no equivalent left.
-  const model = useFeedModel(messages, { stops: 'prompt' });
+  const model = useFeedModel(rows, { stops: 'prompt' });
   useInPlaceUpdates(model, messages);
   const streaming = useAtomValue(getChatModelState(chatModel).streaming);
-  const retryable = useAtomValue(getChatModelState(chatModel).retryable);
-  const modelError = useAtomValue(getChatModelState(chatModel).error);
-  // Try again reruns the model's last request, so it is offered only while that request's own error is showing.
-  const canRetry =
-    retryable && !readonly && toastError !== undefined && Option.getOrUndefined(modelError) === toastError;
   useEffect(() => {
     // The answer streams above any prompts still waiting for the agent, which end the thread.
     const last = messages[messages.length - 1 - tail];
@@ -771,11 +766,14 @@ const ChatThread = ({
         case 'error':
           setToastError(event.error);
           break;
+        case 'view-usage':
+          onViewUsage?.();
+          break;
         default:
           log.info('no handled', event);
       }
     });
-  }, [event]);
+  }, [event, onViewUsage]);
 
   // Rewind (the prompt toolbar) and submit (suggestion/select widgets) land on the shared bus,
   // where `Chat.Root` already resolves them.
@@ -817,40 +815,15 @@ const ChatThread = ({
         <NaturalChatThread.Viewport classNames={classNames} />
       </NaturalChatThread.Root>
 
-      {/* TODO(burdon): Why is this required? */}
+      {/* Errors of the chat's own controls (a slash command, an answered request); a failed request is a row. */}
       <Toast.Root
-        data-testid='assistant.error'
+        data-testid='assistant.error-toast'
         open={!!toastError}
         duration={20_000}
         onOpenChange={(open) => !open && setToastError(undefined)}
       >
         <Toast.Header icon='ph--warning--regular'>{t('ai-service-error.label')}</Toast.Header>
         <Toast.Description>{toastError?.message}</Toast.Description>
-        {((toastAction && onViewUsage) || canRetry) && (
-          <Toast.Footer>
-            {canRetry && (
-              <Toast.ActionTrigger
-                data-testid='assistant.error.retry'
-                onClick={() => {
-                  setToastError(undefined);
-                  event.emit({ type: 'retry' });
-                }}
-              >
-                {t('retry-request.label')}
-              </Toast.ActionTrigger>
-            )}
-            {toastAction && onViewUsage && (
-              <Toast.ActionTrigger
-                onClick={() => {
-                  setToastError(undefined);
-                  onViewUsage();
-                }}
-              >
-                {t(toastAction.labelKey)}
-              </Toast.ActionTrigger>
-            )}
-          </Toast.Footer>
-        )}
       </Toast.Root>
     </>
   );

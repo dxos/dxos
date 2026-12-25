@@ -20,6 +20,9 @@ export type UpdateMenuItemProps = {
 
 type Pending = null | 'check' | 'install' | 'apply';
 
+/** A non-breaking space, which gives an empty caption the height of a line of text. */
+const BLANK_CAPTION = '\u00a0';
+
 const percent = (progress?: AppUpdate.Progress) =>
   progress && progress.total > 0 ? Math.round((progress.completed / progress.total) * 100) : 0;
 
@@ -106,7 +109,8 @@ export const UpdateMenuItem = ({ manager }: UpdateMenuItemProps) => {
         closeOnSelect={status.kind === 'ready'}
         onClick={onClick ? () => void onClick() : undefined}
       />
-      {caption && <Layout.Flex classNames={menuCaptionClasses}>{caption}</Layout.Flex>}
+      {/* The row is kept when there is nothing to say, so the open menu does not change height as a check runs. */}
+      <Layout.Flex classNames={menuCaptionClasses}>{caption ?? BLANK_CAPTION}</Layout.Flex>
     </>
   );
 };

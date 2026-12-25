@@ -4,11 +4,10 @@
 
 import { type Extension, RangeSetBuilder } from '@codemirror/state';
 import { EditorView, GutterMarker, ViewPlugin, type ViewUpdate, gutter } from '@codemirror/view';
-import { format } from 'date-fns/format';
 import { intervalToDuration } from 'date-fns/intervalToDuration';
 
 import { type CleanupFn } from '@dxos/async';
-import { type Message } from '@dxos/types';
+import { type Transcript } from '@dxos/types';
 
 import { EditorChunkDocument, type TranscriptModel } from '../../model/index.ts';
 
@@ -16,8 +15,7 @@ import { EditorChunkDocument, type TranscriptModel } from '../../model/index.ts'
  * Data structure that maps Chunks queue to lines with transcript state.
  */
 export type TranscriptionOptions = {
-  model: TranscriptModel<Message.Message>;
-  started?: Date;
+  model: TranscriptModel<Transcript.Line | Transcript.Gap>;
 };
 
 // Built once: every `EditorView.theme` call mints a new stylesheet, which restyles the whole document.
@@ -40,24 +38,23 @@ const transcriptionTheme = EditorView.theme({
 });
 
 /**
- * Scrolling transcript with timestamps.
+ * Scrolling transcript with timestamps, counted from its first line: a transcript may be made long before anyone speaks.
  */
-export const transcription = ({ model, started }: TranscriptionOptions): Extension => {
+export const transcription = ({ model }: TranscriptionOptions): Extension => {
   return [
     // Show timestamps in the gutter.
     gutter({
       class: 'cm-timestamp-gutter',
       lineMarkerChange: (update) => update.docChanged || update.viewportChanged,
       markers: (view) => {
-        const start = getStartTime(started, model.chunks[0]);
+        const zero = model.chunks[0]?.start ?? 0;
         const builder = new RangeSetBuilder<GutterMarker>();
         for (const { from, to } of view.visibleRanges) {
           let line = view.state.doc.lineAt(from);
           while (line.from <= to) {
-            const block = model.getChunkAtLine(line.number)?.blocks[0];
-            const timestamp = block?._tag === 'transcript' && block.started;
-            if (timestamp) {
-              builder.add(line.from, line.from, new TimestampMarker(line.number, new Date(timestamp), start));
+            const chunk = model.getChunkAtLine(line.number);
+            if (chunk) {
+              builder.add(line.from, line.from, new TimestampMarker(line.number, chunk.start - zero));
             }
 
             if (line.to + 1 > view.state.doc.length) {
@@ -113,20 +110,20 @@ export const transcription = ({ model, started }: TranscriptionOptions): Extensi
 class TimestampMarker extends GutterMarker {
   constructor(
     readonly _line: number,
-    readonly _timestamp: Date,
-    readonly _started?: Date,
+    /** Milliseconds since the first line. */
+    readonly _elapsed: number,
   ) {
     super();
   }
 
   override eq(other: this) {
-    return this._timestamp === other._timestamp;
+    return this._line === other._line && this._elapsed === other._elapsed;
   }
 
   override toDOM(view: EditorView) {
     const el = document.createElement('div');
     el.className = 'text-sm tabular-nums text-fg-subtle hover:bg-hover-surface cursor-pointer';
-    el.textContent = formatTimestamp(this._timestamp, this._started);
+    el.textContent = formatElapsed(this._elapsed);
     // TODO(burdon): Click to bookmark or copy hyperlink.
     el.onclick = () => {
       const pos = view.state.doc.line(this._line).from;
@@ -139,24 +136,9 @@ class TimestampMarker extends GutterMarker {
   }
 }
 
-const getStartTime = (started?: Date, message?: Message.Message): Date | undefined => {
-  if (started) {
-    return started;
-  }
-
-  if (message?.blocks[0]?._tag === 'transcript' && message.blocks[0].started) {
-    return new Date(message.blocks[0].started);
-  }
-
-  return undefined;
-};
-
-const formatTimestamp = (timestamp: Date, relative?: Date) => {
-  if (relative) {
-    const pad = (n = 0) => String(n).padStart(2, '0');
-    const { hours, minutes, seconds } = intervalToDuration({ start: relative, end: timestamp });
-    return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
-  } else {
-    return format(timestamp, 'HH:mm:ss');
-  }
+const formatElapsed = (elapsed: number) => {
+  const pad = (n = 0) => String(n).padStart(2, '0');
+  // Lines of different speakers may arrive out of order, so one can be earlier than the first.
+  const { days = 0, hours = 0, minutes, seconds } = intervalToDuration({ start: 0, end: Math.max(0, elapsed) });
+  return `${pad(days * 24 + hours)}:${pad(minutes)}:${pad(seconds)}`;
 };

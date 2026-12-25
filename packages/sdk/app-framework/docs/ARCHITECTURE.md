@@ -206,4 +206,4 @@ must be camelCase (`DXN.Name`).
 | Tagged errors (cycle, missing/duplicate provider, mismatch)           | `src/core/errors.ts`                                     |
 | Per-capability module makers (`surface`, `settings`, …)               | `@dxos/app-toolkit` `src/app-framework/AppCapability.ts` |
 
-Worked examples: `@dxos/plugin-client` and `@dxos/plugin-markdown`.
+Worked examples: `@dxos/plugin-client` and `@dxos/plugin-document`.

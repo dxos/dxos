@@ -1,0 +1,44 @@
+{
+  "extends": "../../../../tsconfig.base.json",
+  "include": [
+    "src"
+  ],
+  "references": [
+    {
+      "path": "../../../common/invariant"
+    },
+    {
+      "path": "../../../common/keys"
+    },
+    {
+      "path": "../../../common/log"
+    },
+    {
+      "path": "../../../common/markdown"
+    },
+    {
+      "path": "../../../sdk/types"
+    },
+    {
+      "path": "../../echo/echo"
+    },
+    {
+      "path": "../../echo/echo-client"
+    },
+    {
+      "path": "../../echo/echo-memory"
+    },
+    {
+      "path": "../../echo/echo-memory-sqlite"
+    },
+    {
+      "path": "../ai"
+    },
+    {
+      "path": "../pipeline-email"
+    },
+    {
+      "path": "../pipeline-rdf"
+    }
+  ]
+}

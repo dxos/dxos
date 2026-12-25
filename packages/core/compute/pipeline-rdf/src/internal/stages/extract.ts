@@ -294,7 +294,8 @@ export const extractChunk = (
   doc: ExtractDocument,
   options?: ExtractOptions,
 ): Effect.Effect<ExtractPayload, SemanticIndexError, AiService.AiService> => {
-  const context = `Author: ${doc.author ?? 'unknown'}\nDate: ${doc.date ?? 'unknown'}\nMessage:\n${doc.text}`;
+  const message = `Author: ${doc.author ?? 'unknown'}\nDate: ${doc.date ?? 'unknown'}\nMessage:\n${doc.text}`;
+  const context = withEarlier(message, doc.context);
   const system = buildExtractionInstructions(options);
   return generatePayload({
     source: doc.source,
@@ -308,6 +309,12 @@ export const extractChunk = (
   });
 };
 
+/** The input preceded by the earlier messages it continues, so a reply such as "yes, do that" has what it answers. */
+const withEarlier = (input: string, earlier: string | undefined): string =>
+  earlier
+    ? `Earlier messages, for context only. Use them to resolve references; extract nothing from them:\n${earlier}\n\nNew input:\n${input}`
+    : input;
+
 /**
  * {@link extractChunk} over a transcript of several tagged messages (see {@link TRANSCRIPT_RULE}): one generation
  * covers every message in it, and each fact cites the tag of the message it comes from.
@@ -315,18 +322,19 @@ export const extractChunk = (
 export const extractTranscript = (
   transcript: string,
   label: string,
-  options?: ExtractOptions,
+  options?: ExtractOptions & { readonly context?: string },
 ): Effect.Effect<TranscriptPayload, SemanticIndexError, AiService.AiService> => {
+  const input = withEarlier(transcript, options?.context);
   const rules = [...(options?.rules ?? []), TRANSCRIPT_RULE];
   const system = buildExtractionInstructions({ ...options, rules });
   return generatePayload({
     source: label,
     strict: LanguageModel.generateObject({
       schema: TranscriptPayload,
-      prompt: extractionPrompt(system, transcript),
+      prompt: extractionPrompt(system, input),
     }).pipe(Effect.map((response) => response.value)),
     lenient: LanguageModel.generateText({
-      prompt: extractionPrompt(system, `${transcript}\n\n${LENIENT_SUFFIX}`),
+      prompt: extractionPrompt(system, `${input}\n\n${LENIENT_SUFFIX}`),
     }).pipe(Effect.map((response) => parseTranscriptPayload(response.text))),
     options,
   });

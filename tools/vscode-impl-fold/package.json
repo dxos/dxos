@@ -105,5 +105,6 @@
   },
   "dependencies": {
     "oxc-parser": "catalog:"
-  }
+  },
+  "slice": "apps"
 }

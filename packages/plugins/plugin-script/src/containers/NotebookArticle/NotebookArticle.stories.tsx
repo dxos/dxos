@@ -16,9 +16,9 @@ import { useQuery } from '@dxos/echo-react';
 import { AssistantPlugin } from '@dxos/plugin-assistant/testing';
 import { ClientPlugin } from '@dxos/plugin-client/testing';
 import { initializeIdentity } from '@dxos/plugin-client/testing';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import { DocumentPlugin } from '@dxos/plugin-document/testing';
 import * as ExplorerPlugin from '@dxos/plugin-explorer/ExplorerPlugin';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import { MarkdownPlugin } from '@dxos/plugin-markdown/testing';
 import { RoutinePlugin } from '@dxos/plugin-routine/testing';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import { Config, useClient } from '@dxos/react-client';
@@ -65,7 +65,7 @@ const meta: Meta<typeof NotebookArticle> = {
         AssistantPlugin.make(),
         RoutinePlugin.make(),
         ExplorerPlugin.make(),
-        MarkdownPlugin.make(),
+        DocumentPlugin.make(),
       ],
     }),
   ],

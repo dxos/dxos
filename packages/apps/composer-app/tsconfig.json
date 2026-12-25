@@ -241,6 +241,9 @@
       "path": "../../plugins/plugin-doctor"
     },
     {
+      "path": "../../plugins/plugin-document"
+    },
+    {
       "path": "../../plugins/plugin-duffel"
     },
     {
@@ -332,9 +335,6 @@
     },
     {
       "path": "../../plugins/plugin-map-solid"
-    },
-    {
-      "path": "../../plugins/plugin-markdown"
     },
     {
       "path": "../../plugins/plugin-meeting"
@@ -530,6 +530,9 @@
     },
     {
       "path": "../../sdk/config"
+    },
+    {
+      "path": "../../sdk/host-bridge"
     },
     {
       "path": "../../sdk/migrations"

@@ -172,9 +172,9 @@ export const editor = (autoInsert = false) => [
           return;
         }
 
-        // Prevent newline if line is empty.
+        // Prevent newline if line is empty; an indent before the marker is not one.
         const item = tree.find(fromA);
-        if (item?.contentRange.from === item?.contentRange.to && fromA === toA) {
+        if (item?.contentRange.from === item?.contentRange.to && fromA === toA && insert.lines > 1) {
           cancel = true;
           return;
         }

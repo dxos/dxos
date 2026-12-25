@@ -134,7 +134,7 @@ itself, on Composer's history system rather than beside it (Q2).
 | Redo                     | Yes                                                                                                                                       | No                                                                                                                                          |
 | Under ECHO collaboration | Restoring a snapshot overwrites others' concurrent edits to that View                                                                     | Inverse operations: concurrent edits survive                                                                                                |
 
-The precedent to follow is the tracker's: a forward operation returns the patch that reverses it (plugin-markdown's
+The precedent to follow is the tracker's: a forward operation returns the patch that reverses it (plugin-document's
 `AcceptChange` returns its `undo` splice; `RestoreText` re-applies it). That is a patch computed by the change itself.
 
 ### 8.2 Evolving the tracker
@@ -181,7 +181,7 @@ heads)`, `Obj.getChanges(obj, { property })` with each change's actor).
 4. **Only local changes are recorded**, by change actor (and the user's own agent, if attributed to them).
 5. **Order stays in registers.** Automerge has no list move (a move is delete plus insert), which undoes badly; the
    fractional `z` keys are register values, so a restack undoes by restoring one value. Phase 4 keeps that.
-6. **Text undoes by splice**, the plugin-markdown precedent, not by restoring the field.
+6. **Text undoes by splice**, the plugin-document precedent, not by restoring the field.
 
 Yjs's `UndoManager` (tracked origins, a capture timeout, per-item metadata for cursor restore) and Loro's built-in
 undo (local only, merge interval, push/pop hooks) match §8.2's scope, merge and context. Stewen and Kleppmann (PaPoC 2024) define register undo and redo as writing the prior value as a new operation, which is point 2.

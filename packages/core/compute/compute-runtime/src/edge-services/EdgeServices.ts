@@ -10,7 +10,7 @@ import * as Layer from 'effect/Layer';
 import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 
-import { AiService, OpaqueToolkit } from '@dxos/ai';
+import { AiService, OpaqueToolkit, TranscriptionService } from '@dxos/ai';
 import * as Credential from '@dxos/compute/Credential';
 import * as Operation from '@dxos/compute/Operation';
 import type * as Service from '@dxos/compute/Service';
@@ -28,6 +28,7 @@ import { operation } from './operation.ts';
 import { registry } from './registry.ts';
 import { toolkit } from './toolkit.ts';
 import { trace } from './trace.ts';
+import { transcription } from './transcription.ts';
 
 /**
  * The services EDGE provides to an operation it runs, one provider per file in this directory. Every host builds the
@@ -42,6 +43,7 @@ export const providers: readonly Service.AnyProvider[] = [
   accessTokenResolver,
   credentials,
   ai,
+  transcription,
   operation,
   trace,
   toolkit,
@@ -50,6 +52,7 @@ export const providers: readonly Service.AnyProvider[] = [
 /** The tags {@link providers} provide; every one resolves, since each provider falls back to `notAvailable`. */
 export const tags = [
   AiService.AiService,
+  TranscriptionService.TranscriptionService,
   Credential.AccessTokenResolver,
   Credential.CredentialsService,
   Database.Service,

@@ -140,5 +140,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "slice": "runtime-tab"
 }

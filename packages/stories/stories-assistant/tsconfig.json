@@ -80,6 +80,9 @@
       "path": "../../core/echo/echo-query"
     },
     {
+      "path": "../../core/echo/echo-react"
+    },
+    {
       "path": "../../core/protocols"
     },
     {
@@ -128,6 +131,9 @@
       "path": "../../plugins/plugin-dev-shell"
     },
     {
+      "path": "../../plugins/plugin-document"
+    },
+    {
       "path": "../../plugins/plugin-explorer"
     },
     {
@@ -144,9 +150,6 @@
     },
     {
       "path": "../../plugins/plugin-map"
-    },
-    {
-      "path": "../../plugins/plugin-markdown"
     },
     {
       "path": "../../plugins/plugin-modelcontextprotocol"
@@ -189,6 +192,9 @@
     },
     {
       "path": "../../plugins/plugin-tasks"
+    },
+    {
+      "path": "../../plugins/plugin-testing"
     },
     {
       "path": "../../plugins/plugin-thread"

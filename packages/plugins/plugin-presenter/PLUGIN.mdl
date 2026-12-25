@@ -777,7 +777,7 @@ test QA-4: Slidev subset and click steps
   given:
     - an identity exists
     - space: a space is open
-    - plugin-markdown, plugin-presenter enabled
+    - plugin-document, plugin-presenter enabled
   steps:
     - name: Write the slides
       do: Create a document with a `two-cols` slide containing `::right::` and `<Surface ref="echo:///<id of another document>" />`, followed by a slide with `<v-clicks>` over a three-item list, and a slide with an unknown `layout`.
@@ -855,7 +855,7 @@ test QA-2: Showcase clip
   given:
     - an identity exists
     - space: a space is open
-    - plugin-markdown, plugin-presenter enabled
+    - plugin-document, plugin-presenter enabled
   steps:
     - name: Present a document
       do: Write a document split by --- and press Shift+Cmd+P.
@@ -874,7 +874,7 @@ test QA-3: Build and present a Presentation
   given:
     - an identity exists
     - space: a space is open
-    - plugin-markdown, plugin-presenter enabled
+    - plugin-document, plugin-presenter enabled
   steps:
     - name: Create a Presentation
       do: In the space's create-object menu choose Presentation and name it "QA Deck".

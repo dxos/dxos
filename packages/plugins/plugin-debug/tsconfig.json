@@ -197,6 +197,9 @@
       "path": "../plugin-connector"
     },
     {
+      "path": "../plugin-document"
+    },
+    {
       "path": "../plugin-game"
     },
     {
@@ -216,9 +219,6 @@
     },
     {
       "path": "../plugin-map"
-    },
-    {
-      "path": "../plugin-markdown"
     },
     {
       "path": "../plugin-presenter"

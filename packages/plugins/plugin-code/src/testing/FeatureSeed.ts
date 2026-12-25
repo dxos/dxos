@@ -9,7 +9,7 @@ import * as Project from '@dxos/compute/Project';
 import * as Spec from '@dxos/compute/Spec';
 import { SOFTWARE_DIALECT, printBlock, resolveBlockSchemas } from '@dxos/deus/schema';
 import { type Database, Obj, Ref, Relation } from '@dxos/echo';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { Text } from '@dxos/schema';
 import { File, Milestone, PullRequest, Task } from '@dxos/types';
 

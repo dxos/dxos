@@ -162,9 +162,14 @@ const SyntaxFilter = forwardRef<HTMLInputElement, SyntaxFilterProps>(
     }
 
     return (
-      <Field.Root validationValence={filterError ? 'error' : 'success'}>
+      <Field.Root validationValence={filterError ? 'error' : undefined}>
         <Input.Root
-          classNames={['p-1 px-2 font-mono', filterError && 'border-rose-500', classNames]}
+          classNames={[
+            'p-1 px-2 font-mono border',
+            // The focus and error rings are drawn inside the border, which would double them.
+            filterError ? 'border-transparent' : 'border-separator focus-visible:border-transparent',
+            classNames,
+          ]}
           variant='subdued'
           value={filterText}
           placeholder={placeholder}

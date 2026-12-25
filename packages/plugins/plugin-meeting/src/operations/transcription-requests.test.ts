@@ -12,9 +12,11 @@ const setup = () => {
   const registry = Registry.make();
   const joinedAtom = Atom.make(true);
   const roomIdAtom = Atom.make<string | undefined>('room-1');
+  const stoppedAtom = Atom.make(false).pipe(Atom.keepAlive);
   return {
     registry,
-    session: { joinedAtom, roomIdAtom },
+    session: { joinedAtom, roomIdAtom, stoppedAtom },
+    stoppedAtom,
     joinedAtom,
     roomIdAtom,
     requests: new TranscriptionRequests(),
@@ -54,6 +56,28 @@ describe('TranscriptionRequests', () => {
     const request = requests.begin(registry, session, 'room-1');
     registry.set(roomIdAtom, 'room-2');
     expect(request.current()).toBe(false);
+    request.dispose();
+  });
+
+  test('a stop on another device makes a pending request stale, even once transcription is started again', ({
+    expect,
+  }) => {
+    const { registry, session, requests, stoppedAtom } = setup();
+    const request = requests.begin(registry, session, 'room-1');
+    registry.set(stoppedAtom, true);
+    expect(request.current()).toBe(false);
+    expect(request.stopped()).toBe(true);
+    registry.set(stoppedAtom, false);
+    expect(request.current()).toBe(false);
+    expect(request.stopped()).toBe(false);
+    request.dispose();
+  });
+
+  test('a request made after a stop is current', ({ expect }) => {
+    const { registry, session, requests, stoppedAtom } = setup();
+    registry.set(stoppedAtom, true);
+    const request = requests.begin(registry, session, 'room-1');
+    expect(request.current()).toBe(true);
     request.dispose();
   });
 

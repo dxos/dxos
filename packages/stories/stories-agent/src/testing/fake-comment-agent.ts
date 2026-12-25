@@ -9,7 +9,10 @@ import type * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 /** The canned reply, which a play test waits for. */
 export const FAKE_REPLY = 'ok';
 
-/** Long enough for the review plugin's pending message to be seen before the reply replaces it. */
+/** The step shown before the reply. */
+export const FAKE_STEP = 'Updating object…';
+
+/** Long enough for the pending message, and then the step, to be seen before the reply takes their place. */
 const FAKE_LATENCY = '1500 millis';
 
 /**
@@ -18,5 +21,11 @@ const FAKE_LATENCY = '1500 millis';
  * deterministically.
  */
 export const fakeCommentAgent: AppCapabilities.CommentAgentRunner = {
-  run: () => Effect.sleep(FAKE_LATENCY).pipe(Effect.as(FAKE_REPLY)),
+  run: ({ onStatus }) =>
+    Effect.gen(function* () {
+      yield* Effect.sleep(FAKE_LATENCY);
+      onStatus?.(FAKE_STEP);
+      yield* Effect.sleep(FAKE_LATENCY);
+      return FAKE_REPLY;
+    }),
 };

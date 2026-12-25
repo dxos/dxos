@@ -8,8 +8,8 @@ import React, { useCallback, useEffect, useMemo } from 'react';
 import { Obj } from '@dxos/echo';
 import { useObject, useResolveRef } from '@dxos/echo-react';
 import { useIdentity } from '@dxos/halo-react';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
+import * as Markdown from '@dxos/plugin-document/Markdown';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
 import { useEditorContext } from '@dxos/react-ui-editor';
 import { Text } from '@dxos/schema';
 import { type SuggestionSource, changeBarGutter, type suggestionsOverlay } from '@dxos/ui-editor';
@@ -61,7 +61,7 @@ export const useMarkdownEditorBinding: MarkdownCapabilities.UseEditorBinding = (
   const { document } = versioning;
   const { ambient, policy } = editor;
 
-  // Stable identity is load-bearing: `MarkdownArticle` derives the editor's extension list from these
+  // Stable identity is load-bearing: `DocumentArticle` derives the editor's extension list from these
   // props, so a fresh object each render would rebuild the extensions and recreate the editor view,
   // dropping focus and the caret on every keystroke.
   const extensionProps = useMemo(

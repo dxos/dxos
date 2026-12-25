@@ -10,6 +10,7 @@ import { MeetingOperation } from '#types';
 export const MeetingOperationHandlerSet = OperationHandlerSet.lazy([
   MeetingOperation.Create.pipe(Operation.lazyHandler(() => import('./create.ts'))),
   MeetingOperation.EnsureExtraction.pipe(Operation.lazyHandler(() => import('./ensure-extraction.ts'))),
+  MeetingOperation.EnsureSummary.pipe(Operation.lazyHandler(() => import('./ensure-summary.ts'))),
   MeetingOperation.HandlePayload.pipe(Operation.lazyHandler(() => import('./handle-payload.ts'))),
   MeetingOperation.Reply.pipe(Operation.lazyHandler(() => import('./reply.ts'))),
   MeetingOperation.SetActive.pipe(Operation.lazyHandler(() => import('./set-active.ts'))),

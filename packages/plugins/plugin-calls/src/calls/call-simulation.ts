@@ -219,7 +219,10 @@ export class CallSimulation extends Resource {
   /** Joins the local user and plays every participant's file from the top, so a scripted conversation starts on one cue. */
   async join(): Promise<void> {
     this.#joined = true;
-    await this.#audioContext.resume();
+    // It waits for a gesture where the browser demands one, which a call with nothing to play has no need of.
+    if (this.#participants.length > 0) {
+      await this.#audioContext.resume();
+    }
     await Promise.all(
       this.#participants.map(({ video }) => {
         finished.delete(video);

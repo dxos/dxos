@@ -9,11 +9,11 @@ import { Feed, Filter, Ref } from '@dxos/echo';
 import * as AssistantSkill from '@dxos/plugin-assistant/AssistantSkill';
 import * as ConnectorPlugin from '@dxos/plugin-connector/ConnectorPlugin';
 import * as ConnectorsSkill from '@dxos/plugin-connector/ConnectorsSkill';
+import * as MarkdownSkill from '@dxos/plugin-document/MarkdownSkill';
 import * as Calendar from '@dxos/plugin-inbox/Calendar';
 import * as CalendarSkill from '@dxos/plugin-inbox/CalendarSkill';
 import * as InboxSkill from '@dxos/plugin-inbox/InboxSkill';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
-import * as MarkdownSkill from '@dxos/plugin-markdown/MarkdownSkill';
 import * as TranscriptionSkill from '@dxos/plugin-transcription/TranscriptionSkill';
 import * as Cell from '@dxos/storybook-testing/Cell';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
@@ -42,13 +42,13 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   decorators: createDecorators({
     lazyPlugins: async () => {
-      const [InboxPlugin, MarkdownPlugin, ThreadPlugin] = await Promise.all([
+      const [InboxPlugin, DocumentPlugin, ThreadPlugin] = await Promise.all([
         import('@dxos/plugin-inbox/InboxPlugin'),
-        import('@dxos/plugin-markdown/MarkdownPlugin'),
+        import('@dxos/plugin-document/DocumentPlugin'),
         import('@dxos/plugin-thread/ThreadPlugin'),
       ]);
       return {
-        plugins: [InboxPlugin.make(), MarkdownPlugin.make(), ThreadPlugin.make()],
+        plugins: [InboxPlugin.make(), DocumentPlugin.make(), ThreadPlugin.make()],
       };
     },
     onInit: async ({ space }) => {
@@ -191,11 +191,10 @@ export const WithTranscription: Story = {
         plugins: [TranscriptionPlugin.make(), PreviewPlugin.make()],
       };
     },
-    types: [Transcript.Transcript],
+    types: [Transcript.Transcript, Transcript.TranscriptEntry],
     onInit: async ({ space }) => {
       const feed = space.db.add(Feed.make());
-      const messages = createTestTranscription();
-      await space.db.appendToFeed(feed, messages);
+      await space.db.appendToFeed(feed, createTestTranscription());
       space.db.add(Transcript.make(Ref.make(feed)));
     },
     onChatCreated: async ({ db, binder }) => {

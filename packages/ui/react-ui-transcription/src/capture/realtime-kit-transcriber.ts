@@ -2,15 +2,20 @@
 // Copyright 2026 DXOS.org
 //
 
-import { Trigger } from '@dxos/async';
-import { type RealtimeKitMeeting, type RealtimeKitTranscript, connectRealtimeKit } from '@dxos/av';
+import { Trigger, sleep } from '@dxos/async';
+import { type RealtimeKitMeeting, type RealtimeKitTranscript, connectRealtimeKit, preloadRealtimeKit } from '@dxos/av';
 import { Resource } from '@dxos/context';
 import { log } from '@dxos/log';
 import { type CreateTranscriber, type Transcriber, type TranscriberCallbacks } from '@dxos/pipeline-transcription';
-import { type ContentBlock } from '@dxos/types';
+import { type Transcript } from '@dxos/types';
 
-/** Mints a participant token for this identity's one-person transcription meeting (`CallsServiceClient.joinTranscription`). */
-export type JoinTranscription = () => Promise<{ authToken: string }>;
+import { AudioQueue } from './audio-queue.ts';
+
+/**
+ * Mints a participant token for this identity's one-person transcription meeting
+ * (`CallsServiceClient.joinTranscription`). It may answer with an earlier token unless asked to `refresh`.
+ */
+export type JoinTranscription = (options?: { refresh?: boolean }) => Promise<{ authToken: string }>;
 
 export type RealtimeKitTranscriberOptions = {
   /** The audio to transcribe: a microphone, a file playing, or system audio. */
@@ -24,8 +29,22 @@ export type RealtimeKitTranscriberOptions = {
  */
 const FLUSH_TIMEOUT_MS = 3_000;
 
+/** The service hears nothing for about the first second of a newly published track, so speech is held back for it. */
+const PUBLISH_SETTLE_MS = 1_500;
+
+/** Upper bound on how long {@link Transcriber.flush} waits for speech queued while connecting to be sent. */
+const DRAIN_TIMEOUT_MS = 10_000;
+
 /** `roomLeft` states in which RealtimeKit lost the connection, so a fresh join resumes; the rest end the meeting. */
 const RECONNECT_STATES = new Set(['disconnected', 'failed']);
+
+/**
+ * Does the part of a connection that needs no audio: loads the SDK and has `join` mint its token. A `join` that keeps
+ * its token then starts the next session sooner.
+ */
+export const prepareRealtimeKit = async (join: JoinTranscription): Promise<void> => {
+  await Promise.all([preloadRealtimeKit(), join()]);
+};
 
 /** Builds the RealtimeKit transcriber for a track; what consumers pass wherever a {@link CreateTranscriber} is taken. */
 export const createRealtimeKitTranscriber =
@@ -38,21 +57,27 @@ export const createRealtimeKitTranscriber =
  * only participant, and the meeting's own transcription (the same one calls use) streams back the device's words.
  *
  * Audio is heard only between {@link start} and {@link stop}, which is what a speaking gate or push-to-talk toggles.
+ * What is heard before the meeting is joined, or while it is rejoined, is queued and sent once it can be.
  */
 export class RealtimeKitTranscriber extends Resource implements Transcriber {
   #meeting?: RealtimeKitMeeting;
   #unsubscribe: (() => void)[] = [];
   /**
-   * Our own clone of the caller's track, published once: `stop` mutes it rather than unpublishing, since a speaking
-   * gate toggles at every pause and a republish each time would clip the start of the next utterance.
+   * What is published, once per meeting: `stop` silences it rather than unpublishing, since a speaking gate toggles at
+   * every pause and a republish each time would clip the start of the next utterance.
    */
-  #sending?: MediaStreamTrack;
+  #queue?: AudioQueue;
+  #listening = false;
   /** Media changes run in call order: an `enableAudio` still connecting must not land after a later `disableAudio`. */
   #media: Promise<void> = Promise.resolve();
-  /** Segment deliveries run in arrival order, each waiting for the previous `onSegments` to settle. */
+  /** Deliveries run in arrival order, each waiting for the previous `onUtterance` to settle. */
   #delivery: Promise<void> = Promise.resolve();
-  /** Set while RealtimeKit has reported a partial transcript that has not yet been finalised. */
-  #pending = false;
+  /** The utterance RealtimeKit has reported a partial of and not yet finalised. */
+  #pending?: { id: string; start: number };
+  #startedAt?: number;
+  #connected = false;
+  /** Kinds of segment already logged, so a session that transcribes nothing can be told from one that dropped it. */
+  readonly #logged = new Set<string>();
   #settled = new Trigger();
 
   constructor(
@@ -63,8 +88,25 @@ export class RealtimeKitTranscriber extends Resource implements Transcriber {
     this.#settled.wake();
   }
 
+  get startedAt(): number | undefined {
+    return this.#startedAt;
+  }
+
   protected override async _open(): Promise<void> {
-    await this.#connect();
+    this.#queue = await AudioQueue.open(this._options.audioStreamTrack);
+    this.#queue.listen(this.#listening);
+    try {
+      await this.#connect();
+    } catch (err) {
+      // The token may be an earlier one that no longer works.
+      log.info('transcription join failed; retrying with a new token', { err });
+      try {
+        await this.#connect({ refresh: true });
+      } catch (retryErr) {
+        await this.#closeQueue();
+        throw retryErr;
+      }
+    }
   }
 
   protected override async _close(): Promise<void> {
@@ -74,33 +116,31 @@ export class RealtimeKitTranscriber extends Resource implements Transcriber {
       await this.#media;
       await meeting.leave();
     }
-    this.#sending?.stop();
-    this.#sending = undefined;
+    await this.#closeQueue();
   }
 
   start(): void {
-    const meeting = this.#meeting;
-    if (!meeting) {
-      return;
-    }
-    if (this.#sending) {
-      this.#sending.enabled = true;
-      return;
-    }
-    const sending = this._options.audioStreamTrack.clone();
-    this.#sending = sending;
-    this.#enqueueMedia(() => meeting.self.enableAudio(sending));
+    this.#startedAt ??= Date.now();
+    this.#listening = true;
+    this.#queue?.listen(true);
   }
 
   stop(): void {
-    if (this.#sending) {
-      this.#sending.enabled = false;
-    }
+    this.#listening = false;
+    this.#queue?.listen(false);
   }
 
   async flush(): Promise<void> {
     this.stop();
     await this.#media;
+    try {
+      if ((await this.#queue?.drain(DRAIN_TIMEOUT_MS)) && !this.#pending) {
+        // Speech just sent has a final segment coming, though no partial has announced it yet.
+        this.#settled.reset();
+      }
+    } catch (err) {
+      log.info('transcription flush timed out sending queued audio', { err });
+    }
     await this.#settled.wait({ timeout: FLUSH_TIMEOUT_MS }).catch(() => {
       log.info('transcription flush timed out waiting for a final segment');
     });
@@ -108,7 +148,14 @@ export class RealtimeKitTranscriber extends Resource implements Transcriber {
   }
 
   abort(): void {
+    this.#queue?.clear();
     this.#release();
+  }
+
+  async #closeQueue(): Promise<void> {
+    const queue = this.#queue;
+    this.#queue = undefined;
+    await queue?.close();
   }
 
   #enqueueMedia(change: () => Promise<void> | void): void {
@@ -116,24 +163,50 @@ export class RealtimeKitTranscriber extends Resource implements Transcriber {
   }
 
   #release(): void {
-    this.#pending = false;
+    this.#pending = undefined;
     this.#settled.wake();
   }
 
-  /** Joins a meeting and, after a reconnect, republishes the track already being sent (muted or not). */
-  async #connect(): Promise<void> {
-    const { authToken } = await this._options.join();
+  /** Joins a meeting, publishes the queue, and lets it play what was heard meanwhile. */
+  async #connect(options?: { refresh: boolean }): Promise<void> {
+    const { authToken } = await this._options.join(options);
     const meeting = await connectRealtimeKit(authToken);
     this.#meeting = meeting;
     this.#unsubscribe = [meeting.onTranscript(this.#onTranscript), meeting.onRoomLeft(this.#onRoomLeft)];
-    const sending = this.#sending;
-    if (sending) {
-      this.#enqueueMedia(() => meeting.self.enableAudio(sending));
+    const queue = this.#queue;
+    if (queue) {
+      this.#enqueueMedia(async () => {
+        await meeting.self.enableAudio(queue.track);
+        log.info('transcription audio published');
+        // Not awaited, since a close waits for media changes.
+        void sleep(PUBLISH_SETTLE_MS).then(() => {
+          if (this.#meeting === meeting) {
+            queue.release(true);
+            this.#setConnected(true);
+          }
+        });
+      });
+    }
+  }
+
+  #logFirst(kind: string): void {
+    if (!this.#logged.has(kind)) {
+      this.#logged.add(kind);
+      log.info('first transcript segment', { kind });
+    }
+  }
+
+  #setConnected(connected: boolean): void {
+    if (this.#connected !== connected) {
+      this.#connected = connected;
+      this._callbacks.onConnectedChange?.(connected);
     }
   }
 
   #detach(): void {
     this.#meeting = undefined;
+    this.#queue?.release(false);
+    this.#setConnected(false);
     this.#release();
     this.#unsubscribe.forEach((unsubscribe) => unsubscribe());
     this.#unsubscribe = [];
@@ -143,27 +216,27 @@ export class RealtimeKitTranscriber extends Resource implements Transcriber {
     // An identity can run several transcriptions at once (microphone and system audio, or two devices), each a peer
     // of the same participant in its one meeting, so a peer keeps only its own words.
     if (!this.#meeting || data.peerId !== this.#meeting.self.id) {
+      this.#logFirst('other peer');
       return;
     }
-    if (data.isPartialTranscript) {
-      if (!this.#pending) {
-        this.#pending = true;
-        this.#settled.reset();
-      }
-      return;
+    this.#logFirst(data.isPartialTranscript ? 'partial' : 'final');
+    const { id, start } = this.#pending ?? {
+      id: crypto.randomUUID(),
+      start: Math.max(0, data.date.getTime() - (this.#startedAt ?? data.date.getTime())),
+    };
+    const final = !data.isPartialTranscript;
+    if (final) {
+      this.#release();
+    } else if (!this.#pending) {
+      this.#pending = { id, start };
+      this.#settled.reset();
     }
-
-    this.#release();
     const text = data.transcript.trim();
     if (text.length === 0) {
       return;
     }
-    const segment: ContentBlock.Transcript = {
-      _tag: 'transcript',
-      started: data.date.toISOString(),
-      text,
-    };
-    this.#delivery = this.#delivery.then(() => this._callbacks.onSegments([segment])).catch((err) => log.catch(err));
+    const utterance: Transcript.Utterance = { _tag: 'utterance', id, final, text, start };
+    this.#delivery = this.#delivery.then(() => this._callbacks.onUtterance(utterance)).catch((err) => log.catch(err));
   };
 
   readonly #onRoomLeft = (state: string): void => {
@@ -175,7 +248,7 @@ export class RealtimeKitTranscriber extends Resource implements Transcriber {
       return;
     }
     log.info('transcription meeting lost; rejoining', { state });
-    void this.#connect()
+    void this.#connect({ refresh: true })
       .then(async () => {
         // A close that ran while the rejoin was in flight left this meeting to us.
         if (!this.isOpen) {

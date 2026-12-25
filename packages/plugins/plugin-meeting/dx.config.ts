@@ -12,14 +12,18 @@ import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
 import * as CallsEvents from '@dxos/plugin-calls/CallsEvents';
 import * as ClientEvents from '@dxos/plugin-client/ClientEvents';
+import * as RoutineCapabilities from '@dxos/plugin-routine/RoutineCapabilities';
+import * as RoutineEvents from '@dxos/plugin-routine/RoutineEvents';
+import * as SpaceCapability from '@dxos/plugin-space/SpaceCapability';
 import { trim } from '@dxos/util';
 
 import { MeetingNamespace } from './src/namespace.ts';
 import * as MeetingCapabilities from './src/types/MeetingCapabilities.ts';
 import * as MeetingEvents from './src/types/MeetingEvents.ts';
+import type * as Settings from './src/types/Settings.ts';
 
 // Annotated: the capability modules import `meta` from here, so inferring it would be circular.
-const config: Plugin.PluginConfig = Plugin.config({
+const config: Plugin.PluginConfig<Settings.MeetingOptions> = Plugin.config<Settings.MeetingOptions>({
   plugin: {
     key: MeetingNamespace.key,
     name: 'Meetings',
@@ -76,6 +80,21 @@ const config: Plugin.PluginConfig = Plugin.config({
       () => import('./src/capabilities/call-menu.ts', { with: { type: 'module-url' } }),
     ),
     Capability.lazyModule(
+      'AutoTranscription',
+      {
+        requires: [
+          CallsCapabilities.Manager,
+          CallsCapabilities.MediaService,
+          MeetingCapabilities.SettingsAtom,
+          Capabilities.OperationInvoker,
+        ],
+        provides: [],
+        activatesOn: ActivationEvent.allOf(CallsEvents.Start, MeetingEvents.Start, ClientEvents.Initialized),
+        environments: ['browser', 'node', 'tauri'],
+      },
+      () => import('./src/capabilities/auto-transcription.ts', { with: { type: 'module-url' } }),
+    ),
+    Capability.lazyModule(
       'MeetingSettings',
       { provides: [MeetingCapabilities.SettingsAtom], activatesOn: MeetingEvents.Start },
       () => import('./src/capabilities/settings.ts', { with: { type: 'module-url' } }),
@@ -104,11 +123,17 @@ const config: Plugin.PluginConfig = Plugin.config({
       },
       () => import('./src/capabilities/calls-wire.ts', { with: { type: 'module-url' } }),
     ),
+    SpaceCapability.createObject(() => import('./src/capabilities/create-object.ts', { with: { type: 'module-url' } })),
     AppCapability.operationHandler(
       () => import('./src/capabilities/operation-handler.ts', { with: { type: 'module-url' } }),
       {
         activatesOn: ActivationEvents.Idle,
       },
+    ),
+    Capability.lazyModule(
+      'RoutineTemplates',
+      { provides: [RoutineCapabilities.Template], activatesOn: RoutineEvents.Start },
+      () => import('./src/capabilities/routine-templates.ts', { with: { type: 'module-url' } }),
     ),
     AppCapability.pluginAsset({
       pluginId: MeetingNamespace.key,

@@ -71,6 +71,7 @@ const observability = Effect.runSync(
             kind: 'support',
             isAvailable: () => Effect.succeed(true),
             uploadLogs: async () => undefined,
+            exportLogs: async () => undefined,
             uploadNdjson: async (ndjson, kind) => {
               captured.uploads.push({ ndjson, kind });
               return 'trajectories/2026-10-06/test.ndjson.gz';

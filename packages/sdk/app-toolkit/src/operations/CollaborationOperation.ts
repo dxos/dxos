@@ -40,10 +40,11 @@ export const AcceptProposal = Operation.make({
 });
 
 /**
- * Accept an individual change from another branch at an anchored region, without merging the whole
- * branch. The handler recomputes the latest diff between the subject's current branch and `branch`,
- * finds the hunk at `anchor`, and applies the compare branch's current text into the current branch
- * (a partial cherry-pick) — so the latest version is applied, not a snapshot.
+ * Accept an individual change at an anchored region. With `branch`, the handler recomputes the latest
+ * diff between the subject's current branch and `branch`, finds the hunk at `anchor`, and applies the
+ * compare branch's current text into the current branch (a partial cherry-pick) — so the latest
+ * version is applied, not a snapshot. Without one, it replaces the anchored text with `change.after`
+ * in place, only while that text still reads `change.before` (a suggestion made in a comment).
  */
 export const AcceptChange = Operation.make({
   meta: {
@@ -59,9 +60,11 @@ export const AcceptChange = Operation.make({
   input: Schema.Struct({
     subject: Schema.Any,
     anchor: Schema.String,
-    branch: Schema.String,
+    branch: Schema.optional(Schema.String),
+    change: Schema.optional(ContentBlock.Change),
   }),
-  // The splice that undoes the accept (restores the base text on the subject); absent on a no-op.
+  // The splice that undoes the accept (restores the base text on the subject); absent on a no-op, which for an
+  // in-place change means its text has changed since the suggestion was made.
   output: Schema.Struct({ undo: Schema.optional(TextSplice) }),
 });
 

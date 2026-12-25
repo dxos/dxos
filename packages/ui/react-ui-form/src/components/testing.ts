@@ -88,7 +88,7 @@ export const RefSchema = Schema.Struct({
   employer: Schema.optional(Ref.Ref(Organization).annotate({ title: 'Employer' })),
 }).mapFields(Struct.map(Schema.mutableKey));
 
-/** A realistic settings form (plugin-markdown-like), for the two-track settings layout. */
+/** A realistic settings form (plugin-document-like), for the two-track settings layout. */
 export const EditorSettingsSchema = Schema.Struct({
   viewMode: Schema.Literals(['preview', 'readonly', 'source']).annotate({
     title: 'Default view mode',

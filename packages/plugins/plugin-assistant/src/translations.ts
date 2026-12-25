@@ -190,7 +190,7 @@ export const translations: Theme.Resource[] = [
         'plugin-url-prompt.button': 'Load plugin',
 
         'search.placeholder': 'Search...',
-        'prompt.placeholder': ' / for skills, @ for content',
+        'prompt.placeholder': ' / for skills, + for content',
         'add-menu.button': 'Add',
         'add-files.label': 'Add files or photos',
         'add-object.menu': 'Add object…',
@@ -238,7 +238,7 @@ export const translations: Theme.Resource[] = [
         'mcp-server-error.unauthorized': 'Sign-in required — the connection needs signing in again.',
         'ai-service-error.label': 'AI service error',
         'view-usage.label': 'View usage',
-        'retry-request.label': 'Try again',
+        'retry-request.label': 'Retry',
 
         // LLM provider labels.
         'settings.provider.edge.label': 'Edge',

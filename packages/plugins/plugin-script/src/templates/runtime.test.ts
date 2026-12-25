@@ -56,7 +56,7 @@ const EDGE_ONLY: Record<string, string> = {
   '@dxos/plugin-chess/Chess': 'deployed templates only',
   '@dxos/plugin-game/Game': 'deployed templates only',
   '@dxos/plugin-game/GameUtil': 'deployed templates only',
-  '@dxos/plugin-markdown/Markdown': 'deployed templates only',
+  '@dxos/plugin-document/Markdown': 'deployed templates only',
   '@dxos/compute-runtime': "EDGE's bundler entrypoint",
   '@dxos/echo-client': "EDGE's bundler entrypoint",
   '@dxos/functions-runtime-cloudflare': "EDGE's bundler entrypoint",

@@ -28,6 +28,9 @@
       "path": "../../common/context"
     },
     {
+      "path": "../../common/display-name"
+    },
+    {
       "path": "../../common/effect"
     },
     {
@@ -37,13 +40,7 @@
       "path": "../../common/invariant"
     },
     {
-      "path": "../../common/keys"
-    },
-    {
       "path": "../../common/log"
-    },
-    {
-      "path": "../../common/random"
     },
     {
       "path": "../../common/util"
@@ -68,6 +65,9 @@
     },
     {
       "path": "../../core/echo/echo-react"
+    },
+    {
+      "path": "../../core/halo/halo"
     },
     {
       "path": "../../core/halo/halo-react"
@@ -115,7 +115,7 @@
       "path": "../plugin-client"
     },
     {
-      "path": "../plugin-markdown"
+      "path": "../plugin-document"
     },
     {
       "path": "../plugin-preview"

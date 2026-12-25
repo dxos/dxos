@@ -6,7 +6,7 @@ import * as Instructions from '@dxos/compute/Instructions';
 import { Ref, Type } from '@dxos/echo';
 import { createObject } from '@dxos/echo-client';
 import { PublicKey } from '@dxos/keys';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { Text } from '@dxos/schema';
 
 import { Notebook } from '#types';

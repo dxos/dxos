@@ -18,7 +18,7 @@ import { PluginProtocol } from '@dxos/protocols';
 
 const SPACE_PACKAGE_DIR = fileURLToPath(new URL('..', import.meta.url));
 
-/** Declared by plugin-markdown, whose bundle never runs beside the space plugin's on EDGE. */
+/** Declared by plugin-document, whose bundle never runs beside the space plugin's on EDGE. */
 const DOCUMENT_TYPENAME = 'org.dxos.type.document';
 
 /** Declared by the space plugin itself, so its bundle registers it. */
@@ -137,12 +137,12 @@ describe('space plugin bundle on EDGE', { timeout: 180_000 }, () => {
   });
 });
 
-/** Stands in for plugin-markdown's document type, which the space bundle knows only through the type registry. */
+/** Stands in for plugin-document's document type, which the space bundle knows only through the type registry. */
 class PublishedDocument extends Type.makeObject<PublishedDocument>(DXN.make(DOCUMENT_TYPENAME, DOCUMENT_VERSION))(
   Schema.Struct({ name: Schema.optional(Schema.String) }),
 ) {}
 
-/** EDGE's registry of published types, holding the document type as plugin-markdown's catalog would list it. */
+/** EDGE's registry of published types, holding the document type as plugin-document's catalog would list it. */
 class MemoryTypeRegistry implements PluginProtocol.TypeRegistry {
   readonly requests: string[] = [];
 

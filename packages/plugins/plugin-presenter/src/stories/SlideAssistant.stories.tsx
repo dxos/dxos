@@ -20,8 +20,8 @@ import { useQuery, useResolveRef } from '@dxos/echo-react';
 import * as AssistantOperation from '@dxos/plugin-assistant/AssistantOperation';
 import { AssistantPlugin } from '@dxos/plugin-assistant/testing';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as FilePlugin from '@dxos/plugin-file/FilePlugin';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
 import { PreviewPlugin } from '@dxos/plugin-preview/testing';
 import * as ProjectsPlugin from '@dxos/plugin-projects/ProjectsPlugin';
 import { RoutinePlugin } from '@dxos/plugin-routine/testing';
@@ -215,8 +215,9 @@ export const Default: Story = {};
 export const GenerateImage: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    // The editor's mode is kept per user, so the slide is drawn only once it is picked here.
-    const slideMode = await canvas.findByTestId('presenter.slide-toolbar.mode.slide', undefined, { timeout: 10_000 });
+    // The editor's mode is kept per user, so the slide is drawn only once it is picked here. The toolbar shows once the
+    // space and its plugins have booted, which a CI runner shared with other storybook runs takes past 10s for.
+    const slideMode = await canvas.findByTestId('presenter.slide-toolbar.mode.slide', undefined, { timeout: 30_000 });
     if (slideMode.getAttribute('data-state') !== 'on') {
       await userEvent.click(slideMode);
     }

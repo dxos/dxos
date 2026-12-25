@@ -36,7 +36,12 @@ import * as ProcessManager from '../ProcessManager.ts';
 import * as ScriptRunner from '../ScriptRunner.ts';
 import { credentialsLayerConfig } from '../services/credentials.ts';
 import * as Verifier from '../Verifier.ts';
-import { LEGACY_KEY_FEED_CURSOR, TriggerDispatcher, resetFeedCursor } from './trigger-dispatcher.ts';
+import {
+  LEGACY_KEY_FEED_CURSOR,
+  TriggerDispatcher,
+  type TriggerDispatcherState,
+  resetFeedCursor,
+} from './trigger-dispatcher.ts';
 import { TriggerStateStore } from './trigger-state-store.ts';
 
 /**
@@ -110,6 +115,14 @@ const UnhandledOp = Operation.make({
   output: Schema.Void,
 });
 
+/** Loads an object that no longer exists, so its handler, and not the trigger's reference, is what fails. */
+const DanglingLoadOp = Operation.make({
+  meta: { key: DXN.make('com.example.operation.triggerDispatcher.danglingLoad'), name: 'Dangling load' },
+  input: Schema.Any,
+  output: Schema.Void,
+  services: [Database.Service],
+});
+
 /** Shape of the uris seen in production, referencing an object that no longer exists. */
 const DANGLING_URI = URI.make('echo:///01KYMGPJCXG398JQYERR2BJ80W');
 
@@ -152,6 +165,14 @@ const dispatcherSpans: Tracer.Span[] = [];
 
 const TestHanlers = OperationHandlerSet.make(
   PriorityOp.pipe(Operation.withHandler(() => Effect.void)),
+  DanglingLoadOp.pipe(
+    Operation.withHandler(
+      Effect.fn(function* () {
+        const { db } = yield* Database.Service;
+        yield* Database.load(db.makeRef(DANGLING_URI)).pipe(Effect.orDie);
+      }),
+    ),
+  ),
   ResetFeedTriggersOp.pipe(
     Operation.withHandler(
       Effect.fn(function* () {
@@ -220,6 +241,7 @@ const TestLayer = (
     startingTime?: Date;
     failureCooldown?: Duration.Duration;
     livePollInterval?: Duration.Duration;
+    staleReferenceRetryInterval?: Duration.Duration;
     spaceAwareResolver?: boolean;
     traceSink?: Trace.Sink;
   } = {},
@@ -233,6 +255,7 @@ const TestLayer = (
         // A sub-minute schedule is refused against the 1-minute default, so a test wanting one says
         // so here — the same knob production would have to turn to allow it.
         livePollInterval: options.livePollInterval,
+        staleReferenceRetryInterval: options.staleReferenceRetryInterval,
       }),
     ),
     Layer.provide(TriggerStateStore.layerMemory),
@@ -2109,6 +2132,143 @@ describe('TriggerDispatcher', () => {
       ),
     );
 
+    // Regression: at startup a trigger fired before the plugin holding its operation had registered it, and was then
+    // parked until its data changed again; a subscription trigger also counted what it had failed on as processed.
+    it.live.each(['feed', 'subscription'] as const)(
+      'a %s trigger parked on an unregistered operation runs once the operation is registered',
+      Effect.fnUntraced(
+        function* (kind, { expect }) {
+          const { db } = yield* Database.Service;
+          const feed = yield* Database.add(Feed.make());
+          yield* Feed.append(feed, [Obj.make(Person.Person, { fullName: 'John Doe' })]);
+          const trigger = yield* Database.add(
+            Trigger.make({
+              // By key, as a stored trigger holds it: a ref made from the record would carry it along.
+              runnable: Ref.fromURI(Reply.meta.key),
+              enabled: true,
+              spec:
+                kind === 'feed'
+                  ? Trigger.specFeed(feed)
+                  : Trigger.specSubscription(Query.select(Filter.type(Person.Person)).from(feed)),
+            }),
+          );
+          yield* Database.flush({ indexes: true });
+
+          const dispatcher = yield* TriggerDispatcher;
+          const registry = yield* Registry.AtomRegistry;
+          const settled = (done: (state: TriggerDispatcherState) => boolean) =>
+            Effect.gen(function* () {
+              while (!done(registry.get(dispatcher.state))) {
+                yield* Effect.sleep(Duration.millis(10));
+              }
+            }).pipe(Effect.timeoutOption(Duration.seconds(2)), Effect.map(Option.isSome));
+          const statusOf = (state: TriggerDispatcherState) =>
+            state.triggers.find(({ triggerId }) => triggerId === trigger.id);
+
+          yield* dispatcher.start();
+          yield* Effect.gen(function* () {
+            expect(yield* settled((state) => statusOf(state)?.staleReference !== undefined)).toBe(true);
+            db.registry.add([Operation.serialize(Reply)]);
+            const succeeded = yield* settled((state) =>
+              state.invocations.some(({ result }) => result !== null && Exit.isSuccess(result)),
+            );
+            expect(succeeded).toBe(true);
+            expect(statusOf(registry.get(dispatcher.state))?.staleReference).toBeUndefined();
+          }).pipe(Effect.ensuring(dispatcher.stop()));
+        },
+        Effect.provide(TestLayer({ timeControl: 'natural', livePollInterval: Duration.hours(1) })),
+      ),
+    );
+
+    // Regression: a parked trigger kept its live query, so nothing tried what was waiting again until data changed.
+    it.live(
+      'a parked subscription trigger is tried again once its retry interval passes',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const functionObj = yield* registerOperation(UnhandledOp);
+          yield* Database.add(Obj.make(Person.Person, { fullName: 'John Doe' }));
+          yield* Database.add(
+            Trigger.make({
+              runnable: Ref.make(functionObj),
+              enabled: true,
+              spec: Trigger.specSubscription(Query.select(Filter.type(Person.Person))),
+            }),
+          );
+          yield* Database.flush({ indexes: true });
+
+          const dispatcher = yield* TriggerDispatcher;
+          const registry = yield* Registry.AtomRegistry;
+          yield* dispatcher.start();
+          yield* Effect.gen(function* () {
+            const retried = Effect.gen(function* () {
+              while (registry.get(dispatcher.state).invocations.length < 3) {
+                yield* Effect.sleep(Duration.millis(10));
+              }
+            });
+            expect(yield* retried.pipe(Effect.timeoutOption(Duration.seconds(3)), Effect.map(Option.isSome))).toBe(
+              true,
+            );
+          }).pipe(Effect.ensuring(dispatcher.stop()));
+        },
+        Effect.provide(
+          TestLayer({
+            timeControl: 'natural',
+            livePollInterval: Duration.millis(50),
+            staleReferenceRetryInterval: Duration.millis(100),
+          }),
+        ),
+      ),
+    );
+
+    // Regression: with many items waiting, a pass was still failing on the missing operation when it was registered, and
+    // parked its trigger after the change that should have retried it.
+    it.live(
+      'an operation registered while a pass is failing on it does not leave the trigger parked',
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const { db } = yield* Database.Service;
+          const feed = yield* Database.add(Feed.make());
+          yield* Feed.append(feed, [Obj.make(Person.Person, { fullName: 'John Doe' })]);
+          yield* Database.add(
+            Trigger.make({ runnable: Ref.fromURI(Reply.meta.key), enabled: true, spec: Trigger.specFeed(feed) }),
+          );
+          yield* Database.flush({ indexes: true });
+
+          // Registers the operation just after the first lookup has missed it, before the pass hears of the miss.
+          const getByURI = db.registry.getByURI.bind(db.registry);
+          let missed = false;
+          db.registry.getByURI = (uri) => {
+            const found = getByURI(uri);
+            if (!found && !missed && uri === Reply.meta.key) {
+              missed = true;
+              queueMicrotask(() => db.registry.add([Operation.serialize(Reply)]));
+            }
+            return found;
+          };
+
+          const dispatcher = yield* TriggerDispatcher;
+          const registry = yield* Registry.AtomRegistry;
+          yield* dispatcher.start();
+          yield* Effect.gen(function* () {
+            const succeeded = Effect.gen(function* () {
+              while (
+                !registry
+                  .get(dispatcher.state)
+                  .invocations.some(({ result }) => result !== null && Exit.isSuccess(result))
+              ) {
+                yield* Effect.sleep(Duration.millis(10));
+              }
+            });
+            expect(yield* succeeded.pipe(Effect.timeoutOption(Duration.seconds(2)), Effect.map(Option.isSome))).toBe(
+              true,
+            );
+            expect(missed).toBe(true);
+          }).pipe(Effect.ensuring(dispatcher.stop()));
+        },
+        Effect.provide(TestLayer({ timeControl: 'natural', livePollInterval: Duration.hours(1) })),
+      ),
+    );
+
     // Regression: `repeat` ended at the first failed tick and nothing restarted the dispatcher, so one
     // storage error in the field (`RangeError: Bad value`) stopped every schedule until a reload.
     it.effect(
@@ -2199,6 +2359,31 @@ describe('TriggerDispatcher', () => {
         },
         Effect.provide(TestLayer({ failureCooldown: Duration.minutes(5) })),
       ),
+    );
+
+    it.effect.each([
+      { operation: DanglingLoadOp, runs: 2, name: 'goes on to the next object when a handler loads a deleted one' },
+      { operation: UnhandledOp, runs: 1, name: 'stops at the first object when its operation has no handler' },
+    ])(
+      'a subscription pass $name',
+      Effect.fnUntraced(function* ({ operation, runs }, { expect }) {
+        const functionObj = yield* registerOperation(operation);
+        yield* Database.add(
+          Trigger.make({
+            runnable: Ref.make(functionObj),
+            enabled: true,
+            spec: Trigger.specSubscription(Query.select(Filter.type(Person.Person))),
+          }),
+        );
+        yield* Database.add(Obj.make(Person.Person, { fullName: 'John Doe' }));
+        yield* Database.add(Obj.make(Person.Person, { fullName: 'Jane Doe' }));
+        yield* Database.flush({ indexes: true });
+
+        const dispatcher = yield* TriggerDispatcher;
+        yield* dispatcher.refreshTriggers();
+        const results = yield* dispatcher.invokeScheduledTriggers({ kinds: ['subscription'] });
+        expect(results.map(({ result }) => Exit.isFailure(result))).toEqual(Array(runs).fill(true));
+      }, Effect.provide(TestLayer())),
     );
 
     it.effect(

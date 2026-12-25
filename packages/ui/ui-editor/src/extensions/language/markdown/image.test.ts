@@ -66,6 +66,25 @@ describe('image extension', () => {
     view.destroy();
   });
 
+  test('an image that fails to load is hidden, or becomes a link when the host asks', ({ expect }) => {
+    const url = 'https://example.com/missing.png';
+    const fail = (view: EditorView) => view.dom.querySelector('img.cm-image')?.dispatchEvent(new Event('error'));
+    const readOnly = EditorView.editable.of(false);
+
+    const hidden = createView(`![alt](${url})`, [image(), readOnly]);
+    fail(hidden);
+    expect(hidden.dom.querySelector<HTMLElement>('img.cm-image')?.style.display).toBe('none');
+    expect(hidden.dom.querySelector('a')).toBeNull();
+    hidden.destroy();
+
+    const linked = createView(`![alt](${url})`, [image({ brokenImage: 'link' }), readOnly]);
+    expect(linked.dom.querySelector('a')).toBeNull();
+    fail(linked);
+    expect(linked.dom.querySelector('a')?.getAttribute('href')).toBe(url);
+    expect(countImageElements(linked)).toBe(0);
+    linked.destroy();
+  });
+
   test('skip can be selective: blocks http(s) while still rendering file: URLs', ({ expect }) => {
     const skip = ({ url }: { name: 'Image'; url: string }) => /^https?:\/\//.test(url);
 

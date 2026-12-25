@@ -80,6 +80,9 @@
       "path": "../../core/compute/pipeline-support"
     },
     {
+      "path": "../../core/compute/pipeline-transcription"
+    },
+    {
       "path": "../../core/echo/echo"
     },
     {
@@ -197,6 +200,9 @@
       "path": "../plugin-crm"
     },
     {
+      "path": "../plugin-document"
+    },
+    {
       "path": "../plugin-explorer"
     },
     {
@@ -207,9 +213,6 @@
     },
     {
       "path": "../plugin-kanban"
-    },
-    {
-      "path": "../plugin-markdown"
     },
     {
       "path": "../plugin-routine"

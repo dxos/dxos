@@ -5,7 +5,7 @@
 import { ScriptedScene } from '@dxos/ai/testing';
 import * as PlanningSkill from '@dxos/assistant-toolkit/PlanningSkill';
 import * as Skill from '@dxos/compute/Skill';
-import * as MarkdownOperation from '@dxos/plugin-markdown/MarkdownOperation';
+import * as MarkdownOperation from '@dxos/plugin-document/MarkdownOperation';
 
 import { composerAsides, threadPrompt } from '../testing/scripted.ts';
 

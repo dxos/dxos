@@ -114,7 +114,7 @@ const InlineTarget = ({ reference, label, defaultOpen, db, readonly, useType = d
   // Never empty: a legend that appears with the first letter typed would remount the field being typed in.
   const legend = useLabel(target) || t('untitled.label');
   return (
-    <FormFieldSet label={label || legend} collapsible nested defaultOpen={defaultOpen}>
+    <FormFieldSet label={label || legend} collapsible nested foreign defaultOpen={defaultOpen}>
       <InlineForm target={target} db={db} readonly={readonly} useType={useType} />
     </FormFieldSet>
   );

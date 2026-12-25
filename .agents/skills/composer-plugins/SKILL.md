@@ -45,7 +45,7 @@ Reach for these first when answering questions like "how many plugins", "which p
 `list_operations` does **not** enumerate operations — it returns one row per
 `Capabilities.OperationHandler` contribution, i.e. where each plugin's handler file lives. The
 definitions live under a `<Plugin>Operation` symbol — a `namespace` in `plugin-space`, a module of
-top-level exports in `plugin-markdown` — so go through the symbol tools:
+top-level exports in `plugin-document` — so go through the symbol tools:
 
 1. `list_plugins({ id: 'space' })` → the exact plugin id, when you only have a loose name.
 2. `find_symbol({ query: 'SpaceOperation' })` → `@dxos/plugin-space#SpaceOperation`.
@@ -372,7 +372,7 @@ import { FooCapabilities } from '@dxos/plugin-foo';
 - Provider: `plugin-osrm/src/capabilities/routing-service.ts` → `TripCapabilities.RoutingService`
 - Enumeration Provider: `plugin-chess/src/capabilities/game-variant.ts` → `GameCapabilities.VariantProvider`
 - EventHandler: `plugin-meeting/src/capabilities/call-extension.ts` → `CallsCapabilities.EventHandler`
-- Config: `plugin-markdown/src/capabilities/comment-config.ts` → `AppCapabilities.CommentConfig`
+- Config: `plugin-document/src/capabilities/comment-config.ts` → `AppCapabilities.CommentConfig`
 
 #### Worked example: comments (`AppCapabilities.CommentConfig`)
 
@@ -384,7 +384,7 @@ commentable. A plugin opts a typename in by contributing a `CommentConfig` and w
   (see `plugin-sketch`, `plugin-table`, `plugin-bookmarks`, `plugin-video`).
 - `comments: 'anchored'` — comments anchor to a selection range. Requires the subject's editor to
   publish selections into `AttentionCapabilities.Selection` keyed by `Obj.getURI(subject)`, plus
-  `getAnchorLabel` / `scrollToAnchor` in the config (see `plugin-markdown`, `plugin-sheet`). The
+  `getAnchorLabel` / `scrollToAnchor` in the config (see `plugin-document`, `plugin-sheet`). The
   comment-sync CodeMirror extension (`plugin-comments/src/extensions/threads.ts`) is injected into
   the markdown editor via `MarkdownCapabilities.ExtensionProvider` and currently only supports
   `Markdown.Document` content — a custom editor (e.g. a `Ref<Text>` field rendered with

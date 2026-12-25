@@ -4,6 +4,8 @@
 mod audio_input;
 mod asset_cache;
 pub mod channel;
+#[cfg(all(desktop, unix))]
+mod dx_host;
 #[cfg(desktop)]
 mod exit_guard;
 #[cfg(desktop)]
@@ -246,6 +248,14 @@ pub fn run() {
         xattr_cmd::set_xattr,
         #[cfg(unix)]
         xattr_cmd::remove_xattr,
+        #[cfg(unix)]
+        dx_host::dx_host_listen,
+        #[cfg(unix)]
+        dx_host::dx_host_accept,
+        #[cfg(unix)]
+        dx_host::dx_host_send,
+        #[cfg(unix)]
+        dx_host::dx_host_close,
         #[cfg(target_os = "macos")]
         spotlight::hide_spotlight,
         web_process::take_web_process_terminations,
@@ -277,6 +287,9 @@ pub fn run() {
 
     #[cfg(desktop)]
     let builder = builder.manage(OAuthServerState::new());
+
+    #[cfg(all(desktop, unix))]
+    let builder = builder.manage(dx_host::DxHostState::default());
 
     // Tauri's default handler reloads unconditionally. WebKit kills WebContent under memory pressure
     // whatever the scheduling policy, so a hidden main window waits for focus rather than rebooting
@@ -356,6 +369,10 @@ pub fn run() {
 
                     return Ok(());
                 }
+
+                // Not in an automation build, which must not offer its throwaway profile to the user's `dx`.
+                #[cfg(all(unix, not(feature = "webdriver")))]
+                dx_host::start(app.handle());
 
                 let root = app_root_url(&app.config().identifier);
                 let url = last_url::initial_url(app.handle(), root.clone());
@@ -526,6 +543,12 @@ pub fn run() {
                     .build()?;
             }
 
+            #[cfg(target_os = "macos")]
+            {
+                let handle = app.handle().clone();
+                exit_guard::guard_terminate(move || hold_exit(&handle));
+            }
+
             // Initialize menu bar (macOS only).
             #[cfg(target_os = "macos")]
             {
@@ -540,18 +563,25 @@ pub fn run() {
         .build(context)
         .expect("error while building tauri application")
         .run(|_app, _event| {
-            // Quit from the menu, Cmd+Q and the updater's relaunch exit without closing the window first.
+            // The tray's Quit and the updater's relaunch exit without closing the window first.
             #[cfg(desktop)]
             if let tauri::RunEvent::ExitRequested { api, .. } = _event {
-                use tauri::Manager;
-                if let Some(window) = _app.get_webview_window(MAIN_WINDOW_LABEL) {
-                    last_url::save(&window, &app_root_url(&_app.config().identifier));
-                }
-                if exit_guard::on_exit_requested(_app, MAIN_WINDOW_LABEL) {
+                if hold_exit(_app) {
                     api.prevent_exit();
                 }
             }
         });
+}
+
+/// Saves the page's URL and asks it about unsaved changes. Returns whether the exit must be prevented.
+#[cfg(desktop)]
+fn hold_exit(app: &tauri::AppHandle) -> bool {
+    use tauri::Manager;
+
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+        last_url::save(&window, &app_root_url(&app.config().identifier));
+    }
+    exit_guard::on_exit_requested(app, MAIN_WINDOW_LABEL)
 }
 
 /// Moves the window to a Space through SkyLight SPI, which a process may use on its own windows, and fails unless it

@@ -27,5 +27,6 @@
   "devDependencies": {
     "esbuild": "catalog:",
     "vitest": "catalog:"
-  }
+  },
+  "slice": "apps"
 }

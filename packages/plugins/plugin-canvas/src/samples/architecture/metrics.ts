@@ -13,7 +13,7 @@ export const PLUGIN_METRICS: ReadonlyArray<
   readonly [plugin: string, prs: number, tests: number, closed: number, open: number]
 > = [
   ['plugin-assistant', 538, 312, 188, 35],
-  ['plugin-markdown', 412, 236, 144, 28],
+  ['plugin-document', 412, 236, 144, 28],
   ['plugin-space', 371, 142, 130, 25],
   ['plugin-inbox', 326, 187, 114, 23],
   ['plugin-deck', 298, 118, 104, 21],

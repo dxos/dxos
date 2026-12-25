@@ -10,8 +10,8 @@ import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppCapability from '@dxos/app-toolkit/AppCapability';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
-import * as MarkdownCapabilities from '@dxos/plugin-markdown/MarkdownCapabilities';
-import * as MarkdownEvents from '@dxos/plugin-markdown/MarkdownEvents';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
+import * as MarkdownEvents from '@dxos/plugin-document/MarkdownEvents';
 import * as SpaceCapability from '@dxos/plugin-space/SpaceCapability';
 import { trim } from '@dxos/util';
 
@@ -33,7 +33,7 @@ const config: Plugin.PluginConfig = Plugin.config({
       text manipulation, date/time, financial, and logical operations. Formulas are stored with internal cell indices and
       translated to A1-notation on display, keeping references stable across row and column insertions.
 
-      The plugin integrates with plugin-markdown to expose formula results inside document fenced code blocks, and
+      The plugin integrates with plugin-document to expose formula results inside document fenced code blocks, and
       contributes anchor-navigation support so other plugins can scroll and highlight specific cell ranges by DXN reference.
       AI agents can invoke sheet operations — insert/drop axes, scroll to anchor, and read or write cell values — through
       the standard operations framework.

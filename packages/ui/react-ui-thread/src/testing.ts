@@ -24,15 +24,38 @@ const authors = [
  */
 export const createMessages = (count = 8): Message.Message[] => {
   const objectGenerator = createGenerator(generator, Message.Message);
+  const start = Date.now() - count * 60_000;
   return objectGenerator.createObjects(count).map((message, index) => {
     const author = authors[index % authors.length];
     Obj.update(message, (message) => {
+      // Ascending, as `Thread.Messages` requires.
+      message.created = new Date(start + index * 60_000).toISOString();
       message.sender = { role: 'user', identityDid: author.did, name: author.name };
       message.blocks = [{ _tag: 'text', text: random.lorem.paragraph() }];
     });
     return message;
   });
 };
+
+/** Replaces the text of one of `messages`, as a host does on `onMessageUpdate`. */
+export const updateMessageText = (messages: readonly Message.Message[], messageId: string, text: string) => {
+  const message = messages.find(({ id }) => id === messageId);
+  if (message) {
+    Message.setText(message, text);
+  }
+};
+
+/** Sample reply, as a host makes one on `onMessageReply`. */
+export const createReply = (sender: Message.Message['sender'], parentMessage: string, text: string): Message.Message =>
+  Message.make({ sender, parentMessage, blocks: [{ _tag: 'text', text }] });
+
+/** Sample reaction, as a host makes one on `onMessageReact`. */
+export const createReaction = (
+  sender: Message.Message['sender'],
+  message: string,
+  emoji: string,
+  active = true,
+): Message.Message => Message.makeReaction({ sender, message, emoji, removed: !active });
 
 /** Story metadata resolver mapping a message's sender to presentational fields. */
 export const getStoryMetadata = (message: Message.Message): MessageMetadata => {

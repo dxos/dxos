@@ -10,10 +10,10 @@ import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { type ContentMap, DSL } from '@dxos/diagram';
 import { EXEMPLARS } from '@dxos/diagram/testing';
 import { type Database, Obj, Ref } from '@dxos/echo';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as Drawing from '@dxos/plugin-illustrator/Drawing';
 import * as IllustratorPlugin from '@dxos/plugin-illustrator/IllustratorPlugin';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
 import { random } from '@dxos/random';
 import { DEFAULT_CELL, fromRenderLists2D } from '@dxos/react-ui-canvas';
 import { type EditorProfile } from '@dxos/react-ui-canvas-editor';
@@ -46,7 +46,7 @@ const withDrawing = (
 ) =>
   StoryHarness.decorators({
     types: [Drawing.Drawing, Drawing.Canvas, Markdown.Document, ...types],
-    plugins: [IllustratorPlugin.make(), CanvasPlugin.make(), MarkdownPlugin.make()],
+    plugins: [IllustratorPlugin.make(), CanvasPlugin.make(), DocumentPlugin.make()],
     onInit: async ({ space }) => {
       const canvas = addTestCanvas(space.db, (content, root) => seed(space.db, content, root));
       const drawing = space.db.add(Drawing.make({ name: 'Canvas', canvas }));
@@ -365,7 +365,7 @@ let describeEmbedTarget: (() => Promise<string>) | undefined;
 export const MarkdownEmbed: Story = {
   decorators: StoryHarness.decorators({
     types: [Drawing.Drawing, Drawing.Canvas, Markdown.Document, ...types],
-    plugins: [IllustratorPlugin.make(), CanvasPlugin.make(), MarkdownPlugin.make()],
+    plugins: [IllustratorPlugin.make(), CanvasPlugin.make(), DocumentPlugin.make()],
     onInit: async ({ space }) => {
       const drawing = addDocumentDrawing(space.db, DSL.readScenes(EXEMPLARS.subscene).document);
       describeEmbedTarget = async () => {
