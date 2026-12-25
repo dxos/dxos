@@ -46,8 +46,8 @@ type Listener = {
   meetingId: CallsService.MeetingId;
   /** The local process; a listener on EDGE is calls-service's to find. */
   process?: Process.Process<MeetingParticipantProcess.Input>;
-  /** Set by a Stop that arrived while the start was still spawning, so the start stops what it spawned. */
-  cancelled: boolean;
+  /** Shared by the room's starts since its last Stop, so a Stop reaches every one still on its way. */
+  run: { cancelled: boolean };
 };
 
 const listeners = new Map<string, Listener>();
@@ -139,7 +139,7 @@ const startLocal = Effect.fnUntraced(function* (
   const running = union(tracked, yield* listed(manager, uri, space)).filter((process) => !stopping.has(process.pid));
   for (const process of running) {
     // A Stop that arrived while this start looked processes up wins: nothing is told to listen.
-    if (listener.cancelled) {
+    if (listener.run.cancelled) {
       return false;
     }
     if (yield* submit(process, { _tag: 'listen', meetingId })) {
@@ -150,7 +150,7 @@ const startLocal = Effect.fnUntraced(function* (
   if (!listener.process) {
     const process = yield* spawnLocal(manager, uri, space);
     // A Stop during the spawn: the new process is stopped before it is ever told to listen.
-    if (listener.cancelled) {
+    if (listener.run.cancelled) {
       stopping.add(process.pid);
       yield* submit(process, { _tag: 'stop' });
       return false;
@@ -162,7 +162,7 @@ const startLocal = Effect.fnUntraced(function* (
     }
   }
 
-  if (listener.cancelled) {
+  if (listener.run.cancelled) {
     yield* submit(listener.process, { _tag: 'stop' });
     return false;
   }
@@ -196,14 +196,14 @@ export const start = Effect.fn('ParticipantControl.start')(function* (
   const space = Obj.getDatabase(meeting)?.spaceId;
   const previous = listeners.get(roomId);
   // Registered before anything is started, so a Stop meanwhile finds it.
-  const listener: Listener = { meeting: uri, space, location, meetingId, cancelled: false };
+  const listener: Listener = { meeting: uri, space, location, meetingId, run: previous?.run ?? { cancelled: false } };
   listeners.set(roomId, listener);
 
   if (location === 'edge') {
     const listening = yield* requireEdge(edge);
     yield* listening.start({ meeting: uri, meetingId });
     // A Stop that reached calls-service before this start did stopped nothing, so the start is undone here.
-    if (listener.cancelled) {
+    if (listener.run.cancelled) {
       yield* listening.stop({ meeting: uri, meetingId });
       return false;
     }
@@ -233,7 +233,7 @@ export const stop = Effect.fn('ParticipantControl.stop')(function* (
   const listener = listeners.get(roomId);
   listeners.delete(roomId);
   if (listener) {
-    listener.cancelled = true;
+    listener.run.cancelled = true;
   }
   const uri = listener?.meeting ?? (meeting && Obj.getURI(meeting));
   if (!uri) {

@@ -8,7 +8,7 @@ import { Transcript } from '@dxos/types';
 const MAX_FRAGMENT_INTERVAL_MS = 15_000;
 
 /** A sentence's last mark, with any quote or bracket that closes after it. */
-const SENTENCE_END = /[.?!…。？！]["'”’)\]]*\s*$/u;
+const SENTENCE_END = /[.?!…。？！]["'”’」』)\]]*\s*$/u;
 
 /**
  * What a transcript shows, with the fragments of one sentence joined into one line, since a call's transcription cuts at

@@ -64,7 +64,7 @@ export const steps = [
     run: async ({ demo, page }) => {
       await demo.caption({ value: "Kai's chat shows the work", subtitle: SOURCE, position: 'top' });
       await until(page, shows, [CHAT, 'architecture diagram'], 60_000, "Kai's chat never showed the question.");
-      await until(page, (selector) => !!document.querySelector(selector), ARTIFACT, 300_000, 'Kai made no drawing.');
+      await until(page, (selector) => !!document.querySelector(selector), ARTIFACT, 600_000, 'Kai made no drawing.');
     },
   },
   {

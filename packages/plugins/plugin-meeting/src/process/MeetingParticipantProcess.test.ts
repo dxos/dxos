@@ -384,23 +384,24 @@ describe('ParticipantControl', () => {
     }),
   );
 
-  it.live('a stop while a start is still looking up processes wins: nothing listens', () =>
+  it.live('a stop while two starts are still on their way wins: nothing listens', () =>
     Effect.gen(function* () {
       const events = yield* makeEvents();
       const calls = fakeCalls(events);
       yield* Effect.gen(function* () {
         const { meeting } = yield* createMeeting;
         const manager = yield* Process.ManagerService;
-        const starting = yield* ParticipantControl.start(manager, {
+        const start = ParticipantControl.start(manager, {
           roomId: ROOM,
           meeting,
           meetingId: RTK_MEETING,
           location: 'local',
-        }).pipe(Effect.forkChild);
+        });
+        const starting = yield* Effect.all([start, start], { concurrency: 'unbounded' }).pipe(Effect.forkChild);
         yield* Effect.yieldNow;
         yield* ParticipantControl.stop(manager, { roomId: ROOM, meeting });
 
-        expect(yield* Fiber.join(starting)).toBe(false);
+        expect(yield* Fiber.join(starting)).toEqual([false, false]);
         yield* Effect.sleep('300 millis');
         expect(calls.record.meetingIds).toEqual([]);
         const running = (yield* processesOf(meeting)).filter((process) => !Process.isTerminal(process.state));

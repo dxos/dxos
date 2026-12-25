@@ -174,7 +174,8 @@ const meta = {
           InboxPlugin.make(),
           KanbanPlugin.make(),
           DocumentPlugin.make(),
-          MeetingPlugin.make(),
+          // As `demoPlugins` does: the demo listens in this tab.
+          MeetingPlugin.make({ defaultProcessHost: 'local' }),
           ProjectsPlugin.make(),
           // Runs the routine's script in this page, as the app does when EDGE does not host it.
           ScriptPlugin.make(),

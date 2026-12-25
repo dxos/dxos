@@ -217,7 +217,8 @@ export const demoPlugins = (demo: Demo, args: DemoArgs): Plugin.Plugin[] => [
   demoAssistantPlugin(demo, args),
   CallsPlugin.make(),
   DocumentPlugin.make(),
-  MeetingPlugin.make(),
+  // Where the demo itself listens, so Start transcription reuses that listener rather than adding one on EDGE.
+  MeetingPlugin.make({ defaultProcessHost: 'local' }),
   PreviewPlugin.make(),
   RoutinePlugin.make(),
   // Runs the seeded routine's script in this page, as the app does when EDGE does not host it.

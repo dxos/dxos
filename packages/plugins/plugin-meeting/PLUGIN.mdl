@@ -1223,7 +1223,7 @@ test QA-20: On a real call in the Diagram story, the real model draws the diagra
     The Diagram demo story with nothing faked but the speakers, who play their recorded tracks: a RealtimeKit call on
     EDGE preview, its transcription, and Kai's session on the real model, running in the tab. QA-8 is the same story
     with the call and the model scripted.
-  actors: agent
+  actors: human
   covers: [F-3.5]
   status: passing            # 2026-12-25, by stories-meeting's autocue/demo-diagram-live.mjs
   given:
