@@ -341,6 +341,9 @@ feat F-7: Execution Trace
              silent past the span timeout shows as terminated and lost.
   req F-7.5: A running process's row shows how long it has run, counting up each second; an ended one shows its
              wall time.
+  req F-7.6: The process tree files each process under the objects it works for, named and drawn as the navigator
+             draws them: agent > session > process, object > routine > script or operation for a triggered run,
+             and the targeted object otherwise. A process with no known object stays at the top level.
 ```
 
 ```mdl
@@ -1480,6 +1483,22 @@ decision D-70: A failed request shows as a row at the end of the thread, with it
   date: 2026-12-24
   by: user:dmaretskyi
   affects: [F-1.5, QA-7]
+```
+
+```mdl
+decision D-71: The TracePanel's process tree groups processes as agent > session > process, and the others under the object they use, e.g. mailbox > routine > script, matching the navigator's names and style.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-7.6, TracePanel]
+```
+
+```mdl
+decision D-72: A triggered run's object is the owner of the feed that fires it, else the first object its input names, else the routine's owner. A process row shows its operation's or script's icon, with its status at the row's end. Fills in [D-71].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.6, TracePanel]
+  why: A process snapshot names no trigger, so the run is joined to its routine through the trigger its trace messages carry.
 ```
 
 ## Appendix: Extension Definitions

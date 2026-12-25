@@ -9,15 +9,13 @@ import { Annotation } from '@dxos/echo';
 import { EID, EntityId, SpaceId, URI } from '@dxos/keys';
 
 import { makeProcess } from '../../testing/index.ts';
-import { getProcessSessionLabel, getSessionLabels } from './process-session.ts';
+import { getProcessSession } from './process-session.ts';
 
 const spaceId = SpaceId.random();
 const chatId = EntityId.random();
 const feedId = EntityId.random();
 const chatUri = EID.make({ spaceId, entityId: chatId });
 const feedUri = EID.make({ spaceId, entityId: feedId });
-
-const labels = getSessionLabels([{ uri: chatUri, feedId, label: 'Trip planning' }]);
 
 const processOf = ({ session, conversation }: { session?: string; conversation?: string }) =>
   makeProcess({
@@ -35,27 +33,17 @@ const processOf = ({ session, conversation }: { session?: string; conversation?:
     environment: conversation !== undefined ? { conversation: URI.make(conversation) } : {},
   });
 
-describe('getProcessSessionLabel', () => {
-  test('resolves a process annotated with its session object', ({ expect }) => {
-    expect(getProcessSessionLabel(processOf({ session: chatUri, conversation: feedUri }), labels)).toBe(
-      'Trip planning',
-    );
+describe('getProcessSession', () => {
+  test('prefers the annotated session over the conversation feed', ({ expect }) => {
+    expect(getProcessSession(processOf({ session: chatUri, conversation: feedUri }))).toBe(chatId);
   });
 
-  test('matches a space-relative reference to the session', ({ expect }) => {
-    expect(getProcessSessionLabel(processOf({ session: EID.make({ entityId: chatId }) }), labels)).toBe(
-      'Trip planning',
-    );
+  test('reads a space-relative reference as the same session', ({ expect }) => {
+    expect(getProcessSession(processOf({ session: EID.make({ entityId: chatId }) }))).toBe(chatId);
   });
 
-  test('resolves a process that knows only its conversation feed', ({ expect }) => {
-    expect(getProcessSessionLabel(processOf({ session: feedUri }), labels)).toBe('Trip planning');
-    expect(getProcessSessionLabel(processOf({ conversation: feedUri }), labels)).toBe('Trip planning');
-  });
-
-  test('has no label outside a session or for an unnamed one', ({ expect }) => {
-    expect(getProcessSessionLabel(processOf({}), labels)).toBeUndefined();
-    const unnamed = getSessionLabels([{ uri: chatUri, feedId, label: ' ' }]);
-    expect(getProcessSessionLabel(processOf({ session: chatUri }), unnamed)).toBeUndefined();
+  test('falls back to the conversation feed', ({ expect }) => {
+    expect(getProcessSession(processOf({ conversation: feedUri }))).toBe(feedId);
+    expect(getProcessSession(processOf({}))).toBeUndefined();
   });
 });

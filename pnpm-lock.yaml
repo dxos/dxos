@@ -24820,6 +24820,9 @@ importers:
       '@dxos/plugin-game':
         specifier: workspace:*
         version: link:../../plugins/plugin-game
+      '@dxos/plugin-google':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-google
       '@dxos/plugin-higgsfield':
         specifier: workspace:*
         version: link:../../plugins/plugin-higgsfield

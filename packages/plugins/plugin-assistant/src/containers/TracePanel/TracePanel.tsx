@@ -2,7 +2,6 @@
 // Copyright 2025 DXOS.org
 //
 
-import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Duration from 'effect/Duration';
 import * as Option from 'effect/Option';
 import * as Atom from 'effect/reactivity/Atom';
@@ -14,12 +13,10 @@ import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as NavigationOperation from '@dxos/app-toolkit/NavigationOperation';
 import { FeedTraceSink } from '@dxos/compute-runtime';
-import * as Agent from '@dxos/compute/Agent';
-import * as Process from '@dxos/compute/Process';
 import * as Script from '@dxos/compute/Script';
 import type * as Trace from '@dxos/compute/Trace';
 import * as Trigger from '@dxos/compute/Trigger';
-import { Annotation, Filter, Obj, Type } from '@dxos/echo';
+import { Annotation, Filter, Type } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import { EID } from '@dxos/keys';
 import { useAttentionAttributes, useSelection, useSelectionActions } from '@dxos/react-ui-attention';
@@ -27,9 +24,6 @@ import {
   TracePanel as NaturalTracePanel,
   type TracePanelProps as NaturalTracePanelProps,
   type ProcessEnvironment,
-  getProcessSessionLabel,
-  getSessionLabels,
-  getTracedProcessInfo,
   parseProcessEnvironments,
   traceMessagesQuery,
   useExecutionGraph,
@@ -38,7 +32,7 @@ import {
 } from '@dxos/react-ui-trace';
 import * as Util from '@dxos/react-ui/Util';
 
-import { sessionFromChat, useRemoteProcessRefresh } from '#hooks';
+import { useProcessDescriptions, useRemoteProcessRefresh } from '#hooks';
 import { AssistantCapabilities } from '#types';
 
 export type TracePanelProps = AppSurface.SpaceArticleProps<Pick<NaturalTracePanelProps, 'onProcessTerminate'>>;
@@ -97,38 +91,15 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
           byKey.set(withoutDxnPrefix(String(meta.key)), { name: meta.name, icon: meta.icon });
         }
       }
-      return (key: string, meta: Trace.Meta) =>
+      return (key: string, meta?: Trace.Meta) =>
         byKey.get(withoutDxnPrefix(key)) ??
-        (meta.trigger && scriptTriggers.has(entityKey(meta.trigger.uri.toString()))
+        (meta?.trigger && scriptTriggers.has(entityKey(meta.trigger.uri.toString()))
           ? { icon: SCRIPT_ICON }
           : undefined);
     }, [handlerSets, scriptTriggers]);
     const graph = useExecutionGraph(space, monitor?.processTreeAtom, { selectedPids, resolveOperation });
 
-    const chats = useQuery(space.db, Filter.type(Agent.Session));
-    // A chat is named in place after its first turn, which the query does not report.
-    const sessionLabelsAtom = useMemo(
-      () =>
-        Atom.make((get) =>
-          getSessionLabels(
-            chats.map((chat) => ({ ...sessionFromChat(chat), label: get(Obj.atomProperty(chat, 'name')) })),
-          ),
-        ),
-      [chats],
-    );
-    const sessionLabels = useAtomValue(sessionLabelsAtom);
-
-    // Only the agent process itself is renamed: its children inherit the session and keep their own operation names.
-    const resolveLabel = useCallback(
-      (process: Process.Process) => {
-        if (getTracedProcessInfo(process)) {
-          // A traced process keeps no trace meta beyond its pid, and the name resolves by key alone.
-          return resolveOperation(process.key, { pid: process.pid })?.name;
-        }
-        return Process.isHarnessHost(process) ? getProcessSessionLabel(process, sessionLabels) : undefined;
-      },
-      [sessionLabels, resolveOperation],
-    );
+    const describe = useProcessDescriptions(space, { processes, resolveOperation });
 
     const handleOpenLink = useCallback(
       (uri: string) => {
@@ -158,7 +129,7 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
         environments={environments}
         onEnvironmentsChange={handleEnvironmentsChange}
         debug={settings.tracePanelDebug ?? false}
-        resolveLabel={resolveLabel}
+        describe={describe}
         runs={runs}
         selected={selectedPids}
         onSelectedChange={setSelected}
