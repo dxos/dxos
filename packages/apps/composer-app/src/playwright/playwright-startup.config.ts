@@ -29,6 +29,8 @@ export default defineConfig({
   workers: 1,
   webServer: {
     command: `pnpm vite preview --configLoader native --port ${PERF_PORT ?? 4173} --strictPort`,
+    // Playwright's default is this file's folder, where vite finds neither its config nor the build.
+    cwd: '../..',
     port: PERF_PORT ?? 4173,
     reuseExistingServer: false,
     timeout: 300_000,

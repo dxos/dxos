@@ -6,11 +6,12 @@ import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 
-import { type Manifest, type PlayerController, type PlayerState, loadBundle } from '@dxos/autocue/player';
+import { type PlayerController, type PlayerState, loadBundle } from '@dxos/autocue/player';
+import { type Autocue } from '@dxos/qa';
 
 export type BundleState =
   | { status: 'loading' }
-  | { status: 'ready'; manifest: Manifest }
+  | { status: 'ready'; manifest: Autocue.Manifest }
   | { status: 'error'; error: string };
 
 /**

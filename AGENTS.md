@@ -416,6 +416,8 @@ Do not paste real credential values into any shell command, and do not paste the
   - Memory grows, or boot loads too much? The skill's `MEMORY.md` and `BOOT.md`; `pnpm perf gate`
     runs the boot budget locally, the same target CI runs as `moon run composer-app:check-boot-budget`.
   - A node test suite is slow or leaks? `test-perf-leaks` skill.
+- **What is failing or flaky, and since which commit** — `pnpm qa failing` and the other reads of the QA service →
+  `qa-results` skill (`.agents/skills/qa-results/SKILL.md`).
 - **Deployed EDGE logs and traces** — which PostHog project holds which environment, how to query it, and how to line
   it up with an exported Composer log → `observability` skill (`.agents/skills/observability/SKILL.md`).
 - **Publishing a package to npm** — first publish of a new package and its trusted publisher via

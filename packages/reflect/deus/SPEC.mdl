@@ -64,10 +64,10 @@ feat F-4: Agent guidance
 
 ```mdl
 feat F-5: Command-line interface
-  req F-5.1: `@dxos/deus` ships one `deus` CLI, built with Effect CLI, and every `.mdl` tool in the repo that belongs to Deus is a subcommand of it: `changelog check`, `lint`, `qa list`, `qa lint` and `review items|check`.
+  req F-5.1: `@dxos/deus` ships one `deus` CLI, built with Effect CLI, and every `.mdl` tool in the repo that belongs to Deus is a subcommand of it: `changelog check`, `lint`, `qa list`, `qa index`, `qa lint` and `review items|check`.
   req F-5.2: The command tree is exported from `@dxos/deus/cli`, and the `dx` CLI mounts it as `dx deus`.
   req F-5.3: `pnpm deus` runs the CLI from source with plain `node` at the repo root, so CI and agents need no build.
-  req F-5.4: `qa list` prints the numbered `test` and `suite` blocks that `/dxos:qa` addresses; `qa lint` reports references a test never binds and teardowns that could remove an object the run did not create.
+  req F-5.4: `qa list` prints the numbered `test` and `suite` blocks that `/dxos:qa` addresses; `qa index` writes every `test` block of the tracked specs as JSON, each with its spec, package and `automated` entries; `qa lint` reports references a test never binds and teardowns that could remove an object the run did not create.
   req F-5.5: `review items` lists every item a spec review must judge; `review check` validates a `.review.mdl` against its spec and the checkout.
 ```
 
@@ -818,4 +818,13 @@ decision D-82: A wrong or missing prefix is an `mdl/op-name` warning, not an err
   why: Most existing specs write bare ops, and an error would fail `deus lint` on each of them before it is edited.
   rejected:
     - An agentic-review `rule`: the check is exact, so a model's judgment adds cost and nothing else.
+```
+
+```mdl
+decision D-83: `qa index` writes the tests of every spec for a program to read, apart from `qa list`.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.1, F-5.4]
+  why: `qa list` reads untracked files and numbers rows for a person, and a dashboard needs the package that owns each spec.
 ```

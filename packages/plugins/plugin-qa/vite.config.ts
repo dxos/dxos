@@ -9,6 +9,7 @@ export default defineConfig({
     index: 'src/index.ts',
     components: 'src/components/index.ts',
     containers: 'src/containers/index.ts',
+    model: 'src/model/index.ts',
     operations: 'src/operations/index.ts',
     translations: 'src/translations.ts',
     QaEvents: 'src/types/QaEvents.ts',
@@ -19,5 +20,5 @@ export default defineConfig({
     types: 'src/types/index.ts',
   },
   jsx: 'react',
-  test: { node: true },
+  test: { node: true, storybook: true },
 });
