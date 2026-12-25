@@ -59,5 +59,7 @@ const main = async () => {
 try {
   await main();
 } catch (error) {
-  warn(`the results were not pushed: ${error instanceof Error ? error.message : String(error)}`);
+  // Node's fetch says only "fetch failed"; its cause says why.
+  const reason = error instanceof Error && error.cause instanceof Error ? ` (${error.cause.message})` : '';
+  warn(`the results were not pushed: ${error instanceof Error ? error.message : String(error)}${reason}`);
 }

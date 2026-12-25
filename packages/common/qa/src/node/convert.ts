@@ -211,3 +211,45 @@ export const fromScoreEvents = (events: readonly ScoreEvent[]): TestResult[] => 
     };
   });
 };
+
+//
+// Benchmarks, from the score events of `echo-client-e2e`. Each is a test of its own: it has a time per call and no stages.
+//
+
+const MILLISECONDS: Partial<Record<Unit, number>> = { ns: 1e-6, µs: 1e-3, ms: 1 };
+
+/** One result per benchmark; its id reads `<describe block> > <title>`. */
+export const fromBenchEvents = (events: readonly ScoreEvent[], packageName: string): TestResult[] =>
+  events.flatMap((event): TestResult[] => {
+    const { kind, metric: id, unit: rawUnit, direction } = event.properties;
+    if (kind !== 'metric' || typeof id !== 'string') {
+      return [];
+    }
+    const score = numberAt(event, 'score') ?? 0;
+    const value = numberAt(event, 'value');
+    const target = numberAt(event, 'target');
+    const limit = numberAt(event, 'limit');
+    const unit = UNITS.find((candidate) => candidate === rawUnit);
+    return [
+      {
+        path: [packageName, 'bench', ...id.split(' > ')],
+        kind: 'perf',
+        status: value === undefined ? 'failed' : 'passed',
+        durationMs: (value ?? 0) * ((unit && MILLISECONDS[unit]) ?? 0),
+        score,
+        metrics:
+          value === undefined
+            ? {}
+            : {
+                perCall: {
+                  value,
+                  ...(unit ? { unit } : {}),
+                  ...(direction === 'higher' ? { direction } : {}),
+                  ...(target === undefined ? {} : { target }),
+                  ...(limit === undefined ? {} : { limit }),
+                  score,
+                },
+              },
+      },
+    ];
+  });

@@ -235,17 +235,19 @@ feat F-3: A push never decides a build
     and exits 0, which is the case for a pull request from a fork.
   req F-3.3: A push has a deadline of 60 seconds for reports and 5 minutes for artifacts, so a slow
     service cannot hold up a job.
-  req F-3.4: The same command pushes from a developer's machine, with the token from `DX_QA_TOKEN`.
+  req F-3.4: The same command, `pnpm qa:push`, pushes from a developer's machine, with the address in `DX_QA_URL`
+    and the token in `DX_QA_TOKEN`. It sends the results written since the last push.
+  req F-3.6: Each cell of a CI matrix names its part of the run, so that two cells never write the same report.
   req F-3.5: The push to PostHog and the upload to Trunk stay as they are.
 ```
 
 ```mdl
 op push
   desc: >
-    `node packages/common/qa/bin/qa.mjs push`. Reads every report under `test-results/qa-reports/`, adds the run, source and machine,
-    and sends them. Artifacts go first, so a stored report never names a file that is missing.
+    `node packages/common/qa/bin/qa.mjs push`. Reads what the runners left under `test-results`: the Vitest
+    reports in `qa-reports/`, Playwright's JSON reports, and the score events of the performance flows and the ECHO
+    benchmarks. Adds the run, source and machine, and sends one report. Artifacts go first, so a stored report never names a file that is missing.
   input:
-    dir?: string               # defaults to test-results/qa-reports
     dry-run?: boolean          # prints what would be sent
   output: void
 ```
@@ -954,4 +956,13 @@ decision D-25: A run or test that is not there is a `null` result, not an error.
   for: user:dmaretskyi
   affects: [QaService]
   why: A contract's methods fail in one way only, that the call did not work, so an absent run would look like a broken service.
+```
+
+```mdl
+decision D-26: Each ECHO benchmark is a performance test of its own, with its time per call as a metric. Fills in [D-7].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [op:push]
+  why: A benchmark has a budget and a score like a flow, but no stages.
 ```

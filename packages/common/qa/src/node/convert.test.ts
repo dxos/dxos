@@ -6,7 +6,7 @@ import * as Schema from 'effect/Schema';
 import { describe, test } from 'vitest';
 
 import { TestResult } from '../report.ts';
-import { type ScoreEvent, fromPlaywright, fromScoreEvents } from './convert.ts';
+import { type ScoreEvent, fromBenchEvents, fromPlaywright, fromScoreEvents } from './convert.ts';
 
 describe('fromPlaywright', () => {
   const report = {
@@ -110,5 +110,26 @@ describe('fromScoreEvents', () => {
       ['blank', 1],
       ['busy', 0.2],
     ]);
+  });
+});
+
+describe('fromBenchEvents', () => {
+  test('each benchmark is a test, with its budget', ({ expect }) => {
+    const properties = { kind: 'metric', direction: 'lower', target: 200, limit: 400, unit: 'µs' };
+    const results = fromBenchEvents(
+      [
+        { properties: { ...properties, metric: 'echo > query > select', value: 250, score: 0.8 } },
+        { properties: { kind: 'overall', score: 0.8 } },
+      ],
+      '@dxos/echo-client-e2e',
+    );
+    expect(results).toHaveLength(1);
+    expect(Schema.decodeUnknownSync(TestResult)(results[0])).toEqual(results[0]);
+    expect(results[0]).toMatchObject({
+      path: ['@dxos/echo-client-e2e', 'bench', 'echo', 'query', 'select'],
+      status: 'passed',
+      durationMs: 0.25,
+      metrics: { perCall: { value: 250, unit: 'µs', target: 200, limit: 400, score: 0.8 } },
+    });
   });
 });

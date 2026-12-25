@@ -11,7 +11,7 @@ import { reportId } from '../identity.ts';
 import { SERVICE_KEY } from '../key.ts';
 import { type Artifact, REPORT_FORMAT, type RunReport, type TestResult } from '../report.ts';
 import { type Context, readContext } from './context.ts';
-import { type LocalResult, fromPlaywright, fromScoreEvents } from './convert.ts';
+import { type LocalResult, type ScoreEvent, fromBenchEvents, fromPlaywright, fromScoreEvents } from './convert.ts';
 
 const REPORT_TIMEOUT = 60_000;
 const ARTIFACTS_TIMEOUT = 300_000;
@@ -28,6 +28,12 @@ const list = (directory: string, suffix: string): string[] =>
         .sort()
         .map((name) => path.join(directory, name))
     : [];
+
+const parseLines = (text: string): ScoreEvent[] =>
+  text
+    .split('\n')
+    .filter((line) => line.trim())
+    .map((line) => JSON.parse(line));
 
 const KINDS: [RegExp, Artifact['kind']][] = [
   [/^video\//, 'video'],
@@ -98,14 +104,11 @@ export const collect = ({ workspaceRoot, env, warn }: CollectOptions): Collected
     );
   }
   for (const file of list(path.join(results, 'perf-score'), '.events.ndjson')) {
-    read(file, (text) =>
-      fromScoreEvents(
-        text
-          .split('\n')
-          .filter((line) => line.trim())
-          .map((line) => JSON.parse(line)),
-      ),
-    );
+    read(file, (text) => fromScoreEvents(parseLines(text)));
+  }
+  const bench = path.join(results, 'echo-bench', 'score.events.ndjson');
+  if (existsSync(bench)) {
+    read(bench, (text) => fromBenchEvents(parseLines(text), '@dxos/echo-client-e2e'));
   }
   if (tests.length === 0) {
     return undefined;
