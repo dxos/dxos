@@ -11,10 +11,10 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import { translations } from '#translations';
 
-import chartsUrl from './assets/charts.webp';
 import commitsUrl from './assets/commits.webp';
 import detailUrl from './assets/detail.webp';
 import flowsUrl from './assets/flows.webp';
+import metricsUrl from './assets/metrics.webp';
 import overviewUrl from './assets/overview.webp';
 import testsUrl from './assets/tests.webp';
 import { Deck, ScreenshotSlide, type Slide } from './Deck.tsx';
@@ -140,11 +140,11 @@ const SLIDES: Slide[] = [
             <b key='view'>Testing</b>,
             'An overview: what needs someone, and how the rest does',
           ],
-          ['How do my package’s tests do?', <b key='view'>Tests</b>, 'Every test by package, as a table or as charts'],
+          ['How do my package’s tests do?', <b key='view'>Tests</b>, 'Every test by package, by run or by metric'],
           [
             'Is what our specs promise tested?',
             <b key='view'>Flows</b>,
-            'The same view by flow, with those no test covers',
+            'The same table by flow, with those no test covers',
           ],
           ['What happened in this run?', <b key='view'>The detail</b>, 'One test: history, commits, stages, budgets'],
         ]}
@@ -190,25 +190,25 @@ const SLIDES: Slide[] = [
     content: (
       <ScreenshotSlide
         src={testsUrl}
-        alt='The tests by package beside a table of their results'
+        alt='The tests by package in a table, with a column for each run'
         notes={[
-          ['The tree is the code', 'Packages, suites and tests. Choose one to see only that.'],
-          ['Columns are runs', 'Or the metrics of one run, or the score alone.'],
-          ['Cells are a measure', 'Status, score, duration or any metric.'],
+          ['Rows are the code', 'Packages, suites and tests. The button on a row shows only that one.'],
+          ['Score, then its trend', 'The latest score is always there. The trend joins it from the second run.'],
+          ['Cells are a measure', 'Status, score, duration or any metric, in every run.'],
         ]}
       />
     ),
   },
   {
-    title: 'Tests as charts: is it getting worse?',
+    title: 'By metric: how much does it cost now?',
     content: (
       <ScreenshotSlide
-        src={chartsUrl}
-        alt='The charts of the stages of one test'
+        src={metricsUrl}
+        alt='The same tests with a column for each metric'
         notes={[
-          ['A dot is a run', 'Point at one to see its commit, and click to select it.'],
-          ['A line is the trend', 'It turns red or green where it leaves what was normal.'],
-          ['The band is the variance', 'A dot inside it is noise.'],
+          ['Columns are metrics', 'The latest value of each. Switch at the start of the toolbar.'],
+          ['Tint is the change', 'Red or green by how far a value is from the usual one of its row.'],
+          ['Mostly performance', 'Other tests report a status and a duration, and no metrics.'],
         ]}
       />
     ),
@@ -218,9 +218,9 @@ const SLIDES: Slide[] = [
     content: (
       <ScreenshotSlide
         src={flowsUrl}
-        alt='A flow that no test covers, with a demo to watch'
+        alt='The flows of the specs in a table, those without a test or a run marked'
         notes={[
-          ['The tree is the specs', 'Every flow a spec tells, under the package it is of.'],
+          ['Rows are the specs', 'Every flow a spec tells, under the package it is of.'],
           ['Gaps stay in sight', '“no test” has none yet, and “no runs” has one that never ran.'],
           ['Demos', 'A recorded walk through the flow, to watch where it belongs.'],
         ]}
@@ -235,9 +235,9 @@ const SLIDES: Slide[] = [
         src={detailUrl}
         alt='The detail of a test that got slower'
         notes={[
-          ['History', 'Click a run to see that one instead.'],
-          ['Stages', 'When each began, how long it took and whether it is changing.'],
+          ['Stages', 'When each began, how long it took and whether it is changing. Choose one to look only at it.'],
           ['Budgets', 'Which targets and limits were missed, and by how much.'],
+          ['Charts', 'One for each metric. A dot is a run, the line is the trend, and what is in the band is noise.'],
           ['What it left', 'Video, trace, log, and the commit and machine it ran on.'],
         ]}
       />

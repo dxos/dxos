@@ -21,7 +21,7 @@ export const cellIndexOf = ({ cells }: ResultNode, { measure, runIndex }: GridCo
 
 export const ROW_HEIGHT = 28;
 export const HEADER_HEIGHT = 48;
-export const CURRENT_WIDTH = 160;
+export const CURRENT_WIDTH = 172;
 
 const STATUS_WIDTH = 32;
 const VALUE_WIDTH = 56;
