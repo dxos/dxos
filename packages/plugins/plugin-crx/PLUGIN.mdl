@@ -33,6 +33,7 @@ Each extension is defined in the Appendix or resolved via its URI.
 | `feat` | `org.dxos.mdl.feat@1.0`        |
 | `scenario` | `org.dxos.mdl.scenario@1.0`    |
 | `test` | `org.dxos.mdl.test@1.0`        |
+| `decision` | `org.dxos.mdl.decision@1.0` |
 
 ## Types
 
@@ -265,7 +266,9 @@ feat F-4: Registry Listing
       `composer:page-action:invoke` are installed, and a
       `composer:page-actions:ready` event is dispatched so the extension
       relay can refresh its registry even when Composer boots after the
-      content script has already installed.
+      content script has already installed. The event is dispatched again each
+      time the contributed actions change, since the extension keeps the list it
+      read last.
 
   req F-4.2:
     when: a valid list request arrives
@@ -568,6 +571,21 @@ test QA-2: Accept-extension-actions toggle gates invocation
 ```
 
 ---
+
+## Changelog
+
+```mdl
+decision D-1: The page announces itself again whenever its contributed actions change.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.1]
+  why: |
+    A plugin that contributed its action after the first announcement stayed unknown to the extension until the
+    page was loaded again.
+  rejected:
+    - The extension polls the page: it would message tabs that have no content script yet.
+```
 
 ## Appendix: Extension Definitions
 
