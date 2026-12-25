@@ -297,7 +297,8 @@ feat F-5: Answer the questions a dashboard asks
   req F-5.3: What happened in this run? `getRun` returns the run's reports in full, read from D1 and R2. It is
     correct as soon as the push returns.
   req F-5.4: Basin shows a new row a minute or more after it is sent. Matrix and history therefore also read from R2
-    each report received in the last 10 minutes, or whose rows were not sent. A report found in both counts once.
+    each report received in the last 10 minutes, or whose rows were not sent. A report found in both counts once. D1 shows
+    a row at once, so while the rows are in D1 only the reports whose rows were not sent are read from R2.
   req F-5.5: Every list has a limit, and a response that was cut short says so.
 ```
 
@@ -1144,4 +1145,13 @@ decision D-41: An author is a name, and the email address is not stored. Fills i
   for: user:dmaretskyi
   affects: [Commit]
   why: Every holder of a read token sees it.
+```
+
+```mdl
+decision D-42: How long a report is also read from R2 depends on the row store: 10 minutes for Basin and none for D1. Fills in [D-37].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.4]
+  why: R2 is read for at most 50 reports, so many pushes at once hid the oldest runs, and D1 does not need it.
 ```
