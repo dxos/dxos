@@ -52,6 +52,9 @@
       "path": "../../plugins/plugin-table"
     },
     {
+      "path": "../../sdk/app-framework"
+    },
+    {
       "path": "../../sdk/app-toolkit"
     },
     {
@@ -89,6 +92,9 @@
     },
     {
       "path": "../../ui/react-ui-grid"
+    },
+    {
+      "path": "../../ui/react-ui-grid-layout"
     },
     {
       "path": "../../ui/react-ui-list"

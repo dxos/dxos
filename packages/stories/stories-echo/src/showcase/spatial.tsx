@@ -11,6 +11,7 @@ import { Board, type Layout as BoardLayout } from '@dxos/react-ui-board';
 import { Dashboard } from '@dxos/react-ui-dashboard';
 import { Dnd } from '@dxos/react-ui-dnd';
 import {
+  type ForceOptions,
   Graph,
   GraphForceProjector,
   type GraphLayoutNode,
@@ -21,6 +22,7 @@ import {
 } from '@dxos/react-ui-graph';
 import { Masonry } from '@dxos/react-ui-masonry';
 import * as Card from '@dxos/react-ui/Card';
+import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 
 import { CompanyCard } from './CompanyTile.tsx';
 import { type Company, STATUSES, useShowcase } from './ShowcaseProvider.tsx';
@@ -82,6 +84,14 @@ export const SpatialBoardView = () => {
 
 type GraphNode = { id: string; type: string; data: { label: string; hue: string } };
 
+/** The stages are not linked to each other, so a pull to the centre keeps their clusters in view. */
+const GRAPH_FORCES: ForceOptions = {
+  link: { distance: 16 },
+  manyBody: { strength: -40, distanceMax: 120 },
+  x: { strength: 0.12 },
+  y: { strength: 0.12 },
+};
+
 /** `Graph`: companies joined to their people and their stage. */
 export const GraphView = () => {
   const { companies } = useShowcase();
@@ -90,7 +100,7 @@ export const GraphView = () => {
   const [projector, setProjector] = useState<GraphForceProjector<GraphNode>>();
   useEffect(() => {
     if (context) {
-      setProjector(new GraphForceProjector<GraphNode>(context, undefined, selection));
+      setProjector(new GraphForceProjector<GraphNode>(context, { forces: GRAPH_FORCES }, selection));
     }
   }, [context, selection]);
 
@@ -165,17 +175,21 @@ export const DashboardView = () => {
   );
   return (
     <Dashboard.Root>
-      <Dashboard.Content>
-        <Dashboard.Stats>
-          {STATUSES.map(({ id, title }) => (
-            <Dashboard.Stat key={id}>
-              <Dashboard.StatLabel>{title}</Dashboard.StatLabel>
-              <Dashboard.StatValue value={companies.filter(({ status }) => status === id).length} />
-            </Dashboard.Stat>
-          ))}
-        </Dashboard.Stats>
-        <Dashboard.Activity data={activity} weeks={26} endDate={endDate} />
-      </Dashboard.Content>
+      <ScrollArea.Root orientation='vertical'>
+        <ScrollArea.Viewport>
+          <Dashboard.Content>
+            <Dashboard.Stats>
+              {STATUSES.map(({ id, title }) => (
+                <Dashboard.Stat key={id}>
+                  <Dashboard.StatLabel>{title}</Dashboard.StatLabel>
+                  <Dashboard.StatValue value={companies.filter(({ status }) => status === id).length} />
+                </Dashboard.Stat>
+              ))}
+            </Dashboard.Stats>
+            <Dashboard.Activity data={activity} weeks={26} endDate={endDate} />
+          </Dashboard.Content>
+        </ScrollArea.Viewport>
+      </ScrollArea.Root>
     </Dashboard.Root>
   );
 };

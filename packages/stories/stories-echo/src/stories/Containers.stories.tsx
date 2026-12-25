@@ -6,6 +6,7 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { type ComponentType } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
+import { withPluginManager } from '@dxos/app-framework/testing';
 import { withClientProvider } from '@dxos/react-client/testing';
 import { translations as boardTranslations } from '@dxos/react-ui-board/translations';
 import { translations as calendarTranslations } from '@dxos/react-ui-calendar/translations';
@@ -48,6 +49,7 @@ import {
   TreeView,
   VirtualStackView,
   WindowView,
+  containerSurfaces,
   seedShowcase,
   showcaseTypes,
 } from '../showcase/index.ts';
@@ -112,17 +114,18 @@ const story = (name: string, View: ComponentType, options?: Pick<Story, 'decorat
   ...options,
 });
 
-/** One container for each variant, side by side over the same live data. */
+/** Containers of every kind as surfaces in cells of a grid layout, over the same live data. */
 export const Overview: Story = {
   args: { View: ShowcaseOverview },
+  decorators: [withPluginManager({ capabilities: containerSurfaces })],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const tree = within(await canvas.findByTestId('variant-Tree', {}, { timeout: 30_000 }));
-    const columns = canvas.getByTestId('variant-Columns');
+    const tree = within(await canvas.findByTestId('cell-tree', {}, { timeout: 30_000 }));
+    const columns = canvas.getByTestId('cell-kanban');
     await userEvent.click(await tree.findByText('Riverbend Foods'));
     await waitFor(() => expect(columns.querySelector('[aria-selected=true]')).toHaveTextContent('Riverbend Foods'));
 
-    const list = within(canvas.getByTestId('variant-Linear')).getByRole('listbox');
+    const list = within(canvas.getByTestId('cell-list')).getByRole('listbox');
     list.focus();
     await userEvent.keyboard('{Home}{ArrowRight}{Alt>}{ArrowDown}{/Alt}');
     await waitFor(() => expect(tree.getAllByRole('treeitem')[0]).toHaveTextContent('Riverbend Foods'));
@@ -135,7 +138,7 @@ export const Overview: Story = {
     await expect(content).toBeCloseTo(title, 0);
 
     // A container taller than its panel is clipped by it, so it cannot scroll; a pixel allows for rounding.
-    for (const body of canvasElement.querySelectorAll('[data-testid^=variant] > [data-part=body]')) {
+    for (const body of canvasElement.querySelectorAll('[data-testid^=cell-] > [data-scope=panel] > [data-part=body]')) {
       await expect(body.scrollHeight).toBeLessThanOrEqual(body.clientHeight + 1);
     }
   },
