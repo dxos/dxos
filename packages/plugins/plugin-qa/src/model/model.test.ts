@@ -7,7 +7,7 @@ import { describe, test } from 'vitest';
 
 import { makeMemoryClient, seedReports } from '@dxos/qa/testing';
 
-import { infoOf, trendOf, valueOf } from './measure.ts';
+import { infoOf, trendLineOf, trendOf, valueOf } from './measure.ts';
 import { type ResultNode, buildTree, filterTree, findNode, flattenTree, isTroubled } from './tree.ts';
 
 const matrix = Effect.runSync(makeMemoryClient(seedReports()).getMatrix({}));
@@ -68,6 +68,30 @@ describe('trend', () => {
     expect(trend('Projects with tasks', 'open project', 'score')).toBe('worse');
     expect(trend('Large document', 'open document', 'cpuMs')).toBe('better');
     expect(trend('Projects with tasks', 'boot', 'durationMs')).toBe('flat');
+  });
+
+  test('a trend line follows a step, crosses a gap and widens with the noise', ({ expect }) => {
+    const noise = (index: number) => (index % 2 === 0 ? 5 : -5);
+    const steady = Array.from({ length: 30 }, (_, index) => 100 + noise(index));
+    const line = trendLineOf(steady, { unit: 'ms' });
+    expect(line.every((point) => point && Math.abs(point.value - 100) < 2)).toBe(true);
+    const isWithin = (point: (typeof line)[number], value: number) =>
+      point && value >= point.low && value <= point.high;
+    expect(steady.every((value, index) => isWithin(line[index], value))).toBe(true);
+
+    const stepped = steady.map((value, index) => (index === 10 ? undefined : index < 15 ? value : value + 100));
+    const [before, , gap, after] = [3, 9, 10, 27].map((index) => trendLineOf(stepped, { unit: 'ms' })[index]);
+    expect(before?.value).toBeCloseTo(100, -1);
+    expect(gap).toBeDefined();
+    expect(after?.value).toBeCloseTo(200, -1);
+  });
+
+  test('a trend line stays within what the measure can be, and needs a few runs', ({ expect }) => {
+    const scores = [1, 1, 1, 0.2, 1, 1, 1];
+    const line = trendLineOf(scores, { unit: 'ratio' });
+    expect(line.every((point) => point && point.low >= 0 && point.high <= 1)).toBe(true);
+    expect(trendLineOf([1, 2, 3, 4], { unit: 'ms' })).toEqual([]);
+    expect(trendLineOf([undefined, 1, 1, 1, 1, 1], { unit: 'ms' })[0]).toBeUndefined();
   });
 
   test('a test that varies a lot has to move more than one that does not', ({ expect }) => {

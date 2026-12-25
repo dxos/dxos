@@ -17,7 +17,7 @@ import { type Axis, type DashboardProps, type Selection, metricNames, viewTree }
 import { QaNamespace } from '../../namespace.ts';
 import { DashboardControls } from '../DashboardControls/index.ts';
 import { LineList, NARROW_STRIP, type WallContext } from './LineList.tsx';
-import { shortCommit } from './RunColumns.tsx';
+import { shortCommit, stripStyle } from './RunColumns.tsx';
 import { RunHeader } from './RunHeader.tsx';
 import { StatusBlock } from './RunMark.tsx';
 import { type HealthyGroup, SECTIONS, totalsOf, triage } from './triage.ts';
@@ -91,7 +91,7 @@ const Group = ({ group: { node, lines }, axis, selectedId, context }: GroupProps
         <span className='grid grid-cols-(--wall-tracks) items-center'>
           <span className='truncate'>{node.name}</span>
           {axis === 'runs' && (
-            <span aria-hidden className={mx('flex h-6', NARROW_STRIP)}>
+            <span aria-hidden className={mx('flex h-6', NARROW_STRIP)} style={stripStyle(node.cells.length)}>
               {node.cells.map((cell, index) => (
                 <span key={context.matrix.runs[index].run.id} className='flex min-w-0 flex-1 px-px'>
                   <StatusBlock status={cell?.status} />

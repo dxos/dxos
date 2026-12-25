@@ -372,7 +372,9 @@ const Tally = ({ charts }: { charts: readonly ChartSpec[] }) => {
 };
 
 const LEGEND = [
-  { key: 'baseline', mark: <rect x={0} y={3} width={14} height={8} className='fill-fg opacity-15' /> },
+  { key: 'trend', mark: <path d='M0 7H14' className='stroke-blue-text' strokeWidth={2} /> },
+  { key: 'variance', mark: <rect x={0} y={3} width={14} height={8} className='fill-fg opacity-15' /> },
+  { key: 'baseline', mark: <path d='M0 7H14' className='stroke-fg-muted' strokeDasharray='4 2' /> },
   { key: 'failed', mark: <path d='M3 3L11 11M11 3L3 11' className='stroke-red-text' strokeWidth={2} /> },
   { key: 'flaky', mark: <path d='M7 2L12 7L7 12L2 7Z' className='stroke-orange-text' strokeWidth={2} /> },
   { key: 'missing', mark: <circle cx={7} cy={7} r={2.5} className='stroke-fg-muted' /> },

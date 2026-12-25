@@ -136,3 +136,60 @@ export const trendOf = (values: readonly (number | undefined)[], info: MetricInf
   const improved = info.direction === 'higher' ? change > 0 : change < 0;
   return { direction: improved ? 'better' : 'worse', change };
 };
+
+/** A trend line needs more points than a straight line through them would. */
+const MIN_FITTED = 5;
+
+/** The share of the runs that shape the line at one run: enough to smooth noise, few enough to show a step. */
+const SPAN = 0.5;
+
+/** With fewer neighbors the line follows the noise of a test that has only run a few times. */
+const MIN_NEIGHBORS = 10;
+
+/** The trend at one run, and how far runs around it stray: two standard deviations either way. */
+export type TrendPoint = { value: number; low: number; high: number };
+
+/**
+ * A smooth line through noisy values and the variance around it, from the first value to the last and across gaps;
+ * empty when there are too few to tell a trend from noise. Each point is a line fitted to its neighbors (LOESS).
+ */
+export const trendLineOf = (
+  values: readonly (number | undefined)[],
+  { unit }: MetricInfo,
+): readonly (TrendPoint | undefined)[] => {
+  const fitted = values.flatMap((value, index) => (value === undefined ? [] : [{ index, value }]));
+  if (fitted.length < MIN_FITTED) {
+    return [];
+  }
+  const neighbors = Math.min(fitted.length, Math.max(MIN_NEIGHBORS, Math.ceil(fitted.length * SPAN)));
+  const weightsAt = (at: number): number[] => {
+    const distances = fitted.map(({ index }) => Math.abs(index - at));
+    const reach = [...distances].sort((left, right) => left - right)[neighbors - 1] + 1;
+    return distances.map((distance) => (distance < reach ? (1 - (distance / reach) ** 3) ** 3 : 0));
+  };
+  const meanOf = (weights: readonly number[], read: (index: number) => number): number =>
+    weights.reduce((sum, weight, index) => sum + weight * read(index), 0) /
+    weights.reduce((sum, weight) => sum + weight, 0);
+  const lineAt = (at: number): number => {
+    const weights = weightsAt(at);
+    const middle = meanOf(weights, (index) => fitted[index].index);
+    const mean = meanOf(weights, (index) => fitted[index].value);
+    const spread = meanOf(weights, (index) => (fitted[index].index - middle) ** 2);
+    const slope = meanOf(weights, (index) => (fitted[index].index - middle) * (fitted[index].value - mean)) / spread;
+    return mean + slope * (at - middle);
+  };
+
+  const squares = fitted.map(({ index, value }) => (value - lineAt(index)) ** 2);
+  const floor = fitted.every(({ value }) => value >= 0) ? 0 : Number.NEGATIVE_INFINITY;
+  const ceiling = unit === 'ratio' ? 1 : Number.POSITIVE_INFINITY;
+  const clamp = (value: number) => Math.min(ceiling, Math.max(floor, value));
+  const [first, last] = [fitted[0].index, fitted[fitted.length - 1].index];
+  return values.map((_, at) => {
+    if (at < first || at > last) {
+      return undefined;
+    }
+    const value = lineAt(at);
+    const deviation = Math.sqrt(meanOf(weightsAt(at), (index) => squares[index]));
+    return { value: clamp(value), low: clamp(value - 2 * deviation), high: clamp(value + 2 * deviation) };
+  });
+};

@@ -14,6 +14,9 @@ import { QaNamespace } from '../../namespace.ts';
 /** Short enough to feel like pointing at the mark, long enough not to flash while crossing the wall. */
 const OPEN_DELAY = 200;
 
+/** A few runs would otherwise stretch into long bars that read as progress. */
+export const stripStyle = (runs: number) => ({ maxWidth: `${runs}rem` });
+
 /** A commit the way people quote it. */
 export const shortCommit = (commit: string) => commit.slice(0, 7);
 
@@ -63,7 +66,13 @@ export const RunColumns = ({
     // One tooltip for the strip, since a machine per mark is thousands on a long wall.
     <Tooltip.Root openDelay={OPEN_DELAY} positioning={{ placement: 'top' }}>
       <Tooltip.Trigger asChild onPointerOver={handleHover}>
-        <div role='group' aria-label={label} className={mx('flex w-full min-w-0 items-stretch', classNames)}>
+        <div
+          role='group'
+          aria-label={label}
+          className={mx('flex w-full min-w-0 items-stretch', classNames)}
+          // On the strip and not the columns, so that the tooltip is centered over the runs.
+          style={stripStyle(runs.length)}
+        >
           {runs.map(({ run }, index) => (
             <button
               key={run.id}

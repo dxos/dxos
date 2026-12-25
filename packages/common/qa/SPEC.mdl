@@ -676,6 +676,8 @@ feat F-7: See tests, runs and metrics together
   req F-7.6: Selecting a row opens its details: history, stages, metrics against their budgets, the last error, and
     the video of the selected run with its stages as chapters.
   req F-7.7: Filters are kind, branch, run name, and only tests that failed or were flaky.
+  req F-7.8: A chart of a measure over runs shows a point for each run, a trend line through them, and a band for the
+    variance around the line. It does not join one run to the next.
 ```
 
 ```mdl
@@ -1000,4 +1002,20 @@ decision D-29: In local mode the rows are kept in D1 instead of Basin. Fills in 
   for: user:dmaretskyi
   affects: [test_rows]
   why: Pipelines and Basin have no local emulation, and the service must run on a developer's machine.
+```
+
+```mdl
+decision D-30: Charts of a measure over runs show points, a trend line and the variance, instead of a line from run to run.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-7.8]
+```
+
+```mdl
+decision D-31: The trend is a line fitted locally to the nearest half of the runs, at least ten, and the band is two standard deviations around it. Failed runs are shown and do not shape either. Fills in [D-30].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.8]
+  why: One straight line would hide when a step happened, and a failed run stopped early or timed out.
 ```

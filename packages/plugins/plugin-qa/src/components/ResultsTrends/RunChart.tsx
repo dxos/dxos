@@ -9,10 +9,11 @@ import { Flex, Grid } from '@dxos/react-ui/Layout';
 import { useTranslation } from '@dxos/react-ui/Theme';
 import { mx } from '@dxos/ui-theme';
 
-import { baselineOf, formatValue } from '#model';
+import { baselineOf, formatValue, trendLineOf } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
 import { StatusMark } from '../StatusMark/index.ts';
+import { TrendBand, TrendLine } from '../TrendLine/index.ts';
 import { changeOf, domainOf, formatChange, formatTicks, ticksOf } from './series.ts';
 
 /** One run on a chart: absent (null) when nothing ran, and without a value when it ran but did not measure this. */
@@ -58,19 +59,6 @@ const BETTER: Tone = { stroke: 'stroke-green-text', fill: 'fill-green-text' };
 export const shortDate = (startedAt: string): string =>
   new Date(startedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
-const linePath = (
-  values: readonly (number | undefined)[],
-  x: (index: number) => number,
-  y: (value: number) => number,
-) =>
-  values.reduce<string>((path, value, index) => {
-    if (value === undefined) {
-      return path;
-    }
-    const joined = index > 0 && values[index - 1] !== undefined;
-    return `${path}${joined ? 'L' : 'M'}${x(index).toFixed(1)} ${y(value).toFixed(1)}`;
-  }, '');
-
 /** Moves labels down, then back up from the bottom, by just enough that names at close values stay readable. */
 const spreadLabels = <T extends { y: number }>(labels: readonly T[], bottom: number): T[] => {
   let above = TOP - LABEL_HEIGHT;
@@ -102,7 +90,7 @@ const Mark = ({ status, x, y }: { status: 'failed' | 'flaky'; x: number; y: numb
   );
 };
 
-/** A measure of one thing over runs: its line, the band of what is normal for it, and a crosshair to read a run. */
+/** A measure of one thing over runs: a point per run, the trend through them, the variance around it, and a crosshair to read a run. */
 export const RunChart = ({
   label,
   runs,
@@ -139,12 +127,26 @@ export const RunChart = ({
   const step = runs.length > 1 ? innerWidth / (runs.length - 1) : 0;
 
   const values = useMemo(() => points.map((point) => point?.value), [points]);
-  const { baseline, domain, ticks, tickLabels } = useMemo(() => {
+  const { baseline, trend, contextTrends, domain, ticks, tickLabels } = useMemo(() => {
     const baseline = baselineOf(values, info);
-    const domain = domainOf([...values, ...context.flatMap(({ values }) => values)], baseline, info);
+    // A run that failed stopped early or timed out, so its number says nothing about the trend.
+    const trend = trendLineOf(
+      points.map((point) => (point?.status === 'failed' ? undefined : point?.value)),
+      info,
+    );
+    const contextTrends = context.map(({ id, label, values }) => ({ id, label, trend: trendLineOf(values, info) }));
+    const domain = domainOf(
+      [
+        ...values,
+        baseline?.median,
+        ...trend.flatMap((point) => (point ? [point.low, point.high] : [])),
+        ...contextTrends.flatMap(({ trend }) => trend.map((point) => point?.value)),
+      ],
+      info,
+    );
     const ticks = ticksOf(domain, Math.max(2, Math.round(innerHeight / TICK_SPACING)));
-    return { baseline, domain, ticks, tickLabels: formatTicks(ticks, info) };
-  }, [values, context, info, innerHeight]);
+    return { baseline, trend, contextTrends, domain, ticks, tickLabels: formatTicks(ticks, info) };
+  }, [points, values, context, info, innerHeight]);
 
   const xOf = (index: number) => (step === 0 ? LEFT + innerWidth / 2 : LEFT + index * step);
   const yOf = (value: number) => bottom - ((value - domain[0]) / (domain[1] - domain[0])) * innerHeight;
@@ -152,7 +154,6 @@ export const RunChart = ({
   const firstIndex = values.findIndex((value) => value !== undefined);
   const lastIndex = values.findLastIndex((value) => value !== undefined);
   const lastValue = values[lastIndex];
-  const path = linePath(values, xOf, yOf);
 
   // Every date gets the same room, counted back from the latest run, which is the one always worth naming.
   const dateEvery = Math.max(1, Math.ceil(DATE_WIDTH / Math.max(step, 1)));
@@ -200,9 +201,8 @@ export const RunChart = ({
   }
 
   const band = baseline && { top: yOf(baseline.high), bottom: yOf(baseline.low) };
-  const bandTop = band && Math.max(TOP, band.top);
-  const bandBottom = band && Math.min(bottom, band.bottom);
-  // Which side of the band is worse depends on the measure, so the zones take their color from it.
+  // The trend takes the color of a verdict where it leaves what was normal before.
+  // Which side of that is worse depends on the measure, so the zones take their color from it.
   // The zones run past the plot where the band does, or a line along the plot's edge would fall outside.
   const [above, below] = info.direction === 'higher' ? [BETTER, WORSE] : [WORSE, BETTER];
   const zones = band
@@ -213,13 +213,11 @@ export const RunChart = ({
       ]
     : [{ key: 'within', top: 0, bottom: height, ...WITHIN }];
   const lastY = lastValue === undefined ? undefined : yOf(lastValue);
-  const toneAt = (value: number): Tone =>
-    zones.find((zone) => yOf(value) >= zone.top && yOf(value) <= zone.bottom) ?? WITHIN;
 
   const names = spreadLabels(
-    context.flatMap(({ id, label, values }) => {
-      const last = values.findLast((value) => value !== undefined);
-      return last === undefined ? [] : [{ id, label, y: yOf(last) }];
+    contextTrends.flatMap(({ id, label, trend }) => {
+      const last = trend.findLast((point) => point !== undefined);
+      return last === undefined ? [] : [{ id, label, y: yOf(last.value) }];
     }),
     bottom,
   );
@@ -280,24 +278,16 @@ export const RunChart = ({
               </clipPath>
             ))}
           </defs>
-          {baseline && bandTop !== undefined && bandBottom !== undefined && (
-            <>
-              <rect
-                x={LEFT}
-                y={bandTop}
-                width={innerWidth}
-                height={Math.max(1, bandBottom - bandTop)}
-                className='fill-fg opacity-10'
-              />
-              <line
-                x1={LEFT}
-                x2={LEFT + innerWidth}
-                y1={yOf(baseline.median)}
-                y2={yOf(baseline.median)}
-                className='stroke-fg-muted'
-                strokeDasharray='6 4'
-              />
-            </>
+          <TrendBand trend={trend} xOf={xOf} yOf={yOf} />
+          {baseline && (
+            <line
+              x1={LEFT}
+              x2={LEFT + innerWidth}
+              y1={yOf(baseline.median)}
+              y2={yOf(baseline.median)}
+              className='stroke-fg-muted'
+              strokeDasharray='6 4'
+            />
           )}
           {ticks.map((tick, index) => (
             <g key={tick}>
@@ -349,34 +339,30 @@ export const RunChart = ({
           {active && (
             <line x1={xOf(activeIndex)} x2={xOf(activeIndex)} y1={0} y2={bottom} className='stroke-fg-muted' />
           )}
-          {context.map(({ id, values }) => (
-            <path key={id} d={linePath(values, xOf, yOf)} className='stroke-fg-muted opacity-70' strokeWidth={1.25} />
+          {contextTrends.map(({ id, trend }) => (
+            <TrendLine key={id} trend={trend} xOf={xOf} yOf={yOf} className='stroke-fg-muted stroke-1 opacity-70' />
           ))}
           {names.map(({ id, label, y }) => (
             <text key={id} x={LEFT + innerWidth + 10} y={y} dy='0.32em' className='fill-fg-muted text-[0.6875rem]'>
               {label}
             </text>
           ))}
-          {zones.map((zone) => (
-            <path
-              key={zone.key}
-              d={path}
-              clipPath={`url(#${clipId}-${zone.key})`}
-              className={zone.stroke}
-              strokeWidth={2}
-              strokeLinejoin='round'
-              strokeLinecap='round'
-            />
-          ))}
-          {values.map((value, index) =>
-            // A run alone between two gaps has no line to show it.
-            value !== undefined &&
-            index !== lastIndex &&
-            values[index - 1] === undefined &&
-            values[index + 1] === undefined ? (
-              <circle key={index} cx={xOf(index)} cy={yOf(value)} r={2.5} className={toneAt(value).fill} />
+          {points.map((point, index) =>
+            point?.value !== undefined && point.status === 'passed' && index !== lastIndex ? (
+              <circle
+                key={index}
+                cx={xOf(index)}
+                cy={yOf(point.value)}
+                r={2.5}
+                className={mx(WITHIN.fill, trend.length > 0 && 'opacity-60')}
+              />
             ) : null,
           )}
+          {zones.map((zone) => (
+            <g key={zone.key} clipPath={`url(#${clipId}-${zone.key})`}>
+              <TrendLine trend={trend} xOf={xOf} yOf={yOf} className={mx(zone.stroke, 'stroke-2')} />
+            </g>
+          ))}
           {points.map((point, index) =>
             point?.value !== undefined && (point.status === 'failed' || point.status === 'flaky') ? (
               <Mark key={index} status={point.status} x={xOf(index)} y={yOf(point.value)} />
@@ -387,7 +373,7 @@ export const RunChart = ({
               cx={xOf(lastIndex)}
               cy={lastY}
               r={4}
-              className={mx(lastValue !== undefined && toneAt(lastValue).fill, 'stroke-base-surface')}
+              className={mx(WITHIN.fill, 'stroke-base-surface')}
               strokeWidth={2}
             />
           )}

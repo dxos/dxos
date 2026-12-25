@@ -6,8 +6,9 @@ import React, { type KeyboardEvent, type MouseEvent, useMemo, useState } from 'r
 
 import { type MetricInfo, type RunSummary, type TestStatus } from '@dxos/qa';
 
-import { formatValue } from '#model';
+import { formatValue, trendLineOf } from '#model';
 
+import { TrendBand, TrendLine } from '../TrendLine/index.ts';
 import { formatDay } from './detail.ts';
 import { useWidth } from './useWidth.ts';
 
@@ -17,7 +18,7 @@ const MARGIN = { top: 10, end: 14, bottom: 22, start: 48 };
 export type HistoryPoint = {
   run: RunSummary;
   status: TestStatus;
-  /** Absent when it was skipped, which breaks the line. */
+  /** Absent when it was skipped. */
   value?: number;
 };
 
@@ -71,8 +72,8 @@ const Mark = ({ x, y, status, selected }: MarkProps) => {
         <circle
           cx={x}
           cy={y}
-          r={selected ? 5 : 3}
-          className={selected ? 'fill-accent-text stroke-base-surface' : 'fill-accent-text'}
+          r={selected ? 5 : 2.5}
+          className={selected ? 'fill-accent-text stroke-base-surface' : 'fill-accent-text opacity-60'}
           strokeWidth={selected ? 2 : 0}
         />
       );
@@ -94,14 +95,16 @@ export type HistoryChartProps = {
 export const HistoryChart = ({ label, points, info, selectedId, onSelect, onHover }: HistoryChartProps) => {
   const { ref, width } = useWidth();
   const [hovered, setHovered] = useState<number>();
-  const ticks = useMemo(
-    () =>
-      ticksOf(
-        points.flatMap(({ value }) => value ?? []),
-        info,
-      ),
-    [points, info],
-  );
+  const { trend, ticks } = useMemo(() => {
+    // A run that failed stopped early or timed out, so its number says nothing about the trend.
+    const trend = trendLineOf(
+      points.map(({ status, value }) => (status === 'failed' ? undefined : value)),
+      info,
+    );
+    const values = points.flatMap(({ value }) => value ?? []);
+    const bounds = trend.flatMap((point) => (point ? [point.low, point.high] : []));
+    return { trend, ticks: ticksOf([...values, ...bounds], info) };
+  }, [points, info]);
   const selected = points.findIndex(({ run }) => run.run.id === selectedId);
 
   const [min, max] = [ticks[0], ticks[ticks.length - 1]];
@@ -110,14 +113,6 @@ export const HistoryChart = ({ label, points, info, selectedId, onSelect, onHove
   const xOf = (index: number) =>
     MARGIN.start + (points.length > 1 ? (index / (points.length - 1)) * innerWidth : innerWidth / 2);
   const yOf = (value: number) => MARGIN.top + (1 - (value - min) / (max - min)) * innerHeight;
-
-  let path = '';
-  points.forEach(({ value }, index) => {
-    if (value !== undefined) {
-      const joined = index > 0 && points[index - 1].value !== undefined;
-      path += `${joined ? 'L' : 'M'}${xOf(index).toFixed(1)} ${yOf(value).toFixed(1)}`;
-    }
-  });
 
   const indexAt = (event: MouseEvent<HTMLElement>) => {
     const x = event.clientX - event.currentTarget.getBoundingClientRect().left - MARGIN.start;
@@ -169,6 +164,7 @@ export const HistoryChart = ({ label, points, info, selectedId, onSelect, onHove
       }}
     >
       <svg width={width} height={HEIGHT} aria-hidden className='block text-xs tabular-nums'>
+        <TrendBand trend={trend} xOf={xOf} yOf={yOf} />
         {ticks.map((tick) => (
           <g key={tick}>
             <line
@@ -210,7 +206,6 @@ export const HistoryChart = ({ label, points, info, selectedId, onSelect, onHove
               />
             ),
         )}
-        <path d={path} fill='none' className='stroke-accent-text' strokeWidth={2} strokeLinejoin='round' />
         {points.map(({ run, value, status }, index) =>
           value === undefined ? (
             <line
@@ -226,6 +221,7 @@ export const HistoryChart = ({ label, points, info, selectedId, onSelect, onHove
             <Mark key={run.run.id} x={xOf(index)} y={yOf(value)} status={status} selected={index === selected} />
           ),
         )}
+        <TrendLine trend={trend} xOf={xOf} yOf={yOf} className='pointer-events-none stroke-accent-text stroke-2' />
       </svg>
     </div>
   );

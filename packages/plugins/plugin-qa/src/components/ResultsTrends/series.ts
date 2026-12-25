@@ -4,7 +4,7 @@
 
 import { type Cell, type MetricInfo } from '@dxos/qa';
 
-import { type Baseline, type Measure, type ResultNode, formatValue, valueOf } from '#model';
+import { type Measure, type ResultNode, formatValue, valueOf } from '#model';
 
 /** The difference for a ratio, a relative change for the rest; absent when it was zero before. */
 export const changeOf = (value: number, before: number, { unit }: MetricInfo): number | undefined =>
@@ -32,19 +32,15 @@ export const ticksOf = ([min, max]: readonly [number, number], count: number): n
   return Array.from({ length: Math.max(0, last - first + 1) }, (_, index) => (first + index) * step);
 };
 
-/** The scale of a chart: every value and the band, never so tight that noise fills the plot. */
+/** The scale of a chart: every value it is given, never so tight that noise fills the plot. */
 export const domainOf = (
   values: readonly (number | undefined)[],
-  baseline: Baseline | undefined,
   { unit }: MetricInfo,
 ): readonly [min: number, max: number] => {
   if (unit === 'ratio') {
     return [0, 1];
   }
-  const present = [
-    ...values.filter((value) => value !== undefined),
-    ...(baseline ? [baseline.low, baseline.high] : []),
-  ];
+  const present = values.filter((value) => value !== undefined);
   if (present.length === 0) {
     return [0, 1];
   }
