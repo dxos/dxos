@@ -123,6 +123,8 @@ export type Options = {
    * prompt on every turn. The session is feed-centric and cannot reach its chat, so these are passed in.
    */
   instructions?: readonly Instructions.Instructions[];
+  /** Skills the conversation has unless it turned them off (see `AiContext.BinderOptions.defaultSkills`). */
+  defaultSkills?: AiContext.BinderOptions['defaultSkills'];
 };
 
 /**
@@ -156,6 +158,7 @@ export class Session extends Resource {
       feed: this._feed,
       runtime: this._runtime,
       registry: options.registry,
+      defaultSkills: options.defaultSkills,
     });
   }
 

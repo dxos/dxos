@@ -173,6 +173,19 @@ feat SampleMail
 ```
 
 ```mdl
+feat TestAccount
+  desc: |
+    Gives the identity a throwaway DXOS account, without an invitation, so features that need one (calls,
+    function upload) can be tested. It invokes `DebugOperation.CreateTestAccount`
+    (`org.dxos.operation.debug.createTestAccount`), which three controls reach: the **Create test account**
+    command, offered everywhere; a button on the Account settings page of an identity without an account
+    (`ClientSurface.AccountMissing`); and the Test account skill, which an agent can enable. The account is made
+    by the hub behind the EDGE service the client uses, which allows it in dev and preview environments only.
+    Its address is `test+<name>@dxos.org`, unique to the identity unless the caller names one. An identity that
+    already has an account keeps it. Controls that waited for an account open up without a reload.
+```
+
+```mdl
 feat StatsPanel
   desc: |
     The shared telemetry store (`AppCapabilities.StatsPanel`) as one `StatCard` per plugin
@@ -829,4 +842,30 @@ decision D-21: [QA-11] ends on the Specs tab's Structure Board, where the take s
   for: user:wittjosiah
   affects: [QA-11]
   why: The step named a tab that does not exist, so a person running QA-11 by hand could not follow it.
+```
+
+```mdl
+decision D-22: An operation creates a test account. It is offered as a command, as a skill, and as a button in the settings that this plugin contributes.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [TestAccount]
+```
+
+```mdl
+decision D-23: The button is on the Account page, only while the identity has no account, through a surface role that plugin-client owns. Fills in [D-22].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [TestAccount]
+  why: That page is where a person is sent when a feature reports a missing account. It exists only where a hub is configured, so the command covers the other builds.
+  rejected: The Debug plugin's own settings, which nobody without an account is led to.
+```
+
+```mdl
+decision D-24: An identity that already has an account keeps it, and the operation reports that it created nothing. Fills in [D-22].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [TestAccount]
+  why: Redeeming a test address rebinds the identity, which would take a person's real account off it.
 ```

@@ -200,6 +200,11 @@ export type BinderOptions = {
   registry?: AtomRegistry.AtomRegistry;
   /** Holds bindings in memory until {@link Binder.flush}, so the feed need not be stored yet (a draft conversation). */
   hold?: boolean;
+  /**
+   * Skills the conversation has unless it turned them off. Never written to its feed, so conversations that predate a
+   * default get it too, and undoing a run's bindings ({@link unbindSince}) does not turn one off.
+   */
+  defaultSkills?: readonly Ref.Ref<Skill.Skill>[];
 };
 
 /**
@@ -213,6 +218,7 @@ export class Binder extends Resource {
   private readonly _feed: Feed.Feed;
   private readonly _runtime: Context.Context<Database.Service>;
   private readonly _hold: boolean;
+  readonly #defaultSkills: readonly Ref.Ref<Skill.Skill>[];
 
   #bindingsQuery: QueryResult.QueryResult<Obj.Unknown> | undefined;
 
@@ -243,6 +249,7 @@ export class Binder extends Resource {
     this._runtime = options.runtime;
     this._registry = options.registry ?? AtomEx.makeRegistry();
     this._hold = options.hold ?? false;
+    this.#defaultSkills = options.defaultSkills ?? [];
   }
 
   /**
@@ -428,26 +435,35 @@ export class Binder extends Resource {
   private async _updateBindings(items: readonly Obj.Unknown[]): Promise<void> {
     const deltas = toDeltas(items);
     // Skip update if no bindings - preserve existing state set by bind().
-    if (deltas.length === 0) {
+    if (deltas.length === 0 && (this.#defaultSkills.length === 0 || this._registry.get(this._skills).length > 0)) {
       return;
     }
 
     this._registry.set(this._connections, connectionStates(deltas));
     const bindings = reduce(deltas);
+    // What the feed itself binds, without the defaults, so binding a default explicitly is still recorded.
     this.#bound = {
       skills: new Set([...bindings.skills].map((ref) => refKey(ref.uri))),
       objects: new Set([...bindings.objects].map((ref) => refKey(ref.uri))),
     };
 
+    // Folded first, so a removal the feed holds turns a default off.
+    const { db } = Context.get(this._runtime, Database.Service);
+    const defaults = this.#defaultSkills.map((ref) => (ref.isAvailable ? ref : db.makeRef<Skill.Skill>(ref.uri)));
+    const { skills } = reduce([
+      { skills: { added: defaults, removed: [] }, objects: { added: [], removed: [] } },
+      ...deltas,
+    ]);
+
     log('_updateBindings', {
       items: deltas.length,
-      skillRefs: [...bindings.skills].map((ref) => ({ uri: ref.uri, available: ref.isAvailable })),
+      skillRefs: [...skills].map((ref) => ({ uri: ref.uri, available: ref.isAvailable })),
     });
 
     // Resolve references (loading them first if needed).
     const currentSkills = this._registry.get(this._skills);
     const currentObjects = this._registry.get(this._objects);
-    const resolvedSkills = await this._resolve(bindings.skills, currentSkills);
+    const resolvedSkills = this.#withoutForkedDefaults(await this._resolve(skills, currentSkills), bindings.skills);
     const resolvedObjects = await this._resolve(bindings.objects, currentObjects);
 
     log('_updateBindings resolved', {
@@ -457,7 +473,7 @@ export class Binder extends Resource {
 
     // Filter current state to only items still in the reduced binding set,
     // then merge in newly resolved items. This ensures unbind events are respected.
-    const reducedSkillDxns = new Set<URI.URI>([...bindings.skills].map((ref) => ref.uri));
+    const reducedSkillDxns = new Set<URI.URI>([...skills].map((ref) => ref.uri));
     const reducedObjectDxns = new Set<URI.URI>([...bindings.objects].map((ref) => ref.uri));
     const filteredSkills = currentSkills.filter((obj) => {
       const uri = Obj.getURI(obj);
@@ -476,6 +492,21 @@ export class Binder extends Resource {
     log('updated bindings', {
       skills: mergedSkills.length,
       objects: mergedObjects.length,
+    });
+  }
+
+  /** Drops a default the conversation binds its own copy of (a fork keeps the key), which would double its tools. */
+  #withoutForkedDefaults(resolved: Skill.Skill[], bound: ComplexSet<Ref.Ref<Skill.Skill>>): Skill.Skill[] {
+    const unbound = this.#defaultSkills.filter((ref) => !bound.has(ref)).map((ref) => ref.uri);
+    const isDefault = (skill: Skill.Skill, key: string) =>
+      unbound.includes(Skill.registryURI(key)) && Obj.getDatabase(skill) === undefined;
+    return resolved.filter((skill) => {
+      const key = Obj.getMeta(skill).key;
+      return (
+        key === undefined ||
+        !isDefault(skill, key) ||
+        !resolved.some((other) => other !== skill && Obj.getMeta(other).key === key)
+      );
     });
   }
 

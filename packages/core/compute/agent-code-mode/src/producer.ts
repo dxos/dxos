@@ -89,8 +89,8 @@ export type CodeModeOptions = {
  */
 export const makeCodeModeTurnProducer =
   (options: CodeModeOptions = {}): MakeTurnProducer =>
-  ({ feed, runtime, instructions }) =>
-    EffectEx.acquireReleaseResource(() => new AiSession.Session({ feed, runtime, instructions })).pipe(
+  ({ feed, runtime, instructions, defaultSkills }) =>
+    EffectEx.acquireReleaseResource(() => new AiSession.Session({ feed, runtime, instructions, defaultSkills })).pipe(
       Effect.map((session): TurnProducer => ({
         runTurn: (params) => runCodeModeTurn({ session, feed, instructions, params, options }),
         getSkills: () => session.context.getSkills(),

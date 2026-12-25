@@ -290,6 +290,10 @@ feat F-3: Skill System
     when: user selects a skill for a chat
     then: chat uses that skill's instructions and tool set
   req F-3.4: op:RunPromptInNewChat accepts skill keys to bind before sending the prompt.
+  req F-3.5: Every session that Composer's own engine runs (a chat, a companion, a meeting, a routine, a thread) has the SkillManager skill, whatever skills its creator bound, so its agent can look up and enable the others.
+  req F-3.6:
+    when: the user turns the SkillManager skill off for a conversation
+    then: that conversation's agent no longer has it
 ```
 
 ```mdl
@@ -1528,6 +1532,23 @@ decision D-75: `ChatModel.sendNow` runs one press at a time, and a second press 
   for: user:dmaretskyi
   affects: [F-1.7]
   why: Two presses that overlapped each read the same waiting prompts and sent them all again, which filled the queue with copies.
+```
+
+```mdl
+decision D-76: Every chat has the Skill Manager skill by default.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-3.5]
+```
+
+```mdl
+decision D-77: The default is given to a session when it runs and is not written to its feed; the user can still turn it off for a conversation. It covers every session Composer's own engine runs, existing ones included. Fills in [D-76].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.5, F-3.6]
+  why: A meeting, a routine and a chat each bind their own skills on creation, so a default kept there would have to be repeated by each, and would miss the sessions that already exist.
+  rejected: Binding the skill in every place that creates a session.
 ```
 
 ## Appendix: Extension Definitions
