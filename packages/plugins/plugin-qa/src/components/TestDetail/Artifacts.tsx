@@ -28,6 +28,9 @@ const ICONS: Record<Artifact['kind'], string> = {
   other: 'ph--file--regular',
 };
 
+/** In pixels; three stand beside each other in the panel. */
+const PICTURE_WIDTH = { min: 128 };
+
 type Chapter = { name: string; offsetMs: number };
 
 type RecordingProps = { name: string; url: string; chapters: readonly Chapter[] };
@@ -92,6 +95,7 @@ export const Artifacts = ({ artifacts, stages = [] }: ArtifactsProps) => {
   const linked = artifacts.flatMap((artifact) => (artifact.url ? [{ ...artifact, url: artifact.url }] : []));
   const videos = linked.filter(({ kind }) => kind === 'video');
   const screenshots = linked.filter(({ kind }) => kind === 'screenshot');
+  const pictures = screenshots.map(({ sha256, name, stage }) => ({ value: sha256, label: stage ?? name }));
   const files = artifacts.filter(({ kind, url }) => !url || (kind !== 'video' && kind !== 'screenshot'));
   const items = files.map(({ name }, index) => ({ value: String(index), label: name }));
   return (
@@ -100,14 +104,20 @@ export const Artifacts = ({ artifacts, stages = [] }: ArtifactsProps) => {
         <Recording key={sha256} name={name} url={url} chapters={chapters} />
       ))}
       {screenshots.length > 0 && (
-        <Layout.Grid gap='sm' classNames='grid-cols-[repeat(auto-fill,minmax(9rem,1fr))]'>
-          {screenshots.map(({ sha256, name, stage, url }) => (
-            <a key={sha256} href={url} target='_blank' rel='noreferrer' className='min-w-0 text-xs text-fg-muted'>
-              <Media.Image src={url} alt={name} fit='contain' />
-              <span className='block truncate pt-1'>{stage ?? name}</span>
-            </a>
-          ))}
-        </Layout.Grid>
+        <Layout.Container gutter='none'>
+          <Listbox.Root items={pictures} selectionMode='none' tileWidth={PICTURE_WIDTH}>
+            <Listbox.Content aria-label={t('detail.screenshots.label')}>
+              {screenshots.map(({ sha256, name, stage, url }, index) => (
+                <Listbox.Item key={sha256} item={pictures[index]}>
+                  <a href={url} target='_blank' rel='noreferrer' className='min-w-0 text-xs text-fg-muted'>
+                    <Media.Image src={url} alt={name} fit='contain' />
+                    <span className='block truncate pt-1'>{stage ?? name}</span>
+                  </a>
+                </Listbox.Item>
+              ))}
+            </Listbox.Content>
+          </Listbox.Root>
+        </Layout.Container>
       )}
       {files.length > 0 && (
         <Layout.Container gutter='none'>

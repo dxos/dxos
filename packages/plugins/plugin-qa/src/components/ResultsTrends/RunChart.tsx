@@ -6,6 +6,7 @@ import React, { type KeyboardEvent, type MouseEvent, useId, useLayoutEffect, use
 
 import { type MetricInfo, type RunSummary, type TestStatus } from '@dxos/qa';
 import { Flex, Grid } from '@dxos/react-ui/Layout';
+import * as Status from '@dxos/react-ui/Status';
 import { useTranslation } from '@dxos/react-ui/Theme';
 import { mx } from '@dxos/ui-theme';
 
@@ -195,8 +196,8 @@ export const RunChart = ({
 
   if (firstIndex === -1) {
     return (
-      <Flex center classNames='text-xs text-fg-muted' style={{ height }}>
-        {t('trends.no-values.message')}
+      <Flex center style={{ height }}>
+        <Status.Empty>{t('trends.no-values.message')}</Status.Empty>
       </Flex>
     );
   }

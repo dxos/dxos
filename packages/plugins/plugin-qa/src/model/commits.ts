@@ -9,12 +9,15 @@ import { type Turn } from './measure.ts';
 /** Every commit known, by its hash; following the parents gives the line of history a run tested. */
 export type CommitHistory = ReadonlyMap<string, Commit>;
 
+/** Where a line of history starts. */
+export type Head = { repository: string; head: string };
+
 /** Branches read at once; each costs a call, and the latest runs are on few. */
 const MAX_HEADS = 8;
 
 /** The newest commit tested on each branch, whose lines together hold the commits of every run. */
-export const headsOf = (runs: readonly RunSummary[]): { repository: string; head: string }[] => {
-  const heads = new Map<string, { repository: string; head: string }>();
+export const headsOf = (runs: readonly RunSummary[]): Head[] => {
+  const heads = new Map<string, Head>();
   for (const { source } of [...runs].sort((left, right) => right.run.startedAt.localeCompare(left.run.startedAt))) {
     const branch = `${source.repository}#${source.branch ?? ''}`;
     if (!heads.has(branch)) {

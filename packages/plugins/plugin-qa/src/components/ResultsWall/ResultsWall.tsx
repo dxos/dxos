@@ -12,7 +12,7 @@ import * as Status from '@dxos/react-ui/Status';
 import { useTranslation } from '@dxos/react-ui/Theme';
 import { mx } from '@dxos/ui-theme';
 
-import { type Axis, type DashboardProps, type Selection, metricNames, viewTree } from '#model';
+import { type Axis, type DashboardProps, type Selection } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
 import { DashboardControls } from '../DashboardControls/index.ts';
@@ -20,10 +20,7 @@ import { LineList, NARROW_STRIP, type WallContext } from './LineList.tsx';
 import { shortCommit, stripStyle } from './RunColumns.tsx';
 import { RunHeader } from './RunHeader.tsx';
 import { StatusBlock } from './RunMark.tsx';
-import { type HealthyGroup, SECTIONS, totalsOf, triage } from './triage.ts';
-
-/** As many as fit where the strip was. */
-const MAX_METRICS = 4;
+import { type HealthyGroup, SECTIONS, wallOf } from './triage.ts';
 
 /** The tracks after a line's leading icon, shared by the headings, the lines and the groups so they line up. */
 const TRACKS: Record<Axis, string> = {
@@ -53,9 +50,10 @@ const Heading = ({ label, count, description, testsLabel }: HeadingProps) => (
 const ColumnHeadings = ({ context: { matrix, axis, metrics, selectedRun } }: { context: WallContext }) => {
   const { t } = useTranslation(QaNamespace.key);
   return (
-    <div
+    <Layout.Grid
       aria-hidden
-      className='sticky top-0 z-10 grid h-6 grid-cols-(--wall-columns) items-center border-b border-separator-subtle bg-base-surface text-xs text-fg-muted'
+      align='center'
+      classNames='sticky top-0 z-10 h-6 grid-cols-(--wall-columns) border-b border-separator-subtle bg-base-surface text-xs text-fg-muted'
     >
       <span />
       <span>{t('wall-column-test.label')}</span>
@@ -77,7 +75,7 @@ const ColumnHeadings = ({ context: { matrix, axis, metrics, selectedRun } }: { c
             : shortCommit(matrix.runs[selectedRun].source.commit)}
       </span>
       <span className='text-end'>{t('wall-column-change.label')}</span>
-    </div>
+    </Layout.Grid>
   );
 };
 
@@ -119,15 +117,7 @@ const Group = ({ group: { node, lines }, axis, selectedId, context }: GroupProps
 export const ResultsWall = ({ matrix, view, onViewChange, selection, onSelectionChange }: DashboardProps) => {
   const { t } = useTranslation(QaNamespace.key);
   const { runs } = matrix;
-  const { attention, healthy, metrics, totals } = useMemo(() => {
-    const tree = viewTree(matrix, view);
-    return {
-      ...triage({ tree, metrics: matrix.metrics, view }),
-      metrics: metricNames({ id: '', type: 'group', name: '', cells: [], children: tree }).slice(0, MAX_METRICS),
-      // A run's counts are of all its tests, also while only the troubled ones are listed.
-      totals: totalsOf(viewTree(matrix, { ...view, onlyTroubled: false }), runs.length),
-    };
-  }, [matrix, view, runs.length]);
+  const { attention, healthy, metrics, totals } = useMemo(() => wallOf(matrix, view), [matrix, view]);
 
   // A selection always names a test, so a run chosen on its own is kept here.
   const [ownRunId, setOwnRunId] = useState<string>();

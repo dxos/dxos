@@ -1,21 +1,34 @@
+#!/usr/bin/env bun
 //
 // Copyright 2026 DXOS.org
 //
 
-// Takes the screenshots of the deck (`src/stories/Deck.stories.tsx`) from the stories of a running Storybook.
-//
-//   node packages/plugins/plugin-qa/scripts/deck-screenshots.mjs [http://localhost:9009]
+/**
+ * Takes the screenshots of the deck (`src/stories/Deck.stories.tsx`) from the stories of a running Storybook.
+ *
+ * Usage: `bun packages/plugins/plugin-qa/scripts/deck-screenshots.ts [http://localhost:9009]`
+ */
 
+import { chromium } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
+
+type Shot = {
+  name: string;
+  story: string;
+  width: number;
+  height: number;
+  /** The section of the detail to cut out, instead of the whole page. */
+  section?: string;
+};
 
 const [host = 'http://localhost:9009'] = process.argv.slice(2);
 const root = path.join(import.meta.dirname, '../../../..');
-// Playwright is a dependency of the workspace and not of this package.
-const { chromium } = createRequire(path.join(root, 'package.json'))('@playwright/test');
 
-const SHOTS = [
+/** A cold Storybook compiles a story on its first visit. */
+const TIMEOUT = 60 * 1_000;
+
+const SHOTS: readonly Shot[] = [
   { name: 'triage', story: 'components-dashboard--triage', width: 1280, height: 540 },
   { name: 'commits', story: 'components-testdetail--failing', width: 520, height: 1200, section: 'Commits' },
   { name: 'grid', story: 'components-dashboard--grid', width: 1280, height: 540 },
@@ -31,9 +44,9 @@ await Promise.all(
     const target = section
       ? page.getByRole('region', { name: section })
       : page.getByText('Projects with tasks').first();
-    await target.waitFor({ timeout: 60_000 });
+    await target.waitFor({ timeout: TIMEOUT });
     await page.waitForLoadState('networkidle');
-    const box = section && (await target.boundingBox());
+    const box = section ? await target.boundingBox() : undefined;
     // With the space the section has around it, since its text begins at its edge.
     const clip = box && { x: 0, y: box.y - 8, width, height: box.height + 16 };
     const png = await page.screenshot({ animations: 'disabled', ...(clip ? { clip } : {}) });
@@ -44,7 +57,7 @@ await Promise.all(
         image.src = url;
         await image.decode();
         const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height });
-        canvas.getContext('2d').drawImage(image, 0, 0);
+        canvas.getContext('2d')?.drawImage(image, 0, 0);
         return canvas.toDataURL('image/webp', 0.85);
       },
       `data:image/png;base64,${png.toString('base64')}`,

@@ -4,7 +4,6 @@
 
 import React from 'react';
 
-import { type Metric } from '@dxos/qa';
 import * as Icon from '@dxos/react-ui/Icon';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Listbox from '@dxos/react-ui/Listbox';
@@ -13,7 +12,7 @@ import { useTranslation } from '@dxos/react-ui/Theme';
 import { formatValue } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
-import { type Budget, type BudgetState } from './budget.ts';
+import { type Budget, type BudgetRow, type BudgetState } from './budget.ts';
 import { BudgetMark } from './BudgetMark.tsx';
 import { formatPercent } from './detail.ts';
 
@@ -59,14 +58,6 @@ export const BudgetLegend = () => {
 };
 
 BudgetLegend.displayName = 'BudgetLegend';
-
-export type BudgetRow = {
-  name: string;
-  /** Named in the row when the list spans stages. */
-  stage?: string;
-  metric: Metric;
-  budget?: Budget;
-};
 
 const COLUMNS = '1.5rem minmax(6rem, 12rem) minmax(3rem, 1fr) 7.5rem';
 

@@ -74,15 +74,17 @@ export const GridHeader = ({
   // A status has no size, so its trend is of the score behind it.
   const followed = trend === 'status' ? 'score' : trend;
   return (
-    <div
+    <Layout.Flex
       role='row'
       aria-rowindex={1}
-      className='sticky top-0 z-20 flex min-w-full border-b border-separator bg-base-surface text-xs text-fg-muted'
+      classNames='sticky top-0 z-20 min-w-full border-b border-separator bg-base-surface text-xs text-fg-muted'
       style={{ height: HEADER_HEIGHT }}
     >
-      <div
+      <Layout.Flex
         role='columnheader'
-        className='sticky start-0 z-10 flex shrink-0 items-center gap-1 bg-inherit ps-2 pe-2'
+        align='center'
+        gap='xs'
+        classNames='sticky start-0 z-10 shrink-0 bg-inherit ps-2 pe-2'
         style={{ width: treeWidth }}
       >
         <Button.Root
@@ -109,10 +111,11 @@ export const GridHeader = ({
             </span>
           </Tooltip.Trigger>
         )}
-      </div>
-      <div
+      </Layout.Flex>
+      <Layout.Flex
         role='columnheader'
-        className='sticky z-10 flex shrink-0 items-end border-e border-separator bg-inherit pb-1.5'
+        align='end'
+        classNames='sticky z-10 shrink-0 border-e border-separator bg-inherit pb-1.5'
         style={{ width: TREND_WIDTH, insetInlineStart: treeWidth }}
       >
         <span className='truncate' title={t('results-grid.trend.description')}>
@@ -120,7 +123,7 @@ export const GridHeader = ({
             measure: FIXED_MEASURES.some((name) => name === followed) ? t(`measure.${followed}.label`) : followed,
           })}
         </span>
-      </div>
+      </Layout.Flex>
       {columns.map((column) => {
         const summary = runs.at(column.runIndex);
         if (column.type === 'run' && summary) {
@@ -174,7 +177,7 @@ export const GridHeader = ({
           </div>
         );
       })}
-    </div>
+    </Layout.Flex>
   );
 };
 

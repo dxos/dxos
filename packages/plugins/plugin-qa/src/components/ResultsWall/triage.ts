@@ -12,10 +12,12 @@ import {
   type Turn,
   filterTree,
   infoOf,
+  metricNames,
   trendOf,
   turnAt,
   turnOf,
   valueOf,
+  viewTree,
 } from '#model';
 
 /** The runs that count as "lately": how long a fix stays news, and how long a test may go missing. */
@@ -231,4 +233,20 @@ export const totalsOf = (tree: readonly ResultNode[], runs: number): RunTotals[]
     });
   }
   return totals;
+};
+
+/** As many as fit where the strip of runs was. */
+const MAX_METRICS = 4;
+
+export type Wall = Triage & { metrics: string[]; totals: RunTotals[] };
+
+/** All that the wall shows of the results for a view. */
+export const wallOf = (matrix: Matrix, view: DashboardView): Wall => {
+  const tree = viewTree(matrix, view);
+  return {
+    ...triage({ tree, metrics: matrix.metrics, view }),
+    metrics: metricNames({ id: '', type: 'group', name: '', cells: [], children: tree }).slice(0, MAX_METRICS),
+    // A run's counts are of all its tests, also while only the troubled ones are listed.
+    totals: totalsOf(viewTree(matrix, { ...view, onlyTroubled: false }), matrix.runs.length),
+  };
 };

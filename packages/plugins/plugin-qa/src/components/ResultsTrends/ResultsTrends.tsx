@@ -10,6 +10,7 @@ import { Flex, Grid } from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Splitter from '@dxos/react-ui/Splitter';
+import * as Status from '@dxos/react-ui/Status';
 import { useTranslation } from '@dxos/react-ui/Theme';
 import { mx } from '@dxos/ui-theme';
 
@@ -253,7 +254,7 @@ export const ResultsTrends = ({ matrix, view, onViewChange, selection, onSelecti
                       </Flex>
                     </Flex>
                     {charts.length === 0 ? (
-                      <Message>{t('trends.no-metrics.message')}</Message>
+                      <Status.Empty icon='ph--chart-line--regular'>{t('trends.no-metrics.message')}</Status.Empty>
                     ) : (
                       <Grid gap='md' classNames={mx(!isLarge && 'grid-cols-[repeat(auto-fill,minmax(20rem,1fr))]')}>
                         {charts.map((chart) => (
@@ -279,7 +280,7 @@ export const ResultsTrends = ({ matrix, view, onViewChange, selection, onSelecti
                     )}
                   </Flex>
                 ) : (
-                  <Message>{t('trends.no-tests.message')}</Message>
+                  <Status.Empty icon='ph--funnel--regular'>{t('trends.no-tests.message')}</Status.Empty>
                 )}
               </ScrollArea.Viewport>
             </ScrollArea.Root>
@@ -291,12 +292,6 @@ export const ResultsTrends = ({ matrix, view, onViewChange, selection, onSelecti
 };
 
 ResultsTrends.displayName = 'ResultsTrends';
-
-const Message = ({ children }: { children: ReactNode }) => (
-  <Flex center role='status' classNames='p-8 text-sm text-fg-muted'>
-    {children}
-  </Flex>
-);
 
 type ChartCardProps = {
   chart: ChartSpec;

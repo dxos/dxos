@@ -4,6 +4,8 @@
 
 import React, { useMemo, useState } from 'react';
 
+import * as Layout from '@dxos/react-ui/Layout';
+import * as Listbox from '@dxos/react-ui/Listbox';
 import { useTranslation } from '@dxos/react-ui/Theme';
 import { mx } from '@dxos/ui-theme';
 
@@ -12,36 +14,39 @@ import { type CommitHistory, type Suspects, type TestedRun, type TimelineCommit,
 import { QaNamespace } from '../../namespace.ts';
 import { CommitText } from '../Commits/index.ts';
 import { StatusMark } from '../StatusMark/index.ts';
+import { type Turned } from './change.ts';
 import { formatDay } from './detail.ts';
-
-/** What happened to the test after the suspects. */
-export type Turned = 'failed' | 'worse' | 'better';
 
 /** The rail is the line of history, thick and colored where the change is. */
 const Rail = ({ suspect, turned }: { suspect: boolean; turned?: Turned }) => (
   <span
     aria-hidden
     className={mx(
-      'absolute inset-y-0 start-2.5 -translate-x-1/2',
+      'absolute top-0 h-full start-2.5 -translate-x-1/2',
       suspect ? (turned === 'better' ? 'w-1 bg-green-bg' : 'w-1 bg-red-bg') : 'w-px bg-separator',
     )}
   />
 );
 
-const ROW = 'relative grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-2 py-1 pe-1';
+/** Rows touch and have square corners, so that the rail runs through them. */
+const ROW = 'relative rounded-none py-1 text-sm';
 
-type RowProps = { turned?: Turned; selectedRunId?: string; onSelectRun: (runId: string) => void };
+const COLUMNS = '1.25rem minmax(0, 1fr) auto';
 
-const CommitRow = ({ commit, runs, suspect, turned, selectedRunId, onSelectRun }: RowProps & TimelineCommit) => {
+type Item = { value: string; label: string };
+
+type RowProps = { item: Item; turned?: Turned; selectedRunId?: string; onSelectRun: (runId: string) => void };
+
+const CommitRow = ({ item, commit, runs, suspect, turned, selectedRunId, onSelectRun }: RowProps & TimelineCommit) => {
   const { t } = useTranslation(QaNamespace.key);
   const [latest] = runs;
   return (
-    <li
-      className={mx(ROW, suspect && (turned === 'better' ? 'bg-green-bg/10' : 'bg-red-bg/10'))}
+    <Listbox.Item
+      item={item}
+      classNames={[ROW, suspect && (turned === 'better' ? 'bg-green-bg/10' : 'bg-red-bg/10')]}
       data-suspect={suspect}
     >
-      <Rail suspect={suspect} turned={turned} />
-      <span className='relative flex justify-center'>
+      <span className='relative z-1 flex justify-center p-0'>
         {latest ? (
           <span className='rounded-full bg-base-surface p-0.5'>
             <StatusMark status={latest.status} />
@@ -50,6 +55,7 @@ const CommitRow = ({ commit, runs, suspect, turned, selectedRunId, onSelectRun }
           <span className='size-1.5 rounded-full bg-fg-subtle' />
         )}
       </span>
+      <Rail suspect={suspect} turned={turned} />
       <CommitText commit={commit} repository={latest?.run.source.repository ?? ''} />
       <span className='flex flex-col items-end'>
         {runs.map(({ run, status }) => (
@@ -68,25 +74,25 @@ const CommitRow = ({ commit, runs, suspect, turned, selectedRunId, onSelectRun }
           </button>
         ))}
       </span>
-    </li>
+    </Listbox.Item>
   );
 };
 
 const STATUSES = ['failed', 'flaky', 'passed', 'skipped'] as const;
 
-type FoldProps = Pick<RowProps, 'turned'> & {
+type FoldProps = Pick<RowProps, 'item' | 'turned'> & {
   suspect: boolean;
   commits: readonly TimelineCommit[];
   onOpen: () => void;
 };
 
-const Fold = ({ suspect, commits, turned, onOpen }: FoldProps) => {
+const Fold = ({ item, suspect, commits, turned, onOpen }: FoldProps) => {
   const { t } = useTranslation(QaNamespace.key);
   const runs = commits.flatMap(({ runs }) => runs);
   return (
-    <li className={ROW}>
-      <Rail suspect={suspect} turned={turned} />
+    <Listbox.Item item={item} classNames={ROW}>
       <span />
+      <Rail suspect={suspect} turned={turned} />
       <button
         type='button'
         aria-expanded={false}
@@ -106,7 +112,7 @@ const Fold = ({ suspect, commits, turned, onOpen }: FoldProps) => {
           );
         })}
       </button>
-    </li>
+    </Listbox.Item>
   );
 };
 
@@ -133,10 +139,18 @@ export const CommitTimeline = ({
   const { t } = useTranslation(QaNamespace.key);
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const rows = useMemo(
-    () => timelineOf({ history, runs, selectedRunId, suspects }),
-    [history, runs, selectedRunId, suspects],
+    () =>
+      timelineOf({ history, runs, selectedRunId, suspects }).flatMap((row) =>
+        row.type === 'fold' && row.commits.some(({ commit }) => open.has(commit.hash))
+          ? row.commits.map((commit) => ({ type: 'commit' as const, ...commit }))
+          : [row],
+      ),
+    [history, runs, selectedRunId, suspects, open],
   );
-  const context = { turned, selectedRunId, onSelectRun };
+  const items = rows.map((row): Item => {
+    const { hash, title } = (row.type === 'fold' ? row.commits[0] : row).commit;
+    return { value: hash, label: title };
+  });
   return (
     <>
       {suspects && turned && (
@@ -146,25 +160,37 @@ export const CommitTimeline = ({
             : t(`detail.suspects-${suspects.type}.message`)}
         </p>
       )}
-      <ol className='text-sm' data-testid='qa.detail.commits'>
-        {rows.flatMap((row) => {
-          if (row.type === 'commit') {
-            return [<CommitRow key={row.commit.hash} {...row} {...context} />];
-          }
-          const id = row.commits[0].commit.hash;
-          return row.commits.some(({ commit }) => open.has(commit.hash))
-            ? row.commits.map((commit) => <CommitRow key={commit.commit.hash} {...commit} {...context} />)
-            : [
+      <Layout.Container gutter='none'>
+        <Listbox.Root items={items} selectionMode='none' columns={COLUMNS}>
+          <Listbox.Content
+            aria-label={t('detail.commits.title')}
+            classNames='gap-x-trim-sm'
+            data-testid='qa.detail.commits'
+          >
+            {rows.map((row, index) =>
+              row.type === 'commit' ? (
+                <CommitRow
+                  key={items[index].value}
+                  item={items[index]}
+                  {...row}
+                  turned={turned}
+                  selectedRunId={selectedRunId}
+                  onSelectRun={onSelectRun}
+                />
+              ) : (
                 <Fold
-                  key={id}
+                  key={items[index].value}
+                  item={items[index]}
                   suspect={row.suspect}
                   commits={row.commits}
                   turned={turned}
                   onOpen={() => setOpen((open) => new Set([...open, ...row.commits.map(({ commit }) => commit.hash)]))}
-                />,
-              ];
-        })}
-      </ol>
+                />
+              ),
+            )}
+          </Listbox.Content>
+        </Listbox.Root>
+      </Layout.Container>
     </>
   );
 };

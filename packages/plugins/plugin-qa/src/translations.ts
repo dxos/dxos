@@ -60,6 +60,7 @@ export const translations = [
         'node.package.label': 'Package',
         'node.suite.label': 'Suite',
         'node.stage.label': 'Stage',
+        'suspects.list.label': 'Commits',
         'suspects.one-of.label': 'Began with one of {{count}} commits',
         'suspects.same.label': 'Not a commit: the run before tested the same one',
         'suspects.uncommitted.label': 'Uncommitted changes were tested',

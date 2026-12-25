@@ -10,7 +10,7 @@ import { makeMemoryClient, seedReports } from '@dxos/qa/testing';
 
 import { type DashboardView, DEFAULT_VIEW, type ResultNode, viewTree } from '#model';
 
-import { type Line, statusReason, steadyTrend, totalsOf, triage } from './triage.ts';
+import { type Line, statusReason, steadyTrend, totalsOf, triage, wallOf } from './triage.ts';
 
 const matrixOf = (runs: number) => {
   const reports = seedReports();
@@ -80,6 +80,7 @@ describe('triage of the seeded runs', () => {
     expect(healthy.flatMap(({ lines }) => names(lines))).toContain('Replication › drops messages from a removed peer');
     const matrix = matrixOf(30);
     const totals = totalsOf(viewTree(matrix, DEFAULT_VIEW), matrix.runs.length);
+    expect(wallOf(matrix, { ...DEFAULT_VIEW, onlyTroubled: true }).totals).toEqual(totals);
     expect(totals).toEqual(matrix.runs.map(({ counts }) => counts));
     expect(totals[20].passed - totals[21].passed).toBeGreaterThan(0);
   });

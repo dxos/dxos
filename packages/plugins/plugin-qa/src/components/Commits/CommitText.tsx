@@ -5,6 +5,7 @@
 import React from 'react';
 
 import { type Commit, type Source } from '@dxos/qa';
+import * as Layout from '@dxos/react-ui/Layout';
 import * as Typography from '@dxos/react-ui/Typography';
 import { mx } from '@dxos/ui-theme';
 
@@ -24,7 +25,7 @@ export const CommitText = ({ commit, repository, classNames }: CommitTextProps) 
   const [, text = title, pullRequest] = PULL_REQUEST.exec(title) ?? [];
   return (
     <div className={mx('min-w-0 leading-tight', classNames)}>
-      <div className='flex min-w-0 gap-1'>
+      <Layout.Flex gap='xs' classNames='min-w-0'>
         <span className='truncate' title={title}>
           {text.trim()}
         </span>
@@ -33,7 +34,7 @@ export const CommitText = ({ commit, repository, classNames }: CommitTextProps) 
             #{pullRequest}
           </Typography.Link>
         )}
-      </div>
+      </Layout.Flex>
       <div className='truncate text-xs text-fg-muted'>
         <Typography.Link href={`${url}/commit/${hash}`} classNames='font-mono'>
           {hash.slice(0, 7)}
@@ -50,10 +51,12 @@ export type RunCommitProps = { source: Source; classNames?: string };
 
 /** The title and the author of the commit a run tested, beside its hash; nothing when they are not known. */
 export const RunCommit = ({ source, classNames }: RunCommitProps) => {
-  const commit = useCommits().history.get(source.commit);
-  return commit ? (
+  const { history, loading } = useCommits();
+  const commit = history.get(source.commit);
+  // A blank line keeps the room while the commits are read, so what is below does not jump.
+  return commit || loading ? (
     <span className={mx('block max-w-64 whitespace-normal wrap-anywhere', classNames)}>
-      {commit.title} · {commit.author}
+      {commit ? `${commit.title} · ${commit.author}` : '\u00a0'}
     </span>
   ) : null;
 };

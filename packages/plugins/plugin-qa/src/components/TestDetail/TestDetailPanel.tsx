@@ -14,7 +14,7 @@ import * as Layout from '@dxos/react-ui/Layout';
 import * as Status from '@dxos/react-ui/Status';
 import { useTranslation } from '@dxos/react-ui/Theme';
 
-import { type Selection } from '#model';
+import { type Selection, parentsLabel } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
 import { CommitsProvider } from '../Commits/index.ts';
@@ -53,8 +53,36 @@ const Loaded = ({ queries, history, runId, selection, onSelectionChange }: Loade
         const { stage: _, ...rest } = selection;
         onSelectionChange(stage === undefined ? rest : { ...rest, stage });
       }}
-      onClose={() => onSelectionChange(undefined)}
     />
+  );
+};
+
+type RunStepsProps = { entries: History['entries']; runId?: string; onSelectRun: (runId: string) => void };
+
+const RunSteps = ({ entries, runId, onSelectRun }: RunStepsProps) => {
+  const { t } = useTranslation(QaNamespace.key);
+  const position = entries.findIndex(({ run }) => run.run.id === runId);
+  const older = position < 0 ? undefined : entries[position + 1];
+  const newer = position < 0 ? undefined : entries[position - 1];
+  return (
+    <>
+      <Button.Root
+        iconOnly
+        variant='ghost'
+        icon='ph--caret-left--regular'
+        label={t('detail.older-run.label')}
+        disabled={!older}
+        onClick={() => older && onSelectRun(older.run.run.id)}
+      />
+      <Button.Root
+        iconOnly
+        variant='ghost'
+        icon='ph--caret-right--regular'
+        label={t('detail.newer-run.label')}
+        disabled={!newer}
+        onClick={() => newer && onSelectRun(newer.run.run.id)}
+      />
+    </>
   );
 };
 
@@ -70,50 +98,51 @@ export const TestDetailPanel = ({ client, selection, onSelectionChange }: TestDe
   // Null once read, for a test the service has never seen.
   const history = Option.getOrUndefined(AsyncResult.value(result));
   const runId = selection.runId ?? history?.entries.at(0)?.run.run.id;
-  const handleClose = () => onSelectionChange(undefined);
+  const selectRun = (runId: string) => onSelectionChange({ ...selection, runId });
 
-  if (history && runId !== undefined) {
-    return (
-      <CommitsProvider client={client} runs={history.entries.map(({ run }) => run)}>
-        <Loaded
-          key={history.testId}
-          queries={queries}
-          history={history}
-          runId={runId}
-          selection={selection}
-          onSelectionChange={onSelectionChange}
-        />
-      </CommitsProvider>
-    );
-  }
-
+  // One frame throughout, so that what has the focus in it survives the history's arrival.
   return (
-    <DetailFrame onClose={handleClose}>
-      {history !== undefined ? (
-        <Status.Empty icon='ph--chart-line--regular'>{t('detail.empty.message')}</Status.Empty>
-      ) : AsyncResult.isFailure(result) ? (
-        <Notice alert tone='error' title={t('detail.error.title')}>
-          <span className='text-fg-muted'>{errorOf(result)}</span>
-          <Layout.Flex>
-            <Button.Root
-              size='sm'
-              icon='ph--arrow-clockwise--regular'
-              spin={result.waiting}
-              disabled={result.waiting}
-              label={t('detail.retry.label')}
-              onClick={refresh}
-            />
+    <CommitsProvider client={client} runs={history?.entries.map(({ run }) => run) ?? []}>
+      <DetailFrame
+        key={selection.testId}
+        heading={history ? parentsLabel(history.path) : undefined}
+        actions={<RunSteps entries={history?.entries ?? []} runId={runId} onSelectRun={selectRun} />}
+        onClose={() => onSelectionChange(undefined)}
+      >
+        {history && runId !== undefined ? (
+          <Loaded
+            queries={queries}
+            history={history}
+            runId={runId}
+            selection={selection}
+            onSelectionChange={onSelectionChange}
+          />
+        ) : history !== undefined ? (
+          <Status.Empty icon='ph--chart-line--regular'>{t('detail.empty.message')}</Status.Empty>
+        ) : AsyncResult.isFailure(result) ? (
+          <Notice alert tone='error' title={t('detail.error.title')}>
+            <span className='text-fg-muted'>{errorOf(result)}</span>
+            <Layout.Flex>
+              <Button.Root
+                size='sm'
+                icon='ph--arrow-clockwise--regular'
+                spin={result.waiting}
+                disabled={result.waiting}
+                label={t('detail.retry.label')}
+                onClick={refresh}
+              />
+            </Layout.Flex>
+          </Notice>
+        ) : (
+          <Layout.Flex column gap='lg' role='status' aria-label={t('detail.loading.label')}>
+            <Status.Skeleton classNames='w-2/3' />
+            <Status.Skeleton variant='text' classNames='w-1/3' />
+            <Status.Skeleton classNames='h-36' />
+            <Status.Skeleton classNames='h-48' />
           </Layout.Flex>
-        </Notice>
-      ) : (
-        <Layout.Flex column gap='lg' role='status' aria-label={t('detail.loading.label')}>
-          <Status.Skeleton classNames='w-2/3' />
-          <Status.Skeleton variant='text' classNames='w-1/3' />
-          <Status.Skeleton classNames='h-36' />
-          <Status.Skeleton classNames='h-48' />
-        </Layout.Flex>
-      )}
-    </DetailFrame>
+        )}
+      </DetailFrame>
+    </CommitsProvider>
   );
 };
 

@@ -4,23 +4,17 @@
 
 import React, { type KeyboardEvent, type MouseEvent, useMemo, useState } from 'react';
 
-import { type MetricInfo, type RunSummary, type TestStatus } from '@dxos/qa';
+import { type MetricInfo, type TestStatus } from '@dxos/qa';
 
 import { formatValue, trendLineOf } from '#model';
 
 import { TrendBand, TrendLine } from '../TrendLine/index.ts';
+import { type HistoryPoint } from './change.ts';
 import { formatDay } from './detail.ts';
 import { useWidth } from './useWidth.ts';
 
 const HEIGHT = 148;
 const MARGIN = { top: 10, end: 14, bottom: 22, start: 48 };
-
-export type HistoryPoint = {
-  run: RunSummary;
-  status: TestStatus;
-  /** Absent when it was skipped. */
-  value?: number;
-};
 
 /** Round numbers over the values; never so tight that noise fills the plot. */
 const ticksOf = (values: readonly number[], { unit }: MetricInfo): number[] => {

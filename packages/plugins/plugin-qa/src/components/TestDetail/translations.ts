@@ -43,6 +43,7 @@ export const testDetailTranslations = {
   'detail.suspects-no-earlier.message': 'No recorded run before this did otherwise, so it is not known when it began.',
   'detail.suspects-unknown.message': 'The commits between this and the run before it are not known.',
 
+  'detail.screenshots.label': 'Screenshots',
   'detail.stages.title': 'Stages',
   'detail.stage.label': 'Stage',
   'detail.change.label': 'Change',

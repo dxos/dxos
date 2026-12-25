@@ -34,6 +34,16 @@ export const Grid: Story = { args: { design: 'grid' } };
 
 export const Trends: Story = { args: { design: 'trends' } };
 
+/** Before the results are there. */
+export const Loading: Story = {
+  args: { design: 'triage', client: { ...seedClient, getMatrix: () => Effect.never } },
+};
+
+/** The results are there and the commits are not yet: their lines keep their room. */
+export const LoadingCommits: Story = {
+  args: { design: 'triage', client: { ...seedClient, listCommits: () => Effect.never } },
+};
+
 /** Every commit was tested, so what broke a test is one commit, named on its line. */
 export const EveryCommitTested: Story = {
   args: {

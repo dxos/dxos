@@ -152,7 +152,7 @@ const DefaultStory = ({ client, selection: initial }: DefaultStoryProps) => {
   );
 };
 
-const RecordedStory = (props: DefaultStoryProps) => {
+const useRecordedVideo = (): string | undefined => {
   const [video, setVideo] = useState<string>();
   useEffect(() => {
     const controller = new AbortController();
@@ -166,6 +166,11 @@ const RecordedStory = (props: DefaultStoryProps) => {
     });
     return () => controller.abort();
   }, []);
+  return video;
+};
+
+const RecordedStory = (props: DefaultStoryProps) => {
+  const video = useRecordedVideo();
   const client = useMemo(() => video && makeMemoryClient(recordedReports(video)), [video]);
   return client ? (
     <DefaultStory {...props} client={client} />

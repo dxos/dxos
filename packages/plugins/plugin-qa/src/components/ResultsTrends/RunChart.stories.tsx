@@ -45,7 +45,7 @@ const points = runs.map((_, index): RunPoint | null =>
 const meta = {
   title: 'plugins/plugin-qa/components/ResultsTrends/RunChart',
   render: DefaultStory,
-  decorators: [withTheme(), withLayout({ layout: 'centered', classNames: 'w-[48rem] p-4' })],
+  decorators: [withTheme(), withLayout({ layout: 'centered', classNames: 'w-3xl p-4' })],
   parameters: {
     translations,
   },

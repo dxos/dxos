@@ -13,36 +13,23 @@ import * as Tag from '@dxos/react-ui/Tag';
 import { useTranslation } from '@dxos/react-ui/Theme';
 import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
 
-import {
-  type Turn,
-  failureTurn,
-  formatChange,
-  formatValue,
-  infoOf,
-  parentsLabel,
-  suspectsOf,
-  trendOf,
-  turnOf,
-  valueOf,
-} from '#model';
+import { formatChange, formatValue, infoOf, trendOf } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
 import { useCommits } from '../Commits/index.ts';
 import { StatusMark } from '../StatusMark/index.ts';
 import { Artifacts } from './Artifacts.tsx';
-import { budgetOf } from './budget.ts';
-import { BudgetLegend, BudgetList, type BudgetRow } from './BudgetList.tsx';
-import { CommitTimeline, type Turned } from './CommitTimeline.tsx';
+import { budgetsOf } from './budget.ts';
+import { BudgetLegend, BudgetList } from './BudgetList.tsx';
+import { CHARTED, type Charted, changeOf, pointsOf } from './change.ts';
+import { CommitTimeline } from './CommitTimeline.tsx';
 import { formatDay, formatMoment, viewOf } from './detail.ts';
-import { DetailFrame } from './DetailFrame.tsx';
 import { Facts } from './Facts.tsx';
 import { HistoryChart } from './HistoryChart.tsx';
 import { Notice } from './Notice.tsx';
 import { Section } from './Section.tsx';
 import { StageTimeline } from './StageTimeline.tsx';
 
-const CHARTED = ['durationMs', 'score'] as const;
-type Charted = (typeof CHARTED)[number];
 const CHARTED_LABEL = { durationMs: 'detail.duration.label', score: 'detail.score.label' } as const;
 
 const STATUS_CLASS = {
@@ -53,11 +40,6 @@ const STATUS_CLASS = {
 } as const;
 
 const TREND_CLASS = { better: 'text-green-text', worse: 'text-red-text' } as const;
-
-/** A test's budgets are on its stages, so without a chosen stage the ones that were missed are gathered. */
-const isMissed = ({ budget }: BudgetRow) => budget !== undefined && budget.state !== 'pass';
-
-const bySeverity = (left: BudgetRow, right: BudgetRow) => (right.budget?.usage ?? 0) - (left.budget?.usage ?? 0);
 
 export type TestDetailProps = {
   history: History;
@@ -73,7 +55,6 @@ export type TestDetailProps = {
   /** Why `detail` could not be read. */
   error?: string;
   onRetry?: () => void;
-  onClose?: () => void;
 };
 
 /** One test: how it did in a run, how that compares with the runs before, and what the run left behind. */
@@ -87,7 +68,6 @@ export const TestDetail = ({
   loading,
   error,
   onRetry,
-  onClose,
 }: TestDetailProps) => {
   const { t } = useTranslation(QaNamespace.key);
   const { entries, path, variant, kind } = history;
@@ -96,76 +76,25 @@ export const TestDetail = ({
   const [hoveredId, setHoveredId] = useState<string>();
 
   const selectedId = view?.run.run.id;
-  const position = entries.findIndex(({ run }) => run.run.id === selectedId);
-  const older = position < 0 ? undefined : entries[position + 1];
-  const newer = position < 0 ? undefined : entries[position - 1];
-
   // A stage chosen in one run can be absent from another.
   const stage = view?.stages.some(({ name }) => name === requestedStage) ? requestedStage : undefined;
   const stageHistory = useMemo(() => entries.map(({ stages }) => stages).reverse(), [entries]);
   const info = infoOf(measure, {});
-  const points = useMemo(
-    () =>
-      entries
-        .map(({ run, cell, stages }) => {
-          const own = stage === undefined ? cell : (stages.find(({ name }) => name === stage)?.cell ?? null);
-          return { run, status: own?.status ?? 'skipped', value: valueOf(own, measure) };
-        })
-        .reverse(),
-    [entries, stage, measure],
-  );
+  const points = useMemo(() => pointsOf(entries, measure, stage), [entries, stage, measure]);
   const trend = trendOf(
     points.map(({ value }) => value),
     info,
   );
-  const { history: commits, problem } = useCommits();
+  const { history: commits, problem, loading: commitsLoading } = useCommits();
   const tested = useMemo(() => points.map(({ run, status }) => ({ run, status })).reverse(), [points]);
-  const { suspects, turned } = useMemo((): { suspects?: ReturnType<typeof suspectsOf>; turned?: Turned } => {
-    const between = ({ before, at }: Turn) =>
-      suspectsOf(commits, before === undefined ? undefined : points[before].run.source, points[at].run.source);
-    const selected = points.findIndex(({ run }) => run.run.id === selectedId);
-    const failure = failureTurn(points, selected);
-    // The run in view comes first, then what the chart shows, then the last time the test broke.
-    const move =
-      points[selected]?.status === 'failed'
-        ? undefined
-        : turnOf(
-            points.map(({ value }) => value),
-            info,
-          );
-    return move && trend.direction !== 'flat'
-      ? { suspects: between(move), turned: trend.direction }
-      : failure
-        ? { suspects: between(failure), turned: 'failed' }
-        : {};
-  }, [commits, points, selectedId, info.unit, trend.direction]);
+  const { suspects, turned } = useMemo(
+    () => changeOf({ history: commits, points, measure, selectedId }),
+    [commits, points, measure, selectedId],
+  );
   // A test that only passes or fails has a score that repeats its status.
   const scored = entries.some(({ cell: { score } }) => score !== undefined && score > 0 && score < 1);
 
-  const rows = useMemo(() => {
-    const test = view?.test;
-    if (!test) {
-      return [];
-    }
-    const source =
-      stage === undefined
-        ? [{ metrics: test.metrics }, ...(test.stages ?? []).map(({ name, metrics }) => ({ stage: name, metrics }))]
-        : (test.stages ?? []).filter(({ name }) => name === stage).map(({ metrics }) => ({ metrics }));
-    return source.flatMap(({ metrics, ...of }): BudgetRow[] =>
-      Object.entries(metrics).map(([name, metric]) => {
-        const budget = budgetOf(metric);
-        return { name, metric, ...of, ...(budget ? { budget } : {}) };
-      }),
-    );
-  }, [view, stage]);
-  const budgeted = rows.filter(({ budget }) => budget);
-  const met = budgeted.filter((row) => !isMissed(row)).length;
-  // With a stage chosen its every budget is listed; over the whole test, only the missed ones.
-  const listed =
-    stage === undefined
-      ? budgeted.filter((row) => row.stage === undefined || isMissed(row)).sort(bySeverity)
-      : budgeted;
-  const plain = rows.filter(({ budget, stage: of }) => !budget && of === undefined);
+  const { budgeted, listed, met, plain } = useMemo(() => budgetsOf(view?.test, stage), [view, stage]);
 
   const readout = points.find(({ run }) => run.run.id === (hoveredId ?? selectedId));
   const lastFailed = entries.find(({ cell }) => cell.status === 'failed');
@@ -174,32 +103,7 @@ export const TestDetail = ({
   const artifacts = view?.test?.artifacts ?? [];
 
   return (
-    <DetailFrame
-      heading={parentsLabel(path)}
-      onClose={onClose}
-      actions={
-        entries.length > 1 && (
-          <>
-            <Button.Root
-              iconOnly
-              variant='ghost'
-              icon='ph--caret-left--regular'
-              label={t('detail.older-run.label')}
-              disabled={!older}
-              onClick={() => older && onSelectRun(older.run.run.id)}
-            />
-            <Button.Root
-              iconOnly
-              variant='ghost'
-              icon='ph--caret-right--regular'
-              label={t('detail.newer-run.label')}
-              disabled={!newer}
-              onClick={() => newer && onSelectRun(newer.run.run.id)}
-            />
-          </>
-        )
-      }
-    >
+    <>
       <Layout.Flex column gap='xs'>
         <h2 className='text-lg font-semibold wrap-anywhere'>{path.at(-1)}</h2>
         <Layout.Flex wrap align='center' gap='sm' classNames='text-sm text-fg-muted'>
@@ -344,7 +248,11 @@ export const TestDetail = ({
         </Section>
       )}
 
-      {tested.some(({ run }) => commits.has(run.source.commit)) ? (
+      {commitsLoading ? (
+        <Section title={t('detail.commits.title')}>
+          <Status.Skeleton classNames='h-48' />
+        </Section>
+      ) : tested.some(({ run }) => commits.has(run.source.commit)) ? (
         <Section title={t('detail.commits.title')}>
           <CommitTimeline
             history={commits}
@@ -430,7 +338,7 @@ export const TestDetail = ({
           <Facts view={view} />
         </Section>
       )}
-    </DetailFrame>
+    </>
   );
 };
 

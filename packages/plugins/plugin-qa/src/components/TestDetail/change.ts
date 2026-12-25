@@ -1,0 +1,66 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { type History, type RunSummary, type TestStatus } from '@dxos/qa';
+
+import {
+  type CommitHistory,
+  type Suspects,
+  type Turn,
+  failureTurn,
+  infoOf,
+  suspectsOf,
+  trendOf,
+  turnOf,
+  valueOf,
+} from '#model';
+
+export const CHARTED = ['durationMs', 'score'] as const;
+export type Charted = (typeof CHARTED)[number];
+
+/** A run of the test, or of one stage of it, as the chart draws it. */
+export type HistoryPoint = {
+  run: RunSummary;
+  status: TestStatus;
+  /** Absent when it was skipped. */
+  value?: number;
+};
+
+/** Oldest first. */
+export const pointsOf = (entries: History['entries'], measure: Charted, stage?: string): HistoryPoint[] =>
+  entries
+    .map(({ run, cell, stages }) => {
+      const own = stage === undefined ? cell : (stages.find(({ name }) => name === stage)?.cell ?? null);
+      return { run, status: own?.status ?? 'skipped', value: valueOf(own, measure) };
+    })
+    .reverse();
+
+/** What happened to the test after the suspects. */
+export type Turned = 'failed' | 'worse' | 'better';
+
+export type Change = { suspects?: Suspects; turned?: Turned };
+
+export type ChangeOptions = {
+  history: CommitHistory;
+  /** Oldest first. */
+  points: readonly HistoryPoint[];
+  measure: Charted;
+  selectedId?: string;
+};
+
+/** The change to explain: of the run in view when it failed, or else of the trend, or else the last failure. */
+export const changeOf = ({ history, points, measure, selectedId }: ChangeOptions): Change => {
+  const between = ({ before, at }: Turn) =>
+    suspectsOf(history, before === undefined ? undefined : points[before].run.source, points[at].run.source);
+  const info = infoOf(measure, {});
+  const values = points.map(({ value }) => value);
+  const selected = points.findIndex(({ run }) => run.run.id === selectedId);
+  const { direction } = trendOf(values, info);
+  const move = points[selected]?.status === 'failed' ? undefined : turnOf(values, info);
+  if (move && direction !== 'flat') {
+    return { suspects: between(move), turned: direction };
+  }
+  const failure = failureTurn(points, selected);
+  return failure ? { suspects: between(failure), turned: 'failed' } : {};
+};

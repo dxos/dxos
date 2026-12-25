@@ -13,21 +13,22 @@ import React, {
   useState,
 } from 'react';
 
-import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
+import * as Status from '@dxos/react-ui/Status';
 import { useTranslation } from '@dxos/react-ui/Theme';
 
 import { type DashboardProps, type ResultNode, type Selection, flattenTree, viewTree } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
 import { DashboardControls } from '../DashboardControls/index.ts';
-import { CellTooltip, cellAt } from './CellTooltip.tsx';
+import { CellTooltip } from './CellTooltip.tsx';
 import { HEADER_HEIGHT, ROW_HEIGHT, TREND_WIDTH, currentRunIndex, makeColumns, trendMeasure } from './columns.ts';
 import { ancestorsOf, countTests, defaultExpanded, expandableIds } from './expansion.ts';
 import { GridFooter } from './GridFooter.tsx';
 import { GridHeader } from './GridHeader.tsx';
 import { GridRow } from './GridRow.tsx';
+import { cellAt } from './useHoveredCell.ts';
 import { useRowWindow } from './useRowWindow.ts';
 
 /** The tree's share of the frame, so a narrow pane still has room for runs. */
@@ -253,9 +254,9 @@ export const ResultsGrid = ({ matrix, view, onViewChange, selection, onSelection
                   ))}
                 </div>
                 {rows.length === 0 && (
-                  <Layout.Flex center classNames='sticky start-0 h-24 text-sm text-fg-muted' role='status'>
+                  <Status.Empty icon='ph--funnel--regular' classNames='sticky start-0' style={{ width }}>
                     {t('results-grid.empty.message')}
-                  </Layout.Flex>
+                  </Status.Empty>
                 )}
               </div>
             </div>

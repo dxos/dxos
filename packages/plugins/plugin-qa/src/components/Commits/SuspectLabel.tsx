@@ -6,6 +6,8 @@ import React from 'react';
 
 import * as HoverCard from '@dxos/react-ui/HoverCard';
 import * as Icon from '@dxos/react-ui/Icon';
+import * as Layout from '@dxos/react-ui/Layout';
+import * as Listbox from '@dxos/react-ui/Listbox';
 import { useTranslation } from '@dxos/react-ui/Theme';
 
 import { type Suspects } from '#model';
@@ -23,6 +25,7 @@ export const SuspectLabel = ({ suspects, repository }: SuspectLabelProps) => {
   }
   const { commits } = suspects;
   const [only] = commits;
+  const items = commits.map(({ hash, title }) => ({ value: hash, label: title }));
   return (
     <HoverCard.Root positioning={{ placement: 'bottom-start' }}>
       <HoverCard.Trigger asChild>
@@ -40,14 +43,20 @@ export const SuspectLabel = ({ suspects, repository }: SuspectLabelProps) => {
         </span>
       </HoverCard.Trigger>
       {/* A click in the card reaches the row it hangs from, which would select it. */}
-      <HoverCard.Content arrow={false} classNames='max-w-md' onClick={(event) => event.stopPropagation()}>
-        <ol className='flex max-h-80 flex-col gap-2 overflow-y-auto text-sm'>
-          {commits.map((commit) => (
-            <li key={commit.hash}>
-              <CommitText commit={commit} repository={repository} />
-            </li>
-          ))}
-        </ol>
+      <HoverCard.Content arrow={false} classNames='w-md' onClick={(event) => event.stopPropagation()}>
+        <Layout.Container gutter='none'>
+          <Listbox.Root items={items} selectionMode='none' columns='minmax(0, 1fr)' classNames='max-h-80'>
+            <Listbox.Viewport>
+              <Listbox.Content aria-label={t('suspects.list.label')}>
+                {commits.map((commit, index) => (
+                  <Listbox.Item key={commit.hash} item={items[index]} classNames='py-1 text-sm'>
+                    <CommitText commit={commit} repository={repository} />
+                  </Listbox.Item>
+                ))}
+              </Listbox.Content>
+            </Listbox.Viewport>
+          </Listbox.Root>
+        </Layout.Container>
       </HoverCard.Content>
     </HoverCard.Root>
   );

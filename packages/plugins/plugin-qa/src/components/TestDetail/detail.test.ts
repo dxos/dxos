@@ -8,7 +8,10 @@ import { describe, test } from 'vitest';
 import { testId } from '@dxos/qa';
 import { makeMemoryClient, seedReports } from '@dxos/qa/testing';
 
-import { budgetOf } from './budget.ts';
+import { type CommitHistory, historyOf } from '#model';
+
+import { budgetOf, budgetsOf } from './budget.ts';
+import { changeOf, pointsOf } from './change.ts';
 import { viewOf } from './detail.ts';
 
 describe('budgetOf', () => {
@@ -47,5 +50,72 @@ describe('viewOf', () => {
     // A run whose reports can be read before its rows are in the history.
     const behind = { ...history, entries: history.entries.slice(1) };
     expect(viewOf(behind, detail, newest)?.stages).toHaveLength(5);
+  });
+});
+
+describe('budgetsOf', () => {
+  const metric = (value: number) => ({ value, target: 10, limit: 20 });
+  const result = {
+    path: ['package', 'test'],
+    kind: 'perf',
+    status: 'passed',
+    score: 1,
+    durationMs: 1,
+    metrics: { own: metric(5), free: { value: 1 } },
+    stages: [
+      {
+        name: 'boot',
+        status: 'passed',
+        durationMs: 1,
+        metrics: { kept: metric(10), close: metric(15), missed: metric(30), free: { value: 2 } },
+      },
+    ],
+  } as const;
+  const names = (rows: readonly { name: string }[]) => rows.map(({ name }) => name);
+
+  test('lists its own budgets and the ones a stage missed, the worst first', ({ expect }) => {
+    const { budgeted, listed, met, plain } = budgetsOf(result);
+    expect(names(listed)).toEqual(['missed', 'close', 'own']);
+    expect([met, budgeted.length]).toEqual([2, 4]);
+    expect(names(plain)).toEqual(['free']);
+  });
+
+  test('lists every budget of a chosen stage, and none without a test', ({ expect }) => {
+    expect(names(budgetsOf(result, 'boot').listed)).toEqual(['kept', 'close', 'missed']);
+    expect(budgetsOf(undefined)).toEqual({ budgeted: [], listed: [], met: 0, plain: [] });
+  });
+});
+
+describe('changeOf', () => {
+  const client = makeMemoryClient(seedReports());
+  const read = (path: string[], variant?: string, stage?: string) => {
+    const history = Effect.runSync(client.getHistory({ testId: testId({ path, variant }) }));
+    const newest = history?.entries.at(0)?.run;
+    if (!history || !newest) {
+      throw new Error(`The seed has no test ${path.join(' ')}.`);
+    }
+    const { repository, commit } = newest.source;
+    const { commits } = Effect.runSync(client.listCommits({ repository, head: commit, limit: 500 }));
+    return { points: pointsOf(history.entries, 'durationMs', stage), history: historyOf([commits]) };
+  };
+  const measure = 'durationMs';
+
+  test('is of the failure when the run in view failed', ({ expect }) => {
+    const options = read(['@dxos/composer-e2e', 'Inbox', 'sends a reply'], 'webkit');
+    const change = changeOf({ ...options, measure, selectedId: options.points.at(-1)?.run.run.id });
+    expect(change.turned).toBe('failed');
+    expect(change.suspects?.type === 'commits' && change.suspects.commits.length).toBe(4);
+  });
+
+  test('is of the trend when a stage got slower', ({ expect }) => {
+    const options = read(['@dxos/composer-app', 'Projects with tasks'], 'chromium', 'open project');
+    expect(changeOf({ ...options, measure }).turned).toBe('worse');
+  });
+
+  test('names no suspects without a history, and nothing for a steady test', ({ expect }) => {
+    const options = read(['@dxos/composer-e2e', 'Inbox', 'sends a reply'], 'webkit');
+    const none: CommitHistory = new Map();
+    expect(changeOf({ ...options, history: none, measure })).toEqual({ suspects: undefined, turned: 'failed' });
+    expect(changeOf({ ...read(['@dxos/echo', 'Query', 'filters by type']), measure })).toEqual({});
   });
 });

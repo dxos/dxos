@@ -84,23 +84,27 @@ const LineName = ({ line: { node, stage, trail, variant, reason } }: Pick<LinePr
   );
 };
 
-/** What can have changed the test a line is about; undefined where no history is known. */
+/** What can have changed the test a line is about; undefined where no history is known, or not yet. */
 const useSuspects = ({ line, context: { matrix } }: LineProps) => {
-  const { history } = useCommits();
+  const { history, loading } = useCommits();
   return useMemo(() => {
     const turn = turnOfLine(line, matrix.metrics);
     const before = turn?.before === undefined ? undefined : matrix.runs[turn.before].source;
-    return turn && suspectsOf(history, before, matrix.runs[turn.at].source);
-  }, [line, matrix, history]);
+    return {
+      suspects: turn && suspectsOf(history, before, matrix.runs[turn.at].source),
+      loading: turn !== undefined && loading,
+    };
+  }, [line, matrix, history, loading]);
 };
 
 const LineSuspects = (props: LineProps) => {
-  const suspects = useSuspects(props);
+  const { suspects, loading } = useSuspects(props);
   // One repository's results are on a wall, so any run names it.
   const repository = props.context.matrix.runs.at(-1)?.source.repository;
-  return suspects && repository ? (
+  return loading || (suspects && repository) ? (
     <span className='block truncate text-xs'>
-      <SuspectLabel suspects={suspects} repository={repository} />
+      {/* A blank line keeps the room while the commits are read, so the lines below do not jump. */}
+      {suspects && repository ? <SuspectLabel suspects={suspects} repository={repository} /> : '\u00a0'}
     </span>
   ) : null;
 };
@@ -191,7 +195,8 @@ const LineChange = (props: LineProps) => {
     context: { matrix },
   } = props;
   // Named under the test when they are known, which says more than the hash of a run.
-  const named = useSuspects(props) !== undefined;
+  const { suspects, loading } = useSuspects(props);
+  const named = suspects !== undefined || loading;
   const { t } = useTranslation(QaNamespace.key);
   const commitOf = (index: number) => shortCommit(matrix.runs[index].source.commit);
   const [text, detail] = (() => {

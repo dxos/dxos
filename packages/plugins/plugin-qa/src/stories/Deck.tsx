@@ -12,6 +12,8 @@ import { mx } from '@dxos/ui-theme';
 const WIDTH = 1280;
 const HEIGHT = 720;
 
+// Plain boxes on purpose: a slide is a fixed canvas for reading at a distance, with more room than the theme's steps.
+
 export type Slide = { title: string; content: ReactNode };
 
 export type DeckProps = { slides: readonly Slide[]; start?: number };

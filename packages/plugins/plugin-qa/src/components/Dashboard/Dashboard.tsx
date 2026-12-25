@@ -22,6 +22,7 @@ import { ResultsGrid } from '../ResultsGrid/index.ts';
 import { ResultsTrends } from '../ResultsTrends/index.ts';
 import { ResultsWall } from '../ResultsWall/index.ts';
 import { TestDetailPanel } from '../TestDetail/index.ts';
+import { DashboardLoading } from './DashboardLoading.tsx';
 
 const COMPONENTS: Record<Design, ComponentType<DashboardProps>> = {
   triage: ResultsWall,
@@ -43,9 +44,9 @@ const Loaded = ({ client, design, matrix }: LoadedProps) => {
   const [selection, setSelection] = useState<Selection>();
   const Design = COMPONENTS[design];
   return (
-    <div className='@container dx-grow flex overflow-hidden'>
+    <Layout.Flex grow classNames='@container'>
       {/* A narrow plank has room for one of the two, and the detail closes back to the dashboard. */}
-      <div className={selection ? 'flex-1 min-w-0 hidden @4xl:flex' : 'flex-1 min-w-0 flex'}>
+      <Layout.Flex grow classNames={selection && 'hidden @4xl:flex'}>
         <Design
           matrix={matrix}
           view={view}
@@ -53,13 +54,13 @@ const Loaded = ({ client, design, matrix }: LoadedProps) => {
           selection={selection}
           onSelectionChange={setSelection}
         />
-      </div>
+      </Layout.Flex>
       {selection && (
-        <div className='w-full @4xl:w-[28rem] shrink-0 flex border-s border-separator'>
+        <Layout.Flex classNames='w-full @4xl:w-md shrink-0 border-s border-separator'>
           <TestDetailPanel client={client} selection={selection} onSelectionChange={setSelection} />
-        </div>
+        </Layout.Flex>
       )}
-    </div>
+    </Layout.Flex>
   );
 };
 
@@ -89,13 +90,7 @@ export const QaDashboard = ({ client, design }: QaDashboardProps) => {
     </Banner.Root>
   );
   return AsyncResult.matchWithError(result, {
-    onInitial: () => (
-      <Layout.Flex column gap='sm' classNames='p-4' role='status' aria-label={t('dashboard.loading.label')}>
-        <Status.Skeleton />
-        <Status.Skeleton />
-        <Status.Skeleton />
-      </Layout.Flex>
-    ),
+    onInitial: () => <DashboardLoading />,
     onError: (error) => problem(QaService.describeFailure(error)),
     onDefect: (defect) => problem(String(defect)),
     onSuccess: ({ value }) =>

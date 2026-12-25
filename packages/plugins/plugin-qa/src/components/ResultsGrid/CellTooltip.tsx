@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { type RefObject, useEffect, useState } from 'react';
+import React, { type RefObject } from 'react';
 
 import { type Matrix } from '@dxos/qa';
 import * as Layout from '@dxos/react-ui/Layout';
@@ -24,26 +24,7 @@ import { QaNamespace } from '../../namespace.ts';
 import { RunCommit } from '../Commits/index.ts';
 import { type GridColumn } from './columns.ts';
 import { runDateTime, shortCommit } from './format.ts';
-
-const OPEN_DELAY = 250;
-
-/** A cell, or a name that is cut off, which has no column. */
-type Target = { row: number; column?: number; rect: DOMRect };
-
-/** The row and column a grid event happened on. */
-export const cellAt = (target: EventTarget | null): { row?: number; column?: number; element?: Element } => {
-  if (!(target instanceof Element)) {
-    return {};
-  }
-  const element = target.closest('[data-column]') ?? undefined;
-  const row = target.closest('[data-index]')?.getAttribute('data-index');
-  const column = element?.getAttribute('data-column');
-  return {
-    ...(row ? { row: Number(row) } : {}),
-    ...(column ? { column: Number(column) } : {}),
-    ...(element ? { element } : {}),
-  };
-};
+import { useHoveredCell } from './useHoveredCell.ts';
 
 type CellDetailsProps = { matrix: Matrix; node: ResultNode; column: GridColumn };
 
@@ -104,47 +85,7 @@ export type CellTooltipProps = {
 
 /** One tooltip for the whole grid: a tooltip per cell would be a thousand state machines on screen. */
 export const CellTooltip = ({ viewportRef, matrix, rows, columns }: CellTooltipProps) => {
-  const [target, setTarget] = useState<Target>();
-
-  useEffect(() => {
-    const viewport = viewportRef.current;
-    if (!viewport) {
-      return;
-    }
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let over: Element | undefined;
-    const close = () => {
-      clearTimeout(timer);
-      over = undefined;
-      setTarget(undefined);
-    };
-    const handleOver = (event: PointerEvent) => {
-      const { row, column, element: cell } = cellAt(event.target);
-      const name = event.target instanceof Element ? event.target.closest('[data-name]') : null;
-      const element = cell ?? (name && name.scrollWidth > name.clientWidth ? name : undefined);
-      if (element && element === over) {
-        return;
-      }
-      close();
-      if (row === undefined || !element) {
-        return;
-      }
-      over = element;
-      timer = setTimeout(() => setTarget({ row, column, rect: element.getBoundingClientRect() }), OPEN_DELAY);
-    };
-    viewport.addEventListener('pointerover', handleOver);
-    viewport.addEventListener('pointerleave', close);
-    viewport.addEventListener('pointerdown', close);
-    viewport.addEventListener('scroll', close, { passive: true });
-    return () => {
-      clearTimeout(timer);
-      viewport.removeEventListener('pointerover', handleOver);
-      viewport.removeEventListener('pointerleave', close);
-      viewport.removeEventListener('pointerdown', close);
-      viewport.removeEventListener('scroll', close);
-    };
-  }, [viewportRef]);
-
+  const target = useHoveredCell(viewportRef);
   const node = target && rows.at(target.row)?.node;
   if (!target || !node) {
     return null;
