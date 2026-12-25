@@ -10,7 +10,7 @@ import { Transcript } from '@dxos/types';
 
 import { TranscriptOperation } from '#types';
 
-import { renderByline } from '../util/index.ts';
+import { renderByline, toSentences } from '../util/index.ts';
 
 const handler: Operation.WithHandler<typeof TranscriptOperation.Open> = TranscriptOperation.Open.pipe(
   Operation.withHandler(
@@ -18,7 +18,7 @@ const handler: Operation.WithHandler<typeof TranscriptOperation.Open> = Transcri
       const transcriptObj = yield* Database.load(transcript);
       const feed = yield* Database.load(transcriptObj.feed);
       const entries = yield* Feed.query(feed, Filter.type(Transcript.TranscriptEntry)).run;
-      const content = Transcript.toLines(entries.map(({ content }) => content))
+      const content = toSentences(entries.map(({ content }) => content))
         .flatMap((line) => renderByline([])(line))
         .join('\n\n');
       return { content };

@@ -239,6 +239,12 @@ feat F-4: Transcript Display
   req F-4.2:
     when: new messages arrive during live recording
     then: the TranscriptModel is updated and the editor scrolls to show the latest content
+
+  req F-4.3:
+    when: a speaker's utterance has no sentence-ending mark and the same speaker's next one, with nothing between them,
+      starts within 15 seconds of its start
+    then: both are shown as one line under the first one's time, with their annotations; the feed keeps them apart, and
+      op:openTranscript and the transcript's text content read as the view does
 ```
 
 ```mdl
@@ -833,6 +839,23 @@ decision D-37: The editor's times count from the transcript's first line, and it
   for: user:dmaretskyi
   affects: [Transcription]
   why: Entries carry times on the transcript's clock, which may have started long before anyone spoke.
+```
+
+```mdl
+decision D-38: A transcript is split into lines less aggressively than the call's transcription cuts it.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-4.3]
+```
+
+```mdl
+decision D-39: Fragments of one sentence are joined when the transcript is read, not when it is written, and only within 15 seconds. Fills in [D-38].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.3, Transcription]
+  why: Joining on read delays no line, repairs transcripts already written, and keeps the ids annotations point at.
+  rejected: Holding a fragment until its sentence ends, which would delay the live transcript.
 ```
 
 ## Appendix: Extension Definitions
