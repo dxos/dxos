@@ -9,6 +9,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   closeSync,
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -39,7 +40,7 @@ Options for start:
   --ref <ref>         Commit to pin (default: HEAD of the current directory).
   --url <url>         Address to report and probe (default: http://localhost:<port>/).
   --link <path>       Untracked file to symlink from the primary checkout (repeatable), e.g. .env or cert.pem.
-  --env <KEY=VALUE>   Environment for the command (repeatable).
+  --env <KEY=VALUE>   Environment for the command (repeatable). Credentials in your own are not passed on.
   --timeout <sec>     How long the server may take to answer (default: 600).`;
 
 const LOCKFILE = 'pnpm-lock.yaml';
@@ -84,6 +85,47 @@ const save = (name, state) => writeFileSync(pathsOf(name).state, `${JSON.stringi
 const birthOf = (pid) =>
   spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim() || undefined;
 const isRunning = (state) => state.pid !== undefined && birthOf(state.pid) === state.birth;
+
+/** Runs `action` with the runner to itself: two commands at once would overwrite each other's record of the server. */
+const withLock = async (name, action) => {
+  pathsOf(name);
+  const lock = path.join(path.dirname(home), `app-runner-${name}.lock`);
+  mkdirSync(path.dirname(lock), { recursive: true });
+  const own = `${lock}.${process.pid}`;
+  writeFileSync(own, JSON.stringify({ pid: process.pid, birth: birthOf(process.pid) }));
+  // A link appears whole or not at all, so nobody reads a half-written lock.
+  const acquire = () => {
+    try {
+      linkSync(own, lock);
+      return true;
+    } catch (error) {
+      if (error.code !== 'EEXIST') {
+        throw error;
+      }
+      return false;
+    }
+  };
+  try {
+    if (!acquire()) {
+      const holder = existsSync(lock) ? JSON.parse(readFileSync(lock, 'utf8')) : {};
+      if (isRunning(holder)) {
+        fail(`another command (pid ${holder.pid}) is changing '${name}'; wait for it, or end it first`);
+      }
+      // Left by a command that was killed.
+      rmSync(lock, { force: true });
+      if (!acquire()) {
+        fail(`another command is changing '${name}'; try again`);
+      }
+    }
+  } finally {
+    rmSync(own, { force: true });
+  }
+  try {
+    return await action();
+  } finally {
+    rmSync(lock, { force: true });
+  }
+};
 
 const isPortTaken = async (port) => {
   const probe = (host) =>
@@ -132,6 +174,19 @@ const assertClean = (tree) => {
   }
 };
 
+/** Refuses while the tree holds new files, which removing it would delete; ignored files are taken to be generated. */
+const assertNoNewFiles = (tree, links) => {
+  const files = git(tree, 'ls-files', '--others', '--exclude-standard', '-z')
+    .split('\0')
+    .filter((file) => file !== '' && !links.includes(file));
+  if (files.length > 0) {
+    fail(`the pinned worktree ${tree} has new files; move them to a working tree first:\n${files.join('\n')}`);
+  }
+};
+
+/** Git overwrites ignored files on a checkout unless told not to. */
+const checkout = (tree, commit) => git(tree, 'checkout', '--quiet', '--detach', '--no-overwrite-ignore', commit);
+
 const linkFiles = (tree, links) => {
   for (const link of links) {
     const source = path.join(primary, link);
@@ -154,6 +209,9 @@ const install = (name, state) => {
     return;
   }
   info('Installing dependencies...');
+  // A failed install may have changed `node_modules` already, so the last lockfile no longer describes it.
+  delete state.installed;
+  save(name, state);
   const result = spawnSync('pnpm', ['install', '--frozen-lockfile'], { cwd: tree, encoding: 'utf8' });
   if (result.status !== 0) {
     fail(`pnpm install failed:\n${`${result.stdout}${result.stderr}`.trimEnd().split('\n').slice(-30).join('\n')}`);
@@ -162,9 +220,10 @@ const install = (name, state) => {
   save(name, state);
 };
 
-/** The app outlives this session, so it must not inherit the credentials of the agent that started it. */
-const inheritedEnv = () =>
-  Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(CLAUDE|AI_AGENT)/.test(name)));
+const CREDENTIAL = /^(CLAUDE|AI_AGENT)|TOKEN|SECRET|PASSWORD|CREDENTIAL|(API|ACCESS|PRIVATE)_?KEY/i;
+
+/** The app outlives this session, so it inherits no credentials; one it needs is passed with `--env`. */
+const inheritedEnv = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !CREDENTIAL.test(name)));
 
 const serve = async (name, state) => {
   const { tree, log } = pathsOf(name);
@@ -196,7 +255,8 @@ const serve = async (name, state) => {
 
   info(`Starting (log: ${log})...`);
   const deadline = Date.now() + state.timeout * 1_000;
-  while (!(await answers(state.url))) {
+  // An answer counts only while the command runs: once it has exited, something else gave it.
+  while (!(await answers(state.url)) || exited) {
     if (exited || Date.now() > deadline) {
       await stop(name, state);
       fail(`the server ${exited ? 'exited' : 'did not answer in time'}:\n${tail(log)}`);
@@ -251,10 +311,17 @@ const commands = {
       allowPositionals: true,
     });
     const [name] = positionals;
+    if (name !== args[0]) {
+      fail(`the name comes first\n\n${USAGE}`);
+    }
     const { dir, tree } = pathsOf(name);
     const stored = load(name);
     if (stored && isRunning(stored)) {
       fail(`'${name}' is already running at ${stored.url}; use bump to move it, or stop it first`);
+    }
+    if (stored) {
+      // What the command started can outlive it, and is reachable only through the recorded pid.
+      await stop(name, stored);
     }
     const port = values.port ? Number(values.port) : stored?.port;
     const state = {
@@ -279,7 +346,7 @@ const commands = {
     if (existsSync(tree)) {
       assertClean(tree);
       if (commit) {
-        git(tree, 'checkout', '--quiet', '--detach', commit);
+        checkout(tree, commit);
       }
     } else {
       warnUncommitted();
@@ -308,7 +375,7 @@ const commands = {
     }
     await stop(name, state);
     try {
-      git(tree, 'checkout', '--quiet', '--detach', commit);
+      checkout(tree, commit);
       install(name, state);
       await serve(name, state);
     } catch (error) {
@@ -341,10 +408,11 @@ const commands = {
     const { dir, tree } = pathsOf(name);
     if (existsSync(tree)) {
       assertClean(tree);
+      assertNoNewFiles(tree, state.links);
     }
     await stop(name, state);
     if (existsSync(tree)) {
-      // Forced because installed dependencies and links are untracked; tracked edits were refused above.
+      // Forced because installed dependencies and links are untracked; edits and new files were refused above.
       git(primary, 'worktree', 'remove', '--force', tree);
     }
     rmSync(dir, { recursive: true, force: true });
@@ -352,9 +420,12 @@ const commands = {
   },
 };
 
+const CHANGES_STATE = ['start', 'bump', 'stop', 'remove'];
+
 const [command, ...args] = process.argv.slice(2);
 try {
-  await (commands[command] ?? (() => fail(USAGE)))(args);
+  const run = commands[command] ?? (() => fail(USAGE));
+  await (CHANGES_STATE.includes(command) ? withLock(args[0], () => run(args)) : run(args));
 } catch (error) {
   console.error(error instanceof RunnerError ? error.message : error);
   process.exitCode = 1;

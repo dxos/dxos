@@ -49,7 +49,7 @@ import { arrangeLanes, makeLaneRowCache } from './lanes.ts';
 import { Outbox, type OutboxEntry, PromptCancelledError } from './outbox.ts';
 import { providerForModel } from './presets.ts';
 import { type ChatRequestContext, createPromptContent } from './prompt.ts';
-import { EMPTY_THREAD, type ThreadProjection, projectThread } from './thread.ts';
+import { EMPTY_THREAD, type ThreadProjection, projectThread, streamedLanes } from './thread.ts';
 import {
   EMPTY_VIEW,
   type TrajectoryView,
@@ -101,6 +101,9 @@ export type ChatModelOptions = {
   /** The fork this model shows and sends into: main up to the fork point, then the fork. Main when absent. */
   thread?: Trajectory.ThreadId;
 };
+
+/** How long a prompt sent now may take to show in the agent's queue before the press on it is dropped. */
+const DELIVERY_TIMEOUT_MS = 10_000;
 
 const defaultOptions: Partial<ChatModelOptions> = {
   model: Model.DEFAULT_EDGE,
@@ -397,6 +400,9 @@ export class LiveChatModel implements ChatModel {
   /** The row each other waiting prompt moved to when {@link sendNow} sent it again, by its old row. */
   readonly #resent = new Map<string, string>();
 
+  /** The thread each streamed message was written in, or the prompt it answers when that ran on main. */
+  readonly #streamedThreads = Atom.make<ReadonlyMap<string, string>>(new Map<string, string>());
+
   /** Prompts sent from this chat, from submit onwards, in submit order (see {@link send}). */
   public readonly outbox: Atom.Atom<readonly OutboxEntry[]>;
 
@@ -501,6 +507,7 @@ export class LiveChatModel implements ChatModel {
         outbox: get(this.outbox),
         sender: this._options.sender,
         laneOf: view.laneOf,
+        streamedLanes: streamedLanes(get(this.#streamedThreads), view),
       });
       const arranged = arrangeLanes({
         messages: projection.messages,
@@ -596,14 +603,43 @@ export class LiveChatModel implements ChatModel {
    */
   sendNow(id: string): Promise<void> {
     // One at a time: two that overlap would each read the same waiting prompts and send them all again.
-    const sending = this.#sendingNow.then(() => this.#sendNow(this.#resent.get(id) ?? id));
+    const sending = this.#sendingNow.then(() => this.#sendNow(this.#currentRow(id)));
     this.#sendingNow = sending.catch(() => {});
     return sending;
+  }
+
+  /** The row a waiting prompt has now, however often it was sent again since it had `id`. */
+  #currentRow(id: string): string {
+    const resent = this.#resent.get(id);
+    return resent === undefined ? id : this.#currentRow(resent);
+  }
+
+  /** Waits until the agent's queue shows the prompt of row `id`; dispatching it settles before a remote queue does. */
+  #untilDelivered(id: string): Promise<void> {
+    const isSent = () => this.#registry.get(this.thread).delivery.get(id)?.status === 'sent';
+    return new Promise((resolve) => {
+      if (!isSent()) {
+        resolve();
+        return;
+      }
+      const finish = () => {
+        clearTimeout(timer);
+        unsubscribe();
+        resolve();
+      };
+      const timer = setTimeout(finish, DELIVERY_TIMEOUT_MS);
+      const unsubscribe = this.#registry.subscribe(this.thread, () => {
+        if (!isSent()) {
+          finish();
+        }
+      });
+    });
   }
 
   async #sendNow(id: string): Promise<void> {
     // A prompt still being dispatched would otherwise land behind the ones sent again here.
     await this.#outbox.idle;
+    await this.#untilDelivered(id);
     const { messages, delivery } = this.#registry.get(this.thread);
     const waiting = messages.flatMap((row) => {
       const state = delivery.get(row.id);
@@ -954,6 +990,15 @@ export class LiveChatModel implements ChatModel {
               const current = event.timestamp >= this.#appliedAt;
               if (this.#isStale(event.timestamp, event.data.messageId)) {
                 continue;
+              }
+              const thread = message.meta.thread;
+              if (
+                thread !== undefined &&
+                this.#registry.get(this.#streamedThreads).get(event.data.messageId) !== thread
+              ) {
+                this.#registry.update(this.#streamedThreads, (threads) =>
+                  new Map(threads).set(event.data.messageId, thread),
+                );
               }
               this.#handleEphemeralMessage(event.data, event.timestamp, current);
             } else if (Trace.isOfType(Trace.RequestPhase, event)) {

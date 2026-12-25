@@ -112,6 +112,8 @@ export const runLanes = <R>(
     const subagents = new Set<Trajectory.ThreadId>();
     // Forks with a turn running; they count against no limit.
     const forks = new Set<Trajectory.ThreadId>();
+    // The set a fork or subagent thread counts in while it runs, to count it there again when a message restarts it.
+    const kinds = new Map<Trajectory.ThreadId, Set<Trajectory.ThreadId>>();
     const pendingById = new Map<string, Message.Message>();
 
     // A light thread snapshots the lanes running when it opens, so a lane started a moment ago (a burst of queued
@@ -177,6 +179,9 @@ export const runLanes = <R>(
           const posted = runner.posted(message);
           if (posted !== undefined) {
             if (!posted.taken && ![...running.values()].includes(posted.thread)) {
+              if (posted.thread !== undefined) {
+                kinds.get(posted.thread)?.add(posted.thread);
+              }
               yield* start(message, posted.thread);
             }
             continue;
@@ -195,6 +200,7 @@ export const runLanes = <R>(
               continue;
             }
             forks.add(fork);
+            kinds.set(fork, forks);
             yield* start(message, fork);
           } else if (subagent !== undefined) {
             // Its thread is already open; subagents run beside the light threads, which they do not count against.
@@ -202,6 +208,7 @@ export const runLanes = <R>(
               continue;
             }
             subagents.add(subagent);
+            kinds.set(subagent, subagents);
             yield* start(message, subagent);
           } else if (
             // A running fork is apart from main, so a prompt on main still runs on main beside it.

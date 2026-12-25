@@ -9,12 +9,13 @@ import * as Shell from './Shell.ts';
 const DIALOG_TIMEOUT_MS = 600_000;
 
 /**
- * Prints the chosen folder, or nothing when cancelled. The current folder arrives on stdin and reaches AppleScript as an
+ * Prints the chosen folder, or nothing when cancelled. The current folder arrives on stdin, ended by a NUL since
+ * a path may hold a newline, and reaches AppleScript as an
  * argument, so no path is ever quoted into a script. The app in front (the browser) hosts the dialog, since activating
  * osascript itself takes seconds.
  */
 const PICK_DIRECTORY_SCRIPT = `
-IFS= read -r current || true
+IFS= read -r -d '' current || true
 [ -d "$current" ] || current="$HOME"
 if command -v osascript >/dev/null; then
   exec osascript \\
@@ -47,7 +48,7 @@ export const pickDirectory = async (
   options?: Shell.ExecOptions,
 ): Promise<string | undefined> => {
   const { exitCode, stdout, stderr } = await Shell.exec(
-    { script: PICK_DIRECTORY_SCRIPT, stdin: `${current ?? ''}\n`, timeout: DIALOG_TIMEOUT_MS },
+    { script: PICK_DIRECTORY_SCRIPT, stdin: `${current ?? ''}\0`, timeout: DIALOG_TIMEOUT_MS },
     options,
   );
   if (exitCode !== 0) {

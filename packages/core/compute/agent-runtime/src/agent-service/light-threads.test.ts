@@ -39,6 +39,8 @@ const Gate = Operation.make({
 
 let gateStarted: Deferred.Deferred<void> | undefined;
 let gateRelease: Deferred.Deferred<void> | undefined;
+/** Set when a `stoppable` gate was interrupted. */
+let gateStopped = false;
 
 const handlers = OperationHandlerSet.make(
   Gate.pipe(
@@ -47,7 +49,9 @@ const handlers = OperationHandlerSet.make(
         if (gateStarted && gateRelease) {
           yield* Deferred.succeed(gateStarted, undefined);
           const released = Deferred.await(gateRelease);
-          yield* label === 'stoppable' ? released : Effect.uninterruptible(released);
+          yield* label === 'stoppable'
+            ? released.pipe(Effect.onInterrupt(() => Effect.sync(() => (gateStopped = true))))
+            : Effect.uninterruptible(released);
         }
         return `${label}: released`;
       }),
@@ -515,7 +519,10 @@ describe('light threads (scripted)', () => {
     Effect.fnUntraced(
       function* (_) {
         const { session } = yield* askTwice;
-        // The gate is never released: the first turn ends because it was stopped.
+        // The gate is never released: the first turn ends because it was stopped, and its operation with it.
+        gateStopped = false;
+        yield* waitFor(session.feed, (view) => view.lanes[0]?.status === 'done');
+        yield* Effect.promise(() => expect.poll(() => gateStopped, { timeout: 5_000 }).toBe(true));
         yield* session.waitForCompletion();
         const view = yield* read(session.feed, Reducer.thread);
         expect(view.lanes.map((lane) => lane.status)).toEqual(['done', 'done']);

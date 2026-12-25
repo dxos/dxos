@@ -395,6 +395,38 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
   );
 
   it.live(
+    'send now pressed on each of three queued prompts puts the last one pressed first',
+    Effect.fn(
+      function* ({ expect }) {
+        const { chatModel, recorder, registry } = yield* setup({ skills: [GateSkill] });
+        const { started } = yield* makeGate;
+        chatModel.send({ message: 'First.' });
+        yield* Deferred.await(started);
+        const queued = ['Second.', 'Third.', 'Fourth.'];
+        queued.forEach((message) => chatModel.send({ message }));
+        yield* awaitPromise(() => recorder.until((state) => state.thread.endsWith('user[delivered]:"Fourth."')));
+
+        const rows = registry.get(chatModel.thread).messages;
+        const ids = queued.map((prompt) => rows.find((row) => Message.extractText(row) === prompt)?.id ?? '');
+        // All pressed before the first takes effect, so the later ones name rows that have moved, the last one twice.
+        yield* awaitPromise(() => Promise.all(ids.map((id) => chatModel.sendNow(id))));
+
+        yield* awaitPromise(() =>
+          recorder.until(
+            (state) =>
+              state.active === 'false' && queued.every((prompt) => state.thread.includes(`user[read]:"${prompt}"`)),
+          ),
+        );
+        const thread = recorder.state.thread;
+        expect(thread.indexOf('"Fourth."')).toBeLessThan(thread.indexOf('"Third."'));
+        expect(queued.map((prompt) => countPrompt(thread, prompt))).toEqual([1, 1, 1]);
+      },
+      Effect.provide(testLayer([gateCall, ...Array.from({ length: 5 }, () => ({ parts: [text('Answer.')] }))])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
     'a provider failure surfaces its message and clears the working indicators',
     Effect.fn(
       function* ({ expect }) {

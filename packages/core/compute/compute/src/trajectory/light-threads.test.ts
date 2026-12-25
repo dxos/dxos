@@ -202,6 +202,7 @@ describe('light threads', () => {
       [true, undefined],
       [true, undefined],
     ]);
+    expect(state.lanes.map((lane) => lane.beside)).to.deep.eq([undefined, [turn.id]]);
   });
 
   test('a turn that never overlapped is a lane without overlap', ({ expect }) => {

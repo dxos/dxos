@@ -6,7 +6,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -22,7 +22,7 @@ const body = JSON.stringify({
   version: readFileSync('version.txt', 'utf8').trim(),
   secret: readFileSync('secret.env', 'utf8').trim(),
   mode: process.env.MODE,
-  leaked: Object.keys(process.env).filter((name) => name.startsWith('CLAUDE')),
+  leaked: Object.keys(process.env).filter((name) => /^CLAUDE|FAKE_API_KEY/.test(name)),
 });
 createServer((_, res) => res.end(body)).listen(Number(process.argv[2]), '127.0.0.1');
 `;
@@ -35,7 +35,7 @@ const runner = (...args) =>
   spawnSync(process.execPath, [RUNNER, ...args], {
     cwd: repo,
     encoding: 'utf8',
-    env: { ...process.env, CLAUDE_CODE_FAKE_TOKEN: 'secret' },
+    env: { ...process.env, CLAUDE_CODE_FAKE_TOKEN: 'secret', FAKE_API_KEY: 'secret' },
   });
 const ok = (...args) => {
   const result = runner(...args);
@@ -115,8 +115,55 @@ void test('pins a commit, moves only on bump, and stops cleanly', async () => {
   assert.equal((await served()).mode, 'pinned');
   assert.match(runner('start', 'app').stderr, /already running/);
 
+  // A new file may be the only copy of someone's work.
+  writeFileSync(path.join(tree, 'new.txt'), 'new');
+  const kept = runner('remove', 'app');
+  assert.notEqual(kept.status, 0);
+  assert.match(kept.stderr, /new\.txt/);
+  assert.equal((await served()).mode, 'pinned');
+  rmSync(path.join(tree, 'new.txt'));
+
   ok('remove', 'app');
   assert.equal(existsSync(tree), false);
+});
+
+void test('stops what a dead command left running before it starts again', async () => {
+  // The leader exits at once; its child serves on.
+  const command = `node server.mjs ${port} & sleep 2`;
+  ok('start', 'orphan', '--port', String(port), '--link', 'secret.env', '--', 'sh', '-c', command);
+  const state = JSON.parse(readFileSync(path.join(repo, '.worktrees/app-runner/orphan/state.json'), 'utf8'));
+  while (spawnSync('ps', ['-o', 'stat=', '-p', String(state.pid)]).stdout.length > 0) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  await served();
+  ok('start', 'orphan');
+  ok('remove', 'orphan');
+  await assert.rejects(served());
+});
+
+void test('runs one command at a time on a runner, and takes over from one that was killed', () => {
+  const lock = path.join(repo, '.worktrees/app-runner-locked.lock');
+  mkdirSync(path.dirname(lock), { recursive: true });
+  const birth = spawnSync('ps', ['-o', 'lstart=', '-p', String(process.pid)], { encoding: 'utf8' }).stdout.trim();
+  writeFileSync(lock, JSON.stringify({ pid: process.pid, birth }));
+  assert.match(runner('stop', 'locked').stderr, /another command/);
+  writeFileSync(lock, JSON.stringify({ pid: process.pid, birth: 'earlier' }));
+  assert.match(runner('stop', 'locked').stderr, /no runner named/);
+  assert.equal(existsSync(lock), false);
+});
+
+void test('a failed install is not taken for the one before it', () => {
+  ok('start', 'install', '--port', String(port), '--link', 'secret.env', '--', 'node', 'server.mjs', String(port));
+  const file = path.join(repo, '.worktrees/app-runner/install/state.json');
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), installed: 'before' }));
+  writeFileSync(path.join(repo, 'pnpm-lock.yaml'), 'not: a lockfile');
+  git('add', 'pnpm-lock.yaml');
+  git('commit', '-qm', 'broken lockfile');
+  assert.match(runner('bump', 'install').stderr, /pnpm install failed/);
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).installed, undefined);
+  ok('remove', 'install');
+  git('rm', '-q', 'pnpm-lock.yaml');
+  git('commit', '-qm', 'no lockfile');
 });
 
 void test('refuses a port another process holds', async (context) => {

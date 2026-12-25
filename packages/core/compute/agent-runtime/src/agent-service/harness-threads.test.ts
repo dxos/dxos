@@ -1,0 +1,244 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { describe, it } from '@effect/vitest';
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
+import * as KeyValueStore from 'effect/persistence/KeyValueStore';
+import * as Stream from 'effect/Stream';
+import { expect } from 'vitest';
+
+import { ScriptedLanguageModel } from '@dxos/ai/testing';
+import { Alarm, Harness, Lanes, type MakeTurnProducer, TrajectoryStore, type TurnRequest } from '@dxos/assistant';
+import { storageServiceLayer } from '@dxos/compute-runtime';
+import * as Reducer from '@dxos/compute/Reducer';
+import * as StorageService from '@dxos/compute/StorageService';
+import { type Database, type Feed } from '@dxos/echo';
+import { TestHelpers } from '@dxos/effect/testing';
+import { type ContentBlock, Message } from '@dxos/types';
+
+import { AssistantTestLayer } from '../testing/index.ts';
+import * as AgentService from './AgentService.ts';
+
+/** Messages one thread sends another, at the moments a real model cannot be held at: turns here are plain effects. */
+
+const host: Harness.Host = {
+  spawnChild: () => Effect.die(new Error('no child expected')),
+  awaitChild: () => Effect.fail(new Harness.ChildGoneError()),
+  stopChild: () => Effect.void,
+};
+
+const promptText = (prompt: TurnRequest['prompt']): string =>
+  typeof prompt === 'string'
+    ? prompt
+    : prompt.flatMap((block: ContentBlock.Any) => (block._tag === 'text' ? [block.text] : [])).join(' ');
+
+type Turn = (request: TurnRequest, feed: Feed.Feed) => Effect.Effect<void, never, Database.Service>;
+
+/** A producer that runs `turn` for each request, recording what it was asked in `asked`. */
+const scripted =
+  (asked: string[], turn: Turn): MakeTurnProducer =>
+  ({ feed }) =>
+    Effect.succeed({
+      getSkills: () => [],
+      runTurn: (request: TurnRequest) => {
+        asked.push(promptText(request.prompt));
+        const prompt = Message.make({
+          sender: { role: 'user' },
+          blocks: typeof request.prompt === 'string' ? [{ _tag: 'text', text: request.prompt }] : [...request.prompt],
+        });
+        return TrajectoryStore.turn(feed, { prompt, source: request.source, thread: request.thread }, () =>
+          turn(request, feed).pipe(Effect.as([])),
+        );
+      },
+    });
+
+const callTool = (request: TurnRequest, name: string, input: Record<string, string>) =>
+  request.toolkit === undefined
+    ? Effect.die(new Error('the turn has no thread tools'))
+    : request.toolkit.handlers.pipe(
+        Effect.flatMap((toolkit) => toolkit.handle(name, input)),
+        Effect.flatMap(Stream.runLast),
+        Effect.orDie,
+      );
+
+/** The id of the lane that opened first. */
+const firstLane = (feed: Feed.Feed) =>
+  Effect.map(TrajectoryStore.load(feed, Reducer.thread), ({ state }) => String(state.lanes[0].id));
+
+const makeConversation = Effect.gen(function* () {
+  const session = yield* AgentService.createSession();
+  const storage = storageServiceLayer(yield* KeyValueStore.KeyValueStore, 'harness/');
+  const services = yield* Effect.context<Exclude<Harness.Services, StorageService.StorageService>>();
+  const provide = <A, E>(effect: Effect.Effect<A, E, Harness.Services>) =>
+    effect.pipe(Effect.provideService(StorageService.StorageService, storage), Effect.provide(services), Effect.orDie);
+  /** A harness on the conversation; a second one stands for the process that resumes it. */
+  const open = (options: Pick<Harness.HarnessOptions, 'makeTurnProducer' | 'threading'>) =>
+    Effect.map(provide(Harness.make({ chat: session.chat, feed: session.feed, host, ...options })), (harness) => ({
+      submit: (content: string) =>
+        provide(
+          harness.submit({
+            message: Message.make({ sender: { role: 'user' }, blocks: [{ _tag: 'text', text: content }] }),
+          }),
+        ),
+      run: provide(harness.run()),
+      stop: provide(harness.stop),
+      close: provide(harness.close),
+    }));
+  return { open };
+});
+
+const layer = () =>
+  AssistantTestLayer({ types: [Alarm.Alarm], aiService: ScriptedLanguageModel.scriptedAiService([]) });
+
+describe('Harness threads', () => {
+  it.live(
+    'a message a stopped thread took up but never read runs in a turn of its own',
+    Effect.fnUntraced(
+      function* (_) {
+        const taken = yield* Deferred.make<void>();
+        const asked: string[] = [];
+        const { open } = yield* makeConversation;
+        const agent = yield* open({
+          threading: {},
+          makeTurnProducer: scripted(asked, (request, feed) =>
+            Effect.gen(function* () {
+              const text = promptText(request.prompt);
+              if (text === 'main') {
+                // Stopped between taking the message up and recording that it was read.
+                while ((yield* request.steer ?? Effect.succeed([])).length === 0) {
+                  yield* Effect.sleep(5);
+                }
+                yield* Deferred.succeed(taken, undefined);
+                return yield* Effect.never;
+              } else if (text === 'other') {
+                const thread = yield* firstLane(feed);
+                yield* callTool(request, Lanes.THREAD_SEND, { thread, message: 'heads up' });
+                yield* Deferred.await(taken);
+                yield* callTool(request, Lanes.THREAD_STOP, { thread });
+              }
+            }),
+          ),
+        });
+        yield* agent.submit('main');
+        yield* agent.submit('other');
+        const wake = yield* agent.run;
+        expect(asked).toEqual(['main', 'other', 'Message from another thread: heads up']);
+        expect(wake.settled).toBe(true);
+      },
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.live(
+    'a message between threads that stop withdrew reaches no later turn',
+    Effect.fnUntraced(
+      function* (_) {
+        const sent = yield* Deferred.make<void>();
+        const asked: string[] = [];
+        const steered: string[] = [];
+        const { open } = yield* makeConversation;
+        const agent = yield* open({
+          threading: {},
+          makeTurnProducer: scripted(asked, (request, feed) =>
+            Effect.gen(function* () {
+              const text = promptText(request.prompt);
+              if (text === 'main') {
+                return yield* Effect.never;
+              } else if (text === 'other') {
+                yield* callTool(request, Lanes.THREAD_SEND, { thread: yield* firstLane(feed), message: 'heads up' });
+                yield* Deferred.succeed(sent, undefined);
+                return yield* Effect.never;
+              } else {
+                const messages = yield* request.steer ?? Effect.succeed([]);
+                steered.push(...messages.map((message) => Message.extractText(message)));
+              }
+            }),
+          ),
+        });
+        yield* agent.submit('main');
+        yield* agent.submit('other');
+        const running = yield* Effect.forkChild(agent.run);
+        yield* Deferred.await(sent);
+        yield* agent.stop;
+        yield* Fiber.join(running);
+
+        yield* agent.submit('next');
+        yield* agent.run;
+        expect(asked).toEqual(['main', 'other', 'next']);
+        expect(steered).toEqual([]);
+      },
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.live(
+    "a message to another agent's thread stays that agent's after a restart, and no other agent may stop the thread",
+    Effect.fnUntraced(
+      function* (_) {
+        const sent = yield* Deferred.make<void>();
+        const refused = yield* Deferred.make<string>();
+        const own: string[] = [];
+        const claude: string[] = [];
+        let restarted = false;
+        const { open } = yield* makeConversation;
+        const options = {
+          makeTurnProducer: scripted(own, (request, feed) =>
+            Effect.gen(function* () {
+              if (!restarted) {
+                const answer = yield* callTool(request, Lanes.THREAD_STOP, { thread: yield* firstLane(feed) });
+                yield* Deferred.succeed(refused, JSON.stringify(answer));
+              }
+            }),
+          ),
+          threading: {
+            tenants: [
+              {
+                name: 'claude',
+                makeTurnProducer: scripted(claude, (request, feed) =>
+                  Effect.gen(function* () {
+                    if (restarted) {
+                      return;
+                    }
+                    if (promptText(request.prompt).includes('follow')) {
+                      const thread = yield* firstLane(feed);
+                      yield* callTool(request, Lanes.THREAD_SEND, { thread, message: 'heads up', when: 'after' });
+                      yield* Deferred.succeed(sent, undefined);
+                    }
+                    return yield* Effect.never;
+                  }),
+                ),
+              },
+            ],
+          },
+        };
+        const agent = yield* open(options);
+        yield* agent.submit('@claude work');
+        yield* agent.submit('@claude follow');
+        yield* agent.submit('stop that');
+        const running = yield* Effect.forkChild(agent.run);
+        yield* Deferred.await(sent);
+        expect(yield* Deferred.await(refused)).toContain('belongs to another agent');
+        yield* Fiber.interrupt(running);
+        yield* agent.close;
+
+        restarted = true;
+        claude.length = 0;
+        own.length = 0;
+        const resumed = yield* open(options);
+        yield* resumed.run;
+        expect(claude).toContain('Message from another thread: heads up');
+        expect(own).not.toContain('Message from another thread: heads up');
+      },
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+});

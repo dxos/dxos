@@ -12,6 +12,7 @@ import { type Actor, type ContentBlock, Message } from '@dxos/types';
 
 import { recordSources, recordStarts } from './block-info.ts';
 import { type OutboxEntry } from './outbox.ts';
+import { type TrajectoryView } from './trajectory-view.ts';
 
 /**
  * Append order for {@link Feed.history}, which walks lineage positionally rather than by time.
@@ -89,6 +90,7 @@ export const projectThread = ({
   discarded = [],
   sender,
   laneOf,
+  streamedLanes,
 }: {
   feedMessages: readonly Message.Message[];
   /** Messages a rewind discarded: neither they nor a prompt that became one come back as rows. */
@@ -103,6 +105,8 @@ export const projectThread = ({
   sender?: Actor.Actor;
   /** The lane of each message, when the chat runs several requests at once: a folded tool run stays in its lane. */
   laneOf?: ReadonlyMap<string, string>;
+  /** The lane of each streamed message whose stream named it, for one the feed has not recorded yet. */
+  streamedLanes?: ReadonlyMap<string, string>;
 }): ThreadProjection => {
   const all = Array.dedupeWith([...feedMessages, ...pendingMessages], ({ id: a }, { id: b }) => a === b);
   // A turn's messages that the feed has not caught up with yet continue from the thread's head, so
@@ -121,7 +125,7 @@ export const projectThread = ({
   const sorted = feedMessages.filter((message) => !Legacy.isQueued(message));
   const entries = all.filter((message) => Legacy.isQueued(message));
 
-  const { messages: history, lanes } = projectHistory(sorted, unrecorded, rewindFrom, laneOf);
+  const { messages: history, lanes } = projectHistory(sorted, unrecorded, rewindFrom, laneOf, streamedLanes);
   // The turn's own user message may still be only in the streaming turn, ahead of the feed.
   const turnCandidates = [...sorted, ...unrecorded];
   const claimed = new Set<string>();
@@ -194,9 +198,10 @@ const projectHistory = (
   unrecorded: readonly Message.Message[],
   rewindFrom: string | undefined,
   recordedLanes?: ReadonlyMap<string, string>,
+  streamedLanes?: ReadonlyMap<string, string>,
 ): { messages: Message.Message[]; lanes?: ReadonlyMap<string, string> } => {
   const collapse = (history: readonly Message.Message[]) => {
-    const lanes = withUnrecordedLanes(history, unrecorded, recordedLanes);
+    const lanes = withUnrecordedLanes(history, unrecorded, recordedLanes, streamedLanes);
     recordStarts(history, lanes);
     return { messages: collapseToolRuns(history, lanes), lanes };
   };
@@ -236,7 +241,8 @@ const interleave = (
 };
 
 /**
- * The lanes, with each message the feed has not recorded yet in the lane of the message before it. The trajectory
+ * The lanes, with each message the feed has not recorded yet in the lane its stream named, or else in the lane of the
+ * message before it. The trajectory
  * names a message's lane only once the feed records it, and without one the turn's newest call, still only in the
  * stream, would render as a row of its own below the run it belongs to.
  */
@@ -244,6 +250,7 @@ const withUnrecordedLanes = (
   history: readonly Message.Message[],
   unrecorded: readonly Message.Message[],
   laneOf: ReadonlyMap<string, string> | undefined,
+  streamedLanes: ReadonlyMap<string, string> | undefined,
 ): ReadonlyMap<string, string> | undefined => {
   if (laneOf === undefined || unrecorded.length === 0) {
     return laneOf;
@@ -253,13 +260,31 @@ const withUnrecordedLanes = (
   const lanes = new Map(laneOf);
   let previous: string | undefined;
   for (const message of history) {
-    const lane = lanes.get(message.id) ?? (pending.has(message.id) ? previous : undefined);
+    const lane =
+      lanes.get(message.id) ?? (pending.has(message.id) ? (streamedLanes?.get(message.id) ?? previous) : undefined);
     if (lane !== undefined) {
       lanes.set(message.id, lane);
     }
     previous = lane;
   }
   return lanes;
+};
+
+/**
+ * The lane of each streamed message, from the thread its stream named: a lane, or the prompt a turn on main answers,
+ * whose lane the feed records when the turn takes it up.
+ */
+export const streamedLanes = (
+  threads: ReadonlyMap<string, string>,
+  { lanes, laneOf }: Pick<TrajectoryView, 'lanes' | 'laneOf'>,
+): ReadonlyMap<string, string> => {
+  const ids = new Set<string>(lanes.map((lane) => lane.id));
+  return new Map(
+    [...threads].flatMap(([message, thread]) => {
+      const lane = ids.has(thread) ? thread : laneOf.get(thread);
+      return lane !== undefined ? [[message, lane] as const] : [];
+    }),
+  );
 };
 
 /**

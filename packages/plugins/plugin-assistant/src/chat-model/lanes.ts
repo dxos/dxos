@@ -211,7 +211,8 @@ export const arrangeLanes = ({
       continue;
     }
     const group = groups.at(-1);
-    if (group && span.start <= group.end) {
+    // The rows alone can miss an overlap: a request may end without a row after a newer one's first.
+    if (group && (span.start <= group.end || group.lanes.some((other) => lane.beside?.includes(other.id)))) {
       group.lanes.push(lane);
       group.end = Math.max(group.end, span.end);
     } else {

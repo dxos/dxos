@@ -49,7 +49,8 @@ node .agents/skills/app-runner/scripts/runner.mjs start composer \
 - **Keep the URL.** Browser storage belongs to the origin, so another host or port opens an empty profile.
 - Check it in Chrome. Claude's built-in browser pane blocks scripts from `local.composer.space` and cannot start the
   app's shared worker over HTTPS, so a loader that never finishes there says nothing about the app.
-- Another app needs only its own name, port and command after `--`.
+- Another app needs only its own name, port and command after `--`. The command inherits your environment without its
+  credentials (tokens, secrets, API keys): pass one the app needs with `--env`, or link the `.env` that holds it.
 
 ## Rules
 

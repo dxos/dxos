@@ -363,6 +363,10 @@ const runCodeModeTurn = ({
               }
               yield* request.runTools({ toolkit });
               for (const message of params.steer ? yield* params.steer : []) {
+                // A read that trails the consume returns the prompt again.
+                if (steered.has(message.id)) {
+                  continue;
+                }
                 steered.add(message.id);
                 yield* request.submitPrompt(message);
               }

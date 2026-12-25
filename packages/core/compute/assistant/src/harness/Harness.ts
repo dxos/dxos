@@ -277,8 +277,24 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
     // Prompts this process queued for itself (a hook or tool continuing its work): they run on the process's own
     // agent whatever they say, so agents sharing the chat can never prompt one another and run off talking.
     const selfQueued = new Set<string>();
-    const addressee = (message: Message.Message) =>
-      selfQueued.has(message.id) ? undefined : tenantOf(message, threading?.tenants);
+    // The agent each message to another agent's thread is for, kept across a restart, which forgets the thread: the
+    // message then runs as a prompt of its own, and must not reach a different agent.
+    let postOwners = yield* PostOwnersCell.get;
+    const dropPostOwners = Effect.suspend(() => {
+      const kept = Object.entries(postOwners).filter(([id]) => !ackedEntries.includes(id));
+      if (kept.length === Object.keys(postOwners).length) {
+        return Effect.void;
+      }
+      postOwners = Object.fromEntries(kept);
+      return PostOwnersCell.set(postOwners);
+    });
+    const addressee = (message: Message.Message) => {
+      const owner = postOwners[message.id];
+      if (owner !== undefined) {
+        return threading?.tenants?.find((tenant) => tenant.name === owner);
+      }
+      return selfQueued.has(message.id) ? undefined : tenantOf(message, threading?.tenants);
+    };
     // Signals the lane scheduler that a prompt was queued while it runs; the alarm that also fires waits its turn.
     const wake = yield* Queue.sliding<void>(1);
     // Threads running a delegated subagent's task, as the lane scheduler found them.
@@ -663,6 +679,29 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           }),
       );
 
+    // A stopped turn may have taken up messages it never got to read; they are due again, in a turn of their own.
+    const releasePosts = Effect.fnUntraced(function* (lane: LaneKey) {
+      const taken = [...posts.values()].filter((post) => post.to === lane && post.taken);
+      if (taken.length === 0) {
+        return;
+      }
+      const { state: view } = yield* TrajectoryStore.load(feed, Reducer.thread);
+      const queued = new Set<string>(view.items.filter((item) => item.status === 'queued').map((item) => item.id));
+      for (const post of taken) {
+        if (queued.has(post.message.id)) {
+          post.taken = false;
+        }
+      }
+    });
+
+    // Ends the operations a stopped turn started, whose results nobody waits for any more.
+    const stopToolCalls = (thread: string) =>
+      Effect.forEach(
+        toolCallManager.unreported(thread),
+        (child) => toolCallManager.markAsReported(child).pipe(Effect.andThen(host.stopChild(child))),
+        { discard: true },
+      );
+
     /** The running lane a model names by `id`; a string says why there is none. */
     const findLane = Effect.fnUntraced(function* (id: string, self: LaneKey) {
       const { state: view } = yield* TrajectoryStore.load(feed, Reducer.thread);
@@ -738,6 +777,12 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           if (finish && own !== undefined) {
             own.handedTo = thread;
           }
+          if (target.open.tenant !== undefined) {
+            postOwners = { ...postOwners, [message.id]: target.open.tenant };
+            yield* PostOwnersCell.set(postOwners).pipe(
+              Effect.provideService(StorageService.StorageService, storageService),
+            );
+          }
           yield* sessionStore.enqueueMessage(feed, message);
           post.queued = true;
           Queue.offerUnsafe(wake, undefined);
@@ -752,8 +797,11 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           if (typeof target === 'string') {
             return target;
           }
+          if (lanes.get(self)?.tenant !== target.open.tenant) {
+            return `Thread ${thread} belongs to another agent, so this one cannot stop it.`;
+          }
           yield* Deferred.succeed(target.open.stop, undefined);
-          return `Thread ${thread} is stopped.`;
+          return `Thread ${thread} is being stopped.`;
         }).pipe(Effect.provideContext(runtime)),
     });
 
@@ -1050,7 +1098,10 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
                           yield* sessionStore.ack(feed, pending);
                           ackedEntries = [...ackedEntries, pending.id];
                           yield* AckedEntriesCell.set(ackedEntries);
+                          yield* stopToolCalls(thread ?? pending.id);
+                          yield* releasePosts(key);
                         }
+                        yield* dropPostOwners;
                         // A thread off main ends when it merges.
                         if (key === MAIN && pendingPosts(MAIN).length === 0) {
                           lanes.delete(MAIN);
@@ -1393,6 +1444,10 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
       ackedEntries = [...ackedEntries, ...withdrawn.map((message) => message.id)];
       yield* AckedEntriesCell.set(ackedEntries);
       unseenWriteIds.clear();
+      // The messages between threads were withdrawn with the rest, and the lanes they name have ended.
+      posts.clear();
+      lanes.clear();
+      yield* dropPostOwners;
       const children = [...toolCallManager.unreported(), ...asyncHooks, ...delegations.map(({ pid }) => pid)];
       yield* Effect.forEach(children, (child) => host.stopChild(child), { discard: true });
       toolResults = [];
@@ -1514,6 +1569,12 @@ const SelfWakesCell = StorageService.cell(Schema.fromJsonString(Schema.Number), 
   StorageService.withDefault(() => 0),
 );
 
+/** The agent each unread message to another agent's thread is for, by message id. */
+const PostOwnersCell = StorageService.cell(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
+  'postOwners',
+).pipe(StorageService.withDefault(() => ({})));
+
 /** The lane of the turn on main, which has no thread of its own. */
 const MAIN = 'main';
 
@@ -1577,6 +1638,8 @@ const ToolCallStateCell = StorageService.cell(
 class ToolCallManager {
   #storageService: StorageService.Service;
   #state: ToolCallState = { activeCalls: [] };
+  /** The lane each unreported call was made in. In memory: a lane does not outlive the harness. */
+  readonly #threads = new Map<Process.ID, string>();
 
   constructor(storageService: StorageService.Service) {
     this.#storageService = storageService;
@@ -1588,8 +1651,12 @@ class ToolCallManager {
     }).pipe(Effect.provideService(StorageService.StorageService, this.#storageService));
   }
 
-  beginCall(pid: Process.ID) {
+  /** `thread` is the {@link Trace.CurrentThread} the call was made in. */
+  beginCall(pid: Process.ID, thread?: string) {
     return Effect.gen({ self: this }, function* () {
+      if (thread !== undefined) {
+        this.#threads.set(pid, thread);
+      }
       this.#state.activeCalls.push({ pid, reported: false });
       yield* ToolCallStateCell.set(this.#state);
     }).pipe(Effect.provideService(StorageService.StorageService, this.#storageService));
@@ -1602,6 +1669,7 @@ class ToolCallManager {
         return;
       }
       call.reported = true;
+      this.#threads.delete(pid);
       yield* ToolCallStateCell.set(this.#state);
     }).pipe(Effect.provideService(StorageService.StorageService, this.#storageService));
   }
@@ -1614,9 +1682,11 @@ class ToolCallManager {
     return this.#state.activeCalls.some((call) => call.pid === pid && call.reported);
   }
 
-  /** The calls whose results have not reached the agent. */
-  unreported(): Process.ID[] {
-    return this.#state.activeCalls.filter((call) => !call.reported).map((call) => call.pid);
+  /** The calls whose results have not reached the agent; with `thread`, only those made in it. */
+  unreported(thread?: string): Process.ID[] {
+    return this.#state.activeCalls
+      .filter((call) => !call.reported && (thread === undefined || this.#threads.get(call.pid) === thread))
+      .map((call) => call.pid);
   }
 
   /** True while a tool-call result has not yet been delivered back to the agent turn. */
@@ -1778,9 +1848,15 @@ const ToolExecutionService = ({
       Effect.gen(function* () {
         const operationDef = getOperationFromTool(tool).pipe(Option.getOrThrow);
         log('invoking operation', { operationDef, input });
-        const pid = yield* host.spawnChild(operationDef, input);
-        markWork('tool.spawned');
-        yield* toolCallManager.beginCall(pid);
+        const thread = yield* Trace.CurrentThread;
+        // Uninterruptible: a child nobody recorded could not be stopped with its turn.
+        const pid = yield* host.spawnChild(operationDef, input).pipe(
+          Effect.tap((pid) => {
+            markWork('tool.spawned');
+            return toolCallManager.beginCall(pid, thread);
+          }),
+          Effect.uninterruptible,
+        );
         markWork('tool.call-recorded');
         log('invoked operation', { operationDef, input, pid });
 

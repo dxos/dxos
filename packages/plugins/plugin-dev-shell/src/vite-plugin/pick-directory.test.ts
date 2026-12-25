@@ -40,6 +40,13 @@ describe('pickDirectory', () => {
     expect(await pickDirectory(current, { path: host.path })).toEqual(current);
   });
 
+  test('opens at a current folder whose name holds a newline', async ({ expect }) => {
+    answer('for last; do :; done; printf "%s/\\n" "$last"');
+    const current = path.join(root, 'alpha\nbeta');
+    fs.mkdirSync(current);
+    expect(await pickDirectory(current, { path: host.path })).toEqual(current);
+  });
+
   test('opens at the home folder when the current one does not exist', async ({ expect }) => {
     answer('for last; do :; done; printf "%s/\\n" "$last"');
     expect(await pickDirectory(path.join(root, 'missing'), { path: host.path })).toEqual(os.homedir());

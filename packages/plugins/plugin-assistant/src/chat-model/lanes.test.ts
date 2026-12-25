@@ -26,7 +26,8 @@ const lane = (
     overlapped = true,
     backgrounded = false,
     kind = id === 'a' ? 'turn' : 'light',
-  }: { overlapped?: boolean; backgrounded?: boolean; kind?: Reducer.Lane['kind'] } = {},
+    beside,
+  }: { overlapped?: boolean; backgrounded?: boolean; kind?: Reducer.Lane['kind']; beside?: string[] } = {},
 ): Reducer.Lane => ({
   id: Trajectory.ThreadId.make(id),
   kind,
@@ -35,6 +36,7 @@ const lane = (
   created: '2026-10-21T00:00:00.000Z',
   ...(overlapped ? { overlapped } : {}),
   ...(backgrounded ? { backgrounded } : {}),
+  ...(beside ? { beside: beside.map((other) => Trajectory.ThreadId.make(other)) } : {}),
 });
 
 /** Each row's text; the pinned row of lanes working out of view as `pinned:<lanes>`. */
@@ -104,6 +106,22 @@ describe('arrangeLanes', () => {
     });
     expect(texts(arranged.messages)).to.deep.eq(['research', 'computing', '17 x 23', '391', 'd', 'd done', 'e']);
     expect([...arranged.lanes.keys()]).to.deep.eq(['a1', 'a2', 'd1', 'd2'].map(idOf));
+  });
+
+  test('a request that ended without another row still counts as beside the newer one', ({ expect }) => {
+    const rows = [
+      message('a1', 'user', 'research'),
+      message('a2', 'assistant', 'computing'),
+      ...messages.slice(1, 2),
+      message('b2', 'assistant', '391'),
+    ];
+    const arranged = arrangeLanes({
+      messages: rows,
+      tail: 0,
+      lanes: [lane('a', 'failed'), lane('b', 'done', { beside: ['a'] })],
+      laneOf,
+    });
+    expect([...arranged.lanes.keys()]).to.deep.eq(['a1', 'a2'].map(idOf));
   });
 
   test('a light thread a newer request moved past is its answer, above the newest request', ({ expect }) => {

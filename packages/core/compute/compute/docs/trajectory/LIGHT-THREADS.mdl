@@ -177,7 +177,8 @@ feat F-3: Join
 
   req F-3.7:
     when: a turn calls `thread_stop { thread }`
-    then: that thread's turn ends as interrupted, what it did stays, and its prompt is not answered again
+    then: that thread's turn ends as interrupted with the operations it started, what it did stays, and its prompt is
+      not answered again; a message it had not read yet runs in a further turn; a thread of another agent is refused
 
   req F-3.4:
     when: a person sends a prompt after threads have merged
@@ -400,7 +401,7 @@ test QA-1: Three prompts sent while the agent researches
       expect: the agent starts computing 5!, 6!, … one calculator call at a time
     - name: Ask a quick question
       do: While it computes, send "Meanwhile, what is 17 × 23?"
-      expect: the research collapses into a fixed-height card with a coloured gutter; the new thread answers 391
+      expect: the research stays in full, in a block with a coloured gutter; the new thread answers 391 in a block below it, without a gutter
     - name: Ask another
       do: Send "And what is the capital of Australia?"
       expect: a third lane, in its own colour, answers Canberra
@@ -409,7 +410,7 @@ test QA-1: Three prompts sent while the agent researches
       expect: the lane's header says it is waiting for the research lane, in that lane's colour
     - name: Watch the research finish
       do: Wait for the research to finish.
-      expect: the research summary is echoed at the end of the transcript; the waiting lane continues and answers in French
+      expect: the research summary ends the research block, above the newer requests; the waiting lane continues and answers in French
 ```
 
 ```mdl
@@ -1151,4 +1152,22 @@ decision D-61: Three threads run at once; the prompts waiting behind them are no
   date: 2026-12-24
   by: user:dmaretskyi
   affects: [F-1.4]
+```
+
+```mdl
+decision D-62: The agent a message between threads was sent to is stored, so after a restart that agent still answers it. Fills in [D-60].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.6]
+  why: A handed-over request carries the person's words and files, which another agent sharing the chat was not given.
+```
+
+```mdl
+decision D-63: `thread_stop` also stops the operations the thread started, refuses a thread of another agent, and leaves the messages that thread had not read to a further turn. Fills in [D-59].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.7]
+  why: An operation left running changes things after the stop, and a request handed over just before it would be lost.
 ```
