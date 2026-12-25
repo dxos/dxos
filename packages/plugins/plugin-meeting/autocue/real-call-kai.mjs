@@ -269,7 +269,10 @@ export const steps = [
         .first()
         .waitFor({ state: 'visible', timeout: 60_000 });
       // The tile shows Kai joining at once; it hears only what is said after it has joined.
+      // From a tab it never appears on the call, so the tile goes only when the app stops expecting it, a minute later.
+      await demo.speed({ factor: 14 });
       await page.locator(PLANK).getByText('Joining…').first().waitFor({ state: 'hidden', timeout: 90_000 });
+      await demo.speed({ factor: 1 });
       await page.waitForTimeout(BEAT);
     },
   },
