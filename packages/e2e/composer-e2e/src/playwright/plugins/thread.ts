@@ -6,6 +6,23 @@ import { type Locator, type Page, expect } from '@playwright/test';
 
 // TODO(wittjosiah): If others find this useful, factor out the thread plugin.
 export const Thread = {
+  /** Creates a channel in the open space. */
+  createChannel: async (page: Page, name: string) => {
+    await page.getByTestId('navtree.workspace.visible').getByTestId('spacePlugin.createObject').first().click();
+    const form = page.getByTestId('create-channel-form');
+    // Loading the form's chunk drops the dialog back to its type list, so the first pick may not stick.
+    await expect(async () => {
+      // A form that opened after the last attempt gave up has replaced the type list.
+      if (!(await form.isVisible())) {
+        await page.getByTestId('create-object-form.type.org.dxos.type.channel').click({ timeout: 5_000 });
+      }
+      await expect(form).toBeVisible({ timeout: 5_000 });
+    }).toPass({ timeout: 30_000 });
+    await form.getByRole('textbox').first().fill(name);
+    await page.locator('[data-scope="dialog"][data-part="content"]').getByTestId('save-button').click();
+    await form.waitFor({ state: 'detached' });
+  },
+
   createComment: async (page: Page, plankLocator: Locator, comment: string) => {
     // A narrow plank collapses the action into the toolbar's ⋮ menu, which renders its items in a portal once opened.
     const inlineButton = plankLocator.getByTestId('comments.comment.add');

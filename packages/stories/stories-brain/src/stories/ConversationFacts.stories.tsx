@@ -451,7 +451,7 @@ export const TestEmail: Story = {
 
     // A fact opens the email it was read from, also when it is clicked again after the email was closed.
     const closed = () => canvas.queryAllByTestId('message.expand').map(({ textContent }) => textContent);
-    await expect(closed()).toContain(BEN.name);
+    await waitFor(() => expect(closed()).toContain(BEN.name), RUN);
     for (const _ of ['first', 'second']) {
       await userEvent.click(companion().getByText('40 TB of storage'));
       await waitFor(() => expect(closed()).not.toContain(BEN.name), RUN);

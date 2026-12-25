@@ -185,6 +185,7 @@
     "@dxos/react-ui-attention": "workspace:*",
     "@dxos/react-ui-components": "workspace:*",
     "@dxos/react-ui-dnd": "workspace:*",
+    "@dxos/react-ui-document": "workspace:*",
     "@dxos/react-ui-editor": "workspace:*",
     "@dxos/react-ui-form": "workspace:*",
     "@dxos/react-ui-menu": "workspace:*",
@@ -199,7 +200,8 @@
     "micromark": "catalog:",
     "micromark-extension-gfm": "catalog:",
     "react-dropzone": "catalog:",
-    "typo-js": "catalog:"
+    "typo-js": "catalog:",
+    "wordgard": "catalog:"
   },
   "devDependencies": {
     "@dxos/agent-runtime": "workspace:*",
@@ -209,7 +211,6 @@
     "@dxos/protocols": "workspace:*",
     "@dxos/random": "workspace:*",
     "@dxos/react-ui": "workspace:*",
-    "@dxos/react-ui-document": "workspace:*",
     "@dxos/react-ui-mosaic": "workspace:*",
     "@dxos/ui-theme": "workspace:*",
     "@effect/atom-react": "catalog:",
@@ -220,8 +221,7 @@
     "happy-dom": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "vite": "catalog:",
-    "wordgard": "catalog:"
+    "vite": "catalog:"
   },
   "peerDependencies": {
     "@dxos/react-ui": "workspace:^",

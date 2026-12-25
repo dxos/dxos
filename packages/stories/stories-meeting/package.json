@@ -68,6 +68,7 @@
     "@dxos/pipeline": "workspace:*",
     "@dxos/pipeline-transcription": "workspace:*",
     "@dxos/plugin-attention": "workspace:*",
+    "@dxos/plugin-brain": "workspace:*",
     "@dxos/plugin-canvas": "workspace:*",
     "@dxos/plugin-connector": "workspace:*",
     "@dxos/plugin-crm": "workspace:*",

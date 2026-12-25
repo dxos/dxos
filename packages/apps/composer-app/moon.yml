@@ -132,6 +132,23 @@ tasks:
       - stage-agent-helper
     options:
       cache: false
+  # `tauri-build-test` over a bundle against the preview EDGE, for `composer-e2e:e2e-tauri`. The env rides the `bundle` dep,
+  # which is where it is baked in.
+  tauri-build-e2e:
+    extends: tauri-build-test
+    deps:
+      - target: bundle
+        env:
+          DX_TAURI: 'true'
+          DX_EDGE_BASE_URL: 'https://preview.dxos.network'
+          DX_ENVIRONMENT: ci
+          DX_TELEMETRY_TAG: e2e
+          DX_PWA: 'false'
+      - fetch-ollama
+      - stage-sandbox-helper
+      - stage-agent-helper
+    options:
+      mergeDeps: replace
   # iOS counterpart of `tauri-build`; no ollama (its runtime is desktop-only). Embeds the
   # PRODUCTION plugin set unconditionally — iOS is still deployed out of the `dev` environment, but what
   # TestFlight carries should be what `composer.space` carries, not the full catalog that environment
