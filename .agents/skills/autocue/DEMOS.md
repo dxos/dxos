@@ -5,7 +5,7 @@ bundle on dx.pub. **Regenerate it, do not add rows by hand:** run `node .agents/
 after committing a flow and after `pack.mjs --upload`. Shows is kept across runs, so edit it freely; an empty one
 is filled from the flow's doc comment. `+N` counts a flow's earlier takes, listed under Bundles.
 
-167 flows, 103 bundles (listed from the links already here).
+168 flows, 103 bundles (listed from the links already here).
 
 ## Apps
 
@@ -171,6 +171,7 @@ is filled from the flow's doc comment. `+N` counts a flow's earlier takes, liste
 | [stories-compute/permissions](../../../packages/stories/stories-compute/autocue/permissions.mjs) | Real-model agents granted chosen permissions: local tool calls pass or are refused; EDGE runs unchecked. | stories-compute STORIES QA-2 | [2026-11-02 · 0:29](https://dx.pub/demo/2026-11-02-permissions/) |
 | [stories-compute/service-mesh](../../../packages/stories/stories-compute/autocue/service-mesh.mjs) | Translate through a mesh of two service hosts: a local one, and a remote one that models EDGE. | stories-compute STORIES QA-3 | [2026-12-01 · 0:42](https://dx.pub/demo/2026-12-01-service-mesh/) |
 | [stories-finance/bank-transfers-script](../../../packages/stories/stories-finance/autocue/bank-transfers-script.mjs) | Bank mail in a mailbox; a script runs its own pipeline stages over it and records only the bank transfers in a portfolio, once by Run once and then on every new message. | plugin-script QA-6 | [2026-12-02 · 0:57](https://dx.pub/demo/2026-12-02-bank-transfers-script/) |
+| [stories-meeting/demo-diagram-live](../../../packages/stories/stories-meeting/autocue/demo-diagram-live.mjs) | The Diagram story with nothing faked but the speakers: Astrid and Kofi join a real call, RealtimeKit transcribes them, and the real model answers for Kai. | plugin-meeting QA-20 | — |
 | [stories-meeting/demo-diagram](../../../packages/stories/stories-meeting/autocue/demo-diagram.mjs) | On a call about the DXOS architecture, Kofi asks Kai for one diagram from Composer down to EDGE. | plugin-meeting QA-8 | — |
 | [stories-meeting/demo-entities](../../../packages/stories/stories-meeting/autocue/demo-entities.mjs) | On a revenue call, the speakers name people and companies. | plugin-meeting QA-10 | — |
 | [stories-meeting/demo-facts](../../../packages/stories/stories-meeting/autocue/demo-facts.mjs) | On a revenue call, each line that is transcribed has its facts extracted into the space's memory. | plugin-meeting QA-11 | — |

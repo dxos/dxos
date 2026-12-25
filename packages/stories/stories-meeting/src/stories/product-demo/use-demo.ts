@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+import { useAtomSet } from '@effect/atom-react/Hooks';
 import * as Effect from 'effect/Effect';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -15,6 +16,7 @@ import { log } from '@dxos/log';
 import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
 import { useTestAccount } from '@dxos/plugin-client/testing';
 import * as Meeting from '@dxos/plugin-meeting/Meeting';
+import * as MeetingCapabilities from '@dxos/plugin-meeting/MeetingCapabilities';
 import * as MeetingSession from '@dxos/plugin-meeting/MeetingSession';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 import { useClient } from '@dxos/react-client';
@@ -81,6 +83,11 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
   const { invokePromise } = Hooks.useOperationInvoker();
   const registry = Hooks.useCapability(Capabilities.AtomRegistry);
   const manager = Hooks.useCapability(Capabilities.ProcessManager);
+  const setMeetingSettings = useAtomSet(Hooks.useCapability(MeetingCapabilities.SettingsAtom));
+  useEffect(() => {
+    // Where the demo itself listens, so Start transcription reuses that listener rather than adding one on EDGE.
+    setMeetingSettings((settings) => ({ ...settings, processHost: 'local' }));
+  }, [setMeetingSettings]);
   // Contributed once the client is up, which can be after this first renders.
   const callManager = Hooks.useOptionalCapability(CallsCapabilities.Manager);
   const calls = Hooks.useOptionalCapability(CallsCapabilities.Calls);
