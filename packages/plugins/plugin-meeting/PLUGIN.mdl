@@ -1186,7 +1186,7 @@ test QA-19: Two people on a real call in Composer are transcribed, a name they s
     covers the preview build, which starts transcription by itself; this one runs on any build and starts it by hand.
   actors: agent
   covers: [F-3.5, F-6.1, F-6.4]
-  status: unverified
+  status: partial            # 2026-12-25, recorded by autocue/real-call-kai.mjs with `CALL_PROCESS_HOST=local`; on preview EDGE Kai never answers, as compute-service's model call fails, and in the tab Kai has no tile
   given:
     - Composer is open against EDGE preview, with plugin-calls, plugin-debug and plugin-meeting enabled
     - astrid: an identity named "Astrid Holm", bound to a test account, in a space made from the Alien Labs template,
