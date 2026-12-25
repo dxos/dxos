@@ -4,39 +4,7 @@
 
 import { type Cell, type MetricInfo } from '@dxos/qa';
 
-import { type Measure, type ResultNode, formatValue, valueOf } from '#model';
-
-/** The runs that count as "now", as `trendOf` splits them, so a band and a trend agree on what came before. */
-export const RECENT_RUNS = 5;
-
-const MIN_EARLIER = 3;
-
-/** A band narrower than what `trendOf` calls noise would flag runs that the verdict calls steady. */
-const NOISE = 0.1;
-
-/** Two standard deviations, estimated from the median absolute deviation. */
-const SPREAD = 2 * 1.4826;
-
-export type Baseline = { median: number; low: number; high: number };
-
-const median = (values: readonly number[]): number => {
-  const sorted = [...values].sort((left, right) => left - right);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
-};
-
-/** The median of the earlier runs and their spread; absent when there are too few to call normal. */
-export const baselineOf = (values: readonly (number | undefined)[], { unit }: MetricInfo): Baseline | undefined => {
-  const earlier = values.filter((value) => value !== undefined).slice(0, -RECENT_RUNS);
-  if (earlier.length < MIN_EARLIER) {
-    return undefined;
-  }
-  const middle = median(earlier);
-  // Deviations from the median, not the mean, so a regression already under way does not widen its own band.
-  const deviation = median(earlier.map((value) => Math.abs(value - middle)));
-  const spread = Math.max(deviation * SPREAD, unit === 'ratio' ? NOISE / 2 : Math.abs(middle) * NOISE);
-  return { median: middle, low: middle - spread, high: middle + spread };
-};
+import { type Baseline, type Measure, type ResultNode, formatValue, valueOf } from '#model';
 
 /** The difference for a ratio, a relative change for the rest; absent when it was zero before. */
 export const changeOf = (value: number, before: number, { unit }: MetricInfo): number | undefined =>

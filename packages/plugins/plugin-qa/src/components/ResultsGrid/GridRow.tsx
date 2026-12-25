@@ -9,14 +9,14 @@ import * as Icon from '@dxos/react-ui/Icon';
 import { useTranslation } from '@dxos/react-ui/Theme';
 import { mx } from '@dxos/ui-theme';
 
-import { type Measure, type ResultNode, type Trend, infoOf, trendOf, valueOf } from '#model';
+import { type Measure, type ResultNode, type Trend, infoOf, medianOf, trendOf, valueOf } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
 import { Sparkline } from '../Sparkline/index.ts';
 import { type GridColumn, ROW_HEIGHT, TREND_WIDTH } from './columns.ts';
 import { formatChange } from './format.ts';
 import { CellContent, ScoreBar, TroubleBadge } from './GridCell.tsx';
-import { domainOf, typicalOf } from './heat.ts';
+import { domainOf } from './heat.ts';
 
 const INDENT = 14;
 
@@ -84,7 +84,7 @@ export const GridRow = memo(
         new Map(
           [...new Set(columns.map(({ measure }) => measure))].map((measure) => [
             measure,
-            typicalOf(node.cells.map((cell) => valueOf(cell, measure))),
+            medianOf(node.cells.map((cell) => valueOf(cell, measure))),
           ]),
         ),
       [node, columns],

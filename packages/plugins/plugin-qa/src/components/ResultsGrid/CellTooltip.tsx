@@ -9,12 +9,20 @@ import * as Layout from '@dxos/react-ui/Layout';
 import { useTranslation } from '@dxos/react-ui/Theme';
 import * as Tooltip from '@dxos/react-ui/Tooltip';
 
-import { FIXED_MEASURES, type FlatNode, type Measure, type ResultNode, formatValue, infoOf, valueOf } from '#model';
+import {
+  FIXED_MEASURES,
+  type FlatNode,
+  type Measure,
+  type ResultNode,
+  formatValue,
+  infoOf,
+  medianOf,
+  valueOf,
+} from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
 import { type GridColumn } from './columns.ts';
 import { runDateTime, shortCommit } from './format.ts';
-import { typicalOf } from './heat.ts';
 
 const OPEN_DELAY = 250;
 
@@ -71,7 +79,7 @@ const CellDetails = ({ matrix, node, column }: CellDetailsProps) => {
                 <span>{formatValue(valueOf(cell, measure), info)}</span>
                 <span>
                   {t('results-grid.usually.label', {
-                    value: formatValue(typicalOf(node.cells.map((cell) => valueOf(cell, measure))), info),
+                    value: formatValue(medianOf(node.cells.map((cell) => valueOf(cell, measure))), info),
                   })}
                 </span>
               </React.Fragment>

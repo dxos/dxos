@@ -10,10 +10,8 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import { translations } from '#translations';
 
-import { QaNamespace } from '../../namespace.ts';
 import { DashboardStory, type DashboardStoryProps } from '../../testing/DashboardStory.tsx';
 import { ResultsTrends } from './ResultsTrends.tsx';
-import { resultsTrendsTranslations } from './translations.ts';
 
 const DefaultStory = (props: Omit<DashboardStoryProps, 'dashboard'>) => (
   <DashboardStory dashboard={ResultsTrends} {...props} />
@@ -25,7 +23,7 @@ const meta = {
   decorators: [withTheme(), withLayout({ layout: 'fullscreen' })],
   parameters: {
     layout: 'fullscreen',
-    translations: [...translations, { 'en-US': { [QaNamespace.key]: resultsTrendsTranslations } }],
+    translations,
   },
 } satisfies Meta<typeof DefaultStory>;
 
@@ -66,3 +64,6 @@ export const SelectedRun: Story = {
     selection: { testId: PROJECTS, stage: 'open project', runId: String(20380000000 + 20 * 7919) },
   },
 };
+
+/** Nothing selected, by metric: opens on the test that got worse the most. */
+export const NothingSelected: Story = { args: { view: { kind: 'perf', axis: 'metrics' } } };

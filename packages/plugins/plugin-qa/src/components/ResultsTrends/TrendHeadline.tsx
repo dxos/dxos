@@ -10,12 +10,12 @@ import { Flex } from '@dxos/react-ui/Layout';
 import { useTranslation } from '@dxos/react-ui/Theme';
 import { mx } from '@dxos/ui-theme';
 
-import { type TrendDirection, formatValue, trendOf } from '#model';
+import { RECENT_RUNS, type TrendDirection, baselineOf, formatValue, trendOf } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
 import { StatusMark } from '../StatusMark/index.ts';
 import { type RunPoint, shortDate } from './RunChart.tsx';
-import { RECENT_RUNS, baselineOf, changeOf, formatChange } from './series.ts';
+import { changeOf, formatChange } from './series.ts';
 
 const CHANGE: Record<TrendDirection, string> = {
   better: 'text-green-text',

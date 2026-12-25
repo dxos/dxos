@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 import { type Matrix } from '@dxos/qa';
 import * as Button from '@dxos/react-ui/Button';
@@ -58,6 +58,13 @@ export const TrendTree = ({ tree, metrics, measure, measureLabel, currentId, onC
     [tree, expanded],
   );
 
+  // The charts can open on a test that the list has below its fold.
+  const currentRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Not returned: browsers give back a promise, which React would call as a cleanup.
+    void currentRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [currentId]);
+
   return (
     <Listbox.Root
       size='sm'
@@ -74,7 +81,7 @@ export const TrendTree = ({ tree, metrics, measure, measureLabel, currentId, onC
             const latest = node.cells.findLast((cell) => cell !== null)?.status;
             const isExpanded = expanded.has(node.id);
             return (
-              <Listbox.Item key={node.id} item={item} aria-level={depth + 1}>
+              <Listbox.Item key={node.id} item={item} ref={node.id === currentId ? currentRef : undefined}>
                 <Flex
                   gap='xs'
                   align='center'

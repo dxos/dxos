@@ -4,13 +4,15 @@
 
 import { describe, test } from 'vitest';
 
-import { domainOf, heatOf, typicalOf } from './heat.ts';
+import { medianOf } from '#model';
+
+import { domainOf, heatOf } from './heat.ts';
 
 describe('heat', () => {
   test('a row is compared with its own median, leaving out runs without a value', ({ expect }) => {
-    expect(typicalOf([undefined, 1, 100, 3])).toBe(3);
-    expect(typicalOf([2, 4])).toBe(3);
-    expect(typicalOf([undefined])).toBeUndefined();
+    expect(medianOf([undefined, 1, 100, 3])).toBe(3);
+    expect(medianOf([2, 4])).toBe(3);
+    expect(medianOf([undefined])).toBeUndefined();
   });
 
   test('longer is worse and shorter is better, and noise is neither', ({ expect }) => {

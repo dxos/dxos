@@ -64,10 +64,24 @@ const pathTo = (nodes: readonly ResultNode[], id: string): ResultNode[] => {
   return next ? [next, ...(next.id === id ? [] : pathTo(next.children, id))] : [];
 };
 
-/** What to show around a selected test: its own stages, or its siblings when it has none. */
-const contextOf = (nodes: readonly ResultNode[], testId: string): ResultNode | undefined => {
-  const [test, parent] = pathTo(nodes, testId).reverse();
-  return test && test.children.length === 0 && parent ? parent : test;
+const testsOf = (nodes: readonly ResultNode[]): ResultNode[] =>
+  nodes.flatMap((node) => (node.type === 'group' ? testsOf(node.children) : [node]));
+
+/** Where to open when nothing is selected: the test that got worse the most, or else the first. */
+const startingTest = (
+  nodes: readonly ResultNode[],
+  measure: Measure,
+  { metrics }: DashboardProps['matrix'],
+): ResultNode | undefined => {
+  const info = infoOf(measure, metrics);
+  const tests = testsOf(nodes);
+  const [worst] = tests
+    .flatMap((test) => {
+      const { direction, change = 0 } = trendOf(seriesOf(test, measure), info);
+      return direction === 'worse' ? [{ test, change: Math.abs(change) }] : [];
+    })
+    .sort((left, right) => right.change - left.change);
+  return worst?.test ?? tests.at(0);
 };
 
 /** Tests over time: a tree of trends to choose from, and a chart per child, per metric, or of the score. */
@@ -79,16 +93,22 @@ export const ResultsTrends = ({ matrix, view, onViewChange, selection, onSelecti
   const [activeRunId, setActiveRunId] = useState<string>();
 
   const tree = useMemo(() => viewTree(matrix, view), [matrix, view]);
+  // Status has no line of its own; the score is the number behind it.
+  const measure: Measure = view.axis !== 'runs' || view.measure === 'status' ? 'score' : view.measure;
   const selectedId = selection && (selection.stage ? `${selection.testId}/${selection.stage}` : selection.testId);
   const chosen = chosenId === undefined ? undefined : findNode(tree, chosenId);
+  const around = (test: ResultNode | undefined): ResultNode | undefined =>
+    // A test without stages is better seen beside its siblings, except by metric, which only a test has.
+    test && test.children.length === 0 && view.axis === 'runs' ? (pathTo(tree, test.id).at(-2) ?? test) : test;
   // Selecting a run in a child's chart must not replace the charts around it; a selection from elsewhere does.
   const node =
     chosen && (selectedId === undefined || findNode([chosen], selectedId))
       ? chosen
-      : ((selection && contextOf(tree, selection.testId)) ?? tree.at(0));
+      : around((selection && findNode(tree, selection.testId)) ?? startingTest(tree, measure, matrix));
   const runId = selection ? selection.runId : groupRunId;
 
-  const select = (target: ResultNode, nextRunId: string | undefined) => {
+  const select = (shown: ResultNode, target: ResultNode, nextRunId: string | undefined) => {
+    setChosenId(shown.id);
     setGroupRunId(nextRunId);
     onSelectionChange(
       target.row && {
@@ -102,8 +122,7 @@ export const ResultsTrends = ({ matrix, view, onViewChange, selection, onSelecti
   const handleChoose = (id: string) => {
     const next = findNode(tree, id);
     if (next) {
-      setChosenId(id);
-      select(next, runId);
+      select(next, next, runId);
     }
   };
 
@@ -111,8 +130,6 @@ export const ResultsTrends = ({ matrix, view, onViewChange, selection, onSelecti
     FIXED_MEASURES.some((fixed) => fixed === measure)
       ? t(`measure.${measure === 'status' ? 'score' : measure}.label`)
       : measure;
-  // Status has no line of its own; the score is the number behind it.
-  const measure: Measure = view.axis !== 'runs' || view.measure === 'status' ? 'score' : view.measure;
 
   const charts = useMemo((): ChartSpec[] => {
     if (!node) {
@@ -252,7 +269,7 @@ export const ResultsTrends = ({ matrix, view, onViewChange, selection, onSelecti
                               activeRunId={activeRunId}
                               onActiveRunChange={setActiveRunId}
                               selectedRunId={runId}
-                              onSelectRun={(id) => select(chart.target, id)}
+                              onSelectRun={(id) => select(node, chart.target, id)}
                             />
                           </ChartCard>
                         ))}

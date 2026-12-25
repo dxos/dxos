@@ -2,18 +2,18 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { type KeyboardEvent, type PointerEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { type KeyboardEvent, type MouseEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { type MetricInfo, type RunSummary, type TestStatus } from '@dxos/qa';
 import { Flex, Grid } from '@dxos/react-ui/Layout';
 import { useTranslation } from '@dxos/react-ui/Theme';
 import { mx } from '@dxos/ui-theme';
 
-import { formatValue } from '#model';
+import { baselineOf, formatValue } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
 import { StatusMark } from '../StatusMark/index.ts';
-import { baselineOf, changeOf, domainOf, formatChange, formatTicks, ticksOf } from './series.ts';
+import { changeOf, domainOf, formatChange, formatTicks, ticksOf } from './series.ts';
 
 /** One run on a chart: absent (null) when nothing ran, and without a value when it ran but did not measure this. */
 export type RunPoint = { status: TestStatus; value?: number };
@@ -165,7 +165,7 @@ export const RunChart = ({
   const activeIndex = runs.findIndex(({ run }) => run.id === activeRunId);
   const selectedIndex = runs.findIndex(({ run }) => run.id === selectedRunId);
 
-  const indexAt = (event: PointerEvent<HTMLDivElement>) => {
+  const indexAt = (event: MouseEvent<HTMLDivElement>) => {
     const x = event.clientX - event.currentTarget.getBoundingClientRect().left;
     return step === 0 ? 0 : Math.min(runs.length - 1, Math.max(0, Math.round((x - LEFT) / step)));
   };
@@ -253,7 +253,12 @@ export const RunChart = ({
         setPointed(false);
         onActiveRunChange?.(undefined);
       }}
-      onClick={() => active && onSelectRun?.(active.run.id)}
+      onClick={(event) => {
+        const run = runs[indexAt(event)];
+        if (run) {
+          onSelectRun?.(run.run.id);
+        }
+      }}
       onFocus={(event) => {
         if (event.currentTarget.matches(':focus-visible')) {
           setPointed(true);

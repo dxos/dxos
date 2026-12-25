@@ -10,10 +10,8 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import { translations } from '#translations';
 
-import { QaNamespace } from '../../namespace.ts';
 import { seedClient } from '../../testing/DashboardStory.tsx';
 import { RunChart, type RunChartProps, type RunPoint } from './RunChart.tsx';
-import { resultsTrendsTranslations } from './translations.ts';
 
 const { runs } = Effect.runSync(seedClient.getMatrix({}));
 
@@ -49,7 +47,7 @@ const meta = {
   render: DefaultStory,
   decorators: [withTheme(), withLayout({ layout: 'centered', classNames: 'w-[48rem] p-4' })],
   parameters: {
-    translations: [...translations, { 'en-US': { [QaNamespace.key]: resultsTrendsTranslations } }],
+    translations,
   },
 } satisfies Meta<typeof DefaultStory>;
 
