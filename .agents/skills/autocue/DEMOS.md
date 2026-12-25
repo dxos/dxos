@@ -5,7 +5,7 @@ bundle on dx.pub. **Regenerate it, do not add rows by hand:** run `node .agents/
 after committing a flow and after `pack.mjs --upload`. Shows is kept across runs, so edit it freely; an empty one
 is filled from the flow's doc comment. `+N` counts a flow's earlier takes, listed under Bundles.
 
-167 flows, 103 bundles (listed from the links already here).
+168 flows, 104 bundles (listed from the `agent-artifacts` bucket).
 
 ## Apps
 
@@ -40,6 +40,7 @@ is filled from the flow's doc comment. `+N` counts a flow's earlier takes, liste
 | [plugin-assistant/mcp-connections](../../../packages/plugins/plugin-assistant/autocue/mcp-connections.mjs) | The agent turns the built-in Browser server on; a Custom MCP Server is added and used in the chat. | plugin-assistant QA-4 | — |
 | [plugin-assistant/navtree-activity](../../../packages/plugins/plugin-assistant/autocue/navtree-activity.mjs) | A working chat and a companion chat each mark their navtree row with a pulsing star while it works and a still amber star once it finishes unseen. | plugin-assistant QA-5, QA-8 | — |
 | [plugin-assistant/prompt-redesign](../../../packages/plugins/plugin-assistant/autocue/prompt-redesign.mjs) | The chat prompt: the task and context drawers, the "+" menu, `@` mentions, `/` commands and skills, and the agent picker. | plugin-assistant QA-3 | [2026-11-03 · 2:54](https://dx.pub/demo/2026-11-03-trajectory-chat-prompt/) |
+| [plugin-assistant/trace-panel-groups](../../../packages/plugins/plugin-assistant/autocue/trace-panel-groups.mjs) | The trace panel files each process under the object it works for: a mailbox holds its routines and their runs, and a chat holds its working agent. | plugin-assistant QA-13 | [2026-12-25 · 0:40](https://dx.pub/demo/2026-12-25-trace-panel-groups/) |
 | [plugin-assistant/try-again](../../../packages/plugins/plugin-assistant/autocue/try-again.mjs) | A request fails because the AI service is unreachable, and "Try again" on the error answers it without sending the prompt a second time. | plugin-assistant QA-7 | — |
 | [plugin-autocue/qa-1](../../../packages/plugins/plugin-autocue/autocue/qa-1.mjs) | Link a hosted bundle as a Flow, play it, and step through its chapters with the keys scoped to the article. | plugin-autocue QA-1 | [2026-11-01 · 0:25](https://dx.pub/demo/2026-11-01-plugin-autocue-qa-1/) |
 | [plugin-board/showcase](../../../packages/plugins/plugin-board/autocue/showcase.mjs) | Showcase clip (10s): Open a new card board. | plugin-board QA-2 | — |
@@ -200,6 +201,7 @@ Every bundle on dx.pub, newest first. A flow outside the repository was a rehear
 
 | Bundle | Demos | Length |
 | --- | --- | --- |
+| [Trace panel: who is running what](https://dx.pub/demo/2026-12-25-trace-panel-groups/) `2026-12-25-trace-panel-groups` | Trace panel: who is running what ([flow](../../../packages/plugins/plugin-assistant/autocue/trace-panel-groups.mjs)) | 0:40 |
 | [Ask @Kai from an outline](https://dx.pub/demo/2026-12-24-outline-venues/) `2026-12-24-outline-venues` | Ask @Kai from an outline ([flow](../../../packages/stories/stories-assistant/autocue/outline-mention.mjs)) | 0:34 |
 | [Ask @Kai from an outline](https://dx.pub/demo/2026-12-24-outline-mention/) `2026-12-24-outline-mention` | Ask @Kai from an outline ([flow](../../../packages/stories/stories-assistant/autocue/outline-mention.mjs)) | 0:27 |
 | [A live outline of a call, two ways](https://dx.pub/demo/2026-12-23-meeting-live-outline/) `2026-12-23-meeting-live-outline` | A live outline of a call, rewritten by the model after every line ([flow](../../../packages/stories/stories-meeting/autocue/demo-summary-rewrite.mjs)); A live outline of a call, edited in place by the model ([flow](../../../packages/stories/stories-meeting/autocue/demo-summary-edit.mjs)) | 5:00 |
