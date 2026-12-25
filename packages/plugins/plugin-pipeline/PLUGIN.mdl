@@ -227,6 +227,10 @@ feat F-4: Drag and Drop
   req F-4.7:
     when: a column leaves the pipeline while its deletion in the object settings is still loading the view
     then: the view is kept
+
+  req F-4.8:
+    when: user deletes a column in the object settings while another pipeline in the space has the same view
+    then: the column is removed; the view is kept
 ```
 
 ```mdl
@@ -386,6 +390,16 @@ decision D-4: Deleting a column removes its view only when the pipeline still ha
   for: user:richburdon
   affects: [F-4.7]
   why: After a drag to another pipeline, that pipeline shows the same view.
+```
+
+```mdl
+decision D-5: Deleting a column keeps its view while any pipeline in the space still has it. Fills in [D-4].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-4.8]
+  why: Two pipelines are separate documents, so a peer can receive a dragged column in the second before it leaves the first.
+  rejected: Never deleting the view, which also covers a peer that has seen neither change but leaves unused views behind.
 ```
 
 ## Appendix: Extension Definitions

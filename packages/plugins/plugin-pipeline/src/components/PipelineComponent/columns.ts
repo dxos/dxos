@@ -2,8 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
-import { Obj } from '@dxos/echo';
-import { type Pipeline } from '@dxos/types';
+import { Filter, Obj } from '@dxos/echo';
+import { Pipeline } from '@dxos/types';
 
 /**
  * Whether a pipeline can hold a column: one of its own, or one whose view is in its space.
@@ -18,14 +18,24 @@ export const canHoldColumn = (pipeline: Pipeline.Pipeline, column: Pipeline.Colu
 };
 
 /**
- * Removes a column by its view, wherever it is by now.
- * Returns false when the list no longer has it, as after a drag to another pipeline, which then owns the view.
+ * Deletes a column, and its view unless a pipeline still shows it, as after a drag to another pipeline.
  */
-export const removeColumn = (columns: Pick<Pipeline.Column, 'view'>[], viewUri: string): boolean => {
-  const index = columns.findIndex(({ view }) => view.uri === viewUri);
-  if (index === -1) {
-    return false;
+export const deleteColumn = async (pipeline: Pipeline.Pipeline, { view: viewRef }: Pipeline.Column): Promise<void> => {
+  const db = Obj.getDatabase(pipeline);
+  const isColumn = ({ view }: Pick<Pipeline.Column, 'view'>) => view.uri === viewRef.uri;
+  const view = await viewRef.load();
+  const pipelines = (await db?.query(Filter.type(Pipeline.Pipeline)).run()) ?? [];
+
+  let removed = false;
+  Obj.update(pipeline, (pipeline) => {
+    // Found by view after the load, because the list may have changed meanwhile.
+    const index = pipeline.columns.findIndex(isColumn);
+    if (index !== -1) {
+      pipeline.columns.splice(index, 1);
+      removed = true;
+    }
+  });
+  if (removed && !pipelines.some(({ columns }) => columns.some(isColumn))) {
+    db?.remove(view);
   }
-  columns.splice(index, 1);
-  return true;
 };

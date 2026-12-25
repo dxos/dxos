@@ -9,7 +9,7 @@ import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import { ViewModel } from '@dxos/schema';
 import { Person, Pipeline } from '@dxos/types';
 
-import { canHoldColumn, removeColumn } from './columns.ts';
+import { canHoldColumn, deleteColumn } from './columns.ts';
 
 describe('pipeline columns', () => {
   let builder: EchoTestBuilder;
@@ -49,28 +49,54 @@ describe('pipeline columns', () => {
     expect(canHoldColumn(pipeline, foreign.columns[0])).toBe(false);
   });
 
-  test('removes a column after the list was reordered, and nothing once it has left', async ({ expect }) => {
+  const names = ({ columns }: Pipeline.Pipeline) => columns.map(({ name }) => name).join('');
+
+  test('deletes a column and its view, also when the list is reordered meanwhile', async ({ expect }) => {
     const { db } = await createDatabase();
     const pipeline = db.add(makePipeline(['a', 'b', 'c']));
-    const names = () => pipeline.columns.map(({ name }) => name).join('');
-    const { uri } = pipeline.columns[0].view;
+    const view = await pipeline.columns[0].view.load();
 
+    const deleted = deleteColumn(pipeline, { ...pipeline.columns[0] });
     Obj.update(pipeline, (pipeline) => {
       const [first] = pipeline.columns.splice(0, 1);
       pipeline.columns.push(first);
     });
-    expect(names()).toBe('bca');
+    await deleted;
+    expect(names(pipeline)).toBe('bc');
+    expect(Obj.isDeleted(view)).toBe(true);
+  });
 
-    const remove = () => {
-      let removed = false;
-      Obj.update(pipeline, (pipeline) => {
-        removed = removeColumn(pipeline.columns, uri);
-      });
-      return removed;
-    };
-    expect(remove()).toBe(true);
-    expect(names()).toBe('bc');
-    expect(remove()).toBe(false);
-    expect(names()).toBe('bc');
+  test('keeps the view of a column that left while it was being deleted', async ({ expect }) => {
+    const { db } = await createDatabase();
+    const pipeline = db.add(makePipeline(['a', 'b']));
+    const view = await pipeline.columns[0].view.load();
+
+    const deleted = deleteColumn(pipeline, { ...pipeline.columns[0] });
+    Obj.update(pipeline, (pipeline) => {
+      pipeline.columns.splice(0, 1);
+    });
+    await deleted;
+    expect(names(pipeline)).toBe('b');
+    expect(Obj.isDeleted(view)).toBe(false);
+  });
+
+  // A peer can receive a dragged column's arrival before its removal, since each pipeline is a separate document.
+  test('keeps the view while another pipeline shows it', async ({ expect }) => {
+    const { db } = await createDatabase();
+    const pipeline = db.add(makePipeline(['a']));
+    const other = db.add(makePipeline(['b']));
+    const view = await pipeline.columns[0].view.load();
+    Obj.update(other, (other) => {
+      other.columns.push({ name: 'a', view: Ref.make(view), order: [] });
+    });
+
+    await deleteColumn(pipeline, { ...pipeline.columns[0] });
+    expect(names(pipeline)).toBe('');
+    expect(names(other)).toBe('ba');
+    expect(Obj.isDeleted(view)).toBe(false);
+
+    await deleteColumn(other, { ...other.columns[1] });
+    expect(names(other)).toBe('b');
+    expect(Obj.isDeleted(view)).toBe(true);
   });
 });
