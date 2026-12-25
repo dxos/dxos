@@ -15,7 +15,7 @@ import {
   suspectsOf,
 } from '@dxos/qa';
 
-import { type Measure, infoOf, trendOf, turnOf, valueOf } from '#model';
+import { type Measure, infoOf, trendOf, turnOf, valueOf, withStageMetrics } from '#model';
 
 export const CHARTED = ['durationMs', 'score'] as const;
 export type Charted = (typeof CHARTED)[number];
@@ -26,6 +26,23 @@ export type HistoryPoint = {
   status: TestStatus;
   /** Absent when it was skipped. */
   value?: number;
+};
+
+/** A test's own metrics, and those of its stages for what their numbers mean. */
+const metricsOf = (test: TestResult | undefined): Metrics =>
+  Object.assign({}, ...(test?.stages ?? []).map(({ metrics }) => metrics), test?.metrics);
+
+/** The entries with the metrics that only the stages measured on the test as well, combined over them. */
+export const combineStages = (entries: History['entries'], test: TestResult | undefined): History['entries'] => {
+  const metrics = metricsOf(test);
+  return entries.map((entry) => ({
+    ...entry,
+    cell: withStageMetrics(
+      entry.cell,
+      entry.stages.map(({ cell }) => cell),
+      metrics,
+    ),
+  }));
 };
 
 /** Oldest first. */
@@ -39,7 +56,7 @@ export const pointsOf = (entries: History['entries'], measure: Measure, stage?: 
 
 /** The metrics of a test, or of one stage of it, that enough runs measured for a chart to say more than the number. */
 export const chartedMetrics = (test: TestResult | undefined, entries: History['entries'], stage?: string): Metrics => {
-  const metrics = stage === undefined ? test?.metrics : test?.stages?.find(({ name }) => name === stage)?.metrics;
+  const metrics = stage === undefined ? metricsOf(test) : test?.stages?.find(({ name }) => name === stage)?.metrics;
   return Object.fromEntries(
     Object.entries(metrics ?? {}).filter(
       ([name]) => pointsOf(entries, name, stage).filter(({ value }) => value !== undefined).length > 1,

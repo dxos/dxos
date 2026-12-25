@@ -4,6 +4,7 @@
 
 import { type Cell, type Matrix, type MatrixRow, type TestStatus } from '@dxos/qa';
 
+import { withStageMetrics } from './combine.ts';
 import { type Flow, testsByFlow } from './flows.ts';
 
 /** What a group's cell adds up to; a test's or a stage's own cell has no counts. */
@@ -79,6 +80,14 @@ const combine = (cells: readonly (NodeCell | null)[]): NodeCell | null => {
   };
 };
 
+/** A group's cells. A flow that one test runs is that test, so it has its metrics too. */
+const groupCells = (children: readonly ResultNode[], width: number, flow?: Flow): (NodeCell | null)[] =>
+  Array.from({ length: width }, (_, index) => {
+    const cell = combine(children.map(({ cells }) => cells[index]));
+    const metrics = flow && children.length === 1 ? children[0].cells[index]?.metrics : undefined;
+    return cell && metrics ? { ...cell, metrics } : cell;
+  });
+
 type Draft = {
   name: string;
   flow?: Flow;
@@ -105,12 +114,13 @@ const makeDraft = (name: string, flow?: Flow): Draft => ({
 
 type Nesting = {
   width: number;
+  metrics: Matrix['metrics'];
   /** Tests take the id of their group, for a tree in which one test has several places. */
   scoped?: boolean;
 };
 
 const toNodes = (draft: Draft, prefix: string, nesting: Nesting): ResultNode[] => {
-  const { width, scoped } = nesting;
+  const { width, metrics, scoped } = nesting;
   const isRoot = prefix === '';
   const groups = [...draft.groups.values()].map((group): ResultNode => {
     let current = group;
@@ -127,7 +137,7 @@ const toNodes = (draft: Draft, prefix: string, nesting: Nesting): ResultNode[] =
       type: 'group',
       ...(isRoot ? { name: packageLabel(group.name), packageName: group.name } : { name: names.join(' › ') }),
       ...(current.flow ? { flow: current.flow } : {}),
-      cells: Array.from({ length: width }, (_, index) => combine(children.map(({ cells }) => cells[index]))),
+      cells: groupCells(children, width, current.flow),
       children,
     };
   });
@@ -143,7 +153,15 @@ const toNodes = (draft: Draft, prefix: string, nesting: Nesting): ResultNode[] =
             ...(row.variant ? { variant: row.variant } : {}),
             ...(titles.filter((title) => title === row.path.at(-1)).length > 1 ? { hasVariants: true as const } : {}),
             row,
-            cells: [...row.cells],
+            cells: row.cells.map(
+              (cell, index) =>
+                cell &&
+                withStageMetrics(
+                  cell,
+                  stages.map(({ cells }) => cells[index]),
+                  metrics,
+                ),
+            ),
             children: stages.map((stage) => ({
               id: `${id}/${stage.stage}`,
               type: 'stage',
@@ -171,8 +189,10 @@ const addRow = ({ tests }: Draft, row: MatrixRow) => {
 
 const byName = (left: ResultNode, right: ResultNode) => left.name.localeCompare(right.name);
 
+type TreeSource = Pick<Matrix, 'rows' | 'runs' | 'metrics'>;
+
 /** Nests the matrix's rows by path: packages, then suites, then tests, then stages. */
-export const buildTree = ({ rows, runs }: Pick<Matrix, 'rows' | 'runs'>): ResultNode[] => {
+export const buildTree = ({ rows, runs, metrics }: TreeSource): ResultNode[] => {
   const root = makeDraft('');
   for (const row of rows) {
     let current = root;
@@ -186,11 +206,11 @@ export const buildTree = ({ rows, runs }: Pick<Matrix, 'rows' | 'runs'>): Result
     }
     addRow(current, row);
   }
-  return toNodes(root, '', { width: runs.length }).sort(byName);
+  return toNodes(root, '', { width: runs.length, metrics }).sort(byName);
 };
 
 /** Nests the matrix's rows by the specs' flows: packages, then flows, whether or not anything ran, then their tests. */
-export const buildFlowTree = ({ rows, runs }: Pick<Matrix, 'rows' | 'runs'>, flows: readonly Flow[]): ResultNode[] => {
+export const buildFlowTree = ({ rows, runs, metrics }: TreeSource, flows: readonly Flow[]): ResultNode[] => {
   const root = makeDraft('');
   const tests = testsByFlow(rows, flows);
   for (const flow of flows) {
@@ -202,7 +222,7 @@ export const buildFlowTree = ({ rows, runs }: Pick<Matrix, 'rows' | 'runs'>, flo
       addRow(group, row);
     }
   }
-  return toNodes(root, '', { width: runs.length, scoped: true }).sort(byName);
+  return toNodes(root, '', { width: runs.length, metrics, scoped: true }).sort(byName);
 };
 
 /** Keeps the tests that match, with the groups above them; `keepEmpty` also keeps a flow that has no test. */
@@ -225,7 +245,7 @@ export const filterTree = (
           {
             ...node,
             children,
-            cells: node.cells.map((_, index) => combine(children.map(({ cells }) => cells[index]))),
+            cells: groupCells(children, node.cells.length, node.flow),
           },
         ];
   });

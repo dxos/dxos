@@ -325,6 +325,9 @@ feat F-6: The dashboards of the QA service
     back to its level. A flow in focus shows its title, its spec, and why it has no tests or runs.
   req F-6.25: Beside the names, a column shows the latest score of every row that has one, or the latest of the measure
     chosen for the runs. The sparkline is beside it from the second value on, and the change when there is a trend.
+  req F-6.29: A test shows the metrics of its stages combined, where it did not measure them itself: a cost, such as time, CPU,
+    renders or bytes written, is the sum; a level, such as memory, lag or a percentile, is that of the worst stage; a rate
+    or a ratio is the mean. The tooltip says which. A flow that one test runs shows the same values.
   req F-6.26: The detail of a test has a chart over the runs for each metric that at least two runs measured, for the
     test or for the stage chosen in it. A metric with one value is a number.
   req F-6.28: What the reader chose stays when they go to another page and back: the selectors, the test or demo that is open,
@@ -1113,6 +1116,32 @@ decision D-38: The selectors are shared by the pages and saved in the browser. W
   affects: [F-6.28]
   why: A measure or filter is a way to look at all results; an open test is a place on one page, and old by the next day.
   rejected: Saving all of it, which would open the app at a test that is no longer of interest.
+```
+
+```mdl
+decision D-39: A metric that can be combined is combined over the stages, by its maximum, sum or average, whichever makes sense.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-6.29]
+```
+
+```mdl
+decision D-40: The unit and the name of a metric say how it is combined, by the rule the performance harness has for a whole run. Fills in [D-39].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.29]
+  why: It works for the results already stored, and gives the numbers that the harness itself reports.
+  rejected: A field on every metric in the report, which older results lack.
+```
+
+```mdl
+decision D-41: A package, and a flow of several tests, show no combined metrics. Fills in [D-39].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.29]
+  why: Adding one test's renders to another's measures how many tests there are.
 ```
 
 ---

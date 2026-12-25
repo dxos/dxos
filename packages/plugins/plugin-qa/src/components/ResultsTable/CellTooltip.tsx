@@ -14,6 +14,7 @@ import {
   type FlatNode,
   type Measure,
   type ResultNode,
+  combinationOf,
   formatValue,
   infoOf,
   medianOf,
@@ -60,7 +61,10 @@ const CellDetails = ({ matrix, node, column }: CellDetailsProps) => {
                 <span>
                   {FIXED_MEASURES.some((fixed) => fixed === measure) ? t(`measure.${measure}.label`) : measure}
                 </span>
-                <span>{formatValue(valueOf(cell, measure), info)}</span>
+                <span>
+                  {formatValue(valueOf(cell, measure), info)}
+                  {isCombined(node, index, measure) && ` ${t(`table.combined-${combinationOf(measure, info)}.label`)}`}
+                </span>
                 <span>
                   {t('table.usually.label', {
                     value: formatValue(medianOf(node.cells.map((cell) => valueOf(cell, measure))), info),
@@ -76,6 +80,13 @@ const CellDetails = ({ matrix, node, column }: CellDetailsProps) => {
     </Layout.Flex>
   );
 };
+
+/** Whether a test's value is made of its stages', and not its own. */
+const isCombined = ({ type, row, children }: ResultNode, index: number, measure: Measure): boolean =>
+  type === 'test' &&
+  children.length > 0 &&
+  !FIXED_MEASURES.some((fixed) => fixed === measure) &&
+  !(measure in (row?.cells[index]?.metrics ?? {}));
 
 export type CellTooltipProps = {
   viewportRef: RefObject<HTMLElement | null>;

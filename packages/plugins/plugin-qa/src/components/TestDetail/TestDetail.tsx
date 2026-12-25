@@ -23,7 +23,7 @@ import { savedChart } from '../view-store.ts';
 import { Artifacts } from './Artifacts.tsx';
 import { budgetsOf } from './budget.ts';
 import { BudgetLegend, BudgetList } from './BudgetList.tsx';
-import { CHARTED, type Charted, changeOf, chartedMetrics, pointsOf } from './change.ts';
+import { CHARTED, type Charted, changeOf, chartedMetrics, combineStages, pointsOf } from './change.ts';
 import { CommitTimeline } from './CommitTimeline.tsx';
 import { formatDay, formatMoment, viewOf } from './detail.ts';
 import { Facts } from './Facts.tsx';
@@ -73,8 +73,9 @@ export const TestDetail = ({
   onRetry,
 }: TestDetailProps) => {
   const { t } = useTranslation(QaNamespace.key);
-  const { entries, path, variant, kind } = history;
+  const { path, variant, kind } = history;
   const view = useMemo(() => viewOf(history, detail, runId), [history, detail, runId]);
+  const entries = useMemo(() => combineStages(history.entries, view?.test), [history, view]);
   // A test that only passes or fails has a score that repeats its status.
   const scored = entries.some(({ cell: { score } }) => score !== undefined && score > 0 && score < 1);
   const [chart, saveChart] = useAtom(savedChart);

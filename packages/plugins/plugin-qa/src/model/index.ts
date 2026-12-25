@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+export * from './combine.ts';
 export * from './design.ts';
 export * from './flows.ts';
 export * from './measure.ts';
