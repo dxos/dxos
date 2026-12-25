@@ -10,6 +10,15 @@ documents, screenshots and recordings that evidence it. Plans are authored and r
 by an agent over the DXOS MCP surface, so the same plan a human reads in Composer is the one a
 `test QA-n` run reports against.
 
+Connected to the QA service (`org.dxos.qa`), it also draws the results of every CI and local run. Those are read
+live and are never objects.
+
+## Dependencies
+
+```mdl
+uses org.dxos.qa: The service that holds every test result, and the contract that reads it.
+```
+
 ## Extensions
 
 The following extension dialects are used in this document.
@@ -25,6 +34,7 @@ Each extension is defined in the Appendix or resolved via its URI.
 | `skill`     | `org.dxos.mdl.skill@1.0`       |
 | `test`      | `org.dxos.mdl.test@1.0`        |
 | `step`      | `org.dxos.mdl.step@1.0`        |
+| `decision`  | `org.dxos.mdl.decision@1.0`    |
 
 ## Ontology
 
@@ -261,6 +271,21 @@ feat F-5: Agent access over MCP
     from writing it.
 ```
 
+```mdl
+feat F-6: The dashboards of the QA service
+
+  req F-6.1: The plugin adds a connector that takes the service's address and a token. The form reads one run with
+    them, and refuses a wrong address or token with the reason.
+  req F-6.2: A space with such a connection has the dashboards in the system group of its navigation tree: triage,
+    with the grid of all tests and the trends under it. They go when the connection goes. No object is created.
+  req F-6.3: Triage lists what is broken, flaky, worse and better now, and folds away what is healthy.
+  req F-6.4: The grid is the tree of tests against runs, metrics or the score, as a drop-down selects.
+  req F-6.5: Trends draws the metrics of one test or stage over the runs, each against its own earlier values.
+  req F-6.6: Selecting a test in any of them opens its detail beside it: its history, stages, budgets, artifacts and
+    where it ran. A narrow plank shows the detail in place of the dashboard until it is closed.
+  req F-6.7: A failed read says why and offers a retry.
+```
+
 ## Operations
 
 ```mdl
@@ -479,6 +504,17 @@ component TestCaseArticle
     history: { run: Ref<TestRun>, status: TestStatus, at: string }[]
 ```
 
+```mdl
+component DashboardArticle
+  desc: One dashboard, read with the space's connection to the QA service.
+  props:
+    design: "triage" | "grid" | "trends"
+    db: Database               # its connection has the address and the token
+  state:
+    matrix: Matrix             # every test against the latest runs, from `QaService.getMatrix`
+    selection?: { testId: string, stage?: string, runId?: string }
+```
+
 ## Acceptance
 
 ```mdl
@@ -536,6 +572,13 @@ scenario T-8: A mid-run plan edit does not reject a captured case
   given: a run started over cases QA-1 and QA-2
   when: QA-2 is removed from the plan, then a result for QA-2 is pushed
   then: the push succeeds — the capture, not the plan, decides what the run may report
+```
+
+```mdl
+scenario T-9: A connection brings the dashboards
+  given: a space without a connection to the QA service, and no dashboards in its navigation tree
+  when: the connector's form is submitted with an address and a token
+  then: the triage dashboard is in the system group, with the grid and the trends under it
 ```
 
 ## QA
@@ -604,11 +647,44 @@ test QA-1: Record a run against a plan
    at its current text, so a re-worded case silently re-writes what an old run appears to have
    tested. The alternative — snapshotting the case's steps into the `TestResult` — costs bytes per
    run but makes history honest. Deferred, not decided.
-2. **Where do plans come from in CI?** The MCP path covers an agent at a desk. A CI job pushing
-   runs needs either the same operations behind an EDGE-hosted MCP server or a thin ingest
-   endpoint; the ontology is the same either way.
-3. **Suites.** `TestPlan.cases` is flat. Grouping arrives as either nested plans or a `group` field
+2. **Suites.** `TestPlan.cases` is flat. Grouping arrives as either nested plans or a `group` field
    on the case; flat is correct until a real plan is large enough to hurt.
+
+## Changelog
+
+```mdl
+decision D-1: Composer shows the QA service's dashboards. The user connects with a token, creates no objects, and finds the dashboards in the tree view.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-6]
+```
+
+```mdl
+decision D-2: This plugin has them, beside its test plans. Fills in [D-1].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6]
+  why: It already holds QA results, and CI pushing to the service answers its open question of where CI runs go.
+```
+
+```mdl
+decision D-3: The three designs are three nodes, with triage first and the others under it, and not one page with a switch. Fills in [D-1].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.2]
+  why: Each answers a different question, and as nodes they can be opened beside each other.
+```
+
+```mdl
+decision D-4: The connector asks for the service's address as well as the token. Fills in [D-1].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.1]
+  why: The service is not deployed, so there is no address to build in. It can become the default once there is one.
+```
 
 ---
 

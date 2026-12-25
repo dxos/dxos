@@ -126,6 +126,8 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@dxos/graph": "workspace:*",
+    "@dxos/plugin-client": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
     "@storybook/react-vite": "catalog:",
     "@types/react": "catalog:",

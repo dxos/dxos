@@ -7,6 +7,10 @@ import type * as Theme from '@dxos/react-ui/Theme';
 
 import { TestCase, TestPlan, TestRun } from '#types';
 
+import { resultsGridTranslations } from './components/ResultsGrid/translations.ts';
+import { resultsTrendsTranslations } from './components/ResultsTrends/translations.ts';
+import { resultsWallTranslations } from './components/ResultsWall/translations.ts';
+import { testDetailTranslations } from './components/TestDetail/translations.ts';
 import { QaNamespace } from './namespace.ts';
 
 export const translations = [
@@ -37,6 +41,14 @@ export const translations = [
         'no-cases.message': 'No cases yet.',
         'no-runs.message': 'No runs yet.',
         'unreported.label': 'unreported',
+        'dashboard.triage.label': 'Test results',
+        'dashboard.grid.label': 'All tests',
+        'dashboard.trends.label': 'Trends',
+        'dashboard.loading.label': 'Loading test results',
+        'dashboard.error.title': 'Could not read the test results',
+        'dashboard.retry.label': 'Retry',
+        'dashboard.empty.message': 'No results have been pushed yet.',
+        'dashboard.not-connected.message': 'Connect the QA service to see test results.',
         'axis.label': 'Columns',
         'axis.runs.label': 'Runs',
         'axis.metrics.label': 'Metrics',
@@ -57,6 +69,10 @@ export const translations = [
         'status.failed.label': 'Failed',
         'status.flaky.label': 'Flaky',
         'status.skipped.label': 'Skipped',
+        ...resultsGridTranslations,
+        ...resultsTrendsTranslations,
+        ...resultsWallTranslations,
+        ...testDetailTranslations,
       },
     },
   },

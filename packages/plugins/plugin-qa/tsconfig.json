@@ -25,6 +25,9 @@
       "path": "../../common/errors"
     },
     {
+      "path": "../../common/graph"
+    },
+    {
       "path": "../../common/qa"
     },
     {
@@ -59,6 +62,9 @@
     },
     {
       "path": "../../ui/ui-theme"
+    },
+    {
+      "path": "../plugin-client"
     },
     {
       "path": "../plugin-connector"

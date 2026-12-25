@@ -5,12 +5,13 @@
 import * as Effect from 'effect/Effect';
 import React, { type ComponentType, useState } from 'react';
 
+import { type QaService } from '@dxos/qa';
 import { makeMemoryClient, seedReports } from '@dxos/qa/testing';
 
 import { type DashboardProps, type DashboardView, DEFAULT_VIEW, type Selection } from '#model';
 
 /** The seeded service, for a story that reads a run or a test's history. */
-export const seedClient = makeMemoryClient(seedReports());
+export const seedClient: QaService.Reader = makeMemoryClient(seedReports());
 
 const matrix = Effect.runSync(seedClient.getMatrix({}));
 
