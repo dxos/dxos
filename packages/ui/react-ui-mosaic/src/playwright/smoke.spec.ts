@@ -51,14 +51,14 @@ test.describe('Board', () => {
 
   test('a column dropped on the first half of another lands before it', async () => {
     const [label0, label1, label2] = await Promise.all(
-      [0, 1, 2].map((index) => board.column(index).title().textContent()),
+      [0, 1, 2].map((index) => board.column(index).title().innerText()),
     );
 
     await board.column(2).dragTo(board.column(1).header(), { x: -SIDE_OFFSET, y: 0 });
 
-    await expect(board.column(0).title()).toHaveText(label0!);
-    await expect(board.column(1).title()).toHaveText(label2!);
-    await expect(board.column(2).title()).toHaveText(label1!);
+    await expect(board.column(0).title()).toHaveText(label0);
+    await expect(board.column(1).title()).toHaveText(label2);
+    await expect(board.column(2).title()).toHaveText(label1);
   });
 
   test('rearrange within column', async () => {

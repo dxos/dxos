@@ -48,14 +48,16 @@ export const useMove = <TItem>(options: UseMoveOptions<TItem>): DndContainerHand
       },
       onDrop: ({ source, target }) => {
         const { ids, onMove } = optionsRef.current;
-        const move = resolveMove({ ids, id: source.id, target });
+        const move = resolveMove({ ids, id: source.id, target, sourceShown: source.containerId !== id });
         return move !== undefined && onMove(move, source);
       },
       ...(canRelease && {
         onTake: async ({ source }, cb) => {
+          // Read before waiting, since this container may show another list by the time the target answers.
+          const { onRelease } = optionsRef.current;
           // The item stays until the target has it, so a drop that the target refuses loses nothing.
           if (await cb(source.data)) {
-            optionsRef.current.onRelease?.(source.id);
+            onRelease?.(source.id);
           }
         },
       }),

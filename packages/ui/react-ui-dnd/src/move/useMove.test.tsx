@@ -97,6 +97,38 @@ describe('useMove', () => {
     expect(toIds(items)).toBe('bca');
   });
 
+  test.each([
+    [0.5, 'abcd'],
+    [1.5, 'abcd'],
+    [2.5, 'bacd'],
+    [3.5, 'bcad'],
+    [4.5, 'bcda'],
+  ])(
+    'a gap at %s in another view of the list counts the item, which that view still shows',
+    async (location, expected) => {
+      const items = toItems('abcd');
+      const [first, second] = ['first', 'second'].map((id) => makeHandler(makeOptions(items, id, 'list')));
+      resolveDrop(first, second, tile('first', 'a'), { type: 'placeholder', containerId: 'second', location });
+      await settle();
+      expect(toIds(items)).toBe(expected);
+    },
+  );
+
+  test('releases from the list the drag started in, also when the container shows another by then', async () => {
+    const [first, second] = [vi.fn(), vi.fn()];
+    const options = { id: 'list', listId: 'list', ids: ['a'], onMove: () => true };
+    const { result, rerender } = renderHook((options: UseMoveOptions<Item>) => useMove(options), {
+      initialProps: { ...options, onRelease: first },
+    });
+    result.current.onTake?.({ source: tile('list', 'a') }, async () => {
+      rerender({ ...options, onRelease: second });
+      return true;
+    });
+    await settle();
+    expect(first).toHaveBeenCalledWith('a');
+    expect(second).not.toHaveBeenCalled();
+  });
+
   test('moves an item between two lists', async () => {
     const [from, to] = [toItems('ab'), toItems('c')];
     resolveDrop(

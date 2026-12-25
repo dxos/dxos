@@ -13,20 +13,25 @@ export type ResolveMoveProps = {
   /** The dragged item, which need not be one of `ids`. */
   id: string;
   target?: DndData;
+  /** The container still shows the dragged item, as every container but the one the drag started in does. */
+  sourceShown?: boolean;
 };
 
 /**
  * The move a drop asks for: into the gap that was shown while dragging.
  * Undefined when the drop resolves to no position.
  */
-export const resolveMove = ({ ids, id, target }: ResolveMoveProps): Move | undefined => {
-  // Drop locations count the list without the dragged item, which is hidden while it is dragged.
+export const resolveMove = ({ ids, id, target, sourceShown = false }: ResolveMoveProps): Move | undefined => {
   const rest = ids.filter((other) => other !== id);
 
   switch (target?.type) {
     case 'placeholder': {
       const index = Math.floor(Number(target.location));
-      return index >= 0 ? { id, before: rest[index] } : undefined;
+      if (!(index >= 0)) {
+        return undefined;
+      }
+      // A gap's location counts the items as shown.
+      return { id, before: sourceShown ? ids.slice(index).find((other) => other !== id) : rest[index] };
     }
 
     case 'tile': {
