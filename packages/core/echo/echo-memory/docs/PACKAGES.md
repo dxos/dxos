@@ -27,7 +27,7 @@ client-services (existing)     SpaceMemories: per space, one QuadStore over the 
                                `facts` feed, and one RdfMemory over it; served as
                                MemoryService and RdfStoreService RPCs
 @dxos/client                   client.memory(spaceId), client.rdf(spaceId)          page
-plugin-client (existing)       space layers: MemoryService and RdfStore for         Composer
+plugin-brain (existing)        space layers: MemoryService and RdfStore for         Composer
                                operations
 ```
 

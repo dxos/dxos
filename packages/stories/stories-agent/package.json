@@ -27,6 +27,7 @@
     "@dxos/log": "workspace:*",
     "@dxos/plugin-agent": "workspace:*",
     "@dxos/plugin-assistant": "workspace:*",
+    "@dxos/plugin-brain": "workspace:*",
     "@dxos/plugin-discord": "workspace:*",
     "@dxos/plugin-thread": "workspace:*",
     "@dxos/react-client": "workspace:*",
