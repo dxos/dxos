@@ -6,7 +6,7 @@ import * as Effect from 'effect/Effect';
 
 import { Database, Filter, Obj } from '@dxos/echo';
 import { type KnownEntity } from '@dxos/pipeline-rdf';
-import { Organization, type Person } from '@dxos/types';
+import { Organization, Person } from '@dxos/types';
 
 import { type Speaker, isName, nameKey, nameOf, personId } from './speaker.ts';
 
@@ -21,6 +21,21 @@ const personEntity = (person: Person.Person): KnownEntity | undefined => {
 
 const organizationEntity = (organization: Organization.Organization): KnownEntity | undefined =>
   isName(organization.name) ? { iri: Obj.getURI(organization), label: organization.name, type: 'org' } : undefined;
+
+/** A person or organization of the space: the id its facts are stored under, its object, and the names it goes by. */
+export type Contact = { readonly id: string; readonly uri: string; readonly names: readonly string[] };
+
+/** Lists the space's people and organizations that have a name. */
+export const listContacts = Effect.fnUntraced(function* () {
+  const people = yield* Database.query(Filter.type(Person.Person)).run;
+  const organizations = yield* Database.query(Filter.type(Organization.Organization)).run;
+  const toContact = (object: Obj.Unknown, entity: KnownEntity | undefined): Contact[] =>
+    entity ? [{ id: entity.iri, uri: Obj.getURI(object), names: [entity.label, ...(entity.aliases ?? [])] }] : [];
+  return [
+    ...people.flatMap((person) => toContact(person, personEntity(person))),
+    ...organizations.flatMap((organization) => toContact(organization, organizationEntity(organization))),
+  ];
+});
 
 const isMember = (id: string | undefined): id is string => id?.startsWith('did:') ?? false;
 

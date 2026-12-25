@@ -23,6 +23,7 @@ import * as ConversationRoutine from '@dxos/plugin-brain/ConversationRoutine';
 import { translations as deckTranslations } from '@dxos/plugin-deck/translations';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import { InboxPlugin } from '@dxos/plugin-inbox/testing';
+import { PreviewPlugin } from '@dxos/plugin-preview/testing';
 import * as RoutinePlugin from '@dxos/plugin-routine/RoutinePlugin';
 import { SpacePlugin } from '@dxos/plugin-space/testing';
 import * as ThreadPlugin from '@dxos/plugin-thread/ThreadPlugin';
@@ -276,6 +277,7 @@ const assistantDecorators = (aiServiceMiddleware: (upstream: AiService.Service) 
     types: [Channel.Channel, Feed.Feed, Message.Message, Organization.Organization, Person.Person, Thread.Thread],
     plugins: [
       SpacePlugin.make({}),
+      PreviewPlugin.make(),
       RoutinePlugin.make(),
       ThreadPlugin.make(),
       InboxPlugin.make(),
@@ -300,6 +302,7 @@ const decorators = (seed: NonNullable<StoryHarness.Options['onInit']>, ai: Story
     ],
     plugins: [
       SpacePlugin.make({}),
+      PreviewPlugin.make(),
       RoutinePlugin.make(),
       ThreadPlugin.make(),
       InboxPlugin.make(),
@@ -552,6 +555,11 @@ export const TestEntities: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole('tab', { name: 'Pipeline' }, BOOT));
+    await expect(await canvas.findByTestId('brain.pipeline.diagram', undefined, BOOT)).toHaveTextContent(
+      'Extract facts',
+    );
+    await expect(canvas.getByTestId('brain.pipeline.status')).toHaveTextContent('engineering · done');
+    await userEvent.click(canvas.getByTestId('brain.pipeline.tab.stats'));
     const names = await canvas.findByTestId('brain.pipeline.entities', undefined, BOOT);
     const cells = (name: string) =>
       within(within(names).getByText(name).closest<HTMLElement>('tr') ?? names)
@@ -563,6 +571,17 @@ export const TestEntities: Story = {
     await expect(cells('Mei')).toEqual(['Person', '–']);
     await expect(cells('Halden Labs')).toEqual(['Organization', '–']);
     await expect(cells('Porto')).toEqual(['Place', '–']);
-    await expect(canvas.getByTestId('brain.pipeline')).toHaveTextContent('Extract facts');
+    await expect(canvas.getByTestId('brain.pipeline.stats')).toHaveTextContent('Extract facts');
+
+    // In the messages, only the contacts are links, and a link shows the contact's card.
+    const message = (text: string) =>
+      canvas.getAllByTestId('thread.message').find(({ textContent }) => textContent?.includes(text)) ?? canvasElement;
+    const links = (text: string) => [...message(text).querySelectorAll('dx-anchor')].map((link) => link.textContent);
+    await waitFor(() => expect(links('owns the billing page')).toEqual(['Priya']), RUN);
+    await expect(links('Mei leads')).toEqual(['Northpine']);
+    await expect(links('prefers annual billing')).toEqual([]);
+    const [link] = message('owns the billing page').querySelectorAll('dx-anchor');
+    await userEvent.hover(link);
+    await within(document.body).findByText('priya@example.com', undefined, RUN);
   },
 };

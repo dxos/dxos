@@ -6,7 +6,7 @@ import { type ComponentType } from 'react';
 
 import { type Obj } from '@dxos/echo';
 import { type Message } from '@dxos/types';
-import { type ObjectLinkResolver } from '@dxos/ui-editor';
+import { type NamedObject, type ObjectLinkResolver } from '@dxos/ui-editor';
 import { type FallbackValue } from '@dxos/util';
 
 /**
@@ -81,4 +81,6 @@ export type ThreadContextValue = {
   strictMentions?: boolean;
   /** Loads what an object link shows; when given, links to objects render as chips. */
   resolveLink?: ObjectLinkResolver;
+  /** Objects that messages name; each of those names in a message's text renders as a link to its object. */
+  namedObjects?: readonly NamedObject[];
 } & MessageCallbacks;

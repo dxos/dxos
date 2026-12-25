@@ -28,6 +28,10 @@ export type Scene2DViewProps = Util.ThemedClassName<{
   nodes?: NodeRegistry;
   /** The room a fit leaves around the drawing, as a fraction of the view; the canvas's default when unset. */
   margin?: number;
+  /** The highest zoom a fit reaches; 1:1 when unset, so a small drawing is not enlarged. */
+  fitZoom?: number;
+  /** Holds the camera still: the view takes neither pointer nor keyboard, so it cannot be panned or zoomed. */
+  locked?: boolean;
   /** Whether the view draws its grid and background grid; on when unset. */
   grid?: boolean;
   /** Draws no surface under the scene, so what is behind it (a slide) shows through. */
@@ -55,6 +59,8 @@ const CanvasView = ({
   camera = 'fit',
   nodes,
   margin,
+  fitZoom,
+  locked,
   grid = true,
   transparent,
 }: Scene2DViewProps) => {
@@ -88,7 +94,12 @@ const CanvasView = ({
   }, [registry, atoms, camera, size]);
 
   return (
-    <div ref={containerRef} className={mx('relative dx-fill overflow-hidden', classNames)} data-testid='scene.2d'>
+    <div
+      ref={containerRef}
+      inert={locked}
+      className={mx('relative dx-fill overflow-hidden', classNames)}
+      data-testid='scene.2d'
+    >
       <Canvas.Root
         key={rootId}
         document={document}
@@ -96,6 +107,7 @@ const CanvasView = ({
         atoms={atoms}
         nodes={nodes}
         margin={margin}
+        fitZoom={fitZoom}
         readonly
         transparent={transparent}
         theme={theme ?? scene?.theme}

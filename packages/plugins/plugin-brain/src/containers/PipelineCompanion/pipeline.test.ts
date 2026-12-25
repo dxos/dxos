@@ -60,12 +60,13 @@ describe('pipeline', () => {
       fact('a', priya, term('g1-okapi', 'Okapi', 'org')),
       fact('b', priya, term('page', 'the billing page', 'thing')),
       fact('c', term('g2-okapi', 'Okapi', 'org'), term('g2-porto', 'Porto', 'place')),
-      fact('d', term('x', 'untyped'), { kind: 'literal', literal: 'text' }),
+      fact('d', term('g2-porto', 'Porto', 'place'), term('g3-porto', 'Porto', 'place')),
+      fact('e', term('x', 'untyped'), { kind: 'literal', literal: 'text' }),
     ]);
     expect(entities.map(({ label, kind, linked, facts }) => [label, kind, linked, facts])).toEqual([
       ['Priya', 'person', true, 2],
       ['Okapi', 'org', false, 2],
-      ['Porto', 'place', false, 1],
+      ['Porto', 'place', false, 2],
     ]);
   });
 });

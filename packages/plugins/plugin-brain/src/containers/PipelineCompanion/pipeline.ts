@@ -48,6 +48,7 @@ export type NamedEntity = {
 export const namedEntities = (facts: readonly Fact.Fact[]): NamedEntity[] => {
   const found = new Map<string, NamedEntity>();
   for (const { assertion } of facts) {
+    const counted = new Set<string>();
     for (const term of [assertion.subject, assertion.object]) {
       const kind = term.kind === 'entity' ? NAMED.find((kind) => kind === term.type) : undefined;
       if (term.kind !== 'entity' || !kind) {
@@ -57,7 +58,11 @@ export const namedEntities = (facts: readonly Fact.Fact[]): NamedEntity[] => {
       const linked = /^(?:echo|did):/.test(term.entity);
       // An unlinked name has a key of its own in every message, so its label is what its mentions share.
       const id = linked ? term.entity : `${kind}:${label.toLowerCase()}`;
-      found.set(id, { id, label, kind, linked, facts: (found.get(id)?.facts ?? 0) + 1 });
+      // A name that is both subject and object is still in one fact.
+      if (!counted.has(id)) {
+        counted.add(id);
+        found.set(id, { id, label, kind, linked, facts: (found.get(id)?.facts ?? 0) + 1 });
+      }
     }
   }
   return [...found.values()].sort(

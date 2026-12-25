@@ -33,8 +33,11 @@ const factViewerStyles = tv({
     rowQuote: 'text-sm text-fg-muted italic',
     rowGrid: 'grid grid-cols-[1fr_5rem] items-center justify-between gap-2',
     rowTriple: 'w-full grid grid-cols-[1fr_1rem_1fr_1rem_1fr] items-center flex-wrap',
-    cell: 'bg-input-surface border border-separator-subtle rounded-sm px-2 py-0.5 font-medium whitespace-nowrap truncate',
-    term: 'flex items-center gap-1 min-w-0 bg-input-surface border border-separator-subtle rounded-sm px-2 py-0.5 font-medium',
+    cell: 'bg-input-surface border border-separator-subtle rounded-sm px-1 text-sm font-medium whitespace-nowrap truncate',
+    // The icon has a ruled column of its own, so the text of every term starts at the same place.
+    term: 'grid grid-cols-[1.125rem_1fr] min-w-0 bg-input-surface border border-separator-subtle rounded-sm text-sm font-medium',
+    termIcon: 'grid place-items-center border-e border-separator-subtle',
+    termLabel: 'px-1 truncate',
     cellDivider: 'border border-separator-subtle',
     rowMeta: 'flex items-center justify-end gap-2 shrink-0',
     rowConfidence: 'text-xs text-fg-subtle',
