@@ -168,6 +168,8 @@ type LocalTrack
     id: TrackId
     kind: "audio" | "video" | "screenshare"
     label: string
+  note: The meeting gets a clone of the capture. The capture lasts until the device is turned off, across a leave, a
+        rejoin and a move to the room's meeting.
 ```
 
 ```mdl
@@ -1268,6 +1270,17 @@ decision D-36: Whether there is an account is asked each time a call control is 
   affects: [F-10.6, capability:CallsCapabilities.CallTransportProvider]
   why: A remembered or failed answer could keep out someone who has an account, and a build without the account service has nobody to ask.
   rejected: Reading the cached account, which cannot tell "none" from "not looked up".
+```
+
+```mdl
+decision D-37: The meeting publishes a clone of the microphone and camera capture, never the capture itself.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [LocalTrack]
+  why: RealtimeKit stops the track it was given when it leaves a meeting. A device that moved to the room's meeting, or left and rejoined, then had an ended microphone and stayed silent.
+  rejected:
+    - Capturing again on each join: it turns the device off and on, and can ask for permission again.
 ```
 
 ## Appendix: Extension Definitions
