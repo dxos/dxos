@@ -5,7 +5,7 @@ bundle on dx.pub. **Regenerate it, do not add rows by hand:** run `node .agents/
 after committing a flow and after `pack.mjs --upload`. Shows is kept across runs, so edit it freely; an empty one
 is filled from the flow's doc comment. `+N` counts a flow's earlier takes, listed under Bundles.
 
-166 flows, 103 bundles (listed from the `agent-artifacts` bucket).
+167 flows, 105 bundles (listed from the `agent-artifacts` bucket).
 
 ## Apps
 
@@ -118,6 +118,7 @@ is filled from the flow's doc comment. `+N` counts a flow's earlier takes, liste
 | [plugin-projects/project-cursors](../../../packages/plugins/plugin-projects/autocue/project-cursors.mjs) | Alice and Bob, side by side, see each other's carets in a project's Notes, its agent's instructions, its spec's prose and a feature's description. | plugin-projects QA-10 | — |
 | [plugin-projects/showcase](../../../packages/plugins/plugin-projects/autocue/showcase.mjs) | Showcase clip (20s): Open a task of the Chess MCP on Workers project, then tick it and send it to the agent. | plugin-projects QA-5 | — |
 | [plugin-projects/spec-companion](../../../packages/plugins/plugin-projects/autocue/spec-companion.mjs) | A spec's text alone on the Specs tab, its views in the Structure, Decisions and Review companion tabs, Software adding Canvas and Board, and a margin chip opening its decision. | plugin-projects QA-6 | — |
+| [plugin-qa/find-what-broke](../../../packages/plugins/plugin-qa/autocue/find-what-broke.mjs) | The results of every test run, inside Composer. | plugin-qa QA-2 | [2026-12-25 · 0:53](https://dx.pub/demo/2026-12-25-find-what-broke-a-test/) |
 | [plugin-review/comment-notifications](../../../packages/plugins/plugin-review/autocue/comment-notifications.mjs) | Two people side by side: Bob follows a document with the bell, Alice's comment lands in his notifications, and his reply reaches her. | plugin-review QA-3 | [2026-11-03](https://github.com/user-attachments/assets/a4ab9b2a-23ad-4f5c-90d5-c144896b9b0e) |
 | [plugin-script/pipeline](../../../packages/plugins/plugin-script/autocue/pipeline.mjs) | In Composer: the assistant builds a pipeline that files a task for each Inbox email that asks a question and tests it, the Follow-ups list fills, the routine's page shows a chain of cards with each stage's counts, Enable runs it on a new email and Reset runs it from the beginning; then the chat adds one stage at a time (contacts, conversation summaries, reply drafts, a research document per company written from its mail, a Sales funnel kanban) and the take opens what each makes. | plugin-script QA-9 | [2026-12-14 · 4:36](https://dx.pub/demo/2026-12-14-routine-pipeline-captioned/) +5 |
 | [plugin-script/sender-tally](../../../packages/plugins/plugin-script/autocue/sender-tally.mjs) | Pipelines over Northwind's sales inbox: the mailbox's chat is asked for a routine that counts each sender's email into a sheet; the agent builds a pipeline and tests it, the routine's Pipeline section, its Pipeline tab's stages and its Script tab show the run and the script, the Enable switch turns it on, and new mail updates the sheet. | plugin-script QA-4 | [2026-12-14 · 1:17](https://dx.pub/demo/2026-12-14-sender-tally-captioned/) +2 |
@@ -199,6 +200,8 @@ Every bundle on dx.pub, newest first. A flow outside the repository was a rehear
 
 | Bundle | Demos | Length |
 | --- | --- | --- |
+| [Find what broke a test](https://dx.pub/demo/2026-12-25-find-what-broke-a-test/) `2026-12-25-find-what-broke-a-test` | Find what broke a test ([flow](../../../packages/plugins/plugin-qa/autocue/find-what-broke.mjs)) | 0:53 |
+| [Trace panel: who is running what](https://dx.pub/demo/2026-12-25-trace-panel-groups/) `2026-12-25-trace-panel-groups` | Trace panel: who is running what (no committed flow) | 0:40 |
 | [Ask @Kai from an outline](https://dx.pub/demo/2026-12-24-outline-venues/) `2026-12-24-outline-venues` | Ask @Kai from an outline ([flow](../../../packages/stories/stories-assistant/autocue/outline-mention.mjs)) | 0:34 |
 | [Ask @Kai from an outline](https://dx.pub/demo/2026-12-24-outline-mention/) `2026-12-24-outline-mention` | Ask @Kai from an outline ([flow](../../../packages/stories/stories-assistant/autocue/outline-mention.mjs)) | 0:27 |
 | [A live outline of a call, two ways](https://dx.pub/demo/2026-12-23-meeting-live-outline/) `2026-12-23-meeting-live-outline` | A live outline of a call, rewritten by the model after every line ([flow](../../../packages/stories/stories-meeting/autocue/demo-summary-rewrite.mjs)); A live outline of a call, edited in place by the model ([flow](../../../packages/stories/stories-meeting/autocue/demo-summary-edit.mjs)) | 5:00 |
