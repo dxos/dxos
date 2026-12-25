@@ -303,6 +303,20 @@ feat F-5: Answer the questions a dashboard asks
 ```
 
 ```mdl
+feat F-10: Data expires
+  uses: [binding:RETENTION_DAYS]
+
+  req F-10.1: A run is deleted when its last report arrived more than `RETENTION_DAYS` days ago. The default is 90 days, which
+    is three months.
+  req F-10.2: A run is deleted whole: its reports in R2, its records in D1 and its test rows. Until then all of it is there.
+  req F-10.3: An artifact or a commit is deleted when no report has named it for `RETENTION_DAYS` and one day more, so it
+    outlives every report that needs it.
+  req F-10.4: A deletion that stops part way is finished by the next one.
+  req F-10.5: Tokens do not expire.
+  req F-10.6: A value of `RETENTION_DAYS` that is not a whole number of days, at least 1, deletes nothing.
+```
+
+```mdl
 feat F-6: One token
   uses: [table:tokens]
 
@@ -528,7 +542,7 @@ type HistoryEntry
 
 ## What is stored where
 
-R2 is the record: a report is kept there whole, and D1 `reports` and Basin can both be rebuilt from it. D1 answers "which
+R2 is the record: a report is kept there whole until it expires [F-10], and D1 `reports` and Basin can both be rebuilt from it. D1 answers "which
 runs are there" and "who may ask". Basin answers questions over many runs.
 
 | Data                                                     | D1                    | R2 `qa-results`        | Basin              |
@@ -554,6 +568,17 @@ runs are there" and "who may ask". Basin answers questions over many runs.
 | Artifact: name, kind, type, hash, size, stage            |                       | in the report          |                    |
 | Artifact bytes                                           |                       | `artifacts/`           |                    |
 | Whether the rows reached Basin                           | `reports.rowsSentAt`  |                        |                    |
+| When a report last named an artifact                     | `artifacts`           |                        |                    |
+
+What expires, and when. "Kept" is `RETENTION_DAYS`, 90 days by default.
+
+| Data                          | Counted from                                   | Deleted from                           |
+| ----------------------------- | ---------------------------------------------- | -------------------------------------- |
+| Run, with its reports         | when its last report arrived                   | D1 `reports`, R2 `reports/`            |
+| Test rows                     | as their run                                   | D1 `test_rows`; not from Basin [D-47]  |
+| Commit                        | when a report last brought it, and a day more  | D1 `commits`                           |
+| Artifact                      | when a report last named it, and a day more    | R2 `artifacts/`, D1 `artifacts`        |
+| Token                         | never                                          |                                        |
 
 | Method       | Reads                                                                                   |
 | ------------ | --------------------------------------------------------------------------------------- |
@@ -612,6 +637,15 @@ table commits: One commit that a report brought. Many reports bring the same one
     title: TEXT
     author: TEXT
     committedAt: TEXT          # ISO 8601
+    seenAt: TEXT               # ISO 8601; when a report last brought it, to the day
+```
+
+```mdl
+table artifacts: One file that reports name.
+  store: DB (d1_migrations)
+  columns:
+    sha256: TEXT PRIMARY KEY
+    seenAt: TEXT               # ISO 8601; when a report last named it
 ```
 
 ```mdl
@@ -642,7 +676,7 @@ keyspace store: Reports and artifacts.
   keys:
     reports/<runId>/<reportId>.json: RunReport   # JSON, gzip as its content encoding; artifacts have no `url`
     artifacts/<sha256>: bytes                    # the file's content type as object metadata, and no other metadata
-  bound: artifacts expire 90 days after they are written, by a bucket lifecycle rule on `artifacts/`; reports are kept
+  bound: both expire [F-10]; `qa-service` deletes them, and the bucket has no lifecycle rule for them
 ```
 
 ### Basin: the `qa.test_rows` table
@@ -693,7 +727,16 @@ table test_rows: One test, or one stage of a test, in one run.
 
 The dev service has no Basin tokens yet, and Pipelines and Basin have no local emulation. For now in dev, and always in
 local mode and in tests, `qa-service` keeps the same rows in a
-`test_rows` table that it creates in its local D1 database. A deployed database has no such table.
+`test_rows` table that it creates in its D1 database. Once a deployed service uses Basin, its database needs no such table.
+
+### Expiration
+
+```mdl
+binding RETENTION_DAYS: How many days a run is kept.
+  type: string                 # a whole number; 90 when it is not set
+```
+
+The worker's scheduled handler deletes what is older [F-10], each day at 03:30 UTC (`30 3 * * *`).
 
 ### Not a store
 
@@ -802,6 +845,27 @@ scenario T-5: A new metric needs no migration
   given: a stored history of a test
   when: a report adds a metric that was never seen
   then: the matrix returns the metric for that run, and nothing for the runs before it
+```
+
+```mdl
+scenario T-6: An old run is gone from every store
+  given: a run whose last report arrived 91 days ago, and a retention time of 90 days
+  when: the expiration runs
+  then: the run is in no list, `getRun` answers null, and its reports, records and rows are deleted
+```
+
+```mdl
+scenario T-7: A file lives as long as the last report that names it
+  given: a file that an expired run and a newer run both name
+  when: the expiration runs
+  then: the file is still there, and it is deleted after the newer run expires
+```
+
+```mdl
+scenario T-8: The retention time can be configured
+  given: `RETENTION_DAYS` is 7
+  when: the expiration runs
+  then: a run of 6 days ago is kept, and one of 8 days ago is deleted
 ```
 
 ## Changelog
@@ -1154,4 +1218,57 @@ decision D-42: How long a report is also read from R2 depends on the row store: 
   for: user:dmaretskyi
   affects: [F-5.4]
   why: R2 is read for at most 50 reports, so many pushes at once hid the oldest runs, and D1 does not need it.
+```
+
+```mdl
+decision D-43: Data in the service expires. How long it is kept can be configured, and the default is 3 months.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-10, keyspace:store, table:reports, table:commits, table:test_rows]
+```
+
+```mdl
+decision D-44: One setting, `RETENTION_DAYS`, holds for every store, counts days, and is 90 by default. Fills in [D-43].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [binding:RETENTION_DAYS, F-10.1]
+  why: A store that kept its part longer would answer for runs that the others no longer have.
+  rejected: A time for each store or each kind of test, until someone needs one.
+```
+
+```mdl
+decision D-45: A run expires whole, by the time its last report arrived. Fills in [D-43].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.2]
+  why: The cells of a CI matrix arrive over an hour, and a run with half of them would show wrong counts.
+```
+
+```mdl
+decision D-46: The service deletes artifacts itself, by when a report last named them, in place of the bucket's rule. Fills in [D-43].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.3, table:artifacts, keyspace:store]
+  why: A push uploads a file only once, so a rule on its age deletes a file that newer reports still use.
+```
+
+```mdl
+decision D-47: The rows of an expired run stay in Basin, where no answer shows them, once the service uses it. Fills in [D-43].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [table:test_rows]
+  why: Basin SQL cannot delete, and its snapshot expiration does not remove rows. In D1, where the rows are now, they are deleted.
+```
+
+```mdl
+decision D-48: Tokens do not expire with the data. Fills in [D-43].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [table:tokens]
+  why: CI would stop pushing three months after its token was made, and nobody would see a failure [F-3.2].
 ```
