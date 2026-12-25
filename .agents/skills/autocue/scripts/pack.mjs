@@ -8,7 +8,7 @@
  * and a manifest (FORMAT.md). The same folder is uploaded to R2, published as a Claude Artifact, or zipped.
  *
  *   node pack.mjs --demo /tmp/demo/demo.autocue.json [--demo /tmp/other] --out /tmp/bundle --title "Sheets"
- *     [--zip] [--upload [<slug>]] [--host dx.pub|r2] [--formats mp4,webm] [--script off] [--poster off|<seconds>] [--prompt <text>]
+ *     [--zip] [--upload [<slug>]] [--host dx.pub|r2] [--qa off] [--formats mp4,webm] [--script off] [--poster off|<seconds>] [--prompt <text>]
  *     [--rebuild]
  *
  * `--demo` takes a sidecar the trimmer wrote (`<name>.autocue.json`), a directory holding one, or a bundle the
@@ -63,7 +63,7 @@ const parseArgs = () => {
 const options = parseArgs();
 if (!options.demo.length || !options.out) {
   console.error(
-    'usage: node pack.mjs --demo <sidecar.autocue.json|dir> [--demo …] --out <dir> [--title <text>] [--zip] [--upload [<slug>]] [--formats mp4,webm] [--script off] [--poster off|<seconds>] [--prompt <text>]',
+    'usage: node pack.mjs --demo <sidecar.autocue.json|dir> [--demo …] --out <dir> [--title <text>] [--zip] [--upload [<slug>]] [--qa off] [--formats mp4,webm] [--script off] [--poster off|<seconds>] [--prompt <text>]',
   );
   process.exit(1);
 }
@@ -646,6 +646,16 @@ const fragment = (html) => {
 const zip = archiveName ? archive() : undefined;
 const served = options.upload ? await upload() : undefined;
 const uploaded = served?.page;
+
+/**
+ * Sends the demos to the QA service, where they stand beside the tests of the flow they show. The command warns and
+ * never fails, so a demo is shared whether or not the service took it.
+ */
+const QA_PUSH = path.join(REPO, 'packages/common/qa/bin/qa.ts');
+if (served && options.qa !== 'off' && existsSync(QA_PUSH)) {
+  // To stderr, because this script's own output is JSON.
+  spawnSync(process.execPath, [QA_PUSH, 'push', '--bundle', out, '--url', served.page], { stdio: ['ignore', 2, 2] });
+}
 writeArtifact(served?.base);
 
 console.log(

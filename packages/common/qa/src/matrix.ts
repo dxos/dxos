@@ -45,6 +45,8 @@ export const MatrixRow = Schema.Struct({
   kind: TestKind,
   /** Absent on the test's own row. */
   stage: Schema.optional(Schema.String),
+  /** The `.mdl` tests it names, on the test's own row; absent for none. */
+  flows: Schema.optional(Schema.Array(Schema.String)),
   /** One per run, in the order of `runs`; null when it did not run. */
   cells: Schema.Array(Schema.NullOr(Cell)),
 });
@@ -284,6 +286,7 @@ export const buildMatrix = ({ runs, rows, readAt, truncated = false }: BuildMatr
       ...(row.variant === null ? {} : { variant: row.variant }),
       kind: row.kind,
       ...(row.stage === '' ? {} : { stage: row.stage }),
+      ...(row.stage === '' && row.flows.length > 0 ? { flows: row.flows } : {}),
       cells,
     })),
     metrics,

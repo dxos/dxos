@@ -2,10 +2,11 @@
 // Copyright 2026 DXOS.org
 //
 
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { type Manifest } from '../Autocue.ts';
-import { type TestResult, type TestStatus, type Unit } from '../report.ts';
+import { type Stage, type TestResult, type TestStatus, type Unit } from '../report.ts';
 
 // eslint-disable-next-line no-control-regex
 const ANSI = /\u001B\[[0-9;]*m/g;
@@ -187,3 +188,70 @@ export const fromBundle = ({ demos }: Manifest, root: string): LocalResult[] =>
         ]
       : [],
   );
+
+const packageOf = (workspaceRoot: string, file: string): string | undefined => {
+  let directory = path.dirname(file);
+  while (directory !== '.' && !directory.startsWith('..')) {
+    const manifest = path.join(workspaceRoot, directory, 'package.json');
+    if (existsSync(manifest)) {
+      return JSON.parse(readFileSync(manifest, 'utf8')).name;
+    }
+    directory = path.dirname(directory);
+  }
+  return undefined;
+};
+
+const specIdOf = (workspaceRoot: string, file: string): string => {
+  const source = path.join(workspaceRoot, file);
+  const id = existsSync(source) && readFileSync(source, 'utf8').match(/^---\n[\s\S]*?^id:\s*(\S+)\s*$/m)?.[1];
+  return id || file;
+};
+
+export type DemoOptions = {
+  /** The directory of the bundle. */
+  root: string;
+  workspaceRoot: string;
+};
+
+/**
+ * The recorded demos of a bundle, each a test of kind `demo` whose stages are its chapters. It counts as
+ * passed, since a demo checks nothing. A demo that measured something is left to `fromBundle`.
+ */
+export const fromDemos = ({ demos }: Manifest, { root, workspaceRoot }: DemoOptions): LocalResult[] =>
+  demos.flatMap(({ title, duration = 0, videos, poster, chapters, recording, spec, perfcue }) => {
+    if (perfcue) {
+      return [];
+    }
+    const source = spec?.path ?? recording.flow;
+    const owner = (source && packageOf(workspaceRoot, source)) ?? '@dxos/dxos';
+    const [video] = videos;
+    return [
+      {
+        result: {
+          path: [owner, title],
+          kind: 'demo',
+          ...(recording.flow ? { file: recording.flow } : {}),
+          ...(spec ? { flows: [`${specIdOf(workspaceRoot, spec.path)}#${spec.test}`] } : {}),
+          status: 'passed',
+          ...(recording.recordedAt ? { startedAt: recording.recordedAt } : {}),
+          durationMs: duration * 1000,
+          score: 1,
+          metrics: {},
+          stages: chapters.map(({ at, end, title }, index): Stage => ({
+            name: title,
+            status: 'passed',
+            offsetMs: at * 1000,
+            durationMs: Math.max(0, (end ?? chapters[index + 1]?.at ?? duration) - at) * 1000,
+            metrics: {},
+          })),
+        },
+        // One copy, since the others are the same take in another encoding.
+        files: [
+          ...(video
+            ? [{ name: 'video', contentType: video.type ?? 'video/webm', path: path.join(root, video.src) }]
+            : []),
+          ...(poster ? [{ name: 'poster', contentType: 'image/jpeg', path: path.join(root, poster) }] : []),
+        ],
+      },
+    ];
+  });

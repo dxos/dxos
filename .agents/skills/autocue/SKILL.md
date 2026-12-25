@@ -2,7 +2,7 @@
 name: autocue
 description: >-
   Record a demo of the running app that the agent drives itself — a `.mdl` QA test or an ad-hoc
-  walkthrough — trimmed of dead air and shipped as an autocue bundle on dx.pub (`pack.mjs --upload`):
+  walkthrough — trimmed of dead air and shipped as an autocue bundle on dx.pub and to the QA service (`pack.mjs --upload`):
   a player page with chapters, the spec, where it was recorded and a prompt to record it again.
   Use when asked to demo a feature, show a flow working in the real app, produce a video or
   screenshots of the UI, or execute a flow whose steps have no operation behind them. Also covers
@@ -745,6 +745,13 @@ node .agents/skills/autocue/scripts/pack.mjs --out /tmp/bundle --title "Sheets" 
 
 - **Share the dx.pub link it prints**, `https://dx.pub/demo/<date>-<slug>/`. `pack.mjs` checks that the page
   answers before printing it, and prints the bucket's r2.dev URL instead only when dx.pub does not.
+- **The QA service gets the demo too.** After the upload, `pack.mjs` sends each demo's video, still and chapters to
+  the QA service, as a test of kind `demo` that names the `.mdl` test it shows, so Composer's Testing › Flows has the
+  recording beside that flow's tests. Check that it printed `qa: pushed.`; when it says that `DX_QA_URL` or
+  `DX_QA_TOKEN` is not set, put both in `.secrets/qa.env` (the token is `op://eng-dev/network.dxos.qa/API_KEY`; see
+  `AGENTS.md` for who fills the file in) and send it without packing again:
+  `node packages/common/qa/bin/qa.ts push --bundle <out> --url <dx.pub link>`. The service deletes a demo after 90
+  days and the dx.pub page stays, so dx.pub is still the link to share. `--qa off` skips it.
 - **Update the index after every upload.** Run `node .agents/skills/autocue/scripts/index.mjs`: it lists the bucket
   with the same R2 keys, reads each bundle's `autocue.json`, and links the new take from its flow's row in
   [DEMOS.md](DEMOS.md). Commit the change with the flow's PR, or in a follow-up when the upload came after the merge.

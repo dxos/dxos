@@ -131,7 +131,7 @@ type TestResult
   fields:
     path: string[]             # the hierarchical name, outermost first: the npm package that owns the test, describe blocks, title; a story has its file's name in place of the blocks, and a performance flow has only its name
     variant?: string           # what the same test was repeated over: a browser, a fixture size
-    kind: unit | browser | storybook | e2e | perf
+    kind: unit | browser | storybook | e2e | perf | demo
     file?: string              # relative to the repository root
     line?: number
     flows?: string[]           # the `.mdl` tests this automates, as `<spec id>#<test id>`
@@ -227,6 +227,8 @@ feat F-1: Every kind of test writes the same report
     a checkout without that history the report has no `commits`.
   req F-1.4: The score of a test that is not a performance flow is 1 when it passed or was flaky, and 0 when
     it failed. A skipped test scores 0 and is left out of every average.
+  req F-1.8: A recorded demo is a TestResult of kind `demo`: its chapters are the stages, its video and still are
+    artifacts, and `flows` names the `.mdl` test it shows, as `<spec id>#<test id>`. It passes, since it checks nothing.
   req F-1.5: Reports are written to `test-results/qa-reports/` whether or not anything is pushed.
 ```
 
@@ -255,6 +257,10 @@ feat F-3: A push never decides a build
     service cannot hold up a job.
   req F-3.4: The same command, `pnpm qa:push`, pushes from a developer's machine, with the address in `DX_QA_URL`
     and the token in `DX_QA_TOKEN`. It sends the results written since the last push.
+  req F-3.7: `qa.ts push --bundle <dir>` sends the demos of an autocue bundle as one run named `Demo`, of the commit
+    they were recorded at, with the page the bundle is hosted at as the run's `url`. Sending a take again replaces it.
+  req F-3.8: Packing a demo with the autocue skill uploads it to dx.pub and then sends it with this command, so a
+    service that does not answer never keeps a demo from being shared.
   req F-3.6: Each cell of a CI matrix names its part of the run, so that two cells never write the same report.
   req F-3.5: The push to PostHog and the upload to Trunk stay as they are.
 ```
@@ -505,6 +511,7 @@ type MatrixRow
     path: string[]
     variant?: string
     kind: TestKind
+    flows?: string[]             # the `.mdl` tests it names, on the test's own row
     stage?: string             # absent on the test's own row
     cells: (Cell | null)[]     # one per run, in the order of `runs`; null when it did not run
 ```
@@ -1271,4 +1278,38 @@ decision D-48: Tokens do not expire with the data. Fills in [D-43].
   for: user:dmaretskyi
   affects: [table:tokens]
   why: CI would stop pushing three months after its token was made, and nobody would see a failure [F-3.2].
+```
+
+```mdl
+decision D-49: The autocue skill uploads demos to the QA service too, and not only to dx.pub.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-3.8]
+```
+
+```mdl
+decision D-50: A demo is a test of a new kind, `demo`, in a run of its own, and not an artifact of the flow's tests. Fills in [D-49].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.8, F-3.7, type:TestResult]
+  why: It is made apart from any test run, and most flows have no automated test to attach it to.
+```
+
+```mdl
+decision D-51: The page on dx.pub stays the link to share. Fills in [D-49].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.8]
+  why: The service needs a token to read, and deletes a demo after the retention period [D-43].
+```
+
+```mdl
+decision D-52: A matrix row carries the flows its test names. Fills in [D-49].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [type:MatrixRow]
+  why: A demo is known by the flow it shows, and no spec lists it.
 ```

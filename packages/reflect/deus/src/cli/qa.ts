@@ -13,6 +13,8 @@ import * as FileSystem from 'effect/FileSystem';
 import * as Option from 'effect/Option';
 import * as Path from 'effect/Path';
 
+import { frontmatter, isIndexedSpec } from '../spec-index/index.ts';
+import { git, lines } from './git.ts';
 import { qaLint } from './qa-lint.ts';
 
 /**
@@ -47,6 +49,8 @@ export type QaTest = {
   stages: StageCounts;
   covers: string;
   tags: string[];
+  /** The specs that run it unattended, each `<package>:<file>#<full test title>`. */
+  automated: string[];
 };
 
 export type TestRef = { plugin: string; id: string };
@@ -104,6 +108,11 @@ const parseBlocks = (text: string, file: string, kind: string): Block[] =>
     }));
   });
 
+const parseAutomated = (body: string): string[] =>
+  [...(body.match(/^ {2}automated:\s*\n((?: {4}.*(?:\n|$))+)/m)?.[1] ?? '').matchAll(/^ {4}- +(.+?)\s*$/gm)].map(
+    ([, entry]) => entry,
+  );
+
 export const parseTests = (text: string, file: string): QaTest[] =>
   parseBlocks(text, file, 'test').map(({ body, ...block }) => ({
     ...block,
@@ -112,6 +121,7 @@ export const parseTests = (text: string, file: string): QaTest[] =>
     stages: countStages(body),
     covers: body.match(/^\s*covers:\s*\[(.*?)\]/m)?.[1] ?? '',
     tags: parseList(body.match(/^\s*tags:\s*\[(.*?)\]/m)?.[1]),
+    automated: parseAutomated(body),
   }));
 
 export const parseSuites = (text: string, file: string): QaSuite[] =>
@@ -155,6 +165,7 @@ const resolveSuite = (tests: QaTest[], suite: QaSuite): QaTest[] =>
         stages: { before: 0, steps: 0, after: 0 },
         covers: '',
         tags: [],
+        automated: [],
       },
   );
 
@@ -294,7 +305,62 @@ const list = Command.make(
   }),
 ).pipe(Command.withDescription('List the executable `test` and `suite` blocks across the .mdl specs, numbered.'));
 
+/** A `test` of a spec, for a reader that shows its results: `id` is `<spec id>#<test id>`. */
+export type QaFlow = {
+  id: string;
+  test: string;
+  title: string;
+  /** The npm package whose directory holds the spec. */
+  package: string;
+  file: string;
+  automated: string[];
+};
+
+/** Every test of the checkout's tracked specs, with the package that owns each. */
+export const buildFlowIndex = Effect.fnUntraced(function* (root: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const packageOf = (directory: string): Effect.Effect<string> =>
+    fs.readFileString(path.join(root, directory, 'package.json')).pipe(
+      Effect.map((text): string => JSON.parse(text).name),
+      Effect.catch(() => (directory === '.' ? Effect.succeed('') : packageOf(path.dirname(directory)))),
+    );
+  const files = lines(yield* git(root, '-c', 'core.quotePath=false', 'ls-files', '--', '*.mdl')).filter(isIndexedSpec);
+  const flows = yield* Effect.forEach(files, (file) =>
+    Effect.gen(function* () {
+      const text = yield* fs.readFileString(path.join(root, file));
+      const tests = isDialect(text) ? [] : parseTests(text, file);
+      if (tests.length === 0) {
+        return [];
+      }
+      const owner = yield* packageOf(path.dirname(file));
+      const spec = frontmatter(text).id ?? file;
+      return tests.map(({ id, title, automated }): QaFlow => ({
+        id: `${spec}#${id}`,
+        test: id,
+        title,
+        package: owner,
+        file,
+        automated,
+      }));
+      // A tracked file deleted in the working tree is no longer a spec.
+    }).pipe(Effect.orElseSucceed((): QaFlow[] => [])),
+  );
+  return flows.flat();
+});
+
+const flowIndex = Command.make(
+  'index',
+  { out: Flag.String('out').pipe(Flag.withDescription('Write the index to this file.'), Flag.optional) },
+  Effect.fnUntraced(function* ({ out }) {
+    const fs = yield* FileSystem.FileSystem;
+    const root = yield* git(process.cwd(), 'rev-parse', '--show-toplevel');
+    const json = JSON.stringify(yield* buildFlowIndex(root), null, 2);
+    yield* Option.isSome(out) ? fs.writeFileString(out.value, `${json}\n`) : Console.log(json);
+  }),
+).pipe(Command.withDescription('Index every `test` block of the checkout, with the specs that automate it, as JSON.'));
+
 export const qa = Command.make('qa').pipe(
   Command.withDescription('Deus.QA tools.'),
-  Command.withSubcommands([list, qaLint]),
+  Command.withSubcommands([list, flowIndex, qaLint]),
 );

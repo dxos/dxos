@@ -3,11 +3,12 @@
 //
 
 import * as Schema from 'effect/Schema';
+import path from 'node:path';
 import { describe, test } from 'vitest';
 
 import { type Manifest } from '../Autocue.ts';
 import { TestResult } from '../report.ts';
-import { fromBenchEvents, fromBundle, fromPlaywright } from './convert.ts';
+import { fromBenchEvents, fromBundle, fromDemos, fromPlaywright } from './convert.ts';
 
 describe('fromPlaywright', () => {
   const report = {
@@ -89,6 +90,62 @@ describe('fromBundle', () => {
 
   test('a demo that measured nothing is not a test', ({ expect }) => {
     expect(read([demo])).toEqual([]);
+  });
+});
+
+describe('fromDemos', () => {
+  const workspaceRoot = path.resolve(import.meta.dirname, '../../../../..');
+  const demo: Manifest['demos'][number] = {
+    id: 'plan',
+    title: 'Plan a release',
+    duration: 10,
+    videos: [
+      { src: 'plan/video.mp4', type: 'video/mp4' },
+      { src: 'plan/video.webm', type: 'video/webm' },
+    ],
+    poster: 'plan/poster.jpg',
+    chapters: [
+      { at: 1, end: 4, title: 'Create a plan' },
+      { at: 4, title: 'Run it' },
+    ],
+    recording: { recordedAt: '2026-12-01T10:00:00.000Z', flow: 'packages/plugins/plugin-qa/autocue/plan.mjs' },
+    spec: { path: 'packages/plugins/plugin-qa/PLUGIN.mdl', test: 'QA-1', line: 1, lines: [], steps: [] },
+  };
+  const read = (demos: Manifest['demos']) =>
+    fromDemos({ format: 'autocue@1', title: 'Plan', demos }, { root: '/bundle', workspaceRoot });
+
+  test('a demo names the flow it shows, with a stage per chapter and one video', ({ expect }) => {
+    const [{ result, files }] = read([demo]);
+    expect(Schema.decodeUnknownSync(TestResult)(result)).toEqual(result);
+    expect(result).toMatchObject({
+      path: ['@dxos/plugin-qa', 'Plan a release'],
+      kind: 'demo',
+      flows: ['org.dxos.plugin.qa#QA-1'],
+      durationMs: 10_000,
+    });
+    expect(result.stages?.map(({ name, offsetMs, durationMs }) => [name, offsetMs, durationMs])).toEqual([
+      ['Create a plan', 1000, 3000],
+      ['Run it', 4000, 6000],
+    ]);
+    expect(files.map(({ path }) => path)).toEqual(['/bundle/plan/video.mp4', '/bundle/plan/poster.jpg']);
+  });
+
+  test('a demo without a spec or a flow still has a package', ({ expect }) => {
+    const [{ result }] = read([{ ...demo, spec: undefined, recording: {} }]);
+    expect(result.path[0]).toBe('@dxos/dxos');
+    expect(result.flows).toBeUndefined();
+  });
+
+  test('a performance flow is not also a demo', ({ expect }) => {
+    const result: TestResult = {
+      path: ['@dxos/assistant-e2e', 'assistant-chat'],
+      kind: 'perf',
+      status: 'passed',
+      durationMs: 90,
+      score: 1,
+      metrics: {},
+    };
+    expect(read([{ ...demo, perfcue: { result } }])).toEqual([]);
   });
 });
 

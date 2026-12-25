@@ -271,6 +271,41 @@ const testResult = (test: SeedTest, index: number, random: Random): TestResult =
   };
 };
 
+/** A recorded walk through a flow that no test automates, uploaded after the last nightly by the person who made it. */
+export const seedDemo = (reports: readonly RunReport[]): RunReport => {
+  const startedAt = new Date(LAST_RUN + 9 * 60 * 60 * 1000).toISOString();
+  const chapters = [
+    { name: 'Create a plan', durationMs: 6_200 },
+    { name: 'Run the cases', durationMs: 11_400 },
+    { name: 'Read the results', durationMs: 4_900 },
+  ];
+  let offsetMs = 0;
+  return {
+    format: REPORT_FORMAT,
+    id: reportId({ runId: 'demo-qa' }),
+    run: { id: 'demo-qa', name: 'Demo', trigger: 'local', startedAt, url: 'https://dx.pub/demo/2026-12-24-qa/' },
+    source: reports[reports.length - 1].source,
+    machine: CI_MACHINE,
+    tests: [
+      {
+        path: ['@dxos/plugin-qa', 'Work through a test plan'],
+        kind: 'demo',
+        flows: ['org.dxos.plugin.qa#QA-1'],
+        status: 'passed',
+        startedAt,
+        durationMs: chapters.reduce((total, { durationMs }) => total + durationMs, 0),
+        score: 1,
+        metrics: {},
+        stages: chapters.map(({ name, durationMs }): Stage => {
+          const stage: Stage = { name, status: 'passed', offsetMs, durationMs, metrics: {} };
+          offsetMs += durationMs;
+          return stage;
+        }),
+      },
+    ],
+  };
+};
+
 /** The run in which the performance job did not report, so its cells are empty. */
 const RUN_WITHOUT_PERF = 21;
 

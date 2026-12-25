@@ -17,7 +17,8 @@ const Timestamp = Schema.String.check(
 export const TestStatus = Schema.Literals(['passed', 'failed', 'flaky', 'skipped']);
 export type TestStatus = Schema.Schema.Type<typeof TestStatus>;
 
-export const TestKind = Schema.Literals(['unit', 'browser', 'storybook', 'e2e', 'perf']);
+/** `demo` is a recorded walk through the app, which shows a flow and checks nothing by itself. */
+export const TestKind = Schema.Literals(['unit', 'browser', 'storybook', 'e2e', 'perf', 'demo']);
 export type TestKind = Schema.Schema.Type<typeof TestKind>;
 
 export const Unit = Schema.Literals(['ns', 'µs', 'ms', 'bytes', 'count', 'ops/s', 'ratio']);
@@ -86,7 +87,7 @@ export const TestResult = Schema.Struct({
   /** Relative to the repository root. */
   file: Schema.optional(Schema.String),
   line: Schema.optional(Schema.Finite),
-  /** The `.mdl` tests this automates, as `<spec id>#<test id>`. */
+  /** The `.mdl` tests this automates or shows, as `<spec id>#<test id>`. */
   flows: Schema.optional(Schema.Array(Schema.String)),
   status: TestStatus,
   startedAt: Schema.optional(Schema.String),

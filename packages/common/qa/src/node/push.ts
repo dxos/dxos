@@ -7,11 +7,19 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 
+import { type Manifest } from '../Autocue.ts';
 import { reportId, testId } from '../identity.ts';
 import { SERVICE_KEY } from '../key.ts';
 import { type Artifact, REPORT_FORMAT, type RunReport, type TestResult } from '../report.ts';
 import { type Context, readCommits, readContext } from './context.ts';
-import { type LocalResult, type ScoreEvent, fromBenchEvents, fromBundle, fromPlaywright } from './convert.ts';
+import {
+  type LocalResult,
+  type ScoreEvent,
+  fromBenchEvents,
+  fromBundle,
+  fromDemos,
+  fromPlaywright,
+} from './convert.ts';
 
 const REPORT_TIMEOUT = 60_000;
 const ARTIFACTS_TIMEOUT = 300_000;
@@ -161,6 +169,51 @@ export const collect = ({ workspaceRoot, env, warn }: CollectOptions): Collected
       ...(commits.length ? { commits } : {}),
       machine: context.machine,
       tests: latestOfEach(withoutDrivers(tests)),
+    },
+    files: [...uploads.values()],
+  };
+};
+
+export type CollectBundleOptions = {
+  /** The directory of an autocue bundle. */
+  root: string;
+  /** The page it is hosted at. */
+  url?: string;
+  workspaceRoot: string;
+  env: Record<string, string | undefined>;
+};
+
+/** The demos of a packed autocue bundle as one report, of the commit they were recorded at; undefined for none. */
+export const collectBundle = ({ root, url, workspaceRoot, env }: CollectBundleOptions): Collected | undefined => {
+  const manifest: Manifest = JSON.parse(readFileSync(path.join(root, 'autocue.json'), 'utf8'));
+  const uploads = new Map<string, LocalFile>();
+  const tests = [...fromDemos(manifest, { root, workspaceRoot }), ...fromBundle(manifest, root)].map((local) =>
+    withArtifacts(local, uploads),
+  );
+  if (tests.length === 0) {
+    return undefined;
+  }
+  const { recording } = manifest.demos[0];
+  const startedAt = tests[0].startedAt ?? manifest.created ?? new Date().toISOString();
+  const context = readContext({ cwd: workspaceRoot, env, startedAt });
+  const { commit = context.source.commit, branch, dirty } = recording.git ?? {};
+  // By the take, so that packing it again replaces what was sent and is not another run.
+  const runId = `demo-${testId(tests[0])}-${Date.parse(startedAt)}`;
+  const commits = readCommits(workspaceRoot, commit);
+  return {
+    report: {
+      format: REPORT_FORMAT,
+      id: reportId({ runId }),
+      run: { id: runId, name: 'Demo', trigger: 'local', startedAt, ...(url ? { url } : {}) },
+      source: {
+        repository: context.source.repository,
+        commit,
+        ...(branch ? { branch } : {}),
+        ...(dirty === undefined ? {} : { dirty }),
+      },
+      ...(commits.length ? { commits } : {}),
+      machine: context.machine,
+      tests,
     },
     files: [...uploads.values()],
   };
