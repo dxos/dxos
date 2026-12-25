@@ -33,6 +33,12 @@ use window_state::WindowState;
 
 const MAIN_WINDOW_LABEL: &str = "main";
 
+/// A bare WKWebView omits `Version/… Safari/…` from its user agent, and mediasoup-client (inside Cloudflare RealtimeKit)
+/// picks its WebRTC handler from it, so calls fail with "device not supported". Safari 18 is the WebKit of the oldest
+/// macOS the app supports; Safari itself freezes the OS version at 10_15_7.
+#[cfg(target_os = "macos")]
+const SAFARI_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+
 #[cfg(target_os = "macos")]
 static RELOAD_ON_FOCUS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -385,7 +391,8 @@ pub fn run() {
                 #[cfg(target_os = "macos")]
                 let window_builder = window_builder
                     .hidden_title(true)
-                    .title_bar_style(tauri::TitleBarStyle::Overlay);
+                    .title_bar_style(tauri::TitleBarStyle::Overlay)
+                    .user_agent(SAFARI_USER_AGENT);
                 // An unbundled binary shares WebKit's container (named after the executable) with every other
                 // one, so an automation build keeps its web storage in a store of its own that a reset can
                 // delete: `WebsiteDataStore/6175746f-6375-6500-0000-000000000001` there.

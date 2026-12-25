@@ -723,6 +723,9 @@ feat F-10: Pluggable Call Transport
   req F-10.6: A join refused because the identity has no DXOS account MUST say so in the toast, with a button that opens
               the account settings where the app has them. While the identity is known to have no account, the controls
               that start or join a call MUST be disabled and say why.
+
+  req F-10.7: The macOS desktop app MUST join a call as a browser does, seeing and hearing the others and being seen
+              and heard by them.
 ```
 
 ```mdl
@@ -935,6 +938,37 @@ test QA-2: Provision a resumable Call without joining
         NO `invoke` — the Call is provisioned outside plugin-calls' own UI (see the test step
         above), so there is no bound value for `space.removeObjects` to name; deletion stays
         human-only like the rest of this test.
+```
+
+```mdl
+test QA-3: Call between the macOS desktop app and a browser
+  desc: Two people in one channel's call, one in the desktop app and one in a browser, over the real calls-service and RealtimeKit.
+  actors: both
+  covers: [F-1.2, F-3.1, F-4.1, F-4.2, F-10.7]
+  status: passing # 2026-12-24, preview EDGE: the automated run, with generated media on the desktop side
+  automated:
+    - composer-e2e:call.spec.ts#Desktop app calls › joins a call with a browser participant
+  given:
+    - the macOS desktop app and a browser, each with its own identity, display name and account
+    - space: a space both are members of
+    - channel: a Channel in that space
+    - plugin-calls is enabled in both
+  steps:
+    - name: Start the call in the browser
+      do: Open the Channel and click "Start video call".
+      expect: the browser shows its own tile and the call's toolbar
+    - name: Join from the desktop app
+      do: Open the same Channel in the desktop app and click "Start video call".
+      expect: no error toast; each side shows one tile for the other, with the other's name
+    - name: Turn on the microphone and camera on both sides
+      do: Click the microphone and camera toggles in both toolbars.
+      expect: each side shows the other's moving video and plays the other's sound
+      note: The automated run replaces the desktop app's camera and microphone with generated media, since the real ones
+        raise a macOS permission prompt. Use the real ones when a person runs this test.
+  after:
+    - name: Leave from the desktop app
+      do: Click "Leave" in the desktop app.
+      expect: its tile disappears from the browser, which stays in the call
 ```
 
 ---
@@ -1281,6 +1315,32 @@ decision D-37: The meeting publishes a clone of the microphone and camera captur
   why: RealtimeKit stops the track it was given when it leaves a meeting. A device that moved to the room's meeting, or left and rejoined, then had an ended microphone and stayed silent.
   rejected:
     - Capturing again on each join: it turns the device off and on, and can ask for permission again.
+```
+
+```mdl
+decision D-38: The macOS desktop app joins calls: its window's user agent names Safari, whose WebKit it runs. Adds [F-10.7].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.7, service:MediaTransport]
+  why: RealtimeKit picks its WebRTC handler by the browser the user agent names, and a bare WKWebView's names none, so every join failed with "device not supported".
+  rejected: Naming the handler to RealtimeKit, which passes no such option on to its mediasoup device.
+```
+
+```mdl
+decision D-39: An end-to-end test covers a meeting in the desktop app over the real calls services.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [QA-3]
+```
+
+```mdl
+decision D-40: QA-3 calls between the desktop app and a browser, and is run by hand rather than in CI. Fills in [D-39].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-3]
+  why: CI has no Mac to run it on.
 ```
 
 ## Appendix: Extension Definitions

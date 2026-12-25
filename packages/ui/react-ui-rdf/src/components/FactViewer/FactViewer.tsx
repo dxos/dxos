@@ -249,7 +249,7 @@ const FactViewerList = ({ classNames }: FactViewerListProps) => {
               scrollElement={viewport}
               estimateSize={ESTIMATED_GROUP_HEIGHT}
               gap={GROUP_GAP}
-              padding={GROUP_GAP / 2}
+              padding={GROUP_GAP}
             />
           )}
         </ScrollArea.Viewport>
@@ -316,7 +316,7 @@ const FactViewerGroup = forwardRef<HTMLDivElement, FactViewerGroupProps>(({ clas
         // A second click on a fact asks for it again, as its message may have been closed or scrolled away since.
         {...(onSelect ? { onValueChange: handleSelect, onDeselect: () => handleSelect(selectedRef.current) } : {})}
       >
-        <Listbox.Content aria-label={group.subject}>
+        <Listbox.Content aria-label={group.subject} classNames={styles.groupRows()}>
           {group.facts.map((fact) => (
             <FactViewerRow key={fact.id} fact={fact} conflicting={group.conflictedIds.has(fact.id)} />
           ))}

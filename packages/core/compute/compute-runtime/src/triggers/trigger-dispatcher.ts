@@ -759,6 +759,9 @@ class TriggerDispatcherImpl implements Context.Service.Shape<typeof TriggerDispa
           environment: { space: db.spaceId },
           // A trigger fires on its own, so what it writes is not a person's action.
           origin: 'system',
+          annotations: Annotation.buildDictionary((dictionary) => {
+            Annotation.setDictionary(dictionary, Process.TriggerAnnotation, Obj.getURI(trigger));
+          }),
           traceMeta: { trigger: Ref.make(trigger), runId, ...(continues ? { continues } : {}) },
         });
         spawnedPid = handle.pid;

@@ -46,6 +46,14 @@ const config: Plugin.PluginConfig = Plugin.config({
     AppCapability.serviceProvider(() => import('./src/capabilities/fact-store.ts', { with: { type: 'module-url' } }), {
       name: 'FactStore',
     }),
+    // The space's facts, as `MemoryService`; EDGE's host provides its own over the space's Durable Object.
+    AppCapability.serviceProvider(
+      () => import('./src/capabilities/space-memory.ts', { with: { type: 'module-url' } }),
+      {
+        name: 'SpaceMemory',
+        environments: ['browser', 'node', 'tauri'],
+      },
+    ),
     Capability.lazyModule(
       'FactStoreRegistry',
       { provides: [BrainCapabilities.FactStoreRegistry], activatesOn: ClientEvents.Initialized },

@@ -192,6 +192,7 @@
     "@dxos/assistant-toolkit": "workspace:*",
     "@dxos/echo-memory-sqlite": "workspace:*",
     "@dxos/effect": "workspace:*",
+    "@dxos/plugin-brain": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
     "@dxos/react-ui": "workspace:*",
     "@dxos/ui-theme": "workspace:*",

@@ -73,7 +73,7 @@ const DefaultStory = ({ debug }: StoryProps) => {
       debug={debug}
       selected={selected}
       onSelectedChange={setSelected}
-      resolveLabel={(process) => (Process.isHarnessHost(process) ? 'Agent (sub-agent delegation)' : undefined)}
+      describe={(process) => (Process.isHarnessHost(process) ? { label: 'Agent (sub-agent delegation)' } : undefined)}
       onProcessTerminate={() => {}}
       onOpenLink={(uri) => {
         // eslint-disable-next-line no-console

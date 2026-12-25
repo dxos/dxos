@@ -126,6 +126,8 @@ export type IdentityManagerProps = {
   devicePresenceOfflineTimeout?: number;
   /** See {@link DataSpaceManagerRuntimeProps.automergeCredentials}. Off by default. */
   automergeCredentials?: boolean;
+  /** Whether this is a native app, for realms that cannot tell: Tauri's globals do not reach web workers. */
+  isNativeApp?: boolean;
 };
 
 /**
@@ -172,6 +174,7 @@ export class IdentityManager {
   private readonly _devicePresenceAnnounceInterval: number;
   private readonly _devicePresenceOfflineTimeout: number;
   private readonly _automergeCredentials: boolean;
+  private readonly _isNativeApp: boolean;
   private readonly _edgeConnection: EdgeConnection | undefined;
   private readonly _edgeFeatures: Runtime_Client_EdgeFeatures | undefined;
 
@@ -194,6 +197,7 @@ export class IdentityManager {
     this._devicePresenceAnnounceInterval = params.devicePresenceAnnounceInterval ?? DEVICE_PRESENCE_ANNOUNCE_INTERVAL;
     this._devicePresenceOfflineTimeout = params.devicePresenceOfflineTimeout ?? DEVICE_PRESENCE_OFFLINE_TIMEOUT;
     this._automergeCredentials = params.automergeCredentials ?? false;
+    this._isNativeApp = params.isNativeApp ?? false;
   }
 
   get identity() {
@@ -421,18 +425,17 @@ export class IdentityManager {
   createDefaultDeviceProfile(): DeviceProfileDocument {
     // See TODOs in credentials.proto.
     let type: DeviceType;
-    if (isNode()) {
+    if (platform.name?.startsWith('iOS') || platform.name?.startsWith('Android')) {
+      type = DeviceType.MOBILE;
+    } else if (this._isNativeApp) {
+      type = DeviceType.NATIVE;
+    } else if (isNode()) {
       type = DeviceType.AGENT;
+    } else if (isTauri() || !platform.name) {
+      // For embedders that do not set `isNativeApp`: a bare WKWebView names no browser, whereas every browser does.
+      type = DeviceType.NATIVE;
     } else {
-      if (platform.name?.startsWith('iOS') || platform.name?.startsWith('Android')) {
-        type = DeviceType.MOBILE;
-      } else if (isTauri() || !platform.name) {
-        // Tauri's __TAURI__ global isn't available in web workers. Fallback: WKWebView
-        // (Tauri on macOS) reports null for platform.name; all standard browsers don't.
-        type = DeviceType.NATIVE;
-      } else {
-        type = DeviceType.BROWSER;
-      }
+      type = DeviceType.BROWSER;
     }
 
     const os = platform.os?.family === 'OS X' ? 'macOS' : platform.os?.family;
@@ -782,7 +785,11 @@ export class IdentityManager {
 
 export type IdentityManagerLayerOptions = Pick<
   IdentityManagerProps,
-  'devicePresenceAnnounceInterval' | 'devicePresenceOfflineTimeout' | 'edgeFeatures' | 'automergeCredentials'
+  | 'devicePresenceAnnounceInterval'
+  | 'devicePresenceOfflineTimeout'
+  | 'edgeFeatures'
+  | 'automergeCredentials'
+  | 'isNativeApp'
 >;
 
 /**

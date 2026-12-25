@@ -209,6 +209,17 @@ export const runsFromTrace = (messages: readonly Trace.Message[]): Map<string, P
   return runs;
 };
 
+/** URI of the trigger that fired each process, by pid: the trace is the only record of it, a process holds none. */
+export const triggersFromTrace = (messages: readonly Trace.Message[]): Map<string, string> => {
+  const triggers = new Map<string, string>();
+  for (const { meta } of messages) {
+    if (meta.pid !== undefined && meta.trigger !== undefined) {
+      triggers.set(meta.pid, meta.trigger.uri.toString());
+    }
+  }
+  return triggers;
+};
+
 export type RunSummary = {
   state: Process.State;
   startedAt: number;

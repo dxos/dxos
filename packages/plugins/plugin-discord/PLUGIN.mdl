@@ -13,6 +13,10 @@ to all peers.
 ## Dependencies
 
 ```mdl
+uses org.dxos.plugin.brain: Provides the space's memory, which the Discord import writes facts to.
+```
+
+```mdl
 uses org.dxos.plugin.thread: Its channel operations reach Discord through this plugin's channel backend and backend operations.
 ```
 
@@ -466,6 +470,14 @@ decision D-3: plugin-discord handles the backend's own `send` and `openDirect` o
   affects: [DiscordChannelBackend]
   why: Mirrored delivery is removed (org.dxos.plugin.thread#D-1), so an agent on EDGE can reach Discord only by posting through the backend, and only plugin-discord's bundle holds it.
   source: https://github.com/dxos/dxos/pull/14701
+```
+
+```mdl
+decision D-4: The plugin depends on org.dxos.plugin.brain, so enabling it enables Brain, which provides the space's memory in the app. Fills in [org.dxos.plugin.brain#D-32].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:richburdon
+  why: The Discord import writes facts to the memory, so it would fail with Brain off.
 ```
 
 ## Appendix: Extension Definitions
