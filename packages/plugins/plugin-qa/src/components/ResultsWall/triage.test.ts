@@ -40,9 +40,9 @@ describe('triage of the seeded runs', () => {
   test('each kind of trouble lands in its own section', ({ expect }) => {
     const { attention } = sort();
     expect(names(attention.broken)).toEqual(['composer-e2e › Inbox › sends a reply']);
-    expect(names(attention.flaky)).toEqual(['@dxos/echo-client › Replication › syncs two peers after a partition']);
-    expect(names(attention.worse)).toEqual(['composer-app › perf › Projects with tasks › open project']);
-    expect(names(attention.better)).toEqual(['composer-app › perf › Large document › open document']);
+    expect(names(attention.flaky)).toEqual(['echo-client › Replication › syncs two peers after a partition']);
+    expect(names(attention.worse)).toEqual(['composer-app › Projects with tasks › open project']);
+    expect(names(attention.better)).toEqual(['composer-app › Large document › open document']);
   });
 
   test('a broken test names the run it broke in, and a flaky one its rate', ({ expect }) => {
@@ -68,7 +68,7 @@ describe('triage of the seeded runs', () => {
   });
 
   test('a fix is news for a few runs, then the test is healthy', ({ expect }) => {
-    const cursor = '@dxos/echo-client › Replication › resumes from a stored cursor';
+    const cursor = 'echo-client › Replication › resumes from a stored cursor';
     expect(names(sort({}, 12).attention.broken)).toContain(cursor);
     const [fixed] = sort({}, 16).attention.better.filter(({ reason }) => reason?.type === 'fixed');
     expect(fixed.reason).toEqual({ type: 'fixed', since: 14 });

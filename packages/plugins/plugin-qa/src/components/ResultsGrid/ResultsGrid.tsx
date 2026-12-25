@@ -228,6 +228,7 @@ export const ResultsGrid = ({ matrix, view, onViewChange, selection, onSelection
                   runIndex={runIndex}
                   selectedRunIndex={selectedRunIndex}
                   treeWidth={treeWidth}
+                  trend={trend}
                   onExpandAll={() => setAll(true)}
                   onCollapseAll={() => setAll(false)}
                 />

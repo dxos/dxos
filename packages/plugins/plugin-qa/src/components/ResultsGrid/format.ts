@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type MetricInfo, type RunSummary } from '@dxos/qa';
+import { type RunSummary } from '@dxos/qa';
 
 const MONTH = new Intl.DateTimeFormat(undefined, { month: 'short' });
 const DATE = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
@@ -17,10 +17,3 @@ export const runDay = ({ run }: RunSummary): number => new Date(run.startedAt).g
 export const runDate = ({ run }: RunSummary): string => DATE.format(new Date(run.startedAt));
 
 export const runDateTime = ({ run }: RunSummary): string => DATE_TIME.format(new Date(run.startedAt));
-
-/** A trend in numbers: points for a score, percent for anything else. */
-export const formatChange = (change: number, { unit }: MetricInfo): string => {
-  const sign = change > 0 ? '+' : '−';
-  const size = Math.abs(change);
-  return unit === 'ratio' ? `${sign}${size.toFixed(2)}` : `${sign}${Math.round(size * 100)}%`;
-};

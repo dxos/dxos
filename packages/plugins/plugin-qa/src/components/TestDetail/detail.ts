@@ -6,7 +6,6 @@ import {
   type Cell,
   type History,
   type Machine,
-  type MetricInfo,
   type RunDetail,
   type RunSummary,
   type TestError,
@@ -67,23 +66,6 @@ export const viewOf = (history: History, detail?: RunDetail, runId?: string): Ru
     : undefined;
 };
 
-/** Below this, run-to-run noise looks the same as a change. */
-const NOISE = 0.1;
-
-export type Change = { ratio: number; verdict: 'better' | 'worse' | 'same' };
-
-/** The change from one value to the next, and whether it is more than noise. */
-export const changeOf = (value?: number, previous?: number, { direction }: MetricInfo = {}): Change | undefined => {
-  if (value === undefined || previous === undefined || previous === 0) {
-    return undefined;
-  }
-  const ratio = (value - previous) / previous;
-  if (Math.abs(ratio) < NOISE) {
-    return { ratio, verdict: 'same' };
-  }
-  return { ratio, verdict: ratio > 0 === (direction === 'higher') ? 'better' : 'worse' };
-};
-
 const DAY = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const MOMENT = new Intl.DateTimeFormat(undefined, {
   month: 'short',
@@ -100,13 +82,7 @@ const formatWith = (format: Intl.DateTimeFormat, value: string): string => {
 export const formatDay = (value: string): string => formatWith(DAY, value);
 export const formatMoment = (value: string): string => formatWith(MOMENT, value);
 
-export const formatPercent = (ratio: number, signed = false): string => {
-  const percent = Math.round(ratio * 100);
-  return `${signed && percent > 0 ? '+' : percent < 0 ? '−' : ''}${Math.abs(percent)}%`;
-};
-
-/** A score is a ratio already, so its change is a difference and not a percentage. */
-export const formatScoreChange = (change: number): string => `${change < 0 ? '−' : '+'}${Math.abs(change).toFixed(2)}`;
+export const formatPercent = (ratio: number): string => `${Math.round(ratio * 100)}%`;
 
 export const formatOffset = (offsetMs: number): string => {
   const seconds = Math.floor(offsetMs / 1000);

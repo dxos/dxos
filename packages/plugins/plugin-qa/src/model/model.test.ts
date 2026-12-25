@@ -8,7 +8,7 @@ import { describe, test } from 'vitest';
 import { makeMemoryClient, seedReports } from '@dxos/qa/testing';
 
 import { infoOf, trendLineOf, trendOf, valueOf } from './measure.ts';
-import { type ResultNode, buildTree, filterTree, findNode, flattenTree, isTroubled } from './tree.ts';
+import { type ResultNode, buildTree, filterTree, findNode, flattenTree, isTroubled, parentsLabel } from './tree.ts';
 
 const matrix = Effect.runSync(makeMemoryClient(seedReports()).getMatrix({}));
 const tree = buildTree(matrix);
@@ -17,11 +17,30 @@ const byName = (nodes: readonly ResultNode[], name: string): ResultNode | undefi
   nodes.flatMap((node) => (node.name === name ? [node] : (byName(node.children, name) ?? []))).at(0);
 
 describe('tree', () => {
-  test('nests groups, tests and stages, and folds a group with one child', ({ expect }) => {
-    expect(tree.map(({ name }) => name)).toContain('composer-app › perf');
+  test('nests packages, suites, tests and stages', ({ expect }) => {
+    expect(tree.map(({ name }) => name)).toContain('composer-app');
     const flow = byName(tree, 'Projects with tasks');
     expect(flow?.type).toBe('test');
     expect(flow?.children.map(({ type, name }) => `${type}:${name}`)).toContain('stage:open project');
+  });
+
+  test('every root is a package, named without the scope they share', ({ expect }) => {
+    expect(tree.map(({ name }) => name)).toEqual([
+      'assistant-e2e',
+      'composer-app',
+      'composer-e2e',
+      'echo',
+      'echo-client',
+      'react-ui',
+    ]);
+    expect(tree.every(({ name, packageName }) => packageName === `@dxos/${name}`)).toBe(true);
+    expect(tree.at(-1)?.children.map(({ name }) => name)).toEqual(['Button']);
+    expect(parentsLabel(['@dxos/echo', 'Query', 'filters by type'])).toBe('echo › Query');
+  });
+
+  test('a test says when a variant of it is beside it', ({ expect }) => {
+    expect(byName(tree, 'creates a space')).toMatchObject({ variant: 'chromium', hasVariants: true });
+    expect(byName(tree, 'sends a reply')?.hasVariants).toBeUndefined();
   });
 
   test('a group shows the worst status under it and how many tests had it', ({ expect }) => {
@@ -33,7 +52,7 @@ describe('tree', () => {
   });
 
   test('a group whose tests did not run has no cell', ({ expect }) => {
-    expect(byName(tree, 'composer-app › perf')?.cells.filter((cell) => cell === null)).toHaveLength(1);
+    expect(byName(tree, 'composer-app')?.cells.filter((cell) => cell === null)).toHaveLength(1);
   });
 
   test('filtering keeps the groups above a match and recounts them', ({ expect }) => {

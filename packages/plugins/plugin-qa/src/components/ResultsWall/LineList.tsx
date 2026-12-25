@@ -17,12 +17,14 @@ import {
   type Measure,
   type Selection,
   type Trend,
+  formatChange,
   formatValue,
   infoOf,
   valueOf,
 } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
+import { KindIcon } from '../NodeLabel/index.ts';
 import { StatusMark } from '../StatusMark/index.ts';
 import { RunColumns, shortCommit } from './RunColumns.tsx';
 import { StatusBlock, ValueBar } from './RunMark.tsx';
@@ -47,11 +49,6 @@ export type WallContext = {
   onSelect: (selection: Selection | undefined) => void;
 };
 
-const signed = (value: string, change: number) => `${change < 0 ? '−' : '+'}${value}`;
-
-const formatChange = (change: number, isRatio: boolean) =>
-  isRatio ? signed(Math.abs(change).toFixed(2), change) : signed(`${Math.round(Math.abs(change) * 100)}%`, change);
-
 const TREND_HUE = { better: 'text-green-text', worse: 'text-red-text', flat: '' } as const;
 
 const TrendIcon = ({ trend: { direction, change = 0 } }: { trend: Trend }) =>
@@ -64,6 +61,26 @@ const TrendIcon = ({ trend: { direction, change = 0 } }: { trend: Trend }) =>
   );
 
 type LineProps = { line: Line; context: WallContext };
+
+/** The test first, then the stage that moved, if one did, and where the test is. */
+const LineName = ({ line: { node, stage, trail, variant, reason } }: Pick<LineProps, 'line'>) => {
+  const parents = stage === undefined ? trail : trail.slice(0, -1);
+  return (
+    <>
+      <span className={mx(reason && 'font-semibold')}>{stage === undefined ? node.name : trail.at(-1)}</span>
+      {stage !== undefined && <span className={mx(reason && 'font-semibold')}> › {stage}</span>}
+      <span className='ps-2 text-xs text-fg-muted'>
+        {node.row && (
+          <span className='pe-1 align-middle'>
+            <KindIcon kind={node.row.kind} />
+          </span>
+        )}
+        {parents.join(' › ')}
+        {variant && ` · ${variant}`}
+      </span>
+    </>
+  );
+};
 
 type LineStripProps = LineProps & { marked: boolean };
 
@@ -166,7 +183,7 @@ const LineChange = ({ line: { reason, trend, measure }, context: { matrix } }: L
         return [
           measure === 'status' || trend.change === undefined
             ? ''
-            : formatChange(trend.change, infoOf(measure, matrix.metrics).unit === 'ratio'),
+            : formatChange(trend.change, infoOf(measure, matrix.metrics)),
         ];
     }
   })();
@@ -221,10 +238,7 @@ export const LineList = ({ label, lines, selectedId, context }: LineListProps) =
               <LineMark line={line} />
             </Listbox.ItemIcon>
             <Listbox.ItemText>
-              <span className={mx(line.reason && 'font-semibold')}>{line.node.name}</span>
-              <span className='ps-2 text-xs text-fg-muted'>
-                {[...line.trail, ...(line.variant ? [line.variant] : [])].join(' › ')}
-              </span>
+              <LineName line={line} />
             </Listbox.ItemText>
             {axis === 'runs' && <LineStrip line={line} context={context} marked={line.node.id === selectedId} />}
             {axis === 'metrics' && <LineMetrics line={line} context={context} />}

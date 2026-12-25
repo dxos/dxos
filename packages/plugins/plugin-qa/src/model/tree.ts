@@ -10,10 +10,15 @@ export type NodeCell = Cell & { counts?: Record<TestStatus, number> };
 export type ResultNode = {
   /** Unique in the tree, and stable across runs. */
   id: string;
+  /** A group is a package or a suite in one. */
   type: 'group' | 'test' | 'stage';
-  /** A group with one child group is folded into it, so this can hold several segments. */
+  /** A suite with one child suite is folded into it, so this can hold several segments. */
   name: string;
+  /** Its full name, on a group that is a package. */
+  packageName?: string;
   variant?: string;
+  /** Another variant of the test is beside it, so its name alone does not say which one it is. */
+  hasVariants?: true;
   /** The test this is, or is a stage of. */
   row?: MatrixRow;
   /** One per run; null when nothing under this node ran. */
@@ -72,13 +77,25 @@ const combine = (cells: readonly (NodeCell | null)[]): NodeCell | null => {
 
 type Draft = { name: string; groups: Map<string, Draft>; tests: Map<string, { row?: MatrixRow; stages: MatrixRow[] }> };
 
+/** The scope every package of the repository has, which tells none of them apart. */
+const SCOPE = '@dxos/';
+
+/** A package's name as a reader says it. */
+export const packageLabel = (name: string): string => (name.startsWith(SCOPE) ? name.slice(SCOPE.length) : name);
+
+/** Where a test is, from its package to the suite around it. */
+export const parentsLabel = ([owner, ...rest]: readonly string[]): string =>
+  rest.length === 0 ? '' : [packageLabel(owner), ...rest.slice(0, -1)].join(' › ');
+
 const makeDraft = (name: string): Draft => ({ name, groups: new Map(), tests: new Map() });
 
 const toNodes = (draft: Draft, prefix: string, width: number): ResultNode[] => {
+  const isRoot = prefix === '';
   const groups = [...draft.groups.values()].map((group): ResultNode => {
     let current = group;
     const names = [group.name];
-    while (current.tests.size === 0 && current.groups.size === 1) {
+    // A package is never folded, so that every row at the root is one.
+    while (!isRoot && current.tests.size === 0 && current.groups.size === 1) {
       [current] = current.groups.values();
       names.push(current.name);
     }
@@ -87,11 +104,12 @@ const toNodes = (draft: Draft, prefix: string, width: number): ResultNode[] => {
     return {
       id,
       type: 'group',
-      name: names.join(' › '),
+      ...(isRoot ? { name: packageLabel(group.name), packageName: group.name } : { name: names.join(' › ') }),
       cells: Array.from({ length: width }, (_, index) => combine(children.map(({ cells }) => cells[index]))),
       children,
     };
   });
+  const titles = [...draft.tests.values()].map(({ row }) => row?.path.at(-1));
   const tests = [...draft.tests].flatMap(([testId, { row, stages }]): ResultNode[] =>
     row
       ? [
@@ -100,6 +118,7 @@ const toNodes = (draft: Draft, prefix: string, width: number): ResultNode[] => {
             type: 'test',
             name: row.path.at(-1) ?? testId,
             ...(row.variant ? { variant: row.variant } : {}),
+            ...(titles.filter((title) => title === row.path.at(-1)).length > 1 ? { hasVariants: true as const } : {}),
             row,
             cells: [...row.cells],
             children: stages.map((stage) => ({
@@ -117,7 +136,7 @@ const toNodes = (draft: Draft, prefix: string, width: number): ResultNode[] => {
   return [...groups, ...tests];
 };
 
-/** Nests the matrix's rows by path: groups, then tests, then stages. */
+/** Nests the matrix's rows by path: packages, then suites, then tests, then stages. */
 export const buildTree = ({ rows, runs }: Pick<Matrix, 'rows' | 'runs'>): ResultNode[] => {
   const root = makeDraft('');
   for (const row of rows) {
@@ -138,7 +157,7 @@ export const buildTree = ({ rows, runs }: Pick<Matrix, 'rows' | 'runs'>): Result
       entry.stages.push(row);
     }
   }
-  return toNodes(root, '', runs.length);
+  return toNodes(root, '', runs.length).sort((left, right) => left.name.localeCompare(right.name));
 };
 
 /** Keeps the tests that match, with the groups above them. */

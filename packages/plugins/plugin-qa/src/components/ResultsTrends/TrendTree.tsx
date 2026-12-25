@@ -13,6 +13,7 @@ import { useTranslation } from '@dxos/react-ui/Theme';
 import { type Measure, type ResultNode, findNode, flattenTree, infoOf, trendOf } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
+import { NodeIcon, NodeName } from '../NodeLabel/index.ts';
 import { Sparkline } from '../Sparkline/index.ts';
 import { StatusMark } from '../StatusMark/index.ts';
 import { seriesOf } from './series.ts';
@@ -54,8 +55,13 @@ export const TrendTree = ({ tree, metrics, measure, measureLabel, currentId, onC
   const info = infoOf(measure, metrics);
   const expanded = useMemo(() => expandedIds(tree, currentId, overrides), [tree, currentId, overrides]);
   const rows = useMemo(
-    () => flattenTree(tree, expanded).map((row) => ({ ...row, item: { value: row.node.id, label: row.node.name } })),
-    [tree, expanded],
+    () =>
+      flattenTree(tree, expanded).map((row) => ({
+        ...row,
+        item: { value: row.node.id, label: row.node.name },
+        values: seriesOf(row.node, measure),
+      })),
+    [tree, expanded, measure],
   );
 
   // The charts can open on a test that the list has below its fold.
@@ -76,8 +82,7 @@ export const TrendTree = ({ tree, metrics, measure, measureLabel, currentId, onC
     >
       <Listbox.Viewport>
         <Listbox.Content aria-label={t('trends.tree.label')}>
-          {rows.map(({ node, depth, item }) => {
-            const values = seriesOf(node, measure);
+          {rows.map(({ node, depth, item, values }) => {
             const latest = node.cells.findLast((cell) => cell !== null)?.status;
             const isExpanded = expanded.has(node.id);
             return (
@@ -102,9 +107,9 @@ export const TrendTree = ({ tree, metrics, measure, measureLabel, currentId, onC
                   ) : (
                     <span className='w-5 shrink-0' />
                   )}
-                  <Listbox.ItemText tone={node.type === 'stage' ? 'muted' : 'default'}>
-                    {node.name}
-                    {node.variant && <span className='text-fg-muted'> {node.variant}</span>}
+                  <NodeIcon node={node} />
+                  <Listbox.ItemText tone={node.type === 'stage' ? 'muted' : 'default'} title={node.packageName}>
+                    <NodeName node={node} />
                   </Listbox.ItemText>
                   {(latest === 'failed' || latest === 'flaky') && <StatusMark status={latest} size='xs' />}
                 </Flex>
@@ -112,6 +117,7 @@ export const TrendTree = ({ tree, metrics, measure, measureLabel, currentId, onC
                   <span className='pe-1'>
                     <Sparkline
                       values={values}
+                      info={info}
                       direction={trendOf(values, info).direction}
                       domain={info.unit === 'ratio' ? SCORE_DOMAIN : undefined}
                       width={64}

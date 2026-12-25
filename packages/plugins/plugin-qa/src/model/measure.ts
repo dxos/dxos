@@ -112,6 +112,12 @@ export const baselineOf = (values: readonly (number | undefined)[], { unit }: Me
   return { median, low: median - spread, high: median + spread };
 };
 
+/** A change with its sign: a difference for a score, a percentage for anything else. */
+export const formatChange = (change: number, { unit }: MetricInfo): string => {
+  const text = unit === 'ratio' ? Math.abs(change).toFixed(2) : `${Math.round(Math.abs(change) * 100)}%`;
+  return `${Number.parseFloat(text) === 0 ? '±' : change > 0 ? '+' : '−'}${text}`;
+};
+
 export type TrendDirection = 'better' | 'worse' | 'flat';
 
 export type Trend = {

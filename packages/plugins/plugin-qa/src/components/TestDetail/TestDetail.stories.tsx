@@ -18,12 +18,12 @@ import { QaNamespace } from '../../namespace.ts';
 import { TestDetailPanel } from './TestDetailPanel.tsx';
 import { testDetailTranslations } from './translations.ts';
 
-const PROJECTS = testId({ path: ['composer-app', 'perf', 'Projects with tasks'], variant: 'chromium' });
-const DOCUMENT = testId({ path: ['composer-app', 'perf', 'Large document'], variant: 'chromium' });
-const REPLY = testId({ path: ['composer-e2e', 'Inbox', 'sends a reply'], variant: 'webkit' });
+const PROJECTS = testId({ path: ['@dxos/composer-app', 'Projects with tasks'], variant: 'chromium' });
+const DOCUMENT = testId({ path: ['@dxos/composer-app', 'Large document'], variant: 'chromium' });
+const REPLY = testId({ path: ['@dxos/composer-e2e', 'Inbox', 'sends a reply'], variant: 'webkit' });
 const UNIT = testId({ path: ['@dxos/echo', 'Query', 'filters by type'] });
 const CURSOR = testId({ path: ['@dxos/echo-client', 'Replication', 'resumes from a stored cursor'] });
-const RECORDED = testId({ path: ['composer-e2e', 'Demo', 'opens a space'], variant: 'chromium' });
+const RECORDED = testId({ path: ['@dxos/composer-e2e', 'Demo', 'opens a space'], variant: 'chromium' });
 
 const REPLY_ERROR = {
   message: [
@@ -107,7 +107,7 @@ const recordedReports = (video: string): RunReport[] => {
   const reports = seedReports().filter(({ shard }) => shard === 'tests');
   return reports.slice(-8).map((report, index): RunReport => {
     const test: TestResult = {
-      path: ['composer-e2e', 'Demo', 'opens a space'],
+      path: ['@dxos/composer-e2e', 'Demo', 'opens a space'],
       variant: 'chromium',
       kind: 'e2e',
       file: 'packages/e2e/composer-e2e/src/playwright/demo.spec.ts',

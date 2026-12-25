@@ -13,14 +13,14 @@ import * as Tag from '@dxos/react-ui/Tag';
 import { useTranslation } from '@dxos/react-ui/Theme';
 import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
 
-import { formatValue, infoOf, trendOf, valueOf } from '#model';
+import { formatChange, formatValue, infoOf, parentsLabel, trendOf, valueOf } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
 import { StatusMark } from '../StatusMark/index.ts';
 import { Artifacts } from './Artifacts.tsx';
 import { budgetOf } from './budget.ts';
 import { BudgetLegend, BudgetList, type BudgetRow } from './BudgetList.tsx';
-import { formatDay, formatMoment, formatPercent, formatScoreChange, viewOf } from './detail.ts';
+import { formatDay, formatMoment, viewOf } from './detail.ts';
 import { DetailFrame } from './DetailFrame.tsx';
 import { Facts } from './Facts.tsx';
 import { HistoryChart } from './HistoryChart.tsx';
@@ -141,7 +141,7 @@ export const TestDetail = ({
 
   return (
     <DetailFrame
-      heading={path.slice(0, -1).join(' › ')}
+      heading={parentsLabel(path)}
       onClose={onClose}
       actions={
         entries.length > 1 && (
@@ -294,8 +294,7 @@ export const TestDetail = ({
                   icon={(trend.change ?? 0) < 0 ? 'ph--trend-down--regular' : 'ph--trend-up--regular'}
                   size='sm'
                 />
-                {trend.change !== undefined &&
-                  `${measure === 'score' ? formatScoreChange(trend.change) : formatPercent(trend.change, true)}, `}
+                {trend.change !== undefined && `${formatChange(trend.change, info)} `}
                 {t(`detail.trend.${trend.direction}.label`)}
               </Layout.Flex>
             )}
@@ -316,7 +315,6 @@ export const TestDetail = ({
           <StageTimeline
             stages={view.stages}
             reported={view.test?.stages}
-            previous={older?.stages}
             history={stageHistory}
             selected={stage}
             onSelect={onSelectStage}

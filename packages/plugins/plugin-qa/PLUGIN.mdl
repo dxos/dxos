@@ -60,6 +60,36 @@ TestPlan ──cases[]──▶ TestCase
                                 └── artifacts[] ──▶ Ref<Document | File | …>
 ```
 
+## What the dashboards show
+
+The section above is about objects in a space. This one is about the service's results, which are not objects. It
+starts from who opens a dashboard and what they came to ask, because the words and the views follow from the questions.
+
+| Who                                | Asks                                           | Answered by                    |
+|------------------------------------|------------------------------------------------|--------------------------------|
+| Anyone, before or after merging    | Is something broken, and since which commit?   | Triage, named “Test results” in Composer |
+| The owner of a package             | How do my tests do, run by run?                | The grid                       |
+| Whoever works on speed or memory   | Is it getting worse, since when, in which part? | Trends                        |
+| Whoever has one red or slow test   | What happened in this run, and is it new?      | The detail, beside any of them |
+
+What we hold to be true of all four:
+
+1. **There is one tree: package › suite › test › stage.** Its roots are packages and nothing else, because a package
+   has an owner and a root that is sometimes a package and sometimes a topic cannot be scanned. A suite is a describe
+   block. A stage is a part of a test: it has a duration and a score, and it is never counted as a test.
+2. **What a test is, is not where it is.** Its *kind* (unit, browser, storybook, e2e, perf) is a filter and a mark on
+   the row, never a level of the tree. Its *variant* (a browser, a size of data) is named where two variants are side
+   by side, and always in the detail.
+3. **A run is a point in time, not a place.** Runs are always the other axis, oldest first.
+4. **Everything measured is a measure.** Status, score, duration and each metric are read, compared and drawn in the
+   same way. *Status* says whether it worked, and *score*, from 0 to 1, how well: a slow test passes with a low score.
+5. **A trend is a verdict: worse, better or steady.** It compares the last five runs with those before them. *Change*
+   is its size, and means that everywhere. A column of trends names its measure, since −0.09 means nothing alone.
+6. **A dot is a run and a line is a trend.** This holds for a chart and for a sparkline, so noise never looks like
+   movement.
+7. **Color means someone should look.** Red is failed or worse, orange is flaky, green is better. What is as it was is
+   gray, or faint.
+
 ## Types
 
 ```mdl
@@ -284,6 +314,21 @@ feat F-6: The dashboards of the QA service
   req F-6.6: Selecting a test in any of them opens its detail beside it: its history, stages, budgets, artifacts and
     where it ran. A narrow plank shows the detail in place of the dashboard until it is closed.
   req F-6.7: A failed read says why and offers a retry.
+  req F-6.8: Every root of a tree is a package. It shows its name without the scope `@dxos/`, and in full on hover.
+  req F-6.9: A row is marked as a package, a suite, a test of its kind, or a stage. A test's variant follows its name
+    only when another variant of the test is beside it; triage, where a line stands alone, always names it.
+  req F-6.10: Triage names the test first in every line, then the stage when it is a stage that moved.
+  req F-6.11: A trend is worse, better or steady. Its change compares the median of the last five runs with the median
+    of those before, in every view, as a difference for a score and as a percentage for the rest.
+  req F-6.12: A sparkline draws a dot for each run and a line for the trend, as the charts do.
+```
+
+```mdl
+feat F-7: The deck
+
+  req F-7.1: The plugin's first story is a deck of slides with screenshots that explains the plugin: the questions it
+    answers, its words, each view, how results get in and how to connect.
+  req F-7.2: The screenshots are taken from the plugin's own stories by one command, so they can follow the UI.
 ```
 
 ## Operations
@@ -684,6 +729,59 @@ decision D-4: The connector asks for the service's address as well as the token.
   for: user:dmaretskyi
   affects: [F-6.1]
   why: The service is not deployed, so there is no address to build in. It can become the default once there is one.
+```
+
+```mdl
+decision D-5: The plugin's first story is a slide deck with screenshots, which explains the plugin.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-7]
+```
+
+```mdl
+decision D-6: Every root of the tests' tree is a package, shown without the scope, and a kind of test is never a level of it.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.8, F-6.9]
+  why: Roots that mixed package names with labels such as `composer-app › perf` could not be scanned or owned.
+  rejected: Kinds as the roots, which would split one package's tests over several places.
+```
+
+```mdl
+decision D-7: A variant is named only beside another variant of the same test, and always in triage and the detail.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.9]
+  why: Naming `chromium` on every row says nothing and hides the rows where the browser matters.
+```
+
+```mdl
+decision D-8: A trend's change is the last five runs against those before, in every view; the change from one run to the next is no longer a column.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.11]
+  why: The views gave three different numbers for one test, and a noisy single run could be marked better while the trend was steady.
+```
+
+```mdl
+decision D-9: A sparkline draws dots and a trend line, not a line from run to run.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.12]
+  why: The person asked for this in the charts, and one mark should not mean two things.
+```
+
+```mdl
+decision D-10: The deck is made of the plugin's own components and committed images, not of `@dxos/react-ui-slides`. Fills in [D-5].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7]
+  why: The slides need a title, a text and an image, and that package would bring its editor and fonts into the plugin's dependencies.
 ```
 
 ---

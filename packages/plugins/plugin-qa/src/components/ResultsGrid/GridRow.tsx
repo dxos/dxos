@@ -9,12 +9,12 @@ import * as Icon from '@dxos/react-ui/Icon';
 import { useTranslation } from '@dxos/react-ui/Theme';
 import { mx } from '@dxos/ui-theme';
 
-import { type Measure, type ResultNode, type Trend, infoOf, medianOf, trendOf, valueOf } from '#model';
+import { type Measure, type ResultNode, type Trend, formatChange, infoOf, medianOf, trendOf, valueOf } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
+import { NodeIcon, NodeName } from '../NodeLabel/index.ts';
 import { Sparkline } from '../Sparkline/index.ts';
 import { type GridColumn, ROW_HEIGHT, TREND_WIDTH } from './columns.ts';
-import { formatChange } from './format.ts';
 import { CellContent, ScoreBar, TroubleBadge } from './GridCell.tsx';
 import { domainOf } from './heat.ts';
 
@@ -127,10 +127,10 @@ export const GridRow = memo(
               <Icon.Icon icon={open ? 'ph--caret-down--regular' : 'ph--caret-right--regular'} size='xs' />
             )}
           </span>
-          <span data-name='' className='min-w-0 truncate'>
-            {node.name}
+          <NodeIcon node={node} />
+          <span data-name='' className='min-w-0 truncate' title={node.packageName}>
+            <NodeName node={node} />
           </span>
-          {node.variant && <span className='shrink-0 text-xs font-normal text-fg-muted'>{node.variant}</span>}
           <span className='grow' />
           <span className='flex shrink-0 gap-1 text-xs font-normal'>
             <TroubleBadge node={node} runIndex={runIndex} />
@@ -144,6 +144,7 @@ export const GridRow = memo(
           {values.some((value) => value !== undefined) && (
             <Sparkline
               values={values}
+              info={info}
               direction={trend.direction}
               domain={domain}
               width={SPARKLINE_WIDTH}

@@ -170,7 +170,7 @@ export const ResultsTrends = ({ matrix, view, onViewChange, selection, onSelecti
               ...chartOf(child, measure),
               id: child.id,
               title: child.name,
-              ...(child.variant ? { variant: child.variant } : {}),
+              ...(child.hasVariants && child.variant ? { variant: child.variant } : {}),
               drill: child.id,
             }));
     }
@@ -183,7 +183,7 @@ export const ResultsTrends = ({ matrix, view, onViewChange, selection, onSelecti
   return (
     <Panel.Root classNames='bg-base-surface'>
       <Panel.Header>
-        <DashboardControls matrix={matrix} view={view} onViewChange={onViewChange} />
+        <DashboardControls matrix={matrix} view={view} onViewChange={onViewChange} divides='charts' />
       </Panel.Header>
       <Panel.Body asChild>
         <Splitter.Root orientation='horizontal' anchor='start' resizable defaultSize={TREE_SIZE} minSize={MIN_PANE}>
@@ -212,7 +212,7 @@ export const ResultsTrends = ({ matrix, view, onViewChange, selection, onSelecti
                             </span>
                           ))}
                           {node.name}
-                          {node.variant && <span className='font-normal text-fg-muted'> {node.variant}</span>}
+                          {node.variant && <span className='font-normal text-fg-muted'> · {node.variant}</span>}
                         </h2>
                         {!isLarge && view.axis === 'runs' && (
                           <TrendHeadline
@@ -312,7 +312,7 @@ const ChartCard = ({ chart, runs, onDrill, children }: ChartCardProps) => {
   const title = (
     <>
       <span className='truncate'>{chart.title}</span>
-      {chart.variant && <span className='shrink-0 font-normal text-fg-muted'>{chart.variant}</span>}
+      {chart.variant && <span className='shrink-0 font-normal text-fg-muted'>· {chart.variant}</span>}
     </>
   );
   return (

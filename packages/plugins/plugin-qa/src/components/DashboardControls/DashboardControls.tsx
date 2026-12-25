@@ -48,12 +48,14 @@ export type DashboardControlsProps = {
   matrix: Matrix;
   view: DashboardView;
   onViewChange: (view: DashboardView) => void;
+  /** What the axis divides the view into: the columns of a table, or charts. */
+  divides?: 'axis' | 'charts';
 };
 
 /** The selectors every dashboard design shares: columns, measure, kind, and only what failed. */
-export const DashboardControls = ({ matrix, view, onViewChange }: DashboardControlsProps) => {
+export const DashboardControls = ({ matrix, view, onViewChange, divides = 'axis' }: DashboardControlsProps) => {
   const { t } = useTranslation(QaNamespace.key);
-  const axes = useMemo(() => AXES.map((value) => ({ value, label: t(`axis.${value}.label`) })), [t]);
+  const axes = useMemo(() => AXES.map((value) => ({ value, label: t(`${divides}.${value}.label`) })), [t, divides]);
   const measures = useMemo(
     () =>
       measuresOf(matrix).map((value) => ({
@@ -72,7 +74,7 @@ export const DashboardControls = ({ matrix, view, onViewChange }: DashboardContr
   return (
     <Toolbar.Root>
       <Choice
-        label={t('axis.label')}
+        label={t(`${divides}.label`)}
         value={view.axis}
         options={axes}
         onChange={(axis) => onViewChange({ ...view, axis })}

@@ -9,7 +9,7 @@ import { testId } from '@dxos/qa';
 import { makeMemoryClient, seedReports } from '@dxos/qa/testing';
 
 import { budgetOf } from './budget.ts';
-import { changeOf, viewOf } from './detail.ts';
+import { viewOf } from './detail.ts';
 
 describe('budgetOf', () => {
   test('passes at the target, warns up to the limit and fails past it', ({ expect }) => {
@@ -30,16 +30,9 @@ describe('budgetOf', () => {
   });
 });
 
-test('changeOf ignores noise and reads the direction', ({ expect }) => {
-  expect(changeOf(105, 100)?.verdict).toBe('same');
-  expect(changeOf(150, 100)?.verdict).toBe('worse');
-  expect(changeOf(150, 100, { direction: 'higher' })?.verdict).toBe('better');
-  expect(changeOf(1, 0)).toBeUndefined();
-});
-
 describe('viewOf', () => {
   const client = makeMemoryClient(seedReports());
-  const id = testId({ path: ['composer-app', 'perf', 'Projects with tasks'], variant: 'chromium' });
+  const id = testId({ path: ['@dxos/composer-app', 'Projects with tasks'], variant: 'chromium' });
 
   test('adds budgets and offsets from the run that is selected, and only from it', ({ expect }) => {
     const history = Effect.runSync(client.getHistory({ testId: id }));

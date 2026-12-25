@@ -87,9 +87,11 @@ const Group = ({ group: { node, lines }, axis, selectedId, context }: GroupProps
   const { t } = useTranslation(QaNamespace.key);
   return (
     <Accordion.Item value={node.id}>
-      <Accordion.ItemTrigger icon='ph--folder-simple--regular'>
+      <Accordion.ItemTrigger icon='ph--package--regular'>
         <span className='grid grid-cols-(--wall-tracks) items-center'>
-          <span className='truncate'>{node.name}</span>
+          <span className='truncate' title={node.packageName}>
+            {node.name}
+          </span>
           {axis === 'runs' && (
             <span aria-hidden className={mx('flex h-6', NARROW_STRIP)} style={stripStyle(node.cells.length)}>
               {node.cells.map((cell, index) => (

@@ -10,12 +10,11 @@ import { Flex } from '@dxos/react-ui/Layout';
 import { useTranslation } from '@dxos/react-ui/Theme';
 import { mx } from '@dxos/ui-theme';
 
-import { RECENT_RUNS, type TrendDirection, baselineOf, formatValue, trendOf } from '#model';
+import { RECENT_RUNS, type TrendDirection, baselineOf, formatChange, formatValue, trendOf } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
 import { StatusMark } from '../StatusMark/index.ts';
 import { type RunPoint, shortDate } from './RunChart.tsx';
-import { changeOf, formatChange } from './series.ts';
 
 const CHANGE: Record<TrendDirection, string> = {
   better: 'text-green-text',
@@ -30,7 +29,7 @@ export type TrendHeadlineProps = {
   size?: 'md' | 'lg';
 };
 
-/** The latest value, and how far it is from what the earlier runs measured. */
+/** The latest value, and how far the latest runs are from the earlier ones. */
 export const TrendHeadline = ({ runs, points, info, size = 'md' }: TrendHeadlineProps) => {
   const { t } = useTranslation(QaNamespace.key);
   const values = points.map((point) => point?.value);
@@ -40,9 +39,8 @@ export const TrendHeadline = ({ runs, points, info, size = 'md' }: TrendHeadline
     return null;
   }
 
-  const { direction } = trendOf(values, info);
+  const { direction, change } = trendOf(values, info);
   const baseline = baselineOf(values, info);
-  const change = baseline && changeOf(latest.value, baseline.median, info);
   const text = change === undefined ? undefined : formatChange(change, info);
   const icon =
     direction === 'flat' || change === undefined

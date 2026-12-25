@@ -11,7 +11,7 @@ import { useTranslation } from '@dxos/react-ui/Theme';
 import * as Tooltip from '@dxos/react-ui/Tooltip';
 import { mx } from '@dxos/ui-theme';
 
-import { type Axis, FIXED_MEASURES, formatValue, infoOf } from '#model';
+import { type Axis, FIXED_MEASURES, type Measure, formatValue, infoOf } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
 import { type GridColumn, HEADER_HEIGHT, TREND_WIDTH } from './columns.ts';
@@ -50,6 +50,8 @@ export type GridHeaderProps = {
   runIndex: number;
   selectedRunIndex?: number;
   treeWidth: number;
+  /** What the trend column follows. */
+  trend: Measure;
   onExpandAll: () => void;
   onCollapseAll: () => void;
 };
@@ -61,11 +63,14 @@ export const GridHeader = ({
   runIndex,
   selectedRunIndex,
   treeWidth,
+  trend,
   onExpandAll,
   onCollapseAll,
 }: GridHeaderProps) => {
   const { t } = useTranslation(QaNamespace.key);
   const current = runs.at(runIndex);
+  // A status has no size, so its trend is of the score behind it.
+  const followed = trend === 'status' ? 'score' : trend;
   return (
     <div
       role='row'
@@ -108,7 +113,11 @@ export const GridHeader = ({
         className='sticky z-10 flex shrink-0 items-end border-e border-separator bg-inherit pb-1.5'
         style={{ width: TREND_WIDTH, insetInlineStart: treeWidth }}
       >
-        {t('results-grid.trend.label')}
+        <span className='truncate' title={t('results-grid.trend.description')}>
+          {t('results-grid.trend.label', {
+            measure: FIXED_MEASURES.some((name) => name === followed) ? t(`measure.${followed}.label`) : followed,
+          })}
+        </span>
       </div>
       {columns.map((column) => {
         const summary = runs.at(column.runIndex);

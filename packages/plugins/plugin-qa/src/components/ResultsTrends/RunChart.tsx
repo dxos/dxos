@@ -9,12 +9,12 @@ import { Flex, Grid } from '@dxos/react-ui/Layout';
 import { useTranslation } from '@dxos/react-ui/Theme';
 import { mx } from '@dxos/ui-theme';
 
-import { baselineOf, formatValue, trendLineOf } from '#model';
+import { baselineOf, formatChange, formatValue, trendLineOf } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
 import { StatusMark } from '../StatusMark/index.ts';
 import { TrendBand, TrendLine } from '../TrendLine/index.ts';
-import { changeOf, domainOf, formatChange, formatTicks, ticksOf } from './series.ts';
+import { changeOf, domainOf, formatTicks, ticksOf } from './series.ts';
 
 /** One run on a chart: absent (null) when nothing ran, and without a value when it ran but did not measure this. */
 export type RunPoint = { status: TestStatus; value?: number };

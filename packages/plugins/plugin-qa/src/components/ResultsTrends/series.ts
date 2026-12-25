@@ -6,15 +6,9 @@ import { type Cell, type MetricInfo } from '@dxos/qa';
 
 import { type Measure, type ResultNode, formatValue, valueOf } from '#model';
 
-/** The difference for a ratio, a relative change for the rest; absent when it was zero before. */
+/** From one run to the next: the difference for a ratio, a relative change for the rest; absent when it was zero before. */
 export const changeOf = (value: number, before: number, { unit }: MetricInfo): number | undefined =>
   unit === 'ratio' ? value - before : before === 0 ? undefined : (value - before) / before;
-
-export const formatChange = (change: number, { unit }: MetricInfo): string => {
-  const text = unit === 'ratio' ? Math.abs(change).toFixed(2) : `${Math.round(Math.abs(change) * 100)}%`;
-  const isZero = Number.parseFloat(text) === 0;
-  return `${isZero ? '±' : change > 0 ? '+' : '−'}${text}`;
-};
 
 const STEP_LIMITS = [Math.sqrt(2), Math.sqrt(10), Math.sqrt(50)];
 

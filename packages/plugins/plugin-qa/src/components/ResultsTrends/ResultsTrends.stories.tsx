@@ -31,7 +31,7 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-const PROJECTS = testId({ path: ['composer-app', 'perf', 'Projects with tasks'], variant: 'chromium' });
+const PROJECTS = testId({ path: ['@dxos/composer-app', 'Projects with tasks'], variant: 'chromium' });
 
 /** "open project" climbs out of its band; the other stages stay in theirs. */
 export const StagesByDuration: Story = {
