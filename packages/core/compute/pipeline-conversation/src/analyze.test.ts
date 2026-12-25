@@ -163,6 +163,18 @@ describe('analyze', () => {
       expect(yield* objects()).toEqual([]);
     }));
 
+  test("a message that only shares an email's former key does not keep its facts", () =>
+    Effect.gen(function* () {
+      const messages = [say(0, 'I own the parser.'), say(0, 'I own the mailer.')];
+      const { feed, objects, memory } = yield* setup(messages);
+      yield* memory.put([legacyFact(messageSource(messages[0]))]);
+      // The index counts no message as deleted that it first sees together with its deletion.
+      yield* Database.flush();
+      yield* Feed.remove(feed, [messages[0]]);
+      expect(yield* forgetDeleted()).toBe(1);
+      expect(yield* objects()).toEqual([]);
+    }));
+
   test('an edit that no longer states a fact leaves none', () =>
     Effect.gen(function* () {
       const message = say(0, 'I work on the indexer.');

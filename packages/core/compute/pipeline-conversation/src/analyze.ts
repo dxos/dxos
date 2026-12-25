@@ -178,12 +178,15 @@ export const forgetDeleted = Effect.fn('Conversation.forgetDeleted')(function* (
   );
   const former = yield* sourcesWithFacts(memory, deleted.map(messageSource));
   if (former.length > 0) {
-    // An email's former key is not unique to one message, so another copy of the email may still own its facts.
+    // Different messages can share a former key, so only another copy of the email, with the same text, keeps its facts.
     const remaining = yield* Database.query(messages).run.pipe(
       Effect.mapError((cause) => new SemanticIndexError({ message: 'Failed to read the messages', cause })),
     );
-    const owned = new Set(remaining.map(messageSource));
-    gone.push(...former.filter((source) => !owned.has(source)));
+    const contentOf = (message: Message.Message) =>
+      JSON.stringify([messageSource(message), Message.extractText(message)]);
+    const copies = new Set(remaining.map(contentOf));
+    const unsupported = new Set(deleted.filter((message) => !copies.has(contentOf(message))).map(messageSource));
+    gone.push(...former.filter((source) => unsupported.has(source)));
   }
   if (gone.length > 0) {
     yield* memory.put([], { replaces: gone }).pipe(Effect.mapError(memoryFailed));

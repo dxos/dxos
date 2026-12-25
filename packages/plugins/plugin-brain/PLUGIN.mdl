@@ -425,7 +425,7 @@ feat F-7: Facts from conversations as they happen
     when: a message was deleted and no run has seen it yet
     then: a lookup, by any assistant in the space, does not return its facts, and a drafted email reply does not use
           them; when they cannot be removed, the lookup fails and the reply is drafted with no facts. A reply already
-          posted stays, and so do facts under an email's former key while another copy of the email is there
+          posted stays, and so do facts under an email's former key while another copy of the email, with the same text, is there
 
   req F-7.7:
     when: a message names a person or organization that is an object of the space
@@ -839,7 +839,7 @@ decision D-30: When it is mentioned in a chat, the assistant may use the facts o
 ```
 
 ```mdl
-decision D-31: A drafted email reply uses no facts when those of deleted messages could not be removed, while a lookup fails; facts under an email's former key stay while another copy of the email is there. Fills in [D-27].
+decision D-31: A drafted email reply uses no facts when those of deleted messages could not be removed, while a lookup fails; facts under an email's former key stay while another copy of the email, with the same text, is there. Fills in [D-27].
   date: 2026-12-25
   by: agent:claude-code
   for: user:richburdon
