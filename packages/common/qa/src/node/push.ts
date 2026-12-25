@@ -29,7 +29,8 @@ const list = (directory: string, suffix: string): string[] =>
         .map((name) => path.join(directory, name))
     : [];
 
-const parseLines = (text: string): ScoreEvent[] =>
+/** The events of an NDJSON file. */
+export const parseLines = (text: string): ScoreEvent[] =>
   text
     .split('\n')
     .filter((line) => line.trim())

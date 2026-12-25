@@ -220,7 +220,8 @@ feat F-2: Perfcue is an autocue that measures
 
   req F-2.1: A perfcue is a performance flow with a `.mdl` test, stages, metrics and, optionally, a
     recording. Its result is a TestResult of kind `perf`, with its stages named after the flow's steps.
-  req F-2.2: A take's metrics are written as one TestResult to `<name>.perfcue.json`, beside its video.
+  req F-2.2: `qa.mjs perfcue` writes a take's metrics as one TestResult to `<name>.perfcue.json`, beside its video, from
+    the score events of the performance harness.
   req F-2.3: The autocue packer puts that file in the bundle, and the player shows each chapter's
     metrics beside it. A bundle without the file plays as it does now.
   req F-2.4: A bundle is stored as an artifact of kind `autocue`, so a run links to its demo.

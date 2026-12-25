@@ -411,6 +411,20 @@ const packDemo = (input, position) => {
     script = { path: recording.flow, file: name, source: flowSource };
   }
 
+  // A performance flow's metrics, written beside the take under the same name.
+  const perfcueFile = sidecarFile.replace(/\.autocue\.json$/, '.perfcue.json');
+  let perfcue;
+  if (perfcueFile !== sidecarFile && existsSync(perfcueFile)) {
+    const result = JSON.parse(readFileSync(perfcueFile, 'utf8'));
+    if (!Array.isArray(result.path) || typeof result.metrics !== 'object') {
+      throw new Error(`${perfcueFile} is not a test result`);
+    }
+    const name = `${id}/perfcue.json`;
+    copyFileSync(perfcueFile, path.join(out, name));
+    files.push(name);
+    perfcue = { file: name, result };
+  }
+
   const chapters = (sidecar.chapters ?? []).map(({ at, end, title: chapter, subtitle }) => ({
     at,
     end,
@@ -431,6 +445,7 @@ const packDemo = (input, position) => {
     recording,
     script,
     spec: specOf(recording, chapters),
+    ...(perfcue ? { perfcue } : {}),
     prompt:
       (options.demo.length === 1 && typeof options.prompt === 'string' ? options.prompt : undefined) ??
       recording.prompt ??

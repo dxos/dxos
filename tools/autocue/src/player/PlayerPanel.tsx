@@ -10,10 +10,11 @@ import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 
 import { ChapterList } from './ChapterList.tsx';
 import { CopyBlock, Slate, useCopy } from './Details.tsx';
+import { MetricsView } from './MetricsView.tsx';
 import { SpecView } from './SpecView.tsx';
 import { type Demo } from './types.ts';
 
-export const PLAYER_VIEWS = ['chapters', 'spec', 'recording', 'prompt', 'script'] as const;
+export const PLAYER_VIEWS = ['chapters', 'metrics', 'spec', 'recording', 'prompt', 'script'] as const;
 
 export type PlayerView = (typeof PLAYER_VIEWS)[number];
 
@@ -23,6 +24,7 @@ export const isPlayerView = (value: unknown): value is PlayerView =>
 /** The side panel's views, as tabs (the player's own panel) or companions (a host's, e.g. Composer's). */
 export const PLAYER_VIEW_TABS: (Pane.Tab & { id: PlayerView })[] = [
   { id: 'chapters', icon: 'ph--list-numbers--regular', label: 'Chapters' },
+  { id: 'metrics', icon: 'ph--gauge--regular', label: 'Metrics' },
   { id: 'spec', icon: 'ph--file-code--regular', label: 'Spec' },
   { id: 'recording', icon: 'ph--info--regular', label: 'Recording' },
   { id: 'prompt', icon: 'ph--robot--regular', label: 'Prompt' },
@@ -31,7 +33,10 @@ export const PLAYER_VIEW_TABS: (Pane.Tab & { id: PlayerView })[] = [
 
 /** Whether a demo has content for a view; the chapters and the recording are always there. */
 export const hasView = (demo: Demo | undefined, view: PlayerView) =>
-  (view !== 'spec' || !!demo?.spec) && (view !== 'prompt' || !!demo?.prompt) && (view !== 'script' || !!demo?.script);
+  (view !== 'metrics' || !!demo?.perfcue) &&
+  (view !== 'spec' || !!demo?.spec) &&
+  (view !== 'prompt' || !!demo?.prompt) &&
+  (view !== 'script' || !!demo?.script);
 
 export type PlayerPanelProps = {
   demo: Demo;
@@ -42,12 +47,18 @@ export type PlayerPanelProps = {
   onSelectChapter: (index: number) => void;
 };
 
-/** One view of the side panel: the chapter list, the spec, the recording's details, its prompt or its script. */
+/** One view of the side panel: the chapter list, the metrics, the spec, the recording's details, its prompt or its script. */
 export const PlayerPanel = ({ demo, view, chapter, onSelectChapter }: PlayerPanelProps) => {
   const { copied, copy } = useCopy();
   switch (view) {
     case 'chapters':
       return <ChapterList chapters={demo.chapters} current={chapter} onSelect={onSelectChapter} />;
+    case 'metrics':
+      return demo.perfcue ? (
+        <MetricsView perfcue={demo.perfcue} chapters={demo.chapters} current={chapter} onSelect={onSelectChapter} />
+      ) : (
+        <Missing>This demo has no metrics.</Missing>
+      );
     case 'spec':
       return demo.spec ? (
         <SpecView spec={demo.spec} current={chapter} onSelect={onSelectChapter} />

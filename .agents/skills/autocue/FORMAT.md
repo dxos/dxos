@@ -78,6 +78,8 @@ the right whose tabs are the demo's data. Drag the panel's edge to resize it.
   it, during a chapter no step was recorded as) is highlighted, and the same keys step through it. A step is tied to
   the chapter titled with its `name` or `do:`, else to the chapter between its neighbours' that shares most of its
   words. Steps the take did not record (`after`, human-only steps) stay as text.
+- **Metrics** (a performance flow's take only) shows what the whole flow and each stage measured, with the limit of each
+  metric. A stage named as a chapter seeks to it.
 - **Recording** is where the take was made: branch and commit, Composer and EDGE environments, flow, spec, serve
   line, date and audio. The header's info button opens it.
 - **Prompt** is the text to copy to an agent to record the demo again; **Script** is the flow's source.
@@ -114,6 +116,7 @@ bundle/
     video.mp4       (and video.webm with --formats mp4,webm)
     poster.jpg
     flow.mjs        the committed flow at the recorded commit
+    perfcue.json    what the take measured, when it was a performance flow
 ```
 
 All paths in the manifest are relative to the bundle root, so the folder can move as a unit.
@@ -162,6 +165,7 @@ The types are `tools/autocue/src/player/types.ts`.
         "file": "plugin-chess-play-the-opening/flow.mjs",
         "source": "…",
       },
+      "perfcue": { "file": "plugin-chess-play-the-opening/perfcue.json", "result": { "path": ["…"], "stages": ["…"] } }, // optional
       "prompt": "Check out `main` at commit `19e1813…` of https://github.com/dxos/dxos (…).\n\nThen cue …",
     },
   ],
@@ -184,5 +188,8 @@ The types are `tools/autocue/src/player/types.ts`.
 - **`spec`** is the `@mdl` test, read from git at the recorded commit. A step is tied to the chapter whose title is
   its `name` or its `do:` text, which is why flows name their steps after the spec's.
 - **`script`** is the flow's source at the recorded commit.
+- **`perfcue`** is `<name>.perfcue.json` beside the sidecar: one `TestResult` of `@dxos/qa`, whose stages are named after
+  the flow's steps. Make it from the performance harness's score events with
+  `node packages/common/qa/bin/qa.mjs perfcue --events <file.ndjson> --out <name>.perfcue.json`.
 - **`prompt`** opens with the checkout of the recorded branch and commit, then names the flow, spec, Composer and
   EDGE environments, template and serve line, and points at this skill. A flow's `@prompt` replaces it.

@@ -27,6 +27,11 @@ export const SpecView: Story = {
   args: { manifest: sampleManifest, initialView: 'spec' },
 };
 
+/** A performance flow's take: what each step measured, beside its chapter. */
+export const MetricsView: Story = {
+  args: { manifest: sampleManifest, initialView: 'metrics' },
+};
+
 /** As a Composer article shows it: filling a bounded container, with keys only while focus is inside. */
 export const Embedded: Story = {
   decorators: [withLayout({ layout: 'column' })],

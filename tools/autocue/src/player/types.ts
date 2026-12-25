@@ -2,6 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
+import { type TestResult } from '@dxos/qa';
+
 /**
  * The autocue bundle manifest (`autocue@1`), written by `.agents/skills/autocue/scripts/pack.mjs` and specified in
  * `.agents/skills/autocue/FORMAT.md`. Paths are relative to the bundle root unless they are absolute URLs.
@@ -31,6 +33,8 @@ export type Demo = {
   recording: Recording;
   script?: Script;
   spec?: Spec;
+  /** What the take measured, when it was a performance flow. */
+  perfcue?: Perfcue;
   prompt?: string;
 };
 
@@ -62,6 +66,9 @@ export type Recording = {
 export type Environment = { url?: string; environment?: string };
 
 export type Script = { path: string; file?: string; source: string };
+
+/** The take's `<name>.perfcue.json`: one result, with a stage per step of the flow. */
+export type Perfcue = { file?: string; result: TestResult };
 
 /** The `.mdl` test the flow was written from, as source lines with each step's span. */
 export type Spec = {

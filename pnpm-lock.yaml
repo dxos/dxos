@@ -30423,6 +30423,9 @@ importers:
       '@dxos/plugin-deck':
         specifier: workspace:*
         version: link:../../packages/plugins/plugin-deck
+      '@dxos/qa':
+        specifier: workspace:*
+        version: link:../../packages/common/qa
       '@dxos/react-ui-canvas':
         specifier: workspace:*
         version: link:../../packages/ui/react-ui-canvas
