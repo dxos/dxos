@@ -46,7 +46,13 @@ const runner = (...args) =>
   spawnSync(process.execPath, [RUNNER, ...args], {
     cwd: repo,
     encoding: 'utf8',
-    env: { ...process.env, CLAUDE_CODE_FAKE_TOKEN: 'secret', FAKE_API_KEY: 'secret', FAKE_DATABASE_URL: 'secret' },
+    env: {
+      ...process.env,
+      CLAUDE_CODE_FAKE_TOKEN: 'secret',
+      FAKE_API_KEY: 'secret',
+      FAKE_DATABASE_URL: 'secret',
+      LC_FAKE_KEY: 'secret',
+    },
   });
 const ok = (...args) => {
   const result = runner(...args);
@@ -73,7 +79,7 @@ before(async () => {
   git('init', '-q', '-b', 'main');
   git('config', 'user.email', 'test@example.com');
   git('config', 'user.name', 'Test');
-  writeFileSync(path.join(repo, '.gitignore'), '.worktrees/\nsecret.env\n*.local\ndist/\n');
+  writeFileSync(path.join(repo, '.gitignore'), '.worktrees/\nsecret.env\n*.log\ndist/\n');
   writeFileSync(path.join(repo, 'server.mjs'), SERVER);
   writeFileSync(path.join(repo, 'secret.env'), 'from-primary');
   writeFileSync(path.join(repo, 'version.txt'), 'v1');
@@ -144,13 +150,14 @@ void test('pins a commit, moves only on bump, and stops cleanly', async () => {
   rmSync(path.join(tree, 'new.txt'));
 
   // Ignored, but no build made it; what builds make does not count.
-  writeFileSync(path.join(tree, 'notes.local'), 'mine');
+  writeFileSync(path.join(tree, 'notes.log'), 'mine');
+  writeFileSync(path.join(tree, 'app.log'), '');
   mkdirSync(path.join(tree, 'dist'));
   writeFileSync(path.join(tree, 'dist/index.js'), '');
   const ignored = runner('remove', 'app');
   assert.notEqual(ignored.status, 0);
-  assert.match(ignored.stderr, /--force:\nnotes\.local$/m);
-  assert.doesNotMatch(ignored.stderr, /dist|secret\.env/);
+  assert.match(ignored.stderr, /--force:\nnotes\.log$/m);
+  assert.doesNotMatch(ignored.stderr, /dist|app\.log|secret\.env/);
   assert.equal((await served()).mode, 'pinned');
 
   ok('remove', 'app', '--force');

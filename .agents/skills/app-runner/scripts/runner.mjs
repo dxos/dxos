@@ -83,8 +83,11 @@ const loadExisting = (name) => load(name) ?? fail(`no runner named '${name}'`);
 const save = (name, state) => {
   const { dir, state: file } = pathsOf(name);
   chmodSync(dir, 0o700);
+  // `mode` applies only to a new file, so one already there is closed before anything is written to it.
+  if (existsSync(file)) {
+    chmodSync(file, 0o600);
+  }
   writeFileSync(file, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
-  chmodSync(file, 0o600);
 };
 
 /** Start time of a process, which tells a recorded pid apart from a later process that reuses it. */
@@ -169,7 +172,8 @@ const assertClean = (tree) => {
   }
 };
 
-const GENERATED = /(^|\/)((node_modules|dist|gen|out|cache|coverage|test-results)\/|[^/]+\.(log|tsbuildinfo))$/;
+const GENERATED =
+  /(^|\/)((node_modules|dist|gen|out|cache|coverage|test-results)\/|(app|test|test-browser)\.log|[^/]+\.tsbuildinfo)$/;
 
 /** Refuses while the tree holds files that removing it would delete, except links and what builds generate. */
 const assertNoNewFiles = (tree, links, force) => {
@@ -231,13 +235,13 @@ const install = (name, state) => {
 
 const INHERITED = new Set([
   ...['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'ZDOTDIR', 'LANG', 'TERM', 'TZ', 'TMPDIR', 'XDG_CONFIG_HOME'],
+  ...['LC_ALL', 'LC_COLLATE', 'LC_CTYPE', 'LC_MESSAGES', 'LC_MONETARY', 'LC_NUMERIC', 'LC_TIME'],
   ...['PROTO_HOME', 'PNPM_HOME', 'MOON_CONCURRENCY', 'NODE_OPTIONS'],
   ...['NODE_USE_SYSTEM_CA', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE'],
 ]);
 
 /** A list of what passes, since no pattern recognizes every credential by its name; the rest needs `--env`. */
-const inheritedEnv = () =>
-  Object.fromEntries(Object.entries(process.env).filter(([name]) => INHERITED.has(name) || name.startsWith('LC_')));
+const inheritedEnv = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => INHERITED.has(name)));
 
 const serve = async (name, state) => {
   const { tree, log } = pathsOf(name);
