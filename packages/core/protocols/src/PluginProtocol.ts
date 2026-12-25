@@ -399,9 +399,19 @@ export type OperationOptions = InvocationContext & {
   readonly idSeed?: IdSeed;
 };
 
-/** EDGE's router, for operations of other plugins. */
+/** One batch of a code-mode isolate's channel, as `@dxos/agent-code-mode`'s `WorkerdBridge` sends it. */
+export type ChannelSend = (batch: unknown[]) => Promise<void>;
+
+/** EDGE's router, for operations of other plugins, and the host of code-mode scripts. */
 export interface OperationHost {
   invoke(operationKey: string, input: unknown, options: OperationOptions): Promise<InvokeResult>;
+  /**
+   * Runs a code-mode script in an isolate EDGE hosts, which serves the script's ECHO client itself; every other call
+   * the script makes comes back over the channel (EDGE spec D-36). `init` is `@dxos/agent-code-mode`'s `SandboxInit`,
+   * and `post` and `attach` are the channel's two ends, as `WorkerSandboxWorkerd.remote` passes them. Settles when the
+   * caller lets the isolate go. Absent on an EDGE that hosts no scripts; a turn there uses tool calling.
+   */
+  runScript?(init: unknown, post: ChannelSend, attach: (deliver: ChannelSend) => Promise<void>): Promise<void>;
 }
 
 /**
