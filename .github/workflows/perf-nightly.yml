@@ -35,7 +35,9 @@ env:
   MOON_CACHE_CLIENT_KEY: ${{ secrets.MOON_CACHE_CLIENT_KEY }}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A manual run is its own group: GitHub keeps one waiting run per group, so of several started for more data points all
+  # but two would be dropped.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || '' }}
   # Never cancelled mid-flight: a half-run flow writes rows for some stages and not others, which
   # reads as a regression on whichever stages are missing.
   cancel-in-progress: false
