@@ -173,7 +173,7 @@ feat F-2: Manage Columns
 
   req F-2.4:
     when: user deletes a column
-    then: Column removed from pipeline.columns; associated ViewModel ECHO object removed from db
+    then: Column removed from pipeline.columns; associated ViewModel ECHO object removed from db, except as in [F-4.8]
 
   req F-2.5:
     when: user drags a column to a new position
@@ -225,8 +225,8 @@ feat F-4: Drag and Drop
     then: the drop is refused; both pipelines stay as they were
 
   req F-4.7:
-    when: a column leaves the pipeline while its deletion in the object settings is still loading the view
-    then: the view is kept
+    when: user deletes a column in the object settings
+    then: the column leaves the pipeline at once, before its view is loaded; a column added back after that stays
 
   req F-4.8:
     when: user deletes a column in the object settings while another pipeline in the space has the same view
@@ -285,7 +285,7 @@ scenario T-3: Rename column
 
 ```mdl
 scenario T-4: Delete column
-  given: a pipeline with one column
+  given: a pipeline with one column, whose view no other pipeline has
   when: user deletes the column
   then:
     - pipeline.columns is empty
@@ -400,6 +400,16 @@ decision D-5: Deleting a column keeps its view while any pipeline in the space s
   affects: [F-4.8]
   why: Two pipelines are separate documents, so a peer can receive a dragged column in the second before it leaves the first.
   rejected: Never deleting the view, which also covers a peer that has seen neither change but leaves unused views behind.
+```
+
+```mdl
+decision D-6: Deleting a column removes it from the pipeline first, and only then loads and checks its view.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:richburdon
+  supersedes: D-4
+  affects: [F-2.4, F-4.7]
+  why: A column that left and came back during the load was deleted, and a failed load left the column in place.
 ```
 
 ## Appendix: Extension Definitions

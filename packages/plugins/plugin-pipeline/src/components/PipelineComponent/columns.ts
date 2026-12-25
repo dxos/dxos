@@ -18,24 +18,24 @@ export const canHoldColumn = (pipeline: Pipeline.Pipeline, column: Pipeline.Colu
 };
 
 /**
- * Deletes a column, and its view unless a pipeline still shows it, as after a drag to another pipeline.
+ * Deletes a column at once, and then its view unless a pipeline still shows it, as after a drag to another pipeline.
  */
 export const deleteColumn = async (pipeline: Pipeline.Pipeline, { view: viewRef }: Pipeline.Column): Promise<void> => {
   const db = Obj.getDatabase(pipeline);
   const isColumn = ({ view }: Pick<Pipeline.Column, 'view'>) => view.uri === viewRef.uri;
-  const view = await viewRef.load();
-  const pipelines = (await db?.query(Filter.type(Pipeline.Pipeline)).run()) ?? [];
+  const index = pipeline.columns.findIndex(isColumn);
+  if (!db || index === -1) {
+    return;
+  }
 
-  let removed = false;
+  // Before anything is awaited, so that a column that comes back meanwhile is not the one deleted.
   Obj.update(pipeline, (pipeline) => {
-    // Found by view after the load, because the list may have changed meanwhile.
-    const index = pipeline.columns.findIndex(isColumn);
-    if (index !== -1) {
-      pipeline.columns.splice(index, 1);
-      removed = true;
-    }
+    pipeline.columns.splice(index, 1);
   });
-  if (removed && !pipelines.some(({ columns }) => columns.some(isColumn))) {
-    db?.remove(view);
+
+  const view = await viewRef.load();
+  const pipelines = await db.query(Filter.type(Pipeline.Pipeline)).run();
+  if (!pipelines.some(({ columns }) => columns.some(isColumn))) {
+    db.remove(view);
   }
 };

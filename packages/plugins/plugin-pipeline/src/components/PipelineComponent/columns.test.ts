@@ -51,32 +51,48 @@ describe('pipeline columns', () => {
 
   const names = ({ columns }: Pipeline.Pipeline) => columns.map(({ name }) => name).join('');
 
-  test('deletes a column and its view, also when the list is reordered meanwhile', async ({ expect }) => {
+  test('deletes the column at once, and then its view', async ({ expect }) => {
     const { db } = await createDatabase();
     const pipeline = db.add(makePipeline(['a', 'b', 'c']));
-    const view = await pipeline.columns[0].view.load();
+    const view = await pipeline.columns[1].view.load();
 
-    const deleted = deleteColumn(pipeline, { ...pipeline.columns[0] });
-    Obj.update(pipeline, (pipeline) => {
-      const [first] = pipeline.columns.splice(0, 1);
-      pipeline.columns.push(first);
-    });
+    const deleted = deleteColumn(pipeline, pipeline.columns[1]);
+    expect(names(pipeline)).toBe('ac');
     await deleted;
-    expect(names(pipeline)).toBe('bc');
+    expect(names(pipeline)).toBe('ac');
     expect(Obj.isDeleted(view)).toBe(true);
   });
 
-  test('keeps the view of a column that left while it was being deleted', async ({ expect }) => {
+  test('keeps the view of a column that has left', async ({ expect }) => {
     const { db } = await createDatabase();
     const pipeline = db.add(makePipeline(['a', 'b']));
-    const view = await pipeline.columns[0].view.load();
-
-    const deleted = deleteColumn(pipeline, { ...pipeline.columns[0] });
+    const column = { ...pipeline.columns[0] };
+    const view = await column.view.load();
     Obj.update(pipeline, (pipeline) => {
       pipeline.columns.splice(0, 1);
     });
-    await deleted;
+
+    await deleteColumn(pipeline, column);
     expect(names(pipeline)).toBe('b');
+    expect(Obj.isDeleted(view)).toBe(false);
+  });
+
+  test('keeps a column that comes back while its view is being deleted', async ({ expect }) => {
+    const { db } = await createDatabase();
+    const pipeline = db.add(makePipeline(['a', 'b']));
+    const column = { ...pipeline.columns[0] };
+    const view = await column.view.load();
+
+    const deleted = deleteColumn(pipeline, column);
+    Obj.update(pipeline, (pipeline) => {
+      const index = pipeline.columns.findIndex(({ view }) => view.uri === column.view.uri);
+      if (index !== -1) {
+        pipeline.columns.splice(index, 1);
+      }
+      pipeline.columns.push({ name: 'a', view: Ref.make(view), order: [] });
+    });
+    await deleted;
+    expect(names(pipeline)).toBe('ba');
     expect(Obj.isDeleted(view)).toBe(false);
   });
 
