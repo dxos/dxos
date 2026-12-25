@@ -121,7 +121,6 @@
     "@dxos/react-ui": "workspace:*",
     "@dxos/react-ui-board": "workspace:*",
     "@dxos/react-ui-dashboard": "workspace:*",
-    "@dxos/react-ui-list": "workspace:*",
     "@dxos/types": "workspace:*",
     "@dxos/ui-theme": "workspace:*",
     "@dxos/util": "workspace:*",

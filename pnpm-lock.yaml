@@ -18524,9 +18524,6 @@ importers:
       '@dxos/react-ui-dashboard':
         specifier: workspace:*
         version: link:../../ui/react-ui-dashboard
-      '@dxos/react-ui-list':
-        specifier: workspace:*
-        version: link:../../ui/react-ui-list
       '@dxos/types':
         specifier: workspace:*
         version: link:../../sdk/types
