@@ -24,7 +24,7 @@ export type CompanyCardProps = {
 /** The card every tiled container shows; the slotted props and ref come from the tile around it. */
 export const CompanyCard = forwardRef<HTMLDivElement, CompanyCardProps>(
   ({ company: { name, description, statusTitle, hue, people }, handle, hideStatus, ...props }, forwardedRef) => (
-    <Card.Root {...props} classNames='dx-current dx-hover' ref={forwardedRef}>
+    <Card.Root {...props} grid classNames='dx-current dx-hover' ref={forwardedRef}>
       <Card.Header>
         {handle ?? <Layout.Block />}
         <Card.Title>{name}</Card.Title>

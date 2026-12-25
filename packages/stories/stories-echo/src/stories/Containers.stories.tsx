@@ -126,6 +126,18 @@ export const Overview: Story = {
     list.focus();
     await userEvent.keyboard('{Home}{ArrowRight}{Alt>}{ArrowDown}{/Alt}');
     await waitFor(() => expect(tree.getAllByRole('treeitem')[0]).toHaveTextContent('Riverbend Foods'));
+
+    // A card's title, description and rows start at one edge.
+    const [title, description, content] = ['title', 'description', 'row-content'].map(
+      (part) => columns.querySelector(`[data-scope=card][data-part=${part}]`)?.getBoundingClientRect().left ?? 0,
+    );
+    await expect(description).toBeCloseTo(title, 0);
+    await expect(content).toBeCloseTo(title, 0);
+
+    // A container taller than its panel is clipped by it, so it cannot scroll; a pixel allows for rounding.
+    for (const body of canvasElement.querySelectorAll('[data-testid^=variant] > [data-part=body]')) {
+      await expect(body.scrollHeight).toBeLessThanOrEqual(body.clientHeight + 1);
+    }
   },
 };
 

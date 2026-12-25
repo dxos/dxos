@@ -36,7 +36,8 @@ export const ShowcaseOverview = () => (
             <Toolbar.Text>{title}</Toolbar.Text>
           </Toolbar.Root>
         </Panel.Header>
-        <Panel.Body>
+        {/* One bounded cell: some containers take their height from the parent, and would otherwise grow past the panel. */}
+        <Panel.Body classNames='grid grid-cols-1 grid-rows-1'>
           <View />
         </Panel.Body>
       </Panel.Root>
