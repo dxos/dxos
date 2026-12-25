@@ -143,6 +143,7 @@
     "fast-xml-parser": "catalog:",
     "glob": "catalog:",
     "globby": "catalog:",
+    "hostc": "catalog:",
     "husky": "catalog:",
     "jsdom": "catalog:",
     "jsdom-global": "catalog:",

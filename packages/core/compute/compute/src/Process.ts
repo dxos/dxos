@@ -128,6 +128,12 @@ export const ThreadAnnotation = Annotation.make({
   schema: Schema.String,
 });
 
+/** The `Trigger` that fired the process; absent for work nothing triggered. A spawned child does not inherit it. */
+export const TriggerAnnotation = Annotation.make({
+  id: 'org.dxos.process.trigger',
+  schema: URI.Schema,
+});
+
 /** Whether `info` is a conversation's agent process (stamped {@link HarnessHostAnnotation} at spawn). */
 export const isHarnessHost = (info: Pick<Process, 'params'>): boolean =>
   Option.getOrElse(Annotation.getDictionary(info.params.annotations, HarnessHostAnnotation), () => false);

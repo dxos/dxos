@@ -61,10 +61,15 @@ export function createFactory<TArgs extends any[], T>(
   };
 }
 
+type DynamicLabelOptions = { count?: number; defaultValue?: string };
+
 /** Dynamic label tuples keyed by composite key string. */
 export const getDynamicLabel = createFactory(
-  (key: string, ns: string, extra?: Record<string, any>): [string, Record<string, any>] => [key, { ns, ...extra }],
-  (key: string, ns: string, extra?: Record<string, any>) => `${key}\0${ns}${extra ? `\0${JSON.stringify(extra)}` : ''}`,
+  (key: string, ns: string, extra?: DynamicLabelOptions): [string, { ns: string } & DynamicLabelOptions] => [
+    key,
+    { ns, ...extra },
+  ],
+  (key: string, ns: string, extra?: DynamicLabelOptions) => `${key}\0${ns}${extra ? `\0${JSON.stringify(extra)}` : ''}`,
 );
 
 //

@@ -33,11 +33,11 @@
   ],
   "dependencies": {
     "@dxos/compute": "workspace:*",
-    "@dxos/errors": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@dxos/effect": "workspace:*",
+    "@dxos/errors": "workspace:*",
     "vitest": "catalog:"
   },
   "slice": "core-api"
