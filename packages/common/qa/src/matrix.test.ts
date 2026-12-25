@@ -55,8 +55,8 @@ describe('projections', () => {
     const [first, second] = reports;
     expect(first.run.id).toBe(second.run.id);
     const summary = summarizeRun([summarizeReport(first), summarizeReport(second)]);
-    const { passed, failed, flaky, skipped } = summary!.counts;
-    expect(passed + failed + flaky + skipped).toBe(first.tests.length + second.tests.length);
+    const total = Object.values(summary?.counts ?? {}).reduce((sum, count) => sum + count, 0);
+    expect(total).toBe(first.tests.length + second.tests.length);
   });
 
   test('a re-run part of a run replaces the attempt before it', ({ expect }) => {
