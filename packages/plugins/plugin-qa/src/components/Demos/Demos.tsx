@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { type ReactNode, useMemo, useState } from 'react';
+import React, { type ReactNode, useMemo } from 'react';
 
 import { type Demo } from '@dxos/qa';
 import * as Button from '@dxos/react-ui/Button';
@@ -38,6 +38,9 @@ export type DemosProps = {
   flows: readonly Flow[];
   layout: DemosLayout;
   onLayoutChange: (layout: DemosLayout) => void;
+  /** The demo that is open. */
+  chosenId?: string;
+  onChosenChange: (id: string | undefined) => void;
   /** Reads the demos before these; absent when there are none. */
   onOlder?: () => void;
   loading?: boolean;
@@ -46,9 +49,18 @@ export type DemosProps = {
 };
 
 /** The recorded demos, newest first, as cards or as a list, with the chosen one to watch beside them. */
-export const Demos = ({ demos, flows, layout, onLayoutChange, onOlder, loading, actions }: DemosProps) => {
+export const Demos = ({
+  demos,
+  flows,
+  layout,
+  onLayoutChange,
+  chosenId,
+  onChosenChange,
+  onOlder,
+  loading,
+  actions,
+}: DemosProps) => {
   const { t } = useTranslation(QaNamespace.key);
-  const [chosenId, setChosenId] = useState<string>();
   const { ref, columns, wide, widest } = useDemoColumns();
   const items = useMemo(
     () =>
@@ -107,7 +119,7 @@ export const Demos = ({ demos, flows, layout, onLayoutChange, onOlder, loading, 
                   items={items}
                   {...(isList ? { columns } : { tileWidth: CARD_WIDTH })}
                   value={chosen && chosenId ? [chosenId] : []}
-                  onValueChange={([value]) => setChosenId(value)}
+                  onValueChange={([value]) => onChosenChange(value)}
                   classNames='dx-grow'
                 >
                   <Listbox.Viewport>
@@ -147,7 +159,7 @@ export const Demos = ({ demos, flows, layout, onLayoutChange, onOlder, loading, 
       </Layout.Flex>
       {chosen && (
         <Layout.Flex classNames='w-full shrink-0 border-s border-separator @4xl:w-[min(60%,44rem)]'>
-          <DemoPlayer key={chosenId} demo={chosen} flows={flows} onClose={() => setChosenId(undefined)} />
+          <DemoPlayer key={chosenId} demo={chosen} flows={flows} onClose={() => onChosenChange(undefined)} />
         </Layout.Flex>
       )}
     </Layout.Flex>

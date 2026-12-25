@@ -2,6 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
+import { useAtom } from '@effect/atom-react/Hooks';
+import type * as Atom from 'effect/reactivity/Atom';
 import React, {
   type KeyboardEvent,
   type MouseEvent,
@@ -56,6 +58,8 @@ const selectionOf = ({ row }: ResultNode): Selection | undefined =>
 export type ResultsTableProps = Pick<DashboardProps, 'matrix' | 'view' | 'selection' | 'onSelectionChange'> & {
   /** The rows: what is under the node in focus, or everything. */
   tree: readonly ResultNode[];
+  /** Holds the rows that the reader opened (true) or closed (false); the others are as they are by default. */
+  toggled: Atom.Writable<ReadonlyMap<string, boolean>>;
   /** The node in focus, whose own row is not among them. */
   focusId?: string;
   onFocus: (id: string) => void;
@@ -69,6 +73,7 @@ export const ResultsTable = ({
   matrix,
   view,
   tree,
+  toggled,
   focusId,
   onFocus,
   runId,
@@ -79,7 +84,7 @@ export const ResultsTable = ({
   const { t } = useTranslation(QaNamespace.key);
   const gridId = useId();
   const viewportRef = useRef<HTMLDivElement>(null);
-  const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const [overrides, setOverrides] = useAtom(toggled);
   const [activeId, setActiveId] = useState<string>();
 
   const { runs, metrics } = matrix;
@@ -151,12 +156,15 @@ export const ResultsTable = ({
     // Only a new focus moves the scroll; opening a group must not.
   }, [focusId, revealRow]);
 
-  const toggle = useCallback((id: string, open: boolean) => {
-    setOverrides((current) => new Map(current).set(id, open));
-  }, []);
+  const toggle = useCallback(
+    (id: string, open: boolean) => {
+      setOverrides((current) => new Map(current).set(id, open));
+    },
+    [setOverrides],
+  );
   const setAll = useCallback(
     (open: boolean) => setOverrides(new Map(expandableIds(tree).map((id) => [id, open]))),
-    [tree],
+    [tree, setOverrides],
   );
 
   const activate = (node: ResultNode, column?: number) => {

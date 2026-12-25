@@ -12,16 +12,29 @@ import { makeMemoryClient, seedReports } from '@dxos/qa/testing';
 import { Dnd } from '@dxos/react-ui-dnd';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
-import { type Design } from '#model';
+import { type Design, DESIGNS } from '#model';
 import { translations } from '#translations';
 
 import { seedClient, seedFlows } from '../../testing/seed.ts';
 import { QaDashboard } from './Dashboard.tsx';
 
-/** Goes from one dashboard to another as Composer does. */
-const Navigable = () => {
-  const [design, setDesign] = useState<Design>('overview');
-  return <QaDashboard key={design} client={seedClient} flows={seedFlows} design={design} onOpen={setDesign} />;
+/** Goes from one dashboard to another as Composer does, which leaves the one before. */
+const Navigable = ({ start = 'overview' }: { start?: Design }) => {
+  const [design, setDesign] = useState<Design>(start);
+  // What a reader chose is kept with the client, so each story has its own.
+  const [client] = useState(() => makeMemoryClient(seedReports()));
+  return (
+    <div className='dx-fill flex flex-col'>
+      <nav className='flex gap-2 p-2'>
+        {DESIGNS.map((option) => (
+          <button key={option} type='button' onClick={() => setDesign(option)}>{`Go to ${option}`}</button>
+        ))}
+      </nav>
+      <div className='dx-grow flex'>
+        <QaDashboard key={design} client={client} flows={seedFlows} design={design} onOpen={setDesign} />
+      </div>
+    </div>
+  );
 };
 
 /** What Composer shows: a design with the selected test's detail beside it, over the seeded service. */
@@ -68,6 +81,29 @@ export const OpenPackage: Story = {
     await expect(trail).toHaveTextContent('echo-client');
     await userEvent.click(within(trail).getByRole('button', { name: 'All tests' }));
     await expect(await within(canvas.getByRole('treegrid')).findByText('sends a reply')).toBeInTheDocument();
+  },
+};
+
+/** What is chosen on a page is still chosen after another one, and the selectors are the same on both. */
+export const KeepsChoices: Story = {
+  render: () => <Navigable start='tests' />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const goTo = (design: Design) => userEvent.click(canvas.getByRole('button', { name: `Go to ${design}` }));
+    const troubled = () => canvas.findByRole('button', { name: 'Failing or flaky' });
+    await userEvent.click(within(await canvas.findByRole('treegrid')).getByText('Projects with tasks'));
+    await expect(await canvas.findByTestId('qa.detail.chart')).toBeInTheDocument();
+    await userEvent.click(await troubled());
+
+    await goTo('flows');
+    await expect(await troubled()).toHaveAttribute('aria-pressed', 'true');
+    await expect(canvas.queryByTestId('qa.detail.chart')).toBeNull();
+
+    await goTo('tests');
+    await expect(await troubled()).toHaveAttribute('aria-pressed', 'true');
+    await expect(await canvas.findByTestId('qa.detail.chart')).toBeInTheDocument();
+    // The selectors are saved in the browser, so another story would start with them.
+    await userEvent.click(await troubled());
   },
 };
 

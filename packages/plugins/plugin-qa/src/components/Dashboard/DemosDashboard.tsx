@@ -31,6 +31,7 @@ const Loaded = ({
 }: DemosDashboardProps & { pages: readonly DemoPage[]; actions: ReactNode }) => {
   const [{ layout }, save] = useAtom(savedDemosLayout);
   const [result, readOlder] = useAtom(queriesOf(client).demos);
+  const [chosenId, setChosenId] = useAtom(queriesOf(client).chosenDemo);
   const demos = useMemo(() => pages.flatMap(({ demos }) => demos), [pages]);
   const runs = useMemo(() => demos.map(({ run }) => run), [demos]);
   return (
@@ -40,6 +41,8 @@ const Loaded = ({
         flows={flows}
         layout={layout}
         onLayoutChange={(layout) => save({ layout })}
+        chosenId={chosenId}
+        onChosenChange={setChosenId}
         // A read that failed has ended, and only a refresh begins another.
         onOlder={pages.at(-1)?.hasOlder && !AsyncResult.isFailure(result) ? () => readOlder() : undefined}
         loading={result.waiting}

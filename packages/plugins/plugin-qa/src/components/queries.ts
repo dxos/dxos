@@ -9,7 +9,7 @@ import * as Stream from 'effect/Stream';
 
 import { type Demo, type Head, type QaService } from '@dxos/qa';
 
-import { type Design } from '#model';
+import { type Design, type Selection } from '#model';
 
 import { readHistory } from './Commits/queries.ts';
 
@@ -54,6 +54,14 @@ const makeQueries = (client: QaService.Reader) => ({
     const parsed: readonly Head[] = JSON.parse(heads);
     return Atom.make(readHistory(client, parsed)).pipe(Atom.setIdleTTL(KEPT), fresh);
   }),
+  /** What is open beside a dashboard, by the dashboard, for when the reader comes back to it. */
+  selection: Atom.family((_design: Design) => Atom.make<Selection | undefined>(undefined).pipe(Atom.keepAlive)),
+  /** The rows of a dashboard that the reader opened (true) or closed (false). */
+  toggled: Atom.family((_design: Design) => Atom.make<ReadonlyMap<string, boolean>>(new Map()).pipe(Atom.keepAlive)),
+  /** The run chosen on the overview. */
+  chosenRun: Atom.make<string | undefined>(undefined).pipe(Atom.keepAlive),
+  /** The demo that is open. */
+  chosenDemo: Atom.make<string | undefined>(undefined).pipe(Atom.keepAlive),
   /** The node chosen in a dashboard's sidebar, kept so that another dashboard can open it at one. */
   chosen: Atom.family((_design: Design) => Atom.make<string | undefined>(undefined).pipe(Atom.keepAlive)),
 });

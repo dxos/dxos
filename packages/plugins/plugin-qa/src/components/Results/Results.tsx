@@ -12,7 +12,7 @@ import * as Panel from '@dxos/react-ui/Panel';
 import { useTranslation } from '@dxos/react-ui/Theme';
 import { mx } from '@dxos/ui-theme';
 
-import { type DashboardProps, type Flow, type ResultNode, findNode, flowStates, viewTree } from '#model';
+import { type DashboardProps, type Flow, type ResultNode, findNode, fitView, flowStates, viewTree } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
 import { DashboardControls } from '../DashboardControls/index.ts';
@@ -68,6 +68,8 @@ export type ResultsProps = DashboardProps & {
   flows?: readonly Flow[];
   /** Holds the id of the node in focus; everything is shown while there is none. */
   chosen: Atom.Writable<string | undefined>;
+  /** Holds the rows that the reader opened or closed. */
+  toggled: Atom.Writable<ReadonlyMap<string, boolean>>;
   /** At the end of the toolbar. */
   actions?: ReactNode;
 };
@@ -75,17 +77,19 @@ export type ResultsProps = DashboardProps & {
 /** Every test in one table against the runs, nested by package or by flow, or only those of a node in focus. */
 export const Results = ({
   matrix: results,
-  view,
+  view: requested,
   onViewChange,
   selection,
   onSelectionChange,
   flows,
   chosen,
+  toggled,
   actions,
 }: ResultsProps) => {
   const [chosenId, setChosenId] = useAtom(chosen);
   // A demo is found under the flow it shows, and says nothing of the code it is in.
   const matrix = useMemo(() => (flows ? results : withoutDemos(results)), [results, flows]);
+  const view = useMemo(() => fitView(requested, matrix), [requested, matrix]);
   const { kind, onlyTroubled } = view;
   // Not on the view itself: another measure or axis does not change the tree, which is thousands of nodes.
   const tree = useMemo(
@@ -124,6 +128,7 @@ export const Results = ({
                 matrix={matrix}
                 view={view}
                 tree={shown}
+                toggled={toggled}
                 focusId={node?.id}
                 onFocus={setChosenId}
                 runId={selection?.runId}

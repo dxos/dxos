@@ -26,6 +26,7 @@ type StoryArgs = { matrix: () => Matrix; selection?: Selection };
 const DefaultStory = ({ matrix: read, selection: selected }: StoryArgs) => {
   const [matrix] = useState(read);
   const [selection, setSelection] = useState(selected);
+  const [runId, setRunId] = useState<string>();
   const [layout, setLayout] = useState(overviewLayout);
   return (
     <Dnd.Root>
@@ -35,6 +36,8 @@ const DefaultStory = ({ matrix: read, selection: selected }: StoryArgs) => {
           flows={seedFlows}
           layout={layout}
           onLayoutChange={setLayout}
+          runId={runId}
+          onRunChange={setRunId}
           selection={selection}
           onSelectionChange={setSelection}
           onOpen={() => {}}

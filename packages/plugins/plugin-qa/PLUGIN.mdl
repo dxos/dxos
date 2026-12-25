@@ -327,6 +327,9 @@ feat F-6: The dashboards of the QA service
     chosen for the runs. The sparkline is beside it from the second value on, and the change when there is a trend.
   req F-6.26: The detail of a test has a chart over the runs for each metric that at least two runs measured, for the
     test or for the stage chosen in it. A metric with one value is a number.
+  req F-6.28: What the reader chose stays when they go to another page and back: the selectors, the test or demo that is open,
+    the row in focus, the rows opened or closed, and the run chosen on the overview. The selectors are the same on every
+    page, and stay after a reload.
   req F-6.27: Demos, under “Testing”, shows every recorded demo, newest first, as cards or as a list, by a toggle.
     Choosing one plays it, with its chapters, its flow, its commit and a link to its page.
   req F-6.20: A flow holds the tests its spec lists under `automated:` and those that name the flow themselves. A flow
@@ -755,6 +758,31 @@ test QA-1: Record a run against a plan
       expect: the row leaves the navtree and its plank closes if open
 ```
 
+```mdl
+test QA-2: Find what broke a test
+  desc: The dashboards from the first question to its answer. The demo is `autocue/find-what-broke.mjs`.
+  actors: human
+  covers: [F-6.2, F-6.3, F-6.5, F-6.13, F-6.15, F-6.20, F-6.24, F-6.26]
+  given:
+    - a space with a connection to a QA service that holds the seeded reports of `@dxos/qa/testing`
+  steps:
+    - name: Find what is broken
+      do: Open “Testing” and find what is broken.
+      expect: “sends a reply” is under “Broken now”, and began with one of four commits
+    - name: See which commits can have broken it
+      do: Open the broken test and see which commits can have broken it.
+      expect: the detail marks four commits, each with its title and author
+    - name: Show the metrics
+      do: Open “Tests” and show the metrics as columns.
+      expect: each metric has a column with its latest value in every performance test
+    - name: Follow what got slower
+      do: Put a package in focus, and open the stage that got slower.
+      expect: only composer-app is in the table, and the detail of “open project” has a chart for each metric
+    - name: See what nothing tests
+      do: Open “Flows” and see which flow no test covers.
+      expect: a flow without an automated test says “no test”
+```
+
 ## Open questions
 
 1. **Does a plan pin its cases by revision?** Today `TestCase` is mutable and a past result points
@@ -1059,6 +1087,32 @@ decision D-35: A metric is drawn from its second value on. Fills in [D-28].
   for: user:dmaretskyi
   affects: [F-6.26]
   why: A chart of one dot says less than the number.
+```
+
+```mdl
+decision D-36: The dashboards have a flow of their own, QA-2, on the seeded reports.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-2]
+  why: Real results change each night, and a flow must find the same broken test every time.
+```
+
+```mdl
+decision D-37: Selections, in the dropdowns and elsewhere, stay when the page changes.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-6.28]
+```
+
+```mdl
+decision D-38: The selectors are shared by the pages and saved in the browser. What is open belongs to its page, and is kept while the app is open. Fills in [D-37].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.28]
+  why: A measure or filter is a way to look at all results; an open test is a place on one page, and old by the next day.
+  rejected: Saving all of it, which would open the app at a test that is no longer of interest.
 ```
 
 ---

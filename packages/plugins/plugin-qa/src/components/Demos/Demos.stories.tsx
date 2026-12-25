@@ -75,12 +75,20 @@ type StoryArgs = { layout?: DemosLayout };
 
 const Recorded = ({ video, layout: initial = 'cards' }: StoryArgs & { video: string }) => {
   const [layout, setLayout] = useState(initial);
+  const [chosenId, setChosenId] = useState<string>();
   const client = useMemo(() => makeMemoryClient([...reports, ...withFiles(video)]), [video]);
   const { demos } = useMemo(() => Effect.runSync(client.listDemos({})), [client]);
   const runs = useMemo(() => demos.map(({ run }) => run), [demos]);
   return (
     <CommitsProvider client={client} runs={runs}>
-      <Demos demos={demos} flows={seedFlows} layout={layout} onLayoutChange={setLayout} />
+      <Demos
+        demos={demos}
+        flows={seedFlows}
+        layout={layout}
+        onLayoutChange={setLayout}
+        chosenId={chosenId}
+        onChosenChange={setChosenId}
+      />
     </CommitsProvider>
   );
 };

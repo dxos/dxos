@@ -69,6 +69,7 @@ const DefaultStory = ({
   const [view, setView] = useState<DashboardView>({ ...DEFAULT_VIEW, ...initial });
   const [selection, setSelection] = useState(selected);
   const chosen = useMemo(() => Atom.make(chosenId).pipe(Atom.keepAlive), [chosenId]);
+  const toggled = useMemo(() => Atom.make<ReadonlyMap<string, boolean>>(new Map()).pipe(Atom.keepAlive), []);
   return (
     <CommitsProvider client={seedClient} runs={matrix.runs}>
       <Results
@@ -77,6 +78,7 @@ const DefaultStory = ({
         onViewChange={setView}
         flows={by === 'flow' ? seedFlows : undefined}
         chosen={chosen}
+        toggled={toggled}
         selection={selection}
         onSelectionChange={setSelection}
       />

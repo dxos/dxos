@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { type ReactNode, useMemo, useRef, useState } from 'react';
+import React, { type ReactNode, useMemo, useRef } from 'react';
 
 import { Board, type Layout as BoardLayout, CELL_GAP, fitBoard, useWidthRem } from '@dxos/react-ui-board';
 import * as Button from '@dxos/react-ui/Button';
@@ -28,6 +28,9 @@ export type OverviewProps = Pick<DashboardProps, 'matrix' | 'selection' | 'onSel
   /** Where the tiles are; they are dragged and resized only when `onLayoutChange` is given. */
   layout?: BoardLayout;
   onLayoutChange?: (layout: BoardLayout) => void;
+  /** A run chosen on its own; a selection names a test, so it cannot hold one. */
+  runId?: string;
+  onRunChange: (runId: string | undefined) => void;
   /** Leads to another dashboard, at a node of its tree. */
   onOpen: (design: Design, nodeId?: string) => void;
   /** At the end of the toolbar. */
@@ -49,6 +52,8 @@ export const Overview = ({
   flows,
   layout,
   onLayoutChange,
+  runId: ownRunId,
+  onRunChange,
   selection,
   onSelectionChange,
   onOpen,
@@ -59,20 +64,18 @@ export const Overview = ({
   const { matrix, attention, totals, changes, trends, packages } = overview;
   const { runs } = matrix;
 
-  // A selection always names a test, so a run chosen on its own is kept here.
-  const [ownRunId, setOwnRunId] = useState<string>();
   const runId = selection?.runId ?? ownRunId;
   const found = runs.findIndex(({ run }) => run.id === runId);
   const selectedRun = found >= 0 ? found : undefined;
   const shown = selectedRun ?? runs.length - 1;
 
   const handleSelect = (next: Selection | undefined) => {
-    setOwnRunId(next?.runId ?? ownRunId);
+    onRunChange(next?.runId ?? ownRunId);
     onSelectionChange(next);
   };
   const handleSelectRun = (index: number | undefined) => {
     const nextId = index === undefined ? undefined : runs[index].run.id;
-    setOwnRunId(nextId);
+    onRunChange(nextId);
     if (selection) {
       const { runId: _, ...test } = selection;
       onSelectionChange({ ...test, ...(nextId ? { runId: nextId } : {}) });

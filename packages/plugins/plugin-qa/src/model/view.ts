@@ -55,5 +55,19 @@ export const viewTree = (
     !kind && !onlyTroubled,
   );
 
+/**
+ * A view as these results can show it: what is chosen on one page is kept for the others, which can lack the metric or
+ * the kind.
+ */
+export const fitView = (view: DashboardView, matrix: Matrix): DashboardView => {
+  const { kind, ...rest } = view;
+  const hasKind = kind !== undefined && (kind !== 'demo' || matrix.rows.some((row) => row.kind === kind));
+  return {
+    ...rest,
+    measure: measuresOf(matrix).includes(view.measure) ? view.measure : DEFAULT_VIEW.measure,
+    ...(hasKind ? { kind } : {}),
+  };
+};
+
 /** Everything a cell can show: the fixed measures, then the metrics by name. */
 export const measuresOf = (matrix: Matrix): Measure[] => [...FIXED_MEASURES, ...Object.keys(matrix.metrics).sort()];

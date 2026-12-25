@@ -33,10 +33,7 @@ export const testsByFlow = (rows: readonly MatrixRow[], flows: readonly Flow[]):
   const named = new Map(rows.flatMap(({ testId, flows }) => (flows ? [[testId, flows]] : [])));
   const result = new Map<string, MatrixRow[]>();
   for (const row of rows) {
-    const ids = new Set([
-      ...(byTitle.get(automationKey(row.path)) ?? []),
-      ...(named.get(row.testId) ?? []),
-    ]);
+    const ids = new Set([...(byTitle.get(automationKey(row.path)) ?? []), ...(named.get(row.testId) ?? [])]);
     for (const id of ids) {
       const own = result.get(id) ?? [];
       own.push(row);

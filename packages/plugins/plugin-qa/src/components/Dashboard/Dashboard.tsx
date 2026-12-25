@@ -4,14 +4,14 @@
 
 import { useAtom } from '@effect/atom-react/Hooks';
 import { RegistryContext } from '@effect/atom-react/RegistryContext';
-import React, { type ReactNode, useContext, useMemo, useState } from 'react';
+import React, { type ReactNode, useContext, useMemo } from 'react';
 
 import { type Matrix, QaService } from '@dxos/qa';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Status from '@dxos/react-ui/Status';
 import { useTranslation } from '@dxos/react-ui/Theme';
 
-import { DEFAULT_VIEW, type Design, type Flow, type Selection } from '#model';
+import { type Design, type Flow } from '#model';
 
 import { FLOWS } from '../../model/flow-index.ts';
 import { QaNamespace } from '../../namespace.ts';
@@ -21,6 +21,7 @@ import { overviewLayout, savedLayout } from '../Overview/layout.ts';
 import { queriesOf } from '../queries.ts';
 import { Results } from '../Results/index.ts';
 import { TestDetailPanel } from '../TestDetail/index.ts';
+import { savedView } from '../view-store.ts';
 import { DemosDashboard } from './DemosDashboard.tsx';
 import { Reading } from './Reading.tsx';
 
@@ -39,8 +40,9 @@ type LoadedProps = Required<Pick<QaDashboardProps, 'client' | 'flows'>> &
 const Loaded = ({ client, design, flows, matrix, actions, onOpen }: LoadedProps) => {
   const registry = useContext(RegistryContext);
   const queries = queriesOf(client);
-  const [view, setView] = useState(DEFAULT_VIEW);
-  const [selection, setSelection] = useState<Selection>();
+  const [view, setView] = useAtom(savedView);
+  const [selection, setSelection] = useAtom(queries.selection(design));
+  const [runId, setRunId] = useAtom(queries.chosenRun);
   const [saved, save] = useAtom(savedLayout);
   const layout = useMemo(() => overviewLayout(saved), [saved]);
   const handleOpen = (next: Design, nodeId?: string) => {
@@ -57,6 +59,8 @@ const Loaded = ({ client, design, flows, matrix, actions, onOpen }: LoadedProps)
             flows={flows}
             layout={layout}
             onLayoutChange={({ items }) => save(items)}
+            runId={runId}
+            onRunChange={setRunId}
             selection={selection}
             onSelectionChange={setSelection}
             onOpen={handleOpen}
@@ -69,6 +73,7 @@ const Loaded = ({ client, design, flows, matrix, actions, onOpen }: LoadedProps)
             onViewChange={setView}
             flows={design === 'flows' ? flows : undefined}
             chosen={queries.chosen(design)}
+            toggled={queries.toggled(design)}
             selection={selection}
             onSelectionChange={setSelection}
             actions={actions}

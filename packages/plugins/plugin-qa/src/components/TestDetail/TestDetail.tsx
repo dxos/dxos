@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+import { useAtom } from '@effect/atom-react/Hooks';
 import React, { useMemo, useState } from 'react';
 
 import { type History, type RunDetail } from '@dxos/qa';
@@ -18,6 +19,7 @@ import { formatChange, formatValue, infoOf, trendOf } from '#model';
 import { QaNamespace } from '../../namespace.ts';
 import { useCommits } from '../Commits/index.ts';
 import { StatusMark } from '../StatusMark/index.ts';
+import { savedChart } from '../view-store.ts';
 import { Artifacts } from './Artifacts.tsx';
 import { budgetsOf } from './budget.ts';
 import { BudgetLegend, BudgetList } from './BudgetList.tsx';
@@ -73,7 +75,10 @@ export const TestDetail = ({
   const { t } = useTranslation(QaNamespace.key);
   const { entries, path, variant, kind } = history;
   const view = useMemo(() => viewOf(history, detail, runId), [history, detail, runId]);
-  const [measure, setMeasure] = useState<Charted>('durationMs');
+  // A test that only passes or fails has a score that repeats its status.
+  const scored = entries.some(({ cell: { score } }) => score !== undefined && score > 0 && score < 1);
+  const [chart, saveChart] = useAtom(savedChart);
+  const measure: Charted = scored ? chart.measure : 'durationMs';
   const [hoveredId, setHoveredId] = useState<string>();
 
   const selectedId = view?.run.run.id;
@@ -92,8 +97,6 @@ export const TestDetail = ({
     () => changeOf({ history: commits, points, measure, selectedId }),
     [commits, points, measure, selectedId],
   );
-  // A test that only passes or fails has a score that repeats its status.
-  const scored = entries.some(({ cell: { score } }) => score !== undefined && score > 0 && score < 1);
 
   const { budgeted, listed, met, plain } = useMemo(() => budgetsOf(view?.test, stage), [view, stage]);
   const charted = useMemo(() => chartedMetrics(view?.test, entries, stage), [view, entries, stage]);
@@ -207,7 +210,9 @@ export const TestDetail = ({
                 <ToggleGroup.Root
                   type='single'
                   value={measure}
-                  onValueChange={(value) => setMeasure(CHARTED.find((option) => option === value) ?? measure)}
+                  onValueChange={(value) =>
+                    saveChart({ measure: CHARTED.find((option) => option === value) ?? measure })
+                  }
                 >
                   {CHARTED.map((value) => (
                     <ToggleGroup.Item key={value} size='sm' value={value} label={t(CHARTED_LABEL[value])} />
