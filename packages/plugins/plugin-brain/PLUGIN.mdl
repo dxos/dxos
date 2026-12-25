@@ -408,7 +408,8 @@ feat F-7: Facts from conversations as they happen
   req F-7.6:
     when: the assistant is mentioned in a chat that is being read
     then: its turn has the tools of the `org.dxos.skill.brain` skill, so it can answer from facts older than the
-          messages it is given; a chat that the message only links to does not give it them
+          messages it is given, and from facts of the space's other chats and mailboxes; a chat that the message only
+          links to does not give it them
 
   req F-7.8:
     when: reading is turned off for a chat whose assistant already had those tools
@@ -820,6 +821,13 @@ decision D-29: A lookup first forgets the facts of every deleted message in the 
   for: user:richburdon
   affects: [F-7.9, queryFacts, querySparql, summarizeSubject, generateReply]
   why: A SPARQL answer, such as a count, does not say which messages it came from, so nothing could be left out of it afterwards.
+```
+
+```mdl
+decision D-30: When it is mentioned in a chat, the assistant may use the facts of the whole space, not only that chat's.
+  date: 2026-12-25
+  by: user:richburdon
+  affects: [F-7.6]
 ```
 
 
