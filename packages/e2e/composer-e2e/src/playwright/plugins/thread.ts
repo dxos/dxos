@@ -12,7 +12,10 @@ export const Thread = {
     const form = page.getByTestId('create-channel-form');
     // Loading the form's chunk drops the dialog back to its type list, so the first pick may not stick.
     await expect(async () => {
-      await page.getByTestId('create-object-form.type.org.dxos.type.channel').click({ timeout: 5_000 });
+      // A form that opened after the last attempt gave up has replaced the type list.
+      if (!(await form.isVisible())) {
+        await page.getByTestId('create-object-form.type.org.dxos.type.channel').click({ timeout: 5_000 });
+      }
       await expect(form).toBeVisible({ timeout: 5_000 });
     }).toPass({ timeout: 30_000 });
     await form.getByRole('textbox').first().fill(name);

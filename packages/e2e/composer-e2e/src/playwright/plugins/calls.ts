@@ -16,6 +16,8 @@ export type CallSnapshot = {
   /** Whether a remote tile's video decoded new frames between two samples. */
   videoPlaying: boolean;
   /** Whether a live remote audio track carries a signal, and not only silence. */
+  audioArrives: boolean;
+  /** Whether an element that carries such a signal also plays it, which a rejected `play()` leaves it not doing. */
   audioHeard: boolean;
 };
 
@@ -59,27 +61,33 @@ export const Calls = {
     const videos = byTestId('calls.participant.remote').flatMap((tile) => [...tile.querySelectorAll('video')]);
     const before = videos.map((video) => video.currentTime);
 
+    let audioArrives = false;
     let audioHeard = false;
     const context = new AudioContext();
     try {
-      const analysers = byTestId('calls.audio').flatMap((audio) => {
-        const stream = audio instanceof HTMLAudioElement ? audio.srcObject : undefined;
+      const sources = byTestId('calls.audio').flatMap((audio) => {
+        if (!(audio instanceof HTMLAudioElement)) {
+          return [];
+        }
+        const stream = audio.srcObject;
         if (!(stream instanceof MediaStream) || !stream.getAudioTracks().some((track) => track.readyState === 'live')) {
           return [];
         }
         const analyser = context.createAnalyser();
         context.createMediaStreamSource(stream).connect(analyser);
-        return [analyser];
+        return [{ audio, analyser }];
       });
       // Chromium's fake microphone beeps once a second, so one reading can fall in a gap.
       const end = Date.now() + 1_500;
       do {
         await wait(50);
-        audioHeard ||= analysers.some((analyser) => {
+        const sounding = sources.filter(({ analyser }) => {
           const samples = new Float32Array(analyser.fftSize);
           analyser.getFloatTimeDomainData(samples);
           return samples.some((sample) => Math.abs(sample) > 0.01);
         });
+        audioArrives ||= sounding.length > 0;
+        audioHeard ||= sounding.some(({ audio }) => !audio.paused && !audio.muted && audio.volume > 0);
       } while (!audioHeard && Date.now() < end);
     } finally {
       await context.close();
@@ -93,12 +101,13 @@ export const Calls = {
         (tile) => tile.querySelector<HTMLElement>('[data-testid="calls.participant.name"]')?.innerText ?? '',
       ),
       videoPlaying: videos.some((video, index) => video.videoWidth > 0 && video.currentTime > before[index]),
+      audioArrives,
       audioHeard,
     };
   },
 
   /** One word for how far a call with `peer` got, so a poll that times out says where it stopped. */
-  describe: ({ inCall, remotes, videoPlaying, audioHeard }: CallSnapshot, peer: string): string => {
+  describe: ({ inCall, remotes, videoPlaying, audioArrives, audioHeard }: CallSnapshot, peer: string): string => {
     if (!inCall) {
       return 'not in the call';
     }
@@ -108,6 +117,9 @@ export const Calls = {
     if (!videoPlaying) {
       return `sees ${peer}, no video arrives`;
     }
-    return audioHeard ? `sees and hears ${peer}` : `sees ${peer}, no sound arrives`;
+    if (!audioHeard) {
+      return `sees ${peer}, ${audioArrives ? 'sound arrives but does not play' : 'no sound arrives'}`;
+    }
+    return `sees and hears ${peer}`;
   },
 };

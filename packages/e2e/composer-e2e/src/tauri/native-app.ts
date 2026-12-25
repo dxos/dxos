@@ -11,7 +11,7 @@ import {
   type TauriPage,
   launchTauri,
 } from '../../../../../.agents/skills/autocue/scripts/tauri/launch.mjs';
-import { bindTestAccount, readIdentity } from '../playwright/app-manager.ts';
+import { HUB_URL, bindTestAccount, readIdentity } from '../playwright/app-manager.ts';
 
 const WORKSPACE_ROOT = path.resolve(import.meta.dirname, '../../../../..');
 
@@ -19,7 +19,7 @@ const WORKSPACE_ROOT = path.resolve(import.meta.dirname, '../../../../..');
 export const APP_BINARY =
   process.env.DX_TAURI_APP ?? path.join(WORKSPACE_ROOT, 'packages/apps/composer-app/src-tauri/target/release/app');
 
-/** The EDGE environments a test may leave identities, spaces and meetings in. */
+/** The EDGE environments, their hubs included, a test may leave identities, accounts, spaces and meetings in. */
 const TEST_EDGE_HOSTS = ['preview.dxos.network', 'dev.dxos.network'];
 
 const freePort = () =>
@@ -38,6 +38,7 @@ const freePort = () =>
 export class NativeApp {
   /** Launches the app, with synthetic capture devices, and waits for it to finish booting. */
   static async launch({ log }: { log: string }): Promise<NativeApp> {
+    expect(TEST_EDGE_HOSTS, `accounts would be made on ${HUB_URL}`).toContain(new URL(HUB_URL).hostname);
     process.env.TAURI_WEBDRIVER_INIT_SCRIPT = path.join(import.meta.dirname, 'synthetic-media.js');
     const { page, close } = await launchTauri({
       app: APP_BINARY,

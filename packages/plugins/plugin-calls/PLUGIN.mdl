@@ -1328,12 +1328,19 @@ decision D-38: The macOS desktop app joins calls: its window's user agent names 
 ```
 
 ```mdl
-decision D-39: QA-3 is automated against the real desktop app, calls-service and RealtimeKit, and is run by hand rather than in CI. Adds [QA-3].
+decision D-39: An end-to-end test covers a meeting in the desktop app over the real calls services.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [QA-3]
+```
+
+```mdl
+decision D-40: QA-3 calls between the desktop app and a browser, and is run by hand rather than in CI. Fills in [D-39].
   date: 2026-12-24
   by: agent:claude-code
   for: user:dmaretskyi
   affects: [QA-3]
-  why: Dmytro asked for an end-to-end test of the real app and the real calls service, and CI has no Mac to run it on.
+  why: CI has no Mac to run it on.
 ```
 
 ## Appendix: Extension Definitions

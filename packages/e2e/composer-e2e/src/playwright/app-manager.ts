@@ -38,7 +38,7 @@ export const isLocalOrigin = (url = INITIAL_URL): boolean =>
   ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname);
 
 /** The hub that PR previews are built against (`.github/workflows/env/dev`). */
-const HUB_URL = process.env.DX_HUB_URL ?? 'https://preview.dxos.network/hub/';
+export const HUB_URL = process.env.DX_HUB_URL ?? 'https://preview.dxos.network/hub/';
 
 /** A toast's testid is its id; this one reports members admitted but not sent an invitation message. */
 const NOT_NOTIFIED_TOAST = 'org.dxos.plugin.space/add-members-not-notified';
