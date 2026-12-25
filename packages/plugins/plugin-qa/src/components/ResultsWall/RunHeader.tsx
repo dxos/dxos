@@ -14,6 +14,7 @@ import type * as Util from '@dxos/react-ui/Util';
 import { mx } from '@dxos/ui-theme';
 
 import { QaNamespace } from '../../namespace.ts';
+import { RunCommit } from '../Commits/index.ts';
 import { StatusMark } from '../StatusMark/index.ts';
 import { RunColumns, shortCommit } from './RunColumns.tsx';
 import { type RunTotals } from './triage.ts';
@@ -89,6 +90,7 @@ export const RunHeader = ({
             />
           )}
         </Layout.Flex>
+        <RunCommit source={source} classNames='max-w-full truncate whitespace-nowrap text-xs text-fg-muted' />
         <Layout.Flex align='center' gap='lg'>
           {changes
             .filter(({ status, count }) => status !== 'skipped' || count > 0)

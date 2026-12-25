@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+export * from './Commits/index.ts';
 export * from './Dashboard/index.ts';
 export * from './DashboardControls/index.ts';
 export * from './ResultsGrid/index.ts';

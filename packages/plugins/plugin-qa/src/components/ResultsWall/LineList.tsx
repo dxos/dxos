@@ -20,15 +20,17 @@ import {
   formatChange,
   formatValue,
   infoOf,
+  suspectsOf,
   valueOf,
 } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
+import { SuspectLabel, useCommits } from '../Commits/index.ts';
 import { KindIcon } from '../NodeLabel/index.ts';
 import { StatusMark } from '../StatusMark/index.ts';
 import { RunColumns, shortCommit } from './RunColumns.tsx';
 import { StatusBlock, ValueBar } from './RunMark.tsx';
-import { type Line, steadyTrend } from './triage.ts';
+import { type Line, steadyTrend, turnOfLine } from './triage.ts';
 
 /** The runs a trend calls "now", which the strip colors. */
 const NOW = 5;
@@ -80,6 +82,27 @@ const LineName = ({ line: { node, stage, trail, variant, reason } }: Pick<LinePr
       </span>
     </>
   );
+};
+
+/** What can have changed the test a line is about; undefined where no history is known. */
+const useSuspects = ({ line, context: { matrix } }: LineProps) => {
+  const { history } = useCommits();
+  return useMemo(() => {
+    const turn = turnOfLine(line, matrix.metrics);
+    const before = turn?.before === undefined ? undefined : matrix.runs[turn.before].source;
+    return turn && suspectsOf(history, before, matrix.runs[turn.at].source);
+  }, [line, matrix, history]);
+};
+
+const LineSuspects = (props: LineProps) => {
+  const suspects = useSuspects(props);
+  // One repository's results are on a wall, so any run names it.
+  const repository = props.context.matrix.runs.at(-1)?.source.repository;
+  return suspects && repository ? (
+    <span className='block truncate text-xs'>
+      <SuspectLabel suspects={suspects} repository={repository} />
+    </span>
+  ) : null;
 };
 
 type LineStripProps = LineProps & { marked: boolean };
@@ -162,7 +185,13 @@ const LineMetrics = ({ line: { node }, context: { matrix, metrics, shown } }: Li
   </span>
 );
 
-const LineChange = ({ line: { reason, trend, measure }, context: { matrix } }: LineProps) => {
+const LineChange = (props: LineProps) => {
+  const {
+    line: { reason, trend, measure },
+    context: { matrix },
+  } = props;
+  // Named under the test when they are known, which says more than the hash of a run.
+  const named = useSuspects(props) !== undefined;
   const { t } = useTranslation(QaNamespace.key);
   const commitOf = (index: number) => shortCommit(matrix.runs[index].source.commit);
   const [text, detail] = (() => {
@@ -170,7 +199,7 @@ const LineChange = ({ line: { reason, trend, measure }, context: { matrix } }: L
       case 'broken':
         return [
           t('wall-broken-runs.label', { count: reason.runs }),
-          t('wall-broken-since.label', { commit: commitOf(reason.since) }),
+          named ? t('wall-broken-row.label') : t('wall-broken-since.label', { commit: commitOf(reason.since) }),
         ];
       case 'flaky':
         return [
@@ -178,7 +207,10 @@ const LineChange = ({ line: { reason, trend, measure }, context: { matrix } }: L
           t('wall-flaky-of.label', { count: reason.ran }),
         ];
       case 'fixed':
-        return [t('wall-fixed.label'), t('wall-fixed-in.label', { commit: commitOf(reason.since) })];
+        return [
+          t('wall-fixed.label'),
+          named ? undefined : t('wall-fixed-in.label', { commit: commitOf(reason.since) }),
+        ];
       default:
         return [
           measure === 'status' || trend.change === undefined
@@ -239,6 +271,7 @@ export const LineList = ({ label, lines, selectedId, context }: LineListProps) =
             </Listbox.ItemIcon>
             <Listbox.ItemText>
               <LineName line={line} />
+              <LineSuspects line={line} context={context} />
             </Listbox.ItemText>
             {axis === 'runs' && <LineStrip line={line} context={context} marked={line.node.id === selectedId} />}
             {axis === 'metrics' && <LineMetrics line={line} context={context} />}

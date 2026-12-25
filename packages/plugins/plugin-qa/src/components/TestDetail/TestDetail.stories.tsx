@@ -5,6 +5,7 @@
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
 import React, { useEffect, useMemo, useState } from 'react';
+import { expect, userEvent, within } from 'storybook/test';
 
 import * as Service from '@dxos/compute/Service';
 import { type Artifact, type QaService, REPORT_FORMAT, type RunReport, type TestResult, testId } from '@dxos/qa';
@@ -207,6 +208,25 @@ export const RegressedStage: Story = { args: { selection: { testId: PROJECTS, st
 export const Improved: Story = { args: { selection: { testId: DOCUMENT } } };
 
 export const Failing: Story = { args: { selection: { testId: REPLY } } };
+
+/** The commits it started failing with stand out, and a fold opens to the ones in it. */
+export const FailingCommits: Story = {
+  tags: ['!dev'],
+  args: { selection: { testId: REPLY } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText('It started failing with one of these 4 commits.')).toBeInTheDocument();
+    const commits = canvas.getByTestId('qa.detail.commits');
+    await expect(commits.querySelectorAll('[data-suspect=true]')).toHaveLength(4);
+    const before = commits.children.length;
+    await userEvent.click(within(commits).getByRole('button', { name: /^100 commits/ }));
+    await expect(commits.children).toHaveLength(before + 99);
+    // The one suspect with a run, by its place: a date would depend on the time zone.
+    const [, run] = within(commits).getAllByRole('button', { name: /: Failed$/ });
+    await userEvent.click(run);
+    await expect(run).toHaveAttribute('aria-pressed', 'true');
+  },
+};
 
 /** It failed for a few runs and passes now. */
 export const Fixed: Story = { args: { selection: { testId: CURSOR } } };

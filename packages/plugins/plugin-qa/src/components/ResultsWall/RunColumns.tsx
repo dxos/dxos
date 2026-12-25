@@ -10,6 +10,7 @@ import * as Tooltip from '@dxos/react-ui/Tooltip';
 import { mx } from '@dxos/ui-theme';
 
 import { QaNamespace } from '../../namespace.ts';
+import { RunCommit } from '../Commits/index.ts';
 
 /** Short enough to feel like pointing at the mark, long enough not to flash while crossing the wall. */
 const OPEN_DELAY = 200;
@@ -98,6 +99,7 @@ export const RunColumns = ({
           <span className='flex flex-col'>
             <span className='font-semibold'>{describe(hovered)}</span>
             <span>{nameOf(hovered)}</span>
+            <RunCommit source={runs[hovered].source} />
           </span>
         )}
       </Tooltip.Content>

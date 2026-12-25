@@ -17,6 +17,7 @@ import { useTranslation } from '@dxos/react-ui/Theme';
 import { type Selection } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
+import { CommitsProvider } from '../Commits/index.ts';
 import { DetailFrame } from './DetailFrame.tsx';
 import { Notice } from './Notice.tsx';
 import { makeQueries } from './queries.ts';
@@ -73,14 +74,16 @@ export const TestDetailPanel = ({ client, selection, onSelectionChange }: TestDe
 
   if (history && runId !== undefined) {
     return (
-      <Loaded
-        key={history.testId}
-        queries={queries}
-        history={history}
-        runId={runId}
-        selection={selection}
-        onSelectionChange={onSelectionChange}
-      />
+      <CommitsProvider client={client} runs={history.entries.map(({ run }) => run)}>
+        <Loaded
+          key={history.testId}
+          queries={queries}
+          history={history}
+          runId={runId}
+          selection={selection}
+          onSelectionChange={onSelectionChange}
+        />
+      </CommitsProvider>
     );
   }
 

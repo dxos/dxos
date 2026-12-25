@@ -16,6 +16,9 @@ import { QA_CONNECTOR_ID, getEndpoint } from '../connection.ts';
 
 const LABEL = 'QA service';
 
+/** The one deployment, which CI pushes to; the form can name another, such as a local worker. */
+const DEFAULT_URL = 'https://qa-service.dxos.workers.dev';
+
 const CredentialSchema = Schema.Struct({
   url: Schema.String.annotate({
     title: 'Service URL',
@@ -58,7 +61,7 @@ export const QaConnector: ConnectorSpec.ConnectorEntry = {
   kind: 'custom',
   credentialForm: {
     schema: CredentialSchema,
-    defaultValues: { url: '', token: '' },
+    defaultValues: { url: DEFAULT_URL, token: '' },
     onValidate: ({ values }: { values: CredentialValues }) => probe(trimmed(values)),
     onSubmit: ({ values, connector }: { values: CredentialValues; connector: ConnectorSpec.ConnectorEntry }) =>
       Effect.sync(() => {

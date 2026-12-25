@@ -21,6 +21,7 @@ import {
 } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
+import { RunCommit } from '../Commits/index.ts';
 import { type GridColumn } from './columns.ts';
 import { runDateTime, shortCommit } from './format.ts';
 
@@ -62,6 +63,7 @@ const CellDetails = ({ matrix, node, column }: CellDetailsProps) => {
       <span>
         {runDateTime(summary)} · <span className='font-mono'>{shortCommit(summary)}</span>
       </span>
+      <RunCommit source={summary.source} />
       {cell ? (
         <Layout.Grid cols={['auto', 'auto', 'auto']} gap='xs' grow={false}>
           <span>{t('measure.status.label')}</span>

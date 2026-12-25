@@ -10,6 +10,7 @@ import * as Typography from '@dxos/react-ui/Typography';
 import { formatValue } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
+import { RunCommit } from '../Commits/index.ts';
 import { type RunView, formatMoment } from './detail.ts';
 
 export type FactsProps = { view: RunView };
@@ -29,6 +30,7 @@ export const Facts = ({ view: { run: summary, test, machine } }: FactsProps) => 
         <Typography.Link href={`${repository}/commit/${source.commit}`} classNames='font-mono'>
           {source.commit.slice(0, 10)}
         </Typography.Link>
+        <RunCommit source={source} classNames='max-w-full text-fg-muted' />
         {source.dirty && <span className='text-fg-muted'> {t('detail.fact.uncommitted.label')}</span>}
       </Fragment>,
     ],

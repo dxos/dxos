@@ -12,6 +12,7 @@ import { mx } from '@dxos/ui-theme';
 import { baselineOf, formatChange, formatValue, trendLineOf } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
+import { RunCommit } from '../Commits/index.ts';
 import { StatusMark } from '../StatusMark/index.ts';
 import { TrendBand, TrendLine } from '../TrendLine/index.ts';
 import { changeOf, domainOf, formatTicks, ticksOf } from './series.ts';
@@ -472,6 +473,7 @@ const RunReadout = ({ run: { run, source }, point, previous, info, context, deta
             <span className='font-mono'>{source.commit.slice(0, 7)}</span>
             <span className='truncate'>{run.name}</span>
           </Flex>
+          <RunCommit source={source} classNames='mt-1 line-clamp-2 text-fg-muted' />
         </>
       )}
     </div>

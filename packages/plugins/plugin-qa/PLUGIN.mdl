@@ -87,7 +87,10 @@ What we hold to be true of all four:
    is its size, and means that everywhere. A column of trends names its measure, since −0.09 means nothing alone.
 6. **A dot is a run and a line is a trend.** This holds for a chart and for a sparkline, so noise never looks like
    movement.
-7. **Color means someone should look.** Red is failed or worse, orange is flaky, green is better. What is as it was is
+7. **A commit is what changes a test.** Between a run that was green and one that was red there are commits, and
+   those are the *suspects*: one when every commit is tested, several when runs are nightly. A run says when something
+   was seen, and only a commit says what did it, so a commit has a title and an author wherever it is named.
+8. **Color means someone should look.** Red is failed or worse, orange is flaky, green is better. What is as it was is
    gray, or faint.
 
 ## Types
@@ -304,8 +307,8 @@ feat F-5: Agent access over MCP
 ```mdl
 feat F-6: The dashboards of the QA service
 
-  req F-6.1: The plugin adds a connector that takes the service's address and a token. The form reads one run with
-    them, and refuses a wrong address or token with the reason.
+  req F-6.1: The plugin adds a connector that takes a token and the service's address, which is filled in with that of
+    the deployed service and can be changed. The form reads one run with them, and refuses a wrong address or token with the reason.
   req F-6.2: A space with such a connection has the dashboards in the system group of its navigation tree: triage,
     with the grid of all tests and the trends under it. They go when the connection goes. No object is created.
   req F-6.3: Triage lists what is broken, flaky, worse and better now, and folds away what is healthy.
@@ -321,6 +324,19 @@ feat F-6: The dashboards of the QA service
   req F-6.11: A trend is worse, better or steady. Its change compares the median of the last five runs with the median
     of those before, in every view, as a difference for a score and as a percentage for the rest.
   req F-6.12: A sparkline draws a dot for each run and a line for the trend, as the charts do.
+  req F-6.13: The suspects of a change in a test are the commits after the last run before it, up to and with the first
+    run that has it, on the first-parent line of that run's commit. For a failure these runs are the last that did not
+    fail and the first that did; for a trend, the last as before and the first that left what was normal.
+  req F-6.14: When no commit can be named, it says why: both runs tested one commit, a run tested uncommitted changes,
+    no earlier run is known, or the earlier run's commit is not on the line. It never names a commit on a guess.
+  req F-6.15: Triage names the suspects under a test that is broken, worse, better or fixed: the title and the author of
+    a single commit, or how many there are, with the list on hover.
+  req F-6.16: The detail shows the commits a test ran on, newest first, with title, author, time and hash, linked to
+    GitHub, and each run on the commit it tested. The suspects stand out, and commits where nothing happened to the
+    test are folded.
+  req F-6.17: Wherever a run is named by its hash, its commit's title and author are beside it or in its tooltip.
+  req F-6.18: Without commits, as for older reports or an older service, everything else works as before, and triage
+    names the run's hash. A read of the commits that fails is mentioned in the detail, and nowhere hides results.
 ```
 
 ```mdl
@@ -626,6 +642,20 @@ scenario T-9: A connection brings the dashboards
   then: the triage dashboard is in the system group, with the grid and the trends under it
 ```
 
+```mdl
+scenario T-10: A broken test names the commits that can have broken it
+  given: nightly runs with four commits between each two, and a test that passed in one run and failed in the next
+  when: triage is opened, and then the test
+  then: its line says that it began with one of four commits, and the detail marks those four and folds the others
+```
+
+```mdl
+scenario T-11: Results without their history
+  given: a service that fails to list commits
+  when: triage is opened, and then a broken test
+  then: the line names the hash of the run it broke in, and the detail shows everything but the commits and says why
+```
+
 ## QA
 
 ```mdl
@@ -782,6 +812,61 @@ decision D-10: The deck is made of the plugin's own components and committed ima
   for: user:dmaretskyi
   affects: [F-7]
   why: The slides need a title, a text and an image, and that package would bring its editor and fonts into the plugin's dependencies.
+```
+
+```mdl
+decision D-11: The name, hash, author and time of commits are stored too, so that the git timeline can be rebuilt and shown.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-6.16]
+  why: So that a person sees exactly after which change something started failing.
+```
+
+```mdl
+decision D-12: Suspects come from the first-parent line of the first bad run, and a gap in it is reported and not bridged. Fills in [D-11].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.13, F-6.14]
+  why: A wrong name costs its author an afternoon, so an unknown range is worth more than a likely one.
+  rejected: Ordering commits by time, which mixes branches and is wrong after a rebase.
+```
+
+```mdl
+decision D-13: They are called commits and not changes. Fills in [D-11].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.15]
+  why: Change is already the size of a trend here, and each word has one meaning.
+```
+
+```mdl
+decision D-14: A trend began at the first run outside what was normal, unless two runs in a row were normal after it. Fills in [D-11].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.13]
+  why: One normal run among slow ones is noise. For a slow climb this is where it was first noticeable, not its only cause.
+```
+
+```mdl
+decision D-15: The timeline keeps the suspects, the run before them, each side of a failure and the selected run, and folds the rest. Fills in [D-11].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.16]
+  why: A month of nightly runs is over a hundred commits, and a handful of them matter to one test.
+```
+
+```mdl
+decision D-16: The connector's form is filled in with the address of the deployed service.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.1]
+  why: There is one deployment now, so only the token is left to ask for. A local worker can still be named.
+  supersedes: D-4
 ```
 
 ---

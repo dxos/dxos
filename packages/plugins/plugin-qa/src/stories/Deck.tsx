@@ -111,7 +111,7 @@ type ScreenshotSlideProps = {
 /** A picture of a view, and what to look at in it. */
 export const ScreenshotSlide = ({ src, alt, tall, notes }: ScreenshotSlideProps) => (
   <div className={mx('flex dx-grow gap-8', !tall && 'flex-col')}>
-    <div className={mx(tall ? 'order-last flex min-h-0 justify-end' : 'dx-grow')}>
+    <div className={mx(tall ? 'order-last flex min-h-0 items-start justify-end' : 'dx-grow')}>
       <img src={src} alt={alt} className='max-h-full max-w-full rounded-md border border-separator' />
     </div>
     <dl

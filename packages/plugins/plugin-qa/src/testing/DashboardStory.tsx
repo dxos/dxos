@@ -10,6 +10,8 @@ import { makeMemoryClient, seedReports } from '@dxos/qa/testing';
 
 import { type DashboardProps, type DashboardView, DEFAULT_VIEW, type Selection } from '#model';
 
+import { CommitsProvider } from '../components/Commits/index.ts';
+
 /** The seeded service, for a story that reads a run or a test's history. */
 export const seedClient: QaService.Reader = makeMemoryClient(seedReports());
 
@@ -26,12 +28,14 @@ export const DashboardStory = ({ dashboard: Dashboard, view: initial, selection:
   const [view, setView] = useState<DashboardView>({ ...DEFAULT_VIEW, ...initial });
   const [selection, setSelection] = useState(selected);
   return (
-    <Dashboard
-      matrix={matrix}
-      view={view}
-      onViewChange={setView}
-      selection={selection}
-      onSelectionChange={setSelection}
-    />
+    <CommitsProvider client={seedClient} runs={matrix.runs}>
+      <Dashboard
+        matrix={matrix}
+        view={view}
+        onViewChange={setView}
+        selection={selection}
+        onSelectionChange={setSelection}
+      />
+    </CommitsProvider>
   );
 };

@@ -14,6 +14,7 @@ import { mx } from '@dxos/ui-theme';
 import { type Axis, FIXED_MEASURES, type Measure, formatValue, infoOf } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
+import { RunCommit } from '../Commits/index.ts';
 import { type GridColumn, HEADER_HEIGHT, TREND_WIDTH } from './columns.ts';
 import { runDate, runDateTime, runDay, runMonth, shortCommit } from './format.ts';
 
@@ -27,6 +28,7 @@ const RunDetails = ({ summary }: { summary: RunSummary }) => {
       <span className='font-mono'>
         {shortCommit(summary, 10)} {summary.source.branch}
       </span>
+      <RunCommit source={summary.source} />
       <Layout.Grid cols={['auto', 1]} gap='xs' grow={false}>
         {TestStatus.literals.map((status) => (
           <React.Fragment key={status}>

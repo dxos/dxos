@@ -9,9 +9,12 @@ import {
   type Measure,
   type ResultNode,
   type Trend,
+  type Turn,
   filterTree,
   infoOf,
   trendOf,
+  turnAt,
+  turnOf,
   valueOf,
 } from '#model';
 
@@ -196,6 +199,23 @@ export const triage = ({ tree, metrics, view }: TriageOptions): Triage => {
       lines: testsUnder(node).map((test) => toLine(test)),
     })),
   };
+};
+
+/** The runs between which a line's test changed; a flaky one did not change once. */
+export const turnOfLine = ({ node, reason, measure }: Line, metrics: Matrix['metrics']): Turn | undefined => {
+  switch (reason?.type) {
+    case 'broken':
+    case 'fixed':
+      return turnAt(node.cells, reason.since);
+    case 'worse':
+    case 'better':
+      return turnOf(
+        node.cells.map((cell) => valueOf(cell, measure)),
+        infoOf(measure, metrics),
+      );
+    default:
+      return undefined;
+  }
 };
 
 export type RunTotals = { failed: number; flaky: number; passed: number; skipped: number };

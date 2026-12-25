@@ -37,6 +37,7 @@ export const resultsWallTranslations = {
   'wall-broken-runs.label_one': '{{count}} run',
   'wall-broken-runs.label_other': '{{count}} runs',
   'wall-broken-since.label': 'since {{commit}}',
+  'wall-broken-row.label': 'in a row',
   'wall-flaky-rate.label': '{{rate}}%',
   'wall-flaky-of.label': 'of {{count}} runs',
   'wall-fixed.label': 'Fixed',

@@ -17,6 +17,7 @@ import { useTranslation } from '@dxos/react-ui/Theme';
 import { type DashboardProps, type DashboardView, DEFAULT_VIEW, type Design, type Selection } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
+import { CommitsProvider } from '../Commits/index.ts';
 import { ResultsGrid } from '../ResultsGrid/index.ts';
 import { ResultsTrends } from '../ResultsTrends/index.ts';
 import { ResultsWall } from '../ResultsWall/index.ts';
@@ -101,7 +102,9 @@ export const QaDashboard = ({ client, design }: QaDashboardProps) => {
       value.runs.length === 0 ? (
         <Status.Empty icon='ph--check-square-offset--regular'>{t('dashboard.empty.message')}</Status.Empty>
       ) : (
-        <Loaded client={client} design={design} matrix={value} />
+        <CommitsProvider client={client} runs={value.runs}>
+          <Loaded client={client} design={design} matrix={value} />
+        </CommitsProvider>
       ),
   });
 };

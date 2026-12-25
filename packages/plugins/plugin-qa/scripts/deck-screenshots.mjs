@@ -17,6 +17,7 @@ const { chromium } = createRequire(path.join(root, 'package.json'))('@playwright
 
 const SHOTS = [
   { name: 'triage', story: 'components-dashboard--triage', width: 1280, height: 540 },
+  { name: 'commits', story: 'components-testdetail--failing', width: 520, height: 1200, section: 'Commits' },
   { name: 'grid', story: 'components-dashboard--grid', width: 1280, height: 540 },
   { name: 'trends', story: 'components-resultstrends--stages-by-duration', width: 1500, height: 632 },
   { name: 'detail', story: 'components-testdetail--regressed', width: 640, height: 760 },
@@ -24,12 +25,18 @@ const SHOTS = [
 
 const browser = await chromium.launch();
 await Promise.all(
-  SHOTS.map(async ({ name, story, width, height }) => {
+  SHOTS.map(async ({ name, story, width, height, section }) => {
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1.5, colorScheme: 'dark' });
     await page.goto(`${host}/iframe.html?id=plugins-plugin-qa-${story}&viewMode=story&globals=theme:dark`);
-    await page.getByText('Projects with tasks').first().waitFor({ timeout: 60_000 });
+    const target = section
+      ? page.getByRole('region', { name: section })
+      : page.getByText('Projects with tasks').first();
+    await target.waitFor({ timeout: 60_000 });
     await page.waitForLoadState('networkidle');
-    const png = await page.screenshot({ animations: 'disabled' });
+    const box = section && (await target.boundingBox());
+    // With the space the section has around it, since its text begins at its edge.
+    const clip = box && { x: 0, y: box.y - 8, width, height: box.height + 16 };
+    const png = await page.screenshot({ animations: 'disabled', ...(clip ? { clip } : {}) });
     // Playwright writes no webp, and the browser does.
     const webp = await page.evaluate(
       async (url) => {

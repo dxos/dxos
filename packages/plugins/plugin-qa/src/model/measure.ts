@@ -143,6 +143,26 @@ export const trendOf = (values: readonly (number | undefined)[], info: MetricInf
   return { direction: improved ? 'better' : 'worse', change };
 };
 
+/** Two runs, by index: the last that was as before, absent when none was, and the first that was not. */
+export type Turn = { before?: number; at: number };
+
+/** Where values left what was normal and did not come back; undefined when the trend is flat or it cannot be told. */
+export const turnOf = (values: readonly (number | undefined)[], info: MetricInfo): Turn | undefined => {
+  const baseline = baselineOf(values, info);
+  const { direction, change = 0 } = trendOf(values, info);
+  if (!baseline || direction === 'flat') {
+    return undefined;
+  }
+  const measured = values.flatMap((value, index) => (value === undefined ? [] : [{ value, index }]));
+  const strays = ({ value }: { value: number }) => (change > 0 ? value > baseline.high : value < baseline.low);
+  // Two in a row, since a single normal run among slow ones is noise and not a recovery.
+  const lastNormal = measured.findLastIndex((run, index) => index > 0 && !strays(run) && !strays(measured[index - 1]));
+  const first = measured.findIndex((run, index) => index > lastNormal && strays(run));
+  return first < 0
+    ? undefined
+    : { at: measured[first].index, ...(first > 0 ? { before: measured[first - 1].index } : {}) };
+};
+
 /** A trend line needs more points than a straight line through them would. */
 const MIN_FITTED = 5;
 

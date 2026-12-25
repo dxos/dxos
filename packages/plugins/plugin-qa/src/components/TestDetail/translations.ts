@@ -26,6 +26,23 @@ export const testDetailTranslations = {
   'detail.trend.worse.label': 'worse',
   'detail.chart.label': '{{measure}} over runs. Use the arrow keys to select a run.',
 
+  'detail.commits.title': 'Commits',
+  'detail.commits-folded.label_one': '{{count}} commit',
+  'detail.commits-folded.label_other': '{{count}} commits',
+  'detail.commits-problem.message': 'The commits could not be read. {{problem}}',
+  'detail.commit-run.label': 'Run of {{date}}: {{status}}',
+  'detail.failed-with.message_one': 'It started failing with this commit.',
+  'detail.failed-with.message_other': 'It started failing with one of these {{count}} commits.',
+  'detail.worse-with.message_one': 'It got worse with this commit.',
+  'detail.worse-with.message_other': 'It got worse with one of these {{count}} commits.',
+  'detail.better-with.message_one': 'It got better with this commit.',
+  'detail.better-with.message_other': 'It got better with one of these {{count}} commits.',
+  'detail.suspects-same.message':
+    'The run before tested the same commit, so no commit did this. The test is flaky, or its environment changed.',
+  'detail.suspects-uncommitted.message': 'A run here tested uncommitted changes, so no commit can be blamed.',
+  'detail.suspects-no-earlier.message': 'No recorded run before this did otherwise, so it is not known when it began.',
+  'detail.suspects-unknown.message': 'The commits between this and the run before it are not known.',
+
   'detail.stages.title': 'Stages',
   'detail.stage.label': 'Stage',
   'detail.change.label': 'Change',

@@ -26,6 +26,7 @@ import {
 } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
+import { RunCommit } from '../Commits/index.ts';
 import { DashboardControls } from '../DashboardControls/index.ts';
 import { RunChart, type RunContextSeries, type RunPoint, shortDate } from './RunChart.tsx';
 import { seriesOf } from './series.ts';
@@ -232,6 +233,7 @@ export const ResultsTrends = ({ matrix, view, onViewChange, selection, onSelecti
                             </span>
                             <span className='font-mono'>{run.source.commit.slice(0, 7)}</span>
                             <span>{run.source.branch ?? t('trends.unnamed-branch.label')}</span>
+                            <RunCommit source={run.source} classNames='truncate whitespace-nowrap' />
                             <Button.Root
                               variant='ghost'
                               size='xs'

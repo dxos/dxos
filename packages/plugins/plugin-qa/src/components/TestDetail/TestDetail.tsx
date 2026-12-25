@@ -13,13 +13,26 @@ import * as Tag from '@dxos/react-ui/Tag';
 import { useTranslation } from '@dxos/react-ui/Theme';
 import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
 
-import { formatChange, formatValue, infoOf, parentsLabel, trendOf, valueOf } from '#model';
+import {
+  type Turn,
+  failureTurn,
+  formatChange,
+  formatValue,
+  infoOf,
+  parentsLabel,
+  suspectsOf,
+  trendOf,
+  turnOf,
+  valueOf,
+} from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
+import { useCommits } from '../Commits/index.ts';
 import { StatusMark } from '../StatusMark/index.ts';
 import { Artifacts } from './Artifacts.tsx';
 import { budgetOf } from './budget.ts';
 import { BudgetLegend, BudgetList, type BudgetRow } from './BudgetList.tsx';
+import { CommitTimeline, type Turned } from './CommitTimeline.tsx';
 import { formatDay, formatMoment, viewOf } from './detail.ts';
 import { DetailFrame } from './DetailFrame.tsx';
 import { Facts } from './Facts.tsx';
@@ -105,6 +118,27 @@ export const TestDetail = ({
     points.map(({ value }) => value),
     info,
   );
+  const { history: commits, problem } = useCommits();
+  const tested = useMemo(() => points.map(({ run, status }) => ({ run, status })).reverse(), [points]);
+  const { suspects, turned } = useMemo((): { suspects?: ReturnType<typeof suspectsOf>; turned?: Turned } => {
+    const between = ({ before, at }: Turn) =>
+      suspectsOf(commits, before === undefined ? undefined : points[before].run.source, points[at].run.source);
+    const selected = points.findIndex(({ run }) => run.run.id === selectedId);
+    const failure = failureTurn(points, selected);
+    // The run in view comes first, then what the chart shows, then the last time the test broke.
+    const move =
+      points[selected]?.status === 'failed'
+        ? undefined
+        : turnOf(
+            points.map(({ value }) => value),
+            info,
+          );
+    return move && trend.direction !== 'flat'
+      ? { suspects: between(move), turned: trend.direction }
+      : failure
+        ? { suspects: between(failure), turned: 'failed' }
+        : {};
+  }, [commits, points, selectedId, info.unit, trend.direction]);
   // A test that only passes or fails has a score that repeats its status.
   const scored = entries.some(({ cell: { score } }) => score !== undefined && score > 0 && score < 1);
 
@@ -308,6 +342,21 @@ export const TestDetail = ({
             onHover={setHoveredId}
           />
         </Section>
+      )}
+
+      {tested.some(({ run }) => commits.has(run.source.commit)) ? (
+        <Section title={t('detail.commits.title')}>
+          <CommitTimeline
+            history={commits}
+            runs={tested}
+            selectedRunId={selectedId}
+            suspects={suspects}
+            turned={turned}
+            onSelectRun={onSelectRun}
+          />
+        </Section>
+      ) : (
+        problem && <p className='text-xs text-fg-muted'>{t('detail.commits-problem.message', { problem })}</p>
       )}
 
       {view && view.stages.length > 0 && (

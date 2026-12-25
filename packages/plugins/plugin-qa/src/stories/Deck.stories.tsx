@@ -11,6 +11,7 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import { translations } from '#translations';
 
+import commitsUrl from './assets/commits.webp';
 import detailUrl from './assets/detail.webp';
 import gridUrl from './assets/grid.webp';
 import trendsUrl from './assets/trends.webp';
@@ -139,7 +140,7 @@ const SLIDES: Slide[] = [
           ],
           ['How do my package’s tests do?', <b key='view'>All tests</b>, 'Every test against every run'],
           ['Is it getting slower, and which part?', <b key='view'>Trends</b>, 'A chart for each part or metric'],
-          ['What happened in this run?', <b key='view'>The detail</b>, 'One test: history, stages, budgets, video'],
+          ['What happened in this run?', <b key='view'>The detail</b>, 'One test: history, commits, stages, budgets'],
         ]}
       />
     ),
@@ -152,9 +153,28 @@ const SLIDES: Slide[] = [
         src={triageUrl}
         alt='The test results that need someone'
         notes={[
-          ['Broken now', 'The commit it broke in is on the line.'],
+          ['Broken now', 'With the commit that did it, or how many it can be.'],
           ['Flaky and worse', 'How often it is flaky, or how far it moved and in which stage.'],
           ['Healthy', 'Everything else, folded away by package.'],
+        ]}
+      />
+    ),
+  },
+  {
+    title: 'What broke it: the commits in between',
+    content: (
+      <ScreenshotSlide
+        tall
+        src={commitsUrl}
+        alt='The commits a failing test ran on, with the four that can have broken it marked'
+        notes={[
+          ['The suspects are in red', 'Every commit after the last run that passed, up to the first that failed.'],
+          [
+            'One, or one of several',
+            'When every commit is tested there is one. Otherwise you see how many to look at.',
+          ],
+          ['Marks are runs', 'On the commit each one tested. Click its date to see that run.'],
+          ['No guesses', 'If both runs tested the same commit, or the history has a gap, it says so.'],
         ]}
       />
     ),
@@ -231,8 +251,8 @@ const SLIDES: Slide[] = [
           ['Turn on the QA plugin', 'In the plugin registry.'],
           ['Add a connection', 'In the space’s settings, under Connections, choose “QA service”.'],
           [
-            'Paste the address and a token',
-            'A token that may only read is enough. A wrong one is refused in the form.',
+            'Paste a token',
+            'One that may only read is enough. The address is filled in, and a wrong token is refused.',
           ],
           [
             'Open “Test results”',
