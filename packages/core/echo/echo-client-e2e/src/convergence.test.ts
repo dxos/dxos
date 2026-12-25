@@ -179,16 +179,15 @@ describe('merge convergence', () => {
       });
     }
 
-    // The watermark advances past the fold, so nothing is left above it to fold twice. Polled: it is
-    // on the loser's document, which can reach this client after the winner's.
+    // The watermark advances past the fold, so nothing is left above it to fold twice. Awaited, because it is in the
+    // loser's document, which can reach the reader after the winner's.
     await waitForCondition({
       condition: async () => {
-        const folded = (await allTasks(db1)).find((task: any) => task.id === loserId);
-        const foldedCore = folded && getObjectCore(folded);
-        const watermark = foldedCore?.getMergedAtHeads();
-        return watermark !== undefined && foldedCore?.getChangedDataFieldsSince(watermark).length === 0;
+        const foldedCore = getObjectCore((await allTasks(db1)).find((task: any) => task.id === loserId));
+        const watermark = foldedCore.getMergedAtHeads();
+        return watermark !== undefined && foldedCore.getChangedDataFieldsSince(watermark).length === 0;
       },
-      timeout: 10_000,
+      timeout: 5_000,
     });
   });
 
