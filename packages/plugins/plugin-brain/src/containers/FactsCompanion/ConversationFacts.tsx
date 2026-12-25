@@ -25,8 +25,7 @@ import { BrainOperation } from '#types';
 
 import * as ConversationRoutine from '../../ConversationRoutine.ts';
 import { BrainNamespace } from '../../namespace.ts';
-import { type ConversationScope, useConversationMessages } from './use-conversation.ts';
-import { useFacts } from './use-facts.ts';
+import { type ConversationScope, useConversationFacts } from './use-conversation.ts';
 
 export type ConversationFactsProps = {
   conversation: ConversationScope;
@@ -37,17 +36,13 @@ export type ConversationFactsProps = {
 /** The facts read from one conversation, newest message first, with the switch that starts and stops reading it. */
 export const ConversationFacts = ({ conversation, attendableId }: ConversationFactsProps) => {
   const { t, dtLocale } = UiHooks.useTranslation(BrainNamespace.key);
-  const { owner, uri } = conversation;
+  const { owner } = conversation;
   const db = Obj.getDatabase(owner);
   const client = Hooks.useCapability(ClientCapabilities.Client);
   const { invokePromise } = Hooks.useOperationInvoker();
   const readOnly = ToolkitHooks.useReadOnly();
 
-  const stored = useFacts(client, db?.spaceId, uri);
-  const { messages, deleted } = useConversationMessages(conversation);
-  // A deleted message's facts leave the memory on the routine's next run; until then they are only hidden.
-  const facts = useMemo(() => stored.filter(({ attribution }) => !deleted.has(attribution.source)), [stored, deleted]);
-
+  const { facts, messages } = useConversationFacts(conversation);
   const members = useMembers(db?.spaceId);
   const factBySource = useMemo(
     () => new Map<string, Fact.Fact>(facts.map((fact) => [fact.attribution.source, fact])),

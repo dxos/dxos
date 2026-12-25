@@ -180,7 +180,8 @@ feat F-1: Channel chat
     the author's avatar, with neither border, background nor emoji button.
   req F-1.5: Each message's heading MUST end in its time, right-aligned and relative ("5 minutes ago"), with the full
     date in a tooltip. The message's buttons MUST float in a toolbar above the row's top right corner while the message
-    is hovered, tapped or holds focus.
+    is hovered, tapped or holds focus. A pointer MUST rest on the message for 200 ms first; focus from the keyboard
+    shows the toolbar at once.
   req F-1.6: In a chat's composer, `@` MUST offer the space's other members and insert `@name`; `+` MUST offer the
     space's objects and insert a link, shown as a chip there and in the sent message; and `/` at the start MUST offer
     the channel's commands and run the one picked. `+` and a digit (`+1`) offers nothing.
@@ -221,6 +222,8 @@ feat F-1: Channel chat
     stop it from the message's toolbar; it then shows "Stopped." and the turn MUST end.
     A reply that has not come after three minutes, waiting included, MUST show as failed, also when the app that was
     to write it has closed. It MAY create and change objects, and MUST NOT delete them, whoever asks.
+  req F-1.20: A name that a plugin's `NamedObjects` capability gives for an object MUST show in a chat's messages as a link to
+    that object, with its preview card. An `@name`, code and a link MUST stay as they are, and so MUST the stored message.
 ```
 
 ```mdl
@@ -823,4 +826,37 @@ decision D-65: The filter matches the text and the sender of the messages in mem
   for: user:richburdon
   affects: [F-1]
   why: A backend hands over its messages rather than a feed to query, and a channel has nowhere to keep a filter.
+```
+
+```mdl
+decision D-66: A message's toolbar waits 200 ms before it appears.
+  date: 2026-12-25
+  by: user:richburdon
+  supersedes: D-36
+  affects: [F-1.5]
+```
+
+```mdl
+decision D-67: The toolbar takes no clicks while it waits, leaves at once, and has no wait when the keyboard reaches it. Fills in [D-66].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.5]
+  why: A click must not land on a button that is not shown yet.
+```
+
+```mdl
+decision D-68: Names in a chat's messages link to their objects, with a hover card. Adds [F-1.20].
+  date: 2026-12-25
+  by: user:richburdon
+  affects: [F-1.20]
+```
+
+```mdl
+decision D-69: Another plugin says which objects a chat's messages name, through the `NamedObjects` capability; the chat only draws the links. Fills in [D-68].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.20]
+  why: The chat works without a plugin that reads messages.
 ```
