@@ -11,6 +11,7 @@ import { formatValue } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
 import { RunCommit } from '../Commits/index.ts';
+import { webPage } from '../links.ts';
 import { type RunView, formatMoment } from './detail.ts';
 
 export type FactsProps = { view: RunView };
@@ -19,11 +20,12 @@ export const Facts = ({ view: { run: summary, test, machine } }: FactsProps) => 
   const { t } = useTranslation(QaNamespace.key);
   const { run, source, machines } = summary;
   const repository = `https://github.com/${source.repository}`;
+  const url = webPage(run.url);
   const runName = `${run.name}, ${formatMoment(run.startedAt)}`;
   const file = test?.file && `${test.file}${test.line === undefined ? '' : `:${test.line}`}`;
 
   const facts: [label: string, value: ReactNode][] = [
-    [t('detail.fact.run.label'), run.url ? <Typography.Link href={run.url}>{runName}</Typography.Link> : runName],
+    [t('detail.fact.run.label'), url ? <Typography.Link href={url}>{runName}</Typography.Link> : runName],
     [
       t('detail.fact.commit.label'),
       <Fragment key='commit'>

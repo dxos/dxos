@@ -14,10 +14,11 @@ import { type Flow } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
 import { CommitText, useCommits } from '../Commits/index.ts';
+import { webPage } from '../links.ts';
 import { Artifacts } from '../TestDetail/Artifacts.tsx';
 import { formatMoment } from '../TestDetail/detail.ts';
 import { DetailFrame } from '../TestDetail/DetailFrame.tsx';
-import { demoFlows, demoTitle, demoVideo, hostedUrl } from './summary.ts';
+import { demoFlows, demoTitle, demoVideo } from './summary.ts';
 
 export type DemoPlayerProps = { demo: Demo; flows: readonly Flow[]; onClose: () => void };
 
@@ -27,7 +28,7 @@ export const DemoPlayer = ({ demo, flows, onClose }: DemoPlayerProps) => {
   const { run, source } = demo.run;
   const commit = useCommits().history.get(source.commit);
   const video = demoVideo(demo);
-  const page = hostedUrl(demo);
+  const page = webPage(demo.run.run.url);
   const shown = demoFlows(demo, flows);
 
   const facts: [label: string, value: ReactNode][] = [

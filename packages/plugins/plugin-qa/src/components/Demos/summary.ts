@@ -25,10 +25,6 @@ export const demoStill = (demo: Demo): string | undefined => linked(demo, 'scree
 
 export const demoVideo = (demo: Demo): Artifact | undefined => linked(demo, 'video');
 
-/** Whoever pushed the run wrote its address, so nothing but a web page is linked. */
-export const hostedUrl = ({ run: { run } }: Demo): string | undefined =>
-  run.url !== undefined && URL.canParse(run.url) && new URL(run.url).protocol === 'https:' ? run.url : undefined;
-
 export type DemoFlow = { id: string; test: string; title?: string };
 
 /** The flows a demo shows, with their titles where the specs of this repository have them. */

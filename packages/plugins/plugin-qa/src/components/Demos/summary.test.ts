@@ -6,7 +6,7 @@ import { describe, test } from 'vitest';
 
 import { type Artifact, type Demo } from '@dxos/qa';
 
-import { demoFlows, demoId, demoPackage, demoStill, demoTitle, demoVideo, hostedUrl } from './summary.ts';
+import { demoFlows, demoId, demoPackage, demoStill, demoTitle, demoVideo } from './summary.ts';
 
 const artifact = (kind: Artifact['kind'], url?: string): Artifact => ({
   name: kind,
@@ -53,14 +53,6 @@ describe('a demo', () => {
     expect([demoPackage(makeDemo()), demoTitle(makeDemo())]).toEqual(['plugin-qa', 'Work through a plan']);
     const bare = makeDemo({ path: ['Tour'] });
     expect([demoPackage(bare), demoTitle(bare)]).toEqual([undefined, 'Tour']);
-  });
-
-  test('links to its page only on the web', ({ expect }) => {
-    expect(hostedUrl(makeDemo({ url: 'https://dx.pub/demo/qa/' }))).toBe('https://dx.pub/demo/qa/');
-    for (const url of ['javascript:alert(1)', 'http://dx.pub/demo/', 'not an address']) {
-      expect(hostedUrl(makeDemo({ url }))).toBeUndefined();
-    }
-    expect(hostedUrl(makeDemo())).toBeUndefined();
   });
 
   test('has a still and a video only where they can be fetched', ({ expect }) => {
