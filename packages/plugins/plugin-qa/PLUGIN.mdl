@@ -337,6 +337,9 @@ feat F-6: The dashboards of the QA service
   req F-6.17: Wherever a run is named by its hash, its commit's title and author are beside it or in its tooltip.
   req F-6.18: Without commits, as for older reports or an older service, everything else works as before, and triage
     names the run's hash. A read of the commits that fails is mentioned in the detail, and nowhere hides results.
+  req F-6.19: Triage says how the counts of a run changed against the previous result of each test in it, whichever run
+    that was in. A test without an earlier result among the runs shown is not counted, and when no test has one,
+    nothing is said.
 ```
 
 ```mdl
@@ -867,6 +870,15 @@ decision D-16: The connector's form is filled in with the address of the deploye
   affects: [F-6.1]
   why: There is one deployment now, so only the token is left to ask for. A local worker can still be named.
   supersedes: D-4
+```
+
+```mdl
+decision D-17: A run's counts are compared test by test with each test's previous result, and not with the run before.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6.19]
+  why: CI runs different suites in turn, so an end-to-end run after a unit run looked like thousands of tests gone and new failures.
 ```
 
 ---

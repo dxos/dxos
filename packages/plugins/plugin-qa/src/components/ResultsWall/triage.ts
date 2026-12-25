@@ -235,18 +235,48 @@ export const totalsOf = (tree: readonly ResultNode[], runs: number): RunTotals[]
   return totals;
 };
 
+/**
+ * How each run's counts differ from the previous result of every test in it, so that runs of different suites are never
+ * set against each other. A test without an earlier result adds nothing; a run of only such tests has no changes.
+ */
+export const changesOf = (tree: readonly ResultNode[], runs: number): (RunTotals | undefined)[] => {
+  const changes: (RunTotals | undefined)[] = Array.from({ length: runs }, () => undefined);
+  for (const { node } of tree.flatMap((root) => testsUnder(root))) {
+    let previous: Cell | undefined;
+    node.cells.forEach((cell, index) => {
+      if (!cell) {
+        return;
+      }
+      if (previous) {
+        const change = (changes[index] ??= { failed: 0, flaky: 0, passed: 0, skipped: 0 });
+        change[cell.status]++;
+        change[previous.status]--;
+      }
+      previous = cell;
+    });
+  }
+  return changes;
+};
+
 /** As many as fit where the strip of runs was. */
 const MAX_METRICS = 4;
 
-export type Wall = Triage & { metrics: string[]; totals: RunTotals[] };
+export type Wall = Triage & {
+  metrics: string[];
+  totals: RunTotals[];
+  /** Per run; absent where no test had an earlier result. */
+  changes: (RunTotals | undefined)[];
+};
 
 /** All that the wall shows of the results for a view. */
 export const wallOf = (matrix: Matrix, view: DashboardView): Wall => {
   const tree = viewTree(matrix, view);
+  // A run's counts are of all its tests, also while only the troubled ones are listed.
+  const all = viewTree(matrix, { ...view, onlyTroubled: false });
   return {
     ...triage({ tree, metrics: matrix.metrics, view }),
     metrics: metricNames({ id: '', type: 'group', name: '', cells: [], children: tree }).slice(0, MAX_METRICS),
-    // A run's counts are of all its tests, also while only the troubled ones are listed.
-    totals: totalsOf(viewTree(matrix, { ...view, onlyTroubled: false }), matrix.runs.length),
+    totals: totalsOf(all, matrix.runs.length),
+    changes: changesOf(all, matrix.runs.length),
   };
 };

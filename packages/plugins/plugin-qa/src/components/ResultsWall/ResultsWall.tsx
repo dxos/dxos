@@ -117,7 +117,7 @@ const Group = ({ group: { node, lines }, axis, selectedId, context }: GroupProps
 export const ResultsWall = ({ matrix, view, onViewChange, selection, onSelectionChange }: DashboardProps) => {
   const { t } = useTranslation(QaNamespace.key);
   const { runs } = matrix;
-  const { attention, healthy, metrics, totals } = useMemo(() => wallOf(matrix, view), [matrix, view]);
+  const { attention, healthy, metrics, totals, changes } = useMemo(() => wallOf(matrix, view), [matrix, view]);
 
   // A selection always names a test, so a run chosen on its own is kept here.
   const [ownRunId, setOwnRunId] = useState<string>();
@@ -168,6 +168,7 @@ export const ResultsWall = ({ matrix, view, onViewChange, selection, onSelection
           <RunHeader
             matrix={matrix}
             totals={totals}
+            changes={changes}
             shown={shown}
             selected={selectedRun}
             onSelect={handleSelectRun}

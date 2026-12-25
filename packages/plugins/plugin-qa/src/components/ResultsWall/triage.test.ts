@@ -10,7 +10,7 @@ import { makeMemoryClient, seedReports } from '@dxos/qa/testing';
 
 import { type DashboardView, DEFAULT_VIEW, type ResultNode, viewTree } from '#model';
 
-import { type Line, statusReason, steadyTrend, totalsOf, triage, wallOf } from './triage.ts';
+import { type Line, changesOf, statusReason, steadyTrend, totalsOf, triage, wallOf } from './triage.ts';
 
 const matrixOf = (runs: number) => {
   const reports = seedReports();
@@ -83,6 +83,22 @@ describe('triage of the seeded runs', () => {
     expect(wallOf(matrix, { ...DEFAULT_VIEW, onlyTroubled: true }).totals).toEqual(totals);
     expect(totals).toEqual(matrix.runs.map(({ counts }) => counts));
     expect(totals[20].passed - totals[21].passed).toBeGreaterThan(0);
+  });
+});
+
+describe('changes of a run', () => {
+  const unit = nodeOf(['passed', 'passed', null]);
+  const none = { failed: 0, flaky: 0, passed: 0, skipped: 0 };
+
+  test('a run of other tests than the run before has nothing to compare', ({ expect }) => {
+    const fresh = [nodeOf([null, null, 'failed']), nodeOf([null, null, 'passed']), nodeOf([null, null, 'skipped'])];
+    expect(changesOf([unit, ...fresh], 3)).toEqual([undefined, none, undefined]);
+  });
+
+  test('each test is compared with its own last result, across runs without it', ({ expect }) => {
+    const broke = nodeOf(['passed', null, 'failed']);
+    const firstFailure = nodeOf([null, null, 'failed']);
+    expect(changesOf([unit, broke, firstFailure], 3)[2]).toEqual({ ...none, failed: 1, passed: -1 });
   });
 });
 

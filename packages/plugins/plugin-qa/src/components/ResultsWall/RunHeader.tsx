@@ -32,6 +32,8 @@ const signed = (value: number) => (value > 0 ? `+${value}` : `−${Math.abs(valu
 export type RunHeaderProps = Util.ThemedClassName<{
   matrix: Matrix;
   totals: readonly RunTotals[];
+  /** Per run, against the previous result of each test in it; absent when no test has one. */
+  changes: readonly (RunTotals | undefined)[];
   /** The run whose counts are shown. */
   shown: number;
   /** Absent when the latest is shown because nothing was chosen. */
@@ -44,6 +46,7 @@ export const RunHeader = ({
   classNames,
   matrix: { runs, readAt },
   totals,
+  changes,
   shown,
   selected,
   onSelect,
@@ -51,12 +54,7 @@ export const RunHeader = ({
   const { t } = useTranslation(QaNamespace.key);
   const { run, source } = runs[shown];
   const counts = totals[shown];
-  const before = shown > 0 ? totals[shown - 1] : undefined;
-  const changes = COUNTED.map((status) => ({
-    status,
-    count: counts[status],
-    change: before ? counts[status] - before[status] : 0,
-  }));
+  const change = changes[shown];
   const maxTrouble = Math.max(1, ...totals.map(({ failed, flaky }) => failed + flaky));
   const maxPassed = Math.max(1, ...totals.map(({ passed }) => passed));
   const troubleHeight = (count: number) => ({ height: `${(count / maxTrouble) * TROUBLE_HEIGHT}px` });
@@ -66,19 +64,24 @@ export const RunHeader = ({
     <div
       className={mx('grid gap-y-3 px-3 pt-2 pb-3 @3xl:grid-cols-(--wall-columns) @3xl:items-end @3xl:px-0', classNames)}
     >
-      <Layout.Flex column gap='xs' classNames='@3xl:col-span-2 @3xl:ps-2'>
+      <Layout.Flex column gap='xs' classNames='min-w-0 @3xl:col-span-full @3xl:ps-2 @5xl:col-span-2 @5xl:pe-4'>
         <Layout.Flex align='center' gap='sm' classNames='h-6 text-sm text-fg-muted'>
-          <span className='font-semibold text-fg'>
+          <span className='whitespace-nowrap font-semibold text-fg'>
             {selected === undefined ? t('wall-latest-run.label') : t('wall-selected-run.label')}
           </span>
           <span className='font-mono text-xs'>{shortCommit(source.commit)}</span>
           {source.branch && (
-            <Layout.Flex align='center' gap='xs'>
+            <Layout.Flex align='center' gap='xs' classNames='min-w-0'>
               <Icon.Icon icon='ph--git-branch--regular' size='sm' />
-              {source.branch}
+              <span className='truncate'>{source.branch}</span>
             </Layout.Flex>
           )}
-          <Typography.Timestamp date={run.startedAt} now={new Date(readAt)} variant='relative' />
+          <Typography.Timestamp
+            date={run.startedAt}
+            now={new Date(readAt)}
+            variant='relative'
+            classNames='whitespace-nowrap'
+          />
           {selected !== undefined && (
             <Button.Root
               variant='ghost'
@@ -91,21 +94,26 @@ export const RunHeader = ({
           )}
         </Layout.Flex>
         <RunCommit source={source} classNames='max-w-full truncate whitespace-nowrap text-xs text-fg-muted' />
-        <Layout.Flex align='center' gap='lg'>
-          {changes
-            .filter(({ status, count }) => status !== 'skipped' || count > 0)
-            .map(({ status, count, change }) => (
-              <Layout.Flex key={status} align='center' gap='xs' classNames={mx(count === 0 && 'text-fg-muted')}>
-                <StatusMark status={status} />
-                <span className='text-xl font-semibold'>{count}</span>
-                <span className='text-sm text-fg-muted'>{t(`wall-${status}.label`)}</span>
-                {change !== 0 && <span className='text-sm tabular-nums'>{signed(change)}</span>}
-              </Layout.Flex>
-            ))}
+        <Layout.Flex align='center' gap='lg' classNames='flex-wrap gap-y-0'>
+          {COUNTED.filter((status) => status !== 'skipped' || counts[status] > 0 || change?.skipped).map((status) => (
+            <Layout.Flex
+              key={status}
+              align='center'
+              gap='xs'
+              classNames={mx('whitespace-nowrap', counts[status] === 0 && 'text-fg-muted')}
+            >
+              <StatusMark status={status} />
+              <span className='text-xl font-semibold'>{counts[status]}</span>
+              <span className='text-sm text-fg-muted'>{t(`wall-${status}.label`)}</span>
+              {change && change[status] !== 0 && <span className='text-sm tabular-nums'>{signed(change[status])}</span>}
+            </Layout.Flex>
+          ))}
         </Layout.Flex>
-        <span className='text-xs text-fg-muted'>
-          {changes.some(({ change }) => change !== 0) ? t('wall-run-changes.label') : t('wall-run-same.label')}
-        </span>
+        {change && (
+          <span className='text-xs text-fg-muted'>
+            {COUNTED.some((status) => change[status] !== 0) ? t('wall-run-changes.label') : t('wall-run-same.label')}
+          </span>
+        )}
       </Layout.Flex>
       <RunColumns
         runs={runs}
@@ -113,6 +121,8 @@ export const RunHeader = ({
         describe={(index) => t('wall-run-counts.label', totals[index])}
         selected={selected}
         marked
+        // Its own row until the text has room beside it, but always in the column of the lines' runs.
+        classNames='@3xl:col-start-3'
         onSelect={onSelect}
       >
         {(index) => {
