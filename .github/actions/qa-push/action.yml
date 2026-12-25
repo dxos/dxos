@@ -1,8 +1,8 @@
 name: Push results to the QA service
 description: >
   Sends the results of the tests this job ran to the QA service (`packages/common/qa/SPEC.mdl`). Never fails the job:
-  a push that does not work is a warning, and a job without the token, such as a fork's, prints a notice. Call after
-  the tests with `if: ${{ !cancelled() }}`, so a red run is recorded too.
+  a push that does not work is a warning, and a job without the token, such as a fork's, prints a notice. Call it after
+  the tests, also when they failed, with `continue-on-error`, which covers an action that does not load.
 
 inputs:
   url:

@@ -869,6 +869,7 @@ jobs:
         if: ${{ !cancelled() }}
         # Longer than the command's own deadlines, which are 6 minutes together.
         timeout-minutes: 7
+        continue-on-error: true
         uses: ./.github/actions/qa-push
         with:
           url: ${{ vars.DX_QA_URL }}
@@ -1017,6 +1018,7 @@ jobs:
         if: ${{ !cancelled() }}
         # Longer than the command's own deadlines, which are 6 minutes together.
         timeout-minutes: 7
+        continue-on-error: true
         uses: ./.github/actions/qa-push
         with:
           url: ${{ vars.DX_QA_URL }}
@@ -1174,6 +1176,7 @@ jobs:
         if: ${{ !cancelled() }}
         # Longer than the command's own deadlines, which are 6 minutes together.
         timeout-minutes: 7
+        continue-on-error: true
         uses: ./.github/actions/qa-push
         with:
           url: ${{ vars.DX_QA_URL }}
@@ -1312,6 +1315,7 @@ jobs:
         if: ${{ !cancelled() }}
         # Longer than the command's own deadlines, which are 6 minutes together.
         timeout-minutes: 7
+        continue-on-error: true
         uses: ./.github/actions/qa-push
         with:
           url: ${{ vars.DX_QA_URL }}
