@@ -66,6 +66,13 @@ const dismissIfVisible = async (page, selector) => {
   }
 };
 
+const closeCompanion = async (page) => {
+  await dismissIfVisible(page, '[data-testid="plankHeading.closeCompanion"]');
+  // The pointer is left on a button whose tooltip covers the plank's toolbar.
+  await page.mouse.move(800, 700);
+  await page.waitForTimeout(600);
+};
+
 const openRoutine = async (demo, page, label) => {
   const item = page.locator(TREE_ITEM(label)).first();
   if (!(await item.isVisible().catch(() => false))) {
@@ -73,7 +80,7 @@ const openRoutine = async (demo, page, label) => {
   }
   await demo.click({ selector: `${TREE_ITEM(label)} >> nth=0`, label });
   await page.locator('[data-testid="routine.toolbar.run"]').first().waitFor({ timeout: 30_000 });
-  await dismissIfVisible(page, '[data-testid="plankHeading.closeCompanion"]');
+  await closeCompanion(page);
 };
 
 /** Waits for the turn to end: its activity line unmounts when idle, and stays gone between tool calls. */
@@ -139,6 +146,7 @@ export const steps = [
       );
       await page.locator('[data-testid="spacePlugin.space"]').last().click();
       await page.locator(TREE_ITEM('Mailboxes')).first().waitFor({ timeout: 60_000 });
+      await closeCompanion(page);
     },
   },
   {
