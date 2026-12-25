@@ -162,15 +162,18 @@ export class TraceBuilder {
     { runOf, continues, ...timing }: Timing & { runOf?: Process.Process; continues?: boolean },
   ): Process.Process {
     const name = operation.meta.name ? `${operation.meta.name} (${operation.meta.key})` : String(operation.meta.key);
+    const [trigger] = routine.triggers;
     const process = this.#process({
       ...timing,
       key: operationKey(operation),
       name,
       environment: { space: this.#space.id },
-      annotations: Annotation.buildDictionary(() => {}),
+      annotations: Annotation.buildDictionary((dictionary) =>
+        Annotation.setDictionary(dictionary, Process.TriggerAnnotation, trigger.uri),
+      ),
     });
     this.#trace(process, operation, {
-      trigger: routine.triggers[0],
+      trigger,
       ...(runOf ? { runId: runOf.pid } : {}),
       ...(continues ? { continues } : {}),
     });

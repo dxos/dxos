@@ -215,7 +215,11 @@ export const steps = [
     run: async ({ demo, page }) => {
       await caption(demo, 'Enable a second routine; a new email will trigger it');
       await openRoutine(demo, page, 'Contacts from mail');
-      await demo.click({ selector: '[data-testid="routine.toolbar.deploy"] >> nth=0', label: 'Enable' });
+      // Left on when the step is replayed, since a click would turn it off.
+      const enable = '[data-testid="routine.toolbar.deploy"] >> nth=0';
+      if (!(await page.locator(enable).locator('input').isChecked())) {
+        await demo.click({ selector: enable, label: 'Enable' });
+      }
       await deliver(page, {
         name: 'Ada Okafor',
         email: 'ada@lumenlabs.example',

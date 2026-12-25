@@ -5,7 +5,7 @@
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
 import React from 'react';
-import { expect, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
@@ -18,7 +18,8 @@ import * as Routine from '@dxos/compute/Routine';
 import * as Script from '@dxos/compute/Script';
 import * as Trace from '@dxos/compute/Trace';
 import * as Trigger from '@dxos/compute/Trigger';
-import { Feed } from '@dxos/echo';
+import { Feed, Filter, Obj } from '@dxos/echo';
+import { useQuery } from '@dxos/echo-react';
 import { Connection, Cursor } from '@dxos/link';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import * as TracePanel from '@dxos/plugin-assistant/TracePanel';
@@ -31,6 +32,7 @@ import { RoutinePlugin } from '@dxos/plugin-routine/testing';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import { useSpaces } from '@dxos/react-client/echo';
 import { ViewStateProvider } from '@dxos/react-ui-attention';
+import * as Button from '@dxos/react-ui/Button';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import { TagIndex, Text } from '@dxos/schema';
 import { Outline, Task, TaskSet } from '@dxos/types';
@@ -128,17 +130,30 @@ type Story = StoryObj<typeof meta>;
 
 const TIMEOUT = 30_000;
 
-/** Waits until the tree shows each path of labels, outermost first, at one level deeper each. */
+/** Whether some row named by the path's last label has the labels before it as its ancestors, outermost first. */
+const hasPath = (tree: HTMLElement, path: string[]): boolean => {
+  // The rows are flat and in order, so a row's ancestors are the last rows seen at each lower level.
+  let matched = 0;
+  for (const row of tree.querySelectorAll<HTMLElement>('[aria-level]')) {
+    const depth = Number(row.getAttribute('aria-level')) - 1;
+    matched = Math.min(matched, depth);
+    if (matched === depth && within(row).queryAllByText(path[depth], { exact: true }).length > 0) {
+      matched = depth + 1;
+      if (matched === path.length) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
+/** Waits until the tree shows each path of labels, outermost first, each under the one before it. */
 const expectPaths =
   (...paths: string[][]): NonNullable<Story['play']> =>
   async ({ canvasElement }) => {
     const tree = await within(canvasElement).findByRole('tree', {}, { timeout: TIMEOUT });
     for (const path of paths) {
-      for (const [level, name] of path.entries()) {
-        const rows = await within(tree).findAllByText(name, { exact: true }, { timeout: TIMEOUT });
-        const levels = rows.map((row) => row.closest('[aria-level]')?.getAttribute('aria-level'));
-        await expect(levels, name).toContain(String(level + 1));
-      }
+      await waitFor(() => expect(hasPath(tree, path), path.join(' > ')).toBe(true), { timeout: TIMEOUT });
     }
   };
 
@@ -186,6 +201,40 @@ export const FinishedAndRemote: Story = {
 export const Ungrouped: Story = {
   args: { scenario: ungrouped },
   play: expectPaths(['Analyze Mailbox'], ['Work', 'Draft replies — Work']),
+};
+
+const RetargetStory = (args: StoryArgs) => {
+  const [space] = useSpaces();
+  const triggers = useQuery(space?.db, Filter.type(Trigger.Trigger));
+  const mailboxes = useQuery(space?.db, Filter.type(Mailbox.Mailbox));
+  const handleRetarget = () => {
+    const personal = mailboxes.find((mailbox) => mailbox.name === 'Personal');
+    for (const trigger of triggers) {
+      Obj.update(trigger, (trigger) => {
+        if (personal && trigger.spec?.kind === 'feed') {
+          trigger.spec.feed = personal.feed;
+        }
+      });
+    }
+  };
+
+  return (
+    <>
+      <Button.Root label='Move to Personal' onClick={handleRetarget} />
+      <DefaultStory {...args} />
+    </>
+  );
+};
+
+/** A routine pointed at another mailbox moves there at once, since the panel follows the trigger as it is now. */
+export const Retargeted: Story = {
+  args: { scenario: mailboxRoutines },
+  render: RetargetStory,
+  play: async (context) => {
+    await expectPaths(['Work', 'Draft replies — Work'])(context);
+    await userEvent.click(within(context.canvasElement).getByRole('button', { name: 'Move to Personal' }));
+    await expectPaths(['Personal', 'Draft replies — Work'])(context);
+  },
 };
 
 export const Empty: Story = {

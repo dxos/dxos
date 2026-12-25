@@ -489,8 +489,8 @@ const fileNode = (root: ProcessNode, node: ProcessNode): void => {
   const active = state !== undefined && state !== Process.State.IDLE && !Process.isExited(state);
   let parent = root;
   for (const group of node.description?.groups ?? []) {
-    // Prefixed by the parent, since the tree model resolves a node by id alone.
-    const id = `${parent.id}/${group.id}`;
+    // Prefixed by the parent, since the tree model resolves a node by id alone; encoded, since an id may hold a slash.
+    const id = `${parent.id}/${encodeURIComponent(group.id)}`;
     let child = parent.children.find((candidate) => candidate.id === id);
     if (child?.group === undefined) {
       child = { id, group: { ...group, pids: [], active: false }, children: [] };

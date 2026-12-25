@@ -56,4 +56,18 @@ describe('buildProcessForest', () => {
     const [process] = group?.children.find((node) => node.group?.id === 'routine')?.children ?? [];
     expect(process.children.map((node) => node.process?.pid)).toEqual(['child']);
   });
+
+  test('keeps groups apart when an id holds a slash', ({ expect }) => {
+    const groupsOf: Record<string, string[]> = { a: ['x/y'], b: ['x', 'y'] };
+    const root = buildProcessForest(
+      [processOf('a', Process.State.RUNNING, 1), processOf('b', Process.State.RUNNING, 2)],
+      3,
+      new Map(),
+      ({ pid }) => ({ groups: groupsOf[pid].map((id) => ({ id, label: id })) }),
+    );
+    const slashed = root.children.find((node) => node.group?.id === 'x/y');
+    const nested = root.children.find((node) => node.group?.id === 'x')?.children[0];
+    expect(nested?.group?.id).toBe('y');
+    expect(slashed?.id).not.toBe(nested?.id);
+  });
 });

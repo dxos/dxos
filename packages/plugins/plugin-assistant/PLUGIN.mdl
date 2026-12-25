@@ -889,6 +889,13 @@ test QA-13: The trace panel groups processes under the objects they work for
     - name: Ask an agent
       do: Start a chat and ask it to write a document.
       expect: a row for the chat holds the agent's process, and each tool call appears in the trace below
+  after:
+    - name: Disable the triggered routine
+      do: Open "Contacts from mail" and turn Enable off.
+      expect: the switch is off, and a new email starts no run
+    - name: Delete what the run made
+      do: Delete the chat, the document it wrote, and the drafts and contacts the routines made.
+      expect: none of them is left; the space, the mailbox and the two routines of `given` remain
 ```
 
 ## Changelog

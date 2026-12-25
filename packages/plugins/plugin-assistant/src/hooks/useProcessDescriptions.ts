@@ -71,6 +71,8 @@ export const useProcessDescriptions = (
 
         const sessions = new Map<string, ProcessGroup[]>();
         for (const chat of chats) {
+          // The queries report which objects there are, not what changes in them.
+          get(Obj.atom(chat));
           const agent = agents.find((agent) => agent.id === Obj.getParent(chat)?.id);
           const groups = toGroups(agent, chat);
           sessions.set(chat.id, groups);
@@ -81,10 +83,17 @@ export const useProcessDescriptions = (
         }
 
         const routineByTrigger = new Map(
-          routines.flatMap((routine) => routine.triggers.map((ref) => [entityKey(ref.uri.toString()), routine])),
+          routines.flatMap((routine) => {
+            get(Obj.atom(routine));
+            return routine.triggers.map((ref) => [entityKey(ref.uri.toString()), routine]);
+          }),
         );
         const runs = new Map<string, TriggeredRun>();
         for (const trigger of triggers) {
+          // By property, since a feed trigger's cursor moves with every run.
+          get(Obj.atomProperty(trigger, 'spec'));
+          get(Obj.atomProperty(trigger, 'input'));
+          get(Obj.atomProperty(trigger, 'runnable'));
           const routine = routineByTrigger.get(trigger.id);
           const subject = getSubject(get, trigger) ?? (routine && Obj.getParent(routine));
           const runnable = trigger.runnable && get(trigger.runnable.atom);
