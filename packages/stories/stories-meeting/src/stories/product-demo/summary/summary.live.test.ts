@@ -11,12 +11,13 @@ import { join } from 'node:path';
 import { DirectAiServiceLayer } from '@dxos/ai/testing';
 import { TestDatabaseLayer } from '@dxos/compute-runtime/testing';
 import { Database, Feed, Obj, Ref } from '@dxos/echo';
+import { EntityId } from '@dxos/keys';
 import { Cursor } from '@dxos/link';
 import { Pipeline } from '@dxos/pipeline';
 import { SummaryStage, TranscriptFeed, Workspace } from '@dxos/pipeline-transcription/meeting';
 import * as Markdown from '@dxos/plugin-document/Markdown';
 import { Text } from '@dxos/schema';
-import { Message, Organization, Outline, Person } from '@dxos/types';
+import { Organization, Outline, Person, Transcript } from '@dxos/types';
 
 import { PEOPLE } from '../script.ts';
 import { CALL } from './script.ts';
@@ -35,11 +36,12 @@ const TYPES = [
   Cursor.Cursor,
   Feed.Feed,
   Markdown.Document,
-  Message.Message,
   Organization.Organization,
   Outline.Outline,
   Person.Person,
   Text.Text,
+  Transcript.Transcript,
+  Transcript.TranscriptEntry,
 ];
 
 const PERSONS = [
@@ -85,14 +87,16 @@ describe.skipIf(!OUT)('Meeting outline (live)', () => {
           const due = pending.splice(0, pending.filter(({ at }) => at <= now).length);
           yield* Feed.append(
             feed,
-            due.map(({ name, text }) => {
-              const created = new Date().toISOString();
-              return Message.make({
-                created,
-                sender: { name },
-                blocks: [{ _tag: 'transcript', started: created, text }],
-              });
-            }),
+            due.map(({ at, name, text }) =>
+              Transcript.makeEntry({
+                _tag: 'utterance',
+                id: EntityId.random(),
+                final: true,
+                text,
+                start: Math.round(at * 1_000),
+                speaker: { id: name, actor: { name } },
+              }),
+            ),
           );
           yield* Database.flush({ indexes: true });
           const started = performance.now();

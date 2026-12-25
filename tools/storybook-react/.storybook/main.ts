@@ -20,6 +20,7 @@ import { reactCompilerOptions } from '../../../react-compiler.config.ts';
 import { withRetry } from './indexers.ts';
 import { isPerfBundle, perfBundlePlugin, slimWasmPlugin } from './perf-bundle.ts';
 import { specFilesPlugin } from './spec-files.ts';
+import { transcribeProxyPlugin } from './transcribe-proxy.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -546,6 +547,9 @@ export const createConfig = (
           },
 
           !isVitestRun && rearmWatchPlugin(),
+
+          // Lets the direct transcription stories stream audio to Workers AI; it spends real tokens, so no test run mounts it.
+          isInteractiveDev && transcribeProxyPlugin({ rootDir }),
 
           // Ahead of `importSource`, which would otherwise resolve the automerge packages first.
           slimWasmPlugin(),

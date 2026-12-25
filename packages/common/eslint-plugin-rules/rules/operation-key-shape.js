@@ -27,6 +27,7 @@ const VERBS = new Set([
   'add',
   'adjust',
   'analyze',
+  'annotate',
   'append',
   'answer',
   'apply',

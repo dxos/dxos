@@ -118,6 +118,9 @@ Treat the user as an expensive, intermittent resource — minimize round-trips.
   teardown race hides real failures). Tolerate a specific known signature only
   via a narrowly-scoped `onUnhandledError`, never a blanket ignore. Full rule →
   `code-style` skill.
+- **Fix flaky and slow tests as you go.** When a run or a CI log shows one, find the cause and fix it on your
+  branch, even if your change did not cause it; a rerun is not a fix. Never fix one by raising a timeout, adding a
+  retry or skipping it. Batch these fixes into one push. Quarantine → `trunk-quarantine` skill.
 - **Never change or remove a copyright notice.** A contributor's copyright line
   stays exactly as written. The only permitted edit — when the lint header rule
   demands it — is ADDING a `Copyright <year> DXOS.org` line alongside the

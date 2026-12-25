@@ -13,10 +13,9 @@ import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as Credential from '@dxos/compute/Credential';
 import * as Service from '@dxos/compute/Service';
 import { EdgeAiHttpClient } from '@dxos/edge-client';
+import * as EdgeAiClient from '@dxos/plugin-client/EdgeAiClient';
 
 import { AssistantOptions } from '#types';
-
-import { makeEdgeAiClient } from '../util/edge-ai-client.ts';
 
 /** Host stripped by {@link EdgeAiHttpClient}; only the request path reaches EDGE. */
 const EDGE_SENTINEL_URL = 'http://edge.internal';
@@ -25,7 +24,7 @@ export default Capability.makeModule(
   Effect.fnUntraced(function* (options: AssistantOptions.AssistantPluginOptions | void) {
     const resolvers = yield* Capability.getAll(AppCapabilities.AiModelResolver);
     const manager = yield* Capability.Service;
-    const edgeAiClient = makeEdgeAiClient(manager);
+    const edgeAiClient = EdgeAiClient.make(manager);
     yield* Effect.addFinalizer(() => Effect.sync(() => edgeAiClient.dispose()));
 
     // The terminal fallback serves the keyless models: Cloudflare's decision models (with the default

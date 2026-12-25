@@ -7,17 +7,12 @@
 import type * as Atom from 'effect/reactivity/Atom';
 
 import * as Capability from '@dxos/app-framework/Capability';
-import { type Database, type Feed } from '@dxos/echo';
 import { type EntityLookup as EntityLookupFn } from '@dxos/pipeline-transcription';
-import { type Message } from '@dxos/types';
+import { type TrackTranscriber as TrackTranscriber$ } from '@dxos/react-ui-transcription/capture';
+import { type Transcript } from '@dxos/types';
 
 import { TranscriptionNamespace } from '../namespace.ts';
 import * as SettingsModule from './Settings.ts';
-
-/**
- * Enriches a transcript message before it is written to the feed (e.g. entity linking).
- */
-export type TranscriptMessageEnricher = (message: Message.Message) => Promise<Message.Message>;
 
 /**
  * Service contract for the meeting transcription manager. Consumers (e.g. plugin-meeting) depend on
@@ -26,24 +21,34 @@ export type TranscriptMessageEnricher = (message: Message.Message) => Promise<Me
  */
 export interface TranscriptionManager {
   readonly enabled: Atom.Atom<boolean>;
-  setFeed(db: Database.Database, feed: Feed.Feed): void;
+  /** What is said is appended to this transcript, which must be in a database. */
+  setTranscript(transcript: Transcript.Transcript): void;
   setAudioTrack(track?: MediaStreamTrack): Promise<void>;
   setRecording(recording?: boolean): void;
   setEnabled(enabled: boolean): Promise<void>;
-  /** Transcribes whatever audio is still buffered, resolving once its segments are written. */
+  /** Transcribes whatever audio is still buffered, resolving once it is written. */
   flush(): Promise<void>;
   open(): Promise<this>;
   close(): Promise<this>;
 }
 
 export type TranscriptionManagerProviderProps = {
-  messageEnricher?: TranscriptMessageEnricher;
+  /** Who is heard on the audio track; defaults to the local identity. */
+  speaker?: Transcript.Speaker;
 };
 
 export type TranscriptionManagerProvider = (props: TranscriptionManagerProviderProps) => TranscriptionManager;
 
 export const TranscriptionManagerProvider = Capability.makeSingleton<TranscriptionManagerProvider>()(
   `${TranscriptionNamespace.key}.capability.transcriptionManager`,
+);
+
+/**
+ * Transcribes a microphone track for a component, outside meetings. Undefined while transcription is unavailable (no
+ * EDGE or no identity), so a control can be disabled, and no microphone requested, before it is used.
+ */
+export const TrackTranscriber = Capability.makeSingleton<Atom.Atom<TrackTranscriber$ | undefined>>()(
+  `${TranscriptionNamespace.key}.capability.trackTranscriber`,
 );
 
 export const Settings = Capability.makeSingleton<Atom.Writable<SettingsModule.Settings>>()(

@@ -5,8 +5,9 @@
 import * as Effect from 'effect/Effect';
 
 import * as Operation from '@dxos/compute/Operation';
-import { Database, Feed, Obj } from '@dxos/echo';
-import { Message } from '@dxos/types';
+import { Database, Feed } from '@dxos/echo';
+import { EntityId } from '@dxos/keys';
+import { Transcript } from '@dxos/types';
 
 import { MeetingOperation } from '#types';
 
@@ -19,17 +20,20 @@ const handler: Operation.WithHandler<typeof MeetingOperation.Reply> = MeetingOpe
       const meeting = yield* Database.load(meetingRef);
       const transcript = yield* Database.load(meeting.transcript).pipe(Effect.orDie);
       const feed = yield* Database.load(transcript.feed).pipe(Effect.orDie);
-      const started = new Date().toISOString();
-      const message = Obj.make(Message.Message, {
-        created: started,
-        // A named participant: the transcript shows its byline, where an assistant-role line renders as a marker.
-        sender: { name: Addressing.AGENT_NAME },
-        blocks: [{ _tag: 'transcript', started, text }],
-        properties: { meeting: { agent: true, ...(replyTo !== undefined ? { replyTo } : {}) } },
-      });
-      yield* Feed.append(feed, [message]);
+      const id = EntityId.random();
+      yield* Feed.append(feed, [
+        Transcript.makeEntry({
+          _tag: 'utterance',
+          id,
+          final: true,
+          text,
+          start: Date.now() - Transcript.startedAt(transcript),
+          speaker: { id: 'agent', actor: { role: 'assistant', name: Addressing.AGENT_NAME } },
+          ...(replyTo !== undefined && { replyTo }),
+        }),
+      ]);
       yield* Database.flush();
-      return { line: message.id };
+      return { line: id };
     }),
   ),
 );

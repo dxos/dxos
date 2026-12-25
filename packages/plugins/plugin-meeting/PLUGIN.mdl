@@ -207,7 +207,7 @@ op Summarize
 ```mdl
 op Reply
   key: org.dxos.operation.meeting.sendReply
-  desc: Appends the meeting agent's reply to the meeting's transcript feed, as a transcript line whose sender is Kai.
+  desc: Appends the meeting agent's reply to the meeting's transcript feed, as an utterance whose speaker is Kai, in the role `assistant`.
   input:
     meeting: Ref<Meeting>
     text: string
@@ -256,7 +256,7 @@ feat F-3: Real-Time Transcription
 
   req F-3.1:
     when: a transcript segment is written
-    then: the transcript sink enriches it with entity extraction before it is appended
+    then: it is appended as it was heard, and the names in it are appended later as annotations [F-6]
 
   req F-3.2:
     when: the call's transcription activity is on
@@ -273,7 +273,7 @@ feat F-3: Real-Time Transcription
 
   req F-3.5:
     when: a segment is written
-    then: the sink resolves the active meeting's feed at that moment and appends in arrival order, so a slow enrichment
+    then: the sink resolves the active meeting's feed at that moment and appends in arrival order, so a slow lookup
       never reorders the feed and a meeting selected mid-call still receives the segments that follow
 
   req F-3.6:
@@ -348,16 +348,16 @@ feat F-5: Notes
 feat F-6: Entity Extraction
 
   req F-6.1:
-    when: entityExtraction setting is true and a transcript message arrives
-    then: each mention of a person, an organization, the meeting's agent, or an object the space holds under a title (a document, a project, a drawing, a sheet) that finds one clear match is linked to it in the message
+    when: entityExtraction setting is true and a transcript line arrives
+    then: each mention of a person, an organization, the meeting's agent, or an object the space holds under a title (a document, a project, a drawing, a sheet) that finds one clear match is linked to it by an `entity` annotation
 
   req F-6.2:
     when: entityExtraction setting is false
-    then: messages are stored without annotation enrichment
+    then: lines are stored without annotations
 
   req F-6.3:
     when: a mention matches several objects equally, or none
-    then: it is left unlinked and kept on the message as a candidate
+    then: it is left unlinked and annotated without a reference
 
   req F-6.4:
     when: transcription is turned on for a meeting that has no entity extraction routine, and the entityExtraction setting is true
@@ -506,8 +506,8 @@ feat F-12: Notes from the Start of a Call
 service TranscriptFeed
   desc: What one run of a meeting script reads, from `@dxos/pipeline-transcription/meeting`, a library whose stages a script composes.
   ops:
-    TranscriptFeed.open(options: { feed, cursor? }) → Reading      # every message of the transcript, and which lines are new
-    TranscriptFeed.lines(reading: Reading) → Stream<Message>
+    TranscriptFeed.open(options: { feed, cursor? }) → Reading      # every line of the transcript, and which are new
+    TranscriptFeed.lines(reading: Reading) → Stream<Line>
     TranscriptFeed.commit(reading: Reading) → Tally                # advances the routine's position, or records why the run failed
 ```
 
@@ -1908,6 +1908,31 @@ decision D-76: A pending start of transcription gives way to a Stop from any dev
   why: Every device that joins may now start transcription, and a start waits several seconds for the meeting and the call, so one could turn it back on after somebody stopped it.
   rejected:
     - Giving way only on the device that stopped: that was the rule while a person had to press Start on each device.
+```
+
+```mdl
+decision D-77: A meeting's transcript is stored as its own data type rather than as Messages, and transcripts already stored are not migrated.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-3, F-6, Reply]
+```
+
+```mdl
+decision D-78: The Meeting Participant Process writes each segment as an `Utterance` whose id is its entry's id, and each time it was not listening as a `Gap`. Fills in [D-77].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3, Reply]
+  why: The agent's prompt, its reply and every annotation name a line by id, and one id for both lets any of them find the entry.
+```
+
+```mdl
+decision D-79: An outline snapshot is an `outline` annotation of the transcript that names its document. Fills in [D-77]; amends [D-71].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11, F-12]
+  why: The `summary` block and the `threadId` that carried this belonged to Message.
 ```
 
 ## Appendix: Extension Definitions

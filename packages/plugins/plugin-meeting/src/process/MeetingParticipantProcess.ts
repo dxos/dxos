@@ -25,7 +25,7 @@ import { Annotation, Database, Feed, Filter, Obj } from '@dxos/echo';
 import { EntityId, IdentityDid } from '@dxos/keys';
 import { log } from '@dxos/log';
 import * as CallsService from '@dxos/plugin-calls/CallsService';
-import { Message, Transcript } from '@dxos/types';
+import { Transcript } from '@dxos/types';
 
 import { Meeting } from '#types';
 
@@ -59,7 +59,7 @@ export const Input = Schema.Union([
 ]);
 export type Input = Schema.Schema.Type<typeof Input>;
 
-/** An event accepted from the stream, with the id of the message it becomes, kept until it is in the feed. */
+/** An event accepted from the stream, with the id of the entry it becomes, kept until it is in the feed. */
 const Accepted = Schema.Struct({ id: EntityId, key: Schema.String, event: CallsService.TranscriptEvent });
 type Accepted = Schema.Schema.Type<typeof Accepted>;
 
@@ -125,34 +125,34 @@ export const dedupeKey = (event: CallsService.TranscriptEvent): string =>
  * Who a segment's speaker is, from the participant name calls-service gave it: a guest by the label its identity
  * presents it under, an identity by its verified DID, anyone else by the name RealtimeKit has.
  */
-export const toSender = (speaker: string): { identityDid: string } | { name: string } => {
-  const { identity, label } = CallsService.parseParticipantName(speaker);
+export const toSpeaker = (participant: string): Transcript.Speaker => {
+  const { identity, label } = CallsService.parseParticipantName(participant);
   if (label !== undefined) {
-    return { name: label };
+    return { id: participant, actor: { name: label } };
   }
-  return IdentityDid.isValid(identity) ? { identityDid: identity } : { name: identity };
+  return IdentityDid.isValid(identity)
+    ? { id: identity, actor: { identityDid: identity } }
+    : { id: identity, actor: { name: identity } };
 };
 
-/** The feed message for an event: a transcript line from its speaker, or a status marker for a gap. */
-export const toMessage = (id: EntityId, event: CallsService.TranscriptEvent): Message.Message =>
-  CallsService.isTranscriptGap(event)
-    ? Obj.make(Message.Message, {
+/** What an event is in the transcript: an utterance of its speaker, or a gap. */
+export const toContent = (
+  id: EntityId,
+  event: CallsService.TranscriptEvent,
+  transcript: Pick<Transcript.Transcript, 'started'>,
+): Transcript.Utterance | Transcript.Gap => {
+  const at = (time: string) => Date.parse(time) - Transcript.startedAt(transcript);
+  return CallsService.isTranscriptGap(event)
+    ? { _tag: 'gap', id, start: at(event.from), end: at(event.to) }
+    : {
+        _tag: 'utterance',
         id,
-        created: event.to,
-        sender: { name: 'Transcription' },
-        blocks: [
-          {
-            _tag: 'status',
-            statusText: `Transcription was interrupted from ${event.from} to ${event.to}; speech in between may be missing.`,
-          },
-        ],
-      })
-    : Obj.make(Message.Message, {
-        id,
-        created: event.started,
-        sender: toSender(event.speaker),
-        blocks: [{ _tag: 'transcript', started: event.started, text: event.text }],
-      });
+        final: true,
+        text: event.text,
+        start: at(event.started),
+        speaker: toSpeaker(event.speaker),
+      };
+};
 
 /**
  * The agent a turn addressed to Kai goes to: the first enabled `Agent` the meeting's space holds, in the query's own
@@ -195,10 +195,10 @@ export const routeTurn = Effect.fnUntraced(function* (
 
 /**
  * The Meeting Participant Process: listens to a meeting through `CallsService.transcript` and appends each segment,
- * and each gap as a marker, to the `Meeting`'s transcript feed once, in arrival order. It runs unchanged locally and
+ * and each gap, to the `Meeting`'s transcript feed once, in arrival order. It runs unchanged locally and
  * on EDGE; the host supplies the `CallsService` implementation.
  *
- * Each accepted event is stored in the process's durable state with its message id before it is appended, so an
+ * Each accepted event is stored in the process's durable state with its entry's id before it is appended, so an
  * eviction between the two neither loses it nor appends it twice: a restart appends what is stored unless the feed
  * already holds that id.
  */
@@ -229,7 +229,7 @@ export const make = ({
       Meeting.Meeting,
       Transcript.Transcript,
       Feed.Feed,
-      Message.Message,
+      Transcript.TranscriptEntry,
       Agent.Agent,
       Agent.Session,
       Skill.Skill,
@@ -383,14 +383,18 @@ export const make = ({
         });
 
         /**
-         * Appends a stored event unless the feed already holds its message, and forgets it once the feed has it durably.
+         * Appends a stored event unless the feed already holds its entry, and forgets it once the feed has it durably.
          * Reports whether it landed; a failed append keeps it stored, so the next alarm, or a restart, appends it.
          */
         const appendOne = (accepted: Accepted) =>
           Effect.gen(function* () {
             const existing = yield* Feed.query(feed, Filter.id(accepted.id)).run;
             if (existing.length === 0) {
-              yield* Feed.append(feed, [toMessage(accepted.id, accepted.event)]);
+              // The entry and its content share an id, so a line can be found in the feed by it.
+              const { id, event } = accepted;
+              yield* Feed.append(feed, [
+                Obj.make(Transcript.TranscriptEntry, { id, content: toContent(id, event, transcript) }),
+              ]);
             }
             // An append can return before the write lands; only a flush confirms it.
             yield* Database.flush();
@@ -415,7 +419,7 @@ export const make = ({
           }
         });
 
-        // TODO(dmaretskyi): Mark the line that addresses the agent on its own feed message, so devices play the cue and show
+        // TODO(dmaretskyi): Mark the line that addresses the agent on its own feed entry, so devices play the cue and show
         //  Working as it arrives ("Kai heard you", not "Kai started"), not after the quiet wait and the session's start (D-49).
         /** Accepts an event once: stores it, then appends it. */
         const accept = (event: CallsService.TranscriptEvent) =>

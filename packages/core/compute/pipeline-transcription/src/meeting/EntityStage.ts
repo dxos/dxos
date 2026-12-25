@@ -24,7 +24,7 @@ import {
   type KnownEntity,
   indexFactsBatch,
 } from '@dxos/pipeline-rdf';
-import { type ContentBlock, Message } from '@dxos/types';
+import { Transcript } from '@dxos/types';
 
 import { describeLine, languageModel } from './model.ts';
 import { findNames, findQuote, matchName, matchNoun, nearestCandidates, personAliases } from './names.ts';
@@ -44,9 +44,6 @@ const CONTEXT_LINES = 5;
 // Transcript lines per request, whose annotations are appended before the next.
 const PAGE = 10;
 
-/** The sender of the annotation messages {@link annotate} appends. */
-export const ANNOTATOR_NAME = 'Annotate nouns';
-
 export type Options = {
   readonly transcript: TranscriptFeed.Reading;
   readonly workspace: Workspace.Workspace;
@@ -54,23 +51,23 @@ export type Options = {
 
 /**
  * Annotates the proper nouns of each new line and links those that name something the workspace holds: each page's
- * annotations are appended to the transcript's feed as messages of their own, and every line passes through. A small
+ * annotations are appended to the transcript's feed, and every line passes through. A small
  * model picks the names; where a run has none, or it fails, they are matched by spelling.
  */
 export const annotate = ({
   transcript,
   workspace,
-}: Options): Stage.Stage<Message.Message, Message.Message, never, Database.Service> => {
+}: Options): Stage.Stage<Transcript.Line, Transcript.Line, never, Database.Service> => {
   return (self) =>
     Stream.unwrap(
       Effect.gen(function* () {
         const ai = yield* optionalService(AiService.AiService);
         // A line the model found no name in has no annotation to tell it was read, so only new ones are sent to it.
-        const isDue = (message: Message.Message) =>
-          !transcript.isAnnotated(message) && (Option.isNone(ai) || transcript.isFresh(message));
+        const isDue = (line: Transcript.Line) =>
+          line.entities.length === 0 && (Option.isNone(ai) || transcript.isFresh(line));
 
-        const annotatePage = (page: readonly Message.Message[]) => {
-          const matched = Effect.sync(() => page.map((message) => annotateWithMatcher(message, workspace)));
+        const annotatePage = (page: readonly Transcript.Line[]) => {
+          const matched = Effect.sync(() => page.flatMap((line) => annotateWithMatcher(line, workspace)));
           if (Option.isNone(ai)) {
             return matched;
           }
@@ -92,24 +89,15 @@ export const annotate = ({
         return self.pipe(
           Stage.batch(
             'annotate',
-            { size: PAGE, weight: (message: Message.Message) => (isDue(message) ? 1 : 0) },
-            Effect.fnUntraced(function* (page: readonly Message.Message[]) {
+            { size: PAGE, weight: (line: Transcript.Line) => (isDue(line) ? 1 : 0) },
+            Effect.fnUntraced(function* (page: readonly Transcript.Line[]) {
               const due = page.filter(isDue);
-              const annotated = due.length > 0 ? yield* annotatePage(due) : [];
-              const annotations = annotated
-                .filter(({ blocks }) => blocks.length > 0)
-                .map(({ message, blocks }) =>
-                  Message.make({
-                    parentMessage: message.id,
-                    sender: { role: 'assistant', name: ANNOTATOR_NAME },
-                    blocks,
-                  }),
-                );
+              const annotations = due.length > 0 ? yield* annotatePage(due) : [];
               if (annotations.length > 0) {
-                yield* Feed.append(transcript.feed, annotations);
+                yield* Feed.append(transcript.feed, annotations.map(Transcript.makeEntry));
                 yield* Stage.created(annotations.length);
               }
-              transcript.tally.annotated += annotations.length;
+              transcript.tally.annotated += new Set(annotations.map(({ utterance }) => utterance)).size;
               return page;
             }),
           ),
@@ -126,7 +114,7 @@ export const facts = ({
   transcript,
   workspace,
   enabled = false,
-}: Options & { readonly enabled?: boolean }): Stage.Stage<Message.Message, Message.Message> => {
+}: Options & { readonly enabled?: boolean }): Stage.Stage<Transcript.Line, Transcript.Line> => {
   if (!enabled) {
     return (self) => self;
   }
@@ -143,19 +131,19 @@ export const facts = ({
         const entities = knownEntities(workspace);
         const speakerOf = makeSpeakerOf(transcript, workspace);
         return self.pipe(
-          // The space's memory keeps a content hash per message beside its facts (the FactStore's own cursor), so a
+          // The space's memory keeps a content hash per line beside its facts (the FactStore's own cursor), so a
           // line it has read is never sent to the model again, whatever the routine's position says.
           Stage.batch(
             'facts',
             {
               size: DEFAULT_INDEX_BATCH_SIZE,
-              weight: (message: Message.Message) => (transcript.isFresh(message) ? 1 : 0),
+              weight: (line: Transcript.Line) => (transcript.isFresh(line) ? 1 : 0),
             },
-            (page: readonly Message.Message[]) =>
+            (page: readonly Transcript.Line[]) =>
               indexFactsBatch(
                 page
                   .filter(transcript.isFresh)
-                  .map((message) => transcriptDocument(message, transcript.nameOf(message), speakerOf(message)))
+                  .flatMap((line) => transcriptDocument(transcript, line, speakerOf(line)))
                   .filter(({ text }) => text.trim().length > 0),
                 { entities },
               ).pipe(
@@ -190,7 +178,7 @@ const knownEntities = ({ people, organizations }: Workspace.Workspace): KnownEnt
     return label ? [{ iri: Obj.getURI(entity), label, type }] : [];
   });
 
-/** Finds a speaker's person: the sender's contact, else the one person whose full name is the speaker's. */
+/** Finds a speaker's person: the speaker's contact, else the one person whose full name is the speaker's. */
 const makeSpeakerOf = ({ nameOf }: TranscriptFeed.Reading, { people }: Workspace.Workspace) => {
   // The full name beside the label: a transcript names its speaker in full, and the label is the preferred name.
   const speakers = people.flatMap((person) =>
@@ -198,56 +186,61 @@ const makeSpeakerOf = ({ nameOf }: TranscriptFeed.Reading, { people }: Workspace
       .filter((name): name is string => !!name)
       .flatMap((name) => personAliases(Obj.getURI(person), name).slice(0, 1)),
   );
-  return (message: Message.Message): string | undefined => {
-    const name = nameOf(message);
+  return (line: Transcript.Line): string | undefined => {
+    const name = nameOf(line);
     const match = name ? matchName(speakers, name) : undefined;
-    return message.sender.contact?.uri ?? (match?._tag === 'match' && match.exact ? match.entity : undefined);
+    return line.speaker?.actor?.contact?.uri ?? (match?._tag === 'match' && match.exact ? match.entity : undefined);
   };
 };
 
-/** What the extractor reads of a transcript message; facts cite the message's URI, and the speaker by `agent`. */
-const transcriptDocument = (message: Message.Message, author?: string, agent?: string): ExtractDocument => ({
-  text: TranscriptFeed.textOf(message),
-  source: Obj.getURI(message),
-  ...(author && { author }),
-  ...(agent && { agent }),
-  date: message.created,
-});
-
-/** A message and the annotations of its lines. */
-type Annotated = { readonly message: Message.Message; readonly blocks: ContentBlock.Annotation[] };
+/** What the extractor reads of a line; facts cite the URI of its entry, and the speaker by `agent`. */
+const transcriptDocument = (
+  { nameOf, uriOf, spokenAt }: TranscriptFeed.Reading,
+  line: Transcript.Line,
+  agent?: string,
+): ExtractDocument[] => {
+  const source = uriOf(line);
+  const author = nameOf(line);
+  const spoken = spokenAt(line);
+  return source
+    ? [
+        {
+          text: line.text,
+          source,
+          ...(author && { author }),
+          ...(agent && { agent }),
+          ...(spoken !== undefined && { date: new Date(spoken).toISOString() }),
+        },
+      ]
+    : [];
+};
 
 /** The matcher's annotations, which need no model. */
-const annotateWithMatcher = (message: Message.Message, { aliases, titles }: Workspace.Workspace): Annotated => ({
-  message,
-  blocks: message.blocks.flatMap((block, index) => {
-    if (block._tag !== 'transcript') {
+const annotateWithMatcher = (
+  { id, text }: Transcript.Line,
+  { aliases, titles }: Workspace.Workspace,
+): Transcript.EntityAnnotation[] =>
+  findNames(text).flatMap(({ quote, start }): Transcript.EntityAnnotation[] => {
+    // One word opening a sentence, whose capital says nothing about whether it is a name.
+    const initial = !quote.includes(' ') && /(^|[.!?]\s+)$/.test(text.slice(0, start));
+    const match = matchNoun(aliases, titles, quote, initial);
+    // It is kept only when it may name something the space knows ("Omar, can you…"); a name that fits several
+    // objects (a surname two people share) is annotated but not linked.
+    if (match._tag === 'none' && initial) {
       return [];
     }
-    return findNames(block.text).flatMap(({ quote, start }): ContentBlock.Annotation[] => {
-      // One word opening a sentence, whose capital says nothing about whether it is a name.
-      const initial = !quote.includes(' ') && /(^|[.!?]\s+)$/.test(block.text.slice(0, start));
-      const match = matchNoun(aliases, titles, quote, initial);
-      // It is kept only when it may name something the space knows ("Omar, can you…"); a name that fits several
-      // objects (a surname two people share) is annotated but not linked.
-      if (match._tag === 'none' && initial) {
-        return [];
-      }
-      return [
-        {
-          _tag: 'annotation',
-          message: Ref.make(message),
-          block: index,
-          start,
-          end: start + quote.length,
-          quote,
-          kind: 'proper-noun',
-          ...(match._tag === 'match' && { reference: Ref.make(match.entity) }),
-        },
-      ];
-    });
-  }),
-});
+    return [
+      {
+        _tag: 'entity',
+        utterance: id,
+        start,
+        end: start + quote.length,
+        quote,
+        kind: 'proper-noun',
+        ...(match._tag === 'match' && { reference: Ref.make(match.entity) }),
+      },
+    ];
+  });
 
 /** The model's answer: the names it found, each with the line it stands in and the candidate it means. */
 const NounAnswer = Schema.Struct({
@@ -275,25 +268,19 @@ const NOUN_INSTRUCTIONS = [
 ].join('\n');
 
 /**
- * Annotates `messages` with the names the model finds, linked to the candidates it picks. An answer is only a choice:
+ * Annotates lines with the names the model finds, linked to the candidates it picks. An answer is only a choice:
  * a quote its line does not hold and a candidate that was not listed are dropped.
  */
 const annotateWithModel = (
   transcript: TranscriptFeed.Reading,
-  messages: readonly Message.Message[],
-  context: readonly Message.Message[],
+  page: readonly Transcript.Line[],
+  context: readonly Transcript.Line[],
   { candidates }: Workspace.Workspace,
 ) =>
   Effect.gen(function* () {
-    const lines = messages.flatMap((message) =>
-      message.blocks.flatMap((block, index) =>
-        block._tag === 'transcript' && block.text.trim().length > 0
-          ? [{ message, block: index, text: block.text }]
-          : [],
-      ),
-    );
+    const lines = page.filter(({ text }) => text.trim().length > 0);
     if (lines.length === 0) {
-      return messages.map((message): Annotated => ({ message, blocks: [] }));
+      return [];
     }
     const listed = nearestCandidates(candidates, lines.map(({ text }) => text).join('\n'), MAX_CANDIDATES);
     const prompt = [
@@ -301,10 +288,10 @@ const annotateWithModel = (
       ...listed.map((candidate, index) => Workspace.describeCandidate(candidate, `c${index + 1}`)),
       '',
       'Earlier lines:',
-      ...context.map((message) => describeLine(transcript, message)),
+      ...context.map((line) => describeLine(transcript, line)),
       '',
       'Lines:',
-      ...lines.map(({ message, text }, index) => `l${index + 1} ${describeLine(transcript, message, text)}`),
+      ...lines.map((line, index) => `l${index + 1} ${describeLine(transcript, line)}`),
     ].join('\n');
 
     const { value } = yield* LanguageModel.generateObject({
@@ -316,36 +303,29 @@ const annotateWithModel = (
     });
 
     const references = new Map(listed.map(({ entity }, index) => [`c${index + 1}`, entity]));
-    return messages.map((message): Annotated => ({
-      message,
-      blocks: lines.flatMap((line, index): ContentBlock.Annotation[] => {
-        if (line.message !== message) {
-          return [];
-        }
-        const taken: ContentBlock.Annotation[] = [];
-        // Longest first, so "ECHO design" is one name and not also "ECHO".
-        const nouns = value.nouns
-          .filter((noun) => noun.line === `l${index + 1}`)
-          .toSorted((left, right) => right.quote.length - left.quote.length);
-        for (const { quote, candidate } of nouns) {
-          const entity = candidate === null ? undefined : references.get(candidate);
-          for (const start of findQuote(line.text, quote)) {
-            const end = start + quote.length;
-            if (taken.every((other) => end <= other.start || start >= other.end)) {
-              taken.push({
-                _tag: 'annotation',
-                message: Ref.make(message),
-                block: line.block,
-                start,
-                end,
-                quote,
-                kind: 'proper-noun',
-                ...(entity && { reference: Ref.make(entity) }),
-              });
-            }
+    return lines.flatMap(({ id, text }, index) => {
+      const taken: Transcript.EntityAnnotation[] = [];
+      // Longest first, so "ECHO design" is one name and not also "ECHO".
+      const nouns = value.nouns
+        .filter((noun) => noun.line === `l${index + 1}`)
+        .toSorted((left, right) => right.quote.length - left.quote.length);
+      for (const { quote, candidate } of nouns) {
+        const entity = candidate === null ? undefined : references.get(candidate);
+        for (const start of findQuote(text, quote)) {
+          const end = start + quote.length;
+          if (taken.every((other) => end <= other.start || start >= other.end)) {
+            taken.push({
+              _tag: 'entity',
+              utterance: id,
+              start,
+              end,
+              quote,
+              kind: 'proper-noun',
+              ...(entity && { reference: Ref.make(entity) }),
+            });
           }
         }
-        return taken.toSorted((left, right) => left.start - right.start);
-      }),
-    }));
+      }
+      return taken.toSorted((left, right) => left.start - right.start);
+    });
   });

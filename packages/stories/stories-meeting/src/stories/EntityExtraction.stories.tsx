@@ -32,6 +32,7 @@ import * as Trace from '@dxos/compute/Trace';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
 import { useObject, useQuery } from '@dxos/echo-react';
+import { EntityId } from '@dxos/keys';
 import { Cursor } from '@dxos/link';
 import { log } from '@dxos/log';
 import { ClientPlugin, initializeIdentity } from '@dxos/plugin-client/testing';
@@ -51,7 +52,7 @@ import * as Button from '@dxos/react-ui/Button';
 import * as Layout from '@dxos/react-ui/Layout';
 import { Loading, withLayout } from '@dxos/react-ui/testing';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
-import { Message, Person, Transcript } from '@dxos/types';
+import { Person, Transcript } from '@dxos/types';
 
 import { ProcessTracePanel } from './ProcessTracePanel.tsx';
 
@@ -135,19 +136,20 @@ const seedSpace = (space: Space) =>
   Effect.gen(function* () {
     const feed = space.db.add(Feed.make());
     space.db.add(Transcript.make(Ref.make(feed)));
-    const start = Date.now();
     yield* Feed.append(
       feed,
-      STANDUP.map(({ speaker, text }, index) => {
-        const created = new Date(start + index * 1_500).toISOString();
-        return Message.make({
-          sender: { name: speaker },
-          created,
-          blocks: [{ _tag: 'transcript', started: created, text }],
-        });
-      }),
+      STANDUP.map(({ speaker, text }, index) =>
+        Transcript.makeEntry({
+          _tag: 'utterance',
+          id: EntityId.random(),
+          final: true,
+          text,
+          start: index * 1_500,
+          speaker: { id: speaker, actor: { name: speaker } },
+        }),
+      ),
     ).pipe(Effect.provide(Database.layer(space.db)));
-    // A subscription to the feed's messages, not `Trigger.specFeed`: the dispatcher wakes a feed trigger with a
+    // A subscription to the feed's entries, not `Trigger.specFeed`: the dispatcher wakes a feed trigger with a
     // cursor-only feed query, which does not refresh on append in the browser client.
     const routine = space.db.add(
       Wire.makeRoutine({
@@ -161,9 +163,9 @@ const seedSpace = (space: Space) =>
           ),
         },
         trigger: Trigger.make({
-          // Annotate enables it; a subscription trigger then fires once for each message already in the feed.
+          // Annotate enables it; a subscription trigger then fires once for each entry already in the feed.
           enabled: false,
-          spec: Trigger.specSubscription(Query.select(Filter.type(Message.Message)).from(feed)),
+          spec: Trigger.specSubscription(Query.select(Filter.type(Transcript.TranscriptEntry)).from(feed)),
           input: { feed: Ref.make(feed) },
           // Two runs at once would read the same new items from the same position.
           concurrency: 1,
@@ -202,11 +204,11 @@ const meta = {
             ...FieldstoneSpace.make().schemas,
             Cursor.Cursor,
             Feed.Feed,
-            Message.Message,
             Routine.Routine,
             Script.Script,
             Trace.Message,
             Transcript.Transcript,
+            Transcript.TranscriptEntry,
             Trigger.Trigger,
           ],
           onClientInitialized: ({ client }) =>

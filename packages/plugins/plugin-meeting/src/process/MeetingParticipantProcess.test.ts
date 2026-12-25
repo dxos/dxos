@@ -29,10 +29,10 @@ import * as Service from '@dxos/compute/Service';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
-import { EntityId, IdentityDid } from '@dxos/keys';
+import { IdentityDid } from '@dxos/keys';
 import * as CallsService from '@dxos/plugin-calls/CallsService';
 import { Text } from '@dxos/schema';
-import { Message, Transcript } from '@dxos/types';
+import { Transcript } from '@dxos/types';
 
 import { Meeting } from '#types';
 
@@ -71,7 +71,9 @@ const makeLayer = (calls: CallsService.Client) =>
     Layer.provideMerge(RemoteTraceMonitor.layerNoop),
     Layer.provide(ServiceBroker.layerRequirements(Database.Service, CallsService.Contract)),
     Layer.provideMerge(
-      TestDatabaseLayer({ types: [Meeting.Meeting, Transcript.Transcript, Feed.Feed, Message.Message, Text.Text] }),
+      TestDatabaseLayer({
+        types: [Meeting.Meeting, Transcript.Transcript, Transcript.TranscriptEntry, Feed.Feed, Text.Text],
+      }),
     ),
     Layer.provide(Layer.succeed(CallsService.Contract, calls)),
     Layer.provide(KeyValueStore.layerMemory),
@@ -117,7 +119,7 @@ const untilEnded = (handle: Process.Process) =>
     return yield* Effect.die(new Error('process did not end'));
   });
 
-const feedMessages = (feed: Feed.Feed) => Feed.query(feed, Filter.type(Message.Message)).run;
+const feedEntries = (feed: Feed.Feed) => Feed.query(feed, Filter.type(Transcript.TranscriptEntry)).run;
 
 const segment = (speaker: string, text: string, started: string): CallsService.SpeakerSegment => ({
   speaker,
@@ -129,7 +131,7 @@ const ALICE = IdentityDid.random();
 const BOB = IdentityDid.random();
 
 describe('MeetingParticipantProcess', () => {
-  it.live('appends each segment once, in arrival order, with the speaker as sender, and a gap as a marker', () =>
+  it.live('appends each segment once, in arrival order, with its speaker, and each gap', () =>
     Effect.gen(function* () {
       const events = yield* makeEvents();
       const calls = fakeCalls(events);
@@ -152,21 +154,18 @@ describe('MeetingParticipantProcess', () => {
 
         expect(exit._tag).toBe('Success');
         expect(calls.record.meetingIds).toEqual(['rtk-meeting']);
-        const messages = yield* feedMessages(feed);
-        expect(messages.map((message) => message.sender)).toEqual([
-          { identityDid: ALICE },
-          { name: 'Transcription' },
-          { identityDid: BOB },
-          { identityDid: ALICE },
-          { name: 'Guest' },
+        const entries = yield* feedEntries(feed);
+        const transcript = yield* Database.load(meeting.transcript);
+        const at = (time: string) => Date.parse(time) - Transcript.startedAt(transcript);
+        expect(entries.map(({ content }) => content)).toMatchObject([
+          { text: 'hello', start: at('2026-12-09T12:00:00Z'), speaker: { id: ALICE, actor: { identityDid: ALICE } } },
+          { _tag: 'gap', start: at('2026-12-09T12:00:01Z'), end: at('2026-12-09T12:00:09Z') },
+          { text: 'hi', speaker: { id: BOB } },
+          { text: 'again', speaker: { id: ALICE } },
+          { text: 'hello all', speaker: { actor: { name: 'Guest' } } },
         ]);
-        expect(messages.map((message) => message.blocks[0])).toMatchObject([
-          { _tag: 'transcript', text: 'hello', started: '2026-12-09T12:00:00Z' },
-          { _tag: 'status' },
-          { _tag: 'transcript', text: 'hi' },
-          { _tag: 'transcript', text: 'again' },
-          { _tag: 'transcript', text: 'hello all' },
-        ]);
+        // A line is found in the feed by its own id, which is what the agent's reply and annotations name.
+        expect(entries.map(({ content }) => 'id' in content && content.id)).toEqual(entries.map(({ id }) => id));
       }).pipe(Effect.provide(makeLayer(calls.client)));
     }),
   );
@@ -179,7 +178,7 @@ describe('MeetingParticipantProcess', () => {
         const { meeting, feed } = yield* createMeeting;
         const handle = yield* spawn(meeting);
         yield* Queue.offer(events, segment('did:halo:alice', 'before stop', '2026-12-09T12:00:00Z'));
-        for (let turn = 0; turn < 200 && (yield* feedMessages(feed)).length === 0; turn++) {
+        for (let turn = 0; turn < 200 && (yield* feedEntries(feed)).length === 0; turn++) {
           yield* Effect.sleep('10 millis');
         }
 
@@ -188,7 +187,7 @@ describe('MeetingParticipantProcess', () => {
 
         expect(exit._tag).toBe('Success');
         expect(calls.record.closed).toBe(1);
-        expect(yield* feedMessages(feed)).toHaveLength(1);
+        expect(yield* feedEntries(feed)).toHaveLength(1);
       }).pipe(Effect.provide(makeLayer(calls.client)));
     }),
   );
@@ -212,10 +211,10 @@ describe('MeetingParticipantProcess', () => {
 
         // A line spoken in a later window is still written once.
         yield* Queue.offer(events, segment('did:halo:alice', 'later window', '2026-12-09T12:10:00Z'));
-        for (let turn = 0; turn < 200 && (yield* feedMessages(feed)).length === 0; turn++) {
+        for (let turn = 0; turn < 200 && (yield* feedEntries(feed)).length === 0; turn++) {
           yield* Effect.sleep('10 millis');
         }
-        expect(yield* feedMessages(feed)).toHaveLength(1);
+        expect(yield* feedEntries(feed)).toHaveLength(1);
         yield* handle.submitInput({ _tag: 'stop' });
         expect((yield* untilEnded(handle))._tag).toBe('Success');
       }).pipe(Effect.provide(makeLayer(calls.client)));
@@ -240,18 +239,16 @@ describe('MeetingParticipantProcess', () => {
   );
 
   test('attributes a line to the identity calls-service verified, and a guest to its label', () => {
-    expect(MeetingParticipantProcess.toSender(ALICE)).toEqual({ identityDid: ALICE });
-    expect(MeetingParticipantProcess.toSender(`${ALICE}/Astrid Holm`)).toEqual({ name: 'Astrid Holm' });
-    expect(MeetingParticipantProcess.toSender('Astrid Holm')).toEqual({ name: 'Astrid Holm' });
-
-    const started = '2026-12-09T12:00:00Z';
-    const guest = MeetingParticipantProcess.toMessage(
-      EntityId.random(),
-      segment(`${ALICE}/Astrid Holm`, 'hi', started),
-    );
-    expect(guest.sender).toEqual({ name: 'Astrid Holm' });
-    const member = MeetingParticipantProcess.toMessage(EntityId.random(), segment(ALICE, 'hi', started));
-    expect(member.sender).toEqual({ identityDid: ALICE });
+    expect(MeetingParticipantProcess.toSpeaker(ALICE)).toEqual({ id: ALICE, actor: { identityDid: ALICE } });
+    // Apart from the identity that presents it, which may be speaking too.
+    expect(MeetingParticipantProcess.toSpeaker(`${ALICE}/Astrid Holm`)).toEqual({
+      id: `${ALICE}/Astrid Holm`,
+      actor: { name: 'Astrid Holm' },
+    });
+    expect(MeetingParticipantProcess.toSpeaker('Astrid Holm')).toEqual({
+      id: 'Astrid Holm',
+      actor: { name: 'Astrid Holm' },
+    });
   });
 
   test('dedupes on speaker, start and text', () => {

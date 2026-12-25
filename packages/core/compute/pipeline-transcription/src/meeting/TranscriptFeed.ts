@@ -11,13 +11,16 @@ import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
 
 import { generateName } from '@dxos/display-name';
-import { Database, EID, Feed, Filter, Query, type Ref } from '@dxos/echo';
+import { Database, Feed, Filter, Obj, Query, type Ref } from '@dxos/echo';
 import { Space } from '@dxos/halo';
 import { Cursor } from '@dxos/link';
 import { log } from '@dxos/log';
-import { Message } from '@dxos/types';
+import { Transcript } from '@dxos/types';
 
 import { optionalService } from './optional-service.ts';
+
+/** The types a script that reads a transcript declares: a deployed function's database knows only those. */
+export const types = [Transcript.Transcript, Transcript.TranscriptEntry];
 
 /** What a routine binds for a script that reads a transcript: its feed, and the routine's position in it. */
 export type Options = {
@@ -37,7 +40,7 @@ export type Tally = {
 
 /** What {@link commit} returns, which a script declares as its output: EDGE fails a run whose result holds more than that. */
 export const Output = Schema.Struct({
-  /** Messages the feed held. */
+  /** Entries the feed held. */
   read: Schema.Number,
   annotated: Schema.Number,
   extracted: Schema.Number,
@@ -48,25 +51,20 @@ export const Output = Schema.Struct({
 export type Reading = {
   readonly feed: Feed.Feed;
   readonly cursor?: Cursor.Cursor;
-  /** Every message of the feed in order: lines, and the annotations and snapshots earlier runs appended. */
-  readonly messages: readonly Message.Message[];
-  /** The messages somebody said. */
-  readonly lines: readonly Message.Message[];
-  /** Whether a message arrived since the last run that finished; every one has when there is no position. */
-  readonly isFresh: (message: Message.Message) => boolean;
-  /** Whether an earlier run annotated a line. */
-  readonly isAnnotated: (message: Message.Message) => boolean;
+  /** Every entry of the feed in order: what was said, and what earlier runs wrote about it. */
+  readonly entries: readonly Transcript.TranscriptEntry[];
+  /** What was said, as the transcript shows it. */
+  readonly lines: readonly Transcript.Line[];
+  /** Whether a line arrived since the last run that finished; every one has when there is no position. */
+  readonly isFresh: (line: Transcript.Line) => boolean;
   /** Who said a line; nothing for one whose speaker is known only by an id the run cannot resolve. */
-  readonly nameOf: (message: Message.Message) => string | undefined;
+  readonly nameOf: (line: Transcript.Line) => string | undefined;
+  /** The URI of the entry that holds a line. */
+  readonly uriOf: (line: Transcript.Line) => string | undefined;
+  /** When a line was said, in epoch milliseconds; nothing where the feed's Transcript cannot be found. */
+  readonly spokenAt: (line: Transcript.Line) => number | undefined;
   readonly tally: Tally;
 };
-
-/** Whether a message holds something said, rather than what a stage wrote about it. */
-export const isLine = (message: Message.Message): boolean => message.blocks.some(({ _tag }) => _tag === 'transcript');
-
-/** What a message says, a block per line. */
-export const textOf = (message: Message.Message): string =>
-  message.blocks.flatMap((block) => (block._tag === 'transcript' ? [block.text] : [])).join('\n');
 
 /**
  * The names of the space's members by DID, since a line of a live call names its speaker by DID alone; one who chose no
@@ -92,36 +90,45 @@ export const open = Effect.fnUntraced(function* (options: Options) {
   const cursor = options.cursor ? yield* Database.load(options.cursor) : undefined;
   // The whole feed by type, not past the Cursor with `Filter.feedCursor`: a cursor-filtered feed read returns nothing
   // in the browser client.
-  const messages = yield* Feed.query(feed, Query.select(Filter.type(Message.Message))).run;
-  const seen = cursor?.max === undefined ? -1 : messages.findIndex((message) => Feed.getCursor(message) === cursor.max);
-  const fresh = new Set(messages.slice(seen + 1).map(({ id }) => id));
-  const annotated = new Set(
-    messages.flatMap(({ blocks }) =>
-      blocks.flatMap((block) => {
-        const eid = block._tag === 'annotation' ? EID.tryParse(block.message.uri) : undefined;
-        const id = eid && EID.getEntityId(eid);
-        return id ? [id] : [];
-      }),
+  const entries = yield* Feed.query(feed, Query.select(Filter.type(Transcript.TranscriptEntry))).run;
+  const seen = cursor?.max === undefined ? -1 : entries.findIndex((entry) => Feed.getCursor(entry) === cursor.max);
+  const fresh = new Set(
+    entries.slice(seen + 1).flatMap(({ content }) => (content._tag === 'utterance' ? [content.id] : [])),
+  );
+  const uris = new Map(
+    entries.flatMap((entry) =>
+      entry.content._tag === 'utterance' ? [[entry.content.id, Obj.getURI(entry)] as const] : [],
     ),
   );
+  // A routine binds the feed alone, and the feed's times count from its Transcript's start.
+  const [transcript] = yield* Database.query(
+    Query.select(Filter.id(feed.id)).referencedBy(Transcript.Transcript, 'feed'),
+  ).run;
 
   const memberNames = yield* loadMemberNames;
 
   const reading: Reading = {
     feed,
     cursor,
-    messages,
-    lines: messages.filter(isLine),
+    entries,
+    lines: Transcript.toLines(entries.map(({ content }) => content)).filter((line) => line._tag === 'utterance'),
     isFresh: ({ id }) => fresh.has(id),
-    isAnnotated: ({ id }) => annotated.has(id),
-    nameOf: ({ sender }) => sender.name ?? (sender.identityDid ? memberNames.get(sender.identityDid) : undefined),
+    nameOf: ({ speaker }) => {
+      if (speaker && !speaker.actor) {
+        return memberNames.get(speaker.id) ?? `Speaker ${speaker.id}`;
+      }
+      const did = speaker?.actor?.identityDid;
+      return speaker?.actor?.name ?? (did ? memberNames.get(did) : undefined);
+    },
+    uriOf: ({ id }) => uris.get(id),
+    spokenAt: ({ start }) => (transcript ? Transcript.startedAt(transcript) + start : undefined),
     tally: { annotated: 0, extracted: 0, summarized: 0 },
   };
   return reading;
 });
 
 /** Every line of the transcript, in order; each stage picks those it has not handled. */
-export const lines = (reading: Reading): Stream.Stream<Message.Message> => Stream.fromIterable(reading.lines);
+export const lines = (reading: Reading): Stream.Stream<Transcript.Line> => Stream.fromIterable(reading.lines);
 
 /**
  * Ends a run over `reading`: once the pipeline finishes, its routine's position moves past everything the run read, so
@@ -131,7 +138,7 @@ export const commit =
   (reading: Reading) =>
   <E, R>(pipeline: Effect.Effect<unknown, E, R>) =>
     Effect.gen(function* () {
-      const { cursor, messages, tally } = reading;
+      const { cursor, entries, tally } = reading;
       yield* pipeline.pipe(
         Effect.onError(
           Effect.fnUntraced(function* (cause: Cause.Cause<unknown>) {
@@ -143,9 +150,9 @@ export const commit =
         ),
       );
       if (cursor) {
-        Cursor.advance(cursor, messages.length > 0 ? Feed.getCursor(messages[messages.length - 1]) : undefined);
+        Cursor.advance(cursor, entries.length > 0 ? Feed.getCursor(entries[entries.length - 1]) : undefined);
         yield* Database.flush();
       }
-      log.info('transcript read', { read: messages.length, ...tally });
-      return { read: messages.length, ...tally };
+      log.info('transcript read', { read: entries.length, ...tally });
+      return { read: entries.length, ...tally };
     });

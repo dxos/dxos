@@ -17,11 +17,12 @@ import * as Script from '@dxos/compute/Script';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
+import { EntityId } from '@dxos/keys';
 import { Cursor } from '@dxos/link';
 import * as Settings from '@dxos/plugin-transcription/Settings';
 import * as TranscriptionCapabilities from '@dxos/plugin-transcription/TranscriptionCapabilities';
 import { Text } from '@dxos/schema';
-import { Message, Organization, Person, Transcript } from '@dxos/types';
+import { Organization, Person, Transcript } from '@dxos/types';
 
 import { Meeting } from '#types';
 
@@ -51,7 +52,7 @@ const TestLayer = (entityExtraction: boolean | undefined = true) =>
         Meeting.Meeting,
         Transcript.Transcript,
         Feed.Feed,
-        Message.Message,
+        Transcript.TranscriptEntry,
         Text.Text,
         Routine.Routine,
         Script.Script,
@@ -173,20 +174,24 @@ describe('MeetingOperation.EnsureExtraction', () => {
   );
 
   it.effect(
-    "annotates a segment appended to the transcript, linking the person it names, with the trigger's input",
+    "annotates a line appended to the transcript, linking the person it names, with the trigger's input",
     Effect.fnUntraced(function* ({ expect }) {
       const omar = yield* Database.add(Obj.make(Person.Person, { fullName: 'Omar Haddad', preferredName: 'Omar' }));
       const { meeting, feed } = yield* makeMeeting;
       yield* ensureExtraction.handler({ meeting: Ref.make(meeting) });
       const routine = yield* ExtractionRoutine.find(meeting);
       invariant(routine);
-      const started = new Date().toISOString();
-      const segment = Message.make({
-        sender: { name: 'Astrid Holm' },
-        created: started,
-        blocks: [{ _tag: 'transcript', started, text: 'Morning everyone. Omar, can you start with the cache engine?' }],
-      });
-      yield* Feed.append(feed, [segment]);
+      const id = EntityId.random();
+      yield* Feed.append(feed, [
+        Transcript.makeEntry({
+          _tag: 'utterance',
+          id,
+          final: true,
+          text: 'Morning everyone. Omar, can you start with the cache engine?',
+          start: 0,
+          speaker: { id: 'astrid', actor: { name: 'Astrid Holm' } },
+        }),
+      ]);
       yield* Database.flush({ indexes: true });
 
       // What EDGE runs when the feed trigger fires: the routine's script, given the feed and Cursor its trigger binds.
@@ -194,11 +199,10 @@ describe('MeetingOperation.EnsureExtraction', () => {
       const result = yield* AnnotateNouns.handler({ feed: Ref.make(feed), cursor: routine.cursor });
       expect(result).toMatchObject({ read: 1, annotated: 1 });
 
-      const annotations = (yield* Feed.query(feed, Filter.type(Message.Message)).run).flatMap(({ blocks }) =>
-        blocks.filter((block) => block._tag === 'annotation'),
+      const annotations = (yield* Feed.query(feed, Filter.type(Transcript.TranscriptEntry)).run).flatMap(
+        ({ content }) => (content._tag === 'entity' ? [content] : []),
       );
-      expect(annotations).toHaveLength(1);
-      expect(annotations[0]).toMatchObject({ quote: 'Omar', message: { uri: Ref.make(segment).uri } });
+      expect(annotations).toMatchObject([{ quote: 'Omar', utterance: id }]);
       expect(annotations[0].reference?.uri).toBe(Ref.make(omar).uri);
     }, Effect.provide(TestLayer())),
   );

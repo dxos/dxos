@@ -2,20 +2,10 @@
 // Copyright 2026 DXOS.org
 //
 
-import { WHISTLE_SAMPLE_RATE } from './protocol.ts';
-
-/**
- * Microphone constraints for Whistle: the browser's own noise suppression and echo cancellation are
- * the only noise handling, since the model needs the continuous signal rather than gated bursts.
- */
-export const WHISTLE_AUDIO_CONSTRAINTS: MediaTrackConstraints = {
-  channelCount: 1,
-  echoCancellation: true,
-  noiseSuppression: true,
-};
+import { TranscriptionModel } from '@dxos/ai';
 
 /** Posts each 128-sample render quantum, mixed down to mono. */
-const CAPTURE_WORKLET = `registerProcessor('whistle-capture', class extends AudioWorkletProcessor {
+const CAPTURE_WORKLET = `registerProcessor('dxos-pcm-capture', class extends AudioWorkletProcessor {
   process([input]) {
     if (input && input.length) {
       const mono = new Float32Array(input[0].length);
@@ -35,10 +25,10 @@ const CAPTURE_WORKLET = `registerProcessor('whistle-capture', class extends Audi
  * carries the read position and last sample across chunks.
  */
 const makeResampler = (sampleRate: number): ((input: Float32Array) => Float32Array) => {
-  if (sampleRate === WHISTLE_SAMPLE_RATE) {
+  if (sampleRate === TranscriptionModel.SAMPLE_RATE) {
     return (input) => input;
   }
-  const ratio = sampleRate / WHISTLE_SAMPLE_RATE;
+  const ratio = sampleRate / TranscriptionModel.SAMPLE_RATE;
   let previous = 0;
   let position = 1;
   return (input) => {
@@ -55,7 +45,7 @@ const makeResampler = (sampleRate: number): ((input: Float32Array) => Float32Arr
   };
 };
 
-export type Capture = {
+export type PcmCapture = {
   stop: () => Promise<void>;
 };
 
@@ -63,12 +53,12 @@ export type Capture = {
  * Streams a track as 16 kHz mono float samples. The context is opened at 16 kHz so the browser
  * resamples; `onSamples` receives each chunk as it arrives.
  */
-export const startCapture = async (
+export const startPcmCapture = async (
   track: MediaStreamTrack,
   onSamples: (samples: Float32Array) => void,
-): Promise<Capture> => {
+): Promise<PcmCapture> => {
   const stream = new MediaStream([track]);
-  let context = new AudioContext({ sampleRate: WHISTLE_SAMPLE_RATE });
+  let context = new AudioContext({ sampleRate: TranscriptionModel.SAMPLE_RATE });
   let source: MediaStreamAudioSourceNode;
   try {
     source = context.createMediaStreamSource(stream);
@@ -87,7 +77,7 @@ export const startCapture = async (
   }
 
   const resample = makeResampler(context.sampleRate);
-  const node = new AudioWorkletNode(context, 'whistle-capture');
+  const node = new AudioWorkletNode(context, 'dxos-pcm-capture');
   node.port.onmessage = (event: MessageEvent<Float32Array>) => onSamples(resample(event.data));
   // A worklet only runs while connected to the destination; the muted gain keeps it silent.
   source

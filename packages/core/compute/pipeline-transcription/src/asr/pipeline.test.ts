@@ -11,7 +11,7 @@ import { runAsrPipeline } from './pipeline.ts';
 
 describe('runAsrPipeline', () => {
   test('feeds a transcriber’s segments through the stages to the sink, in spoken order', async ({ expect }) => {
-    const { commit, writes } = captureCommit();
+    const { commit, annotations } = captureCommit();
     const seen: string[] = [];
     const asr = runAsrPipeline({
       createTranscriber: createScriptedTranscriber({
@@ -20,7 +20,7 @@ describe('runAsrPipeline', () => {
       }),
       stages: [makeCorrectionStage()],
       commit,
-      onSegment: (block) => seen.push(block.text),
+      onFinal: ({ text }) => seen.push(text),
       drainSilenceMs: 0,
     });
 
@@ -30,6 +30,6 @@ describe('runAsrPipeline', () => {
     await asr.end();
 
     expect(seen).toEqual(['so i think we should ship on friday', 'and review the docs next week']);
-    expect(writes.flatMap((write) => write.blockUpdates ?? []).length).toBeGreaterThanOrEqual(2);
+    expect(annotations).toHaveLength(2);
   });
 });

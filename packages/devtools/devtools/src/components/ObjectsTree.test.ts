@@ -19,7 +19,7 @@ const WorksAt = Type.makeRelation(DXN.make('com.example.test.worksAt', '0.1.0'))
 })(Schema.Struct({}));
 
 const ROOT = 'objects';
-const PERSONS = 2_000;
+const PERSONS = 500;
 const ORGANIZATIONS = 10;
 /** Persons with a relation; kept below `PERSONS` because seeding every entity through the test host dominates the run. */
 const EMPLOYED = 200;

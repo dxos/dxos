@@ -122,6 +122,8 @@ export class PendingTextStreamer {
   #buffering = false;
   #final = '';
   #queue: string[] = [];
+  /** Whether an interim is on screen. */
+  #interim = false;
   #bufferHandle: unknown = null;
   #wordHandle: unknown = null;
   #postHandle: unknown = null;
@@ -140,6 +142,7 @@ export class PendingTextStreamer {
     this.#started = true;
     this.#final = '';
     this.#queue = [];
+    this.#interim = false;
     this.#sink.begin(options);
     if (this.#options.initialBufferMs > 0) {
       this.#buffering = true;
@@ -160,7 +163,10 @@ export class PendingTextStreamer {
     if (trimmed.length === 0) {
       return;
     }
-    this.#queue.push(...(this.#options.mode === 'word' ? trimmed.split(/\s+/) : [trimmed]));
+    // Text already shown as an interim is not revealed a second time.
+    const byWord = this.#options.mode === 'word' && !this.#interim;
+    this.#interim = false;
+    this.#queue.push(...(byWord ? trimmed.split(/\s+/) : [trimmed]));
     this.#drain();
   }
 
@@ -170,7 +176,9 @@ export class PendingTextStreamer {
       this.start();
     }
     if (!this.#buffering) {
-      this.#sink.interim(text);
+      // Separated like a final, which follows the text before it with a space.
+      this.#sink.interim(this.#final.length > 0 && text.length > 0 ? ` ${text}` : text);
+      this.#interim = text.length > 0;
     }
   }
 
