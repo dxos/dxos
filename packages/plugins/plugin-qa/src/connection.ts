@@ -44,6 +44,7 @@ export const SEGMENTS: Record<Design, string> = {
   overview: 'testing',
   tests: 'testing-tests',
   flows: 'testing-flows',
+  demos: 'testing-demos',
 };
 
 /** Where a dashboard is in the navigation tree of a space. */

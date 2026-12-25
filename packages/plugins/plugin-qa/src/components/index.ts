@@ -5,6 +5,7 @@
 export * from './Commits/index.ts';
 export * from './Dashboard/index.ts';
 export * from './DashboardControls/index.ts';
+export * from './Demos/index.ts';
 export * from './Overview/index.ts';
 export * from './Results/index.ts';
 export * from './ResultsTable/index.ts';

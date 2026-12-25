@@ -8,6 +8,7 @@ import type * as Theme from '@dxos/react-ui/Theme';
 
 import { TestCase, TestPlan, TestRun } from '#types';
 
+import { demosTranslations } from './components/Demos/translations.ts';
 import { overviewTranslations } from './components/Overview/translations.ts';
 import { resultsTranslations } from './components/Results/translations.ts';
 import { resultsTableTranslations } from './components/ResultsTable/translations.ts';
@@ -48,6 +49,7 @@ export const translations = [
         'dashboard.overview.label': 'Testing',
         'dashboard.tests.label': 'Tests',
         'dashboard.flows.label': 'Flows',
+        'dashboard.demos.label': 'Demos',
         'dashboard.updated.label': 'Updated',
         'dashboard.stale.label': 'Could not refresh, updated',
         'dashboard.just-now.label': 'just now',
@@ -86,6 +88,7 @@ export const translations = [
         'status.failed.label': 'Failed',
         'status.flaky.label': 'Flaky',
         'status.skipped.label': 'Skipped',
+        ...demosTranslations,
         ...overviewTranslations,
         ...resultsTranslations,
         ...runChartTranslations,

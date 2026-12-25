@@ -2,9 +2,12 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 import * as Atom from 'effect/reactivity/Atom';
+import * as Stream from 'effect/Stream';
 
-import { type QaService } from '@dxos/qa';
+import { type Demo, type QaService } from '@dxos/qa';
 
 import { type Design, type Head } from '#model';
 
@@ -16,15 +19,36 @@ const STALE = '2 minutes';
 /** How long an answer outlives the last view of it, so that going away and back reads nothing. */
 const KEPT = '30 minutes';
 
-/** The links in a run are signed for an hour, so it must be read again within that. */
-const RUN_KEPT = '15 minutes';
+/** The links in a run or a demo are signed for an hour, so it must be read again within that. */
+const LINKS_KEPT = '15 minutes';
 
 const fresh = Atom.swr({ staleTime: STALE });
+
+/** As many demos as fill a tall screen of cards; older ones are read when asked for. */
+export const DEMOS_PAGE = 48;
+
+export type DemoPage = { demos: readonly Demo[]; hasOlder: boolean };
+
+const readDemos = (client: QaService.Reader) =>
+  Stream.paginate(undefined, (before: string | undefined) =>
+    client.listDemos({ limit: DEMOS_PAGE, ...(before === undefined ? {} : { before }) }).pipe(
+      Effect.map(({ demos }): readonly [readonly DemoPage[], Option.Option<string | undefined>] => {
+        // A page is longer than asked for where demos started together, and never shorter while there are more.
+        const last = demos.length < DEMOS_PAGE ? undefined : demos.at(-1);
+        return [
+          [{ demos, hasOlder: last !== undefined }],
+          Option.map(Option.fromUndefinedOr(last), ({ run }) => run.run.startedAt),
+        ];
+      }),
+    ),
+  );
 
 const makeQueries = (client: QaService.Reader) => ({
   matrix: Atom.make(client.getMatrix({})).pipe(Atom.setIdleTTL(KEPT), fresh),
   history: Atom.family((testId: string) => Atom.make(client.getHistory({ testId })).pipe(Atom.setIdleTTL(KEPT), fresh)),
-  run: Atom.family((runId: string) => Atom.make(client.getRun({ runId })).pipe(Atom.setIdleTTL(RUN_KEPT), fresh)),
+  run: Atom.family((runId: string) => Atom.make(client.getRun({ runId })).pipe(Atom.setIdleTTL(LINKS_KEPT), fresh)),
+  /** Page after page, newest first; writing to it reads the next. */
+  demos: Atom.pull(readDemos(client)).pipe(Atom.setIdleTTL(LINKS_KEPT), fresh),
   /** By the heads as JSON, so that two views of the same runs share one read. */
   commits: Atom.family((heads: string) => {
     const parsed: readonly Head[] = JSON.parse(heads);

@@ -24,6 +24,7 @@ const ICONS: Record<Design, string> = {
   overview: 'ph--check-square-offset--regular',
   tests: 'ph--tree-view--regular',
   flows: 'ph--path--regular',
+  demos: 'ph--video-camera--regular',
 };
 
 const makeNode = (design: Design, db: Database.Database) =>
@@ -69,7 +70,7 @@ export const createDashboardExtensions = Effect.fnUntraced(function* () {
             : [],
         ),
     }),
-    ...(['tests', 'flows'] as const).map((design) =>
+    ...(['tests', 'flows', 'demos'] as const).map((design) =>
       AppGraphBuilder.createExtension({
         id: `qaDashboard.${design}`,
         url: {

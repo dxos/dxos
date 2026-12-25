@@ -52,6 +52,11 @@ export const Tests: Story = { args: { design: 'tests' } };
 
 export const Flows: Story = { args: { design: 'flows' } };
 
+/** Read apart from the results, so it is there without them. */
+export const Demos: Story = {
+  args: { design: 'demos', client: { ...seedClient, getMatrix: () => Effect.never } },
+};
+
 /** A package chosen on the overview is what Tests opens at. */
 export const OpenPackage: Story = {
   render: () => <Navigable />,

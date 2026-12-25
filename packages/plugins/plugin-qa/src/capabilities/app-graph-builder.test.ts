@@ -76,6 +76,7 @@ describe('the dashboards in the navigation tree', () => {
     expect(await childrenOf(`${group}/testing`)).toEqual([
       `${group}/testing/testing-tests`,
       `${group}/testing/testing-flows`,
+      `${group}/testing/testing-demos`,
     ]);
   });
 });
