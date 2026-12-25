@@ -69,4 +69,10 @@ describe('trend', () => {
     expect(trend('Large document', 'open document', 'cpuMs')).toBe('better');
     expect(trend('Projects with tasks', 'boot', 'durationMs')).toBe('flat');
   });
+
+  test('a test that varies a lot has to move more than one that does not', ({ expect }) => {
+    const later = (values: number[]) => [...values, ...values.map((value) => value * 1.2)];
+    expect(trendOf(later([1000, 1010, 990, 1005, 995, 1000]), { unit: 'ms' }).direction).toBe('worse');
+    expect(trendOf(later([1000, 1400, 950, 1450, 1000, 1100]), { unit: 'ms' }).direction).toBe('flat');
+  });
 });

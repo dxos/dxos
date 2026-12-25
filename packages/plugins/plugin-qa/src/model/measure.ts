@@ -78,10 +78,38 @@ export const formatValue = (value: number | undefined, { unit }: MetricInfo): st
   }
 };
 
-const median = (values: readonly number[]): number => {
-  const sorted = [...values].sort((left, right) => left - right);
+/** The middle value, so a single bad run does not move it; undefined for no values. */
+export const medianOf = (values: readonly (number | undefined)[]): number | undefined => {
+  const sorted = values.filter((value) => value !== undefined).sort((left, right) => left - right);
   const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+  return sorted.length % 2 === 1 || sorted.length === 0 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+};
+
+/** The runs that count as "now"; a median over them, so one slow run is not a trend. */
+export const RECENT_RUNS = 5;
+
+/** Fewer earlier runs than this do not say what is normal. */
+const MIN_EARLIER = 3;
+
+/** Below this, run-to-run noise on CI looks the same as a change. */
+const NOISE = 0.1;
+
+/** Two standard deviations, estimated from the median absolute deviation. */
+const SPREAD = 2 * 1.4826;
+
+/** What was normal before the latest runs, and how far a value strays from it by noise alone. */
+export type Baseline = { median: number; low: number; high: number };
+
+export const baselineOf = (values: readonly (number | undefined)[], { unit }: MetricInfo): Baseline | undefined => {
+  const earlier = values.filter((value) => value !== undefined).slice(0, -RECENT_RUNS);
+  const median = medianOf(earlier);
+  if (earlier.length < MIN_EARLIER || median === undefined) {
+    return undefined;
+  }
+  // Deviations from the median, not the mean, so a regression already under way does not widen its own band.
+  const deviation = medianOf(earlier.map((value) => Math.abs(value - median))) ?? 0;
+  const spread = Math.max(deviation * SPREAD, unit === 'ratio' ? NOISE / 2 : Math.abs(median) * NOISE);
+  return { median, low: median - spread, high: median + spread };
 };
 
 export type TrendDirection = 'better' | 'worse' | 'flat';
@@ -92,27 +120,19 @@ export type Trend = {
   change?: number;
 };
 
-/** The runs that count as "now"; a median over them, so one slow run is not a trend. */
-const RECENT = 5;
-
-/** Below this, run-to-run noise on CI looks the same as a change. */
-const THRESHOLD = 0.1;
-
-const FLAT: Trend = { direction: 'flat' };
-
-/** Whether the latest runs differ from the ones before them, and which way. */
-export const trendOf = (values: readonly (number | undefined)[], { unit, direction }: MetricInfo): Trend => {
-  const present = values.filter((value) => value !== undefined);
-  if (present.length < RECENT + 3) {
-    return FLAT;
+/** Whether the latest runs are outside the noise of the ones before them, and which way. */
+export const trendOf = (values: readonly (number | undefined)[], info: MetricInfo): Trend => {
+  const baseline = baselineOf(values, info);
+  const now = medianOf(values.filter((value) => value !== undefined).slice(-RECENT_RUNS));
+  if (!baseline || now === undefined) {
+    return { direction: 'flat' };
   }
-  const before = median(present.slice(0, -RECENT));
-  const now = median(present.slice(-RECENT));
+  const { median, low, high } = baseline;
   // A score is already a ratio, so its change is the difference: 0.10 to 0.12 is not a 20% improvement.
-  const change = unit === 'ratio' ? now - before : before === 0 ? undefined : (now - before) / before;
-  if (change === undefined || Math.abs(change) < (unit === 'ratio' ? THRESHOLD / 2 : THRESHOLD)) {
-    return { ...FLAT, ...(change === undefined ? {} : { change }) };
+  const change = info.unit === 'ratio' ? now - median : median === 0 ? undefined : (now - median) / median;
+  if (change === undefined || (now >= low && now <= high)) {
+    return { direction: 'flat', ...(change === undefined ? {} : { change }) };
   }
-  const improved = direction === 'higher' ? change > 0 : change < 0;
+  const improved = info.direction === 'higher' ? change > 0 : change < 0;
   return { direction: improved ? 'better' : 'worse', change };
 };

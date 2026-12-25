@@ -24,9 +24,6 @@ const FLAKY_WINDOW = 14;
 /** Below this a change of duration costs nobody anything, however large its ratio. */
 const MIN_DURATION_CHANGE_MS = 50;
 
-/** A change must be this many times what the test does from one run to the next, or a jittery test is always news. */
-const MIN_CHANGE_OVER_JITTER = 1.5;
-
 export type Reason =
   /** Failing since the run at `since`; `runs` results in a row. */
   | { type: 'broken'; since: number; runs: number }
@@ -109,16 +106,7 @@ export const statusReason = (node: ResultNode): Extract<Reason, { type: 'broken'
 const watchedMeasures = ({ axis, measure }: DashboardView): Measure[] =>
   axis === 'score' ? ['score'] : axis === 'runs' && measure !== 'status' ? [measure] : ['durationMs', 'score'];
 
-/** The usual change from one run to the next, in the terms of a trend's `change`. */
-const jitterOf = (values: readonly number[], isRatio: boolean): number => {
-  const steps = values
-    .slice(1)
-    .map((value, index) => Math.abs(value - values[index]) / (isRatio ? 1 : Math.abs(values[index]) || 1))
-    .sort((left, right) => left - right);
-  return steps[Math.floor(steps.length / 2)] ?? 0;
-};
-
-/** The trend of a measure, flat when the change is within the test's own noise or too small to matter. */
+/** The trend of a measure, flat when the change is too small to matter. */
 export const steadyTrend = (node: ResultNode, measure: Measure, metrics: Matrix['metrics']): Trend => {
   const info = infoOf(measure, metrics);
   const values = node.cells.map((cell) => valueOf(cell, measure)).filter((value) => value !== undefined);
@@ -127,10 +115,9 @@ export const steadyTrend = (node: ResultNode, measure: Measure, metrics: Matrix[
   if (trend.direction === 'flat' || trend.change === undefined || latest === undefined) {
     return trend;
   }
-  const isNoise = Math.abs(trend.change) < MIN_CHANGE_OVER_JITTER * jitterOf(values, info.unit === 'ratio');
   // The size in ms is recovered from the ratio, since a trend carries only that.
   const isTrivial = measure === 'durationMs' && Math.abs(latest - latest / (1 + trend.change)) < MIN_DURATION_CHANGE_MS;
-  return isNoise || isTrivial ? { ...trend, direction: 'flat' } : trend;
+  return isTrivial ? { ...trend, direction: 'flat' } : trend;
 };
 
 type Moved = { node: ResultNode; measure: Measure; trend: Trend };
