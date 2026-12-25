@@ -13,7 +13,15 @@ import * as FileSystem from 'effect/FileSystem';
 import * as Option from 'effect/Option';
 import * as Path from 'effect/Path';
 
-import { frontmatter, isIndexedSpec } from '../spec-index/index.ts';
+import {
+  type QaSuite,
+  type QaTest,
+  frontmatter,
+  isDialect,
+  isIndexedSpec,
+  parseSuites,
+  parseTests,
+} from '../spec-index/index.ts';
 import { git, lines } from './git.ts';
 import { qaLint } from './qa-lint.ts';
 
@@ -25,121 +33,10 @@ export const JsonOutput: Context.Reference<boolean> = Context.Reference<boolean>
   defaultValue: () => false,
 });
 
-// Enumerates the executable `test QA-n` blocks and the `suite` blocks that group them across the repo's `.mdl` specs
-// (the Deus.QA dialect, `lang/qa.mdl`). Deliberately regex-based rather than a real parser: the block grammar is still
-// settling, and a listing that breaks on an unparsed field is worse than one that reports what it found.
-
 /** Directories never searched; `__fixtures__` hold test inputs, not runnable plans. */
 const SKIP = new Set(['node_modules', 'dist', '.git', '.moon', 'out', 'temp', '.cache', '__fixtures__']);
 
-const STAGES = ['before', 'steps', 'after'] as const;
-
-type Stage = (typeof STAGES)[number];
-
-export type StageCounts = Record<Stage, number>;
-
-export type QaTest = {
-  file: string;
-  plugin: string;
-  id: string;
-  title: string;
-  status: string;
-  actors: string;
-  /** Per stage, so a partial run's size is visible; `steps` is the test, the other two are fixture. */
-  stages: StageCounts;
-  covers: string;
-  tags: string[];
-  /** The specs that run it unattended, each `<package>:<file>#<full test title>`. */
-  automated: string[];
-};
-
-export type TestRef = { plugin: string; id: string };
-
-export type QaSuite = {
-  file: string;
-  plugin: string;
-  id: string;
-  title: string;
-  tags: string[];
-  tests: TestRef[];
-};
-
 export type QaDocument = { file: string; text: string };
-
-type Block = { file: string; plugin: string; id: string; title: string; body: string };
-
-/** Steps per stage. A stage header sits at two spaces; its steps are `- name:`/`- do:` at four. */
-const countStages = (body: string): StageCounts => {
-  const counts: StageCounts = { before: 0, steps: 0, after: 0 };
-  let stage: Stage | undefined;
-  for (const line of body.split('\n')) {
-    const header = line.match(/^ {2}(\w+):\s*$/);
-    if (header) {
-      stage = STAGES.find((candidate) => candidate === header[1]);
-      continue;
-    }
-    if (stage && /^ {4}- +(?:name|do):/.test(line)) {
-      counts[stage]++;
-    }
-  }
-  return counts;
-};
-
-/** The short name a test or suite is addressed by: `markdown` for plugin-document, `app` for APP.mdl. */
-export const shortName = (file: string): string =>
-  file.match(/plugin-([\w-]+)\//)?.[1] ?? (file.endsWith('APP.mdl') ? 'app' : file.replace(/\.mdl$/, ''));
-
-const parseList = (value: string | undefined): string[] =>
-  (value ?? '')
-    .split(',')
-    .map((item) => item.trim())
-    .filter(Boolean);
-
-/** Blocks of one kind in a document. Several blocks may share one fence, so headers are matched per line. */
-const parseBlocks = (text: string, file: string, kind: string): Block[] =>
-  [...text.matchAll(/```mdl\n([\s\S]*?)```/g)].flatMap(([, fence]) => {
-    const headers = [...fence.matchAll(new RegExp(`^${kind}\\s+([\\w.-]+)\\s*(?::\\s*(.*))?$`, 'gm'))];
-    return headers.map((header, index) => ({
-      file,
-      plugin: shortName(file),
-      id: header[1],
-      title: (header[2] ?? '').trim(),
-      body: fence.slice(header.index, headers[index + 1]?.index ?? fence.length),
-    }));
-  });
-
-const parseAutomated = (body: string): string[] =>
-  [...(body.match(/^ {2}automated:\s*\n((?: {4}.*(?:\n|$))+)/m)?.[1] ?? '').matchAll(/^ {4}- +(.+?)\s*$/gm)].map(
-    ([, entry]) => entry,
-  );
-
-export const parseTests = (text: string, file: string): QaTest[] =>
-  parseBlocks(text, file, 'test').map(({ body, ...block }) => ({
-    ...block,
-    status: body.match(/^\s*status:\s*(\w+)/m)?.[1] ?? 'unverified',
-    actors: body.match(/^\s*actors:\s*([\w|\s]+?)\s*$/m)?.[1]?.trim() ?? 'both',
-    stages: countStages(body),
-    covers: body.match(/^\s*covers:\s*\[(.*?)\]/m)?.[1] ?? '',
-    tags: parseList(body.match(/^\s*tags:\s*\[(.*?)\]/m)?.[1]),
-    automated: parseAutomated(body),
-  }));
-
-export const parseSuites = (text: string, file: string): QaSuite[] =>
-  parseBlocks(text, file, 'suite').map(({ body, ...block }) => ({
-    ...block,
-    tags: parseList(body.match(/^\s*tags:\s*\[(.*?)\]/m)?.[1]),
-    // A bare `QA-1` is this document's test; `markdown:QA-1` names another plugin's.
-    tests: parseList(body.match(/^\s*tests:\s*\[(.*?)\]/m)?.[1]).map((ref) => {
-      const [plugin, id] = ref.includes(':') ? ref.split(':') : [block.plugin, ref];
-      return { plugin, id };
-    }),
-  }));
-
-/**
- * A dialect definition (`org.dxos.spec.*`) carries example tests to document its own syntax; those are illustrations,
- * not plans, and listing them as runnable is a trap.
- */
-export const isDialect = (text: string): boolean => /^id:\s*org\.dxos\.spec\./m.test(text.split('---')[1] ?? '');
 
 export type QaQuery = {
   /** `[<plugin> <testId>]` resolves exactly; a single value is a substring filter over path, id and title. */
@@ -157,6 +54,7 @@ const resolveSuite = (tests: QaTest[], suite: QaSuite): QaTest[] =>
     (ref) =>
       tests.find((candidate) => candidate.plugin === ref.plugin && candidate.id === ref.id) ?? {
         file: suite.file,
+        line: suite.line,
         plugin: ref.plugin,
         id: ref.id,
         title: '(unresolved)',
