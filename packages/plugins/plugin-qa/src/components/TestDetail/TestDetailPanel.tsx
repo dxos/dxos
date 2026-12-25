@@ -5,7 +5,7 @@
 import { useAtomRefresh, useAtomValue } from '@effect/atom-react';
 import * as Option from 'effect/Option';
 import * as AsyncResult from 'effect/reactivity/AsyncResult';
-import React, { useMemo } from 'react';
+import React from 'react';
 
 import type * as Service from '@dxos/compute/Service';
 import { type History, QaService } from '@dxos/qa';
@@ -18,12 +18,10 @@ import { type Selection, parentsLabel } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
 import { CommitsProvider } from '../Commits/index.ts';
+import { type Queries, queriesOf } from '../queries.ts';
 import { DetailFrame } from './DetailFrame.tsx';
 import { Notice } from './Notice.tsx';
-import { makeQueries } from './queries.ts';
 import { TestDetail } from './TestDetail.tsx';
-
-type Queries = ReturnType<typeof makeQueries>;
 
 type SelectionProps = {
   selection: Selection;
@@ -91,7 +89,7 @@ export type TestDetailPanelProps = SelectionProps & { client: QaService.Reader }
 /** Reads the selected test's history and run from the service, and shows them. */
 export const TestDetailPanel = ({ client, selection, onSelectionChange }: TestDetailPanelProps) => {
   const { t } = useTranslation(QaNamespace.key);
-  const queries = useMemo(() => makeQueries(client), [client]);
+  const queries = queriesOf(client);
   const historyAtom = queries.history(selection.testId);
   const result = useAtomValue(historyAtom);
   const refresh = useAtomRefresh(historyAtom);

@@ -15,6 +15,7 @@ import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ClientPlugin from '@dxos/plugin-client/ClientPlugin';
 import { initializeIdentity } from '@dxos/plugin-client/testing';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
+import { Dnd } from '@dxos/react-ui-dnd';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import { translations } from '#translations';
@@ -34,7 +35,13 @@ const DefaultStory = (_: StoryArgs) => {
     () => client.spaces.get(),
   );
   // The client makes its first space after the plugins are up.
-  return space ? <DashboardArticle role='article' design='triage' db={space.db} /> : <></>;
+  return space ? (
+    <Dnd.Root>
+      <DashboardArticle role='article' design='overview' db={space.db} />
+    </Dnd.Root>
+  ) : (
+    <></>
+  );
 };
 
 /** The container over a real space; what a service's results look like is in the stories of `Dashboard`. */

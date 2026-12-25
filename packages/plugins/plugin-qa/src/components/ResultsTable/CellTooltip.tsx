@@ -1,0 +1,107 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import React, { type RefObject } from 'react';
+
+import { type Matrix } from '@dxos/qa';
+import * as Layout from '@dxos/react-ui/Layout';
+import { useTranslation } from '@dxos/react-ui/Theme';
+import * as Tooltip from '@dxos/react-ui/Tooltip';
+
+import {
+  FIXED_MEASURES,
+  type FlatNode,
+  type Measure,
+  type ResultNode,
+  formatValue,
+  infoOf,
+  medianOf,
+  valueOf,
+} from '#model';
+
+import { QaNamespace } from '../../namespace.ts';
+import { RunCommit } from '../Commits/index.ts';
+import { type GridColumn } from './columns.ts';
+import { runDateTime, shortCommit } from './format.ts';
+import { useHoveredCell } from './useHoveredCell.ts';
+
+type CellDetailsProps = { matrix: Matrix; node: ResultNode; column: GridColumn };
+
+const CellDetails = ({ matrix, node, column }: CellDetailsProps) => {
+  const { t } = useTranslation(QaNamespace.key);
+  const summary = matrix.runs.at(column.runIndex);
+  if (!summary) {
+    return null;
+  }
+  const cell = node.cells[column.runIndex] ?? null;
+  const measures: Measure[] = [...new Set<Measure>(['score', 'durationMs', column.measure])].filter(
+    (measure) => measure !== 'status',
+  );
+  return (
+    <Layout.Flex column gap='xs' classNames='p-1 tabular-nums'>
+      <span className='font-medium'>{node.name}</span>
+      <span>
+        {runDateTime(summary)} · <span className='font-mono'>{shortCommit(summary)}</span>
+      </span>
+      <RunCommit source={summary.source} />
+      {cell ? (
+        <Layout.Grid cols={['auto', 'auto', 'auto']} gap='xs' grow={false}>
+          <span>{t('measure.status.label')}</span>
+          <span className='col-span-2'>
+            {t(`status.${cell.status}.label`)}
+            {cell.counts && ` (${cell.counts[cell.status]})`}
+          </span>
+          {measures.map((measure) => {
+            const info = infoOf(measure, matrix.metrics);
+            return (
+              <React.Fragment key={measure}>
+                <span>
+                  {FIXED_MEASURES.some((fixed) => fixed === measure) ? t(`measure.${measure}.label`) : measure}
+                </span>
+                <span>{formatValue(valueOf(cell, measure), info)}</span>
+                <span>
+                  {t('table.usually.label', {
+                    value: formatValue(medianOf(node.cells.map((cell) => valueOf(cell, measure))), info),
+                  })}
+                </span>
+              </React.Fragment>
+            );
+          })}
+        </Layout.Grid>
+      ) : (
+        <span>{t('table.not-run.label')}</span>
+      )}
+    </Layout.Flex>
+  );
+};
+
+export type CellTooltipProps = {
+  viewportRef: RefObject<HTMLElement | null>;
+  matrix: Matrix;
+  rows: readonly FlatNode[];
+  columns: readonly GridColumn[];
+};
+
+/** One tooltip for the whole grid: a tooltip per cell would be a thousand state machines on screen. */
+export const CellTooltip = ({ viewportRef, matrix, rows, columns }: CellTooltipProps) => {
+  const target = useHoveredCell(viewportRef);
+  const node = target && rows.at(target.row)?.node;
+  if (!target || !node) {
+    return null;
+  }
+  const column = target.column === undefined ? undefined : columns.at(target.column);
+  return (
+    <Tooltip.Root
+      key={`${target.row}/${target.column}`}
+      open
+      positioning={{ placement: 'bottom', getAnchorRect: () => target.rect }}
+    >
+      <Tooltip.Content>
+        {column ? <CellDetails matrix={matrix} node={node} column={column} /> : node.name}
+      </Tooltip.Content>
+    </Tooltip.Root>
+  );
+};
+
+CellTooltip.displayName = 'CellTooltip';

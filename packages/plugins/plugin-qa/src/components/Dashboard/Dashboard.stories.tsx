@@ -4,50 +4,82 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
+import React, { useState } from 'react';
 import { expect, userEvent, within } from 'storybook/test';
 
 import * as Service from '@dxos/compute/Service';
 import { makeMemoryClient, seedReports } from '@dxos/qa/testing';
+import { Dnd } from '@dxos/react-ui-dnd';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
+import { type Design } from '#model';
 import { translations } from '#translations';
 
-import { seedClient } from '../../testing/DashboardStory.tsx';
+import { seedClient, seedFlows } from '../../testing/seed.ts';
 import { QaDashboard } from './Dashboard.tsx';
+
+/** Goes from one dashboard to another as Composer does. */
+const Navigable = () => {
+  const [design, setDesign] = useState<Design>('overview');
+  return <QaDashboard key={design} client={seedClient} flows={seedFlows} design={design} onOpen={setDesign} />;
+};
 
 /** What Composer shows: a design with the selected test's detail beside it, over the seeded service. */
 const meta: Meta<typeof QaDashboard> = {
   title: 'plugins/plugin-qa/components/Dashboard',
   component: QaDashboard,
-  decorators: [withTheme(), withLayout({ layout: 'fullscreen', classNames: 'flex bg-base-surface' })],
+  decorators: [
+    // The deck provides it in Composer.
+    (Story) => (
+      <Dnd.Root>
+        <Story />
+      </Dnd.Root>
+    ),
+    withTheme(),
+    withLayout({ layout: 'fullscreen', classNames: 'flex bg-base-surface' }),
+  ],
   parameters: { layout: 'fullscreen', translations },
-  args: { client: seedClient },
+  args: { flows: seedFlows, client: seedClient },
 };
 
 export default meta;
 
 type Story = StoryObj<typeof QaDashboard>;
 
-export const Triage: Story = { args: { design: 'triage' } };
+export const Overview: Story = { args: { design: 'overview' } };
 
-export const Grid: Story = { args: { design: 'grid' } };
+export const Tests: Story = { args: { design: 'tests' } };
 
-export const Trends: Story = { args: { design: 'trends' } };
+export const Flows: Story = { args: { design: 'flows' } };
+
+/** A package chosen on the overview is what Tests opens at. */
+export const OpenPackage: Story = {
+  render: () => <Navigable />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const packages = await canvas.findByTestId('qa.overview.packages');
+    await userEvent.click(within(packages).getByText('echo-client'));
+    const trail = await canvas.findByRole('navigation', { name: 'What is shown' });
+    await expect(trail).toHaveTextContent('echo-client');
+    await userEvent.click(within(trail).getByRole('button', { name: 'All tests' }));
+    await expect(await within(canvas.getByRole('treegrid')).findByText('sends a reply')).toBeInTheDocument();
+  },
+};
 
 /** Before the results are there. */
 export const Loading: Story = {
-  args: { design: 'triage', client: { ...seedClient, getMatrix: () => Effect.never } },
+  args: { design: 'overview', client: { ...seedClient, getMatrix: () => Effect.never } },
 };
 
 /** The results are there and the commits are not yet: their lines keep their room. */
 export const LoadingCommits: Story = {
-  args: { design: 'triage', client: { ...seedClient, listCommits: () => Effect.never } },
+  args: { design: 'overview', client: { ...seedClient, listCommits: () => Effect.never } },
 };
 
 /** Every commit was tested, so what broke a test is one commit, named on its line. */
 export const EveryCommitTested: Story = {
   args: {
-    design: 'triage',
+    design: 'overview',
     client: makeMemoryClient(
       seedReports().map((report, _, reports) => {
         const tested = new Set(reports.map(({ source }) => source.commit));
@@ -69,7 +101,7 @@ export const EveryCommitTested: Story = {
 /** The service cannot give the commits: the dashboard shows hashes, and the detail says why. */
 export const WithoutCommits: Story = {
   args: {
-    design: 'triage',
+    design: 'overview',
     client: { ...seedClient, listCommits: () => Effect.fail(new Service.CallError()) },
   },
   play: async ({ canvasElement }) => {

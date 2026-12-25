@@ -18,6 +18,8 @@ type Shot = {
   story: string;
   width: number;
   height: number;
+  /** Seen once the view has its data. */
+  text?: string;
   /** The section of the detail to cut out, instead of the whole page. */
   section?: string;
 };
@@ -29,21 +31,32 @@ const root = path.join(import.meta.dirname, '../../../..');
 const TIMEOUT = 60 * 1_000;
 
 const SHOTS: readonly Shot[] = [
-  { name: 'triage', story: 'components-dashboard--triage', width: 1280, height: 540 },
+  { name: 'overview', story: 'components-dashboard--overview', width: 1280, height: 780, text: 'Projects with tasks' },
   { name: 'commits', story: 'components-testdetail--failing', width: 520, height: 1200, section: 'Commits' },
-  { name: 'grid', story: 'components-dashboard--grid', width: 1280, height: 540 },
-  { name: 'trends', story: 'components-resultstrends--stages-by-duration', width: 1500, height: 632 },
-  { name: 'detail', story: 'components-testdetail--regressed', width: 640, height: 760 },
+  { name: 'tests', story: 'components-dashboard--tests', width: 1280, height: 640, text: 'Projects with tasks' },
+  {
+    name: 'charts',
+    story: 'components-results--charts-of-stages',
+    width: 1500,
+    height: 720,
+    text: 'Projects with tasks',
+  },
+  {
+    name: 'flows',
+    story: 'components-results--flow-with-demo',
+    width: 1280,
+    height: 640,
+    text: 'Work through a test plan',
+  },
+  { name: 'detail', story: 'components-testdetail--regressed', width: 640, height: 760, text: 'Projects with tasks' },
 ];
 
 const browser = await chromium.launch();
 await Promise.all(
-  SHOTS.map(async ({ name, story, width, height, section }) => {
+  SHOTS.map(async ({ name, story, width, height, text = '', section }) => {
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1.5, colorScheme: 'dark' });
     await page.goto(`${host}/iframe.html?id=plugins-plugin-qa-${story}&viewMode=story&globals=theme:dark`);
-    const target = section
-      ? page.getByRole('region', { name: section })
-      : page.getByText('Projects with tasks').first();
+    const target = section ? page.getByRole('region', { name: section }) : page.getByText(text).first();
     await target.waitFor({ timeout: TIMEOUT });
     await page.waitForLoadState('networkidle');
     const box = section ? await target.boundingBox() : undefined;

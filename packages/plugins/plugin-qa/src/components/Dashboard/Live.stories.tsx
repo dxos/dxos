@@ -6,6 +6,7 @@ import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useMemo } from 'react';
 
 import { QaService } from '@dxos/qa';
+import { Dnd } from '@dxos/react-ui-dnd';
 import * as Layout from '@dxos/react-ui/Layout';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
@@ -59,7 +60,16 @@ const LiveStory = ({ design }: { design: Design }) => {
 const meta: Meta<typeof LiveStory> = {
   title: 'plugins/plugin-qa/Live',
   component: LiveStory,
-  decorators: [withTheme(), withLayout({ layout: 'fullscreen', classNames: 'flex bg-base-surface' })],
+  decorators: [
+    // The deck provides it in Composer.
+    (Story) => (
+      <Dnd.Root>
+        <Story />
+      </Dnd.Root>
+    ),
+    withTheme(),
+    withLayout({ layout: 'fullscreen', classNames: 'flex bg-base-surface' }),
+  ],
   // It needs the service, which a test run does not have.
   tags: ['!test'],
   parameters: { layout: 'fullscreen', translations },
@@ -69,8 +79,8 @@ export default meta;
 
 type Story = StoryObj<typeof LiveStory>;
 
-export const Triage: Story = { args: { design: 'triage' } };
+export const Overview: Story = { args: { design: 'overview' } };
 
-export const Grid: Story = { args: { design: 'grid' } };
+export const Tests: Story = { args: { design: 'tests' } };
 
-export const Trends: Story = { args: { design: 'trends' } };
+export const Flows: Story = { args: { design: 'flows' } };

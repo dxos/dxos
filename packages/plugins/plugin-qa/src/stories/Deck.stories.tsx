@@ -11,11 +11,12 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import { translations } from '#translations';
 
+import chartsUrl from './assets/charts.webp';
 import commitsUrl from './assets/commits.webp';
 import detailUrl from './assets/detail.webp';
-import gridUrl from './assets/grid.webp';
-import trendsUrl from './assets/trends.webp';
-import triageUrl from './assets/triage.webp';
+import flowsUrl from './assets/flows.webp';
+import overviewUrl from './assets/overview.webp';
+import testsUrl from './assets/tests.webp';
 import { Deck, ScreenshotSlide, type Slide } from './Deck.tsx';
 
 const Table = ({ head, rows }: { head: readonly string[]; rows: readonly (readonly ReactNode[])[] }) => (
@@ -51,7 +52,8 @@ const TREE = [
 ] as const;
 
 const WORDS = [
-  ['Kind', 'Unit, browser, storybook, e2e or performance. A filter and an icon, not a place.'],
+  ['Kind', 'Unit, browser, storybook, e2e, performance or demo. A filter and an icon, not a place.'],
+  ['Flow', 'What a person does in the app, as a spec tells it. Tests and demos belong to it.'],
   ['Variant', 'The same test in another browser or on more data.'],
   ['Run', 'One execution at one commit. Always the time axis.'],
   ['Measure', 'Status, score, duration or a metric. Score is how well, from 0 to 1.'],
@@ -119,8 +121,8 @@ const SLIDES: Slide[] = [
         </p>
         <div className='dx-grow'>
           <img
-            src={triageUrl}
-            alt='The test results that need someone'
+            src={overviewUrl}
+            alt='The overview of the test results'
             className='max-h-full max-w-full rounded-md border border-separator'
           />
         </div>
@@ -135,11 +137,15 @@ const SLIDES: Slide[] = [
         rows={[
           [
             'Is something broken, and since when?',
-            <b key='view'>Test results</b>,
-            'Only what needs someone, by what it needs',
+            <b key='view'>Testing</b>,
+            'An overview: what needs someone, and how the rest does',
           ],
-          ['How do my package’s tests do?', <b key='view'>All tests</b>, 'Every test against every run'],
-          ['Is it getting slower, and which part?', <b key='view'>Trends</b>, 'A chart for each part or metric'],
+          ['How do my package’s tests do?', <b key='view'>Tests</b>, 'Every test by package, as a table or as charts'],
+          [
+            'Is what our specs promise tested?',
+            <b key='view'>Flows</b>,
+            'The same view by flow, with those no test covers',
+          ],
           ['What happened in this run?', <b key='view'>The detail</b>, 'One test: history, commits, stages, budgets'],
         ]}
       />
@@ -147,15 +153,15 @@ const SLIDES: Slide[] = [
   },
   { title: 'The words', content: <Words /> },
   {
-    title: 'Test results: what needs someone',
+    title: 'Testing: what needs someone',
     content: (
       <ScreenshotSlide
-        src={triageUrl}
-        alt='The test results that need someone'
+        src={overviewUrl}
+        alt='The overview of the test results'
         notes={[
           ['Broken now', 'With the commit that did it, or how many it can be.'],
           ['Flaky and worse', 'How often it is flaky, or how far it moved and in which stage.'],
-          ['Healthy', 'Everything else, folded away by package.'],
+          ['Your board', 'Drag and resize the tiles. This browser remembers where you put them.'],
         ]}
       />
     ),
@@ -180,13 +186,13 @@ const SLIDES: Slide[] = [
     ),
   },
   {
-    title: 'All tests: every test against every run',
+    title: 'Tests: every test against every run',
     content: (
       <ScreenshotSlide
-        src={gridUrl}
-        alt='The grid of all tests'
+        src={testsUrl}
+        alt='The tests by package beside a table of their results'
         notes={[
-          ['Rows are the tree', 'What went wrong is open, and the rest is one quiet row.'],
+          ['The tree is the code', 'Packages, suites and tests. Choose one to see only that.'],
           ['Columns are runs', 'Or the metrics of one run, or the score alone.'],
           ['Cells are a measure', 'Status, score, duration or any metric.'],
         ]}
@@ -194,15 +200,29 @@ const SLIDES: Slide[] = [
     ),
   },
   {
-    title: 'Trends: is it getting worse?',
+    title: 'Tests as charts: is it getting worse?',
     content: (
       <ScreenshotSlide
-        src={trendsUrl}
+        src={chartsUrl}
         alt='The charts of the stages of one test'
         notes={[
           ['A dot is a run', 'Point at one to see its commit, and click to select it.'],
           ['A line is the trend', 'It turns red or green where it leaves what was normal.'],
           ['The band is the variance', 'A dot inside it is noise.'],
+        ]}
+      />
+    ),
+  },
+  {
+    title: 'Flows: is what the specs promise tested?',
+    content: (
+      <ScreenshotSlide
+        src={flowsUrl}
+        alt='A flow that no test covers, with a demo to watch'
+        notes={[
+          ['The tree is the specs', 'Every flow a spec tells, under the package it is of.'],
+          ['Gaps stay in sight', '“no test” has none yet, and “no runs” has one that never ran.'],
+          ['Demos', 'A recorded walk through the flow, to watch where it belongs.'],
         ]}
       />
     ),
@@ -255,8 +275,8 @@ const SLIDES: Slide[] = [
             'One that may only read is enough. The address is filled in, and a wrong token is refused.',
           ],
           [
-            'Open “Test results”',
-            'It is in the space’s tree, with “All tests” and “Trends” under it. No object is created.',
+            'Open “Testing”',
+            'It is under Development in the space’s tree, with “Tests” and “Flows” in it. No object is created.',
           ],
         ]}
       />

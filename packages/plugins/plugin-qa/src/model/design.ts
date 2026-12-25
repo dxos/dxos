@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-/** The dashboards: what needs attention, every test against an axis, and one test's metrics over time. */
-export const DESIGNS = ['triage', 'grid', 'trends'] as const;
+/** The dashboards: how testing goes as a whole, then every test by where its code is, and by the flow it checks. */
+export const DESIGNS = ['overview', 'tests', 'flows'] as const;
 
 export type Design = (typeof DESIGNS)[number];

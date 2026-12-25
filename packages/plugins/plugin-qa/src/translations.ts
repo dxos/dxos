@@ -3,17 +3,20 @@
 //
 
 import { Type } from '@dxos/echo';
+import { translations as boardTranslations } from '@dxos/react-ui-board/translations';
 import type * as Theme from '@dxos/react-ui/Theme';
 
 import { TestCase, TestPlan, TestRun } from '#types';
 
-import { resultsGridTranslations } from './components/ResultsGrid/translations.ts';
-import { resultsTrendsTranslations } from './components/ResultsTrends/translations.ts';
-import { resultsWallTranslations } from './components/ResultsWall/translations.ts';
+import { overviewTranslations } from './components/Overview/translations.ts';
+import { resultsTranslations } from './components/Results/translations.ts';
+import { resultsChartsTranslations } from './components/ResultsCharts/translations.ts';
+import { resultsTableTranslations } from './components/ResultsTable/translations.ts';
 import { testDetailTranslations } from './components/TestDetail/translations.ts';
 import { QaNamespace } from './namespace.ts';
 
 export const translations = [
+  ...boardTranslations,
   {
     'en-US': {
       [Type.getTypename(TestPlan.TestPlan)]: {
@@ -41,9 +44,14 @@ export const translations = [
         'no-cases.message': 'No cases yet.',
         'no-runs.message': 'No runs yet.',
         'unreported.label': 'unreported',
-        'dashboard.triage.label': 'Test results',
-        'dashboard.grid.label': 'All tests',
-        'dashboard.trends.label': 'Trends',
+        'nav-tree-group-development.label': 'Development',
+        'dashboard.overview.label': 'Testing',
+        'dashboard.tests.label': 'Tests',
+        'dashboard.flows.label': 'Flows',
+        'dashboard.updated.label': 'Updated',
+        'dashboard.stale.label': 'Could not refresh, updated',
+        'dashboard.just-now.label': 'just now',
+        'dashboard.refresh.label': 'Refresh',
         'dashboard.loading.label': 'Loading test results',
         'dashboard.error.title': 'Could not read the test results',
         'dashboard.retry.label': 'Retry',
@@ -77,14 +85,16 @@ export const translations = [
         'kind.storybook.label': 'Storybook',
         'kind.e2e.label': 'End to end',
         'kind.perf.label': 'Performance',
+        'kind.demo.label': 'Demo',
         'only-troubled.label': 'Failing or flaky',
         'status.passed.label': 'Passed',
         'status.failed.label': 'Failed',
         'status.flaky.label': 'Flaky',
         'status.skipped.label': 'Skipped',
-        ...resultsGridTranslations,
-        ...resultsTrendsTranslations,
-        ...resultsWallTranslations,
+        ...overviewTranslations,
+        ...resultsTranslations,
+        ...resultsChartsTranslations,
+        ...resultsTableTranslations,
         ...testDetailTranslations,
       },
     },

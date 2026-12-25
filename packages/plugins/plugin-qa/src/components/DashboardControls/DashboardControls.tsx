@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useMemo } from 'react';
+import React, { type ReactNode, useMemo } from 'react';
 
 import { type Matrix, TestKind } from '@dxos/qa';
 import * as Select from '@dxos/react-ui/Select';
@@ -50,10 +50,20 @@ export type DashboardControlsProps = {
   onViewChange: (view: DashboardView) => void;
   /** What the axis divides the view into: the columns of a table, or charts. */
   divides?: 'axis' | 'charts';
+  /** Placed ahead of the selectors, and at the end of the bar. */
+  start?: ReactNode;
+  end?: ReactNode;
 };
 
-/** The selectors every dashboard design shares: columns, measure, kind, and only what failed. */
-export const DashboardControls = ({ matrix, view, onViewChange, divides = 'axis' }: DashboardControlsProps) => {
+/** The selectors of what results show: columns or charts, measure, kind, and only what failed. */
+export const DashboardControls = ({
+  matrix,
+  view,
+  onViewChange,
+  divides = 'axis',
+  start,
+  end,
+}: DashboardControlsProps) => {
   const { t } = useTranslation(QaNamespace.key);
   const axes = useMemo(() => AXES.map((value) => ({ value, label: t(`${divides}.${value}.label`) })), [t, divides]);
   const measures = useMemo(
@@ -67,12 +77,15 @@ export const DashboardControls = ({ matrix, view, onViewChange, divides = 'axis'
   const kinds = useMemo(
     () => [
       { value: ANY, label: t('kind.any.label') },
-      ...TestKind.literals.map((value) => ({ value, label: t(`kind.${value}.label`) })),
+      ...TestKind.literals
+        .filter((value) => value !== 'demo' || matrix.rows.some(({ kind }) => kind === value))
+        .map((value) => ({ value, label: t(`kind.${value}.label`) })),
     ],
-    [t],
+    [matrix, t],
   );
   return (
     <Toolbar.Root>
+      {start}
       <Choice
         label={t(`${divides}.label`)}
         value={view.axis}
@@ -100,6 +113,8 @@ export const DashboardControls = ({ matrix, view, onViewChange, divides = 'axis'
       >
         <ToggleGroup.Item value={TROUBLED} label={t('only-troubled.label')} />
       </Toolbar.ToggleGroup>
+      {end && <span className='grow' />}
+      {end}
     </Toolbar.Root>
   );
 };
