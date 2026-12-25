@@ -126,7 +126,7 @@ to a subject, so it is deleted with that subject.
 | Channel chat, `P/thread` `ChannelArticle` | `AppendChannelMessage` schedules `AnswerMention` | Oldest session that is a child of the feed, else a new one parented to the feed. `P/assistant/src/capabilities/chat-agent-runner.ts` | The channel's own feed. Each turn runs in a trajectory thread under the message that asked |
 | Thread chat, `P/thread` `ThreadArticle` | The client calls `AnswerMention` after it appends | As above | `Thread.feed` |
 | Comments, `P/review` `CommentsArticle` | `AddMessage` schedules `RespondToThread` when `commentAgentMode` allows it | Any session that is a child of the thread, else a new one parented to the thread. `comment-agent-runner.ts` | `Thread.feed` |
-| Outline items, `P/tasks` | `AnswerMention` in `OutlineOperation` | The outline's companion chat, through `CompanionAgentRunner` | The session's own feed; the answer is written into the outline item |
+| Outline items, `P/tasks` | `AnswerMention` in `OutlineOperation` | The outline's companion chat, through `CompanionAgentRunner` | The session's own feed; the answer replaces the request in the outline item, or, when the agent cannot do it, the chat says why |
 | Meeting transcript, `P/meeting/src/process/MeetingParticipantProcess.ts` | A spoken line that names Kai | With an `Agent` in the space, that agent's session for the meeting; otherwise the meeting's own | The session's own feed; the reply is written to the meeting |
 
 These start an agent without a mention:

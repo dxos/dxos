@@ -277,8 +277,8 @@ feat F-1: Facts in the space's memory
 
   req F-1.4:
     when: an operation of any plugin that declares MemoryService or RdfStore runs with a space context in the app
-    then: this plugin's `space` service providers give it the space's one memory, or the store under it; with this
-          plugin off, no provider serves them and the operation fails with ServiceNotAvailable
+    then: this plugin's `space` service providers give it the space's one memory, or the store under it; in an app
+          started with this plugin off, no provider serves them and the operation fails with ServiceNotAvailable
 
   req F-1.5:
     when: a plugin that cannot work without the memory (plugin-agent, plugin-discord) is enabled

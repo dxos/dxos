@@ -14,8 +14,9 @@ the interview skill); items there that are not built are listed under "Not built
 specified.
 
 The plugin depends on `org.dxos.plugin.assistant` (which registers `Agent`, `Chat` and `HasSubject`
-and renders the Agent article) and `org.dxos.plugin.thread`, whose channel operations carry every
-message the agent sends outside Composer. It knows no channel backend: Discord lives in
+and renders the Agent article), `org.dxos.plugin.brain`, which provides the space memory an agent's
+brain is kept in, and `org.dxos.plugin.thread`, whose channel operations carry every message the
+agent sends outside Composer. It knows no channel backend: Discord lives in
 plugin-discord as a `ChannelBackendProvider`. It ships a workerd variant with no React surfaces, so
 EDGE's operation service can host the agent and knowledge operations.
 
@@ -46,6 +47,10 @@ are defined in [`packages/reflect/deus/lang/qa.mdl`](../../reflect/deus/lang/qa.
 
 ```mdl
 uses org.dxos.app-framework.edge-plugins: How this plugin's operations reach EDGE through its bundle, including `ensureSessionChat`, which moved here from an EDGE-owned plugin (org.dxos.app-framework.edge-plugins#D-81, org.dxos.app-framework.edge-plugins#D-82).
+```
+
+```mdl
+uses org.dxos.plugin.brain: Provides the space's memory, which an agent's brain is kept in.
 ```
 
 ## External types
@@ -1524,6 +1529,15 @@ decision D-22: The QA-7 take binds its Composer identity to the Hub test account
   by: user:mykola-vrmchk
   affects: [F-2.4]
   why: EDGE replicates a space only to an identity bound to a Hub Account, and the take's identity had none, so the last step could not open the project. Preview's Hub admits a `test+*@dxos.org` address with no invitation, which the person asked the take to use.
+```
+
+```mdl
+decision D-23: The plugin depends on org.dxos.plugin.brain, so enabling it enables Brain, which provides the space's memory in the app. Fills in [org.dxos.plugin.brain#D-32].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [BrainService]
+  why: An agent's brain is the space's memory [D-12] and is read in every turn, so an agent without it would fail.
 ```
 
 ## Appendix: Extension Definitions
