@@ -3,11 +3,9 @@
 //
 
 import * as Effect from 'effect/Effect';
-import * as Option from 'effect/Option';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
-import * as Plugin from '@dxos/app-framework/Plugin';
 import * as AppSpace from '@dxos/app-toolkit/AppSpace';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
@@ -41,11 +39,8 @@ const handler: Operation.WithHandler<typeof MeetingRecorderOperation.Start> = Me
       const resetOnFailure = Effect.onError(() => Effect.sync(() => registry.set(stateAtom, { phase: 'idle' })));
 
       // The transcriber otherwise activates only once a transcript has been shown, after the recorder needs it.
-      const pluginManager = yield* Effect.serviceOption(Plugin.Service);
-      yield* Option.match(pluginManager, {
-        onNone: () => Effect.void,
-        onSome: (manager) => manager.activate(TranscriptionEvents.Start),
-      }).pipe(resetOnFailure);
+      const manager = yield* Capability.get(Capabilities.PluginManager);
+      yield* manager.activate(TranscriptionEvents.Start).pipe(resetOnFailure);
 
       const db = yield* Effect.gen(function* () {
         if (targetDb) {
