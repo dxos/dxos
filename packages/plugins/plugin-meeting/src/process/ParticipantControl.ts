@@ -6,6 +6,7 @@
 
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
+import * as Semaphore from 'effect/Semaphore';
 
 import * as Process from '@dxos/compute/Process';
 import { Annotation, Obj } from '@dxos/echo';
@@ -53,6 +54,9 @@ const listeners = new Map<string, Listener>();
 
 /** Local processes this app has sent `stop`: one keeps running until it notices, and a start meanwhile must not reuse it. */
 const stopping = new Set<string>();
+
+/** One local start at a time, so two at the same moment cannot each find no process and spawn one. */
+const localStarts = Semaphore.makeUnsafe(1);
 
 /**
  * The meeting's participant processes the manager lists as not ended, each hydrated with the definition, so a listed
@@ -108,6 +112,63 @@ const requireEdge = (edge: EdgeListener | undefined) =>
     ? Effect.succeed(edge)
     : Effect.die(new Error('This host cannot reach calls-service to start a listener on EDGE.'));
 
+/** Tells the meeting's local process to listen, spawning one when none runs; see {@link start}. */
+const startLocal = Effect.fnUntraced(function* (
+  manager: Process.Manager,
+  {
+    roomId,
+    meeting: uri,
+    space,
+    meetingId,
+    listener,
+    previous,
+  }: {
+    roomId: string;
+    meeting: URI.URI;
+    space?: SpaceId;
+    meetingId: CallsService.MeetingId;
+    listener: Listener;
+    previous?: Listener;
+  },
+) {
+  // The tracked process only for the same meeting: a process writes to the feed of the meeting it was started for.
+  const tracked =
+    previous?.meeting === uri && previous.process && !Process.isTerminal(previous.process.status.state)
+      ? previous.process
+      : undefined;
+  const running = union(tracked, yield* listed(manager, uri, space)).filter((process) => !stopping.has(process.pid));
+  for (const process of running) {
+    // A Stop that arrived while this start looked processes up wins: nothing is told to listen.
+    if (listener.cancelled) {
+      return false;
+    }
+    if (yield* submit(process, { _tag: 'listen', meetingId })) {
+      listener.process = process;
+      break;
+    }
+  }
+  if (!listener.process) {
+    const process = yield* spawnLocal(manager, uri, space);
+    // A Stop during the spawn: the new process is stopped before it is ever told to listen.
+    if (listener.cancelled) {
+      stopping.add(process.pid);
+      yield* submit(process, { _tag: 'stop' });
+      return false;
+    }
+    listener.process = process;
+    if (!(yield* submit(process, { _tag: 'listen', meetingId }))) {
+      log.warn('the new participant process refused to listen', { roomId, pid: process.pid });
+      return false;
+    }
+  }
+
+  if (listener.cancelled) {
+    yield* submit(listener.process, { _tag: 'stop' });
+    return false;
+  }
+  return true;
+});
+
 /**
  * Starts listening to the call in `roomId` (`meetingId` is the RealtimeKit meeting of the joined call). On EDGE (the
  * default), calls-service starts the meeting's one listener or reuses the running one, another device's included; dies
@@ -149,42 +210,9 @@ export const start = Effect.fn('ParticipantControl.start')(function* (
     return true;
   }
 
-  // The tracked process only for the same meeting: a process writes to the feed of the meeting it was started for.
-  const tracked =
-    previous?.meeting === uri && previous.process && !Process.isTerminal(previous.process.status.state)
-      ? previous.process
-      : undefined;
-  const running = union(tracked, yield* listed(manager, uri, space)).filter((process) => !stopping.has(process.pid));
-  for (const process of running) {
-    // A Stop that arrived while this start looked processes up wins: nothing is told to listen.
-    if (listener.cancelled) {
-      return false;
-    }
-    if (yield* submit(process, { _tag: 'listen', meetingId })) {
-      listener.process = process;
-      break;
-    }
-  }
-  if (!listener.process) {
-    const process = yield* spawnLocal(manager, uri, space);
-    // A Stop during the spawn: the new process is stopped before it is ever told to listen.
-    if (listener.cancelled) {
-      stopping.add(process.pid);
-      yield* submit(process, { _tag: 'stop' });
-      return false;
-    }
-    listener.process = process;
-    if (!(yield* submit(process, { _tag: 'listen', meetingId }))) {
-      log.warn('the new participant process refused to listen', { roomId, pid: process.pid });
-      return false;
-    }
-  }
-
-  if (listener.cancelled) {
-    yield* submit(listener.process, { _tag: 'stop' });
-    return false;
-  }
-  return true;
+  return yield* startLocal(manager, { roomId, meeting: uri, space, meetingId, listener, previous }).pipe(
+    localStarts.withPermits(1),
+  );
 });
 
 /**

@@ -321,6 +321,33 @@ describe('ParticipantControl', () => {
     }),
   );
 
+  it.live('starts at the same moment, and one made while it listens, share one listener', () =>
+    Effect.gen(function* () {
+      const events = yield* makeEvents();
+      const calls = fakeCalls(events);
+      yield* Effect.gen(function* () {
+        const { meeting } = yield* createMeeting;
+        const manager = yield* Process.ManagerService;
+        const start = ParticipantControl.start(manager, {
+          roomId: ROOM,
+          meeting,
+          meetingId: RTK_MEETING,
+          location: 'local',
+        });
+        yield* Effect.all([start, start], { concurrency: 'unbounded' });
+        for (let turn = 0; turn < 200 && calls.record.meetingIds.length === 0; turn++) {
+          yield* Effect.sleep('10 millis');
+        }
+        yield* start;
+        // Past the delay at which a second listen would begin.
+        yield* Effect.sleep(MeetingParticipantProcess.ALARM_DELAY_MS + 200);
+        expect(yield* processesOf(meeting)).toHaveLength(1);
+        expect(calls.record.meetingIds).toEqual(['rtk-meeting']);
+        yield* ParticipantControl.stop(manager, { roomId: ROOM, meeting });
+      }).pipe(Effect.provide(makeLayer(calls.client)));
+    }),
+  );
+
   it.live('a start right after a stop spawns anew rather than reusing the stopping process', () =>
     Effect.gen(function* () {
       const events = yield* makeEvents();
