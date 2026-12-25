@@ -11,6 +11,7 @@ import { AiService } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
 import { Database, Feed, Filter, Obj } from '@dxos/echo';
 import { Fact, MemoryQuery, MemoryService } from '@dxos/echo-memory';
+import { forgetDeleted } from '@dxos/pipeline-conversation';
 import { normalizeEntityId } from '@dxos/pipeline-rdf';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import * as ReplyGeneration from '@dxos/plugin-inbox/ReplyGeneration';
@@ -122,6 +123,7 @@ export const generateReply = (options: {
     // Facts about the participants (sender + thread senders), deduped, bounded. Advisory: a failing
     // store must not block drafting.
     const memory = yield* MemoryService.MemoryService;
+    yield* forgetDeleted().pipe(Effect.ignore);
     const participants = [
       ...new Set([senderLabel(message), ...thread.map(senderLabel)].filter((label) => label !== undefined)),
     ];

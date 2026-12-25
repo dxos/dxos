@@ -7,7 +7,9 @@
 import * as Schema from 'effect/Schema';
 
 import { AiService } from '@dxos/ai';
+import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
+import * as Process from '@dxos/compute/Process';
 import * as Routine from '@dxos/compute/Routine';
 import * as Trace from '@dxos/compute/Trace';
 import { Database, DXN, Obj, Ref } from '@dxos/echo';
@@ -123,6 +125,9 @@ export const CompactFact = Schema.Struct({
 });
 export type CompactFact = Schema.Schema.Type<typeof CompactFact>;
 
+/** What a lookup needs besides the memory: the space's messages, and the session that asks. */
+const LOOKUP_SERVICES = [Database.Service, Agent.Service, Process.ManagerService] as const;
+
 /** Default maximum number of facts returned by {@link QueryFacts}. */
 export const DEFAULT_QUERY_FACTS_LIMIT = 50;
 
@@ -134,7 +139,7 @@ export const QueryFacts = Operation.make({
       'Queries the space fact store (a semantic index of subject-predicate-object facts extracted from user content) with structured filters.',
     icon: 'ph--brain--regular',
   },
-  services: [MemoryService.MemoryService],
+  services: [MemoryService.MemoryService, ...LOOKUP_SERVICES],
   input: Schema.Struct({
     subjectEntity: Schema.optional(
       Schema.String.annotate({
@@ -183,7 +188,7 @@ export const QuerySparql = Operation.make({
       'Runs a raw SPARQL SELECT against the space memory (an RDF quad store of facts in named graphs) and returns its solutions. Anything but a SELECT is refused.',
     icon: 'ph--brain--regular',
   },
-  services: [MemoryService.MemoryService],
+  services: [MemoryService.MemoryService, ...LOOKUP_SERVICES],
   input: Schema.Struct({
     sparql: Schema.String.annotate({
       description: 'A SPARQL SELECT query. Always include LIMIT (at most 50) and page with OFFSET.',
@@ -206,7 +211,7 @@ export const SummarizeSubject = Operation.make({
       'Composes a grounded summary of everything the space fact store knows about a subject (person, organization, topic), citing fact ids.',
     icon: 'ph--brain--regular',
   },
-  services: [MemoryService.MemoryService, AiService.AiService],
+  services: [MemoryService.MemoryService, AiService.AiService, ...LOOKUP_SERVICES],
   input: Schema.Struct({
     subject: Schema.String.annotate({
       description: 'Entity slug or label to summarize, e.g. "Alice Smith" or "acme-corp".',

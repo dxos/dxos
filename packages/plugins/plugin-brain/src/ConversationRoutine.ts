@@ -10,6 +10,7 @@ import * as Agent from '@dxos/compute/Agent';
 import * as Routine from '@dxos/compute/Routine';
 import * as Trigger from '@dxos/compute/Trigger';
 import { Annotation, Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
+import { EntityId } from '@dxos/keys';
 import { type Conversation, Profile } from '@dxos/pipeline-conversation';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import * as Wire from '@dxos/plugin-routine/Wire';
@@ -129,6 +130,39 @@ export const isEnabledFor = Effect.fnUntraced(function* (subject: Subject, sessi
     }
   }
   return yield* isEnabled(subject);
+});
+
+/** The chat an assistant session works in: the one it accompanies, or the one whose feed it answers mentions on. */
+const chatOf = Effect.fnUntraced(function* (session: Agent.Session) {
+  const host = Agent.getCompanionSubject(session);
+  if (!Obj.instanceOf(Feed.Feed, host)) {
+    return isChat(host) ? host : undefined;
+  }
+  const { db } = yield* Database.Service;
+  const routines = yield* Database.query(Filter.type(Routine.Routine)).run;
+  const ids = routines
+    .flatMap((routine) => Obj.getMeta(routine).keys)
+    .flatMap(({ source, id }) => (source === ROUTINE_KEY_SOURCE && EntityId.isValid(id) ? [id] : []));
+  if (ids.length === 0) {
+    return undefined;
+  }
+  const subjects = yield* Database.query(Query.select(Filter.id(...new Set(ids))).from(db)).run;
+  for (const subject of subjects.filter(isChat)) {
+    const conversation = yield* load(subject).pipe(Effect.orElseSucceed(() => undefined));
+    if (conversation?.feed.id === host.id) {
+      return subject;
+    }
+  }
+  return undefined;
+});
+
+/**
+ * Whether the session works in a chat whose reading was turned off, which also ends the lookups a session was given
+ * while it was on. A chat nobody turned it on for is left alone: there the assistant has the skill on its own account.
+ */
+export const isTurnedOffFor = Effect.fnUntraced(function* (session: Agent.Session) {
+  const chat = yield* chatOf(session);
+  return chat !== undefined && (yield* find(chat)) !== undefined && !(yield* isEnabled(chat));
 });
 
 /** Whether `routine` is one that another, older routine for the same conversation replaces. */

@@ -16,7 +16,7 @@ import { MemorySqlite } from '@dxos/echo-memory-sqlite';
 import { invariant } from '@dxos/invariant';
 import { type Actor, Channel, Message, Organization, Person } from '@dxos/types';
 
-import { type AnalyzeOptions, analyze } from './analyze.ts';
+import { type AnalyzeOptions, analyze, forgetDeleted } from './analyze.ts';
 import * as Profile from './Profile.ts';
 import { ScriptedExtractor } from './testing/index.ts';
 
@@ -132,6 +132,19 @@ describe('analyze', () => {
       expect(yield* run()).toEqual({ read: 1, facts: 1, forgotten: 2 });
       expect(yield* objects()).toEqual(['the mailer']);
       expect(yield* run()).toEqual({ read: 0, facts: 0, forgotten: 0 });
+    }));
+
+  test("a deleted message's facts can be forgotten without a run, and only those", () =>
+    Effect.gen(function* () {
+      const messages = [say(0, 'I work on the indexer.'), say(1, 'I own the parser.')];
+      const { feed, run, objects, memory, requests } = yield* setup(messages);
+      yield* run();
+      yield* memory.put([legacyFact('elsewhere')]);
+      expect(yield* forgetDeleted()).toBe(0);
+      yield* Feed.remove(feed, [messages[1]]);
+      expect(yield* forgetDeleted()).toBe(1);
+      expect((yield* objects()).toSorted()).toEqual(['old', 'the indexer']);
+      expect(requests).toHaveLength(1);
     }));
 
   test('an edit that no longer states a fact leaves none', () =>
