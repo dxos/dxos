@@ -6,7 +6,7 @@ import * as Schema from 'effect/Schema';
 import * as Struct from 'effect/Struct';
 
 import { pathKey, testId } from './identity.ts';
-import { Machine, Metric, type Metrics, Run, RunReport, Source, TestKind, TestStatus } from './report.ts';
+import { Commit, Machine, Metric, type Metrics, Run, RunReport, Source, TestKind, TestStatus } from './report.ts';
 
 export const Counts = Schema.Struct({
   passed: Schema.Finite,
@@ -68,6 +68,10 @@ export interface Matrix extends Schema.Schema.Type<typeof Matrix> {}
 
 export const RunList = Schema.Struct({ runs: Schema.Array(RunSummary) });
 export interface RunList extends Schema.Schema.Type<typeof RunList> {}
+
+/** A line of history, newest first; it ends early where no report brought the commit before. */
+export const CommitList = Schema.Struct({ commits: Schema.Array(Commit) });
+export interface CommitList extends Schema.Schema.Type<typeof CommitList> {}
 
 export const RunDetail = Schema.Struct({ run: RunSummary, reports: Schema.Array(RunReport) });
 export interface RunDetail extends Schema.Schema.Type<typeof RunDetail> {}

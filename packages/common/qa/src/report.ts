@@ -124,6 +124,21 @@ export const Source = Schema.Struct({
 });
 export interface Source extends Schema.Schema.Type<typeof Source> {}
 
+/** One change, as its line of history has it. */
+export const Commit = Schema.Struct({
+  hash: Id,
+  /** The commit before it on the line, which for a merge is the branch merged into; absent when not known. */
+  parent: Schema.optional(Id),
+  title: Schema.String,
+  /** A name and never an address, since every reader of the results sees it. */
+  author: Schema.String,
+  committedAt: Timestamp,
+});
+export interface Commit extends Schema.Schema.Type<typeof Commit> {}
+
+/** The most commits one report carries; a day of nightly runs is far fewer. */
+export const MAX_COMMITS = 200;
+
 /** Where the tests ran; timings from different machines are not comparable. */
 export const Machine = Schema.Struct({
   id: Schema.String,
@@ -142,6 +157,8 @@ export const RunReport = Schema.Struct({
   /** Which part of the run this is, when CI split it over cells. */
   shard: Schema.optional(Schema.String),
   source: Source,
+  /** The line of history that ends with `source.commit`, newest first. */
+  commits: Schema.optional(Schema.Array(Commit).check(Schema.isMaxLength(MAX_COMMITS))),
   machine: Machine,
   tests: Schema.Array(TestResult),
 });

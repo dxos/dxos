@@ -10,7 +10,7 @@ import * as Service from '@dxos/compute/Service';
 import * as ServiceStub from '@dxos/compute/ServiceStub';
 
 import { SERVICE_KEY } from './key.ts';
-import { History, Matrix, RunDetail, RunList } from './matrix.ts';
+import { CommitList, History, Matrix, RunDetail, RunList } from './matrix.ts';
 import { RunReport, TestKind, Trigger } from './report.ts';
 
 const limit = (max: number) => Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: max })));
@@ -46,6 +46,15 @@ export const HistoryQuery = Schema.Struct({
 });
 export interface HistoryQuery extends Schema.Schema.Type<typeof HistoryQuery> {}
 
+export const CommitsQuery = Schema.Struct({
+  repository: Schema.String,
+  /** The full hash of the newest commit to list. */
+  head: Schema.String,
+  /** 100 when absent. */
+  limit: limit(500),
+});
+export interface CommitsQuery extends Schema.Schema.Type<typeof CommitsQuery> {}
+
 export const PushReceipt = Schema.Struct({
   id: Schema.String,
   tests: Schema.Finite,
@@ -63,6 +72,7 @@ export const Contract = Service.make(SERVICE_KEY, {
     getRun: { payload: RunQuery, success: Schema.NullOr(RunDetail) },
     getMatrix: { payload: MatrixQuery, success: Matrix },
     getHistory: { payload: HistoryQuery, success: Schema.NullOr(History) },
+    listCommits: { payload: CommitsQuery, success: CommitList },
   },
   properties: {},
   events: {},

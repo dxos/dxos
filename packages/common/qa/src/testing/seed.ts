@@ -7,7 +7,16 @@ import * as Effect from 'effect/Effect';
 import { reportId } from '../identity.ts';
 import { buildMatrix, summarizeReport, summarizeRun, toCell, toRows } from '../matrix.ts';
 import type * as QaService from '../QaService.ts';
-import { type Metric, type Metrics, REPORT_FORMAT, type RunReport, type Stage, type TestResult } from '../report.ts';
+import {
+  type Commit,
+  MAX_COMMITS,
+  type Metric,
+  type Metrics,
+  REPORT_FORMAT,
+  type RunReport,
+  type Stage,
+  type TestResult,
+} from '../report.ts';
 
 const RUNS = 30;
 const DAY = 24 * 60 * 60 * 1000;
@@ -267,13 +276,49 @@ const RUN_WITHOUT_PERF = 21;
 
 const CI_MACHINE = { id: 'ubuntu-24.04', os: 'linux', arch: 'x64', cpus: 4, memoryBytes: 16e9 };
 
+/** What landed between two nightly runs, oldest first; the last title is the commit the run tested. */
+const CHANGES: readonly (readonly [title: string, author: string])[] = [
+  ['echo: index references while an object loads', 'Ada Moss'],
+  ['plugin-inbox: keep the draft when a message is sent', 'Ben Okafor'],
+  ['react-ui: one focus ring for every list', 'Chen Wei'],
+  ['client: retry a lost websocket sooner', 'Ada Moss'],
+  ['composer-app: load plugins in parallel', 'Dana Ruiz'],
+  ['echo-client: batch updates from one peer', 'Ben Okafor'],
+  ['docs: how to write a query', 'Chen Wei'],
+];
+const COMMITS_PER_RUN = 4;
+
+const HOUR = 60 * 60 * 1000;
+
+const makeHash = (random: Random) => Array.from({ length: 40 }, () => Math.floor(random() * 16).toString(16)).join('');
+
+/** The commits up to each run's own, newest first. */
+const seedCommits = (heads: readonly { hash: string; startedAt: number }[]): Commit[] => {
+  // Its own generator, so that a change to the history leaves the measured values as they were.
+  const random = makeRandom(7);
+  const line: Commit[] = [];
+  for (const { hash, startedAt } of heads) {
+    for (let index = 0; index < COMMITS_PER_RUN; index++) {
+      const [title, author] = CHANGES[line.length % CHANGES.length];
+      line.push({
+        hash: index === COMMITS_PER_RUN - 1 ? hash : makeHash(random),
+        ...(line.length ? { parent: line[line.length - 1].hash } : {}),
+        title: `${title} (#${12000 + line.length})`,
+        author,
+        committedAt: new Date(startedAt - (COMMITS_PER_RUN - index) * 3 * HOUR).toISOString(),
+      });
+    }
+  }
+  return line.reverse();
+};
+
 /**
  * Thirty nightly runs, two reports each: a test that broke and was fixed, one that is broken now, a flaky one, a slow
  * regression, an improvement, a test added midway and a run that is missing a suite.
  */
 export const seedReports = (): RunReport[] => {
   const random = makeRandom(20261224);
-  return Array.from({ length: RUNS }, (_, index) => index).flatMap((index) => {
+  const reports = Array.from({ length: RUNS }, (_, index) => index).flatMap((index) => {
     const startedAt = new Date(LAST_RUN - (RUNS - 1 - index) * DAY).toISOString();
     const runId = String(20380000000 + index * 7919);
     const run = {
@@ -286,7 +331,7 @@ export const seedReports = (): RunReport[] => {
     };
     const source = {
       repository: 'dxos/dxos',
-      commit: Array.from({ length: 40 }, () => Math.floor(random() * 16).toString(16)).join(''),
+      commit: makeHash(random),
       branch: 'main',
     };
     const report = (shard: string, tests: TestResult[]): RunReport => ({
@@ -302,6 +347,12 @@ export const seedReports = (): RunReport[] => {
     const flows = FLOWS.map((flow) => flowResult(flow, index, random));
     return [report('tests', tests), ...(index === RUN_WITHOUT_PERF ? [] : [report('perf', flows)])];
   });
+  const heads = new Map(reports.map(({ run, source }) => [source.commit, Date.parse(run.startedAt)]));
+  const line = seedCommits([...heads].map(([hash, startedAt]) => ({ hash, startedAt })));
+  return reports.map((report) => {
+    const from = line.findIndex(({ hash }) => hash === report.source.commit);
+    return { ...report, commits: line.slice(from, from + MAX_COMMITS) };
+  });
 };
 
 /** A client that answers from reports in memory, through the same projections the service uses. */
@@ -311,6 +362,7 @@ export const makeMemoryClient = (reports: readonly RunReport[]): QaService.Reade
     .flatMap((group) => summarizeRun(group.map(summarizeReport)) ?? [])
     .sort((left, right) => right.run.startedAt.localeCompare(left.run.startedAt));
   const rows = reports.flatMap(toRows);
+  const commits = new Map(reports.flatMap(({ commits = [] }) => commits).map((commit) => [commit.hash, commit]));
 
   const select = ({ branch, name, limit }: { branch?: string; name?: string; limit: number }) =>
     runs
@@ -338,6 +390,15 @@ export const makeMemoryClient = (reports: readonly RunReport[]): QaService.Reade
           readAt: new Date(LAST_RUN).toISOString(),
         }),
       ),
+    listCommits: ({ head, limit = 100 }) =>
+      Effect.sync(() => {
+        const line: Commit[] = [];
+        for (let next = commits.get(head); next && line.length < limit;) {
+          line.push(next);
+          next = next.parent === undefined ? undefined : commits.get(next.parent);
+        }
+        return { commits: line };
+      }),
     getHistory: ({ testId: id, limit = 50, branch }) => {
       const own = rows.filter(({ test_id }) => test_id === id);
       const first = own.at(0);

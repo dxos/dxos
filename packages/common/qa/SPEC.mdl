@@ -74,6 +74,7 @@ type RunReport
     run: Run
     shard?: string             # which part of the run this is, e.g. "test-node/2"
     source: Source
+    commits?: Commit[]         # the line of history that ends with source.commit, newest first; 200 at most
     machine: Machine
     tests: TestResult[]
 ```
@@ -100,6 +101,17 @@ type Source
     branch?: string
     pullRequest?: number
     dirty?: boolean            # the checkout had uncommitted changes, so `commit` does not fully name it
+```
+
+```mdl
+type Commit
+  desc: One change on a line of history.
+  fields:
+    hash: string
+    parent?: string            # the commit before it on the line: a merge's first parent; absent when not known
+    title: string              # the first line of its message
+    author: string             # a name, never an address
+    committedAt: string        # ISO 8601
 ```
 
 ```mdl
@@ -211,6 +223,8 @@ feat F-1: Every kind of test writes the same report
     each metric carries its budget. A stage that failed in every iteration is `failed`, and in some of them, `flaky`.
   req F-1.6: The first segment of every path is an npm package name. What sort of test it is stands in `kind`, never in
     the path.
+  req F-1.7: A report carries the history that led to its commit, as first parents, so a merged branch is one change. In
+    a checkout without that history the report has no `commits`.
   req F-1.4: The score of a test that is not a performance flow is 1 when it passed or was flaky, and 0 when
     it failed. A skipped test scores 0 and is left out of every average.
   req F-1.5: Reports are written to `test-results/qa-reports/` whether or not anything is pushed.
@@ -317,6 +331,7 @@ service QaService
     QaService.getRun(query: { runId: string }) → RunDetail | null      # `read`; null when no report names the run
     QaService.getMatrix(query: MatrixQuery) → Matrix                   # `read`
     QaService.getHistory(query: HistoryQuery) → History | null         # `read`; null when no row names the test
+    QaService.listCommits(query: CommitsQuery) → { commits: Commit[] } # `read`; first parents from the head, newest first
   note: The scope after each method is the one its token needs. A `write` token may also read.
 ```
 
@@ -348,6 +363,17 @@ type HistoryQuery
     testId: string
     branch?: string
     limit?: number             # 50 when absent, 500 at most
+```
+
+```mdl
+type CommitsQuery
+  desc: >
+    A line of history. The list ends early at a commit that no report brought. The commits after a passing run's commit,
+    up to a failing run's, are the ones that can have broken the test.
+  fields:
+    repository: string
+    head: string               # the full hash of the newest commit
+    limit?: number             # 100 when absent, 500 at most
 ```
 
 ```mdl
@@ -573,6 +599,18 @@ table reports: One stored report, with enough of it to list runs without reading
   indexes:
     - reports_run(runId): a run is read whole
     - reports_started(startedAt): runs are listed newest first
+```
+
+```mdl
+table commits: One commit that a report brought. Many reports bring the same one.
+  store: DB (d1_migrations)
+  columns:
+    repository: TEXT           # "dxos/dxos"; the primary key is (repository, hash)
+    hash: TEXT
+    parent?: TEXT              # NULL until a report knows it
+    title: TEXT
+    author: TEXT
+    committedAt: TEXT          # ISO 8601
 ```
 
 ```mdl
@@ -1072,4 +1110,38 @@ decision D-37: The dev service keeps its rows in D1 until its Basin tokens exist
   for: user:dmaretskyi
   affects: [test_rows]
   why: Basin needs two more Cloudflare API tokens. R2 holds every report, so the rows can be sent to Basin later.
+```
+
+```mdl
+decision D-38: Store each commit's name, hash, author and time, so the git timeline can be rebuilt and shown, and a person sees exactly after which change something started failing.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [Commit, table:commits]
+```
+
+```mdl
+decision D-39: Each report brings up to 200 commits of first-parent history, and the service keeps each commit once. Fills in [D-38].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [RunReport, F-1.7, table:commits]
+  why: The commits between two runs matter most, and no test ran on them. CI already has the history, so the service needs no access to GitHub.
+```
+
+```mdl
+decision D-40: A dashboard reads the line of history with `listCommits` and works out the suspects itself. Fills in [D-38].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QaService]
+  why: Every view needs a different pair of runs, and one line answers them all.
+```
+
+```mdl
+decision D-41: An author is a name, and the email address is not stored. Fills in [D-38].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Commit]
+  why: Every holder of a read token sees it.
 ```

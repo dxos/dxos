@@ -10,7 +10,7 @@ import { gzipSync } from 'node:zlib';
 import { reportId, testId } from '../identity.ts';
 import { SERVICE_KEY } from '../key.ts';
 import { type Artifact, REPORT_FORMAT, type RunReport, type TestResult } from '../report.ts';
-import { type Context, readContext } from './context.ts';
+import { type Context, readCommits, readContext } from './context.ts';
 import { type LocalResult, type ScoreEvent, fromBenchEvents, fromBundle, fromPlaywright } from './convert.ts';
 
 const REPORT_TIMEOUT = 60_000;
@@ -150,6 +150,7 @@ export const collect = ({ workspaceRoot, env, warn }: CollectOptions): Collected
     startedAt: new Date(starts.reduce((first, start) => Math.min(first, start), startedAt)).toISOString(),
   });
   const { run, shard } = context;
+  const commits = readCommits(workspaceRoot, context.source.commit);
   return {
     report: {
       format: REPORT_FORMAT,
@@ -157,6 +158,7 @@ export const collect = ({ workspaceRoot, env, warn }: CollectOptions): Collected
       run: { ...run, finishedAt: new Date().toISOString() },
       ...(shard ? { shard } : {}),
       source: context.source,
+      ...(commits.length ? { commits } : {}),
       machine: context.machine,
       tests: latestOfEach(withoutDrivers(tests)),
     },
