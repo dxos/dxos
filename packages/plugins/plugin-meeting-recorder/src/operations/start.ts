@@ -3,9 +3,11 @@
 //
 
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
+import * as Plugin from '@dxos/app-framework/Plugin';
 import * as AppSpace from '@dxos/app-toolkit/AppSpace';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
@@ -14,6 +16,7 @@ import { invariant } from '@dxos/invariant';
 import { log } from '@dxos/log';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as MeetingOperation from '@dxos/plugin-meeting/MeetingOperation';
+import * as TranscriptionEvents from '@dxos/plugin-transcription/TranscriptionEvents';
 
 import { defaultMeetingName } from '#recorder';
 import { MeetingRecorderCapabilities, MeetingRecorderOperation } from '#types';
@@ -36,6 +39,13 @@ const handler: Operation.WithHandler<typeof MeetingRecorderOperation.Start> = Me
       // together) fails the check above instead of recording the same meeting twice.
       registry.set(stateAtom, { phase: 'starting', app });
       const resetOnFailure = Effect.onError(() => Effect.sync(() => registry.set(stateAtom, { phase: 'idle' })));
+
+      // The transcriber otherwise activates only once a transcript has been shown, after the recorder needs it.
+      const pluginManager = yield* Effect.serviceOption(Plugin.Service);
+      yield* Option.match(pluginManager, {
+        onNone: () => Effect.void,
+        onSome: (manager) => manager.activate(TranscriptionEvents.Start),
+      }).pipe(resetOnFailure);
 
       const db = yield* Effect.gen(function* () {
         if (targetDb) {
