@@ -1182,7 +1182,7 @@ export class DxGrid extends LitElement {
       this.updateVisInline();
       this.updateIntrinsicInlineSize();
     } else {
-      this.rowSizes = { ...this.colSizes, [plane]: { ...this.rowSizes[plane], [index]: nextSize } };
+      this.rowSizes = { ...this.rowSizes, [plane]: { ...this.rowSizes[plane], [index]: nextSize } };
       this.updateVisBlock();
       this.updateIntrinsicBlockSize();
     }

@@ -182,7 +182,6 @@
     "@dxos/plugin-debug": ["@dxos/plugin-sandbox"],
     "@dxos/plugin-dev-shell": ["vite"],
     "@dxos/plugin-discord": ["@dxos/effect"],
-    "@dxos/plugin-document": ["@dxos/react-ui-document", "wordgard"],
     "@dxos/plugin-finance": ["@dxos/ui-theme"],
     "@dxos/plugin-github": ["@anthropic-ai/sdk"],
     "@dxos/plugin-lighthouse": ["@dxos/client"],

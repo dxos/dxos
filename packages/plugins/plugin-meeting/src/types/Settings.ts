@@ -20,6 +20,7 @@ export interface Settings extends Schema.Schema.Type<typeof Settings> {}
 
 /** What the app sets for a user who has not set it. */
 export type MeetingOptions = {
+  defaultProcessHost?: Settings['processHost'];
   defaultAutoTranscribe?: boolean;
   defaultLiveSummary?: boolean;
 };
@@ -27,9 +28,10 @@ export type MeetingOptions = {
 /** Settings as they apply: a value the user has not set is the app's default. */
 export const withDefaults = (
   settings: Settings,
-  { defaultAutoTranscribe = false, defaultLiveSummary = false }: MeetingOptions,
+  { defaultProcessHost, defaultAutoTranscribe = false, defaultLiveSummary = false }: MeetingOptions,
 ): Settings => ({
   ...settings,
+  processHost: settings.processHost ?? defaultProcessHost,
   autoTranscribe: settings.autoTranscribe ?? defaultAutoTranscribe,
   liveSummary: settings.liveSummary ?? defaultLiveSummary,
 });

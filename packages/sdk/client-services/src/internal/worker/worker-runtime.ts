@@ -91,6 +91,9 @@ export type WorkerRuntimeOptions = {
    * the runtime is ready, when the host's own status stream takes over.
    */
   onIndexStatus?: (status: DataService.IndexStatus) => void;
+
+  /** Whether the worker belongs to a native app, which its device profile then names instead of a browser. */
+  isNativeApp?: boolean;
 };
 
 /**
@@ -127,6 +130,7 @@ export const makeWorkerRuntime = ({
   sqliteLayer,
   memorySignalManagerContext,
   onIndexStatus,
+  isNativeApp,
 }: WorkerRuntimeOptions): Effect.Effect<WorkerRuntimeService, WorkerRuntimeStartError, Scope.Scope> =>
   Effect.gen(function* () {
     // Held so effects that outlive this construction — a session finalizer, which the framework runs
@@ -222,7 +226,7 @@ export const makeWorkerRuntime = ({
           // The dial is driven below once boot has drained, not on stack open.
           autoConnect: false,
           // Auto-activate spaces that were previously active after leader changeover.
-          runtimeProps: { autoActivateSpaces: true },
+          runtimeProps: { autoActivateSpaces: true, isNativeApp },
           // Edge signaling is created by the platform layer from the edge connection; otherwise fall
           // back to an in-memory manager (KUBE `WebsocketSignalManager` removed).
           signalManager: config.get('runtime.client.edgeFeatures')?.signaling

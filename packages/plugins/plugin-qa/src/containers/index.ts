@@ -4,5 +4,16 @@
 
 import { type ComponentType, lazy } from 'react';
 
-export const TestPlanArticle: ComponentType<any> = lazy(() => import('./TestPlanArticle/TestPlanArticle.tsx'));
-export const TestRunArticle: ComponentType<any> = lazy(() => import('./TestRunArticle/TestRunArticle.tsx'));
+import { type DashboardArticleProps } from './DashboardArticle/DashboardArticle.tsx';
+import { type TestPlanArticleProps } from './TestPlanArticle/TestPlanArticle.tsx';
+import { type TestRunArticleProps } from './TestRunArticle/TestRunArticle.tsx';
+
+export const DashboardArticle: ComponentType<DashboardArticleProps> = lazy(
+  () => import('./DashboardArticle/DashboardArticle.tsx'),
+);
+export const TestPlanArticle: ComponentType<TestPlanArticleProps> = lazy(
+  () => import('./TestPlanArticle/TestPlanArticle.tsx'),
+);
+export const TestRunArticle: ComponentType<TestRunArticleProps> = lazy(
+  () => import('./TestRunArticle/TestRunArticle.tsx'),
+);

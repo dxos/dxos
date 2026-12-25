@@ -109,8 +109,8 @@ const decorators = createDecorators({
 });
 
 const goalStates = (canvasElement: HTMLElement): string[] =>
-  [...canvasElement.querySelectorAll('[data-testid="assistant.chat-goals.goal"]')].map(
-    (goal) => goal.getAttribute('data-state') ?? '',
+  [...canvasElement.querySelectorAll('[data-testid="assistant.chat-goals"] [data-testid="taskList.item.status"]')].map(
+    (status) => status.textContent ?? '',
   );
 
 /** Send the two prompts offered above the composer, one after the other, and watch the goals change. */
@@ -135,15 +135,15 @@ export const Scripted: Story = {
     const canvas = within(canvasElement);
     await submitPrompt(canvasElement, PROMPTS.plan);
     // The supervisor only plans: the goals appear before any work is done.
-    await waitFor(() => expect(goalStates(canvasElement)).toEqual(['todo', 'todo', 'backlog']), { timeout: 30_000 });
+    await waitFor(() => expect(goalStates(canvasElement)).toEqual(['To Do', 'To Do', 'Backlog']), { timeout: 30_000 });
     // The worker ends with one goal done and one waiting on the reader; neither holds the agent.
-    await waitFor(() => expect(goalStates(canvasElement)).toEqual(['completed', 'blocked', 'backlog']), {
+    await waitFor(() => expect(goalStates(canvasElement)).toEqual(['Done', 'Blocked', 'Backlog']), {
       timeout: 60_000,
     });
     await canvas.findAllByText(/What is it\?/, {}, { timeout: 30_000 });
 
     await submitPrompt(canvasElement, PROMPTS.news);
-    await waitFor(() => expect(goalStates(canvasElement)).toEqual(['completed', 'completed', 'cancelled']), {
+    await waitFor(() => expect(goalStates(canvasElement)).toEqual(['Done', 'Done', 'Cancelled']), {
       timeout: 60_000,
     });
     await canvas.findAllByText(/The launch is ready/, {}, { timeout: 30_000 });

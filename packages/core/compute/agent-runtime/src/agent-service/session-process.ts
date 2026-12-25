@@ -258,13 +258,14 @@ export const SessionProcess = (options: SessionProcessOptions) =>
           Database.Service | Operation.Service | Credential.CredentialsService | Registry.Service
         >();
         const enabled = options.extensions?.();
+        const threading = options.threading?.();
         const { db } = yield* Database.Service;
         const harness = yield* Harness.make({
           extensions: [
             ...(enabled?.goals || enabled?.supervisor
               ? [Goals.extension(feed, db, typeof enabled.goals === 'object' ? enabled.goals : {})]
               : []),
-            ...(enabled?.supervisor ? [Supervisor.extension()] : []),
+            ...(enabled?.supervisor ? [Supervisor.extension({ threads: threading !== undefined })] : []),
           ],
           chat,
           feed,
@@ -276,7 +277,7 @@ export const SessionProcess = (options: SessionProcessOptions) =>
           provider: options.provider,
           enableToolBackgrounding: options.enableToolBackgrounding,
           delegationStrategy: options.delegationStrategy,
-          threading: options.threading?.(),
+          threading,
           mcpServers: loadMcpServers({ feed, endpointOf: options.mcpEndpoint }).pipe(Effect.provide(mcpContext)),
           hooks: options.hooks,
           aroundTurn: withTurnStatus(chat),

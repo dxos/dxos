@@ -12,6 +12,7 @@ import React, {
   useMemo,
 } from 'react';
 
+import * as Hooks from '@dxos/react-ui/Hooks';
 import * as UiListbox from '@dxos/react-ui/Listbox';
 
 type NextRootProps = ComponentPropsWithoutRef<typeof UiListbox.Root>;
@@ -26,8 +27,8 @@ const OptionsContext = createContext<ReadonlyMap<string, UiListbox.Option>>(new 
 
 type ListboxRootProps = Omit<NextRootProps, 'selectionMode' | 'value' | 'defaultValue' | 'onValueChange'> & {
   /**
-   * Selected option id (controlled). Supplying any of `value`/`defaultValue`/`onValueChange` makes the list
-   * single-selection; omitting all three selects nothing (`selectionMode='none'`), keeping zag's navigation. Multiple
+   * Selected option id (controlled); going back to `undefined` clears the selection. Supplying any of
+   * `value`/`defaultValue`/`onValueChange` makes the list single-selection; omitting all three selects nothing (`selectionMode='none'`), keeping zag's navigation. Multiple
    * selection, or a `useListSelection`-shaped value, goes through `listboxSelection` on `Listbox.Root`.
    */
   value?: string;
@@ -46,7 +47,8 @@ const ListboxRoot: ForwardRefExoticComponent<ListboxRootProps & RefAttributes<HT
   HTMLDivElement,
   ListboxRootProps
 >(({ items, value, defaultValue, onValueChange, onDeselect, children, ...props }, forwardedRef) => {
-  const selectable = value !== undefined || defaultValue !== undefined || onValueChange !== undefined;
+  const controlled = Hooks.useIsControlled(value);
+  const selectable = controlled || defaultValue !== undefined || onValueChange !== undefined;
   const options = useMemo(() => new Map(items.map((item) => [item.value, item])), [items]);
   return (
     <OptionsContext.Provider value={options}>
@@ -54,7 +56,7 @@ const ListboxRoot: ForwardRefExoticComponent<ListboxRootProps & RefAttributes<HT
         {...props}
         items={items}
         selectionMode={selectable ? 'single' : 'none'}
-        value={value === undefined ? undefined : [value]}
+        value={value !== undefined ? [value] : controlled ? [] : undefined}
         defaultValue={defaultValue === undefined ? undefined : [defaultValue]}
         deselectable={onDeselect !== undefined}
         onValueChange={(next) => {

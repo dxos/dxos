@@ -73,7 +73,7 @@ two together over native SQLite for the CLI and tests. The package depends on no
 - [ ] EDGE: `FeedSpace` accepts `facts`, which joins its space deletion (`FEED_SPACE_NAMESPACES`), backups
       (`FEED_NAMESPACES`) and `QueueSubspaceTag`; its `MemoryObject` follows the feed as a replica (D-59).
 - [ ] Space archives: export and import map every non-trace namespace to `data`; keep `facts` as `facts`.
-- [x] Operations get `MemoryService` and `RdfStore` for their space from plugin-client's space-affinity layers,
+- [x] Operations get `MemoryService` and `RdfStore` for their space from plugin-brain's space-affinity layers,
       like `Database.Service` [F-1.5].
 - [x] plugin-brain: operations declare `MemoryService`; `FactStoreRegistry` and the `FactStore` layer are over the
       space memory (D-52, D-55).

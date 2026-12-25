@@ -19,6 +19,7 @@ import {
 import { formatForDisplay } from '@dxos/schema';
 import { VIEW_FIELD_LIMIT } from '@dxos/schema';
 import { mx } from '@dxos/ui-theme';
+import { escapeHtml } from '@dxos/util';
 
 import { tableButtons, tableControls } from '../util/index.ts';
 import { type SelectionMode } from './selection-model.ts';
@@ -208,7 +209,7 @@ export class TablePresentation<T extends TableRow = TableRow> {
           .map(getLabel)
           .filter(Predicate.isNotNullish)
           .map((title) => {
-            return `<span class="dx-tag dx-tag-inline" data-hue="neutral">${title}</span>`;
+            return `<span class="dx-tag dx-tag-inline" data-hue="neutral">${escapeHtml(String(title))}</span>`;
           })
           .join('');
 
@@ -221,7 +222,7 @@ export class TablePresentation<T extends TableRow = TableRow> {
       const targetObj = SchemaEx.getValue(obj, field.path)?.target;
       if (targetObj) {
         const uri = Obj.getURI(targetObj);
-        cell.accessoryHtml = `<div role="none" class="dx-grid__cell__block"><dx-anchor eid=${uri} class="dx-control dx-button dx-button-square" data-size="sm" data-variant="ghost" data-dx-grid-action="accessory"><dx-icon icon="ph--link-simple--regular"/></dx-anchor></div>`;
+        cell.accessoryHtml = `<div role="none" class="dx-grid__cell__block"><dx-anchor eid="${escapeHtml(uri)}" class="dx-control dx-button dx-button-square" data-size="sm" data-variant="ghost" data-dx-grid-action="accessory"><dx-icon icon="ph--link-simple--regular"/></dx-anchor></div>`;
       }
     }
 
@@ -230,7 +231,7 @@ export class TablePresentation<T extends TableRow = TableRow> {
       const value = SchemaEx.getValue(obj, field.path);
       const href = typeof value === 'string' ? safeHttpUrl(value) : undefined;
       if (href) {
-        cell.accessoryHtml = `<div role="none" class="dx-grid__cell__block"><a href="${escapeHtmlAttribute(href)}" target="_blank" rel="noopener noreferrer" class="dx-control dx-button dx-button-square" data-size="sm" data-variant="ghost" data-dx-grid-action="accessory"><dx-icon icon="ph--arrow-square-out--regular"/></a></div>`;
+        cell.accessoryHtml = `<div role="none" class="dx-grid__cell__block"><a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" class="dx-control dx-button dx-button-square" data-size="sm" data-variant="ghost" data-dx-grid-action="accessory"><dx-icon icon="ph--arrow-square-out--regular"/></a></div>`;
       }
     }
 
@@ -253,7 +254,7 @@ export class TablePresentation<T extends TableRow = TableRow> {
       if (options) {
         const option = options.find((o) => o.id === value);
         if (option) {
-          cell.accessoryHtml = `<span class="dx-tag dx-tag-inline" data-hue="${option.color}">${option.title}</span>`;
+          cell.accessoryHtml = `<span class="dx-tag dx-tag-inline" data-hue="${escapeHtml(option.color)}">${escapeHtml(option.title)}</span>`;
         }
       }
     }
@@ -267,7 +268,7 @@ export class TablePresentation<T extends TableRow = TableRow> {
           .map((value) => {
             const option = options.find((o) => o.id === value);
             if (option) {
-              return `<span class="dx-tag dx-tag-inline" data-hue="${option.color}">${option.title}</span>`;
+              return `<span class="dx-tag dx-tag-inline" data-hue="${escapeHtml(option.color)}">${escapeHtml(option.title)}</span>`;
             }
             return null;
           })
@@ -387,7 +388,7 @@ export class TablePresentation<T extends TableRow = TableRow> {
       value: '',
       resizeHandle: 'col',
       accessoryHtml: `
-        <span class="grow min-w-0 truncate">${props.title ?? field.path}</span>
+        <span class="grow min-w-0 truncate">${escapeHtml(props.title ?? field.path)}</span>
         ${direction !== undefined ? tableButtons.sort.render({ fieldId: field.id, direction }) : ''}
         ${tableButtons.columnSettings.render({ fieldId: field.id })}
       `,
@@ -587,13 +588,6 @@ const safeHttpUrl = (value: string): string | undefined => {
     return undefined;
   }
 };
-
-/**
- * Escapes a string for safe interpolation into a double-quoted HTML attribute, since
- * `accessoryHtml` is injected into the grid via `unsafeStatic`.
- */
-const escapeHtmlAttribute = (value: string): string =>
-  value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 export const cellClassesForRowSelection = (selected: boolean, selectionMode: SelectionMode) => {
   if (!selected) {

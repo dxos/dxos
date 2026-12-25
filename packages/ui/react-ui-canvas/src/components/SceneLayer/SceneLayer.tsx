@@ -1084,6 +1084,17 @@ const LinkText = ({ path, text, backdrop, textClass, fontSize }: LinkTextProps) 
       setAt({ x, y, room: horizontalRun(element, length) });
     }
   }, [path]);
+  // A caption mounted in a hidden tab measures as nothing, so it is measured again once it is laid out.
+  const [laidOut, setLaidOut] = useState(0);
+  useLayoutEffect(() => {
+    const element = measureRef.current;
+    if (!element || !at) {
+      return;
+    }
+    const observer = new ResizeObserver(() => setLaidOut(element.getComputedTextLength()));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [at]);
   // On a horizontal run the caption fits between the run's ends, clear of the arrowheads, so a long one is shortened.
   useLayoutEffect(() => {
     const element = measureRef.current;
@@ -1104,20 +1115,24 @@ const LinkText = ({ path, text, backdrop, textClass, fontSize }: LinkTextProps) 
       count--;
     }
     setShown(`${text.slice(0, count).trimEnd()}…`);
-  }, [at, text, fontSize]);
+  }, [at, text, fontSize, laidOut]);
   // The backdrop fits the text as set, so it is measured once the text is placed.
   useLayoutEffect(() => {
     const element = textRef.current;
     if (element && at) {
       const { x, y, width, height } = element.getBBox();
-      setBox({
-        x: x - LINK_TEXT_PAD.x,
-        y: y - LINK_TEXT_PAD.y,
-        width: width + LINK_TEXT_PAD.x * 2,
-        height: height + LINK_TEXT_PAD.y * 2,
-      });
+      setBox(
+        width > 0
+          ? {
+              x: x - LINK_TEXT_PAD.x,
+              y: y - LINK_TEXT_PAD.y,
+              width: width + LINK_TEXT_PAD.x * 2,
+              height: height + LINK_TEXT_PAD.y * 2,
+            }
+          : undefined,
+      );
     }
-  }, [at, shown, fontSize]);
+  }, [at, shown, fontSize, laidOut]);
   return (
     <>
       <path ref={ref} d={path} className='fill-none stroke-none' />

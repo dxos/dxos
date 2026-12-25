@@ -17,6 +17,7 @@ import {
   type TestProps,
   onCleanupSignal,
 } from '../../plan/index.ts';
+import { writeQaReport } from '../../qa-report.ts';
 import { ClientReplicant } from '../../replicants/client-replicant.ts';
 import { describeError } from '../../util.ts';
 import { type EdgeTarget, assertCanCleanUp, canonical, isDevLikeTarget, urlsFor } from '../edge-stress/index.ts';
@@ -175,6 +176,8 @@ export class EdgeJoinLatency implements TestPlan<EdgeJoinLatencySpec, EdgeJoinLa
     assertCanCleanUp(spec.edge, spec.cleanup);
     const resultPath = path.join(params.outDir, 'join-latency.json');
     log.info('edge-join-latency starting', { edgeUrl, spec });
+    const startedAt = Date.now();
+    let failure: string | undefined;
 
     const spawned: ReplicantBrain<ClientReplicant>[] = [];
     const identityDids: string[] = [];
@@ -339,6 +342,9 @@ export class EdgeJoinLatency implements TestPlan<EdgeJoinLatencySpec, EdgeJoinLa
           .join(', ')}`,
       );
       return result;
+    } catch (err) {
+      failure = describeError(err);
+      throw err;
     } finally {
       // Nested so no artifact can cost the cleanup: these run against a shared deployment, and a
       // write that threw here — a full disk, a missing `outDir` — would strand this run's identities
@@ -355,6 +361,24 @@ export class EdgeJoinLatency implements TestPlan<EdgeJoinLatencySpec, EdgeJoinLa
             .map((event) => `${JSON.stringify(event)}\n`)
             .join(''),
         );
+        writeQaReport('edge-join-latency', {
+          path: ['edge-join-latency', `join a space of ${spec.objects} objects`],
+          variant: spec.edge,
+          kind: 'perf',
+          file: 'packages/e2e/blade-runner/src/spec/edge-join-latency/plan.ts',
+          ok: summary.ok && failure === undefined,
+          error: failure,
+          startedAt,
+          durationMs: Date.now() - startedAt,
+          metrics: {
+            synced: { value: summary.medianSyncedMs, unit: 'ms' },
+            syncedMax: { value: summary.maxSyncedMs, unit: 'ms' },
+            admitted: { value: summary.medianAdmittedMs, unit: 'ms' },
+            spaceReady: { value: summary.medianSpaceReadyMs, unit: 'ms' },
+            replication: { value: summary.medianReplicationMs, unit: 'ms' },
+            seed: { value: seedMs > 0 ? seedMs : undefined, unit: 'ms' },
+          },
+        });
       } finally {
         unregisterCleanup();
         if (spec.cleanup) {

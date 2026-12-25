@@ -125,6 +125,10 @@ the app's own cost and it is a quantity: footprints are disjoint per process, so
 
 Written under `test-results/perf/`:
 
+- `bundles/<suite>-<flow>/` — **the result to read, share and push**: an autocue bundle
+  (`.agents/skills/autocue/FORMAT.md`) with a demo per fixture, its stages as chapters, every metric with its
+  budget, and the video when `DX_PERF_VIDEO=1` recorded one. Scoring writes it; `pnpm perf run` prints its path.
+  `node .agents/skills/autocue/scripts/pack.mjs --demo <bundle> --out <dir>` adds a page that plays it.
 - `<flow>-<mode>-<scale>.rows.ndjson` — one row per stage, appended across runs.
 - `<flow>-<mode>-<scale>.events.ndjson` — `measure` rows as PostHog events, for
   `node scripts/ci-event.mjs --batch`.

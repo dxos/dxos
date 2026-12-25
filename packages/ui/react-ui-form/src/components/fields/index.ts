@@ -10,6 +10,7 @@ export * from './ColorField.tsx';
 export * from './ComboboxField.tsx';
 export * from './createSelectField.tsx';
 export * from './DateField.tsx';
+export * from './DirectoryField.tsx';
 export * from './GeoPointField.tsx';
 export * from './HueField.tsx';
 export * from './InlineRefField.tsx';

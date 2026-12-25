@@ -1,7 +1,6 @@
 {
   "name": "@dxos/react-ui-document",
   "version": "0.17.0",
-  "private": true,
   "description": "React wrapper for the Wordgard rich text editor, themed for Composer.",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",
@@ -87,6 +86,9 @@
     "effect": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "slice": "ui"
 }

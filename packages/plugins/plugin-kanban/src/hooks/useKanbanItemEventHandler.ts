@@ -53,7 +53,7 @@ export function useKanbanItemEventHandler<T extends KanbanLayout.BaseKanbanItem>
         }));
         const sourceColumnInSnapshot = findColumn(source.id, currentArrangement);
         if (!sourceColumnInSnapshot) {
-          return;
+          return false;
         }
 
         // 2. Working copy to mutate, then persist.
@@ -66,13 +66,13 @@ export function useKanbanItemEventHandler<T extends KanbanLayout.BaseKanbanItem>
         );
         const targetColumnInWorking = workingArrangement.find((c) => c.columnValue === column.columnValue);
         if (!sourceColumnInWorking || !targetColumnInWorking) {
-          return;
+          return false;
         }
 
         // 3. Remove card from source column in working copy.
         const sourceIndex = sourceColumnInWorking.cards.findIndex((card) => card.id === source.id);
         if (sourceIndex === -1) {
-          return;
+          return false;
         }
         const [movedCard] = sourceColumnInWorking.cards.splice(sourceIndex, 1);
 
@@ -124,6 +124,7 @@ export function useKanbanItemEventHandler<T extends KanbanLayout.BaseKanbanItem>
             ]),
           };
         });
+        return true;
       },
     }),
     [column, columnFieldPath, model, change],

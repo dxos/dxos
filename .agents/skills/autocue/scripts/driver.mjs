@@ -385,6 +385,8 @@ const CAPTION_ID = '__demo_caption__';
 const SPEED_ID = '__demo_speed__';
 /** `speed` ops in recording time, for the trimmer to play those stretches faster. */
 const speedChanges = [];
+/** When the flow marked its thumbnail, in recording time; the packer picks one when it did not. */
+let thumbnailMs;
 
 /**
  * The caption and title are the `tools/autocue` Frame, in overlay mode over the recorded page. `update` names only
@@ -597,6 +599,7 @@ const cut = async () => {
   started = recorder.cut();
   timeline.length = 0;
   speedChanges.length = 0;
+  thumbnailMs = undefined;
   return { cut: true };
 };
 
@@ -724,7 +727,7 @@ const runFlow = async (command, run) => {
               throw new Aborted('aborted');
             }
             const result =
-              quiet && (op === 'caption' || op === 'title')
+              quiet && (op === 'caption' || op === 'title' || op === 'thumbnail')
                 ? {}
                 : await handler({ op, ...args, ...(quiet ? { hud: false } : {}), live });
             if (!live()) {
@@ -1136,6 +1139,20 @@ const handlers = {
     return { at: (Date.now() - started) / 1000 };
   },
   /**
+   * Makes the picture on screen now the demo's thumbnail: the one that shows what the demo is about. The last mark
+   * wins, and `caption: false` clears the caption first.
+   */
+  thumbnail: async (command) => {
+    if (command.caption === false) {
+      await updateFrame({ caption: null });
+    }
+    // The page has to be painted and in the recording before the mark, and still be there just after it.
+    await page.waitForTimeout(400);
+    thumbnailMs = Date.now() - started;
+    await page.waitForTimeout(400);
+    return { at: thumbnailMs / 1000 };
+  },
+  /**
    * Plays what follows at `factor` times speed in the cut (`factor: 1` returns to normal), for stretches
    * that are motion without content, like an agent working. A badge marks them, so the jump is not a lie.
    * `factor: 0` leaves what follows out of the cut altogether, for a retry that is not part of the story.
@@ -1194,7 +1211,11 @@ const handlers = {
       // The flow file names the package it exercises, which the trimmer uses to name and place the upload.
       writeFileSync(
         timelineFile,
-        JSON.stringify({ started, flow: flow.file, recording, steps: timeline, speed: speedChanges }, null, 2),
+        JSON.stringify(
+          { started, flow: flow.file, recording, steps: timeline, speed: speedChanges, thumbnail: thumbnailMs },
+          null,
+          2,
+        ),
       );
       recorded = await recorder?.stop();
     } finally {

@@ -49,8 +49,8 @@ const StorageKey = {
   FAILURE: 'pluginProcess:failure',
 } as const;
 
-/** Why a process could not start, kept so the facet answers FAILED for it, as the local runtime does, until it is terminated. */
-type StartFailure = { readonly error: string; readonly at: number };
+/** Why a process could not be spawned, kept so the facet answers FAILED for it, as the local runtime does, until it is terminated. */
+type StartFailure = { readonly error: string; readonly at: number; readonly terminatedAt?: number };
 
 /** Events kept for readers; older ones are dropped and counted, so a cursor behind them reads as truncated. */
 const MAX_RETAINED_EVENTS = 512;
@@ -85,6 +85,7 @@ export const make = (
   let startFailure: StartFailure | undefined;
   /** Holds the process's function context open for the facet's life: the process outlives any one request. */
   let serviceScope: Scope.Closeable | undefined;
+  let serviceContext: FunctionContext | undefined;
   /** The function context's data plane, re-read when another plugin's operation the process invoked returns. */
   let serviceContainer: ServiceContainer | undefined;
   /** Aborted when the process is terminated, which ends whatever its services still have in flight. */
@@ -193,7 +194,7 @@ export const make = (
             ...(conversation === undefined ? {} : { conversation }),
           });
     const agent = HostServices.agentHost(services);
-    const functionContext = await new FunctionContext(protocolContext, {
+    const functionContext = new FunctionContext(protocolContext, {
       // The types each operation the process may invoke declares, which an invocation of it registers too.
       types: [
         ...activation.registeredTypes,
@@ -222,7 +223,10 @@ export const make = (
         // The process runtime invokes operations through its own handler set.
         operations: false,
       }),
-    }).open();
+    });
+    // Its client and database are not on the scope, so closeServices closes it beside the scope.
+    serviceContext = functionContext;
+    await functionContext.open();
     const context = await EffectEx.runPromise(
       Layer.build(functionContext.createLayer()).pipe(Effect.provideService(Scope.Scope, scope)),
     );
@@ -231,29 +235,49 @@ export const make = (
 
   const closeServices = async (): Promise<void> => {
     const scope = serviceScope;
+    const context = serviceContext;
     serviceScope = undefined;
+    serviceContext = undefined;
     serviceContainer = undefined;
+    await context?.close();
     if (scope !== undefined) {
       await EffectEx.runPromise(Scope.close(scope, Exit.void));
     }
   };
 
   const initImpl = async (requested: PluginProtocol.ProcessDescriptor | undefined): Promise<void> => {
-    const stored = requested ?? (await storage.get<PluginProtocol.ProcessDescriptor>(StorageKey.DESCRIPTOR));
+    const persisted = await storage.get<PluginProtocol.ProcessDescriptor>(StorageKey.DESCRIPTOR);
+    const stored = requested ?? persisted;
     if (stored === undefined) {
       return;
     }
-    if (requested === undefined) {
-      startFailure = await storage.get<StartFailure>(StorageKey.FAILURE);
-      if (startFailure !== undefined) {
-        descriptor = stored;
-        return;
-      }
+    const failure = await storage.get<StartFailure>(StorageKey.FAILURE);
+    // A start that names a process this facet already holds revives it, unless its spawn failed: then it spawns again.
+    const spawning = requested !== undefined && (persisted === undefined || failure !== undefined);
+    // A failed process that was terminated stays TERMINATED, whatever starts it again.
+    const settledFailure = failure !== undefined && (requested === undefined || failure.terminatedAt !== undefined);
+    events = (await storage.get<PluginProtocol.HostedProcessEvent[]>(StorageKey.EVENTS)) ?? [];
+    dropped = (await storage.get<number>(StorageKey.DROPPED)) ?? 0;
+    nextSeq = dropped + events.length;
+    if (settledFailure) {
+      startFailure = failure;
+      descriptor = stored;
+      return;
+    }
+    if (failure !== undefined) {
+      // Cleared before the retry, so an instance lost mid-spawn never answers FAILED for a process that started.
+      startFailure = undefined;
+      await storage.delete(StorageKey.FAILURE);
     }
     try {
       await startProcess(stored, requested);
     } catch (error) {
       log.warn('plugin process failed to start', { pid: stored.pid, key: stored.key, error });
+      if (!spawning) {
+        // Reviving a process that ran can fail for a passing reason (a slow activation), so a later call retries it.
+        await closeServices();
+        throw error;
+      }
       // The process never ran, so nothing of it is kept but the reason; a later call answers FAILED rather than retrying.
       handle = undefined;
       definition = undefined;
@@ -273,9 +297,6 @@ export const make = (
     if (process === undefined) {
       throw new Error(`The plugin contributes no process ${stored.key}.`);
     }
-    events = (await storage.get<PluginProtocol.HostedProcessEvent[]>(StorageKey.EVENTS)) ?? [];
-    dropped = (await storage.get<number>(StorageKey.DROPPED)) ?? 0;
-    nextSeq = dropped + events.length;
     registry = Registry.make();
     const spaceId = SpaceId.isValid(stored.spaceId) ? stored.spaceId : undefined;
     const services = needsFunctionServices(process)
@@ -323,9 +344,17 @@ export const make = (
         initPromise = undefined;
         throw error;
       }));
-    await memoize();
-    if (requested !== undefined && descriptor === undefined) {
-      initPromise = undefined;
+    const settled = initPromise !== undefined;
+    const awaited = memoize();
+    await awaited;
+    // A start after a failed spawn that an earlier call settled tries the spawn again.
+    const failedEarlier =
+      settled && handle === undefined && startFailure !== undefined && startFailure.terminatedAt === undefined;
+    if (requested !== undefined && (descriptor === undefined || failedEarlier)) {
+      // Only the first of concurrent starts resets it; the others await that one retry.
+      if (initPromise === awaited) {
+        initPromise = undefined;
+      }
       await memoize();
     }
   };
@@ -407,6 +436,11 @@ export const make = (
         return info && { rounds: 0, exhausted: true, info };
       }
       if (!untilIdle) {
+        if (waitForFutureAlarms) {
+          await EffectEx.runPromise(
+            current.runUntilSettled({ waitForFutureAlarms }).pipe(Effect.catchDefect(() => Effect.void)),
+          );
+        }
         const info = await answer();
         return info && { rounds: 1, exhausted: true, info };
       }
@@ -432,6 +466,10 @@ export const make = (
     terminate: async () => {
       await init();
       if (handle === undefined) {
+        if (startFailure !== undefined && startFailure.terminatedAt === undefined) {
+          startFailure = { ...startFailure, terminatedAt: Date.now() };
+          await storage.put(StorageKey.FAILURE, startFailure);
+        }
         return toInfo();
       }
       await EffectEx.runPromise(handle.terminate());
@@ -476,7 +514,7 @@ export const make = (
   };
 };
 
-/** The answer for a process that never started: FAILED since it was asked for, with the reason. */
+/** The answer for a process that never started: FAILED since it was asked for, with the reason, until it is terminated. */
 const failedInfo = (
   descriptor: PluginProtocol.ProcessDescriptor,
   failure: StartFailure,
@@ -486,12 +524,15 @@ const failedInfo = (
   key: descriptor.key,
   params: { name: descriptor.name ?? null, annotations: descriptor.annotations ?? {} },
   // The space that routed the spawn, as a started process records it, so the space's routes still find it.
-  environment: { ...descriptor.environment, space: descriptor.spaceId },
-  state: Process.State.FAILED,
+  environment: {
+    ...descriptor.environment,
+    ...(SpaceId.isValid(descriptor.spaceId) ? { space: descriptor.spaceId } : {}),
+  },
+  state: failure.terminatedAt === undefined ? Process.State.FAILED : Process.State.TERMINATED,
   alarmDueAt: null,
   error: failure.error,
   startedAt: failure.at,
-  completedAt: failure.at,
+  completedAt: failure.terminatedAt ?? failure.at,
   metrics: { wallTime: 0, inputCount: 0, outputCount: 0 },
 });
 

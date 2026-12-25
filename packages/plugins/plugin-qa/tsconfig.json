@@ -15,17 +15,30 @@
     "dx.config.ts",
     "src/**/*.ts",
     "src/**/*.tsx",
-    "src/*.ts"
+    "src/*.ts",
+    "src/model/gen/*.json"
   ],
   "references": [
     {
+      "path": "../../common/effect"
+    },
+    {
       "path": "../../common/errors"
+    },
+    {
+      "path": "../../common/graph"
+    },
+    {
+      "path": "../../common/qa"
     },
     {
       "path": "../../common/util"
     },
     {
       "path": "../../core/compute/compute"
+    },
+    {
+      "path": "../../core/compute/link"
     },
     {
       "path": "../../core/echo/echo"
@@ -37,6 +50,9 @@
       "path": "../../sdk/app-framework"
     },
     {
+      "path": "../../sdk/app-graph"
+    },
+    {
       "path": "../../sdk/app-toolkit"
     },
     {
@@ -46,10 +62,28 @@
       "path": "../../ui/react-ui"
     },
     {
+      "path": "../../ui/react-ui-board"
+    },
+    {
+      "path": "../../ui/react-ui-dashboard"
+    },
+    {
+      "path": "../../ui/react-ui-dnd"
+    },
+    {
       "path": "../../ui/ui-theme"
     },
     {
+      "path": "../plugin-client"
+    },
+    {
+      "path": "../plugin-connector"
+    },
+    {
       "path": "../plugin-space"
+    },
+    {
+      "path": "../plugin-testing"
     }
   ]
 }

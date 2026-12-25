@@ -249,7 +249,7 @@ const FactViewerList = ({ classNames }: FactViewerListProps) => {
               scrollElement={viewport}
               estimateSize={ESTIMATED_GROUP_HEIGHT}
               gap={GROUP_GAP}
-              padding={GROUP_GAP / 2}
+              padding={GROUP_GAP}
             />
           )}
         </ScrollArea.Viewport>
@@ -316,7 +316,7 @@ const FactViewerGroup = forwardRef<HTMLDivElement, FactViewerGroupProps>(({ clas
         // A second click on a fact asks for it again, as its message may have been closed or scrolled away since.
         {...(onSelect ? { onValueChange: handleSelect, onDeselect: () => handleSelect(selectedRef.current) } : {})}
       >
-        <Listbox.Content aria-label={group.subject}>
+        <Listbox.Content aria-label={group.subject} classNames={styles.groupRows()}>
           {group.facts.map((fact) => (
             <FactViewerRow key={fact.id} fact={fact} conflicting={group.conflictedIds.has(fact.id)} />
           ))}
@@ -334,14 +334,20 @@ FactViewerGroup.displayName = 'FactViewer.Group';
 
 type FactViewerTermProps = Util.ThemedClassName<{ term: Fact.Term }>;
 
-/** A subject or object, with an icon for the sort of thing it is when that is known. */
+/** The icon of a term that is a phrase or of a kind nobody told. */
+const UNKNOWN_ICON = { icon: 'ph--circle-dashed--regular', tone: 'subtle' } as const;
+
+/** A subject or object, with an icon for the sort of thing it is. */
 const FactViewerTerm = ({ classNames, term }: FactViewerTermProps) => {
   const kind = term.kind === 'entity' ? term.type : undefined;
-  const icon = kind && ENTITY_ICONS[kind];
+  const icon = (kind && ENTITY_ICONS[kind]) ?? UNKNOWN_ICON;
+  const label = formatTerm(term);
   return (
-    <span className={styles.term({ class: mx(classNames) })} data-entity-kind={kind}>
-      {icon && <Icon.Icon icon={icon} size='xs' classNames='shrink-0' />}
-      <span className='truncate'>{formatTerm(term)}</span>
+    <span className={styles.term({ class: mx(classNames) })} title={label} data-entity-kind={kind}>
+      <span className={styles.termIcon()}>
+        <Icon.Icon {...icon} size='xs' />
+      </span>
+      <span className={styles.termLabel()}>{label}</span>
     </span>
   );
 };
@@ -366,9 +372,11 @@ const FactViewerRow = forwardRef<HTMLDivElement, FactViewerRowProps>(
 
         <div className={styles.rowGrid()}>
           <div className={styles.rowTriple()}>
-            <FactViewerTerm term={assertion.subject} classNames='justify-end' />
+            <FactViewerTerm term={assertion.subject} />
             <span className={styles.cellDivider()} />
-            <span className={styles.cell({ class: 'text-center text-fg-muted' })}>{assertion.predicate}</span>
+            <span className={styles.cell({ class: 'text-fg-muted' })} title={assertion.predicate}>
+              {assertion.predicate}
+            </span>
             <span className={styles.cellDivider()} />
             <FactViewerTerm term={assertion.object} />
           </div>

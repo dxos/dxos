@@ -148,6 +148,7 @@
       "@dxos/proto-guard",
       "@dxos/protobuf-test",
       "@dxos/protocols",
+      "@dxos/qa",
       "@dxos/random",
       "@dxos/random-access-storage",
       "@dxos/react-client",

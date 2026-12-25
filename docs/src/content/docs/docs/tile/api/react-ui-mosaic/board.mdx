@@ -61,7 +61,7 @@ for each column's cards from it. `place` puts a dropped item where the drop land
 
 A column's body draws a `Mosaic.Tile` for each card. Each column's `eventHandler` takes cards:
 
-- `onDrop` places a card in the column.
+- `onDrop` places a card in the column and returns `true`, which tells the other column that the card was added.
 - `onTake` runs on the column a card leaves, so that column can remove the card once the other column has it.
 
 When the user drops a card in its own column, the column gets only `onDrop`, which reorders the card. `Dnd.Root`

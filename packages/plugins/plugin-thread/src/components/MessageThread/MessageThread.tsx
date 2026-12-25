@@ -62,6 +62,7 @@ export type MessageThreadProps = Util.ThemedClassName<
     ThreadRootProps,
     | 'mentions'
     | 'resolveLink'
+    | 'namedObjects'
     | 'onMessageUpdate'
     | 'onMessageReply'
     | 'onMessageReact'
@@ -94,6 +95,7 @@ export const MessageThread = Util.composable<HTMLDivElement, MessageThreadProps>
       readOnly,
       mentions,
       resolveLink,
+      namedObjects,
       onMessageUpdate,
       onMessageReply,
       onMessageReact,
@@ -128,6 +130,7 @@ export const MessageThread = Util.composable<HTMLDivElement, MessageThreadProps>
         mentions={mentions}
         strictMentions
         resolveLink={resolveLink}
+        namedObjects={namedObjects}
         onMessageUpdate={onMessageUpdate}
         onMessageReply={onMessageReply}
         onMessageReact={onMessageReact}

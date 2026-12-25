@@ -48,8 +48,8 @@ node .agents/skills/autocue/scripts/pack.mjs --out /tmp/bundle --title "Chess" -
 | `--formats`       | `mp4` (default) or `mp4,webm`; each extra format doubles the size                           |
 | `--prompt <text>` | replaces the generated agent prompt (one-demo bundles only; else use `@prompt` in the flow) |
 | `--script off`    | leaves the flow's source out of the bundle                                                  |
-| `--poster off`    | skips the poster frame, which needs ffmpeg                                                  |
-| `--poster <s>`    | takes the poster from `<s>` seconds into the take; a take on the website shows its result |
+| `--poster off`    | leaves out the thumbnail, which needs ffmpeg                                                |
+| `--poster <s>`    | takes the thumbnail from `<s>` seconds into the take, not from where the flow marked it     |
 | `--rebuild`       | rebuilds the player page even when its build is newer than its sources                      |
 
 `--out` is replaced whole on a re-pack, so a demo dropped from the reel does not linger. A non-empty folder that is
@@ -78,6 +78,8 @@ the right whose tabs are the demo's data. Drag the panel's edge to resize it.
   it, during a chapter no step was recorded as) is highlighted, and the same keys step through it. A step is tied to
   the chapter titled with its `name` or `do:`, else to the chapter between its neighbours' that shares most of its
   words. Steps the take did not record (`after`, human-only steps) stay as text.
+- **Metrics** (a performance flow's take only) shows what the whole flow and each stage measured, with the limit of each
+  metric. A stage named as a chapter seeks to it.
 - **Recording** is where the take was made: branch and commit, Composer and EDGE environments, flow, spec, serve
   line, date and audio. The header's info button opens it.
 - **Prompt** is the text to copy to an agent to record the demo again; **Script** is the flow's source.
@@ -114,6 +116,7 @@ bundle/
     video.mp4       (and video.webm with --formats mp4,webm)
     poster.jpg
     flow.mjs        the committed flow at the recorded commit
+    perfcue.json    what the take measured, when it was a performance flow
 ```
 
 All paths in the manifest are relative to the bundle root, so the folder can move as a unit.
@@ -137,7 +140,7 @@ The types are `tools/autocue/src/player/types.ts`.
       "duration": 52.4, // seconds, bookends included
       "narrated": true, // has a voice-over track
       "videos": [{ "src": "plugin-chess-play-the-opening/video.mp4", "type": "video/mp4" }],
-      "poster": "plugin-chess-play-the-opening/poster.jpg",
+      "poster": "plugin-chess-play-the-opening/poster.jpg", // the thumbnail: the frame the flow marked, else its result
       "chapters": [{ "at": 1.0, "end": 6.0, "title": "Create the game", "subtitle": "from plugin-chess/PLUGIN.mdl" }],
       "recording": {
         "recordedAt": "2026-10-29T05:44:38.456Z",
@@ -162,6 +165,7 @@ The types are `tools/autocue/src/player/types.ts`.
         "file": "plugin-chess-play-the-opening/flow.mjs",
         "source": "…",
       },
+      "perfcue": { "file": "plugin-chess-play-the-opening/perfcue.json", "result": { "path": ["…"], "stages": ["…"] } }, // optional
       "prompt": "Check out `main` at commit `19e1813…` of https://github.com/dxos/dxos (…).\n\nThen cue …",
     },
   ],
@@ -184,5 +188,9 @@ The types are `tools/autocue/src/player/types.ts`.
 - **`spec`** is the `@mdl` test, read from git at the recorded commit. A step is tied to the chapter whose title is
   its `name` or its `do:` text, which is why flows name their steps after the spec's.
 - **`script`** is the flow's source at the recorded commit.
+- **`perfcue`** is what a performance flow measured: one `TestResult` of `@dxos/qa`, whose stages are named after the
+  chapters. The performance harness writes a whole bundle with it (`test-results/perf/bundles/<suite>-<flow>/`), and `videos`
+  is empty when the run was not recorded (`DX_PERF_VIDEO=1` records one). `pack.mjs --demo <that folder>` adds the
+  player page. For a take you trimmed, put the result beside the sidecar as `<name>.perfcue.json`.
 - **`prompt`** opens with the checkout of the recorded branch and commit, then names the flow, spec, Composer and
   EDGE environments, template and serve line, and points at this skill. A flow's `@prompt` replaces it.

@@ -13,6 +13,7 @@ import * as Goal from '@dxos/plugin-agent/Goal';
 import * as Mode from '@dxos/plugin-agent/Mode';
 import * as Relay from '@dxos/plugin-agent/Relay';
 import { translations as agentTranslations } from '@dxos/plugin-agent/translations';
+import * as BrainPlugin from '@dxos/plugin-brain/BrainPlugin';
 import * as ThreadPlugin from '@dxos/plugin-thread/ThreadPlugin';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 import { HasSubject, Message, Organization, Person, ProfileOf } from '@dxos/types';
@@ -126,7 +127,7 @@ const waitForReply = async (db: Database.Database, participant: Participant, bef
 };
 
 const decorators = createDecorators({
-  plugins: [ThreadPlugin.make(), AgentPlugin.make()],
+  plugins: [ThreadPlugin.make(), BrainPlugin.make(), AgentPlugin.make()],
   types: TYPES,
   onReady: async ({ db, invoker }) => {
     storyDb = db;

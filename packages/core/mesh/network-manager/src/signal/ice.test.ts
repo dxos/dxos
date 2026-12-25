@@ -44,4 +44,15 @@ describe('Ice', () => {
     ]).getIceServers();
     expect(iceServers).to.deep.eq([]);
   });
+
+  test('a failed request is made again for the next connection, and an answer is kept', async () => {
+    fetchMock.getOnce(providerUrl, { status: 500, body: { error: 'unavailable' } });
+    const provider = createIceProvider([create(Runtime_Services_IceProviderSchema, { urls: providerUrl })]);
+    expect(await provider.getIceServers()).to.deep.eq([]);
+
+    fetchMock.getOnce(providerUrl, { iceServers: providedIceServers }, { overwriteRoutes: true });
+    expect(await provider.getIceServers()).to.deep.eq(providedIceServers);
+    expect(await provider.getIceServers()).to.deep.eq(providedIceServers);
+    expect(fetchMock.calls(providerUrl)).toHaveLength(2);
+  });
 });

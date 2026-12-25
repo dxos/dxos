@@ -16,4 +16,3 @@ export {
   hasView,
   isPlayerView,
 } from './PlayerPanel.tsx';
-export * from './types.ts';

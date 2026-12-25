@@ -37,10 +37,12 @@ as server-sent events [F-2.3].
 | Platform service  | the worker's service binding           | as items arrive     | the worker     |
 | Plugin service    | compute-service → registry → bundle    | after the call ends [Q-1] | compute-service |
 
-**Today**: nothing serves `/service/*` [D-6]. The one platform contract, `org.dxos.service.ai`, has its own
+**Today**: `ServiceEndpoint` and `ServiceStub` in `@dxos/compute` do route:callMethod, for methods that do not stream. Their
+one user is `org.dxos.service.qa`, which its worker serves at its own address. The gateway routes no `/service/*` yet
+[D-8]. The one platform contract, `org.dxos.service.ai`, has its own
 routes on ai-service (`/ai/v1/generate`, `/ai/v1/models`, specified in `@dxos/ai`'s `docs/AI-SERVICE.mdl`), and plugin
 services are reached only from other plugins on EDGE, by a bundle's `callService` (`org.dxos.services#F-8.2`).
-`ServiceDescriptor` and `ErrorBody` are declared nowhere yet; they belong in `@dxos/compute` beside `Service.make`.
+`ErrorBody` is declared with `ServiceEndpoint`. `ServiceDescriptor` is declared nowhere yet.
 
 ## Dependencies
 
@@ -205,7 +207,7 @@ service ServiceGateway
     provider by key is its purpose, so its one op is generic. Scope: the caller's verified identity; a
     `?space` is checked as [Q-2] settles.
   ops:
-    route(key: string) → platform(binding) | plugin                       # [F-3.1]
+    ServiceGateway.route(key: string) → platform(binding) | plugin                       # [F-3.1]
 ```
 
 ```mdl
@@ -214,7 +216,7 @@ service PlatformServiceTable
     The contracts EDGE's own workers implement: key → the worker that serves it. Declared once with the worker's
     other bindings in `@dxos/infra`, so `pnpm check:bindings` sees a missing worker.
   ops:
-    get(key: string) → Worker | undefined                                # [F-3.1]
+    PlatformServiceTable.get(key: string) → Worker | undefined                                # [F-3.1]
 ```
 
 ```mdl
@@ -226,18 +228,18 @@ service ServiceEndpoint
     serves its members and nothing beyond them, dispatching by member name. A platform worker mounts it for each
     contract it implements, and compute-service mounts its generic form for plugin services.
   ops:
-    serve(contract: Contract, implementation: Client) → HttpApp            # [F-1.1], [F-2]
+    ServiceEndpoint.serve(contract: Contract, implementation: Client) → (request: Request) → Effect<Response>   # [F-1.1], [F-2]
 ```
 
 ```mdl
 service ServiceStub
   desc: |
     The client half: a contract's `Client` whose members are HTTP calls to `/service/:key/*`, made from the
-    contract and an `HttpClient` rooted at EDGE. It is `Service.toStub` with an HTTP `WireCall`, so a consumer
+    contract and the URL that serves it, or a `fetch` that reaches it. It is `Service.toStub` with an HTTP `WireCall`, so a consumer
     holds the same type whether its provider is in its host, behind RPC, or behind HTTP.
   ops:
-    make(contract: Contract, options?: { space?, instance? }) → Client<Shape>   # requires HttpClient [F-5.1]
-    dynamic(key: string) → Client<DynamicShape>                                  # from route:describeService [F-5.2]
+    ServiceStub.make(contract: Contract, options: { url, headers?, fetch?, space?, instance? }) → Client<Shape>   # [F-5.1]
+    ServiceStub.dynamic(key: string) → Client<DynamicShape>                                  # from route:describeService [F-5.2]
 ```
 
 ## Features
@@ -322,7 +324,7 @@ feat F-4: Access
 ```mdl
 feat F-5: Clients
   req F-5.1:
-    when: code holds a contract and an `HttpClient` rooted at EDGE
+    when: code holds a contract and the URL that serves it
     then: `ServiceStub.make` gives it the contract's typed `Client`, whose failures are `Service.Failure`
   req F-5.2:
     when: code holds only a key
@@ -420,4 +422,22 @@ question Q-2: Who checks a call's scope: that the caller is a member of `?space`
   options:
     - Gateway: it checks membership once before forwarding, as it authenticates once [D-5]; a call without `?space` resolves against the caller's identity's channel.
     - Provider: each provider checks the space it is handed; the gateway forwards `?space` unchecked.
+```
+
+```mdl
+decision D-8: route:callMethod is built, in `ServiceEndpoint` and `ServiceStub`, for `org.dxos.service.qa`. Everything else [D-6] left for later stays for later, and so do streaming methods. Supersedes the first half of [D-6].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [route:callMethod, ServiceEndpoint, ServiceStub]
+  why: The user asked for the QA service to be a contract, which gives this route its first caller.
+```
+
+```mdl
+decision D-9: The endpoint is a function from a web `Request` to a `Response`, and the stub takes a `fetch`, not an `HttpClient`.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ServiceEndpoint, ServiceStub, F-5.1]
+  why: A worker's handler and its service bindings both have that shape, so one stub works over HTTP and between workers.
 ```

@@ -2,10 +2,17 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { type PropsWithChildren, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { type PropsWithChildren, type ReactNode, useMemo, useRef } from 'react';
 
 import { Format } from '@dxos/echo/Format';
-import { Board, type Layout as BoardLayout, type GridPosition } from '@dxos/react-ui-board';
+import {
+  Board,
+  type Layout as BoardLayout,
+  CELL_GAP,
+  type GridPosition,
+  fitBoard,
+  useWidthRem,
+} from '@dxos/react-ui-board';
 import { Dashboard } from '@dxos/react-ui-dashboard';
 import { Plot, type PlotData } from '@dxos/react-ui-plot';
 import { DynamicTable, type TablePropertyDefinition } from '@dxos/react-ui-table';
@@ -32,7 +39,6 @@ import {
 } from '../../dashboard/model.ts';
 import { FinanceNamespace } from '../../namespace.ts';
 import { FilterPopover } from './FilterPopover.tsx';
-import { CELL_GAP, fitBoard } from './fit-board.ts';
 import { MASK, type MoneyFormat, moneyFormat, percent } from './format.ts';
 
 /** The dashboard's tiles, in reading order. */
@@ -68,24 +74,6 @@ export const DEFAULT_DASHBOARD_LAYOUT: Readonly<Record<DashboardTile, GridPositi
 export const dashboardLayout = (saved?: Readonly<Record<string, GridPosition>>): BoardLayout => ({
   items: { ...DEFAULT_DASHBOARD_LAYOUT, ...saved },
 });
-
-/** The element's content width in rem, tracked as it resizes. */
-const useWidthRem = (ref: React.RefObject<HTMLElement | null>): number | undefined => {
-  const remInPx = Hooks.usePx(1);
-  const [width, setWidth] = useState<number>();
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (!element) {
-      return;
-    }
-    const update = () => setWidth(element.clientWidth / remInPx);
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref, remInPx]);
-  return width;
-};
 
 export type PortfolioDashboardProps = {
   model: DashboardModel;

@@ -735,16 +735,17 @@ export class TableModel<T extends TableRow = TableRow> extends Resource {
 
   public getCellData = (cell: DxGridPosition): any => {
     const { col, row, plane } = cell;
+    const cellType = this.getCellType(cell);
     const fields = this._projection?.getFields() ?? [];
     const fieldIndex = this.getFieldIndex(plane, col);
-    if (fieldIndex === undefined || fieldIndex < 0 || fieldIndex >= fields.length) {
+    if (cellType === 'header' || fieldIndex === undefined || fieldIndex < 0 || fieldIndex >= fields.length) {
       return undefined;
     }
 
     const field = fields[fieldIndex];
     let value: any;
 
-    if (plane === 'frozenRowsEnd') {
+    if (cellType === 'draft') {
       // Get data from draft row
       if (row >= 0 && row < this._registry.get(this._draftRows).length) {
         value = SchemaEx.getValue(this._registry.get(this._draftRows)[row].data, field.path);
@@ -781,7 +782,13 @@ export class TableModel<T extends TableRow = TableRow> extends Resource {
     }
   };
 
-  public validateCellData = async ({ col, row, plane }: DxGridPosition, value: any): Promise<ValidationResult> => {
+  public validateCellData = async (cell: DxGridPosition, value: any): Promise<ValidationResult> => {
+    const { col, row, plane } = cell;
+    const cellType = this.getCellType(cell);
+    if (cellType === 'header') {
+      return { valid: false, error: 'Header cells hold no data' };
+    }
+
     const fields = this._projection?.getFields() ?? [];
     const fieldIndex = this.getFieldIndex(plane, col);
     if (fieldIndex === undefined || fieldIndex < 0 || fieldIndex >= fields.length) {
@@ -792,9 +799,7 @@ export class TableModel<T extends TableRow = TableRow> extends Resource {
     const { props } = this._projection.getFieldProjection(field.id);
     const transformedValue = editorTextToCellValue(props, value);
 
-    const isDraftRow = plane === 'frozenRowsEnd';
-
-    if (isDraftRow) {
+    if (cellType === 'draft') {
       const isInvalidDraftRowIndex = row < 0 || row >= this._registry.get(this._draftRows).length;
       if (isInvalidDraftRowIndex) {
         return { valid: false, error: 'Invalid draft row index' };
@@ -814,7 +819,7 @@ export class TableModel<T extends TableRow = TableRow> extends Resource {
       }
       return { valid: true };
     } else {
-      const currentRow = this._registry.get(this._rows)[row];
+      const currentRow = this.getRowAt(row);
       invariant(currentRow, 'Invalid row index');
 
       // TableRow is a generic type; cast to Obj.Unknown for Echo introspection APIs.
@@ -854,21 +859,7 @@ export class TableModel<T extends TableRow = TableRow> extends Resource {
       return;
     }
 
-    if (plane === 'frozenRowsEnd') {
-      // Update draft row data (draft rows are plain objects, not ECHO objects).
-      if (row >= 0 && row < this._registry.get(this._draftRows).length) {
-        SchemaEx.setValue(this._registry.get(this._draftRows)[row].data, field.path, transformedValue);
-        // Re-validate the draft row after the update
-        this.validateDraftRow(row);
-      }
-    } else {
-      // Update regular row data (use sorted rows for display index)
-      const sortedRows = this._registry.get(this._sortedRows);
-      const rowData = sortedRows[row];
-      this._change.row(rowData, (mutableRow) => {
-        SchemaEx.setValue(mutableRow, field.path, transformedValue);
-      });
-    }
+    this.#updateRow(cell, (rowData) => SchemaEx.setValue(rowData, field.path, transformedValue));
   };
 
   /**
@@ -885,15 +876,35 @@ export class TableModel<T extends TableRow = TableRow> extends Resource {
     if (fieldIndex === undefined || fieldIndex < 0 || fieldIndex >= fields.length) {
       return;
     }
-    const field = fields[fieldIndex];
-    const sortedRows = this._registry.get(this._sortedRows);
-    const rowData = sortedRows[row];
+    const { path } = fields[fieldIndex];
+    this.#updateRow({ col, row, plane }, (rowData) =>
+      SchemaEx.setValue(rowData, path, update(SchemaEx.getValue(rowData, path))),
+    );
+  }
 
-    const value = SchemaEx.getValue(rowData, field.path);
-    const updatedValue = update(value);
-    this._change.row(rowData, (mutableRow) => {
-      SchemaEx.setValue(mutableRow, field.path, updatedValue);
-    });
+  /**
+   * Applies a change to the row that a cell belongs to; a header cell belongs to none.
+   */
+  #updateRow(cell: DxGridPosition, change: (rowData: any) => void): void {
+    switch (this.getCellType(cell)) {
+      case 'draft': {
+        // Draft rows are plain objects, not ECHO objects.
+        const draftRow = this.getDraftRows()[cell.row];
+        if (draftRow) {
+          change(draftRow.data);
+          this.validateDraftRow(cell.row);
+        }
+        break;
+      }
+      case 'standard': {
+        // The index is into the rows as displayed.
+        const rowData = this.getRowAt(cell.row);
+        if (rowData) {
+          this._change.row(rowData, change);
+        }
+        break;
+      }
+    }
   }
 
   /**
@@ -905,8 +916,10 @@ export class TableModel<T extends TableRow = TableRow> extends Resource {
   public getCellType(cell: DxGridPosition): TableCellType {
     switch (cell.plane) {
       case 'frozenRowsEnd':
+      case 'fixedEndStart':
         return 'draft';
       case 'frozenRowsStart':
+      case 'fixedStartStart':
         return 'header';
       case 'grid':
       default:

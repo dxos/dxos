@@ -67,7 +67,7 @@ export const NotebookStack = Util.composable<HTMLDivElement, NotebookStackProps>
         canDrop: ({ source }) => !!notebook && notebook.cells.some((cell) => cell.id === source.id),
         onDrop: ({ source, target }) => {
           if (!notebook || !target) {
-            return;
+            return false;
           }
 
           const to =
@@ -77,16 +77,15 @@ export const NotebookStack = Util.composable<HTMLDivElement, NotebookStackProps>
                 ? notebook.cells.length
                 : -1;
           const insertIndex = typeof to === 'number' && to >= 0 ? Math.floor(to) : -1;
-          if (insertIndex < 0) {
-            return;
+          const from = notebook.cells.findIndex((cell) => cell.id === source.id);
+          if (insertIndex < 0 || from === -1) {
+            return false;
           }
 
           Obj.update(notebook, (notebook) => {
-            const from = notebook.cells.findIndex((cell) => cell.id === source.id);
-            if (from !== -1) {
-              arrayMove(notebook.cells, from, insertIndex);
-            }
+            arrayMove(notebook.cells, from, insertIndex);
           });
+          return true;
         },
       }),
       [notebook, instanceId],

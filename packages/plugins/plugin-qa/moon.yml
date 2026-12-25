@@ -4,3 +4,28 @@ tags:
   - composer-plugin
   - ts-vite-build
   - ts-test
+  - ts-test-storybook
+  - storybook
+tasks:
+  build:
+    deps:
+      - ~:prebuild-flow-index
+  test:
+    deps:
+      - ~:prebuild-flow-index
+  test-storybook:
+    deps:
+      - ~:prebuild-flow-index
+  # The flows the dashboards show; named directly in the deps above since a same-project `~:#prebuild` tag dep resolves
+  # to nothing for a tag-inherited task.
+  prebuild-flow-index:
+    script: mkdir -p src/model/gen && pnpm --filter @dxos/deus exec node --conditions=source bin/deus.ts qa index --out $projectRoot/src/model/gen/flow-index.json
+    inputs:
+      - /**/*.mdl
+      # The indexer itself, so a change to it regenerates rather than restoring a stale index from cache.
+      - /packages/reflect/deus/src/**/*
+      - /packages/reflect/deus/bin/*
+    outputs:
+      - src/model/gen/flow-index.json
+    tags:
+      - prebuild

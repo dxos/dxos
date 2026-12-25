@@ -52,19 +52,19 @@ export function useKanbanColumnEventHandler<T extends KanbanLayout.BaseKanbanIte
       },
       onDrop: ({ source, target }) => {
         if (!projection || pivotFieldId === undefined) {
-          return;
+          return false;
         }
         const sourceColumnData = source.data as KanbanLayout.ColumnStructure;
         const sourceColumnId = model.getColumnId(sourceColumnData);
         if (sourceColumnId === KanbanConstants.UNCATEGORIZED_VALUE) {
-          return;
+          return false;
         }
 
         // 1. Current column order from model; find source index.
         const currentColumns = model.getColumns();
         const sourceIndex = currentColumns.findIndex((c) => model.getColumnId(c) === sourceColumnId);
         if (sourceIndex === -1) {
-          return;
+          return false;
         }
 
         // 2. Resolve drop target to an index in the column list. A tile target's index comes from its
@@ -82,10 +82,10 @@ export function useKanbanColumnEventHandler<T extends KanbanLayout.BaseKanbanIte
         } else if (target?.type === 'container') {
           targetIndex = currentColumns.length;
         } else {
-          return;
+          return false;
         }
         if (targetIndex < 0) {
-          return;
+          return false;
         }
 
         // 3. New column order after move.
@@ -110,6 +110,7 @@ export function useKanbanColumnEventHandler<T extends KanbanLayout.BaseKanbanIte
             (columnId) => columnId !== KanbanConstants.UNCATEGORIZED_VALUE,
           );
         });
+        return true;
       },
     }),
     [id, model, projection, pivotFieldId, change],

@@ -22,6 +22,7 @@ import * as MemoryError from '@dxos/echo-memory/MemoryError';
 import * as MemoryQuery from '@dxos/echo-memory/MemoryQuery';
 import * as MemoryService from '@dxos/echo-memory/MemoryService';
 import * as Ontology from '@dxos/echo-memory/Ontology';
+import * as Pipeline from '@dxos/echo-memory/Pipeline';
 import * as RdfStore from '@dxos/echo-memory/RdfStore';
 import * as Sparql from '@dxos/echo-memory/Sparql';
 import * as Subscription from '@dxos/echo-memory/Subscription';
@@ -131,13 +132,14 @@ const compiles = (rules: Evaluator.Subscription): boolean => {
   }
 };
 
+/** Graphs that hold no facts, which do not decode as one. */
+const OTHER_GRAPHS: ReadonlySet<string> = new Set([Vocab.ONTOLOGY_GRAPH, Pipeline.GRAPH]);
+
 /** The fact graphs a batch adds to. */
 const insertedGraphs = (batch: RdfStore.Batch): ReadonlySet<string> =>
   new Set(
     batch.writes.flatMap((write) =>
-      write._tag === 'insert'
-        ? write.quads.flatMap(({ g }) => (g && g.value !== Vocab.ONTOLOGY_GRAPH ? [g.value] : []))
-        : [],
+      write._tag === 'insert' ? write.quads.flatMap(({ g }) => (g && !OTHER_GRAPHS.has(g.value) ? [g.value] : [])) : [],
     ),
   );
 

@@ -12,8 +12,8 @@ import { type DndContainerHandler, type DndData, type DndTileData } from './type
 /**
  * Resolve a completed drop by routing it to the appropriate container handler(s).
  * Same handler: the target handles the drop directly (e.g., reorder within a container).
- * Different handlers: the source is asked to relinquish the object (`onTake`), and only once
- * it supplies the (possibly transformed) object does the target receive the drop.
+ * Different handlers: the source is asked for the object (`onTake`), the target receives the (possibly
+ * transformed) object, and the source learns whether the target accepted it.
  */
 export const resolveDrop = (
   sourceHandler: DndContainerHandler | undefined,
@@ -33,9 +33,14 @@ export const resolveDrop = (
       return;
     }
 
-    sourceHandler.onTake({ source }, async (object) => {
-      targetHandler.onDrop?.({ source: { ...source, data: object }, target });
-      return true;
-    });
+    if (!targetHandler.onDrop) {
+      log.warn('target does not accept drops', { source, target });
+      return;
+    }
+
+    sourceHandler.onTake(
+      { source },
+      async (object) => targetHandler.onDrop?.({ source: { ...source, data: object }, target }) ?? false,
+    );
   }
 };
