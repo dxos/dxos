@@ -17,6 +17,9 @@ const DAY = 24 * 60 * 60 * 1000;
 
 const CONCURRENCY = 6;
 
+/** The branch that a test was on before any other. */
+const MAIN = 'main';
+
 export type ReadOptions = {
   /** Every branch when absent. */
   branch?: string;
@@ -59,10 +62,22 @@ export const flakyOf = ({ tests }: TestTotalsList): TestTotals[] =>
 export const isGone = ({ file }: Pick<TestTotals, 'file'>, workspaceRoot: string): boolean =>
   file !== undefined && !existsSync(path.join(workspaceRoot, file));
 
-const TASKS: Partial<Record<TestKind, string>> = { unit: 'test', browser: 'test-browser', storybook: 'test-storybook' };
+const TASKS: Partial<Record<TestKind, string>> = {
+  unit: 'test',
+  browser: 'test-browser',
+  storybook: 'test-storybook',
+  e2e: 'e2e',
+};
+
+/** The harness names a scenario by its file. */
+const SCENARIO = /\/scenarios\/perf-(.+)\.spec\.ts$/;
 
 /** What runs the test's file here; undefined for a kind that no one task runs by file. */
 export const commandOf = ({ file, kind }: Pick<TestTotals, 'file' | 'kind'>, workspaceRoot: string) => {
+  const scenario = kind === 'perf' ? file?.match(SCENARIO)?.[1] : undefined;
+  if (scenario) {
+    return `pnpm perf run -n 1 --scenario ${scenario}`;
+  }
   const task = TASKS[kind];
   if (!file || !task) {
     return undefined;
@@ -84,8 +99,17 @@ export type Beginning = {
   suspects?: Suspects;
 };
 
+/** The last run on main, before a given one, in which the test did not fail. */
+const readPassedOnMain = (client: QaService.Reader, id: string, before: RunSummary) =>
+  Effect.map(client.getHistory({ testId: id, branch: MAIN, limit: 100 }), (history) =>
+    history?.entries
+      .filter(({ cell }) => cell.status === 'passed' || cell.status === 'flaky')
+      .map(({ run }) => run)
+      .find(({ run }) => run.startedAt < before.run.startedAt),
+  );
+
 /** When the latest failures of a test began, and what can have caused them. */
-export const readBeginning = (client: QaService.Reader, { entries }: History) =>
+export const readBeginning = (client: QaService.Reader, { testId: id, entries }: History) =>
   Effect.gen(function* () {
     const runs = [...entries].reverse().map(({ run, cell }) => ({ run, status: cell.status }));
     const turn = failureTurn(runs, runs.length - 1);
@@ -93,7 +117,8 @@ export const readBeginning = (client: QaService.Reader, { entries }: History) =>
       return undefined;
     }
     const failedAt = runs[turn.at].run;
-    const passedAt = turn.before === undefined ? undefined : runs[turn.before].run;
+    // A new branch has no good run of its own, but the test passed on main before.
+    const passedAt = turn.before === undefined ? yield* readPassedOnMain(client, id, failedAt) : runs[turn.before].run;
     const { source } = failedAt;
     const { commits } = yield* client.listCommits({ repository: source.repository, head: source.commit, limit: 500 });
     const suspects = suspectsOf(historyOf([commits]), passedAt?.source, source);

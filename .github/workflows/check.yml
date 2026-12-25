@@ -926,6 +926,17 @@ jobs:
         with:
           model-fixture: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
 
+      - name: Push results to QA
+        if: ${{ !cancelled() }}
+        # Longer than the command's own deadlines, which are 6 minutes together.
+        timeout-minutes: 7
+        continue-on-error: true
+        uses: ./.github/actions/qa-push
+        with:
+          url: ${{ vars.DX_QA_URL }}
+          token: ${{ secrets.DX_QA_TOKEN }}
+          shard: advisory
+
   test-browser:
     name: test browser
     needs: plan

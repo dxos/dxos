@@ -905,7 +905,8 @@ feat F-12: An agent asks what the tests say
   req F-12.1: `pnpm qa` answers from the service which tests fail, which are flaky, how the last runs did, and how one test did over
     its runs. It changes nothing.
   req F-12.2: A failing test is shown with the run in which it began to fail, the commits that can have caused it, its error, its file
-    and the command that runs it.
+    and the command that runs it. When it never passed on its branch, the last run in which it passed on `main` is the one to
+    compare with.
   req F-12.3: It answers for `main` over 30 days unless told otherwise. When there are no results it says so and names the
     branches that have some, and never says that the tests pass.
   req F-12.4: With `--json` it prints the same as data. It exits with 1 when it could not answer, and never prints the token.
@@ -1566,4 +1567,13 @@ decision D-67: No results is an answer of its own, never shown as success. Fills
   for: user:dmaretskyi
   affects: [F-12.3]
   why: A branch without runs would otherwise read as green.
+```
+
+```mdl
+decision D-68: A test that never passed on a branch is compared with its last good run on `main`. Fills in [D-65].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-12.2]
+  why: Most branches are new, so without it no commit could be named for the very failures that the branch caused.
 ```

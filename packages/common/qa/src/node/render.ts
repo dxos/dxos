@@ -9,7 +9,7 @@ import { type TestTotals } from '../totals.ts';
 import { type Failure, flakyRate } from './read.ts';
 
 const SHOWN_COMMITS = 10;
-const ERROR_LINES = 6;
+const ERROR_LINES = 12;
 const STACK_LINES = 12;
 
 const short = (hash: string): string => hash.slice(0, 10);
@@ -70,7 +70,9 @@ export const renderFailure = ({ test, beginning, command }: Failure, index: numb
       ...(beginning
         ? [
             `began   ${formatRunName(beginning.failedAt)}`,
-            ...(beginning.passedAt ? [`passed  ${formatRunName(beginning.passedAt)}`] : []),
+            ...(beginning.passedAt
+              ? [`passed  ${formatRunName(beginning.passedAt)} on ${beginning.passedAt.source.branch ?? 'no branch'}`]
+              : []),
             ...renderSuspects(beginning.suspects).map((line, at) => `${at === 0 ? 'cause   ' : '        '}${line}`),
           ]
         : []),

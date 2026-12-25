@@ -7,6 +7,8 @@ import { describe, test } from 'vitest';
 
 import * as EffectEx from '@dxos/effect/EffectEx';
 
+import { testId } from '../identity.ts';
+import { type RunReport } from '../report.ts';
 import { makeMemoryClient, seedReports } from '../testing/seed.ts';
 import { commandOf, failingOf, flakyOf, isGone, matches, readFailures, readResults, readTotals } from './read.ts';
 import { renderFailure, renderResult } from './render.ts';
@@ -34,6 +36,19 @@ describe('what an agent asks', () => {
     expect(renderResult(results[0])[0]).toBe(results[0].error?.message.split('\n')[0]);
   });
 
+  test('a test that never passed on its branch is compared with main', async ({ expect }) => {
+    const [failing] = failingOf(await EffectEx.runPromise(readTotals(client, options)));
+    const failsIn = ({ tests }: RunReport) =>
+      tests.some((test) => testId(test) === failing.testId && test.status === 'failed');
+    const branched = makeMemoryClient(
+      reports.map((report) => (failsIn(report) ? { ...report, source: { ...report.source, branch: 'work' } } : report)),
+    );
+    const branch = { ...options, branch: 'work' };
+    const [failure] = await EffectEx.runPromise(readFailures(branched, [failing], branch));
+    expect(failure.beginning?.passedAt?.source.branch).toBe('main');
+    expect(failure.beginning?.suspects?.type).toBe('commits');
+  });
+
   test('a flaky test is not a failing one', async ({ expect }) => {
     const totals = await EffectEx.runPromise(readTotals(client, options));
     const flaky = flakyOf(totals);
@@ -53,7 +68,12 @@ describe('what an agent asks', () => {
 describe('a test in this checkout', () => {
   test('runs with the task of its kind', ({ expect }) => {
     expect(commandOf({ file: HERE, kind: 'unit' }, WORKSPACE_ROOT)).toBe('moon run qa:test -- src/node/read.test.ts');
-    expect(commandOf({ file: HERE, kind: 'e2e' }, WORKSPACE_ROOT)).toBeUndefined();
+    expect(commandOf({ file: HERE, kind: 'e2e' }, WORKSPACE_ROOT)).toBe('moon run qa:e2e -- src/node/read.test.ts');
+    const scenario = 'packages/apps/composer-app/src/playwright/scenarios/perf-object-open.spec.ts';
+    expect(commandOf({ file: scenario, kind: 'perf' }, WORKSPACE_ROOT)).toBe(
+      'pnpm perf run -n 1 --scenario object-open',
+    );
+    expect(commandOf({ file: HERE, kind: 'perf' }, WORKSPACE_ROOT)).toBeUndefined();
     expect(commandOf({ kind: 'unit' }, WORKSPACE_ROOT)).toBeUndefined();
   });
 
