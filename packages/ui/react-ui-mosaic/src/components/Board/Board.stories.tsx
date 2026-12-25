@@ -13,7 +13,7 @@ import { type Database, Filter, Obj, Ref } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
 import { random } from '@dxos/random';
 import { useClientStory, withClientProvider } from '@dxos/react-client/testing';
-import { Dnd, type DndContainerHandler, type DndData, type DndTileData } from '@dxos/react-ui-dnd';
+import { Dnd, type DndContainerHandler, moveItems, useContainerId, useMove } from '@dxos/react-ui-dnd';
 import * as Card from '@dxos/react-ui/Card';
 import * as Focus from '@dxos/react-ui/Focus';
 import { Loading, withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
@@ -21,7 +21,6 @@ import { mx } from '@dxos/ui-theme';
 
 import { translations } from '#translations';
 
-import { useEventHandlerAdapter } from '../../hooks/index.ts';
 import { TestColumn, TestItem } from '../../testing/index.ts';
 import { Mosaic, type MosaicTileProps } from '../Mosaic/index.ts';
 import { Board } from './Board.tsx';
@@ -146,22 +145,19 @@ const useTestBoardModel = (): TestBoardModelResult => {
   }, [space?.db, registry]);
 
   const orderedColumns = useAtomValue(model.columns);
-  const eventHandler = useEventHandlerAdapter<TestColumn, TestColumn>({
-    id: 'board',
-    items: orderedColumns,
-    getId: model.getColumnId,
-    get: (data) => data,
-    make: (object) => object,
+  const eventHandler = useMove<TestColumn>({
+    id: useContainerId('board'),
+    listId: 'board',
+    ids: orderedColumns.map(model.getColumnId),
     canDrop: ({ source }) => model.isColumn(source.data),
-    // On drag/drop, adapter mutates a copy of the list; we write the new order into orderAtom so it persists in memory.
-    onChange: (mutate) => {
-      const current = registry.get(orderedColumnsAtom);
-      const next = [...current];
-      mutate(next);
-      registry.set(
-        orderAtom,
-        next.map((column) => model.getColumnId(column)),
-      );
+    // Columns have no stored order here, so the new one is kept in memory.
+    onMove: (move) => {
+      const order = registry.get(orderedColumnsAtom).map(model.getColumnId);
+      const moved = moveItems(order, { getId: (id) => id, move });
+      if (moved) {
+        registry.set(orderAtom, order);
+      }
+      return moved;
     },
   });
 
@@ -309,20 +305,9 @@ const isTaskList = (value: unknown): value is TaskList =>
 const isTask = (value: unknown): value is Task =>
   typeof value === 'object' && value !== null && 'title' in value && !('tasks' in value);
 
-/** `list` with the dragged item after the tile it was dropped on, in a placeholder's gap, or at the end. */
-const place = <T extends { id: string }>(list: T[], source: DndTileData<T>, target?: DndData): T[] => {
-  const rest = list.filter((item) => item.id !== source.id);
-  const index =
-    target?.type === 'tile'
-      ? rest.findIndex((item) => item.id === target.id) + 1
-      : target?.type === 'placeholder'
-        ? Math.floor(Number(target.location))
-        : rest.length;
-  const at = Math.min(Math.max(index, 0), rest.length);
-  return [...rest.slice(0, at), source.data, ...rest.slice(at)];
-};
+const getId = ({ id }: { id: string }) => id;
 
-const SetTasksContext = createContext<(id: string, update: (tasks: Task[]) => Task[]) => void>(() => {});
+const SetTasksContext = createContext<(id: string, tasks: Task[]) => void>(() => {});
 
 const TaskCard = ({ data: task, location, draggable }: MosaicTileProps<Task>) => (
   <Mosaic.Tile id={task.id} data={task} location={location} draggable={draggable}>
@@ -337,23 +322,28 @@ const TaskCard = ({ data: task, location, draggable }: MosaicTileProps<Task>) =>
 const TaskColumn = ({ data: list, location, draggable }: MosaicTileProps<TaskList>) => {
   const { model } = useBoard<TaskList, Task>();
   const setTasks = useContext(SetTasksContext);
-  const count = useAtomValue(model.items(list)).length;
+  const tasks = useAtomValue(model.items(list));
   const [dragHandle, setDragHandle] = useState<HTMLButtonElement | null>(null);
-  const eventHandler = useMemo<DndContainerHandler<Task>>(
-    () => ({
-      id: `column-${list.id}`,
-      canDrop: ({ source }) => isTask(source.data),
-      onTake: ({ source }, take) =>
-        void take(source.data).then(
-          (taken) => taken && setTasks(list.id, (tasks) => tasks.filter((task) => task.id !== source.id)),
-        ),
-      onDrop: ({ source, target }) => {
-        setTasks(list.id, (tasks) => place(tasks, source, target));
-        return true;
-      },
-    }),
-    [list.id, setTasks],
-  );
+  const listId = `tasks-${list.id}`;
+  const eventHandler = useMove<Task>({
+    id: useContainerId(listId),
+    listId,
+    ids: tasks.map(getId),
+    canDrop: ({ source }) => isTask(source.data),
+    onMove: (move, source) => {
+      const next = [...model.getItems(list)];
+      const moved = moveItems(next, { getId, move, insert: () => source.data });
+      if (moved) {
+        setTasks(list.id, next);
+      }
+      return moved;
+    },
+    onRelease: (id) =>
+      setTasks(
+        list.id,
+        model.getItems(list).filter((task) => task.id !== id),
+      ),
+  });
 
   return (
     <Board.Column.Root
@@ -363,7 +353,7 @@ const TaskColumn = ({ data: list, location, draggable }: MosaicTileProps<TaskLis
       dragHandle={dragHandle}
       classNames='grid grid-rows-[var(--dx-rail-action)_1fr]'
     >
-      <Board.Column.Header label={`${list.name} (${count})`} dragHandleRef={setDragHandle} />
+      <Board.Column.Header label={`${list.name} (${tasks.length})`} dragHandleRef={setDragHandle} />
       <Board.Column.Body data={list} eventHandler={eventHandler} Tile={TaskCard} />
     </Board.Column.Root>
   );
@@ -392,25 +382,27 @@ const TaskStory = () => {
   }, [registry, lists]);
 
   const setTasks = useCallback(
-    (id: string, update: (tasks: Task[]) => Task[]) =>
+    (id: string, tasks: Task[]) =>
       registry.set(
         lists,
-        registry.get(lists).map((list) => (list.id === id ? { ...list, tasks: update(list.tasks) } : list)),
+        registry.get(lists).map((list) => (list.id === id ? { ...list, tasks } : list)),
       ),
     [registry, lists],
   );
 
-  const columnHandler = useMemo<DndContainerHandler<TaskList>>(
-    () => ({
-      id: 'columns',
-      canDrop: ({ source }) => isTaskList(source.data),
-      onDrop: ({ source, target }) => {
-        registry.set(lists, place(registry.get(lists), source, target));
-        return true;
-      },
-    }),
-    [registry, lists],
-  );
+  const columnHandler = useMove<TaskList>({
+    id: useContainerId('columns'),
+    listId: 'columns',
+    ids: useAtomValue(lists).map(getId),
+    onMove: (move) => {
+      const next = [...registry.get(lists)];
+      const moved = moveItems(next, { getId, move });
+      if (moved) {
+        registry.set(lists, next);
+      }
+      return moved;
+    },
+  });
 
   return (
     <SetTasksContext.Provider value={setTasks}>

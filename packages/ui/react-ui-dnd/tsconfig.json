@@ -15,6 +15,12 @@
       "path": "../../common/log"
     },
     {
+      "path": "../../core/echo/echo"
+    },
+    {
+      "path": "../../core/echo/echo-client"
+    },
+    {
       "path": "../react-primitives/react-hooks"
     },
     {

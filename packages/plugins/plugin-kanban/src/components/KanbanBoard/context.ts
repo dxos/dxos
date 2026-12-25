@@ -35,6 +35,8 @@ export type KanbanColumnProps = Pick<
  */
 export type KanbanBoardContextValue = {
   kanbanId: string;
+  /** The stored column order, hidden columns included. */
+  getColumnOrder: () => string[];
   projection: ProjectionModel | undefined;
   columnFieldPath: string | undefined;
   change: KanbanLayout.KanbanChangeCallback<Obj.Unknown>;
@@ -48,6 +50,7 @@ export type KanbanBoardContextValue = {
 
 export const [KanbanBoardContext, useKanbanBoard] = Hooks.createContext<KanbanBoardContextValue>(KANBAN_BOARD_NAME, {
   kanbanId: 'never',
+  getColumnOrder: () => [],
   projection: undefined,
   columnFieldPath: undefined,
   change: { kanban: () => {}, setItemField: () => {} },

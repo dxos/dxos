@@ -17828,6 +17828,9 @@ importers:
       '@dxos/react-ui-attention':
         specifier: workspace:*
         version: link:../../ui/react-ui-attention
+      '@dxos/react-ui-dnd':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-dnd
       '@dxos/react-ui-form':
         specifier: workspace:*
         version: link:../../ui/react-ui-form
@@ -17853,6 +17856,9 @@ importers:
         specifier: 4.1.5
         version: 4.1.5
     devDependencies:
+      '@dxos/echo-client':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-client
       '@dxos/plugin-inbox':
         specifier: workspace:*
         version: link:../plugin-inbox
@@ -20542,6 +20548,9 @@ importers:
         specifier: 4.1.5
         version: 4.1.5
     devDependencies:
+      '@dxos/echo-client':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-client
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../plugin-client
@@ -27745,6 +27754,9 @@ importers:
       '@atlaskit/pragmatic-drag-and-drop':
         specifier: 'catalog:'
         version: 1.7.7
+      '@atlaskit/pragmatic-drag-and-drop-hitbox':
+        specifier: 'catalog:'
+        version: 1.1.0
       '@dxos/log':
         specifier: workspace:*
         version: link:../../common/log
@@ -27752,6 +27764,12 @@ importers:
         specifier: workspace:*
         version: link:../react-primitives/react-hooks
     devDependencies:
+      '@dxos/echo':
+        specifier: workspace:*
+        version: link:../../core/echo/echo
+      '@dxos/echo-client':
+        specifier: workspace:*
+        version: link:../../core/echo/echo-client
       '@dxos/react-ui':
         specifier: workspace:*
         version: link:../react-ui
@@ -27767,6 +27785,9 @@ importers:
       '@types/react-dom':
         specifier: ~19.3.0
         version: 19.3.0(@types/react@19.3.0)
+      effect:
+        specifier: 4.1.5
+        version: 4.1.5
       react:
         specifier: ~19.3.1
         version: 19.3.1
@@ -29076,9 +29097,6 @@ importers:
       '@dxos/keys':
         specifier: workspace:*
         version: link:../../common/keys
-      '@dxos/log':
-        specifier: workspace:*
-        version: link:../../common/log
       '@dxos/react-hooks':
         specifier: workspace:*
         version: link:../react-primitives/react-hooks

@@ -13,12 +13,7 @@ import React, {
   useState,
 } from 'react';
 
-import {
-  Dnd,
-  type DndContainerHandler,
-  type DndData,
-  type DndTileData,
-} from '@dxos/react-ui-dnd';
+import { Dnd, moveItems, useContainerId, useMove } from '@dxos/react-ui-dnd';
 import {
   Board,
   type BoardModel,
@@ -62,25 +57,7 @@ const isTask = (value: unknown): value is Task =>
   'title' in value &&
   !('tasks' in value);
 
-/**
- * `list` with the dragged item at the drop: after the tile it was dropped on, in the gap a placeholder names, or
- * at the end when dropped on the container.
- */
-const place = <T extends { id: string }>(
-  list: T[],
-  source: DndTileData<T>,
-  target?: DndData,
-): T[] => {
-  const rest = list.filter((item) => item.id !== source.id);
-  const index =
-    target?.type === 'tile'
-      ? rest.findIndex((item) => item.id === target.id) + 1
-      : target?.type === 'placeholder'
-        ? Math.floor(Number(target.location))
-        : rest.length;
-  const at = Math.min(Math.max(index, 0), rest.length);
-  return [...rest.slice(0, at), source.data, ...rest.slice(at)];
-};
+const getId = ({ id }: { id: string }) => id;
 
 /** The board reads its columns, and each column's cards, from one atom; a drop writes it and the board follows. */
 const useTaskBoard = () => {
@@ -105,26 +82,27 @@ const useTaskBoard = () => {
     };
   }, [registry, columns]);
 
-  const setTasks = (id: string, update: (tasks: Task[]) => Task[]) =>
+  const setTasks = (id: string, tasks: Task[]) =>
     registry.set(
       columns,
       registry
         .get(columns)
-        .map((column) =>
-          column.id === id
-            ? { ...column, tasks: update(column.tasks) }
-            : column,
-        ),
+        .map((column) => (column.id === id ? { ...column, tasks } : column)),
     );
 
-  const columnHandler: DndContainerHandler<Column> = {
-    id: 'columns',
-    canDrop: ({ source }) => isColumn(source.data),
-    onDrop: ({ source, target }) => {
-      registry.set(columns, place(registry.get(columns), source, target));
-      return true;
+  const columnHandler = useMove<Column>({
+    id: useContainerId('columns'),
+    listId: 'columns',
+    ids: useAtomValue(columns).map(getId),
+    onMove: (move) => {
+      const next = [...registry.get(columns)];
+      const moved = moveItems(next, { getId, move });
+      if (moved) {
+        registry.set(columns, next);
+      }
+      return moved;
     },
-  };
+  });
 
   return { model, setTasks, columnHandler };
 };
@@ -151,9 +129,9 @@ const TaskCard = ({
 );
 
 /** Writes one column's cards; the board's columns read it from context. */
-const SetTasksContext = createContext<
-  (id: string, update: (tasks: Task[]) => Task[]) => void
->(() => {});
+const SetTasksContext = createContext<(id: string, tasks: Task[]) => void>(
+  () => {},
+);
 
 /** A column moves by its header's handle; a card taken from another column leaves that one when it lands here. */
 const TaskColumn = ({
@@ -163,27 +141,32 @@ const TaskColumn = ({
 }: MosaicTileProps<Column>) => {
   const { model } = useBoard<Column, Task>();
   const setTasks = useContext(SetTasksContext);
-  const count = useAtomValue(model.items(column)).length;
+  const tasks = useAtomValue(model.items(column));
   const [dragHandle, setDragHandle] = useState<HTMLButtonElement | null>(null);
-  const eventHandler = useMemo<DndContainerHandler<Task>>(
-    () => ({
-      id: `column-${column.id}`,
-      canDrop: ({ source }) => isTask(source.data),
-      onTake: ({ source }, take) =>
-        void take(source.data).then(
-          (taken) =>
-            taken &&
-            setTasks(column.id, (tasks) =>
-              tasks.filter((task) => task.id !== source.id),
-            ),
-        ),
-      onDrop: ({ source, target }) => {
-        setTasks(column.id, (tasks) => place(tasks, source, target));
-        return true;
-      },
-    }),
-    [column.id, setTasks],
-  );
+  const listId = `tasks-${column.id}`;
+  const eventHandler = useMove<Task>({
+    id: useContainerId(listId),
+    listId,
+    ids: tasks.map(getId),
+    canDrop: ({ source }) => isTask(source.data),
+    onMove: (move, source) => {
+      const next = [...model.getItems(column)];
+      const moved = moveItems(next, {
+        getId,
+        move,
+        insert: () => source.data,
+      });
+      if (moved) {
+        setTasks(column.id, next);
+      }
+      return moved;
+    },
+    onRelease: (id) =>
+      setTasks(
+        column.id,
+        model.getItems(column).filter((task) => task.id !== id),
+      ),
+  });
 
   return (
     <Board.Column.Root
@@ -194,7 +177,7 @@ const TaskColumn = ({
       classNames='grid grid-rows-[var(--dx-rail-action)_1fr]'
     >
       <Board.Column.Header
-        label={`${column.name} (${count})`}
+        label={`${column.name} (${tasks.length})`}
         dragHandleRef={setDragHandle}
       />
       <Board.Column.Body

@@ -51,20 +51,27 @@ the columns it touches.
 <Snippet file="tile-guide-mosaic" region="model" lang="tsx" />
 
 `COLUMNS` goes into one atom, which holds the columns in order, each with its cards in order. The model derives the atom
-for each column's cards from it. `place` puts a dropped item where the drop landed:
-
-- If the user drops the item on a card, `place` puts it after that card.
-- If the user drops the item on a placeholder, `place` puts it in the gap between two cards.
-- If the user drops the item on the container, `place` puts it at the end.
+for each column's cards from it. `columnHandler` reorders the columns.
 
 ## Draw and drag
 
-A column's body draws a `Mosaic.Tile` for each card. Each column's `eventHandler` takes cards:
+A column's body draws a `Mosaic.Tile` for each card. Each column's `eventHandler` takes cards. `useMove` makes the
+handler, and works out where a dropped item lands:
 
-- `onDrop` places a card in the column and returns `true`, which tells the other column that the card was added.
-- `onTake` runs on the column a card leaves, so that column can remove the card once the other column has it.
+- If the user drops the item on the top half of a card, it lands before that card. On the bottom half, it lands after.
+- If the user drops the item in the gap between two cards, it lands in that gap.
+- If the user drops the item on the column itself, it lands at the end.
 
-When the user drops a card in its own column, the column gets only `onDrop`, which reorders the card. `Dnd.Root`
+`useMove` takes the ids of the items as shown, and these functions:
+
+- `onMove` commits the move. It gets the item's id and the id of the item it lands before, and `moveItems` applies that
+  to an array. It returns `true` when the card is now in the column, which tells the other column.
+- `onRelease` runs on the column a card leaves, so that column can remove the card once the other column has it.
+
+`id` is unique for each column on the page, and `listId` names the list the column shows. When two boards on the page
+show the same list, they share its `listId`, so a card dragged between them is reordered and not removed.
+
+When the user drops a card in its own column, the column gets only `onMove`, which reorders the card. `Dnd.Root`
 tracks the drag across the board.
 
 **Example** (Dragging cards and columns)
