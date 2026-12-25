@@ -48,8 +48,8 @@ node .agents/skills/autocue/scripts/pack.mjs --out /tmp/bundle --title "Chess" -
 | `--formats`       | `mp4` (default) or `mp4,webm`; each extra format doubles the size                           |
 | `--prompt <text>` | replaces the generated agent prompt (one-demo bundles only; else use `@prompt` in the flow) |
 | `--script off`    | leaves the flow's source out of the bundle                                                  |
-| `--poster off`    | skips the poster frame, which needs ffmpeg                                                  |
-| `--poster <s>`    | takes the poster from `<s>` seconds into the take; a take on the website shows its result |
+| `--poster off`    | leaves out the thumbnail, which needs ffmpeg                                                |
+| `--poster <s>`    | takes the thumbnail from `<s>` seconds into the take, not from where the flow marked it     |
 | `--rebuild`       | rebuilds the player page even when its build is newer than its sources                      |
 
 `--out` is replaced whole on a re-pack, so a demo dropped from the reel does not linger. A non-empty folder that is
@@ -140,7 +140,7 @@ The types are `tools/autocue/src/player/types.ts`.
       "duration": 52.4, // seconds, bookends included
       "narrated": true, // has a voice-over track
       "videos": [{ "src": "plugin-chess-play-the-opening/video.mp4", "type": "video/mp4" }],
-      "poster": "plugin-chess-play-the-opening/poster.jpg",
+      "poster": "plugin-chess-play-the-opening/poster.jpg", // the thumbnail: the frame the flow marked, else its result
       "chapters": [{ "at": 1.0, "end": 6.0, "title": "Create the game", "subtitle": "from plugin-chess/PLUGIN.mdl" }],
       "recording": {
         "recordedAt": "2026-10-29T05:44:38.456Z",

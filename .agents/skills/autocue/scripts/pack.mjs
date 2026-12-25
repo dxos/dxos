@@ -15,8 +15,8 @@
  * performance harness wrote (`test-results/perf/bundles/<name>`), whose demos may have no video; repeat it for a
  * multi-demo bundle, in the order the reel should show them.
  *
- * `--poster <seconds>` takes the still from that time in the take, for a frame that shows what the demo made; without
- * it the still is a beat into the first chapter.
+ * Every demo with a video gets a thumbnail (`poster.jpg`): the frame its flow marked with `demo.thumbnail()`, else the
+ * end of its last chapter. `--poster <seconds>` takes the frame at that time in the take instead.
  */
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -175,7 +175,19 @@ const committedFlow = (recording, sidecarFile) => {
   return source;
 };
 
-/** A still from a beat into the first chapter, so the player shows the product rather than a black frame. */
+/**
+ * When the thumbnail is, in seconds: where `--poster` says, else where the flow marked it, else the end of the last
+ * chapter, which holds what the demo made.
+ */
+const posterAt = ({ thumbnail, chapters, duration }) => {
+  if (options.poster !== undefined && Number.isFinite(Number(options.poster))) {
+    return Number(options.poster);
+  }
+  const end = chapters?.at(-1)?.end ?? duration ?? 0;
+  return thumbnail ?? Math.max(chapters?.at(-1)?.at ?? 0, end - 1);
+};
+
+/** Writes the frame at a time as the demo's thumbnail. */
 const poster = (video, at, file) => {
   const result = spawnSync(
     FFMPEG,
@@ -426,11 +438,12 @@ const packDemo = (input, position) => {
 
   let posterName;
   if (options.poster !== 'off') {
-    const at = Number.isFinite(Number(options.poster)) ? Number(options.poster) : (sidecar.chapters?.[0]?.at ?? 0) + 1;
     const name = `${id}/poster.jpg`;
-    if (poster(path.join(out, videos.at(-1).src), at, path.join(out, name))) {
+    if (poster(path.join(out, videos.at(-1).src), posterAt(sidecar), path.join(out, name))) {
       posterName = name;
       files.push(name);
+    } else {
+      warnings.push(`${id} has no thumbnail: ffmpeg gave no frame at ${posterAt(sidecar)}s`);
     }
   }
 

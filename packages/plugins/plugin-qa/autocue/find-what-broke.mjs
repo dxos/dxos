@@ -12,7 +12,7 @@
  * @app composer-app via `DX_PWA=false DX_DEV=true moon run composer-app:serve -- --port 5180`, with a space connected to a QA service that holds the seeded reports of `@dxos/qa/testing`
  */
 
-const BEAT = 1_800;
+const BEAT = 2_600;
 const SUBTITLE = 'plugin-qa/PLUGIN.mdl QA-2';
 
 const nav = (name) => `[data-testid="treeItem.heading"]:text-is("${name}")`;
@@ -60,6 +60,7 @@ export const steps = [
       await caption(demo, 'Its detail names the commits that can have broken it');
       await demo.click({ text: 'sends a reply' });
       await page.getByText('one of these 4 commits').first().waitFor({ state: 'visible', timeout: 15_000 });
+      await demo.thumbnail();
       await page.waitForTimeout(2 * BEAT);
     },
   },

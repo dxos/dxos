@@ -436,7 +436,7 @@ C '{"op":"stop"}'          # closes the context — this is what writes the vide
 ```
 
 Ops: `goto` `cut` `click` `fill` `type` `press` `keys` `hover` `drag` `waitFor` `text` `count` `eval` `invoke`
-`caption` `clearCaption` `title` `speed` `sleep` `screenshot` `run` `steps` `status` `abort` `stop`. In manual mode `stop` leaves the browser open, and `run` executes a flow script (see "Drive it from a flow script"). `invoke` takes `key`, `input` and an optional
+`caption` `clearCaption` `title` `thumbnail` `speed` `sleep` `screenshot` `run` `steps` `status` `abort` `stop`. In manual mode `stop` leaves the browser open, and `run` executes a flow script (see "Drive it from a flow script"). `invoke` takes `key`, `input` and an optional
 `spaceId`, and runs the operation through `composer.invoke`. `selector` takes any Playwright selector; `text` selects
 by visible text instead. Every op answers `{ok:true,...}` or `{ok:false,error}` and never kills the
 driver.
@@ -662,6 +662,12 @@ node .agents/skills/autocue/scripts/trim-static.mjs --in /tmp/demo/session.webm 
   offline and agents collaborating alongside people.
 - **Finish typing in a document with one blank line** (two Enters at the end of the text), so it never stops
   mid-line on camera.
+- **Pick the thumbnail.** The step whose screen shows what the demo is about calls `await demo.thumbnail()` once that
+  screen is up (`{ caption: false }` clears the caption first). It is the still that the player, dx.pub and the QA
+  dashboard show before play. Choose the frame a person would recognise the feature from: the result with its data in,
+  never a menu, a spinner or an empty state. With no mark, `pack.mjs` takes the end of the last chapter; to change the
+  still of a finished take, pack it again with `--poster <seconds>`. Look at the `poster.jpg` in the bundle before you
+  upload.
 - **No action feed.** Recordings leave the top-right feed of gestures off (`--pills on` restores it); the cursor
   and click ripple still show what is clicked.
 
