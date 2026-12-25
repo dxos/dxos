@@ -70,6 +70,12 @@ const callTool = (request: TurnRequest, name: string, input: Record<string, stri
 const firstLane = (feed: Feed.Feed) =>
   Effect.map(TrajectoryStore.load(feed, Reducer.thread), ({ state }) => String(state.lanes[0].id));
 
+/** The id of the lane that answers the prompt `purpose`. */
+const laneOf = (feed: Feed.Feed, purpose: string) =>
+  Effect.map(TrajectoryStore.load(feed, Reducer.thread), ({ state }) =>
+    String(state.lanes.find((lane) => lane.purpose === purpose)?.id),
+  );
+
 /** The id of the turn running on main. */
 const mainTurn = (feed: Feed.Feed) =>
   Effect.map(TrajectoryStore.load(feed, Reducer.thread), ({ state }) =>
@@ -259,6 +265,7 @@ describe('Harness threads', () => {
     Effect.fnUntraced(
       function* (_) {
         const handed = yield* Deferred.make<void>();
+        const opened = yield* Deferred.make<void>();
         const passed = yield* Deferred.make<void>();
         const asked: string[] = [];
         const { open } = yield* makeConversation;
@@ -269,17 +276,18 @@ describe('Harness threads', () => {
               const text = promptText(request.prompt);
               if (text === 'main') {
                 yield* Deferred.await(handed);
+                yield* Deferred.await(opened);
                 const messages = yield* request.steer ?? Effect.succeed([]);
                 yield* append(messages, { steered: new Set(messages.map((message) => message.id)) });
-                const { state } = yield* TrajectoryStore.load(feed, Reducer.thread);
-                const thread = String(state.lanes.find((lane) => lane.purpose === 'taker')?.id);
+                const thread = yield* laneOf(feed, 'taker');
                 yield* callTool(request, Lanes.THREAD_SEND, { thread, message: 'yours', when: 'after', finish: true });
                 yield* Deferred.succeed(passed, undefined);
               } else if (text === 'paint it') {
                 const thread = yield* firstLane(feed);
                 yield* callTool(request, Lanes.THREAD_SEND, { thread, message: 'yours', finish: true });
-              } else if (text === 'taker') {
                 yield* Deferred.succeed(handed, undefined);
+              } else if (text === 'taker') {
+                yield* Deferred.succeed(opened, undefined);
                 yield* Deferred.await(passed);
               }
             }),
@@ -293,6 +301,59 @@ describe('Harness threads', () => {
         expect(asked).toHaveLength(4);
         expect(last).toContain('main');
         expect(last).toContain('paint it');
+      },
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.live(
+    'a thread that stops another one passes on the requests it got from it',
+    Effect.fnUntraced(
+      function* (_) {
+        const handed = yield* Deferred.make<void>();
+        const read = yield* Deferred.make<void>();
+        const opened = yield* Deferred.make<void>();
+        const passed = yield* Deferred.make<void>();
+        const asked: string[] = [];
+        const { open } = yield* makeConversation;
+        const agent = yield* open({
+          threading: {},
+          makeTurnProducer: scripted(asked, (request, feed, append) =>
+            Effect.gen(function* () {
+              const text = promptText(request.prompt);
+              if (text === 'main') {
+                yield* Deferred.await(read);
+                yield* Deferred.await(opened);
+                yield* callTool(request, Lanes.THREAD_STOP, { thread: yield* laneOf(feed, 'victim') });
+                const thread = yield* laneOf(feed, 'taker');
+                yield* callTool(request, Lanes.THREAD_SEND, { thread, message: 'yours', when: 'after', finish: true });
+                yield* Deferred.succeed(passed, undefined);
+              } else if (text === 'victim') {
+                yield* Deferred.await(handed);
+                const messages = yield* request.steer ?? Effect.succeed([]);
+                yield* append(messages, { steered: new Set(messages.map((message) => message.id)) });
+                yield* Deferred.succeed(read, undefined);
+                return yield* Effect.never;
+              } else if (text === 'paint it') {
+                const thread = yield* laneOf(feed, 'victim');
+                yield* callTool(request, Lanes.THREAD_SEND, { thread, message: 'yours', finish: true });
+                yield* Deferred.succeed(handed, undefined);
+              } else if (text === 'taker') {
+                yield* Deferred.succeed(opened, undefined);
+                yield* Deferred.await(passed);
+              }
+            }),
+          ),
+        });
+        for (const text of ['main', 'victim', 'paint it', 'taker']) {
+          yield* agent.submit(text);
+        }
+        yield* agent.run;
+        expect(asked).toHaveLength(5);
+        expect(asked.at(-1)).toContain('main');
+        expect(asked.at(-1)).toContain('paint it');
       },
       Effect.provide(layer()),
       TestHelpers.provideTestContext,

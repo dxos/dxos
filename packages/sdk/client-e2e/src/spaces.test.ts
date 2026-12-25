@@ -63,6 +63,21 @@ describe('Spaces', () => {
     expect(client.spaces.get(space.key) === space).to.be.true;
   });
 
+  test('a client closes while a space it joined still waits for its properties', async () => {
+    const [host, guest] = await createInitializedClients(2);
+    const space = await host.spaces.create();
+    await space.waitUntilReady();
+    space.db.remove(space.properties);
+    await space.db.flush();
+
+    await Promise.all(performInvitation({ host: space, guest: guest.spaces }));
+    const joined = await waitForSpace(guest, space.key);
+    await expect.poll(() => joined.internal.data.state, { timeout: 5_000 }).toBe(SpaceState.SPACE_READY);
+    // The properties never come, so the space gets no further than waiting for them.
+    await expect(asyncTimeout(joined.waitUntilReady(), 500)).rejects.toThrow();
+    await asyncTimeout(guest.destroy(), 5_000);
+  });
+
   test('creates a space whose database opens only after a long stall', async () => {
     const [client] = await createInitializedClients(1, { storage: true });
     const openStarted = new Trigger();

@@ -1193,3 +1193,12 @@ decision D-65: A thread that hands its request over passes on the requests it ha
   affects: [F-3.5, F-3.7]
   why: Each request is answered once, by whichever thread holds it last.
 ```
+
+```mdl
+decision D-66: The requests a thread gets by stopping another one count as taken over by it, so they go along when it hands its request over or is stopped in turn. Fills in [D-64] and [D-65].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.5, F-3.7]
+  why: The thread they came from has ended, so a request the next hand-over leaves out would be lost.
+```

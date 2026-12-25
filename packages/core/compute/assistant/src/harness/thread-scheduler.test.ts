@@ -76,7 +76,7 @@ describe('runLanes', () => {
           open: () => Effect.succeed(Trajectory.ThreadId.make('light')),
           merge: () => Effect.void,
           forked: () => Effect.succeed(undefined),
-          interrupted: () => Effect.sync(() => (dead ? thread : undefined)),
+          interrupted: () => Effect.sync(() => (dead ? { thread } : undefined)),
           posted: () => undefined,
           delegated: () => Effect.succeed(undefined),
           started: () => Effect.succeed(true),
@@ -87,6 +87,35 @@ describe('runLanes', () => {
         ['first', 'interrupted', 0],
         ['handed over', undefined, 0],
       ]);
+    }),
+  );
+
+  it.live('every prompt an interrupted turn on main had read runs, also those over the limit', () =>
+    Effect.gen(function* () {
+      const read = ['first', 'second', 'third', 'fourth'].map(prompt);
+      let dead = true;
+      const ran: string[] = [];
+      yield* runLanes(
+        {
+          // Running one closes the turn that died, and with it what made the others pending.
+          pending: Effect.sync(() => (dead ? read : [])),
+          run: (message) =>
+            Effect.gen(function* () {
+              dead = false;
+              ran.push(Message.extractText(message));
+              yield* Effect.sleep(20);
+            }),
+          open: (message) => Effect.succeed(Trajectory.ThreadId.make(message.id)),
+          merge: () => Effect.void,
+          forked: () => Effect.succeed(undefined),
+          interrupted: () => Effect.sync(() => (dead ? {} : undefined)),
+          posted: () => undefined,
+          delegated: () => Effect.succeed(undefined),
+          started: () => Effect.succeed(true),
+        },
+        { limit: 1, wake: yield* Queue.sliding<void>(1) },
+      );
+      expect(ran.toSorted()).toEqual(['first', 'fourth', 'second', 'third']);
     }),
   );
 });

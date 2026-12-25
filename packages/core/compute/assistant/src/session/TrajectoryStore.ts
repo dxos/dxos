@@ -725,20 +725,20 @@ export const interruptedTurn = Effect.fnUntraced(function* (
 });
 
 /**
- * The light thread of the turn that consumed `message` and never ended, so a redelivery runs in that thread again;
- * none when the turn ran on main or its thread has already ended.
+ * Where the turn that consumed `message` and never ended ran, so a redelivery runs there again: its light thread, or
+ * no thread when it ran on main or the thread has already ended. Undefined when no turn died with the message.
  */
-export const interruptedThread = Effect.fnUntraced(function* (
+export const interruptedLane = Effect.fnUntraced(function* (
   feed: Feed.Feed,
   message: Trajectory.EventId,
-): Effect.fn.Return<Trajectory.ThreadId | undefined, never, Database.Service> {
+): Effect.fn.Return<{ thread?: Trajectory.ThreadId } | undefined, never, Database.Service> {
   const turn = yield* interruptedTurn(feed, message);
   if (turn === undefined) {
     return undefined;
   }
   const { state } = yield* load(feed, Reducer.prompt);
   const parent = state.threads[turn]?.parent;
-  return parent !== undefined && state.threads[parent] && !state.threads[parent].closed ? parent : undefined;
+  return parent !== undefined && state.threads[parent] && !state.threads[parent].closed ? { thread: parent } : {};
 });
 
 /**

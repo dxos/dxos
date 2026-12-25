@@ -123,9 +123,13 @@ void test('pins a commit, moves only on bump, and stops cleanly', async () => {
   const { pid } = readState();
   assert.match(ok('bump', 'app'), /Already serving/);
   assert.equal(readState().pid, pid);
+  // The state is replaced, not written over: what a write that was cut short left is no part of it.
+  writeFileSync(`${stateFile}.next`, '{"pid":', { mode: 0o644 });
   writeFileSync(stateFile, JSON.stringify({ ...readState(), answered: false }));
   ok('bump', 'app');
   assert.notEqual(readState().pid, pid);
+  assert.equal(existsSync(`${stateFile}.next`), false);
+  assert.equal(statSync(stateFile).mode & 0o777, 0o600);
   assert.equal((await served()).version, 'v2');
 
   // Someone edited the pinned tree: refuse before stopping the server, and lose nothing.

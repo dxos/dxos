@@ -71,8 +71,13 @@ export type LaneRunner<R> = {
   readonly merge: (thread: Trajectory.ThreadId) => Effect.Effect<void, never, R>;
   /** The fork `message` was sent into, which runs it; none for a prompt on main. */
   readonly forked: (message: Message.Message) => Effect.Effect<Trajectory.ThreadId | undefined, never, R>;
-  /** The light thread of a turn that answered `message` and died mid-way, so its redelivery runs there again. */
-  readonly interrupted: (message: Message.Message) => Effect.Effect<Trajectory.ThreadId | undefined, never, R>;
+  /**
+   * Where the turn that took up `message` and died mid-way ran, so its redelivery runs there again: a light thread, or
+   * no thread for main. Undefined when no turn died with it.
+   */
+  readonly interrupted: (
+    message: Message.Message,
+  ) => Effect.Effect<{ readonly thread?: Trajectory.ThreadId } | undefined, never, R>;
   /** Where `message` runs when another thread sent it; none for every other prompt. */
   readonly posted: (message: Message.Message) => Posted | undefined;
   /** The subagent thread `message` was delegated to, which runs it; none for a person's prompt. */
@@ -136,9 +141,9 @@ export const runLanes = <R>(
     });
     // Handled in this run: the queue read is eventually consistent, so an acked prompt can still read as pending.
     const handled = new Set<string>();
-    // Prompts of turns that died mid-way, kept here with their thread: running one closes the dead turn, after which
+    // Prompts of turns that died mid-way, kept here until they run: running one closes the dead turn, after which
     // the others that turn had read no longer read as pending.
-    const interrupted = new Map<string, { message: Message.Message; thread: Trajectory.ThreadId }>();
+    const interrupted = new Map<string, { message: Message.Message; thread?: Trajectory.ThreadId }>();
     let failure: Cause.Cause<never> | undefined;
 
     const start = (message: Message.Message, thread: Trajectory.ThreadId | undefined) =>
@@ -181,10 +186,12 @@ export const runLanes = <R>(
         ].filter((message) => !handled.has(message.id));
         const resumable = new Map<string, Trajectory.ThreadId>();
         for (const message of waiting) {
-          const thread = runner.posted(message) === undefined ? yield* runner.interrupted(message) : undefined;
-          if (thread !== undefined) {
-            resumable.set(message.id, thread);
-            interrupted.set(message.id, { message, thread });
+          const died = runner.posted(message) === undefined ? yield* runner.interrupted(message) : undefined;
+          if (died !== undefined) {
+            interrupted.set(message.id, { message, ...died });
+            if (died.thread !== undefined) {
+              resumable.set(message.id, died.thread);
+            }
           }
         }
         // Messages between threads go first: their thread is open already, and new threads may fill the limit.

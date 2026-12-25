@@ -15,6 +15,7 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -83,11 +84,12 @@ const loadExisting = (name) => load(name) ?? fail(`no runner named '${name}'`);
 const save = (name, state) => {
   const { dir, state: file } = pathsOf(name);
   chmodSync(dir, 0o700);
-  // `mode` applies only to a new file, so one already there is closed before anything is written to it.
-  if (existsSync(file)) {
-    chmodSync(file, 0o600);
-  }
-  writeFileSync(file, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
+  // Replaced as a whole, since a write cut short would lose the pid of a server that runs. `mode` applies only to a
+  // new file, so what an earlier write left goes first.
+  const next = `${file}.next`;
+  rmSync(next, { force: true });
+  writeFileSync(next, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
+  renameSync(next, file);
 };
 
 /** Start time of a process, which tells a recorded pid apart from a later process that reuses it. */

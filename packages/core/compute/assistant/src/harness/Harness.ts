@@ -694,9 +694,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           post.taken = false;
         }
       }
-      return tookOver.flatMap((post) =>
-        post.request === undefined || posts.get(post.message.id)?.taken === false ? [] : [post.request],
-      );
+      return tookOver.filter((post) => posts.get(post.message.id)?.taken !== false);
     });
 
     // Ends the operations a stopped turn started, whose results nobody waits for any more.
@@ -757,7 +755,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           }
           // What it had taken over goes along: the request its turn began with, or those it read while it ran.
           const tookOver = finish ? (own?.tookOver ?? []) : [];
-          const began = tookOver.find((post) => !posts.has(post.message.id));
+          const began = own?.began;
           const inherited = tookOver.filter((post) => post !== began);
           const words = !finish
             ? []
@@ -788,7 +786,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
                 : []),
             ],
           });
-          // No yield between the check of the target and these writes: the target may not end in between.
+          // No yield between the check of the target and the first writes: the target may not end in between.
           const post: Post = {
             to: target.key,
             when,
@@ -802,17 +800,21 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           unseenWriteIds.add(message.id);
           if (finish && own !== undefined) {
             own.handedTo = thread;
-            // The other thread answers for them now, also when this one is stopped.
-            own.tookOver.length = 0;
           }
-          if (target.open.tenant !== undefined) {
-            postOwners = { ...postOwners, [message.id]: target.open.tenant };
-            yield* PostOwnersCell.set(postOwners).pipe(
-              Effect.provideService(StorageService.StorageService, storageService),
-            );
-          }
-          yield* sessionStore.enqueueMessage(feed, message);
-          post.queued = true;
+          // A stop waits for this, so the requests are always either with this thread or on the feed for the other.
+          yield* Effect.gen(function* () {
+            if (target.open.tenant !== undefined) {
+              postOwners = { ...postOwners, [message.id]: target.open.tenant };
+              yield* PostOwnersCell.set(postOwners).pipe(
+                Effect.provideService(StorageService.StorageService, storageService),
+              );
+            }
+            yield* sessionStore.enqueueMessage(feed, message);
+            post.queued = true;
+            if (finish && own !== undefined) {
+              own.tookOver.length = 0;
+            }
+          }).pipe(Effect.uninterruptible);
           Queue.offerUnsafe(wake, undefined);
           yield* arm(0);
           return finish
@@ -837,6 +839,10 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           // Claimed on waking, so of several that stop it one gets the requests, and never one stopped meanwhile itself.
           const claimed = target.open.claimed;
           target.open.claimed = true;
+          if (!claimed) {
+            // Its own from here on, so they go along when it hands its request over or is stopped itself.
+            lanes.get(self)?.tookOver.push(...lost);
+          }
           return [
             `Thread ${thread} is stopped.`,
             ...(lost.length > 0 && claimed
@@ -845,7 +851,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
                 ? [
                     'It had taken over requests from other threads, which nobody answers now. Do each one yourself, ' +
                       'unless the person no longer wants it:',
-                    ...lost,
+                    ...lost.flatMap((post) => post.request ?? []),
                   ]
                 : []),
           ].join('\n\n');
@@ -1118,11 +1124,13 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
                   const owner = post !== undefined ? lanes.get(key)?.tenant : addressee(pending)?.name;
                   const tenant = subagent ? undefined : owner;
                   const stop = Deferred.makeUnsafe<void>();
+                  const began = post?.request !== undefined ? post : undefined;
                   const open: OpenLane = {
                     tenant,
                     stop,
                     stopped: Deferred.makeUnsafe(),
-                    tookOver: post?.request !== undefined ? [post] : [],
+                    began,
+                    tookOver: began !== undefined ? [began] : [],
                   };
                   lanes.set(key, open);
                   posts.delete(pending.id);
@@ -1192,7 +1200,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
                   return post && { taken: post.taken, ...(post.to !== MAIN ? { thread: post.to } : {}) };
                 },
                 forked: (pending) => TrajectoryStore.forkOf(feed, pending.id),
-                interrupted: (pending) => TrajectoryStore.interruptedThread(feed, pending.id),
+                interrupted: (pending) => TrajectoryStore.interruptedLane(feed, pending.id),
                 delegated: (pending) =>
                   Effect.map(TrajectoryStore.delegatedThread(feed, pending.id), (thread) => {
                     if (thread !== undefined) {
@@ -1640,12 +1648,14 @@ type OpenLane = {
   /** Completed to stop its turn. */
   readonly stop: Deferred.Deferred<void>;
   /** Completed once its turn has ended: with the requests it leaves unanswered, or nothing when it was not stopped. */
-  readonly stopped: Deferred.Deferred<string[] | undefined>;
+  readonly stopped: Deferred.Deferred<Post[] | undefined>;
   /** A thread that stopped it has been given those requests. */
   claimed?: boolean;
   /** The thread that took over its request, after which its turn may only end. */
   handedTo?: string;
-  /** The requests handed over to it that its turn took up. */
+  /** The handed-over request its turn began with; also in `tookOver`. */
+  readonly began?: Post;
+  /** The requests handed over to it that its turn took up, and those of threads it stopped. */
   readonly tookOver: Post[];
 };
 
