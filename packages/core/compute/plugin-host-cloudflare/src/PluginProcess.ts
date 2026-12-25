@@ -264,6 +264,11 @@ export const make = (
       descriptor = stored;
       return;
     }
+    if (failure !== undefined) {
+      // Cleared before the retry, so an instance lost mid-spawn never answers FAILED for a process that started.
+      startFailure = undefined;
+      await storage.delete(StorageKey.FAILURE);
+    }
     try {
       await startProcess(stored, requested);
     } catch (error) {
@@ -280,12 +285,6 @@ export const make = (
       descriptor = stored;
       startFailure = { error: error instanceof Error ? error.message : String(error), at: Date.now() };
       await storage.put({ [StorageKey.DESCRIPTOR]: stored, [StorageKey.FAILURE]: startFailure });
-      return;
-    }
-    // Outside the spawn's catch, so a failed delete never records a process that started as FAILED.
-    if (failure !== undefined) {
-      startFailure = undefined;
-      await storage.delete(StorageKey.FAILURE);
     }
   };
 
@@ -346,12 +345,16 @@ export const make = (
         throw error;
       }));
     const settled = initPromise !== undefined;
-    await memoize();
+    const awaited = memoize();
+    await awaited;
     // A start after a failed spawn that an earlier call settled tries the spawn again.
     const failedEarlier =
       settled && handle === undefined && startFailure !== undefined && startFailure.terminatedAt === undefined;
     if (requested !== undefined && (descriptor === undefined || failedEarlier)) {
-      initPromise = undefined;
+      // Only the first of concurrent starts resets it; the others await that one retry.
+      if (initPromise === awaited) {
+        initPromise = undefined;
+      }
       await memoize();
     }
   };
