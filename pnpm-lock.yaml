@@ -29033,9 +29033,6 @@ importers:
       '@dxos/keys':
         specifier: workspace:*
         version: link:../../common/keys
-      '@dxos/log':
-        specifier: workspace:*
-        version: link:../../common/log
       '@dxos/react-hooks':
         specifier: workspace:*
         version: link:../react-primitives/react-hooks
