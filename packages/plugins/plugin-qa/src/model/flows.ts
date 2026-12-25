@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Matrix, type MatrixRow } from '@dxos/qa';
+import { type Matrix, type MatrixRow, automationKey, entryKey } from '@dxos/qa';
 
 /** An executable `test` of a `.mdl` spec, as `deus qa index` writes it. */
 export type Flow = {
@@ -22,31 +22,19 @@ export type Flow = {
 /** A flow by its tests as they last ran; `manual` is one that no test automates. */
 export type FlowState = 'passing' | 'failing' | 'notRun' | 'manual';
 
-const SCOPE = /^@[^/]+\//;
-const TITLE_SEPARATOR = ' › ';
-
-/** Names a test as a spec does, without the file, which a result does not carry. */
-const titleKey = (owner: string, title: string) => `${owner.replace(SCOPE, '')}#${title}`;
-
-const keyOf = (entry: string): string => {
-  const hash = entry.indexOf('#');
-  return titleKey(entry.slice(0, entry.indexOf(':')), entry.slice(hash + 1));
-};
-
 /** The rows of each flow: of the tests its spec names, and of those that name the flow themselves, as a demo does. */
 export const testsByFlow = (rows: readonly MatrixRow[], flows: readonly Flow[]): Map<string, MatrixRow[]> => {
   const byTitle = new Map<string, string[]>();
   for (const { id, automated } of flows) {
-    for (const key of automated.map(keyOf)) {
+    for (const key of automated.map(entryKey)) {
       byTitle.set(key, [...(byTitle.get(key) ?? []), id]);
     }
   }
   const named = new Map(rows.flatMap(({ testId, flows }) => (flows ? [[testId, flows]] : [])));
   const result = new Map<string, MatrixRow[]>();
   for (const row of rows) {
-    const [owner, ...title] = row.path;
     const ids = new Set([
-      ...(byTitle.get(titleKey(owner, title.join(TITLE_SEPARATOR))) ?? []),
+      ...(byTitle.get(automationKey(row.path)) ?? []),
       ...(named.get(row.testId) ?? []),
     ]);
     for (const id of ids) {
