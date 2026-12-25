@@ -9,7 +9,17 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as TestClock from 'effect/testing/TestClock';
 
-import { Fact, Graph, MemoryQuery, MemoryService, RdfStore, Subscription } from '@dxos/echo-memory';
+import {
+  Fact,
+  Graph,
+  Mapping,
+  MemoryQuery,
+  MemoryService,
+  Pipeline,
+  RdfStore,
+  Subscription,
+  Trig,
+} from '@dxos/echo-memory';
 import { QuadStore } from '@dxos/sparql-sqlite/async';
 
 import * as LocalRdfStore from './LocalRdfStore.ts';
@@ -86,6 +96,24 @@ describe('RdfMemory', () => {
       expect(yield* rebuilt.query(MemoryQuery.facts())).toHaveLength(2);
       expect(yield* rebuilt.query(MemoryQuery.cursor(CHAT))).toBe('f3');
       expect(ids(yield* rebuilt.query(MemoryQuery.facts()))).toEqual(ids(yield* first.query(MemoryQuery.facts())));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect('facts imported with the state of the run that found them wake subscriptions', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const { memory, context } = yield* openReplica();
+      yield* memory.subscribe({
+        id: WATCH,
+        rules: 'wake(dima) :- speaker(F, dima).',
+        createdAt: new Date(START).toISOString(),
+      });
+      const state: Pipeline.State = { name: 'crawl', status: 'done', sources: [], stages: [] };
+      const quads = [...Mapping.factToTriples(said('f1', 'dima', 'indexer')), ...Pipeline.toQuads(state)];
+      yield* Context.get(context, RdfStore.RdfStore).import(new TextEncoder().encode(Trig.write(quads)), 'trig');
+      yield* settle;
+      expect(yield* memory.query(MemoryQuery.facts())).toHaveLength(1);
+      expect(yield* memory.take(WATCH)).toHaveLength(1);
     }).pipe(Effect.scoped),
   );
 
