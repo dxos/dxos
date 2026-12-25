@@ -34,6 +34,10 @@ them later [D-7].
 ## Dependencies
 
 ```mdl
+uses org.dxos.compute.service-http: Defines the URL, the encoding and the errors the contract is served with.
+```
+
+```mdl
 uses org.dxos.plugin.autocue: Plays the bundle a perfcue run records, and gains a view of its metrics.
 ```
 
@@ -43,6 +47,7 @@ uses org.dxos.plugin.autocue: Plays the bundle a perfcue run records, and gains 
 | ----------- | ---------------------------- |
 | `uses`      | `dxos.spec.core/uses`        |
 | `type`      | `org.dxos.mdl.type@1.0`      |
+| `service`   | `org.dxos.mdl.service@1.0`   |
 | `feat`      | `org.dxos.mdl.feat@1.0`      |
 | `op`        | `org.dxos.mdl.op@1.1`        |
 | `component` | `org.dxos.mdl.component@1.0` |
@@ -249,7 +254,7 @@ op push
 
 ```mdl
 feat F-4: Store reports
-  uses: [route:pushReport, route:putArtifact]
+  uses: [QaService.pushReport, route:putArtifact]
 
   req F-4.1: `qa-service` is a worker of its own. It shares no code or data with `metrics-service`.
   req F-4.2: A report is validated against the schema, and one that does not match is refused with the
@@ -263,16 +268,16 @@ feat F-4: Store reports
 
 ```mdl
 feat F-5: Answer the questions a dashboard asks
-  uses: [route:getMatrix, route:getHistory, route:getRun]
+  uses: [QaService.getMatrix, QaService.getHistory, QaService.getRun]
 
   req F-5.1: When was this test passing, and when was it failing? `getHistory` returns one test's results over runs,
     newest first, with its stages.
   req F-5.2: How did these tests do over the last runs? `getMatrix` returns tests against runs, with the status, score,
     duration and chosen metrics of each cell.
   req F-5.3: What happened in this run? `getRun` returns the run's reports in full, read from D1 and R2. It is
-    correct as soon as the push returns, though Basin shows new rows only a minute or more later.
-  req F-5.4: Matrix and history read Basin, so the newest run can be missing from them for a few minutes. The
-    response says when its data was read.
+    correct as soon as the push returns.
+  req F-5.4: Basin shows a new row a minute or more after it is sent. Matrix and history therefore also read from R2
+    each report received in the last 10 minutes, or whose rows were not sent. A report found in both counts once.
   req F-5.5: Every list has a limit, and a response that was cut short says so.
 ```
 
@@ -288,20 +293,88 @@ feat F-6: One token
     expire after an hour. The token itself never appears in a URL.
 ```
 
+### The contract
+
+The service is a `Service` contract, made with `Service.make` from `@dxos/compute` and exported by `@dxos/qa` as
+`QaService.Contract`. The worker implements the contract's client type, and a consumer holds the same type, so there is
+one definition of each method. The contract declares the payload and the result of every method as an Effect schema.
+
+Each method is served at `POST /service/org.dxos.service.qa/<method>`, as `org.dxos.compute.service-http` specifies.
+The payload and the result cross as the JSON encoding of their schemas.
+
+```mdl
+service QaService
+  desc: The contract `org.dxos.service.qa`, version 0.1.0. It has no properties and no events.
+  ops:
+    QaService.pushReport(report: RunReport) → PushReceipt              # `write`
+    QaService.listRuns(query: RunsQuery) → RunList                     # `read`
+    QaService.getRun(query: { runId: string }) → RunDetail | null      # `read`; null when no report names the run
+    QaService.getMatrix(query: MatrixQuery) → Matrix                   # `read`
+    QaService.getHistory(query: HistoryQuery) → History | null         # `read`; null when no row names the test
+  note: The scope after each method is the one its token needs. A `write` token may also read.
+```
+
+```mdl
+type RunsQuery
+  desc: Which runs to list, newest first.
+  fields:
+    branch?: string
+    name?: string
+    trigger?: ci | nightly | local
+    limit?: number             # 50 when absent, 200 at most
+```
+
+```mdl
+type MatrixQuery
+  desc: Which tests, over which runs.
+  fields:
+    kind?: TestKind
+    prefix?: string[]          # only tests under this path
+    branch?: string
+    name?: string
+    runs?: number              # 30 when absent, 100 at most
+```
+
+```mdl
+type HistoryQuery
+  desc: One test, over its latest runs.
+  fields:
+    testId: string
+    branch?: string
+    limit?: number             # 50 when absent, 500 at most
+```
+
+```mdl
+type PushReceipt
+  desc: What was stored.
+  fields:
+    id: string                 # RunReport.id
+    tests: number
+    duplicate: boolean         # the report was stored before, and nothing new was
+```
+
 ### Routes
 
 ```mdl
-route pushReport: Stores one report.
+route callQaService: Calls one method of the contract.
   method: POST
-  path: /reports
-  auth: a `write` token
+  path: /service/org.dxos.service.qa/:method
+  auth: a token with the scope the method needs
   input:
-    body: RunReport            # gzip accepted; 25 MB at most after decompression
-  output: { id: string, tests: number, duplicate: boolean }
+    body: the method's payload    # gzip accepted; 25 MB at most after decompression
+  output: the method's result
   errors:
-    400: the report does not match the schema
-    413: the report is too large
+    400: invalid-request; the payload does not match its schema, or is too large
+    401: unauthorized; no token, or one that is unknown or revoked
+    403: forbidden; the token's scope is too small
+    404: member-not-found; the contract has no such method
+    409: version-mismatch
+    500: failed
+  note: A failure's body is `{ error: ErrorBody }`, from `org.dxos.compute.service-http`.
 ```
+
+Artifacts are not in the contract. They are bytes of up to 100 MB, and a video element reads them with GET and range
+requests.
 
 ```mdl
 route putArtifact: Stores one file.
@@ -313,6 +386,7 @@ route putArtifact: Stores one file.
   output: { sha256: string, size: number }
   errors:
     400: the bytes do not hash to `sha256`
+    413: the file is too large
   note: `HEAD` on the same path tells a pusher that the file is already stored.
 ```
 
@@ -320,58 +394,11 @@ route putArtifact: Stores one file.
 route getArtifact: Serves one file, with range requests so a video can seek.
   method: GET
   path: /artifacts/:sha256
-  auth: a signature in the query made by `getRun`, or a `read` token
+  auth: a signature in the query made by `QaService.getRun`, or a `read` token
   output: bytes
 ```
 
-```mdl
-route listRuns: Lists runs, newest first, with their counts and mean score.
-  method: GET
-  path: /runs
-  auth: a `read` token
-  input:
-    branch?: string
-    name?: string
-    trigger?: ci | nightly | local
-    limit?: number             # 50 when absent, 200 at most
-  output: { runs: RunSummary[] }
-```
-
-```mdl
-route getRun: Returns one run, with every report in full.
-  method: GET
-  path: /runs/:runId
-  auth: a `read` token
-  output: { run: RunSummary, reports: RunReport[] }
-```
-
-```mdl
-route getMatrix: Returns tests against runs.
-  method: GET
-  path: /matrix
-  auth: a `read` token
-  input:
-    kind?: TestKind
-    prefix?: string[]          # only tests under this path
-    branch?: string
-    name?: string
-    runs?: number              # 30 when absent, 100 at most
-    metrics?: string[]         # metric names to include in each cell; all when absent
-  output: Matrix
-```
-
-```mdl
-route getHistory: Returns one test's results over runs, newest first.
-  method: GET
-  path: /tests/:testId/history
-  auth: a `read` token
-  input:
-    branch?: string
-    limit?: number             # 50 when absent, 500 at most
-  output: { test: TestInfo, entries: HistoryEntry[] }
-```
-
-### What the read routes return
+### What the read methods return
 
 ```mdl
 type RunSummary
@@ -380,9 +407,34 @@ type RunSummary
     run: Run
     source: Source
     machines: Machine[]
-    counts: { passed: number, failed: number, flaky: number, skipped: number }
+    counts: Counts
     score?: number             # the mean over tests that were not skipped
     durationMs: number         # summed over tests
+```
+
+```mdl
+type Counts
+  desc: How many tests had each status.
+  fields:
+    passed: number
+    failed: number
+    flaky: number
+    skipped: number
+```
+
+```mdl
+type RunList
+  desc: Runs, newest first.
+  fields:
+    runs: RunSummary[]
+```
+
+```mdl
+type RunDetail
+  desc: One run in full.
+  fields:
+    run: RunSummary
+    reports: RunReport[]       # each artifact with a signed `url`
 ```
 
 ```mdl
@@ -420,7 +472,65 @@ type Cell
     metrics: "Record<string, number>"
 ```
 
-### What it keeps
+```mdl
+type History
+  desc: One test over runs.
+  fields:
+    testId: string
+    path: string[]
+    variant?: string
+    kind: TestKind
+    entries: HistoryEntry[]    # newest first
+```
+
+```mdl
+type HistoryEntry
+  desc: One test in one run, with its stages.
+  fields:
+    run: RunSummary
+    cell: Cell
+    error?: string             # the first 300 characters
+    stages: { name: string, cell: Cell }[]
+```
+
+## What is stored where
+
+R2 is the record: a report is kept there whole, and D1 `reports` and Basin can both be rebuilt from it. D1 answers "which
+runs are there" and "who may ask". Basin answers questions over many runs.
+
+| Data                                                     | D1                    | R2 `qa-results`        | Basin              |
+| -------------------------------------------------------- | --------------------- | ---------------------- | ------------------ |
+| Token: name, scope, hash                                 | `tokens`              |                        |                    |
+| Token itself                                             | nowhere               | nowhere                | nowhere            |
+| Run: id, name, trigger, start                            | `reports`             | in the report          | every row          |
+| Run: attempt, end, link                                  | `reports.summary`     | in the report          |                    |
+| Commit and branch                                        | `reports`             | in the report          | every row          |
+| Repository, pull request, uncommitted changes            | `reports.summary`     | in the report          |                    |
+| Machine id                                               | `reports.summary`     | in the report          | every row          |
+| Machine: OS, architecture, CPUs, memory                  | `reports.summary`     | in the report          |                    |
+| Shard                                                    |                       | in the report          |                    |
+| Counts, score sum, total duration of a report            | `reports.summary`     |                        |                    |
+| Test: path, variant, kind, file, flows                   |                       | in the report          | every row          |
+| Test: status, score, duration                            |                       | in the report          | one row per test   |
+| Test: line, start, attempts                              |                       | in the report          |                    |
+| Stage: name, order, status, score, duration              |                       | in the report          | one row per stage  |
+| Stage: offset in the video                               |                       | in the report          |                    |
+| Metrics: value, unit, direction, budget, score           |                       | in the report          | `metrics`          |
+| Error message                                            |                       | in full, in the report | first 300 characters |
+| Error stack                                              |                       | in the report          |                    |
+| Artifact: name, kind, type, hash, size, stage            |                       | in the report          |                    |
+| Artifact bytes                                           |                       | `artifacts/`           |                    |
+| Whether the rows reached Basin                           | `reports.rowsSentAt`  |                        |                    |
+
+| Method       | Reads                                                                                   |
+| ------------ | --------------------------------------------------------------------------------------- |
+| `pushReport` | D1 `reports`, for a duplicate; then writes R2, D1 and Basin [F-4.3]                     |
+| `listRuns`   | D1 `reports`                                                                            |
+| `getRun`     | D1 `reports`, then the run's reports from R2                                            |
+| `getMatrix`  | D1 `reports` for the runs, Basin for the rows, R2 for reports not in Basin yet [F-5.4]  |
+| `getHistory` | as `getMatrix`                                                                          |
+
+### D1: the `qa` database
 
 ```mdl
 binding DB: Tokens, and one row per report.
@@ -429,15 +539,71 @@ binding DB: Tokens, and one row per report.
 ```
 
 ```mdl
+table tokens: One access token.
+  store: DB (d1_migrations)
+  columns:
+    id: TEXT PRIMARY KEY
+    name: TEXT                 # who or what holds it, e.g. "github-actions"
+    hash: TEXT UNIQUE          # sha256 of the token, as hex
+    scope: TEXT                # read | write
+    createdAt: TEXT            # ISO 8601
+    revokedAt?: TEXT           # ISO 8601; NULL while the token works
+```
+
+```mdl
+table reports: One stored report, with enough of it to list runs without reading R2.
+  store: DB (d1_migrations)
+  columns:
+    id: TEXT PRIMARY KEY       # RunReport.id
+    runId: TEXT                # Run.id
+    runName: TEXT              # Run.name
+    trigger: TEXT              # ci | nightly | local
+    startedAt: TEXT            # Run.startedAt, ISO 8601
+    commitHash: TEXT           # Source.commit
+    branch?: TEXT              # Source.branch
+    summary: TEXT              # json ReportSummary
+    rowsSentAt?: TEXT          # ISO 8601; NULL until Basin has accepted the rows
+    receivedAt: TEXT           # ISO 8601
+  indexes:
+    - reports_run(runId): a run is read whole
+    - reports_started(startedAt): runs are listed newest first
+```
+
+```mdl
+type ReportSummary
+  desc: What a report adds to its run's summary.
+  fields:
+    run: Run
+    source: Source
+    machine: Machine
+    counts: Counts
+    scoreSum: number           # over tests that were not skipped
+    durationMs: number         # summed over tests
+```
+
+### R2: the `qa-results` bucket
+
+```mdl
 binding STORE: Whole reports and artifacts.
   type: R2Bucket
   target: the `qa-results` bucket
 ```
 
 ```mdl
+keyspace store: Reports and artifacts.
+  store: R2 STORE
+  keys:
+    reports/<runId>/<reportId>.json: RunReport   # JSON, gzip as its content encoding; artifacts have no `url`
+    artifacts/<sha256>: bytes                    # the file's content type as object metadata, and no other metadata
+  bound: artifacts expire 90 days after they are written, by a bucket lifecycle rule on `artifacts/`; reports are kept
+```
+
+### Basin: the `qa.test_rows` table
+
+```mdl
 binding ROWS: Takes test rows into Basin.
   type: Pipeline
-  target: the `qa_test_rows` stream, whose pipeline writes the `qa.test_rows` table
+  target: the `qa_test_rows` stream, whose pipeline writes the `qa.test_rows` table in the `qa-basin` bucket
 ```
 
 ```mdl
@@ -446,81 +612,41 @@ binding BASIN_TOKEN: Reads the table over Basin SQL's HTTP API, which has no bin
 ```
 
 ```mdl
-binding ARTIFACT_URL_SECRET: Signs artifact links.
-  type: Secret<string>
-```
-
-```mdl
-table tokens: One access token.
-  store: DB
-  columns:
-    id: TEXT PRIMARY KEY
-    name: TEXT                 # who or what holds it, e.g. "github-actions"
-    hash: TEXT                 # sha256 of the token
-    scope: TEXT                # read | write
-    createdAt: TEXT
-    revokedAt?: TEXT
-  unique:
-    - hash
-```
-
-```mdl
-table reports: One stored report, with enough of it to list runs without reading R2.
-  store: DB
-  columns:
-    id: TEXT PRIMARY KEY       # RunReport.id
-    runId: TEXT
-    runName: TEXT
-    trigger: TEXT
-    startedAt: TEXT
-    commitHash: TEXT
-    branch?: TEXT
-    summary: TEXT              # json: run, source, machine, counts, score sum, duration
-    rowsSentAt?: TEXT          # NULL until Basin has accepted the rows
-    receivedAt: TEXT
-  indexes:
-    - reports_run(runId): a run is read whole
-    - reports_started(startedAt): runs are listed newest first
-```
-
-```mdl
 table test_rows: One test, or one stage of a test, in one run.
   store: Basin table `qa.test_rows`
   columns:
-    report_id: string
-    run_id: string
-    run_name: string
-    trigger: string
-    run_started_at: timestamp
-    commit_hash: string
-    branch?: string
-    machine_id: string
-    test_id: string
-    path: json                 # the hierarchical name
+    report_id: string          # RunReport.id
+    run_id: string             # Run.id
+    run_name: string           # Run.name
+    trigger: string            # ci | nightly | local
+    run_started_at: timestamp  # Run.startedAt
+    commit_hash: string        # Source.commit
+    branch?: string            # Source.branch
+    machine_id: string         # Machine.id
+    test_id: string            # hash of the path and variant
+    path: json                 # string[], the hierarchical name
     path_key: string           # the path joined with U+001F, so a prefix filter is a LIKE
     variant?: string
-    kind: string
-    stage: string              # empty on the test's own row
-    stage_index: int32         # -1 on the test's own row
+    kind: string               # TestKind
+    stage: string              # Stage.name; empty on the test's own row
+    stage_index: int32         # order in the test; -1 on the test's own row
     file?: string
-    flows?: json
-    status: string
-    score?: float64
+    flows: json                # string[]; empty when the test names none
+    status: string             # TestStatus
+    score?: float64            # NULL for a stage that has none
     duration_ms: float64
-    metrics: json              # Metrics, with units and budgets
-    error?: string             # the first 300 characters
+    metrics: json              # Metrics: value, unit, direction, target, limit and score by name
+    error?: string             # the first 300 characters; NULL on a stage's row
   note: >
     A Basin stream's schema cannot change after it is created. `metrics` is JSON so that a new
     metric needs no new column.
 ```
 
+### Not a store
+
 ```mdl
-keyspace store: Reports and artifacts.
-  store: R2 STORE
-  keys:
-    reports/<runId>/<reportId>.json: RunReport
-    artifacts/<sha256>: bytes  # content type kept as object metadata
-  bound: artifacts expire 90 days after they are written, by a bucket lifecycle rule; reports are kept
+binding ARTIFACT_URL_SECRET: Signs artifact links.
+  type: Secret<string>
 ```
 
 ## The dashboard
@@ -759,4 +885,73 @@ decision D-17: A matrix names the unit and direction of each metric once, and th
   for: user:dmaretskyi
   affects: [F-5, F-7.4, table:test_rows]
   why: A cell holds a bare number, and without a direction a trend cannot say whether it is getting better.
+```
+
+```mdl
+decision D-18: The spec declares the API of `qa-service`. The service is a contract like the ones in `@dxos/compute`, if that works.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [QaService]
+```
+
+```mdl
+decision D-19: The spec declares exactly what is stored in each of D1, R2 and Basin.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [table:tokens, table:reports, table:test_rows, keyspace:store]
+```
+
+```mdl
+decision D-20: The contract is `org.dxos.service.qa`, and it is served as `org.dxos.compute.service-http` specifies. It replaces the five JSON routes. Fills in [D-18].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QaService, route:callQaService]
+  why: The worker, the push command and the plugin then share one typed definition, and the URL shape was already decided for every contract.
+  rejected: A REST route per method, which states each input and output a second time.
+```
+
+```mdl
+decision D-21: Artifacts stay plain routes outside the contract. Fills in [D-18].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [route:putArtifact, route:getArtifact]
+  why: A contract carries JSON, and a video element can only send a GET with a range.
+```
+
+```mdl
+decision D-22: `qa-service` serves the contract itself and checks its own tokens. It is not behind EDGE's gateway.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [route:callQaService, F-6]
+  why: The gateway asks for a caller's identity, and a CI job has only a token [D-4].
+```
+
+```mdl
+decision D-23: Matrix and history add recent reports from R2 to what Basin returns. Fills in [D-11].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.4]
+  why: The run someone just pushed is the one they open first.
+```
+
+```mdl
+decision D-24: Basin's table has a bucket of its own, `qa-basin`. Fills in [D-19].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [binding:ROWS]
+  why: Only Basin writes that bucket, so no lifecycle rule for artifacts can delete a table's files.
+```
+
+```mdl
+decision D-25: A run or test that is not there is a `null` result, not an error. Fills in [D-18].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QaService]
+  why: A contract's methods fail in one way only, that the call did not work, so an absent run would look like a broken service.
 ```
