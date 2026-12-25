@@ -23,6 +23,7 @@ import {
 
 import { Kanban, KanbanConstants } from '#types';
 
+import { getOrderFromArrangement } from '../util/index.ts';
 import { createEchoChangeCallback } from './useEchoChangeCallback.ts';
 import { useKanbanBoardModel } from './useKanbanBoardModel.ts';
 import { useKanbanColumnEventHandler } from './useKanbanColumnEventHandler.ts';
@@ -117,6 +118,7 @@ describe('kanban event handlers', () => {
           doing: useItems('doing'),
           columns: useKanbanColumnEventHandler({
             listId: 'columns',
+            getColumnOrder: () => getOrderFromArrangement(kanban.arrangement),
             model,
             projection,
             pivotFieldId: kanban.spec.kind === 'view' ? kanban.spec.view.target?.projection.pivotFieldId : undefined,
@@ -166,7 +168,9 @@ describe('kanban event handlers', () => {
 
   test('a card dropped in a gap lands there', ({ expect }) => {
     const { result, titles } = setup();
-    expect(result.current.todo.onDrop?.({ source: cardTile('a'), target: gap(1.5) })).toBe(true);
+    expect(result.current.todo.onDrop?.({ source: cardTile('a', result.current.todo.id), target: gap(1.5) })).toBe(
+      true,
+    );
     expect(titles('todo')).toBe('bacd');
   });
 
@@ -175,7 +179,9 @@ describe('kanban event handlers', () => {
     const before = JSON.stringify(kanban);
     let updates = 0;
     const unsubscribe = Obj.subscribe(kanban, () => updates++);
-    expect(result.current.todo.onDrop?.({ source: cardTile('b'), target: gap(1.5) })).toBe(true);
+    expect(result.current.todo.onDrop?.({ source: cardTile('b', result.current.todo.id), target: gap(1.5) })).toBe(
+      true,
+    );
     unsubscribe();
     expect(updates).toBe(0);
     expect(JSON.stringify(kanban)).toBe(before);
@@ -234,6 +240,18 @@ describe('kanban event handlers', () => {
     expect(order()).toEqual([KanbanConstants.UNCATEGORIZED_VALUE, 'done', 'doing']);
     expect(optionIds()).toEqual(['todo', 'done', 'doing']);
     expect(kanban.arrangement.order).toEqual(['todo', 'done', 'doing']);
+  });
+
+  test('a column reorder that the schema refuses changes nothing', ({ expect }) => {
+    const { result, order } = setup();
+    const before = order();
+    projection.setFieldProjection = () => {
+      throw new Error('Schema is not mutable');
+    };
+    const { columns } = result.current;
+    expect(() => columns.onDrop?.({ source: columnTile('todo'), target: columnTile('doing') })).toThrow();
+    expect(order()).toEqual(before);
+    expect(kanban.arrangement.order).toEqual(COLUMNS);
   });
 
   test('the uncategorized column stays put', ({ expect }) => {

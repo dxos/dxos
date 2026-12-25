@@ -18,6 +18,7 @@ import { useKanbanBoardModel, useKanbanColumnEventHandler } from '#hooks';
 import { Kanban, KanbanConstants } from '#types';
 
 import { KanbanNamespace } from '../../namespace.ts';
+import { getOrderFromArrangement } from '../../util/index.ts';
 import {
   KanbanBoardContext,
   type KanbanBoardContextValue,
@@ -93,6 +94,8 @@ export const KanbanBoardRoot = ({
     [projection, pivotFieldId],
   );
 
+  const getColumnOrder = useCallback(() => getOrderFromArrangement(kanban.arrangement), [kanban]);
+
   if (columns.length === 0) {
     return (
       <Layout.Flex center classNames='flex-1 p-8 text-center text-fg-muted'>
@@ -103,6 +106,7 @@ export const KanbanBoardRoot = ({
 
   return (
     <KanbanBoardContext
+      getColumnOrder={getColumnOrder}
       kanbanId={Obj.getURI(kanban)}
       projection={projection}
       columnFieldPath={columnFieldPath}
@@ -131,10 +135,11 @@ type KanbanBoardContentProps = {};
 
 export const KanbanBoardContent = Util.composable<HTMLDivElement, KanbanBoardContentProps>((props, forwardedRef) => {
   const { model } = useBoard(KANBAN_BOARD_CONTENT);
-  const { kanbanId, projection, pivotFieldId, change, readonly } = useKanbanBoard(KANBAN_BOARD_CONTENT);
+  const { kanbanId, getColumnOrder, projection, pivotFieldId, change, readonly } = useKanbanBoard(KANBAN_BOARD_CONTENT);
 
   const columnEventHandler = useKanbanColumnEventHandler({
     listId: `${kanbanId}-columns`,
+    getColumnOrder,
     model,
     projection: projection ?? undefined,
     pivotFieldId: pivotFieldId ?? undefined,
