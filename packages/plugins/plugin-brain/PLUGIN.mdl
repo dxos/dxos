@@ -250,9 +250,14 @@ component PipelineCompanion
     written beside the facts by `facts-cli trig`): a diagram of its sources with their first and last message,
     its stages in order, the facts written and the model each stage called with its calls and cost, drawn on a
     read-only canvas (`Scene2DView`); then the run's time, counters and cost, and its busiest channels with
-    their cursor.
+    their cursor. Beside a chat it shows what reading that chat did, and lists the people, organizations,
+    places and events its facts name.
+  props:
+    companionTo?: Obj             # The chat it is shown beside; none for the active space's memory
   state:
+    tab: pipeline | stats         # The diagram, or the tables; the footer's status line shows under both
     pipelines: Pipeline.State[]   # Every run the store records, newest first; refreshed on store writes
+    entities: NamedEntity[]       # Beside a chat: each name in its facts, its kind and whether it is a contact
 ```
 
 ## Features
@@ -393,7 +398,38 @@ feat F-6: Pipeline state beside the memory
   req F-6.2:
     when: the Pipeline panel is opened over a memory holding a run's state
     then: it draws the run as a diagram of channels, stages, model and facts, and lists its time, counters,
-          cost and busiest channels in human-readable form
+          cost and busiest channels in human-readable form, on a Pipeline and a Stats tab, over a status line
+          with its name, outcome, time worked and cost; the diagram fits the panel and cannot be panned or zoomed
+
+  req F-6.3:
+    when: a routine's run reads messages of a chat or mailbox where the space's quad store is reachable
+    then: the memory's state for that conversation holds the totals of every run so far: messages read, facts
+          written, model calls, tokens and catalog cost, time worked, and whether the last run failed
+
+  req F-6.4:
+    when: a chat has a companion panel
+    then: a Pipeline tab shows that chat's state, and each name in its facts with its kind and whether it is
+          linked to a contact; no contact is created
+
+  req F-6.6:
+    when: a message of the chat is deleted, or no run is recorded for the chat
+    then: the Pipeline tab leaves out the names only that message's facts gave, and still lists the names of the
+          chat's other facts
+
+  req F-6.7:
+    when: a chat's message names a contact that a fact read from one of the chat's present messages is about
+    then: the name is a link in the message, with the contact's card on hover; a name that is no contact, that is
+          spelled otherwise, or that two of those contacts share, stays text, and the stored message is unchanged;
+          the links follow a contact's new name and a message's deletion at once
+
+  req F-6.8:
+    when: a fact is listed
+    then: its subject, predicate and object are left-aligned; the subject and the object each have a ruled column on the
+          left with the icon of their kind, in its type's colour, and a neutral icon when the kind is not known
+
+  req F-6.5:
+    when: the space's Pipeline panel is opened over a memory holding an imported run and those of conversations
+    then: it shows the imported run
 ```
 
 ```mdl
@@ -882,6 +918,117 @@ decision D-34: plugin-agent and plugin-discord list this plugin in `dependsOn`; 
   for: user:richburdon
   affects: [F-1.5]
   why: An agent reads its memory in every turn and Discord's import writes to it, so both would fail with this plugin off.
+```
+
+```mdl
+decision D-35: The names found in a chat are shown with their kind and linked to the space's contacts; none is created as a contact. The Pipeline panel is shown beside the chat.
+  date: 2026-12-25
+  by: user:richburdon
+  affects: [PipelineCompanion, F-6.4]
+```
+
+```mdl
+decision D-36: Reading a conversation records its state in the memory, one per conversation with the totals of its runs, and only where the host serves the `RdfStore`; EDGE does not, so a chat read there has no state. Fills in [D-35].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.3, F-6.5, analyzeConversation]
+  why: A run reads one or two messages, so its own numbers say little and a state per run would pile up. A failed record must not fail the reading.
+  rejected: Declaring `RdfStore` on the operation, which would stop the reading on EDGE.
+```
+
+```mdl
+decision D-37: An email has no Pipeline tab. Fills in [D-35].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.4]
+  why: A mailbox is read as a whole, so its totals would not be those of the thread on screen.
+```
+
+```mdl
+decision D-38: The Pipeline panel's tables share one grid, with cells that span columns.
+  date: 2026-12-25
+  by: user:richburdon
+  affects: [PipelineCompanion]
+```
+
+```mdl
+decision D-39: The Pipeline panel's toolbar has a Pipeline and a Stats tab, and a status line is at the bottom.
+  date: 2026-12-25
+  by: user:richburdon
+  affects: [PipelineCompanion, F-6.2]
+```
+
+```mdl
+decision D-40: The pipeline diagram zooms to fit its panel, and its pan and zoom are locked.
+  date: 2026-12-25
+  by: user:richburdon
+  affects: [PipelineCompanion, F-6.2]
+```
+
+```mdl
+decision D-41: The names beside a chat leave out those of deleted messages, as the Facts tab does, and are listed even when no run is recorded. Fills in [D-35].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [PipelineCompanion, F-6.4]
+  why: A chat read on EDGE has facts but no run, and a deleted message's facts stay stored until the next run.
+```
+
+```mdl
+decision D-42: A contact that is named in a chat's message is a link there, with a hover card. Adds [F-6.7].
+  date: 2026-12-25
+  by: user:richburdon
+  affects: [F-6.7]
+```
+
+```mdl
+decision D-43: The links are to the contacts that the chat's facts are about, in all its messages, for names spelled as the contact has them; this plugin contributes them to the chat through the `NamedObjects` capability. Fills in [D-42].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.7]
+  why: The facts already say which contact a name means; matching every contact's name in any case would link common words.
+```
+
+```mdl
+decision D-44: A fact's cells are left-aligned, and its nouns have a column on the left, divided by a line, for the icon. Adds [F-6.8].
+  date: 2026-12-25
+  by: user:richburdon
+  affects: [F-6.8]
+```
+
+```mdl
+decision D-45: A noun whose kind is not known has a neutral icon, and a cell shows its full text on hover. Fills in [D-44].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.8]
+  why: A phrase such as "Northpine rollout", cut short, looked like an organization without its icon.
+```
+
+```mdl
+decision D-46: The cells of a fact have smaller text and padding.
+  date: 2026-12-25
+  by: user:richburdon
+  affects: [F-6.8]
+```
+
+```mdl
+decision D-47: A noun's icon has the colour that the navigation tree gives its type, where the schema has one.
+  date: 2026-12-25
+  by: user:richburdon
+  affects: [F-6.8]
+```
+
+```mdl
+decision D-48: A deleted message's facts give no links, and a contact's new name is linked without a new run. Fills in [D-42].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.7]
+  why: A deleted message's facts stay stored until the next run, and the Facts tab already hides them.
 ```
 
 Extension block types used in this document are defined below using

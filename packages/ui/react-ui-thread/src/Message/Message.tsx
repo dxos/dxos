@@ -25,7 +25,7 @@ import * as Tooltip from '@dxos/react-ui/Tooltip';
 import * as Typography from '@dxos/react-ui/Typography';
 import type * as Util from '@dxos/react-ui/Util';
 import { type ContentBlock, type Message as MessageType } from '@dxos/types';
-import { objectLinks } from '@dxos/ui-editor';
+import { objectLinks, objectNames } from '@dxos/ui-editor';
 import { mx } from '@dxos/ui-theme';
 import { hexToEmoji, hexToHue } from '@dxos/util';
 
@@ -160,7 +160,8 @@ MessageRoot.displayName = 'Message.Root';
 type MessageToolbarProps = PropsWithChildren<{ position: NonNullable<MessageRootProps['controlsPosition']> }>;
 
 /**
- * The message's actions, above its top right corner. While hidden it lets the pointer through, since it lies over the
+ * The message's actions, above its top right corner. A pointer has to rest on the message for 200ms, so that crossing
+ * the thread does not flash one toolbar after another. While hidden it lets the pointer through, since it lies over the
  * message above; `[:hover]` rather than `hover:`, so that a tap reveals it on a touch screen. Sticky, so that it stays
  * in view on a message whose top is scrolled out.
  */
@@ -177,6 +178,8 @@ const MessageToolbar = ({ position, children }: MessageToolbarProps) => {
         className={mx(
           'sticky top-1 flex items-center rounded-sm border border-separator bg-modal-surface shadow-sm',
           'opacity-0 group-[:hover]/message:opacity-100 group-[:hover]/message:pointer-events-auto',
+          // `pointer-events` waits too, or a click could land on a button that is not shown yet.
+          'transition-[opacity,pointer-events] transition-discrete duration-0 group-[:hover]/message:delay-200',
           // Not any focus, since a clicked button would hold the toolbar open after the pointer has left.
           'group-has-focus-visible/message:opacity-100 group-has-focus-visible/message:pointer-events-auto',
         )}
@@ -332,10 +335,14 @@ MessageBody.displayName = 'Message.Body';
 
 /** A message's text, drawn by the feed's markdown block. */
 const TextBlock = ({ text }: { text: string }) => {
-  const { mentions, strictMentions, resolveLink } = useThreadContext('Message.Text');
+  const { mentions, strictMentions, resolveLink, namedObjects } = useThreadContext('Message.Text');
   const extensions = useMemo(
-    () => [command({ mentions, strictMentions }), resolveLink ? objectLinks({ resolve: resolveLink }) : []],
-    [mentions, strictMentions, resolveLink],
+    () => [
+      command({ mentions, strictMentions }),
+      resolveLink ? objectLinks({ resolve: resolveLink }) : [],
+      namedObjects ? objectNames(namedObjects) : [],
+    ],
+    [mentions, strictMentions, resolveLink, namedObjects],
   );
 
   return <MarkdownBlock classNames='me-4' text={text} markdown={markdownOptions} extensions={extensions} />;

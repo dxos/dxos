@@ -4,16 +4,19 @@
 
 import { useMemo } from 'react';
 
+import * as Hooks from '@dxos/app-framework/Hooks';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import { Filter, Obj, Query } from '@dxos/echo';
 import { useQuery, useResolveRef } from '@dxos/echo-react';
 import * as GraphNode from '@dxos/graph/GraphNode';
 import { Profile } from '@dxos/pipeline-conversation';
+import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as GraphHooks from '@dxos/plugin-graph/Hooks';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import { Channel, Message } from '@dxos/types';
 
 import * as ConversationRoutine from '../../ConversationRoutine.ts';
+import { useFacts } from './use-facts.ts';
 
 /** What a companion's facts were read from. */
 export type ConversationScope = {
@@ -66,4 +69,14 @@ export const useConversationMessages = ({ owner, threadId }: ConversationScope) 
     }),
     [owner, messages, deleted],
   );
+};
+
+/** The facts read from the conversation's present messages, and those messages by source. */
+export const useConversationFacts = (conversation: ConversationScope) => {
+  const client = Hooks.useCapability(ClientCapabilities.Client);
+  const stored = useFacts(client, Obj.getDatabase(conversation.owner)?.spaceId, conversation.uri);
+  const { messages, deleted } = useConversationMessages(conversation);
+  // A deleted message's facts leave the memory on the routine's next run; until then they are only hidden.
+  const facts = useMemo(() => stored.filter(({ attribution }) => !deleted.has(attribution.source)), [stored, deleted]);
+  return { facts, messages };
 };

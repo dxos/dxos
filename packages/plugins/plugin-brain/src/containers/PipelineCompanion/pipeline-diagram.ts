@@ -28,16 +28,21 @@ export const moment = (iso: string | undefined): string =>
       })
     : '–';
 
-/** The time between two instants, `16 min` or `2 h 5 min`. */
-export const elapsed = (from?: string, to?: string): string | undefined => {
-  if (!from || !to) {
+/** How long the run worked, `8 s`, `16 min` or `2 h 5 min`. */
+export const elapsed = ({ startedAt, endedAt, activeMs }: Pipeline.State): string | undefined => {
+  if (activeMs === undefined && (!startedAt || !endedAt)) {
     return undefined;
   }
-  const total = Math.round((Date.parse(to) - Date.parse(from)) / 60_000);
+  const spent = activeMs ?? Date.parse(endedAt ?? '') - Date.parse(startedAt ?? '');
+  if (spent < 60_000) {
+    return `${Math.round(spent / 1_000)} s`;
+  }
+  const total = Math.round(spent / 60_000);
   return total < 60 ? `${total} min` : `${Math.floor(total / 60)} h ${total % 60} min`;
 };
 
-export const usd = (value: number): string => (value < 10 ? `$${value.toFixed(2)}` : `$${Math.round(value)}`);
+export const usd = (value: number): string =>
+  value > 0 && value < 0.01 ? '<$0.01' : value < 10 ? `$${value.toFixed(2)}` : `$${Math.round(value)}`;
 
 /** A model id as a reader names it: `claude-haiku-5-5` reads `Haiku 5.5`. */
 export const modelName = (model: string): string => {
@@ -94,10 +99,16 @@ export const pipelineScene = (state: Pipeline.State): string => {
   const sum = totals(state);
   const stages = [...state.stages].sort((left, right) => left.order - right.order);
   const models = [...new Set(stages.flatMap((stage) => stage.models.map((usage) => usage.model)))];
-  const time = elapsed(state.startedAt, state.endedAt);
+  const time = elapsed(state);
 
   const cards: Card[] = [
-    { id: 'source', text: `${state.name} · ${count(sum.sources)} channels`, x: 0, y: 0, color: 'indigo' },
+    {
+      id: 'source',
+      text: state.id ? state.name : `${state.name} · ${count(sum.sources)} channels`,
+      x: 0,
+      y: 0,
+      color: 'indigo',
+    },
     { id: 'first', text: `first ${moment(sum.first)}`, x: SIDE, y: -24, color: 'indigo', chip: true },
     { id: 'last', text: `last ${moment(sum.last)}`, x: SIDE, y: 24, color: 'indigo', chip: true },
     ...stages.map((stage, index) => ({
@@ -131,7 +142,7 @@ export const pipelineScene = (state: Pipeline.State): string => {
       from: index === 0 ? 'source' : `stage${index - 1}`,
       to: `stage${index}`,
       ...(index === 0
-        ? { text: `${count(sum.items)} messages` }
+        ? { text: `${count(sum.items)} ${sum.items === 1 ? 'message' : 'messages'}` }
         : stages[index - 1].items !== undefined
           ? { text: count(stages[index - 1].items ?? 0) }
           : {}),
@@ -142,7 +153,7 @@ export const pipelineScene = (state: Pipeline.State): string => {
         id: `use${index}-${models.indexOf(usage.model)}`,
         from: `stage${index}`,
         to: `model${models.indexOf(usage.model)}`,
-        text: `${count(usage.calls)} calls${usage.costUsd !== undefined ? ` · ${usd(usage.costUsd)}` : ''}`,
+        text: `${count(usage.calls)} ${usage.calls === 1 ? 'call' : 'calls'}${usage.costUsd !== undefined ? ` · ${usd(usage.costUsd)}` : ''}`,
         dashed: true,
       })),
     ),
