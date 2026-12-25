@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Cell, type Matrix, type MetricInfo } from '@dxos/qa';
+import { type Cell, type Matrix, type MetricInfo, type Turn } from '@dxos/qa';
 
 import { type Measure } from './tree.ts';
 
@@ -142,9 +142,6 @@ export const trendOf = (values: readonly (number | undefined)[], info: MetricInf
   const improved = info.direction === 'higher' ? change > 0 : change < 0;
   return { direction: improved ? 'better' : 'worse', change };
 };
-
-/** Two runs, by index: the last that was as before, absent when none was, and the first that was not. */
-export type Turn = { before?: number; at: number };
 
 /** Where values left what was normal and did not come back; undefined when the trend is flat or it cannot be told. */
 export const turnOf = (values: readonly (number | undefined)[], info: MetricInfo): Turn | undefined => {

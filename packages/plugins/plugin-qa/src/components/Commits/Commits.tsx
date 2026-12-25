@@ -7,9 +7,7 @@ import * as Option from 'effect/Option';
 import * as AsyncResult from 'effect/reactivity/AsyncResult';
 import React, { type PropsWithChildren, createContext, useContext, useMemo } from 'react';
 
-import { type QaService, type RunSummary } from '@dxos/qa';
-
-import { headsOf } from '#model';
+import { type QaService, type RunSummary, headsOf } from '@dxos/qa';
 
 import { queriesOf } from '../queries.ts';
 import { type HistoryRead } from './queries.ts';

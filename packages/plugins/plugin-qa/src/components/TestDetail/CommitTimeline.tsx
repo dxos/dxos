@@ -4,12 +4,13 @@
 
 import React, { useMemo, useState } from 'react';
 
+import { type CommitHistory, type Suspects } from '@dxos/qa';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Listbox from '@dxos/react-ui/Listbox';
 import { useTranslation } from '@dxos/react-ui/Theme';
 import { mx } from '@dxos/ui-theme';
 
-import { type CommitHistory, type Suspects, type TestedRun, type TimelineCommit, timelineOf } from '#model';
+import { type TestedRun, type TimelineCommit, timelineOf } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
 import { CommitText } from '../Commits/index.ts';

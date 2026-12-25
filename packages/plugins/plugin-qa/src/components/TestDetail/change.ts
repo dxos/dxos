@@ -2,20 +2,20 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type History, type Metrics, type RunSummary, type TestResult, type TestStatus } from '@dxos/qa';
-
 import {
   type CommitHistory,
-  type Measure,
+  type History,
+  type Metrics,
+  type RunSummary,
   type Suspects,
+  type TestResult,
+  type TestStatus,
   type Turn,
   failureTurn,
-  infoOf,
   suspectsOf,
-  trendOf,
-  turnOf,
-  valueOf,
-} from '#model';
+} from '@dxos/qa';
+
+import { type Measure, infoOf, trendOf, turnOf, valueOf } from '#model';
 
 export const CHARTED = ['durationMs', 'score'] as const;
 export type Charted = (typeof CHARTED)[number];

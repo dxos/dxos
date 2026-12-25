@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Cell, type Matrix } from '@dxos/qa';
+import { type Cell, type Matrix, type Turn, turnAt } from '@dxos/qa';
 
 import {
   type Flow,
@@ -10,13 +10,11 @@ import {
   type Measure,
   type ResultNode,
   type Trend,
-  type Turn,
   buildTree,
   flowStates,
   infoOf,
   metricNames,
   trendOf,
-  turnAt,
   turnOf,
   valueOf,
 } from '#model';

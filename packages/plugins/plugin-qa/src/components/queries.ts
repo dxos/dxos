@@ -7,9 +7,9 @@ import * as Option from 'effect/Option';
 import * as Atom from 'effect/reactivity/Atom';
 import * as Stream from 'effect/Stream';
 
-import { type Demo, type QaService } from '@dxos/qa';
+import { type Demo, type Head, type QaService } from '@dxos/qa';
 
-import { type Design, type Head } from '#model';
+import { type Design } from '#model';
 
 import { readHistory } from './Commits/queries.ts';
 

@@ -4,7 +4,7 @@
 
 import React, { memo, useMemo } from 'react';
 
-import { type Matrix } from '@dxos/qa';
+import { type Matrix, suspectsOf } from '@dxos/qa';
 import * as Icon from '@dxos/react-ui/Icon';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Listbox from '@dxos/react-ui/Listbox';
@@ -19,7 +19,6 @@ import {
   formatChange,
   formatValue,
   infoOf,
-  suspectsOf,
   valueOf,
 } from '#model';
 

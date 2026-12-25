@@ -4,9 +4,7 @@
 
 import * as Effect from 'effect/Effect';
 
-import { type Commit, QaService } from '@dxos/qa';
-
-import { type CommitHistory, type Head, historyOf } from '#model';
+import { type Commit, type CommitHistory, type Head, QaService, historyOf } from '@dxos/qa';
 
 /** As many as the service gives at once, which is months of a branch. */
 const LIMIT = 500;

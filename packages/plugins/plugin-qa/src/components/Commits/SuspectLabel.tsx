@@ -4,13 +4,12 @@
 
 import React from 'react';
 
+import { type Suspects } from '@dxos/qa';
 import * as HoverCard from '@dxos/react-ui/HoverCard';
 import * as Icon from '@dxos/react-ui/Icon';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Listbox from '@dxos/react-ui/Listbox';
 import { useTranslation } from '@dxos/react-ui/Theme';
-
-import { type Suspects } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
 import { CommitText } from './CommitText.tsx';

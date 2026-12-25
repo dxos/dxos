@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+export * from './commits.ts';
 export * from './demos.ts';
 export * from './flow.ts';
 export * from './identity.ts';

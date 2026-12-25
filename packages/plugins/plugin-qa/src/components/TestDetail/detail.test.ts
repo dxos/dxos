@@ -5,10 +5,8 @@
 import * as Effect from 'effect/Effect';
 import { describe, test } from 'vitest';
 
-import { testId } from '@dxos/qa';
+import { type CommitHistory, historyOf, testId } from '@dxos/qa';
 import { makeMemoryClient, seedReports } from '@dxos/qa/testing';
-
-import { type CommitHistory, historyOf } from '#model';
 
 import { budgetOf, budgetsOf } from './budget.ts';
 import { changeOf, pointsOf } from './change.ts';
