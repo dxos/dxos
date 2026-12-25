@@ -12,6 +12,8 @@ import { Verifier } from '@dxos/compute-runtime';
 
 import { AssistantCapabilities } from '#types';
 
+import { sessionDefaultSkills } from '../util/session-skills.ts';
+
 /**
  * Composer's own engine, chosen when a process spawns rather than when the layer is built, so the
  * code-mode setting (and a late-contributed engine) applies to agents started after it changes.
@@ -21,7 +23,8 @@ export const composerTurnProducer =
     manager: CapabilityManager.CapabilityManager,
     codeModeTurnProducer: MakeTurnProducer | undefined,
   ): MakeTurnProducer =>
-  (options) => {
+  (sessionOptions) => {
+    const options = { ...sessionOptions, defaultSkills: sessionDefaultSkills };
     // An engine contributed for the whole app (evals, stories) takes precedence over the settings.
     const [contributed] = manager.getAll(AssistantCapabilities.AgentTurnProducer);
     if (contributed) {

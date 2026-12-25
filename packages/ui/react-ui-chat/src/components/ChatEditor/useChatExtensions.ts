@@ -3,6 +3,7 @@
 //
 
 import { type Extension } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
 import { useMemo } from 'react';
 
 import * as Hooks from '@dxos/react-ui/Hooks';
@@ -13,6 +14,7 @@ import {
   createThemeExtensions,
   decorateMarkdown,
   formattingKeymap,
+  fullWidth,
   submit,
   xmlFormatting,
 } from '@dxos/ui-editor';
@@ -30,10 +32,18 @@ const inputMarkdown = (options: DecorateOptions): DecorateOptions => ({
   skip: (node) => node.name === 'Image' || !!options.skip?.(node),
 });
 
+/** Grows with the text up to `lines`, then scrolls; the gutter is reserved so that the scrollbar never rewraps the text. */
+const maxHeight = (lines: number): Extension =>
+  EditorView.theme({
+    // In `lh` of the line's own height, which `.cm-line` sets apart from the scroller's.
+    '.cm-scroller': { lineHeight: 1.5, maxHeight: `${lines}lh`, overflowY: 'auto', scrollbarGutter: 'stable' },
+  });
+
 export const useChatExtensions = ({
   extensions,
   markdown = false,
   lineWrapping = false,
+  maxLines = 5,
   placeholder,
   onSubmit,
 }: ChatEditorProps) => {
@@ -42,7 +52,9 @@ export const useChatExtensions = ({
   return useMemo<Extension[]>(
     () =>
       [
-        createThemeExtensions({ themeMode, syntaxHighlighting: !!markdown }),
+        // `fullWidth`, as the default fills the height of a parent that takes its own height from the text.
+        createThemeExtensions({ themeMode, syntaxHighlighting: !!markdown, slots: fullWidth }),
+        maxHeight(maxLines),
         createBasicExtensions({ bracketMatching: false, lineWrapping, placeholder }),
         xmlFormatting(),
         markdown && [
@@ -59,6 +71,6 @@ export const useChatExtensions = ({
       ]
         .flat()
         .filter(isTruthy),
-    [themeMode, markdown, lineWrapping, placeholder, extensions, onSubmitRef],
+    [themeMode, markdown, lineWrapping, maxLines, placeholder, extensions, onSubmitRef],
   );
 };

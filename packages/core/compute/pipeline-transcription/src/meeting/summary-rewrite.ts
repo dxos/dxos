@@ -6,18 +6,15 @@ import * as LanguageModel from 'effect/ai/LanguageModel';
 import type * as Prompt from 'effect/ai/Prompt';
 import * as Effect from 'effect/Effect';
 
-import { Feed } from '@dxos/echo';
+import { EID, Feed, Ref } from '@dxos/echo';
 import { log } from '@dxos/log';
-import { Message } from '@dxos/types';
+import { Transcript } from '@dxos/types';
 
 import { SummaryError } from './errors.ts';
 import { describeLine } from './model.ts';
 import { makeOutlineLinks } from './outline-links.ts';
 import { OUTLINE_INSTRUCTIONS, type SummaryOptions, type SummaryStage, makeSummaryStage } from './summary.ts';
-import * as TranscriptFeed from './TranscriptFeed.ts';
-
-/** The sender of the snapshot messages {@link rewrite} appends. */
-export const SUMMARIZER_NAME = 'Meeting summary';
+import type * as TranscriptFeed from './TranscriptFeed.ts';
 
 // Earlier outlines a prompt holds. Past the most it drops to the least at once, so its cached prefix lasts several runs.
 const MAX_SNAPSHOTS = 8;
@@ -46,9 +43,9 @@ export const rewrite = (options: SummaryOptions): SummaryStage => {
   let snapshots = readSnapshots(transcript, positions, outline.id);
 
   return makeSummaryStage('summarize', options, {
-    isDue: (message) => {
+    isDue: (line) => {
       const last = snapshots.at(-1);
-      return last ? (positions.get(message.id) ?? -1) > last.index : transcript.isFresh(message);
+      return last ? (positions.get(line.id) ?? -1) > last.index : transcript.isFresh(line);
     },
     update: Effect.fnUntraced(function* (due, document) {
       const covered = due[due.length - 1];
@@ -58,7 +55,7 @@ export const rewrite = (options: SummaryOptions): SummaryStage => {
         const said = [...context.slice(-TURN_LINES), ...due];
         const links = makeOutlineLinks({
           candidates: workspace.candidates,
-          text: [...turns.flatMap((turn) => turn.lines), ...said].map(TranscriptFeed.textOf).join('\n'),
+          text: [...turns.flatMap((turn) => turn.lines), ...said].map(({ text }) => text).join('\n'),
           outlines: turns.map((turn) => turn.outline),
         });
         const response = yield* LanguageModel.generateText({
@@ -108,12 +105,11 @@ export const rewrite = (options: SummaryOptions): SummaryStage => {
         document.write(next);
       }
       yield* Feed.append(transcript.feed, [
-        Message.make({
-          parentMessage: covered.id,
-          // A transcript may keep more than one outline, each with its own snapshots.
-          threadId: outline.id,
-          sender: { role: 'assistant', name: SUMMARIZER_NAME },
-          blocks: [{ _tag: 'summary', content: next }],
+        Transcript.makeEntry({
+          _tag: 'outline',
+          through: covered.id,
+          text: next,
+          document: Ref.make(outline),
         }),
       ]);
       snapshots = [...snapshots, { index: positions.get(covered.id) ?? lines.length - 1, content: next }];
@@ -123,16 +119,19 @@ export const rewrite = (options: SummaryOptions): SummaryStage => {
 
 /** The outlines earlier runs wrote, by the line they cover rather than by where they landed among the lines. */
 const readSnapshots = (
-  { messages }: TranscriptFeed.Reading,
+  { entries }: TranscriptFeed.Reading,
   positions: ReadonlyMap<string, number>,
   outlineId: string,
 ): readonly Snapshot[] => {
   const byIndex = new Map<number, string>();
-  for (const { parentMessage, threadId, blocks } of messages) {
-    const summary = blocks.find((block) => block._tag === 'summary');
-    const index = parentMessage === undefined ? undefined : positions.get(parentMessage);
-    if (summary?._tag === 'summary' && index !== undefined && threadId === outlineId) {
-      byIndex.set(index, summary.content);
+  for (const { content } of entries) {
+    if (content._tag !== 'outline') {
+      continue;
+    }
+    const index = positions.get(content.through);
+    const document = content.document && EID.tryParse(content.document.uri);
+    if (index !== undefined && document && EID.getEntityId(document) === outlineId) {
+      byIndex.set(index, content.text);
     }
   }
   return [...byIndex]
@@ -141,7 +140,7 @@ const readSnapshots = (
 };
 
 /** One exchange of the prompt: what was said, and the outline that followed it. */
-type Turn = { readonly lines: readonly Message.Message[]; readonly outline: string };
+type Turn = { readonly lines: readonly Transcript.Line[]; readonly outline: string };
 
 /**
  * The exchanges before the new lines, the last of which holds the outline as it reads now, and the lines already read
@@ -152,10 +151,10 @@ const makeTurns = ({
   snapshots,
   current,
 }: {
-  readonly lines: readonly Message.Message[];
+  readonly lines: readonly Transcript.Line[];
   readonly snapshots: readonly Snapshot[];
   readonly current: string;
-}): { readonly turns: readonly Turn[]; readonly context: readonly Message.Message[] } => {
+}): { readonly turns: readonly Turn[]; readonly context: readonly Transcript.Line[] } => {
   const last = snapshots.at(-1);
   if (current.trim().length === 0 && last && last.content.trim().length > 0) {
     // A person cleared the outline, so it starts over.
@@ -188,7 +187,7 @@ const makeTurns = ({
   };
 };
 
-const describeLines = (transcript: TranscriptFeed.Reading, lines: readonly Message.Message[]): string =>
+const describeLines = (transcript: TranscriptFeed.Reading, lines: readonly Transcript.Line[]): string =>
   lines.length > 0
     ? lines.map((line) => describeLine(transcript, line)).join('\n')
     : '(The notes began before these lines.)';

@@ -18,6 +18,8 @@ export type KnownEntity = {
 export type ExtractDocument = {
   readonly text: string;
   readonly source: string;
+  /** The conversation the document belongs to, stored as `attribution.conversation`. */
+  readonly conversation?: string;
   /** The author as the model reads it, e.g. a display name. */
   readonly author?: string;
   /** The author's canonical id, stored as `attribution.agent`; defaults to `author` normalized. */
@@ -25,7 +27,7 @@ export type ExtractDocument = {
   readonly date?: string;
   /**
    * Earlier messages of the conversation this document continues, as `author: text` lines, read only to resolve its
-   * references; System One extracts one document at a time, so this is how it sees what a transcript would show it.
+   * references: with it, the LLM extractor keeps only facts that quote this document.
    */
   readonly context?: string;
 };

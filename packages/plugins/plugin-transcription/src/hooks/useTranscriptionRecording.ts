@@ -3,28 +3,31 @@
 //
 
 import * as Effect from 'effect/Effect';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import { Database, Feed, Obj } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { useIdentity } from '@dxos/halo-react';
 import { log } from '@dxos/log';
-import { useJoinTranscription } from '@dxos/react-client';
-import { useAudioTrack, useTranscriber } from '@dxos/react-ui-transcription';
-import { Message, type Transcript } from '@dxos/types';
+import { useLiveTranscription } from '@dxos/react-ui-transcription';
+import { Transcript } from '@dxos/types';
 
 import { TranscriptionCapabilities, TranscriptOperation } from '#types';
 
 export type TranscriptionRecording = {
+  /** Whether transcription can be used: there is an EDGE and an identity to reach it with. */
+  available: boolean;
   recording: boolean;
+  /** What is being said and not final yet. */
+  partial: string;
   toggleRecording: () => void;
 };
 
 /**
  * Drives the recording lifecycle for a transcript: opens an audio track, feeds it through the
- * transcriber, and appends transcribed message batches to the transcript's feed. Returns the
- * recording flag and a toggle callback for the caller to wire to UI.
+ * transcriber, and appends what is said to the transcript's feed. Returns the
+ * recording flag, the text not final yet, and a toggle callback for the caller to wire to UI.
  */
 export const useTranscriptionRecording = (transcript: Transcript.Transcript): TranscriptionRecording => {
   const db = Obj.getDatabase(transcript);
@@ -34,81 +37,61 @@ export const useTranscriptionRecording = (transcript: Transcript.Transcript): Tr
   const [recording, setRecording] = useState(false);
   const { invokePromise } = Hooks.useOperationInvoker();
   const settings = Hooks.useAtomCapability(TranscriptionCapabilities.Settings);
-  const join = useJoinTranscription();
-  // Gate the mic on EDGE: `useAudioTrack` calls `getUserMedia` as soon as its flag is true, so without this the
-  // permission prompt and recording indicator appear before `open()` fails for a service that was never configured.
-  const track = useAudioTrack(recording && !!join);
+  const trackTranscriber = Hooks.useOptionalAtomCapability(TranscriptionCapabilities.TrackTranscriber);
+  const [partial, setPartial] = useState('');
 
-  // Append a transcribed message batch to the transcript's feed, enriching it first (when entity
-  // extraction is enabled) with references to known entities mentioned in the transcript.
-  const handleSegments = useCallback(
-    async (blocks: Message.Message['blocks']) => {
-      if (!db || !feed || blocks.length === 0) {
+  const append = useCallback(
+    async (utterance: Transcript.Utterance, zero: number) => {
+      if (!db || !feed) {
         return;
       }
-      const sender = identity ? { identityDid: identity.did, name: identity.displayName } : {};
-      let message = Obj.make(Message.Message, {
-        sender,
-        created: new Date().toISOString(),
-        blocks,
-      });
+      const speaker = identity && {
+        id: identity.did,
+        actor: { identityDid: identity.did, name: identity.displayName },
+      };
+      const write = (entries: Transcript.TranscriptEntry[]) =>
+        Feed.append(feed, entries).pipe(Effect.provide(Database.layer(db)), EffectEx.runAndForwardErrors);
+      await write([Transcript.makeUtteranceEntry(transcript, { ...utterance, speaker }, zero)]);
 
-      // `spaceId` provides the space context required by the process-affinity AiService/Database.
-      // Fall back to the raw message if extraction fails (e.g. AI service unavailable).
       if (settings?.entityExtraction ?? true) {
+        // `spaceId` provides the space context required by the process-affinity Database.
         const { data, error } = await invokePromise(
-          TranscriptOperation.EnrichMessage,
-          { message },
+          TranscriptOperation.AnnotateUtterance,
+          { utterance: { id: utterance.id, text: utterance.text } },
           { spaceId: db.spaceId },
         );
         if (error) {
-          log.warn('entity extraction failed; using raw transcript', { error });
-        } else if (data?.message) {
-          message = data.message;
+          log.warn('entity extraction failed; the names in this utterance are not linked', { error });
+        } else if (data && data.annotations.length > 0) {
+          await write(data.annotations.map(Transcript.makeEntry));
         }
       }
-
-      await Feed.append(feed, [message]).pipe(Effect.provide(Database.layer(db)), EffectEx.runAndForwardErrors);
     },
-    [db, feed, identity, invokePromise, settings],
+    [db, feed, identity, invokePromise, settings, transcript],
   );
 
-  // Drive the transcriber lifecycle off the recording flag + audio track.
-  const transcriber = useTranscriber({
-    audioStreamTrack: track,
-    join,
-    onSegments: handleSegments,
-    // The meeting ended for good, so stop rather than keep showing a recording nothing hears.
-    onEnded: () => setRecording(false),
+  // Written in order, but not waited for: annotating would otherwise hold back the partials after it.
+  const written = useRef(Promise.resolve());
+  const handleUtterance = useCallback(
+    (utterance: Transcript.Utterance, startedAt: number) => {
+      const { final, text } = utterance;
+      setPartial(final ? '' : text);
+      if (final && text.trim().length > 0) {
+        written.current = written.current.then(() => append(utterance, startedAt)).catch((err) => log.catch(err));
+      }
+    },
+    [append],
+  );
+
+  useLiveTranscription({
+    active: recording,
+    transcriber: trackTranscriber,
+    onUtterance: handleUtterance,
+    onStopped: () => setRecording(false),
+    onDrained: async () => setPartial(''),
   });
-  useEffect(() => {
-    if (!transcriber) {
-      return;
-    }
-    let cancelled = false;
-    // If `open()` rejects (e.g. mic permission denied, device init failure) we must
-    // clear `recording` — otherwise the toolbar button reports "stop" forever while
-    // nothing is actually being captured.
-    void transcriber.open().then(
-      () => {
-        if (!cancelled && recording) {
-          transcriber.start();
-        }
-      },
-      (err) => {
-        if (!cancelled) {
-          log.catch(err);
-          setRecording(false);
-        }
-      },
-    );
-    return () => {
-      cancelled = true;
-      transcriber.stop();
-    };
-  }, [transcriber, recording]);
 
   const toggleRecording = useCallback(() => setRecording((value) => !value), []);
 
-  return { recording, toggleRecording };
+  return { available: !!trackTranscriber, recording, partial, toggleRecording };
 };

@@ -43,8 +43,6 @@ export type ChatContextValue = {
   readonly?: boolean;
   /** Whether the conversation has begun; a boolean, so it changes once rather than per message. */
   started: boolean;
-  /** How many prompts wait behind the running turn; a count, so it changes per enqueue rather than per block. */
-  queueSize: number;
   setController: (controller: ChatThreadController | null) => void;
   setVisibleRange: (range: MessageRange | undefined) => void;
   /** The `/` commands submit runs: what plugins contribute, then one per skill. */

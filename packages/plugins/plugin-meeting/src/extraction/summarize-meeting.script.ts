@@ -32,7 +32,7 @@ const SummarizeMeeting = Operation.make({
   output: TranscriptFeed.Output,
   services: [Database.Service],
   // A deployed function's database knows only the types it declares.
-  types: [Cursor.Cursor, ...SummaryStage.TYPES],
+  types: [Cursor.Cursor, ...TranscriptFeed.types, ...SummaryStage.TYPES],
 });
 
 export default SummarizeMeeting.pipe(

@@ -8,7 +8,7 @@ import { Obj } from '@dxos/echo';
 import { useTextEditor } from '@dxos/react-ui-editor';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Util from '@dxos/react-ui/Util';
-import { type Message, type Transcript } from '@dxos/types';
+import { type Transcript } from '@dxos/types';
 import {
   type ThemeExtensionsOptions,
   createBasicExtensions,
@@ -38,7 +38,7 @@ const transcriptionSlots: ThemeExtensionsOptions['slots'] = {
 
 export type TranscriptionProps = {
   transcript?: Transcript.Transcript;
-  model: TranscriptModel<Message.Message>;
+  model: TranscriptModel<Transcript.Line | Transcript.Gap>;
 };
 
 // TODO(burdon): Rename Transcript.
@@ -55,7 +55,7 @@ export const Transcription = Util.composable<HTMLDivElement, TranscriptionProps>
           decorateMarkdown(),
           // Resolves each linked object so its chip shows the object's type icon.
           objectLinks({ resolve: db ? createObjectLinkResolver(db) : undefined }),
-          transcription({ model, started: object?.started ? new Date(object.started) : undefined }),
+          transcription({ model }),
           scroller(),
         ],
       };

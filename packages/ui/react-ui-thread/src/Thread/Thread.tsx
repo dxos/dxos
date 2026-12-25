@@ -396,6 +396,10 @@ export type ThreadMessagesProps = Util.ThemedClassName<{
   empty?: ReactNode;
   /** Stable id of the owning thread; another thread opens afresh, at its newest message. */
   id?: string;
+  /** Id of a message to scroll to once it is loaded, such as one picked in a companion. */
+  jumpTo?: string;
+  /** Called when that message has been scrolled to; clear `jumpTo` here, so the same one can be asked for again. */
+  onJumped?: () => void;
   /** Estimated height of a message, until it is measured. */
   estimateSize?: number;
   /** Consecutive same-sender messages within this window (ms) share one avatar and heading. */
@@ -415,6 +419,8 @@ const ThreadMessages = ({
   filter,
   empty,
   id,
+  jumpTo,
+  onJumped,
   estimateSize = 64,
   groupWindowMs = DEFAULT_GROUP_WINDOW_MS,
   dayDivider = true,
@@ -448,6 +454,13 @@ const ThreadMessages = ({
     },
     [messagesRef],
   );
+  useEffect(() => {
+    const message = jumpTo && messages.find((message) => message.id === jumpTo);
+    if (message) {
+      handleJump(message);
+      onJumped?.();
+    }
+  }, [jumpTo, messages, handleJump, onJumped]);
   const [current, setCurrent] = useState<string>();
   const placesContext = useMemo(
     () => ({ places, reactions, onJump: handleJump, current }),

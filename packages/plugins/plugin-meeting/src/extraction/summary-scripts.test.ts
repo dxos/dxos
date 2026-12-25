@@ -10,9 +10,10 @@ import * as Schema from 'effect/Schema';
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import { TestDatabaseLayer } from '@dxos/compute-runtime/testing';
 import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
+import { EntityId } from '@dxos/keys';
 import { Cursor } from '@dxos/link';
 import { Text } from '@dxos/schema';
-import { Message, Organization, Outline, Person } from '@dxos/types';
+import { Organization, Outline, Person, Transcript } from '@dxos/types';
 
 import AnnotateNouns from './annotate-nouns.script.ts';
 import MeetingNotes from './meeting-notes.script.ts';
@@ -32,7 +33,8 @@ const TestLayer = Layer.merge(
     types: [
       Cursor.Cursor,
       Feed.Feed,
-      Message.Message,
+      Transcript.Transcript,
+      Transcript.TranscriptEntry,
       Organization.Organization,
       Outline.Outline,
       Person.Person,
@@ -47,18 +49,20 @@ const setup = Effect.gen(function* () {
   const feed = yield* Database.add(Feed.make());
   const cursor = yield* Database.add(Cursor.makeFeed({ source: Ref.make(feed), target: Ref.make(feed) }));
   const outline = yield* Database.add(Outline.make({ name: 'Summary' }));
-  const created = new Date().toISOString();
   yield* Feed.append(feed, [
-    Message.make({
-      created,
-      sender: { name: 'Astrid Holm' },
-      blocks: [{ _tag: 'transcript', started: created, text: 'Omar Haddad runs the audit.' }],
+    Transcript.makeEntry({
+      _tag: 'utterance',
+      id: EntityId.random(),
+      final: true,
+      text: 'Omar Haddad runs the audit.',
+      start: 0,
+      speaker: { id: 'astrid', actor: { name: 'Astrid Holm' } },
     }),
   ]);
   yield* Database.flush({ indexes: true });
   const annotations = Effect.gen(function* () {
-    const messages = yield* Feed.query(feed, Filter.type(Message.Message)).run;
-    return messages.flatMap(({ blocks }) => blocks.filter((block) => block._tag === 'annotation'));
+    const entries = yield* Feed.query(feed, Filter.type(Transcript.TranscriptEntry)).run;
+    return entries.filter(({ content }) => content._tag === 'entity');
   });
   return {
     annotations,

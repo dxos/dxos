@@ -34,6 +34,10 @@ export type MessageThreadProps = Util.ThemedClassName<
     members: readonly Space.Member[];
     /** Messages to render in order. */
     messages: readonly Message.Message[];
+    /** Id of a message to scroll to. */
+    jumpTo?: string;
+    /** Called when that message has been scrolled to. */
+    onJumped?: () => void;
     /** Hides the messages it does not match; undefined shows them all. */
     filter?: ThreadMessagesProps['filter'];
     /** Activity indicator (e.g. processing) shown beneath the textbox. */
@@ -80,6 +84,8 @@ export const MessageThread = Util.composable<HTMLDivElement, MessageThreadProps>
       identity,
       members,
       messages,
+      jumpTo,
+      onJumped,
       filter,
       activity,
       onSend,
@@ -134,7 +140,14 @@ export const MessageThread = Util.composable<HTMLDivElement, MessageThreadProps>
           current={current}
           ref={forwardedRef}
         >
-          <Thread.Messages id={id} messages={messages} filter={filter} empty={t('channel-filter-empty.message')} />
+          <Thread.Messages
+            id={id}
+            messages={messages}
+            jumpTo={jumpTo}
+            onJumped={onJumped}
+            filter={filter}
+            empty={t('channel-filter-empty.message')}
+          />
           {!readOnly && (
             <Layout.Flex column classNames='dx-document shrink-0'>
               <Thread.Textbox

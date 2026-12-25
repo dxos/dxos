@@ -158,6 +158,8 @@ const ToastRoot = forwardRef<HTMLDivElement, ToastRootProps>(
     // Read by the deferred store calls: StrictMode runs mount, cleanup, mount, and a cleanup that dismissed on its own
     // would retire every toast the moment it appeared.
     const alive = useRef(false);
+    // The countdown the store is running, which it reads only when told.
+    const running = useRef(countdown);
     useEffect(() => {
       alive.current = true;
       return () => {
@@ -180,12 +182,17 @@ const ToastRoot = forwardRef<HTMLDivElement, ToastRootProps>(
           return;
         }
         if (toaster.isVisible(id)) {
+          if (running.current !== countdown) {
+            running.current = countdown;
+            toaster.update(id, { duration: countdown });
+          }
           return;
         }
         // A toast still on its way out under this id would collide with the new one.
         if (toaster.isDismissed(id)) {
           toaster.remove(id);
         }
+        running.current = countdown;
         toaster.create({
           id,
           duration: countdown,

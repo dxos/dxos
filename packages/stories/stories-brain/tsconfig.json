@@ -62,13 +62,13 @@
       "path": "../../core/compute/crawler"
     },
     {
-      "path": "../../core/compute/link"
-    },
-    {
       "path": "../../core/compute/nlp"
     },
     {
       "path": "../../core/compute/pipeline"
+    },
+    {
+      "path": "../../core/compute/pipeline-conversation"
     },
     {
       "path": "../../core/compute/pipeline-discord"
@@ -90,6 +90,9 @@
     },
     {
       "path": "../../core/echo/echo-memory"
+    },
+    {
+      "path": "../../core/echo/echo-memory-sqlite"
     },
     {
       "path": "../../core/protocols"

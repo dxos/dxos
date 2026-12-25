@@ -10,9 +10,12 @@ import { type MemoryError, type MemoryService } from '@dxos/echo-memory';
 import { BrainOperation } from '#types';
 
 import { queryResolvedFacts, toCompactFact } from './facts.ts';
+import { prepareCurrentLookup } from './lookup.ts';
 import { trimForAgent } from './trim.ts';
 
-export default BrainOperation.QueryFacts.pipe(Operation.withHandler(Effect.fn((input) => queryCompactFacts(input))));
+export default BrainOperation.QueryFacts.pipe(
+  Operation.withHandler(Effect.fn((input) => prepareCurrentLookup.pipe(Effect.andThen(queryCompactFacts(input))))),
+);
 
 /** The model-facing result of {@link BrainOperation.QueryFacts}. */
 export type QueryFactsResult = typeof BrainOperation.QueryFacts.output.Type;

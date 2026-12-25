@@ -10,8 +10,18 @@ import { describe, test } from 'vitest';
 
 import { AiService } from '@dxos/ai';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { type Transcript } from '@dxos/types';
 
 import { correctWithLanguageModel } from './correction-llm.ts';
+
+const line = (id: string, text: string): Transcript.Line => ({
+  _tag: 'utterance',
+  id,
+  final: true,
+  text,
+  start: 0,
+  entities: [],
+});
 
 /** Minimal `AiService` whose `generateObject` returns a fixed payload (no network). */
 const mockAiService = (object: unknown): Layer.Layer<AiService.AiService> =>
@@ -28,22 +38,21 @@ const mockAiService = (object: unknown): Layer.Layer<AiService.AiService> =>
   );
 
 describe('correctWithLanguageModel', () => {
-  test('maps the model output to per-block corrections', async ({ expect }) => {
-    const blocks = [
-      { _tag: 'transcript' as const, started: 's', text: 'years,' },
-      { _tag: 'transcript' as const, started: 's', text: 'maybe a bit longer' },
-    ];
+  test('maps the model output to corrections of the utterances it changed', async ({ expect }) => {
+    const lines = [line('u0', 'years,'), line('u1', 'maybe a bit longer'), line('u2', 'Right.')];
     const layer = mockAiService({
-      blocks: [
+      fragments: [
         { index: 0, corrected: 'Years.' },
         { index: 1, corrected: 'Maybe a bit longer.' },
+        { index: 2, corrected: 'Right.' },
+        { index: 7, corrected: 'No such fragment.' },
       ],
     });
 
-    const result = await EffectEx.runPromise(correctWithLanguageModel(blocks).pipe(Effect.provide(layer)));
+    const result = await EffectEx.runPromise(correctWithLanguageModel(lines).pipe(Effect.provide(layer)));
     expect(result).toEqual([
-      { index: 0, corrected: 'Years.' },
-      { index: 1, corrected: 'Maybe a bit longer.' },
+      { _tag: 'correction', utterance: 'u0', text: 'Years.' },
+      { _tag: 'correction', utterance: 'u1', text: 'Maybe a bit longer.' },
     ]);
   });
 });

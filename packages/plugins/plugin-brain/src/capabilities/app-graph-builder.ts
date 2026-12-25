@@ -14,6 +14,7 @@ import * as AppNodeMatcher from '@dxos/app-toolkit/AppNodeMatcher';
 import { Obj } from '@dxos/echo';
 import * as GraphNodeMatcher from '@dxos/graph/GraphNodeMatcher';
 import * as SpaceSchema from '@dxos/plugin-space/SpaceSchema';
+import { Channel, DraftMessage, Message, Thread } from '@dxos/types';
 import * as Position from '@dxos/util/Position';
 
 import {
@@ -25,6 +26,12 @@ import {
 } from '../constants.ts';
 import { BrainNamespace } from '../namespace.ts';
 
+/** A chat whose messages are in the space, or an email: what a routine reads for facts. */
+const isConversation = (value: unknown): boolean =>
+  (Channel.instanceOf(value) && value.backend.kind === Channel.FeedBackendKind) ||
+  Obj.instanceOf(Thread.Thread, value) ||
+  (Obj.instanceOf(Message.Message, value) && !DraftMessage.instanceOf(value));
+
 /**
  * The memory view in two places: a "Memory" section under each space's settings, and a panel in the deck's context
  * sidebar, where it sits beside a chat so the agent's queries can be watched as it runs them; and beside it the
@@ -32,7 +39,7 @@ import { BrainNamespace } from '../namespace.ts';
  */
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
-    // Objects that take comments are the ones with prose, which is what facts are checked against.
+    // Besides conversations, objects that take comments: the ones with prose, which facts are checked against.
     const commentConfigsAtom = yield* Capability.atom(AppCapabilities.CommentConfig);
     const extensions = yield* Effect.all([
       AppGraphBuilder.createExtension({
@@ -81,7 +88,8 @@ export default Capability.makeModule(
         id: 'factsCompanion',
         relation: AppNode.companion,
         match: (node, get) =>
-          Obj.isObject(node.data) && get(commentConfigsAtom).some(({ id }) => id === Obj.getTypename(node.data))
+          isConversation(node.data) ||
+          (Obj.isObject(node.data) && get(commentConfigsAtom).some(({ id }) => id === Obj.getTypename(node.data)))
             ? Option.some(node)
             : Option.none(),
         connector: () =>

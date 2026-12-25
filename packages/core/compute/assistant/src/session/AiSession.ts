@@ -41,7 +41,7 @@ import {
 import { ToolExecutionServices } from '../tool-runtime/index.ts';
 import * as AiContext from './AiContext.ts';
 import * as Legacy from './Legacy.ts';
-import * as ThreadToolkit from './thread-toolkit.ts';
+import * as ThreadToolkit from './ThreadToolkit.ts';
 import { createToolkit } from './toolkit.ts';
 import * as TrajectoryStore from './TrajectoryStore.ts';
 
@@ -123,6 +123,8 @@ export type Options = {
    * prompt on every turn. The session is feed-centric and cannot reach its chat, so these are passed in.
    */
   instructions?: readonly Instructions.Instructions[];
+  /** Skills the conversation has unless it turned them off (see `AiContext.BinderOptions.defaultSkills`). */
+  defaultSkills?: AiContext.BinderOptions['defaultSkills'];
 };
 
 /**
@@ -156,6 +158,7 @@ export class Session extends Resource {
       feed: this._feed,
       runtime: this._runtime,
       registry: options.registry,
+      defaultSkills: options.defaultSkills,
     });
   }
 

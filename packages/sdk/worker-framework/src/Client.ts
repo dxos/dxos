@@ -109,6 +109,14 @@ export interface LeaderTimeouts {
    */
   workerProbeTimeout?: number;
   /**
+   * Time a new worker gets to start its session. The default suits production; tests shorten it.
+   *
+   * - Keep it above the worker's `displaceGraceTimeout`, or a new worker is terminated before it can evict a wedged one.
+   * - `open()` allows it plus {@link portTimeout} for the whole first connection, a slow `onConnect` included.
+   * - Keep it no higher than the other tabs do: they wait on a stalled leader only as long as their own `open()` allows.
+   */
+  handshakeTimeout?: number;
+  /**
    * Interval at which the leader checks that the ports it transfers to its worker still carry messages.
    */
   transportProbeInterval?: number;
@@ -238,6 +246,7 @@ export class Connection extends Resource {
   readonly #leaderPortTimeout: number;
   readonly #leaderRetryBackoff: number;
   readonly #workerProbeTimeout: number;
+  readonly #handshakeTimeout: number;
   readonly #transportProbeInterval: number;
   readonly #maxLeaderFailures: number;
   readonly #onPersistentFailure: ((error: unknown) => void) | undefined;
@@ -325,6 +334,7 @@ export class Connection extends Resource {
     this.#leaderPortTimeout = options.leaderTimeouts?.portTimeout ?? DEFAULT_LEADER_PORT_TIMEOUT;
     this.#leaderRetryBackoff = options.leaderTimeouts?.retryBackoff ?? DEFAULT_LEADER_RETRY_BACKOFF;
     this.#workerProbeTimeout = options.leaderTimeouts?.workerProbeTimeout ?? DEFAULT_WORKER_PROBE_TIMEOUT;
+    this.#handshakeTimeout = options.leaderTimeouts?.handshakeTimeout ?? LOCK_OR_RPC_WAIT_TIMEOUT;
     this.#transportProbeInterval = options.leaderTimeouts?.transportProbeInterval ?? DEFAULT_TRANSPORT_PROBE_INTERVAL;
     this.#maxLeaderFailures = options.maxLeaderFailures ?? DEFAULT_MAX_LEADER_FAILURES;
     // The escalation fires on exact equality with the failure count, so any non-positive-integer
@@ -383,7 +393,7 @@ export class Connection extends Resource {
     this.#connectTask.schedule();
     // One full attempt: wait out the port exchange, then open the connection handle. Derived from
     // `portTimeout` so a caller that widens the port wait widens the boot budget with it.
-    const openTimeout = this.#leaderPortTimeout + LOCK_OR_RPC_WAIT_TIMEOUT;
+    const openTimeout = this.#leaderPortTimeout + this.#handshakeTimeout;
     const timeoutError = lockOrRpcTimeoutError('establishing initial worker connection', openTimeout);
     await timeoutUnlessProgress(this.#initialConnection.wait(), openTimeout, this.workerStatus, timeoutError).catch(
       async (error) => {
@@ -554,6 +564,7 @@ export class Connection extends Resource {
             this.#config,
             this.#clientId,
             this.#workerProbeTimeout,
+            this.#handshakeTimeout,
             this.#transportProbeInterval,
           );
           const isCurrent = () => this.#leaderSession === session;
@@ -1086,6 +1097,7 @@ class LeaderSession extends Resource {
   readonly #config: Record<string, any> | undefined;
   readonly #ownerClientId: string;
   readonly #workerProbeTimeout: number;
+  readonly #handshakeTimeout: number;
   readonly #transportProbeInterval: number;
   readonly #leaderId = `leader-${crypto.randomUUID()}`;
   /** Nonces the worker has echoed back, matched against the probe that is waiting for one. */
@@ -1105,6 +1117,7 @@ class LeaderSession extends Resource {
     config: Record<string, any> | undefined,
     ownerClientId: string,
     workerProbeTimeout: number,
+    handshakeTimeout: number,
     transportProbeInterval: number,
   ) {
     super();
@@ -1113,6 +1126,7 @@ class LeaderSession extends Resource {
     this.#config = config;
     this.#ownerClientId = ownerClientId;
     this.#workerProbeTimeout = workerProbeTimeout;
+    this.#handshakeTimeout = handshakeTimeout;
     this.#transportProbeInterval = transportProbeInterval;
   }
 
@@ -1239,9 +1253,9 @@ class LeaderSession extends Resource {
     // next leader's worker waits on.
     const readyMessage = await timeoutUnlessProgress(
       handshake(),
-      LOCK_OR_RPC_WAIT_TIMEOUT,
+      this.#handshakeTimeout,
       this.onStatus,
-      lockOrRpcTimeoutError('opening worker leader session'),
+      lockOrRpcTimeoutError('opening worker leader session', this.#handshakeTimeout),
     ).catch((error) => {
       this.#closeWorker();
       throw withContext(error, {

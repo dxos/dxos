@@ -29,7 +29,7 @@ export default Capability.makeModule(() =>
         filter: Surface.makeFilter(BrainSurface.Facts),
         component: FactsCompanion,
       }),
-      // Beside a document: the facts of the document's space.
+      // Beside a chat or an email: the facts read from it. Beside a document: the facts of the document's space.
       Surface.create({
         id: 'brain.facts.companion',
         filter: AppSurface.allOf(
@@ -37,7 +37,7 @@ export default Capability.makeModule(() =>
           AppSurface.companion(AppSurface.Article, Obj.isObject),
         ),
         component: FactsCompanion,
-        props: ({ data: { companionTo } }) => ({ spaceId: Obj.getDatabase(companionTo)?.spaceId }),
+        props: ({ data: { companionTo, attendableId } }) => ({ companionTo, attendableId }),
       }),
       Surface.create({
         id: 'brain.memory',

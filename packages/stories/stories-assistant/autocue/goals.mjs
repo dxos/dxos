@@ -15,7 +15,7 @@
  */
 
 const GOALS = '[data-testid="assistant.chat-goals"]';
-const GOAL = '[data-testid="assistant.chat-goals.goal"]';
+const GOAL = '[data-testid="assistant.chat-goals"] [data-testid="taskList.item.status"]';
 const PROGRESS = '[data-testid="assistant.chat-goals.progress"]';
 const SUGGESTION = '[data-testid="chat.suggestion"]';
 
@@ -23,7 +23,7 @@ const SUGGESTION = '[data-testid="chat.suggestion"]';
 const waitForStates = (page, states, timeout = 60_000) =>
   page.waitForFunction(
     ([selector, expected]) =>
-      [...document.querySelectorAll(selector)].map((goal) => goal.getAttribute('data-state')).join() === expected,
+      [...document.querySelectorAll(selector)].map((goal) => goal.textContent).join() === expected,
     [GOAL, states.join()],
     { timeout },
   );
@@ -63,11 +63,11 @@ export const steps = [
         subtitle: 'one done, one blocked on a question',
         position: 'top',
       });
-      await waitForStates(page, ['completed', 'blocked', 'backlog']);
+      await waitForStates(page, ['Done', 'Blocked', 'Backlog']);
       await page.getByText('What is it?', { exact: false }).first().waitFor({ state: 'visible', timeout: 30_000 });
-      await demo.hover({ selector: `${GOAL}[data-state="completed"]`, label: 'Done' });
+      await demo.hover({ selector: `${GOAL}:has-text("Done")`, label: 'Done' });
       await demo.sleep({ ms: 2_500 });
-      await demo.hover({ selector: `${GOAL}[data-state="blocked"]`, label: 'Blocked' });
+      await demo.hover({ selector: `${GOAL}:has-text("Blocked")`, label: 'Blocked' });
       await demo.sleep({ ms: 3_500 });
     },
   },
@@ -83,12 +83,12 @@ export const steps = [
       await page.locator(SUGGESTION).first().waitFor({ state: 'visible', timeout: 30_000 });
       await demo.sleep({ ms: 1_500 });
       await demo.click({ selector: SUGGESTION, label: 'The price is $29. And cancel the webinar.' });
-      await waitForStates(page, ['completed', 'completed', 'cancelled']);
+      await waitForStates(page, ['Done', 'Done', 'Cancelled']);
       await page
         .getByText('The launch is ready', { exact: false })
         .first()
         .waitFor({ state: 'visible', timeout: 30_000 });
-      await demo.hover({ selector: `${GOAL}[data-state="cancelled"]`, label: 'Cancelled' });
+      await demo.hover({ selector: `${GOAL}:has-text("Cancelled")`, label: 'Cancelled' });
       await demo.sleep({ ms: 3_000 });
     },
   },

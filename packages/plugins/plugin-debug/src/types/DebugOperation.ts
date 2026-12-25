@@ -20,6 +20,8 @@ import * as MailSend from '@dxos/plugin-inbox/MailSend';
 // eslint-disable-next-line unused-imports/no-unused-imports
 import { type Message } from '@dxos/types';
 
+import { DebugNamespace } from '../namespace.ts';
+
 /**
  * Fills the document with placeholder prose from the slash menu — the cheapest way to get a
  * realistic amount of text in front of a layout or scrolling bug.
@@ -257,6 +259,39 @@ export const CreateSpaceFromTemplate = Operation.make({
     available: Schema.Array(SpaceTemplateSummary),
   }),
 }).pipe(Operation.mutation('write'));
+
+/**
+ * Gives the identity a throwaway account, so services that serve account holders only (calls, function upload) admit it
+ * without an invitation. The account's service allows this in dev and preview environments only.
+ */
+export const CreateTestAccount = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.debug.createTestAccount'),
+    name: 'Create test account',
+    description:
+      'Creates a DXOS test account for the current identity, for features that need an account, such as calls. ' +
+      'Works in dev and preview environments only. An identity that already has an account keeps it.',
+    icon: 'ph--user-circle-plus--regular',
+  },
+  services: [Capability.Service],
+  input: Schema.Struct({
+    email: Schema.optional(Schema.String.check(Schema.isPattern(/^test\+[^@\s]+@dxos\.org$/))).annotate({
+      description:
+        'Address of the account, as `test+<name>@dxos.org`. Omit for one unique to the identity: reusing an address ' +
+        'moves its account to this identity, away from the one that had it.',
+    }),
+  }),
+  output: Schema.Struct({
+    email: Schema.String,
+    created: Schema.Boolean.annotate({ description: 'False when the identity already had an account.' }),
+  }),
+}).pipe(Operation.mutation('write'));
+
+/** What a control that runs {@link CreateTestAccount} tells the user. */
+export const CREATE_TEST_ACCOUNT_NOTIFY: Operation.NotifyOptions = {
+  success: ['create-test-account.success.message', { ns: DebugNamespace.key }],
+  error: ['create-test-account.error.message', { ns: DebugNamespace.key }],
+};
 
 /** Connector id of the sample spaces' local mail account, which delivers nowhere. */
 export const SAMPLE_MAIL_CONNECTOR_ID = 'org.dxos.plugin-debug.connector.sampleMail';

@@ -122,10 +122,12 @@ op queryFacts
   input:
     query: SemanticQueryInput
   output: { facts: CompactFact[], total: number, note?: string }
-  requires: [MemoryService]
-  effects: [memory:read]
+  requires: [MemoryService, Database, Agent, ProcessManager]
+  effects: [memory:read, memory:write]
   errors:
     MemoryError: the memory could not answer the query
+    FactLookupOffError: reading is turned off for the chat the calling assistant works in
+    SemanticIndexError: the facts of deleted messages could not be removed first
   note: The output is trimmed for the model (type:AgentTrim); `total` counts every match.
 ```
 
@@ -139,10 +141,12 @@ op querySparql
   input:
     sparql: string             # A SPARQL SELECT; should carry LIMIT and OFFSET
   output: { rows: Record<string, string>[], total: number, note?: string }
-  requires: [MemoryService]
-  effects: [memory:read]
+  requires: [MemoryService, Database, Agent, ProcessManager]
+  effects: [memory:read, memory:write]
   errors:
     MemoryError: the query is not a SELECT (an update included) or fails to run
+    FactLookupOffError: reading is turned off for the chat the calling assistant works in
+    SemanticIndexError: the facts of deleted messages could not be removed first
   note: The output is trimmed for the model (type:AgentTrim); `total` counts every solution.
 ```
 
@@ -158,11 +162,40 @@ op summarizeSubject
     subject: string            # Entity slug or label (normalized to slug before query)
     focus?: string             # Optional angle, e.g. "commitments", "recent activity"
   output: SummaryResult
-  requires: [MemoryService, AiService]
-  effects: [memory:read, llm]
+  requires: [MemoryService, AiService, Database, Agent, ProcessManager]
+  effects: [memory:read, memory:write, llm]
   errors:
     MemoryError: the memory could not answer the query
+    FactLookupOffError: reading is turned off for the chat the calling assistant works in
+    SemanticIndexError: the facts of deleted messages could not be removed first
   note: Returns { summary: '', factCount: 0 } when no facts match; never invents content.
+```
+
+```mdl
+op analyzeConversation
+  key: org.dxos.operation.brain.analyzeConversation
+  desc: |
+    Brings the memory in step with one chat or mailbox: reads the messages it has not read, reads an edited one
+    again in place of what it said before, and forgets the facts and quotes of deleted ones.
+  input:
+    subject: Ref<Channel | Thread | Mailbox>
+    since?: string             # ISO time of the first message to read
+    routine?: Ref<Routine>     # The routine that runs it; a duplicate of an older one turns itself off
+  output: { read: number, facts: number, forgotten: number }
+  requires: [Database, MemoryService, AiService]
+  effects: [memory:write, llm]
+```
+
+```mdl
+op setConversationAnalysis
+  key: org.dxos.operation.brain.setConversationAnalysis
+  desc: Starts or stops a routine that runs op:analyzeConversation as messages arrive, for everyone in the space.
+  input:
+    subject: Ref<Channel | Thread | Mailbox>
+    enabled: boolean
+    remote?: boolean           # EDGE runs it (default); otherwise this client does
+  output: void
+  requires: [Database]
 ```
 
 ## Components
@@ -170,15 +203,15 @@ op summarizeSubject
 ```mdl
 component FactsCompanion
   desc: |
-    Companion surface over an article subject rendering the space's facts via the FactViewer
-    component (src/components/FactViewer, exported via ./components).
-    Facts are read from the space's memory (client.memory), refreshed whenever its store applies a batch. v0 shows
-    all space facts (the memory is per-space, matching its granularity) with FactViewer's
-    text filter; subject-scoped filtering by source DXN is roadmap.
+    Facts beside an object, over FactViewer (@dxos/react-ui-rdf), refreshed whenever the space's store applies a
+    batch. Beside a chat, the facts read from that chat; beside an email, those read from its thread; beside anything
+    else, the whole space's. A conversation's facts are listed under the message they were read from, newest first,
+    and a footer holds the switch that starts and stops reading it.
   props:
-    subject: Obj.Any           # The companioned ECHO object
+    companionTo?: Obj.Unknown  # The object beside it; none for the active space's facts
+    attendableId?: string      # That object's app-graph node, whose parent is an email's mailbox
   state:
-    facts: Fact[]              # Loaded from the store; refreshed on store writes
+    facts: Fact[]              # Loaded from the memory; refreshed on store writes
     filter: string             # Entity/predicate text filter (FactViewer built-in)
   slots: {}
   emits: {}
@@ -285,6 +318,18 @@ feat F-3: FactViewer companion surface
   req F-3.3:
     when: a plank shows an object whose type takes comments (a text document)
     then: a "Facts" companion tab beside it renders FactsCompanion over the facts of that object's space
+
+  req F-3.4:
+    when: a plank shows a chat whose messages are in the space, a comment thread or an email
+    then: the Facts tab shows only the facts read from that chat or that email's thread
+
+  req F-3.5:
+    when: a fact beside a chat or an email is picked
+    then: the message it was read from is shown
+
+  req F-3.6:
+    when: a message is deleted
+    then: its facts leave the companion at once, and the memory on the next run
 ```
 
 ```mdl
@@ -338,6 +383,54 @@ feat F-6: Pipeline state beside the memory
     when: the Pipeline panel is opened over a memory holding a run's state
     then: it draws the run as a diagram of channels, stages, model and facts, and lists its time, counters,
           cost and busiest channels in human-readable form
+```
+
+```mdl
+feat F-7: Facts from conversations as they happen
+  uses: [FactsCompanion]
+
+  req F-7.1:
+    when: nobody has turned reading on for a chat or mailbox
+    then: none of its messages are sent to a model, and the companion offers to start, saying that everyone in the
+          space sees the facts and that each new message uses the space's AI budget
+
+  req F-7.2:
+    when: a member turns it on
+    then: one routine reads that chat or mailbox for everyone, on EDGE where there is one and otherwise on this
+          client, starting with messages sent after that moment
+
+  req F-7.3:
+    when: a message is edited or deleted
+    then: the next run replaces or forgets the facts read from it
+
+  req F-7.5:
+    when: a message sent before reading was last turned on, and read before then, is edited
+    then: its facts are forgotten and its new text is not sent to a model
+
+  req F-7.4:
+    when: two members turn it on at the same time
+    then: the newer routine turns itself off, so each message is read once
+
+  req F-7.6:
+    when: the assistant is mentioned in a chat that is being read
+    then: its turn has the tools of the `org.dxos.skill.brain` skill, so it can answer from facts older than the
+          messages it is given, and from facts of the space's other chats and mailboxes; a chat that the message only
+          links to does not give it them
+
+  req F-7.8:
+    when: reading is turned off for a chat whose assistant already had those tools
+    then: they refuse there, and say that fact extraction is off for the chat
+
+  req F-7.9:
+    when: a message was deleted and no run has seen it yet
+    then: a lookup, by any assistant in the space, does not return its facts, and a drafted email reply does not use
+          them; when they cannot be removed, the lookup fails and the reply is drafted with no facts. A reply already
+          posted stays, and so do facts under an email's former key while another copy of the email, with the same text, is there
+
+  req F-7.7:
+    when: a message names a person or organization that is an object of the space
+    then: the fact is stored under that object with its type, and the list shows which it is; a name that two of
+          them share is linked to neither
 ```
 
 ## Acceptance
@@ -593,6 +686,165 @@ decision D-12: Facts are a plank companion of every object that takes comments, 
   for: user:richburdon
   affects: [F-3.3, FactsCompanion]
   rejected: A companion on every ECHO object, which would add a Facts tab to objects with no prose.
+```
+
+```mdl
+decision D-13: A companion in a chat shows the RDF facts extracted from that conversation, by the same background pipeline the call transcript uses, and the same mechanism analyzes email conversations.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-3.4, F-7, FactsCompanion, analyzeConversation]
+```
+
+```mdl
+decision D-14: EDGE reads a conversation once for everyone; any member can turn it on for a chat, and it is off until then.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-7.1, F-7.2, setConversationAnalysis]
+```
+
+```mdl
+decision D-15: Deleting a message forgets the facts and quotes read from it.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-3.6, F-7.3, analyzeConversation]
+```
+
+```mdl
+decision D-16: The memory records what was read of each message, in place of a feed cursor, so an edited message is read again and a run may start anywhere. Fills in [D-13] and [D-15].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [analyzeConversation, F-7.3]
+  why: A cursor only moves forward, so it cannot see a change behind it.
+```
+
+```mdl
+decision D-17: Turning reading on starts from that moment; earlier messages stay unread. Fills in [D-14].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.2]
+  why: The people who wrote them had not been told that a model would read them.
+```
+
+```mdl
+decision D-18: Without EDGE this client runs the routine, from a subscription to the messages, which wakes when one is sent; an edit is read with the next message. Fills in [D-14].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.2, F-7.3]
+  why: A feed trigger wakes only on EDGE, and the local dispatcher does not watch the content of the objects a trigger matches.
+```
+
+```mdl
+decision D-19: An edit to a message read before reading was turned off and on again forgets its facts without reading it. Fills in [D-15] and [D-17].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.5, analyzeConversation]
+  why: Its author took the words back, and the new ones were not sent while reading was on.
+```
+
+```mdl
+decision D-20: The routine's trigger on EDGE starts at the end of the feed when reading is turned on, and each run reads the feed itself rather than the index. Fills in [D-14] and [D-17].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.2, F-7.3, analyzeConversation]
+  why: From the start, a long feed wakes the routine once per page of messages it will not read; and EDGE wakes it before the index holds the new message.
+```
+
+```mdl
+decision D-21: A run forgets what was deleted or taken back before it asks a model for anything. Fills in [D-15].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.3, F-7.5, analyzeConversation]
+  why: A model outage would otherwise keep the facts of a deleted message until the model is back.
+```
+
+```mdl
+decision D-22: The assistant answers from a chat's facts when it is mentioned there, while the chat is being read for facts.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-7.6]
+```
+
+```mdl
+decision D-23: The plugin adds its skill through the assistant's `SubjectContext`, for channels and threads whose routine is on; a mailbox gets nothing. Fills in [D-22].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.6]
+  why: The assistant then needs no knowledge of facts, and a chat nobody turned reading on for keeps the turn it had.
+```
+
+```mdl
+decision D-24: Reading a conversation for facts includes entity extraction, so that someone it names is a Person.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-7.7]
+```
+
+```mdl
+decision D-25: Names are matched to the space's people and organizations, no objects are created, and the model is shown only those the messages name. Fills in [D-24].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.7]
+  why: An address book can hold thousands of entries, and an object made from every name in passing would fill the space.
+  rejected: Guessing that a first name means the one contact with that first name, since a wrong link is worse than none.
+```
+
+```mdl
+decision D-26: For a mention, only the chat it is made in counts; a linked chat whose routine is on does not add the skill. Fills in [D-23].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.6]
+  why: Linking to a chat that is read would otherwise turn fact lookup on in one where nobody did.
+```
+
+```mdl
+decision D-27: Turning reading off for a chat also ends its assistant's lookups, and a deleted message's facts are not used from the moment it is deleted.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-7.8, F-7.9]
+```
+
+```mdl
+decision D-28: Each lookup checks the setting of the chat its session works in, and refuses only where reading was turned off, not where it was never on. Fills in [D-27].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.8, queryFacts, querySparql, summarizeSubject]
+  why: The skill stays bound to a session that had it, and a check at each use also covers a turn the app did not get to clean up after.
+  rejected: Recording which skills a chat gave a session, which would let someone turn the skill back on by hand there, but changes the binding log that every session uses.
+```
+
+```mdl
+decision D-29: A lookup first forgets the facts of every deleted message in the space, rather than leaving them out of its results. Fills in [D-27].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.9, queryFacts, querySparql, summarizeSubject, generateReply]
+  why: A SPARQL answer, such as a count, does not say which messages it came from, so nothing could be left out of it afterwards.
+```
+
+```mdl
+decision D-30: When it is mentioned in a chat, the assistant may use the facts of the whole space, not only that chat's.
+  date: 2026-12-25
+  by: user:richburdon
+  affects: [F-7.6]
+```
+
+```mdl
+decision D-31: A drafted email reply uses no facts when those of deleted messages could not be removed, while a lookup fails; facts under an email's former key stay while another copy of the email, with the same text, is there. Fills in [D-27].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.9, queryFacts, querySparql, summarizeSubject]
+  why: Facts only help a draft, so it can do without them, but a lookup has nothing else to answer from. Two copies of an email share the former key.
 ```
 
 

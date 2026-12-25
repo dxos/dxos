@@ -11,7 +11,7 @@ import * as Capability from '@dxos/app-framework/Capability';
 import { withPluginManager } from '@dxos/app-framework/testing';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import { Database, Feed, Query } from '@dxos/echo';
+import { Database, Feed, Filter, Obj, Query, Scope } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import { invariant } from '@dxos/invariant';
 import * as CallsPlugin from '@dxos/plugin-calls/CallsPlugin';
@@ -22,6 +22,7 @@ import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import { random } from '@dxos/random';
 import { Config } from '@dxos/react-client';
 import { useSpaces } from '@dxos/react-client/echo';
+import { Selection, useViewStateActions } from '@dxos/react-ui-attention';
 import { withMosaic } from '@dxos/react-ui-mosaic/testing';
 import { Loading, withLayout, withTheme } from '@dxos/react-ui/testing';
 import { Channel, Message, Thread } from '@dxos/types';
@@ -166,5 +167,56 @@ export const FilterTest: Story = {
 
     await userEvent.click(within(toolbar).getByRole('button', { name: 'Clear' }));
     await waitFor(() => expect(canvas.getAllByTestId('thread.message').length).toBeGreaterThan(1));
+  },
+};
+
+/** Picks the channel's first message, as a companion does. */
+const SelectFirst = () => {
+  const [space] = useSpaces();
+  const [channel] = useQuery(space?.db, Query.type(Channel.Channel));
+  const feed = channel && Channel.getFeed(channel);
+  const messages = useQuery(
+    space?.db,
+    feed
+      ? Query.select(Filter.type(Message.Message)).from([Scope.feed(Obj.getURI(feed, { prefer: 'absolute' }))])
+      : Query.select(Filter.nothing()),
+  );
+  const { set } = useViewStateActions(Selection.aspect, 'story');
+  const first = messages.find((message) => Message.extractText(message) === 'Hello, channel.');
+  return (
+    <button data-testid='select-first' disabled={!first} onClick={() => first && set({ mode: 'single', id: first.id })}>
+      Select
+    </button>
+  );
+};
+
+/** A message picked in a companion is shown although the filter leaves it out. */
+export const FilteredSelectionTest: Story = {
+  ...Default,
+  tags: ['test'],
+  render: (args) => (
+    <>
+      <SelectFirst />
+      <DefaultStory {...args} />
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findAllByTestId('thread.message', undefined, { timeout: 30_000 });
+    const toolbar = await canvas.findByRole('toolbar');
+    const filter = await waitFor(() => {
+      const content = toolbar.querySelector<HTMLElement>('.cm-content');
+      if (!content) {
+        throw new Error('The toolbar has no filter');
+      }
+      return content;
+    });
+    await userEvent.click(filter);
+    await userEvent.type(filter, 'zzz');
+    await canvas.findByText('No matching messages');
+
+    await waitFor(() => expect(canvas.getByTestId('select-first')).toBeEnabled());
+    await userEvent.click(canvas.getByTestId('select-first'));
+    await waitFor(() => expect(canvas.getByText('Hello, channel.')).toBeVisible(), { timeout: 5_000 });
   },
 };

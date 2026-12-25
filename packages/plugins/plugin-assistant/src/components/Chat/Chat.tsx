@@ -64,7 +64,6 @@ import {
 import { AssistantNamespace } from '../../namespace.ts';
 import {
   ChatStatus,
-  DEFAULT_MAX_QUEUE,
   ChatActivity as NaturalChatActivity,
   ChatGoals as NaturalChatGoals,
   ChatPrompt as NaturalChatPrompt,
@@ -225,7 +224,10 @@ const ChatRoot = ({
 
         case 'send-now': {
           if (!readonly && delivery.get(ev.id)?.status === 'delivered') {
-            void chatModel?.sendNow(ev.id).catch((err: unknown) => log.catch(err));
+            void chatModel?.sendNow(ev.id).catch((err: unknown) => {
+              log.catch(err);
+              event.emit({ type: 'error', error: err instanceof Error ? err : new Error(String(err)) });
+            });
           }
           break;
         }
@@ -269,9 +271,6 @@ const ChatRoot = ({
     }
 
     const sendPrompt = (text: string) => {
-      if (active && queued >= DEFAULT_MAX_QUEUE) {
-        return;
-      }
       markWork('chat.submit');
       chatModel.send(
         { message: text, context: getContext?.() },
@@ -397,7 +396,7 @@ const ChatRoot = ({
         }
       }
     });
-  }, [event, chatModel, streaming, active, queued, onSubmit, getContext, invokePromise, chat, db, feed, readonly]);
+  }, [event, chatModel, streaming, active, onSubmit, getContext, invokePromise, chat, db, feed, readonly]);
 
   // An inline surface (connector prompt, plugin prompt) reports its completed flow as a synthetic
   // turn, so the agent resumes without the report reading as something the user typed.
@@ -411,7 +410,6 @@ const ChatRoot = ({
       chat={chat}
       chatModel={chatModel}
       readonly={readonly}
-      queueSize={queued}
       started={messages.length > 0 || queued > 0}
       setController={setController}
       setVisibleRange={setVisibleRange}
@@ -890,8 +888,7 @@ type ChatPromptProps = Omit<
  * section a plugin contributes). One drawer is open at a time.
  */
 const ChatPrompt = ({ classNames, ...props }: ChatPromptProps) => {
-  const { chat, db, chatModel, event, queueSize, started, slashCommands, drawer, setDrawer } =
-    useChatContext(CHAT_PROMPT_NAME);
+  const { chat, db, chatModel, event, started, slashCommands, drawer, setDrawer } = useChatContext(CHAT_PROMPT_NAME);
 
   const [tasks] = useObject(chat, 'tasks');
   const available = useMemo(() => {
@@ -968,7 +965,6 @@ const ChatPrompt = ({ classNames, ...props }: ChatPromptProps) => {
         chat={chat}
         chatModel={chatModel}
         event={event}
-        queueSize={queueSize}
         started={started}
         slashCommands={slashCommands}
         drawers={{ available, open }}

@@ -137,6 +137,9 @@ export const factToTriples = (fact: Fact.Fact, ontology: Ontology.Ontology = Ont
   about(Vocab.sx('factuality'), Vocab.str(fact.factuality.value));
   about(Vocab.sx('polarity'), Vocab.str(fact.factuality.polarity));
   about(Vocab.prov('wasDerivedFrom'), Vocab.str(fact.attribution.source));
+  if (fact.attribution.conversation !== undefined) {
+    about(namedNode(Vocab.SIOC_HAS_CONTAINER), Vocab.str(fact.attribution.conversation));
+  }
   about(Vocab.prov('generatedAtTime'), Vocab.str(fact.attribution.generatedAtTime));
   about(Vocab.sx('recordedAt'), Vocab.str(fact.recordedAt));
   about(Vocab.sx('sourceHash'), Vocab.str(fact.sourceHash));
@@ -294,6 +297,7 @@ export const triplesToFacts = (
           ...(agent !== undefined ? { agent: Vocab.entityKey(agent.value, iri) } : {}),
           ...(one('agentLabel') !== undefined ? { agentLabel: one('agentLabel') } : {}),
           source: one('wasDerivedFrom'),
+          ...(one('has_container') !== undefined ? { conversation: one('has_container') } : {}),
           generatedAtTime: one('generatedAtTime'),
           ...(derivedFrom.length > 0 ? { wasDerivedFrom: derivedFrom } : {}),
           ...(spanStart !== undefined && spanEnd !== undefined

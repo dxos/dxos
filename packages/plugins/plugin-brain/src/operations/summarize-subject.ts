@@ -14,10 +14,12 @@ import { trim } from '@dxos/util';
 import { BrainOperation } from '#types';
 
 import { factLine, queryResolvedFacts, toCompactFact } from './facts.ts';
+import { prepareCurrentLookup } from './lookup.ts';
 
 export default BrainOperation.SummarizeSubject.pipe(
   Operation.withHandler(
     Effect.fn(function* (input) {
+      yield* prepareCurrentLookup;
       return yield* summarizeSubject(input);
     }),
   ),

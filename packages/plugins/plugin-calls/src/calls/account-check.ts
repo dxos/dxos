@@ -15,12 +15,6 @@ export type AccountCheckOptions = {
   getAccount: Atom.Atom<(() => Promise<unknown>) | undefined>;
 };
 
-/** Whether the service refused because the identity has no account. */
-export const isAccountMissing = (error: unknown): boolean => {
-  const type = Account.accountErrorType(error);
-  return type === 'no_account' || type === 'identity_not_associated_with_account';
-};
-
 export type AccountCheck = {
   /** Whether the identity is known to have no account, asked anew by each atom made: one for each control shown. */
   makeMissing: () => Atom.Atom<boolean>;
@@ -40,7 +34,7 @@ export const makeAccountCheck = ({ key, getAccount }: AccountCheckOptions): Acco
       const check = Atom.make((get) => {
         get(key);
         const request = get(getAccount);
-        return Effect.promise(async () => (request ? request().then(() => false, isAccountMissing) : false));
+        return Effect.promise(async () => (request ? request().then(() => false, Account.isAccountMissing) : false));
       });
       // Refusals from before the control was shown, or for another key, say nothing about now.
       const seen = Atom.make((get) => {

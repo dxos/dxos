@@ -27,7 +27,13 @@ export const ROUTINE_NAME = ExtractionRoutine.ROUTINE_NAME;
 export const TEMPLATE_ID = 'com.example.template.meetingDemo';
 
 /** The types {@link addMeetingRoutine} writes, for the partial that calls it. */
-export const ANNOTATE_NOUNS_SCHEMAS = [Cursor.Cursor, Message.Message, Routine.Routine, Script.Script, Trigger.Trigger];
+export const ANNOTATE_NOUNS_SCHEMAS = [
+  Cursor.Cursor,
+  Routine.Routine,
+  Script.Script,
+  Transcript.TranscriptEntry,
+  Trigger.Trigger,
+];
 
 /** Adds a routine that runs a meeting script over the transcript `feed` as its lines land, as a user would set it up. */
 export const addMeetingRoutine = Effect.fnUntraced(function* ({
@@ -44,7 +50,7 @@ export const addMeetingRoutine = Effect.fnUntraced(function* ({
   /** What the script takes beside the feed and its position. */
   input?: Record<string, unknown>;
 }) {
-  // A subscription to the feed's messages, not `Trigger.specFeed`: the dispatcher wakes a feed trigger with a
+  // A subscription to the feed's entries, not `Trigger.specFeed`: the dispatcher wakes a feed trigger with a
   // cursor-only feed query, which does not refresh on append in the browser client.
   const routine = yield* Database.add(
     Wire.makeRoutine({
@@ -54,7 +60,7 @@ export const addMeetingRoutine = Effect.fnUntraced(function* ({
       spec: { kind: 'runnable', runnable: Ref.make(Script.make({ name, source })) },
       trigger: Trigger.make({
         enabled: true,
-        spec: Trigger.specSubscription(Query.select(Filter.type(Message.Message)).from(feed)),
+        spec: Trigger.specSubscription(Query.select(Filter.type(Transcript.TranscriptEntry)).from(feed)),
         input: { feed: Ref.make(feed), ...input },
         // Two runs at once would read the same new items from the same position.
         concurrency: 1,
@@ -102,6 +108,7 @@ const Demo: SampleSpace.Partial<void, { readonly base: Base }> = SampleSpace.par
     TaskSet.TaskSet,
     Text.Text,
     Transcript.Transcript,
+    Transcript.TranscriptEntry,
     Trigger.Trigger,
   ],
   run: ({ base }) =>
