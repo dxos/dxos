@@ -14,6 +14,7 @@ import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import { Fact, MemoryQuery, MemoryService } from '@dxos/echo-memory';
 import { MemorySqlite } from '@dxos/echo-memory-sqlite';
 import { invariant } from '@dxos/invariant';
+import { messageSource } from '@dxos/pipeline-email';
 import { type Actor, Channel, Message, Organization, Person } from '@dxos/types';
 
 import { type AnalyzeOptions, analyze, forgetDeleted } from './analyze.ts';
@@ -145,6 +146,33 @@ describe('analyze', () => {
       expect(yield* forgetDeleted()).toBe(1);
       expect((yield* objects()).toSorted()).toEqual(['old', 'the indexer']);
       expect(requests).toHaveLength(1);
+    }));
+
+  test("facts kept under an email's former key stay while another copy of the email is there", () =>
+    Effect.gen(function* () {
+      const copies = [say(0, 'I own the parser.'), say(0, 'I own the parser.')];
+      const { feed, objects, memory } = yield* setup(copies);
+      yield* memory.put([legacyFact(messageSource(copies[0]))]);
+      // The index counts no message as deleted that it first sees together with its deletion.
+      yield* Database.flush();
+      yield* Feed.remove(feed, [copies[0]]);
+      expect(yield* forgetDeleted()).toBe(0);
+      expect(yield* objects()).toEqual(['old']);
+      yield* Feed.remove(feed, [copies[1]]);
+      expect(yield* forgetDeleted()).toBe(1);
+      expect(yield* objects()).toEqual([]);
+    }));
+
+  test("a message that only shares an email's former key does not keep its facts", () =>
+    Effect.gen(function* () {
+      const messages = [say(0, 'I own the parser.'), say(0, 'I own the mailer.')];
+      const { feed, objects, memory } = yield* setup(messages);
+      yield* memory.put([legacyFact(messageSource(messages[0]))]);
+      // The index counts no message as deleted that it first sees together with its deletion.
+      yield* Database.flush();
+      yield* Feed.remove(feed, [messages[0]]);
+      expect(yield* forgetDeleted()).toBe(1);
+      expect(yield* objects()).toEqual([]);
     }));
 
   test('an edit that no longer states a fact leaves none', () =>

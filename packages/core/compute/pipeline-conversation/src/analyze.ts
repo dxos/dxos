@@ -168,15 +168,26 @@ export const forgetDeleted = Effect.fn('Conversation.forgetDeleted')(function* (
   const { db } = yield* Database.Service;
   // Only the index knows every deletion without loading every message, and it lags behind one made just now.
   yield* Database.flush();
-  const deleted = yield* Database.query(
-    Query.select(Filter.type(Message.Message)).from(db, { includeFeeds: true }).options({ deleted: 'only' }),
-  ).run.pipe(
+  const messages = Query.select(Filter.type(Message.Message)).from(db, { includeFeeds: true });
+  const deleted = yield* Database.query(messages.options({ deleted: 'only' })).run.pipe(
     Effect.mapError((cause) => new SemanticIndexError({ message: 'Failed to read the deleted messages', cause })),
   );
   const gone = yield* sourcesWithFacts(
     memory,
-    deleted.flatMap((message) => [Profile.uriOf(message), messageSource(message)]),
+    deleted.map((message) => Profile.uriOf(message)),
   );
+  const former = yield* sourcesWithFacts(memory, deleted.map(messageSource));
+  if (former.length > 0) {
+    // Different messages can share a former key, so only another copy of the email, with the same text, keeps its facts.
+    const remaining = yield* Database.query(messages).run.pipe(
+      Effect.mapError((cause) => new SemanticIndexError({ message: 'Failed to read the messages', cause })),
+    );
+    const contentOf = (message: Message.Message) =>
+      JSON.stringify([messageSource(message), Message.extractText(message)]);
+    const copies = new Set(remaining.map(contentOf));
+    const unsupported = new Set(deleted.filter((message) => !copies.has(contentOf(message))).map(messageSource));
+    gone.push(...former.filter((source) => unsupported.has(source)));
+  }
   if (gone.length > 0) {
     yield* memory.put([], { replaces: gone }).pipe(Effect.mapError(memoryFailed));
   }

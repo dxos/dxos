@@ -3,6 +3,7 @@
 //
 
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 
 import * as Agent from '@dxos/compute/Agent';
 import { forgetDeleted } from '@dxos/pipeline-conversation';
@@ -21,8 +22,14 @@ export const prepareLookup = Effect.fnUntraced(function* (session: Agent.Session
   yield* forgetDeleted();
 });
 
-/** {@link prepareLookup} for the session the calling tool works for; none when no assistant called it. */
-export const prepareCurrentLookup = Agent.currentSession.pipe(
-  Effect.orElseSucceed(() => undefined),
-  Effect.flatMap(prepareLookup),
-);
+/**
+ * {@link prepareLookup} for the session the calling tool works for; none when no assistant called it, in which case
+ * EDGE provides no `Agent.Service` at all.
+ */
+export const prepareCurrentLookup = Effect.gen(function* () {
+  const agent = yield* Effect.serviceOption(Agent.Service);
+  const session = Option.isSome(agent)
+    ? yield* agent.value.currentSession.pipe(Effect.orElseSucceed(() => undefined))
+    : undefined;
+  yield* prepareLookup(session);
+});
