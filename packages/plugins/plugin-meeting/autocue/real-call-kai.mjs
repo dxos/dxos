@@ -4,11 +4,12 @@
 
 /**
  * Two people meet on a real call in Composer. Astrid says that Omar Haddad will ship the new search page on Friday: the line
- * is transcribed under her name, and his name becomes a link to the person the space holds. Kofi, on the call from a
- * browser of their own, asks Kai when the page ships, and Kai answers in the transcript.
+ * is transcribed under Astrid's name, and Omar's name becomes a link to the person the space holds. Kofi, on the call
+ * from a second browser, asks Kai when the page ships, and Kai answers in the transcript.
  *
  * The call, its transcription, the names routine, Kai's session and the model are real, on EDGE preview. Only the
- * microphones are not: each plays speech that macOS `say` synthesizes when the flow starts.
+ * microphones are not: each plays speech that macOS `say` synthesizes when the flow starts. Kai runs on EDGE, or in
+ * Astrid's tab when the driver starts with `CALL_PROCESS_HOST=local`.
  *
  * @title A real call: transcription, linked names, and Kai
  * @mdl packages/plugins/plugin-meeting/PLUGIN.mdl test QA-19
@@ -28,9 +29,10 @@ import { installFakeMedia } from '../../../../.agents/skills/autocue/scripts/fak
 const HUB_URL = process.env.DX_HUB_URL ?? 'https://preview.dxos.network/hub/';
 const TEMPLATE = 'Alien Labs';
 const MEETING = 'Search launch';
+const PROCESS_HOST = process.env.CALL_PROCESS_HOST ?? 'edge';
 const PERSON = 'Omar Haddad';
 const ASTRID = { name: 'Astrid Holm', voice: 'Samantha', line: 'Omar Haddad will ship the new search page on Friday.' };
-const KOFI = { name: 'Kofi Mensah', voice: 'Daniel', line: 'Kai, when does the new search page ship?' };
+const KOFI = { name: 'Kofi Mensah', voice: 'Daniel', line: 'Hey Kai, when does the new search page ship?' };
 const PLUGINS = ['org.dxos.plugin.calls', 'org.dxos.plugin.debug', 'org.dxos.plugin.meeting'];
 /** Seconds of silence each microphone loops until its speaker is cued. */
 const LEAD_IN = 3;
@@ -188,6 +190,11 @@ export const steps = [
       await Promise.all([installMicrophone(page.context(), ASTRID), installMicrophone(context, KOFI)]);
       state.kofi = await context.newPage();
       const prepareAstrid = async () => {
+        // The device that starts transcription decides where Kai runs.
+        await page.evaluate(
+          (processHost) => localStorage.setItem('org.dxos.plugin.meeting', JSON.stringify({ processHost })),
+          PROCESS_HOST,
+        );
         await page.reload({ timeout: 120_000 });
         await prepareIdentity(page, ASTRID);
         state.spaceId = await createSpace(page);

@@ -1208,7 +1208,8 @@ test QA-19: Two people on a real call in Composer are transcribed, a name they s
       do: Watch the line.
       expect: "Omar Haddad" becomes a chip that names the space's person
     - name: Ask Kai
-      do: As Kofi, say "Kai, when does the new search page ship?"
+      do: As Kofi, say "Hey Kai, when does the new search page ship?"
+      note: Said first in a line with no "Hey", the name was transcribed as "Hi" or "I", so Kai was not addressed.
       expect: the question appears under Kofi Mensah, then Kai answers in the transcript that it ships on Friday
   after:
     - name: End the call
