@@ -123,9 +123,11 @@ op queryFacts
     query: SemanticQueryInput
   output: { facts: CompactFact[], total: number, note?: string }
   requires: [MemoryService, Database, Agent, ProcessManager]
-  effects: [memory:read]
+  effects: [memory:read, memory:write]
   errors:
     MemoryError: the memory could not answer the query
+    FactLookupOffError: reading is turned off for the chat the calling assistant works in
+    SemanticIndexError: the facts of deleted messages could not be removed first
   note: The output is trimmed for the model (type:AgentTrim); `total` counts every match.
 ```
 
@@ -140,9 +142,11 @@ op querySparql
     sparql: string             # A SPARQL SELECT; should carry LIMIT and OFFSET
   output: { rows: Record<string, string>[], total: number, note?: string }
   requires: [MemoryService, Database, Agent, ProcessManager]
-  effects: [memory:read]
+  effects: [memory:read, memory:write]
   errors:
     MemoryError: the query is not a SELECT (an update included) or fails to run
+    FactLookupOffError: reading is turned off for the chat the calling assistant works in
+    SemanticIndexError: the facts of deleted messages could not be removed first
   note: The output is trimmed for the model (type:AgentTrim); `total` counts every solution.
 ```
 
@@ -159,9 +163,11 @@ op summarizeSubject
     focus?: string             # Optional angle, e.g. "commitments", "recent activity"
   output: SummaryResult
   requires: [MemoryService, AiService, Database, Agent, ProcessManager]
-  effects: [memory:read, llm]
+  effects: [memory:read, memory:write, llm]
   errors:
     MemoryError: the memory could not answer the query
+    FactLookupOffError: reading is turned off for the chat the calling assistant works in
+    SemanticIndexError: the facts of deleted messages could not be removed first
   note: Returns { summary: '', factCount: 0 } when no facts match; never invents content.
 ```
 
@@ -417,7 +423,9 @@ feat F-7: Facts from conversations as they happen
 
   req F-7.9:
     when: a message was deleted and no run has seen it yet
-    then: a lookup, by any assistant in the space, does not return its facts; a reply already posted stays
+    then: a lookup, by any assistant in the space, does not return its facts, and a drafted email reply does not use
+          them; when they cannot be removed, the lookup fails and the reply is drafted with no facts. A reply already
+          posted stays, and so do facts under an email's former key while another copy of the email is there
 
   req F-7.7:
     when: a message names a person or organization that is an object of the space
@@ -828,6 +836,15 @@ decision D-30: When it is mentioned in a chat, the assistant may use the facts o
   date: 2026-12-25
   by: user:richburdon
   affects: [F-7.6]
+```
+
+```mdl
+decision D-31: A drafted email reply uses no facts when those of deleted messages could not be removed, while a lookup fails; facts under an email's former key stay while another copy of the email is there. Fills in [D-27].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.9, queryFacts, querySparql, summarizeSubject]
+  why: Facts only help a draft, so it can do without them, but a lookup has nothing else to answer from. Two copies of an email share the former key.
 ```
 
 
