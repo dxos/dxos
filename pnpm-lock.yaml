@@ -25269,6 +25269,9 @@ importers:
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../core/echo/echo
+      '@dxos/graph':
+        specifier: workspace:*
+        version: link:../../common/graph
       '@dxos/plugin-canvas':
         specifier: workspace:*
         version: link:../../plugins/plugin-canvas
@@ -25296,9 +25299,66 @@ importers:
       '@dxos/plugin-table':
         specifier: workspace:*
         version: link:../../plugins/plugin-table
+      '@dxos/react-client':
+        specifier: workspace:*
+        version: link:../../sdk/react-client
+      '@dxos/react-ui':
+        specifier: workspace:*
+        version: link:../../ui/react-ui
+      '@dxos/react-ui-board':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-board
+      '@dxos/react-ui-calendar':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-calendar
+      '@dxos/react-ui-dashboard':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-dashboard
+      '@dxos/react-ui-dnd':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-dnd
+      '@dxos/react-ui-document':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-document
+      '@dxos/react-ui-explorer':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-explorer
+      '@dxos/react-ui-graph':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-graph
+      '@dxos/react-ui-grid':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-grid
+      '@dxos/react-ui-list':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-list
+      '@dxos/react-ui-masonry':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-masonry
+      '@dxos/react-ui-mosaic':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-mosaic
+      '@dxos/react-ui-plot':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-plot
+      '@dxos/react-ui-search':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-search
       '@dxos/react-ui-table':
         specifier: workspace:*
         version: link:../../ui/react-ui-table
+      '@dxos/react-ui-task':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-task
+      '@dxos/react-ui-thread':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-thread
+      '@dxos/react-ui-trace':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-trace
+      '@dxos/react-ui-virtual':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-virtual
       '@dxos/schema':
         specifier: workspace:*
         version: link:../../sdk/schema
@@ -25308,6 +25368,15 @@ importers:
       '@dxos/types':
         specifier: workspace:*
         version: link:../../sdk/types
+      '@dxos/ui-types':
+        specifier: workspace:*
+        version: link:../../ui/ui-types
+      '@dxos/util':
+        specifier: workspace:*
+        version: link:../../common/util
+      '@effect/atom-react':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(react@19.3.1)(scheduler@0.28.0)
       effect:
         specifier: 4.1.5
         version: 4.1.5
