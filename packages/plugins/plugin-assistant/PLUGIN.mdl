@@ -853,6 +853,33 @@ test QA-12: An agent builds a Worker from a spec, with goals
   note: The model and the sandbox are live, so how many goals the worker states and how long the run takes vary.
 ```
 
+```mdl
+test QA-13: The trace panel groups processes under the objects they work for
+  desc: |
+    In a space made from the Follow-ups template, routines on the mailbox and an agent's chat all run at once.
+    The trace panel files each process under what it works for, named and drawn as in the sidebar.
+  actors: human
+  covers: [F-7.6]
+  status: unverified
+  given:
+    - an identity exists, on an EDGE that serves the assistant's model
+    - space: a new space from the "Follow-ups" template
+    - routines: "Contacts from mail" and "Draft replies", created from their templates for the space's mailbox
+  steps:
+    - name: Open the trace panel
+      do: Open the Trace tab of the space's sidebar.
+      expect: the panel shows; setting the space up left a few finished operations in it, which name no object
+    - name: Run a routine on the mailbox
+      do: Open "Draft replies" and press Run.
+      expect: a row for the mailbox holds a row for the routine, which holds the run
+    - name: A new email triggers a routine
+      do: Enable "Contacts from mail", then let a new email arrive.
+      expect: the routine appears under the same mailbox row, with no one pressing Run
+    - name: Ask an agent
+      do: Start a chat and ask it to write a document.
+      expect: a row for the chat holds the agent's process, and each tool call appears in the trace below
+```
+
 ## Changelog
 
 ```mdl
@@ -1499,6 +1526,15 @@ decision D-72: A triggered run's object is the owner of the feed that fires it, 
   for: user:dmaretskyi
   affects: [F-7.6, TracePanel]
   why: A process snapshot names no trigger, so the run is joined to its routine through the trigger its trace messages carry.
+```
+
+```mdl
+decision D-73: QA-13 walks the grouping of [D-71] in a space made from the Follow-ups template, with routines run by hand and by a new email beside a working agent.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.6, TracePanel, QA-13]
+  why: The stories seed a static process manager, so only a run in the app shows that live processes land in the same groups.
 ```
 
 ## Appendix: Extension Definitions
