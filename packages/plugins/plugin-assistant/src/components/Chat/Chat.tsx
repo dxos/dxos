@@ -224,7 +224,10 @@ const ChatRoot = ({
 
         case 'send-now': {
           if (!readonly && delivery.get(ev.id)?.status === 'delivered') {
-            void chatModel?.sendNow(ev.id).catch((err: unknown) => log.catch(err));
+            void chatModel?.sendNow(ev.id).catch((err: unknown) => {
+              log.catch(err);
+              event.emit({ type: 'error', error: err instanceof Error ? err : new Error(String(err)) });
+            });
           }
           break;
         }

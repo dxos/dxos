@@ -673,6 +673,9 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           .filter((post) => post.when === 'now' && post.queued)
           .map((post) => {
             post.taken = true;
+            if (post.request !== undefined) {
+              lanes.get(lane)?.tookOver.push(post);
+            }
             unseenWriteIds.delete(post.message.id);
             taken.push(post.message.id);
             return post.message;
@@ -686,13 +689,23 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
         return;
       }
       const { state: view } = yield* TrajectoryStore.load(feed, Reducer.thread);
-      const queued = new Set<string>(view.items.filter((item) => item.status === 'queued').map((item) => item.id));
+      // One the view does not hold yet counts as unread, since the read may trail the write.
+      const read = new Set<string>(view.items.filter((item) => item.status !== 'queued').map((item) => item.id));
       for (const post of taken) {
-        if (queued.has(post.message.id)) {
+        if (!read.has(post.message.id)) {
           post.taken = false;
         }
       }
     });
+
+    /** The requests of other threads that end unanswered when `lane` is stopped: those its turn has read. */
+    const requestsLostWith = (lane: OpenLane, view: Reducer.ThreadView): string[] => {
+      const queued = new Set<string>(view.items.filter((item) => item.status === 'queued').map((item) => item.id));
+      return lane.tookOver.flatMap((post) =>
+        // One it took up but has not read runs again (see `releasePosts`).
+        post.request === undefined || (posts.has(post.message.id) && queued.has(post.message.id)) ? [] : [post.request],
+      );
+    };
 
     // Ends the operations a stopped turn started, whose results nobody waits for any more.
     const stopToolCalls = (thread: string) =>
@@ -770,7 +783,14 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
             ],
           });
           // No yield between the check of the target and these writes: the target may not end in between.
-          const post: Post = { to: target.key, when, message, queued: false, taken: false };
+          const post: Post = {
+            to: target.key,
+            when,
+            message,
+            ...(finish ? { request: words.join('\n\n') || text } : {}),
+            queued: false,
+            taken: false,
+          };
           posts.set(message.id, post);
           selfQueued.add(message.id);
           unseenWriteIds.add(message.id);
@@ -800,8 +820,19 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           if (lanes.get(self)?.tenant !== target.open.tenant) {
             return `Thread ${thread} belongs to another agent, so this one cannot stop it.`;
           }
+          const { state: view } = yield* TrajectoryStore.load(feed, Reducer.thread);
+          const lost = requestsLostWith(target.open, view);
           yield* Deferred.succeed(target.open.stop, undefined);
-          return `Thread ${thread} is being stopped.`;
+          return [
+            `Thread ${thread} is being stopped.`,
+            ...(lost.length > 0
+              ? [
+                  'It had taken over requests from other threads, which nobody answers now. Do each one yourself, ' +
+                    'unless the person no longer wants it:',
+                  ...lost,
+                ]
+              : []),
+          ].join('\n\n');
         }).pipe(Effect.provideContext(runtime)),
     });
 
@@ -1071,7 +1102,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
                   const owner = post !== undefined ? lanes.get(key)?.tenant : addressee(pending)?.name;
                   const tenant = subagent ? undefined : owner;
                   const stop = Deferred.makeUnsafe<void>();
-                  lanes.set(key, { tenant, stop });
+                  lanes.set(key, { tenant, stop, tookOver: post?.request !== undefined ? [post] : [] });
                   posts.delete(pending.id);
                   // Read back: the completion check need not wait for it any more.
                   unseenWriteIds.delete(pending.id);
@@ -1587,6 +1618,8 @@ type OpenLane = {
   readonly stop: Deferred.Deferred<void>;
   /** The thread that took over its request, after which its turn may only end. */
   handedTo?: string;
+  /** The requests handed over to it that its turn took up. */
+  readonly tookOver: Post[];
 };
 
 /** A message one thread sent another. */
@@ -1594,6 +1627,8 @@ type Post = {
   readonly to: LaneKey;
   readonly when: Lanes.Delivery;
   readonly message: Message.Message;
+  /** The request it hands over, in the person's words; absent for a mere message. */
+  readonly request?: string;
   /** On the feed, so a turn can consume it. */
   queued: boolean;
   /** Read by the running turn of the thread it was sent to. */

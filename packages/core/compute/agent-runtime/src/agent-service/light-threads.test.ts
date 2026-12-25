@@ -518,9 +518,9 @@ describe('light threads (scripted)', () => {
     'a thread stops another, whose prompt is not answered again',
     Effect.fnUntraced(
       function* (_) {
-        const { session } = yield* askTwice;
-        // The gate is never released: the first turn ends because it was stopped, and its operation with it.
         gateStopped = false;
+        // The gate is never released: the first turn ends because it was stopped, and its operation with it.
+        const { session } = yield* askTwice;
         yield* waitFor(session.feed, (view) => view.lanes[0]?.status === 'done');
         yield* Effect.promise(() => expect.poll(() => gateStopped, { timeout: 5_000 }).toBe(true));
         yield* session.waitForCompletion();

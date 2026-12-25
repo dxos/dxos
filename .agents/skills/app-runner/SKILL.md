@@ -49,8 +49,10 @@ node .agents/skills/app-runner/scripts/runner.mjs start composer \
 - **Keep the URL.** Browser storage belongs to the origin, so another host or port opens an empty profile.
 - Check it in Chrome. Claude's built-in browser pane blocks scripts from `local.composer.space` and cannot start the
   app's shared worker over HTTPS, so a loader that never finishes there says nothing about the app.
-- Another app needs only its own name, port and command after `--`. The command inherits your environment without its
-  credentials (tokens, secrets, API keys): pass one the app needs with `--env`, or link the `.env` that holds it.
+- Another app needs only its own name, port and command after `--`. From your environment it gets only the
+  basics (`PATH`, `HOME`, locale, toolchain), so no credentials and no `SSH_AUTH_SOCK`: pass what the app needs with
+  `--env`, or link the `.env` that holds it. `--env` values stay in the runner's `state.json`, which only you can read,
+  until `remove`.
 
 ## Rules
 
@@ -60,3 +62,5 @@ node .agents/skills/app-runner/scripts/runner.mjs start composer \
 - A bump that fails prints the command that goes back. Run it first, so the app is usable, then fix the commit.
 - A bump refused because the pinned worktree has edits means something wrote there. Move the edits to a working tree
   before you restore the files; they may be the only copy.
+- `remove` lists ignored files that no build generates, such as a hand-written `.env`, and refuses. Read the list and
+  move what is needed before you use `--force`.

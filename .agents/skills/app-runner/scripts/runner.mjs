@@ -7,9 +7,9 @@
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
+  chmodSync,
   closeSync,
   existsSync,
-  linkSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -33,14 +33,14 @@ const USAGE = `Usage: node runner.mjs <command>
   status [name]                           Commit, state and URL of one runner, or of all.
   logs <name>                             Last lines of the server log.
   stop <name>                             Stop the server; keep the worktree.
-  remove <name>                           Stop the server and delete the worktree.
+  remove <name> [--force]                 Stop the server and delete the worktree; --force drops its ignored files too.
 
 Options for start:
   --port <port>       Port the command listens on (required the first time).
   --ref <ref>         Commit to pin (default: HEAD of the current directory).
   --url <url>         Address to report and probe (default: http://localhost:<port>/).
   --link <path>       Untracked file to symlink from the primary checkout (repeatable), e.g. .env or cert.pem.
-  --env <KEY=VALUE>   Environment for the command (repeatable). Credentials in your own are not passed on.
+  --env <KEY=VALUE>   Environment for the command (repeatable); of your own only the basics (PATH, HOME, ...) pass.
   --timeout <sec>     How long the server may take to answer (default: 600).`;
 
 const LOCKFILE = 'pnpm-lock.yaml';
@@ -79,51 +79,46 @@ const load = (name) => {
   return existsSync(state) ? JSON.parse(readFileSync(state, 'utf8')) : undefined;
 };
 const loadExisting = (name) => load(name) ?? fail(`no runner named '${name}'`);
-const save = (name, state) => writeFileSync(pathsOf(name).state, `${JSON.stringify(state, null, 2)}\n`);
+/** The state holds the `--env` values, which may be credentials, so only its owner may read it. */
+const save = (name, state) => {
+  const { dir, state: file } = pathsOf(name);
+  chmodSync(dir, 0o700);
+  writeFileSync(file, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
+  chmodSync(file, 0o600);
+};
 
 /** Start time of a process, which tells a recorded pid apart from a later process that reuses it. */
 const birthOf = (pid) =>
   spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim() || undefined;
 const isRunning = (state) => state.pid !== undefined && birthOf(state.pid) === state.birth;
 
-/** Runs `action` with the runner to itself: two commands at once would overwrite each other's record of the server. */
+// The default listener prints that `node:sqlite` is experimental on every command.
+process.removeAllListeners('warning');
+const { DatabaseSync } = await import('node:sqlite');
+
+const SQLITE_BUSY = 5;
+
+/**
+ * Runs `action` with the runner to itself: two commands at once would overwrite each other's record of the server.
+ * The lock is SQLite's on an empty database, which the system drops however its process ends.
+ */
 const withLock = async (name, action) => {
   pathsOf(name);
-  const lock = path.join(path.dirname(home), `app-runner-${name}.lock`);
-  mkdirSync(path.dirname(lock), { recursive: true });
-  const own = `${lock}.${process.pid}`;
-  writeFileSync(own, JSON.stringify({ pid: process.pid, birth: birthOf(process.pid) }));
-  // A link appears whole or not at all, so nobody reads a half-written lock.
-  const acquire = () => {
+  const file = path.join(path.dirname(home), `app-runner-${name}.lock.db`);
+  mkdirSync(path.dirname(file), { recursive: true });
+  const lock = new DatabaseSync(file);
+  try {
     try {
-      linkSync(own, lock);
-      return true;
+      lock.exec('BEGIN EXCLUSIVE');
     } catch (error) {
-      if (error.code !== 'EEXIST') {
+      if (error.errcode !== SQLITE_BUSY) {
         throw error;
       }
-      return false;
+      fail(`another command is changing '${name}'; wait for it, or end it first`);
     }
-  };
-  try {
-    if (!acquire()) {
-      const holder = existsSync(lock) ? JSON.parse(readFileSync(lock, 'utf8')) : {};
-      if (isRunning(holder)) {
-        fail(`another command (pid ${holder.pid}) is changing '${name}'; wait for it, or end it first`);
-      }
-      // Left by a command that was killed.
-      rmSync(lock, { force: true });
-      if (!acquire()) {
-        fail(`another command is changing '${name}'; try again`);
-      }
-    }
-  } finally {
-    rmSync(own, { force: true });
-  }
-  try {
     return await action();
   } finally {
-    rmSync(lock, { force: true });
+    lock.close();
   }
 };
 
@@ -174,11 +169,21 @@ const assertClean = (tree) => {
   }
 };
 
-/** Refuses while the tree holds new files, which removing it would delete; ignored files are taken to be generated. */
-const assertNoNewFiles = (tree, links) => {
-  const files = git(tree, 'ls-files', '--others', '--exclude-standard', '-z')
-    .split('\0')
-    .filter((file) => file !== '' && !links.includes(file));
+const GENERATED = /(^|\/)((node_modules|dist|gen|out|cache|coverage|test-results)\/|[^/]+\.(log|tsbuildinfo))$/;
+
+/** Refuses while the tree holds files that removing it would delete, except links and what builds generate. */
+const assertNoNewFiles = (tree, links, force) => {
+  const list = (...args) =>
+    git(tree, 'ls-files', '--others', '--exclude-standard', '-z', ...args)
+      .split('\0')
+      .filter((file) => file !== '' && !links.includes(file));
+  const ignored = force ? [] : list('--ignored', '--directory').filter((file) => !GENERATED.test(file));
+  if (ignored.length > 0) {
+    fail(
+      `the pinned worktree ${tree} has ignored files; move what you need, then remove with --force:\n${ignored.join('\n')}`,
+    );
+  }
+  const files = list();
   if (files.length > 0) {
     fail(`the pinned worktree ${tree} has new files; move them to a working tree first:\n${files.join('\n')}`);
   }
@@ -212,7 +217,11 @@ const install = (name, state) => {
   // A failed install may have changed `node_modules` already, so the last lockfile no longer describes it.
   delete state.installed;
   save(name, state);
-  const result = spawnSync('pnpm', ['install', '--frozen-lockfile'], { cwd: tree, encoding: 'utf8' });
+  const result = spawnSync('pnpm', ['install', '--frozen-lockfile'], {
+    cwd: tree,
+    encoding: 'utf8',
+    env: inheritedEnv(),
+  });
   if (result.status !== 0) {
     fail(`pnpm install failed:\n${`${result.stdout}${result.stderr}`.trimEnd().split('\n').slice(-30).join('\n')}`);
   }
@@ -220,10 +229,15 @@ const install = (name, state) => {
   save(name, state);
 };
 
-const CREDENTIAL = /^(CLAUDE|AI_AGENT)|TOKEN|SECRET|PASSWORD|CREDENTIAL|(API|ACCESS|PRIVATE)_?KEY/i;
+const INHERITED = new Set([
+  ...['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'ZDOTDIR', 'LANG', 'TERM', 'TZ', 'TMPDIR', 'XDG_CONFIG_HOME'],
+  ...['PROTO_HOME', 'PNPM_HOME', 'MOON_CONCURRENCY', 'NODE_OPTIONS'],
+  ...['NODE_USE_SYSTEM_CA', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE'],
+]);
 
-/** The app outlives this session, so it inherits no credentials; one it needs is passed with `--env`. */
-const inheritedEnv = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !CREDENTIAL.test(name)));
+/** A list of what passes, since no pattern recognizes every credential by its name; the rest needs `--env`. */
+const inheritedEnv = () =>
+  Object.fromEntries(Object.entries(process.env).filter(([name]) => INHERITED.has(name) || name.startsWith('LC_')));
 
 const serve = async (name, state) => {
   const { tree, log } = pathsOf(name);
@@ -403,12 +417,13 @@ const commands = {
     info(`Stopped ${name}`);
   },
 
-  remove: async ([name]) => {
+  remove: async ([name, ...options]) => {
+    const { values } = parseArgs({ args: options, options: { force: { type: 'boolean' } } });
     const state = loadExisting(name);
     const { dir, tree } = pathsOf(name);
     if (existsSync(tree)) {
       assertClean(tree);
-      assertNoNewFiles(tree, state.links);
+      assertNoNewFiles(tree, state.links, values.force);
     }
     await stop(name, state);
     if (existsSync(tree)) {

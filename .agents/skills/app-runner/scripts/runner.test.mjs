@@ -5,8 +5,19 @@
 // Run: node --test .agents/skills/app-runner/scripts/runner.test.mjs
 
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -22,7 +33,7 @@ const body = JSON.stringify({
   version: readFileSync('version.txt', 'utf8').trim(),
   secret: readFileSync('secret.env', 'utf8').trim(),
   mode: process.env.MODE,
-  leaked: Object.keys(process.env).filter((name) => /^CLAUDE|FAKE_API_KEY/.test(name)),
+  leaked: Object.keys(process.env).filter((name) => /^CLAUDE|FAKE_/.test(name)),
 });
 createServer((_, res) => res.end(body)).listen(Number(process.argv[2]), '127.0.0.1');
 `;
@@ -35,7 +46,7 @@ const runner = (...args) =>
   spawnSync(process.execPath, [RUNNER, ...args], {
     cwd: repo,
     encoding: 'utf8',
-    env: { ...process.env, CLAUDE_CODE_FAKE_TOKEN: 'secret', FAKE_API_KEY: 'secret' },
+    env: { ...process.env, CLAUDE_CODE_FAKE_TOKEN: 'secret', FAKE_API_KEY: 'secret', FAKE_DATABASE_URL: 'secret' },
   });
 const ok = (...args) => {
   const result = runner(...args);
@@ -62,7 +73,7 @@ before(async () => {
   git('init', '-q', '-b', 'main');
   git('config', 'user.email', 'test@example.com');
   git('config', 'user.name', 'Test');
-  writeFileSync(path.join(repo, '.gitignore'), '.worktrees/\nsecret.env\n');
+  writeFileSync(path.join(repo, '.gitignore'), '.worktrees/\nsecret.env\n*.local\ndist/\n');
   writeFileSync(path.join(repo, 'server.mjs'), SERVER);
   writeFileSync(path.join(repo, 'secret.env'), 'from-primary');
   writeFileSync(path.join(repo, 'version.txt'), 'v1');
@@ -93,6 +104,13 @@ void test('pins a commit, moves only on bump, and stops cleanly', async () => {
   const tree = path.join(repo, '.worktrees/app-runner/app/tree');
   assert.equal(execFileSync('git', ['branch', '--show-current'], { cwd: tree, encoding: 'utf8' }).trim(), '');
 
+  // The state holds the `--env` values.
+  const dir = path.dirname(tree);
+  const modes = () => [dir, path.join(dir, 'state.json')].map((file) => statSync(file).mode & 0o777);
+  assert.deepEqual(modes(), [0o700, 0o600]);
+  chmodSync(dir, 0o755);
+  chmodSync(path.join(dir, 'state.json'), 0o644);
+
   // Someone edited the pinned tree: refuse before stopping the server, and lose nothing.
   writeFileSync(path.join(tree, 'version.txt'), 'edited');
   const refused = runner('bump', 'app');
@@ -110,6 +128,8 @@ void test('pins a commit, moves only on bump, and stops cleanly', async () => {
   await assert.rejects(served(), 'stopping must also stop the processes the command started');
   assert.match(ok('status', 'app'), /stopped/);
 
+  assert.deepEqual(modes(), [0o700, 0o600], 'a state written before must be closed too');
+
   // The stored command, environment and links are reused.
   ok('start', 'app');
   assert.equal((await served()).mode, 'pinned');
@@ -123,7 +143,17 @@ void test('pins a commit, moves only on bump, and stops cleanly', async () => {
   assert.equal((await served()).mode, 'pinned');
   rmSync(path.join(tree, 'new.txt'));
 
-  ok('remove', 'app');
+  // Ignored, but no build made it; what builds make does not count.
+  writeFileSync(path.join(tree, 'notes.local'), 'mine');
+  mkdirSync(path.join(tree, 'dist'));
+  writeFileSync(path.join(tree, 'dist/index.js'), '');
+  const ignored = runner('remove', 'app');
+  assert.notEqual(ignored.status, 0);
+  assert.match(ignored.stderr, /--force:\nnotes\.local$/m);
+  assert.doesNotMatch(ignored.stderr, /dist|secret\.env/);
+  assert.equal((await served()).mode, 'pinned');
+
+  ok('remove', 'app', '--force');
   assert.equal(existsSync(tree), false);
 });
 
@@ -141,15 +171,23 @@ void test('stops what a dead command left running before it starts again', async
   await assert.rejects(served());
 });
 
-void test('runs one command at a time on a runner, and takes over from one that was killed', () => {
-  const lock = path.join(repo, '.worktrees/app-runner-locked.lock');
-  mkdirSync(path.dirname(lock), { recursive: true });
-  const birth = spawnSync('ps', ['-o', 'lstart=', '-p', String(process.pid)], { encoding: 'utf8' }).stdout.trim();
-  writeFileSync(lock, JSON.stringify({ pid: process.pid, birth }));
+void test('runs one command at a time on a runner, and takes over from one that was killed', async () => {
+  mkdirSync(path.join(repo, '.worktrees'), { recursive: true });
+  const file = path.join(repo, '.worktrees/app-runner-locked.lock.db');
+  const hold = `
+    const { DatabaseSync } = require('node:sqlite');
+    const lock = new DatabaseSync(process.argv[1]);
+    lock.exec('BEGIN EXCLUSIVE');
+    console.log('held');
+    setInterval(() => lock, 1000);
+  `;
+  const holder = spawn(process.execPath, ['-e', hold, file], { stdio: ['ignore', 'pipe', 'ignore'] });
+  await once(holder.stdout, 'data');
   assert.match(runner('stop', 'locked').stderr, /another command/);
-  writeFileSync(lock, JSON.stringify({ pid: process.pid, birth: 'earlier' }));
-  assert.match(runner('stop', 'locked').stderr, /no runner named/);
-  assert.equal(existsSync(lock), false);
+  const exited = once(holder, 'exit');
+  holder.kill('SIGKILL');
+  await exited;
+  assert.match(runner('stop', 'locked').stderr, /^no runner named/);
 });
 
 void test('a failed install is not taken for the one before it', () => {

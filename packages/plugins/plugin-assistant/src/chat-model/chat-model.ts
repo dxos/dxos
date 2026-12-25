@@ -36,6 +36,7 @@ import type * as Trajectory from '@dxos/compute/Trajectory';
 import { Database, Feed, Filter, Obj, Order, Query, Ref, type Registry, Scope } from '@dxos/echo';
 import { UsageQuotaExceededError } from '@dxos/edge-client';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { BaseError } from '@dxos/errors';
 import { DXN } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { ContentBlock, Message } from '@dxos/types';
@@ -102,8 +103,14 @@ export type ChatModelOptions = {
   thread?: Trajectory.ThreadId;
 };
 
-/** How long a prompt sent now may take to show in the agent's queue before the press on it is dropped. */
+/** How long a prompt sent now may take to show in the agent's queue before the press on it fails. */
 const DELIVERY_TIMEOUT_MS = 10_000;
+
+/** A press on "send now" that did nothing, since the agent does not have the prompt yet. */
+export class PromptNotDeliveredError extends BaseError.extend(
+  'PromptNotDeliveredError',
+  'The agent has not received this prompt yet, so it could not be sent now. Try again in a moment.',
+) {}
 
 const defaultOptions: Partial<ChatModelOptions> = {
   model: Model.DEFAULT_EDGE,
@@ -397,8 +404,11 @@ export class LiveChatModel implements ChatModel {
   /** Settles once the last {@link sendNow} has. */
   #sendingNow: Promise<void> = Promise.resolve();
 
-  /** The row each other waiting prompt moved to when {@link sendNow} sent it again, by its old row. */
+  /** The row each waiting prompt moved to when {@link sendNow} sent it again, by its old row. */
   readonly #resent = new Map<string, string>();
+
+  /** The row of the prompt {@link sendNow} last put first. */
+  #sentFirst: string | undefined;
 
   /** The thread each streamed message was written in, or the prompt it answers when that ran on main. */
   readonly #streamedThreads = Atom.make<ReadonlyMap<string, string>>(new Map<string, string>());
@@ -603,7 +613,13 @@ export class LiveChatModel implements ChatModel {
    */
   sendNow(id: string): Promise<void> {
     // One at a time: two that overlap would each read the same waiting prompts and send them all again.
-    const sending = this.#sendingNow.then(() => this.#sendNow(this.#currentRow(id)));
+    const sending = this.#sendingNow.then(async () => {
+      const row = this.#currentRow(id);
+      // A repeated press on the row the prompt had before: it is going next already.
+      if (row === id || row !== this.#sentFirst) {
+        await this.#sendNow(row);
+      }
+    });
     this.#sendingNow = sending.catch(() => {});
     return sending;
   }
@@ -614,23 +630,26 @@ export class LiveChatModel implements ChatModel {
     return resent === undefined ? id : this.#currentRow(resent);
   }
 
-  /** Waits until the agent's queue shows the prompt of row `id`; dispatching it settles before a remote queue does. */
+  /**
+   * Waits until the agent's queue shows the prompt of row `id`, since dispatching it settles before a remote queue
+   * does. Fails when that takes too long.
+   */
   #untilDelivered(id: string): Promise<void> {
     const isSent = () => this.#registry.get(this.thread).delivery.get(id)?.status === 'sent';
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       if (!isSent()) {
         resolve();
         return;
       }
-      const finish = () => {
-        clearTimeout(timer);
+      const timer = setTimeout(() => {
         unsubscribe();
-        resolve();
-      };
-      const timer = setTimeout(finish, DELIVERY_TIMEOUT_MS);
+        reject(new PromptNotDeliveredError());
+      }, DELIVERY_TIMEOUT_MS);
       const unsubscribe = this.#registry.subscribe(this.thread, () => {
         if (!isSent()) {
-          finish();
+          clearTimeout(timer);
+          unsubscribe();
+          resolve();
         }
       });
     });
@@ -671,9 +690,9 @@ export class LiveChatModel implements ChatModel {
     for (const { row } of [target, ...waiting.filter((item) => item !== target)]) {
       const blocks = [...row.blocks];
       const { id: resent } = this.#outbox.add({ request: { message: promptText(blocks), blocks } }, { blocks, known });
-      // Not the chosen prompt's: it is going next already, so a second press on it has nothing to do.
-      if (row !== target.row) {
-        this.#resent.set(row.id, resent);
+      this.#resent.set(row.id, resent);
+      if (row === target.row) {
+        this.#sentFirst = resent;
       }
     }
   }

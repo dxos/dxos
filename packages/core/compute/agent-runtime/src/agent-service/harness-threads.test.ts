@@ -35,7 +35,9 @@ const promptText = (prompt: TurnRequest['prompt']): string =>
     ? prompt
     : prompt.flatMap((block: ContentBlock.Any) => (block._tag === 'text' ? [block.text] : [])).join(' ');
 
-type Turn = (request: TurnRequest, feed: Feed.Feed) => Effect.Effect<void, never, Database.Service>;
+type Append = Parameters<Parameters<typeof TrajectoryStore.turn>[2]>[0];
+
+type Turn = (request: TurnRequest, feed: Feed.Feed, append: Append) => Effect.Effect<void, never, Database.Service>;
 
 /** A producer that runs `turn` for each request, recording what it was asked in `asked`. */
 const scripted =
@@ -49,13 +51,13 @@ const scripted =
           sender: { role: 'user' },
           blocks: typeof request.prompt === 'string' ? [{ _tag: 'text', text: request.prompt }] : [...request.prompt],
         });
-        return TrajectoryStore.turn(feed, { prompt, source: request.source, thread: request.thread }, () =>
-          turn(request, feed).pipe(Effect.as([])),
+        return TrajectoryStore.turn(feed, { prompt, source: request.source, thread: request.thread }, (append) =>
+          turn(request, feed, append).pipe(Effect.as([])),
         );
       },
     });
 
-const callTool = (request: TurnRequest, name: string, input: Record<string, string>) =>
+const callTool = (request: TurnRequest, name: string, input: Record<string, string | boolean>) =>
   request.toolkit === undefined
     ? Effect.die(new Error('the turn has no thread tools'))
     : request.toolkit.handlers.pipe(
@@ -67,6 +69,12 @@ const callTool = (request: TurnRequest, name: string, input: Record<string, stri
 /** The id of the lane that opened first. */
 const firstLane = (feed: Feed.Feed) =>
   Effect.map(TrajectoryStore.load(feed, Reducer.thread), ({ state }) => String(state.lanes[0].id));
+
+/** The id of the turn running on main. */
+const mainTurn = (feed: Feed.Feed) =>
+  Effect.map(TrajectoryStore.load(feed, Reducer.thread), ({ state }) =>
+    String(state.lanes.find((lane) => lane.kind === 'turn' && lane.status === 'running')?.id),
+  );
 
 const makeConversation = Effect.gen(function* () {
   const session = yield* AgentService.createSession();
@@ -133,6 +141,61 @@ describe('Harness threads', () => {
     ),
     { timeout: 30_000 },
   );
+
+  for (const when of ['now', 'after']) {
+    it.live(
+      `stopping a thread returns the request it had taken over (${when})`,
+      Effect.fnUntraced(
+        function* (_) {
+          const handed = yield* Deferred.make<void>();
+          const read = yield* Deferred.make<void>();
+          const asked: string[] = [];
+          let answer = '';
+          const { open } = yield* makeConversation;
+          const agent = yield* open({
+            threading: {},
+            makeTurnProducer: scripted(asked, (request, feed, append) =>
+              Effect.gen(function* () {
+                const text = promptText(request.prompt);
+                if (text === 'main') {
+                  yield* Deferred.await(handed);
+                  if (when === 'after') {
+                    return;
+                  }
+                  const messages = yield* request.steer ?? Effect.succeed([]);
+                  yield* append(messages, { steered: new Set(messages.map((message) => message.id)) });
+                  yield* Deferred.succeed(read, undefined);
+                  return yield* Effect.never;
+                } else if (text === 'paint it') {
+                  const thread = yield* firstLane(feed);
+                  yield* callTool(request, Lanes.THREAD_SEND, { thread, message: 'yours', when, finish: true });
+                  yield* Deferred.succeed(handed, undefined);
+                } else if (text === 'stop') {
+                  yield* Deferred.await(read);
+                  answer = JSON.stringify(
+                    yield* callTool(request, Lanes.THREAD_STOP, { thread: yield* mainTurn(feed) }),
+                  );
+                } else {
+                  yield* Deferred.succeed(read, undefined);
+                  return yield* Effect.never;
+                }
+              }),
+            ),
+          });
+          yield* agent.submit('main');
+          yield* agent.submit('paint it');
+          yield* agent.submit('stop');
+          const wake = yield* agent.run;
+          expect(answer).toContain('is being stopped');
+          expect(answer).toContain('paint it');
+          expect(wake.settled).toBe(true);
+        },
+        Effect.provide(layer()),
+        TestHelpers.provideTestContext,
+      ),
+      { timeout: 30_000 },
+    );
+  }
 
   it.live(
     'a message between threads that stop withdrew reaches no later turn',

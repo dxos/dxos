@@ -178,7 +178,8 @@ feat F-3: Join
   req F-3.7:
     when: a turn calls `thread_stop { thread }`
     then: that thread's turn ends as interrupted with the operations it started, what it did stays, and its prompt is
-      not answered again; a message it had not read yet runs in a further turn; a thread of another agent is refused
+      not answered again; a message it had not read yet runs in a further turn; a request it had taken over is
+      named in the tool's result, for the caller to do; a thread of another agent is refused
 
   req F-3.4:
     when: a person sends a prompt after threads have merged
@@ -1170,4 +1171,15 @@ decision D-63: `thread_stop` also stops the operations the thread started, refus
   for: user:dmaretskyi
   affects: [F-3.7]
   why: An operation left running changes things after the stop, and a request handed over just before it would be lost.
+```
+
+```mdl
+decision D-64: `thread_stop` returns the requests the stopped thread had taken over and read, and the caller does those still wanted. Fills in [D-63].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.7]
+  why: The thread that handed the request over has ended, so nobody else would answer it.
+  rejected:
+    - Running each one again by itself, since the stop may be meant for exactly that work.
 ```
