@@ -254,20 +254,18 @@ export const make = (
     const failure = await storage.get<StartFailure>(StorageKey.FAILURE);
     // A start that names a process this facet already holds revives it, unless its spawn failed: then it spawns again.
     const spawning = requested !== undefined && (persisted === undefined || failure !== undefined);
+    // A failed process that was terminated stays TERMINATED, whatever starts it again.
+    const settledFailure = failure !== undefined && (requested === undefined || failure.terminatedAt !== undefined);
     events = (await storage.get<PluginProtocol.HostedProcessEvent[]>(StorageKey.EVENTS)) ?? [];
     dropped = (await storage.get<number>(StorageKey.DROPPED)) ?? 0;
     nextSeq = dropped + events.length;
-    if (requested === undefined && failure !== undefined) {
+    if (settledFailure) {
       startFailure = failure;
       descriptor = stored;
       return;
     }
     try {
       await startProcess(stored, requested);
-      if (failure !== undefined) {
-        startFailure = undefined;
-        await storage.delete(StorageKey.FAILURE);
-      }
     } catch (error) {
       log.warn('plugin process failed to start', { pid: stored.pid, key: stored.key, error });
       if (!spawning) {
@@ -282,6 +280,12 @@ export const make = (
       descriptor = stored;
       startFailure = { error: error instanceof Error ? error.message : String(error), at: Date.now() };
       await storage.put({ [StorageKey.DESCRIPTOR]: stored, [StorageKey.FAILURE]: startFailure });
+      return;
+    }
+    // Outside the spawn's catch, so a failed delete never records a process that started as FAILED.
+    if (failure !== undefined) {
+      startFailure = undefined;
+      await storage.delete(StorageKey.FAILURE);
     }
   };
 
@@ -344,7 +348,8 @@ export const make = (
     const settled = initPromise !== undefined;
     await memoize();
     // A start after a failed spawn that an earlier call settled tries the spawn again.
-    const failedEarlier = settled && handle === undefined && startFailure !== undefined;
+    const failedEarlier =
+      settled && handle === undefined && startFailure !== undefined && startFailure.terminatedAt === undefined;
     if (requested !== undefined && (descriptor === undefined || failedEarlier)) {
       initPromise = undefined;
       await memoize();
