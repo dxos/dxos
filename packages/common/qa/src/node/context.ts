@@ -91,7 +91,7 @@ export const readContext = ({ cwd, env, startedAt }: { cwd: string; env: Env; st
 
   const commit = git(cwd, 'rev-parse', 'HEAD');
   if (!commit) {
-    throw new Error('not a git checkout, so the results cannot name the code they tested');
+    throw new Error(`${cwd} is not a git checkout, so the results cannot name the code they tested`);
   }
   const branch = git(cwd, 'branch', '--show-current');
   const remote = git(cwd, 'remote', 'get-url', 'origin');

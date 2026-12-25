@@ -262,7 +262,7 @@ feat F-3: A push never decides a build
 ```mdl
 op push
   desc: >
-    `node packages/common/qa/bin/qa.mjs push`. Reads what the runners left under `test-results`: the Vitest
+    `node packages/common/qa/bin/qa.ts push`. Reads what the runners left under `test-results`: the Vitest
     reports in `qa-reports/`, Playwright's JSON reports, the bundles of the performance flows with their videos,
     and the score events of the ECHO benchmarks. Adds the run, source and machine, and sends one report. Artifacts go first, so a stored report never names a file that is missing.
   input:

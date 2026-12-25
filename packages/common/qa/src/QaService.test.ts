@@ -17,22 +17,26 @@ import { makeMemoryClient, seedReports } from './testing/seed.ts';
 const reports = seedReports();
 const memory = makeMemoryClient(reports);
 
-const pushed: RunReport[] = [];
-const endpoint = ServiceEndpoint.serve(QaService.Contract, {
-  ...memory,
-  pushReport: (report) =>
-    Effect.sync(() => {
-      pushed.push(report);
-      return { id: report.id, tests: report.tests.length, duplicate: false };
-    }),
-});
-const remote = ServiceStub.make(QaService.Contract, {
-  url: 'https://qa.test',
-  fetch: (request) => EffectEx.runPromise(endpoint(request)),
-});
+const connect = () => {
+  const pushed: RunReport[] = [];
+  const endpoint = ServiceEndpoint.serve(QaService.Contract, {
+    ...memory,
+    pushReport: (report) =>
+      Effect.sync(() => {
+        pushed.push(report);
+        return { id: report.id, tests: report.tests.length, duplicate: false };
+      }),
+  });
+  const remote = ServiceStub.make(QaService.Contract, {
+    url: 'https://qa.test',
+    fetch: (request) => EffectEx.runPromise(endpoint(request)),
+  });
+  return { remote, pushed };
+};
 
 describe('QaService over HTTP', () => {
   test('reads are the same as from the implementation', async ({ expect }) => {
+    const { remote } = connect();
     const matrix = await EffectEx.runPromise(remote.getMatrix({ kind: 'perf', runs: 5 }));
     expect(matrix.runs).toHaveLength(5);
     expect(matrix).toEqual(await EffectEx.runPromise(memory.getMatrix({ kind: 'perf', runs: 5 })));
@@ -49,11 +53,13 @@ describe('QaService over HTTP', () => {
   });
 
   test('what is not there is null', async ({ expect }) => {
+    const { remote } = connect();
     expect(await EffectEx.runPromise(remote.getRun({ runId: 'none' }))).toBeNull();
     expect(await EffectEx.runPromise(remote.getHistory({ testId: 'none' }))).toBeNull();
   });
 
   test('a report arrives as it was sent', async ({ expect }) => {
+    const { remote, pushed } = connect();
     const [report] = reports;
     const receipt = await EffectEx.runPromise(remote.pushReport(report));
     expect(receipt).toEqual({ id: report.id, tests: report.tests.length, duplicate: false });

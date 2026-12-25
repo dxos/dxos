@@ -50,7 +50,7 @@
     "prepare": "husky || true; effect-tsgo patch --typescript --oxlint",
     "publish-package": "node scripts/publish-package.mjs",
     "publish-unpublished-packages": "node scripts/publish-unpublished-packages.mjs",
-    "qa:push": "node packages/common/qa/bin/qa.mjs push",
+    "qa:push": "node packages/common/qa/bin/qa.ts push",
     "query-logs": "node scripts/query-logs.mjs",
     "reset": "./scripts/reset",
     "secrets": "node scripts/secrets.mjs",

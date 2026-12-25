@@ -5,7 +5,7 @@
 //
 
 /**
- *   node packages/common/qa/bin/qa.mjs push [--dry-run]
+ *   node packages/common/qa/bin/qa.ts push [--dry-run]
  *
  * Pushes the results of the tests that just ran to the QA service, at `DX_QA_URL` with `DX_QA_TOKEN`. Never fails: it
  * runs after the tests, whose outcome it only reports.
@@ -19,8 +19,8 @@ import { collect, markPushed, send } from '../src/node/push.ts';
 const WORKSPACE_ROOT = path.resolve(import.meta.dirname, '../../../..');
 
 const inActions = Boolean(process.env.GITHUB_ACTIONS);
-const warn = (message) => console.log(inActions ? `::warning::qa: ${message}` : `qa: warning: ${message}`);
-const notice = (message) => console.log(inActions ? `::notice::qa: ${message}` : `qa: ${message}`);
+const warn = (message: string) => console.log(inActions ? `::warning::qa: ${message}` : `qa: warning: ${message}`);
+const notice = (message: string) => console.log(inActions ? `::notice::qa: ${message}` : `qa: ${message}`);
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,

@@ -28,4 +28,4 @@ runs:
         DX_QA_URL: ${{ inputs.url }}
         DX_QA_TOKEN: ${{ inputs.token }}
         DX_QA_SHARD: ${{ inputs.shard }}
-      run: node packages/common/qa/bin/qa.mjs push
+      run: node packages/common/qa/bin/qa.ts push
