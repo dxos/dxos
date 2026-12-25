@@ -251,6 +251,9 @@ feat F-1: AI Chat
     when: a prompt waits in the agent's queue behind a running turn
     then: its "Send now" action stops the running turn and sends that prompt next, with the other
       waiting prompts behind it in the order they had
+  req F-1.9:
+    when: the agent is working, however many prompts already wait
+    then: user can send another prompt, which joins the queue
   req F-1.8:
     when: the chat runs on this device with a model EDGE serves (Claude, DeepSeek, Gemini, an open-weight model)
     then: each request goes to EDGE's provider-neutral AI protocol (`/ai/v1/generate`) and the answer streams back,
@@ -272,6 +275,9 @@ feat F-2: Companion Chat
     then: op:BindChatContext runs every cap:SubjectContext contribution that applies to the primary
       object and binds the merged result — by default the object itself plus the skills its type
       declares via Skill.SkillsAnnotation
+  req F-2.4:
+    when: the user starts a new chat for an object that already has one
+    then: the new chat is bound to the object as the first one is, so it has the same skills and instructions
 ```
 
 ```mdl
@@ -409,6 +415,7 @@ feat F-12: Goals
   req F-12.2: Above the prompt the chat lists the conversation's goals in the order they were added, each with its title, its note and its state, and counts those in a final state (`completed`, `cancelled`, `failed`) against the total.
   req F-12.3: The list is read from the trajectory with the fold the harness restates goals from, so it changes as each goal tool call lands and is the same after a reload.
   req F-12.4: A conversation with no goals shows no list.
+  req F-12.5: The goals use the rows, status icons and surface of the chat's task list, and are read-only.
 ```
 
 ## Acceptance
@@ -822,7 +829,7 @@ test QA-11: Goals change as the agent plans, works and hears news
       expect: the blocked goal becomes `completed` and the withdrawn one `cancelled`
     - name: Read the finished list
       do: Read the goals list.
-      expect: every goal is struck through and the count reads "3 of 3 done"
+      expect: every goal shows the `done` or `cancelled` icon and the count reads "3 of 3 done"
 ```
 
 ```mdl
@@ -1487,14 +1494,55 @@ decision D-70: A failed request shows as a row at the end of the thread, with it
 ```
 
 ```mdl
-decision D-71: Every chat has the Skill Manager skill by default.
+decision D-71: A new thread for an object is bound to the object when it is created, as its first chat is.
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.4]
+  why: Only the first chat had the object's skills and instructions, so a project's second chat could not use the skills its project turns on.
+```
+
+```mdl
+decision D-72: The goals above the prompt look like the chat's task list below them, using the task list's rows.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-12.5]
+```
+
+```mdl
+decision D-73: A goal is drawn as an unstored task whose status matches its state (`active` as `started`, `completed` as `done`), with its note on the row's second line. Titles are cut at one line, as a task's are. Fills in [D-72].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-12.2, F-12.5]
+  why: One row component cannot drift from itself, and a goal stays an event of the conversation rather than an object.
+```
+
+```mdl
+decision D-74: The prompt queue has no limit; only the threads that run at once are limited, to three.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-1.9]
+```
+
+```mdl
+decision D-75: `ChatModel.sendNow` runs one press at a time, and a second press on the same prompt does nothing. Fills in [D-43].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.7]
+  why: Two presses that overlapped each read the same waiting prompts and sent them all again, which filled the queue with copies.
+```
+
+```mdl
+decision D-76: Every chat has the Skill Manager skill by default.
   date: 2026-12-25
   by: user:dmaretskyi
   affects: [F-3.5]
 ```
 
 ```mdl
-decision D-72: The default is given to a session when it runs and is not written to its feed; the user can still turn it off for a conversation. It covers every session Composer's own engine runs, existing ones included. Fills in [D-71].
+decision D-77: The default is given to a session when it runs and is not written to its feed; the user can still turn it off for a conversation. It covers every session Composer's own engine runs, existing ones included. Fills in [D-76].
   date: 2026-12-25
   by: agent:claude-code
   for: user:dmaretskyi

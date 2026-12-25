@@ -36,6 +36,7 @@ import type * as Trajectory from '@dxos/compute/Trajectory';
 import { Database, Feed, Filter, Obj, Order, Query, Ref, type Registry, Scope } from '@dxos/echo';
 import { UsageQuotaExceededError } from '@dxos/edge-client';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { BaseError } from '@dxos/errors';
 import { DXN } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { ContentBlock, Message } from '@dxos/types';
@@ -49,7 +50,7 @@ import { arrangeLanes, makeLaneRowCache } from './lanes.ts';
 import { Outbox, type OutboxEntry, PromptCancelledError } from './outbox.ts';
 import { providerForModel } from './presets.ts';
 import { type ChatRequestContext, createPromptContent } from './prompt.ts';
-import { EMPTY_THREAD, type ThreadProjection, projectThread } from './thread.ts';
+import { EMPTY_THREAD, type ThreadProjection, projectThread, streamedLanes } from './thread.ts';
 import {
   EMPTY_VIEW,
   type TrajectoryView,
@@ -101,6 +102,15 @@ export type ChatModelOptions = {
   /** The fork this model shows and sends into: main up to the fork point, then the fork. Main when absent. */
   thread?: Trajectory.ThreadId;
 };
+
+/** How long a prompt sent now may take to show in the agent's queue before the press on it fails. */
+const DELIVERY_TIMEOUT_MS = 10_000;
+
+/** A press on "send now" that did nothing, since the agent does not have the prompt yet. */
+export class PromptNotDeliveredError extends BaseError.extend(
+  'PromptNotDeliveredError',
+  'The agent has not received every waiting prompt yet, so this one could not be sent now. Try again in a moment.',
+) {}
 
 const defaultOptions: Partial<ChatModelOptions> = {
   model: Model.DEFAULT_EDGE,
@@ -391,6 +401,18 @@ export class LiveChatModel implements ChatModel {
   /** Queue entries this client cancelled, hidden at once: the feed's own view drops them a query later. */
   readonly #withdrawn = Atom.make<ReadonlySet<string>>(new Set<string>()).pipe(Atom.keepAlive);
 
+  /** Settles once the last {@link sendNow} has. */
+  #sendingNow: Promise<void> = Promise.resolve();
+
+  /** The row each waiting prompt moved to when {@link sendNow} sent it again, by its old row. */
+  readonly #resent = new Map<string, string>();
+
+  /** The row of the prompt {@link sendNow} last put first. */
+  #sentFirst: string | undefined;
+
+  /** The thread each streamed message was written in, or the prompt it answers when that ran on main. */
+  readonly #streamedThreads = Atom.make<ReadonlyMap<string, string>>(new Map<string, string>());
+
   /** Prompts sent from this chat, from submit onwards, in submit order (see {@link send}). */
   public readonly outbox: Atom.Atom<readonly OutboxEntry[]>;
 
@@ -495,12 +517,13 @@ export class LiveChatModel implements ChatModel {
         outbox: get(this.outbox),
         sender: this._options.sender,
         laneOf: view.laneOf,
+        streamedLanes: streamedLanes(get(this.#streamedThreads), view),
       });
       const arranged = arrangeLanes({
         messages: projection.messages,
         tail: projection.tail,
         lanes: view.lanes,
-        laneOf: view.laneOf,
+        laneOf: projection.laneOf,
         delivery: projection.delivery,
         cache: this.#laneRows,
       });
@@ -588,15 +611,63 @@ export class LiveChatModel implements ChatModel {
    * The whole queue is withdrawn and sent again: a stopped process's queue is discarded by the one
    * that replaces it, so a prompt left in it would be lost rather than follow.
    */
-  async sendNow(id: string): Promise<void> {
-    // A prompt still being dispatched would otherwise land behind the ones sent again here.
-    await this.#outbox.idle;
+  sendNow(id: string): Promise<void> {
+    // One at a time: two that overlap would each read the same waiting prompts and send them all again.
+    const sending = this.#sendingNow.then(async () => {
+      const row = this.#currentRow(id);
+      // A repeated press on the row the prompt had before: it is going next already.
+      if (row === id || row !== this.#sentFirst) {
+        await this.#sendNow(row);
+      }
+    });
+    this.#sendingNow = sending.catch(() => {});
+    return sending;
+  }
+
+  /** The row a waiting prompt has now, however often it was sent again since it had `id`. */
+  #currentRow(id: string): string {
+    const resent = this.#resent.get(id);
+    return resent === undefined ? id : this.#currentRow(resent);
+  }
+
+  /**
+   * Waits until the agent has every prompt sent so far, those sent meanwhile included: one sent again while its first
+   * dispatch still runs would reach the agent twice. Dispatching settles before a remote queue shows the prompt; fails
+   * when that takes too long.
+   */
+  async #allDelivered(): Promise<void> {
+    const hasSent = () =>
+      [...this.#registry.get(this.thread).delivery.values()].some(({ status }) => status === 'sent');
+    const { idle } = this.#outbox;
+    await idle;
+    if (hasSent()) {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          unsubscribe();
+          reject(new PromptNotDeliveredError());
+        }, DELIVERY_TIMEOUT_MS);
+        const unsubscribe = this.#registry.subscribe(this.thread, () => {
+          if (!hasSent()) {
+            clearTimeout(timer);
+            unsubscribe();
+            resolve();
+          }
+        });
+      });
+    }
+    if (idle !== this.#outbox.idle || hasSent()) {
+      await this.#allDelivered();
+    }
+  }
+
+  async #sendNow(id: string): Promise<void> {
+    await this.#allDelivered();
     const { messages, delivery } = this.#registry.get(this.thread);
     const waiting = messages.flatMap((row) => {
       const state = delivery.get(row.id);
-      return state && (state.status === 'delivered' || state.status === 'sent') ? [{ row, state }] : [];
+      return state?.status === 'delivered' ? [{ row, state }] : [];
     });
-    const target = waiting.find(({ row, state }) => row.id === id && state.status === 'delivered');
+    const target = waiting.find(({ row }) => row.id === id);
     if (!target) {
       return;
     }
@@ -621,7 +692,11 @@ export class LiveChatModel implements ChatModel {
     const known = new Set([...this.#registry.get(this.#feedMessages).map(({ id }) => id), ...entryIds]);
     for (const { row } of [target, ...waiting.filter((item) => item !== target)]) {
       const blocks = [...row.blocks];
-      this.#outbox.add({ request: { message: promptText(blocks), blocks } }, { blocks, known });
+      const { id: resent } = this.#outbox.add({ request: { message: promptText(blocks), blocks } }, { blocks, known });
+      this.#resent.set(row.id, resent);
+      if (row === target.row) {
+        this.#sentFirst = resent;
+      }
     }
   }
 
@@ -937,6 +1012,15 @@ export class LiveChatModel implements ChatModel {
               const current = event.timestamp >= this.#appliedAt;
               if (this.#isStale(event.timestamp, event.data.messageId)) {
                 continue;
+              }
+              const thread = message.meta.thread;
+              if (
+                thread !== undefined &&
+                this.#registry.get(this.#streamedThreads).get(event.data.messageId) !== thread
+              ) {
+                this.#registry.update(this.#streamedThreads, (threads) =>
+                  new Map(threads).set(event.data.messageId, thread),
+                );
               }
               this.#handleEphemeralMessage(event.data, event.timestamp, current);
             } else if (Trace.isOfType(Trace.RequestPhase, event)) {

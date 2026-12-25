@@ -41,7 +41,7 @@ import {
 import { ToolExecutionServices } from '../tool-runtime/index.ts';
 import * as AiContext from './AiContext.ts';
 import * as Legacy from './Legacy.ts';
-import * as ThreadToolkit from './thread-toolkit.ts';
+import * as ThreadToolkit from './ThreadToolkit.ts';
 import { createToolkit } from './toolkit.ts';
 import * as TrajectoryStore from './TrajectoryStore.ts';
 

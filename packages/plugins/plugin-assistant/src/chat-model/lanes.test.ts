@@ -10,6 +10,7 @@ import { EntityId } from '@dxos/keys';
 import { Message } from '@dxos/types';
 
 import { arrangeLanes, laneHues } from './lanes.ts';
+import { projectThread } from './thread.ts';
 
 /** Message ids by the short names the cases use. */
 const ids = new Map<string, string>();
@@ -25,7 +26,8 @@ const lane = (
     overlapped = true,
     backgrounded = false,
     kind = id === 'a' ? 'turn' : 'light',
-  }: { overlapped?: boolean; backgrounded?: boolean; kind?: Reducer.Lane['kind'] } = {},
+    beside,
+  }: { overlapped?: boolean; backgrounded?: boolean; kind?: Reducer.Lane['kind']; beside?: string[] } = {},
 ): Reducer.Lane => ({
   id: Trajectory.ThreadId.make(id),
   kind,
@@ -34,6 +36,7 @@ const lane = (
   created: '2026-10-21T00:00:00.000Z',
   ...(overlapped ? { overlapped } : {}),
   ...(backgrounded ? { backgrounded } : {}),
+  ...(beside ? { beside: beside.map((other) => Trajectory.ThreadId.make(other)) } : {}),
 });
 
 /** Each row's text; the pinned row of lanes working out of view as `pinned:<lanes>`. */
@@ -69,21 +72,67 @@ describe('arrangeLanes', () => {
     expect(arranged.lanes.size).to.eq(0);
   });
 
-  test('main keeps every row of its turns, with no gutter, even once a newer request sends one to the background', ({
-    expect,
-  }) => {
+  test('requests that ran at once read as one block each, in the order they were made', ({ expect }) => {
     const arranged = arrangeLanes({
       messages,
       tail: 1,
       lanes: [lane('a', 'running', { backgrounded: true }), lane('b', 'done'), lane('c', 'waiting')],
       laneOf,
     });
-    expect(texts(arranged.messages)).to.deep.eq(['research', '17 x 23', 'computing', '391', 'translate', 'queued']);
-    expect(arranged.lanes.has(idOf('a1'))).to.eq(false);
-    expect(arranged.lanes.get(idOf('c1'))?.status).to.eq('waiting');
-    expect(arranged.lanes.get(idOf('b1'))?.first).to.eq(idOf('b1'));
-    // Each lane beside main wears its own colour.
-    expect(arranged.lanes.get(idOf('b1'))?.hue).not.to.eq(arranged.lanes.get(idOf('c1'))?.hue);
+    expect(texts(arranged.messages)).to.deep.eq(['research', 'computing', '17 x 23', '391', 'translate', 'queued']);
+  });
+
+  test('the newest request takes no gutter; every older one does, main included', ({ expect }) => {
+    const lanes = [lane('a', 'running', { backgrounded: true }), lane('b', 'done')];
+    const two = arrangeLanes({ messages: messages.slice(0, 4), tail: 0, lanes, laneOf });
+    expect(two.lanes.get(idOf('a1'))?.first).to.eq(idOf('a1'));
+    expect(two.lanes.has(idOf('a2'))).to.eq(true);
+    expect(two.lanes.has(idOf('b1'))).to.eq(false);
+
+    // A third request makes the second an older one, and changes no colour already worn.
+    const three = arrangeLanes({ messages, tail: 1, lanes: [...lanes, lane('c', 'running')], laneOf });
+    expect(three.lanes.get(idOf('a1'))?.hue).to.eq(two.lanes.get(idOf('a1'))?.hue);
+    expect(three.lanes.get(idOf('b1'))?.hue).not.to.eq(three.lanes.get(idOf('a1'))?.hue);
+    expect(three.lanes.has(idOf('c1'))).to.eq(false);
+  });
+
+  test('requests that ran at different times are separate groups, each with a newest one', ({ expect }) => {
+    const later = [message('d1', 'user', 'd'), message('e1', 'user', 'e'), message('d2', 'assistant', 'd done')];
+    const arranged = arrangeLanes({
+      messages: [...messages.slice(0, 4), ...later],
+      tail: 0,
+      lanes: [lane('a', 'done'), lane('b', 'done'), lane('d', 'done', { kind: 'turn' }), lane('e', 'done')],
+      laneOf: new Map([...laneOf, [idOf('d1'), 'd'], [idOf('d2'), 'd'], [idOf('e1'), 'e']]),
+    });
+    expect(texts(arranged.messages)).to.deep.eq(['research', 'computing', '17 x 23', '391', 'd', 'd done', 'e']);
+    expect([...arranged.lanes.keys()]).to.deep.eq(['a1', 'a2', 'd1', 'd2'].map(idOf));
+  });
+
+  test('a request that ended without another row still counts as beside the newer one', ({ expect }) => {
+    const rows = [
+      message('a1', 'user', 'research'),
+      message('a2', 'assistant', 'computing'),
+      ...messages.slice(1, 2),
+      message('b2', 'assistant', '391'),
+    ];
+    const arranged = arrangeLanes({
+      messages: rows,
+      tail: 0,
+      lanes: [lane('a', 'failed'), lane('b', 'done', { beside: ['a'] })],
+      laneOf,
+    });
+    expect([...arranged.lanes.keys()]).to.deep.eq(['a1', 'a2'].map(idOf));
+  });
+
+  test('a light thread a newer request moved past is its answer, above the newest request', ({ expect }) => {
+    const arranged = arrangeLanes({
+      messages: [...messages.slice(0, 5), message('b3', 'assistant', 'b answer')],
+      tail: 0,
+      lanes: [lane('a', 'done'), lane('b', 'done', { backgrounded: true }), lane('c', 'running')],
+      laneOf: new Map([...laneOf, [idOf('b3'), 'b']]),
+    });
+    expect(texts(arranged.messages)).to.deep.eq(['research', 'computing', 'b answer', 'translate']);
+    expect(arranged.lanes.get(idOf('b3'))?.first).to.eq(idOf('b3'));
   });
 
   test('a thread working out of view is one row pinned after the transcript, before the queued tail', ({ expect }) => {
@@ -122,8 +171,50 @@ describe('arrangeLanes', () => {
     expect(laneHues([lane('a', 'done'), lane('a2', 'done', { kind: 'turn' }), ...threads])).to.deep.eq(hues);
   });
 
-  test('lanes of different agents are not backgrounded, so they interleave', ({ expect }) => {
+  test('tool calls that another request interleaved with fold into one run once they are in their block', ({
+    expect,
+  }) => {
+    const call = (name: string, tag: 'toolCall' | 'toolResult', toolCallId: string) =>
+      Message.make({
+        id: idOf(name),
+        sender: { role: tag === 'toolCall' ? 'assistant' : 'tool' },
+        blocks: [
+          tag === 'toolCall'
+            ? { _tag: tag, toolCallId, name: 'eval', input: '{}', providerExecuted: false }
+            : { _tag: tag, toolCallId, name: 'eval', result: '1', providerExecuted: false },
+        ],
+      });
+    const feedMessages = [
+      message('t1', 'user', 'research'),
+      call('t2', 'toolCall', 'x1'),
+      message('u1', 'user', 'quick'),
+      call('u2', 'toolCall', 'y1'),
+      call('t3', 'toolResult', 'x1'),
+      call('t4', 'toolCall', 'x2'),
+      call('u3', 'toolResult', 'y1'),
+    ];
+    // The newest call is still in the stream, so the trajectory names no lane for it.
+    const streaming = call('u4', 'toolCall', 'y2');
+    const recorded = new Map(
+      ['t1', 't2', 't3', 't4', 'u1', 'u2', 'u3'].map((name) => [idOf(name), name.startsWith('t') ? 'a' : 'b']),
+    );
+    const arrange = () => {
+      const projection = projectThread({ feedMessages, pendingMessages: [streaming], laneOf: recorded });
+      return arrangeLanes({ ...projection, lanes: [lane('a', 'running'), lane('b', 'running')] });
+    };
+    const arranged = arrange();
+    expect(arranged.messages.map((entry) => [entry.id, entry.blocks.length])).to.deep.eq([
+      [idOf('t1'), 1],
+      [idOf('t2'), 3],
+      [idOf('u1'), 1],
+      [idOf('u2'), 3],
+    ]);
+    // An unchanged run keeps its identity, so its panel does not render again.
+    expect(arrange().messages[1]).to.eq(arranged.messages[1]);
+  });
+
+  test('different agents answering at once are blocks too', ({ expect }) => {
     const arranged = arrangeLanes({ messages, tail: 1, lanes: [lane('a', 'running'), lane('b', 'running')], laneOf });
-    expect(texts(arranged.messages)).to.deep.eq(['research', '17 x 23', 'computing', '391', 'translate', 'queued']);
+    expect(texts(arranged.messages)).to.deep.eq(['research', 'computing', '17 x 23', '391', 'translate', 'queued']);
   });
 });

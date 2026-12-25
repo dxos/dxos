@@ -352,7 +352,10 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
           .get(chatModel.thread)
           .messages.find((row) => row.blocks.some((block) => block._tag === 'text' && block.text === 'Third.'));
         expect(third).toBeDefined();
-        yield* awaitPromise(() => chatModel.sendNow(third?.id ?? ''));
+        // Pressed twice before the first press took effect.
+        yield* awaitPromise(() =>
+          Promise.all([chatModel.sendNow(third?.id ?? ''), chatModel.sendNow(third?.id ?? '')]),
+        );
 
         // The gate is never released: the first turn ends because it was stopped, not because it finished.
         yield* awaitPromise(() =>
@@ -387,6 +390,133 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
           { parts: [text('Fourth answer.')] },
         ]),
       ),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
+    'send now pressed on each of three queued prompts puts the last one pressed first',
+    Effect.fn(
+      function* ({ expect }) {
+        const { chatModel, recorder, registry } = yield* setup({ skills: [GateSkill] });
+        const { started } = yield* makeGate;
+        chatModel.send({ message: 'First.' });
+        yield* Deferred.await(started);
+        const queued = ['Second.', 'Third.', 'Fourth.'];
+        queued.forEach((message) => chatModel.send({ message }));
+        yield* awaitPromise(() => recorder.until((state) => state.thread.endsWith('user[delivered]:"Fourth."')));
+
+        const rows = registry.get(chatModel.thread).messages;
+        const ids = queued.map((prompt) => rows.find((row) => Message.extractText(row) === prompt)?.id ?? '');
+        // All pressed before the first takes effect, so the later ones name rows that have moved, the last one twice.
+        yield* awaitPromise(() => Promise.all(ids.map((id) => chatModel.sendNow(id))));
+
+        yield* awaitPromise(() =>
+          recorder.until(
+            (state) =>
+              state.active === 'false' && queued.every((prompt) => state.thread.includes(`user[read]:"${prompt}"`)),
+          ),
+        );
+        const thread = recorder.state.thread;
+        expect(thread.indexOf('"Fourth."')).toBeLessThan(thread.indexOf('"Third."'));
+        expect(queued.map((prompt) => countPrompt(thread, prompt))).toEqual([1, 1, 1]);
+      },
+      Effect.provide(testLayer([gateCall, ...Array.from({ length: 5 }, () => ({ parts: [text('Answer.')] }))])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
+    'send now pressed on a queued prompt again after another one puts it first again',
+    Effect.fn(
+      function* ({ expect }) {
+        const { chatModel, recorder, registry } = yield* setup({ skills: [GateSkill] });
+        const { started } = yield* makeGate;
+        chatModel.send({ message: 'First.' });
+        yield* Deferred.await(started);
+        const queued = ['Second.', 'Third.'];
+        queued.forEach((message) => chatModel.send({ message }));
+        yield* awaitPromise(() => recorder.until((state) => state.thread.endsWith('user[delivered]:"Third."')));
+
+        const rows = registry.get(chatModel.thread).messages;
+        const [second, third] = queued.map(
+          (prompt) => rows.find((row) => Message.extractText(row) === prompt)?.id ?? '',
+        );
+        yield* awaitPromise(() => Promise.all([second, third, second].map((id) => chatModel.sendNow(id))));
+
+        yield* awaitPromise(() =>
+          recorder.until(
+            (state) =>
+              state.active === 'false' && queued.every((prompt) => state.thread.includes(`user[read]:"${prompt}"`)),
+          ),
+        );
+        const thread = recorder.state.thread;
+        expect(thread.indexOf('"Second."')).toBeLessThan(thread.indexOf('"Third."'));
+        expect(queued.map((prompt) => countPrompt(thread, prompt))).toEqual([1, 1]);
+      },
+      Effect.provide(testLayer([gateCall, ...Array.from({ length: 5 }, () => ({ parts: [text('Answer.')] }))])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
+    'a prompt sent while send now waits for another one reaches the agent once',
+    Effect.fn(
+      function* ({ expect }) {
+        const { chatModel, recorder, registry } = yield* setup({ skills: [GateSkill] });
+        const { started } = yield* makeGate;
+        chatModel.send({ message: 'First.' });
+        yield* Deferred.await(started);
+        chatModel.send({ message: 'Second.' });
+        yield* awaitPromise(() => recorder.until((state) => state.thread.endsWith('user[delivered]:"Second."')));
+        const second = registry.get(chatModel.thread).messages.find((row) => Message.extractText(row) === 'Second.');
+
+        // The press waits for the third prompt's dispatch; the fourth joins the outbox behind it.
+        const [third, preparing, fourth] = [
+          Promise.withResolvers<void>(),
+          Promise.withResolvers<void>(),
+          Promise.withResolvers<void>(),
+        ];
+        const macrotask = () => new Promise((resolve) => setTimeout(resolve));
+        yield* awaitPromise(async () => {
+          chatModel.send({ message: 'Third.' }, { prepare: () => third.promise });
+          let settled = false;
+          const pressed = chatModel.sendNow(second?.id ?? '').finally(() => (settled = true));
+          // Every step the press can take before the third prompt is let go.
+          await macrotask();
+          chatModel.send(
+            { message: 'Fourth.' },
+            {
+              prepare: () => {
+                preparing.resolve();
+                return fourth.promise;
+              },
+            },
+          );
+          third.resolve();
+          await preparing.promise;
+          await recorder.until((state) => state.thread.includes('user[delivered]:"Third."'));
+          await macrotask();
+          expect(settled).toBe(false);
+          expect(recorder.state.thread).toContain('user[delivered]:"Second."');
+          fourth.resolve();
+          await pressed;
+        });
+
+        const queued = ['Second.', 'Third.', 'Fourth.'];
+        yield* awaitPromise(() =>
+          recorder.until(
+            (state) =>
+              state.active === 'false' && queued.every((prompt) => state.thread.includes(`user[read]:"${prompt}"`)),
+          ),
+        );
+        const thread = recorder.state.thread;
+        expect(queued.map((prompt) => countPrompt(thread, prompt))).toEqual([1, 1, 1]);
+        // Its first dispatch, had it still gone through beside the second, would have put it ahead of the others.
+        const order = queued.map((prompt) => thread.indexOf(`"${prompt}"`));
+        expect(order).toEqual([...order].sort((left, right) => left - right));
+      },
+      Effect.provide(testLayer([gateCall, ...Array.from({ length: 6 }, () => ({ parts: [text('Answer.')] }))])),
       TestHelpers.provideTestContext,
     ),
   );

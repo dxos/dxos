@@ -165,6 +165,23 @@ feat F-3: Join
     when: a thread merges while another is still running
     then: the running thread's prompt does not change; when it merges later, `stale` lists what it did not see
 
+  req F-3.5:
+    when: a light thread starts and its request overlaps the work of a running thread
+    then: its snapshot tells it to hand the request over with `thread_send { thread, message, finish: true }`: that
+      thread gets the message, the person's words and every request the light thread had itself taken over, and the
+      light thread may call no more tools and ends
+
+  req F-3.6:
+    when: a turn calls `thread_send { thread, message, when }`
+    then: with `now` the other thread reads the message at its next step boundary, or in a further turn of its own
+      when it has none left; with `after` it runs a further turn for it once its turn ends, before the thread merges
+
+  req F-3.7:
+    when: a turn calls `thread_stop { thread }`
+    then: that thread's turn ends as interrupted with the operations it started, what it did stays, and its prompt is
+      not answered again; a message it had not read yet runs in a further turn; a request it had taken over is
+      named in the tool's result, for the caller to do; a thread of another agent is refused
+
   req F-3.4:
     when: a person sends a prompt after threads have merged
     then: its prompt holds the closure of every merged thread in merge order
@@ -174,21 +191,19 @@ feat F-3: Join
 feat F-4: Show threads in the chat
 
   req F-4.1:
-    when: two or more lanes overlapped in time
-    then: each of them gets a colour-coded left gutter; a lane that never overlapped another looks as it does today.
-      Lanes of different owners (several agents talking to the reader at once) show in place, interleaved
+    when: two or more requests ran at the same time
+    then: each reads as one block, in the order the requests were made, however their rows interleave in the feed;
+      a lane that never overlapped another looks as it does today
 
   req F-4.2:
-    when: a newer lane of the same owner opens while a lane runs
-    then: the older lane goes to the background for good: it renders as one fixed-height scroll container in its
-      original position, holding all of its work and following its tail, with a header showing the colour, the
-      purpose, the status and how long it has run; the container expands on request. Its rows never interleave with
-      the newer lane's
+    when: requests are shown as blocks
+    then: the newest one, which the reader is in, has no gutter; every older one, a turn on main included, has a
+      gutter in its colour under a header with the purpose and the status
 
   req F-4.3:
-    when: a background lane ends
-    then: its final assistant message shows full height at the point in the transcript where it completed, under the
-      lane's header and gutter; its container stays in its original position
+    when: a newer request moves past a light thread
+    then: the light thread is one row pinned after the transcript while it works, and its final answer is its block
+      once it ends
 
   req F-4.4:
     when: a lane waits on another lane
@@ -388,7 +403,7 @@ test QA-1: Three prompts sent while the agent researches
       expect: the agent starts computing 5!, 6!, … one calculator call at a time
     - name: Ask a quick question
       do: While it computes, send "Meanwhile, what is 17 × 23?"
-      expect: the research collapses into a fixed-height card with a coloured gutter; the new thread answers 391
+      expect: the research stays in full, in a block with a coloured gutter; the new thread answers 391 in a block below it, without a gutter
     - name: Ask another
       do: Send "And what is the capital of Australia?"
       expect: a third lane, in its own colour, answers Canberra
@@ -397,7 +412,7 @@ test QA-1: Three prompts sent while the agent researches
       expect: the lane's header says it is waiting for the research lane, in that lane's colour
     - name: Watch the research finish
       do: Wait for the research to finish.
-      expect: the research summary is echoed at the end of the transcript; the waiting lane continues and answers in French
+      expect: the research summary ends the research block, above the newer requests; the waiting lane continues and answers in French
 ```
 
 ```mdl
@@ -1087,4 +1102,103 @@ decision D-55: The global view is the second column, beside the agent's chat and
   for: user:richburdon
   affects: [F-8]
   why: After the subagents' columns it would be pushed past the edge of the strip as soon as they open.
+```
+
+```mdl
+decision D-56: Requests that ran at the same time show as separate blocks instead of interleaving, and the newest, active one has no gutter while the others do.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-4.1, F-4.2]
+```
+
+```mdl
+decision D-57: Blocks are ordered by when their requests were made, for lanes of every owner, and a turn on main takes its colour from the other end of the palette than threads do. A delegated thread is no block: its answer stays where it landed. Fills in [D-56].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.1, F-4.2, F-4.3]
+  why: The order never changes as rows arrive, and a thread opened later cannot take the colour a turn already wears.
+  rejected:
+    - Colouring by position in the group, since every new request would recolour the older ones.
+```
+
+```mdl
+decision D-58: A light thread that overlaps a running one can collapse into it: it sends that thread a message, immediate or queued, and finishes. Whether they overlap is judged when the thread starts.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-3.5, F-3.6]
+```
+
+```mdl
+decision D-59: `thread_list`, `thread_send` and `thread_stop` are tools of every turn but a subagent's, in code mode too, beside `thread_wait` and `thread_delegate`. A thread that handed its request over has every later call refused. A message to a finished thread is refused, as is one to another agent's thread. Fills in [D-58].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.5, F-3.6, F-3.7]
+  why: A model told to stop does not always stop, and work done twice is what the hand-over prevents.
+  rejected:
+    - A tool of its own for the hand-over, since it is a message that also ends the sender.
+```
+
+```mdl
+decision D-60: Where a message was sent is held by the running agent, not in the feed; after a restart a message not yet read runs as a prompt of its own. Fills in [D-58].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.6]
+  why: The threads themselves end with the process that ran them, and the request is still answered.
+```
+
+```mdl
+decision D-61: Three threads run at once; the prompts waiting behind them are not limited.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-1.4]
+```
+
+```mdl
+decision D-62: The agent a message between threads was sent to is stored, so after a restart that agent still answers it. Fills in [D-60].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.6]
+  why: A handed-over request carries the person's words and files, which another agent sharing the chat was not given.
+```
+
+```mdl
+decision D-63: `thread_stop` also stops the operations the thread started, refuses a thread of another agent, and leaves the messages that thread had not read to a further turn. Fills in [D-59].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.7]
+  why: An operation left running changes things after the stop, and a request handed over just before it would be lost.
+```
+
+```mdl
+decision D-64: `thread_stop` returns the requests the stopped thread had taken over and read, and the caller does those still wanted. Fills in [D-63].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.7]
+  why: The thread that handed the request over has ended, so nobody else would answer it.
+  rejected:
+    - Running each one again by itself, since the stop may be meant for exactly that work.
+```
+
+```mdl
+decision D-65: A thread that hands its request over passes on the requests it had taken over too, and of several threads that stop another one only one gets its requests. Fills in [D-59] and [D-64].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.5, F-3.7]
+  why: Each request is answered once, by whichever thread holds it last.
+```
+
+```mdl
+decision D-66: The requests a thread gets by stopping another one count as taken over by it, so they go along when it hands its request over or is stopped in turn. Fills in [D-64] and [D-65].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.5, F-3.7]
+  why: The thread they came from has ended, so a request the next hand-over leaves out would be lost.
 ```
