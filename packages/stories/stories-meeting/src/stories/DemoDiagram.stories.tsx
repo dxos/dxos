@@ -50,7 +50,9 @@ const demo = defineDemo({
 
 const DIAGRAM_ARTIFACT: DemoArtifact = {
   label: `Drawing: ${DIAGRAM.name}`,
-  filter: Filter.type(Drawing.Drawing, { name: DIAGRAM.name }),
+  filter: Filter.type(Drawing.Drawing),
+  // By age rather than by name, which the real model chooses: ids sort by creation, and the space is seeded first.
+  select: (drawings, { session }) => drawings.find(({ id }) => id > session.id),
 };
 
 const DefaultStory = (args: DemoArgs) => <DemoPanels demo={demo} artifact={DIAGRAM_ARTIFACT} {...args} />;
