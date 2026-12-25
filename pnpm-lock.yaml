@@ -11487,9 +11487,6 @@ importers:
       '@tauri-apps/api':
         specifier: 'catalog:'
         version: 2.12.0
-      '@tauri-apps/plugin-dialog':
-        specifier: 'catalog:'
-        version: 2.8.0
       '@tauri-apps/plugin-shell':
         specifier: 'catalog:'
         version: 2.4.0
@@ -13177,6 +13174,9 @@ importers:
       '@dxos/plugin-projects':
         specifier: workspace:*
         version: link:../plugin-projects
+      '@dxos/react-ui-form':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-form
       '@dxos/types':
         specifier: workspace:*
         version: link:../../sdk/types
@@ -13199,6 +13199,12 @@ importers:
       '@dxos/schema':
         specifier: workspace:*
         version: link:../../sdk/schema
+      '@types/react':
+        specifier: ~19.3.0
+        version: 19.3.0
+      react:
+        specifier: ~19.3.1
+        version: 19.3.1
       vite:
         specifier: ^8.4.2
         version: 8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1)
@@ -17248,6 +17254,9 @@ importers:
       '@tauri-apps/api':
         specifier: 'catalog:'
         version: 2.12.0
+      '@tauri-apps/plugin-dialog':
+        specifier: 'catalog:'
+        version: 2.8.0
       '@tauri-apps/plugin-os':
         specifier: 'catalog:'
         version: 2.3.2

@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+export * from './DirectoryPickerContext.ts';
 export * from './Form.tsx';
 export * from './FormField.tsx';
 export * from './FormFieldSet.tsx';

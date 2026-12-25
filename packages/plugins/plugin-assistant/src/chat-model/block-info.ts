@@ -40,9 +40,12 @@ export const getTurn = (row: Message.Message): TurnInfo | undefined => {
   return turns.get(source);
 };
 
-/** Records the messages a row stands for, whose blocks in order are the row's. */
+/** Records the messages a row stands for, whose blocks in order are the row's. A row folded again stands for the same ones. */
 export const recordSources = (row: Message.Message, messages: readonly Message.Message[]): void => {
-  sources.set(row, messages);
+  sources.set(
+    row,
+    messages.flatMap((message) => sources.get(message) ?? [message]),
+  );
 };
 
 /**
