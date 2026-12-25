@@ -43,24 +43,26 @@ export const subscribeFacts = (
   { spaceId, conversation }: { spaceId: SpaceId; conversation?: string },
   onFacts: (facts: readonly Fact.Fact[]) => void,
 ): (() => void) => {
-  // A read that resolves after the unsubscribe is dropped.
-  let cancelled = false;
-  const refresh = () =>
+  // Counts the reads, so that one that ends after a later one, or after the unsubscribe, is dropped.
+  let latest = 0;
+  const refresh = () => {
+    const read = ++latest;
     refreshFacts(
       client.memory(spaceId),
       (facts) => {
-        if (!cancelled) {
+        if (read === latest) {
           onFacts(facts);
         }
       },
       conversation === undefined ? {} : { conversation: Fact.SourceUri.make(conversation) },
     );
+  };
 
   refresh();
   const scope = Scope.makeUnsafe();
   void EffectEx.runPromise(client.rdf(spaceId).listen(refresh).pipe(Scope.provide(scope)));
   return () => {
-    cancelled = true;
+    latest = -1;
     void EffectEx.runPromise(Scope.close(scope, Exit.void));
   };
 };

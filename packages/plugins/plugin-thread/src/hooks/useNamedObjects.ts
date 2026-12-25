@@ -15,25 +15,32 @@ const NONE: readonly NamedObject[] = [];
 /** The objects a chat's messages name, from every plugin that finds them. */
 export const useNamedObjects = (chat: Channel.Channel | Thread.Thread | undefined): readonly NamedObject[] => {
   const providers = Hooks.useCapabilities(ThreadCapabilities.NamedObjects);
-  const [objects, setObjects] = useState(NONE);
+  // With the chat they were found for, as another chat's are never shown, not even in the first render after a switch.
+  const [found, setFound] = useState<{ chat?: Channel.Channel | Thread.Thread; objects: readonly NamedObject[] }>({
+    objects: NONE,
+  });
   useEffect(() => {
     if (!chat) {
       return;
     }
-    const found = new Map<ThreadCapabilities.NamedObjectsProvider, readonly NamedObject[]>();
+    const byProvider = new Map<ThreadCapabilities.NamedObjectsProvider, readonly NamedObject[]>();
     const unsubscribes = providers.map((provider) =>
       provider.subscribe(chat, (next) => {
-        found.set(provider, next);
-        const merged = [...found.values()].flat();
+        byProvider.set(provider, next);
+        const objects = [...byProvider.values()].flat();
         // Kept when nothing changed, since a new array draws every message again.
-        setObjects((previous) => (JSON.stringify(previous) === JSON.stringify(merged) ? previous : merged));
+        setFound((previous) =>
+          previous.chat === chat && JSON.stringify(previous.objects) === JSON.stringify(objects)
+            ? previous
+            : { chat, objects },
+        );
       }),
     );
     return () => {
       unsubscribes.forEach((unsubscribe) => unsubscribe());
-      setObjects(NONE);
+      setFound({ objects: NONE });
     };
   }, [providers, chat]);
 
-  return objects;
+  return found.chat === chat ? found.objects : NONE;
 };

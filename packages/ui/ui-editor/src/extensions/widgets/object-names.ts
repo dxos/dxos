@@ -3,7 +3,7 @@
 //
 
 import { syntaxTree } from '@codemirror/language';
-import { type EditorState, type Extension, type Range } from '@codemirror/state';
+import { type EditorState, type Extension, type Range, StateField } from '@codemirror/state';
 import { Decoration, EditorView } from '@codemirror/view';
 
 import { escapeRegExpSource } from '../../util/index.ts';
@@ -26,11 +26,21 @@ const isSkipped = (state: EditorState, pos: number): boolean => {
 
 /**
  * Shows each name of an object in read-only text as a link chip that carries the object's preview card. The document
- * is not changed. A name matches as it is spelled, since many are also words. An `@name` is a mention and stays one.
+ * is not changed. A name matches as it is spelled, since many are also words. An `@name` is a mention and stays one, and
+ * a name that two objects share stays text, since it does not say which of them it means.
  */
 export const objectNames = (objects: readonly NamedObject[]): Extension => {
-  const uris = new Map(objects.flatMap(({ uri, names }) => names.map((name) => [name, uri] as const)));
-  uris.delete('');
+  const uris = new Map<string, string>();
+  const shared = new Set(['']);
+  for (const { uri, names } of objects) {
+    for (const name of names) {
+      if ((uris.get(name) ?? uri) !== uri) {
+        shared.add(name);
+      }
+      uris.set(name, uri);
+    }
+  }
+  shared.forEach((name) => uris.delete(name));
   if (uris.size === 0) {
     return [];
   }
@@ -38,7 +48,7 @@ export const objectNames = (objects: readonly NamedObject[]): Extension => {
   // The longest name first, so that a full name is one link rather than its first name.
   const names = [...uris.keys()].sort((left, right) => right.length - left.length).map(escapeRegExpSource);
   const pattern = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_@])(?:${names.join('|')})(?![\\p{L}\\p{M}\\p{N}_])`, 'gu');
-  return EditorView.decorations.compute(['doc'], (state) => {
+  const decorate = (state: EditorState) => {
     const links: Range<Decoration>[] = [];
     for (const match of state.doc.toString().matchAll(pattern)) {
       const uri = uris.get(match[0]);
@@ -52,5 +62,12 @@ export const objectNames = (objects: readonly NamedObject[]): Extension => {
       }
     }
     return Decoration.set(links);
+  };
+  return StateField.define({
+    create: decorate,
+    // A long text is parsed in steps, and what is code is only known once its part is.
+    update: (links, { docChanged, startState, state }) =>
+      docChanged || syntaxTree(startState) !== syntaxTree(state) ? decorate(state) : links,
+    provide: (field) => EditorView.decorations.from(field),
   });
 };

@@ -3,6 +3,7 @@
 //
 
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { ensureSyntaxTree } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { describe, test } from 'vitest';
@@ -18,21 +19,24 @@ const objects: NamedObject[] = [
   { uri: OKAPI, names: ['Okapi'] },
 ];
 
-/** The links in `doc`: each one's text and the object it leads to. */
-const links = (doc: string, named: readonly NamedObject[] = objects) => {
-  const state = EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage }), objectNames(named)] });
-  return state.facet(EditorView.decorations).flatMap((source) => {
+const create = (doc: string, named: readonly NamedObject[] = objects) =>
+  EditorState.create({ doc, extensions: [markdown({ base: markdownLanguage }), objectNames(named)] });
+
+/** The links in `state`: each one's text and the object it leads to. */
+const linksOf = (state: EditorState) =>
+  state.facet(EditorView.decorations).flatMap((source) => {
     const found: [string, string][] = [];
     if (typeof source !== 'function') {
-      source.between(0, doc.length, (from, to, { spec }) => {
+      source.between(0, state.doc.length, (from, to, { spec }) => {
         if (spec.widget instanceof AnchorWidget) {
-          found.push([doc.slice(from, to), spec.widget._dxn]);
+          found.push([state.sliceDoc(from, to), spec.widget._dxn]);
         }
       });
     }
     return found;
   });
-};
+
+const links = (doc: string, named?: readonly NamedObject[]) => linksOf(create(doc, named));
 
 describe('objectNames', () => {
   test('links each name, the longest first', ({ expect }) => {
@@ -49,6 +53,22 @@ describe('objectNames', () => {
 
   test('leaves mentions, code and links alone', ({ expect }) => {
     expect(links('@Priya `Priya` [Priya](https://example.com) https://example.com/Priya')).toEqual([]);
+  });
+
+  test('leaves alone code that is parsed late', ({ expect }) => {
+    const state = create(`${'Some text to read. '.repeat(400)}\n\n\`Priya\``);
+    expect(linksOf(state)).toHaveLength(1);
+    ensureSyntaxTree(state, state.doc.length, 5_000);
+    expect(linksOf(state.update({}).state)).toEqual([]);
+  });
+
+  test('leaves out a name that two objects share', ({ expect }) => {
+    const named = [...objects, { uri: 'echo:///shah', names: ['Priya', 'Priya Shah'] }];
+    expect(links('Priya, Priya Raman, Priya Shah', named)).toEqual([
+      ['Priya Raman', PRIYA],
+      ['Priya Shah', 'echo:///shah'],
+    ]);
+    expect(links('Priya', [...objects, ...objects])).toEqual([['Priya', PRIYA]]);
   });
 
   test('takes a name literally', ({ expect }) => {

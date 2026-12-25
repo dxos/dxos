@@ -25,17 +25,17 @@ const organizationEntity = (organization: Organization.Organization): KnownEntit
 /** A person or organization of the space: the id its facts are stored under, its object, and the names it goes by. */
 export type Contact = { readonly id: string; readonly uri: string; readonly names: readonly string[] };
 
-/** Lists the space's people and organizations that have a name. */
-export const listContacts = Effect.fnUntraced(function* () {
-  const people = yield* Database.query(Filter.type(Person.Person)).run;
-  const organizations = yield* Database.query(Filter.type(Organization.Organization)).run;
-  const toContact = (object: Obj.Unknown, entity: KnownEntity | undefined): Contact[] =>
-    entity ? [{ id: entity.iri, uri: Obj.getURI(object), names: [entity.label, ...(entity.aliases ?? [])] }] : [];
-  return [
-    ...people.flatMap((person) => toContact(person, personEntity(person))),
-    ...organizations.flatMap((organization) => toContact(organization, organizationEntity(organization))),
-  ];
-});
+/** The contact that an object of the space is; one without a name goes by none. */
+export const contactOf = (object: Person.Person | Organization.Organization): Contact => {
+  const isPerson = Obj.instanceOf(Person.Person, object);
+  const entity = isPerson ? personEntity(object) : organizationEntity(object);
+  const uri = Obj.getURI(object);
+  return {
+    id: isPerson ? personId(object) : uri,
+    uri,
+    names: entity ? [entity.label, ...(entity.aliases ?? [])] : [],
+  };
+};
 
 const isMember = (id: string | undefined): id is string => id?.startsWith('did:') ?? false;
 

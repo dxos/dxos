@@ -10,7 +10,6 @@ import { type Contact } from '@dxos/pipeline-conversation';
 import { namedObjects } from './named-objects.ts';
 
 const priya: Contact = { id: 'did:halo:priya', uri: 'echo:///priya', names: ['Priya', 'Priya Raman'] };
-const namesake: Contact = { id: 'echo:///shah', uri: 'echo:///shah', names: ['Priya', 'Priya Shah'] };
 const okapi: Contact = { id: 'echo:///okapi', uri: 'echo:///okapi', names: ['Okapi'] };
 
 const entity = (key: string): Fact.Term => ({ kind: 'entity', entity: Fact.EntityKey.make(key) });
@@ -35,10 +34,5 @@ describe('namedObjects', () => {
 
   test('leaves out a contact no fact is about', ({ expect }) => {
     expect(namedObjects([fact('mei', okapi.id)], [priya, okapi]).map(({ uri }) => uri)).toEqual([okapi.uri]);
-  });
-
-  test('leaves out a name that two of the contacts share', ({ expect }) => {
-    const objects = namedObjects([fact(priya.id, namesake.id)], [priya, namesake]);
-    expect(objects.map(({ names }) => names)).toEqual([['Priya Raman'], ['Priya Shah']]);
   });
 });

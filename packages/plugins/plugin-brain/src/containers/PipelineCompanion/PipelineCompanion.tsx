@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { type PropsWithChildren, useEffect, useMemo, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
@@ -104,8 +104,7 @@ const PipelinePanel = ({ registry, spaceId, conversation, facts }: PipelinePanel
             </Tabs.List>
           </Toolbar.Root>
         </Panel.Header>
-        {/* Not `Tabs.Content`, which mounts hidden for a frame, where the canvas would measure zero. */}
-        <Panel.Body classNames='min-h-0'>
+        <PipelineTabPanel tab={tab}>
           {tab === 'pipeline' ? (
             state && <PipelineDiagram state={state} />
           ) : (
@@ -115,7 +114,7 @@ const PipelinePanel = ({ registry, spaceId, conversation, facts }: PipelinePanel
               </ScrollArea.Viewport>
             </ScrollArea.Root>
           )}
-        </Panel.Body>
+        </PipelineTabPanel>
         <Panel.Footer classNames='px-3 py-1 border-t border-separator'>
           <span role='status' className='text-xs text-fg-muted' data-testid='brain.pipeline.status'>
             {state ? statusOf(state) : none}
@@ -123,6 +122,16 @@ const PipelinePanel = ({ registry, spaceId, conversation, facts }: PipelinePanel
         </Panel.Footer>
       </Panel.Root>
     </Tabs.Root>
+  );
+};
+
+/** The chosen tab's panel. Not `Tabs.Content`, which mounts hidden for a frame, where the canvas would measure zero. */
+const PipelineTabPanel = ({ tab, children }: PropsWithChildren<{ tab: PipelineTab }>) => {
+  const { hidden: _hidden, ...props } = Tabs.useContext().getContentProps({ value: tab });
+  return (
+    <Panel.Body {...props} classNames='min-h-0 dx-focus-ring'>
+      {children}
+    </Panel.Body>
   );
 };
 

@@ -180,7 +180,8 @@ feat F-1: Channel chat
     the author's avatar, with neither border, background nor emoji button.
   req F-1.5: Each message's heading MUST end in its time, right-aligned and relative ("5 minutes ago"), with the full
     date in a tooltip. The message's buttons MUST float in a toolbar above the row's top right corner while the message
-    is hovered, tapped or holds focus, once the pointer has rested on the message for 200 ms.
+    is hovered, tapped or holds focus. A pointer MUST rest on the message for 200 ms first; focus from the keyboard
+    shows the toolbar at once.
   req F-1.6: In a chat's composer, `@` MUST offer the space's other members and insert `@name`; `+` MUST offer the
     space's objects and insert a link, shown as a chip there and in the sent message; and `/` at the start MUST offer
     the channel's commands and run the one picked. `+` and a digit (`+1`) offers nothing.
@@ -831,6 +832,7 @@ decision D-65: The filter matches the text and the sender of the messages in mem
 decision D-66: A message's toolbar waits 200 ms before it appears.
   date: 2026-12-25
   by: user:richburdon
+  supersedes: D-36
   affects: [F-1.5]
 ```
 

@@ -162,13 +162,15 @@ describe('installPageActionListeners', () => {
 
     // The extension caches the list it reads on each announcement.
     let cached: string[] | undefined;
+    let announced = 0;
     page.addEventListener(PageAction.LIST_ACK_EVENT, (event) => {
       const ack: PageAction.ListAck = (event as CustomEvent).detail;
       cached = ack.ok ? ack.actions.map(({ id }) => id) : undefined;
     });
-    page.addEventListener(PageAction.READY_EVENT, () =>
-      page.dispatchEvent(new CustomEvent(PageAction.LIST_EVENT, { detail: { version: 1, id: 'list' } })),
-    );
+    page.addEventListener(PageAction.READY_EVENT, () => {
+      announced++;
+      page.dispatchEvent(new CustomEvent(PageAction.LIST_EVENT, { detail: { version: 1, id: 'list' } }));
+    });
 
     const dispose = installPageActionListeners(capabilities, { invokePromise: async () => ({}) });
     expect(cached).toEqual([]);
@@ -177,12 +179,13 @@ describe('installPageActionListeners', () => {
     expect(cached).toEqual([action.id]);
 
     dispose();
+    const before = announced;
     capabilities.contribute({
       interface: CrxCapabilities.PageAction,
       implementation: [{ ...action, id: 'after' }],
       module: 'later',
     });
-    expect(cached).toEqual([action.id]);
+    expect(announced).toBe(before);
   });
 });
 
