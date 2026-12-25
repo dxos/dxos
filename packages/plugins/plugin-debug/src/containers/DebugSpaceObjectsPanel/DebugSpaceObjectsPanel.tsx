@@ -28,7 +28,10 @@ export const DebugSpaceObjectsPanel = ({ space, onOpen, canOpen }: DebugSpaceObj
   // TODO(burdon): Guard.
   const [selectedObject] = useQuery(
     space.db,
-    selectedId ? Query.select(Filter.id(selectedId)) : Query.select(Filter.nothing()),
+    // The tree also lists deleted objects and the messages of feeds.
+    selectedId
+      ? Query.select(Filter.id(selectedId)).options({ deleted: 'include' }).from(space.db, { includeFeeds: true })
+      : Query.select(Filter.nothing()),
   );
 
   return (

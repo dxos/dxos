@@ -10,7 +10,7 @@ import React, { type ComponentRef, useCallback, useEffect, useMemo, useRef, useS
 import { type Database, Entity, Filter, Format, Obj, Query, Tag, Type } from '@dxos/echo';
 import { type VersionDiff, checkoutVersion, getEditHistoryWithDiffs } from '@dxos/echo-client';
 import { QueryBuilder, matchesFilter } from '@dxos/echo-query';
-import { type EntityId } from '@dxos/keys';
+import { EntityId } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { type Space, useQuery } from '@dxos/react-client/echo';
 import { QueryEditor } from '@dxos/react-ui-query';
@@ -88,7 +88,15 @@ export const ObjectsArticle = ({ role, ...props }: ArticleProps & { space?: Spac
   );
 
   const [selectedId, setSelectedId] = useState<string>();
-  const selected = useMemo(() => items.find((item) => item.id === selectedId), [items, selectedId]);
+  const listed = useMemo(() => items.find((item) => item.id === selectedId), [items, selectedId]);
+  // The tree also reaches the messages of feeds, which `items` leaves out.
+  const [unlisted] = useQuery(
+    db,
+    db && !listed && selectedId && EntityId.isValid(selectedId)
+      ? Query.select(Filter.id(selectedId)).options({ deleted: 'include' }).from(db, { includeFeeds: true })
+      : Query.select(Filter.nothing()),
+  );
+  const selected = listed ?? unlisted;
   // The version is held here rather than in the inspector, so the blob preview shows the same version it does.
   const [version, setVersion] = useState<number>();
   // An edit keeps the entity's identity, so its atom is what tells the memos below to recompute.

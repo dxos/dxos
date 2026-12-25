@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, test } from 'vitest';
 import { Annotation, Database, DXN, Entity, Feed, Obj, Ref, Relation, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
+import { EID, SpaceId } from '@dxos/keys';
 import { TestSchema } from '@dxos/schema/testing';
 
 import { ObjectsTreeModel } from './ObjectsTree.tsx';
@@ -32,6 +33,15 @@ class Note extends Type.makeObject<Note>(DXN.make('com.example.test.note', '0.1.
 /** Shaped like a chat message, whose text is in its blocks. */
 class Post extends Type.makeObject<Post>(DXN.make('com.example.test.post', '0.1.0'))(
   Schema.Struct({ blocks: Schema.Array(Schema.Struct({ text: Schema.String })) }),
+) {}
+
+/** Has a property under the name the tree gives the link to a parent. */
+class Bracketed extends Type.makeObject<Bracketed>(DXN.make('com.example.test.bracketed', '0.1.0'))(
+  Schema.Struct({ '(parent)': Schema.String }),
+) {}
+
+class Credential extends Type.makeObject<Credential>(DXN.make('com.example.test.credential', '0.1.0'))(
+  Schema.Struct({ token: Schema.String }).pipe(Annotation.LabelAnnotation.set(['token'])),
 ) {}
 
 const ROOT = 'objects';
@@ -176,7 +186,7 @@ describe('ObjectsTreeModel', () => {
   describe('rows', () => {
     const setup = async () => {
       const { db, graph } = await builder.createDatabase({
-        types: [Feed.Feed, Note, Post, TestSchema.Person, WorksAt],
+        types: [Bracketed, Credential, Feed.Feed, Note, Post, TestSchema.Person, WorksAt],
       });
       graph.registry.add([TestSchema.Organization]);
       const model = new ObjectsTreeModel(db, null, () => {});
@@ -281,6 +291,52 @@ describe('ObjectsTreeModel', () => {
           .get(model.treeModel.childIds(messages))
           .map((id) => registry.get(model.treeModel.itemProps([ROOT, id])).label);
       await expect.poll(labels).toEqual(['Hello', 'there, Alice']);
+    });
+
+    test('a property named like a link keeps its own row', async ({ expect }) => {
+      const { db, open, rows } = await setup();
+      const parent = db.add(Obj.make(Note, { title: 'Parent', links: [] }));
+      const child = db.add(Obj.make(Bracketed, { [Obj.Parent]: parent, '(parent)': 'own value' }));
+      const children = `${parent.id}/:children`;
+      open(parent.id);
+      open(children);
+      open(`${children}/${child.id}`);
+      await expect.poll(() => rows(`${children}/${child.id}`)).toContainEqual(['(parent)', 'Parent']);
+      expect(rows(`${children}/${child.id}`)).toContainEqual(['(parent)', 'own value']);
+    });
+
+    test('an object with no label is found by its type', async ({ expect }) => {
+      const { db, model, registry, rows } = await setup();
+      db.add(Obj.make(Note, { title: 'Plan', links: [] }));
+      const post = db.add(Obj.make(Post, { blocks: [] }));
+      await expect.poll(() => rows(ROOT).length).toBe(2);
+      registry.set(model.filter, 'test.post');
+      expect(registry.get(model.treeModel.childIds())).toEqual([post.id]);
+      registry.set(model.filter, 'test.note');
+      expect(registry.get(model.treeModel.childIds())).toEqual([]);
+    });
+
+    test('a secret is redacted where it is the label', async ({ expect }) => {
+      const { db, model, registry, rows } = await setup();
+      const credential = db.add(Obj.make(Credential, { token: 'abc' }));
+      await expect.poll(() => rows(ROOT).length).toBe(1);
+      expect(registry.get(model.treeModel.itemProps([ROOT, credential.id])).label).toBe('[redacted]');
+      registry.set(model.filter, 'abc');
+      expect(registry.get(model.treeModel.childIds())).toEqual([]);
+    });
+
+    test('a reference into another space is not taken for the object with the same id here', async ({ expect }) => {
+      const { db, model, registry, open, rows } = await setup();
+      const local = db.add(Obj.make(Note, { title: 'Local', links: [] }));
+      const elsewhere = EID.make({ spaceId: SpaceId.random(), entityId: local.id });
+      const own = EID.make({ spaceId: db.spaceId, entityId: local.id });
+      const note = db.add(Obj.make(Note, { title: 'Plan', links: [Ref.fromURI(elsewhere), Ref.fromURI(own)] }));
+      open(note.id);
+      open(`${note.id}/links`);
+      await expect.poll(() => rows(`${note.id}/links`)[1]).toEqual(['1', 'Local']);
+      const item = registry.get(model.treeModel.item(`${note.id}/links/0`));
+      expect(item?.kind).toBe('ref');
+      expect(item?.entity).toBeUndefined();
     });
   });
 });

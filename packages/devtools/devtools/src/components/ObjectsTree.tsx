@@ -37,7 +37,7 @@ export interface ObjectsTreeProps {
   onSelect?: (entity: Entity.Snapshot) => void;
   onOpen?: (object: Obj.Unknown) => void;
   canOpen?: (entity: Entity.Snapshot) => boolean;
-  /** Narrows the top-level rows to those whose label contains this text (case-insensitive). */
+  /** Narrows the top-level rows to those whose label, or type where they have none, contains this text (case-insensitive). */
   filter?: string;
   /** Narrows the top-level rows to these entities (e.g. the matches of a query); all rows when undefined. */
   ids?: ReadonlySet<string>;
@@ -463,20 +463,22 @@ export class ObjectsTreeModel {
     const snapshot = get(Entity.atom(entity));
     const properties = entries(toJson(entity)).filter(([key]) => !HIDDEN_KEYS.has(key));
     const parent = Obj.isObject(entity) ? (get(Obj.parentAtom(entity)) ?? Obj.getParent(entity)) : undefined;
-    const links: [string, string | undefined][] = Relation.isSnapshot(snapshot)
+    const links: [LinkName, string | undefined][] = Relation.isSnapshot(snapshot)
       ? [
-          ['(source)', Relation.getSourceURI(snapshot)],
-          ['(target)', Relation.getTargetURI(snapshot)],
+          ['source', Relation.getSourceURI(snapshot)],
+          ['target', Relation.getTargetURI(snapshot)],
         ]
-      : [['(parent)', parent && Entity.getURI(parent)]];
+      : [['parent', parent && Entity.getURI(parent)]];
     const rows = [
       ...properties.map(([key, value]) => makeProperty(id, key, value)),
-      ...links.flatMap(([name, uri]) => (uri ? [makeProperty(id, name, { '/': uri })] : [])),
+      ...links.flatMap(([name, uri]) =>
+        uri ? [{ ...makeProperty(id, `(${name})`, { '/': uri }), id: linkId(id, name) }] : [],
+      ),
     ];
 
     const { children, relations } = get(this.#links(entity));
     const group = (name: GroupName, count?: number): ObjectsTreeItem => ({
-      id: groupId(id, name),
+      id: linkId(id, name),
       kind: 'group',
       name: `(${name})`,
       value: null,
@@ -504,9 +506,9 @@ export class ObjectsTreeModel {
       direction,
     });
     switch (id) {
-      case groupId(parentId(id) ?? '', 'children'):
+      case linkId(parentId(id) ?? '', 'children'):
         return get(this.#links(entity)).children.map((child) => member(child));
-      case groupId(parentId(id) ?? '', 'relations'):
+      case linkId(parentId(id) ?? '', 'relations'):
         return get(this.#links(entity)).relations.map(({ relation, direction }) => member(relation, direction));
       default:
         return Obj.instanceOf(Feed.Feed, entity) ? get(this.#messages(entity)).map((message) => member(message)) : [];
@@ -515,13 +517,14 @@ export class ObjectsTreeModel {
 
   /** Looks up the targets of the references among `rows` with one query, however many there are. */
   #resolve(get: Atom.AtomContext, rows: ObjectsTreeItem[]): ObjectsTreeItem[] {
-    const ids = new Set(rows.flatMap(({ value }) => getRefEntityId(value) ?? []));
+    const targetOf = ({ value }: ObjectsTreeItem) => getRefEntityId(value, this.#database.spaceId);
+    const ids = new Set(rows.flatMap((row) => targetOf(row) ?? []));
     if (ids.size === 0) {
       return rows;
     }
     const targets = new Map(get(this.#targets([...ids].sort().join(','))).map((entity) => [entity.id, entity]));
     return rows.map((row) => {
-      const target = getRefEntityId(row.value);
+      const target = targetOf(row);
       return target ? { ...row, entity: targets.get(target) } : row;
     });
   }
@@ -574,7 +577,7 @@ export class ObjectsTreeModel {
     const matches = (entity: Entity.Unknown) =>
       !filter ||
       describe(get(Entity.atom(entity)))
-        .label.toLowerCase()
+        .searchText.toLowerCase()
         .includes(filter);
     const list = (entities: readonly Entity.Unknown[]) =>
       entities
@@ -632,8 +635,10 @@ const incoming: RelationDirection = 'incoming';
 
 type GroupName = 'children' | 'relations' | 'messages';
 
-/** The `:` is a character `childId` always escapes, so no property can take a group's id. */
-const groupId = (id: string, name: GroupName) => `${id}/:${name}`;
+type LinkName = GroupName | 'parent' | 'source' | 'target';
+
+/** The `:` is a character `childId` always escapes, so no property can take a bracketed link's id. */
+const linkId = (id: string, name: LinkName) => `${id}/:${name}`;
 
 /** Undefined for a top-level row. */
 const parentId = (id: string): string | undefined => {
@@ -673,13 +678,22 @@ const describe = (entity: Entity.Snapshot) => {
     icon: Relation.isSnapshot(entity) ? DEFAULT_RELATION_ICON : DEFAULT_OBJECT_ICON,
     hue: undefined,
   };
+  const typename = Entity.getTypename(entity);
+  const text = redactLabel(entity, Entity.getLabel(entity)) || blockText(entity);
   return {
     icon,
     hue,
-    label: Entity.getLabel(entity) || blockText(entity) || `…${entity.id.slice(-6)}`,
-    typename: Entity.getTypename(entity),
+    label: text || `…${entity.id.slice(-6)}`,
+    searchText: text || typename || '',
+    typename,
     deleted: Entity.isDeleted(entity),
   };
+};
+
+/** A schema can name a secret property as its label, which only the value gives away. */
+const redactLabel = (entity: Entity.Snapshot, label: string | undefined): string | undefined => {
+  const secret = [...SECRET_KEYS].find((key) => Reflect.get(entity, key) === label);
+  return secret && label ? redactSecret(secret, label) : label;
 };
 
 /** Text of an entity made of content blocks (a message), on one line. */

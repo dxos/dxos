@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { EID, type EntityId } from '@dxos/keys';
+import { EID, type EntityId, type SpaceId } from '@dxos/keys';
 
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
@@ -45,12 +45,14 @@ const isRef = (value: JsonValue): boolean =>
   typeof value['/'] === 'string' &&
   Object.keys(value).every((key) => key === '/' || key === 'target');
 
-export const getRefEntityId = (value: JsonValue): EntityId | undefined => {
+/** With a `spaceId`, a reference into another space has no id here: a copied space keeps its entity ids. */
+export const getRefEntityId = (value: JsonValue, spaceId?: SpaceId): EntityId | undefined => {
   if (!isRef(value) || !isRecord(value) || typeof value['/'] !== 'string') {
     return undefined;
   }
   const eid = EID.tryParse(value['/']);
-  return eid ? EID.getEntityId(eid) : undefined;
+  const refSpaceId = eid && EID.getSpaceId(eid);
+  return eid && (!spaceId || !refSpaceId || refSpaceId === spaceId) ? EID.getEntityId(eid) : undefined;
 };
 
 export const kindOf = (value: JsonValue): PropertyKind => {
@@ -75,12 +77,13 @@ export const kindOf = (value: JsonValue): PropertyKind => {
   }
 };
 
+/** The contents of a value; for a reference, of the target inlined in it, if any. */
 export const entries = (value: JsonValue | undefined): [string, JsonValue][] => {
   if (Array.isArray(value)) {
     return value.map((child, index) => [String(index), child]);
   }
-  if (value !== undefined && isRecord(value) && !isRef(value)) {
-    return Object.entries(value);
+  if (value !== undefined && isRecord(value)) {
+    return isRef(value) ? entries(value.target) : Object.entries(value);
   }
   return [];
 };

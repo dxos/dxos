@@ -240,7 +240,7 @@ class PropertyTreeModel {
   #children = Atom.family((id: string) =>
     Atom.make((get): PropertyNode[] => {
       const node = get(this.#item(id));
-      const value = node?.kind === 'ref' ? get(this.#target(id))?.json : node?.value;
+      const value = node?.kind === 'ref' ? (get(this.#target(id))?.json ?? node.value) : node?.value;
       return entries(value).map(([key, child]) => makeNode(childId(id, key), key, child));
     }),
   );
@@ -261,7 +261,7 @@ class PropertyTreeModel {
   #target = Atom.family((id: string) =>
     Atom.make((get): RefTarget => {
       const node = get(this.#item(id));
-      const entityId = node?.kind === 'ref' ? getRefEntityId(node.value) : undefined;
+      const entityId = node?.kind === 'ref' ? getRefEntityId(node.value, this.#db?.spaceId) : undefined;
       return entityId ? get(this.#entity(entityId)) : undefined;
     }),
   );
