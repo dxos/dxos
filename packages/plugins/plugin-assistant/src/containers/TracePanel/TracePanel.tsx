@@ -2,6 +2,7 @@
 // Copyright 2025 DXOS.org
 //
 
+import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Duration from 'effect/Duration';
 import * as Option from 'effect/Option';
 import * as Atom from 'effect/reactivity/Atom';
@@ -18,7 +19,7 @@ import * as Process from '@dxos/compute/Process';
 import * as Script from '@dxos/compute/Script';
 import type * as Trace from '@dxos/compute/Trace';
 import * as Trigger from '@dxos/compute/Trigger';
-import { Annotation, Filter, Type } from '@dxos/echo';
+import { Annotation, Filter, Obj, Type } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import { EID } from '@dxos/keys';
 import { useAttentionAttributes, useSelection, useSelectionActions } from '@dxos/react-ui-attention';
@@ -26,6 +27,8 @@ import {
   TracePanel as NaturalTracePanel,
   type TracePanelProps as NaturalTracePanelProps,
   type ProcessEnvironment,
+  getProcessSessionLabel,
+  getSessionLabels,
   getTracedProcessInfo,
   parseProcessEnvironments,
   traceMessagesQuery,
@@ -35,7 +38,7 @@ import {
 } from '@dxos/react-ui-trace';
 import * as Util from '@dxos/react-ui/Util';
 
-import { useRemoteProcessRefresh } from '#hooks';
+import { sessionFromChat, useRemoteProcessRefresh } from '#hooks';
 import { AssistantCapabilities } from '#types';
 
 export type TracePanelProps = AppSurface.SpaceArticleProps<Pick<NaturalTracePanelProps, 'onProcessTerminate'>>;
@@ -102,37 +105,29 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
     }, [handlerSets, scriptTriggers]);
     const graph = useExecutionGraph(space, monitor?.processTreeAtom, { selectedPids, resolveOperation });
 
-    // A process only knows the feed it serves, so the chat's name is joined in here rather than
-    // carried on the process itself.
     const chats = useQuery(space.db, Filter.type(Agent.Session));
-    const chatNamesByFeed = useMemo(() => {
-      const names = new Map<string, string>();
-      for (const chat of chats) {
-        const name = chat.name?.trim();
-        if (name) {
-          names.set(entityKey(chat.feed.uri), name);
-        }
-      }
-      return names;
-    }, [chats]);
+    // A chat is named in place after its first turn, which the query does not report.
+    const sessionLabelsAtom = useMemo(
+      () =>
+        Atom.make((get) =>
+          getSessionLabels(
+            chats.map((chat) => ({ ...sessionFromChat(chat), label: get(Obj.atomProperty(chat, 'name')) })),
+          ),
+        ),
+      [chats],
+    );
+    const sessionLabels = useAtomValue(sessionLabelsAtom);
 
-    // Only the agent process itself is renamed: its children inherit the conversation environment and
-    // keep their own operation names.
+    // Only the agent process itself is renamed: its children inherit the session and keep their own operation names.
     const resolveLabel = useCallback(
       (process: Process.Process) => {
         if (getTracedProcessInfo(process)) {
           // A traced process keeps no trace meta beyond its pid, and the name resolves by key alone.
           return resolveOperation(process.key, { pid: process.pid })?.name;
         }
-        if (!Process.isHarnessHost(process)) {
-          return undefined;
-        }
-        const target = Annotation.getDictionary(process.params.annotations, Process.TargetAnnotation).pipe(
-          Option.getOrUndefined,
-        );
-        return target === undefined ? undefined : chatNamesByFeed.get(entityKey(target.toString()));
+        return Process.isHarnessHost(process) ? getProcessSessionLabel(process, sessionLabels) : undefined;
       },
-      [chatNamesByFeed, resolveOperation],
+      [sessionLabels, resolveOperation],
     );
 
     const handleOpenLink = useCallback(
@@ -179,7 +174,7 @@ TracePanel.displayName = 'TracePanel';
 // Stable ref.
 const atomEmpty = Atom.make(() => [] as const);
 
-/** Entity id of a feed URI, the join key between a process environment and a chat's feed ref. */
+/** Entity id of an ECHO URI, so the space-relative and absolute forms of one reference compare equal. */
 const entityKey = (uri: string): string => {
   const eid = EID.tryParse(uri);
   return (eid && EID.getEntityId(eid)) ?? uri;
