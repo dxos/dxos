@@ -5,9 +5,13 @@
 //
 
 /**
+ *   pnpm qa status | runs | failing | flaky | test <id or words>   [--branch <name> | --all-branches] [--days <n>]
+ *                                                                 [--kind <kind>] [--limit <n>] [--json]
  *   node packages/common/qa/bin/qa.ts push [--dry-run] [--bundle <dir> [--url <page>]]
  *
- * Pushes the results of the tests that just ran to the QA service, at `DX_QA_URL` with `DX_QA_TOKEN`; with `--bundle`,
+ * The first line reads from the QA service: see the `qa-results` skill. It exits 1 when it cannot answer.
+ *
+ * `push` sends the results of the tests that just ran to the QA service, at `DX_QA_URL` with `DX_QA_TOKEN`; with `--bundle`,
  * the demos of an autocue bundle instead. Never fails: it runs after the tests, whose outcome it only reports. On a
  * developer's machine, both variables can be in `.secrets/qa.env`, here or in the primary checkout.
  */
@@ -31,6 +35,12 @@ const { positionals, values } = parseArgs({
     'dry-run': { type: 'boolean', default: false },
     'bundle': { type: 'string' },
     'url': { type: 'string' },
+    'branch': { type: 'string', default: 'main' },
+    'all-branches': { type: 'boolean', default: false },
+    'days': { type: 'string', default: '30' },
+    'kind': { type: 'string' },
+    'limit': { type: 'string' },
+    'json': { type: 'boolean', default: false },
   },
 });
 
@@ -78,9 +88,9 @@ const push = async () => {
   console.log('qa: pushed.');
 };
 
-if (positionals[0] !== 'push') {
-  warn(`unknown command "${positionals[0] ?? ''}"; expected push`);
-} else {
+const [command, ...rest] = positionals;
+
+if (command === 'push') {
   try {
     await push();
   } catch (error) {
@@ -88,4 +98,18 @@ if (positionals[0] !== 'push') {
     const reason = error instanceof Error && error.cause instanceof Error ? ` (${error.cause.message})` : '';
     warn(`the results were not pushed: ${error instanceof Error ? error.message : String(error)}${reason}`);
   }
+} else {
+  // Loaded only here: a push runs where no package was built or installed.
+  const { read } = await import('../src/node/read-command.ts');
+  process.exitCode = await read({
+    command,
+    words: rest,
+    branch: values['all-branches'] ? undefined : values.branch,
+    days: Number(values.days),
+    kind: values.kind,
+    limit: values.limit === undefined ? undefined : Number(values.limit),
+    json: values.json,
+    credentials: readCredentials(),
+    workspaceRoot: WORKSPACE_ROOT,
+  });
 }

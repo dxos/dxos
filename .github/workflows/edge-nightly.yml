@@ -148,6 +148,17 @@ jobs:
           node scripts/ci-event.mjs \
             --batch "$(ls -td packages/e2e/blade-runner/out/results/*/ | head -1)join-latency.events.ndjson"
 
+      - name: Push results to QA
+        if: ${{ !cancelled() }}
+        # Longer than the command's own deadlines, which are 6 minutes together.
+        timeout-minutes: 7
+        continue-on-error: true
+        uses: ./.github/actions/qa-push
+        with:
+          url: ${{ vars.DX_QA_URL }}
+          token: ${{ secrets.DX_QA_TOKEN }}
+          shard: edge-join-latency
+
   # An hour of randomized commands against a fleet of real peers, asserted against an in-memory
   # model. Independent of `join-latency`: a red soak should not withhold a latency number.
   soak:
@@ -209,3 +220,14 @@ jobs:
           name: edge-soak
           path: packages/e2e/blade-runner/out
           retention-days: 14
+
+      - name: Push results to QA
+        if: ${{ !cancelled() }}
+        # Longer than the command's own deadlines, which are 6 minutes together.
+        timeout-minutes: 7
+        continue-on-error: true
+        uses: ./.github/actions/qa-push
+        with:
+          url: ${{ vars.DX_QA_URL }}
+          token: ${{ secrets.DX_QA_TOKEN }}
+          shard: edge-soak

@@ -9084,6 +9084,9 @@ importers:
       '@dxos/protocols':
         specifier: workspace:*
         version: link:../../core/protocols
+      '@dxos/qa':
+        specifier: workspace:*
+        version: link:../../common/qa
       '@dxos/random':
         specifier: workspace:*
         version: link:../../common/random

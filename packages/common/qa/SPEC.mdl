@@ -251,6 +251,8 @@ feat F-3: A push never decides a build
   uses: [op:push]
 
   req F-3.1: Pushing is one of the last steps of each CI job that runs tests, and runs when tests failed too.
+  req F-3.9: The nightly runs push like the others: end-to-end tests, performance, EDGE latency, EDGE load and the mail canary. A
+    blade-runner plan writes its outcome as one test with its measurements as metrics.
   req F-3.2: When the push fails for any reason, it prints a warning and exits 0. With no token it prints a notice
     and exits 0, which is the case for a pull request from a fork.
   req F-3.3: A push has a deadline of 60 seconds for reports and 5 minutes for artifacts, so a slow
@@ -896,6 +898,35 @@ feat F-11: An editor shows how each test does
     shown or logged. Without one, or when a read fails, one item in the status bar says so and nothing else does.
 ```
 
+```mdl
+feat F-12: An agent asks what the tests say
+  uses: [op:read]
+
+  req F-12.1: `pnpm qa` answers from the service which tests fail, which are flaky, how the last runs did, and how one test did over
+    its runs. It changes nothing.
+  req F-12.2: A failing test is shown with the run in which it began to fail, the commits that can have caused it, its error, its file
+    and the command that runs it.
+  req F-12.3: It answers for `main` over 30 days unless told otherwise. When there are no results it says so and names the
+    branches that have some, and never says that the tests pass.
+  req F-12.4: With `--json` it prints the same as data. It exits with 1 when it could not answer, and never prints the token.
+  req F-12.5: The skill `qa-results` tells an agent when to ask, and how to go from the answer to a fix.
+```
+
+```mdl
+op read
+  desc: >
+    `pnpm qa <status|runs|failing|flaky|test>`. Reads the service with the address in `DX_QA_URL` and the token in
+    `DX_QA_TOKEN`, from the environment or `.secrets/qa.env`.
+  input:
+    query?: string             # for `test`: an id, or words of the name
+    branch?: string            # `main` by default
+    days?: number              # 30 by default
+    kind?: TestKind
+    limit?: number             # 10 by default
+    json?: boolean
+  output: void
+```
+
 ## Acceptance
 
 ```mdl
@@ -1493,4 +1524,46 @@ decision D-62: "Not run" is shown only where the service has results of the pack
   for: user:dmaretskyi
   affects: [F-11.1]
   why: Elsewhere a missing result says nothing about the test.
+```
+
+```mdl
+decision D-63: The nightly end-to-end runs also push their data.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-3.9]
+```
+
+```mdl
+decision D-64: This covers the EDGE latency, EDGE load and mail canary nightlies, but not the scores of the assistant evals. Fills in [D-63].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.9]
+  why: The three drive a deployed system from end to end; an eval's score is of a model and needs a kind of its own.
+```
+
+```mdl
+decision D-65: An agent can query the service for the current state of the tests, for example to fix what is failing.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-12, op:read]
+```
+
+```mdl
+decision D-66: The query is a command of `@dxos/qa` beside the push, and the skill only says how to use it. Fills in [D-65].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-12.1, F-12.5]
+  why: A person can run it too, and it finds the commits with the same code as the dashboard.
+  rejected: A script inside the skill, which would hold a second copy of the API.
+```
+
+```mdl
+decision D-67: No results is an answer of its own, never shown as success. Fills in [D-65].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-12.3]
+  why: A branch without runs would otherwise read as green.
 ```

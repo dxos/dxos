@@ -35,6 +35,9 @@
       "path": "../../common/node-std"
     },
     {
+      "path": "../../common/qa"
+    },
+    {
       "path": "../../common/random"
     },
     {
