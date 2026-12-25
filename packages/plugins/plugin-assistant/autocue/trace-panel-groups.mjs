@@ -146,6 +146,12 @@ export const steps = [
       );
       await page.locator('[data-testid="spacePlugin.space"]').last().click();
       await page.locator(TREE_ITEM('Mailboxes')).first().waitFor({ timeout: 60_000 });
+      // The space's Help opens a moment after its Home does.
+      await page
+        .locator('[data-testid="plankHeading.closeCompanion"]')
+        .first()
+        .waitFor({ timeout: 8_000 })
+        .catch(() => {});
       await closeCompanion(page);
     },
   },

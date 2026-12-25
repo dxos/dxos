@@ -116,7 +116,8 @@ export const useProcessDescriptions = (
       }
 
       const operation = resolveOperation(process.key);
-      const trigger = processTriggers.get(process.pid);
+      // The trace reaches a live run late, and is all there is to tell a finished one's trigger.
+      const trigger = getAnnotation(process, Process.TriggerAnnotation) ?? processTriggers.get(process.pid);
       const run = trigger === undefined ? undefined : runs.get(entityKey(trigger));
       if (run?.script) {
         const { label, icon, iconHue } = run.script;
@@ -166,8 +167,10 @@ const getSubject = (get: Atom.AtomContext, { spec, input }: Trigger.Trigger): Ob
   return undefined;
 };
 
-const getTarget = (process: Process.Process): string | undefined =>
-  Annotation.getDictionary(process.params.annotations, Process.TargetAnnotation).pipe(
+const getTarget = (process: Process.Process): string | undefined => getAnnotation(process, Process.TargetAnnotation);
+
+const getAnnotation = (process: Process.Process, annotation: Annotation.Annotation<URI.URI>): string | undefined =>
+  Annotation.getDictionary(process.params.annotations, annotation).pipe(
     Option.map((uri) => uri.toString()),
     Option.getOrUndefined,
   );
