@@ -4,9 +4,9 @@
 
 import * as Effect from 'effect/Effect';
 
-import { type QaClient, QaClientError } from '../client.ts';
 import { reportId } from '../identity.ts';
 import { buildMatrix, summarizeReport, summarizeRun, toCell, toRows } from '../matrix.ts';
+import type * as QaService from '../QaService.ts';
 import { type Metric, type Metrics, REPORT_FORMAT, type RunReport, type Stage, type TestResult } from '../report.ts';
 
 const RUNS = 30;
@@ -305,7 +305,7 @@ export const seedReports = (): RunReport[] => {
 };
 
 /** A client that answers from reports in memory, through the same projections the service uses. */
-export const makeMemoryClient = (reports: readonly RunReport[]): QaClient => {
+export const makeMemoryClient = (reports: readonly RunReport[]): QaService.Reader => {
   const byRun = Map.groupBy(reports, ({ run }) => run.id);
   const runs = [...byRun.values()]
     .flatMap((group) => summarizeRun(group.map(summarizeReport)) ?? [])
@@ -318,14 +318,17 @@ export const makeMemoryClient = (reports: readonly RunReport[]): QaClient => {
       .slice(0, limit);
 
   return {
-    listRuns: ({ limit = 50, ...query } = {}) => Effect.succeed({ runs: select({ ...query, limit }) }),
-    getRun: (runId) => {
+    listRuns: ({ limit = 50, trigger, ...query }) =>
+      Effect.succeed({
+        runs: select({ ...query, limit: runs.length })
+          .filter(({ run }) => !trigger || run.trigger === trigger)
+          .slice(0, limit),
+      }),
+    getRun: ({ runId }) => {
       const run = runs.find(({ run }) => run.id === runId);
-      return run
-        ? Effect.succeed({ run, reports: byRun.get(runId) ?? [] })
-        : Effect.fail(new QaClientError({ message: `No run ${runId}.`, status: 404 }));
+      return Effect.succeed(run ? { run, reports: byRun.get(runId) ?? [] } : null);
     },
-    getMatrix: ({ kind, prefix = [], runs: limit = 30, ...query } = {}) =>
+    getMatrix: ({ kind, prefix = [], runs: limit = 30, ...query }) =>
       Effect.succeed(
         buildMatrix({
           runs: select({ ...query, limit }),
@@ -335,11 +338,11 @@ export const makeMemoryClient = (reports: readonly RunReport[]): QaClient => {
           readAt: new Date(LAST_RUN).toISOString(),
         }),
       ),
-    getHistory: (id, { limit = 50, branch } = {}) => {
+    getHistory: ({ testId: id, limit = 50, branch }) => {
       const own = rows.filter(({ test_id }) => test_id === id);
       const first = own.at(0);
       if (!first) {
-        return Effect.fail(new QaClientError({ message: `No test ${id}.`, status: 404 }));
+        return Effect.succeed(null);
       }
       return Effect.succeed({
         testId: id,

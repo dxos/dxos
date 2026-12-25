@@ -7,12 +7,12 @@ import React, { type ComponentType, useState } from 'react';
 
 import { makeMemoryClient, seedReports } from '@dxos/qa/testing';
 
-import { type DashboardProps, DEFAULT_VIEW, type DashboardView, type Selection } from '#model';
+import { type DashboardProps, type DashboardView, DEFAULT_VIEW, type Selection } from '#model';
 
 /** The seeded service, for a story that reads a run or a test's history. */
 export const seedClient = makeMemoryClient(seedReports());
 
-const matrix = Effect.runSync(seedClient.getMatrix());
+const matrix = Effect.runSync(seedClient.getMatrix({}));
 
 export type DashboardStoryProps = {
   dashboard: ComponentType<DashboardProps>;

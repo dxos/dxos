@@ -32,10 +32,12 @@
     "src"
   ],
   "dependencies": {
+    "@dxos/compute": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@dxos/effect": "workspace:*",
     "vitest": "catalog:"
   },
-  "slice": "common"
+  "slice": "core-api"
 }

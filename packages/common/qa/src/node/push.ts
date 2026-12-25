@@ -8,6 +8,7 @@ import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 
 import { reportId } from '../identity.ts';
+import { SERVICE_KEY } from '../key.ts';
 import { type Artifact, REPORT_FORMAT, type RunReport, type TestResult } from '../report.ts';
 import { type Context, readContext } from './context.ts';
 import { type LocalResult, fromPlaywright, fromScoreEvents } from './convert.ts';
@@ -166,7 +167,7 @@ export const send = async ({ report, files }: Collected, { url, token, warn }: S
       test.artifacts ? { ...test, artifacts: test.artifacts.filter(({ sha256 }) => !missing.has(sha256)) } : test,
     ),
   };
-  const response = await fetch(`${base}/reports`, {
+  const response = await fetch(`${base}/service/${SERVICE_KEY}/pushReport`, {
     method: 'POST',
     headers: { authorization, 'content-type': 'application/json', 'content-encoding': 'gzip' },
     body: new Uint8Array(gzipSync(JSON.stringify(complete))),

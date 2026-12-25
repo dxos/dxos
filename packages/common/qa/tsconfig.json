@@ -8,5 +8,12 @@
   "include": [
     "src"
   ],
-  "references": []
+  "references": [
+    {
+      "path": "../../core/compute/compute"
+    },
+    {
+      "path": "../effect"
+    }
+  ]
 }

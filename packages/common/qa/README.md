@@ -19,11 +19,11 @@ warning.
 ## Read results
 
 ```ts
-import * as Effect from 'effect/Effect';
+import { EffectEx } from "@dxos/effect";
 
-import { makeClient } from '@dxos/qa';
+import { QaService } from '@dxos/qa';
 
-const matrix = await Effect.runPromise(makeClient({ url, token }).getMatrix({ kind: 'perf', runs: 30 }));
+const matrix = await EffectEx.runPromise(QaService.makeClient({ url, token }).getMatrix({ kind: 'perf', runs: 30 }));
 ```
 
 `@dxos/qa/testing` has 30 seeded runs and a client that reads them from memory.

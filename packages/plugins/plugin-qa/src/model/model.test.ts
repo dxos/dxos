@@ -10,7 +10,7 @@ import { makeMemoryClient, seedReports } from '@dxos/qa/testing';
 import { infoOf, trendOf, valueOf } from './measure.ts';
 import { type ResultNode, buildTree, filterTree, findNode, flattenTree, isTroubled } from './tree.ts';
 
-const matrix = Effect.runSync(makeMemoryClient(seedReports()).getMatrix());
+const matrix = Effect.runSync(makeMemoryClient(seedReports()).getMatrix({}));
 const tree = buildTree(matrix);
 
 const byName = (nodes: readonly ResultNode[], name: string): ResultNode | undefined =>
