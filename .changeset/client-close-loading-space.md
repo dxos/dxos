@@ -1,4 +1,5 @@
 ---
+# multiple-changesets: a client that hangs on close is looked up under the client, not under chat threads or forms
 '@dxos/client': patch
 ---
 
