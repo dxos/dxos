@@ -10,7 +10,7 @@
    their own operation and trigger. Proposal: the same contract for every subject (section 5.1).
 2. **About 25 operations call a model directly, with no shared policy.** Model, timeout, error and cancel handling differ
    per call site, and at least six callers drop the error. Proposal: one helper (section 5.3).
-3. **Three separate code paths answer a mention of Kai, and three more start an agent without one.** Each finds or creates its session differently.
+3. **Four separate code paths answer a mention of Kai, and three more start an agent without one.** Each finds or creates its session differently.
    None lets the person choose an agent. Proposal: one invocation request and an agent directory (section 5.2).
 4. **The device of the person who asks runs the turn.** If that app closes, the reply fails after 3.5 minutes. This is the
    root of most multi-user and offline problems (sections 6 and 7).
@@ -126,6 +126,7 @@ to a subject, so it is deleted with that subject.
 | Channel chat, `P/thread` `ChannelArticle` | `AppendChannelMessage` schedules `AnswerMention` | Oldest session that is a child of the feed, else a new one parented to the feed. `P/assistant/src/capabilities/chat-agent-runner.ts` | The channel's own feed. Each turn runs in a trajectory thread under the message that asked |
 | Thread chat, `P/thread` `ThreadArticle` | The client calls `AnswerMention` after it appends | As above | `Thread.feed` |
 | Comments, `P/review` `CommentsArticle` | `AddMessage` schedules `RespondToThread` when `commentAgentMode` allows it | Any session that is a child of the thread, else a new one parented to the thread. `comment-agent-runner.ts` | `Thread.feed` |
+| Outline items, `P/tasks` | `AnswerMention` in `OutlineOperation` | The outline's companion chat, through `CompanionAgentRunner` | The session's own feed; the answer is written into the outline item |
 | Meeting transcript, `P/meeting/src/process/MeetingParticipantProcess.ts` | A spoken line that names Kai | With an `Agent` in the space, that agent's session for the meeting; otherwise the meeting's own | The session's own feed; the reply is written to the meeting |
 
 These start an agent without a mention:
@@ -136,7 +137,7 @@ These start an agent without a mention:
 | Discord, freeq and email, `P/agent` `ensure-channel-chat.ts`, `ensure-participant-chat.ts`, `ensure-session-chat.ts` | Message received on EDGE | Parented to an `Agent`, found by foreign key | One feed per conversation |
 | Task delegation, `P/projects` `delegate-task-to-chat.ts` | Button or skill | New session with the task on it; the caller can choose the harness | The session's own feed |
 
-Mailboxes, documents, sheets and outlines have no mention of their own. Documents and sheets reach Kai through comments.
+Mailboxes, documents and sheets have no mention of their own. Documents and sheets reach Kai through comments.
 
 ### 3.2 Stories
 
@@ -221,7 +222,26 @@ Order of adoption: mailbox (no behaviour change), then chat facts, then meetings
 
 ### 5.2 One way to invoke an agent
 
-Replace the comment runner, the chat runner and the meeting hand-off with one stored request:
+Replace the comment, chat and companion runners and the meeting hand-off with one effect and one stored request. The
+effect is the API; the request is data, because other people's devices show its status and another host can take it over.
+
+```ts
+/** Writes the request and returns; does not wait for the answer. */
+const request: (options: {
+  message: Message.Message;
+  subject: Obj.Unknown;
+  anchor?: string;
+  agent: Agent.Agent;
+}) => Effect.Effect<AgentRequest, never, Database.Service>;
+
+/** Claims a request and runs its turn. Interrupting it marks the request `stopped`. */
+const run: (
+  request: AgentRequest,
+) => Effect.Effect<Message.Message, ClaimedError | TurnError, Agent.Service | Database.Service>;
+```
+
+`run` updates the request's status as it goes and releases the claim in a finalizer, so a failed or stopped turn never
+leaves "Working on it…" behind. A host that dies runs no finalizer; the claim's expiry covers that case.
 
 ```ts
 /** Stored on the conversation's feed, beside the message that asked. */
@@ -241,8 +261,8 @@ type AgentRequest = {
 };
 ```
 
-- **One trigger.** Any container that appends a message calls `Agent.Request`. It finds mentions with `findMentions`, once,
-  and writes one request per agent named.
+- **One trigger.** The operation that appends a message finds mentions with `findMentions`, once,
+  and yields `request` for each agent named. The host then runs `run` from an operation, on EDGE or on a client.
 - **One session rule.** The session is the child of the conversation (feed or thread) for that agent. When two
   devices create one at once, both settle on the oldest, as chat does now. This replaces "first" and "latest".
 - **One policy.** What a turn may do depends on where it was asked: a shared chat or comment withholds destructive tools, a
@@ -256,20 +276,30 @@ type AgentRequest = {
 
 ### 5.3 One way to make an ad hoc model call
 
+An effect, used inside an operation handler in place of `LanguageModel.generateObject` and its model layer:
+
 ```ts
-ModelTask.run({
-  id: 'org.dxos.document.grammar',
-  /** 'fast' or 'quality', resolved from settings; never a model id. */
-  tier: 'fast',
-  prompt,
-  schema,
-  timeout: '20 seconds',
-  cacheKey,
-});
+const run: <A>(options: {
+  id: string;
+  /** Resolved to a model from settings; never a model id. */
+  tier: 'fast' | 'quality';
+  prompt: string;
+  schema: Schema.Schema<A>;
+  timeout?: Duration.Input;
+  cacheKey?: string;
+}) => Effect.Effect<A, ModelTaskError, AiService.AiService | ModelSettings>;
+
+const { issues } = yield* ModelTask.run({ id: 'org.dxos.document.grammar', tier: 'fast', prompt, schema: Issues });
 ```
 
-- It returns typed errors and resolves the model from one settings page.
-- `useModelTask` gives a container `{ run, cancel, busy, error }` and shows the error as a toast unless told otherwise.
+- `ModelTaskError` covers an unavailable model, a timeout and a response that does not match the schema. Callers today turn
+  all three into defects with `Effect.orDie`.
+- `ModelSettings` is a service, so one settings page chooses the models and a test provides its own.
+- **Typed errors stop at the operation.** `Operation.invoke` declares only `NoHandlerError`, so a handler either handles
+  `ModelTaskError` or lets it reach the container as a plain `Error`.
+- `useModelTask(operation)` is the React edge: it runs the operation in a fiber and gives a container
+  `{ run, cancel, busy, error }`. `cancel` interrupts the fiber; to check first: that this also stops the model request. It
+  shows the error as a toast unless told otherwise.
 - Background checks such as grammar use the same helper with `silent`, and are the first to run on a local model offline.
 - Start with the callers that drop errors, then remove the copied no-op layers in bookmarks, video and transcription.
 
