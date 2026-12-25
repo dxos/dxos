@@ -475,7 +475,9 @@ export const TestChat: Story = {
     await waitFor(() => expect(getInput()).toHaveTextContent('Priya owns the billing page'));
     await waitFor(() => expect(getInput()).toHaveFocus());
     await userEvent.keyboard('{Backspace>12/}search page{Enter}');
-    await waitFor(() => expect(sent().getByText('Priya owns the search page')).toBeVisible());
+    await waitFor(() =>
+      expect(canvas.getAllByTestId('thread.message').slice(-1)[0]).toHaveTextContent('Priya owns the search page'),
+    );
     // Here the routine wakes for a new message, and reads the edited one with it.
     await userEvent.click(getInput());
     await userEvent.keyboard('Okapi moved to the beta group{Enter}');
