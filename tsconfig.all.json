@@ -838,6 +838,9 @@
       "path": "packages/core/protocols/tsconfig.json"
     },
     {
+      "path": "packages/common/qa/tsconfig.json"
+    },
+    {
       "path": "packages/common/random/tsconfig.json"
     },
     {

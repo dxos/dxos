@@ -206,7 +206,7 @@ feat F-1: Every kind of test writes the same report
     TestResult with a Stage for each stage, and each metric carries its budget.
   req F-1.4: The score of a test that is not a performance flow is 1 when it passed or was flaky, and 0 when
     it failed. A skipped test scores 0 and is left out of every average.
-  req F-1.5: Reports are written to `test-results/qa/` whether or not anything is pushed.
+  req F-1.5: Reports are written to `test-results/qa-reports/` whether or not anything is pushed.
 ```
 
 ```mdl
@@ -237,10 +237,10 @@ feat F-3: A push never decides a build
 ```mdl
 op push
   desc: >
-    `node packages/common/qa/bin/qa.mjs push`. Reads every report under `test-results/qa/`, adds the run, source and machine,
+    `node packages/common/qa/bin/qa.mjs push`. Reads every report under `test-results/qa-reports/`, adds the run, source and machine,
     and sends them. Artifacts go first, so a stored report never names a file that is missing.
   input:
-    dir?: string               # defaults to test-results/qa
+    dir?: string               # defaults to test-results/qa-reports
     dry-run?: boolean          # prints what would be sent
   output: void
 ```
@@ -393,6 +393,7 @@ type Matrix
   fields:
     runs: RunSummary[]         # oldest first, as columns read
     rows: MatrixRow[]
+    metrics: "Record<string, { unit?, direction? }>"   # every metric that appears in a cell
     readAt: string             # when the data was read
     truncated: boolean
 ```
@@ -506,7 +507,7 @@ table test_rows: One test, or one stage of a test, in one run.
     status: string
     score?: float64
     duration_ms: float64
-    metrics: json              # name to value; budgets stay in the report
+    metrics: json              # Metrics, with units and budgets
     error?: string             # the first 300 characters
   note: >
     A Basin stream's schema cannot change after it is created. `metrics` is JSON so that a new
@@ -749,4 +750,13 @@ decision D-16: A test's identity is its hierarchical name and variant, not its f
   for: user:dmaretskyi
   affects: [TestResult]
   why: Files move often here, and a move should not end a test's history.
+```
+
+```mdl
+decision D-17: A matrix names the unit and direction of each metric once, and the analytical row keeps both.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5, F-7.4, table:test_rows]
+  why: A cell holds a bare number, and without a direction a trend cannot say whether it is getting better.
 ```
