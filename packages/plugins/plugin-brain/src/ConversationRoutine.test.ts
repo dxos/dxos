@@ -22,7 +22,7 @@ import { Channel, Message, Person } from '@dxos/types';
 import * as ConversationRoutine from './ConversationRoutine.ts';
 import { FactLookupOffError } from './errors.ts';
 import analyzeConversation from './operations/analyze-conversation.ts';
-import { prepareLookup } from './operations/lookup.ts';
+import { prepareCurrentLookup, prepareLookup } from './operations/lookup.ts';
 import { queryCompactFacts } from './operations/query-facts.ts';
 
 const TestLayer = Layer.mergeAll(
@@ -239,7 +239,8 @@ describe('ConversationRoutine', () => {
       yield* Feed.append(feed, messages);
       yield* analyzeConversation.handler({ subject: Ref.make(channel), since: new Date(0).toISOString() });
       yield* Feed.remove(feed, [messages[0]]);
-      yield* prepareLookup(undefined);
+      // Called by no assistant, where EDGE provides no `Agent.Service`.
+      yield* prepareCurrentLookup;
       const { facts } = yield* queryCompactFacts({});
       expect(facts.map(({ object }) => object)).toEqual(['the mailer']);
     }).pipe(Effect.provide(TestLayer)),

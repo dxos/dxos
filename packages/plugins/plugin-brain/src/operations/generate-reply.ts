@@ -121,12 +121,15 @@ export const generateReply = (options: {
       .join('\n---\n');
 
     // Facts about the participants (sender + thread senders), deduped, bounded. Advisory: a failing
-    // store must not block drafting.
+    // store must not block drafting, and one that could not forget deleted messages is not read.
     const memory = yield* MemoryService.MemoryService;
-    yield* forgetDeleted().pipe(Effect.ignore);
-    const participants = [
-      ...new Set([senderLabel(message), ...thread.map(senderLabel)].filter((label) => label !== undefined)),
-    ];
+    const current = yield* forgetDeleted().pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
+    const participants = current
+      ? [...new Set([senderLabel(message), ...thread.map(senderLabel)].filter((label) => label !== undefined))]
+      : [];
     const factsById = new Map<string, Fact.Fact>();
     for (const participant of participants) {
       const facts = yield* memory
