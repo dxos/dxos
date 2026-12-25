@@ -31181,6 +31181,40 @@ importers:
         specifier: 'catalog:'
         version: 9.3.2
 
+  tools/vscode-qa:
+    dependencies:
+      '@dxos/deus':
+        specifier: workspace:*
+        version: link:../../packages/reflect/deus
+      '@dxos/effect':
+        specifier: workspace:*
+        version: link:../../packages/common/effect
+      '@dxos/qa':
+        specifier: workspace:*
+        version: link:../../packages/common/qa
+      effect:
+        specifier: 4.1.5
+        version: 4.1.5
+      oxc-parser:
+        specifier: 'catalog:'
+        version: 0.148.0
+      storybook:
+        specifier: 'catalog:'
+        version: 10.6.1(@types/react@19.3.0)(prettier@3.6.2)(react@19.3.1)
+    devDependencies:
+      '@types/vscode':
+        specifier: 'catalog:'
+        version: 1.104.0
+      '@vscode/vsce':
+        specifier: 'catalog:'
+        version: 3.9.2(supports-color@10.2.2)
+      esbuild:
+        specifier: '>=0.28.0'
+        version: 0.28.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@22.10.2)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@20.7.0)(jsdom@29.1.1(@noble/hashes@1.8.0)(canvas@3.2.0))(vite@8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
+
   tools/x:
     dependencies:
       '@octokit/rest':

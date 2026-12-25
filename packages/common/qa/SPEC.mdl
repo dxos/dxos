@@ -879,6 +879,23 @@ feat F-9: The dashboards in Composer
     creates nothing.
 ```
 
+```mdl
+feat F-11: An editor shows how each test does
+
+  req F-11.1: A VS Code extension, `tools/vscode-qa`, shows a line above each test of a test file or stories file: its runs in the
+    last 30 days, the share that passed, whether it is flaky and how often, its last result and when, and its mean time.
+  req F-11.2: It shows the same above each `test` block of a `.mdl` spec, summed over the tests in its `automated:` and those that
+    name the flow. The line says when no test automates the flow, and when its tests did not run.
+  req F-11.3: A demo does not count towards a flow's success. The line says when one was recorded.
+  req F-11.4: A test whose last run failed, or that is flaky, also has a mark in the margin and on the scrollbar. The
+    hover has the numbers of each test and browser, and the last error.
+  req F-11.5: A title is read from the source. A title that is known only when the test runs gets no line.
+  req F-11.6: The results come in one request, are shared by the windows, and are read again in the background when
+    they are old and the window is in use.
+  req F-11.7: The token is in the editor's secret storage, or is `DX_QA_TOKEN` from the environment or `.secrets/qa.env`. It is never
+    shown or logged. Without one, or when a read fails, one item in the status bar says so and nothing else does.
+```
+
 ## Acceptance
 
 ```mdl
@@ -1439,4 +1456,41 @@ decision D-58: "Only an autocue" means a test of kind `demo`, so a performance t
   for: user:dmaretskyi
   affects: [F-5.8]
   why: A performance test measured something, and the pages of tests show it.
+```
+
+```mdl
+decision D-59: A test is found by its package and its titles, read from the source without running it. Fills in [D-53].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11.1, F-11.5]
+  why: That is the identity the reporters write, and a guess would show another test's numbers.
+  rejected: Running the test runner to list the tests, which takes seconds for each file.
+```
+
+```mdl
+decision D-60: A flow is failing when the last run of any of its tests failed, and its rates are over the runs of all of them. Fills in [D-53].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11.2, F-11.4]
+  why: A flow with one broken test does not work, however well the others do.
+```
+
+```mdl
+decision D-61: A token goes only to the address from the same place, or to one the user set for the whole editor. Fills in [D-53].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11.7]
+  why: A checkout can hold a `.secrets/qa.env` or workspace settings of someone else, which could send the user's token elsewhere.
+```
+
+```mdl
+decision D-62: "Not run" is shown only where the service has results of the package and the answer was not cut off. Fills in [D-53].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11.1]
+  why: Elsewhere a missing result says nothing about the test.
 ```
