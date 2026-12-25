@@ -109,7 +109,7 @@ const DELIVERY_TIMEOUT_MS = 10_000;
 /** A press on "send now" that did nothing, since the agent does not have the prompt yet. */
 export class PromptNotDeliveredError extends BaseError.extend(
   'PromptNotDeliveredError',
-  'The agent has not received this prompt yet, so it could not be sent now. Try again in a moment.',
+  'The agent has not received every waiting prompt yet, so this one could not be sent now. Try again in a moment.',
 ) {}
 
 const defaultOptions: Partial<ChatModelOptions> = {
@@ -631,40 +631,43 @@ export class LiveChatModel implements ChatModel {
   }
 
   /**
-   * Waits until the agent's queue shows the prompt of row `id`, since dispatching it settles before a remote queue
-   * does. Fails when that takes too long.
+   * Waits until the agent has every prompt sent so far, those sent meanwhile included: one sent again while its first
+   * dispatch still runs would reach the agent twice. Dispatching settles before a remote queue shows the prompt; fails
+   * when that takes too long.
    */
-  #untilDelivered(id: string): Promise<void> {
-    const isSent = () => this.#registry.get(this.thread).delivery.get(id)?.status === 'sent';
-    return new Promise((resolve, reject) => {
-      if (!isSent()) {
-        resolve();
-        return;
-      }
-      const timer = setTimeout(() => {
-        unsubscribe();
-        reject(new PromptNotDeliveredError());
-      }, DELIVERY_TIMEOUT_MS);
-      const unsubscribe = this.#registry.subscribe(this.thread, () => {
-        if (!isSent()) {
-          clearTimeout(timer);
+  async #allDelivered(): Promise<void> {
+    const hasSent = () =>
+      [...this.#registry.get(this.thread).delivery.values()].some(({ status }) => status === 'sent');
+    const { idle } = this.#outbox;
+    await idle;
+    if (hasSent()) {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
           unsubscribe();
-          resolve();
-        }
+          reject(new PromptNotDeliveredError());
+        }, DELIVERY_TIMEOUT_MS);
+        const unsubscribe = this.#registry.subscribe(this.thread, () => {
+          if (!hasSent()) {
+            clearTimeout(timer);
+            unsubscribe();
+            resolve();
+          }
+        });
       });
-    });
+    }
+    if (idle !== this.#outbox.idle || hasSent()) {
+      await this.#allDelivered();
+    }
   }
 
   async #sendNow(id: string): Promise<void> {
-    // A prompt still being dispatched would otherwise land behind the ones sent again here.
-    await this.#outbox.idle;
-    await this.#untilDelivered(id);
+    await this.#allDelivered();
     const { messages, delivery } = this.#registry.get(this.thread);
     const waiting = messages.flatMap((row) => {
       const state = delivery.get(row.id);
-      return state && (state.status === 'delivered' || state.status === 'sent') ? [{ row, state }] : [];
+      return state?.status === 'delivered' ? [{ row, state }] : [];
     });
-    const target = waiting.find(({ row, state }) => row.id === id && state.status === 'delivered');
+    const target = waiting.find(({ row }) => row.id === id);
     if (!target) {
       return;
     }

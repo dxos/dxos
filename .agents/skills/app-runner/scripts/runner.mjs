@@ -40,7 +40,7 @@ Options for start:
   --ref <ref>         Commit to pin (default: HEAD of the current directory).
   --url <url>         Address to report and probe (default: http://localhost:<port>/).
   --link <path>       Untracked file to symlink from the primary checkout (repeatable), e.g. .env or cert.pem.
-  --env <KEY=VALUE>   Environment for the command (repeatable); of your own only the basics (PATH, HOME, ...) pass.
+  --env <KEY=VALUE>   Environment for the command and the install (repeatable); of your own only the basics (PATH, HOME, ...) pass.
   --timeout <sec>     How long the server may take to answer (default: 600).`;
 
 const LOCKFILE = 'pnpm-lock.yaml';
@@ -224,7 +224,8 @@ const install = (name, state) => {
   const result = spawnSync('pnpm', ['install', '--frozen-lockfile'], {
     cwd: tree,
     encoding: 'utf8',
-    env: inheritedEnv(),
+    // With the runner's own, since an install may need a proxy or a registry's credential.
+    env: { ...inheritedEnv(), ...state.env },
   });
   if (result.status !== 0) {
     fail(`pnpm install failed:\n${`${result.stdout}${result.stderr}`.trimEnd().split('\n').slice(-30).join('\n')}`);
@@ -249,12 +250,12 @@ const serve = async (name, state) => {
     fail(`port ${state.port} is in use by another process`);
   }
   const output = openSync(log, 'w');
-  const [command, ...args] = state.command;
-  // A process group of its own, so that stopping reaches everything the command starts.
-  const child = spawn(command, args, {
+  // A process group of its own, so that stopping reaches everything the command starts. The shell waits for a line and
+  // then becomes the command: if this process dies before it has recorded the pid, the input closes and nothing starts.
+  const child = spawn('sh', ['-c', 'read -r _ || exit 1; exec "$@" </dev/null', 'sh', ...state.command], {
     cwd: tree,
     detached: true,
-    stdio: ['ignore', output, output],
+    stdio: ['pipe', output, output],
     env: { ...inheritedEnv(), ...state.env },
   });
   closeSync(output);
@@ -269,6 +270,7 @@ const serve = async (name, state) => {
     state.pid = child.pid;
     state.birth = birthOf(child.pid);
     save(name, state);
+    child.stdin.end('\n');
   }
 
   info(`Starting (log: ${log})...`);

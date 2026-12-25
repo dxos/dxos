@@ -142,9 +142,13 @@ describe('Harness threads', () => {
     { timeout: 30_000 },
   );
 
-  for (const when of ['now', 'after']) {
+  for (const [title, when, readAtStop] of [
+    ['read at once', 'now', false],
+    ['read as it is stopped', 'now', true],
+    ['read after its own', 'after', false],
+  ] as const) {
     it.live(
-      `stopping a thread returns the request it had taken over (${when})`,
+      `stopping a thread returns the request it had taken over (${title})`,
       Effect.fnUntraced(
         function* (_) {
           const handed = yield* Deferred.make<void>();
@@ -163,9 +167,15 @@ describe('Harness threads', () => {
                     return;
                   }
                   const messages = yield* request.steer ?? Effect.succeed([]);
-                  yield* append(messages, { steered: new Set(messages.map((message) => message.id)) });
+                  const consume = append(messages, { steered: new Set(messages.map((message) => message.id)) });
+                  if (!readAtStop) {
+                    yield* consume;
+                  }
                   yield* Deferred.succeed(read, undefined);
-                  return yield* Effect.never;
+                  const runtime = yield* Effect.context<Database.Service>();
+                  return yield* Effect.never.pipe(
+                    Effect.onInterrupt(() => (readAtStop ? consume.pipe(Effect.provide(runtime)) : Effect.void)),
+                  );
                 } else if (text === 'paint it') {
                   const thread = yield* firstLane(feed);
                   yield* callTool(request, Lanes.THREAD_SEND, { thread, message: 'yours', when, finish: true });
@@ -186,7 +196,7 @@ describe('Harness threads', () => {
           yield* agent.submit('paint it');
           yield* agent.submit('stop');
           const wake = yield* agent.run;
-          expect(answer).toContain('is being stopped');
+          expect(answer).toContain('is stopped');
           expect(answer).toContain('paint it');
           expect(wake.settled).toBe(true);
         },

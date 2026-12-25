@@ -682,30 +682,21 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           }),
       );
 
-    // A stopped turn may have taken up messages it never got to read; they are due again, in a turn of their own.
-    const releasePosts = Effect.fnUntraced(function* (lane: LaneKey) {
-      const taken = [...posts.values()].filter((post) => post.to === lane && post.taken);
-      if (taken.length === 0) {
-        return;
-      }
+    // Settles the messages the stopped turn of `lane` had taken up. Those it never got to read are due again, in a turn
+    // of their own; of those it had read, returns the requests other threads had handed over, which end unanswered.
+    const settlePosts = Effect.fnUntraced(function* (lane: LaneKey, { tookOver }: OpenLane) {
       const { state: view } = yield* TrajectoryStore.load(feed, Reducer.thread);
       // One the view does not hold yet counts as unread, since the read may trail the write.
       const read = new Set<string>(view.items.filter((item) => item.status !== 'queued').map((item) => item.id));
-      for (const post of taken) {
-        if (!read.has(post.message.id)) {
+      for (const post of posts.values()) {
+        if (post.to === lane && post.taken && !read.has(post.message.id)) {
           post.taken = false;
         }
       }
-    });
-
-    /** The requests of other threads that end unanswered when `lane` is stopped: those its turn has read. */
-    const requestsLostWith = (lane: OpenLane, view: Reducer.ThreadView): string[] => {
-      const queued = new Set<string>(view.items.filter((item) => item.status === 'queued').map((item) => item.id));
-      return lane.tookOver.flatMap((post) =>
-        // One it took up but has not read runs again (see `releasePosts`).
-        post.request === undefined || (posts.has(post.message.id) && queued.has(post.message.id)) ? [] : [post.request],
+      return tookOver.flatMap((post) =>
+        post.request === undefined || posts.get(post.message.id)?.taken === false ? [] : [post.request],
       );
-    };
+    });
 
     // Ends the operations a stopped turn started, whose results nobody waits for any more.
     const stopToolCalls = (thread: string) =>
@@ -820,11 +811,14 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           if (lanes.get(self)?.tenant !== target.open.tenant) {
             return `Thread ${thread} belongs to another agent, so this one cannot stop it.`;
           }
-          const { state: view } = yield* TrajectoryStore.load(feed, Reducer.thread);
-          const lost = requestsLostWith(target.open, view);
           yield* Deferred.succeed(target.open.stop, undefined);
+          // Known only once its turn has ended: until then it may still read one.
+          const lost = yield* Deferred.await(target.open.stopped);
+          if (lost === undefined) {
+            return `Thread ${thread} finished before it could be stopped.`;
+          }
           return [
-            `Thread ${thread} is being stopped.`,
+            `Thread ${thread} is stopped.`,
             ...(lost.length > 0
               ? [
                   'It had taken over requests from other threads, which nobody answers now. Do each one yourself, ' +
@@ -1102,7 +1096,13 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
                   const owner = post !== undefined ? lanes.get(key)?.tenant : addressee(pending)?.name;
                   const tenant = subagent ? undefined : owner;
                   const stop = Deferred.makeUnsafe<void>();
-                  lanes.set(key, { tenant, stop, tookOver: post?.request !== undefined ? [post] : [] });
+                  const open: OpenLane = {
+                    tenant,
+                    stop,
+                    stopped: Deferred.makeUnsafe(),
+                    tookOver: post?.request !== undefined ? [post] : [],
+                  };
+                  lanes.set(key, open);
                   posts.delete(pending.id);
                   // Read back: the completion check need not wait for it any more.
                   unseenWriteIds.delete(pending.id);
@@ -1130,7 +1130,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
                           ackedEntries = [...ackedEntries, pending.id];
                           yield* AckedEntriesCell.set(ackedEntries);
                           yield* stopToolCalls(thread ?? pending.id);
-                          yield* releasePosts(key);
+                          yield* Deferred.succeed(open.stopped, yield* settlePosts(key, open));
                         }
                         yield* dropPostOwners;
                         // A thread off main ends when it merges.
@@ -1139,6 +1139,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
                         }
                       }),
                     ),
+                    Effect.ensuring(Deferred.succeed(open.stopped, undefined)),
                   );
                 },
                 open: (pending) => {
@@ -1616,6 +1617,8 @@ type OpenLane = {
   readonly tenant?: string;
   /** Completed to stop its turn. */
   readonly stop: Deferred.Deferred<void>;
+  /** Completed once its turn has ended: with the requests it leaves unanswered, or nothing when it was not stopped. */
+  readonly stopped: Deferred.Deferred<string[] | undefined>;
   /** The thread that took over its request, after which its turn may only end. */
   handedTo?: string;
   /** The requests handed over to it that its turn took up. */

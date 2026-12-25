@@ -50,8 +50,8 @@ node .agents/skills/app-runner/scripts/runner.mjs start composer \
 - Check it in Chrome. Claude's built-in browser pane blocks scripts from `local.composer.space` and cannot start the
   app's shared worker over HTTPS, so a loader that never finishes there says nothing about the app.
 - Another app needs only its own name, port and command after `--`. From your environment it gets only the
-  basics (`PATH`, `HOME`, locale, toolchain), so no credentials and no `SSH_AUTH_SOCK`: pass what the app needs with
-  `--env`, or link the `.env` that holds it. `--env` values stay in the runner's `state.json`, which only you can read,
+  basics (`PATH`, `HOME`, locale, toolchain), so no credentials and no `SSH_AUTH_SOCK`: pass what the app or its
+  `pnpm install` needs (a proxy, say) with `--env`, or link the `.env` that holds it. `--env` values stay in the runner's `state.json`, which only you can read,
   until `remove`.
 
 ## Rules

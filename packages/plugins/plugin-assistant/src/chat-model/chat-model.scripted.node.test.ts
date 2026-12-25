@@ -460,6 +460,48 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
   );
 
   it.live(
+    'a prompt sent while send now waits for another one reaches the agent once',
+    Effect.fn(
+      function* ({ expect }) {
+        const { chatModel, recorder, registry } = yield* setup({ skills: [GateSkill] });
+        const { started } = yield* makeGate;
+        chatModel.send({ message: 'First.' });
+        yield* Deferred.await(started);
+        chatModel.send({ message: 'Second.' });
+        yield* awaitPromise(() => recorder.until((state) => state.thread.endsWith('user[delivered]:"Second."')));
+        const second = registry.get(chatModel.thread).messages.find((row) => Message.extractText(row) === 'Second.');
+
+        // The press waits for the third prompt's dispatch; the fourth joins the outbox behind it.
+        chatModel.send({ message: 'Third.' });
+        yield* awaitPromise(async () => {
+          const pressed = chatModel.sendNow(second?.id ?? '');
+          for (let turn = 0; turn < 10; turn++) {
+            await Promise.resolve();
+          }
+          // Still being dispatched long after the third one is delivered.
+          chatModel.send({ message: 'Fourth.' }, { prepare: () => new Promise((resolve) => setTimeout(resolve, 300)) });
+          await pressed;
+        });
+
+        const queued = ['Second.', 'Third.', 'Fourth.'];
+        yield* awaitPromise(() =>
+          recorder.until(
+            (state) =>
+              state.active === 'false' && queued.every((prompt) => state.thread.includes(`user[read]:"${prompt}"`)),
+          ),
+        );
+        const thread = recorder.state.thread;
+        expect(queued.map((prompt) => countPrompt(thread, prompt))).toEqual([1, 1, 1]);
+        // Its first dispatch, had it still gone through beside the second, would have put it ahead of the others.
+        const order = queued.map((prompt) => thread.indexOf(`"${prompt}"`));
+        expect(order).toEqual([...order].sort((left, right) => left - right));
+      },
+      Effect.provide(testLayer([gateCall, ...Array.from({ length: 6 }, () => ({ parts: [text('Answer.')] }))])),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.live(
     'a provider failure surfaces its message and clears the working indicators',
     Effect.fn(
       function* ({ expect }) {

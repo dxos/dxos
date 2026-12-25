@@ -178,7 +178,7 @@ void test('stops what a dead command left running before it starts again', async
   await assert.rejects(served());
 });
 
-void test('runs one command at a time on a runner, and takes over from one that was killed', async () => {
+void test('runs one command at a time on a runner, and takes over from one that was killed', async (context) => {
   mkdirSync(path.join(repo, '.worktrees'), { recursive: true });
   const file = path.join(repo, '.worktrees/app-runner-locked.lock.db');
   const hold = `
@@ -189,6 +189,7 @@ void test('runs one command at a time on a runner, and takes over from one that 
     setInterval(() => lock, 1000);
   `;
   const holder = spawn(process.execPath, ['-e', hold, file], { stdio: ['ignore', 'pipe', 'ignore'] });
+  context.after(() => holder.kill('SIGKILL'));
   await once(holder.stdout, 'data');
   assert.match(runner('stop', 'locked').stderr, /another command/);
   const exited = once(holder, 'exit');
@@ -225,6 +226,31 @@ void test('a failed install is not taken for the one before it', () => {
   ok('remove', 'install');
   git('rm', '-q', 'pnpm-lock.yaml');
   git('commit', '-qm', 'no lockfile');
+});
+
+void test('an install gets the environment given for the runner', () => {
+  const bin = path.join(repo, '.worktrees/bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(path.join(bin, 'pnpm'), '#!/bin/sh\necho "proxy=$HTTPS_PROXY leaked=$FAKE_API_KEY"\nexit 1\n', {
+    mode: 0o755,
+  });
+  writeFileSync(path.join(repo, 'pnpm-lock.yaml'), 'any');
+  git('add', 'pnpm-lock.yaml');
+  git('commit', '-qm', 'lockfile');
+  const env = ['--env', `PATH=${bin}:${process.env.PATH}`, '--env', 'HTTPS_PROXY=http://proxy'];
+  const result = spawnSync(
+    process.execPath,
+    [RUNNER, 'start', 'proxied', '--port', String(port), ...env, '--', 'true'],
+    {
+      cwd: repo,
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_API_KEY: 'secret' },
+    },
+  );
+  assert.match(result.stderr, /proxy=http:\/\/proxy leaked=$/m);
+  ok('remove', 'proxied');
+  git('rm', '-q', 'pnpm-lock.yaml');
+  git('commit', '-qm', 'no lockfile again');
 });
 
 void test('refuses a port another process holds', async (context) => {
