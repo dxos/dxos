@@ -4630,6 +4630,25 @@ importers:
 
   packages/common/process: {}
 
+  packages/common/qa:
+    dependencies:
+      '@dxos/compute':
+        specifier: workspace:*
+        version: link:../../core/compute/compute
+      '@dxos/errors':
+        specifier: workspace:*
+        version: link:../errors
+      effect:
+        specifier: 4.1.5
+        version: 4.1.5
+    devDependencies:
+      '@dxos/effect':
+        specifier: workspace:*
+        version: link:../effect
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@22.10.2)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@20.7.0)(jsdom@29.1.1(@noble/hashes@1.8.0)(canvas@3.2.0))(vite@8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
+
   packages/common/random:
     dependencies:
       '@dxos/node-std':
@@ -9077,6 +9096,9 @@ importers:
       '@dxos/protocols':
         specifier: workspace:*
         version: link:../../core/protocols
+      '@dxos/qa':
+        specifier: workspace:*
+        version: link:../../common/qa
       '@dxos/random':
         specifier: workspace:*
         version: link:../../common/random
@@ -9208,6 +9230,9 @@ importers:
         specifier: '>=8.17.1'
         version: 8.18.3
     devDependencies:
+      '@dxos/qa':
+        specifier: workspace:*
+        version: link:../../common/qa
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.2
@@ -10185,6 +10210,9 @@ importers:
       '@dxos/plugin-space':
         specifier: workspace:*
         version: link:../plugin-space
+      '@dxos/qa':
+        specifier: workspace:*
+        version: link:../../common/qa
       '@dxos/util':
         specifier: workspace:*
         version: link:../../common/util
@@ -18475,6 +18503,9 @@ importers:
       '@dxos/app-framework':
         specifier: workspace:*
         version: link:../../sdk/app-framework
+      '@dxos/app-graph':
+        specifier: workspace:*
+        version: link:../../sdk/app-graph
       '@dxos/app-toolkit':
         specifier: workspace:*
         version: link:../../sdk/app-toolkit
@@ -18487,15 +18518,33 @@ importers:
       '@dxos/echo-react':
         specifier: workspace:*
         version: link:../../core/echo/echo-react
+      '@dxos/effect':
+        specifier: workspace:*
+        version: link:../../common/effect
       '@dxos/errors':
         specifier: workspace:*
         version: link:../../common/errors
+      '@dxos/link':
+        specifier: workspace:*
+        version: link:../../core/compute/link
+      '@dxos/plugin-connector':
+        specifier: workspace:*
+        version: link:../plugin-connector
       '@dxos/plugin-space':
         specifier: workspace:*
         version: link:../plugin-space
+      '@dxos/qa':
+        specifier: workspace:*
+        version: link:../../common/qa
       '@dxos/react-ui':
         specifier: workspace:*
         version: link:../../ui/react-ui
+      '@dxos/react-ui-board':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-board
+      '@dxos/react-ui-dashboard':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-dashboard
       '@dxos/types':
         specifier: workspace:*
         version: link:../../sdk/types
@@ -18512,6 +18561,21 @@ importers:
         specifier: 4.1.5
         version: 4.1.5
     devDependencies:
+      '@dxos/graph':
+        specifier: workspace:*
+        version: link:../../common/graph
+      '@dxos/plugin-client':
+        specifier: workspace:*
+        version: link:../plugin-client
+      '@dxos/plugin-testing':
+        specifier: workspace:*
+        version: link:../plugin-testing
+      '@dxos/react-ui-dnd':
+        specifier: workspace:*
+        version: link:../../ui/react-ui-dnd
+      '@storybook/react-vite':
+        specifier: 'catalog:'
+        version: 10.6.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rollup@3.30.0)(storybook@10.6.1(@types/react@19.3.0)(prettier@3.6.2)(react@19.3.1))(supports-color@10.2.2)(vite@8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
       '@types/react':
         specifier: ~19.3.0
         version: 19.3.0
@@ -30518,6 +30582,9 @@ importers:
       '@dxos/plugin-deck':
         specifier: workspace:*
         version: link:../../packages/plugins/plugin-deck
+      '@dxos/qa':
+        specifier: workspace:*
+        version: link:../../packages/common/qa
       '@dxos/react-ui-canvas':
         specifier: workspace:*
         version: link:../../packages/ui/react-ui-canvas
@@ -31254,6 +31321,40 @@ importers:
       vscode-textmate:
         specifier: 'catalog:'
         version: 9.3.2
+
+  tools/vscode-qa:
+    dependencies:
+      '@dxos/deus':
+        specifier: workspace:*
+        version: link:../../packages/reflect/deus
+      '@dxos/effect':
+        specifier: workspace:*
+        version: link:../../packages/common/effect
+      '@dxos/qa':
+        specifier: workspace:*
+        version: link:../../packages/common/qa
+      effect:
+        specifier: 4.1.5
+        version: 4.1.5
+      oxc-parser:
+        specifier: 'catalog:'
+        version: 0.148.0
+      storybook:
+        specifier: 'catalog:'
+        version: 10.6.1(@types/react@19.3.0)(prettier@3.6.2)(react@19.3.1)
+    devDependencies:
+      '@types/vscode':
+        specifier: 'catalog:'
+        version: 1.104.0
+      '@vscode/vsce':
+        specifier: 'catalog:'
+        version: 3.9.2(supports-color@10.2.2)
+      esbuild:
+        specifier: '>=0.28.0'
+        version: 0.28.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@22.10.2)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@20.7.0)(jsdom@29.1.1(@noble/hashes@1.8.0)(canvas@3.2.0))(vite@8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1))
 
   tools/x:
     dependencies:

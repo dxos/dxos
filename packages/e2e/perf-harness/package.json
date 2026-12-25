@@ -29,6 +29,7 @@
     "ws": "catalog:"
   },
   "devDependencies": {
+    "@dxos/qa": "workspace:*",
     "@playwright/test": "catalog:",
     "@types/ws": "catalog:"
   },

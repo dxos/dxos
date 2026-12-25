@@ -22,6 +22,9 @@
       "path": "../../../tools/autocue"
     },
     {
+      "path": "../../common/qa"
+    },
+    {
       "path": "../../common/util"
     },
     {

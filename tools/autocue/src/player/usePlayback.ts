@@ -4,7 +4,7 @@
 
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { type Chapter } from './types.ts';
+import { type Autocue } from '@dxos/qa';
 
 export const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4] as const;
 
@@ -54,9 +54,10 @@ export type Playback = {
 
 /**
  * The state of one `<video>` element and the actions the transport, the timeline and the keyboard share. The element
- * stays the source of truth; React state mirrors it from media events.
+ * stays the source of truth; React state mirrors it from media events. Without a video only the head moves, so the
+ * timeline and the chapters still select a stage.
  */
-export const usePlayback = (chapters: Chapter[], fallbackDuration = 0): Playback => {
+export const usePlayback = (chapters: Autocue.Chapter[], fallbackDuration = 0, hasVideo = true): Playback => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(fallbackDuration);
@@ -137,6 +138,10 @@ export const usePlayback = (chapters: Chapter[], fallbackDuration = 0): Playback
 
   const seek = useCallback(
     (target: number) => {
+      if (!hasVideo) {
+        setTime(Math.min(Math.max(0, target), duration));
+        return;
+      }
       const video = videoRef.current;
       if (!video) {
         return;
@@ -144,7 +149,7 @@ export const usePlayback = (chapters: Chapter[], fallbackDuration = 0): Playback
       video.currentTime = Math.min(Math.max(0, target), Math.max(0, (duration || video.duration || 0) - 0.05));
       setTime(video.currentTime);
     },
-    [duration],
+    [duration, hasVideo],
   );
 
   const seekChapter = useCallback(
@@ -183,7 +188,7 @@ export const usePlayback = (chapters: Chapter[], fallbackDuration = 0): Playback
 
   const toggle = useCallback(() => {
     const video = videoRef.current;
-    if (!video) {
+    if (!video || !hasVideo) {
       return;
     }
     if (video.paused || video.ended) {
@@ -191,7 +196,7 @@ export const usePlayback = (chapters: Chapter[], fallbackDuration = 0): Playback
     } else {
       video.pause();
     }
-  }, []);
+  }, [hasVideo]);
 
   const stop = useCallback(() => {
     const video = videoRef.current;

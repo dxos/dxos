@@ -4,12 +4,11 @@
 
 import React, { useEffect, useRef } from 'react';
 
+import { type Autocue } from '@dxos/qa';
 import { mx } from '@dxos/ui-theme';
 
-import { type Spec } from './types.ts';
-
 export type SpecViewProps = {
-  spec: Spec;
+  spec: Autocue.Spec;
   /** The chapter under the playhead (-1 for the intro); the block recorded as it is highlighted. */
   current: number;
   /** Seeks to a chapter; -1 seeks to the start. */

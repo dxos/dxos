@@ -2,7 +2,7 @@
 name: autocue
 description: >-
   Record a demo of the running app that the agent drives itself — a `.mdl` QA test or an ad-hoc
-  walkthrough — trimmed of dead air and shipped as an autocue bundle on dx.pub (`pack.mjs --upload`):
+  walkthrough — trimmed of dead air and shipped as an autocue bundle on dx.pub and to the QA service (`pack.mjs --upload`):
   a player page with chapters, the spec, where it was recorded and a prompt to record it again.
   Use when asked to demo a feature, show a flow working in the real app, produce a video or
   screenshots of the UI, or execute a flow whose steps have no operation behind them. Also covers
@@ -436,7 +436,7 @@ C '{"op":"stop"}'          # closes the context — this is what writes the vide
 ```
 
 Ops: `goto` `cut` `click` `fill` `type` `press` `keys` `hover` `drag` `waitFor` `text` `count` `eval` `invoke`
-`caption` `clearCaption` `title` `speed` `sleep` `screenshot` `run` `steps` `status` `abort` `stop`. In manual mode `stop` leaves the browser open, and `run` executes a flow script (see "Drive it from a flow script"). `invoke` takes `key`, `input` and an optional
+`caption` `clearCaption` `title` `thumbnail` `speed` `sleep` `screenshot` `run` `steps` `status` `abort` `stop`. In manual mode `stop` leaves the browser open, and `run` executes a flow script (see "Drive it from a flow script"). `invoke` takes `key`, `input` and an optional
 `spaceId`, and runs the operation through `composer.invoke`. `selector` takes any Playwright selector; `text` selects
 by visible text instead. Every op answers `{ok:true,...}` or `{ok:false,error}` and never kills the
 driver.
@@ -662,6 +662,12 @@ node .agents/skills/autocue/scripts/trim-static.mjs --in /tmp/demo/session.webm 
   offline and agents collaborating alongside people.
 - **Finish typing in a document with one blank line** (two Enters at the end of the text), so it never stops
   mid-line on camera.
+- **Pick the thumbnail.** The step whose screen shows what the demo is about calls `await demo.thumbnail()` once that
+  screen is up (`{ caption: false }` clears the caption first). It is the still that the player, dx.pub and the QA
+  dashboard show before play. Choose the frame a person would recognise the feature from: the result with its data in,
+  never a menu, a spinner or an empty state. With no mark, `pack.mjs` takes the end of the last chapter; to change the
+  still of a finished take, pack it again with `--poster <seconds>`. Look at the `poster.jpg` in the bundle before you
+  upload.
 - **No action feed.** Recordings leave the top-right feed of gestures off (`--pills on` restores it); the cursor
   and click ripple still show what is clicked.
 
@@ -745,6 +751,13 @@ node .agents/skills/autocue/scripts/pack.mjs --out /tmp/bundle --title "Sheets" 
 
 - **Share the dx.pub link it prints**, `https://dx.pub/demo/<date>-<slug>/`. `pack.mjs` checks that the page
   answers before printing it, and prints the bucket's r2.dev URL instead only when dx.pub does not.
+- **The QA service gets the demo too.** After the upload, `pack.mjs` sends each demo's video, still and chapters to
+  the QA service, as a test of kind `demo` that names the `.mdl` test it shows, so Composer's Testing › Flows has the
+  recording beside that flow's tests. Check that it printed `qa: pushed.`; when it says that `DX_QA_URL` or
+  `DX_QA_TOKEN` is not set, put both in `.secrets/qa.env` (the token is `op://eng-dev/network.dxos.qa/API_KEY`; see
+  `AGENTS.md` for who fills the file in) and send it without packing again:
+  `node packages/common/qa/bin/qa.ts push --bundle <out> --url <dx.pub link>`. The service deletes a demo after 90
+  days and the dx.pub page stays, so dx.pub is still the link to share. `--qa off` skips it.
 - **Update the index after every upload.** Run `node .agents/skills/autocue/scripts/index.mjs`: it lists the bucket
   with the same R2 keys, reads each bundle's `autocue.json`, and links the new take from its flow's row in
   [DEMOS.md](DEMOS.md). Commit the change with the flow's PR, or in a follow-up when the upload came after the merge.

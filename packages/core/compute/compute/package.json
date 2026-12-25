@@ -134,10 +134,20 @@
       "types": "./dist/types/src/ServiceBroker.d.ts",
       "import": "./dist/lib/ServiceBroker.mjs"
     },
+    "./ServiceEndpoint": {
+      "source": "./src/ServiceEndpoint.ts",
+      "types": "./dist/types/src/ServiceEndpoint.d.ts",
+      "import": "./dist/lib/ServiceEndpoint.mjs"
+    },
     "./ServiceRegistry": {
       "source": "./src/ServiceRegistry.ts",
       "types": "./dist/types/src/ServiceRegistry.d.ts",
       "import": "./dist/lib/ServiceRegistry.mjs"
+    },
+    "./ServiceStub": {
+      "source": "./src/ServiceStub.ts",
+      "types": "./dist/types/src/ServiceStub.d.ts",
+      "import": "./dist/lib/ServiceStub.mjs"
     },
     "./Skill": {
       "source": "./src/types/Skill.ts",

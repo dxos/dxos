@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type GridPosition, type Layout } from '@dxos/react-ui-board';
+import { type GridPosition, type Layout } from './engine.ts';
 
 const floorSixteenth = (value: number) => Math.floor(value * 16) / 16;
 

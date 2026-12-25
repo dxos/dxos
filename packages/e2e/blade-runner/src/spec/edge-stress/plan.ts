@@ -19,6 +19,7 @@ import {
   type TestProps,
   onCleanupSignal,
 } from '../../plan/index.ts';
+import { writeQaReport } from '../../qa-report.ts';
 import { ClientReplicant } from '../../replicants/client-replicant.ts';
 import { describeError } from '../../util.ts';
 import { Command, canRun, describe, execute, makeCommandArbitrary, mutatesData, simulate } from './commands.ts';
@@ -97,6 +98,18 @@ export class EdgeStress implements TestPlan<EdgeStressSpec, EdgeStressResult> {
     trace({ event: 'plan', seed: params.randomSeed, commands: plan.map(describe), plan });
 
     const setupBegin = Date.now();
+    const report = (failure: string | undefined, metrics: Parameters<typeof writeQaReport>[1]['metrics'] = {}) =>
+      writeQaReport('edge-stress', {
+        path: ['edge-stress', 'soak'],
+        variant: spec.edge,
+        kind: 'e2e',
+        file: 'packages/e2e/blade-runner/src/spec/edge-stress/plan.ts',
+        ok: failure === undefined,
+        error: failure,
+        startedAt: setupBegin,
+        durationMs: Date.now() - setupBegin,
+        metrics,
+      });
     // Owned here, not by `_setupFleet`, so a throw part-way through still leaves the caller holding
     // every client that was created. Setup runs before the run's own cleanup registration and
     // `finally`, so without this a failed setup leaks its identities into a shared environment and
@@ -106,6 +119,7 @@ export class EdgeStress implements TestPlan<EdgeStressSpec, EdgeStressResult> {
     try {
       fleet = await this._setupFleet(env, spec, { edgeUrl, hubUrl }, limits, spawned);
     } catch (err) {
+      report(describeError(err));
       if (spec.cleanup) {
         await this._cleanupPartialFleet(edgeUrl, spawned);
       }
@@ -199,6 +213,12 @@ export class EdgeStress implements TestPlan<EdgeStressSpec, EdgeStressResult> {
           elapsedMs: Date.now() - runBegin,
         }),
       );
+      report(completed ? undefined : (failure ?? 'The soak did not finish.'), {
+        commands: { value: real.counters.commands, unit: 'count', direction: 'higher' },
+        documents: { value: real.counters.documents, unit: 'count', direction: 'higher' },
+        spaces: { value: real.spaceIds.length, unit: 'count', direction: 'higher' },
+        setup: { value: setupTimeMs, unit: 'ms' },
+      });
       // Runs even when an assertion threw, which is exactly when a shared environment would leak.
       unregisterCleanup();
       if (spec.cleanup) {

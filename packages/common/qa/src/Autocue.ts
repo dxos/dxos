@@ -2,9 +2,11 @@
 // Copyright 2026 DXOS.org
 //
 
+import { type TestResult } from './report.ts';
+
 /**
- * The autocue bundle manifest (`autocue@1`), written by `.agents/skills/autocue/scripts/pack.mjs` and specified in
- * `.agents/skills/autocue/FORMAT.md`. Paths are relative to the bundle root unless they are absolute URLs.
+ * The autocue bundle manifest (`autocue@1`), specified in `.agents/skills/autocue/FORMAT.md`. The performance harness
+ * writes one for every flow it measures, and `.agents/skills/autocue/scripts/pack.mjs` one for recorded demos. Paths are relative to the bundle root unless they are absolute URLs.
  */
 export type Manifest = {
   format: 'autocue@1';
@@ -25,19 +27,22 @@ export type Demo = {
   /** Seconds. */
   duration?: number;
   narrated?: boolean;
+  /** Empty for a performance flow that was measured and not recorded. */
   videos: VideoSource[];
   poster?: string;
   chapters: Chapter[];
   recording: Recording;
   script?: Script;
   spec?: Spec;
+  /** What the take measured, when it was a performance flow. */
+  perfcue?: Perfcue;
   prompt?: string;
 };
 
 export type VideoSource = { src: string; type?: string };
 
 export type Chapter = {
-  /** Seconds on the bundled video's clock. */
+  /** Seconds on the bundled video's clock; without a video, from the start of the first chapter. */
   at: number;
   end?: number;
   title: string;
@@ -62,6 +67,9 @@ export type Recording = {
 export type Environment = { url?: string; environment?: string };
 
 export type Script = { path: string; file?: string; source: string };
+
+/** What a performance flow measured: one result, with a stage per step of the flow. */
+export type Perfcue = { file?: string; result: TestResult };
 
 /** The `.mdl` test the flow was written from, as source lines with each step's span. */
 export type Spec = {

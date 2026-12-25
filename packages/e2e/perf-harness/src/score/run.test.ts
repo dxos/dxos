@@ -13,6 +13,8 @@ import { STAGE_WALL_GROUP, WORK_GROUP } from './stages.ts';
 
 const BUSY = { scale: 'busy', prefix: 'busy', group: 'busy space', workGroup: 'busy work' };
 
+const SOURCE = { package: '@dxos/assistant-e2e', file: 'chat.spec.ts', command: 'moon run chat:perf' };
+
 type Row = { scale: string; wallMs: number; reactRenders?: number };
 
 /** A workspace holding one batch of `flow` rows, one per scale and its boot wall time. */
@@ -43,6 +45,7 @@ const score = (rows: ReadonlyArray<Row>, extraBudgets: Record<string, Budget> = 
     title: 'Chat',
     budgets: { ...budgets, ...extraBudgets },
     budgetsFile: 'budgets.json',
+    source: SOURCE,
   });
 
 describe('scoreStageRun', () => {
@@ -92,6 +95,7 @@ describe('scoreStageRun', () => {
         title: 'Chat',
         budgets,
         budgetsFile: 'budgets.json',
+        source: SOURCE,
       }),
     ).toThrow('scale is required when extraScales is set');
   });

@@ -6,6 +6,7 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { median } from '../compare/stats.ts';
+import { writeBundle } from '../score/bundle.ts';
 import { formatValue } from '../score/render.ts';
 import { scoreMeasurements } from '../score/score.ts';
 import { STAGE_CPU_GROUP, STAGE_WALL_GROUP, WORK_GROUP, groupOfId, toMeasurements } from '../score/stages.ts';
@@ -124,6 +125,20 @@ export const runCommand = async ({
       measurements.filter(({ id }) => budgets[id] !== undefined || groupOfId(id) !== WORK_GROUP),
       budgets,
     );
+    const bundle = writeBundle({
+      workspaceRoot: root,
+      dir: result.dir,
+      flow: target.flow,
+      suite: target.name,
+      title: target.flow,
+      report,
+      fixtures: [{}],
+      source: {
+        package: target.package,
+        file: path.join(target.appDir, target.spec),
+        command: `pnpm perf run ${target.name}${target.scenario ? ` --scenario ${target.scenario}` : ''}`,
+      },
+    });
     const over = report.metrics.filter(({ status }) => status === 'over');
 
     const conditions = describeConditions(target.conditions);
@@ -132,6 +147,7 @@ export const runCommand = async ({
       ...(conditions ? [`under ${conditions}`] : []),
       ...(telemetry ? [`telemetry sent: ${describeTraffic(telemetry)}`] : []),
       `${iterations} iteration${iterations === 1 ? '' : 's'}, ${elapsedMinutes(session)} min, flow exit ${result.exitCode}  ${path.relative(root, result.dir)}`,
+      `bundle ${path.relative(root, bundle)}`,
       'stage                 wall        cpu         footprint',
       ...stages.map((stage) => {
         const wall = value(`wall > ${stage}`);
