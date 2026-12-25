@@ -33,21 +33,21 @@ describe('the dashboards in the navigation tree', () => {
     await space.waitUntilReady();
 
     const builder = harness.get(AppCapabilities.AppGraph);
-    // Stands for the space's system group, which plugin-space makes.
-    const group = AppGraphBuilder.createExtension({
-      id: 'systemGroup',
+    // Stands for the group in a space, whose node the test app does not have.
+    const groupExtension = AppGraphBuilder.createExtension({
+      id: 'developmentGroup',
       match: GraphNodeMatcher.whenRoot,
       connector: () =>
         Effect.succeed([
           AppGraphNode.make({
-            id: GraphPath.GroupSegments.system,
-            type: GraphPath.GroupTypes.system,
+            id: GraphPath.GroupSegments.development,
+            type: GraphPath.GroupTypes.development,
             data: null,
             properties: { space },
           }),
         ]),
     });
-    AppGraphBuilder.addExtension(builder, await harness.runPromise(group));
+    AppGraphBuilder.addExtension(builder, await harness.runPromise(groupExtension));
     AppGraphBuilder.addExtension(builder, await harness.runPromise(createDashboardExtensions()));
 
     const childrenOf = async (id: string) => {
@@ -55,9 +55,9 @@ describe('the dashboards in the navigation tree', () => {
       await AppGraphBuilder.flush(builder);
       return AppGraph.getConnections(builder.graph, id, 'child').map((node) => node.id);
     };
-    const system = `${GraphNode.RootId}/${GraphPath.GroupSegments.system}`;
+    const group = `${GraphNode.RootId}/${GraphPath.GroupSegments.development}`;
     await childrenOf(GraphNode.RootId);
-    expect(await childrenOf(system)).toEqual([]);
+    expect(await childrenOf(group)).toEqual([]);
 
     const values = { url: ' https://qa.test ', token: ' test-token\n' };
     const result = await harness.runPromise(
@@ -72,7 +72,10 @@ describe('the dashboards in the navigation tree', () => {
     space.db.add(result.connection);
     await space.db.flush({ indexes: true });
 
-    await expect.poll(() => childrenOf(system)).toEqual([`${system}/qa`]);
-    expect(await childrenOf(`${system}/qa`)).toEqual([`${system}/qa/qa-tests`, `${system}/qa/qa-trends`]);
+    await expect.poll(() => childrenOf(group)).toEqual([`${group}/testing`]);
+    expect(await childrenOf(`${group}/testing`)).toEqual([
+      `${group}/testing/testing-tests`,
+      `${group}/testing/testing-flows`,
+    ]);
   });
 });

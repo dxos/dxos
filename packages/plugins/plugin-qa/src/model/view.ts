@@ -4,7 +4,16 @@
 
 import { type Matrix, type TestKind } from '@dxos/qa';
 
-import { FIXED_MEASURES, type Measure, type ResultNode, buildTree, filterTree, isTroubled } from './tree.ts';
+import { type Flow } from './flows.ts';
+import {
+  FIXED_MEASURES,
+  type Measure,
+  type ResultNode,
+  buildFlowTree,
+  buildTree,
+  filterTree,
+  isTroubled,
+} from './tree.ts';
 
 /** What the columns are: one per run, one per metric of a single run, or the score alone. */
 export type Axis = 'runs' | 'metrics' | 'score';
@@ -34,9 +43,17 @@ export type DashboardProps = {
   onSelectionChange: (selection: Selection | undefined) => void;
 };
 
-/** The tree a view shows: its kind and trouble filters applied. */
-export const viewTree = (matrix: Matrix, { kind, onlyTroubled }: DashboardView): ResultNode[] =>
-  filterTree(buildTree(matrix), (test) => (!kind || test.row?.kind === kind) && (!onlyTroubled || isTroubled(test)));
+/** The tree a view shows, with its kind and trouble filters applied: of the specs' flows when they are given. */
+export const viewTree = (
+  matrix: Matrix,
+  { kind, onlyTroubled }: DashboardView,
+  flows?: readonly Flow[],
+): ResultNode[] =>
+  filterTree(
+    flows ? buildFlowTree(matrix, flows) : buildTree(matrix),
+    (test) => (!kind || test.row?.kind === kind) && (!onlyTroubled || isTroubled(test)),
+    !kind && !onlyTroubled,
+  );
 
 /** Everything a cell can show: the fixed measures, then the metrics by name. */
 export const measuresOf = (matrix: Matrix): Measure[] => [...FIXED_MEASURES, ...Object.keys(matrix.metrics).sort()];

@@ -4,6 +4,8 @@
 
 import { type Cell, type Matrix, type MatrixRow, type TestStatus } from '@dxos/qa';
 
+import { type Flow, testsByFlow } from './flows.ts';
+
 /** What a group's cell adds up to; a test's or a stage's own cell has no counts. */
 export type NodeCell = Cell & { counts?: Record<TestStatus, number> };
 
@@ -16,6 +18,8 @@ export type ResultNode = {
   name: string;
   /** Its full name, on a group that is a package. */
   packageName?: string;
+  /** What it stands for, on a group that is a flow of a spec. */
+  flow?: Flow;
   variant?: string;
   /** Another variant of the test is beside it, so its name alone does not say which one it is. */
   hasVariants?: true;
@@ -75,7 +79,12 @@ const combine = (cells: readonly (NodeCell | null)[]): NodeCell | null => {
   };
 };
 
-type Draft = { name: string; groups: Map<string, Draft>; tests: Map<string, { row?: MatrixRow; stages: MatrixRow[] }> };
+type Draft = {
+  name: string;
+  flow?: Flow;
+  groups: Map<string, Draft>;
+  tests: Map<string, { row?: MatrixRow; stages: MatrixRow[] }>;
+};
 
 /** The scope every package of the repository has, which tells none of them apart. */
 const SCOPE = '@dxos/';
@@ -87,9 +96,21 @@ export const packageLabel = (name: string): string => (name.startsWith(SCOPE) ? 
 export const parentsLabel = ([owner, ...rest]: readonly string[]): string =>
   rest.length === 0 ? '' : [packageLabel(owner), ...rest.slice(0, -1)].join(' › ');
 
-const makeDraft = (name: string): Draft => ({ name, groups: new Map(), tests: new Map() });
+const makeDraft = (name: string, flow?: Flow): Draft => ({
+  name,
+  ...(flow ? { flow } : {}),
+  groups: new Map(),
+  tests: new Map(),
+});
 
-const toNodes = (draft: Draft, prefix: string, width: number): ResultNode[] => {
+type Nesting = {
+  width: number;
+  /** Tests take the id of their group, for a tree in which one test has several places. */
+  scoped?: boolean;
+};
+
+const toNodes = (draft: Draft, prefix: string, nesting: Nesting): ResultNode[] => {
+  const { width, scoped } = nesting;
   const isRoot = prefix === '';
   const groups = [...draft.groups.values()].map((group): ResultNode => {
     let current = group;
@@ -99,22 +120,24 @@ const toNodes = (draft: Draft, prefix: string, width: number): ResultNode[] => {
       [current] = current.groups.values();
       names.push(current.name);
     }
-    const id = [prefix, ...names].join('/');
-    const children = toNodes(current, id, width);
+    const id = current.flow?.id ?? [prefix, ...names].join('/');
+    const children = toNodes(current, id, nesting);
     return {
       id,
       type: 'group',
       ...(isRoot ? { name: packageLabel(group.name), packageName: group.name } : { name: names.join(' › ') }),
+      ...(current.flow ? { flow: current.flow } : {}),
       cells: Array.from({ length: width }, (_, index) => combine(children.map(({ cells }) => cells[index]))),
       children,
     };
   });
   const titles = [...draft.tests.values()].map(({ row }) => row?.path.at(-1));
-  const tests = [...draft.tests].flatMap(([testId, { row, stages }]): ResultNode[] =>
-    row
+  const tests = [...draft.tests].flatMap(([testId, { row, stages }]): ResultNode[] => {
+    const id = scoped ? `${prefix}/${testId}` : testId;
+    return row
       ? [
           {
-            id: testId,
+            id,
             type: 'test',
             name: row.path.at(-1) ?? testId,
             ...(row.variant ? { variant: row.variant } : {}),
@@ -122,7 +145,7 @@ const toNodes = (draft: Draft, prefix: string, width: number): ResultNode[] => {
             row,
             cells: [...row.cells],
             children: stages.map((stage) => ({
-              id: `${testId}/${stage.stage}`,
+              id: `${id}/${stage.stage}`,
               type: 'stage',
               name: stage.stage ?? '',
               row: stage,
@@ -131,10 +154,22 @@ const toNodes = (draft: Draft, prefix: string, width: number): ResultNode[] => {
             })),
           },
         ]
-      : [],
-  );
+      : [];
+  });
   return [...groups, ...tests];
 };
+
+const addRow = ({ tests }: Draft, row: MatrixRow) => {
+  const entry = tests.get(row.testId) ?? { stages: [] };
+  tests.set(row.testId, entry);
+  if (row.stage === undefined) {
+    entry.row = row;
+  } else {
+    entry.stages.push(row);
+  }
+};
+
+const byName = (left: ResultNode, right: ResultNode) => left.name.localeCompare(right.name);
 
 /** Nests the matrix's rows by path: packages, then suites, then tests, then stages. */
 export const buildTree = ({ rows, runs }: Pick<Matrix, 'rows' | 'runs'>): ResultNode[] => {
@@ -149,24 +184,41 @@ export const buildTree = ({ rows, runs }: Pick<Matrix, 'rows' | 'runs'>): Result
       }
       current = next;
     }
-    const entry = current.tests.get(row.testId) ?? { stages: [] };
-    current.tests.set(row.testId, entry);
-    if (row.stage === undefined) {
-      entry.row = row;
-    } else {
-      entry.stages.push(row);
-    }
+    addRow(current, row);
   }
-  return toNodes(root, '', runs.length).sort((left, right) => left.name.localeCompare(right.name));
+  return toNodes(root, '', { width: runs.length }).sort(byName);
 };
 
-/** Keeps the tests that match, with the groups above them. */
-export const filterTree = (nodes: readonly ResultNode[], keep: (test: ResultNode) => boolean): ResultNode[] =>
+/** Nests the matrix's rows by the specs' flows: packages, then flows, whether or not anything ran, then their tests. */
+export const buildFlowTree = ({ rows, runs }: Pick<Matrix, 'rows' | 'runs'>, flows: readonly Flow[]): ResultNode[] => {
+  const root = makeDraft('');
+  const tests = testsByFlow(rows, flows);
+  for (const flow of flows) {
+    const owner = root.groups.get(flow.package) ?? makeDraft(flow.package);
+    root.groups.set(flow.package, owner);
+    const group = makeDraft(flow.title, flow);
+    owner.groups.set(flow.id, group);
+    for (const row of tests.get(flow.id) ?? []) {
+      addRow(group, row);
+    }
+  }
+  return toNodes(root, '', { width: runs.length, scoped: true }).sort(byName);
+};
+
+/** Keeps the tests that match, with the groups above them; `keepEmpty` also keeps a flow that has no test. */
+export const filterTree = (
+  nodes: readonly ResultNode[],
+  keep: (test: ResultNode) => boolean,
+  keepEmpty = false,
+): ResultNode[] =>
   nodes.flatMap((node) => {
     if (node.type !== 'group') {
       return keep(node) ? [node] : [];
     }
-    const children = filterTree(node.children, keep);
+    if (keepEmpty && node.flow && node.children.length === 0) {
+      return [node];
+    }
+    const children = filterTree(node.children, keep, keepEmpty);
     return children.length === 0
       ? []
       : [
@@ -194,6 +246,21 @@ export const flattenTree = (nodes: readonly ResultNode[], expanded: ReadonlySet<
 export const findNode = (nodes: readonly ResultNode[], id: string): ResultNode | undefined => {
   for (const node of nodes) {
     const found = node.id === id ? node : findNode(node.children, id);
+    if (found) {
+      return found;
+    }
+  }
+  return undefined;
+};
+
+/** The node of a test or of its stage: the first, in a tree that has it in several places. */
+export const findSelection = (
+  nodes: readonly ResultNode[],
+  { testId, stage }: { testId: string; stage?: string },
+): ResultNode | undefined => {
+  for (const node of nodes) {
+    const found =
+      node.row?.testId === testId && node.row.stage === stage ? node : findSelection(node.children, { testId, stage });
     if (found) {
       return found;
     }
