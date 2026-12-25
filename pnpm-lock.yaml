@@ -5440,6 +5440,9 @@ importers:
       '@dxos/plugin-attention':
         specifier: workspace:*
         version: link:../../../plugins/plugin-attention
+      '@dxos/plugin-brain':
+        specifier: workspace:*
+        version: link:../../../plugins/plugin-brain
       '@dxos/plugin-client':
         specifier: workspace:*
         version: link:../../../plugins/plugin-client
@@ -11572,9 +11575,6 @@ importers:
       '@dxos/echo':
         specifier: workspace:*
         version: link:../../core/echo/echo
-      '@dxos/echo-memory':
-        specifier: workspace:*
-        version: link:../../core/echo/echo-memory
       '@dxos/edge-client':
         specifier: workspace:*
         version: link:../../core/mesh/edge-client
@@ -13480,6 +13480,9 @@ importers:
       '@dxos/effect':
         specifier: workspace:*
         version: link:../../common/effect
+      '@dxos/plugin-brain':
+        specifier: workspace:*
+        version: link:../plugin-brain
       '@dxos/plugin-testing':
         specifier: workspace:*
         version: link:../plugin-testing
@@ -24537,6 +24540,9 @@ importers:
       '@dxos/link':
         specifier: workspace:*
         version: link:../../core/compute/link
+      '@dxos/plugin-brain':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-brain
       '@dxos/plugin-canvas':
         specifier: workspace:*
         version: link:../../plugins/plugin-canvas
@@ -25847,6 +25853,9 @@ importers:
       '@dxos/plugin-attention':
         specifier: workspace:*
         version: link:../../plugins/plugin-attention
+      '@dxos/plugin-brain':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-brain
       '@dxos/plugin-canvas':
         specifier: workspace:*
         version: link:../../plugins/plugin-canvas
