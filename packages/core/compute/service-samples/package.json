@@ -1,0 +1,40 @@
+{
+  "name": "@dxos/service-samples",
+  "version": "0.17.0",
+  "private": true,
+  "description": "One service contract implemented in each flavour of @dxos/service-framework, and a demo that calls all three.",
+  "homepage": "https://dxos.org",
+  "bugs": "https://github.com/dxos/dxos/issues",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dxos/dxos"
+  },
+  "license": "FSL-1.1-Apache-2.0",
+  "author": "info@dxos.org",
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/types/src/index.d.ts",
+      "import": "./dist/lib/index.mjs"
+    }
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {},
+  "dependencies": {
+    "@dxos/compute": "workspace:*",
+    "@dxos/effect": "workspace:*",
+    "@dxos/service-framework": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "esbuild": "catalog:",
+    "miniflare": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -1,0 +1,86 @@
+{
+  "name": "@dxos/service-framework",
+  "version": "0.17.0",
+  "private": true,
+  "description": "Author, build, simulate and publish DXOS services: units that implement service contracts apart from any plugin.",
+  "homepage": "https://dxos.org",
+  "bugs": "https://github.com/dxos/dxos/issues",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dxos/dxos"
+  },
+  "license": "FSL-1.1-Apache-2.0",
+  "author": "info@dxos.org",
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/types/src/index.d.ts",
+      "import": "./dist/lib/index.mjs"
+    },
+    "./Service": {
+      "source": "./src/Service.ts",
+      "types": "./dist/types/src/Service.d.ts",
+      "import": "./dist/lib/Service.mjs"
+    },
+    "./ServiceManifest": {
+      "source": "./src/ServiceManifest.ts",
+      "types": "./dist/types/src/ServiceManifest.d.ts",
+      "import": "./dist/lib/ServiceManifest.mjs"
+    },
+    "./ServiceClient": {
+      "source": "./src/ServiceClient.ts",
+      "types": "./dist/types/src/ServiceClient.d.ts",
+      "import": "./dist/lib/ServiceClient.mjs"
+    },
+    "./ServiceHttp": {
+      "source": "./src/ServiceHttp.ts",
+      "types": "./dist/types/src/ServiceHttp.d.ts",
+      "import": "./dist/lib/ServiceHttp.mjs"
+    },
+    "./ServiceAdapter": {
+      "source": "./src/ServiceAdapter.ts",
+      "types": "./dist/types/src/ServiceAdapter.d.ts",
+      "import": "./dist/lib/ServiceAdapter.mjs"
+    },
+    "./ServiceLocal": {
+      "source": "./src/ServiceLocal.ts",
+      "types": "./dist/types/src/ServiceLocal.d.ts",
+      "import": "./dist/lib/ServiceLocal.mjs"
+    },
+    "./ServiceBuild": {
+      "source": "./src/ServiceBuild.ts",
+      "types": "./dist/types/src/ServiceBuild.d.ts",
+      "import": "./dist/lib/ServiceBuild.mjs"
+    },
+    "./ServiceSimulator": {
+      "source": "./src/ServiceSimulator.ts",
+      "types": "./dist/types/src/ServiceSimulator.d.ts",
+      "import": "./dist/lib/ServiceSimulator.mjs"
+    },
+    "./ServicePublish": {
+      "source": "./src/ServicePublish.ts",
+      "types": "./dist/types/src/ServicePublish.d.ts",
+      "import": "./dist/lib/ServicePublish.mjs"
+    }
+  },
+  "bin": {
+    "dx-service": "dist/lib/bin/dx-service.mjs"
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {},
+  "dependencies": {
+    "@dxos/compute": "workspace:*",
+    "effect": "catalog:",
+    "esbuild": "catalog:",
+    "miniflare": "catalog:"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "vitest": "catalog:"
+  }
+}
