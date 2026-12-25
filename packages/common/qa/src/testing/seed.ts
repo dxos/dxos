@@ -61,7 +61,7 @@ const step = (at: number, factor: number) => (index: number) => (index < at ? 1 
 
 const FLOWS: SeedFlow[] = [
   {
-    path: ['composer-app', 'perf', 'Projects with tasks'],
+    path: ['@dxos/composer-app', 'Projects with tasks'],
     file: 'packages/apps/composer-app/src/playwright/perf-projects.spec.ts',
     flow: 'org.dxos.app.composer.perf#QA-1',
     stages: [
@@ -73,7 +73,7 @@ const FLOWS: SeedFlow[] = [
     ],
   },
   {
-    path: ['composer-app', 'perf', 'Large document'],
+    path: ['@dxos/composer-app', 'Large document'],
     file: 'packages/apps/composer-app/src/playwright/perf-document.spec.ts',
     flow: 'org.dxos.app.composer.perf#QA-2',
     stages: [
@@ -83,7 +83,7 @@ const FLOWS: SeedFlow[] = [
     ],
   },
   {
-    path: ['assistant-e2e', 'perf', 'Chat turn'],
+    path: ['@dxos/assistant-e2e', 'Chat turn'],
     file: 'packages/core/compute/assistant-e2e/src/playwright/perf-chat.spec.ts',
     flow: 'org.dxos.plugin.assistant#QA-4',
     stages: [
@@ -170,7 +170,7 @@ const unit = (name: string, file: string, group: string, titles: readonly string
 const e2e = (group: string, file: string, titles: readonly string[]): SeedTest[] =>
   ['chromium', 'webkit'].flatMap((variant) =>
     titles.map((title, index) => ({
-      path: ['composer-e2e', group, title],
+      path: ['@dxos/composer-e2e', group, title],
       file: `packages/e2e/composer-e2e/src/playwright/${file}`,
       kind: 'e2e' as const,
       variant,
@@ -232,7 +232,7 @@ const TESTS: SeedTest[] = [
   ...e2e('Collaboration', 'collaboration.spec.ts', ['joins by invitation', 'sees the other cursor']),
   ...e2e('Comments', 'comments.spec.ts', ['adds a comment', 'resolves a thread']),
   {
-    path: ['composer-e2e', 'Inbox', 'sends a reply'],
+    path: ['@dxos/composer-e2e', 'Inbox', 'sends a reply'],
     file: 'packages/e2e/composer-e2e/src/playwright/inbox.spec.ts',
     kind: 'e2e',
     variant: 'webkit',

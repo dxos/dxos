@@ -7,4 +7,5 @@ export * from './key.ts';
 export * from './matrix.ts';
 export * from './report.ts';
 
+export * as Autocue from './Autocue.ts';
 export * as QaService from './QaService.ts';

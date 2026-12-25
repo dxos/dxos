@@ -11,7 +11,7 @@ import { reportId, testId } from '../identity.ts';
 import { SERVICE_KEY } from '../key.ts';
 import { type Artifact, REPORT_FORMAT, type RunReport, type TestResult } from '../report.ts';
 import { type Context, readContext } from './context.ts';
-import { type LocalResult, type ScoreEvent, fromBenchEvents, fromPlaywright, fromScoreEvents } from './convert.ts';
+import { type LocalResult, type ScoreEvent, fromBenchEvents, fromBundle, fromPlaywright } from './convert.ts';
 
 const REPORT_TIMEOUT = 60_000;
 const ARTIFACTS_TIMEOUT = 300_000;
@@ -71,6 +71,15 @@ export const latestOfEach = (tests: readonly TestResult[]): TestResult[] => {
   return [...latest.values()];
 };
 
+/**
+ * Drops the Playwright tests that drive a performance flow whose bundle is here: the bundle says the same and more. A
+ * flow that wrote no bundle keeps its Playwright test, which says why.
+ */
+export const withoutDrivers = (tests: readonly TestResult[]): TestResult[] => {
+  const measured = new Set(tests.flatMap(({ kind, file }) => (kind === 'perf' && file ? [file] : [])));
+  return tests.filter(({ kind, file }) => kind !== 'e2e' || !file || !measured.has(file));
+};
+
 export type CollectOptions = {
   workspaceRoot: string;
   env: Record<string, string | undefined>;
@@ -114,11 +123,17 @@ export const collect = ({ workspaceRoot, env, warn }: CollectOptions): Collected
   }
   for (const file of list(path.join(results, 'playwright', 'report'), '.json')) {
     read(file, (text) =>
-      fromPlaywright(JSON.parse(text), path.basename(file, '.json')).map((local) => withArtifacts(local, uploads)),
+      fromPlaywright(JSON.parse(text), { workspaceRoot, packageName: path.basename(file, '.json') }).map((local) =>
+        withArtifacts(local, uploads),
+      ),
     );
   }
-  for (const file of list(path.join(results, 'perf-score'), '.events.ndjson')) {
-    read(file, (text) => fromScoreEvents(parseLines(text)));
+  const bundles = path.join(results, 'perf', 'bundles');
+  for (const root of list(bundles, '')) {
+    const file = path.join(root, 'autocue.json');
+    if (existsSync(file)) {
+      read(file, (text) => fromBundle(JSON.parse(text), root).map((local) => withArtifacts(local, uploads)));
+    }
   }
   const bench = path.join(results, 'echo-bench', 'score.events.ndjson');
   if (existsSync(bench)) {
@@ -143,7 +158,7 @@ export const collect = ({ workspaceRoot, env, warn }: CollectOptions): Collected
       ...(shard ? { shard } : {}),
       source: context.source,
       machine: context.machine,
-      tests: latestOfEach(tests),
+      tests: latestOfEach(withoutDrivers(tests)),
     },
     files: [...uploads.values()],
   };

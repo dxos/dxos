@@ -4,13 +4,13 @@
 
 import React from 'react';
 
+import { type Autocue } from '@dxos/qa';
 import * as Button from '@dxos/react-ui/Button';
 import * as Icon from '@dxos/react-ui/Icon';
 import * as Input from '@dxos/react-ui/Input';
 import * as Select from '@dxos/react-ui/Select';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 
-import { type Chapter } from './types.ts';
 import { type Playback, RATES, formatClock } from './usePlayback.ts';
 
 /** `external` links out to the hosted copy, where a `download` attribute would be inert (an Artifact). */
@@ -20,13 +20,15 @@ const RATE_ITEMS: Select.Option[] = RATES.map((rate) => ({ value: String(rate), 
 
 export type TransportProps = {
   playback: Playback;
-  chapters: Chapter[];
+  chapters: Autocue.Chapter[];
   downloads: Download[];
   onFullscreen: () => void;
+  /** Off for a flow that was measured and not recorded: only the chapter steps and the clock are shown. */
+  hasVideo: boolean;
 };
 
 /** Play, stop and step between chapters, then speed, volume, fullscreen and the downloads. */
-export const Transport = ({ playback, chapters, downloads, onFullscreen }: TransportProps) => {
+export const Transport = ({ playback, chapters, downloads, onFullscreen, hasVideo }: TransportProps) => {
   const chapter = chapters[playback.chapter];
   return (
     <Toolbar.Root aria-label='Playback' classNames='flex-wrap'>
@@ -37,14 +39,18 @@ export const Transport = ({ playback, chapters, downloads, onFullscreen }: Trans
         iconOnly
         onClick={() => playback.stepChapter(-1)}
       />
-      <Button.Root
-        variant='primary'
-        icon={playback.playing ? 'ph--pause--fill' : 'ph--play--fill'}
-        label={playback.playing ? 'Pause (Space)' : 'Play (Space)'}
-        iconOnly
-        onClick={playback.toggle}
-      />
-      <Button.Root variant='ghost' icon='ph--stop--fill' label='Stop (S)' iconOnly onClick={playback.stop} />
+      {hasVideo && (
+        <>
+          <Button.Root
+            variant='primary'
+            icon={playback.playing ? 'ph--pause--fill' : 'ph--play--fill'}
+            label={playback.playing ? 'Pause (Space)' : 'Play (Space)'}
+            iconOnly
+            onClick={playback.toggle}
+          />
+          <Button.Root variant='ghost' icon='ph--stop--fill' label='Stop (S)' iconOnly onClick={playback.stop} />
+        </>
+      )}
       <Button.Root
         variant='ghost'
         icon='ph--skip-forward--regular'
@@ -59,42 +65,46 @@ export const Transport = ({ playback, chapters, downloads, onFullscreen }: Trans
       <Toolbar.Text classNames='min-w-0 flex-1 truncate font-medium'>
         {chapter ? `${playback.chapter + 1}. ${chapter.title}` : ''}
       </Toolbar.Text>
-      <Select.Root
-        items={RATE_ITEMS}
-        value={[String(playback.rate)]}
-        onValueChange={({ value }) => value[0] && playback.setRate(Number(value[0]))}
-      >
-        <Select.Trigger aria-label='Speed' classNames='w-20 font-mono' />
-        <Select.Content>
-          {RATE_ITEMS.map((item) => (
-            <Select.Item key={item.value} item={item} />
-          ))}
-        </Select.Content>
-      </Select.Root>
-      <Toolbar.Separator />
-      <Button.Root
-        variant='ghost'
-        icon={playback.muted || playback.volume === 0 ? 'ph--speaker-x--regular' : 'ph--speaker-high--regular'}
-        label={playback.muted ? 'Unmute (M)' : 'Mute (M)'}
-        iconOnly
-        onClick={playback.toggleMute}
-      />
-      <Input.Slider
-        classNames='w-24'
-        min={0}
-        max={1}
-        step={0.05}
-        value={[playback.muted ? 0 : playback.volume]}
-        onValueChange={([value]) => playback.setVolume(value)}
-        aria-label='Volume'
-      />
-      <Button.Root
-        variant='ghost'
-        icon='ph--corners-out--regular'
-        label='Fullscreen (F)'
-        iconOnly
-        onClick={onFullscreen}
-      />
+      {hasVideo && (
+        <>
+          <Select.Root
+            items={RATE_ITEMS}
+            value={[String(playback.rate)]}
+            onValueChange={({ value }) => value[0] && playback.setRate(Number(value[0]))}
+          >
+            <Select.Trigger aria-label='Speed' classNames='w-20 font-mono' />
+            <Select.Content>
+              {RATE_ITEMS.map((item) => (
+                <Select.Item key={item.value} item={item} />
+              ))}
+            </Select.Content>
+          </Select.Root>
+          <Toolbar.Separator />
+          <Button.Root
+            variant='ghost'
+            icon={playback.muted || playback.volume === 0 ? 'ph--speaker-x--regular' : 'ph--speaker-high--regular'}
+            label={playback.muted ? 'Unmute (M)' : 'Mute (M)'}
+            iconOnly
+            onClick={playback.toggleMute}
+          />
+          <Input.Slider
+            classNames='w-24'
+            min={0}
+            max={1}
+            step={0.05}
+            value={[playback.muted ? 0 : playback.volume]}
+            onValueChange={([value]) => playback.setVolume(value)}
+            aria-label='Volume'
+          />
+          <Button.Root
+            variant='ghost'
+            icon='ph--corners-out--regular'
+            label='Fullscreen (F)'
+            iconOnly
+            onClick={onFullscreen}
+          />
+        </>
+      )}
       {downloads.length > 0 && <Toolbar.Separator />}
       {downloads.map((download) => (
         <Toolbar.Link

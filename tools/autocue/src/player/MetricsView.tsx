@@ -4,16 +4,15 @@
 
 import React from 'react';
 
-import { type Metric, type Metrics } from '@dxos/qa';
+import { type Autocue, type Metric, type Metrics } from '@dxos/qa';
 import * as Icon from '@dxos/react-ui/Icon';
 import { mx } from '@dxos/ui-theme';
 
 import { metricsBlocks } from './metrics.ts';
-import { type Chapter, type Perfcue } from './types.ts';
 
 export type MetricsViewProps = {
-  perfcue: Perfcue;
-  chapters: Chapter[];
+  perfcue: Autocue.Perfcue;
+  chapters: Autocue.Chapter[];
   /** Index of the chapter under the playhead; -1 is the intro. */
   current: number;
   /** Seeks to a chapter; -1 seeks to the start. */

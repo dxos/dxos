@@ -117,7 +117,7 @@ type Machine
 type TestResult
   desc: One test in one run.
   fields:
-    path: string[]             # the hierarchical name, outermost first: package, describe blocks, title; a story has its file's name in place of the blocks
+    path: string[]             # the hierarchical name, outermost first: the npm package that owns the test, describe blocks, title; a story has its file's name in place of the blocks, and a performance flow has only its name
     variant?: string           # what the same test was repeated over: a browser, a fixture size
     kind: unit | browser | storybook | e2e | perf
     file?: string              # relative to the repository root
@@ -206,9 +206,11 @@ feat F-1: Every kind of test writes the same report
   req F-1.1: A Vitest reporter writes one TestResult per test, for unit, browser and storybook projects.
     The path is the package name, the describe blocks and the title.
   req F-1.2: A converter reads Playwright's JSON report and writes one TestResult per test and browser.
-    Its `@QA-n` tags become `flows`.
-  req F-1.3: A converter reads the stage events and score of a performance flow. It writes one
-    TestResult with a Stage for each stage, and each metric carries its budget.
+    Its `@QA-n` tags become `flows`. The test that drives a performance flow is left out when the flow's bundle is there.
+  req F-1.3: The performance harness writes one TestResult for each fixture of a flow, with a Stage for each stage, and
+    each metric carries its budget. A stage that failed in every iteration is `failed`, and in some of them, `flaky`.
+  req F-1.6: The first segment of every path is an npm package name. What sort of test it is stands in `kind`, never in
+    the path.
   req F-1.4: The score of a test that is not a performance flow is 1 when it passed or was flaky, and 0 when
     it failed. A skipped test scores 0 and is left out of every average.
   req F-1.5: Reports are written to `test-results/qa-reports/` whether or not anything is pushed.
@@ -220,10 +222,11 @@ feat F-2: Perfcue is an autocue that measures
 
   req F-2.1: A perfcue is a performance flow with a `.mdl` test, stages, metrics and, optionally, a
     recording. Its result is a TestResult of kind `perf`, with its stages named after the flow's steps.
-  req F-2.2: `qa.mjs perfcue` writes a take's metrics as one TestResult to `<name>.perfcue.json`, beside its video, from
-    the score events of the performance harness.
-  req F-2.3: The autocue packer puts that file in the bundle, and the player shows each chapter's
-    metrics beside it. A bundle without the file plays as it does now.
+  req F-2.2: An autocue bundle is the main output of the performance harness: `bundles/<suite>-<flow>/` beside the rows, with
+    one demo per fixture. The stages are its chapters and the TestResult is its `perfcue`.
+  req F-2.5: The video may be missing. A flow is recorded only when asked, because encoding changes what is measured.
+    With a video a chapter is where the stage is in it. Without one, the stages are laid end to end.
+  req F-2.3: The player shows each chapter's metrics beside it, and in place of the picture when there is no video. A bundle without the file plays as it does now.
   req F-2.4: A bundle is stored as an artifact of kind `autocue`, so a run links to its demo.
 ```
 
@@ -246,8 +249,8 @@ feat F-3: A push never decides a build
 op push
   desc: >
     `node packages/common/qa/bin/qa.mjs push`. Reads what the runners left under `test-results`: the Vitest
-    reports in `qa-reports/`, Playwright's JSON reports, and the score events of the performance flows and the ECHO
-    benchmarks. Adds the run, source and machine, and sends one report. Artifacts go first, so a stored report never names a file that is missing.
+    reports in `qa-reports/`, Playwright's JSON reports, the bundles of the performance flows with their videos,
+    and the score events of the ECHO benchmarks. Adds the run, source and machine, and sends one report. Artifacts go first, so a stored report never names a file that is missing.
   input:
     dry-run?: boolean          # prints what would be sent
   output: void
@@ -649,7 +652,8 @@ table test_rows: One test, or one stage of a test, in one run.
 
 ### Local development
 
-Pipelines and Basin have no local emulation. In local mode and in tests, `qa-service` keeps the same rows in a
+The dev service has no Basin tokens yet, and Pipelines and Basin have no local emulation. For now in dev, and always in
+local mode and in tests, `qa-service` keeps the same rows in a
 `test_rows` table that it creates in its local D1 database. A deployed database has no such table.
 
 ### Not a store
@@ -1018,4 +1022,54 @@ decision D-31: The trend is a line fitted locally to the nearest half of the run
   for: user:dmaretskyi
   affects: [F-7.8]
   why: One straight line would hide when a step happened, and a failed run stopped early or timed out.
+```
+
+```mdl
+decision D-32: An autocue bundle with perfcue metrics is the main output format of the performance harness, and its video may be missing.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-2.2, F-2.5]
+```
+
+```mdl
+decision D-33: The harness writes a demo per fixture, takes a recording when one was made, and never records by itself. Fills in [D-32].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.2, F-2.5]
+  why: Encoding a video takes CPU from the app, so a run that always recorded would measure the recorder.
+```
+
+```mdl
+decision D-34: Every path starts with the npm package that owns the test, and the kind of test is not part of the path.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [TestResult, F-1.6]
+  why: Some roots were packages and others were names of suites, so one list held two sorts of thing.
+```
+
+```mdl
+decision D-35: The Playwright test that drives a flow is not a test of its own when the flow's bundle is there. Fills in [D-32].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.2]
+  why: Both report one execution, which showed the flow twice. Without a bundle the test is what says why.
+```
+
+```mdl
+decision D-36: The service is deployed to dev only, and every report goes there.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [qa-service]
+```
+
+```mdl
+decision D-37: The dev service keeps its rows in D1 until its Basin tokens exist. Fills in [D-36].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [test_rows]
+  why: Basin needs two more Cloudflare API tokens. R2 holds every report, so the rows can be sent to Basin later.
 ```

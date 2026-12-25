@@ -9,18 +9,12 @@
  *
  * Pushes the results of the tests that just ran to the QA service, at `DX_QA_URL` with `DX_QA_TOKEN`. Never fails: it
  * runs after the tests, whose outcome it only reports.
- *
- *   node packages/common/qa/bin/qa.mjs perfcue --events <score.events.ndjson> --out <name>.perfcue.json
- *
- * Writes a performance flow's result as the metrics file of an autocue bundle.
  */
 
-import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { fromScoreEvents } from '../src/node/convert.ts';
-import { collect, markPushed, parseLines, send } from '../src/node/push.ts';
+import { collect, markPushed, send } from '../src/node/push.ts';
 
 const WORKSPACE_ROOT = path.resolve(import.meta.dirname, '../../../..');
 
@@ -32,22 +26,8 @@ const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
     'dry-run': { type: 'boolean', default: false },
-    'events': { type: 'string' },
-    'out': { type: 'string' },
   },
 });
-
-const perfcue = ({ events, out }) => {
-  if (!events || !out) {
-    throw new Error('perfcue takes --events <file.ndjson> and --out <name>.perfcue.json');
-  }
-  const results = fromScoreEvents(parseLines(readFileSync(events, 'utf8')));
-  if (results.length !== 1) {
-    throw new Error(`${events} has ${results.length} flows; a take is of one`);
-  }
-  writeFileSync(out, `${JSON.stringify(results[0], null, 2)}\n`);
-  console.log(`qa: wrote ${out}: ${results[0].stages?.length ?? 0} stages.`);
-};
 
 const push = async () => {
   const collected = collect({ workspaceRoot: WORKSPACE_ROOT, env: process.env, warn });
@@ -73,10 +53,8 @@ const push = async () => {
   console.log('qa: pushed.');
 };
 
-if (positionals[0] === 'perfcue') {
-  perfcue(values);
-} else if (positionals[0] !== 'push') {
-  warn(`unknown command "${positionals[0] ?? ''}"; expected push or perfcue`);
+if (positionals[0] !== 'push') {
+  warn(`unknown command "${positionals[0] ?? ''}"; expected push`);
 } else {
   try {
     await push();

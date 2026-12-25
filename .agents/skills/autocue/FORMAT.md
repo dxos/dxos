@@ -188,8 +188,9 @@ The types are `tools/autocue/src/player/types.ts`.
 - **`spec`** is the `@mdl` test, read from git at the recorded commit. A step is tied to the chapter whose title is
   its `name` or its `do:` text, which is why flows name their steps after the spec's.
 - **`script`** is the flow's source at the recorded commit.
-- **`perfcue`** is `<name>.perfcue.json` beside the sidecar: one `TestResult` of `@dxos/qa`, whose stages are named after
-  the flow's steps. Make it from the performance harness's score events with
-  `node packages/common/qa/bin/qa.mjs perfcue --events <file.ndjson> --out <name>.perfcue.json`.
+- **`perfcue`** is what a performance flow measured: one `TestResult` of `@dxos/qa`, whose stages are named after the
+  chapters. The performance harness writes a whole bundle with it (`test-results/perf/bundles/<suite>-<flow>/`), and `videos`
+  is empty when the run was not recorded (`DX_PERF_VIDEO=1` records one). `pack.mjs --demo <that folder>` adds the
+  player page. For a take you trimmed, put the result beside the sidecar as `<name>.perfcue.json`.
 - **`prompt`** opens with the checkout of the recorded branch and commit, then names the flow, spec, Composer and
   EDGE environments, template and serve line, and points at this skill. A flow's `@prompt` replaces it.

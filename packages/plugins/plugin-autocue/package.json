@@ -88,6 +88,7 @@
     "@dxos/echo": "workspace:*",
     "@dxos/echo-react": "workspace:*",
     "@dxos/plugin-space": "workspace:*",
+    "@dxos/qa": "workspace:*",
     "@dxos/util": "workspace:*",
     "effect": "catalog:"
   },

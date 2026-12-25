@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Manifest } from '../types.ts';
+import { type Autocue } from '@dxos/qa';
 
 const SPEC_LINES = [
   'test QA-1: Start a game and play the opening',
@@ -34,7 +34,7 @@ const SPEC_LINES = [
  * Example data for storybook and the dev server: a published chess take with made-up chapter times, so the player
  * can be developed without packing a bundle. Never shipped in a bundle; `pack.mjs` replaces the manifest.
  */
-export const sampleManifest: Manifest = {
+export const sampleManifest: Autocue.Manifest = {
   format: 'autocue@1',
   title: 'Chess (example)',
   created: '2026-10-29T06:00:00.000Z',
@@ -54,7 +54,7 @@ export const sampleManifest: Manifest = {
       ],
       perfcue: {
         result: {
-          path: ['plugin-chess', 'perf', 'Play the opening'],
+          path: ['@dxos/plugin-chess', 'Play the opening'],
           kind: 'perf',
           status: 'passed',
           durationMs: 5240,

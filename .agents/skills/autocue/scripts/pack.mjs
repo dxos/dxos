@@ -11,7 +11,8 @@
  *     [--zip] [--upload [<slug>]] [--host dx.pub|r2] [--formats mp4,webm] [--script off] [--poster off|<seconds>] [--prompt <text>]
  *     [--rebuild]
  *
- * `--demo` takes a sidecar the trimmer wrote (`<name>.autocue.json`) or a directory holding one; repeat it for a
+ * `--demo` takes a sidecar the trimmer wrote (`<name>.autocue.json`), a directory holding one, or a bundle the
+ * performance harness wrote (`test-results/perf/bundles/<name>`), whose demos may have no video; repeat it for a
  * multi-demo bundle, in the order the reel should show them.
  *
  * `--poster <seconds>` takes the still from that time in the take, for a frame that shows what the demo made; without
@@ -35,6 +36,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FFMPEG = process.env.FFMPEG_PATH ?? 'ffmpeg';
+const MANIFEST = 'autocue.json';
 /** A Claude Artifact refuses a binary file over 15 MB. */
 const ARTIFACT_FILE_LIMIT = 15 * 1024 * 1024;
 
@@ -357,6 +359,35 @@ const specOf = (recording, chapters) => {
 const ids = new Set();
 const files = [];
 const warnings = [];
+/** The demos of a bundle that is packed already, as the performance harness writes one; undefined for a sidecar. */
+const packBundle = (input) => {
+  const file = path.join(path.resolve(input), MANIFEST);
+  if (!existsSync(file)) {
+    return undefined;
+  }
+  return JSON.parse(readFileSync(file, 'utf8')).demos.map((demo) => {
+    if (ids.has(demo.id)) {
+      throw new Error(`two demos are named ${demo.id}`);
+    }
+    ids.add(demo.id);
+    const held = [...demo.videos.map(({ src }) => src), demo.perfcue?.file, demo.poster].filter(Boolean);
+    for (const name of held) {
+      const target = path.join(out, name);
+      if (!target.startsWith(out + path.sep)) {
+        throw new Error(`${file} names a file outside the bundle: ${name}`);
+      }
+      mkdirSync(path.dirname(target), { recursive: true });
+      copyFileSync(path.join(path.dirname(file), name), target);
+      files.push(name);
+    }
+    const { git: source } = demo.recording;
+    if (source?.dirty) {
+      warnings.push(`${demo.id} was measured with uncommitted changes, so its commit does not reproduce it`);
+    }
+    return demo;
+  });
+};
+
 const packDemo = (input, position) => {
   const sidecarFile = resolveSidecar(input);
   const sidecar = JSON.parse(readFileSync(sidecarFile, 'utf8'));
@@ -455,7 +486,7 @@ const packDemo = (input, position) => {
 
 let demos;
 try {
-  demos = options.demo.map(packDemo);
+  demos = options.demo.flatMap((input, position) => packBundle(input) ?? packDemo(input, position));
 } catch (error) {
   console.error(error.message);
   process.exit(1);

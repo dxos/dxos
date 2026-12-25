@@ -2,9 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Metrics, type TestResult } from '@dxos/qa';
-
-import { type Chapter } from './types.ts';
+import { type Autocue, type Metrics, type TestResult } from '@dxos/qa';
 
 export type MetricsBlock = {
   name: string;
@@ -22,7 +20,7 @@ const normalize = (text: string) =>
     .trim();
 
 /** The whole flow, then its stages; a stage and its chapter are named after the same step of the flow. */
-export const metricsBlocks = (result: TestResult, chapters: readonly Chapter[]): MetricsBlock[] => [
+export const metricsBlocks = (result: TestResult, chapters: readonly Autocue.Chapter[]): MetricsBlock[] => [
   {
     name: result.path.at(-1) ?? 'Flow',
     durationMs: result.durationMs,

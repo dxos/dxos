@@ -9215,6 +9215,9 @@ importers:
         specifier: '>=8.17.1'
         version: 8.18.3
     devDependencies:
+      '@dxos/qa':
+        specifier: workspace:*
+        version: link:../../common/qa
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.2
@@ -10192,6 +10195,9 @@ importers:
       '@dxos/plugin-space':
         specifier: workspace:*
         version: link:../plugin-space
+      '@dxos/qa':
+        specifier: workspace:*
+        version: link:../../common/qa
       '@dxos/util':
         specifier: workspace:*
         version: link:../../common/util

@@ -83,6 +83,8 @@ feat F-2: Play a bundle
   req F-2.4: A missing URL, an unreachable host or a non-autocue response shows a message instead of the player.
   req F-2.5: A bundle of a performance flow has a Metrics view: what the whole flow and each stage measured, with the
     limits. A stage seeks to its chapter. Any other bundle has no such view.
+  req F-2.6: A performance flow with no video shows its metrics in place of the picture. The timeline and the chapters
+    still select a stage, and the controls of a video are hidden.
 ```
 
 ## Acceptance
@@ -190,4 +192,20 @@ decision D-6: The metrics are a view of the side panel beside the chapters, show
   for: user:dmaretskyi
   affects: [F-2.5]
   why: The panel already follows the playhead, so the metrics of a step appear while the step plays.
+```
+
+```mdl
+decision D-7: A bundle of a performance flow may have no video.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-2.6]
+```
+
+```mdl
+decision D-8: Its metrics stand where the picture would, and the timeline still selects a stage. Fills in [D-7].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.6]
+  why: An empty black picture reads as a broken bundle.
 ```
