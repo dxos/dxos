@@ -9,10 +9,24 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo } fro
 
 import { raise } from '@dxos/debug';
 import { type Database, Entity, Filter, Query } from '@dxos/echo';
-import { EID, type EntityId } from '@dxos/keys';
+import { type EntityId } from '@dxos/keys';
 import { Tree, type TreeItemDataProps, type TreeModel, type TreeNode } from '@dxos/react-ui-list';
 import * as Icon from '@dxos/react-ui/Icon';
 import { getStyles, mx } from '@dxos/ui-theme';
+
+import {
+  type JsonValue,
+  type PropertyKind,
+  VALUE_CLASSES,
+  childId,
+  entries,
+  getRefEntityId,
+  isRecord,
+  kindOf,
+  preview,
+  toJson,
+} from './json.ts';
+import { redactLabel, redactSecret } from './redact.ts';
 
 export type PropertyTreeProps = {
   /** The value to inspect; serialized through `JSON.stringify`, so an ECHO object shows its `toJSON` shape. */
@@ -81,23 +95,25 @@ const PropertyRow = ({ item }: { item: PropertyNode }) => (
     {item.kind === 'ref' ? (
       <RefValue item={item} />
     ) : (
-      <span className={mx('truncate', VALUE_CLASSES[item.kind])}>{preview(item)}</span>
+      <span className={mx('truncate', VALUE_CLASSES[item.kind])}>{preview(item.kind, item.value)}</span>
     )}
   </span>
 );
 
 /**
  * The referenced entity as the rest of the app shows it: its own (hued) icon and label, which selects it.
- * A dangling reference, or one outside this database, falls back to its raw uri.
+ * A reference to an entity that is not stored here falls back to its raw uri.
  */
 const RefValue = ({ item }: { item: PropertyNode }) => {
   const { model, onNavigate } = useContext(PropertyTreeContext) ?? raise(new Error('PropertyTreeContext not found'));
   const target = useAtomValue(model.target(item.id));
   const id = getRefEntityId(item.value);
   if (!target) {
+    // The row opens to a target inlined in the reference, which is then not broken, only not stored.
+    const inlined = entries(item.value).length > 0;
     return (
       <span className='flex items-center gap-1 min-w-0 text-fg-subtle'>
-        <Icon.Icon icon='ph--link-break--regular' size='sm' classNames='shrink-0' />
+        <Icon.Icon icon={inlined ? 'ph--cube--regular' : 'ph--link-break--regular'} size='sm' classNames='shrink-0' />
         <span className='truncate'>{isRecord(item.value) ? String(item.value['/']) : ''}</span>
       </span>
     );
@@ -136,10 +152,6 @@ type PropertyTreeContextValue = {
 
 const PropertyTreeContext = createContext<PropertyTreeContextValue | null>(null);
 
-type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
-
-type PropertyKind = 'object' | 'array' | 'ref' | 'string' | 'number' | 'boolean' | 'null';
-
 export type PropertyNode = {
   /** The path from the root, which is unique where the same value appears twice. */
   id: string;
@@ -153,10 +165,7 @@ type RefTarget = { label: string; icon?: string; hue?: string; json: JsonValue }
 
 const ROOT_ID = 'root';
 
-// Ids are joined by a character `encodeURIComponent` always escapes, so no key can forge a path; the tree joins rows by `+`, which it escapes too.
-const childId = (parentId: string, key: string) => `${parentId}/${encodeURIComponent(key)}`;
-
-class PropertyTreeModel {
+export class PropertyTreeModel {
   readonly #db?: Database.Database;
   readonly #defaultDepth: number;
   /** The inspected value; replacing it keeps the open state, which is keyed by path. */
@@ -234,7 +243,7 @@ class PropertyTreeModel {
   #children = Atom.family((id: string) =>
     Atom.make((get): PropertyNode[] => {
       const node = get(this.#item(id));
-      const value = node?.kind === 'ref' ? get(this.#target(id))?.json : node?.value;
+      const value = node?.kind === 'ref' ? (get(this.#target(id))?.json ?? node.value) : node?.value;
       return entries(value).map(([key, child]) => makeNode(childId(id, key), key, child));
     }),
   );
@@ -255,7 +264,7 @@ class PropertyTreeModel {
   #target = Atom.family((id: string) =>
     Atom.make((get): RefTarget => {
       const node = get(this.#item(id));
-      const entityId = node?.kind === 'ref' ? getRefEntityId(node.value) : undefined;
+      const entityId = node?.kind === 'ref' ? getRefEntityId(node.value, this.#db?.spaceId) : undefined;
       return entityId ? get(this.#entity(entityId)) : undefined;
     }),
   );
@@ -267,7 +276,7 @@ class PropertyTreeModel {
     }
 
     const entities = this.#db.query(
-      Query.select(Filter.id(entityId)).options({ deleted: 'include' }).from(this.#db),
+      Query.select(Filter.id(entityId)).options({ deleted: 'include' }).from(this.#db, { includeFeeds: true }),
     ).atom;
     return Atom.make((get): RefTarget => {
       const entity = get(entities)[0];
@@ -277,7 +286,7 @@ class PropertyTreeModel {
       // Read through the entity's atom so an edit to the target re-renders the rows showing it.
       const snapshot = get(Entity.atom(entity));
       return {
-        label: Entity.getLabel(snapshot) ?? Entity.getTypename(snapshot) ?? entity.id,
+        label: redactLabel(snapshot, Entity.getLabel(snapshot)) ?? Entity.getTypename(snapshot) ?? entity.id,
         icon: Entity.getIcon(snapshot)?.icon,
         hue: Entity.getIcon(snapshot)?.hue,
         json: toJson(entity),
@@ -291,98 +300,7 @@ const NEVER_CURRENT = Atom.make(false);
 /** A larger container (e.g. a blob's inline bytes) stays closed by default, so it does not bury its siblings. */
 const MAX_DEFAULT_OPEN_ENTRIES = 20;
 
-const VALUE_CLASSES: Record<PropertyKind, string> = {
-  object: 'text-fg-subtle',
-  array: 'text-fg-subtle',
-  ref: 'text-accent-text',
-  string: 'text-green-text',
-  number: 'text-sky-text',
-  boolean: 'text-amber-text',
-  null: 'text-fg-subtle',
-};
-
-const toJson = (value: unknown): JsonValue => {
-  try {
-    return JSON.parse(JSON.stringify(value ?? null, elideBytes));
-  } catch {
-    return String(value);
-  }
-};
-
-/**
- * Stands in for byte arrays: an inline blob's bytes would otherwise serialize to one key per byte
- * (up to `Blob.MAX_INLINE_SIZE`), and the tree would build a node for each.
- */
-export const elideBytes = (_key: string, value: unknown): unknown =>
-  value instanceof Uint8Array ? `<${value.length} bytes>` : value;
-
-const isRecord = (value: JsonValue): value is { [key: string]: JsonValue } =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-/** ECHO serializes a reference as `{ "/": uri }`. */
-const isRef = (value: JsonValue): boolean =>
-  isRecord(value) && Object.keys(value).length === 1 && typeof value['/'] === 'string';
-
-const getRefEntityId = (value: JsonValue): EntityId | undefined => {
-  if (!isRef(value) || !isRecord(value) || typeof value['/'] !== 'string') {
-    return undefined;
-  }
-  const eid = EID.tryParse(value['/']);
-  return eid ? EID.getEntityId(eid) : undefined;
-};
-
-const kindOf = (value: JsonValue): PropertyKind => {
-  if (value === null) {
-    return 'null';
-  }
-  if (Array.isArray(value)) {
-    return 'array';
-  }
-  if (isRef(value)) {
-    return 'ref';
-  }
-  switch (typeof value) {
-    case 'string':
-      return 'string';
-    case 'number':
-      return 'number';
-    case 'boolean':
-      return 'boolean';
-    default:
-      return 'object';
-  }
-};
-
-const makeNode = (id: string, key: string, value: JsonValue): PropertyNode => ({
-  id,
-  key,
-  kind: kindOf(value),
-  value,
-});
-
-const entries = (value: JsonValue | undefined): [string, JsonValue][] => {
-  if (Array.isArray(value)) {
-    return value.map((child, index) => [String(index), child]);
-  }
-  if (value !== undefined && isRecord(value) && !isRef(value)) {
-    return Object.entries(value);
-  }
-  return [];
-};
-
-/** A non-reference value on one line; a reference renders its target instead (see `RefValue`). */
-const preview = (node: PropertyNode): string => {
-  const { value } = node;
-  switch (node.kind) {
-    case 'ref':
-      return '';
-    case 'array':
-      return Array.isArray(value) ? `[${value.length}]` : '';
-    case 'object':
-      return isRecord(value) ? `{${Object.keys(value).length}}` : '';
-    case 'string':
-      return JSON.stringify(value);
-    default:
-      return String(value);
-  }
+const makeNode = (id: string, key: string, value: JsonValue): PropertyNode => {
+  const shown = redactSecret(key, value);
+  return { id, key, kind: kindOf(shown), value: shown };
 };

@@ -6,6 +6,7 @@ import { type Extension } from '@codemirror/state';
 import React, { useCallback, useEffect, useState } from 'react';
 
 import { GridEditor } from '@dxos/react-ui-grid-layout';
+import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import type * as Theme from '@dxos/react-ui/Theme';
 import {
   type TableCrossing,
@@ -109,7 +110,16 @@ export const TableEditorFrame = ({ first = false, actions, enter = false }: Tabl
         Over the toolbar, and its own scroller, so a table larger than the document scrolls in place; its padding is
         the band the tracks' handles are drawn in, which a scroller would otherwise cut off.
       */}
-      <TableEditor.Content classNames='relative z-20 max-w-full max-h-[32rem] overflow-auto pt-6 pe-6' />
+      <ScrollArea.Root
+        orientation='all'
+        // As wide as the table, which a query container cannot be.
+        classNames='z-20 max-w-full max-h-[32rem] [container-type:normal]'
+      >
+        {/* The document's own scroll position is not this one, and the wheel goes on to it at the table's edge. */}
+        <ScrollArea.Viewport asChild follow={false} classNames='max-w-full overscroll-auto pt-6 pe-6'>
+          <TableEditor.Content />
+        </ScrollArea.Viewport>
+      </ScrollArea.Root>
       <div
         data-testid='table-editor.bar'
         className={mx(
@@ -122,7 +132,8 @@ export const TableEditorFrame = ({ first = false, actions, enter = false }: Tabl
         )}
         {...toolbarKeys}
       >
-        <TableEditor.Toolbar classNames='border border-separator rounded-md bg-base-surface' actions={actions} />
+        {/* The same inset on every side, as the controls bring their own. */}
+        <TableEditor.Toolbar classNames='p-1 border border-separator rounded-sm bg-base-surface' actions={actions} />
       </div>
     </div>
   );
@@ -167,7 +178,7 @@ const TableEditorWidget = ({ view, tableId, table, range }: TableEditorWidgetPro
   const [created] = useState(() => !!view && isTableCreated(view.state, tableId));
 
   return (
-    <TableEditor.Root value={table} onEdit={handleEdit} onLeave={handleLeave}>
+    <TableEditor.Root value={table} formatted onEdit={handleEdit} onLeave={handleLeave}>
       <TableEditorFrame first={range.from === 0} actions={sourceAction} enter={created} />
     </TableEditor.Root>
   );

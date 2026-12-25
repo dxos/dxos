@@ -33,7 +33,7 @@ import { useObject } from '@dxos/echo-react';
 import * as ConnectorAuth from '@dxos/plugin-connector/ConnectorAuth';
 import * as SearchOperation from '@dxos/plugin-search/SearchOperation';
 import {
-  ChatEditor,
+  ChatComposer,
   type ChatEditorController,
   type ChatEditorProps,
   ChatStatusIndicator,
@@ -61,12 +61,8 @@ import { type Attachment, ChatAttachments } from './ChatAttachments.tsx';
 import { ChatMcpErrors } from './ChatMcpErrors.tsx';
 import { useChatVoiceInput } from './useChatVoiceInput.ts';
 
-/** Prompts that may wait behind a running turn, by default. */
-export const DEFAULT_MAX_QUEUE = 3;
-
 export type ChatPromptProps = Merge<
   Util.ThemedClassName<{
-    outline?: boolean;
     settings?: boolean;
     expandable?: boolean;
     db?: Database.Database;
@@ -93,10 +89,6 @@ export type ChatPromptProps = Merge<
     nodeId?: string;
     placeholder?: ChatEditorProps['placeholder'];
     autoFocus?: boolean;
-    /** How many prompts are waiting behind the running turn. */
-    queueSize?: number;
-    /** The most prompts that may wait behind a running turn; past it the prompt takes no more until one is taken up. */
-    maxQueue?: number;
     /** Whether the conversation has begun, which fixes its agent. */
     started?: boolean;
     /** Object the chat is attached to; its project instructions (if any) supply sentinel-command completion. */
@@ -109,7 +101,6 @@ const NO_COMMANDS: readonly SlashCommand.SlashCommand[] = [];
 
 export const ChatPrompt = ({
   classNames,
-  outline,
   db,
   chat,
   chatModel,
@@ -122,8 +113,6 @@ export const ChatPrompt = ({
   nodeId,
   placeholder,
   autoFocus = true,
-  queueSize = 0,
-  maxQueue = DEFAULT_MAX_QUEUE,
   settings = true,
   presets,
   preset,
@@ -321,9 +310,7 @@ export const ChatPrompt = ({
     [],
   );
 
-  // A full queue stops taking prompts: what is typed stays in the editor until the agent takes one up.
-  const queueFull = active && queueSize >= maxQueue;
-  const canSend = hasText && context != null && !queueFull && pending.length === 0;
+  const canSend = hasText && context != null && pending.length === 0;
 
   const extensions = useMemo(
     () => [
@@ -342,13 +329,13 @@ export const ChatPrompt = ({
   // outbox, which queues it while the agent is busy).
   const handleSubmit = useCallback<NonNullable<ChatEditorProps['onSubmit']>>(
     (text) => {
-      if (!context || queueFull || pending.length > 0) {
+      if (!context || pending.length > 0) {
         return false;
       }
       event.emit({ type: 'submit', text });
       return true;
     },
-    [event, context, queueFull, pending],
+    [event, context, pending],
   );
 
   // Routed through `handleSubmit` so the button and the Enter keybinding share one submit path;
@@ -371,52 +358,33 @@ export const ChatPrompt = ({
   );
 
   return (
-    <Layout.Flex
-      column
-      asChild
-      classNames={[
-        'w-full dx-density-md',
-        outline &&
-          'dx-group-surface rounded-sm border border-separator-subtle transition transition-border [&:has(.cm-content:focus)]:border-separator',
-        classNames,
-      ]}
-    >
-      <div
-        data-testid='assistant.prompt'
-        // Lets a test or a demo flow wait for the turn to end and read how it ended, ahead of the toast's own effect.
-        data-active={active}
-        data-error={error !== undefined}
-        role='group'
-        onDragOverCapture={handleDragOver}
-        onDropCapture={handleDrop}
-        onPasteCapture={handlePaste}
-      >
-        {chatModel && <ChatMcpErrors chatModel={chatModel} />}
-        {/* Aspects of the conversation other plugins add (its budget, say), above the editor. */}
-        {chat && <Surface.Surface type={AppSurface.PromptAspect} data={{ subject: chat }} />}
-        <ChatAttachments
-          pending={pending}
-          failed={failed}
-          onCancel={handleCancelPending}
-          onDismiss={() => setFailed([])}
-        />
-
-        <Layout.Flex gap='sm' classNames='py-2 ps-1.5 pe-2'>
-          <ChatStatusIndicator classNames='p-1' preset={preset} error={error} processing={streaming} />
-          <ChatEditor
-            ref={editorRef}
-            autoFocus={autoFocus}
-            markdown
-            lineWrapping
-            classNames='col-span-2 pt-0.5'
-            placeholder={placeholder ?? t('prompt.placeholder')}
-            extensions={extensions}
-            menu={mentions}
-            onSubmit={handleSubmit}
+    <ChatComposer
+      classNames={['w-full dx-density-md', classNames]}
+      data-testid='assistant.prompt'
+      // Lets a test or a demo flow wait for the turn to end and read how it ended, ahead of the toast's own effect.
+      data-active={active}
+      data-error={error !== undefined}
+      autoFocus={autoFocus}
+      extensions={extensions}
+      header={
+        <>
+          {chatModel && <ChatMcpErrors chatModel={chatModel} />}
+          {/* Aspects of the conversation other plugins add (its budget, say), above the editor. */}
+          {chat && <Surface.Surface type={AppSurface.PromptAspect} data={{ subject: chat }} />}
+          <ChatAttachments
+            pending={pending}
+            failed={failed}
+            onCancel={handleCancelPending}
+            onDismiss={() => setFailed([])}
           />
-        </Layout.Flex>
-
-        {db && settings && (
+        </>
+      }
+      leading={<ChatStatusIndicator classNames='p-1 mx-1.5' preset={preset} error={error} processing={streaming} />}
+      menu={mentions}
+      placeholder={placeholder ?? t('prompt.placeholder')}
+      toolbar={
+        db &&
+        settings && (
           <>
             <ChatActions
               classNames='px-1 py-1.5'
@@ -451,9 +419,14 @@ export const ChatPrompt = ({
             />
             <input hidden type='file' multiple onChange={handleFileChange} ref={fileInputRef} />
           </>
-        )}
-      </div>
-    </Layout.Flex>
+        )
+      }
+      onDragOverCapture={handleDragOver}
+      onDropCapture={handleDrop}
+      onPasteCapture={handlePaste}
+      onSubmit={handleSubmit}
+      ref={editorRef}
+    />
   );
 };
 

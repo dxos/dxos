@@ -28,6 +28,7 @@ import {
   BooleanField,
   ComboboxField,
   DateField,
+  DirectoryField,
   GeoPointField,
   HueField,
   InlineRefField,
@@ -165,6 +166,7 @@ export const FormFieldDispatch = (props: FormFieldDispatchProps) => {
       ? (override?.placeholder ?? t('indeterminate.placeholder'))
       : (override?.placeholder ?? placeholder),
     icon: override?.icon,
+    autoFocus: override?.autoFocus,
     presentation,
     action: override?.action,
     required,
@@ -339,6 +341,8 @@ export const FormFieldDispatch = (props: FormFieldDispatchProps) => {
         return <AutofillField {...fieldProps} autofill={resolution.autofill} />;
       case 'hue':
         return <HueField {...fieldProps} />;
+      case 'directory':
+        return <DirectoryField {...fieldProps} />;
       case 'array':
         return refArrayField;
       case 'ref': {

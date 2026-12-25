@@ -15,6 +15,7 @@ import { trim } from '@dxos/util';
 import { assistantRegistry } from './registry.tsx';
 import { BACKGROUND_TOOL } from './renderer.ts';
 import { translations } from './translations.ts';
+import { errorTag } from './types.ts';
 
 // Shared across stories: the store is the thread's, not an item's — a widget's state has to survive
 // the item unmounting as the reader scrolls past it.
@@ -72,6 +73,7 @@ const allWidgets = () =>
     ToolkitBackgroundResult,
     ToolkitBackgroundError,
     Summary,
+    Error,
     Request,
     RequestAnswered,
     Surface,
@@ -597,6 +599,16 @@ const permission = {
     { id: 'allow-always', label: 'Yes, and allow similar commands', kind: 'allow_always' },
     { id: 'reject', label: 'No', kind: 'reject_once' },
   ],
+};
+
+export const Error: Story = {
+  args: {
+    content: errorTag({
+      title: 'AI service error',
+      message: 'Invalid request. google: Function call is missing a thought_signature in functionCall parts.',
+      actions: [{ action: 'retry', label: 'Retry' }],
+    }),
+  },
 };
 
 export const Request: Story = {

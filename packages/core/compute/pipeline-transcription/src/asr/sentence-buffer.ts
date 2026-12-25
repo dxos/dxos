@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type ContentBlock } from '@dxos/types';
+import { type Transcript } from '@dxos/types';
 
 /**
  * Splits text into complete sentences plus a trailing incomplete remainder.
@@ -41,48 +41,57 @@ export const splitSentences = (text: string): { sentences: string[]; rest: strin
 
 /**
  * Accumulates ASR fragments (which cut mid-sentence at chunk boundaries) and re-emits complete,
- * sentence-aligned transcript blocks. Each emitted block inherits the `started` timestamp of the
- * fragment that began the sentence. `flush` emits whatever remains (e.g. on stop).
+ * sentence-aligned utterances. Each one takes the start of the fragment that began the sentence and the end of the
+ * fragment that finished it. `flush` emits whatever remains (e.g. on stop).
  */
 export class SentenceBuffer {
   #text = '';
-  #started?: string;
+  /** The fragment that began the pending sentence. */
+  #first?: Transcript.Utterance;
+  /** The last fragment heard. */
+  #last?: Transcript.Utterance;
+  /** Sentences emitted, which keeps their ids apart: one fragment may begin several. */
+  #count = 0;
+
+  /** Text held back until its sentence is complete. */
+  get pending(): string {
+    return this.#text;
+  }
 
   /** Append a fragment; returns any complete sentences it produced. */
-  push(block: ContentBlock.Transcript): ContentBlock.Transcript[] {
-    const fragment = block.text.trim();
-    if (fragment.length === 0) {
+  push(fragment: Transcript.Utterance): Transcript.Utterance[] {
+    const heard = fragment.text.trim();
+    if (heard.length === 0) {
       return [];
     }
-    if (this.#text.length === 0) {
-      this.#started = block.started;
-    }
-    this.#text = this.#text.length === 0 ? fragment : `${this.#text} ${fragment}`;
-
-    const { sentences, rest } = splitSentences(this.#text);
-    if (sentences.length === 0) {
-      return [];
-    }
-    const startedForSentences = this.#started;
+    const first = this.#text.length > 0 ? (this.#first ?? fragment) : fragment;
+    const { sentences, rest } = splitSentences(this.#text.length > 0 ? `${this.#text} ${heard}` : heard);
     this.#text = rest;
-    // The remainder starts a new sentence whose timestamp we don't know yet; cleared until the next push.
-    this.#started = rest.length > 0 ? this.#started : undefined;
-    return sentences.map((text, index) => ({
-      _tag: 'transcript' as const,
-      started: index === 0 ? (startedForSentences ?? block.started) : block.started,
-      text,
-    }));
+    this.#last = fragment;
+    // A sentence left over after others began in this fragment, since the earlier ones ended here.
+    this.#first = sentences.length > 0 ? fragment : first;
+    return sentences.map((text, index) => this.#make(text, index === 0 ? first : fragment, fragment));
   }
 
   /** Emit any buffered text as a final sentence. */
-  flush(): ContentBlock.Transcript[] {
-    const remaining = this.#text.trim();
+  flush(): Transcript.Utterance[] {
+    const text = this.#text;
+    const first = this.#first;
+    const last = this.#last;
     this.#text = '';
-    const started = this.#started;
-    this.#started = undefined;
-    if (remaining.length === 0) {
-      return [];
-    }
-    return [{ _tag: 'transcript', started: started ?? new Date(0).toISOString(), text: remaining }];
+    this.#first = undefined;
+    return first && last && text.length > 0 ? [this.#make(text, first, last)] : [];
+  }
+
+  #make(text: string, first: Transcript.Utterance, { end }: Transcript.Utterance): Transcript.Utterance {
+    return {
+      _tag: 'utterance',
+      id: `${first.id}-${this.#count++}`,
+      final: true,
+      text,
+      start: first.start,
+      ...(end !== undefined && { end }),
+      ...(first.speaker && { speaker: first.speaker }),
+    };
   }
 }

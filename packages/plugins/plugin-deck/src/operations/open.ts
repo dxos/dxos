@@ -41,6 +41,15 @@ const handler: Operation.WithHandler<typeof LayoutOperation.Open> = LayoutOperat
         Effect.catch(() => Effect.succeed('desktop' as const)),
       );
 
+      // A card previews an object from where it is linked, so it does not outlive a move to another.
+      const cardOpen = yield* Effect.map(
+        Capabilities.getAtomValue(DeckCapabilities.EphemeralState),
+        ({ popoverOpen, popoverKind }) => popoverOpen && popoverKind === 'card',
+      );
+      if (cardOpen) {
+        yield* Operation.invoke(LayoutOperation.UpdatePopover, { state: false, anchorId: '' });
+      }
+
       for (const subjectId of input.subject) {
         AppGraph.expandPath(graph, subjectId);
       }

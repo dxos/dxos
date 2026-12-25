@@ -9,16 +9,14 @@ import * as Capability from '@dxos/app-framework/Capability';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as Operation from '@dxos/compute/Operation';
 import { Filter, Obj, Query, Relation } from '@dxos/echo';
-import { toCursorRange } from '@dxos/echo-client';
-import { Doc } from '@dxos/echo-doc';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
 import { Attention } from '@dxos/react-ui-attention/types';
 import { AnchoredTo, Thread } from '@dxos/types';
 
 import { CommentCapabilities, CommentOperation } from '#types';
 
+import { anchorFromRange } from '../anchor-range.ts';
 import { commentAgentConfig } from '../comment-agent-config.ts';
-import { CommentNotPersistedError, InvalidCommentRangeError, RangeAnchorSubjectError } from '../errors.ts';
+import { CommentNotPersistedError } from '../errors.ts';
 
 const handler: Operation.WithHandler<typeof CommentOperation.Create> = CommentOperation.Create.pipe(
   Operation.withHandler(
@@ -39,6 +37,11 @@ const handler: Operation.WithHandler<typeof CommentOperation.Create> = CommentOp
         branch,
       });
 
+      // Before the draft is added: its input takes focus as it mounts, which a tab that is still hidden cannot.
+      yield* Operation.invoke(LayoutOperation.UpdateCompanion, {
+        subject: Attention.linkedSegment('comments'),
+      });
+
       const state = registry.get(stateAtom);
       const existingDrafts = state.drafts[subjectId];
       registry.set(stateAtom, {
@@ -50,9 +53,6 @@ const handler: Operation.WithHandler<typeof CommentOperation.Create> = CommentOp
       });
 
       yield* Operation.invoke(CommentOperation.Select, { current: Obj.getURI(thread) });
-      yield* Operation.invoke(LayoutOperation.UpdateCompanion, {
-        subject: Attention.linkedSegment('comments'),
-      });
       if (text === undefined) {
         return { threadId: thread.id, anchorId: anchor.id };
       }
@@ -81,17 +81,3 @@ const handler: Operation.WithHandler<typeof CommentOperation.Create> = CommentOp
 );
 
 export default handler;
-
-/** The cursor anchor for a character range of a markdown document, as the editor's comment action makes it. */
-const anchorFromRange = Effect.fnUntraced(function* (subject: Obj.Unknown, range: { from: number; to: number }) {
-  if (!Obj.instanceOf(Markdown.Document, subject)) {
-    return yield* Effect.fail(new RangeAnchorSubjectError());
-  }
-  const content = yield* Effect.promise(() => subject.content.load());
-  const { from, to } = range;
-  const length = content.content.length;
-  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from > to || to > length) {
-    return yield* Effect.fail(new InvalidCommentRangeError());
-  }
-  return toCursorRange(Doc.createAccessor(content, ['content']), from, to);
-});

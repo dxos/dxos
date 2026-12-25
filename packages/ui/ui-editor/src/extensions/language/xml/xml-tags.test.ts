@@ -3,9 +3,9 @@
 //
 
 import { forceParsing } from '@codemirror/language';
-import { EditorState } from '@codemirror/state';
+import { type ChangeSpec, EditorState } from '@codemirror/state';
 import { EditorView, WidgetType } from '@codemirror/view';
-import { describe, test } from 'vitest';
+import { describe, test, vi } from 'vitest';
 
 import { trim } from '@dxos/util';
 
@@ -138,6 +138,16 @@ const createView = (doc: string, { registry = {}, bookmarks, setWidgets }: Creat
     }),
     parent,
   });
+};
+
+/** Edits with the clock stopped: the parser gives up after 20ms, so on a slow machine it would leave the tree partial. */
+const edit = (view: EditorView, changes: ChangeSpec): void => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+  try {
+    view.dispatch({ changes });
+  } finally {
+    clock.mockRestore();
+  }
 };
 
 /** Force a complete parse + full decoration rebuild, then read — the ground-truth builder output. */
@@ -350,7 +360,7 @@ describe('xmlTags decorations', () => {
     test.fails('appending at the tail — synchronous incremental result matches a full rebuild', async ({ expect }) => {
       const view = createView(seed, { registry });
       await rebuild(view);
-      view.dispatch({ changes: { from: view.state.doc.length, insert: '\n\ntrailing text' } });
+      edit(view, { from: view.state.doc.length, insert: '\n\ntrailing text' });
       const incremental = xmlDecorations(view);
       const full = await rebuild(view);
       expect(incremental).toEqual(full);
@@ -360,7 +370,7 @@ describe('xmlTags decorations', () => {
     test('appending at the tail — settles to a correct decoration set', async ({ expect }) => {
       const view = createView(seed, { registry });
       await rebuild(view);
-      view.dispatch({ changes: { from: view.state.doc.length, insert: '\n\ntrailing text' } });
+      edit(view, { from: view.state.doc.length, insert: '\n\ntrailing text' });
       await flush(); // Let the parse-completion plugin issue its full rebuild.
       const settled = xmlDecorations(view);
       const full = await rebuild(view);
@@ -371,7 +381,7 @@ describe('xmlTags decorations', () => {
     test('inserting at the head', async ({ expect }) => {
       const view = createView(seed, { registry });
       await rebuild(view);
-      view.dispatch({ changes: { from: 0, insert: 'PREFIX\n\n' } });
+      edit(view, { from: 0, insert: 'PREFIX\n\n' });
       const incremental = xmlDecorations(view);
       const full = await rebuild(view);
       expect(incremental).toEqual(full);
@@ -382,7 +392,7 @@ describe('xmlTags decorations', () => {
       const view = createView(seed, { registry });
       await rebuild(view);
       const at = seed.indexOf('Some prose');
-      view.dispatch({ changes: { from: at, insert: 'EDIT ' } });
+      edit(view, { from: at, insert: 'EDIT ' });
       const incremental = xmlDecorations(view);
       const full = await rebuild(view);
       expect(incremental).toEqual(full);

@@ -22,8 +22,8 @@ const handler: Operation.WithHandler<typeof SupportOperation.SubmitIssue> = Supp
       if (!endpoint) {
         return yield* Effect.fail(new SupportUnavailableError());
       }
-      const did = client.halo.identity.get()?.did;
-      if (!did) {
+      const identity = client.halo.identity.get();
+      if (!identity) {
         return yield* Effect.fail(new SupportSubmitError({ context: { reason: 'no identity to file the issue as' } }));
       }
       const version = input.report.version ?? client.config.values.runtime?.app?.build?.version;
@@ -31,7 +31,8 @@ const handler: Operation.WithHandler<typeof SupportOperation.SubmitIssue> = Supp
         endpoint,
         observability,
         report: { ...input.report, version },
-        did,
+        did: identity.did,
+        displayName: identity.profile?.displayName,
         screenshotUrl: input.screenshotUrl,
       });
     }),

@@ -27,5 +27,6 @@
   "devDependencies": {},
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "slice": "tooling"
 }

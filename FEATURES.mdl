@@ -465,16 +465,16 @@ feature plugin-map: MapPlugin
 ```
 
 ```mdl
-feature plugin-markdown: MarkdownPlugin
+feature plugin-document: DocumentPlugin
   status: in-progress
-  specs: [packages/plugins/plugin-markdown/PLUGIN.mdl]
+  specs: [packages/plugins/plugin-document/PLUGIN.mdl]
   note: Seeded from its review of 2026-10-27: 13 done, 18 untested, 3 partial, 3 diverged, 3 missing.
 ```
 
 ```mdl
-feature plugin-markdown.autocue.autocue: MarkdownPlugin autocue flows
+feature plugin-document.autocue.autocue: DocumentPlugin autocue flows
   status: in-progress
-  specs: [packages/plugins/plugin-markdown/autocue/AUTOCUE.mdl]
+  specs: [packages/plugins/plugin-document/autocue/AUTOCUE.mdl]
   note: Seeded from its review of 2026-10-27: 1 partial.
 ```
 

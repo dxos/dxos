@@ -22,6 +22,9 @@
       "path": "../../plugins/plugin-canvas"
     },
     {
+      "path": "../../plugins/plugin-document"
+    },
+    {
       "path": "../../plugins/plugin-explorer"
     },
     {
@@ -29,9 +32,6 @@
     },
     {
       "path": "../../plugins/plugin-kanban"
-    },
-    {
-      "path": "../../plugins/plugin-markdown"
     },
     {
       "path": "../../plugins/plugin-mermaid"

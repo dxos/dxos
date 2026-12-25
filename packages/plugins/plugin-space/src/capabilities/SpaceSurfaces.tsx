@@ -14,10 +14,11 @@ import type * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppSpace from '@dxos/app-toolkit/AppSpace';
 import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import * as SettingsScope from '@dxos/app-toolkit/SettingsScope';
-import { Annotation, Obj, Type } from '@dxos/echo';
+import { Annotation, Obj, Type, type View } from '@dxos/echo';
 import { useType } from '@dxos/echo-react';
 import { MembershipPolicy } from '@dxos/protocols/buf/dxos/halo/credentials_pb';
 import { type Space, isSpace, useSpaces } from '@dxos/react-client/echo';
+import * as Card from '@dxos/react-ui/Card';
 import { getTypeURIFromQuery } from '@dxos/schema';
 
 import {
@@ -226,6 +227,15 @@ export const ViewEditorSurface = ({ subject }: ViewEditorSurfaceProps) => {
 
   return <ViewEditor view={view} />;
 };
+
+/** A view's card is its editor: a view has nothing to preview beyond what it selects. */
+export const ViewCardSurface = ({ subject }: { subject: View.View }) => (
+  <Card.Body>
+    <Card.Row>
+      <ViewEditor view={subject} />
+    </Card.Row>
+  </Card.Body>
+);
 
 export type NavtreePresenceSurfaceProps = {
   id: string;

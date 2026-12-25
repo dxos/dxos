@@ -9,9 +9,9 @@ import { Filter, Obj, Query } from '@dxos/echo';
 import { useQuery, useResolveRef } from '@dxos/echo-react';
 import { useMembers } from '@dxos/halo-react';
 import { ActionToolbar, MenuBuilder, useMenuBuilder } from '@dxos/react-ui-menu';
-import { Transcription, foldAnnotations, useFeedModelAdapter } from '@dxos/react-ui-transcription';
+import { Transcription, useFeedModelAdapter } from '@dxos/react-ui-transcription';
 import * as Panel from '@dxos/react-ui/Panel';
-import { Message, type Transcript } from '@dxos/types';
+import { Transcript } from '@dxos/types';
 
 import { useTranscriptionRecording } from '#hooks';
 
@@ -24,18 +24,17 @@ export const TranscriptionArticle = ({ role, subject: transcript, attendableId }
   const db = Obj.getDatabase(transcript);
   const members = useMembers(db?.spaceId);
   const feed = useResolveRef(transcript.feed);
-  const messages = useQuery(
+  const entries = useQuery(
     db,
-    feed ? Query.select(Filter.type(Message.Message)).from(feed) : Query.select(Filter.nothing()),
+    feed ? Query.select(Filter.type(Transcript.TranscriptEntry)).from(feed) : Query.select(Filter.nothing()),
   );
-  // Annotations are messages of their own in the feed; the transcript shows them in the text they mark.
-  const folded = useMemo(() => foldAnnotations(messages), [messages]);
+  const lines = useMemo(() => Transcript.toLines(entries.map(({ content }) => content)), [entries]);
   // The adapter rebuilds its model when the renderer changes, which a fresh closure on every render would do each time.
   const renderer = useMemo(() => renderByline(members), [members]);
-  const model = useFeedModelAdapter(renderer, folded);
+  const model = useFeedModelAdapter(renderer, lines);
 
   // TODO(burdon): Remove if not mutable. E.g., finalized transcript.
-  const { recording, toggleRecording } = useTranscriptionRecording(transcript);
+  const { available, recording, partial, toggleRecording } = useTranscriptionRecording(transcript);
   const menuActions = useMenuBuilder(
     () =>
       MenuBuilder.make()
@@ -44,13 +43,14 @@ export const TranscriptionArticle = ({ role, subject: transcript, attendableId }
           {
             label: [recording ? 'stop-recording.label' : 'start-recording.label', { ns: TranscriptionNamespace.key }],
             icon: recording ? 'ph--stop-circle--regular' : 'ph--microphone--regular',
+            disabled: !available,
             disposition: 'toolbar',
             testId: 'transcription.toggle-recording',
           },
           toggleRecording,
         )
         .build(),
-    [recording, toggleRecording],
+    [available, recording, toggleRecording],
   );
 
   return (
@@ -65,6 +65,12 @@ export const TranscriptionArticle = ({ role, subject: transcript, attendableId }
       <Panel.Body asChild>
         <Transcription model={model} transcript={transcript} />
       </Panel.Body>
+
+      {partial && (
+        <Panel.Footer role='status' classNames='p-2 text-fg-muted'>
+          {partial}
+        </Panel.Footer>
+      )}
     </Panel.Root>
   );
 };

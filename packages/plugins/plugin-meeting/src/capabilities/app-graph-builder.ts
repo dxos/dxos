@@ -11,11 +11,13 @@ import * as AppGraphBuilder from '@dxos/app-graph/AppGraphBuilder';
 import * as CreateAtom from '@dxos/app-graph/CreateAtom';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppNode from '@dxos/app-toolkit/AppNode';
+import * as AppNodeMatcher from '@dxos/app-toolkit/AppNodeMatcher';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
+import * as TypeSection from '@dxos/app-toolkit/TypeSection';
 import { SpaceState, getSpace } from '@dxos/client/echo';
 import * as Operation from '@dxos/compute/Operation';
-import { Filter, Obj, Query, Ref } from '@dxos/echo';
+import { Filter, Obj, Query, Ref, Type } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
 import * as CallsCapabilities from '@dxos/plugin-calls/CallsCapabilities';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
@@ -26,6 +28,7 @@ import * as Position from '@dxos/util/Position';
 import { Meeting, MeetingCapabilities, MeetingOperation } from '#types';
 
 import { MeetingNamespace } from '../namespace.ts';
+import { getMeetingsPath } from '../paths.ts';
 
 /**
  * Atom families to derive meeting state properties.
@@ -48,6 +51,18 @@ export default Capability.makeModule(
     const operationInvokerAtom = yield* Capability.atom(Capabilities.OperationInvoker);
 
     const extensions = yield* Effect.all([
+      TypeSection.createTypeSectionExtension(Meeting.Meeting, {
+        urlKey: 'meeting',
+        match: AppNodeMatcher.whenNavTreeGroup(GraphPath.GroupTypes.communications),
+        groupSegment: GraphPath.GroupSegments.communications,
+        createObject: (space) =>
+          Operation.invoke(SpaceOperation.OpenObjectForm, {
+            target: space.db,
+            typename: Type.getTypename(Meeting.Meeting),
+            targetNodeId: getMeetingsPath(space.db.spaceId),
+          }),
+      }),
+
       // TODO(wittjosiah): This currently won't _start_ the call but will navigate to the correct channel.
       AppGraphBuilder.createTypeExtension({
         id: 'shareCallLink',

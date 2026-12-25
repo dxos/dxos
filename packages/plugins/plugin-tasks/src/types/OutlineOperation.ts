@@ -8,7 +8,7 @@ import * as Schema from 'effect/Schema';
 
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Operation from '@dxos/compute/Operation';
-import { Database, Ref, Type } from '@dxos/echo';
+import { Database, Obj, Ref, Type } from '@dxos/echo';
 import { DXN } from '@dxos/keys';
 import { Outline, Task, TaskSet } from '@dxos/types';
 
@@ -103,4 +103,61 @@ export const UpdateOutline = Operation.make({
     id: Schema.String,
     content: Schema.String,
   }),
+}).pipe(Operation.mutation('write'));
+
+const ItemAnchor = Schema.String.annotate({
+  description: 'The item, as the pair of cursors that names it. Pass it exactly as given.',
+});
+
+/**
+ * Answers an item in place. An item is named by cursors into the text rather than by its title or line, since the
+ * outline is edited while the answer is worked out.
+ */
+export const UpdateOutlineItem = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.tasks.updateOutlineItem'),
+    name: 'Update Outline Item',
+    description:
+      "Replace one outline item's text, keeping its place, its indentation and the items around it. Pass `object` to make the item a reference to an object, which shows as a live chip, or `text` to make it a line of text. Add `children` to nest items under it at the same time.",
+    icon: 'ph--pencil-simple-line--regular',
+  },
+  services: [Database.Service],
+  input: Schema.Struct({
+    outline: Ref.Ref(Outline.Outline),
+    item: ItemAnchor,
+    /** Mutually exclusive with `text`. */
+    object: Schema.optional(Ref.Ref(Obj.Unknown)),
+    /** Mutually exclusive with `object`. */
+    text: Schema.optional(Schema.String),
+    children: Schema.optional(
+      Schema.String.annotate({
+        description:
+          'Items to nest under this one, after any already there: a markdown list, one item per line, indented relative to each other only.',
+      }),
+    ),
+  }),
+  output: Schema.Struct({
+    id: Schema.String,
+    content: Schema.String,
+  }),
+}).pipe(Operation.mutation('write'));
+
+/**
+ * Has the assistant answer an outline item that mentions it by name, in the outline's companion chat. Runs until the
+ * answer is complete.
+ */
+export const AnswerMention = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.tasks.answerOutlineMention'),
+    name: 'Answer Outline Mention',
+    icon: 'ph--sparkle--regular',
+    // An agent already runs inside a session; this starts another.
+    skipRegistry: true,
+  },
+  services: [Capability.Service, Database.Service],
+  input: Schema.Struct({
+    outline: Ref.Ref(Outline.Outline),
+    item: ItemAnchor,
+  }),
+  output: Schema.Void,
 }).pipe(Operation.mutation('write'));

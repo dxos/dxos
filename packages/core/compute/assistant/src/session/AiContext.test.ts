@@ -215,6 +215,59 @@ describe('AiContext.Binder', () => {
       .pipe(Effect.runPromise);
   });
 
+  test('a default skill is on without being written, until the conversation turns it off', async ({ expect }) => {
+    const key = 'org.dxos.skill.registered';
+    const ref = Ref.fromURI(Skill.registryURI(key));
+    await Effect.gen(function* () {
+      const feed = yield* Database.add(Feed.make());
+      const runtime = yield* Effect.context<Database.Service>();
+      const other = yield* Database.add(Skill.make({ key: 'org.dxos.skill.local', name: 'Local' }));
+      const fork = yield* Database.add(Skill.make({ key, name: 'Fork' }));
+
+      const useBinder = <T>(fn: (binder: AiContext.Binder) => T | Promise<T>) =>
+        Effect.promise(async () => {
+          const binder = new AiContext.Binder({ feed, runtime, defaultSkills: [ref] });
+          await binder.open();
+          try {
+            return await fn(binder);
+          } finally {
+            await binder.close();
+          }
+        });
+      const names = (binder: AiContext.Binder) =>
+        binder
+          .getSkills()
+          .map(({ name }) => name)
+          .sort();
+
+      expect(yield* useBinder(names)).toEqual(['Registered']);
+      expect(yield* bindingEvents(feed)).toHaveLength(0);
+
+      yield* useBinder((binder) => binder.bind({ skills: [Ref.make(other)] }));
+      expect(yield* useBinder(names)).toEqual(['Local', 'Registered']);
+
+      // The conversation's own copy stands in for the default, so its tools are not doubled.
+      yield* useBinder((binder) => binder.bind({ skills: [Ref.make(fork)] }));
+      expect(yield* useBinder(names)).toEqual(['Fork', 'Local']);
+      yield* useBinder((binder) => binder.unbind({ skills: [Ref.make(fork)] }));
+
+      yield* useBinder((binder) => binder.unbind({ skills: [ref] }));
+      expect(yield* useBinder(names)).toEqual(['Local']);
+
+      yield* useBinder((binder) => binder.bind({ skills: [ref] }));
+      expect(yield* useBinder(names)).toEqual(['Local', 'Registered']);
+    })
+      .pipe(
+        Effect.provide(
+          TestDatabaseLayer({
+            types: [Feed.Feed, TypeA, TypeB, Skill.Skill, Text.Text, Trajectory.Event],
+            registry: [Skill.make({ key, name: 'Registered' })],
+          }),
+        ),
+      )
+      .pipe(Effect.runPromise);
+  });
+
   // Run between agent turns: a rejected re-read used to fail the whole agent process.
   test('a sync whose query fails keeps the current bindings', async ({ expect }) => {
     await Effect.gen(function* () {

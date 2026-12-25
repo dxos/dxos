@@ -11,29 +11,25 @@ import * as Stream from 'effect/Stream';
 import { DXN } from '@dxos/echo';
 import { log } from '@dxos/log';
 import { Pipeline, Stage as PipelineStage } from '@dxos/pipeline';
-import { type ContentBlock } from '@dxos/types';
+import { Transcript } from '@dxos/types';
 
 import {
   type EntityLookup,
   type Stage,
   type StageConfig,
   type StageContext,
-  type StageWrite,
   type TranscriptEvent,
 } from '../types/index.ts';
 import { resolveModel } from './model-routing.ts';
 
-/** Upper bound on retained blocks; bounds memory for long sessions (stages slice their own window). */
+/** Upper bound on retained utterances; bounds memory for long sessions (stages slice their own window). */
 const MAX_WINDOW = 128;
 
 /** Backpressure lag (in chunks) the broadcast driver may run ahead of the slowest branch. */
 const BROADCAST_BUFFER = 128;
 
-/**
- * Commits a stage's output to storage. Receives the exact window slice the stage was invoked with,
- * so `BlockUpdate.index` can be resolved against the originating blocks.
- */
-export type CommitFn = (write: StageWrite, window: readonly ContentBlock.Transcript[]) => Effect.Effect<void>;
+/** Appends what a stage learned to wherever the transcript is kept; never called with nothing. */
+export type CommitFn = (annotations: readonly Transcript.Annotation[]) => Effect.Effect<void>;
 
 /**
  * Outcome reported per stage invocation. The `sliding`/`dropping` overflow model has no fiber-level
@@ -67,11 +63,11 @@ export type RunOptions = {
   readonly onTelemetry?: (event: TelemetryEvent) => void;
 };
 
-/** A window slice a stage is invoked over; the commit resolves `BlockUpdate.index` against it. */
-type Slice = ContentBlock.Transcript[];
+/** The utterances a stage is invoked over. */
+type Slice = readonly Transcript.Utterance[];
 
-/** A stage invocation's output paired with the slice it ran over (needed by {@link CommitFn}). */
-type Enriched = { readonly write: StageWrite; readonly window: Slice };
+/** What the stages of one run have annotated so far, so each sees the others' work and its own. */
+type Annotations = Transcript.Annotation[];
 
 /**
  * Private bridge between this module's plain `StageContext` object and `@dxos/pipeline`'s
@@ -84,16 +80,16 @@ class StageContextService extends Context.Service<StageContextService, StageCont
 ) {}
 
 const triggerMatches = (stage: Stage<any, any>, kind: TranscriptEvent['kind']): boolean =>
-  (stage.trigger === 'per-block' && kind === 'block') ||
+  (stage.trigger === 'per-utterance' && kind === 'utterance') ||
   (stage.trigger === 'on-silence' && kind === 'silence') ||
   (stage.trigger === 'periodic' && kind === 'tick');
 
 const triggerKind = (stage: Stage<any, any>): TranscriptEvent['kind'] =>
-  stage.trigger === 'per-block' ? 'block' : stage.trigger === 'on-silence' ? 'silence' : 'tick';
+  stage.trigger === 'per-utterance' ? 'utterance' : stage.trigger === 'on-silence' ? 'silence' : 'tick';
 
 /**
- * Per-stage window + trigger, as a `@dxos/pipeline` stage. Maintains this branch's own rolling block
- * window (blocks appended, capped at {@link MAX_WINDOW}) and emits the window slice on events matching
+ * Per-stage window + trigger, as a `@dxos/pipeline` stage. Maintains this branch's own rolling
+ * window (utterances appended, capped at {@link MAX_WINDOW}) and emits the window slice on events matching
  * the stage's trigger; otherwise it filters the item out, so a non-triggering event never reaches
  * {@link runStage}.
  */
@@ -105,9 +101,9 @@ const windowTrigger = (
   return (input) =>
     input.pipe(
       Stream.mapAccum(
-        () => [] as Slice,
+        (): Slice => [],
         (window, event) => {
-          const next = event.kind === 'block' ? [...window, event.block].slice(-MAX_WINDOW) : window;
+          const next = event.kind === 'utterance' ? [...window, event.utterance].slice(-MAX_WINDOW) : window;
           const slice = triggerMatches(stage, event.kind) ? (blocks ? next.slice(-blocks) : next) : undefined;
           return [next, slice === undefined ? [] : [slice]] as const;
         },
@@ -116,7 +112,7 @@ const windowTrigger = (
 };
 
 /**
- * Runs the stage over a triggered slice, pairing its write with that slice. Per-stage `overflow`
+ * Runs the stage over a triggered slice, as its annotations show it now. Per-stage `overflow`
  * enforces concurrency: `latest-wins → sliding` (a newer slice replaces the queued one), `skip-if-busy
  * → dropping` (new slices dropped while a run is in flight). Neither interrupts the in-flight run —
  * errors are logged + reported and swallowed (emit `undefined` → no commit), as before.
@@ -125,8 +121,9 @@ const runStage = (
   stage: Stage<any, any>,
   config: StageConfig | undefined,
   presetDefault: DXN.DXN | undefined,
+  annotations: Annotations,
   onTelemetry?: (event: TelemetryEvent) => void,
-): PipelineStage.Stage<Slice, Enriched, never, StageContextService> => {
+): PipelineStage.Stage<Slice, readonly Transcript.Annotation[], never, StageContextService> => {
   const model = resolveModel(config, stage, presetDefault);
   const trigger = triggerKind(stage);
   return PipelineStage.map(
@@ -135,11 +132,13 @@ const runStage = (
       Effect.gen(function* () {
         const context = yield* StageContextService;
         const started = yield* Effect.sync(() => Date.now());
-        const input = stage.select ? stage.select(slice) : { window: slice };
-        const write = yield* stage.run(input, context);
+        const window = Transcript.toLines([...slice, ...annotations]).filter((line) => line._tag === 'utterance');
+        const input = stage.select ? stage.select(window) : { window };
+        const added = yield* stage.run(input, context);
+        annotations.push(...added);
         const durationMs = (yield* Effect.sync(() => Date.now())) - started;
         onTelemetry?.({ stageId: stage.id, model, trigger, durationMs, outcome: 'committed' });
-        return { write, window: slice };
+        return added.length > 0 ? added : undefined;
       }).pipe(
         Effect.catchCause((cause) =>
           Effect.sync(() => {
@@ -171,8 +170,9 @@ const run = (options: RunOptions): Effect.Effect<void> =>
 
       // Isolate commit failures per write: a failed commit must not fail its branch (which, under the
       // unbounded `Effect.forEach`, would interrupt the sibling branches). Log and drop instead.
-      const sink: Pipeline.Sink<Enriched> = ({ write, window }) =>
-        commit(write, window).pipe(Effect.catchCause((cause) => Effect.sync(() => log.catch(Cause.squash(cause)))));
+      const sink: Pipeline.Sink<readonly Transcript.Annotation[]> = (annotations) =>
+        commit(annotations).pipe(Effect.catchCause((cause) => Effect.sync(() => log.catch(Cause.squash(cause)))));
+      const annotations: Annotations = [];
       const branches = yield* source.pipe(Stream.broadcastN({ n: enabled.length, capacity: BROADCAST_BUFFER }));
 
       yield* Effect.forEach(
@@ -184,7 +184,7 @@ const run = (options: RunOptions): Effect.Effect<void> =>
           return pipe(
             branch,
             windowTrigger(stage, config),
-            runStage(stage, config, presetDefault, onTelemetry),
+            runStage(stage, config, presetDefault, annotations, onTelemetry),
             Pipeline.run({ sink }),
             Effect.provideService(StageContextService, context),
           );

@@ -13,7 +13,9 @@ import * as Panel from '@dxos/react-ui/Panel';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import { withTheme } from '@dxos/react-ui/testing';
 
+import { DirectoryAnnotation } from '../annotations.ts';
 import { NextJsonLayout, type PaneArgs, nextTranslations, withNextPane } from '../testing/next-pane.tsx';
+import { DirectoryPickerProvider } from './DirectoryPickerContext.ts';
 import { createSelectField } from './fields/index.ts';
 import { Form } from './Form.tsx';
 import { SCALAR_VALUES, ScalarSchema, type ScalarValues } from './testing.ts';
@@ -154,6 +156,57 @@ export const FieldAction: Story = {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole('button', { name: 'Choose name' }));
     await waitFor(async () => expect(readValues(canvasElement).name).toEqual('Ada Lovelace'));
+  },
+};
+
+const DirectorySchema = Schema.Struct({
+  folder: Schema.optional(Schema.String.pipe(DirectoryAnnotation.set(true)).annotate({ title: 'Folder' })),
+});
+
+const DirectoryStory = ({ pick }: { pick: (current?: string) => Promise<string | undefined> }) => {
+  const [values, setValues] = useState<Schema.Schema.Type<typeof DirectorySchema>>({ folder: '/Users/ada' });
+  return (
+    <DirectoryPickerProvider value={pick}>
+      <NextJsonLayout data={values}>
+        <Form.Root
+          schema={DirectorySchema}
+          values={values}
+          onValuesChanged={(next) => setValues((previous) => ({ ...previous, ...next }))}
+        >
+          <Form.Content>
+            <Form.Fields />
+          </Form.Content>
+        </Form.Root>
+      </NextJsonLayout>
+    </DirectoryPickerProvider>
+  );
+};
+
+/** `DirectoryAnnotation`: a path that is typed, or chosen in the folder dialog the host provides. */
+export const Directory: Story = {
+  render: () => <DirectoryStory pick={async (current) => `${current}/engine`} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Choose folder…' }));
+    await waitFor(async () => expect(readValues(canvasElement).folder).toEqual('/Users/ada/engine'));
+  },
+};
+
+/** A folder dialog that cannot open says so under the field, which can still be typed into. */
+export const DirectoryFailed: Story = {
+  render: () => (
+    <DirectoryStory
+      pick={async () => {
+        throw new Error('no dialog');
+      }}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Choose folder…' }));
+    await expect(await canvas.findByText(/did not work/)).toBeVisible();
+    await userEvent.type(canvas.getByRole('textbox'), '/engine');
+    await waitFor(() => expect(canvas.queryByText(/did not work/)).toBeNull());
   },
 };
 

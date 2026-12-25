@@ -18,6 +18,7 @@ import { log } from '@dxos/log';
 import { type Runtime_Client_Storage, Runtime_Client_StorageSchema } from '@dxos/protocols/buf/dxos/config_pb';
 
 import { CommandError } from '../errors.ts';
+import { requireLocalProfile } from '../local.ts';
 
 export const handler = Effect.fn(function* ({
   file,
@@ -28,6 +29,7 @@ export const handler = Effect.fn(function* ({
   dataDir: Option.Option<string>;
   force: boolean;
 }) {
+  yield* requireLocalProfile('dx profile import');
   const dataDirValue = Option.getOrUndefined(dataDir);
   const { json, profile } = yield* CommandConfig;
   const fs = yield* FileSystem.FileSystem;

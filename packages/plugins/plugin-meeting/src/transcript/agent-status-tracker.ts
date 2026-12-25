@@ -3,8 +3,8 @@
 //
 
 import type * as Trajectory from '@dxos/compute/Trajectory';
-import { type Message } from '@dxos/types';
 
+import type * as AgentActivity from './AgentActivity.ts';
 import * as AgentStatus from './AgentStatus.ts';
 
 export type AgentStatusTrackerOptions = {
@@ -49,13 +49,13 @@ export class AgentStatusTracker {
     this.#refresh();
   }
 
-  reply(meetingId: string, message: Message.Message): void {
-    this.#states.set(meetingId, AgentStatus.reply(this.#state(meetingId), message));
+  reply(meetingId: string, reply: AgentActivity.Reply): void {
+    this.#states.set(meetingId, AgentStatus.reply(this.#state(meetingId), reply));
     this.#refresh();
   }
 
   /** Drops the meeting's turns that the agent's replies in its transcript already answer; plays and shows nothing. */
-  settle(meetingId: string, replies: readonly Message.Message[]): void {
+  settle(meetingId: string, replies: readonly AgentActivity.Reply[]): void {
     const state = this.#states.get(meetingId);
     if (state) {
       this.#states.set(meetingId, AgentStatus.settle(state, replies));

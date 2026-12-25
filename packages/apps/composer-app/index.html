@@ -47,6 +47,60 @@
     </script>
 
     <!--
+      React schedules renders over a `MessageChannel` it creates once, and WebKit closes every channel when
+      its network process ends, which leaves the native app's UI frozen. React prefers `setImmediate` where
+      it exists, so this provides one that replaces its channel when nothing arrives. It must run before
+      React loads. `createMessageTasks` in `@dxos/async` does the same for code that can import it.
+    -->
+    <script>
+      if (window.__TAURI__ && !('setImmediate' in window)) {
+        const waiting = [];
+        let channel;
+        let delivered = 0;
+        let watching = false;
+        const open = () => {
+          channel?.port1.close();
+          channel = new MessageChannel();
+          channel.port1.onmessage = () => {
+            delivered++;
+            waiting.shift()?.run?.();
+          };
+        };
+        const watch = () => {
+          if (watching) {
+            return;
+          }
+          watching = true;
+          const before = delivered;
+          setTimeout(() => {
+            watching = false;
+            if (waiting.length === 0) {
+              return;
+            }
+            if (delivered === before) {
+              open();
+              waiting.forEach(() => channel.port2.postMessage(undefined));
+            }
+            watch();
+          }, 250);
+        };
+        open();
+        window.setImmediate = (callback, ...args) => {
+          const task = { run: () => callback(...args) };
+          waiting.push(task);
+          channel.port2.postMessage(undefined);
+          watch();
+          return task;
+        };
+        window.clearImmediate = (task) => {
+          if (task) {
+            task.run = undefined;
+          }
+        };
+      }
+    </script>
+
+    <!--
       A same-origin `/assets/` script or stylesheet that fails while the page loads (e.g. stale HTML naming
       another build's chunks) is recorded, and the page re-navigates once per session so a normal load
       replaces the HTML. `util/boot-reports.ts` reports the record after the next successful boot. The

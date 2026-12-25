@@ -13,7 +13,7 @@ scenarios run both headless (`testing/scenarios.test.tsx`) and as storybook play
 (`DocumentVersioning.stories.tsx`), which also carry the same-view swap and author-visibility plays.
 The diff layer is covered by `ui-editor`'s review tests, and comment threads by the composer e2e
 suite. The one real gap is F-3.2: `Branch.archiveIfEmpty` exists and is tested in
-`@dxos/versioning`, but nothing calls it, so the accept and reject handlers in plugin-markdown never
+`@dxos/versioning`, but nothing calls it, so the accept and reject handlers in plugin-document never
 archive an emptied suggestion branch. The comment operations beyond the trigger gate
 (RespondToThread, delete/restore, failure notice) have no unit tests. The prohibition on comments on
 suggestion branches and the shared current-change selection are untested. QA-1's resolve step is
@@ -247,8 +247,8 @@ verdict F-2.5: Hidden authors are filtered from overlays, change bars and cards,
 ```mdl
 verdict F-3.1: Accept and reject route through CollaborationOperation, which cherry-picks or reverts one hunk.
   status: done
-  evidence: [github:dxos/dxos/packages/plugins/plugin-review/src/hooks/useReviewExtensions.ts#useReviewExtensions, github:dxos/dxos/packages/plugins/plugin-markdown/src/operations/accept-change.ts, github:dxos/dxos/packages/plugins/plugin-markdown/src/operations/reject-change.ts]
-  tests: [github:dxos/dxos/packages/plugins/plugin-markdown/src/operations/accept-change.test.ts]
+  evidence: [github:dxos/dxos/packages/plugins/plugin-review/src/hooks/useReviewExtensions.ts#useReviewExtensions, github:dxos/dxos/packages/plugins/plugin-document/src/operations/accept-change.ts, github:dxos/dxos/packages/plugins/plugin-document/src/operations/reject-change.ts]
+  tests: [github:dxos/dxos/packages/plugins/plugin-document/src/operations/accept-change.test.ts]
 ```
 
 ```mdl
@@ -256,7 +256,7 @@ verdict F-3.2: archiveIfEmpty exists but nothing calls it when a change is resol
   status: partial
   evidence: [github:dxos/dxos/packages/sdk/versioning/src/internal/model.ts#archiveIfEmpty]
   tests: [github:dxos/dxos/packages/sdk/versioning/src/Branch.test.ts]
-  note: The accept/reject handlers in plugin-markdown never call `Branch.archiveIfEmpty`, and a repo-wide search finds no caller outside its own test, so an emptied suggestion branch stays active.
+  note: The accept/reject handlers in plugin-document never call `Branch.archiveIfEmpty`, and a repo-wide search finds no caller outside its own test, so an emptied suggestion branch stays active.
 ```
 
 ```mdl
@@ -305,8 +305,7 @@ verdict F-5.3: Mutations go through comment operations; Delete and DeleteMessage
 verdict F-6.1: The trigger gate fires only on user messages in unresolved threads, by mode and @mention.
   status: done
   evidence: [github:dxos/dxos/packages/plugins/plugin-review/src/should-trigger-agent.ts#shouldTriggerAgent, github:dxos/dxos/packages/plugins/plugin-review/src/operations/add-message.ts, github:dxos/dxos/packages/plugins/plugin-review/src/operations/respond-to-thread.ts]
-  tests: [github:dxos/dxos/packages/plugins/plugin-review/src/should-trigger-agent.test.ts, github:dxos/dxos/packages/plugins/plugin-review/src/util/pending.test.ts]
-  note: The gate is fully tested; the failure path that keeps the user's message is implemented in RespondToThread but not unit-tested.
+  tests: [github:dxos/dxos/packages/plugins/plugin-review/src/should-trigger-agent.test.ts, github:dxos/dxos/packages/plugins/plugin-review/src/operations/respond-to-thread.test.ts]
 ```
 
 ```mdl
@@ -317,7 +316,7 @@ verdict F-6.2: New threads take their config from commentAgentMode (default ment
 ```
 
 ```mdl
-verdict F-7.1: Wiring is through capabilities, but CommentsArticle imports plugin-markdown's Markdown type and MarkdownOperation directly.
+verdict F-7.1: Wiring is through capabilities, but CommentsArticle imports plugin-document's Markdown type and MarkdownOperation directly.
   status: untested
   evidence: [github:dxos/dxos/packages/plugins/plugin-review/src/capabilities/markdown-binding.ts, github:dxos/dxos/packages/plugins/plugin-review/src/capabilities/markdown-extension.ts]
   note: Only public package exports are imported (no source paths), so the rule holds in its narrow reading; nothing enforces it automatically.

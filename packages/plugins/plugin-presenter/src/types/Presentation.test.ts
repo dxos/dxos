@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, test } from 'vitest';
 
 import { Annotation, Collection, Filter, Obj, Ref, Type } from '@dxos/echo';
 import { EchoTestBuilder } from '@dxos/echo-client/testing';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { frontmatterLayout, gridTemplate, normalizeTemplate } from '@dxos/react-ui-slides/dialect';
 import { Text } from '@dxos/schema';
 

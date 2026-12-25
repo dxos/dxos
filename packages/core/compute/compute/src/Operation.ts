@@ -422,6 +422,7 @@ export interface DurableContext<I, O> {
   /**
    * Complete this process with sucessful result.
    * No additional events will be pushed to the process.
+   * Takes effect once no handler is running; an alarm set before then supersedes it, as work the process still owes.
    */
   succeed(): void;
 
@@ -1275,6 +1276,12 @@ export const mutation = (value: Mutation) => annotate(MutationAnnotation, value)
 /** The operation's mutation class, or undefined when unclassified. Reads from the persisted record. */
 export const getMutation = (op: PersistentOperation): Mutation | undefined =>
   Option.getOrUndefined(Annotation.get(op, MutationAnnotation));
+
+/** As {@link getMutation}, of a definition. */
+export const getMutationOf = (op: Definition.Any): Mutation | undefined =>
+  op.meta.annotations
+    ? Option.getOrUndefined(Annotation.getDictionary(op.meta.annotations, MutationAnnotation))
+    : undefined;
 
 /**
  * Pipeable combinator that marks an operation visible. Apply at the definition site:

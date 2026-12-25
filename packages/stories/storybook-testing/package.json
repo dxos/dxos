@@ -24,6 +24,11 @@
       "types": "./dist/types/src/Cell.d.ts",
       "import": "./dist/lib/ns/Cell.mjs"
     },
+    "./CompanionLayout": {
+      "source": "./src/CompanionLayout.ts",
+      "types": "./dist/types/src/CompanionLayout.d.ts",
+      "import": "./dist/lib/ns/CompanionLayout.mjs"
+    },
     "./ModuleContainer": {
       "source": "./src/ModuleContainer.ts",
       "types": "./dist/types/src/ModuleContainer.d.ts",
@@ -113,6 +118,7 @@
     "@dxos/link": "workspace:*",
     "@dxos/log": "workspace:*",
     "@dxos/plugin-client": "workspace:*",
+    "@dxos/plugin-deck": "workspace:*",
     "@dxos/plugin-explorer": "workspace:*",
     "@dxos/plugin-graph": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
@@ -142,5 +148,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "slice": "testing"
 }

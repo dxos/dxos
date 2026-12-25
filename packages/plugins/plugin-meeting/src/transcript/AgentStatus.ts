@@ -8,9 +8,9 @@ import * as Option from 'effect/Option';
 
 import type * as Trajectory from '@dxos/compute/Trajectory';
 import { Annotation } from '@dxos/echo';
-import { type Message } from '@dxos/types';
 
 import * as Addressing from '../process/Addressing.ts';
+import type * as AgentActivity from './AgentActivity.ts';
 
 /**
  * How long a turn counts as being worked on with no reply: the participant process gives a hand-off this long before
@@ -75,14 +75,13 @@ export const handOff = (state: State, prompt: Trajectory.Event, now: number): St
  * that answers no known turn is remembered, so its hand-off arriving later does not start a turn: by its line, else by
  * when it was written.
  */
-export const reply = (state: State, message: Message.Message): State => {
-  const replyTo: unknown = message.properties?.meeting?.replyTo;
-  const answered = state.turns.findIndex((turn) => typeof replyTo === 'string' && turn.lines.includes(replyTo));
-  if (answered === -1 && typeof replyTo === 'string') {
+export const reply = (state: State, { created, replyTo }: AgentActivity.Reply): State => {
+  const answered = state.turns.findIndex((turn) => replyTo !== undefined && turn.lines.includes(replyTo));
+  if (answered === -1 && replyTo !== undefined) {
     return { ...state, answered: [...state.answered, replyTo].slice(-ANSWERED_LIMIT) };
   }
   if (state.turns.length === 0) {
-    const replied = Date.parse(message.created);
+    const replied = Date.parse(created);
     return Number.isNaN(replied)
       ? state
       : { ...state, unattributed: [...state.unattributed, replied].slice(-ANSWERED_LIMIT) };
@@ -96,12 +95,11 @@ export const reply = (state: State, message: Message.Message): State => {
  * oldest first: each applied once, as `reply` would, except that a reply naming no line answers the oldest turn it was
  * written after, and a reply to no known turn is not remembered.
  */
-export const settle = (state: State, replies: readonly Message.Message[]): State => {
-  const turns = replies.reduce<readonly Turn[]>((pending, message) => {
-    const replyTo: unknown = message.properties?.meeting?.replyTo;
-    const written = Date.parse(message.created);
+export const settle = (state: State, replies: readonly AgentActivity.Reply[]): State => {
+  const turns = replies.reduce<readonly Turn[]>((pending, { created, replyTo }) => {
+    const written = Date.parse(created);
     const index =
-      typeof replyTo === 'string'
+      replyTo !== undefined
         ? pending.findIndex((turn) => turn.lines.includes(replyTo))
         : pending.findIndex((turn) => turn.started <= written);
     return index === -1 ? pending : pending.filter((_turn, position) => position !== index);

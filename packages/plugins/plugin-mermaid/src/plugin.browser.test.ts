@@ -6,7 +6,7 @@ import { describe, test } from 'vitest';
 
 import * as ProcessManagerPlugin from '@dxos/app-framework/ProcessManagerPlugin';
 import { createTestApp } from '@dxos/app-framework/testing';
-import * as MarkdownEvents from '@dxos/plugin-markdown/MarkdownEvents';
+import * as MarkdownEvents from '@dxos/plugin-document/MarkdownEvents';
 
 import * as MermaidPlugin from '#meta';
 
@@ -20,7 +20,7 @@ describe('MermaidPlugin', () => {
     });
 
     // MarkdownExtension is a cross-plugin contribution riding the markdown feature's start
-    // event, which the harness does not fire here since MarkdownPlugin is not registered.
+    // event, which the harness does not fire here since DocumentPlugin is not registered.
     expect(harness.manager.getActive()).not.toContain(moduleId('MarkdownExtension'));
 
     await harness.fire(MarkdownEvents.Start);

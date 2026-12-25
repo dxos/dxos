@@ -8,8 +8,11 @@ import { SessionConfig } from '@dxos/ai';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import type * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
 import { AiAssistantError, type MakeTurnProducer, makeAiSessionTurnProducer } from '@dxos/assistant';
+import { Verifier } from '@dxos/compute-runtime';
 
 import { AssistantCapabilities } from '#types';
+
+import { sessionDefaultSkills } from '../util/session-skills.ts';
 
 /**
  * Composer's own engine, chosen when a process spawns rather than when the layer is built, so the
@@ -20,7 +23,8 @@ export const composerTurnProducer =
     manager: CapabilityManager.CapabilityManager,
     codeModeTurnProducer: MakeTurnProducer | undefined,
   ): MakeTurnProducer =>
-  (options) => {
+  (sessionOptions) => {
+    const options = { ...sessionOptions, defaultSkills: sessionDefaultSkills };
     // An engine contributed for the whole app (evals, stories) takes precedence over the settings.
     const [contributed] = manager.getAll(AssistantCapabilities.AgentTurnProducer);
     if (contributed) {
@@ -31,7 +35,10 @@ export const composerTurnProducer =
       const [settings] = manager.getAll(AssistantCapabilities.Settings);
       const [registry] = manager.getAll(Capabilities.AtomRegistry);
       if (settings && registry?.get(settings).codeMode) {
-        return codeModeTurnProducer(options);
+        // Its code holds the database itself, where no operation is refused.
+        return Effect.flatMap(Verifier.isRestricted, (restricted) =>
+          restricted ? makeAiSessionTurnProducer(options) : codeModeTurnProducer(options),
+        );
       }
     }
 

@@ -12,7 +12,7 @@ screens. This records what exists and the design; the story is
 - **Rendering:** `ActionToolbar` renders each row as a `Toolbar.Root` (a horizontal scroll container) of start and end
   zones, then the overflow menu. `variant: 'custom'` renders a contributor's own element.
 - **Extension:** a plugin contributes an app-graph extension whose actions carry `disposition: 'toolbar'`; the owner
-  merges them with `graphActions(graph, get, id, { filter: isToolbarAction })` (MarkdownArticle passes them to
+  merges them with `graphActions(graph, get, id, { filter: isToolbarAction })` (DocumentArticle passes them to
   `EditorToolbar` as `customActions`). `useMenuContribution` adds items to a menu by priority.
 - **Adopted:** `EditorToolbar` declares an insert group and an overflow menu; plugin-presenter's slide editor extends the
   insert group and builds its own `SlideToolbar` with `MenuBuilder`.

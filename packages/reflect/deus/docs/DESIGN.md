@@ -423,7 +423,7 @@ transport is the agent debug port.
 Two consequences reach beyond the dialect:
 
 - **`op` gains `key`** (`op@1.1`) — the runtime operation key. Without it a test cannot say which
-  operation it means, and the ambiguity is real: `plugin-markdown` declares one `op create` but
+  operation it means, and the ambiguity is real: `plugin-document` declares one `op create` but
   ships two runtime operations with different service requirements. The spec mirrors the code:
   one `op` block per runtime key, with design-only operations marked `status: unimplemented`.
 - **`requires` is informational, not a branch.** An operation's declaration cannot see the

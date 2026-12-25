@@ -22,6 +22,7 @@ import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
+import * as ScrollContainer from '@dxos/react-ui/ScrollContainer';
 import * as Util from '@dxos/react-ui/Util';
 import { type Message } from '@dxos/types';
 import { type ObjectLinkProps, type ObjectLinkResolver, type WidgetDef, type XmlWidgetRegistry } from '@dxos/ui-editor';
@@ -94,6 +95,8 @@ type MessageListContextValue = {
   range?: MessageRange;
   /** Index the reader is on: moved by the arrow keys and by any navigation, tracked while scrolling. */
   currentIndex: number;
+  /** Whether the arrow keys move a current message, which the host draws. */
+  movesCurrent: boolean;
   /** Whether the reader is resting on the tail — what a scroll-to-bottom affordance hides against. */
   atEnd: boolean;
   /** Whether the list is keeping the tail in view itself; an affordance to return there has no place while it is. */
@@ -119,6 +122,8 @@ type MessageListContextValue = {
   sizerExtent: number;
   first: number;
   last: number;
+  /** The scrolling element, once mounted. */
+  viewport: HTMLElement | null;
   setViewport: (viewport: HTMLElement | null) => void;
   /** How many times the model has said this message changed in place. */
   revisionOf: (id: string) => number;
@@ -247,6 +252,13 @@ export type MessageListRootProps = PropsWithChildren<{
    */
   stickyBottom?: boolean;
   /**
+   * What a pinned reader follows. `content` is growth just after the model changed, so a disclosure opened near the tail
+   * does not move under the reader; `any` is every growth, for rows that only grow by loading (an image). @default 'content'
+   */
+  followGrowth?: 'content' | 'any';
+  /** Where rows that do not fill the viewport sit: `end` rests them on its foot, as in a chat. @default 'start' */
+  anchor?: 'start' | 'end';
+  /**
    * Blank lines kept below the last row, part of the resting view: the tail sits that much clear
    * of the viewport's end (breathing room above a composer). A constant number in the sizer —
    * lines × the viewport's line-height — not a mode the list has (§7).
@@ -254,11 +266,24 @@ export type MessageListRootProps = PropsWithChildren<{
   tailLines?: number;
   overscan?: number;
   onRangeChange?: (range: MessageRange) => void;
+  /** Id of the message the arrow keys are on, while they move between messages; the host draws it. */
+  current?: string;
+  /**
+   * Makes the arrow keys move `current` from message to message, scrolling only to keep it in view; without it they
+   * scroll the list a message at a time. A pressed message becomes the current one too. Called without an id when the keyboard leaves the list.
+   */
+  onCurrentChange?: (id: string | undefined) => void;
   /** Published once the list is wired; for hosts composing chrome outside the feed's context. */
   controllerRef?: Ref<MessageListController>;
 }>;
 
 const DefaultChrome = ({ children }: MessageChromeProps) => <>{children}</>;
+
+const isTextField = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement && (target.isContentEditable || target.matches('input, textarea, select'));
+
+/** Kept clear above the current message, so that it is not under the top `Fade`. */
+const CURRENT_MARGIN = 64;
 
 /** Row height assumed before anything has been measured. */
 const DEFAULT_ESTIMATE = 120;
@@ -281,9 +306,13 @@ const MessageListRoot = ({
   debug,
   estimateSize = DEFAULT_ESTIMATE,
   stickyBottom = false,
+  followGrowth = 'content',
+  anchor = 'start',
   tailLines = 0,
   overscan = 8,
   onRangeChange,
+  current,
+  onCurrentChange,
   controllerRef,
 }: MessageListRootProps) => {
   // Owned here so it outlives every row: a widget's state must survive its row being destroyed.
@@ -397,6 +426,9 @@ const MessageListRoot = ({
     controllerRef: controller,
   });
 
+  // Drawn only: the placement keeps row 0 at zero, and the slack is gone before there is anything to scroll.
+  const slack = anchor === 'end' ? Math.max(0, placement.viewport - sizerExtent) : 0;
+
   // When the content last actually changed, as against merely re-measured: what the follow is
   // allowed to chase (a toggle near the tail grows the document too, and is the reader's business).
   const changedAtRef = useRef(performance.now());
@@ -433,7 +465,7 @@ const MessageListRoot = ({
     count: model.count,
     reserve,
     enabled: stickyBottom,
-    changedAt: () => changedAtRef.current,
+    changedAt: followGrowth === 'content' ? () => changedAtRef.current : undefined,
   });
 
   // What a reader would call flicker: a row moving on screen by more than the scroll moved, sampled
@@ -512,6 +544,60 @@ const MessageListRoot = ({
     onNavigate: follow.onNavigate,
   });
 
+  const currentRef = Hooks.useDynamicRef(current);
+  const onCurrentChangeRef = Hooks.useDynamicRef(onCurrentChange);
+  const movesCurrent = !!onCurrentChange;
+  const stepCurrent = useCallback(
+    (delta: number) => {
+      const scroller = scrollerRef.current;
+      const rows = Array.from(windowRef.current?.children ?? []).filter((row) => row instanceof HTMLElement);
+      if (!scroller || !rows.length) {
+        return;
+      }
+
+      const bounds = scroller.getBoundingClientRect();
+      const start = bounds.top + (scroller.scrollTop > 0 ? CURRENT_MARGIN : 0);
+      const at = rows.findIndex((row) => row.dataset.objectId === currentRef.current);
+      const visible = rows.filter((row) => {
+        const { top, bottom, height } = row.getBoundingClientRect();
+        return height > 0 && bottom > start && top < bounds.bottom;
+      });
+      // Past an empty row, which draws nothing to be on; with no current message in reach, from what the reader sees.
+      const next =
+        at === -1
+          ? visible.at(delta > 0 ? 0 : -1)
+          : (delta > 0 ? rows.slice(at + 1) : rows.slice(0, at).reverse()).find((row) => row.offsetHeight > 0);
+      const move = (id: string) => {
+        // Before the host renders it, since a repeating key outruns the render.
+        currentRef.current = id;
+        onCurrentChangeRef.current?.(id);
+      };
+      if (!next) {
+        // A repeating key also outruns the glide, to rows that are not mounted yet.
+        const index = Number(rows[at]?.dataset.index) + delta;
+        if (at !== -1 && index >= 0 && index < model.count) {
+          move(model.getId(index));
+          scrollToIndex(index, { align: delta > 0 ? 'end' : 'start' });
+        }
+        return;
+      }
+
+      move(next.dataset.objectId ?? '');
+      const { top, bottom } = next.getBoundingClientRect();
+      const offset =
+        top < start
+          ? top - bounds.top - CURRENT_MARGIN
+          : bottom > bounds.bottom
+            ? Math.min(bottom - bounds.bottom, top - bounds.top - CURRENT_MARGIN)
+            : 0;
+      if (offset) {
+        follow.onNavigate(Number(next.dataset.index));
+        scroller.scrollBy({ top: offset, behavior: 'smooth' });
+      }
+    },
+    [model, follow, scrollToIndex, currentRef, onCurrentChangeRef],
+  );
+
   // Arrow keys move by message, not by line: a plain arrow steps the cursor to the adjacent message
   // and Cmd/Ctrl + Arrow jumps to the first or last.
   //
@@ -527,7 +613,8 @@ const MessageListRoot = ({
     // has to be focusable for the keymap to have somewhere to land.
     viewport.tabIndex = 0;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.altKey || event.shiftKey) {
+      // In a field inside a row (a form in an object's card) the arrows move the caret.
+      if (event.altKey || event.shiftKey || isTextField(event.target)) {
         return;
       }
 
@@ -543,15 +630,48 @@ const MessageListRoot = ({
         } else {
           navigation.first();
         }
+        if (model.count) {
+          onCurrentChangeRef.current?.(model.getId(delta > 0 ? model.count - 1 : 0));
+        }
         return;
       }
 
-      navigation.step(delta);
+      if (movesCurrent) {
+        stepCurrent(delta);
+      } else {
+        navigation.step(delta);
+      }
+    };
+    const onFocusOut = ({ relatedTarget }: FocusEvent) => {
+      if (!(relatedTarget instanceof Node && viewport.contains(relatedTarget))) {
+        onCurrentChangeRef.current?.(undefined);
+      }
     };
 
+    const onMouseDown = ({ target, button }: MouseEvent) => {
+      if (!movesCurrent || button !== 0 || !(target instanceof Element) || target.closest('button, a')) {
+        return;
+      }
+
+      const id = target.closest<HTMLElement>('[role="listitem"]')?.dataset.objectId;
+      if (id) {
+        // A read-only editor in a message prevents the default, which would have focused the list.
+        if (!viewport.contains(document.activeElement)) {
+          viewport.focus({ preventScroll: true });
+        }
+        onCurrentChangeRef.current?.(id);
+      }
+    };
+
+    viewport.addEventListener('mousedown', onMouseDown);
     viewport.addEventListener('keydown', onKeyDown);
-    return () => viewport.removeEventListener('keydown', onKeyDown);
-  }, [viewport, navigation]);
+    viewport.addEventListener('focusout', onFocusOut);
+    return () => {
+      viewport.removeEventListener('mousedown', onMouseDown);
+      viewport.removeEventListener('keydown', onKeyDown);
+      viewport.removeEventListener('focusout', onFocusOut);
+    };
+  }, [viewport, navigation, model, movesCurrent, stepCurrent, onCurrentChangeRef]);
 
   // The feed has one selection even though it has many editors; the group is what enforces that.
   const selectionGroup = useMemo(createSelectionGroup, []);
@@ -580,6 +700,7 @@ const MessageListRoot = ({
           debug={debug}
           range={range}
           currentIndex={currentIndex}
+          movesCurrent={movesCurrent}
           atEnd={follow.atEnd}
           following={follow.following}
           navigation={navigation}
@@ -591,10 +712,11 @@ const MessageListRoot = ({
           breaks={breaks}
           resetShifts={resetShifts}
           windowRef={windowRef}
-          offset={offset}
+          offset={offset + slack}
           sizerExtent={sizerExtent}
           first={first}
           last={last}
+          viewport={viewport}
           setViewport={setViewport}
           revisionOf={revisionOf}
           scrollToIndex={scrollToIndex}
@@ -628,8 +750,8 @@ MessageListRoot.displayName = 'MessageList.Root';
 const MESSAGE_LIST_VIEWPORT_NAME = 'MessageList.Viewport';
 
 type MessageListViewportExtra = Pick<ScrollAreaRootProps, 'autoHide' | 'native' | 'scrollbars'> & {
-  /** Inline gutter of each row, as a page Container's. */
-  gutter?: 'sm' | 'md' | 'lg';
+  /** Inline gutter of each row, as a page Container's; `none` for rows that bring their own. */
+  gutter?: 'none' | 'sm' | 'md' | 'lg';
   /**
    * Chrome pinned over the scroller — a scroll-to-bottom pill, a "new messages" badge.
    *
@@ -658,8 +780,20 @@ const isEmptyContent = (content: ItemContent, hasCustomRenderer: boolean): boole
 
 const MessageListViewport = Util.composable<HTMLDivElement, MessageListViewportExtra>(
   ({ autoHide, native, scrollbars, gutter = 'md', overlay, ...props }, forwardedRef) => {
-    const { model, renderer, Chrome, Custom, windowRef, offset, sizerExtent, first, last, setViewport, revisionOf } =
-      useMessageListContext(MESSAGE_LIST_VIEWPORT_NAME);
+    const {
+      model,
+      renderer,
+      Chrome,
+      Custom,
+      windowRef,
+      offset,
+      sizerExtent,
+      first,
+      last,
+      setViewport,
+      revisionOf,
+      movesCurrent,
+    } = useMessageListContext(MESSAGE_LIST_VIEWPORT_NAME);
     // The value once, per-row state derived: hooks do not run in loops, and the row loop below is
     // one. Item-shaped chrome uses `useItemSelection(id)` instead.
     const { selectedIds, onSelect } = useItemSelectionValue();
@@ -714,15 +848,18 @@ const MessageListViewport = Util.composable<HTMLDivElement, MessageListViewportE
           // Off deliberately: the browser adjusting the scroll as well would be a second party
           // anchoring the same thing, and the defect this design exists to remove is exactly that.
           style={{ position: 'relative', overflowAnchor: 'none' }}
-          classNames='dx-document dx-focus-ring'
+          // The current message shows where the keyboard is; without one, the ring does.
+          classNames={movesCurrent ? 'outline-none' : undefined}
           ref={handleViewportRef}
         >
           {/* Holds no rows: it exists only to give the thumb something to measure. */}
           <div style={{ height: sizerExtent }} data-testid='feed.sizer' />
           <div
             ref={windowRef}
-            className='absolute top-0 left-0 flex flex-col w-full'
+            // The rows are capped here and not the scroller, so the margins scroll and the thumb is at the outer edge.
+            className='absolute top-0 inset-x-0 flex flex-col dx-document'
             style={{ transform: `translateY(${offset}px)` }}
+            role='list'
             data-testid='feed.window'
           >
             {rows}
@@ -764,7 +901,7 @@ const MessageListRow = memo(({ message, index, empty, selected, gutter, Chrome, 
     // Unpositioned, and that is the point. A row that changes extent reflows the ones after it,
     // in the browser, in the same frame; placing each row ourselves meant re-placing every row
     // below it on every frame of the change — 177 re-placements for one disclosure opening (§6).
-    <div data-object-id={message.id} {...windowRowProps(index, message.id)}>
+    <div role='listitem' data-object-id={message.id} {...windowRowProps(index, message.id)}>
       {!empty && (
         <Layout.Container gutter={gutter}>
           {/* The widgets' query container: it must be an element whose width is definite, since
@@ -851,6 +988,80 @@ const MessageListItem = Util.composable<HTMLDivElement, MessageListItemExtra>(({
 });
 
 MessageListItem.displayName = MESSAGE_LIST_ITEM_NAME;
+
+//
+// ScrollToBottom
+//
+
+const MESSAGE_LIST_SCROLL_TO_BOTTOM_NAME = 'MessageList.ScrollToBottom';
+
+type MessageListScrollToBottomProps = {
+  'label': string;
+  'data-testid'?: string;
+};
+
+/**
+ * Returns the reader to the tail, and re-arms the follow with it (`scrollToBottom` does both). For the viewport's
+ * `overlay`.
+ *
+ * Hidden by opacity rather than unmounted, because a control leaving the layout would move the
+ * scroller's own box — which the placement measures; `disabled` and `aria-hidden` then keep the
+ * invisible button out of the focus order and off the accessibility tree.
+ */
+const MessageListScrollToBottom = ({ label, 'data-testid': testId }: MessageListScrollToBottomProps) => {
+  const { atEnd, following, scrollToBottom } = useMessageList(MESSAGE_LIST_SCROLL_TO_BOTTOM_NAME);
+  // Hidden while the list follows the tail itself: a streaming turn outruns the glide a frame at a
+  // time, and `atEnd` alone would blink the button through every response.
+  const hidden = atEnd || following;
+
+  return (
+    <Button.Root
+      variant='primary'
+      icon='ph--arrow-line-down--regular'
+      iconOnly
+      size='lg'
+      label={label}
+      disabled={hidden}
+      aria-hidden={hidden}
+      classNames={[
+        'absolute bottom-2 left-1/2 -translate-x-1/2 z-10 transition-opacity duration-300',
+        hidden && 'opacity-0 pointer-events-none',
+      ]}
+      data-testid={testId}
+      onClick={() => scrollToBottom({ behavior: 'smooth' })}
+    />
+  );
+};
+
+MessageListScrollToBottom.displayName = MESSAGE_LIST_SCROLL_TO_BOTTOM_NAME;
+
+//
+// Fade
+//
+
+const MESSAGE_LIST_FADE_NAME = 'MessageList.Fade';
+
+type MessageListFadeProps = Pick<ScrollContainer.FadeProps, 'classNames'>;
+
+/** Fades the messages out under the top edge while there are more above it. For the viewport's `overlay`. */
+const MessageListFade = ({ classNames }: MessageListFadeProps) => {
+  const { viewport } = useMessageListContext(MESSAGE_LIST_FADE_NAME);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (!viewport) {
+      return;
+    }
+
+    const measure = () => setVisible(viewport.scrollTop > 0);
+    measure();
+    viewport.addEventListener('scroll', measure, { passive: true });
+    return () => viewport.removeEventListener('scroll', measure);
+  }, [viewport]);
+
+  return <ScrollContainer.Fade visible={visible} classNames={classNames} />;
+};
+
+MessageListFade.displayName = MESSAGE_LIST_FADE_NAME;
 
 //
 // Nav
@@ -952,9 +1163,12 @@ export const MessageList = {
   Viewport: MessageListViewport,
   Item: MessageListItem,
   Nav: MessageListNav,
+  ScrollToBottom: MessageListScrollToBottom,
+  Fade: MessageListFade,
 };
 
 export type {
+  MessageListFadeProps,
   MessageListItemExtra as MessageListItemProps,
   MessageListNavExtra as MessageListNavProps,
   MessageListViewportExtra as MessageListViewportProps,

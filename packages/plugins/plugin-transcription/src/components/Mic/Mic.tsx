@@ -37,6 +37,8 @@ export const Mic = ({ docId }: MicProps) => {
   const [session, setSession] = Hooks.useAtomCapabilityState(TranscriptionCapabilities.RecordingSession);
   const [settings, setSettings] = Hooks.useAtomCapabilityState(TranscriptionCapabilities.Settings);
 
+  const available = !!Hooks.useOptionalAtomCapability(TranscriptionCapabilities.TrackTranscriber);
+
   const recording = !!session?.recording && session.id === docId;
 
   // Play start/stop cues as this session's recording flag flips (skip the initial mount).
@@ -155,16 +157,18 @@ export const Mic = ({ docId }: MicProps) => {
     ? t('microphone-denied.label')
     : recording
       ? t('stop-recording.label')
-      : recordMode === 'hold'
-        ? t('hold-to-record.label')
-        : t('start-recording.label');
+      : !available
+        ? t('transcription-unavailable.label')
+        : recordMode === 'hold'
+          ? t('hold-to-record.label')
+          : t('start-recording.label');
 
   return (
     <Button.Group compact>
       <SystemButton.Mic
         iconOnly
         variant='ghost'
-        disabled={microphoneDenied}
+        disabled={microphoneDenied || (!available && !recording)}
         label={recordLabel}
         mode={recordMode}
         recording={recording}

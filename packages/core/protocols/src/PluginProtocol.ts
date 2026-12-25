@@ -624,6 +624,19 @@ export type ProcessEventsPage = {
   readonly info: HostedProcessInfo | undefined;
 };
 
+/** Options for {@link ProcessFacet.drain}. */
+export interface ProcessDrainOptions {
+  /** Keep running turns until the process stops producing events, rather than for one turn. */
+  untilIdle?: boolean;
+  maxRounds?: number;
+  /**
+   * Also wait for alarms set for a later time. Off by default: the drain waits only for alarms that are due now, so a
+   * process idling on a timer (as the Mandelbrot sample does for 30 seconds) does not hold it. With it on, the wait can
+   * be very long, up to the longest timer the process sets.
+   */
+  waitForFutureAlarms?: boolean;
+}
+
 /** Outcome of {@link ProcessFacet.drain}. */
 export type ProcessDrainResult = {
   /** Handler rounds actually run. */
@@ -648,7 +661,7 @@ export interface ProcessFacet {
   /** Records an input (decoded with the process's own input codec) and waits for the turn it starts to settle. */
   submitInput(input: unknown): Promise<HostedProcessInfo | undefined>;
   readEvents(cursor: number): Promise<ProcessEventsPage>;
-  drain(options?: { untilIdle?: boolean; maxRounds?: number }): Promise<ProcessDrainResult | undefined>;
+  drain(options?: ProcessDrainOptions): Promise<ProcessDrainResult | undefined>;
   terminate(): Promise<HostedProcessInfo | undefined>;
   /** Serves the process's RPC group as effect-rpc over HTTP (NDJSON). */
   rpcFetch(request: Request): Promise<Response>;

@@ -14,7 +14,7 @@ Builds and checks Composer plugin bundles for EDGE, in Node. The bundle carries 
 A plugin package tagged `edge-release` in its `moon.yml` inherits `check-edge-release`:
 
 ```bash
-moon run plugin-markdown:check-edge-release
+moon run plugin-document:check-edge-release
 ```
 
 It builds the package's bundle into `dist/plugin` (the same build `dx registry publish` uploads) and runs the bundle
@@ -23,7 +23,7 @@ check below on it. The plugin runs alone on EDGE, so no other plugin's bundle is
 ## Shipping the bundle in the package
 
 The same packages inherit `prepack-edge-release`, which runs `check-edge-release` and drops the bundle's source maps
-(`moon run plugin-markdown:check-edge-release --force` brings them back). The pkg.pr.new and npm publish workflows run
+(`moon run plugin-document:check-edge-release --force` brings them back). The pkg.pr.new and npm publish workflows run
 it before packing, so each package's tarball carries `dist/plugin`, from which dxos/edge can seed its registry
 (`node_modules/@dxos/<plugin>/dist/plugin`). A plugin whose check fails publishes without one. No `exports` entry names
 it.
@@ -34,8 +34,8 @@ The same packages inherit `publish-edge-release`, which runs `check-edge-release
 EDGE registry at `DX_EDGE_BASE_URL` as a first-party plugin, authenticated with the EDGE admin key in `DX_HUB_API_KEY`:
 
 ```bash
-DX_EDGE_BASE_URL=https://preview.dxos.network DX_HUB_API_KEY=... moon run plugin-markdown:publish-edge-release
-moon run plugin-markdown:publish-edge-release -- --dry-run
+DX_EDGE_BASE_URL=https://preview.dxos.network DX_HUB_API_KEY=... moon run plugin-document:publish-edge-release
+moon run plugin-document:publish-edge-release -- --dry-run
 ```
 
 It prints one line per plugin: `✓` published (or the same content was already there), `!` stale (the version already

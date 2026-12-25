@@ -18,6 +18,16 @@ describe('MeetingActivity', () => {
     expect(MeetingActivity.isTranscribing(['alice', 'bob'], {})).toBe(false);
   });
 
+  test('a call is untouched until its transcription is started or stopped', ({ expect }) => {
+    expect(MeetingActivity.isUntouched(['alice'], undefined)).toBe(true);
+    expect(MeetingActivity.isUntouched(['alice', 'bob'], { device: 'alice' })).toBe(false);
+    expect(MeetingActivity.isUntouched(['alice', 'dxos-agent-transcription'], undefined)).toBe(false);
+    // Stopped by somebody.
+    expect(MeetingActivity.isUntouched(['alice'], {})).toBe(false);
+    // Left over from a starter who is gone.
+    expect(MeetingActivity.isUntouched(['bob'], { device: 'alice' })).toBe(true);
+  });
+
   test('reads the meeting only from a payload of its shape', ({ expect }) => {
     expect(MeetingActivity.getMeetingId({ meetingId: 'echo://space/meeting' })).toBe('echo://space/meeting');
     expect(MeetingActivity.getMeetingId({ meetingId: 7 })).toBeUndefined();

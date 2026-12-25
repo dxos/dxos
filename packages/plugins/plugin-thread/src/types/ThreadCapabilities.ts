@@ -9,7 +9,8 @@ import type * as Schema from 'effect/Schema';
 
 import * as Capability from '@dxos/app-framework/Capability';
 import { type Obj } from '@dxos/echo';
-import { type Channel, type Message, type Person } from '@dxos/types';
+import { type Channel, type Message, type Person, type Thread } from '@dxos/types';
+import { type NamedObject } from '@dxos/ui-editor';
 
 import { ThreadNamespace } from '../namespace.ts';
 import type * as ThreadOperation from './ThreadOperation.ts';
@@ -64,6 +65,21 @@ export interface ChannelBackendProvider {
   subscribe: (channel: Channel.Channel, onMessages: (messages: readonly Message.Message[]) => void) => () => void;
   /** Sends a message through the backend; fails with a reason a person can act on. */
   send: (channel: Channel.Channel, message: Message.Message) => Effect.Effect<SendResult, Error, Capability.Service>;
+  /** Whether a sent message keeps its `parentMessage`; replies are offered only where it does. */
+  replies?: boolean;
+  /** Whether a sent reaction is kept as one (`Message.makeReaction`); reactions are offered only where it is. */
+  reactions?: boolean;
+  /** Replaces the text of a sent message; editing is offered only where this is given. */
+  updateMessage?: (
+    channel: Channel.Channel,
+    message: Message.Message,
+    text: string,
+  ) => Effect.Effect<void, Error, Capability.Service>;
+  /** Removes a sent message; deleting is offered only where this is given. */
+  deleteMessage?: (
+    channel: Channel.Channel,
+    message: Message.Message,
+  ) => Effect.Effect<void, Error, Capability.Service>;
   /** Whether the channel is read-only. Defaults to "channel has foreign-key Obj.Meta". */
   readOnly?: (channel: Channel.Channel) => boolean;
   /**
@@ -86,3 +102,15 @@ export interface ChannelBackendProvider {
 export const ChannelBackend = Capability.make<ChannelBackendProvider>()(
   `${ThreadNamespace.key}.capability.channelBackend`,
 );
+
+/** Finds the objects that a chat's messages name, whose names the chat then shows as links. */
+export interface NamedObjectsProvider {
+  /** Invokes `onObjects` with the objects once they are known and on every change. Returns an unsubscribe function. */
+  subscribe: (
+    chat: Channel.Channel | Thread.Thread,
+    onObjects: (objects: readonly NamedObject[]) => void,
+  ) => () => void;
+}
+
+/** Contributed by a plugin that knows what a chat's messages are about. */
+export const NamedObjects = Capability.make<NamedObjectsProvider>()(`${ThreadNamespace.key}.capability.namedObjects`);

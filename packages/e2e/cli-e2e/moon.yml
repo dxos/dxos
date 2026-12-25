@@ -1,0 +1,22 @@
+layer: automation
+language: typescript
+tags:
+  - e2e
+  - typecheck
+tasks:
+  e2e:
+    deps:
+      # `dx` runs from source against the built packages it depends on.
+      - cli:build
+      # The app is served by its dev server, which needs what `composer-app:serve` does.
+      - composer-app:prebuild
+      - react-ui-gameboard:prebuild
+      - react-ui-experimental:prebuild
+      - '#dist-runtime:build'
+      - '#vite-plugin:build'
+      - agent-claude:build
+    inputs:
+      - /packages/apps/composer-app/src/**/*
+      - /packages/apps/composer-app/vite.config.ts
+      - /packages/devtools/cli/src/**/*
+      - /packages/devtools/cli/bin/dx

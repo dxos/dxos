@@ -105,6 +105,28 @@ export const EnsureExtraction = Operation.make({
   }),
 });
 
+/**
+ * Makes the routine that keeps the meeting's summary up to date with its transcript when it has none and the
+ * `liveSummary` setting is on, which op:SetTranscription asks for when it turns transcription on.
+ */
+export const EnsureSummary = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.meeting.ensureSummary'),
+    name: 'Ensure Meeting Live Summary',
+    icon: 'ph--tree-structure--regular',
+  },
+  services: [Capability.Service, Database.Service],
+  input: Schema.Struct({
+    meeting: Ref.Ref(Meeting.Meeting),
+  }),
+  output: Schema.Struct({
+    /** The meeting's routine; none when the live summary is off. */
+    routine: Schema.optional(Ref.Ref(Routine.Routine)),
+    /** Whether this call made the routine. */
+    created: Schema.Boolean,
+  }),
+});
+
 export const Summarize = Operation.make({
   meta: {
     key: DXN.make('org.dxos.operation.meeting.summarize'),

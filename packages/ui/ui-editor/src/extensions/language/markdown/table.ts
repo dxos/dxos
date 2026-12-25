@@ -16,13 +16,24 @@ import {
 import { Decoration, EditorView, WidgetType } from '@codemirror/view';
 import { type SyntaxNodeRef } from '@lezer/common';
 
+import { type RenderCallback } from '../../../types/index.ts';
 import { widgetRebuildEffect } from '../../widgets/index.ts';
+import { parseTableCell } from './table-cell.ts';
 import { type MarkdownTable, type TableAlign, parseTable } from './table-model.ts';
 
 // TODO(burdon): Snippet to create basic table.
 //  https://codemirror.net/docs/ref/#autocomplete.snippet
 
-export type TableOptions = {};
+export type TableOptions = {
+  /**
+   * Whether the host leaves a link undecorated; its text is then drawn with no link. Given the syntax node that holds
+   * the link and its destination as the cell's markdown writes it, as the rest of the document's links are, and asked
+   * again of the address the link opens where decoding makes that another.
+   */
+  skipLink?: (node: 'Link' | 'URL', url: string) => boolean;
+  /** The host's own button for a link, drawn after it as in the rest of the document. */
+  renderLinkButton?: RenderCallback<{ url: string }>;
+};
 
 /** A table's place in the document. */
 export type TableRange = { from: number; to: number };
@@ -124,7 +135,7 @@ export const isTableSourceShown = (state: EditorState, { from, to }: TableRange)
   overlaps(getTableSource(state), from, to) ||
   state.facet(tableSourceRanges).some((range) => overlaps(range, from, to));
 
-const update = (state: EditorState, _options: TableOptions) => {
+const update = (state: EditorState, options: TableOptions) => {
   const builder = new RangeSetBuilder<Decoration>();
   const cursor = state.selection.main.head;
   const editing = state.facet(tableEditing) && !state.readOnly;
@@ -143,7 +154,7 @@ const update = (state: EditorState, _options: TableOptions) => {
         if (asSource) {
           builder.add(from, to, Decoration.mark({ class: 'cm-table-editor' }));
         } else if (!claimed) {
-          builder.add(from, to, Decoration.replace({ block: true, widget: new TableWidget(table) }));
+          builder.add(from, to, Decoration.replace({ block: true, widget: new TableWidget(table, options) }));
         }
       }
       return false;
@@ -153,44 +164,66 @@ const update = (state: EditorState, _options: TableOptions) => {
   return builder.finish();
 };
 
-/** Renders cell text into el, processing inline markdown (bold, italic, code). */
-const renderCellContent = (el: HTMLElement, text: string): void => {
-  const parts = text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_)/);
-  for (const part of parts) {
-    if (part.length > 2 && part.startsWith('`') && part.endsWith('`')) {
-      const code = document.createElement('code');
-      code.textContent = part.slice(1, -1);
-      el.appendChild(code);
-    } else if ((part.startsWith('**') && part.endsWith('**')) || (part.startsWith('__') && part.endsWith('__'))) {
-      const strong = document.createElement('strong');
-      strong.textContent = part.slice(2, -2);
-      el.appendChild(strong);
-    } else if ((part.startsWith('*') && part.endsWith('*')) || (part.startsWith('_') && part.endsWith('_'))) {
-      const em = document.createElement('em');
-      em.textContent = part.slice(1, -1);
-      el.appendChild(em);
-    } else {
-      el.appendChild(document.createTextNode(part));
+/** The links a read-only table follows; any other (e.g., `javascript:`) is only its text. */
+const WEB_LINK = /^(https?:\/\/|mailto:)/i;
+
+/** Renders cell text into el as its inline markdown formats it. */
+const renderCellContent = (
+  el: HTMLElement,
+  text: string,
+  { skipLink, renderLinkButton }: TableOptions,
+  view: EditorView,
+): void => {
+  const runs = parseTableCell(text);
+  for (const [index, { text: content, bold, italic, strike, code, url, source }] of runs.entries()) {
+    const wrap = (tag: 'strong' | 'em' | 's' | 'code', parent: HTMLElement) =>
+      parent.appendChild(document.createElement(tag));
+    let parent = el;
+    const node = source === undefined ? 'URL' : 'Link';
+    if (url && WEB_LINK.test(url) && !skipLink?.(node, source ?? url) && !skipLink?.(node, url)) {
+      const link = document.createElement('a');
+      link.className = 'cm-link';
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noreferrer';
+      parent = parent.appendChild(link);
+      // A link whose text is formatted in part is several runs, and has one button.
+      if (renderLinkButton && runs[index + 1]?.url !== url) {
+        const button = el.appendChild(document.createElement('span'));
+        renderLinkButton(button, { url }, view);
+      }
     }
+    parent = bold ? wrap('strong', parent) : parent;
+    parent = italic ? wrap('em', parent) : parent;
+    parent = strike ? wrap('s', parent) : parent;
+    parent = code ? wrap('code', parent) : parent;
+    parent.appendChild(document.createTextNode(content));
   }
 };
 
 const TEXT_ALIGN: Record<TableAlign, string> = { left: 'left', center: 'center', right: 'right' };
 
 class TableWidget extends WidgetType {
-  constructor(readonly _table: MarkdownTable) {
+  constructor(
+    readonly _table: MarkdownTable,
+    readonly _options: TableOptions,
+  ) {
     super();
   }
 
   override eq(other: this) {
-    return JSON.stringify(this._table) === JSON.stringify(other._table);
+    return (
+      this._options.skipLink === other._options.skipLink &&
+      this._options.renderLinkButton === other._options.renderLinkButton &&
+      JSON.stringify(this._table) === JSON.stringify(other._table)
+    );
   }
 
   override ignoreEvent(e: Event): boolean {
     return !/^mouse/.test(e.type);
   }
 
-  override toDOM(_view: EditorView) {
+  override toDOM(view: EditorView) {
     const div = document.createElement('div');
     const table = div.appendChild(document.createElement('table'));
     table.setAttribute('class', 'cm-table');
@@ -201,7 +234,7 @@ class TableWidget extends WidgetType {
       if (align) {
         el.style.textAlign = TEXT_ALIGN[align];
       }
-      renderCellContent(el, text);
+      renderCellContent(el, text, this._options, view);
     };
 
     const header = table.appendChild(document.createElement('thead'));

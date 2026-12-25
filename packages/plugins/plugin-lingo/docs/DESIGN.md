@@ -183,7 +183,7 @@ so the learner can still file the word by hand.
 
 ```text
 plugin-lingo/
-  dx.config.ts             # org.dxos.plugin.lingo, tags: ['labs'], dependsOn plugin-markdown
+  dx.config.ts             # org.dxos.plugin.lingo, tags: ['labs'], dependsOn plugin-document
   docs/DESIGN.md
   src/
     plugin.tsx             # Plugin.define(meta).pipe(...) — the plugin body

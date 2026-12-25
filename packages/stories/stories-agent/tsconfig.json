@@ -67,6 +67,9 @@
       "path": "../../plugins/plugin-assistant"
     },
     {
+      "path": "../../plugins/plugin-brain"
+    },
+    {
       "path": "../../plugins/plugin-canvas"
     },
     {
@@ -79,10 +82,10 @@
       "path": "../../plugins/plugin-discord"
     },
     {
-      "path": "../../plugins/plugin-illustrator"
+      "path": "../../plugins/plugin-document"
     },
     {
-      "path": "../../plugins/plugin-markdown"
+      "path": "../../plugins/plugin-illustrator"
     },
     {
       "path": "../../plugins/plugin-presenter"

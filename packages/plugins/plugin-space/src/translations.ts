@@ -2,7 +2,7 @@
 // Copyright 2023 DXOS.org
 //
 
-import { Collection, Type } from '@dxos/echo';
+import { Collection, Type, View } from '@dxos/echo';
 import type * as Theme from '@dxos/react-ui/Theme';
 import { Event, Message, Organization, Person, Pipeline, Task, TaskSet } from '@dxos/types';
 
@@ -33,6 +33,17 @@ export const translations = [
         'rename-object.label': 'Rename collection',
         'delete-object.label': 'Delete collection',
         'object-deleted.label': 'Collection deleted',
+      },
+      [Type.getTypename(View.View)]: {
+        'typename.label': 'View',
+        'typename.label_zero': 'Views',
+        'typename.label_one': 'View',
+        'typename.label_other': 'Views',
+        'object-name.placeholder': 'New view',
+        'add-object.label': 'Add view',
+        'rename-object.label': 'Rename view',
+        'delete-object.label': 'Delete view',
+        'object-deleted.label': 'View deleted',
       },
       [Type.getTypename(Event.Event)]: {
         'typename.label': 'Event',
@@ -264,6 +275,9 @@ export const translations = [
         'private.label': 'Private space',
         'edge-replication.label': 'Enable EDGE Replication',
         'saving-locally.label': 'Writing to disk',
+        'unsaved-changes.label': 'Not yet written to disk',
+        'unsaved-objects.message_one': '{{count}} object with changes',
+        'unsaved-objects.message_other': '{{count}} objects with changes',
         'downloading.label': 'Replicating from peers',
         'uploading.label': 'Replicating to peers',
         'stalled.label': 'Replication stalled',

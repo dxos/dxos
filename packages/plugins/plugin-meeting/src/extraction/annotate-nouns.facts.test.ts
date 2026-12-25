@@ -13,21 +13,32 @@ import * as Agent from '@dxos/compute/Agent';
 import { Database, Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
 import { MemoryQuery, MemoryService } from '@dxos/echo-memory';
 import { MemorySqlite } from '@dxos/echo-memory-sqlite';
+import { EntityId } from '@dxos/keys';
 import { Cursor } from '@dxos/link';
 import { failingAiService, queuedAiService } from '@dxos/pipeline-rdf/testing';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { Text } from '@dxos/schema';
-import { Message, Organization, Person } from '@dxos/types';
+import { Organization, Person, Transcript } from '@dxos/types';
 
 import AnnotateNouns from './annotate-nouns.script.ts';
 
-const TYPES = [Cursor.Cursor, Feed.Feed, Message.Message, Organization.Organization, Person.Person];
+const TYPES = [
+  Cursor.Cursor,
+  Feed.Feed,
+  Organization.Organization,
+  Person.Person,
+  Transcript.Transcript,
+  Transcript.TranscriptEntry,
+];
+
+const STARTED = Date.UTC(2026, 9, 14, 10);
 
 /** A space that knows Omar and Okapi, and a transcript feed of two lines with the routine's position Cursor. */
 const seed = Effect.gen(function* () {
   const omar = yield* Database.add(Obj.make(Person.Person, { fullName: 'Omar Haddad', preferredName: 'Omar' }));
   const okapi = yield* Database.add(Obj.make(Organization.Organization, { name: 'Okapi Payments' }));
   const feed = yield* Database.add(Feed.make());
+  yield* Database.add(Transcript.make(Ref.make(feed), { started: new Date(STARTED).toISOString() }));
   const cursor = yield* Database.add(Cursor.makeFeed({ source: Ref.make(feed), target: Ref.make(omar) }));
   const lines = [
     line('Astrid Holm', 'Omar, can you start with the cache engine?', 0),
@@ -70,7 +81,10 @@ describe('Annotate nouns: facts', () => {
         const spoken = sourceOf(lines[1]);
         const said = facts.find(({ attribution }) => attribution.source === spoken);
         // The speaker is the space's person of that name, and a known entity resolves to its object.
-        expect(said?.attribution).toMatchObject({ agent: Obj.getURI(omar), generatedAtTime: lines[1].created });
+        expect(said?.attribution).toMatchObject({
+          agent: Obj.getURI(omar),
+          generatedAtTime: new Date(STARTED + 60_000).toISOString(),
+        });
         expect(said?.assertion.subject).toMatchObject({ kind: 'entity', entity: Obj.getURI(okapi) });
         expect(yield* annotationsOf(feed)).toHaveLength(2);
 
@@ -153,7 +167,7 @@ describe('Annotate nouns: facts', () => {
         expect(yield* annotationsOf(feed)).toHaveLength(2);
         expect(yield* storedFacts).toHaveLength(0);
         // Past both lines: the run's own annotations land after what it read.
-        const [, last] = yield* messagesOf(feed);
+        const [, last] = yield* entriesOf(feed);
         expect(cursor.max).toEqual(Feed.getCursor(last));
         expect(cursor.lastError).toBeUndefined();
       },
@@ -294,10 +308,15 @@ const seedTranscript = Effect.fnUntraced(function* (texts: readonly string[]) {
 /** A name as the model answers it. */
 const noun = (line: string, quote: string, candidate: string | null = null) => ({ line, quote, candidate });
 
-const line = (speaker: string, text: string, minute: number) => {
-  const created = new Date(Date.UTC(2026, 9, 14, 10, minute)).toISOString();
-  return Message.make({ sender: { name: speaker }, created, blocks: [{ _tag: 'transcript', started: created, text }] });
-};
+const line = (speaker: string, text: string, minute: number) =>
+  Transcript.makeEntry({
+    _tag: 'utterance',
+    id: EntityId.random(),
+    final: true,
+    text,
+    start: minute * 60_000,
+    speaker: { id: speaker, actor: { name: speaker } },
+  });
 
 /** A fact as the extraction model answers it. */
 const answer = (subject: string, predicate: string, object: string, extra: Record<string, unknown> = {}) => ({
@@ -310,14 +329,13 @@ const answer = (subject: string, predicate: string, object: string, extra: Recor
 });
 
 /** The source a line's facts cite. */
-const sourceOf = (message: Message.Message): string => Obj.getURI(message);
+const sourceOf = (entry: Transcript.TranscriptEntry): string => Obj.getURI(entry);
 
-const messagesOf = (feed: Feed.Feed) => Feed.query(feed, Query.select(Filter.type(Message.Message))).run;
+const entriesOf = (feed: Feed.Feed) => Feed.query(feed, Query.select(Filter.type(Transcript.TranscriptEntry))).run;
 
-/** The annotation messages of a feed. */
 const annotationsOf = (feed: Feed.Feed) =>
-  Effect.map(messagesOf(feed), (messages) =>
-    messages.filter((message) => message.blocks.some((block) => block._tag === 'annotation')),
+  Effect.map(entriesOf(feed), (entries) =>
+    entries.flatMap(({ content }) => (content._tag === 'entity' ? [content] : [])),
   );
 
 const withMemory = (ai: Layer.Layer<AiService.AiService>) => Layer.mergeAll(database, MemorySqlite.layerMemory, ai);
@@ -325,9 +343,5 @@ const withMemory = (ai: Layer.Layer<AiService.AiService>) => Layer.mergeAll(data
 /** What each quote of the feed's annotations links to, by object id; nothing for a noun left unlinked. */
 const linksOf = (feed: Feed.Feed) =>
   Effect.map(annotationsOf(feed), (annotations) =>
-    Object.fromEntries(
-      annotations.flatMap(({ blocks }) =>
-        blocks.flatMap((block) => (block._tag === 'annotation' ? [[block.quote, block.reference?.target?.id]] : [])),
-      ),
-    ),
+    Object.fromEntries(annotations.map(({ quote, reference }) => [quote, reference?.target?.id])),
   );

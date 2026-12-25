@@ -4,12 +4,11 @@
 
 export * from './useBlobUrl.ts';
 export * from './useCidResolver.ts';
-export * from './useDebouncedValue.ts';
 export * from './useEmailComposerExtensions.ts';
 export * from './useExtractedObjects.ts';
 export * from './useInjectedMailboxActions.tsx';
 export * from './useMailboxExtractorActions.tsx';
-export * from './useQueryFilter.tsx';
+export * from './useSavedFilter.ts';
 export * from './useSendEmail.ts';
 export * from './useShadowObject.ts';
 export * from './useSyncTrigger.ts';

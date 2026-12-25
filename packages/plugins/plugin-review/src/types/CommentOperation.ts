@@ -10,7 +10,7 @@ import * as Struct from 'effect/Struct';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Operation from '@dxos/compute/Operation';
 import { Database, DXN, Obj, Ref, Type } from '@dxos/echo';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 // Person is referenced in Actor.Actor's inferred type; importing it allows TypeScript to name
 // it in the emitted .d.ts for AddMessage.
 // eslint-disable-next-line unused-imports/no-unused-imports
@@ -26,8 +26,8 @@ export const Create = Operation.make({
   input: Schema.Struct({
     name: Schema.optional(Schema.String),
     anchor: Schema.optional(Schema.String),
-    // Character offsets into a markdown document's text, converted to the cursor anchor the editor
-    // uses; a caller without an editor (an agent) cannot mint cursors itself.
+    // Character offsets into a markdown document's text (a rich text document's markdown view), converted to
+    // the cursor anchor the editor uses; a caller without an editor (an agent) cannot mint cursors itself.
     range: Schema.optional(Schema.Struct({ from: Schema.Number, to: Schema.Number })),
     subject: Obj.Unknown,
     // A first message submits the thread at once, as the composer's send does; without it the thread
@@ -40,6 +40,33 @@ export const Create = Operation.make({
   output: Schema.Struct({
     threadId: Schema.String,
     // The persisted relation's id when a first message was given, otherwise the draft's.
+    anchorId: Schema.String,
+  }),
+});
+
+/**
+ * Suggests a replacement for a range of a markdown document, with the reason, as a comment thread in the comment
+ * agent's name: its message holds a change block, which `CollaborationOperation.AcceptChange` applies in place, then
+ * the explanation.
+ */
+export const Suggest = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.review.suggest'),
+    name: 'Suggest Change',
+    description: 'Suggests a replacement for a range of a document, with the reason, as a comment from the assistant.',
+    icon: 'ph--lightbulb--regular',
+  },
+  services: [Capability.Service],
+  input: Schema.Struct({
+    subject: Obj.Unknown,
+    range: Schema.Struct({ from: Schema.Number, to: Schema.Number }).annotate({
+      description: 'Character offsets of the text to replace in the document.',
+    }),
+    text: Schema.String.annotate({ description: 'The replacement text.' }),
+    explanation: Schema.optional(Schema.String).annotate({ description: 'Why the change is suggested.' }),
+  }),
+  output: Schema.Struct({
+    threadId: Schema.String,
     anchorId: Schema.String,
   }),
 });
@@ -64,7 +91,7 @@ export const Delete = Operation.make({
     thread: Schema.optional(Type.getSchema(Thread.Thread)),
   }),
   output: DeleteOutput,
-});
+}).pipe(Operation.mutation('destructive'));
 
 export const Select = Operation.make({
   meta: {
@@ -170,7 +197,7 @@ export const DeleteMessage = Operation.make({
     message: Type.getSchema(Message.Message).annotate({ description: 'The comment message to delete.' }),
   }),
   output: DeleteMessageOutput,
-});
+}).pipe(Operation.mutation('destructive'));
 
 /**
  * Restore a deleted comment thread (inverse of Delete).

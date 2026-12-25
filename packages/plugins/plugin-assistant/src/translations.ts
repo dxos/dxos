@@ -131,13 +131,6 @@ export const translations: Theme.Resource[] = [
 
         'goals.title': 'Goals',
         'goals.progress.label': '{{done}} of {{total}} done',
-        'goals.state.backlog.label': 'Backlog',
-        'goals.state.todo.label': 'To do',
-        'goals.state.active.label': 'Working',
-        'goals.state.blocked.label': 'Blocked',
-        'goals.state.completed.label': 'Done',
-        'goals.state.cancelled.label': 'Cancelled',
-        'goals.state.failed.label': 'Failed',
 
         'assistant-dialog.title': 'Assistant',
         'open-assistant.label': 'Open assistant',
@@ -190,7 +183,7 @@ export const translations: Theme.Resource[] = [
         'plugin-url-prompt.button': 'Load plugin',
 
         'search.placeholder': 'Search...',
-        'prompt.placeholder': ' / for skills, @ for content',
+        'prompt.placeholder': ' / for skills, + for content',
         'add-menu.button': 'Add',
         'add-files.label': 'Add files or photos',
         'add-object.menu': 'Add object…',
@@ -238,7 +231,7 @@ export const translations: Theme.Resource[] = [
         'mcp-server-error.unauthorized': 'Sign-in required — the connection needs signing in again.',
         'ai-service-error.label': 'AI service error',
         'view-usage.label': 'View usage',
-        'retry-request.label': 'Try again',
+        'retry-request.label': 'Retry',
 
         // LLM provider labels.
         'settings.provider.edge.label': 'Edge',

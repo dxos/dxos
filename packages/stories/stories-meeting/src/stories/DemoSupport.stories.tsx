@@ -34,10 +34,11 @@ import * as Agent from '@dxos/compute/Agent';
 import { Database, Filter, type Obj, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import * as AgentPlugin from '@dxos/plugin-agent/AgentPlugin';
+import * as BrainPlugin from '@dxos/plugin-brain/BrainPlugin';
 import * as ConnectorPlugin from '@dxos/plugin-connector/ConnectorPlugin';
 import * as DiscordPlugin from '@dxos/plugin-discord/DiscordPlugin';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as InboxPlugin from '@dxos/plugin-inbox/InboxPlugin';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
 import type * as Meeting from '@dxos/plugin-meeting/Meeting';
 import * as MeetingSession from '@dxos/plugin-meeting/MeetingSession';
 import * as ThreadPlugin from '@dxos/plugin-thread/ThreadPlugin';
@@ -159,6 +160,7 @@ const demo: Demo = defineDemo({
   session: kaiSession,
   // The agent and its channels, the mailbox and its drafts.
   plugins: () => [
+    BrainPlugin.make(),
     AgentPlugin.make(),
     ConnectorPlugin.make(),
     DiscordPlugin.make(),

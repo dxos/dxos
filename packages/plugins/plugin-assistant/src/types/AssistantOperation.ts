@@ -152,6 +152,8 @@ export const RunPromptInChat = Operation.make({
     // has not been persisted yet, which a caller outside the page (an agent) cannot hold.
     companionTo: Schema.optional(Obj.Unknown),
     prompt: Schema.String,
+    /** Submitted ahead of the prompt for the model alone, such as where on a surface the user asked from. */
+    context: Schema.optional(Schema.String),
     /**
      * How the turn is attributed. `synthetic` marks a prompt the system raised on the reader's
      * behalf — a resumed agent must be able to tell one from something a person typed, since only
@@ -160,11 +162,15 @@ export const RunPromptInChat = Operation.make({
      * @default 'user'
      */
     disposition: Schema.optional(ContentBlock.Disposition),
+    /** The fork of the chat's conversation to run the prompt in; its main thread when absent. */
+    thread: Schema.optional(Agent.Thread),
     /**
      * Returns once the turn has settled (its reply is complete) rather than as soon as the prompt is submitted, for a
      * caller that acts on the outcome (the comment agent clears its pending message).
      */
     wait: Schema.optional(Schema.Boolean),
+    /** Operations of these classes are refused to the chat's session, which then cannot run on EDGE. */
+    withhold: Schema.optional(Schema.Array(Operation.MutationAnnotation.schema)),
   }),
   output: Schema.Void,
 });

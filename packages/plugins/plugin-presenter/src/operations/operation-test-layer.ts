@@ -13,7 +13,7 @@ import { SpaceProperties } from '@dxos/client-protocol';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Skill from '@dxos/compute/Skill';
 import { Collection } from '@dxos/echo';
-import * as Markdown from '@dxos/plugin-markdown/Markdown';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import * as SpaceOperationHandlerSet from '@dxos/plugin-space/SpaceOperationHandlerSet';
 import { rootCollectionRule } from '@dxos/plugin-space/testing';
 import { Text } from '@dxos/schema';

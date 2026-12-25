@@ -10,13 +10,13 @@ import { log } from '@dxos/log';
 import { useClient } from '@dxos/react-client';
 import { useIdentity } from '@dxos/react-client/halo';
 
-import { bindTestAccount } from './bindTestAccount.ts';
+import * as TestAccount from '../TestAccount.ts';
 
 /** `'pending'` until the binding lands, then `'bound'`, or the error that stopped it. */
 export type TestAccountState = 'pending' | 'bound' | Error;
 
 /**
- * Binds the story's identity to a test account on `hubUrl` once the identity exists (see {@link bindTestAccount}), and
+ * Binds the story's identity to a test account on `hubUrl` once the identity exists (see {@link TestAccount.bind}), and
  * reports the binding's state, so a story can hold back controls that reach account-only EDGE services until it is
  * bound, and say why when it never will be.
  */
@@ -32,7 +32,7 @@ export const useTestAccount = (hubUrl: string): TestAccountState => {
     }
 
     const fiber = Effect.runFork(
-      bindTestAccount(client, { hubUrl }).pipe(
+      TestAccount.bind(client, { hubUrl }).pipe(
         Effect.flatMap(() => Effect.sync(() => setResult({ client, key, state: 'bound' }))),
         Effect.catch((error) =>
           Effect.sync(() => {

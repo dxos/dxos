@@ -27,7 +27,8 @@ const PACKAGE_DIR = path.resolve(import.meta.dirname, '..');
 
 const WORKSPACE_ROOT = path.resolve(PACKAGE_DIR, '../../..');
 
-const SPEC_DIR = path.join(PACKAGE_DIR, 'src/playwright');
+/** The browser suite, and the desktop app's, which has a config of its own; file names are unique across both. */
+const SPEC_DIRS = ['src/playwright', 'src/tauri'].map((dir) => path.join(PACKAGE_DIR, dir));
 
 /** This package's name as an `automated:` entry spells it. */
 const PACKAGE = 'composer-e2e';
@@ -35,12 +36,13 @@ const PACKAGE = 'composer-e2e';
 /** Where a `@<prefix>:QA-n` tag's flow is expected to be declared; a bare `@QA-n` is the app spec. */
 const SPEC_FILES = {
   '': 'packages/apps/composer-app/spec/APP.mdl',
+  'calls': 'packages/plugins/plugin-calls/PLUGIN.mdl',
   'review': 'packages/plugins/plugin-review/PLUGIN.mdl',
   'sheet': 'packages/plugins/plugin-sheet/PLUGIN.mdl',
   'table': 'packages/plugins/plugin-table/PLUGIN.mdl',
   'github': 'packages/plugins/plugin-github/PLUGIN.mdl',
   'inbox': 'packages/plugins/plugin-inbox/PLUGIN.mdl',
-  'markdown': 'packages/plugins/plugin-markdown/PLUGIN.mdl',
+  'markdown': 'packages/plugins/plugin-document/PLUGIN.mdl',
   'presenter': 'packages/plugins/plugin-presenter/PLUGIN.mdl',
   'projects': 'packages/plugins/plugin-projects/PLUGIN.mdl',
   'space': 'packages/plugins/plugin-space/PLUGIN.mdl',
@@ -54,8 +56,8 @@ const SPEC_FILES = {
  * package follows. `test.skip(`/`test.describe.skip(` are matched too — a disabled test still has
  * to name the flow it will cover again, or disabling it is how coverage silently disappears.
  */
-const readSpec = (file) => {
-  const lines = readFileSync(path.join(SPEC_DIR, file), 'utf8')
+const readSpec = ({ dir, file }) => {
+  const lines = readFileSync(path.join(dir, file), 'utf8')
     // oxfmt wraps a long `test(` call so the title lands on the next line; pulling the argument list
     // back up keeps this reader line-oriented without making it care where the formatter broke.
     .replace(/\btest(\.skip)?\(\s*\n\s*/g, 'test$1(')
@@ -128,7 +130,11 @@ const readAutomated = (relativePath) => {
 };
 
 const main = () => {
-  const specs = readdirSync(SPEC_DIR).filter((name) => name.endsWith('.spec.ts'));
+  const specs = SPEC_DIRS.flatMap((dir) =>
+    readdirSync(dir)
+      .filter((name) => name.endsWith('.spec.ts'))
+      .map((file) => ({ dir, file })),
+  );
   const tests = specs.flatMap(readSpec);
   const errors = [];
 

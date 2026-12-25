@@ -18,6 +18,8 @@
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React from 'react';
 
+import * as BrainPlugin from '@dxos/plugin-brain/BrainPlugin';
+
 import { makeExtractor } from './product-demo/facts/extractor.ts';
 import { factsCell } from './product-demo/facts/FactsPanel.tsx';
 import { LINES, SCRIPT } from './product-demo/facts/script.ts';
@@ -43,6 +45,8 @@ const demo = defineDemo({
   jobs: [],
   responders: [makeExtractor((text) => LINES.find((line) => line.text === text)?.facts ?? [])],
   skills: [],
+  // Gives the routine the space's memory.
+  plugins: () => [BrainPlugin.make()],
   templateId: TEMPLATE_ID,
   template: makeTemplate,
   services: () => [MEMORY],

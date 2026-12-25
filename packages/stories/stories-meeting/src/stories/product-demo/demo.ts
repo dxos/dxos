@@ -17,7 +17,7 @@ import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
 import * as CallsPlugin from '@dxos/plugin-calls/CallsPlugin';
 import * as ClientPlugin from '@dxos/plugin-client/ClientPlugin';
 import { initializeIdentity } from '@dxos/plugin-client/testing';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
 import type * as Meeting from '@dxos/plugin-meeting/Meeting';
 import * as MeetingPlugin from '@dxos/plugin-meeting/MeetingPlugin';
 import * as PreviewPlugin from '@dxos/plugin-preview/PreviewPlugin';
@@ -32,7 +32,7 @@ import { Config } from '@dxos/react-client';
 import { type DemoCall } from './call.ts';
 import { type KaiJob, type World, makeKai } from './kai.ts';
 import { type RealCallOptions } from './real-call.ts';
-import { type Script } from './script.ts';
+import { LOCAL_USER, type Script } from './script.ts';
 import { scriptedCallsProvider } from './simulated-call.ts';
 
 //
@@ -40,7 +40,8 @@ import { scriptedCallsProvider } from './simulated-call.ts';
 // the boundaries named here, chosen by one option, so a story runs the same over the fake and the real thing:
 //
 // - Call (`DemoCall`, `call.ts`): `simulated` plays plugin-calls' simulated participants and serves the scripted
-//   lines as the `CallsService` transcript; `real` is a RealtimeKit call with each speaker a guest.
+//   lines as the `CallsService` transcript; `real` is a RealtimeKit call you can be in
+//   alone, which each speaker joins as a guest on Play.
 // - Model (the AI service): `scripted` puts `ScriptedLanguageModel` behind the assistant plugin; `real` leaves the
 //   plugin's own model.
 // - Services (`Boundary`, e.g. web search): another provider of that service's own contract, contributed by the story.
@@ -170,7 +171,7 @@ export const demoCapabilities = (demo: Demo, args: DemoArgs): Capability.AnyCont
 export const demoClientPlugin = (args: DemoArgs, demo?: Demo): Plugin.Plugin =>
   ClientPlugin.make({
     config: demo?.config?.(args) ?? demoConfig(args),
-    onClientInitialized: ({ client }) => initializeIdentity(client),
+    onClientInitialized: ({ client }) => initializeIdentity(client, { displayName: LOCAL_USER }),
   });
 
 /** The assistant, with the model boundary set: the scripted model as the AI service's middleware, or none. */
@@ -205,7 +206,7 @@ export const demoPlugins = (demo: Demo, args: DemoArgs): Plugin.Plugin[] => [
 
   demoAssistantPlugin(demo, args),
   CallsPlugin.make(),
-  MarkdownPlugin.make(),
+  DocumentPlugin.make(),
   MeetingPlugin.make(),
   PreviewPlugin.make(),
   RoutinePlugin.make(),

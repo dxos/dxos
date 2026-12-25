@@ -15,6 +15,7 @@ import {
   mergeTracedProcesses,
   processesFromTrace,
   runsFromTrace,
+  triggersFromTrace,
 } from '../components/ProcessTree/traced-processes.ts';
 import { TRACE_MESSAGE_WINDOW } from './useExecutionGraph.ts';
 import { getTraceMessagesAtom } from './useTraceMessages.ts';
@@ -62,6 +63,19 @@ export const useProcessRuns = (space: Space): ReadonlyMap<string, ProcessRun> =>
       getTraceMessagesAtom(space, { limit: TRACE_MESSAGE_WINDOW }).pipe(
         Atom.debounce(REBUILD_DEBOUNCE),
         Atom.map((messages) => runsFromTrace(messages)),
+      ),
+    [space],
+  );
+  return useAtomValue(atom);
+};
+
+/** URI of the trigger that fired each process in the space's trace, by pid. */
+export const useProcessTriggers = (space: Space): ReadonlyMap<string, string> => {
+  const atom = useMemo(
+    () =>
+      getTraceMessagesAtom(space, { limit: TRACE_MESSAGE_WINDOW }).pipe(
+        Atom.debounce(REBUILD_DEBOUNCE),
+        Atom.map((messages) => triggersFromTrace(messages)),
       ),
     [space],
   );

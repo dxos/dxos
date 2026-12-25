@@ -51,6 +51,7 @@ export const SCRIPT_RUNTIME_PACKAGES = [
   '@dxos/pipeline-email',
   '@dxos/pipeline-rdf',
   '@dxos/pipeline-support',
+  '@dxos/pipeline-transcription/meeting',
   '@dxos/schema',
   '@dxos/types',
   '@dxos/util',
@@ -60,7 +61,7 @@ export const SCRIPT_RUNTIME_PACKAGES = [
   '@dxos/plugin-chess/Chess',
   '@dxos/plugin-game/Game',
   '@dxos/plugin-game/GameUtil',
-  '@dxos/plugin-markdown/Markdown',
+  '@dxos/plugin-document/Markdown',
 ] as const;
 
 /**

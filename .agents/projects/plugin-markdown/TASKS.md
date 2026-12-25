@@ -16,7 +16,7 @@ that must be clicked to take events.
 - [x] **Gate the section surface on attention** — container carries `data-attendable-id`
       (`<editor id>/<object id>`), `tabIndex=0`; the surface wrapper is `inert` until the embed has
       attention; focus ring while attended; Escape focuses the editor.
-- [x] **Story** — `MarkdownArticle` `WithObjects` manual `Test:` block + `EmbedFocus` play story
+- [x] **Story** — `DocumentArticle` `WithObjects` manual `Test:` block + `EmbedFocus` play story
       asserting the inert toggle.
 - [x] **Verify** — build, lint, format, play story green, browser check of the wheel over the sketch.
 - [x] **tailwind-merge** — `ring-focus-line` / `ring-offset-focus-offset` registered as widths in the shared
@@ -48,7 +48,7 @@ that must be clicked to take events.
 - [x] **Unresolved embeds** — `setLinkWidgetState` round trip in ui-editor; an unresolved link keeps its
       editable source with an inline "Object not found" chip; card embeds report `intrinsic` (no
       reserved height); the stub no longer adopts a replaced widget's element or pin.
-      `MarkdownArticle › DeletedEmbed` play test.
+      `DocumentArticle › DeletedEmbed` play test.
 
 - [x] **Phase 2 shipped in #13239** — plus: one arrow press steps over a block (atomic range widened past
       line breaks); card embeds release their pin in place (`releaseBlockHeight`) and opt into `keepAlive`;

@@ -2,7 +2,6 @@
 // Copyright 2026 DXOS.org
 //
 
-import { next as A } from '@automerge/automerge';
 import * as Schema from 'effect/Schema';
 import { Decoration, Widget, Wordgard } from 'wordgard/editor';
 import { GardState, Transaction } from 'wordgard/state';
@@ -10,9 +9,8 @@ import { GardState, Transaction } from 'wordgard/state';
 import { type Doc } from '@dxos/echo-doc';
 import { type Messenger } from '@dxos/protocols';
 import * as Awareness from '@dxos/protocols/Awareness';
-import { getDeep } from '@dxos/util';
 
-import { indexToPosition, positionToIndex } from './positions.ts';
+import { fromCursor, toCursor } from '../../model/index.ts';
 
 /** A caret as Automerge cursors, the same value the CodeMirror editor shares. */
 const Position = Schema.Struct({
@@ -98,30 +96,6 @@ const decorations = [
   ),
 ];
 
-/** Automerge cursors name the character after the caret; the end of the text has none. */
-const toCursor = (accessor: Doc.Accessor, index: number): string => {
-  const doc = accessor.handle.doc();
-  const value = getDeep(doc, accessor.path);
-  return typeof value === 'string' && index < value.length ? A.getCursor(doc, accessor.path.slice(), index) : 'end';
-};
-
-const fromCursor = (accessor: Doc.Accessor, cursor: string): number | undefined => {
-  const doc = accessor.handle.doc();
-  const value = getDeep(doc, accessor.path);
-  if (typeof value !== 'string') {
-    return undefined;
-  }
-  if (cursor === 'end') {
-    return value.length;
-  }
-  try {
-    return A.getCursorPosition(doc, accessor.path.slice(), cursor);
-  } catch {
-    // The cursor names a character from a change this peer has not received yet.
-    return undefined;
-  }
-};
-
 export type AwarenessProps = {
   /** The rich-text field the editor is bound to (see `automerge`); carets are cursors into it. */
   accessor: Doc.Accessor;
@@ -187,8 +161,8 @@ class RemoteCarets implements Wordgard.Plugin.Value {
     this.#channel.update(
       selection
         ? {
-            anchor: toCursor(this.#accessor, positionToIndex(state.doc, selection.anchor)),
-            head: toCursor(this.#accessor, positionToIndex(state.doc, selection.head)),
+            anchor: toCursor(this.#accessor, state.doc, selection.anchor),
+            head: toCursor(this.#accessor, state.doc, selection.head),
           }
         : undefined,
       { moved },
@@ -212,8 +186,8 @@ class RemoteCarets implements Wordgard.Plugin.Value {
       prefer: ({ value }) => !!value?.anchor && !!value?.head,
     });
     const carets = sessions.flatMap(({ peerId, info, value }): Caret[] => {
-      const anchor = value?.anchor !== undefined ? fromCursor(this.#accessor, value.anchor) : undefined;
-      const head = value?.head !== undefined ? fromCursor(this.#accessor, value.head) : undefined;
+      const anchor = value?.anchor !== undefined ? fromCursor(this.#accessor, doc, value.anchor) : undefined;
+      const head = value?.head !== undefined ? fromCursor(this.#accessor, doc, value.head) : undefined;
       if (anchor === undefined || head === undefined) {
         return [];
       }
@@ -223,8 +197,8 @@ class RemoteCarets implements Wordgard.Plugin.Value {
           name: info.displayName,
           // Follows the document's color scheme, as the theme tokens do.
           color: `light-dark(${info.lightColor}, ${info.darkColor})`,
-          anchor: indexToPosition(doc, anchor),
-          head: indexToPosition(doc, head),
+          anchor,
+          head,
         },
       ];
     });

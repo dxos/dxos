@@ -30,7 +30,7 @@ export type ChatActionsProps = Util.ThemedClassName<{
   attendableId?: string;
   /**
    * Toolbar actions other plugins filed on this chat's node — the microphone among them. Sourced
-   * the way `MarkdownArticle` sources its own, so a contributor reaches the prompt without either
+   * the way `DocumentArticle` sources its own, so a contributor reaches the prompt without either
    * side importing the other.
    */
   customActions?: Atom.Atom<ActionGraphProps>;

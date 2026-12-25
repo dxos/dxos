@@ -20,14 +20,13 @@ import { translations } from '#translations';
 
 import {
   type LineHintOptions,
-  ObjectLink,
   type SuggestionRequest,
   applySuggestion,
   createBasicExtensions,
-  createObjectNode,
   lineHint,
   objects,
 } from '../../extensions/index.ts';
+import { ObjectLink, createObjectNode } from '../../model/index.ts';
 import { DocumentEditor } from '../DocumentEditor/DocumentEditor.tsx';
 import { formatHtml } from '../DocumentEditor/testing.ts';
 import { type SuggestionItem, SuggestionPopover, useSuggestions } from './SuggestionPopover.tsx';

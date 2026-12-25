@@ -2,6 +2,7 @@
 // Copyright 2025 DXOS.org
 //
 
+export * from './ChatComposer/index.ts';
 export * from './ChatDialog/index.ts';
 export * from './ChatEditor/index.ts';
 export * from './ChatStatus/index.ts';

@@ -42,6 +42,9 @@
       "path": "../../../plugins/plugin-attention"
     },
     {
+      "path": "../../../plugins/plugin-brain"
+    },
+    {
       "path": "../../../plugins/plugin-client"
     },
     {
@@ -49,6 +52,9 @@
     },
     {
       "path": "../../../plugins/plugin-debug"
+    },
+    {
+      "path": "../../../plugins/plugin-document"
     },
     {
       "path": "../../../plugins/plugin-file"
@@ -61,9 +67,6 @@
     },
     {
       "path": "../../../plugins/plugin-inbox"
-    },
-    {
-      "path": "../../../plugins/plugin-markdown"
     },
     {
       "path": "../../../plugins/plugin-presenter"

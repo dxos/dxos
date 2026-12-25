@@ -7,25 +7,17 @@
 import { renderHook } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
 
-import { Obj } from '@dxos/echo';
-import { Message } from '@dxos/types';
-
 import { useFeedModelAdapter } from './useFeedModelAdapter.ts';
 
-const renderer = (message: Message.Message) => [message.id];
+type Item = { id: string; text: string };
 
-const makeMessage = (text: string) =>
-  Obj.make(Message.Message, {
-    created: new Date().toISOString(),
-    sender: { name: 'Astrid Holm' },
-    blocks: [{ _tag: 'text', text }],
-  });
+const renderer = ({ id }: Item) => [id];
 
 describe('useFeedModelAdapter', () => {
   test('appends each item once as a query result grows', () => {
-    const first = makeMessage('one');
-    const second = makeMessage('two');
-    const third = makeMessage('three');
+    const first = { id: 'one', text: 'one' };
+    const second = { id: 'two', text: 'two' };
+    const third = { id: 'three', text: 'three' };
     const { result, rerender } = renderHook(({ objects }) => useFeedModelAdapter(renderer, objects), {
       initialProps: { objects: [first] },
     });
@@ -37,7 +29,7 @@ describe('useFeedModelAdapter', () => {
   });
 
   test('a new snapshot with the same items adds nothing', () => {
-    const first = makeMessage('one');
+    const first = { id: 'one', text: 'one' };
     const { result, rerender } = renderHook(({ objects }) => useFeedModelAdapter(renderer, objects), {
       initialProps: { objects: [first] },
     });
@@ -46,9 +38,9 @@ describe('useFeedModelAdapter', () => {
     expect(result.current.chunks).toHaveLength(1);
   });
   test('re-renders an item whose rendering changed, and only that one', () => {
-    const textRenderer = (message: Message.Message) => [Message.extractText(message)];
-    const first = makeMessage('one');
-    const second = makeMessage('two');
+    const textRenderer = ({ text }: Item) => [text];
+    const first = { id: 'one', text: 'one' };
+    const second = { id: 'two', text: 'two' };
     const { result, rerender } = renderHook(({ objects }) => useFeedModelAdapter(textRenderer, objects), {
       initialProps: { objects: [first, second] },
     });
@@ -59,13 +51,8 @@ describe('useFeedModelAdapter', () => {
       return updateChunk(chunk);
     };
 
-    // The same id with new text, as when annotations are folded into a message already shown.
-    const changed = Obj.make(Message.Message, {
-      id: first.id,
-      created: first.created,
-      sender: first.sender,
-      blocks: [{ _tag: 'text', text: 'one, annotated' }],
-    });
+    // The same id with new text, as when annotations are folded into a line already shown.
+    const changed = { ...first, text: 'one, annotated' };
     rerender({ objects: [changed, second] });
     expect(updates).toEqual([first.id]);
     expect(result.current.doc.toString()).toContain('one, annotated');

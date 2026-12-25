@@ -40,6 +40,7 @@
     "@dxos/errors": "workspace:*",
     "@dxos/halo": "workspace:*",
     "@dxos/halo-adapter-client": "workspace:*",
+    "@dxos/host-bridge": "workspace:*",
     "@dxos/introspect": "workspace:*",
     "@dxos/invariant": "workspace:*",
     "@dxos/keys": "workspace:*",
@@ -52,6 +53,7 @@
     "@dxos/plugin-chess": "workspace:*",
     "@dxos/plugin-client": "workspace:*",
     "@dxos/plugin-connector": "workspace:*",
+    "@dxos/plugin-document": "workspace:*",
     "@dxos/plugin-file": "workspace:*",
     "@dxos/plugin-game": "workspace:*",
     "@dxos/plugin-google": "workspace:*",
@@ -61,7 +63,6 @@
     "@dxos/plugin-jmap": "workspace:*",
     "@dxos/plugin-kanban": "workspace:*",
     "@dxos/plugin-map": "workspace:*",
-    "@dxos/plugin-markdown": "workspace:*",
     "@dxos/plugin-observability": "workspace:*",
     "@dxos/plugin-projects": "workspace:*",
     "@dxos/plugin-registry": "workspace:*",
@@ -91,6 +92,7 @@
   },
   "devDependencies": {
     "@dxos/test-utils": "workspace:*",
+    "@dxos/websocket-rpc": "workspace:*",
     "@lezer/common": "catalog:",
     "@opentui/core-darwin-arm64": "catalog:",
     "@opentui/core-darwin-x64": "catalog:",
@@ -98,7 +100,10 @@
     "@opentui/core-linux-x64": "catalog:",
     "@opentui/core-win32-x64": "catalog:",
     "@types/node": "catalog:",
+    "@types/ws": "catalog:",
     "@types/wtfnode": "catalog:",
-    "typescript": "catalog:"
-  }
+    "typescript": "catalog:",
+    "ws": "catalog:"
+  },
+  "slice": "runtime-cli"
 }

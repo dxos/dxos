@@ -30,6 +30,7 @@ import * as ConnectorPlugin from '@dxos/plugin-connector/ConnectorPlugin';
 import * as CrmPlugin from '@dxos/plugin-crm/CrmPlugin';
 import * as DebugPlugin from '@dxos/plugin-debug/DebugPlugin';
 import * as DeckPlugin from '@dxos/plugin-deck/DeckPlugin';
+import * as DocumentPlugin from '@dxos/plugin-document/DocumentPlugin';
 import * as GamePlugin from '@dxos/plugin-game/GamePlugin';
 import * as GraphPlugin from '@dxos/plugin-graph/GraphPlugin';
 import * as IllustratorPlugin from '@dxos/plugin-illustrator/IllustratorPlugin';
@@ -37,7 +38,6 @@ import * as InboxPlugin from '@dxos/plugin-inbox/InboxPlugin';
 import * as KanbanPlugin from '@dxos/plugin-kanban/KanbanPlugin';
 import * as MagazinePlugin from '@dxos/plugin-magazine/MagazinePlugin';
 import * as MapPlugin from '@dxos/plugin-map/MapPlugin';
-import * as MarkdownPlugin from '@dxos/plugin-markdown/MarkdownPlugin';
 import * as NavTreePlugin from '@dxos/plugin-navtree/NavTreePlugin';
 import * as PipelinePlugin from '@dxos/plugin-pipeline/PipelinePlugin';
 import * as PresenterPlugin from '@dxos/plugin-presenter/PresenterPlugin';
@@ -247,7 +247,7 @@ const meta = {
         KanbanPlugin.make(),
         MagazinePlugin.make(),
         MapPlugin.make(),
-        MarkdownPlugin.make(),
+        DocumentPlugin.make(),
         PipelinePlugin.make(),
         PresenterPlugin.make(),
         ProjectsPlugin.make(),

@@ -470,6 +470,7 @@ catalog:
   happy-dom: ^20.0.0
   hash-wasm: ^4.12.0
   hast-util-to-jsx-runtime: ^2.3.6
+  hostc: 2.2.0
   html-to-image: ^1.11.13
   husky: ^9.1.7
   hyparquet: ^1.26.2
@@ -538,6 +539,7 @@ catalog:
   micromark: ^4.0.1
   micromark-extension-directive: ^3.0.0
   micromark-extension-gfm: ^3.0.0
+  micromark-util-decode-string: ^2.0.0
   mini-virtual-list: ^0.3.2
   miniflare: ^4.20260730.0
   minimatch: ^10.2.3
@@ -682,6 +684,7 @@ catalog:
   typedoc: 0.28.1
   types-package-json: ^2.0.39
   typescript: ^7.0.2
+  typo-js: ^2.0.0
   ua-parser-js: ^1.0.39
   uint8arrays: ^5.1.0
   ulidx: ^2.3.0
@@ -843,6 +846,7 @@ patchedDependencies:
   '@automerge/automerge-subduction@0.21.0': patches/@automerge__automerge-subduction@0.21.0.patch
   '@vitest/browser@5.1.2': patches/@vitest__browser@5.1.2.patch
   '@zag-js/combobox@1.43.3': patches/@zag-js__combobox@1.43.3.patch
+  '@zag-js/interact-outside@1.43.3': patches/@zag-js__interact-outside@1.43.3.patch
   '@zag-js/number-input@1.43.3': patches/@zag-js__number-input@1.43.3.patch
   '@zag-js/presence@1.43.3': patches/@zag-js__presence@1.43.3.patch
   dfx@1.0.15: patches/dfx@1.0.15.patch
