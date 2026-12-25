@@ -91,13 +91,13 @@ export const StageTimeline = ({ stages, reported, previous, history, selected, o
       score: formatValue(cell.score, SCORE),
     }),
   }));
-  const columns = `minmax(5.5rem, 9rem) minmax(4rem, 1fr) 3.5rem 3.5rem${scored ? ' 3.5rem' : ''}${wide ? ' 76px' : ''}`;
+  const columns = `minmax(5.5rem, 9rem) minmax(3rem, 1fr) 3.5rem 3.5rem${scored ? ' 3.5rem' : ''}${wide ? ' 76px' : ''}`;
 
   return (
     <div ref={ref} className='text-sm tabular-nums'>
       <Layout.Grid
         aria-hidden
-        classNames='gap-x-trim-sm px-2 pb-1 text-xs text-fg-muted'
+        classNames='gap-x-trim-sm pb-1 text-xs *:first:ps-2 *:last:pe-2 text-fg-muted'
         style={{ gridTemplateColumns: columns }}
       >
         <span>{t('detail.stage.label')}</span>

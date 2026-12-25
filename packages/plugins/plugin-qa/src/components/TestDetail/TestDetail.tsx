@@ -20,7 +20,7 @@ import { StatusMark } from '../StatusMark/index.ts';
 import { Artifacts } from './Artifacts.tsx';
 import { budgetOf } from './budget.ts';
 import { BudgetLegend, BudgetList, type BudgetRow } from './BudgetList.tsx';
-import { formatDay, formatMoment, formatPercent, viewOf } from './detail.ts';
+import { formatDay, formatMoment, formatPercent, formatScoreChange, viewOf } from './detail.ts';
 import { DetailFrame } from './DetailFrame.tsx';
 import { Facts } from './Facts.tsx';
 import { HistoryChart } from './HistoryChart.tsx';
@@ -294,7 +294,8 @@ export const TestDetail = ({
                   icon={(trend.change ?? 0) < 0 ? 'ph--trend-down--regular' : 'ph--trend-up--regular'}
                   size='sm'
                 />
-                {trend.change !== undefined && `${formatPercent(trend.change, true)}, `}
+                {trend.change !== undefined &&
+                  `${measure === 'score' ? formatScoreChange(trend.change) : formatPercent(trend.change, true)}, `}
                 {t(`detail.trend.${trend.direction}.label`)}
               </Layout.Flex>
             )}

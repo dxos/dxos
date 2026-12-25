@@ -105,6 +105,9 @@ export const formatPercent = (ratio: number, signed = false): string => {
   return `${signed && percent > 0 ? '+' : percent < 0 ? '−' : ''}${Math.abs(percent)}%`;
 };
 
+/** A score is a ratio already, so its change is a difference and not a percentage. */
+export const formatScoreChange = (change: number): string => `${change < 0 ? '−' : '+'}${Math.abs(change).toFixed(2)}`;
+
 export const formatOffset = (offsetMs: number): string => {
   const seconds = Math.floor(offsetMs / 1000);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
