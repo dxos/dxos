@@ -11,10 +11,11 @@ import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import { TestDatabaseLayer } from '@dxos/compute-runtime/testing';
 import { Database, Text as EchoText, Feed, Obj, Ref } from '@dxos/echo';
 import { getObjectCore, getTextInAnchorRange, toCursorRange } from '@dxos/echo-client';
+import { EntityId } from '@dxos/keys';
 import { Cursor } from '@dxos/link';
 import { Pipeline } from '@dxos/pipeline';
 import { Text } from '@dxos/schema';
-import { Message, Organization, Outline, Person } from '@dxos/types';
+import { Organization, Outline, Person, Transcript } from '@dxos/types';
 
 import { SummaryError } from './errors.ts';
 import * as SummaryStage from './SummaryStage.ts';
@@ -24,11 +25,11 @@ import * as Workspace from './Workspace.ts';
 const TYPES = [
   Cursor.Cursor,
   Feed.Feed,
-  Message.Message,
   Organization.Organization,
   Outline.Outline,
   Person.Person,
   Text.Text,
+  ...TranscriptFeed.types,
 ];
 
 const database = TestDatabaseLayer({ types: TYPES });
@@ -85,14 +86,16 @@ const seed = Effect.fnUntraced(function* (content: string, turns: readonly Scrip
     Effect.gen(function* () {
       yield* Feed.append(
         feed,
-        lines.map((text) => {
-          const created = new Date().toISOString();
-          return Message.make({
-            created,
-            sender: { name: 'Astrid Holm' },
-            blocks: [{ _tag: 'transcript', started: created, text }],
-          });
-        }),
+        lines.map((text) =>
+          Transcript.makeEntry({
+            _tag: 'utterance',
+            id: EntityId.random(),
+            final: true,
+            text,
+            start: 0,
+            speaker: { id: 'astrid', actor: { name: 'Astrid Holm' } },
+          }),
+        ),
       );
       yield* Database.flush({ indexes: true });
       const transcript = yield* TranscriptFeed.open({ feed: Ref.make(feed), cursor: Ref.make(cursor) });

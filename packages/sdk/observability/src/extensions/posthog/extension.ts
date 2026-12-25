@@ -260,6 +260,10 @@ export const extensions: (options: ExtensionsOptions) => Effect.Effect<Observabi
             }
             return await uploadLogs(feedbackLogsEndpoint, ndjson);
           },
+          exportLogs: async () => {
+            const ndjson = await logStore?.export({ maxSize: feedbackLogMaxSize });
+            return ndjson ? await gzip(ndjson) : undefined;
+          },
           uploadNdjson: async (ndjson, kind) =>
             ndjson.length === 0 ? undefined : await uploadLogs(feedbackLogsEndpoint, ndjson, kind),
           sessionContext: () => {

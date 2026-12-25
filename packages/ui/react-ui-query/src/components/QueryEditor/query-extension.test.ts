@@ -15,6 +15,19 @@ const tag = Tag.make({ label: 'important' });
 const tags: Tag.Map = { [tag.id]: tag };
 const hue = tag.hue ?? getHashHue(tag.id);
 
+describe('free text', () => {
+  test('has the default color, unlike the names and values of a filter', async () => {
+    const view = await viewOf('upload queue from:"ben" type:org.example.Foo', 0);
+    const colored = [...view.dom.querySelectorAll<HTMLElement>('.cm-line [class*="-text"]')].map(
+      (el) => el.textContent,
+    );
+    expect(colored).toContain('from');
+    expect(colored).toContain('"ben"');
+    expect(colored.join(' ')).not.toMatch(/upload|queue/);
+    view.destroy();
+  });
+});
+
 /**
  * A tag is one object: a widget REPLACES its text, atomically, wherever the caret is — including at
  * the tag's own edges, so Backspace against it removes the whole chip rather than a character of the

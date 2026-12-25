@@ -15,7 +15,6 @@ import { Outline } from '@dxos/types';
 import { type Meeting } from '#types';
 
 import * as ExtractionRoutine from './ExtractionRoutine.ts';
-import * as MeetingRoutine from './meeting-routine.ts';
 
 /** The routine's name, and its script's. */
 export const ROUTINE_NAME = 'Summarize meeting';
@@ -58,18 +57,19 @@ const ensureOutline = Effect.fnUntraced(function* (meeting: Meeting.Meeting) {
 });
 
 /** The meeting's summary routine, the oldest if more than one was made. */
-export const find = (meeting: Meeting.Meeting) => MeetingRoutine.find(routineKey(meeting));
+export const find = Effect.fnUntraced(function* (meeting: Meeting.Meeting) {
+  return (yield* Wire.findRoutines(routineKey(meeting))).at(0);
+});
 
 /** The routine that keeps the meeting's summary up to date, made the first time it is asked for. */
 export const ensure = (meeting: Meeting.Meeting) =>
-  MeetingRoutine.ensure(
-    routineKey(meeting),
-    Effect.gen(function* () {
+  Wire.ensureRoutine({
+    key: routineKey(meeting),
+    make: Effect.fnUntraced(function* () {
       const transcript = yield* Database.load(meeting.transcript);
       const feed = yield* Database.load(transcript.feed);
       const outline = yield* ensureOutline(meeting);
       return Wire.makeRoutine({
-        [Obj.Meta]: { keys: [routineKey(meeting)] },
         name: ROUTINE_NAME,
         description: 'Keeps the summary of the meeting up to date with its transcript while people speak.',
         pipeline: true,
@@ -87,4 +87,4 @@ export const ensure = (meeting: Meeting.Meeting) =>
         }),
       });
     }),
-  );
+  });

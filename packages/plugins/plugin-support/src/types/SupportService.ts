@@ -10,10 +10,15 @@ import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 
 import { type Config, EdgeServiceName, getEdgeServiceEndpoint, getEnvString } from '@dxos/config';
+import { log } from '@dxos/log';
 import type * as Observability from '@dxos/observability/Observability';
+import type { SupportSessionContext } from '@dxos/observability/ObservabilityExtension';
 
 import { SupportForbiddenError, SupportSubmitError } from '../errors.ts';
 import type * as SupportOperation from './SupportOperation.ts';
+
+/** The Linear label the feedback submissions sync under, so every source lands in one triage view. */
+export const REPORT_LABEL = 'Composer Feedback Form';
 
 export const SupportReportResult = Schema.Struct({
   ticketId: Schema.optional(Schema.String),
@@ -35,11 +40,15 @@ export type SupportIssueResult = Schema.Schema.Type<typeof SupportIssueResult>;
 export const supportEndpoint = (config: Config): string | undefined =>
   getEnvString(config, 'DX_DISCORD_SERVICE_URL') ?? getEdgeServiceEndpoint(config, EdgeServiceName.Discord);
 
+/** Two uploads that hang must still leave a delivery time to file the report without them. */
+const UPLOAD_TIMEOUT = '2 minutes';
+
 /** What every report sends, whichever route files it. */
 const reportBody = (
   report: SupportOperation.SupportRequest,
   observability: Observability.Observability,
-  extra: { did?: string; screenshotUrl?: string; logKey?: string },
+  extra: { did?: string; displayName?: string; screenshotUrl?: string; logKey?: string; logUrl?: string },
+  session: SupportSessionContext | undefined = observability.support.sessionContext(),
 ) => ({
   title: report.title,
   body: report.body,
@@ -49,7 +58,7 @@ const reportBody = (
   version: report.version,
   labels: report.labels,
   ...extra,
-  posthog: observability.support.sessionContext(),
+  posthog: session,
 });
 
 const postJson = (url: string, body: unknown): Effect.Effect<Response, SupportSubmitError> =>
@@ -75,8 +84,37 @@ const decodeBody = <A>(schema: Schema.Codec<A>, response: Response): Effect.Effe
     ),
   );
 
+/**
+ * Puts a file in the issue tracker, private to the team, and returns the URL an issue can attach. Undefined when the
+ * upload fails.
+ */
+export const uploadIssueFile = (endpoint: string, name: string, file: Blob): Effect.Effect<string | undefined> =>
+  Effect.gen(function* () {
+    const response = yield* Effect.tryPromise((signal) =>
+      fetch(`${endpoint}/issue/files?name=${encodeURIComponent(name)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': file.type },
+        body: file,
+        signal,
+      }),
+    );
+    if (!response.ok) {
+      log.warn('issue file not uploaded', { name, bytes: file.size, status: response.status });
+      return undefined;
+    }
+    return (yield* decodeBody(Schema.Struct({ url: Schema.String }), response)).url;
+  }).pipe(
+    Effect.timeout(UPLOAD_TIMEOUT),
+    Effect.catch((err) =>
+      Effect.sync(() => {
+        log.warn('issue file not uploaded', { name, bytes: file.size, err });
+        return undefined;
+      }),
+    ),
+  );
+
 /** Uploads the debug-log dump, whose key travels with the report. */
-const uploadLogs = (
+export const uploadLogs = (
   observability: Observability.Observability,
   includeLogs: boolean,
 ): Effect.Effect<string | undefined, SupportSubmitError> =>
@@ -139,7 +177,12 @@ export type SubmitSupportIssueOptions = {
   observability: Observability.Observability;
   report: SupportOperation.SupportRequest;
   did: string;
+  displayName?: string;
   screenshotUrl?: string;
+  /** Where the caller already put the dump, if anywhere; without this it is uploaded here. */
+  uploadedLogs?: { readonly key?: string; readonly url?: string };
+  /** The telemetry session the report was written in, when that may no longer be the current one. */
+  session?: SupportSessionContext;
 };
 
 /**
@@ -151,14 +194,22 @@ export const submitSupportIssue = ({
   observability,
   report,
   did,
+  displayName,
   screenshotUrl,
+  uploadedLogs,
+  session,
 }: SubmitSupportIssueOptions): Effect.Effect<SupportIssueResult, SupportSubmitError | SupportForbiddenError> =>
   Effect.gen(function* () {
     const includeLogs = report.includeLogs !== false;
-    const logKey = yield* uploadLogs(observability, includeLogs);
+    const logKey = uploadedLogs ? uploadedLogs.key : yield* uploadLogs(observability, includeLogs);
     const response = yield* postJson(
       `${endpoint}/issue`,
-      reportBody(report, observability, { did, screenshotUrl, logKey }),
+      reportBody(
+        report,
+        observability,
+        { did, displayName, screenshotUrl, logKey, logUrl: uploadedLogs?.url },
+        session,
+      ),
     );
     if (response.status === 403) {
       return yield* Effect.fail(new SupportForbiddenError());

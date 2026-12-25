@@ -9,7 +9,7 @@ import { useQuery } from '@dxos/echo-react';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 import type * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
-import { Message } from '@dxos/types';
+import { Transcript } from '@dxos/types';
 
 import { ProcessTracePanel } from '../../ProcessTracePanel.tsx';
 import {
@@ -38,13 +38,14 @@ type Link = { quote: string; object: Obj.Unknown };
 
 /** The link the Annotate nouns routine made last, read from the annotations it appended to the transcript's feed. */
 const useLatestLink = ({ space, feed }: Scene): Link | undefined => {
-  const messages: Message.Message[] = useQuery(space.db, Query.select(Filter.type(Message.Message)).from(feed));
-  return [...messages]
-    .sort((left, right) => left.created.localeCompare(right.created))
-    .flatMap((message) => message.blocks)
-    .flatMap((block): Link[] => {
-      const object = block._tag === 'annotation' ? block.reference?.target : undefined;
-      return block._tag === 'annotation' && object ? [{ quote: block.quote, object }] : [];
+  const entries: Transcript.TranscriptEntry[] = useQuery(
+    space.db,
+    Query.select(Filter.type(Transcript.TranscriptEntry)).from(feed),
+  );
+  return entries
+    .flatMap(({ content }): Link[] => {
+      const object = content._tag === 'entity' ? content.reference?.target : undefined;
+      return content._tag === 'entity' && object ? [{ quote: content.quote, object }] : [];
     })
     .at(-1);
 };

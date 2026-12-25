@@ -193,7 +193,7 @@ export const TestCard: Story = {
 
     const card = within(await screen.findByRole('dialog', undefined, { timeout: 10_000 }));
     await card.findByText(VIEW);
-    // The pickers are drawn again as the types and tags load, which drops a click that comes too early.
+    // The pickers are drawn again as the types and tags load, which drops an early click or closes an open picker.
     await waitFor(
       async () => {
         const picker = card.getAllByRole('combobox').find(({ textContent }) => textContent?.includes(TAG));
@@ -201,11 +201,10 @@ export const TestCard: Story = {
         if (picker.getAttribute('aria-expanded') !== 'true') {
           await userEvent.click(picker);
         }
-        return expect(picker).toHaveAttribute('aria-expanded', 'true');
+        await userEvent.click(screen.getByRole('option', { name: 'None' }));
       },
       { timeout: 10_000, interval: 500 },
     );
-    await userEvent.click(await screen.findByRole('option', { name: 'None' }));
     await waitFor(() => expect(results(canvasElement)).toHaveLength(4), { timeout: 10_000 });
   },
 };

@@ -46,7 +46,7 @@ export const submit = ({ fireIfEmpty = false, onSubmit }: SubmitOptions = {}): E
           preventDefault: true,
           run: (view) => {
             // Replace the selection (handles ranges and multiple cursors), not just the main head.
-            view.dispatch(view.state.replaceSelection('\n'));
+            view.dispatch(view.state.replaceSelection('\n'), { scrollIntoView: true });
             return true;
           },
         },

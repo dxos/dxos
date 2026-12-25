@@ -55,6 +55,15 @@ describe('fact ↔ quads mapping', () => {
     expect(back).toEqual(stored(fact));
   });
 
+  test('round-trips the conversation, and two conversations never share a graph', ({ expect }) => {
+    const inConversation = (conversation: string) =>
+      Graph.assign([{ ...FACT, attribution: { ...FACT.attribution, conversation } }]);
+    const [fact] = inConversation('dxn:channel:a');
+    const [back] = Mapping.triplesToFacts(Mapping.factToTriples(fact));
+    expect(back.attribution.conversation).toBe('dxn:channel:a');
+    expect(inConversation('dxn:channel:b')[0].graph).not.toBe(fact.graph);
+  });
+
   test('round-trips a fact with wasDerivedFrom and span', ({ expect }) => {
     const fact = Fact.make({
       ...FACT,

@@ -29,6 +29,8 @@ export type ChatEditorProps = Util.ThemedClassName<
     menu?: Omit<UseEditorMenuProps, 'viewRef'>;
     /** Enable inline markdown formatting (decoration, syntax highlighting, and formatting shortcuts), or how to decorate it. */
     markdown?: boolean | DecorateOptions;
+    /** The lines the input grows to before it scrolls; 5 by default. */
+    maxLines?: number;
   } & (SubmitOptions &
     Pick<EditorViewProps, 'value' | 'onChange' | 'selectionEnd'> &
     Pick<UseTextEditorProps, 'id' | 'autoFocus' | 'selection'> &
@@ -44,6 +46,7 @@ export const ChatEditor = forwardRef<ChatEditorController, ChatEditorProps>(
       menu,
       markdown = false,
       lineWrapping = false,
+      maxLines,
       placeholder,
       selection,
       selectionEnd,
@@ -76,6 +79,7 @@ export const ChatEditor = forwardRef<ChatEditorController, ChatEditorProps>(
       extensions: useMemo(() => [extensionsProp ?? [], completionListener], [extensionsProp, completionListener]),
       markdown,
       lineWrapping,
+      maxLines,
       placeholder,
       onSubmit,
     });

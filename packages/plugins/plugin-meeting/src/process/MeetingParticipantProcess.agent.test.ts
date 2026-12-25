@@ -38,7 +38,7 @@ import { Annotation, Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
 import { IdentityDid } from '@dxos/keys';
 import * as CallsService from '@dxos/plugin-calls/CallsService';
 import { Text } from '@dxos/schema';
-import { type ContentBlock, Message, Transcript } from '@dxos/types';
+import { type ContentBlock, Transcript } from '@dxos/types';
 
 import { Meeting } from '#types';
 
@@ -115,7 +115,7 @@ const TYPES = [
   Meeting.Meeting,
   Transcript.Transcript,
   Feed.Feed,
-  Message.Message,
+  Transcript.TranscriptEntry,
   Text.Text,
   Agent.Session,
   Skill.Skill,
@@ -299,11 +299,11 @@ describe('MeetingParticipantProcess and the agent', () => {
         ).toMatchObject({ meeting: Obj.getURI(meeting), call: 'rtk-meeting', speaker: ALICE, addressed: 'named' });
 
         // The lines are transcribed whatever the agent does with them.
-        const messages = yield* Feed.query(feed, Filter.type(Message.Message)).run;
-        expect(messages.map((message) => message.blocks[0])).toMatchObject([
-          { _tag: 'transcript', text: 'Morning all.' },
-          { _tag: 'transcript', text: 'Kai, what time is it?' },
-          { _tag: 'transcript', text: 'Good question.' },
+        const entries = yield* Feed.query(feed, Filter.type(Transcript.TranscriptEntry)).run;
+        expect(entries.map(({ content }) => content)).toMatchObject([
+          { _tag: 'utterance', text: 'Morning all.' },
+          { _tag: 'utterance', text: 'Kai, what time is it?' },
+          { _tag: 'utterance', text: 'Good question.' },
         ]);
       }).pipe(Effect.provide(makeLayer(fakeCalls(events), fakeAgent(handoffs, next))));
     }),
@@ -429,7 +429,7 @@ describe('MeetingParticipantProcess and the agent', () => {
         yield* Queue.end(events);
         const exit = yield* untilEnded(handle);
         expect(exit._tag === 'Some' && exit.value._tag).toBe('Success');
-        expect(yield* Feed.query(feed, Filter.type(Message.Message)).run).toHaveLength(1);
+        expect(yield* Feed.query(feed, Filter.type(Transcript.TranscriptEntry)).run).toHaveLength(1);
         expect(yield* Database.query(Filter.type(Agent.Session)).run).toEqual([]);
       }).pipe(Effect.provide(makeLayer(fakeCalls(events))));
     }),

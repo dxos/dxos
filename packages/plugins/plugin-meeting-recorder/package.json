@@ -142,6 +142,8 @@
   },
   "devDependencies": {
     "@dxos/plugin-testing": "workspace:*",
+    "@dxos/schema": "workspace:*",
+    "@storybook/react-vite": "catalog:",
     "@types/react": "catalog:",
     "vite": "catalog:"
   },

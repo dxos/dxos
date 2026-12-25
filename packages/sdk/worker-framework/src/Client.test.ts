@@ -362,46 +362,42 @@ describe('Connection multi-client', () => {
     expect(workersCreated).toBe(2);
   });
 
-  test(
-    'a leader session that times out closes its worker, so the retry starts one that works',
-    async () => {
-      const hub = createHub();
-      const keys = uniqueKeys();
+  test('a leader session that times out closes its worker, so the retry starts one that works', async () => {
+    const hub = createHub();
+    const keys = uniqueKeys();
 
-      // The first worker starts only once its session has given up on it, like a worker stalled past the budget.
-      const lateStart = new Trigger();
-      const lateClosed = new Trigger();
-      const late = createWorkerFactory(keys.storageLockKey, {
-        started: lateStart.wait(),
-        onClose: () => lateClosed.wake(),
-      });
-      const healthy = createWorkerFactory(keys.storageLockKey);
-      let workersCreated = 0;
-      const { connection, connected } = makeConnection(
-        hub,
-        keys,
-        { heartbeatInterval: 50, staleTimeout: 1_000, portTimeout: 10_000 },
-        { createWorker: () => (++workersCreated === 1 ? late() : healthy()) },
-      );
-      onTestFinished(async () => {
-        await connection.close();
-      });
-      const opened = connection.open();
+    // The first worker starts only once its session has given up on it, like a worker stalled past the budget.
+    const lateStart = new Trigger();
+    const lateClosed = new Trigger();
+    const late = createWorkerFactory(keys.storageLockKey, {
+      started: lateStart.wait(),
+      onClose: () => lateClosed.wake(),
+    });
+    const healthy = createWorkerFactory(keys.storageLockKey);
+    let workersCreated = 0;
+    const { connection, connected } = makeConnection(
+      hub,
+      keys,
+      { heartbeatInterval: 50, staleTimeout: 1_000, portTimeout: 10_000, handshakeTimeout: 2_000 },
+      { createWorker: () => (++workersCreated === 1 ? late() : healthy()) },
+    );
+    onTestFinished(async () => {
+      await connection.close();
+    });
+    const opened = connection.open();
 
-      await asyncTimeout(lateClosed.wait(), LOCK_OR_RPC_WAIT_TIMEOUT + 2_000);
-      lateStart.wake();
+    await asyncTimeout(lateClosed.wait(), 5_000);
+    lateStart.wake();
 
-      await asyncTimeout(opened, 10_000);
-      await asyncTimeout(connected, 5_000);
-      expect(workersCreated).toBe(2);
-    },
-    LOCK_OR_RPC_WAIT_TIMEOUT + 30_000,
-  );
+    await asyncTimeout(opened, 10_000);
+    await asyncTimeout(connected, 5_000);
+    expect(workersCreated).toBe(2);
+  }, 30_000);
 
   test('a tab that never receives a port reports the port timeouts it accrued', async () => {
     const hub = createHub();
     const keys = uniqueKeys();
-    const timeouts = { heartbeatInterval: 20, staleTimeout: 100, portTimeout: 200 };
+    const timeouts = { heartbeatInterval: 20, staleTimeout: 100, portTimeout: 200, handshakeTimeout: 2_000 };
 
     const leader = makeConnection(hub, keys, timeouts);
     await asyncTimeout(leader.connection.open(), 10_000);
@@ -440,7 +436,13 @@ describe('Connection multi-client', () => {
       createWorker: createWorkerFactory(keys.storageLockKey),
       createCoordinator: () => hub.connect(),
       leaderLockKey: keys.leaderLockKey,
-      leaderTimeouts: { heartbeatInterval: 50, staleTimeout: 1_000, portTimeout: 200, retryBackoff: 10 },
+      leaderTimeouts: {
+        heartbeatInterval: 50,
+        staleTimeout: 1_000,
+        portTimeout: 200,
+        handshakeTimeout: 2_000,
+        retryBackoff: 10,
+      },
       // Never resolving leaves the leader holding its lock with the session open, which is the
       // state `workerIsLeader` exists to name — and the one an enumerated phase list dropped.
       onConnect: () => new Promise<{ close: () => Promise<void> }>(() => {}),
@@ -464,7 +466,7 @@ describe('Connection multi-client', () => {
   test('a tab with a broken coordinator link stops stealing instead of restarting the leader forever', async () => {
     const hub = createHub();
     const keys = uniqueKeys();
-    const timeouts = { heartbeatInterval: 20, staleTimeout: 100, portTimeout: 200 };
+    const timeouts = { heartbeatInterval: 20, staleTimeout: 100, portTimeout: 200, handshakeTimeout: 5_000 };
 
     let leaderWorkers = 0;
     const countingWorkerFactory = () => {

@@ -5,15 +5,14 @@
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 
-import { AiService } from '@dxos/ai';
 import { AiServiceTestingPreset } from '@dxos/ai/testing';
-import { Database, type Feed, Ref } from '@dxos/echo';
-import { type Fact } from '@dxos/echo-memory';
+import { Database, type Feed } from '@dxos/echo';
+import { type Fact, MemoryQuery, MemoryService } from '@dxos/echo-memory';
+import { MemorySqlite } from '@dxos/echo-memory-sqlite';
 import * as EffectEx from '@dxos/effect/EffectEx';
-import { Cursor } from '@dxos/link';
-import { EMAIL_EXTRACT_OPTIONS, type FactExtractor, messageToDocument, runFactPipeline } from '@dxos/pipeline-email';
-import { FactStore, FactStoreLive, extractDocFacts } from '@dxos/pipeline-rdf';
-import { Expando } from '@dxos/schema';
+import { Profile, analyze } from '@dxos/pipeline-conversation';
+import { EMAIL_EXTRACT_OPTIONS, messageToDocument } from '@dxos/pipeline-email';
+import { extractDocFacts } from '@dxos/pipeline-rdf';
 import { type Message } from '@dxos/types';
 
 import { type ModelVariant } from '../models.ts';
@@ -64,56 +63,38 @@ export type FactsRunResult = {
 };
 
 /**
- * Runs the cursored email fact pipeline over `feed` under one model variant, returning the pipeline
- * counts plus the full extracted fact set (so callers can persist it as a fixture). The `extract`
- * closure injects the variant's model/provider/strict into pipeline-rdf's `extractDocFacts`, exactly
- * as the `AnalyzeMailbox` operation does.
+ * Analyzes the mailbox `feed` under one model variant, as the `AnalyzeMailbox` operation does, returning the counts plus
+ * the full extracted fact set (so callers can persist it as a fixture).
  */
 export const extractFactsForVariant = (
   variant: ModelVariant,
   feed: Feed.Feed,
   db: Database.Database,
-  pageSize = 1,
+  batchSize = 1,
   onMessage?: () => void,
-  concurrency = 1,
 ): Promise<FactsRunResult> =>
   EffectEx.runPromise(
     Effect.gen(function* () {
-      const aiService = yield* AiService.AiService;
-      // A hung/very-slow model call must not stall the whole run (a single big page blocks on it);
-      // time each message out and degrade to zero facts for that message.
-      const noFacts: Fact.Fact[] = [];
-      // The extract closure is invoked once per message the pipeline processes, so it's the natural
-      // per-message progress hook without instrumenting runFactPipeline's internal stream.
-      const extract: FactExtractor = (message) =>
-        EffectEx.runPromise(
-          extractDocFacts(messageToDocument(message), {
-            ...EMAIL_EXTRACT_OPTIONS,
-            model: variant.model,
-            provider: variant.provider,
-            strict: variant.strict,
-          }).pipe(
-            Effect.provideService(AiService.AiService, aiService),
-            Effect.timeout('120 seconds'),
-            Effect.catch(() => Effect.succeed(noFacts)),
-            Effect.tap(() => Effect.sync(() => onMessage?.())),
-          ),
-        );
-
-      // A fresh cursor per run (this harness doesn't test resume behavior across calls, so there is no
-      // need to find-or-create/persist across invocations — just a real db-backed target for it to point at).
-      const target = yield* Database.add(Expando.make({ name: 'facts-benchmark-target' }));
-      const cursor = yield* Database.add(Cursor.makeFeed({ source: Ref.make(feed), target: Ref.make(target) }));
-      const { processed } = yield* runFactPipeline({ feed, cursor, extract, pageSize, concurrency });
-      const store = yield* FactStore;
-      const facts = yield* store.query({});
+      let reported = 0;
+      const { read: processed } = yield* analyze(
+        { subject: feed, feed },
+        {
+          profile: Profile.email,
+          batchSize,
+          extract: { model: variant.model, provider: variant.provider, strict: variant.strict },
+          onProgress: ({ read }) => {
+            for (; reported < read; reported++) {
+              onMessage?.();
+            }
+          },
+        },
+      );
+      const memory = yield* MemoryService.MemoryService;
+      const facts = yield* memory.query(MemoryQuery.facts());
       return { processed, facts } satisfies FactsRunResult;
     }).pipe(
       Effect.provide(
-        Database.layer(db).pipe(
-          Layer.provideMerge(FactStoreLive.layerMemory),
-          Layer.provideMerge(AiServiceTestingPreset(variant.preset)),
-        ),
+        Layer.mergeAll(Database.layer(db), MemorySqlite.layerMemory, AiServiceTestingPreset(variant.preset)),
       ),
     ),
   );

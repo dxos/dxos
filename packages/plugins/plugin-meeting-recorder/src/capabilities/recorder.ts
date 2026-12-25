@@ -18,14 +18,13 @@ export default Capability.makeModule(
     let session: MeetingSession | undefined;
 
     const recorder: MeetingRecorderCapabilities.Recorder = {
-      start: async ({ db, meeting, app }) => {
+      start: async ({ meeting, app }) => {
         await session?.stop();
         const settings = registry.get(capabilities.get(MeetingRecorderCapabilities.Settings));
         const next = new MeetingSession({
           // Read at start, not at activation: transcription activates on its own schedule.
           provider: capabilities.get(TranscriptionCapabilities.TranscriptionManagerProvider),
           bridge: capabilities.get(MeetingRecorderCapabilities.Bridge),
-          db,
           meeting,
           captureSystemAudio: settings.captureSystemAudio ?? true,
           othersLabel: app ? `${appDisplayName(app)} participants` : 'Participants',

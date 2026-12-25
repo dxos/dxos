@@ -5,7 +5,8 @@
 import { type Space } from '@dxos/client/echo';
 import { type Entity, Obj, Ref, Relation, Type } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
-import { Employer, HasConnection, Message, Organization, Person } from '@dxos/types';
+import { EntityId } from '@dxos/keys';
+import { Employer, HasConnection, Message, Organization, Person, Transcript } from '@dxos/types';
 
 export type SpaceArchiveObject = {
   '@type'?: string;
@@ -161,9 +162,8 @@ export const addTestData = async (space: Space): Promise<void> => {
   }
 };
 
-export const createTestTranscription = (): Message.Message[] => {
-  const timeInterval = 1_000;
-  const transcription: Message.Message[] = [
+export const createTestTranscription = (): Transcript.TranscriptEntry[] =>
+  [
     {
       text: 'Hey everyone, glad we could all connect today. I was thinking we could discuss where AI might be heading in the next decade.',
       sender: 'Mykola',
@@ -200,17 +200,16 @@ export const createTestTranscription = (): Message.Message[] => {
       text: 'I agree. We should also research the risks of AI generating content and polluting knowledge bases.',
       sender: 'Rich',
     },
-  ].map((message, index, array) => {
-    const created = new Date(Date.now() - (array.length - index) * timeInterval);
-    return Obj.make(Message.Message, {
-      created: created.toISOString(),
-      blocks: [{ _tag: 'transcript', started: created.toISOString(), text: message.text }],
-      sender: { identityDid: message.sender },
-    });
-  });
-
-  return transcription;
-};
+  ].map(({ text, sender }, index) =>
+    Transcript.makeEntry({
+      _tag: 'utterance',
+      id: EntityId.random(),
+      final: true,
+      text,
+      start: index * 1_000,
+      speaker: { id: sender, actor: { name: sender } },
+    }),
+  );
 
 // TODO(wittjosiah): Find way to use data generator to generate substantive messages that could be summarized.
 export const createTestMailbox = (contacts?: Person.Person[]): Message.Message[] => {

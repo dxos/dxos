@@ -11,12 +11,20 @@ import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppNode from '@dxos/app-toolkit/AppNode';
 import * as AppNodeMatcher from '@dxos/app-toolkit/AppNodeMatcher';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
+import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
+import * as Operation from '@dxos/compute/Operation';
 import * as GraphNodeMatcher from '@dxos/graph/GraphNodeMatcher';
 import * as Position from '@dxos/util/Position';
 
 import { DebugNodes } from '#types';
 
 import { DebugNamespace } from '../namespace.ts';
+
+// A module singleton: the graph dedupes properties by reference.
+const REPORT_ISSUE_LABEL: [string, { ns: string }] = ['report-issue.label', { ns: DebugNamespace.key }];
+
+/** The support plugin's dialog, by its id because that package is private and this one is published. */
+const REPORT_ISSUE_DIALOG = 'org.dxos.plugin.support.ReportIssueDialog';
 
 /** The hidden category every developer tool hangs off: a root child the main navtree filters out. */
 export const createDebugRootExtension = () =>
@@ -102,6 +110,25 @@ export default Capability.makeModule(
 
       // The Debug node, under the debug category: the panel's own pages, then the generator.
       createDebugExtension(),
+
+      // Offered here rather than by the support plugin: only internal accounts may file issues.
+      AppGraphBuilder.createExtension({
+        id: 'reportIssue',
+        match: GraphNodeMatcher.whenRoot,
+        actions: () =>
+          Effect.succeed([
+            AppGraphNode.makeAction({
+              id: 'reportIssue',
+              data: () => Operation.invoke(LayoutOperation.UpdateDialog, { subject: REPORT_ISSUE_DIALOG }),
+              properties: {
+                label: REPORT_ISSUE_LABEL,
+                icon: 'ph--bug-beetle--regular',
+                testId: 'debugPlugin.reportIssue',
+              },
+            }),
+          ]),
+      }),
+
       // Debug object companion.
       AppGraphBuilder.createExtension({
         id: 'debugObject',

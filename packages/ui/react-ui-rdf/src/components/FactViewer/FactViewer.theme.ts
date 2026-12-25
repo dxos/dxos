@@ -33,6 +33,7 @@ const factViewerStyles = tv({
     rowGrid: 'grid grid-cols-[1fr_5rem] items-center justify-between gap-2',
     rowTriple: 'w-full grid grid-cols-[1fr_1rem_1fr_1rem_1fr] items-center flex-wrap',
     cell: 'bg-input-surface border border-separator-subtle rounded-sm px-2 py-0.5 font-medium whitespace-nowrap truncate',
+    term: 'flex items-center gap-1 min-w-0 bg-input-surface border border-separator-subtle rounded-sm px-2 py-0.5 font-medium',
     cellDivider: 'border border-separator-subtle',
     rowMeta: 'flex items-center justify-end gap-2 shrink-0',
     rowConfidence: 'text-xs text-fg-subtle',
