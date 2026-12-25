@@ -12,6 +12,7 @@ export {
   PaneTabs as Tabs,
   PaneTitle as Title,
   PaneToolbar as Toolbar,
+  paneTabId as tabId,
 } from './components/Pane/Pane.tsx';
 
 export type {

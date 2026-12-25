@@ -157,6 +157,11 @@ type PaneTabsProps = Merge<
     onValueChange?: (id: string) => void;
     /** Collapse inactive tabs to icon-only once the tab count exceeds this. */
     maxTabs?: number;
+    /**
+     * The id of the panel the tabs switch: each tab gets the DOM id `paneTabId(panelId, tab)` and `aria-controls` it,
+     * so the panel can take `role='tabpanel'` and `aria-labelledby` the selected tab.
+     */
+    panelId?: string;
   }>,
   Attention.AttendableId,
   Attention.Related
@@ -164,7 +169,7 @@ type PaneTabsProps = Merge<
 
 /** Full-height tab strip for a companion plank's toolbar; selects among available companions. */
 const PaneTabs = forwardRef<HTMLDivElement, PaneTabsProps>(
-  ({ tabs, value, onValueChange, maxTabs = 5, attendableId, related, classNames }, forwardedRef) => {
+  ({ tabs, value, onValueChange, maxTabs = 5, panelId, attendableId, related, classNames }, forwardedRef) => {
     // The active tab only reads as primary when the plank (shared with its companion) is attended.
     const { hasAttention, isAncestor, isRelated } = useAttention(attendableId);
     const attended = (related && isRelated) || hasAttention || isAncestor;
@@ -184,6 +189,8 @@ const PaneTabs = forwardRef<HTMLDivElement, PaneTabsProps>(
           <Button.Root
             key={id}
             role='tab'
+            id={panelId ? paneTabId(panelId, id) : undefined}
+            aria-controls={panelId}
             aria-selected={value === id}
             tabIndex={value === id ? 0 : -1}
             data-id={id}
@@ -201,6 +208,9 @@ const PaneTabs = forwardRef<HTMLDivElement, PaneTabsProps>(
 );
 
 PaneTabs.displayName = 'Pane.Tabs';
+
+/** The DOM id `Pane.Tabs` gives a tab when it has a `panelId`, for the panel's `aria-labelledby`. */
+export const paneTabId = (panelId: string, tab: string) => `${panelId}-tab-${tab}`;
 
 //
 // Pane
