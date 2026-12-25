@@ -351,6 +351,8 @@ export default defineConfig((env) => ({
     // Hardcoded empty for `build`: the port is arbitrary eval and must not reach a deployed origin.
     '__DX_DEBUG_PORT_SESSION__': JSON.stringify(env.command === 'serve' ? debugPortSession : ''),
     '__DX_HOST_BRIDGE__': JSON.stringify(env.command === 'serve' && isHostBridgeEnabled()),
+    // The client's worker has none of Tauri's globals to tell the native app by.
+    '__DX_TAURI__': JSON.stringify(isTauriBuild),
     // Pins the desktop app's Composer Plugin template (plugin-projects) to what this bundle was built from.
     'import.meta.env.VITE_DX_PLUGIN_TOOLCHAIN': JSON.stringify(pluginToolchain()),
   },
