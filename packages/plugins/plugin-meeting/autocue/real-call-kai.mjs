@@ -36,6 +36,8 @@ const KOFI = { name: 'Kofi Mensah', voice: 'Daniel', line: 'Hey Kai, when does t
 const PLUGINS = ['org.dxos.plugin.calls', 'org.dxos.plugin.debug', 'org.dxos.plugin.meeting'];
 /** Seconds of silence each microphone loops until its speaker is cued. */
 const LEAD_IN = 3;
+/** Seconds of silence after the loop point, which `timeupdate` overshoots; without them every loop leaks the first word. */
+const LOOP_MARGIN = 1;
 
 const PLANK = '[data-testid="deck.plank"]';
 const CALL_TAB = '[data-testid="meeting.tab.call"]';
@@ -66,7 +68,7 @@ const speech = ({ name, voice, line }) => {
   execFileSync('say', ['-v', voice, '-r', '165', '-o', spoken, line]);
   execFileSync('ffmpeg', [
     ...['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x1f2937:s=640x360:r=15', '-i', spoken],
-    ...['-af', `aresample=48000,adelay=${LEAD_IN * 1_000}:all=1,apad=pad_dur=20`, '-shortest'],
+    ...['-af', `aresample=48000,adelay=${(LEAD_IN + LOOP_MARGIN) * 1_000}:all=1,apad=pad_dur=20`, '-shortest'],
     ...['-c:v', 'libvpx', '-b:v', '100k', '-c:a', 'libopus', '-b:a', '64k', file],
   ]);
   return file;
@@ -278,7 +280,8 @@ export const steps = [
       await page.evaluate(() => globalThis.__fakeMedia.start());
       await page
         .locator(COMPANION)
-        .getByText(/on Friday/i)
+        // The recognizer may end a line anywhere in the sentence, so only its last word is certain to be whole.
+        .getByText(/Friday/)
         .first()
         .waitFor({ state: 'visible', timeout: 60_000 });
       await page.waitForTimeout(BEAT);
@@ -297,11 +300,7 @@ export const steps = [
     run: async ({ demo, page }) => {
       await caption(demo, `Kofi: “${KOFI.line}”`);
       await state.kofi.evaluate(() => globalThis.__fakeMedia.start());
-      await page
-        .locator(COMPANION)
-        .getByText(/when does the new search page/i)
-        .first()
-        .waitFor({ timeout: 60_000 });
+      await page.locator(COMPANION).getByText('Kofi Mensah').first().waitFor({ timeout: 60_000 });
       await caption(demo, 'Kai answers from what was said on the call');
       const deadline = Date.now() + 120_000;
       // Astrid's line says Friday once; Kai's answer is the second.
