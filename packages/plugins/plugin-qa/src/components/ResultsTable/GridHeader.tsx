@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React from 'react';
+import React, { Fragment } from 'react';
 
 import { type Matrix, type RunSummary, TestStatus } from '@dxos/qa';
 import * as Button from '@dxos/react-ui/Button';
@@ -15,7 +15,7 @@ import { FIXED_MEASURES, type Measure, formatValue, infoOf } from '#model';
 
 import { QaNamespace } from '../../namespace.ts';
 import { RunCommit } from '../Commits/index.ts';
-import { CURRENT_WIDTH, type GridColumn, HEADER_HEIGHT } from './columns.ts';
+import { CURRENT_WIDTH, type GridColumn, HEADER_HEIGHT, nameParts } from './columns.ts';
 import { runDate, runDateTime, runDay, runMonth, shortCommit } from './format.ts';
 
 const RunDetails = ({ summary }: { summary: RunSummary }) => {
@@ -146,8 +146,15 @@ export const GridHeader = ({
             )}
             style={{ width: column.width }}
           >
-            <span className='truncate' title={column.measure}>
-              {fixed ? t(`measure.${column.measure}.label`) : column.measure}
+            <span className='text-end leading-3.5'>
+              {fixed
+                ? t(`measure.${column.measure}.label`)
+                : nameParts(column.measure).map((part, index) => (
+                    <Fragment key={index}>
+                      {index > 0 && <wbr />}
+                      {part}
+                    </Fragment>
+                  ))}
             </span>
           </div>
         );

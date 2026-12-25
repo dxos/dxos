@@ -25,7 +25,34 @@ export const CURRENT_WIDTH = 172;
 
 const STATUS_WIDTH = 32;
 const VALUE_WIDTH = 56;
-const MEASURE_WIDTH = 104;
+/** Under its name, a status has more room than under a day. */
+const STATUS_COLUMN_WIDTH = 56;
+/** Room for the longest value with its status mark. */
+const MEASURE_WIDTH = 72;
+/** A generous width of a character in the header's text, so an estimate is never too narrow. */
+const CHARACTER_WIDTH = 7;
+const HEADER_PADDING = 16;
+
+/** The parts a metric's name may be broken into: `peak heap` at its space, and `reactCommits` before its capital. */
+export const nameParts = (name: string): string[] => name.split(/(?<= )|(?<=[a-z\d])(?=[A-Z])/);
+
+/** The narrowest column that shows the whole name in two lines. */
+export const metricWidth = (name: string): number => {
+  const parts = nameParts(name);
+  const widths = parts.map((_, index) =>
+    Math.max(
+      parts
+        .slice(0, index + 1)
+        .join('')
+        .trimEnd().length,
+      parts
+        .slice(index + 1)
+        .join('')
+        .trimEnd().length,
+    ),
+  );
+  return Math.max(MEASURE_WIDTH, Math.min(...widths) * CHARACTER_WIDTH + HEADER_PADDING);
+};
 
 /** The run whose failures the tree counts: the latest that tested anything. */
 export const currentRunIndex = ({ runs, rows }: Pick<Matrix, 'runs' | 'rows'>, runId?: string): number => {
@@ -59,7 +86,7 @@ export const makeColumns = (
       return ['status', 'durationMs', ...new Set(tree.flatMap(metricNames))].map((name) => ({
         id: name,
         measure: name,
-        width: MEASURE_WIDTH,
+        width: name === 'status' ? STATUS_COLUMN_WIDTH : name === 'durationMs' ? MEASURE_WIDTH : metricWidth(name),
       }));
   }
 };
