@@ -122,7 +122,7 @@ op queryFacts
   input:
     query: SemanticQueryInput
   output: { facts: CompactFact[], total: number, note?: string }
-  requires: [MemoryService]
+  requires: [MemoryService, Database, Agent, ProcessManager]
   effects: [memory:read]
   errors:
     MemoryError: the memory could not answer the query
@@ -139,7 +139,7 @@ op querySparql
   input:
     sparql: string             # A SPARQL SELECT; should carry LIMIT and OFFSET
   output: { rows: Record<string, string>[], total: number, note?: string }
-  requires: [MemoryService]
+  requires: [MemoryService, Database, Agent, ProcessManager]
   effects: [memory:read]
   errors:
     MemoryError: the query is not a SELECT (an update included) or fails to run
@@ -158,7 +158,7 @@ op summarizeSubject
     subject: string            # Entity slug or label (normalized to slug before query)
     focus?: string             # Optional angle, e.g. "commitments", "recent activity"
   output: SummaryResult
-  requires: [MemoryService, AiService]
+  requires: [MemoryService, AiService, Database, Agent, ProcessManager]
   effects: [memory:read, llm]
   errors:
     MemoryError: the memory could not answer the query
@@ -408,7 +408,16 @@ feat F-7: Facts from conversations as they happen
   req F-7.6:
     when: the assistant is mentioned in a chat that is being read
     then: its turn has the tools of the `org.dxos.skill.brain` skill, so it can answer from facts older than the
-          messages it is given; a chat that the message only links to does not give it them
+          messages it is given, and from facts of the space's other chats and mailboxes; a chat that the message only
+          links to does not give it them
+
+  req F-7.8:
+    when: reading is turned off for a chat whose assistant already had those tools
+    then: they refuse there, and say that fact extraction is off for the chat
+
+  req F-7.9:
+    when: a message was deleted and no run has seen it yet
+    then: a lookup, by any assistant in the space, does not return its facts; a reply already posted stays
 
   req F-7.7:
     when: a message names a person or organization that is an object of the space
@@ -786,6 +795,39 @@ decision D-26: For a mention, only the chat it is made in counts; a linked chat 
   for: user:richburdon
   affects: [F-7.6]
   why: Linking to a chat that is read would otherwise turn fact lookup on in one where nobody did.
+```
+
+```mdl
+decision D-27: Turning reading off for a chat also ends its assistant's lookups, and a deleted message's facts are not used from the moment it is deleted.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-7.8, F-7.9]
+```
+
+```mdl
+decision D-28: Each lookup checks the setting of the chat its session works in, and refuses only where reading was turned off, not where it was never on. Fills in [D-27].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.8, queryFacts, querySparql, summarizeSubject]
+  why: The skill stays bound to a session that had it, and a check at each use also covers a turn the app did not get to clean up after.
+  rejected: Recording which skills a chat gave a session, which would let someone turn the skill back on by hand there, but changes the binding log that every session uses.
+```
+
+```mdl
+decision D-29: A lookup first forgets the facts of every deleted message in the space, rather than leaving them out of its results. Fills in [D-27].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-7.9, queryFacts, querySparql, summarizeSubject, generateReply]
+  why: A SPARQL answer, such as a count, does not say which messages it came from, so nothing could be left out of it afterwards.
+```
+
+```mdl
+decision D-30: When it is mentioned in a chat, the assistant may use the facts of the whole space, not only that chat's.
+  date: 2026-12-25
+  by: user:richburdon
+  affects: [F-7.6]
 ```
 
 

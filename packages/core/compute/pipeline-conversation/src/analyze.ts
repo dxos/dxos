@@ -10,6 +10,7 @@ import { type AiService } from '@dxos/ai';
 import { Database, Feed, Filter, Obj, Query, Scope } from '@dxos/echo';
 import { Fact, Hash, MemoryQuery, MemoryService, Sparql, Vocab, Vocabularies } from '@dxos/echo-memory';
 import { log } from '@dxos/log';
+import { messageSource } from '@dxos/pipeline-email';
 import {
   type DocumentFacts,
   type ExtractDocument,
@@ -152,6 +153,34 @@ const outdatedSources = Effect.fnUntraced(function* (
     }
   }
   return [...found];
+});
+
+/**
+ * Forgets the facts of every deleted message in the space, whichever conversation it was in, so that what reads the
+ * memory next does not repeat what was taken back before a run of {@link analyze} has seen the deletion.
+ */
+export const forgetDeleted = Effect.fn('Conversation.forgetDeleted')(function* (): Effect.fn.Return<
+  number,
+  SemanticIndexError,
+  Database.Service | MemoryService.MemoryService
+> {
+  const memory = yield* MemoryService.MemoryService;
+  const { db } = yield* Database.Service;
+  // Only the index knows every deletion without loading every message, and it lags behind one made just now.
+  yield* Database.flush();
+  const deleted = yield* Database.query(
+    Query.select(Filter.type(Message.Message)).from(db, { includeFeeds: true }).options({ deleted: 'only' }),
+  ).run.pipe(
+    Effect.mapError((cause) => new SemanticIndexError({ message: 'Failed to read the deleted messages', cause })),
+  );
+  const gone = yield* sourcesWithFacts(
+    memory,
+    deleted.flatMap((message) => [Profile.uriOf(message), messageSource(message)]),
+  );
+  if (gone.length > 0) {
+    yield* memory.put([], { replaces: gone }).pipe(Effect.mapError(memoryFailed));
+  }
+  return gone.length;
 });
 
 /**
