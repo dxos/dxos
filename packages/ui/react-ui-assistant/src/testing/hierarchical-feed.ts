@@ -32,8 +32,8 @@ const prompt = (text: string) =>
 
 /**
  * A main thread and what branches off it: two forks, three lanes in full and one in the background, shown as a card.
- * The lanes interleave as they do in a feed. The pricing lane finishes and converges: its gutter ends, the main thread
- * answers from its result, and the other lanes carry on below that answer.
+ * The lanes interleave as they do in a feed. The pricing lane finishes and converges: the main thread answers from its
+ * result, and the other lanes carry on below that answer.
  */
 export const createHierarchicalFeed = (): HierarchicalFeed => {
   const started = new Date(Date.now() - LANE_AGE).toISOString();

@@ -873,8 +873,8 @@ const HierarchicalStory = ({ viewType = 'normal' }: StoryArgs) => {
 };
 
 /**
- * A main thread with its branches: lanes in full wear a colored gutter, a background lane is a card, forks are markers.
- * The pricing lane converges: its gutter ends, and the main thread answers from its result.
+ * A main thread with its branches: lanes in full carry a lane header, a background lane is a card, forks are markers.
+ * The pricing lane converges, and the main thread answers from its result.
  */
 export const Hierarchical: Story = {
   render: (args) => <HierarchicalStory {...args} />,
