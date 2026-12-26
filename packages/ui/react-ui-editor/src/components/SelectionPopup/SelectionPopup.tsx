@@ -147,7 +147,7 @@ export const SelectionPopup = ({
       data-surface='popup'
       data-testid={testId}
       className={mx(
-        'dx-popup fixed p-0 max-w-[calc(100vw-0.5rem)]',
+        'dx-popup fixed p-0 min-w-0 max-w-[calc(100vw-0.5rem)]',
         // A toolbar insets its ends further than its height; without that its buttons are framed evenly.
         '[&_.dx-toolbar]:px-0',
         // Hidden until it is placed, so it is never seen at the window's corner.
