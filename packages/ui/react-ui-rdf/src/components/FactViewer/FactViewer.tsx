@@ -196,7 +196,7 @@ const FactViewerToolbar = ({ classNames, views = true }: FactViewerToolbarProps)
         <Button.Root
           icon='ph--brackets-curly--regular'
           iconOnly
-          label={turtle ? 'Hide Turtle' : 'Show Turtle'}
+          label={turtle ? 'Hide source' : 'Show source'}
           variant={turtle ? 'primary' : 'default'}
           disabled={view !== 'list'}
           aria-pressed={turtle}
