@@ -101,7 +101,7 @@ const makeConversation = Effect.gen(function* () {
       stop: provide(harness.stop),
       close: provide(harness.close),
     }));
-  return { open };
+  return { open, feed: session.feed };
 });
 
 const layer = () =>
@@ -409,7 +409,7 @@ describe('Harness threads', () => {
         const sent = yield* Deferred.make<void>();
         const asked: string[] = [];
         const steered: string[] = [];
-        const { open } = yield* makeConversation;
+        const { open, feed } = yield* makeConversation;
         const agent = yield* open({
           threading: {},
           makeTurnProducer: scripted(asked, (request, feed) =>
@@ -434,6 +434,9 @@ describe('Harness threads', () => {
         yield* Deferred.await(sent);
         yield* agent.stop;
         yield* Fiber.join(running);
+        // The chat shows no thread as running once the person stopped it.
+        const { state: view } = yield* TrajectoryStore.load(feed, Reducer.thread);
+        expect(view.lanes.map(({ status }) => status)).toEqual(['done', 'done']);
 
         yield* agent.submit('next');
         yield* agent.run;

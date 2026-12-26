@@ -191,6 +191,10 @@ feat F-3: Join
       runs in
     then: its unfinished turn ends as interrupted and the thread merges into main as a stopped one does; a fork and a
       thread with the `manual` policy stay open
+
+  req F-3.9:
+    when: a person stops the chat
+    then: every light or delegated thread that was open ends as in [F-3.8], so none reads as running
 ```
 
 ```mdl
@@ -1233,4 +1237,13 @@ decision D-68: A lane's title leaves out text the system wrote and shows a link 
   for: user:dmaretskyi
   affects: [F-4.5]
   why: The mode note comes before every request, and an image's address fills the title's 80 characters, so neither told two threads apart.
+```
+
+```mdl
+decision D-69: Stopping the chat ends its open threads at once, as a restart does. Extends [D-67].
+  date: 2026-12-26
+  by: agent:composer
+  for: user:dmaretskyi
+  affects: [F-3.9]
+  why: Stop cleared the lanes from memory and left their threads open, so the chat showed them as running until the next prompt.
 ```

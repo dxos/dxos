@@ -1530,6 +1530,9 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
       yield* Effect.forEach(children, (child) => host.stopChild(child), { discard: true });
       toolResults = [];
       yield* ToolResultsCell.set(toolResults);
+      if (threading !== undefined) {
+        yield* TrajectoryStore.endAbandonedThreads(feed, { pending: [], policy: threadPolicy });
+      }
       wakeAt = undefined;
       settled = false;
       return withdrawn.map((message) => message.id);
