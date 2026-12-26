@@ -17,4 +17,4 @@ Gemini models can write up to 64,000 tokens, thinking included. They were held t
 
 Gemini 4 Carbon, Gemini 4 Neon, Gemini Helium and Gemini 3.5 Flash-Lite are in the model catalog as EDGE models, so Composer's model picker offers them.
 
-A parallel thread whose process died no longer reads as running: the next prompt ends it and keeps what it did. Stopping a chat ends its threads too. A thread is titled by what was asked, without the notes the system adds and with a link as its label. A long task list that was hidden and shown again draws its rows.
+A parallel thread whose process died no longer reads as running: the next prompt ends it and keeps what it did. Stopping a chat ends its threads too. A thread is titled by what was asked, without the notes the system adds and with a link as its label. A long task list that was hidden and shown again draws its rows. A chat with Gemini goes on after a tool call that carries no signature, which includes a chat switched to it from another model.
