@@ -182,10 +182,10 @@ verdict F-4.3: Clicking a reference invokes LayoutOperation.Open.
 ```
 
 ```mdl
-verdict F-5.1: Images upload through FileUploader from a toolbar dropzone, not by dropping onto the editor.
+verdict F-5.1: Images upload through FileUploader from the toolbar's image picker, not by dropping onto the editor.
   status: partial
-  evidence: [github:dxos/dxos/packages/plugins/plugin-document/src/components/MarkdownEditor/FileUpload.tsx#FileUpload]
-  note: '`FileUpload` carries a TODO for drag into the document; the upload inserts an image link. No test.'
+  evidence: [github:dxos/dxos/packages/ui/react-ui-document/src/components/ImagePicker/ImageForm.tsx#ImageForm]
+  note: 'The upload fills in the picker, which inserts the image; tested in the `Toolbar` story, with a stand-in store.'
 ```
 
 ```mdl

@@ -5,4 +5,4 @@
 import { type EditorToolbarState } from './types.ts';
 
 /** A read-only editor still runs dispatched commands, so its editing actions are disabled. */
-export const isReadonly = (state: EditorToolbarState): boolean => state.viewMode === 'readonly';
+export const isReadonly = (state: EditorToolbarState): boolean => !!state.readOnly || state.viewMode === 'readonly';

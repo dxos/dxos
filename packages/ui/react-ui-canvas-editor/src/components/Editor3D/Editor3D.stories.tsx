@@ -35,7 +35,7 @@ export const Readonly: Story = {
   args: { readonly: true },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    // 1. Read-only, the palette's lock is pressed and the bottom bar has no actions.
+    // 1. Read-only, the palette's lock is pressed and the toolbar has no actions.
     const toggle = await canvas.findByTestId('palette-readonly');
     await expect(toggle).toHaveAttribute('aria-pressed', 'true');
     await expect(canvas.queryByTestId('scene-action-undo')).toBeNull();
