@@ -181,7 +181,7 @@ feat F-2: The turn producer
     when: `maxTurns` is set and used up
     then: the model is called without tools to write its answer
   req F-2.6:
-    when: the agent process has extensions on, such as goals or a supervisor
+    when: the agent process has extensions on, such as steps or a supervisor
     then: their tools are offered beside `eval`, their mode allows or refuses every call, `eval` included, and their
           notes are placed in the conversation, as in a turn without code mode
 ```
@@ -372,4 +372,13 @@ decision D-8: The tools of the harness's extensions (goals, supervisor) are offe
   affects: [F-1.1, F-2.6]
   why: The harness allows or refuses a call by its tool's name, so a goal changed inside a program would need `eval`, which a supervisor may not call.
   rejected: Projecting them into the sandbox like a skill's operations.
+```
+
+```mdl
+decision D-9: The harness extension that keeps an agent's plan is called steps here, as in the harness.
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.6]
+  why: The harness renamed its goals to steps, and the tools offered beside `eval` have the new names.
 ```

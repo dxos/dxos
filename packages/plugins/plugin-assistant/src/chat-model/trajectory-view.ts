@@ -6,7 +6,7 @@ import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Atom from 'effect/reactivity/Atom';
 
-import { Alarm, Goals, Legacy, TrajectoryCache, TrajectoryStore } from '@dxos/assistant';
+import { Alarm, Legacy, Steps, TrajectoryCache, TrajectoryStore } from '@dxos/assistant';
 import * as Reducer from '@dxos/compute/Reducer';
 import * as Trajectory from '@dxos/compute/Trajectory';
 import { Annotation, type Database, Feed, Obj } from '@dxos/echo';
@@ -33,8 +33,8 @@ export type TrajectoryView = {
   readonly laneOf: ReadonlyMap<string, string>;
   /** Every fork of the chat, which main shows as a marker at the message it forks at. */
   readonly forks: readonly Reducer.Lane[];
-  /** The goals the agent keeps for the chat, in the order it added them; none unless it runs with goals. */
-  readonly goals: readonly Goals.Goal[];
+  /** The steps the agent keeps for the chat, and the time spent on them and on the chat's tasks. */
+  readonly steps: Steps.View;
 };
 
 export const EMPTY_VIEW: TrajectoryView = {
@@ -45,7 +45,7 @@ export const EMPTY_VIEW: TrajectoryView = {
   lanes: [],
   laneOf: new Map(),
   forks: [],
-  goals: [],
+  steps: Steps.EMPTY,
 };
 
 /**
@@ -101,14 +101,12 @@ export const selectThread = (view: TrajectoryView, thread?: Trajectory.ThreadId)
 export type ViewBase = {
   readonly thread: Reducer.Checkpoint<Reducer.ThreadView>;
   readonly session: Reducer.Checkpoint<Reducer.SessionState>;
-  /** Absent in a base built before goals were folded: the goals then start from none. */
-  readonly goals?: Reducer.Checkpoint<GoalsView>;
+  /** Absent in a base built before steps were folded: they then start from none. */
+  readonly steps?: Reducer.Checkpoint<Steps.View>;
   readonly cursor?: Feed.LocalCursor;
 };
 
-type GoalsView = typeof Goals.reducer.initial;
-
-const NO_GOALS = Reducer.run(Goals.reducer, []);
+const NO_STEPS = Reducer.run(Steps.reducer, []);
 
 /** A view of an empty feed. */
 export const EMPTY_BASE: ViewBase = {
@@ -130,12 +128,12 @@ export const loadViewBase = Effect.fnUntraced(function* (
   for (let attempt = 0; attempt < ALIGN_ATTEMPTS; attempt++) {
     const thread = yield* TrajectoryCache.loadAt(feed, Reducer.thread);
     const session = yield* TrajectoryCache.loadAt(feed, Reducer.session);
-    const goals = yield* TrajectoryCache.loadAt(feed, Goals.reducer);
-    if (thread.cursor === session.cursor && thread.cursor === goals.cursor) {
+    const steps = yield* TrajectoryCache.loadAt(feed, Steps.reducer);
+    if (thread.cursor === session.cursor && thread.cursor === steps.cursor) {
       return {
         thread: thread.checkpoint,
         session: session.checkpoint,
-        goals: goals.checkpoint,
+        steps: steps.checkpoint,
         cursor: thread.cursor,
       };
     }
@@ -149,7 +147,7 @@ type Fold = {
   readonly items: Source['items'];
   readonly thread: Reducer.Checkpoint<Reducer.ThreadView>;
   readonly session: Reducer.Checkpoint<Reducer.SessionState>;
-  readonly goals: Reducer.Checkpoint<GoalsView>;
+  readonly steps: Reducer.Checkpoint<Steps.View>;
 };
 
 export type CachedViewProps = {
@@ -235,7 +233,7 @@ const viewOf = (source: (get: Atom.AtomContext) => Source | undefined): Atom.Ato
       selfWakes: last.session.state.selfWakes,
       lanes: last.thread.state.lanes,
       forks: last.thread.state.lanes.filter((lane) => lane.kind === 'fork'),
-      goals: last.goals.state.goals,
+      steps: last.steps.state,
       laneOf: new Map(last.thread.state.items.flatMap((item) => (item.lane ? [[item.id, item.lane]] : []))),
     };
   });
@@ -254,7 +252,7 @@ const fold = ({ base, items }: Source, previous: Fold | undefined): Fold => {
     items,
     thread: Reducer.run(Reducer.thread, tail, resumable ? previous.thread : base.thread),
     session: Reducer.run(Reducer.session, tail, resumable ? previous.session : base.session),
-    goals: Reducer.run(Goals.reducer, tail, resumable ? previous.goals : (base.goals ?? NO_GOALS)),
+    steps: Reducer.run(Steps.reducer, tail, resumable ? previous.steps : (base.steps ?? NO_STEPS)),
   };
 };
 
