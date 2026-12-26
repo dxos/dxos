@@ -6,7 +6,6 @@ import { Collapsible } from '@ark-ui/react/collapsible';
 import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
-import * as Atom from 'effect/reactivity/Atom';
 import React, { type PropsWithChildren, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { SessionConfig } from '@dxos/ai';
@@ -82,6 +81,7 @@ import { LaneSurfaceWidget } from './LaneSurfaceWidget.tsx';
 import { objectCardWidget } from './ObjectCardWidget.tsx';
 import { SurfaceWidget } from './SurfaceWidget.tsx';
 import { ToolkitWidget } from './ToolkitWidget.tsx';
+import { useChatTasks } from './useChatTasks.ts';
 import { useErrorRow } from './useErrorRow.ts';
 
 //
@@ -1017,35 +1017,12 @@ const CHAT_TASK_COLUMNS: readonly TaskColumn[] = [
   'actions',
 ];
 
-const FINISHED: ReadonlySet<Task.Status> = new Set<Task.Status>(['done', 'duplicate', 'cancelled', 'failed']);
-
 /** The chat's tasks and the agent's steps, as the one hierarchy they form, with the time spent on each. */
 const ChatTaskList = Util.composable<HTMLDivElement>((props, forwardedRef) => {
   const { chat, event, steps } = useChatContext(CHAT_TASK_LIST_NAME);
   const { t } = UiHooks.useTranslation(AssistantNamespace.key);
 
-  // Both the chat (membership) and each ref (row objects): a query re-emits only on membership.
-  const [chatSnapshot] = useObject(chat);
-  const taskRefs = chatSnapshot?.tasks;
-  const tasks = useAtomValue(
-    useMemo(() => Atom.make((get) => Task.dedupeById((taskRefs ?? []).map((ref) => get(ref.atom)))), [taskRefs]),
-  );
-
-  // Every task's status is read here, since one changed while no agent ran is not among the session's events.
-  const { timings, done } = useAtomValue(
-    useMemo(
-      () =>
-        Atom.make((get) => {
-          const statuses = [...tasks.map((task) => get(Obj.atom(task))), ...steps.steps].map(({ status }) => status);
-          return {
-            timings: Steps.withTasks(steps, tasks).timings,
-            done: statuses.filter((status) => status && FINISHED.has(status)).length,
-          };
-        }),
-      [steps, tasks],
-    ),
-  );
-  const total = tasks.length + steps.steps.length;
+  const { tasks, timings, done, total } = useChatTasks(chat, steps);
 
   // The same primitive the task commands use, so the parent edge and the refs cannot diverge.
   const handleCreate = useCallback(
