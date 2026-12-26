@@ -5,7 +5,7 @@
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
@@ -41,16 +41,19 @@ class Note extends Type.makeObject<Note>(DXN.make('com.example.type.note', '0.1.
 const DefaultStory = () => {
   const [space] = useSpaces();
   const [note, setNote] = useState<Note>();
+  // StrictMode runs the effect twice when the space is ready at mount, which would make every collection twice.
+  const seeded = useRef(false);
   useEffect(() => {
-    if (!space || note) {
+    if (!space || seeded.current) {
       return;
     }
+    seeded.current = true;
     const created = space.db.add(Obj.make(Note, { name: 'Meeting notes' }));
     space.db.add(Collection.make({ name: 'Inbox', objects: [Ref.make(created)] }));
     const archive = space.db.add(Collection.make({ name: 'Archive' }));
     space.db.add(Collection.make({ name: 'Projects', objects: [Ref.make(archive)] }));
     setNote(created);
-  }, [space, note]);
+  }, [space]);
 
   return note ? (
     <>

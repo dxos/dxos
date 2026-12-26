@@ -8,7 +8,13 @@ import React, { type ComponentType, type PropsWithChildren } from 'react';
 
 import { type ViewPlace, type ViewportProps } from '@dxos/react-ui-canvas';
 
-import { type CameraOps, type Dimension, type DimensionContext, type DimensionSolids } from '../config.ts';
+import {
+  type CameraOps,
+  type Dimension,
+  type DimensionContext,
+  type DimensionSolids,
+  type SnapToGrid,
+} from '../config.ts';
 import { type ViewState, createViewState } from '../store.ts';
 import { type EditorNavigation, type EditorSelection, type EditorTools, useSceneLook } from './context.ts';
 import { keep } from './host.ts';
@@ -20,6 +26,8 @@ export type ViewDimensionOptions<C> = {
   camera: CameraOps<C>;
   /** Group and Ungroup's layout edits, where the dimension has any. */
   solids?: DimensionSolids;
+  /** Snap to grid's layout edit, where the dimension has a grid. */
+  snapToGrid?: SnapToGrid;
 };
 
 /** The selection and tool aspects over a dimension's view state, the same for every dimension whichever holds the atoms. */
@@ -36,7 +44,7 @@ export const viewAspects = (view: ViewState): { selection: EditorSelection; tool
  * atoms here, and the camera bar sets a camera from `camera`'s maths.
  */
 export const createViewDimension =
-  <C,>({ Viewport: DimensionViewport, camera: ops, solids }: ViewDimensionOptions<C>) =>
+  <C,>({ Viewport: DimensionViewport, camera: ops, solids, snapToGrid }: ViewDimensionOptions<C>) =>
   ({ registry, document, camera: host, preview, setMenu }: DimensionContext<C>): Dimension => {
     const view = createViewState(registry);
     const { atoms } = document;
@@ -178,5 +186,6 @@ export const createViewDimension =
       Root,
       Viewport,
       ...(solids ? { solids } : {}),
+      ...(snapToGrid ? { snapToGrid } : {}),
     };
   };

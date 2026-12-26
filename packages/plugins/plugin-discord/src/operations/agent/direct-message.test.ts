@@ -5,13 +5,14 @@
 import { describe, expect, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
-import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 
+import { layerCurrentProcess } from '@dxos/compute-runtime/testing';
 import * as Agent from '@dxos/compute/Agent';
 import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
-import { Database, Obj, Ref } from '@dxos/echo';
+import * as Process from '@dxos/compute/Process';
+import { Annotation, Database, Obj, Ref } from '@dxos/echo';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import { AccessToken } from '@dxos/link';
 import * as AgentChannels from '@dxos/plugin-agent/AgentChannels';
@@ -40,7 +41,7 @@ const setup = Effect.fnUntraced(function* () {
   return { agent, discord };
 });
 
-const TestLayer = Layer.merge(
+const TestLayer = Layer.mergeAll(
   TestDatabaseLayer({
     types: [
       Agent.Agent,
@@ -52,8 +53,9 @@ const TestLayer = Layer.merge(
       Person.Person,
     ],
   }),
-  // The calls name their agent, so the handler reads nothing of the agent service.
+  // The handler reads nothing of the agent service, and only the call that names no agent reads its process.
   Layer.mock(Agent.Service, {}),
+  layerCurrentProcess({}),
 );
 
 describe('DirectMessage', () => {
@@ -116,7 +118,13 @@ describe('DirectMessage', () => {
           schedule: () => Effect.void,
           invokePromise: async () => ({ error: new Error('unused') }),
         }),
-        Effect.provide(Layer.mock(Agent.Service, { currentAgent: Effect.succeed(Option.some(agent)) })),
+        Effect.provide(
+          layerCurrentProcess(
+            Annotation.buildDictionary((dictionary) =>
+              Annotation.setDictionary(dictionary, Process.AgentAnnotation, Obj.getURI(agent)),
+            ),
+          ),
+        ),
       );
       expect(invoked).toHaveLength(1);
       expect(invoked[0].input).toMatchObject({ agent: { uri: Ref.make(agent).uri } });

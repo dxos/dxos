@@ -10,7 +10,11 @@ multi-provider LLM support, and deep ECHO integration.
 ## Dependencies
 
 ```mdl
-uses org.dxos.assistant.harness: The goals and supervisor extensions the settings turn on, and the fold the goals list is read with.
+uses org.dxos.compute.agent-service: the assistant injects what sessions need into the agent service
+```
+
+```mdl
+uses org.dxos.assistant.harness: The steps and supervisor extensions the settings turn on, and the fold the steps and the time spent are read with.
 ```
 
 ## Extensions
@@ -269,7 +273,7 @@ feat F-2: Companion Chat
     then: a companion chat panel is shown alongside the object
   req F-2.2:
     when: companion chat does not yet exist
-    then: op:EnsureCompanionChat creates one and optionally persists it
+    then: op:EnsureCompanionChat gives the panel an unsaved one, which is saved when something is first sent to it; the panel shows that turn while it runs, whoever sent it
   req F-2.3:
     when: op:EnsureCompanionChat resolves a companion chat
     then: op:BindChatContext runs every cap:SubjectContext contribution that applies to the primary
@@ -354,6 +358,10 @@ feat F-7: Execution Trace
   req F-7.6: The process tree files each process under the objects it works for, named and drawn as the navigator
              draws them: agent > session > process, object > routine > script or operation for a triggered run,
              and the targeted object otherwise. A process with no known object stays at the top level.
+  req F-7.7: |
+    A Sessions section lists every session in the space, newest first, whether or not it has a process, with the state
+    of its process and, beneath it, the objects it is associated with. Each object says how the session holds it:
+    companion, task or context. Choosing a row opens it.
 ```
 
 ```mdl
@@ -411,14 +419,15 @@ feat F-11: Prompt and Tool Call Aspects
 ```
 
 ```mdl
-feat F-12: Goals
+feat F-12: Tasks and steps
   uses: [Chat, ChatPanel]
 
-  req F-12.1: `Settings.goals` and `Settings.supervisor` are opt-in, off by default, and turn on the harness extensions of the same names (`org.dxos.assistant.harness#F-6`, `org.dxos.assistant.harness#F-7`) for the chats started after the change.
-  req F-12.2: Above the prompt the chat lists the conversation's goals in the order they were added, each with its title, its note and its state, and counts those in a final state (`completed`, `cancelled`, `failed`) against the total.
-  req F-12.3: The list is read from the trajectory with the fold the harness restates goals from, so it changes as each goal tool call lands and is the same after a reload.
-  req F-12.4: A conversation with no goals shows no list.
-  req F-12.5: The goals use the rows, status icons and surface of the chat's task list, and are read-only.
+  req F-12.1: `Settings.steps` and `Settings.supervisor` are opt-in, off by default, and turn on the harness extensions of the same names (`org.dxos.assistant.harness#F-6`, `org.dxos.assistant.harness#F-7`) for the chats started after the change.
+  req F-12.2: One panel above the prompt lists the chat's tasks and the agent's steps as the one hierarchy they form, each step under the step or the task it is part of. It counts those that are finished against the total.
+  req F-12.3: The steps are read from the trajectory with the fold the harness restates them from, so the list changes as each step tool call lands and is the same after a reload.
+  req F-12.4: The panel opens by itself when the agent first has a step to do, and stays closed once the reader closes it.
+  req F-12.5: A step's row uses the status icons and surface of a task's row, shows its note, and is read-only; a task's row keeps its controls.
+  req F-12.6: Each task and step that was worked on shows the time spent on it (`org.dxos.assistant.harness#Timing`). The time counts up every second while the item runs, and holds still once the item is finished or waits.
 ```
 
 ## Acceptance
@@ -800,53 +809,53 @@ test QA-10: Claude and Gemini answer through EDGE's AI protocol
       do: Pick "Claude Sonnet 5" in the agent picker, then ask "In one sentence, what is a local-first app?".
       expect: an answer about local-first software streams in, and the browser sent it to `/ai/v1/generate`
     - name: Ask Gemini
-      do: Pick "Gemini 3.5 Flash" in the agent picker, then ask "In one sentence, what is a CRDT?".
+      do: Pick "Gemini 4 Neon" in the agent picker, then ask "In one sentence, what is a CRDT?".
       expect: an answer about CRDTs streams in, also from `/ai/v1/generate`, and no request went to
         `/ai/generate/anthropic` or `/ai/generate/vertex`
 ```
 
 ```mdl
-test QA-11: Goals change as the agent plans, works and hears news
+test QA-11: Steps change as the agent plans, works and hears news
   desc: |
-    With the goals and supervisor extensions on, a message is planned into goals before any work starts.
-    The agent then works the goals, and the list above the prompt follows every change.
+    With the steps and supervisor extensions on, a message is planned into steps before any work starts.
+    The agent then works the steps, and the list above the prompt follows every change.
   actors: human
   status: unverified
   given:
     - an identity exists
     - space: a space is open
-    - goals: "Goals (experimental)" and "Supervisor (experimental)" are on in the assistant settings
-    - model: the scripted model of the `Goals` story, which plans three goals: the announcement post, the pricing
+    - steps: "Steps (experimental)" and "Supervisor (experimental)" are on in the assistant settings
+    - model: the scripted model of the `Steps` story, which plans three steps: the announcement post, the pricing
       page and the launch webinar
     - chat: a new chat "Launch plan", open in a plank
   steps:
     - name: Ask for a plan
       do: Ask the assistant to plan the product launch.
-      expect: a goals list appears above the prompt before any work is done, with each goal `todo` or `backlog`
-    - name: The agent works the goals
+      expect: the panel above the prompt opens with the steps before any work is done, with each step `todo` or `backlog`
+    - name: The agent works the steps
       do: Wait for the turn to finish.
-      expect: one goal is `completed`, one is `blocked` with a note that says what it waits for, and the agent
+      expect: one step is `done`, one is `blocked` with a note that says what it waits for, and the agent
         asks for it and stops
-    - name: Answer, and withdraw a goal
+    - name: Answer, and withdraw a step
       do: Give the price the agent asked for, and tell it to cancel the webinar.
-      expect: the blocked goal becomes `completed` and the withdrawn one `cancelled`
+      expect: the blocked step becomes `done` and the withdrawn one `cancelled`
     - name: Read the finished list
-      do: Read the goals list.
-      expect: every goal shows the `done` or `cancelled` icon and the count reads "3 of 3 done"
+      do: Read the steps list.
+      expect: every step shows the `done` or `cancelled` icon and the count reads "3 of 3 done"
 ```
 
 ```mdl
-test QA-12: An agent builds a Worker from a spec, with goals
+test QA-12: An agent builds a Worker from a spec, with steps
   desc: |
     With a real model and a coding sandbox on EDGE, the agent is given a spec and asked to build it. The planning
-    turn cannot read the spec, so it records the request as one goal and hands over; the worker reads the spec and
-    states its features as goals before it does them.
+    turn cannot read the spec, so it records the request as one step and hands over; the worker reads the spec and
+    states its features as steps before it does them.
   actors: human
   status: unverified
   given:
     - an identity exists
     - space: a space is open, with the document "Hello Worker spec"
-    - goals: "Goals (experimental)" and "Supervisor (experimental)" are on in the assistant settings
+    - steps: "Steps (experimental)" and "Supervisor (experimental)" are on in the assistant settings
     - chat: a new chat with the spec and the Sandbox skill in its context
   steps:
     - name: Read the spec
@@ -854,14 +863,14 @@ test QA-12: An agent builds a Worker from a spec, with goals
       expect: it states three features, F-1 to F-3
     - name: Ask for the build
       do: Ask the assistant to build what the spec describes, in a sandbox.
-      expect: a goals list appears with one goal that restates the request, and no reply comes before the work starts
-    - name: The worker states the spec's features as goals
-      do: Wait for the goals list to grow.
-      expect: the list has a goal for each feature of the spec
+      expect: the panel above the prompt opens with one step that restates the request, and no reply comes before the work starts
+    - name: The worker states the spec's features as steps
+      do: Wait for the steps list to grow.
+      expect: the list has a step for each feature of the spec
     - name: The agent builds, checks and deploys
       do: Wait for the turn to finish.
-      expect: every goal is `completed`, and the reply gives the URL of the deployed Worker
-  note: The model and the sandbox are live, so how many goals the worker states and how long the run takes vary.
+      expect: every step is `done`, and the reply gives the URL of the deployed Worker
+  note: The model and the sandbox are live, so how many steps the worker states and how long the run takes vary.
 ```
 
 ```mdl
@@ -896,6 +905,63 @@ test QA-13: The trace panel groups processes under the objects they work for
     - name: Delete what the run made
       do: Delete the chat, the document it wrote, and the drafts and contacts the routines made.
       expect: none of them is left; the space, the mailbox and the two routines of `given` remain
+```
+
+```mdl
+test QA-14: A session breaks its task into steps, and the time spent on each is shown
+  desc: |
+    A task of a project is assigned to an agent. The session it opens adds steps of its own under the task, and the
+    panel above its prompt shows the tree with the time spent on every row.
+  actors: human
+  status: unverified
+  given:
+    - an identity exists
+    - space: a space is open, with a project that has four tasks
+    - steps: "Steps (experimental)" is on in the assistant settings
+    - model: the scripted model of the `TaskSteps` story, which adds five steps, two of them under another step
+  steps:
+    - name: Assign a task
+      do: Open the assignee menu of the task "Blog post" and choose "Default agent".
+      expect: a session opens beside the project, and its panel shows the task as `started` with its time counting up
+    - name: The session adds its steps
+      do: Wait for the panel to grow.
+      expect: five steps are under the task, two of them under the step "Write the draft", and none is in the
+        project's list
+    - name: The timers count
+      do: Watch the panel while the session works.
+      expect: the time of a started step and of everything it is part of counts up, and a step that is `done` or
+        `cancelled` keeps its time
+    - name: The session finishes
+      do: Wait for the reply.
+      expect: every step is `done` or `cancelled`, the task is finished or in review, and no time counts up
+```
+
+```mdl
+test QA-15: A session works a task and its subtasks in threads, and one panel shows the steps of all of them
+  desc: |
+    A project task with three subtasks is assigned to an agent. One session holds all four tasks. It hands two subtasks
+    to threads that run side by side, and each thread adds steps of its own under its subtask.
+  actors: human
+  status: unverified
+  given:
+    - an identity exists
+    - space: a space is open, with a project whose task "Launch kit" has three subtasks
+    - settings: "Steps (experimental)" and parallel threads are on in the assistant settings
+    - model: the scripted model of the `TaskSteps` story `Threads`, which starts two threads with two steps each
+  steps:
+    - name: Assign the task
+      do: Open the assignee menu of the task "Launch kit" and choose "Default agent".
+      expect: one session opens, and its panel shows the task with its three subtasks beneath it
+    - name: The threads start
+      do: Wait for the session to delegate.
+      expect: a column opens for each of two threads
+    - name: Each thread adds its steps
+      do: Watch the panel while the threads work.
+      expect: two steps are under the subtask of each thread, a step of each thread counts up at the same time, and
+        none is in the project's list
+    - name: The threads report
+      do: Wait for both columns to close.
+      expect: every step and subtask is finished or in review, and no time counts up
 ```
 
 ## Changelog
@@ -1611,6 +1677,79 @@ decision D-80: QA-13 walks the grouping of [D-78] in a space made from the Follo
   for: user:dmaretskyi
   affects: [F-7.6, TracePanel, QA-13]
   why: The stories seed a static process manager, so only a run in the app shows that live processes land in the same groups.
+```
+
+```mdl
+decision D-81: The chat's tasks and the agent's steps are one panel, a hierarchy, with the time spent on each and a timer that counts while an item is worked on and freezes when it is done or cancelled. Replaces the separate list of [D-63].
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [F-12, QA-14]
+```
+
+```mdl
+decision D-82: The panel is the chat's task drawer, which opens by itself when the agent first has a step to do. A step is drawn from its own value and not as an unstored task, which replaces [D-73]. Fills in [D-81].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-12.2, F-12.4, F-12.5]
+  why: The drawer already holds the tasks with their controls, and opening it keeps the steps in view as their list was.
+```
+
+```mdl
+decision D-83: QA-15 walks the hierarchy at its full depth: a task, its subtasks and the steps of several threads of one session, in the one panel of [D-81].
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [QA-15]
+```
+
+```mdl
+decision D-84: QA-10 asks Gemini 4 Neon. The catalog keeps only Google's current models, so Gemini 3.5 Flash and Gemini 3.1 Pro (Preview) are gone from the agent picker.
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [QA-10]
+```
+
+```mdl
+decision D-85: The trace panel lists all sessions and the objects each is associated with, beside processes, trace and details.
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [F-7.7]
+```
+
+```mdl
+decision D-86: The section starts closed, and reads a session's context again when its process changes state rather than following its feed. Fills in [D-85].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.7]
+  why: A session's context is read from its feed, so following every session's would cost a space with many sessions for a view that is rarely open.
+```
+
+```mdl
+decision D-87: The assistant gives the agent service what it knows about sessions as options: firing `AssistantEvents.Start`, making a chat (the unsaved one its panel shows, when there is one), binding a subject's context, and the model and provider a chat runs with. `RunPromptInChat` only turns its input into an event, and no operation fires the start event. The `CompanionAgentRunner` capability is removed. Implements `org.dxos.compute.agent-service#F-3` and `org.dxos.compute.agent-service#F-5`.
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [EnsureCompanionChat, F-2.2, F-2.3]
+  why: An event about an object then reaches the chat its panel shows, whoever sends it.
+```
+
+```mdl
+decision D-88: `RunPromptInChat` saves an unsaved chat under its `companionTo` before it sends, and refuses a `thread` with no `chat`. `BindChatContext` fires `AssistantEvents.Start`. Corrects [D-87].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [EnsureCompanionChat, F-2.3]
+  why: A thread belongs to one chat, so it means nothing for a chat still to be found.
+```
+
+```mdl
+decision D-89: A panel attaches to its chat's session once the chat is saved, not when the panel opens.
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.2]
+  why: An unsaved chat has no session to attach to, so a turn started from elsewhere, such as an outline item, ran beside a panel that looked idle.
 ```
 
 ## Appendix: Extension Definitions

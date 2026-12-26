@@ -5,6 +5,7 @@
 import * as Context from 'effect/Context';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
 import * as Option from 'effect/Option';
 import * as Rpc from 'effect/rpc/Rpc';
 import * as RpcGroup from 'effect/rpc/RpcGroup';
@@ -21,6 +22,7 @@ import * as Cancellation from '@dxos/compute/Cancellation';
 import * as Hook from '@dxos/compute/Hook';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Process from '@dxos/compute/Process';
 import * as Skill from '@dxos/compute/Skill';
 import { Fibonacci, Reply, ReplyHandler } from '@dxos/compute/testing';
 import * as Trace from '@dxos/compute/Trace';
@@ -28,6 +30,7 @@ import { Database, Feed, Filter, Obj, Ref, Registry } from '@dxos/echo';
 import { TestSchema } from '@dxos/echo/testing';
 import { BaseError } from '@dxos/errors';
 import { DXN, EntityId, URI } from '@dxos/keys';
+import { Principal } from '@dxos/permission';
 
 export const TEST_PLUGIN_KEY = 'org.dxos.plugin.hostTest';
 
@@ -321,7 +324,7 @@ export const ALARM_AT = 1_700_000_000_000;
 /** Drives the session it works for as a hook does: reads it, follows up, sets an alarm and hands work to a new session. */
 export const UseAgent = Operation.make({
   meta: { key: DXN.make('com.example.operation.hostTest.useAgent'), name: 'Use agent' },
-  services: [Agent.Service],
+  services: [Agent.Service, Process.ManagerService, Database.Service],
   types: [Agent.Session, Feed.Feed],
   input: Schema.Struct({ text: Schema.String }),
   output: Schema.Struct({
@@ -331,13 +334,34 @@ export const UseAgent = Operation.make({
   }),
 });
 
+/** Opens its session with a restriction, which EDGE cannot apply. */
+export const RestrictSession = Operation.make({
+  meta: { key: DXN.make('com.example.operation.restrictSession'), name: 'Restrict Session' },
+  services: [Agent.Service, Process.ManagerService, Database.Service],
+  types: [Agent.Session, Feed.Feed],
+  input: Schema.Struct({}),
+  output: Schema.Struct({ refused: Schema.Boolean }),
+});
+
+const RestrictSessionHandler = RestrictSession.pipe(
+  Operation.withHandler(
+    Effect.fnUntraced(function* () {
+      const session = yield* Agent.currentSession.pipe(Effect.orDie);
+      const opened = yield* Agent.open(session, {
+        authority: { principal: Principal.make(Obj.getURI(session)), grants: [], withhold: ['destructive'] },
+      }).pipe(Effect.exit);
+      return { refused: Exit.isFailure(opened) };
+    }),
+  ),
+);
+
 const UseAgentHandler = UseAgent.pipe(
   Operation.withHandler(
     Effect.fnUntraced(function* ({ text }) {
       const session = yield* Agent.currentSession.pipe(Effect.orDie);
-      yield* Agent.enqueueMessage({ content: [{ _tag: 'text', text }] }).pipe(Effect.orDie);
+      yield* Agent.sendEvent({ content: [{ _tag: 'text', text }], target: { kind: 'session', session } });
       yield* Agent.setAlarm({ at: DateTime.makeUnsafe(ALARM_AT), message: text }).pipe(Effect.orDie);
-      const delegated = yield* Agent.delegate({ target: { kind: 'session' }, purpose: text }).pipe(Effect.orDie);
+      const delegated = yield* Agent.delegateCurrent({ target: { kind: 'session' }, purpose: text }).pipe(Effect.orDie);
       const thread = yield* Agent.currentThread;
       return {
         session: Obj.getURI(session),
@@ -351,7 +375,7 @@ const UseAgentHandler = UseAgent.pipe(
 /** Reads the session it works for, answering none when there is none rather than failing. */
 export const CurrentSessionOrNone = Operation.make({
   meta: { key: DXN.make('com.example.operation.hostTest.currentSessionOrNone'), name: 'Current session or none' },
-  services: [Agent.Service],
+  services: [Agent.Service, Process.ManagerService, Database.Service],
   types: [Agent.Session, Feed.Feed],
   input: Schema.Struct({}),
   output: Schema.Struct({ session: Schema.NullOr(Schema.String) }),
@@ -380,7 +404,7 @@ export const WorkProcess = Operation.makeDurable({
 /** Starts {@link WorkProcess} through `Agent.spawn` and reads the handle's state back from the host. */
 export const SpawnWork = Operation.make({
   meta: { key: DXN.make('com.example.operation.hostTest.spawnWork'), name: 'Spawn work' },
-  services: [Agent.Service],
+  services: [Agent.Service, Process.ManagerService],
   input: Schema.Struct({}),
   output: Schema.Struct({ pid: Schema.String, state: Schema.String }),
 });
@@ -412,7 +436,7 @@ export const EchoProcess = Operation.makeDurable({
 /** Starts {@link EchoProcess} through `Agent.spawn` and calls its `echo` RPC. */
 export const CallEcho = Operation.make({
   meta: { key: DXN.make('com.example.operation.hostTest.callEcho'), name: 'Call echo' },
-  services: [Agent.Service],
+  services: [Agent.Service, Process.ManagerService],
   input: Schema.Struct({ text: Schema.String }),
   output: Schema.Struct({ echoed: Schema.String }),
 });
@@ -493,6 +517,7 @@ export const TestPlugin = Plugin.define(Plugin.makeMeta({ key: DXN.make(TEST_PLU
             HiddenHandler,
             MakeSessionHandler,
             UseAgentHandler,
+            RestrictSessionHandler,
             CurrentSessionOrNoneHandler,
             SpawnWorkHandler,
             CallEchoHandler,

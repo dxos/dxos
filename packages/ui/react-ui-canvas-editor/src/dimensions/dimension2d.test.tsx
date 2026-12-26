@@ -168,6 +168,44 @@ describe('the 2D dimension under SceneEditor', () => {
     expect(shared.at(-1)).toMatchObject({ x: expect.closeTo(150, 1) });
   });
 
+  test('a refit key that comes with an edit frames the edited scene, not the one before it', async () => {
+    const config = createConfig2D();
+    const shared: Camera[] = [];
+    const Host = ({ document, refitKey }: { document: Scene.SceneDocument; refitKey?: number }) => (
+      <SceneEditor.Root
+        config={config}
+        document={document}
+        scene='s'
+        onIntent={() => {}}
+        display={DISPLAY}
+        authoredCamera={AUTHORED}
+        onCameraChange={() => {}}
+        onSharedCameraChange={(camera) => shared.push(camera)}
+        refitKey={refitKey}
+      >
+        <SceneEditor.Viewport />
+      </SceneEditor.Root>
+    );
+    const { rerender } = render(<Host document={DOCUMENT} />);
+    await waitFor(() => expect(shared.at(-1)?.x).toBeCloseTo(150));
+    const extended: Scene.SceneDocument = {
+      ...DOCUMENT,
+      layouts: DOCUMENT.layouts.map((layout) =>
+        layout.dim === '2d'
+          ? {
+              ...layout,
+              elements: {
+                ...layout.elements,
+                c: { id: 'c', kind: 'rect', center: { x: 600, y: 0 }, size: { width: 100, height: 100 } },
+              },
+            }
+          : layout,
+      ),
+    };
+    rerender(<Host document={extended} refitKey={1} />);
+    await waitFor(() => expect(shared.at(-1)?.x).toBeCloseTo(300), { timeout: 2_000 });
+  });
+
   test('the display panel offers dots and lines, or on a lattice its cells and the grid, as the engine draws them', async () => {
     const config = createConfig2D();
     const display = { current: DISPLAY };

@@ -16,6 +16,7 @@ import {
   selectedFace,
   sheetsGroup,
   sheetsUngroup,
+  snapToGrid3D,
 } from '@dxos/react-ui-canvas/3d';
 import { type NamedStyle3D, Scene } from '@dxos/scene';
 
@@ -158,6 +159,10 @@ export const config3d: DimensionConfig<Scene.Camera3D> = {
     Viewport: Viewport3D,
     camera: camera3D,
     solids: { group: sheetsGroup, ungroup: sheetsUngroup },
+    snapToGrid: async () => {
+      const wasm = await loadManifold();
+      return (document, layout, selection) => snapToGrid3D(document, layout, selection, wasm);
+    },
   }),
   tools: TOOLS_3D,
   // A paste lands a major grid unit further along each ground axis; a gizmo snaps as the renderer's grid does.

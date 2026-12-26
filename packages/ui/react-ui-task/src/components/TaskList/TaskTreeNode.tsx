@@ -28,6 +28,7 @@ import {
   resolveReparent,
   resolveTaskPlacement,
 } from './hierarchy.ts';
+import { type TaskStep } from './steps.ts';
 import { type TaskDescriptionProps } from './TaskDescription.tsx';
 import { useTaskListContext } from './TaskListContext.ts';
 import {
@@ -79,6 +80,10 @@ export type TaskTreeNodeProps = {
   /** Nest sub-tasks under their parent; off renders one row per task. */
   hierarchical?: boolean;
   tasks: readonly Task.Task[];
+  /** Steps shown among the tasks, when hierarchical. */
+  steps?: readonly TaskStep[];
+  /** Show only the subtree at this task or step, when hierarchical. */
+  anchor?: string;
   collapsed: ReadonlySet<string>;
   /** Whether rows lead with a disclosure cell: a flat list has no branch to disclose. */
   toggle: boolean;
@@ -106,6 +111,8 @@ export const TaskTreeNode = ({
   groups,
   hierarchical,
   tasks,
+  steps,
+  anchor,
   collapsed,
   toggle,
   ordinals,
@@ -139,13 +146,15 @@ export const TaskTreeNode = ({
         groupByStatus,
         translationKey,
         hierarchical,
+        steps,
+        anchor,
       }),
-    [tasks, groups, groupByStatus, translationKey, hierarchical],
+    [tasks, groups, groupByStatus, translationKey, hierarchical, steps, anchor],
   );
   // From the forest the model renders, so a grouped task's path runs through its group's header.
   const paths = useMemo(
-    () => buildTaskPaths(buildTaskTree(tasks, { groups, groupByStatus, hierarchical })),
-    [tasks, groups, groupByStatus, hierarchical],
+    () => buildTaskPaths(buildTaskTree(tasks, { groups, groupByStatus, hierarchical, steps, anchor })),
+    [tasks, groups, groupByStatus, hierarchical, steps, anchor],
   );
 
   // Selection is owned by `TaskList.Root`, so it is driven into the model rather than held there —

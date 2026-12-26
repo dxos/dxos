@@ -66,6 +66,7 @@ import {
   registerPreloadErrorHandler,
   reportBootAssetFailure,
   reportWebProcessTerminations,
+  requestPersistentStorage,
   restoreDragRegionFocus,
   runStorageResetMigration,
   setSafeModeUrl,
@@ -241,6 +242,12 @@ const createAssetCache = async (isPwa: boolean, isTauri: boolean): Promise<Plugi
   }
   return PluginAssetCache.noop();
 };
+
+/**
+ * Drawings are stored as this plugin's canvases, which nothing else draws, and it became a default after many profiles
+ * had saved their list. By key, since not every plugin set holds it.
+ */
+const RECENT_DEFAULTS = ['org.dxos.plugin.canvas'];
 
 const createDedicatedWorker = () =>
   new Worker(new URL('./workers/dedicated-worker.ts', import.meta.url), {
@@ -520,6 +527,9 @@ const main = async () => {
     window.addEventListener(
       Hooks.STARTUP_ACTIVATED_EVENT,
       () => {
+        // Asked on every boot because Chromium grants by site engagement, so an early denial can later succeed.
+        void EffectEx.runPromise(requestPersistentStorage(navigator.storage));
+
         const failure = readBootAssetFailure();
         void observability
           .then(async (obs) => {
@@ -818,6 +828,7 @@ const main = async () => {
       pluginRegistryProvider,
       plugins,
       defaults,
+      recentDefaults: RECENT_DEFAULTS,
       // The mocked scene needs its own plugin set, which a profile's saved list would replace.
       cacheEnabled: conf.scriptedModel !== 'service-discovery',
       safeMode,

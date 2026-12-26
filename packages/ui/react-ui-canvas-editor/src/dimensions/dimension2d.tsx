@@ -371,45 +371,58 @@ export const createDimension2D =
       elements.flatMap((element) => (element === undefined || isLink(element) ? [] : [element]));
     const editable = (engine: CanvasServices) =>
       engine.capabilities.create === true && engine.capabilities.delete === true;
-    const edits: Dimension['edits'] = options.standalone
-      ? ({
-          'undo': { enabled: history('canUndo'), run: run((engine) => engine.document.undo()) },
-          'redo': { enabled: history('canRedo'), run: run((engine) => engine.document.redo()) },
-          'cut': { enabled: selected(() => true), run: run((engine) => engine.controller.editing.cut()) },
-          'copy': { enabled: selected(() => true), run: run((engine) => void engine.controller.editing.copy()) },
-          'paste': {
-            enabled: Atom.keepAlive(Atom.make((get) => get(canvas.clipboard) !== undefined && get(canCreate))),
-            run: run((engine) => engine.controller.editing.paste()),
-          },
-          'duplicate': {
-            enabled: selected(() => true),
-            // No offset: the engine steps by the major cell its own grid draws, not by the default one.
-            run: run((engine) => void engine.controller.document.duplicate(registry.get(canvas.selection))),
-          },
-          'delete': { enabled: selected(() => true), run: run((engine) => void engine.controller.selection.delete()) },
-          // Restacking is an update, which `document.order` refuses without: the command shows what it can do.
-          'bring-to-front': {
-            enabled: selected((_elements, engine) => engine.capabilities.update === true),
-            run: run((engine) => void engine.controller.document.order(registry.get(canvas.selection), 'front')),
-          },
-          'send-to-back': {
-            enabled: selected((_elements, engine) => engine.capabilities.update === true),
-            run: run((engine) => void engine.controller.document.order(registry.get(canvas.selection), 'back')),
-          },
-          // A locked node may not leave its View, so a selection holding one is not grouped.
-          'group': {
-            enabled: selected((elements, engine) => {
-              const shapes = nodes(elements);
-              return editable(engine) && shapes.length > 0 && shapes.every((node) => !node.locked);
-            }),
-            run: run((engine) => void engine.controller.selection.group()),
-          },
-          'ungroup': {
-            enabled: selected((elements, engine) => editable(engine) && nodes(elements).some(isInstanceNode)),
-            run: run((engine) => void engine.controller.selection.ungroup()),
-          },
-        } satisfies Partial<Record<string, EngineEdit>>)
-      : undefined;
+    const edits: Dimension['edits'] = {
+      // The engine's in every host: it knows each type's minimum size and whether it resizes.
+      'snap-to-grid': {
+        enabled: selected(
+          (elements, engine) =>
+            engine.capabilities.move === true && elements.some((element) => element && !element.locked),
+        ),
+        run: run((engine) => engine.document.snapToGrid()),
+      },
+      ...(options.standalone
+        ? ({
+            'undo': { enabled: history('canUndo'), run: run((engine) => engine.document.undo()) },
+            'redo': { enabled: history('canRedo'), run: run((engine) => engine.document.redo()) },
+            'cut': { enabled: selected(() => true), run: run((engine) => engine.controller.editing.cut()) },
+            'copy': { enabled: selected(() => true), run: run((engine) => void engine.controller.editing.copy()) },
+            'paste': {
+              enabled: Atom.keepAlive(Atom.make((get) => get(canvas.clipboard) !== undefined && get(canCreate))),
+              run: run((engine) => engine.controller.editing.paste()),
+            },
+            'duplicate': {
+              enabled: selected(() => true),
+              // No offset: the engine steps by the major cell its own grid draws, not by the default one.
+              run: run((engine) => void engine.controller.document.duplicate(registry.get(canvas.selection))),
+            },
+            'delete': {
+              enabled: selected(() => true),
+              run: run((engine) => void engine.controller.selection.delete()),
+            },
+            // Restacking is an update, which `document.order` refuses without: the command shows what it can do.
+            'bring-to-front': {
+              enabled: selected((_elements, engine) => engine.capabilities.update === true),
+              run: run((engine) => void engine.controller.document.order(registry.get(canvas.selection), 'front')),
+            },
+            'send-to-back': {
+              enabled: selected((_elements, engine) => engine.capabilities.update === true),
+              run: run((engine) => void engine.controller.document.order(registry.get(canvas.selection), 'back')),
+            },
+            // A locked node may not leave its View, so a selection holding one is not grouped.
+            'group': {
+              enabled: selected((elements, engine) => {
+                const shapes = nodes(elements);
+                return editable(engine) && shapes.length > 0 && shapes.every((node) => !node.locked);
+              }),
+              run: run((engine) => void engine.controller.selection.group()),
+            },
+            'ungroup': {
+              enabled: selected((elements, engine) => editable(engine) && nodes(elements).some(isInstanceNode)),
+              run: run((engine) => void engine.controller.selection.ungroup()),
+            },
+          } satisfies Partial<Record<string, EngineEdit>>)
+        : {}),
+    };
 
     // The standalone engine keeps its layers and composites itself: no edit of either reaches its host as an intent.
     const engineLayers = Atom.keepAlive(

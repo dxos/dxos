@@ -92,7 +92,7 @@ type ToolbarSeparatorProps = Omit<SeparatorProps, 'orientation'> & {
 };
 
 /**
- * A rule across the toolbar's axis (vertical in a horizontal toolbar), or with `variant='gap'` a growing spacer; not an
+ * A rule from edge to edge across the toolbar's axis (vertical in a horizontal toolbar), or with `variant='gap'` a growing spacer; not an
  * item, so roving focus skips it.
  */
 const ToolbarSeparator = composable<HTMLDivElement, ToolbarSeparatorProps>(({ variant, ...props }, forwardedRef) => {

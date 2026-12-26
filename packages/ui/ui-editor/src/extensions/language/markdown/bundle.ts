@@ -15,6 +15,7 @@ import { type MarkdownConfig } from '@lezer/markdown';
 import { isTruthy } from '@dxos/util';
 
 import { mermaidHighlighting, mermaidLanguageDescription } from '../mermaid/index.ts';
+import { headingSize } from './heading-size.ts';
 import { markdownHighlightStyle, markdownTagsExtensions } from './highlight.ts';
 
 export type MarkdownBundleOptions = {
@@ -76,6 +77,7 @@ export const createMarkdownExtensions = (options: MarkdownBundleOptions = {}): E
     // Fenced mermaid uses custom tags, so it needs its own style alongside markdown's.
     mermaidHighlighting(),
     syntaxHighlighting(markdownHighlightStyle({ fixedHeight: options.fixedHeight })),
+    options.fixedHeight ? [] : headingSize(),
 
     keymap.of(
       [

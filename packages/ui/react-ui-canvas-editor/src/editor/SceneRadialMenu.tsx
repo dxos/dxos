@@ -26,7 +26,12 @@ const RADIAL_LAYOUT: readonly RadialEntry[] = [
   'paste',
   'copy',
   'delete',
-  { id: 'arrange', label: 'Arrange', icon: 'ph--stack--regular', items: ['bring-to-front', 'send-to-back'] },
+  {
+    id: 'arrange',
+    label: 'Arrange',
+    icon: 'ph--stack--regular',
+    items: ['bring-to-front', 'send-to-back', 'snap-to-grid'],
+  },
   { id: 'group-menu', label: 'Group', icon: 'ph--selection-plus--regular', items: ['group', 'ungroup', 'make-object'] },
   { id: 'edit', label: 'Edit', icon: 'ph--pencil-simple--regular', items: ['cut', 'duplicate'] },
 ];

@@ -14,98 +14,6 @@ import { type DndContainerData, type DndTileData } from './types.ts';
 const TILE: DndTileData = { type: 'tile', containerId: 'list', id: 'a', data: { id: 'a' }, location: 0 };
 const CONTAINER: DndContainerData = { type: 'container', id: 'list' };
 
-/** A list that, as `Mosaic.Stack` does, removes its tile while the tile is dragged. */
-const List = ({ onCancel }: { onCancel: () => void }) => {
-  const { dragging, addContainer, removeContainer } = useDndRootContext('List');
-  const ref = useRef<HTMLDivElement>(null);
-  const [tile, setTile] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    addContainer({ id: 'list' });
-    return () => removeContainer('list');
-  }, []);
-  useEffect(() => {
-    const element = ref.current;
-    if (element) {
-      element.addEventListener('dnd:cancel', onCancel);
-      const unregister = dropTargetForElements({ element, getData: () => ({ ...CONTAINER }) });
-      return () => {
-        element.removeEventListener('dnd:cancel', onCancel);
-        unregister();
-      };
-    }
-  }, [onCancel]);
-  useEffect(() => (tile ? draggable({ element: tile, getInitialData: () => ({ ...TILE }) }) : undefined), [tile]);
-  return (
-    <div ref={ref} data-testid='list'>
-      {!dragging && (
-        <div ref={setTile} data-testid='tile'>
-          A
-        </div>
-      )}
-    </div>
-  );
-};
-
-/** A tile that links, a target that can start to refuse it, and whether the root holds a drag. */
-const Link = ({ source, canDrop, onDrop }: { source: boolean; canDrop: () => boolean; onDrop: () => boolean }) => {
-  const { dragging, addContainer, removeContainer } = useDndRootContext('Link');
-  const [tile, setTile] = useState<HTMLElement | null>(null);
-  const [target, setTarget] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    if (source) {
-      addContainer({ id: 'list', allowLink: true });
-      return () => removeContainer('list');
-    }
-  }, [source]);
-  useEffect(() => {
-    addContainer({ id: 'target', canDrop, onDrop });
-    return () => removeContainer('target');
-  }, [canDrop, onDrop]);
-  useEffect(() => (tile ? draggable({ element: tile, getInitialData: () => ({ ...TILE }) }) : undefined), [tile]);
-  useEffect(
-    () =>
-      target
-        ? dropTargetForElements({ element: target, canDrop, getData: () => ({ type: 'container', id: 'target' }) })
-        : undefined,
-    [target, canDrop],
-  );
-  return (
-    <>
-      <div ref={setTile} data-testid='tile' />
-      <div ref={setTarget} data-testid='target' />
-      {dragging && <div data-testid='dragging' />}
-    </>
-  );
-};
-
-const frames = (ms = 50) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
-
-const fire = async (target: EventTarget, type: string, init: MouseEventInit = {}) => {
-  // The test DOM's `DragEvent` carries neither coordinates nor a data transfer, which a drag cannot start without.
-  const event = new MouseEvent(type, { bubbles: true, cancelable: true, ...init });
-  Object.defineProperty(event, 'dataTransfer', { value: new DataTransfer() });
-  target.dispatchEvent(event);
-  await frames();
-};
-
-const setup = async () => {
-  const onCancel = vi.fn();
-  render(
-    <Dnd.Root>
-      <List onCancel={onCancel} />
-    </Dnd.Root>,
-  );
-  await frames();
-  const start = async () => {
-    const tile = screen.getByTestId('tile');
-    await fire(tile, 'dragstart');
-    expect(screen.queryByTestId('tile')).toBeNull();
-    expect(tile.isConnected).toBe(false);
-    return tile;
-  };
-  return { onCancel, start };
-};
-
 describe('Dnd.Root', () => {
   afterEach(cleanup);
 
@@ -178,4 +86,115 @@ describe('Dnd.Root', () => {
       document.elementFromPoint = elementFromPoint;
     }
   });
+
+  test('a refused link is not delivered as a reorder of its own list', async () => {
+    const onDrop = vi.fn(() => true);
+    render(<Link source listId='shared' canDrop={() => true} onDrop={onDrop} />, { wrapper: Dnd.Root });
+    await frames();
+    const target = screen.getByTestId('target');
+    const { elementFromPoint } = document;
+    document.elementFromPoint = () => target;
+    try {
+      await fire(screen.getByTestId('tile'), 'dragstart');
+      await fire(target, 'dragenter', { metaKey: true });
+      await fire(window, 'dragend', { metaKey: true });
+      expect(onDrop).not.toHaveBeenCalled();
+    } finally {
+      document.elementFromPoint = elementFromPoint;
+    }
+  });
 });
+
+/** A list that, as `Mosaic.Stack` does, removes its tile while the tile is dragged. */
+const List = ({ onCancel }: { onCancel: () => void }) => {
+  const { dragging, addContainer, removeContainer } = useDndRootContext('List');
+  const ref = useRef<HTMLDivElement>(null);
+  const [tile, setTile] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    addContainer({ id: 'list' });
+    return () => removeContainer('list');
+  }, []);
+  useEffect(() => {
+    const element = ref.current;
+    if (element) {
+      element.addEventListener('dnd:cancel', onCancel);
+      const unregister = dropTargetForElements({ element, getData: () => ({ ...CONTAINER }) });
+      return () => {
+        element.removeEventListener('dnd:cancel', onCancel);
+        unregister();
+      };
+    }
+  }, [onCancel]);
+  useEffect(() => (tile ? draggable({ element: tile, getInitialData: () => ({ ...TILE }) }) : undefined), [tile]);
+  return (
+    <div ref={ref} data-testid='list'>
+      {!dragging && (
+        <div ref={setTile} data-testid='tile'>
+          A
+        </div>
+      )}
+    </div>
+  );
+};
+
+type LinkProps = { source: boolean; listId?: string; canDrop: () => boolean; onDrop: () => boolean };
+
+/** A tile that links, a target that can start to refuse it, and whether the root holds a drag. */
+const Link = ({ source, listId, canDrop, onDrop }: LinkProps) => {
+  const { dragging, addContainer, removeContainer } = useDndRootContext('Link');
+  const [tile, setTile] = useState<HTMLElement | null>(null);
+  const [target, setTarget] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (source) {
+      addContainer({ id: 'list', listId, allowLink: true });
+      return () => removeContainer('list');
+    }
+  }, [source]);
+  useEffect(() => {
+    addContainer({ id: 'target', listId, canDrop, onDrop });
+    return () => removeContainer('target');
+  }, [canDrop, onDrop]);
+  useEffect(() => (tile ? draggable({ element: tile, getInitialData: () => ({ ...TILE }) }) : undefined), [tile]);
+  useEffect(
+    () =>
+      target
+        ? dropTargetForElements({ element: target, canDrop, getData: () => ({ type: 'container', id: 'target' }) })
+        : undefined,
+    [target, canDrop],
+  );
+  return (
+    <>
+      <div ref={setTile} data-testid='tile' />
+      <div ref={setTarget} data-testid='target' />
+      {dragging && <div data-testid='dragging' />}
+    </>
+  );
+};
+
+const frames = (ms = 50) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+
+const fire = async (target: EventTarget, type: string, init: MouseEventInit = {}) => {
+  // The test DOM's `DragEvent` carries neither coordinates nor a data transfer, which a drag cannot start without.
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true, ...init });
+  Object.defineProperty(event, 'dataTransfer', { value: new DataTransfer() });
+  target.dispatchEvent(event);
+  await frames();
+};
+
+const setup = async () => {
+  const onCancel = vi.fn();
+  render(
+    <Dnd.Root>
+      <List onCancel={onCancel} />
+    </Dnd.Root>,
+  );
+  await frames();
+  const start = async () => {
+    const tile = screen.getByTestId('tile');
+    await fire(tile, 'dragstart');
+    expect(screen.queryByTestId('tile')).toBeNull();
+    expect(tile.isConnected).toBe(false);
+    return tile;
+  };
+  return { onCancel, start };
+};

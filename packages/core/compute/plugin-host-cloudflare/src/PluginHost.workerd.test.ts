@@ -23,13 +23,14 @@ import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Process from '@dxos/compute/Process';
 import { Fibonacci, Reply, ReplyHandler } from '@dxos/compute/testing';
-import { Type } from '@dxos/echo';
+import { Annotation, Type } from '@dxos/echo';
 import { TestSchema } from '@dxos/echo/testing';
 import * as HostProcessManager from '@dxos/edge-compute/host-process-manager';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
-import { DXN, EntityId, PublicKey, SpaceId } from '@dxos/keys';
+import { DXN, EntityId, PublicKey, SpaceId, URI } from '@dxos/keys';
 import {
   type EdgeFunctionEnv,
   ErrorCodec,
@@ -62,6 +63,7 @@ import {
   OtherSkill,
   RecordThenDelegate,
   ResolveRegistry,
+  RestrictSession,
   SPAWN_TARGET,
   SpawnWork,
   TEST_PLUGIN_KEY,
@@ -277,31 +279,63 @@ describe('PluginHost', () => {
       async ({ expect }) => {
         const { host, env, spaceId, uri } = await sessionInSpace();
         const receiver = `echo://${spaceId}/01KRECEIVERSESSION000000000`;
-        const fake = makeAgentSession({
-          currentSession: async () => uri,
-          sessionProcess: async () => processInfo(spaceId, SESSION_PID, 'session'),
-          delegate: async () => ({ session: receiver }),
-        });
+        const info = {
+          ...processInfo(spaceId, SESSION_PID, 'session'),
+          params: {
+            name: null,
+            annotations: Annotation.buildDictionary((dictionary) => {
+              Annotation.setDictionary(dictionary, Process.TargetAnnotation, URI.make(uri));
+              Annotation.setDictionary(dictionary, Process.HarnessHostAnnotation, true);
+            }),
+          },
+        };
+        const fake = makeAgentSession(
+          {
+            currentSession: async () => uri,
+            submitPrompt: async () => null,
+            delegate: async () => ({ session: receiver }),
+          },
+          { list: async () => [info], status: async () => info },
+        );
         const result = await host.invoke(
           { operationKey: String(UseAgent.meta.key), spaceId, input: { text: 'Reply in the thread.' } },
           env,
           { conversation: uri, agent: fake.session, services: fake.services },
         );
         expect(result).toEqual({ ok: true, output: { session: uri, delegated: receiver, thread: null } });
-        // The session's control RPCs reach its live process through the process manager (EDGE spec D-26).
-        expect(fake.calls).toMatchObject([
+        const current = [
           ['currentSession', []],
-          ['currentSession', []],
-          ['sessionProcess', [uri]],
-          ['enqueueMessage', [{ _tag: 'text', text: 'Reply in the thread.' }]],
-          ['currentSession', []],
-          ['sessionProcess', [uri]],
-          ['setAlarm', [new Date(ALARM_AT).getTime(), 'Reply in the thread.']],
-          ['delegate', [{ target: { kind: 'session' }, purpose: 'Reply in the thread.' }]],
+          ['currentAgent', []],
           ['currentThread', []],
+        ];
+        expect(fake.calls).toMatchObject([
+          ...current,
+          ['submitPrompt', [uri, [{ _tag: 'text', text: 'Reply in the thread.' }], {}]],
+          // The alarm goes to the session's live process, found in EDGE's process list (EDGE spec D-26).
+          ...current,
+          ['process.list', [{}]],
+          ['process.status', [{ spaceId, pid: SESSION_PID }]],
+          ['process.status', [{ spaceId, pid: SESSION_PID }]],
+          ['setAlarm', [new Date(ALARM_AT).getTime(), 'Reply in the thread.']],
+          ...current,
+          ['currentSession', []],
+          ['delegate', [{ target: { kind: 'session' }, purpose: 'Reply in the thread.' }]],
+          ...current,
         ]);
       },
     );
+
+    test('a session is not opened with a restriction EDGE would drop', { timeout: 20_000 }, async ({ expect }) => {
+      const { host, env, spaceId, uri } = await sessionInSpace();
+      const fake = makeAgentSession({ currentSession: async () => uri, open: async () => null });
+      expect(
+        await host.invoke({ operationKey: String(RestrictSession.meta.key), spaceId, input: {} }, env, {
+          conversation: uri,
+          agent: fake.session,
+        }),
+      ).toEqual({ ok: true, output: { refused: true } });
+      expect(fake.calls.map(([verb]) => verb)).not.toContain('open');
+    });
 
     test("the session's own failure keeps its type across the boundary", { timeout: 20_000 }, async ({ expect }) => {
       const { host, env, spaceId, uri } = await sessionInSpace();
@@ -341,7 +375,7 @@ describe('PluginHost', () => {
         'process.spawn',
         [{ key: WorkProcess.key, annotations: { 'org.dxos.process.target': uri } }],
       ]);
-      expect(processCalls.slice(1)).toEqual([
+      expect(processCalls.slice(1).filter(([name]) => name !== 'process.list')).toEqual([
         ['process.terminate', [{ spaceId, pid: info.pid }, null]],
         ['process.status', [{ spaceId, pid: info.pid }]],
       ]);
@@ -376,15 +410,16 @@ describe('PluginHost', () => {
     );
 
     test(
-      'without a session from EDGE, an operation that needs Agent.Service is refused',
+      'without a session from EDGE, an operation that acts for its session is refused',
       { timeout: 20_000 },
       async ({ expect }) => {
         const { host, env, spaceId, uri } = await sessionInSpace();
         expect(
           await host.invoke({ operationKey: String(UseAgent.meta.key), spaceId, input: { text: 'hi' } }, env, {
             conversation: uri,
+            services: makeAgentSession({}).services,
           }),
-        ).toMatchObject({ ok: false, error: { message: expect.stringContaining('Agent/Service') } });
+        ).toMatchObject({ ok: false, error: { message: 'Not running in a session' } });
       },
     );
   });
@@ -871,6 +906,7 @@ const SESSION_PID = '01KSESSIONPROCESS0000000000';
 /** EDGE's process manager as the broker serves it; each method takes and returns plain data. */
 type ProcessManagerFake = {
   readonly spawn?: (request: unknown) => Promise<unknown>;
+  readonly list?: () => Promise<unknown>;
   readonly status?: (target: unknown) => Promise<unknown>;
   readonly terminate?: (target: unknown, idempotencyKey: unknown) => Promise<unknown>;
   readonly rpc?: (target: unknown, request: Request) => Promise<Response>;
@@ -964,6 +1000,7 @@ const makeAgentSession = (verbs: Partial<PluginProtocol.AgentVerbHandlers>, proc
   };
   const methods: Record<string, (...args: readonly unknown[]) => Promise<unknown>> = {
     spawn: (request) => (processes.spawn ?? unserved('spawn'))(request),
+    list: () => (processes.list ?? (async () => []))(),
     status: (target) => (processes.status ?? unserved('status'))(target),
     terminate: (target, idempotencyKey) => (processes.terminate ?? unserved('terminate'))(target, idempotencyKey),
     rpc: (target, body, contentType) => rpc(target, body, contentType),

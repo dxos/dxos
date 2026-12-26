@@ -79,6 +79,30 @@ model shapes dim=2d {
   },
 );
 
+/** Two boxes off the 12-unit grid in place and in size, the second smaller than a box may be made. */
+export const OFF_GRID_2D: Scene.SceneDocument =
+  DSL.readScenes(`scene board dim=2d layout=board name="Board" theme=flat {
+  camera center=128,64 zoom=1
+}
+
+layout board dim=2d {
+  element a rect "A" @ 5,27 size=100x60
+  element b rect "B" @ 203,27 size=20x20
+}
+`).document;
+
+/** Two cubes off the quarter-unit grid in place and in size, the second thinner than one step. */
+export const OFF_GRID_3D: Scene.SceneDocument =
+  DSL.readScenes(`scene blocks dim=3d layout=blocks name="Blocks" theme=cad {
+  camera target=0,0,0 yaw=-45 pitch=30 distance=8 fov=0.8 projection=perspective
+}
+
+layout blocks dim=3d {
+  element a cube "A" @ 0.6,0.5,0.6 scale=1.1x1x1.1
+  element b cube "B" @ -1.6,0.5,0.6 scale=0.05x1x1
+}
+`).document;
+
 /** A 3D cluster: a hub and three spokes placed from the model on a base, linked, with two named materials. */
 export const DOCUMENT_3D: Scene.SceneDocument = withExtras(
   DSL.readScenes(`scene cluster dim=3d layout=cluster name="Cluster" theme=cad {

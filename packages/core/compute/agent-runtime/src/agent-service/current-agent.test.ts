@@ -11,6 +11,7 @@ import * as Agent from '@dxos/compute/Agent';
 import * as Instructions from '@dxos/compute/Instructions';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Process from '@dxos/compute/Process';
 import { Database, Feed, Obj, Ref } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 import { DXN } from '@dxos/keys';
@@ -20,7 +21,7 @@ import { AssistantTestLayer } from '../testing/index.ts';
 /** Answers the agent the calling process works for. */
 const CurrentAgent = Operation.make({
   meta: { key: DXN.make('com.example.operation.currentAgent'), name: 'Current agent' },
-  services: [Agent.Service],
+  services: [Process.ManagerService, Database.Service],
   input: Schema.Struct({}),
   output: Schema.Struct({ agent: Schema.NullOr(Schema.String) }),
 });

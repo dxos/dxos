@@ -43,6 +43,8 @@ export type CommandState = {
   canMakeObject: boolean;
   /** The scene draws in a stored order a restack can change, which is 2D's: a 3D scene draws by depth. */
   canOrder: boolean;
+  /** The dimension can put a selection on its grid. */
+  canSnap: boolean;
   /** False when the host gives no codec, so the view keeps its own clipboard. */
   clipboard?: boolean;
 };
@@ -75,6 +77,7 @@ const ICONS: Record<SceneMenuCommand, string> = {
   'delete': 'ph--trash--regular',
   'bring-to-front': 'ph--arrow-line-up--regular',
   'send-to-back': 'ph--arrow-line-down--regular',
+  'snap-to-grid': 'ph--grid-nine--regular',
   'group': 'ph--selection-plus--regular',
   'ungroup': 'ph--selection-slash--regular',
   'make-object': 'ph--package--regular',
@@ -92,18 +95,20 @@ export const SHARED_COMMANDS: readonly SceneMenuCommand[] = [
   'make-object',
   'bring-to-front',
   'send-to-back',
+  'snap-to-grid',
   'undo',
   'redo',
 ];
 
 /**
- * The actions bar's groups, each in the order it shows: editing the selection, putting it together, and combining
- * solids. A dimension's command named here sits with the shared ones; any other follows, ahead of undo and redo.
+ * The actions bar's groups, each in the order it shows: editing the selection, putting it together, combining solids,
+ * and arranging it. A dimension's command named here sits with the shared ones; any other follows, ahead of undo and redo.
  */
 export const ACTION_GROUPS: readonly (readonly string[])[] = [
   ['cut', 'copy', 'copy-image', 'paste', 'duplicate', 'delete'],
   ['group', 'ungroup', 'hull', 'hull-add', 'hull-remove', 'make-object'],
   ['join', 'subtract'],
+  ['snap-to-grid', 'layout'],
 ];
 
 /** The shared commands a locked scene still runs, as they change nothing. */
@@ -143,6 +148,7 @@ export const buildCommands = ({
     'delete': some,
     'bring-to-front': some && state.canOrder,
     'send-to-back': some && state.canOrder,
+    'snap-to-grid': some && state.canSnap,
     'group': editable && state.selection.length > 0,
     'ungroup': editable && state.canUngroup,
     'make-object': some && state.canMakeObject,
@@ -195,6 +201,7 @@ const ALL_ENABLED = {
   canCreate: true,
   canDelete: true,
   canOrder: true,
+  canSnap: true,
   canGroup: true,
   canUngroup: true,
   canMakeObject: true,

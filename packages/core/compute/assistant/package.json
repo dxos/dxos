@@ -63,11 +63,6 @@
       "types": "./dist/types/src/harness/Extension.d.ts",
       "import": "./dist/lib/harness/Extension.mjs"
     },
-    "./Goals": {
-      "source": "./src/harness/Goals.ts",
-      "types": "./dist/types/src/harness/Goals.d.ts",
-      "import": "./dist/lib/harness/Goals.mjs"
-    },
     "./Harness": {
       "source": "./src/harness/Harness.ts",
       "types": "./dist/types/src/harness/Harness.d.ts",
@@ -87,6 +82,11 @@
       "source": "./src/session/SessionLink.ts",
       "types": "./dist/types/src/session/SessionLink.d.ts",
       "import": "./dist/lib/session/SessionLink.mjs"
+    },
+    "./Steps": {
+      "source": "./src/harness/Steps.ts",
+      "types": "./dist/types/src/harness/Steps.d.ts",
+      "import": "./dist/lib/harness/Steps.mjs"
     },
     "./Supervisor": {
       "source": "./src/harness/Supervisor.ts",
