@@ -17,6 +17,7 @@ const tableFor = (readonly: boolean) =>
       canUngroup: false,
       canMakeObject: true,
       canOrder: true,
+      canSnap: true,
     },
     run: {
       'undo': () => {},
@@ -28,6 +29,7 @@ const tableFor = (readonly: boolean) =>
       'delete': () => {},
       'bring-to-front': () => {},
       'send-to-back': () => {},
+      'snap-to-grid': () => {},
       'group': () => {},
       'ungroup': () => {},
       'make-object': () => {},

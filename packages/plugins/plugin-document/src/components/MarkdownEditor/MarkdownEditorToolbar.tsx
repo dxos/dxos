@@ -3,13 +3,12 @@
 //
 
 import { type EditorView } from '@codemirror/view';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
+import { MarkdownImagePicker } from '@dxos/react-ui-document/image-picker';
 import { Editor, type EditorToolbarProps } from '@dxos/react-ui-editor';
 import * as Util from '@dxos/react-ui/Util';
-
-import { FileUpload, type FileUploadAction } from './FileUpload.tsx';
 
 export type MarkdownEditorToolbarProps = {
   id: string;
@@ -26,8 +25,13 @@ export const MarkdownEditorToolbar = Util.composable<HTMLDivElement, MarkdownEdi
     forwardedRef,
   ) => {
     const { className, ...rest } = Util.composableProps(props);
-    const [upload, setUpload] = useState<FileUploadAction | null>(null);
-    const uploadRef = useCallback((next: FileUploadAction) => setUpload(() => next), []);
+    const [picking, setPicking] = useState(false);
+    const handleImage = useCallback(() => setPicking(true), []);
+    const handleClose = useCallback(() => setPicking(false), []);
+    const handleUpload = useMemo(
+      () => (onFileUpload ? async (file: File) => (await onFileUpload(file))?.url : undefined),
+      [onFileUpload],
+    );
 
     if (!getView?.()) {
       return <div className={className} {...rest} ref={forwardedRef} />;
@@ -42,12 +46,12 @@ export const MarkdownEditorToolbar = Util.composable<HTMLDivElement, MarkdownEdi
           role={role}
           customActions={customActions}
           onAction={onAction}
-          onImageUpload={upload ?? undefined}
+          onImage={handleImage}
           onViewModeChange={onViewModeChange}
           viewModes={viewModes}
         />
 
-        {onFileUpload && <FileUpload ref={uploadRef} getView={getView} onFileUpload={onFileUpload} />}
+        <MarkdownImagePicker getView={getView} open={picking} onClose={handleClose} onUpload={handleUpload} />
       </div>
     );
   },

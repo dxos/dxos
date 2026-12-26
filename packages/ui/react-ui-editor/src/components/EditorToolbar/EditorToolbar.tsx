@@ -24,7 +24,8 @@ import { translationKey } from '#translations';
 import { addBlocks } from './blocks.ts';
 import { addFormatting } from './formatting.ts';
 import { addHeadings } from './headings.ts';
-import { addImageUpload } from './image.ts';
+import { addHistory } from './history.ts';
+import { addImage } from './image.ts';
 import { addLists } from './lists.ts';
 import { isReadonly } from './readonly.ts';
 import { addSearch } from './search.ts';
@@ -51,10 +52,14 @@ export type EditorToolbarFeatureFlags = Partial<{
   showBlocks: boolean;
   /** Offer the table among the blocks (default true). */
   showTable: boolean;
+  /** Offer an image among the blocks (default true): opens the host's picker with `onImage`, or inserts the markup to fill in. */
+  showImage: boolean;
+  /** Offer undo and redo (default true); off where the host undoes more than the text. */
+  showHistory: boolean;
   showSearch: boolean;
 
   // TODO(wittjosiah): Factor out (depends on plugin-level capabilities.)
-  onImageUpload: () => void;
+  onImage: () => void;
   onViewModeChange: (mode: EditorViewMode) => void;
   /** Override the view-mode dropdown entries (default: the three built-in modes). See {@link ViewModeItem}. */
   viewModes: ViewModeItem[];
@@ -133,8 +138,10 @@ const useMarkdownMenuActions = ({ state, getView, customActions, ...features }: 
       features?.showTaskList,
       features?.showBlocks,
       features?.showTable,
+      features?.showImage,
+      features?.showHistory,
       features?.showSearch,
-      features?.onImageUpload,
+      features?.onImage,
       features?.onViewModeChange,
       features?.viewModes,
     ],
@@ -191,11 +198,12 @@ export const createEditorToolbarActions = ({
               features?.showBlocks !== false &&
                 addBlocks(stateSnapshot, getView, { table: features?.showTable !== false }),
             )
-            .subgraph(features?.onImageUpload && addImageUpload(features.onImageUpload, readonly)),
+            .subgraph(features?.showImage !== false && addImage(stateSnapshot, getView, features?.onImage)),
       );
 
     return builder
       .separator('gap')
+      .subgraph(features?.showHistory !== false && addHistory(stateSnapshot, getView))
       .subgraph(customActions && get(customActions))
       .subgraph(features?.showSearch !== false && addSearch(getView))
       .subgraph(features?.onViewModeChange && addViewMode(stateSnapshot, features.onViewModeChange, features.viewModes))

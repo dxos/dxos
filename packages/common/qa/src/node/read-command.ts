@@ -13,6 +13,7 @@ import { type RunSummary } from '../matrix.ts';
 import * as QaService from '../QaService.ts';
 import { TestKind } from '../report.ts';
 import { type TestTotals } from '../totals.ts';
+import { type Credentials } from './credentials.ts';
 import { failingOf, flakyOf, isGone, matches, readBeginning, readFailures, readResults, readTotals } from './read.ts';
 import {
   renderFailure,
@@ -38,7 +39,7 @@ export type ReadCommandOptions = {
   kind?: string;
   limit?: number;
   json: boolean;
-  credentials: Record<string, string | undefined>;
+  credentials: Credentials | undefined;
   workspaceRoot: string;
 };
 
@@ -187,11 +188,10 @@ const isCommand = (command: string | undefined): command is keyof typeof COMMAND
 
 const answer = Effect.fnUntraced(function* (options: ReadCommandOptions) {
   const { command, kind, limit = DEFAULT_LIMIT, days, credentials } = options;
-  const { DX_QA_URL: url, DX_QA_TOKEN: token } = credentials;
   if (!isCommand(command)) {
     return yield* Effect.fail(
       new CommandError({
-        message: `Unknown command "${command ?? ''}"; expected push, ${Object.keys(COMMANDS).join(', ')}.`,
+        message: `Unknown command "${command ?? ''}"; expected push, login, ${Object.keys(COMMANDS).join(', ')}.`,
       }),
     );
   }
@@ -203,14 +203,14 @@ const answer = Effect.fnUntraced(function* (options: ReadCommandOptions) {
   if (kind !== undefined && !Schema.is(TestKind)(kind)) {
     return yield* Effect.fail(new CommandError({ message: `--kind is one of ${TestKind.literals.join(', ')}.` }));
   }
-  if (!url || !token) {
+  if (!credentials) {
     return yield* Effect.fail(
       new CommandError({
-        message: `${url ? 'DX_QA_TOKEN' : 'DX_QA_URL'} is not set, in the environment or in .secrets/qa.env. The qa-results skill says how to set it.`,
+        message: 'There is no token. Run `pnpm qa login` once, or set DX_QA_TOKEN.',
       }),
     );
   }
-  const query: Query = { ...options, kind, limit, client: QaService.makeClient({ url, token }) };
+  const query: Query = { ...options, kind, limit, client: QaService.makeClient(credentials) };
   const result: Answer = yield* COMMANDS[command](query);
   return result;
 });

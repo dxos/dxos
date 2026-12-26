@@ -33,11 +33,12 @@ export const wakeVia =
   (agents: Agent.ServiceApi): BrainService.Service['wake'] =>
   ({ chat, prompt, sender }) =>
     agents
-      // The chat's own location, else an agent chat on EDGE would wake a second, local session.
-      .open(chat, { location: Agent.sessionLocation(chat) })
-      .pipe(
-        Effect.andThen(agents.submitPrompt(chat, BrainService.wakeBlocks(prompt), sender ? { sender } : undefined)),
-      );
+      .sendEvent({
+        content: BrainService.wakeBlocks(prompt),
+        target: { kind: 'session', session: chat },
+        ...(sender ? { sender } : {}),
+      })
+      .pipe(Effect.asVoid);
 
 /**
  * How soon a host asks again while the agent has watches: the memory queues time-driven wakes on its own clock, and

@@ -43,11 +43,10 @@ import {
   isItemLink,
   itemRequests,
   liveItems,
-  mention,
-  mentionPills,
   objectLinks,
   outliner,
   replaceItemWithLink,
+  requestItem,
   syncLinkLabels,
   toggleTask,
 } from '@dxos/ui-editor';
@@ -105,7 +104,7 @@ type OutlineContextValue = {
   onConvertToTask?: ConvertItem;
   onConvertToView?: ConvertItem;
   agentName?: string;
-  onRequest?: (anchor: string) => Promise<void>;
+  onAssign?: (anchor: string) => Promise<void>;
   onSelectLink?: (url: string) => boolean | void;
   resolveLinkLabel?: (url: string) => string | undefined;
   /** Editor extensions contributed by the host (e.g. a plugin's reference decoration). */
@@ -138,10 +137,10 @@ type OutlineRootProps = PropsWithChildren<
      * disabled state; the editor's own menu hides the entry itself.
      */
     onConvertibleChange?: (convertible: boolean) => void;
-    /** Who an item can ask something of, by mentioning them as `@name`. */
+    /** Who an item can be assigned to; the menu offers it when `onAssign` is set too. */
     agentName?: string;
-    /** Answers such an item, named by its cursor pair; the item shows as pending until this settles. */
-    onRequest?: (anchor: string) => Promise<void>;
+    /** Has the agent work on an item, named by its cursor pair; the item shows as pending until this settles. */
+    onAssign?: (anchor: string) => Promise<void>;
     /** Called when the user activates a link; `false` leaves the activation to the host's preview. */
     onSelectLink?: (url: string) => boolean | void;
     /** Current label of a link's target; the document text is reconciled against it. */
@@ -167,7 +166,7 @@ const OutlineRoot = forwardRef<OutlineController, OutlineRootProps>(
       onConvertToTask,
       onConvertToView,
       agentName,
-      onRequest,
+      onAssign,
       onConvertibleChange,
       onSelectLink,
       resolveLinkLabel,
@@ -203,7 +202,7 @@ const OutlineRoot = forwardRef<OutlineController, OutlineRootProps>(
         onConvertToTask={onConvertToTask}
         onConvertToView={onConvertToView}
         agentName={agentName}
-        onRequest={onRequest}
+        onAssign={onAssign}
         onSelectLink={onSelectLink}
         resolveLinkLabel={resolveLinkLabel}
         extensions={extensions}
@@ -237,7 +236,7 @@ const OutlineContent = Util.composable<HTMLDivElement, OutlineContentProps>((pro
     onConvertToTask,
     onConvertToView,
     agentName,
-    onRequest,
+    onAssign,
     onSelectLink,
     resolveLinkLabel,
     extensions,
@@ -264,24 +263,9 @@ const OutlineContent = Util.composable<HTMLDivElement, OutlineContentProps>((pro
     ];
   }, [db, t]);
 
-  // Read through a ref: a new handler must not rebuild the editor being typed in.
-  const onRequestRef = Hooks.useDynamicRef(onRequest);
-  const canRequest = !!onRequest;
   const requestExtensions = useMemo(
-    () =>
-      agentName && canRequest
-        ? [
-            itemRequests({
-              names: [agentName],
-              onRequest: async ({ anchor }) => onRequestRef.current?.(anchor),
-              hint: t('mention.hint'),
-              pending: t('mention-pending.message', { name: agentName }),
-            }),
-            mention({ names: [agentName] }),
-            mentionPills({ names: [agentName], strict: true }),
-          ]
-        : [],
-    [agentName, canRequest, onRequestRef, t],
+    () => (agentName ? itemRequests({ pending: t('assign-pending.message', { name: agentName }) }) : []),
+    [agentName, t],
   );
 
   const { parentRef, focusAttributes, view } = useTextEditor(
@@ -370,6 +354,17 @@ const OutlineContent = Util.composable<HTMLDivElement, OutlineContentProps>((pro
                 },
               ]
             : []),
+          ...(agentName && onAssign
+            ? [
+                {
+                  id: 'assign-to-agent',
+                  label: t('assign-to-agent.menu', { name: agentName }),
+                  onSelect: ({ view }: { view: EditorView }) => {
+                    requestItem(view, ({ anchor }) => onAssign(anchor));
+                  },
+                },
+              ]
+            : []),
           {
             id: 'toggle-checkbox',
             label: t('toggle-checkbox.menu'),
@@ -393,7 +388,7 @@ const OutlineContent = Util.composable<HTMLDivElement, OutlineContentProps>((pro
         ],
       },
     ],
-    [t, onConvertToTask, onConvertToView, convertible],
+    [t, onConvertToTask, onConvertToView, agentName, onAssign, convertible],
   );
 
   const handleSelect = useCallback<NonNullable<EditorMenuProviderProps['onSelect']>>(({ view, item }) => {

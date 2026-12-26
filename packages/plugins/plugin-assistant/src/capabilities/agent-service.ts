@@ -8,20 +8,22 @@ import * as Layer from 'effect/Layer';
 import { AgentService as AgentServiceRuntime } from '@dxos/agent-runtime';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
+import * as Plugin from '@dxos/app-framework/Plugin';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as Agent from '@dxos/compute/Agent';
 import * as Process from '@dxos/compute/Process';
 import * as Service from '@dxos/compute/Service';
-import { Obj } from '@dxos/echo';
+import { Obj, Registry } from '@dxos/echo';
 import { Principal } from '@dxos/permission';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ConnectorSpec from '@dxos/plugin-connector/ConnectorSpec';
 import * as RoutineCapabilities from '@dxos/plugin-routine/RoutineCapabilities';
 import { toPublicKey } from '@dxos/protocols/buf';
 
-import { AssistantCapabilities, AssistantOptions } from '#types';
+import { AssistantCapabilities, AssistantEvents, AssistantOptions } from '#types';
 
 import { consentLayerSpec } from '../util/consent.ts';
+import { makeSessionOptions } from '../util/sessions.ts';
 import { resolveTurnProducer } from './turn-producers.ts';
 
 //
@@ -30,24 +32,31 @@ import { resolveTurnProducer } from './turn-producers.ts';
 // Owns the application-affinity {@link AgentService} layer for process-backed agents.
 //
 
-const makeAgentServiceSpec = (codeModeTurnProducer: AssistantOptions.AssistantPluginOptions['codeModeTurnProducer']) =>
+const makeAgentServiceSpec = (
+  plugins: Plugin.Service['Service'],
+  codeModeTurnProducer: AssistantOptions.AssistantPluginOptions['codeModeTurnProducer'],
+) =>
   Service.provide(Agent.Service, {
     lifecycle: 'application',
     // Declared, not read optionally: a tag this spec does not require is never in its context. The
     // manager spans the local and remote runtimes; plugin-routine contributes it for every stack.
-    requires: [Process.ManagerService, Capability.Service],
+    requires: [Process.ManagerService, Capability.Service, Registry.Service],
     make: () =>
       Layer.unwrap(
         Effect.gen(function* () {
           // Optional supervisor behaviour, contributed by a plugin that knows the agent/plan model.
           const strategies = yield* Capability.getAll(RoutineCapabilities.AgentDelegationStrategy);
           const manager = yield* Capability.Service;
+          const registry = yield* Registry.Service;
           const codeMode = codeModeTurnProducer?.(manager);
           return AgentServiceRuntime.layer({
+            // The skills and toolkits a session runs with ride this event, and nothing else fires it for an event sent
+            // before any assistant UI has opened.
+            onStart: plugins.activate(AssistantEvents.Start).pipe(Effect.orDie, Effect.asVoid),
+            ...makeSessionOptions(manager, registry),
             delegationStrategy: strategies[0],
             makeTurnProducer: (options) => resolveTurnProducer(manager, codeMode)(options),
             processes: () => manager.getAll(AssistantCapabilities.SessionProcess),
-            serviceBroker: () => manager.getAll(Capabilities.ServiceBroker)[0],
             // Read when a process spawns, so the setting applies to agents started after it changes.
             threading: () => {
               const [settings] = manager.getAll(AssistantCapabilities.Settings);
@@ -98,8 +107,9 @@ const makeAgentServiceSpec = (codeModeTurnProducer: AssistantOptions.AssistantPl
 export default Capability.makeModule(
   Effect.fnUntraced(function* (options: AssistantOptions.AssistantPluginOptions | void) {
     const manager = yield* Capability.Service;
+    const plugins = yield* Plugin.Service;
     return [
-      Capability.contribute(Capabilities.ServiceProvider, makeAgentServiceSpec(options?.codeModeTurnProducer)),
+      Capability.contribute(Capabilities.ServiceProvider, makeAgentServiceSpec(plugins, options?.codeModeTurnProducer)),
       Capability.contribute(Capabilities.ServiceProvider, consentLayerSpec(manager)),
     ];
   }),

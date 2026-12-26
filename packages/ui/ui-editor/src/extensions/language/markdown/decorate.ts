@@ -160,7 +160,6 @@ export const decorateMarkdown = (options: DecorateOptions = {}) => {
 const Unicode = {
   emDash: '\u2014',
   bullet: '\u2022',
-  bulletSmall: '\u2219',
   bulletSquare: '\u2b1d',
 };
 
@@ -460,7 +459,7 @@ const buildDecorations = (view: EditorView, options: DecorateOptions, focus: boo
         }
 
         // TODO(burdon): Option to make hierarchical; or a), i), etc.
-        const label = list.type === 'OrderedList' ? `${++list.number}.` : Unicode.bulletSmall;
+        const label = list.type === 'OrderedList' ? `${++list.number}.` : Unicode.bullet;
         const line = state.doc.lineAt(node.from);
         const to = state.doc.sliceString(node.to, node.to + 1) === ' ' ? node.to + 1 : node.to;
         atomicDecoRanges.push({

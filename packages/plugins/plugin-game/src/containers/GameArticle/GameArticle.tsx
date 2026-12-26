@@ -6,6 +6,7 @@ import React from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
+import * as MissingPlugin from '@dxos/app-toolkit/MissingPlugin';
 import { Obj } from '@dxos/echo';
 import { useResolveRef } from '@dxos/echo-react';
 import * as UiHooks from '@dxos/react-ui/Hooks';
@@ -30,7 +31,11 @@ export const GameArticle = ({ role, attendableId, subject: game }: GameArticlePr
   const match = variants.find((v) => v.id === variantTypename);
   if (!match?.article) {
     return (
-      <div className='p-4 text-sm'>{t('unsupported-variant.label', { defaultValue: 'Unsupported game variant' })}</div>
+      <MissingPlugin.Article
+        role={role}
+        plugin={variantTypename && MissingPlugin.getPluginKey(variantTypename)}
+        title={t('unsupported-variant.title')}
+      />
     );
   }
 

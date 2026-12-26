@@ -320,8 +320,8 @@ const InspectorPanelContent = () => {
           : // The docked panel's surface, so the inspectors look the same wherever the panel sits. Clipped rather than
             // hidden: a hidden box still scrolls, so focusing a control (a switch's input) would scroll the whole panel.
             mx(
-              // As tall as its sections, and never past the bottom toolbars, so they stay reachable.
-              'absolute top-2 right-2 z-10 w-80 max-w-[calc(100%-1rem)] h-auto max-h-[calc(100%-4.25rem)] overflow-clip',
+              // As tall as its sections, and never past the view.
+              'absolute top-2 right-2 z-10 w-80 max-w-[calc(100%-1rem)] h-auto max-h-[calc(100%-1rem)] overflow-clip',
               FLOATING_PANEL,
               'bg-base-surface',
             ),
@@ -398,7 +398,7 @@ export type InspectorPanelFrameProps = Util.ThemedClassName<
   }>
 >;
 
-/** The narrowest view, in px, that keeps its bottom bars beside a docked panel (`w-80`); narrower, the panel folds to a button. */
+/** The narrowest view, in px, that keeps a usable canvas beside a docked panel (`w-80`); narrower, the panel folds to a button. */
 const COMPACT_WIDTH = 320 + 480;
 
 /**

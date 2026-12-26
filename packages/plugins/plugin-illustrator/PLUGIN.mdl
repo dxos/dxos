@@ -55,7 +55,10 @@ type Canvas
 component VariantProvider
   desc: Contributed by renderer plugins; supplies the canvas type, a scene-DSL builder
         (read/apply), a create factory, and Article/Card surface components. A drawing is matched to the
-        variant whose canvas type its canvas is, else by its `Canvas.schema`.
+        variant whose canvas type its canvas is, else by its `Canvas.schema`. When no variant matches, the
+        article shows app-toolkit's `MissingPlugin` notice: it names the plugin that draws the canvas and has a
+        button that enables it, or, when that plugin is not installed, a button that searches the plugin registry
+        for it.
 ```
 
 ## Operations
@@ -456,4 +459,49 @@ decision D-14: A drawing in a card spans the card's three columns.
   date: 2026-12-24
   by: user:richburdon
   affects: [VariantProvider]
+```
+
+```mdl
+decision D-15: A drawing whose plugin is installed but off names that plugin and offers the plugin registry.
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [VariantProvider]
+  why: "Unsupported drawing variant" did not say that turning on a plugin shows the drawing.
+```
+
+```mdl
+decision D-16: The plugin is found by name: a plugin key ends in its renderer's name, as does a canvas typename or the format of `Canvas.schema`. Fills in [D-15].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [VariantProvider]
+  why: A plugin that is off contributes no variant to match, and the illustrator does not depend on its renderers.
+  rejected: A list of renderers in the illustrator, which each new renderer would have to edit.
+```
+
+```mdl
+decision D-17: A missing plugin has one standard notice, built on react-ui's message component, with a button that enables the plugin.
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [VariantProvider]
+```
+
+```mdl
+decision D-18: The notice is `MissingPlugin` in app-toolkit, and drawings, games, records and objects of an unknown type all use it. The button enables the plugin in place, with no trip to the registry; a plugin that is not installed gets a button that searches the registry for it. Fills in [D-17].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [VariantProvider]
+  supersedes: D-15
+  why: These four each had wording and a layout of their own, and none could enable the plugin. react-ui's message component is `Banner`.
+```
+
+```mdl
+decision D-19: A canvas of the format `dxos.org/scene` is drawn by the canvas plugin. Refines [D-16].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [VariantProvider]
+  why: The canvas plugin turns these older drawings into its own type once it is on, so while it is off only the format is there to name it.
 ```

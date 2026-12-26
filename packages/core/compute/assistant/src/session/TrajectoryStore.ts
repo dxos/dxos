@@ -115,7 +115,7 @@ export const history = Effect.fnUntraced(function* (
 export const currentHistory: Effect.Effect<
   Message.Message[],
   Agent.NoCurrentSessionError,
-  Agent.Service | Process.ManagerService | Database.Service
+  Process.ManagerService | Database.Service
 > = Effect.gen(function* () {
   const feed = yield* Agent.currentFeed;
   return yield* history(feed);

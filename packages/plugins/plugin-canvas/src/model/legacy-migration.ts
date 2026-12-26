@@ -10,6 +10,7 @@
 // type to another in place and cannot make the objects a canvas is drawn from.
 //
 
+import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 
@@ -498,11 +499,14 @@ const warnOnFailure =
   (message: string, drawing: Drawing.Drawing) =>
   <E, R>(effect: Effect.Effect<boolean, E, R>): Effect.Effect<boolean, never, R> =>
     effect.pipe(
-      Effect.catch((error) =>
-        Effect.sync(() => {
-          log.warn(message, { drawing: drawing.id, error });
-          return false;
-        }),
+      // The whole cause, since a record ECHO refuses throws, which is a defect rather than a failure.
+      Effect.catchCause((cause) =>
+        Cause.hasInterrupts(cause)
+          ? Effect.failCause(cause).pipe(Effect.orDie)
+          : Effect.sync(() => {
+              log.warn(message, { drawing: drawing.id, error: Cause.pretty(cause) });
+              return false;
+            }),
       ),
     );
 

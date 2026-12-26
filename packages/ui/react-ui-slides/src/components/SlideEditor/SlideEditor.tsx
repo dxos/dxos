@@ -396,7 +396,14 @@ const SlideEditorToolbar = ({ classNames }: SlideEditorToolbarProps) => {
 
   // While a box is typed in, its formatting leads the row and the slide's tools follow, so the row keeps its height.
   return editing !== undefined ? (
-    <Editor.Toolbar customActions={actions} alwaysActive showSearch={false} classNames={classNames} />
+    <Editor.Toolbar
+      customActions={actions}
+      alwaysActive
+      showImage={false}
+      showHistory={false}
+      showSearch={false}
+      classNames={classNames}
+    />
   ) : (
     <ActionToolbar {...menu} alwaysActive data-testid='slide-editor.toolbar' classNames={classNames} />
   );

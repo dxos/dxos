@@ -256,8 +256,13 @@ const runAgentSession = <I>(
       const turn = (text: string, said = text, attached?: ChatRequest.Context) =>
         Effect.gen(function* () {
           transcript.push({ role: 'user', text: said });
-          yield* Agent.submitPrompt(agent.chat, ChatRequest.createPromptContent({ message: text, context: attached }));
-          yield* Agent.waitForCompletion(agent.chat);
+          yield* Agent.sendEvent(
+            {
+              content: ChatRequest.createPromptContent({ message: text, context: attached }),
+              target: { kind: 'session', session: agent.chat },
+            },
+            { wait: true },
+          );
           const messages = yield* TrajectoryStore.messages(agent.feed);
           const reply = messages
             .slice(seen)

@@ -145,7 +145,7 @@ export const RunPromptInChat = Operation.make({
     // An agent already runs inside a session; handing it one that starts another is a footgun.
     skipRegistry: true,
   },
-  services: [Capability.Service, Database.Service, Agent.Service],
+  services: [Agent.Service],
   input: Schema.Struct({
     chat: Schema.optional(Type.getSchema(Agent.Session)),
     // The object whose companion chat should run the prompt — the way to name a companion chat that
@@ -169,7 +169,7 @@ export const RunPromptInChat = Operation.make({
      * caller that acts on the outcome (the comment agent clears its pending message).
      */
     wait: Schema.optional(Schema.Boolean),
-    /** Operations of these classes are refused to the chat's session, which then cannot run on EDGE. */
+    /** Operations of these classes are refused to the session of `chat`, which then cannot run on EDGE. */
     withhold: Schema.optional(Schema.Array(Operation.MutationAnnotation.schema)),
   }),
   output: Schema.Void,
@@ -179,10 +179,10 @@ export const RunPromptInChat = Operation.make({
  * Sends a prompt or an event to a chat and returns what the agent answered once its turn has settled. Takes and returns
  * plain data, as its caller is another process (`dx session prompt`).
  */
-export const PromptSession = Operation.make({
+export const SendToSession = Operation.make({
   meta: {
-    key: DXN.make('org.dxos.operation.assistant.promptSession'),
-    name: 'Prompt Session',
+    key: DXN.make('org.dxos.operation.assistant.sendToSession'),
+    name: 'Send to Session',
     icon: 'ph--chat-text--regular',
     // As for `RunPromptInChat`.
     skipRegistry: true,
@@ -244,7 +244,7 @@ export const AnswerQuestion = Operation.make({
     // The asker is the agent; handing it the tool to answer itself is a footgun.
     skipRegistry: true,
   },
-  // Not `Capability.Service`: the resume goes through `RunPromptInChat`, which declares the
+  // Not `Agent.Service`: the resume goes through `RunPromptInChat`, which declares the
   // services it needs itself, so requiring them here too would fail a caller that only records.
   services: [Database.Service, Trace.TraceService],
   input: Schema.Struct({

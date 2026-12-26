@@ -2,16 +2,17 @@
 // Copyright 2026 DXOS.org
 //
 
+import { useAtomValue } from '@effect/atom-react/Hooks';
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { Profiler } from 'react';
-import { expect, waitFor } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { translations as formTranslations } from '@dxos/react-ui-form/translations';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 import { translations as uiTranslations } from '@dxos/react-ui/translations';
 import { type Scene } from '@dxos/scene';
 
-import { SceneEditor } from '../editor/index.ts';
+import { SceneEditor, useSceneDocument } from '../editor/index.ts';
 import {
   CONSTRAINED_2D,
   DOCUMENT_2D,
@@ -22,6 +23,8 @@ import {
   NESTED_2D,
   NESTED_3D,
   NESTED_DEEP_2D,
+  OFF_GRID_2D,
+  OFF_GRID_3D,
   SceneEditorStory,
 } from '../testing/index.ts';
 
@@ -211,4 +214,76 @@ export const PanRenders3D: StoryObj<typeof PanStory> = {
   render: PanStory,
   args: { dim: '3d' },
   play: async ({ canvasElement }) => panRendersNoPanels(canvasElement, 'canvas'),
+};
+
+/** The elements of the open scene's layout, as JSON a test reads. */
+const Elements = () => {
+  const document = useAtomValue(useSceneDocument('SceneEditor.stories.Elements').atoms.document);
+  return (
+    <output hidden data-testid='elements'>
+      {JSON.stringify(document.layouts[0]?.elements)}
+    </output>
+  );
+};
+
+/** The full editor over two shapes off the grid, both selected. */
+const SnapStory = ({ dim }: Pick<StoryProps, 'dim'>) => (
+  <SceneEditorStory document={dim === '3d' ? OFF_GRID_3D : OFF_GRID_2D} select={['a', 'b']} docked>
+    <FullEditor dim={dim} />
+    <Elements />
+  </SceneEditorStory>
+);
+
+/** Runs a command from the toolbar, or from its overflow menu where the toolbar is too narrow for it. */
+const runCommand = async (canvasElement: HTMLElement, id: string) => {
+  const bar = await within(canvasElement).findByTestId('scene-bar', {}, { timeout: 10_000 });
+  const testId = `scene-action-${id}`;
+  if (!within(bar).queryByTestId(testId)) {
+    await userEvent.click(within(bar).getByTestId('toolbar.overflow'));
+  }
+  const command = await within(canvasElement.ownerDocument.body).findByTestId(testId);
+  await waitFor(() => expect(command).toBeEnabled());
+  await userEvent.click(command);
+};
+
+const elementsOf = async (canvasElement: HTMLElement): Promise<Scene.SceneDocument['layouts'][number]['elements']> =>
+  JSON.parse((await within(canvasElement).findByTestId('elements')).textContent ?? '{}');
+
+/** Snaps the selection, checks where each shape lands, and takes it back with one undo. */
+const snapsToGrid = async (canvasElement: HTMLElement, expected: Record<string, object>) => {
+  const before = await elementsOf(canvasElement);
+  await runCommand(canvasElement, 'snap-to-grid');
+  await waitFor(async () => expect(await elementsOf(canvasElement)).toMatchObject(expected), { timeout: 10_000 });
+  await runCommand(canvasElement, 'undo');
+  await waitFor(async () => expect(await elementsOf(canvasElement)).toEqual(before));
+};
+
+/**
+ * Test:
+ * 1. Snap to grid: both shapes land on the grid in place and in size, and B grows to the smallest size a shape may have.
+ * 2. One undo puts both back.
+ */
+export const SnapToGrid2D: StoryObj<typeof SnapStory> = {
+  render: SnapStory,
+  args: { dim: '2d' },
+  play: async ({ canvasElement }) =>
+    snapsToGrid(canvasElement, {
+      a: { center: { x: 0, y: 30 }, size: { width: 96, height: 60 } },
+      b: { center: { x: 216, y: 24 }, size: { width: 48, height: 24 } },
+    }),
+};
+
+/**
+ * Test:
+ * 1. Snap to grid: both cubes land on the quarter-unit grid in place and in size, and B is one step thick.
+ * 2. One undo puts both back.
+ */
+export const SnapToGrid3D: StoryObj<typeof SnapStory> = {
+  render: SnapStory,
+  args: { dim: '3d' },
+  play: async ({ canvasElement }) =>
+    snapsToGrid(canvasElement, {
+      a: { center: { x: 0.5, y: 0.5, z: 0.5 }, scale: { x: 1, y: 1, z: 1 } },
+      b: { scale: { x: 0.25, y: 1, z: 1 } },
+    }),
 };

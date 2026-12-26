@@ -68,6 +68,13 @@ that must be clicked to take events.
 - [ ] Card previews (`AppSurface.CardContent`) are not gated; they have no scrollable content today.
 - [ ] Keyboard: Tab into an embed from the editor is not wired (CodeMirror owns Tab).
 
+- [x] **Selection hover menu** — selecting text in a document shows a small menu beside the selection with the
+      actions that apply to it (e.g. add comment). Requested by Rich, 2026-12-26.
+
+- [x] **Search in both formats** — one `SearchBar` (react-ui-editor) over a `SearchController` (ui-editor) for
+      CodeMirror and Wordgard. Story: `ui/react-ui-document/Search`. Object chip names are not searched.
+      Requested by Rich, 2026-12-26.
+
 ### References
 
 - `packages/plugins/plugin-markdown/src/components/PreviewComponent/PreviewComponent.tsx`

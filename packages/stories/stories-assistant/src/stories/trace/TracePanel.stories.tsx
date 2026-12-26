@@ -47,6 +47,7 @@ import {
   makeStaticProcessManager,
   nothingRunning,
   seedTraceScenario,
+  sessionObjects,
   ungrouped,
 } from '../../testing/trace-space.ts';
 
@@ -201,6 +202,31 @@ export const FinishedAndRemote: Story = {
 export const Ungrouped: Story = {
   args: { scenario: ungrouped },
   play: expectPaths(['Analyze Mailbox'], ['Work', 'Draft replies — Work']),
+};
+
+/** The sessions section lists every session, running or not, with the objects it is associated with and how. */
+export const SessionObjects: Story = {
+  args: { scenario: sessionObjects },
+  play: async (context) => {
+    const canvas = within(context.canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Sessions' }, { timeout: TIMEOUT }));
+    const row = await canvas.findByText('Reply to the landlord', {}, { timeout: TIMEOUT });
+    const tree = row.closest<HTMLElement>('[role=tree]');
+    if (!tree) {
+      throw new Error('The session is not in a tree.');
+    }
+    for (const [session, object, relation] of [
+      ['Plan the Lisbon offsite', 'Lisbon offsite', 'Companion'],
+      ['Plan the Lisbon offsite', 'Book the venue', 'Task'],
+      ['Budget review', 'Lisbon offsite', 'Context'],
+      ['Budget review', 'Receipts', 'Context'],
+    ]) {
+      await waitFor(() => expect(hasPath(tree, [session, object]), `${session} > ${object}`).toBe(true), {
+        timeout: TIMEOUT,
+      });
+      await expect(within(tree).getAllByText(relation).length).toBeGreaterThan(0);
+    }
+  },
 };
 
 const RetargetStory = (args: StoryArgs) => {

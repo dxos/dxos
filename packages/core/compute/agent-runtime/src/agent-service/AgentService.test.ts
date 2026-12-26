@@ -244,7 +244,7 @@ const turnSpans: Tracer.Span[] = [];
 //
 
 /**
- * Hands work to another session through {@link Agent.delegate}: a new one unless `session` names one, with `task` (its
+ * Hands work to another session through {@link Agent.delegateCurrent}: a new one unless `session` names one, with `task` (its
  * `echo://` URI) on the receiver's checklist or `message` as its prompt.
  */
 const Delegate = Operation.make({
@@ -268,7 +268,7 @@ const delegateHandlers = OperationHandlerSet.make(
   Delegate.pipe(
     Operation.withHandler(
       Effect.fnUntraced(function* ({ purpose, task, session, agent, message }) {
-        const result = yield* Agent.delegate({
+        const result = yield* Agent.delegateCurrent({
           target:
             agent !== undefined
               ? { kind: 'agent', agent: URI.make(agent) }
@@ -1661,7 +1661,9 @@ describe('Agent Service', () => {
             expect(receiver.session?.model).toBe(caller.chat.session?.model);
             expect(Workspace.hostPath(Workspace.get(receiver), 'device')).toBe('/code');
             expect(yield* boundSkills(receiver)).toEqual(expect.arrayContaining(['Delegate', 'Ping']));
-            expect((yield* Agent.getContext(receiver)).map((ref) => Task.refEntityId(ref))).toContain(organization.id);
+            expect(
+              (yield* AiContext.boundObjects(yield* Database.load(receiver.feed))).map((ref) => Task.refEntityId(ref)),
+            ).toContain(organization.id);
 
             // The task is the receiver's: on its checklist, started, with the receiver as its delegate.
             expect(receiver.tasks.map((ref) => Task.refEntityId(ref))).toContain(task.id);
@@ -1891,7 +1893,9 @@ describe('Agent Service', () => {
         'fails outside a session',
         Effect.fnUntraced(
           function* (_) {
-            const exit = yield* Agent.delegate({ target: { kind: 'session' }, purpose: 'Nobody' }).pipe(Effect.exit);
+            const exit = yield* Agent.delegateCurrent({ target: { kind: 'session' }, purpose: 'Nobody' }).pipe(
+              Effect.exit,
+            );
             expect(Exit.isFailure(exit)).toBe(true);
             if (Exit.isFailure(exit)) {
               expect(String(exit.cause)).toContain('NoCurrentSessionError');

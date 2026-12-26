@@ -17,7 +17,7 @@ import { CliError } from '../../util/errors.ts';
 import { readText } from '../../util/read-text.ts';
 
 /** Named by key: its definition is in a plugin with the assistant's UI, which the CLI does not load. */
-const PROMPT_SESSION = 'org.dxos.operation.assistant.promptSession';
+const PROMPT_SESSION = 'org.dxos.operation.assistant.sendToSession';
 
 const Output = Schema.Struct({ answer: Schema.optional(Schema.String) });
 
