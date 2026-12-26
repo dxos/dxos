@@ -2,19 +2,29 @@
 // Copyright 2024 DXOS.org
 //
 
-import { asyncTimeout } from '@dxos/async';
 import { log } from '@dxos/log';
 import { type Runtime_Services_IceProvider } from '@dxos/protocols/buf/dxos/config_pb';
+
+/** Below the transport's connection timeout, so that a provider that hangs leaves time to connect without a relay. */
+const REQUEST_TIMEOUT = 5_000;
 
 export interface IceProvider {
   getIceServers: () => Promise<RTCIceServer[]>;
 }
 
+export type IceProviderOptions = {
+  /** Milliseconds to wait for a provider's answer. */
+  timeout?: number;
+};
+
 /**
  * Asks each provider for its ICE servers and keeps the answer. A provider that fails is asked again for the next
  * connection, since some peers can connect only through a relay.
  */
-export const createIceProvider = (iceProviders: Runtime_Services_IceProvider[]): IceProvider => {
+export const createIceProvider = (
+  iceProviders: Runtime_Services_IceProvider[],
+  { timeout = REQUEST_TIMEOUT }: IceProviderOptions = {},
+): IceProvider => {
   const cachedIceServers = new Map<string, RTCIceServer[]>();
 
   const getProviderServers = async (urls: string): Promise<RTCIceServer[]> => {
@@ -24,7 +34,8 @@ export const createIceProvider = (iceProviders: Runtime_Services_IceProvider[]):
     }
 
     try {
-      const response = await asyncTimeout(fetch(urls, { method: 'GET' }), 10_000);
+      // Aborted rather than abandoned: Chromium holds every later request to a URL behind one that is still open.
+      const response = await fetch(urls, { method: 'GET', signal: AbortSignal.timeout(timeout) });
       if (!response.ok) {
         throw new Error(`ICE provider answered ${response.status}`);
       }

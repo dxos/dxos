@@ -4,8 +4,10 @@
 
 import { create } from '@bufbuild/protobuf';
 import fetchMock from 'fetch-mock';
+import { createServer } from 'node:http';
 import { afterEach, describe, expect, test } from 'vitest';
 
+import { invariant } from '@dxos/invariant';
 import { Runtime_Services_IceProviderSchema } from '@dxos/protocols/buf/dxos/config_pb';
 
 import { createIceProvider } from './ice.ts';
@@ -54,5 +56,32 @@ describe('Ice', () => {
     expect(await provider.getIceServers()).to.deep.eq(providedIceServers);
     expect(await provider.getIceServers()).to.deep.eq(providedIceServers);
     expect(fetchMock.calls(providerUrl)).toHaveLength(2);
+  });
+
+  test('a request that hangs is aborted, and the next connection asks again', async ({ onTestFinished }) => {
+    let requests = 0;
+    let aborted = 0;
+    const server = createServer((request, response) => {
+      requests += 1;
+      if (requests === 1) {
+        request.socket.once('close', () => (aborted += 1));
+        return;
+      }
+      response.setHeader('content-type', 'application/json').end(JSON.stringify({ iceServers: providedIceServers }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    onTestFinished(() => {
+      server.closeAllConnections();
+      server.close();
+    });
+
+    const address = server.address();
+    invariant(address && typeof address === 'object');
+    const urls = `http://127.0.0.1:${address.port}/ice`;
+    const provider = createIceProvider([create(Runtime_Services_IceProviderSchema, { urls })], { timeout: 50 });
+    expect(await provider.getIceServers()).to.deep.eq([]);
+    // Chromium holds later requests to a URL behind one that is still open.
+    await expect.poll(() => aborted).toBe(1);
+    expect(await provider.getIceServers()).to.deep.eq(providedIceServers);
   });
 });
