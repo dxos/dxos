@@ -1,6 +1,6 @@
 {
   "name": "@dxos/plugin-edgar",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "private": true,
   "description": "DXOS plugin that answers company fundamentals and annual financials from SEC EDGAR, and feeds EDGAR filings into the finance research pipeline.",
   "homepage": "https://dxos.org",

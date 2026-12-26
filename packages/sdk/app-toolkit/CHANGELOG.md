@@ -1,5 +1,153 @@
 # @dxos/app-toolkit
 
+## 0.18.0
+
+### Minor Changes
+
+- 1aaee09: Channels and thread chats support replies, editing and deleting your own messages, emoji reactions to other people's, `@` mentions that alert people through their inbox, `+` object links, `/` commands, shortcodes for every emoji and starting a call, and a meeting can be created without a calendar event. Mentioning `@Kai` in a channel or thread chat gets a reply from the assistant, which works in a sub-thread of the chat's feed (`AppCapabilities.ChatAgentRunner`), shows the step it is at and can be stopped from the message's toolbar, as it now also does in comment threads (`PendingReply` in `@dxos/app-toolkit`). Its replies link the objects it created, and comments draw such links as chips. A new comment's input takes focus also when another companion tab was showing. It can create and edit objects from there but not delete them: `Process.Authority.withhold` refuses a process, and whatever it spawns, the operations of a mutation class. A chat's messages fade out under its top edge (`MessageList.Fade`; `ScrollContainer.Fade` takes `visible` from a host that scrolls its own viewport), and an SVG drawing spans its whole card. A call that cannot be joined now shows why, and the call button is disabled for an identity with no DXOS account. The assistant, chats and comments share one input (`ChatComposer` in `@dxos/react-ui-chat`) and one message list, and the assistant links objects with `+` instead of `@`. Breaking: `Message.Textbox`, `Message.Group` and the `editable` and `currentId` props are removed from `@dxos/react-ui-thread`; pass `onMessageUpdate`, `onMessageDelete` and `onMessageReply` to `Thread.Root` to offer editing, deleting and replying.
+- 62415d8: Local Claude Code runs on the space's connected Claude subscription token: the Claude Code connect form can fetch the token by running `claude setup-token`, the local agent host lends it to `claude` in place of the machine's own login, and the connection page shows the subscription's plan usage. Credential forms can declare a fill operation, and app-toolkit adds `Hooks.useAction`, which runs an app-graph-style action from a UI event with pending state, an optional error toast and cancellation. GitHub pull request and issue links in assistant chat render as pills, and a pull request card's menu has an "Open in Composer" action.
+- b3a4549: `dx eval` and the MCP server's `runScript` now run a program the way a Composer agent's `eval` call runs: as a script process spawned through the host's process manager, and in the CLI on a worker thread with its own ECHO client, so a program that outruns its timeout is stopped. `dx eval` also reaches the operations and skills of the plugins enabled in the profile, not only the CLI's built-in set, and binds the service broker to the space it opens, so a program reaches space-scoped services that read the space's credentials. Breaking: `evaluate` needs `Process.ManagerService` in its `runtime`, and `McpServer`'s `script: { sandbox }` option also takes `processes`. `WorkerSandbox.echoServices` builds the worker's services from a client's rpc surface. A script that ran and failed is logged at info level instead of error, since the failure is the program's answer.
+  
+  Services can now be discovered through the `ServiceBroker`. A contract may declare `metadata`, a record of schemas like its methods and properties, and several providers can then serve it at once, each declared with `Service.provide(contract, { id, metadata, … })`. `ServiceBroker.query(contract, filter?)` returns every provider the broker reaches, in its own host and over rpc, as a list of `Service.Instance`: each carries the provider's typed metadata and, yielded, gives its client. The filter is an ECHO `Filter` over the metadata, so it is data a broker can forward. `ServiceBroker.get(contract)` picks the first provider when there are several. Code that holds no contract uses `ServiceBroker.list`, and `ServiceBroker.query(key, filter?)`, whose instances call each method by name with plain JSON. `ServiceInfo` gains `contract` and `metadata`. plugin-finance uses it: `GetPriceHistory` now asks the `PriceSource` services whose metadata names the instrument's asset class, and plugin-yahoo provides one instead of handling the operation.
+  
+  Catalogs too large to list are `ServiceRegistry`s, which plugins contribute through `Capabilities.ServiceRegistry` (`AppCapability.serviceRegistry`). Every broker now has `search({ text, key, filter, limit })`, answering `{ services, errors }`: the app's broker asks its own services and every contributed registry in parallel, reports a registry that fails instead of failing the search, and resolves a registry's listing under the caller's space, so `ServiceBroker.query(key)` finds and calls a listing a search returned. `ServiceBroker.fromRegistries` builds such a broker. The new plugin-apis-guru, plugin-modelcontextprotocol and plugin-apify cover the APIs.guru directory, the official MCP registry and the Apify Store, which bills runs to the Apify token stored in the space. Code mode's worker sandbox reaches `list`, `search`, `query` and the found services through the process's broker.
+  
+  plugin-studio adds a second discoverable contract, `VideoGenerator`, whose metadata states a price per second, and two operations on it: `listVideoGenerators` lists the generators the broker reaches, cheapest first, and `generateClip` makes one clip with a generator whose listed price fits a budget, reporting what is left. The new plugin-cloudflare-ai provides the contract once per text-to-video model in Cloudflare's AI catalog, billed to the account connected through plugin-cloudflare.
+  
+  Spend on services is recorded and capped as an aspect, without changing any type. Every call a process makes through its broker to a priced service writes a `Trace.ServiceCall` to the space's trace, billed to the tool call that made it and to the operations that call started; a provider can state what a call cost with `Budget.reportCost`, as plugin-apify does from the run's usage. `Budget` reads spend from those records and a cap from the `org.dxos.annotation.budget` annotation on any object, such as a chat or a task. The new plugin-budget shows both through three new surface roles that hosts render where they have room: `AppSurface.PromptAspect` (a budget strip by the prompt), `AppSurface.ItemAspect` (spend on a task row) and `AppSurface.ToolCallAspect` (the cost of a tool row, and the total in a run's header). plugin-registry adds a Services page to space settings that shows the space's registries and searches them.
+- 38f956b: Markdown and rich text documents now flag misspellings, suggest links to people and organizations in the space, and can check grammar with a small model. A right-click (or Mod+.) menu offers the fixes, Ignore and Stop ignoring, Cut, Copy and Paste, and actions that other plugins contribute through `ContextMenuExtension`; an action receives the document's URI as `document`.
+  
+  plugin-brain adds a Facts companion beside every object that takes comments, showing the facts of its space. plugin-deck exports its companion pane as `@dxos/plugin-deck/Companion`.
+  
+  Comments can carry a suggested change that is applied in place. `CommentOperation.Suggest` posts a comment from the comment agent (its `AgentIdentity`) holding a `change` block and an explanation; the suggestion is shown above the explanation, with Apply and Dismiss. `CollaborationOperation.AcceptChange` takes an optional `branch`: without one it replaces the anchored text with `change.after`, only while the text still reads `change.before`, and can be undone.
+  
+  The rich text toolbar's block style menu shows its translated names, and choosing a style keeps the caret where it was and returns the focus to the document.
+- 3f25f94: plugin-meeting contributes the meeting participant as a durable operation, so EDGE can host it from the plugin's bundle. On EDGE it reaches calls-service through `CallsWire`, a new plugin-calls export that adapts a host service answering in plain data to `CallsService`, and the agent WebSocket opens in the plugin's own isolate. A process a bundle hosts now also gets EDGE's `Agent.Service` when EDGE offers it over the service broker. The Mandelbrot and agent-demo sample processes move from the compute stories to a private dev plugin, `@dxos/plugin-compute-samples`, with their keys unchanged. `HeadlessPluginSummary` lists the process keys a plugin contributes, and the EDGE bundle check accepts a plugin whose only contributions are processes.
+- b382ee0: Plugins can contribute durable operations to EDGE with `AppCapability.durableOperation`. The plugin protocol moves to version 3: a bundle's catalog lists its `processes`, and the bundle exports a `PluginProcess` Durable Object class that EDGE runs as a facet, one per process.
+  
+  A process in a facet gets its space's database, queues, AI and credentials, runs its own plugin's operations in its isolate, runs any other plugin's through `COMPUTE`, and reaches the services only EDGE holds through `SERVICE_BROKER`, bound to its space; both are bindings in a bundle's env. `REGISTRY.listSkills` may also answer the enabled plugins' `hooks`.
+  
+  A plugin host now routes every call through its env bindings: other plugins' operations through `COMPUTE`, host services and other plugins' contracts through `SERVICE_BROKER`, and credentials through `CREDENTIALS_SERVICE`, whose request names its space. A nested call carries the caller's `InvocationContext` (`PluginProtocol.InvocationContext`); the access token service, working set and agent pass only to a call in the same space.
+  
+  `PluginProtocol.AgentService` replaces the flattened `AgentSession`: one method per verb. A plugin drives processes, including `spawn`, `enqueueMessage` and `setAlarm` on the session, through ProcessManager, whose targets are `{ spaceId, pid }`. `SessionControlRpcs` moves from `@dxos/agent-runtime` to `Agent` in `@dxos/compute`. `DiscordSource.DiscordHttp` is gone: a host serves Discord HTTP through `DiscordService.fetch`.
+  
+  Env bindings are renamed: `FUNCTIONS_AI_SERVICE` is `AI_SERVICE` for bundles and functions, a function's `ACCESS_TOKEN_SERVICE` is `CREDENTIALS_SERVICE`, and a bundle reads `REGISTRY` only, no longer `TYPE_REGISTRY`. EDGE still binds the old names for bundles built before this release, but a bundle built from this release needs an EDGE that serves the new ones, so deploy EDGE first.
+  
+  `Operation.makeDurable` no longer takes `resumable`: a durable operation is always resumable. The runtime keeps only the processes it builds around a script or a non-idempotent operation in memory.
+
+### Patch Changes
+
+- 8352d6b: A space invitation link opened while signed out is held behind the welcome gate and redeemed once the user signs in or signs up, including when sign-in finishes in another tab. `LayoutOperation.UpdateDialog` with a `subject` and `state: false` now closes the dialog only while that subject is shown, in every layout.
+- Updated dependencies [7f6439e]
+- Updated dependencies [e5add47]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [567b33e]
+- Updated dependencies [0064379]
+- Updated dependencies [9eabc10]
+- Updated dependencies [3250c0d]
+- Updated dependencies [95565bc]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [38ced3f]
+- Updated dependencies [a457f12]
+- Updated dependencies [ac5df84]
+- Updated dependencies [296efd1]
+- Updated dependencies [4a8493f]
+- Updated dependencies [d6ea4ea]
+- Updated dependencies [5d75f5a]
+- Updated dependencies [1aaee09]
+- Updated dependencies [12ba949]
+- Updated dependencies [a5df320]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [ab30077]
+- Updated dependencies [abddd5b]
+- Updated dependencies [9419325]
+- Updated dependencies [52a5292]
+- Updated dependencies [96ee92a]
+- Updated dependencies [b8f0a40]
+- Updated dependencies [0665bc9]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [6fe828e]
+- Updated dependencies [2464771]
+- Updated dependencies [664db09]
+- Updated dependencies [0471a3a]
+- Updated dependencies [06e681f]
+- Updated dependencies [7e2aa6f]
+- Updated dependencies [48c6e00]
+- Updated dependencies [2c50285]
+- Updated dependencies [5dab0a2]
+- Updated dependencies [d57c4d2]
+- Updated dependencies [94efc6d]
+- Updated dependencies [52152cd]
+- Updated dependencies [37c0c6c]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [352c3fc]
+- Updated dependencies [5780381]
+- Updated dependencies [b04f8c0]
+- Updated dependencies [7690d3c]
+- Updated dependencies [5080a7d]
+- Updated dependencies [02584ce]
+- Updated dependencies [8af364f]
+- Updated dependencies [a218123]
+- Updated dependencies [6dc833e]
+- Updated dependencies [d3c40db]
+- Updated dependencies [2718cd4]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [41b45cf]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [49790f7]
+- Updated dependencies [5a43453]
+- Updated dependencies [2a3c74c]
+- Updated dependencies [0d5f1c0]
+- Updated dependencies [545ec28]
+- Updated dependencies [65b8f0d]
+  - @dxos/compute@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/ai@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/protocols@0.18.0
+  - @dxos/client@0.18.0
+  - @dxos/react-ui-menu@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/link@0.18.0
+  - @dxos/app-graph@0.18.0
+  - @dxos/react-ui-list@0.18.0
+  - @dxos/client-protocol@0.18.0
+  - @dxos/migrations@0.18.0
+  - @dxos/react-client@0.18.0
+  - @dxos/schema@0.18.0
+  - @dxos/credentials@0.18.0
+  - @dxos/edge-client@0.18.0
+  - @dxos/config@0.18.0
+  - @dxos/react-ui-attention@0.18.0
+  - @dxos/react-ui-syntax-highlighter@0.18.0
+  - @dxos/halo-react@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/graph@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/display-name@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/i18n@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/progress@0.18.0
+  - @dxos/react-focus@0.18.0
+  - @dxos/ui-theme@0.18.0
+  - @dxos/ui-types@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

@@ -1,5 +1,180 @@
 # @dxos/plugin-code
 
+## 0.18.0
+
+### Patch Changes
+
+- c1ba67a: `Board` tracks can differ in size and be dragged by `Board.Guides`, a board can scroll or grow in either direction (`scroll`, `growth`, `bounds.maxRows`), and with `keyboard` its tiles are navigated, selected, moved, resized, deleted and entered from the keyboard; selection in any collection now comes from `useSelectionModel` in `@dxos/react-ui`. Breaking: `Board.Root` takes `selection` in place of `selectionMode`, `selected`, `defaultSelected` and `onSelectedChange`, and the board geometry helpers take `Tracks` and track ranges in place of a cell size and counts.
+- Updated dependencies [7f6439e]
+- Updated dependencies [e5add47]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [0064379]
+- Updated dependencies [95565bc]
+- Updated dependencies [b49ed40]
+- Updated dependencies [bc5e2ab]
+- Updated dependencies [d1b9c7b]
+- Updated dependencies [c6f2ccb]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [a457f12]
+- Updated dependencies [ac5df84]
+- Updated dependencies [4a8493f]
+- Updated dependencies [d6ea4ea]
+- Updated dependencies [5d75f5a]
+- Updated dependencies [6bea0e3]
+- Updated dependencies [df3244a]
+- Updated dependencies [fbb1685]
+- Updated dependencies [d6d1c54]
+- Updated dependencies [f75abf8]
+- Updated dependencies [bb40afe]
+- Updated dependencies [7ee0859]
+- Updated dependencies [ceb9448]
+- Updated dependencies [3b9147d]
+- Updated dependencies [c346f6a]
+- Updated dependencies [40b7d31]
+- Updated dependencies [1aaee09]
+- Updated dependencies [12ba949]
+- Updated dependencies [72a12c0]
+- Updated dependencies [62415d8]
+- Updated dependencies [a5df320]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [b2afa8e]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [a5df320]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [ab30077]
+- Updated dependencies [29e7b76]
+- Updated dependencies [abddd5b]
+- Updated dependencies [9419325]
+- Updated dependencies [e7a9b24]
+- Updated dependencies [52a5292]
+- Updated dependencies [96ee92a]
+- Updated dependencies [b8f0a40]
+- Updated dependencies [38f956b]
+- Updated dependencies [908e4a3]
+- Updated dependencies [0665bc9]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [3f25f94]
+- Updated dependencies [77f7838]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [6fe828e]
+- Updated dependencies [174b0e2]
+- Updated dependencies [a7af8ed]
+- Updated dependencies [73b5fbd]
+- Updated dependencies [664db09]
+- Updated dependencies [39790f7]
+- Updated dependencies [4690e8b]
+- Updated dependencies [0471a3a]
+- Updated dependencies [06e681f]
+- Updated dependencies [48c6e00]
+- Updated dependencies [2c50285]
+- Updated dependencies [5dab0a2]
+- Updated dependencies [d57c4d2]
+- Updated dependencies [cc0397f]
+- Updated dependencies [94efc6d]
+- Updated dependencies [52152cd]
+- Updated dependencies [37c0c6c]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b70d657]
+- Updated dependencies [4331354]
+- Updated dependencies [b382ee0]
+- Updated dependencies [caaaca2]
+- Updated dependencies [8c5fbc4]
+- Updated dependencies [352c3fc]
+- Updated dependencies [5780381]
+- Updated dependencies [b04f8c0]
+- Updated dependencies [b930857]
+- Updated dependencies [7690d3c]
+- Updated dependencies [5080a7d]
+- Updated dependencies [8af364f]
+- Updated dependencies [a218123]
+- Updated dependencies [52312c9]
+- Updated dependencies [cc0397f]
+- Updated dependencies [7e7aa44]
+- Updated dependencies [6dc833e]
+- Updated dependencies [e446686]
+- Updated dependencies [d3c40db]
+- Updated dependencies [5cb7fec]
+- Updated dependencies [2718cd4]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [794c28c]
+- Updated dependencies [b5aee82]
+- Updated dependencies [30c7296]
+- Updated dependencies [41b45cf]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [e7a9b24]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [ad06e1e]
+- Updated dependencies [676fd45]
+- Updated dependencies [49790f7]
+- Updated dependencies [cbb3406]
+- Updated dependencies [ac46f00]
+- Updated dependencies [0d57954]
+- Updated dependencies [04121a9]
+- Updated dependencies [fa9d751]
+- Updated dependencies [cc0397f]
+- Updated dependencies [6c0eb0a]
+- Updated dependencies [5a43453]
+- Updated dependencies [2a3c74c]
+- Updated dependencies [5898a9c]
+- Updated dependencies [0d5f1c0]
+- Updated dependencies [545ec28]
+- Updated dependencies [dd603d7]
+- Updated dependencies [8d2c135]
+- Updated dependencies [65b8f0d]
+- Updated dependencies [1b4efd0]
+  - @dxos/compute@0.18.0
+  - @dxos/plugin-assistant@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/echo-client@0.18.0
+  - @dxos/client@0.18.0
+  - @dxos/react-ui-menu@0.18.0
+  - @dxos/react-ui-canvas-editor@0.18.0
+  - @dxos/react-ui-canvas@0.18.0
+  - @dxos/diagram@0.18.0
+  - @dxos/scene@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/ui-editor@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/plugin-document@0.18.0
+  - @dxos/react-ui-task@0.18.0
+  - @dxos/plugin-projects@0.18.0
+  - @dxos/react-ui-form@0.18.0
+  - @dxos/plugin-client@0.18.0
+  - @dxos/react-ui-editor@0.18.0
+  - @dxos/plugin-github@0.18.0
+  - @dxos/react-ui-dnd@0.18.0
+  - @dxos/link@0.18.0
+  - @dxos/plugin-tasks@0.18.0
+  - @dxos/plugin-space@0.18.0
+  - @dxos/react-ui-mosaic@0.18.0
+  - @dxos/app-graph@0.18.0
+  - @dxos/deus@0.18.0
+  - @dxos/react-ui-list@0.18.0
+  - @dxos/plugin-file-system@0.18.0
+  - @dxos/echo-doc@0.18.0
+  - @dxos/echo-react@0.18.0
+  - @dxos/react-client@0.18.0
+  - @dxos/schema@0.18.0
+  - @dxos/react-ui-attention@0.18.0
+  - @dxos/halo-react@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/graph@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/ui-theme@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

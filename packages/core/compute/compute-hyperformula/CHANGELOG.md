@@ -1,5 +1,70 @@
 # @dxos/compute-hyperformula
 
+## 0.18.0
+
+### Minor Changes
+
+- 41b45cf: A sheet formula calls a Script by the name set in its properties, such as `=ROUND(B2*FX($B$1,$C$1),2)`, with no deploy step: the script runs in the app, and the formula's arguments fill its input fields in order. Calls nested in other functions work, and a cell waiting on a call shows `…` instead of 0. Deploying a script from its toolbar no longer fails with `Compiler not initialized`, and the Forex templates fetch rates the browser can read.
+
+### Patch Changes
+
+- a092e50: A sheet keeps its formulas through a copy-paste or a cut-paste when the engine reloads. A copy-paste stores each pasted formula with its references shifted, not the number it computed, and leaves formulas that refer to the pasted cells alone. A cut-paste rewrites the stored formulas that refer to the cut cells, absolute references included, as the engine already did. A paste also stores what another sheet in the space copied or cut, and a cut from another sheet leaves that sheet. `ComputeGraph.mapFormulaFromNative` maps a formula from the engine back to the form it was written in.
+- Updated dependencies [7f6439e]
+- Updated dependencies [e5add47]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [a457f12]
+- Updated dependencies [ac5df84]
+- Updated dependencies [d6ea4ea]
+- Updated dependencies [1aaee09]
+- Updated dependencies [12ba949]
+- Updated dependencies [a5df320]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [ab30077]
+- Updated dependencies [abddd5b]
+- Updated dependencies [9419325]
+- Updated dependencies [52a5292]
+- Updated dependencies [96ee92a]
+- Updated dependencies [b8f0a40]
+- Updated dependencies [0665bc9]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [6fe828e]
+- Updated dependencies [664db09]
+- Updated dependencies [06e681f]
+- Updated dependencies [48c6e00]
+- Updated dependencies [d57c4d2]
+- Updated dependencies [94efc6d]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [5780381]
+- Updated dependencies [7690d3c]
+- Updated dependencies [5080a7d]
+- Updated dependencies [6dc833e]
+- Updated dependencies [2718cd4]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [41b45cf]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [545ec28]
+- Updated dependencies [65b8f0d]
+  - @dxos/compute@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/client@0.18.0
+  - @dxos/async@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/vendor-hyperformula@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

@@ -1,5 +1,258 @@
 # @dxos/plugin-assistant
 
+## 0.18.0
+
+### Minor Changes
+
+- e5add47: `Agent.sendEvent({ content, target })` is the one way to give an agent work. The target is a session, a new session, or an object the event is about; for an object, an injectable `EventRouter` picks the session that works on it, and the service starts one when there is none. The trace panel gains a Sessions section that lists every agent session in the space with the objects it is associated with, drawn with `SessionList` from `@dxos/react-ui-trace`.
+  
+  Breaking: `sendEvent` replaces `Agent.submitPrompt` and `Agent.enqueueMessage`. `Agent.getContext`, `addContext` and `waitForThread` are removed; read and bind context with `AiContext`. `Agent.delegate` takes the calling session first, and `Agent.delegateCurrent` delegates for the current one. `currentSession`, `currentAgent`, `currentThread`, `setAlarm`, `listSessions`, `listAgents` and `spawn` are no longer members of `Agent.Service` but functions that require `Process.ManagerService` and `Database.Service`. `AgentService.layer` drops `serviceBroker` and takes `onStart`, `router`, `createSession`, `prepareSession` and `sessionOptions`.
+- 05d19a3: The navtree shows a still amber star on a chat, or on a companion chat's subject, when its agent replied while nobody had it open, and opening the chat clears the star for everyone in the space. `FeedReadAnnotation` stores the newest `Feed.Cursor` a view has shown, `feedUnreadAtom` and `Agent.unreadAtom` compare it with the feed's newest item on any branch, and `Feed.compareCursors` orders two cursors by append order.
+- b49ed40: The chat toolbar has a Copy transcript action that copies the whole conversation as markdown, each message's text under its author.
+- bc5e2ab: Composer, functions and agents on EDGE reach every EDGE model — Claude, DeepSeek, Gemini and the open-weight models on Workers AI — through EDGE's provider-neutral AI protocol (`/ai/v1/generate`) instead of a provider SDK per model family. A key you add for Anthropic or DeepSeek is still sent with requests for that developer's models. Neither `@dxos/compute-runtime` nor the script runtime EDGE serves carries a provider SDK any more; functions need an EDGE whose ai-service binding serves the protocol (`generate`).
+- d1b9c7b: A failed agent request shows as an error at the end of the chat thread, with a Retry button that continues the agent, instead of a toast that disappears. Gemini models served over the AI protocol keep their tool-call signatures, so a turn no longer fails after its first tool call.
+- c6f2ccb: The agent loop is now `Harness` in `@dxos/assistant`: the queue, turns, tool calls, request hooks, delegation and
+  wakes of one conversation, stepped by its host through `submit`, `run`, `childExited`, `stop` and `close`.
+  `SessionProcess` binds it to the process API, and a session's turns come from a `TurnProducer`.
+  
+  Two opt-in extensions build on it: steps the agent keeps for a conversation, and a supervisor turn that plans each
+  prompt into steps and hands over with `start_work`, so the same turn then does them. Experimental assistant settings turn them on, and a chat lists its steps
+  above the prompt.
+  
+  Breaking: `Delegation`, `DelegationStrategy`, `TurnProducer`, `TurnRequest`, `MakeTurnProducer`,
+  `MakeTurnProducerOptions`, `makeAiSessionTurnProducer`, `ThreadingOptions`, `Tenant`, `tenantOf`, `LaneRunner`,
+  `runLanes` and `DEFAULT_THREAD_LIMIT` moved from `@dxos/agent-runtime` to `@dxos/assistant`. Import them from
+  `@dxos/assistant`.
+- 70fd4dc: Agents can delegate work to another agent: `Agent.delegate({ target: { kind: 'agent', agent: Obj.getURI(receiver) } })` and the delegation skill's delegate-to-agent hand a request to that agent's session, which runs on its own permissions; an ambiguous agent name is refused.
+  
+  Processes now carry an `authority` (a principal and the grants it holds) instead of a guard: `Process.Guard`, `SpawnOptions.guard` and `@dxos/permission`'s `Guard` module are removed. Every call a process makes is held to its own authority and those it inherited, checked by compute-runtime's `Verifier`. Authorities persist with the process. `Process.Manager.grant` adds grants to a live process and to the copies its children inherited; the manager a process sees grants only to processes held to its own authorities, never to itself. Operations declare what they need with `Operation.requires`.
+  
+  A consentable call an authority refuses is put to a `Consent` service, and a one-time consent covers only the requirement it was asked about. In a chat, "Allow for this chat" grants the permission to the session. Plugins give a chat's agent its authority with `AssistantCapabilities.SessionAuthority`. The chat shows a refused call as denied rather than failed, and offers Try again on a failed request. These permission APIs are experimental. `@dxos/permission` is now published.
+- 1aaee09: Channels and thread chats support replies, editing and deleting your own messages, emoji reactions to other people's, `@` mentions that alert people through their inbox, `+` object links, `/` commands, shortcodes for every emoji and starting a call, and a meeting can be created without a calendar event. Mentioning `@Kai` in a channel or thread chat gets a reply from the assistant, which works in a sub-thread of the chat's feed (`AppCapabilities.ChatAgentRunner`), shows the step it is at and can be stopped from the message's toolbar, as it now also does in comment threads (`PendingReply` in `@dxos/app-toolkit`). Its replies link the objects it created, and comments draw such links as chips. A new comment's input takes focus also when another companion tab was showing. It can create and edit objects from there but not delete them: `Process.Authority.withhold` refuses a process, and whatever it spawns, the operations of a mutation class. A chat's messages fade out under its top edge (`MessageList.Fade`; `ScrollContainer.Fade` takes `visible` from a host that scrolls its own viewport), and an SVG drawing spans its whole card. A call that cannot be joined now shows why, and the call button is disabled for an identity with no DXOS account. The assistant, chats and comments share one input (`ChatComposer` in `@dxos/react-ui-chat`) and one message list, and the assistant links objects with `+` instead of `@`. Breaking: `Message.Textbox`, `Message.Group` and the `editable` and `currentId` props are removed from `@dxos/react-ui-thread`; pass `onMessageUpdate`, `onMessageDelete` and `onMessageReply` to `Thread.Root` to offer editing, deleting and replying.
+- 72a12c0: `ChatPlane` columns are full height, bordered and capped at 40rem, and a column's prompt renders inside it while the column is selected, so only that column gives up height to its prompt. `ChatPlane.Root` takes `align='start'` to rest the selection, or a group of columns that fits, at the start of the strip; a centered plane always centers the selected column. The left and right arrow keys step between columns from inside a thread. `ThemePlugin` takes `followDocument`, which makes it follow the page's `dark` class instead of the OS, so a host such as storybook can own the theme. A task list rendered `flush` drops the well around its title field, and `Chat.Suggestions` truncates a chip longer than the composer.
+- b2afa8e: Code mode is off by default again. The `disableCodeMode` setting is replaced by `codeMode`, an opt-in ("Code mode (experimental)" in the assistant settings). A saved `disableCodeMode` is ignored; a `codeMode: true` saved before code mode became the default turns it on.
+- a5df320: Concurrent requests in a chat can message, take over and stop each other, show as separate blocks, and queue without a limit; steps and the supervisor also work in code mode. Forms have a directory field (`DirectoryAnnotation`) whose button opens the folder dialog that the app provides.
+- 37c0c6c: Outlines show objects, views and an agent's answers in their rows. A link to a task is a pill with the task's current status, and a link to a view lists the view's live results below it. A view's card and properties are now its editor, where the card showed raw JSON. An item assigned to the assistant with "Assign to Kai" in the row menu is answered in place through the outline's companion chat, with further items nested under it when the answer has several parts. The row menu gains "Toggle checkbox" and "Convert to view", and editor menus show keyboard shortcuts through `EditorMenuItem.keyBinding`. Updating an outline's checkbox by title no longer drops its indentation. Tab nests a row that has no text yet. An inline tag in an indented editor line is no longer clipped.
+  
+  For plugin authors: `@dxos/ui-editor` adds `liveItems`, `itemRequests`, `requestItem` and `createObjectLinkWatcher`, and `AssistantOperation.RunPromptInChat` takes a `context` that the chat shows folded above the prompt.
+- 794c28c: `Agent.delegate` hands work to another session: a new one that starts on the caller's model, skills and context (or a named existing one), with the delegated task on its checklist and the session as the task's delegate; the delegation skill exposes it as the `delegateToSession` tool. In the chat, main now reads as one thread with no gutter, a thread working out of view is a single row pinned after the transcript instead of a card, and a subagent's waiting task and a tool run's stats no longer add rows or space to the main thread. `ChatModel` is now an interface implemented by `LiveChatModel` (formerly the `ChatModel` class) and `ReplayChatModel`, which renders a fixed list of trajectory events. The task-set section takes `filter` and `editor` options to hide its toolbar and its add-task editor, and `ScriptedScene.withoutDelays` plays a scripted scene with every delay removed.
+- 30c7296: An agent's goals are now steps: light tasks of one session, each part of another step, of one of the session's tasks, or of the session itself. A chat shows its tasks and steps as one tree above the prompt, with the time spent on each, which counts up while the item is worked on and stops when it is finished. `TaskList` takes `steps`, `timings` and an `anchor`, and has a `time` column; `Task.statusChangedAt` says when a task took its status.
+  
+  Breaking: `Goals` in `@dxos/assistant` is `Steps`, its tools are `step_add`, `step_update` and `step_list`, and `Goals.extension(feed, db)` is `Steps.extension({ chat, feed, db })`. `ExtensionOptions.goals` and the assistant's `goals` setting are `steps`, so a person who had turned goals on turns steps on once. `Chat.Goals` is gone: the tasks above `Chat.Prompt` include the steps. Goals already in a conversation are read as steps.
+- 6c0eb0a: The trace panel's process list files processes under the objects they work for, named and drawn as in the sidebar: agent, session, process for a chat's agent, and mailbox, routine, script for a triggered run. Agents show their session's name again instead of "Agent". `ProcessTree` and `TracePanel` take a `describe` prop in place of `resolveLabel`, and a process fired by a trigger names it in `Process.TriggerAnnotation`.
+
+### Patch Changes
+
+- 0064379: Gemini models are selectable as EDGE models, served through Vertex AI by the new `GeminiResolver`; the chat-completions adapter keeps a tool call's provider `extra_content` (Gemini's thought signature) and sends it back on the next turn, and `ContentBlock.ToolCall` stores it as `providerMetadata`.
+- e7a9b24: Every chat and meeting agent can now look up and enable other skills, such as the one that draws diagrams. Before, an agent in a meeting only had the skills it started with. You can still turn the Skill Manager off for a conversation.
+- cbb3406: The Architecture sample space has four more documents (HALO, MESH, Plugins and Agents), so its text covers identity and recovery, peer-to-peer sync, plugin activation and agents as well as the Composer, DXOS and EDGE overviews. A routine's run now writes its prompt as a synthetic block, so the chat draws it as context and not as a message the reader typed. A call participant whose camera is off now shows their identity avatar in the tile. The assistant sends its model requests to `runtime.services.ai.server` when the config sets it, and to the EDGE entrypoint otherwise.
+- 8d2c135: A virtualized list re-measures a row that resizes without a commit of its own, such as a card whose surface fills in late, before the frame paints. A list pinned to its end no longer jumps a row after it loads.
+  
+  Selecting another column in a `ChatPlane` eases the strip straight to it. It no longer jumps the other way first.
+- Updated dependencies [7f6439e]
+- Updated dependencies [0bb1251]
+- Updated dependencies [ac46f00]
+- Updated dependencies [e5add47]
+- Updated dependencies [dc29bd4]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [567b33e]
+- Updated dependencies [0064379]
+- Updated dependencies [9eabc10]
+- Updated dependencies [3250c0d]
+- Updated dependencies [95565bc]
+- Updated dependencies [bc5e2ab]
+- Updated dependencies [d1b9c7b]
+- Updated dependencies [c6f2ccb]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [38ced3f]
+- Updated dependencies [2658095]
+- Updated dependencies [a457f12]
+- Updated dependencies [ac5df84]
+- Updated dependencies [4a8493f]
+- Updated dependencies [d6ea4ea]
+- Updated dependencies [5d75f5a]
+- Updated dependencies [1aaee09]
+- Updated dependencies [12ba949]
+- Updated dependencies [72a12c0]
+- Updated dependencies [62415d8]
+- Updated dependencies [a5df320]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [a5df320]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [ab30077]
+- Updated dependencies [56b78ea]
+- Updated dependencies [29e7b76]
+- Updated dependencies [abddd5b]
+- Updated dependencies [9419325]
+- Updated dependencies [e7a9b24]
+- Updated dependencies [2c1a2eb]
+- Updated dependencies [52a5292]
+- Updated dependencies [ee536b6]
+- Updated dependencies [96ee92a]
+- Updated dependencies [ed258ce]
+- Updated dependencies [04cf4bc]
+- Updated dependencies [b8f0a40]
+- Updated dependencies [0849479]
+- Updated dependencies [38f956b]
+- Updated dependencies [908e4a3]
+- Updated dependencies [0665bc9]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [97e4a7d]
+- Updated dependencies [3f25f94]
+- Updated dependencies [79f5961]
+- Updated dependencies [1f7cddc]
+- Updated dependencies [77f7838]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [be7d2db]
+- Updated dependencies [6fe828e]
+- Updated dependencies [174b0e2]
+- Updated dependencies [a7af8ed]
+- Updated dependencies [73b5fbd]
+- Updated dependencies [2464771]
+- Updated dependencies [7fdf7bc]
+- Updated dependencies [664db09]
+- Updated dependencies [4690e8b]
+- Updated dependencies [0471a3a]
+- Updated dependencies [06e681f]
+- Updated dependencies [98f93bc]
+- Updated dependencies [7e2aa6f]
+- Updated dependencies [a457f12]
+- Updated dependencies [48c6e00]
+- Updated dependencies [2c50285]
+- Updated dependencies [5dab0a2]
+- Updated dependencies [d57c4d2]
+- Updated dependencies [cc0397f]
+- Updated dependencies [64206bc]
+- Updated dependencies [94efc6d]
+- Updated dependencies [52152cd]
+- Updated dependencies [37c0c6c]
+- Updated dependencies [b5c2622]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b70d657]
+- Updated dependencies [4331354]
+- Updated dependencies [b382ee0]
+- Updated dependencies [caaaca2]
+- Updated dependencies [8c5fbc4]
+- Updated dependencies [352c3fc]
+- Updated dependencies [5780381]
+- Updated dependencies [b04f8c0]
+- Updated dependencies [b930857]
+- Updated dependencies [7690d3c]
+- Updated dependencies [5080a7d]
+- Updated dependencies [02584ce]
+- Updated dependencies [8af364f]
+- Updated dependencies [a218123]
+- Updated dependencies [52312c9]
+- Updated dependencies [cc0397f]
+- Updated dependencies [7e7aa44]
+- Updated dependencies [3094061]
+- Updated dependencies [6dc833e]
+- Updated dependencies [e446686]
+- Updated dependencies [d3c40db]
+- Updated dependencies [52a4d2f]
+- Updated dependencies [2718cd4]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [794c28c]
+- Updated dependencies [30c7296]
+- Updated dependencies [41b45cf]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [ad06e1e]
+- Updated dependencies [676fd45]
+- Updated dependencies [49790f7]
+- Updated dependencies [cbb3406]
+- Updated dependencies [ac46f00]
+- Updated dependencies [0d57954]
+- Updated dependencies [04121a9]
+- Updated dependencies [fa9d751]
+- Updated dependencies [cc0397f]
+- Updated dependencies [6c0eb0a]
+- Updated dependencies [5a43453]
+- Updated dependencies [2a3c74c]
+- Updated dependencies [5898a9c]
+- Updated dependencies [0d5f1c0]
+- Updated dependencies [545ec28]
+- Updated dependencies [65b8f0d]
+- Updated dependencies [1b4efd0]
+  - @dxos/compute@0.18.0
+  - @dxos/assistant@0.18.0
+  - @dxos/compute-runtime@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/ai@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/react-ui-assistant@0.18.0
+  - @dxos/agent-runtime@0.18.0
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/plugin-file@0.18.0
+  - @dxos/echo-client@0.18.0
+  - @dxos/assistant-toolkit@0.18.0
+  - @dxos/client@0.18.0
+  - @dxos/react-ui-menu@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/ui-editor@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-ui-feed@0.18.0
+  - @dxos/plugin-document@0.18.0
+  - @dxos/react-ui-task@0.18.0
+  - @dxos/react-ui-form@0.18.0
+  - @dxos/plugin-client@0.18.0
+  - @dxos/plugin-connector@0.18.0
+  - @dxos/devtools@0.18.0
+  - @dxos/react-ui-experimental@0.18.0
+  - @dxos/plugin-routine@0.18.0
+  - @dxos/react-ui-editor@0.18.0
+  - @dxos/react-ui-trace@0.18.0
+  - @dxos/react-ui-dnd@0.18.0
+  - @dxos/plugin-transcription@0.18.0
+  - @dxos/plugin-deck@0.18.0
+  - @dxos/observability@0.18.0
+  - @dxos/link@0.18.0
+  - @dxos/plugin-tasks@0.18.0
+  - @dxos/plugin-space@0.18.0
+  - @dxos/react-ui-mosaic@0.18.0
+  - @dxos/app-graph@0.18.0
+  - @dxos/plugin-registry@0.18.0
+  - @dxos/react-ui-list@0.18.0
+  - @dxos/react-ui-transcription@0.18.0
+  - @dxos/async@0.18.0
+  - @dxos/conductor@0.18.0
+  - @dxos/plugin-attention@0.18.0
+  - @dxos/plugin-graph@0.18.0
+  - @dxos/plugin-observability@0.18.0
+  - @dxos/plugin-search@0.18.0
+  - @dxos/echo-react@0.18.0
+  - @dxos/react-client@0.18.0
+  - @dxos/schema@0.18.0
+  - @dxos/mcp-client@0.18.0
+  - @dxos/plugin-status-bar@0.18.0
+  - @dxos/edge-client@0.18.0
+  - @dxos/config@0.18.0
+  - @dxos/react-ui-chat@0.18.0
+  - @dxos/react-ui-attention@0.18.0
+  - @dxos/react-ui-components@0.18.0
+  - @dxos/halo-react@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/graph@0.18.0
+  - @dxos/react-hooks@0.18.0
+  - @dxos/permission@0.18.0
+  - @dxos/react-list@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/ui@0.18.0
+  - @dxos/ui-theme@0.18.0
+  - @dxos/ui-types@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

@@ -1,5 +1,168 @@
 # @dxos/plugin-brain
 
+## 0.18.0
+
+### Minor Changes
+
+- 3dc7959: Brain now provides each space's facts (`MemoryService` and `RdfStore`) in place of the Client plugin, so operations that declare them need Brain enabled. The Agent and Discord plugins enable it for you. Fact cards also have padding around and between them.
+- 9091c2f: Mentioning the assistant in a chat that is read for facts gives it the tools to look those facts up, so it can answer about things said before the messages it is given. Facts about a person or organization in the space are stored under that object, and the facts list marks people, organizations, places and events with an icon. A trigger that fires at startup before its operation is registered now runs once it is, and no longer loses the data it was waiting on. Filter boxes show plain words in the default text color.
+- 17ba8a8: Chats have a Pipeline tab next to Facts, with a diagram of what reading the chat did and a Stats view. It shows how many messages were read, the model calls and their cost, and the people, organizations and places found, with those linked to a contact marked. Importing facts together with the record of the run that found them now also wakes the subscriptions those facts match. `Scene2DView` takes `fitZoom` and `locked`, arrow captions in a canvas first drawn in a hidden tab keep their backdrop, and a message's toolbar waits 200 ms before it appears. Names of the space's contacts in a chat's messages are now links with a hover card, once a fact about them was read from the chat; a plugin supplies them through `ThreadCapabilities.NamedObjects`. In the fact viewer, cells are left-aligned and each noun's icon has its own column. The browser extension now learns of a page action from a plugin that starts after Composer has opened. The arrow in the scroll-down button of streamed text is centred.
+- d6574ec: The Facts companion now works on chats and email threads. Turn it on per chat or mailbox and new messages are read for facts as they arrive; editing a message replaces its facts, deleting it forgets them, and picking a fact scrolls to the message it came from. `analyze` in `@dxos/pipeline-conversation` replaces `runFactPipeline`, so the first Analyze of a mailbox reads its messages again. Chat inputs grow to five lines and then scroll (`maxLines`), and the JSON viewer's filter has a plain border until it is focused.
+
+### Patch Changes
+
+- 714956f: The assistant no longer uses facts from a message once it is deleted, without waiting for the next extraction run. Turning fact extraction off for a chat also stops an assistant that was already open there from looking facts up.
+- 631f105: A drafted email reply uses no facts when the facts of deleted messages could not be removed first. Deleting one copy of an email keeps the facts that another copy still supports.
+- a751852: The Memory page shows each query's SPARQL with syntax highlighting. The Brain skill steers open-ended questions toward what the content says: survey the predicates and entities first, group by topic, report themes in aggregate without naming people, and read a negated fact as the source's own negation. A new Community Findings project template holds five analysis tasks that each name the artifact their answer goes in (four sheets with charts and a docs-gap brief), and a deck task that presents them; with a community's memory imported, the agent answers each task from the memory and files the artifact on it.
+- Updated dependencies [7f6439e]
+- Updated dependencies [e5add47]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [567b33e]
+- Updated dependencies [0064379]
+- Updated dependencies [9eabc10]
+- Updated dependencies [3250c0d]
+- Updated dependencies [95565bc]
+- Updated dependencies [b49ed40]
+- Updated dependencies [bc5e2ab]
+- Updated dependencies [d1b9c7b]
+- Updated dependencies [c6f2ccb]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [38ced3f]
+- Updated dependencies [3dc7959]
+- Updated dependencies [a457f12]
+- Updated dependencies [ac5df84]
+- Updated dependencies [d6ea4ea]
+- Updated dependencies [f75abf8]
+- Updated dependencies [bb40afe]
+- Updated dependencies [7ee0859]
+- Updated dependencies [ceb9448]
+- Updated dependencies [3b9147d]
+- Updated dependencies [c346f6a]
+- Updated dependencies [40b7d31]
+- Updated dependencies [9091c2f]
+- Updated dependencies [1aaee09]
+- Updated dependencies [12ba949]
+- Updated dependencies [72a12c0]
+- Updated dependencies [62415d8]
+- Updated dependencies [a5df320]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [b2afa8e]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [a5df320]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [ab30077]
+- Updated dependencies [29e7b76]
+- Updated dependencies [d6574ec]
+- Updated dependencies [abddd5b]
+- Updated dependencies [9419325]
+- Updated dependencies [e7a9b24]
+- Updated dependencies [52a5292]
+- Updated dependencies [96ee92a]
+- Updated dependencies [b8f0a40]
+- Updated dependencies [ff7c6a9]
+- Updated dependencies [38f956b]
+- Updated dependencies [0665bc9]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [3f25f94]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [be7d2db]
+- Updated dependencies [6fe828e]
+- Updated dependencies [73b5fbd]
+- Updated dependencies [2464771]
+- Updated dependencies [664db09]
+- Updated dependencies [39790f7]
+- Updated dependencies [4690e8b]
+- Updated dependencies [0471a3a]
+- Updated dependencies [06e681f]
+- Updated dependencies [7e2aa6f]
+- Updated dependencies [48c6e00]
+- Updated dependencies [2c50285]
+- Updated dependencies [5dab0a2]
+- Updated dependencies [d57c4d2]
+- Updated dependencies [cc0397f]
+- Updated dependencies [94efc6d]
+- Updated dependencies [37c0c6c]
+- Updated dependencies [b5c2622]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [caaaca2]
+- Updated dependencies [352c3fc]
+- Updated dependencies [5780381]
+- Updated dependencies [b04f8c0]
+- Updated dependencies [b930857]
+- Updated dependencies [7690d3c]
+- Updated dependencies [5080a7d]
+- Updated dependencies [3094061]
+- Updated dependencies [6dc833e]
+- Updated dependencies [d3c40db]
+- Updated dependencies [52a4d2f]
+- Updated dependencies [5cb7fec]
+- Updated dependencies [2718cd4]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [794c28c]
+- Updated dependencies [30c7296]
+- Updated dependencies [41b45cf]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [e7a9b24]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [676fd45]
+- Updated dependencies [cbb3406]
+- Updated dependencies [cc0397f]
+- Updated dependencies [6c0eb0a]
+- Updated dependencies [5a43453]
+- Updated dependencies [2a3c74c]
+- Updated dependencies [5898a9c]
+- Updated dependencies [0d5f1c0]
+- Updated dependencies [545ec28]
+- Updated dependencies [dd603d7]
+- Updated dependencies [8d2c135]
+- Updated dependencies [65b8f0d]
+  - @dxos/compute@0.18.0
+  - @dxos/plugin-assistant@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/ai@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/react-ui-rdf@0.18.0
+  - @dxos/client@0.18.0
+  - @dxos/react-ui-canvas@0.18.0
+  - @dxos/diagram@0.18.0
+  - @dxos/scene@0.18.0
+  - @dxos/plugin-thread@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/ui-editor@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/plugin-projects@0.18.0
+  - @dxos/plugin-client@0.18.0
+  - @dxos/pipeline-conversation@0.18.0
+  - @dxos/plugin-routine@0.18.0
+  - @dxos/plugin-inbox@0.18.0
+  - @dxos/plugin-space@0.18.0
+  - @dxos/app-graph@0.18.0
+  - @dxos/plugin-graph@0.18.0
+  - @dxos/echo-react@0.18.0
+  - @dxos/schema@0.18.0
+  - @dxos/pipeline-rdf@0.18.0
+  - @dxos/react-ui-attention@0.18.0
+  - @dxos/react-ui-syntax-highlighter@0.18.0
+  - @dxos/halo-react@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/graph@0.18.0
+  - @dxos/display-name@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/echo-memory@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

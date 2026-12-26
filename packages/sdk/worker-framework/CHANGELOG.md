@@ -1,5 +1,23 @@
 # @dxos/worker-framework
 
+## 0.18.0
+
+### Minor Changes
+
+- 34303a2: `LeaderTimeouts.handshakeTimeout` sets how long a new worker gets to start its session; it stays 15 seconds by default. The terminal test helper `runCommand` waits for the prompt before it types, so no keys are lost, and takes the `prompt` of a terminal that sets its own.
+
+### Patch Changes
+
+- Updated dependencies [65b8f0d]
+  - @dxos/async@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/tracing@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

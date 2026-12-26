@@ -1,5 +1,69 @@
 # @dxos/code-index
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [05d19a3]
+- Updated dependencies [567b33e]
+- Updated dependencies [0064379]
+- Updated dependencies [9eabc10]
+- Updated dependencies [3250c0d]
+- Updated dependencies [d1b9c7b]
+- Updated dependencies [38ced3f]
+- Updated dependencies [c346f6a]
+- Updated dependencies [1aaee09]
+- Updated dependencies [12ba949]
+- Updated dependencies [ab30077]
+- Updated dependencies [abddd5b]
+- Updated dependencies [9419325]
+- Updated dependencies [52a5292]
+- Updated dependencies [96ee92a]
+- Updated dependencies [b8f0a40]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [6fe828e]
+- Updated dependencies [73b5fbd]
+- Updated dependencies [2464771]
+- Updated dependencies [0471a3a]
+- Updated dependencies [7e2aa6f]
+- Updated dependencies [48c6e00]
+- Updated dependencies [cc0397f]
+- Updated dependencies [94efc6d]
+- Updated dependencies [37c0c6c]
+- Updated dependencies [b930857]
+- Updated dependencies [6dc833e]
+- Updated dependencies [d3c40db]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [5a43453]
+- Updated dependencies [2a3c74c]
+- Updated dependencies [5898a9c]
+- Updated dependencies [0d5f1c0]
+- Updated dependencies [545ec28]
+- Updated dependencies [65b8f0d]
+  - @dxos/echo@0.18.0
+  - @dxos/ai@0.18.0
+  - @dxos/react-ui-assistant@0.18.0
+  - @dxos/diagram@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/ui-editor@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-ui-feed@0.18.0
+  - @dxos/plugin-illustrator@0.18.0
+  - @dxos/react-ui-markdown@0.18.0
+  - @dxos/react-ui-chat@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/sql-sqlite@0.18.0
+  - @dxos/node-std@0.18.0
+  - @dxos/ui-theme@0.18.0
+  - @dxos/vite-plugin-icons@0.18.0
+  - @dxos/vite-plugin-import-source@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

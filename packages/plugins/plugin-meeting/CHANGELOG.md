@@ -1,5 +1,162 @@
 # @dxos/plugin-meeting
 
+## 0.18.0
+
+### Minor Changes
+
+- 3f25f94: plugin-meeting contributes the meeting participant as a durable operation, so EDGE can host it from the plugin's bundle. On EDGE it reaches calls-service through `CallsWire`, a new plugin-calls export that adapts a host service answering in plain data to `CallsService`, and the agent WebSocket opens in the plugin's own isolate. A process a bundle hosts now also gets EDGE's `Agent.Service` when EDGE offers it over the service broker. The Mandelbrot and agent-demo sample processes move from the compute stories to a private dev plugin, `@dxos/plugin-compute-samples`, with their keys unchanged. `HeadlessPluginSummary` lists the process keys a plugin contributes, and the EDGE bundle check accepts a plugin whose only contributions are processes.
+- 5495bdc: `MeetingPlugin.make` takes `defaultAutoTranscribe`, with which the first device in a call starts its transcription, and `defaultLiveSummary`, with which a transcribed meeting's summary is kept up to date while people speak. Both are off by default. The summary no longer takes web links or images the model adds, brings back notes a person cleared, joins action items of two people with one name, or skips lines whose edits did not fit.
+- 7e2aa6f: Kai's reply in a meeting shows as a toast on every participant's device. While you are in the meeting's call, a short cue plays when the agent takes a turn and another when it answers, and the agent's tile reads "Listening" or "Working": a plugin contributes a tile's status through `CallsCapabilities.ParticipantStatus`, and `@dxos/react-ui-audio/sound` exports `createSoundEffect` with the two new effects. In a call, the local participant's tile reads "(You)", a tile has a "Mute for me" button (`CallManager.setSilenced`), and each participant's audio plays through its own element. One identity can put extra participants in a call: `CallsService.joinRoom` takes a `guestName`, `@dxos/plugin-calls/CallGuest` joins as a guest that publishes a media file, or live tracks with `CallGuest.publish`, and `@dxos/plugin-calls/Call` exports the call's components. `ScriptedLanguageModel` can script a provider-executed tool call (`providerToolCall`), and where two transcript annotations start at the same place the one that names an object wins.
+  
+  `@dxos/nlp/local` exports `parseTextLocal` and `localParser`, a part-of-speech tagger that runs on the device (wink-nlp's English model) and returns the same UPOS `Document` as `parseText`, without a model request. It is an entry of its own so that consumers of `@dxos/nlp` do not bundle the model. Scripts may import `@dxos/nlp/local` and `@dxos/pipeline-rdf`, in the app and on EDGE. The meeting noun routine links documents, projects, drawings and sheets by title, extracts a transcript line's facts into the space's memory when its `facts` input is set, and takes a capitalized word as a name only when the tagger calls it a proper noun or it is written in capitals, so a greeting such as "Hello" is no longer linked to a person whose name it resembles.
+  
+  `@dxos/plugin-meeting` exports `ParticipantControl` and `MeetingSession`, which start and stop a meeting's participant process and find its session from outside the plugin.
+- a457f12: Add routine templates that keep an outline of a meeting up to date with its transcript while people speak, with links to the people, companies and documents it names; `@dxos/pipeline-transcription/meeting` exports the stages they are made of. A transcript heads the lines of a member who chose no display name with their generated name instead of their DID, and the outline names a speaker known only by a DID.
+- 66f2573: Adds `@dxos/plugin-meeting/MeetingParticipantProcess`, a durable process that listens to a call through `CallsService.transcript` and appends each speaker's final lines, and each transcription gap as a marker, to the meeting's transcript feed once, in arrival order. Start transcription in a call now runs this process on EDGE, or in the tab where EDGE cannot host it, and its agent joins the call; browsers no longer write a live call's transcript, and live-call lines are no longer passed through entity extraction. Adds `@dxos/plugin-calls/EdgeCallsService`, the `CallsService` implementation over RealtimeKit's agent WebSocket, for an EDGE host to build; it resumes its socket across a process's listening windows.
+- f996886: Plugins can add tabs to a meeting through `MeetingCapabilities.Tab`, and tldraw adds a Whiteboard tab to meetings whose drawing is saved to the space once the first shape is drawn. Hovering a remote participant's tile in a call shows Go to and Follow, backed by the new `SpaceOperation.NavigateToPeer` and `SpaceOperation.StartFollowingPeer` operations, and following someone into a meeting opens the tab they have open.
+- 48c6e00: Turning on a meeting's transcription starts one listener for the whole call and sets up a routine in which Claude Haiku marks the names in each new line and links them to the space's people, organizations, agents and titled objects; a line addressed to an agent goes to the space's first enabled one, in a session that runs on EDGE. In calls, a camera or microphone turned off no longer freezes on the last frame for others, and a cancelled screen share leaves no blank tile. Chats have a Verbose view that separates turns and shows where each ran, its tokens and its model and execution times, and the trace panel marks every process that runs on EDGE. Code mode's `search` and `read` run inside the sandbox, an object's type is fetched from a registry source however the object is loaded, feeds of a newly joined space update at once, and a virtual list scrolls all the way to its first row.
+
+### Patch Changes
+
+- 47e0d5d: Show a sentence that a call's transcription cut at a pause as one line, stop a call transcribed on the device from getting two listeners, and so every line twice, when it is started twice at once, and let the status bar's record button work before any transcript has been shown.
+  
+  Ask again for the relay servers that peer connections use when a request for them fails, instead of connecting without them until the app is reloaded.
+- Updated dependencies [7f6439e]
+- Updated dependencies [0bb1251]
+- Updated dependencies [e5add47]
+- Updated dependencies [dc29bd4]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [567b33e]
+- Updated dependencies [0064379]
+- Updated dependencies [9eabc10]
+- Updated dependencies [3250c0d]
+- Updated dependencies [95565bc]
+- Updated dependencies [c6f2ccb]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [38ced3f]
+- Updated dependencies [a457f12]
+- Updated dependencies [ac5df84]
+- Updated dependencies [296efd1]
+- Updated dependencies [4a8493f]
+- Updated dependencies [6aff9ce]
+- Updated dependencies [f82fd9c]
+- Updated dependencies [e62daa2]
+- Updated dependencies [e7a9b24]
+- Updated dependencies [d6ea4ea]
+- Updated dependencies [59046ad]
+- Updated dependencies [5d75f5a]
+- Updated dependencies [1aaee09]
+- Updated dependencies [12ba949]
+- Updated dependencies [62415d8]
+- Updated dependencies [a5df320]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [ab30077]
+- Updated dependencies [29e7b76]
+- Updated dependencies [abddd5b]
+- Updated dependencies [9419325]
+- Updated dependencies [e7a9b24]
+- Updated dependencies [52a5292]
+- Updated dependencies [96ee92a]
+- Updated dependencies [b8f0a40]
+- Updated dependencies [38f956b]
+- Updated dependencies [0665bc9]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [3f25f94]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [be7d2db]
+- Updated dependencies [6fe828e]
+- Updated dependencies [2464771]
+- Updated dependencies [664db09]
+- Updated dependencies [0471a3a]
+- Updated dependencies [06e681f]
+- Updated dependencies [a7553d3]
+- Updated dependencies [5495bdc]
+- Updated dependencies [98f93bc]
+- Updated dependencies [7e2aa6f]
+- Updated dependencies [a457f12]
+- Updated dependencies [66f2573]
+- Updated dependencies [48c6e00]
+- Updated dependencies [2c50285]
+- Updated dependencies [5dab0a2]
+- Updated dependencies [d57c4d2]
+- Updated dependencies [94efc6d]
+- Updated dependencies [52152cd]
+- Updated dependencies [37c0c6c]
+- Updated dependencies [b5c2622]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [352c3fc]
+- Updated dependencies [5780381]
+- Updated dependencies [b04f8c0]
+- Updated dependencies [b930857]
+- Updated dependencies [7690d3c]
+- Updated dependencies [5080a7d]
+- Updated dependencies [02584ce]
+- Updated dependencies [8af364f]
+- Updated dependencies [a218123]
+- Updated dependencies [3094061]
+- Updated dependencies [6dc833e]
+- Updated dependencies [d3c40db]
+- Updated dependencies [52a4d2f]
+- Updated dependencies [2718cd4]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [30c7296]
+- Updated dependencies [41b45cf]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [676fd45]
+- Updated dependencies [49790f7]
+- Updated dependencies [cbb3406]
+- Updated dependencies [cc0397f]
+- Updated dependencies [5a43453]
+- Updated dependencies [2a3c74c]
+- Updated dependencies [0d5f1c0]
+- Updated dependencies [545ec28]
+- Updated dependencies [65b8f0d]
+  - @dxos/compute@0.18.0
+  - @dxos/assistant@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/ai@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/protocols@0.18.0
+  - @dxos/plugin-calls@0.18.0
+  - @dxos/client@0.18.0
+  - @dxos/react-ui-menu@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/plugin-client@0.18.0
+  - @dxos/plugin-routine@0.18.0
+  - @dxos/pipeline@0.18.0
+  - @dxos/pipeline-transcription@0.18.0
+  - @dxos/plugin-transcription@0.18.0
+  - @dxos/link@0.18.0
+  - @dxos/plugin-space@0.18.0
+  - @dxos/app-graph@0.18.0
+  - @dxos/react-ui-list@0.18.0
+  - @dxos/plugin-attention@0.18.0
+  - @dxos/echo-react@0.18.0
+  - @dxos/schema@0.18.0
+  - @dxos/react-ui-attention@0.18.0
+  - @dxos/react-ui-audio@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/ui-theme@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes
