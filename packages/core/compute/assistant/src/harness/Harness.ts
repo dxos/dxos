@@ -29,6 +29,7 @@ import * as Reducer from '@dxos/compute/Reducer';
 import * as StorageService from '@dxos/compute/StorageService';
 import * as Trace from '@dxos/compute/Trace';
 import * as Trajectory from '@dxos/compute/Trajectory';
+import * as Transcript from '@dxos/compute/Transcript';
 import { Annotation, Database, type Feed, Filter, Obj, type Registry } from '@dxos/echo';
 import { BaseError } from '@dxos/errors';
 import { DXN } from '@dxos/keys';
@@ -740,10 +741,10 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
             const latest = items.at(-1);
             const own = (lane.kind === 'turn' ? MAIN : lane.id) === self ? ' (this thread)' : '';
             // A turn on main has no title, so its prompt says what it is about.
-            const title = lane.purpose ?? (items[0] ? purposeOf(toMessage(items[0])) : undefined);
+            const title = lane.purpose ?? Transcript.requestTitle(items.map(({ blocks }) => blocks));
             return (
               `- ${lane.id}${own} [${lane.status}] ${title ?? 'untitled'}` +
-              (latest ? `; latest: ${purposeOf(toMessage(latest)) ?? latest.blocks.at(-1)?._tag}` : '')
+              (latest ? `; latest: ${Transcript.titleOf(latest.blocks) ?? latest.blocks.at(-1)?._tag}` : '')
             );
           })
           .join('\n');
@@ -1120,6 +1121,8 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
               yield* SelfWakesCell.set(selfWakes);
             }
             yield* Trace.emitRequestPhase('preparing');
+            // No lane runs between two runs of the scheduler, so a thread still open now died with an earlier process.
+            yield* TrajectoryStore.endAbandonedThreads(feed, { pending: state.pendingMessages, policy: threadPolicy });
             yield* runLanes(
               {
                 pending: Effect.map(sessionStore.loadPending(feed), ({ pendingMessages }) =>
@@ -1194,7 +1197,7 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
                       ? (Model.byId(model ?? Model.claudeSonnet5.id)[0]?.label ?? 'Composer')
                       : undefined);
                   return TrajectoryStore.openLightThread(feed, {
-                    purpose: purposeOf(pending),
+                    purpose: Transcript.titleOf(pending.blocks),
                     policy: threadPolicy,
                     ...(owner !== undefined ? { owner: { role: 'assistant', name: owner } } : {}),
                   });
@@ -1689,16 +1692,6 @@ const toMessage = (item: Reducer.ThreadItem): Message.Message =>
   Message.make({ sender: TrajectoryStore.toActor(item.sender), blocks: [...item.blocks] });
 
 /** A prompt someone typed, as opposed to one the system wrote (a report, a tool result). */
-/** A light thread's title: the start of its prompt's text. */
-const purposeOf = (message: Message.Message): string | undefined => {
-  const text = message.blocks
-    .flatMap((block) => (block._tag === 'text' ? [block.text] : []))
-    .join(' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return text.length === 0 ? undefined : text.length > 80 ? `${text.slice(0, 79)}…` : text;
-};
-
 const isUserPrompt = (message: Message.Message): boolean =>
   message.sender.role === 'user' &&
   message.blocks.some((block) => block._tag === 'text' && block.disposition !== 'synthetic');

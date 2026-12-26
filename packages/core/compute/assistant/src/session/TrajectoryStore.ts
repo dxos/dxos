@@ -16,6 +16,7 @@ import * as Reducer from '@dxos/compute/Reducer';
 import * as Trajectory from '@dxos/compute/Trajectory';
 import * as Transcript from '@dxos/compute/Transcript';
 import { type Database, Feed, Filter, type Obj, Ref } from '@dxos/echo';
+import { log } from '@dxos/log';
 import { Message } from '@dxos/types';
 
 import * as Legacy from './Legacy.ts';
@@ -739,6 +740,37 @@ export const interruptedLane = Effect.fnUntraced(function* (
   const { state } = yield* load(feed, Reducer.prompt);
   const parent = state.threads[turn]?.parent;
   return parent !== undefined && state.threads[parent] && !state.threads[parent].closed ? { thread: parent } : {};
+});
+
+/**
+ * Ends the threads whose work died with their process, and joins what they did to main as a stopped thread's is: left
+ * open they would read as running for good, and a thread that waits for one would wait in vain. A thread that one of the
+ * `pending` prompts runs in stays open. Only for a process that runs the feed's threads and has none running.
+ */
+export const endAbandonedThreads = Effect.fnUntraced(function* (
+  feed: Feed.Feed,
+  { pending, policy = DEFAULT_THREAD_POLICY }: { pending: readonly Message.Message[]; policy?: ThreadPolicy },
+): Effect.fn.Return<void, never, Database.Service> {
+  const { state: view } = yield* load(feed, Reducer.thread);
+  const open = view.lanes.filter(
+    (lane) =>
+      (lane.kind === 'light' || lane.kind === 'fresh') &&
+      (lane.status === 'running' || lane.status === 'waiting') &&
+      mergePolicyOf(policy, lane.kind) === 'auto',
+  );
+  if (open.length === 0) {
+    return;
+  }
+  const waiting = new Set(pending.map(({ id }) => id));
+  const resumed = new Set(view.items.filter(({ id }) => waiting.has(id)).map(({ lane }) => lane));
+  const { state: session } = yield* load(feed, Reducer.session);
+  for (const lane of open.filter(({ id }) => !resumed.has(id))) {
+    log.info('ending a thread its process abandoned', { thread: lane.id, started: lane.created });
+    for (const turn of session.turns.filter((turn) => turn !== lane.id && view.laneOf[turn] === lane.id)) {
+      yield* append(feed, [interrupted(turn)]);
+    }
+    yield* mergeThread(feed, lane.id, undefined, { policy });
+  }
 });
 
 /**

@@ -714,15 +714,8 @@ const workOf = (state: PromptState, id: Trajectory.ThreadId, seen: number): Prom
 };
 
 /** A turn's title when it has none of its own: the start of the request it answers. */
-const titleOf = (entries: readonly PromptEntry[]): string | undefined => {
-  const request = entries
-    .find((entry) => entry.role === 'user')
-    ?.blocks.flatMap((block) => (block._tag === 'text' ? [block.text] : []))
-    .join(' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return request ? (request.length > 80 ? `${request.slice(0, 79)}…` : request) : undefined;
-};
+const titleOf = (entries: readonly PromptEntry[]): string | undefined =>
+  Transcript.requestTitle(entries.filter((entry) => entry.role === 'user').map((entry) => entry.blocks));
 
 /**
  * Opens a light thread: a fork of main that starts with one entry holding the transcript of each running sibling.

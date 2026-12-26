@@ -14,11 +14,8 @@ import * as MachineService from '@dxos/compute/MachineService';
 import type * as Workspace from '@dxos/compute/Workspace';
 import { log } from '@dxos/log';
 
-/** Read in this order from the top of the folder; a repository often links one to the other. */
-const INSTRUCTION_FILES = ['AGENTS.md', 'CLAUDE.md'];
-
-/** Folders a repository keeps its skills in; the first with a skill of a name wins. */
-const SKILL_FOLDERS = ['.agents/skills', '.claude/skills'];
+import INSTRUCTIONS_SCRIPT from './read-instructions.sh?raw';
+import SKILLS_SCRIPT from './read-skills.sh?raw';
 
 /** Characters of an instruction file the model is given; the rest it can read itself. */
 const MAX_INSTRUCTIONS = 60_000;
@@ -56,27 +53,6 @@ const readFiles = (
       : Effect.fail(new MachineService.MachineError({ message: `Could not read the repository: ${stderr.trim()}` })),
   );
 
-const INSTRUCTIONS_SCRIPT = `
-for file in ${INSTRUCTION_FILES.join(' ')}; do
-  if [ -f "$file" ]; then
-    printf '\\036%s\\n' "$file"
-    cat "$file"
-  fi
-done
-`;
-
-// One awk for all files, since this runs every turn and a process per skill adds up.
-const SKILLS_SCRIPT = `
-shopt -s nullglob
-files=(${SKILL_FOLDERS.map((folder) => `${folder}/*/SKILL.md`).join(' ')})
-[ \${#files[@]} -eq 0 ] && exit 0
-awk '
-  FNR == 1 { printf "\\036%s\\n", FILENAME; head = /^---[ \\t\\r]*$/; next }
-  head && /^---[ \\t\\r]*$/ { head = 0 }
-  head { print }
-' "\${files[@]}"
-`;
-
 export type RepositorySkill = { readonly name: string; readonly description: string; readonly path: string };
 
 const NOT_FOR_MODEL = 'disable-model-invocation';
@@ -88,18 +64,22 @@ const Frontmatter = Schema.Struct({
 });
 
 /** Frontmatter as data; where it is not YAML (a description with a bare `: `, say), its one-line values as written. */
-const parseFrontmatter = (yaml: typeof Yaml, text: string): unknown => {
-  try {
-    return yaml.parse(text);
-  } catch {
-    const entries = Object.fromEntries([...text.matchAll(/^([\w-]+): *(.+)$/gm)].map(([, key, value]) => [key, value]));
-    return { ...entries, [NOT_FOR_MODEL]: entries[NOT_FOR_MODEL] === 'true' };
-  }
-};
+const parseFrontmatter = (yaml: typeof Yaml, text: string): Effect.Effect<unknown> =>
+  Effect.try((): unknown => yaml.parse(text)).pipe(
+    Effect.orElseSucceed(() => {
+      const entries = Object.fromEntries(
+        [...text.matchAll(/^([\w-]+): *(.+)$/gm)].map(([, key, value]) => [key, value]),
+      );
+      return { ...entries, [NOT_FOR_MODEL]: entries[NOT_FOR_MODEL] === 'true' };
+    }),
+  );
 
 /** The skill a `SKILL.md` declares; undefined when it describes none or its author keeps it from the model. */
-const parseSkill = (yaml: typeof Yaml, { path, text }: File): RepositorySkill | undefined => {
-  const data = parseFrontmatter(yaml, text);
+const parseSkill = Effect.fnUntraced(function* (
+  yaml: typeof Yaml,
+  { path, text }: File,
+): Effect.fn.Return<RepositorySkill | undefined> {
+  const data = yield* parseFrontmatter(yaml, text);
   if (!Schema.is(Frontmatter)(data) || data[NOT_FOR_MODEL]) {
     return undefined;
   }
@@ -108,7 +88,7 @@ const parseSkill = (yaml: typeof Yaml, { path, text }: File): RepositorySkill | 
     description: data.description.replace(/\s+/g, ' ').trim(),
     path,
   };
-};
+});
 
 const listSkills = Effect.fnUntraced(function* (folder: Workspace.Resolved) {
   const files = yield* readFiles(folder, SKILLS_SCRIPT);
@@ -117,7 +97,7 @@ const listSkills = Effect.fnUntraced(function* (folder: Workspace.Resolved) {
     // Loaded here to keep the parser out of the app's startup.
     const yaml = yield* Effect.promise(() => import('yaml'));
     for (const file of files) {
-      const skill = parseSkill(yaml, file);
+      const skill = yield* parseSkill(yaml, file);
       if (skill && !skills.has(skill.name)) {
         skills.set(skill.name, skill);
       }

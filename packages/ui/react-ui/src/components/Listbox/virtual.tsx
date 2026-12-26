@@ -118,6 +118,10 @@ class RowHeights {
 
   /** Records a row's height; returns whether it changed. */
   set(index: number, height: number): boolean {
+    // Rows of a hidden list have no box; recorded, their zeros would leave the list with no extent to come back to.
+    if (height <= 0) {
+      return false;
+    }
     const previous = this.#heights.get(index);
     if (previous !== undefined && Math.abs(previous - height) <= 0.5) {
       return false;

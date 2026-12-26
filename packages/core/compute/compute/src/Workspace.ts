@@ -109,14 +109,17 @@ export const resolveHostPath = (
 export type Resolved = { readonly machine: MachineService.Machine; readonly path: string };
 
 /** {@link resolveHostPath}, with the host at that directory; `undefined` when the session has no folder. */
-export const resolve = (
+export const resolve = Effect.fnUntraced(function* (
   session: Agent.Session,
   device: string | undefined,
-): Effect.Effect<Resolved | undefined, UnavailableError | MachineService.MachineError, MachineService.MachineService> =>
-  Effect.gen(function* () {
-    const path = yield* resolveHostPath(session, device);
-    if (path === undefined) {
-      return undefined;
-    }
-    return { machine: yield* MachineService.get({ provider: MachineService.HOST_PROVIDER, id: path }), path };
-  });
+): Effect.fn.Return<
+  Resolved | undefined,
+  UnavailableError | MachineService.MachineError,
+  MachineService.MachineService
+> {
+  const path = yield* resolveHostPath(session, device);
+  if (path === undefined) {
+    return undefined;
+  }
+  return { machine: yield* MachineService.get({ provider: MachineService.HOST_PROVIDER, id: path }), path };
+});

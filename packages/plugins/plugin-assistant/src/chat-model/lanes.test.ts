@@ -72,6 +72,26 @@ describe('arrangeLanes', () => {
     expect(arranged.lanes.size).to.eq(0);
   });
 
+  test('a lane is titled by its request, without what the system wrote before it', ({ expect }) => {
+    const note = Message.make({
+      sender: { role: 'user' },
+      blocks: [{ _tag: 'text', text: 'Mode: supervisor.', disposition: 'synthetic' }],
+    });
+    const arranged = arrangeLanes({
+      messages: [note, ...messages],
+      tail: 1,
+      lanes: [
+        lane('a', 'done'),
+        { ...lane('b', 'running'), purpose: '[image.png](echo://SPACE/OBJ…' },
+        lane('c', 'waiting'),
+      ],
+      laneOf: new Map([...laneOf, [note.id, 'a']]),
+    });
+    const titles = new Set([...arranged.lanes.values()].map(({ title }) => title));
+    expect(titles).toContain('research');
+    expect(titles).toContain('image.png');
+  });
+
   test('requests that ran at once read as one block each, in the order they were made', ({ expect }) => {
     const arranged = arrangeLanes({
       messages,
