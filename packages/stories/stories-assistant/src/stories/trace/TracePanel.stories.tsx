@@ -224,7 +224,7 @@ export const SessionObjects: Story = {
       await waitFor(() => expect(hasPath(tree, [session, object]), `${session} > ${object}`).toBe(true), {
         timeout: TIMEOUT,
       });
-      expect(within(tree).getAllByText(relation).length).toBeGreaterThan(0);
+      await expect(within(tree).getAllByText(relation).length).toBeGreaterThan(0);
     }
   },
 };
