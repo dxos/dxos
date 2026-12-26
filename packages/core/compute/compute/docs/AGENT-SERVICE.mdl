@@ -176,7 +176,7 @@ feat F-1: Sending an event
     then: every session the router names receives it, and a session is created for each `new` destination
   req F-1.4:
     when: a second event is sent about an object whose first event created a session
-    then: that session receives it. A session made with a `new` target about an object a project owns is the exception: later events about the object go to the project's session [F-2.4]
+    then: that session receives it, with two exceptions, in this order. A task on a session's task list goes to that session. After a `new` target about an object a project owns, later events about the object go to the project's session [F-2.4]
   req F-1.5:
     when: two events about one object are sent at the same time and no session works on it
     then: they take turns, so one session is created and receives both. This holds within one instance of the service: two devices that each send the first event before they sync create a session each, and later events go to the newest
@@ -205,7 +205,7 @@ feat F-2: Default routing
     then: the destination is `new`, about that object
   req F-2.4:
     when: the object is owned by a project
-    then: the event is routed as one about the project; a session of something the project owns does not match the project
+    then: unless it is a task on a session's task list [F-2.2], the event is routed as one about the project; a session of something the project owns does not match the project
   req F-2.5:
     when: an object is only bound to a session's context, such as an image dropped in the chat
     then: the session does not match
@@ -514,4 +514,13 @@ decision D-28: A `new` target about an object a project owns does not change whe
   for: user:dmaretskyi
   affects: [EventTarget, F-1.4]
   why: Work on a project's objects stays in one session, whichever call started another.
+```
+
+```mdl
+decision D-29: The session a task is assigned to comes before the session linked to the task or to its project, also after a `new` target about it. Corrects [D-28].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [EventTarget, F-1.4, F-2.4]
+  why: An assignment names the session doing the work, which is more exact than who owns the task.
 ```

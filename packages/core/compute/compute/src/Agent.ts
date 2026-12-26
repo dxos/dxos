@@ -502,8 +502,9 @@ export type EventTarget =
   /** An existing session, in one of its threads; the main one when absent. */
   | { readonly kind: 'session'; readonly session: Session; readonly thread?: Thread }
   /**
-   * A new session, linked to `about` when given, so the next event about that object reaches it, unless a project owns
-   * the object: events about it go to the project's session. One about nothing is created in the caller's database.
+   * A new session, linked to `about` when given, so the next event about that object reaches it, with two exceptions:
+   * a task on a session's task list goes to that session, and any other object a project owns goes to the project's
+   * session. One about nothing is created in the caller's database.
    */
   | { readonly kind: 'new'; readonly about?: Obj.Unknown; readonly name?: string }
   /** Whichever session works on the object; a new one when none does. */

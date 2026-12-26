@@ -107,6 +107,16 @@ describe('EventRouter.byObject', () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
+  it.effect('prefers the session a task is assigned to over the session of the project that owns it', ({ expect }) =>
+    Effect.gen(function* () {
+      const project = yield* Database.add(Project.make({ name: 'Launch' }));
+      const task = yield* Database.add(Task.make({ [Obj.Parent]: project, title: 'Book the venue' }));
+      const assigned = yield* makeSession({ tasks: [task] });
+      yield* makeSession({ about: project });
+      expect(yield* route(task)).toEqual([{ session: assigned.id }]);
+    }).pipe(Effect.provide(TestLayer)),
+  );
+
   it.effect('counts an object a project owns as the project', ({ expect }) =>
     Effect.gen(function* () {
       const project = yield* Database.add(Project.make({ name: 'Launch' }));
