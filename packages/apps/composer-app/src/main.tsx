@@ -66,6 +66,7 @@ import {
   registerPreloadErrorHandler,
   reportBootAssetFailure,
   reportWebProcessTerminations,
+  requestPersistentStorage,
   restoreDragRegionFocus,
   runStorageResetMigration,
   setSafeModeUrl,
@@ -520,6 +521,9 @@ const main = async () => {
     window.addEventListener(
       Hooks.STARTUP_ACTIVATED_EVENT,
       () => {
+        // Asked on every boot because Chromium grants by site engagement, so an early denial can later succeed.
+        void EffectEx.runPromise(requestPersistentStorage(navigator.storage));
+
         const failure = readBootAssetFailure();
         void observability
           .then(async (obs) => {
