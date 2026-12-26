@@ -21,6 +21,7 @@ from `main` and trend into PostHog.
 | `test`  | `org.dxos.mdl.test@1.0`  |
 | `step`  | `org.dxos.mdl.step@1.0`  |
 | `suite` | `org.dxos.mdl.suite@1.0` |
+| `decision` | `org.dxos.mdl.decision@1.0` |
 
 The dialect is [`packages/reflect/deus/lang/qa.mdl`](../../../reflect/deus/lang/qa.mdl).
 
@@ -75,6 +76,8 @@ test QA-1: A project with a large task set and long documents
     Measured, not asserted: the only failure is a stage that cannot complete.
   actors: agent
   status: unverified
+  automated:
+    - composer-app:perf-projects.spec.ts#projects-tasks
   given:
     - an identity exists
     - space: a space created by the fixture, named "PERF: Projects $runId"
@@ -274,6 +277,95 @@ test QA-1: A project with a large task set and long documents
       expect: no "PERF:" space remains
 ```
 
+```mdl
+test QA-2: Open objects from the navigation tree
+  desc: |
+    How long a click on an object takes to show it, on spaces with hundreds of documents. The target is 40 ms.
+  actors: agent
+  status: unverified
+  automated:
+    - composer-app:scenarios/perf-object-open.spec.ts#object-open
+  given:
+    - three seeded spaces, with 400, 150 and 50 documents, whose index is built, or a profile exported by a user
+    - the app was started again on that profile, and the largest space is open
+  steps:
+    - name: Open each object
+      do: Click eight objects of the root collection in the navigation tree, one after the other.
+      expect: each click shows the object's article
+      note: Stages `cold-1` to `cold-8`. The first open of an object loads its documents.
+    - name: Open each object again
+      do: Click the same objects in the same order.
+      expect: each click shows the object's article
+      note: Stages `warm-1` to `warm-8`. One that is not faster than its cold open has kept nothing.
+```
+
+```mdl
+test QA-3: Switch between spaces
+  desc: How long it takes to go to another space, and for the objects it shows to load.
+  actors: agent
+  status: unverified
+  automated:
+    - composer-app:scenarios/perf-space-switch.spec.ts#space-switch
+  given:
+    - three seeded spaces, with 400, 150 and 50 documents, whose index is built, or a profile exported by a user
+    - the app was started again on that profile, and no space is open
+  steps:
+    - name: Go to each space
+      do: Switch to each space, one after the other.
+      expect: the space is shown, and it loads nothing more for a second
+      note: Stages `cold-1` to `cold-3`.
+    - name: Go to each space again
+      do: Switch to the same spaces in the same order.
+      expect: the space is shown, and it loads nothing more for a second
+      note: Stages `warm-1` to `warm-3`.
+```
+
+```mdl
+test QA-4: Reload with a full space open
+  desc: How long a user waits for the tasks of the project they were looking at, after a reload.
+  actors: agent
+  status: unverified
+  automated:
+    - composer-app:scenarios/perf-reload-populated.spec.ts#reload-populated
+  given:
+    - the space of [QA-1], replicated, with its project open on the Tasks tab
+  steps:
+    - name: Reload
+      id: reload
+      do: Reload the page.
+      expect: the app reaches ready
+    - name: See the tasks
+      id: first-answer
+      do: Open the project and its Tasks tab.
+      expect: the first task is shown
+    - name: Let it settle
+      id: after-reload
+      do: Wait ten seconds.
+      expect: the app stays responsive
+      note: The work that the worker still does after the reload is counted here.
+```
+
+```mdl
+test QA-5: Open a session in a space with many chats
+  desc: How long a new session takes to open and to answer, when the space has the history of other chats.
+  actors: agent
+  status: unverified
+  automated:
+    - composer-app:scenarios/perf-open-session-busy.spec.ts#open-session-busy
+  given:
+    - a space with projects that each have a chat with a finished conversation, and one project without a chat
+    - the scripted model answers, as in [QA-1]
+  steps:
+    - name: Open a session
+      id: open-session
+      do: Open the assistant of the project without a chat.
+      expect: the chat is shown with an editable prompt
+    - name: Send the first message
+      id: first-turn
+      do: Send a prompt and wait for the closing answer.
+      expect: the answer is shown
+```
+
 ## Suites
 
 ```mdl
@@ -282,5 +374,17 @@ suite perf-nightly: The measured flows, from main
     Runs both modes of every flow. `measure` rows go to PostHog; `diagnose` artifacts are uploaded
     for whoever reads a regression and never trended.
   tags: [perf, nightly]
-  tests: [QA-1]
+  tests: [QA-1, QA-2, QA-3]
+```
+
+## Changelog
+
+```mdl
+decision D-1: Each performance scenario with a user's journey is a flow here, and names the test that measures it.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-1, QA-2, QA-3, QA-4, QA-5, perf-nightly]
+  why: Without `automated:`, the results of a scenario show under no flow. The memory soaks stay out, since they
+    measure a process and not a journey.
 ```

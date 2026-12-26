@@ -1217,6 +1217,30 @@ test QA-19: Two people on a real call in Composer are transcribed, a name they s
       expect: Kai leaves the call, and each browser is back in the lobby
 ```
 
+```mdl
+test QA-20: On a real call in the Diagram story, the real model draws the diagram Kai is asked for
+  desc: |
+    The Diagram demo story with nothing faked but the speakers, who play their recorded tracks: a RealtimeKit call on
+    EDGE preview, its transcription, and Kai's session on the real model, running in the tab. QA-8 is the same story
+    with the call and the model scripted.
+  actors: human
+  covers: [F-3.5]
+  status: passing            # 2026-12-25, by stories-meeting's autocue/demo-diagram-live.mjs
+  given:
+    - storybook serves `stories/stories-meeting/demos/Diagram` `Default` in isolation mode with `call:real;model:real`
+  steps:
+    - name: Play the call
+      do: Show the meeting's transcript and click Play the call.
+      expect: Kofi's request for an architecture diagram appears in the transcript as it is spoken
+    - name: Watch Kai work
+      do: Watch Kai's chat.
+      expect: the chat shows the request, and a drawing appears beside it
+    - name: Read Kai's reply
+      do: Wait for Kai's line in the transcript.
+      expect: Kai replies once that the diagram is done, and the control reads "The call has ended."
+      note: The real model names the drawing itself, so its name is not checked.
+```
+
 ---
 
 ## Changelog
@@ -1981,6 +2005,15 @@ decision D-80: QA-19 walks a whole call in Composer with two real participants, 
   for: user:dmaretskyi
   affects: [QA-19]
   why: The other recorded calls use simulated colleagues or a story, so none showed two devices, transcription, the names routine and Kai working together in the app.
+```
+
+```mdl
+decision D-81: QA-20 runs the Diagram story on a real call with the real model, beside the scripted QA-8.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-20]
+  why: The scripted story cannot show that Kai's session starts where the chat can see it, which it did not on a real call.
 ```
 
 ## Appendix: Extension Definitions

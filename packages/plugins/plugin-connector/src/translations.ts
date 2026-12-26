@@ -78,6 +78,7 @@ export const translations = [
         'select-all.label': 'Select all',
         'select-none.label': 'Select none',
         'no-available-targets.message': 'No remote targets available.',
+        'unlisted-target.message': 'Syncing, but no longer listed by the service.',
         'create-connection.service.placeholder': 'Search services…',
         'connector-kind.app.label': 'Connect as Composer',
         'connector-kind.custom.label': 'Use your own app or key',

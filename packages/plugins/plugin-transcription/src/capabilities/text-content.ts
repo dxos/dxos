@@ -13,7 +13,7 @@ import * as EffectEx from '@dxos/effect/EffectEx';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import { Transcript } from '@dxos/types';
 
-import { renderByline } from '../util/index.ts';
+import { renderByline, toSentences } from '../util/index.ts';
 
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
@@ -38,7 +38,7 @@ export default Capability.makeModule(
         const entries = await db
           .query(Query.select(Filter.type(Transcript.TranscriptEntry)).from(Scope.feed(feedDXN)))
           .run();
-        return Transcript.toLines(entries.map(({ content }) => content))
+        return toSentences(entries.map(({ content }) => content))
           .flatMap((line) => renderByline(members)(line))
           .join('\n\n');
       },

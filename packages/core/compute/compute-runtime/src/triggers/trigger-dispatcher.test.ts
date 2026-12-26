@@ -19,6 +19,7 @@ import * as Tracer from 'effect/Tracer';
 import { AiService } from '@dxos/ai';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Process from '@dxos/compute/Process';
 import * as Script from '@dxos/compute/Script';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import { ExampleHandlers, Reply } from '@dxos/compute/testing';
@@ -388,6 +389,38 @@ describe('TriggerDispatcher', () => {
         });
 
         expect(result).toEqual(Exit.succeed({ data: { tick: 42 } }));
+      }, Effect.provide(TestLayer())),
+    );
+
+    it.effect(
+      'the process a trigger spawns names the trigger',
+      Effect.fnUntraced(function* ({ expect }) {
+        const functionObj = yield* registerOperation(Reply);
+        const trigger = Trigger.make({
+          runnable: Ref.make(functionObj),
+          enabled: true,
+          spec: Trigger.specDirect(),
+        });
+        yield* Database.add(trigger);
+        const dispatcher = yield* TriggerDispatcher;
+        const manager = yield* ProcessManager.Service;
+        const registry = yield* Registry.AtomRegistry;
+        const triggers = new Set<string>();
+        // Watched rather than listed afterwards, since a process leaves the tree as it exits.
+        const unsubscribe = registry.subscribe(manager.processTreeAtom, (processes) => {
+          for (const { params } of processes) {
+            Option.map(Annotation.getDictionary(params.annotations, Process.TriggerAnnotation), (uri) =>
+              triggers.add(uri),
+            );
+          }
+        });
+        yield* dispatcher.invokeTrigger({
+          trigger,
+          event: { data: {} } satisfies TriggerEvent.DirectEvent,
+        });
+
+        unsubscribe();
+        expect([...triggers]).toEqual([Obj.getURI(trigger)]);
       }, Effect.provide(TestLayer())),
     );
 

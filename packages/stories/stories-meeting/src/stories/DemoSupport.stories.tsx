@@ -135,7 +135,7 @@ const bindObjects = Effect.fnUntraced(function* (session: Agent.Session, objects
 const kaiSession = Effect.fnUntraced(function* (meeting: Meeting.Meeting) {
   const [agent] = yield* Database.query(Filter.type(Agent.Agent)).run;
   if (!agent) {
-    return yield* MeetingSession.ensureSession(meeting);
+    return yield* MeetingSession.ensureSession(meeting, { remote: false });
   }
   const docs = yield* Database.query(Filter.type(Markdown.Document)).run;
   const objects = docs.map((doc) => Ref.make<Obj.Unknown>(doc));

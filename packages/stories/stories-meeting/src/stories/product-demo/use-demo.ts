@@ -22,7 +22,7 @@ import { useIdentity } from '@dxos/react-client/halo';
 import { Transcript } from '@dxos/types';
 
 import { type DemoCall, type Scene, type SpeakerState } from './call.ts';
-import { type Demo, type DemoArgs, HUB_URL, isOnline } from './demo.ts';
+import { type Demo, type DemoArgs, HUB_URL, type ModelKind, isOnline } from './demo.ts';
 import { makeRealCall } from './real-call.ts';
 import { AGENT_NAME, type Job, MEETING_NAME, PEOPLE } from './script.ts';
 import { makeSimulatedCall } from './simulated-call.ts';
@@ -30,7 +30,11 @@ import { loadTimeline } from './timeline.ts';
 
 /** How often the transcript is read for Kai's reply, and how long the call waits for one. */
 const REPLY_POLL = 500;
-const REPLY_TIMEOUT = 2 * 60 * 1_000;
+const REPLY_TIMEOUT: Record<ModelKind, number> = {
+  scripted: 2 * 60 * 1_000,
+  // The real model draws, reads and corrects its work over many turns.
+  real: 10 * 60 * 1_000,
+};
 
 export type DemoStatus = 'seeding' | 'ready' | 'playing' | 'done' | 'failed';
 
@@ -145,9 +149,9 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
         demo.world.db = space.db;
 
         // The meeting's agent session, made now rather than on the first line that names Kai, so it has the tools the
-        // call's requests need before one arrives.
+        // call's requests need before one arrives. Its turns run in this tab, beside the participant process.
         const session = await EffectEx.runAndForwardErrors(
-          (demo.session?.(meeting) ?? MeetingSession.ensureSession(meeting)).pipe(
+          (demo.session?.(meeting) ?? MeetingSession.ensureSession(meeting, { remote: false })).pipe(
             Effect.provide(Database.layer(space.db)),
           ),
         );
@@ -190,7 +194,7 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
   /** Waits for Kai's `count`th line, and links what it made where the line mentions it. */
   const awaitReply = useCallback(
     async (scene: Scene, job: Job, count: number, signal: AbortSignal): Promise<Transcript.Line | undefined> => {
-      const deadline = Date.now() + REPLY_TIMEOUT;
+      const deadline = Date.now() + REPLY_TIMEOUT[model];
       let reply: Transcript.Line | undefined;
       while (!reply && !signal.aborted && Date.now() < deadline) {
         reply = (await agentLines(scene)).at(count - 1);
@@ -223,7 +227,7 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
       }
       return reply;
     },
-    [demo],
+    [demo, model],
   );
 
   const play = useCallback(async () => {

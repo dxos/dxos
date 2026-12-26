@@ -321,11 +321,18 @@ export const SupportPanels = ({ demo, server, world, edge, call, model }: Suppor
   const runtime = Hooks.useCapability(Capabilities.ProcessManagerRuntime);
   const boundaries = useMemo(
     () =>
-      demoBoundaries(demo, { call, model }).map((boundary) =>
-        // The page's model answers the email and the call; the Discord turn has a boundary of its own.
-        boundary.name === 'Model' ? { ...boundary, label: `${boundary.kind}, for email and call` } : boundary,
-      ),
-    [demo, call, model],
+      demoBoundaries(demo, { call, model }).map((boundary) => {
+        switch (boundary.name) {
+          case 'Model':
+            // The page's model answers the email and the call; the Discord turn has a boundary of its own.
+            return { ...boundary, label: `${boundary.kind}, for email and call` };
+          case 'Kai':
+            return edge ? { ...boundary, label: 'in this tab, on local EDGE for Discord' } : boundary;
+          default:
+            return boundary;
+        }
+      }),
+    [demo, call, model, edge],
   );
   const [chapter, setChapter] = useState<Chapter>('email');
   const [emailed, setEmailed] = useState(false);

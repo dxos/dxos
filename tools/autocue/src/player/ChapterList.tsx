@@ -4,13 +4,13 @@
 
 import React, { useMemo } from 'react';
 
+import { type Autocue } from '@dxos/qa';
 import * as Listbox from '@dxos/react-ui/Listbox';
 
-import { type Chapter } from './types.ts';
 import { formatClock } from './usePlayback.ts';
 
 export type ChapterListProps = {
-  chapters: Chapter[];
+  chapters: Autocue.Chapter[];
   /** Index of the chapter under the playhead; -1 is the intro, before the first chapter. */
   current: number;
   /** Seeks to a chapter; -1 seeks to the start (the intro). */

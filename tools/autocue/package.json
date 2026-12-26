@@ -57,6 +57,7 @@
   "dependencies": {
     "@dxos/brand": "workspace:*",
     "@dxos/plugin-deck": "workspace:*",
+    "@dxos/qa": "workspace:*",
     "@dxos/react-ui-canvas": "workspace:*",
     "@dxos/scene": "workspace:*",
     "@fontsource/poiret-one": "catalog:",

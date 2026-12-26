@@ -363,6 +363,7 @@ export const IdentityManagerSpec = (options: ServiceStackServices) =>
         devicePresenceAnnounceInterval: options.devicePresenceAnnounceInterval,
         edgeFeatures: options.edgeFeatures,
         automergeCredentials: options.automergeCredentials,
+        isNativeApp: options.isNativeApp,
       }),
   });
 

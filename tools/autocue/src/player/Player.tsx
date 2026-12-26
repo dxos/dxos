@@ -16,19 +16,21 @@ import React, {
 } from 'react';
 
 import * as Pane from '@dxos/plugin-deck/Pane';
+import { type Autocue } from '@dxos/qa';
 import { Attention, RootAttentionProvider } from '@dxos/react-ui-attention';
 import { ResizeHandle, resizeAttributes } from '@dxos/react-ui-dnd';
 import * as Button from '@dxos/react-ui/Button';
 import * as Icon from '@dxos/react-ui/Icon';
 import * as Layout from '@dxos/react-ui/Layout';
+import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import { mx } from '@dxos/ui-theme';
 
 import { useCopy } from './Details.tsx';
+import { MetricsView } from './MetricsView.tsx';
 import { PLAYER_VIEW_TABS, PlayerTabs, type PlayerView, hasView } from './PlayerPanel.tsx';
 import { Shortcuts, useKeyboard } from './Shortcuts.tsx';
 import { Timeline } from './Timeline.tsx';
 import { type Download, Transport } from './Transport.tsx';
-import { type Demo, type Manifest } from './types.ts';
 import { formatClock, usePlayback } from './usePlayback.ts';
 
 /**
@@ -39,7 +41,7 @@ export type PlayerLayout = 'page' | 'embedded';
 
 /** What a host showing the side panel itself (as companions) follows: the demo on screen and its current chapter. */
 export type PlayerState = {
-  demo: Demo;
+  demo: Autocue.Demo;
   /** Index of the chapter under the playhead; -1 is the intro. */
   chapter: number;
 };
@@ -51,7 +53,7 @@ export type PlayerController = {
 };
 
 export type PlayerProps = {
-  manifest: Manifest;
+  manifest: Autocue.Manifest;
   layout?: PlayerLayout;
   /** The demo to open on, by id; the first otherwise. */
   initialDemo?: string;
@@ -82,10 +84,10 @@ const ATTENDABLE_ID = 'autocue';
 const PANEL_SIZE = { default: 24, min: 18, max: 48 };
 
 /** The tabs a demo has content for; the recording is always there. */
-const tabsFor = (demo: Demo | undefined) => PLAYER_VIEW_TABS.filter(({ id }) => hasView(demo, id));
+const tabsFor = (demo: Autocue.Demo | undefined) => PLAYER_VIEW_TABS.filter(({ id }) => hasView(demo, id));
 
 /** A bundle path, or the hosted copy of it when the page cannot reach the file itself (inside an Artifact). */
-const resolve = (manifest: Manifest, path: string) =>
+const resolve = (manifest: Autocue.Manifest, path: string) =>
   manifest.hosted && !/^[a-z]+:/i.test(path) ? new URL(path, manifest.hosted).href : path;
 
 /**
@@ -115,7 +117,8 @@ export const Player = ({
     ),
   );
   const demo = demos[index];
-  const playback = usePlayback(demo?.chapters ?? [], demo?.duration);
+  const hasVideo = !!demo?.videos.length;
+  const playback = usePlayback(demo?.chapters ?? [], demo?.duration, hasVideo);
   const tabs = tabsFor(demo);
   const [chosenView, setView] = useState<PlayerView>(initialView ?? 'chapters');
   // A demo without the chosen tab's content (no spec, say) falls back to its chapters.
@@ -282,13 +285,25 @@ export const Player = ({
                     preload='metadata'
                     poster={demo.poster}
                     onClick={playback.toggle}
-                    className='dx-cover dx-fill object-contain'
+                    className={mx('dx-cover dx-fill object-contain', !hasVideo && 'hidden')}
                   >
                     {demo.videos.map((video) => (
                       <source key={video.src} src={video.src} type={video.type} />
                     ))}
                   </video>
-                  {!playback.playing && playback.time < 0.05 && (
+                  {!hasVideo && demo.perfcue && (
+                    <ScrollArea.Root orientation='vertical' classNames='dx-cover bg-base-surface'>
+                      <ScrollArea.Viewport>
+                        <MetricsView
+                          perfcue={demo.perfcue}
+                          chapters={demo.chapters}
+                          current={playback.chapter}
+                          onSelect={playback.seekChapter}
+                        />
+                      </ScrollArea.Viewport>
+                    </ScrollArea.Root>
+                  )}
+                  {hasVideo && !playback.playing && playback.time < 0.05 && (
                     <Layout.Flex center classNames='pointer-events-none dx-cover'>
                       <Button.Root
                         variant='primary'
@@ -326,6 +341,7 @@ export const Player = ({
                     chapters={demo.chapters}
                     downloads={downloads}
                     onFullscreen={fullscreen}
+                    hasVideo={hasVideo}
                   />
                 </div>
               </Layout.Flex>

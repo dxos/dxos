@@ -405,6 +405,8 @@ const TRAVERSAL_MISSED: Record<string, string[]> = {
   // `src/open.ts` is reached only from the `drawing` bin (`src/bin/cli.ts`), which the production pass
   // does not count as an entry, and keeping it out of `src/index.ts` keeps `node:child_process` out of browsers.
   'packages/devtools/drawing': ['@dxos/errors'],
+  // `src/node/read-command.ts` is reached only from `bin/qa.ts`, which the production pass does not count as an entry.
+  'packages/common/qa': ['@dxos/errors'],
 };
 
 /**

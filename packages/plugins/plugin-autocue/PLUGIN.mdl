@@ -62,7 +62,7 @@ component AutocueArticle
 
 ```mdl
 component AutocueCompanion
-  desc: The Flow plank's "Autocue" companion; the player's side panel (Chapters, Spec, Recording, Prompt, Script)
+  desc: The Flow plank's "Autocue" companion; the player's side panel (Chapters, Metrics, Spec, Recording, Prompt, Script)
     behind its own tab bar, following and seeking the plank's player through a session shared per Flow.
   props:
     subject: Flow
@@ -81,6 +81,10 @@ feat F-2: Play a bundle
   req F-2.2: Bundle-relative video, poster and archive paths resolve against the bundle's URL, not the app's.
   req F-2.3: The player's keys act only while focus is inside the article.
   req F-2.4: A missing URL, an unreachable host or a non-autocue response shows a message instead of the player.
+  req F-2.5: A bundle of a performance flow has a Metrics view: what the whole flow and each stage measured, with the
+    limits. A stage seeks to its chapter. Any other bundle has no such view.
+  req F-2.6: A performance flow with no video shows its metrics in place of the picture. The timeline and the chapters
+    still select a stage, and the controls of a video are hidden.
 ```
 
 ## Acceptance
@@ -172,4 +176,36 @@ decision D-4: The player's side panel is one Autocue companion with its own tab 
   by: user:burdon
   why: the plank keeps Composer's layout (article plus companion) while the views (chapters, spec, recording, prompt,
     script) stay together behind a secondary tab bar rather than crowding the companion strip with one each.
+```
+
+```mdl
+decision D-5: Autocue may read a file of performance metrics, with a schema shared with the QA service.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-2]
+```
+
+```mdl
+decision D-6: The metrics are a view of the side panel beside the chapters, shown only for a bundle that has them. Fills in [D-5].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.5]
+  why: The panel already follows the playhead, so the metrics of a step appear while the step plays.
+```
+
+```mdl
+decision D-7: A bundle of a performance flow may have no video.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-2.6]
+```
+
+```mdl
+decision D-8: Its metrics stand where the picture would, and the timeline still selects a stage. Fills in [D-7].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.6]
+  why: An empty black picture reads as a broken bundle.
 ```

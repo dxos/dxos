@@ -67,6 +67,8 @@ test.describe('Grid selections', () => {
   test("host and guest see each other's sheet selections until one leaves", { tag: ['@sheet:QA-5'] }, async () => {
     await host.createSpace();
     await host.createObject({ type: 'Sheet' });
+    // The app opens the new sheet after the dialog closes, which would replace the members page opened next.
+    await expect(Grid.cell(host.deck.plank().locator, 1, 2)).toBeVisible({ timeout: 30_000 });
     await shareAndOpen(host, guest, openSheet);
 
     const hostSheet = host.deck.plank().locator;

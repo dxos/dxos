@@ -65,6 +65,12 @@ export interface DndContainerHandler<TData = any, TObject = any> {
   id: string;
 
   /**
+   * Names the list that this container shows, the same for every view of it. Dropping between two containers with the
+   * same `listId` is a reorder: only the target's `onDrop` runs. Without it, every other container is another list.
+   */
+  listId?: string;
+
+  /**
    * Open, container-defined descriptor of what this container holds. Not interpreted by the core;
    * surfaced to the other container's `canDrop`/`onDrop` so cross-container drop rules can decide
    * whether a source is acceptable without parsing the opaque `id`.
@@ -84,14 +90,15 @@ export interface DndContainerHandler<TData = any, TObject = any> {
 
   /**
    * Insert/rearrange the item at the given location.
+   * Return whether the item is now in this list, also when it was there before: a source container of another list
+   * removes its item only then, so that a drop the target ignores loses nothing.
    */
-  onDrop?: (props: { source: DndTileData<TData>; target?: DndData }) => void;
+  onDrop?: (props: { source: DndTileData<TData>; target?: DndData }) => boolean;
 
   /**
    * Request the object to be dropped.
    * This allows the source container to clone/mutate/swap the object before it is dropped.
-   * If the callback returns true, then the callback may decide to remove the item from the source container,
-   * completing the transfer.
+   * The callback resolves to true once the target has accepted the object. Only then may the source remove it.
    */
   onTake?: (props: { source: DndTileData<TData> }, cb: (object: TObject) => Promise<boolean>) => void;
 
