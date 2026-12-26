@@ -11,6 +11,8 @@ import { type Database, Obj, Query } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import { Organization, Person } from '@dxos/types';
 
+import { type Markdown } from '#types';
+
 import { type EditorMenu, type ProofingOptions } from '../extensions/proofing/index.ts';
 import {
   type Finding,
@@ -57,9 +59,9 @@ export type UseProofingProps = {
   checker?: SpellChecker;
   /** Idle time after an edit before the document is checked, in ms. */
   delay?: number;
-  /** When false nothing is checked, but the editor's menus still open (the `proofing` setting). */
-  enabled?: boolean;
-  /** Checks grammar too (the `grammar` setting); see `useGrammarChecker`. */
+  /** Which checks run (`Markdown.getChecks`); the editor's menus open whether or not any does. */
+  checks: Markdown.Checks;
+  /** The engine for the grammar check; see `useGrammarChecker`. */
   grammar?: GrammarChecker;
 };
 
@@ -84,25 +86,29 @@ export const useProofing = ({
   db,
   checker: checkerProp,
   delay,
-  enabled = true,
+  checks: { spelling, links, grammar: grammarEnabled },
   grammar,
 }: UseProofingProps): UseProofing => {
   const checker = useMemo(() => checkerProp ?? getSpellChecker(), [checkerProp]);
-  const people = useQuery(enabled ? db : undefined, Query.type(Person.Person));
-  const organizations = useQuery(enabled ? db : undefined, Query.type(Organization.Organization));
+  const people = useQuery(links ? db : undefined, Query.type(Person.Person));
+  const organizations = useQuery(links ? db : undefined, Query.type(Organization.Organization));
 
   // The link rule reads the latest index without rebuilding the controller (and losing its cache).
   const indexRef = useRef<NameIndex>([]);
   const refresh = useMemo(() => new Event(), []);
+  // Read on each check: a new controller would rebuild the editor, losing its undo history, when a peer switches one.
+  const enabledRef = useRef({ spelling, link: links, grammar: grammarEnabled });
+  useEffect(() => {
+    enabledRef.current = { spelling, link: links, grammar: grammarEnabled };
+    refresh.emit();
+  }, [spelling, links, grammarEnabled, refresh]);
   const controller = useMemo(
     () =>
       new ProofingController(
-        enabled
-          ? [spellingRule(checker), linkRule(() => indexRef.current), ...(grammar ? [grammarRule(grammar)] : [])]
-          : [],
-        { onDeferred: () => refresh.emit() },
+        [spellingRule(checker), linkRule(() => indexRef.current), ...(grammar ? [grammarRule(grammar)] : [])],
+        { onDeferred: () => refresh.emit(), isEnabled: (kind) => enabledRef.current[kind] },
       ),
-    [checker, enabled, grammar, refresh],
+    [checker, grammar, refresh],
   );
 
   // A query reports objects joining and leaving, not a rename, so each object is watched for its names too.

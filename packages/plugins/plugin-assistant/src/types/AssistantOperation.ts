@@ -166,7 +166,7 @@ export const RunPromptInChat = Operation.make({
     thread: Schema.optional(Agent.Thread),
     /**
      * Returns once the turn has settled (its reply is complete) rather than as soon as the prompt is submitted, for a
-     * caller that acts on the outcome (the comment agent clears its pending message).
+     * caller that acts on the outcome (the comments agent clears its pending message).
      */
     wait: Schema.optional(Schema.Boolean),
     /** Operations of these classes are refused to the session of `chat`, which then cannot run on EDGE. */

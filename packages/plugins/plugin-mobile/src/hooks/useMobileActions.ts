@@ -22,9 +22,9 @@ import { Attention } from '@dxos/react-ui-attention';
 import {
   type ActionExecutor,
   type ActionGraphProps,
-  createGapSeparator,
-  createLineSeparator,
+  createGap,
   createMenuItemGroup,
+  createSpacer,
   graphActions,
 } from '@dxos/react-ui-menu';
 import * as UiHooks from '@dxos/react-ui/Hooks';
@@ -139,7 +139,7 @@ const createMobileAccountMenuSection = (
     return { nodes: [], edges: [] };
   }
 
-  const separator = createLineSeparator(`${parentId}-account-separator`, parentId);
+  const separator = createGap(`${parentId}-account-separator`, parentId);
   const actions = displacedItems.map((item) => ({
     id: `${parentId}-account-${item.id}`,
     type: AppGraphNode.ActionType,
@@ -178,9 +178,9 @@ export const useMobileNavbarActions = (): MobileNavbarActions => {
           updateState,
         });
 
-        const gapSeparator = createGapSeparator('navbar-gap');
-        nodes.push(...gapSeparator.nodes);
-        edges.push(...gapSeparator.edges);
+        const spacer = createSpacer('navbar-spacer');
+        nodes.push(...spacer.nodes);
+        edges.push(...spacer.edges);
 
         const mainMenuGroup = createMenuItemGroup(MAIN_MENU_GROUP_ID, {
           variant: 'dropdownMenu',
@@ -236,9 +236,9 @@ export const useMobileDrawerActions = (consumerName: string): MobileDrawerAction
           updateState,
         });
 
-        const gapSeparator = createGapSeparator('drawer-gap');
-        nodes.push(...gapSeparator.nodes);
-        edges.push(...gapSeparator.edges);
+        const spacer = createSpacer('drawer-spacer');
+        nodes.push(...spacer.nodes);
+        edges.push(...spacer.edges);
 
         // Add expand/collapse toggle button (hidden when the keyboard is open).
         if (!keyboardOpen) {

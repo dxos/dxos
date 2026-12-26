@@ -374,7 +374,7 @@ export const ReaderArticle = ({ role, subject, attendableId }: ReaderArticleProp
             });
           },
         )
-        .separator()
+        .spacer()
         .group(
           'deck',
           {

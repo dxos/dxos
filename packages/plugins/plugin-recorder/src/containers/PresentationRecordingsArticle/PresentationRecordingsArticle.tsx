@@ -135,7 +135,7 @@ export const PresentationRecordingsArticle = ({
           },
           () => void handleRecord(),
         )
-        .separator()
+        .spacer()
         .action(
           'download',
           {

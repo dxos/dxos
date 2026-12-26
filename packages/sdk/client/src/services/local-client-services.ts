@@ -87,6 +87,8 @@ export type LocalClientServicesParams = {
   sqlitePath?: string;
   /** Replaces the EDGE inbox; tests share one relay (e.g. `MemoryEdgeInbox`) between clients. */
   inboxRelay?: IdentityManager.InboxRelay;
+  /** Carries feed sync in place of EDGE; tests share one relay (e.g. `MemoryEdgeFeeds`) between clients. */
+  feedRelay?: ServiceStack.FeedRelay;
 };
 
 /**
@@ -292,6 +294,7 @@ export class LocalClientServices implements ClientServicesProvider {
             signalManager: this._params.signalManager,
             transportFactory: this._params.transportFactory,
             inboxRelay: this._params.inboxRelay,
+            feedRelay: this._params.feedRelay,
             connectionLog: this._params.connectionLog,
             autoConnect: this._params.autoConnect,
           }).pipe(

@@ -33,7 +33,7 @@ export const RoutinesModule = () => {
     (): ActionGraphProps =>
       MenuBuilder.make()
         .text('title', { label: automated ? `Routines (${routines.length})` : 'Routines' })
-        .separator('gap')
+        .spacer()
         .action(
           'automate',
           {

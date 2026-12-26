@@ -226,7 +226,7 @@ export const useDuplicatesGroup = ({
                   handleAdvance,
                 ),
         )
-        .separator();
+        .spacer();
     },
     [
       staged,

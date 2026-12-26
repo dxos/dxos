@@ -92,7 +92,7 @@ export const VoxelToolbar = Util.composable<HTMLDivElement, VoxelToolbarProps>(
           />
         )}
         {onClear && <Button.Root icon='ph--trash--regular' iconOnly variant='ghost' label='Clear' onClick={onClear} />}
-        <Toolbar.Separator />
+        <Toolbar.Gap />
         {onSeedLife && (
           <Button.Root
             icon='ph--dna--regular'
@@ -111,7 +111,7 @@ export const VoxelToolbar = Util.composable<HTMLDivElement, VoxelToolbarProps>(
             onClick={onToggleLife}
           />
         )}
-        <Toolbar.Separator />
+        <Toolbar.Gap />
         <HuePicker value={selectedHue} onChange={(hue) => onHueChange(hue as Hue)} />
       </Toolbar.Root>
     );

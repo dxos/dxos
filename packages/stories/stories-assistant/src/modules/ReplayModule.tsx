@@ -219,7 +219,7 @@ const ReplayPlayer = ({ chat, replay, events, initial, onChange, onRerecord }: R
                 onClick={() => goTo(mark)}
               />
             ))}
-            <Toolbar.Separator variant='gap' />
+            <Toolbar.Spacer />
             <Button.Root
               icon='ph--arrow-counter-clockwise--regular'
               label='Re-record'

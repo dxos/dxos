@@ -35,6 +35,7 @@ import { type InvitationConnectionProps } from '../invitations/index.ts';
 import { IMetadataStoreService, SqliteMetadataStore } from '../metadata/index.ts';
 import { SpaceManagerService } from '../space/index.ts';
 import { type DataSpaceManagerRuntimeProps } from '../spaces/index.ts';
+import { type FeedRelay } from './feed-syncer.ts';
 
 export type ServiceContextRuntimeProps = Pick<
   IdentityManagerProps,
@@ -72,6 +73,8 @@ export type ServiceStackServices = ServiceContextRuntimeProps & {
   transportFactory?: TransportFactory;
   /** Replaces the EDGE inbox; tests share one relay between clients. */
   inboxRelay?: InboxRelay;
+  /** Carries feed sync in place of EDGE; tests share one relay between clients. */
+  feedRelay?: FeedRelay;
 };
 
 /**

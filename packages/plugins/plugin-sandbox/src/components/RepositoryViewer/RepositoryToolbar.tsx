@@ -56,7 +56,7 @@ export const RepositoryToolbar = ({
           ))}
         </Select.Content>
       </Select.Root>
-      <Toolbar.Separator />
+      <Toolbar.Gap />
       <Button.Root
         icon={view === 'files' ? 'ph--clock-counter-clockwise--regular' : 'ph--files--regular'}
         label={t(view === 'files' ? 'show-history.button' : 'show-files.button')}

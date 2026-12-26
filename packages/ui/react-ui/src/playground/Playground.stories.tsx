@@ -612,15 +612,15 @@ const ToolbarSection = () => (
     <Toolbar.Root>
       <Button icon='ph--arrow-counter-clockwise--regular' label='Undo' iconOnly />
       <Button icon='ph--arrow-clockwise--regular' label='Redo' iconOnly />
-      <Toolbar.Separator />
+      <Toolbar.Gap />
       <Toolbar.ToggleGroup type='multiple' aria-label='Marks'>
         <ToggleGroup.Item value='bold' icon='ph--text-b--regular' label='Bold' iconOnly />
         <ToggleGroup.Item value='italic' icon='ph--text-italic--regular' label='Italic' iconOnly />
         <ToggleGroup.Item value='underline' icon='ph--text-underline--regular' label='Underline' iconOnly />
       </Toolbar.ToggleGroup>
-      <Toolbar.Separator />
+      <Toolbar.Gap />
       <Input placeholder='Search' aria-label='Search' />
-      <Toolbar.Separator variant='gap' />
+      <Toolbar.Spacer />
       <Button variant='primary'>Publish</Button>
     </Toolbar.Root>
     <Toolbar.Root>

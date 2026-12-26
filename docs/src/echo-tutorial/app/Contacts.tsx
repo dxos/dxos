@@ -243,7 +243,7 @@ export const Contacts = ({ space, stage, actions, compact }: ContactsProps) => {
                 onChange={(event) => setText(event.target.value)}
               />
             )}
-            <Toolbar.Separator variant='gap' />
+            <Toolbar.Spacer />
             {sorted && count !== undefined && !compact && (
               <span className='text-sm text-description'>
                 {count} {count === 1 ? 'person' : 'people'}

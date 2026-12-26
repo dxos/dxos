@@ -32,7 +32,7 @@ const handler: Operation.WithHandler<typeof CommentOperation.Suggest> = CommentO
       const anchor = yield* markdownAnchor(content, range);
       const before = content.content.slice(range.from, range.to);
 
-      // The suggestion is the assistant's, so it carries the identity the comment agent replies under.
+      // The suggestion is the assistant's, so it carries the identity the comments agent replies under.
       const [identity] = yield* Capability.getAll(AgentIdentity.AgentIdentity);
       const message = Obj.make(Message.Message, {
         created: new Date().toISOString(),

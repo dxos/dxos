@@ -98,13 +98,13 @@ describe('MenuBuilder', () => {
     const graph = MenuBuilder.make()
       .root({ label: 'toolbar' })
       .action('bold', { label: 'Bold', icon: 'ph--text-b--regular' }, () => {})
-      .separator()
+      .spacer()
       .action('search', { label: 'Search', icon: 'ph--magnifying-glass--regular' }, () => {})
       .build();
 
     const separatorNode = graph.nodes.find((node) => node.type === MenuSeparatorType);
     expect(separatorNode).toBeDefined();
-    expect(separatorNode!.properties).toEqual({ variant: 'gap' });
+    expect(separatorNode!.properties).toEqual({ variant: 'spacer' });
 
     const separatorEdge = graph.edges.find((edge) => edge.target === separatorNode!.id);
     expect(separatorEdge).toEqual({ source: 'root', target: separatorNode!.id, relation: 'child' });
@@ -113,9 +113,9 @@ describe('MenuBuilder', () => {
   test('separators added through a subgraph or group keep ids of their own', ({ expect }) => {
     const graph = MenuBuilder.make()
       .root({ label: 'toolbar' })
-      .separator()
-      .subgraph((sub) => sub.action('bold', { label: 'Bold' }, () => {}).separator())
-      .group('more', { label: 'More' }, (group) => group.separator())
+      .spacer()
+      .subgraph((sub) => sub.action('bold', { label: 'Bold' }, () => {}).spacer())
+      .group('more', { label: 'More' }, (group) => group.spacer())
       .build();
 
     const ids = graph.nodes.filter((node) => node.type === MenuSeparatorType).map((node) => node.id);
@@ -123,12 +123,10 @@ describe('MenuBuilder', () => {
   });
 
   test('separators in a separately built graph are renumbered when merged', ({ expect }) => {
-    const extension = MenuBuilder.extend('more', (group) =>
-      group.separator().action('save', { label: 'Save' }, () => {}),
-    );
+    const extension = MenuBuilder.extend('more', (group) => group.spacer().action('save', { label: 'Save' }, () => {}));
     const graph = MenuBuilder.make()
       .root({ label: 'toolbar' })
-      .separator()
+      .spacer()
       .group('more', { label: 'More' }, () => {})
       .subgraph(extension)
       .build();
@@ -212,7 +210,7 @@ describe('MenuBuilder', () => {
     const graph = MenuBuilder.make()
       .root({ label: 'toolbar' })
       .subgraph(addHeadingsSection())
-      .separator()
+      .spacer()
       .subgraph(addFormattingSection())
       .build();
 

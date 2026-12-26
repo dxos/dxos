@@ -158,7 +158,7 @@ const TableEditorWidget = ({ view, tableId, table, range }: TableEditorWidgetPro
   );
   const sourceAction = useCallback<GridEditor.MenuExtension>(
     (menu) =>
-      menu.separator('line').action(
+      menu.gap().action(
         'source',
         {
           label: label('table.source.label'),

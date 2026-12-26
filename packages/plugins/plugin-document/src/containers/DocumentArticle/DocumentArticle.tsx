@@ -17,7 +17,7 @@ import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as SettingsOperation from '@dxos/app-toolkit/SettingsOperation';
 import * as UrlResolution from '@dxos/app-toolkit/UrlResolution';
 import { Obj } from '@dxos/echo';
-import { useResolveRef } from '@dxos/echo-react';
+import { useObject, useResolveRef } from '@dxos/echo-react';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { useIdentity } from '@dxos/halo-react';
 import { log } from '@dxos/log';
@@ -227,9 +227,16 @@ const DocumentArticleImpl = forwardRef<
     }, [manager, enabled, invokePromise, t]);
 
     // The menus open only in the article, while the document is editable: a card or a preview has nothing to edit;
-    // the proofing setting turns off the checks, not the right-click menu.
+    // the settings and the document turn off checks, not the right-click menu.
+    const document = Obj.instanceOf(Markdown.Document, object) ? object : undefined;
+    const [spellcheck] = useObject(document, 'spellcheck');
+    const [grammarCheck] = useObject(document, 'grammarCheck');
     const grammar = useGrammarChecker(settings.grammar, db?.spaceId);
-    const proofingState = useProofing({ db, enabled: settings.proofing ?? true, grammar });
+    const proofingState = useProofing({
+      db,
+      checks: Markdown.getChecks({ spellcheck, grammarCheck }, settings),
+      grammar,
+    });
     const contextMenuActions = useContextMenuActions({
       subject: attendableId ?? id,
       document: Obj.isObject(object) ? Obj.getURI(object) : undefined,

@@ -4,7 +4,7 @@
 
 import React, { useCallback, useMemo } from 'react';
 
-import { ActionMenu, createLineSeparator, createMenuAction, createMenuItemGroup } from '@dxos/react-ui-menu';
+import { ActionMenu, createGap, createMenuAction, createMenuItemGroup } from '@dxos/react-ui-menu';
 import { statusIcon, statusTextStyle } from '@dxos/react-ui-task';
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
@@ -71,7 +71,7 @@ export const TaskStatusFilter = ({ value, onChange, active }: TaskStatusFilterPr
           testId: `tasks.filter.status.${id}`,
         }),
       ),
-      createLineSeparator('taskStatusFilterSeparator').nodes[0],
+      createGap('taskStatusFilterSeparator').nodes[0],
       createMenuAction('status-all', () => onChange(ALL_STATUSES), {
         label: t('filter-status-all.label'),
         icon: 'ph--list-checks--regular',

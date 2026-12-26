@@ -223,10 +223,10 @@ export const TripArticle = ({ role, subject, attendableId, defaultShowGlobe }: T
       },
     );
 
-    // Push the route + map controls together to the trailing edge (single separator, so they sit
+    // Push the route + map controls together to the trailing edge (one spacer, so they sit
     // adjacent rather than spread apart).
     if (hasRoad || mapAvailable) {
-      builder.separator();
+      builder.spacer();
     }
 
     // Offer route planning once the trip has at least one road segment to route.

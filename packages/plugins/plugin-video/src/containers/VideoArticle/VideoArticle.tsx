@@ -186,7 +186,7 @@ const TranscriptTabs = ({
           { variant: 'custom', label: ['transcript.tab.label', { ns: VideoNamespace.key }], render: () => tabs },
           () => {},
         )
-        .separator()
+        .spacer()
         .action(
           'regenerate',
           {

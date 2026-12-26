@@ -211,7 +211,7 @@ Storybook serves on `:9009`. `DX_EDGE_BASE_URL` has no effect here; each story p
 
 | Stories                                                | EDGE                                                                                       |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| `stories-agent` (Setup, DiscordAgent, DiscordPipeline) | Toolbar picker: local (default), dev, preview or production. CommentAgent defaults to dev. |
+| `stories-agent` (Setup, DiscordAgent, DiscordPipeline) | Toolbar picker: local (default), dev, preview or production. CommentsAgent defaults to dev. |
 | `stories-inbox`                                        | Fixed: `MailboxSync` uses preview, `MailboxHost` uses dev.                                 |
 | `stories-assistant` (Interview, AgentPlayground)       | Fixed per story in `src/testing/decorators.tsx`: preview, local EDGE, or offline.          |
 | `plugin-agent`, `plugin-discord`, `plugin-inbox`       | Component stories; no EDGE.                                                                |

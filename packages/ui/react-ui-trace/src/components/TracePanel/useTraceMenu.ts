@@ -75,7 +75,7 @@ export const useTraceMenu = ({
                 () => handleToggle(environment),
               );
             }
-            group.separator('line');
+            group.gap();
             group.action(
               'all',
               { label: ['trace-filter-all.label', { ns: translationKey }], icon: 'ph--list-checks--regular' },

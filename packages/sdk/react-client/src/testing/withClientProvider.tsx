@@ -109,6 +109,11 @@ export type WithMultiClientProviderProps = InitializeProps &
     /** One relay (e.g. `MemoryEdgeInbox`) shared by every client, so they can message each other without EDGE. */
     inboxRelay?: LocalServicesOptions['inboxRelay'];
     /**
+     * One relay (e.g. `MemoryEdgeFeeds`) shared by every client, so feed contents (thread messages, facts) reach the
+     * others without EDGE; the space's documents replicate either way.
+     */
+    feedRelay?: LocalServicesOptions['feedRelay'];
+    /**
      * Wraps each client's story inside its `ClientProvider`, so the client can host what the story
      * needs per client — e.g. a plugin manager adopting it (see plugin-client's `ClientPluginManager`).
      */
@@ -127,6 +132,7 @@ export const withMultiClientProvider = ({
   onCreateIdentity,
   onInitialized,
   inboxRelay,
+  feedRelay,
   wrapper: Wrapper,
   ...props
 }: WithMultiClientProviderProps): Decorator => {
@@ -138,7 +144,7 @@ export const withMultiClientProvider = ({
       const buidler = new TestBuilder();
       return Array.from({ length: numClients }).map(() => {
         return {
-          services: buidler.createLocalClientServices({ inboxRelay }),
+          services: buidler.createLocalClientServices({ inboxRelay, feedRelay }),
         };
       });
     }, [numClients]);

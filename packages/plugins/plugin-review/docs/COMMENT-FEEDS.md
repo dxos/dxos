@@ -4,13 +4,13 @@ Status: stage 1 IMPLEMENTED; stages 2 and 3 are direction, not yet designed in d
 
 ## Problem
 
-The comment agent only understands Markdown. A comment on a diagram gets the reply "my tools only
+The comments agent only understands Markdown. A comment on a diagram gets the reply "my tools only
 let me edit the markdown document", because plugin-review runs its own one-shot LLM call
 (`src/capabilities/agent-runner.ts`) with a Markdown prompt, two text-edit tools, and no context
 for any other subject type. It also imports `@dxos/plugin-document`, which `PLUGIN.mdl` F-7.1
 forbids.
 
-The assistant already does everything the comment agent needs: it binds a subject to a `Chat`, pulls
+The assistant already does everything the comments agent needs: it binds a subject to a `Chat`, pulls
 in that type's skills through `SubjectContext`, and runs turns through `AgentService`. The two
 should share one conversation model instead of keeping two.
 
@@ -21,7 +21,7 @@ thin object that owns (or points at) a feed and adds only what its role needs.
 
 | Container           | Adds to the feed                                      | Owner of the AI turn                                       |
 | ------------------- | ----------------------------------------------------- | ---------------------------------------------------------- |
-| `Thread` (comments) | subject anchor (`AnchoredTo`), `status`, `agent` mode | plugin-assistant, via `AppCapabilities.CommentAgentRunner` |
+| `Thread` (comments) | subject anchor (`AnchoredTo`), `status`, `agent` mode | plugin-assistant, via `AppCapabilities.CommentsAgentRunner` |
 | `Channel`           | `backend` (local feed, email, Bluesky, …)             | plugin-agent relays                                        |
 | `Chat`              | `session` (model), `instructions`, `tasks`, `remote`  | `AgentService`                                             |
 
@@ -41,7 +41,7 @@ comment, and anchors on every chat.
   to the subject.
 - **SubjectContext** — the assistant's per-type contributions that bind skills (the drawing skill for
   a diagram, the Markdown skill for a document).
-- **CommentAgentRunner** — capability in `@dxos/app-toolkit`, contributed by plugin-assistant; neither
+- **CommentsAgentRunner** — capability in `@dxos/app-toolkit`, contributed by plugin-assistant; neither
   plugin depends on the other.
 - **Review Settings** — `commentAgentMode` (`off` | `auto` | `mention`, default `mention`) decides
   which threads get the agent and when it answers.

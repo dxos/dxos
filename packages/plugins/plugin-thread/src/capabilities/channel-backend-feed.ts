@@ -2,17 +2,23 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
 import * as Schema from 'effect/Schema';
 
 import * as Capability from '@dxos/app-framework/Capability';
 import { Database, Feed, Obj } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
+import { log } from '@dxos/log';
 import { Channel, Message } from '@dxos/types';
 
 import { ChannelBackend, ThreadCapabilities } from '#types';
 
-const withFeed = (channel: Channel.Channel, run: (feed: Feed.Feed) => Effect.Effect<void, never, Database.Service>) =>
+const withFeed = (
+  channel: Channel.Channel,
+  run: (feed: Feed.Feed, db: Database.Database) => Effect.Effect<void, never, Database.Service>,
+) =>
   Effect.gen(function* () {
     const db = Obj.getDatabase(channel);
     invariant(db, 'Database not found');
@@ -21,7 +27,7 @@ const withFeed = (channel: Channel.Channel, run: (feed: Feed.Feed) => Effect.Eff
     // given the channel by reference) has not resolved its config ref yet, so its target is still undefined.
     const feed = yield* Database.load(channel.backend.config);
     invariant(Obj.instanceOf(Feed.Feed, feed), 'Channel is not feed-backed');
-    yield* run(feed).pipe(Effect.provide(Database.layer(db)));
+    yield* run(feed, db).pipe(Effect.provide(Database.layer(db)));
   });
 
 /**
@@ -36,14 +42,28 @@ export const feedChannelBackend: ThreadCapabilities.ChannelBackendProvider = {
   createFields: Schema.Struct({}),
   makeConfig: () => Feed.make(),
   subscribe: (channel, onMessages) => {
-    const feed = Channel.getFeed(channel);
-    const db = Obj.getDatabase(channel);
-    if (!feed || !db) {
-      onMessages([]);
-      return () => {};
-    }
-
-    return ChannelBackend.subscribeFeed(db, feed, onMessages);
+    let unsubscribe: (() => void) | undefined;
+    // Waits for the feed: a client that has just joined the space may show the channel before its feed has loaded.
+    const fiber = Effect.runFork(
+      withFeed(channel, (feed, db) =>
+        Effect.sync(() => {
+          unsubscribe = ChannelBackend.subscribeFeed(db, feed, onMessages);
+        }),
+      ).pipe(
+        Effect.catchCause((cause) =>
+          Effect.sync(() => {
+            if (!Cause.hasInterruptsOnly(cause)) {
+              log.warn('channel feed did not load', { channel: channel.id, error: Cause.squash(cause) });
+              onMessages([]);
+            }
+          }),
+        ),
+      ),
+    );
+    return () => {
+      Effect.runFork(Fiber.interrupt(fiber));
+      unsubscribe?.();
+    };
   },
   send: (channel, message) => withFeed(channel, (feed) => Feed.append(feed, [message])),
   updateMessage: (_channel, message, text) => Effect.sync(() => Message.setText(message, text)),

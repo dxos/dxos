@@ -34,7 +34,9 @@ import { random } from '@dxos/random';
 import { useSpaces } from '@dxos/react-client/echo';
 import { useAttentionAttributes } from '@dxos/react-ui-attention';
 import { translations as documentTranslations } from '@dxos/react-ui-document/translations';
+import { ObjectProperties } from '@dxos/react-ui-form';
 import * as UiHooks from '@dxos/react-ui/Hooks';
+import * as Layout from '@dxos/react-ui/Layout';
 import { withLayout } from '@dxos/react-ui/testing';
 import { Text } from '@dxos/schema';
 import { type ValueGenerator, createObjectFactory } from '@dxos/schema/testing';
@@ -109,9 +111,11 @@ type StoryArgs = {
   people?: string[];
   /** Names of organizations to add to the space. */
   organizations?: string[];
+  /** Show the document's properties beside it. */
+  properties?: boolean;
 };
 
-const DefaultStory = () => {
+const DefaultStory = ({ properties }: StoryArgs) => {
   const { invokePromise } = Hooks.useOperationInvoker();
   const [space] = useSpaces();
   const docs = useQuery(space?.db, Query.type(Markdown.Document));
@@ -126,9 +130,21 @@ const DefaultStory = () => {
     }
   }, [space, invokePromise]);
 
+  const article = <Surface.Surface type={AppSurface.Article} data={data} limit={1} />;
   return (
     <div className='contents' {...attentionAttrs}>
-      <Surface.Surface type={AppSurface.Article} data={data} limit={1} />
+      {properties ? (
+        <Layout.Grid cols={['fill', '20rem']} classNames='dx-fill'>
+          {article}
+          {doc && (
+            <ObjectProperties object={doc}>
+              <Surface.Surface type={AppSurface.ObjectProperties} data={{ subject: doc }} />
+            </ObjectProperties>
+          )}
+        </Layout.Grid>
+      ) : (
+        article
+      )}
     </div>
   );
 };
@@ -504,6 +520,61 @@ export const ProofingRichText: Story = {
   },
   play: async ({ canvasElement }) => {
     await expectProofing(canvasElement);
+  },
+};
+
+const expectSwitches = async (canvasElement: HTMLElement) => {
+  await expectProofing(canvasElement);
+  const canvas = within(canvasElement);
+  const editor = canvasElement.querySelector('.cm-editor, wordgard-editor');
+  const spelling = await canvas.findByLabelText('Check spelling');
+  const grammar = await canvas.findByLabelText('Check grammar');
+  const marks = () => canvasElement.querySelectorAll('.dx-proofing-spelling').length;
+
+  // Unset, the switches show the settings: spelling on, grammar off.
+  await expect(spelling).toBeChecked();
+  await expect(grammar).not.toBeChecked();
+
+  // Spelling goes; the mentions that can be linked, and the grammar switch, stay as they were.
+  await userEvent.click(spelling);
+  await waitFor(() => expect(marks()).toBe(0));
+  await expect(canvasElement.querySelectorAll('.dx-proofing-link').length).toBe(2);
+  await expect(grammar).not.toBeChecked();
+
+  await userEvent.click(grammar);
+  await waitFor(() => expect(grammar).toBeChecked());
+  await expect(spelling).not.toBeChecked();
+
+  await userEvent.click(spelling);
+  await waitFor(() => expect(marks()).toBeGreaterThanOrEqual(3));
+  await expect(canvasElement.querySelector('.cm-editor, wordgard-editor')).toBe(editor);
+};
+
+/** The document's own spelling and grammar switches, beside it as the Properties companion shows them. */
+export const Checks: Story = {
+  args: {
+    title: 'Checks',
+    content: PROOFING_TEXT.join('\n\n'),
+    people: ['Alice Smith'],
+    organizations: ['Acme Corp'],
+    properties: true,
+  },
+  play: async ({ canvasElement }) => {
+    await expectSwitches(canvasElement);
+  },
+};
+
+/** The same switches on a rich text document. */
+export const ChecksRichText: Story = {
+  args: {
+    title: 'Checks rich text',
+    richText: ['# Checks rich text', ...PROOFING_TEXT].join('\n\n'),
+    people: ['Alice Smith'],
+    organizations: ['Acme Corp'],
+    properties: true,
+  },
+  play: async ({ canvasElement }) => {
+    await expectSwitches(canvasElement);
   },
 };
 

@@ -11,7 +11,7 @@ import { withLayout, withTheme } from '@dxos/react-ui/testing';
 
 import { ActorArticle, type ActorStoryArgs, withActors } from '../testing/actors/index.ts';
 import { echoFlow } from '../testing/flows/echo.ts';
-import { markdownFlow } from '../testing/flows/markdown.ts';
+import { DIAGRAM_NAME, DIAGRAM_REPLY, markdownDiagramFlow, markdownFlow } from '../testing/flows/markdown.ts';
 import { teamFlow } from '../testing/flows/team.ts';
 
 const meta = {
@@ -32,6 +32,44 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
+/** The two comments panels, Ben's and Dev's, each show the text. */
+const expectInBothPanels = (canvasElement: HTMLElement, text: string) =>
+  expect(canvasElement.textContent?.split(text)).toHaveLength(3);
+
+/** Steps the scene to its end, and checks that every actor's editor has the finished text and the three threads. */
+const playMarkdown = async (canvasElement: HTMLElement) => {
+  await waitFor(() => expect(window.grid).toBeDefined(), { timeout: 45_000 });
+  const grid = window.grid;
+  // Coarse steps: each seek waits for replication, and the test only needs the end state.
+  for (let ms = 0; grid && ms <= grid.total; ms += 500) {
+    await grid.seek(ms);
+  }
+
+  // Actors wait in scene time, so a step that slipped past the scripted end only runs if time keeps moving.
+  const lastReply = 'iOS is in review';
+  for (let extra = 500; grid && extra <= 30_000 && !canvasElement.textContent?.includes(lastReply); extra += 500) {
+    await grid.seek(grid.total + extra);
+  }
+
+  await waitFor(
+    async () => {
+      // The actors' article editors, not the comment composers, which are editors too.
+      const views = window.actorScene?.views ?? [];
+      await expect(views).toHaveLength(markdownFlow.actors.length);
+      for (const view of views) {
+        const text = view?.state.doc.toString();
+        await expect(text).toContain('Mobile apps ship in the same release.');
+        await expect(text).toContain('a fortnight later');
+        await expect(view?.dom.querySelectorAll('.cm-comment').length).toBeGreaterThanOrEqual(3);
+      }
+      for (const message of ['Which spaces are in the first cohort', 'Design partners first', lastReply]) {
+        await expectInBothPanels(canvasElement, message);
+      }
+    },
+    { timeout: 10_000 },
+  );
+};
+
 /**
  * Four actors, each a separate identity in its own app, on one new markdown document: Ada and Ben write
  * their own sections, Cleo fixes their typos, Dev highlights phrases and opens comment threads.
@@ -45,39 +83,37 @@ export const Markdown: Story = {
  * The same scene stepped through scene time as fast as it settles, as the frame renderer does: every
  * actor's editor converges on the finished text, and Dev's three threads reach every actor.
  */
-export const TestMarkdown: Story = {
-  decorators: [withActors({ flow: markdownFlow })],
+export const MarkdownTest: Story = {
+  // By word, as every edit goes through four clients, and single keystrokes only matter to who watches.
+  decorators: [withActors({ flow: { ...markdownFlow, typing: 'words' } })],
+  args: { stepped: true },
+  play: async ({ canvasElement }) => playMarkdown(canvasElement),
+};
+
+/** The Markdown scene, in which Dev's comment asks `@kai` for a canvas diagram; a scripted Kai draws it and embeds it. */
+export const MarkdownDiagram: Story = {
+  decorators: [withActors({ flow: markdownDiagramFlow })],
+  tags: ['!test'],
+};
+
+/** The same scene stepped: Kai's diagram is drawn in every actor's document, and Kai's answer reaches the comments. */
+export const MarkdownDiagramTest: Story = {
+  decorators: [withActors({ flow: { ...markdownDiagramFlow, typing: 'words' } })],
   args: { stepped: true },
   play: async ({ canvasElement }) => {
-    await waitFor(() => expect(window.grid).toBeDefined(), { timeout: 45_000 });
-    const grid = window.grid;
-    // Coarse steps: each seek waits for replication, and the test only needs the end state.
-    for (let ms = 0; grid && ms <= grid.total; ms += 500) {
-      await grid.seek(ms);
-    }
-
-    // Actors wait in scene time, so a step that slipped past the scripted end only runs if time keeps moving.
-    const lastReply = 'iOS is in review';
-    for (let extra = 500; grid && extra <= 30_000 && !canvasElement.textContent?.includes(lastReply); extra += 500) {
-      await grid.seek(grid.total + extra);
-    }
-
+    await playMarkdown(canvasElement);
     await waitFor(
       async () => {
-        // The actors' article editors, not the comment composers, which are editors too.
         const views = window.actorScene?.views ?? [];
-        await expect(views).toHaveLength(markdownFlow.actors.length);
+        await expect(views).toHaveLength(markdownDiagramFlow.actors.length);
         for (const view of views) {
-          const text = view?.state.doc.toString();
-          await expect(text).toContain('Mobile apps ship in the same release.');
-          await expect(text).toContain('a fortnight later');
-          await expect(view?.dom.querySelectorAll('.cm-comment').length).toBeGreaterThanOrEqual(3);
+          await expect(view?.state.doc.toString()).toContain(`![${DIAGRAM_NAME}](`);
+          await expect(view?.dom.textContent).toContain('Laptop');
+          await expect(view?.dom.textContent).toContain('Desktop');
         }
-        // Ben's answers reach the comments panels.
-        await expect(canvasElement.textContent).toContain('Design partners first');
-        await expect(canvasElement.textContent).toContain(lastReply);
+        await expectInBothPanels(canvasElement, DIAGRAM_REPLY);
       },
-      { timeout: 10_000 },
+      { timeout: 30_000 },
     );
   },
 };
@@ -105,7 +141,7 @@ export const Echo: Story = {
  * The ECHO scene stepped to its end: every writer's view converges on the finished document, drafts edited away.
  * Out of the CI run (sixteen clients take minutes to step through); `tools/autocue/showcase/probe-scene.mjs` runs it.
  */
-export const TestEcho: Story = {
+export const EchoTest: Story = {
   decorators: [withActors({ flow: echoFlow, bars: false })],
   args: { stepped: true },
   tags: ['!test'],

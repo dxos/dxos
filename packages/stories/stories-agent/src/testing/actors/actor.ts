@@ -76,6 +76,9 @@ const makeRandom = (seed: number) => {
 /** Windows in which no actor edits: the last `length` ms of every `every` ms of scene time. */
 export type QuietWindows = { every: number; length: number };
 
+/** How much text one edit adds; a word takes as long as its keystrokes would. */
+export type Typing = 'keystrokes' | 'words';
+
 export class Actor {
   readonly #random: () => number;
   /** A heading the view keeps at its top while the actor types, so their chapter stays in view. */
@@ -87,6 +90,7 @@ export class Actor {
     readonly clock: VirtualClock,
     readonly binding: ActorBinding,
     readonly quiet?: QuietWindows,
+    readonly typing: Typing = 'keystrokes',
   ) {
     this.#random = makeRandom(index + 1);
   }
@@ -158,24 +162,27 @@ export class Actor {
     return { from, to };
   }
 
-  /** Types at the caret, one keystroke at a time; a selection is replaced by the first keystroke. */
+  /** Types at the caret, by keystroke or by word; a selection is replaced by the first of them. */
   async type(text: string, { cps = DEFAULT_CPS }: TypeOptions = {}): Promise<void> {
-    for (const char of text) {
+    const parts = this.typing === 'words' ? (text.match(/\S+\s*|\s+/g) ?? []) : [...text];
+    for (const part of parts) {
       const { from, to } = this.view.state.selection.main;
       this.view.dispatch({
-        changes: { from, to, insert: char },
-        selection: { anchor: from + char.length },
+        changes: { from, to, insert: part },
+        selection: { anchor: from + part.length },
         scrollIntoView: !this.#pinned,
         userEvent: 'input.type',
       });
-      if (char === ' ' || char === '\n') {
+      if (/\s$/.test(part)) {
         this.#repin();
       }
 
       // Spaces and punctuation take longer, as a typist's rhythm does.
       const base = 1_000 / cps;
-      const factor = char === ' ' ? 1.4 : /[.,;:!?]/.test(char) ? 3 : 0.6 + this.#random() * 0.8;
-      await this.pause(base * factor);
+      const factors = [...part].map((char) =>
+        char === ' ' ? 1.4 : /[.,;:!?]/.test(char) ? 3 : 0.6 + this.#random() * 0.8,
+      );
+      await this.pause(factors.reduce((total, factor) => total + base * factor, 0));
     }
     this.#repin();
   }

@@ -118,7 +118,7 @@ export const useMessageActions = ({
             // Archive is one toggle of the `inbox` tag — label and icon follow current membership.
             if (onArchive || onDelete) {
               if (onReply || onForward || onAiReply) {
-                builder.separator('line');
+                builder.gap();
               }
               if (onArchive) {
                 builder.action(
@@ -141,7 +141,7 @@ export const useMessageActions = ({
             // Derive-something-from-this-message actions. Grouped with the contributed extractors
             // because they are the same gesture: turn this message into another object.
             if (onCreateProject || extractActions.length > 0 || senderActions.length > 0) {
-              builder.separator('line');
+              builder.gap();
             }
             if (onCreateProject) {
               builder.action(
@@ -182,7 +182,7 @@ export const useMessageActions = ({
 
             // Open, plus actions contributed by other plugins.
             if (onOpen) {
-              builder.separator('line');
+              builder.gap();
               openGroup({ ns: InboxNamespace.key, labelKey: 'message-toolbar-open.menu', onOpen })(builder);
             }
             builder.subgraph(graphActions(graph, get, nodeId, { filter: isToolbarAction, rootId: 'more' }));

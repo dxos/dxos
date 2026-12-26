@@ -196,6 +196,31 @@ describe('ReadSource', () => {
             .facts.map(({ text }) => text)
             .sort(),
         ).toEqual(['Dima owns indexer', 'Josiah reviews fix', 'race is in v12 index migration']);
+
+        // A fact filed under a document goes with it, before anything has cleaned up the memory.
+        const chapter = yield* Database.add(Markdown.make({ name: 'Chapter', content: '' }));
+        const brain = yield* BrainService.BrainService;
+        const conversation = Fact.SourceUri.make(Obj.getURI(chapter));
+        const source = Fact.SourceUri.make(`${conversation}#1`);
+        const filed = facts.map((fact) => ({
+          ...fact,
+          id: Fact.FactId.make(`${fact.id}-filed`),
+          graph: undefined,
+          attribution: { ...fact.attribution, source, conversation },
+        }));
+        yield* brain.push(agent.id, filed);
+        const both = yield* Operation.invoke(MemoryOperation.Recall, {});
+        expect(both.facts.map(({ sourceName }) => sourceName).sort()).toEqual([
+          'CI triage',
+          'CI triage',
+          'CI triage',
+          'Chapter',
+          'Chapter',
+          'Chapter',
+        ]);
+        yield* Database.remove(chapter);
+        yield* Database.flush();
+        expect((yield* Operation.invoke(MemoryOperation.Recall, {})).facts).toHaveLength(3);
       },
       Effect.provide(TestLayer),
       TestHelpers.provideTestContext,

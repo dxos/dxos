@@ -128,6 +128,17 @@ describe('SceneEditor', () => {
     expect(twoD.every(Boolean)).toBe(true);
   });
 
+  test('the camera bar floats over the view, apart from the docked bar', () => {
+    for (const dim of ['2d', '3d'] as const) {
+      render(<Editor dim={dim} />);
+      const docked = screen.getByTestId('scene-bar');
+      expect(docked.contains(screen.getByTestId('scene-action-undo'))).toBe(true);
+      expect(docked.contains(screen.getByTestId('toolbar-fit'))).toBe(false);
+      expect(screen.getByTestId('viewport').contains(screen.getByTestId('toolbar-fit'))).toBe(true);
+      cleanup();
+    }
+  });
+
   test('card role renders the viewport only', () => {
     render(<Editor dim='3d' role='card' />);
     expect(screen.getByTestId('viewport')).toBeDefined();

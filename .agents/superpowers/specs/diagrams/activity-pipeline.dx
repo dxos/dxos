@@ -1,0 +1,26 @@
+diagram flow=down
+group sources "What people work on" {
+  node Feed "Chat, email, call" ref="packages/plugins/plugin-brain/src/ConversationRoutine.ts"
+  node Text "Document, outline" ref="packages/sdk/types/src/types/Outline.ts"
+}
+group run "One run per object" below sources {
+  node Reader "Reader" ref="packages/core/compute/pipeline-conversation/src/analyze.ts"
+  node Facts "Facts" ref="packages/core/compute/pipeline-rdf/src/pipeline.ts"
+  node Research "Web research" ref="packages/core/compute/assistant-toolkit/src/skills/websearch/toolkit.ts"
+}
+node Names "Names" ref="packages/core/compute/pipeline-conversation/src/entities.ts"
+group results "Results" below run {
+  node Memory "Space memory" ref="packages/core/echo/echo-memory/src/MemoryService.ts"
+  node Findings "Web findings"
+}
+node Companion "Insights companion" ref="packages/plugins/plugin-brain/src/containers/FactsCompanion/FactsCompanion.tsx"
+edge Feed -> Reader "routine"
+edge Text -> Reader "after a pause"
+edge Reader -> Names
+edge Reader -> Facts
+edge Facts -> Research "topics"
+edge Facts -> Memory
+edge Research -> Findings
+edge Memory -> Companion
+edge Names -> Companion "not stored"
+edge Findings -> Companion

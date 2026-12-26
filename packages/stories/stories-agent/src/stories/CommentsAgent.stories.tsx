@@ -37,7 +37,7 @@ import {
   FAKE_STEP,
   createDecorators,
   edgeFake,
-  fakeCommentAgent,
+  fakeCommentsAgent,
   storyConfig,
   storyParameters,
 } from '../testing/index.ts';
@@ -48,7 +48,7 @@ type StoryArgs = {
 };
 
 const meta: Meta<StoryArgs> = {
-  title: 'stories/stories-agent/CommentAgent',
+  title: 'stories/stories-agent/CommentsAgent',
   // The layout is the runtime one `onInit` returns.
   render: (_args, { parameters }) => (
     <Panel.Root>
@@ -83,7 +83,7 @@ type Story = StoryObj<StoryArgs>;
  * The objects a comment can be left on, the review plugin that owns the threads, and the space it persists them in.
  * Without an `agentRunner` the review plugin uses the one the assistant contributes.
  */
-const commentPlugins = (agentRunner?: AppCapabilities.CommentAgentRunner) => [
+const commentPlugins = (agentRunner?: AppCapabilities.CommentsAgentRunner) => [
   SpacePlugin.make({}),
   DocumentPlugin.make(),
   IllustratorPlugin.make(),
@@ -219,7 +219,7 @@ const fakeDecorators = (subject: SubjectFactory) =>
   createDecorators<StoryArgs>({
     config: edgeFake,
     agents: false,
-    plugins: commentPlugins(fakeCommentAgent),
+    plugins: commentPlugins(fakeCommentsAgent),
     types: commentTypes,
     ...subject({ trace: false }),
   });
@@ -316,7 +316,7 @@ export const Default: Story = {
  *
  * Try:
  * 1. Reply `@kai translate this into japanese` (the play does): the fake assistant answers in the thread.
- * 2. Reply without `@Kai`: nothing answers (the comment agent mode is `mention`).
+ * 2. Reply without `@Kai`: nothing answers (the comments agent mode is `mention`).
  * 3. Select text and click the toolbar's comment button: a new thread anchored to the selection opens.
  */
 export const Markdown: Story = {

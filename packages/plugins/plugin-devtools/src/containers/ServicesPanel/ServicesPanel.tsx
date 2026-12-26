@@ -41,7 +41,7 @@ export const ServicesPanel = () => {
       <Panel.Header>
         <Toolbar.Root>
           <Toolbar.Text>{t('services-count.label', { local: services.length - remote, remote })}</Toolbar.Text>
-          <Toolbar.Separator variant='gap' />
+          <Toolbar.Spacer />
           <Toolbar.ToggleGroup
             type='single'
             value={view}

@@ -55,7 +55,7 @@ export const AgentArticle = ({ role, subject: agent }: AgentArticleProps) => {
     <Panel.Root role={role}>
       <Panel.Header>
         <Toolbar.Root classNames='dx-document'>
-          <Toolbar.Separator />
+          <Toolbar.Gap />
           <Button.Root icon='ph--trash--regular' label={t('reset-history.button')} onClick={handleResetHistory} />
         </Toolbar.Root>
       </Panel.Header>

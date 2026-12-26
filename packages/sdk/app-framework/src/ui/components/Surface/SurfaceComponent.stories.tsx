@@ -127,7 +127,7 @@ const DefaultStory = ({ debug: debugProp }: StoryArgs) => {
           <Button.Root onClick={handleAdd}>Add</Button.Root>
           <Button.Root onClick={handleSelect}>Pick</Button.Root>
           <Button.Root onClick={handleError}>Error</Button.Root>
-          <Toolbar.Separator />
+          <Toolbar.Gap />
           <Field.Root>
             <Field.Label classNames='pr-1'>Debug</Field.Label>
             <Input.Switch checked={debug} onCheckedChange={({ checked }) => handleToggleDebug(checked)} />

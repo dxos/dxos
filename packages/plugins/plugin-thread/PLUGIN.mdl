@@ -169,7 +169,8 @@ op ConnectChannel
 feat F-1: Channel chat
   uses: [AppendChannelMessage, Channel]
   req F-1.1: A Channel article MUST render its feed messages newest-last with a
-    pinned composer; sending invokes AppendChannelMessage.
+    pinned composer; sending invokes AppendChannelMessage. A channel whose feed has not loaded yet MUST show its
+    messages once it has.
   req F-1.2: Externally-synced channels (those carrying foreign-key Obj.Meta) MUST
     render read-only — the composer is suppressed.
   req F-1.3: The messages MUST grow up from the composer: a short chat sits on it, a long one opens at its newest
@@ -859,4 +860,13 @@ decision D-69: Another plugin says which objects a chat's messages name, through
   for: user:richburdon
   affects: [F-1.20]
   why: The chat works without a plugin that reads messages.
+```
+
+```mdl
+decision D-70: A channel waits for its feed to load and then shows its messages.
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.1]
+  why: A person who had just joined a space saw an empty channel until they opened it again.
 ```
