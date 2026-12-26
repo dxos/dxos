@@ -21,6 +21,9 @@
   --spacing-card-min-height: 18rem;
   --spacing-card-max-height: 30rem;
 
+  /** A message that stands alone, centered in an article. */
+  --spacing-message-min-width: 24rem;
+
   --spacing-tag-padding-block: 0.125rem;
 
   /** The one spacing ramp: 4 / 8 / 12 / 16 / 24 / 32. Every other spacing family aliases onto it. */

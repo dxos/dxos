@@ -29,7 +29,7 @@ export const translations = [
         'scores.empty.label': 'Nothing to score yet.',
         'create-panel.variant.label': 'Select renderer',
         'create-panel.variant.placeholder': 'Search renderers...',
-        'unsupported-variant.title': 'Nothing here can open this drawing',
+        'unsupported-variant.title': "This drawing can't be opened",
         'edit-in-excalidraw.label': 'Edit in Excalidraw',
         'edit-in-tldraw.label': 'Edit in tldraw',
         'edit-in-canvas.label': 'Edit in Canvas',

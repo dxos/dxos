@@ -17,6 +17,7 @@ import * as Button from '@dxos/react-ui/Button';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
+import type * as Util from '@dxos/react-ui/Util';
 import { osTranslations } from '@dxos/ui-theme';
 
 import { SettingsOperation } from '../../../operations/index.ts';
@@ -28,18 +29,20 @@ export { getPluginKey } from './plugin-key.ts';
 // Root
 //
 
-export type RootProps = PropsWithChildren<{
-  /** Key of the plugin that is needed; see {@link getPluginKey}. */
-  plugin?: string;
-  /** Heads the notice when no plugin that is installed and off can be named. */
-  title?: string;
-}>;
+export type RootProps = Util.ThemedClassName<
+  PropsWithChildren<{
+    /** Key of the plugin that is needed; see {@link getPluginKey}. */
+    plugin?: string;
+    /** Heads the notice when no plugin that is installed and off can be named. */
+    title?: string;
+  }>
+>;
 
 /**
- * Says that a plugin is needed, with a button that enables it. When there is none to enable, the button searches the
- * plugin registry for it. The children replace the standard message.
+ * Says that a plugin is needed, with a button that enables it, or tries again when it failed to start. When there is
+ * none to enable, the button searches the plugin registry for it. The children replace the standard message.
  */
-export const Root = ({ plugin: key, title, children }: RootProps) => {
+export const Root = ({ classNames, plugin: key, title, children }: RootProps) => {
   const { t } = UiHooks.useTranslation(osTranslations);
   const manager = PluginManagerProvider.usePluginManager();
   const enabled = useAtomValue(manager.enabled);
@@ -50,13 +53,19 @@ export const Root = ({ plugin: key, title, children }: RootProps) => {
   const [state, setState] = useState<'idle' | 'pending' | 'failed'>('idle');
 
   const profile = plugins.find(({ meta }) => meta.profile.key === key)?.meta.profile;
-  // Listed as enabled before it has started, so the notice stays as it is until then.
-  const disabled = profile && (state === 'pending' || !enabled.includes(profile.key)) ? profile : undefined;
-  const name = disabled && (disabled.name ?? disabled.key);
+  const failure = failures.find(({ id }) => id === key);
+  // Listed as enabled before it has started, and still so after some failures.
+  const stopped = profile && (state === 'pending' || failure || !enabled.includes(profile.key)) ? profile : undefined;
+  const failed = stopped && state !== 'pending' && (failure || state === 'failed');
+  const name = stopped && (stopped.name ?? stopped.key);
 
   const handleEnable = async (key: string) => {
     setState('pending');
-    const succeeded = await manager.enable(key).pipe(
+    // Enabling a plugin that is on does not run a module that failed again, so it is turned off first.
+    const restart = failure?.phase === 'activation' && enabled.includes(key);
+    const ready = restart ? manager.disable(key, { cascade: false }) : Effect.succeed(true);
+    const succeeded = await ready.pipe(
+      Effect.flatMap((ready) => (ready ? manager.enable(key) : Effect.succeed(false))),
       Effect.catchCause((cause) => {
         log.warn('failed to enable plugin', { key, cause });
         return Effect.succeed(false);
@@ -66,28 +75,32 @@ export const Root = ({ plugin: key, title, children }: RootProps) => {
     setState(succeeded ? 'idle' : 'failed');
   };
 
-  // A plugin whose modules fail to start is turned off again after `enable` has succeeded.
-  const failed =
-    disabled && state !== 'pending' && (state === 'failed' || failures.some(({ id }) => id === disabled.key));
   return (
-    <Banner.Root valence={failed ? 'error' : 'info'} icon='ph--puzzle-piece--regular' data-testid='missingPlugin'>
+    <Banner.Root
+      classNames={classNames}
+      valence={failed ? 'error' : 'info'}
+      icon={failed ? undefined : 'ph--puzzle-piece--regular'}
+      data-testid='missingPlugin'
+    >
       <Banner.Title>
-        {name ? t('missing-plugin.title', { plugin: name }) : (title ?? t('missing-plugin.unknown.title'))}
+        {name
+          ? t(failed ? 'missing-plugin.failed.title' : 'missing-plugin.title', { plugin: name })
+          : (title ?? t('missing-plugin.unknown.title'))}
       </Banner.Title>
       <Banner.Body>
         {failed
-          ? t('missing-plugin.failed.message', { plugin: name })
-          : (children ?? (name ? t('missing-plugin.message', { plugin: name }) : t('missing-plugin.unknown.message')))}
+          ? t('missing-plugin.failed.message')
+          : (children ?? t(name ? 'missing-plugin.message' : 'missing-plugin.unknown.message'))}
       </Banner.Body>
-      {disabled ? (
+      {stopped ? (
         <Button.Group>
           <Button.Root
             variant='primary'
             disabled={state === 'pending'}
-            onClick={() => void handleEnable(disabled.key)}
+            onClick={() => void handleEnable(stopped.key)}
             data-testid='missingPlugin.enable'
           >
-            {t('missing-plugin.enable.label')}
+            {t(failed ? 'missing-plugin.retry.label' : 'missing-plugin.enable.label')}
           </Button.Root>
         </Button.Group>
       ) : (
@@ -125,7 +138,7 @@ export const Article = ({ role, ...props }: ArticleProps) => (
   <Panel.Root role={role}>
     <Panel.Body asChild>
       <Layout.Grid center classNames='p-8'>
-        <Root {...props} />
+        <Root {...props} classNames={['min-w-[min(100%,var(--spacing-message-min-width))]', props.classNames]} />
       </Layout.Grid>
     </Panel.Body>
   </Panel.Root>
