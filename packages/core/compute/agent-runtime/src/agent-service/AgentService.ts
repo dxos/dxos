@@ -67,33 +67,30 @@ export interface SessionHandle {
 /**
  * Opens `chat` and binds the `Agent` verbs to it.
  */
-export const bindSession = (
-  chat: Agent.Session,
-  options?: Agent.OpenSessionOptions,
-): Effect.Effect<SessionHandle, never, Agent.Service | Database.Service> =>
-  Effect.gen(function* () {
-    yield* Agent.open(chat, options);
-    const feed = yield* Database.load(chat.feed).pipe(Effect.orDie);
-    const context = yield* Effect.context<Agent.Service | Database.Service>();
-    const running = yield* Agent.running(chat);
-    return {
-      chat,
-      feed,
-      getContext: () => AiContext.boundObjects(feed),
-      addContext: (refs) => bindObjects(feed, refs),
-      submitPrompt: (prompt, { thread, ...options } = {}) =>
-        Agent.sendEvent({
-          content: prompt,
-          target: { kind: 'session', session: chat, ...(thread ? { thread } : {}) },
-          ...options,
-        }).pipe(Effect.asVoid, Effect.provide(context)),
-      running,
-      waitForCompletion: () => Agent.waitForCompletion(chat).pipe(Effect.provide(context)),
-      terminate: () => Agent.terminate(chat).pipe(Effect.provide(context)),
-      subscribeEphemeral: (ephemeralOptions) =>
-        Agent.subscribeEphemeral(chat, ephemeralOptions).pipe(Stream.provideContext(context)),
-    };
-  });
+export const bindSession = Effect.fnUntraced(function* (chat: Agent.Session, options?: Agent.OpenSessionOptions) {
+  yield* Agent.open(chat, options);
+  const feed = yield* Database.load(chat.feed).pipe(Effect.orDie);
+  const context = yield* Effect.context<Agent.Service | Database.Service>();
+  const running = yield* Agent.running(chat);
+  const handle: SessionHandle = {
+    chat,
+    feed,
+    getContext: () => AiContext.boundObjects(feed),
+    addContext: (refs) => bindObjects(feed, refs),
+    submitPrompt: (prompt, { thread, ...options } = {}) =>
+      Agent.sendEvent({
+        content: prompt,
+        target: { kind: 'session', session: chat, ...(thread ? { thread } : {}) },
+        ...options,
+      }).pipe(Effect.asVoid, Effect.provide(context)),
+    running,
+    waitForCompletion: () => Agent.waitForCompletion(chat).pipe(Effect.provide(context)),
+    terminate: () => Agent.terminate(chat).pipe(Effect.provide(context)),
+    subscribeEphemeral: (ephemeralOptions) =>
+      Agent.subscribeEphemeral(chat, ephemeralOptions).pipe(Stream.provideContext(context)),
+  };
+  return handle;
+});
 
 // TODO(burdon): Agent identity?
 export interface CreateSessionOptions {

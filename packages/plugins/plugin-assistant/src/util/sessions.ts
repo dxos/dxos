@@ -26,8 +26,8 @@ export const makeSessionOptions = (
   manager: CapabilityManager.CapabilityManager,
   registry: Registry.Registry,
 ): Required<Pick<AgentService.Options, 'createSession' | 'prepareSession' | 'sessionOptions'>> => ({
-  createSession: ({ about, name }) =>
-    Effect.gen(function* () {
+  createSession: Effect.fnUntraced(
+    function* ({ about, name }) {
       const uri = about && Obj.getURI(about);
       const cache = Option.getOrUndefined(
         yield* Capabilities.getAtomValueOption(AssistantCapabilities.CompanionChatCache),
@@ -45,10 +45,13 @@ export const makeSessionOptions = (
         }));
       }
       return chat;
-    }).pipe(Effect.provideService(Capability.Service, manager), Effect.orDie),
+    },
+    Effect.provideService(Capability.Service, manager),
+    Effect.orDie,
+  ),
 
-  prepareSession: (session, about) =>
-    Effect.gen(function* () {
+  prepareSession: Effect.fnUntraced(
+    function* (session, about) {
       // As the chat's own UI does before its first request: the process reads the model off the chat, so a chat without
       // one is stamped with the model its picker would show.
       const preset = chatPreset(manager);
@@ -68,11 +71,11 @@ export const makeSessionOptions = (
           currentChat: { ...current.currentChat, [Obj.getURI(about)]: Obj.getURI(session) },
         }));
       }
-    }).pipe(
-      Effect.provideService(Capability.Service, manager),
-      Effect.provideService(Registry.Service, registry),
-      Effect.orDie,
-    ),
+    },
+    Effect.provideService(Capability.Service, manager),
+    Effect.provideService(Registry.Service, registry),
+    Effect.orDie,
+  ),
 
   sessionOptions: (session) => {
     const preset = chatPreset(manager);

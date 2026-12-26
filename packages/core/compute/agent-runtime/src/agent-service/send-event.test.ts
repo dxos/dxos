@@ -156,70 +156,65 @@ describe('Agent.sendEvent', () => {
     ),
   );
 
-  let routed: Agent.Session[] = [];
-  it.effect(
-    'delivers to every session the injected router names, and to none when it names none',
-    Effect.fnUntraced(
-      function* ({ expect }) {
-        const object = yield* makeSubject;
-        const { sessions: none } = yield* Agent.sendEvent({ content: 'Drop.', target: { kind: 'object', object } });
-        expect(none).toEqual([]);
+  it.effect('delivers to every session the injected router names, and to none when it names none', (ctx) => {
+    const { expect } = ctx;
+    const routed: Agent.Session[] = [];
+    return Effect.gen(function* () {
+      const object = yield* makeSubject;
+      const { sessions: none } = yield* Agent.sendEvent({ content: 'Drop.', target: { kind: 'object', object } });
+      expect(none).toEqual([]);
 
-        routed = [yield* makeSession(), yield* makeSession()];
-        yield* Agent.sendEvent({ content: 'Hello.', target: { kind: 'object', object } }, { wait: true });
-        expect(yield* Effect.forEach(routed, prompts)).toEqual([['Hello.'], ['Hello.']]);
-      },
+      routed.push(yield* makeSession(), yield* makeSession());
+      yield* Agent.sendEvent({ content: 'Hello.', target: { kind: 'object', object } }, { wait: true });
+      expect(yield* Effect.forEach(routed, prompts)).toEqual([['Hello.'], ['Hello.']]);
+    }).pipe(
       Effect.provide(
         TestLayer({
-          router: {
-            route: () => Effect.sync(() => routed.map((session) => ({ kind: 'session' as const, session }))),
-          },
+          router: { route: () => Effect.sync(() => routed.map((session) => ({ kind: 'session' as const, session }))) },
         }),
       ),
-      TestHelpers.provideTestContext,
-    ),
-  );
+      (effect) => TestHelpers.provideTestContext(effect, ctx),
+    );
+  });
 
-  const host: string[] = [];
-  it.effect(
-    'starts the host once, on the first event, and readies each session before its turn',
-    Effect.fnUntraced(
-      function* ({ expect }) {
-        const subject = yield* makeSubject;
-        expect(host).toEqual([]);
+  it.effect('starts the host once, on the first event, and readies each session before its turn', (ctx) => {
+    const { expect } = ctx;
+    const host: string[] = [];
+    return Effect.gen(function* () {
+      const subject = yield* makeSubject;
+      expect(host).toEqual([]);
 
-        const send = (content: string) =>
-          Agent.sendEvent({ content, target: { kind: 'object', object: subject } }, { wait: true });
-        yield* send('One.');
-        const { sessions } = yield* send('Two.');
-        expect(host).toEqual(['start', 'create subject', 'prepare subject']);
-        expect(sessions[0].name).toBe('Made by the host');
+      const send = (content: string) =>
+        Agent.sendEvent({ content, target: { kind: 'object', object: subject } }, { wait: true });
+      yield* send('One.');
+      const { sessions } = yield* send('Two.');
+      expect(host).toEqual(['start', 'create subject', 'prepare subject']);
+      expect(sessions[0].name).toBe('Made by the host');
 
-        const session = yield* makeSession();
-        yield* Agent.sendEvent({ content: 'Hello.', target: { kind: 'session', session } }, { wait: true });
-        expect(host.slice(3)).toEqual(['prepare nothing']);
-      },
+      const session = yield* makeSession();
+      yield* Agent.sendEvent({ content: 'Hello.', target: { kind: 'session', session } }, { wait: true });
+      expect(host.slice(3)).toEqual(['prepare nothing']);
+    }).pipe(
       Effect.provide(
         TestLayer({
           onStart: Effect.sync(() => {
             host.push('start');
           }),
-          createSession: ({ about }) =>
-            Effect.gen(function* () {
-              host.push(`create ${label(about)}`);
-              const feed = yield* Database.add(TrajectoryStore.makeFeed());
-              // Left unsaved, as the chat a companion panel shows is: the service saves it.
-              return Agent.makeSession({ feed: Ref.make(feed), name: 'Made by the host' });
-            }),
+          createSession: Effect.fnUntraced(function* ({ about }) {
+            host.push(`create ${label(about)}`);
+            const feed = yield* Database.add(TrajectoryStore.makeFeed());
+            // Left unsaved, as the chat a companion panel shows is: the service saves it.
+            return Agent.makeSession({ feed: Ref.make(feed), name: 'Made by the host' });
+          }),
           prepareSession: (_, about) =>
             Effect.sync(() => {
               host.push(`prepare ${label(about)}`);
             }),
         }),
       ),
-      TestHelpers.provideTestContext,
-    ),
-  );
+      (effect) => TestHelpers.provideTestContext(effect, ctx),
+    );
+  });
 
   it.effect(
     'queues an event a turn sends to its own session behind that turn',

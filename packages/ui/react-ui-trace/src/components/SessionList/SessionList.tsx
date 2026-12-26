@@ -8,7 +8,7 @@ import React, { useCallback, useContext, useMemo, useRef } from 'react';
 import type * as Process from '@dxos/compute/Process';
 import { Tree, type TreeNode, type TreeSelectEvent, createStaticTreeModel } from '@dxos/react-ui-list';
 import * as Hooks from '@dxos/react-ui/Hooks';
-import { Flex } from '@dxos/react-ui/Layout';
+import * as Status from '@dxos/react-ui/Status';
 import { type Label } from '@dxos/react-ui/Theme';
 import * as Util from '@dxos/react-ui/Util';
 
@@ -86,9 +86,9 @@ export const SessionList = Util.composable<HTMLDivElement, SessionListProps>(
 
     if (sessions.length === 0) {
       return (
-        <Flex {...Util.composableProps(props, { classNames: 'p-2 text-sm text-fg-subtle' })} ref={forwardedRef}>
+        <Status.Empty {...Util.composableProps(props)} ref={forwardedRef}>
           {t('sessions-empty.message')}
-        </Flex>
+        </Status.Empty>
       );
     }
 
