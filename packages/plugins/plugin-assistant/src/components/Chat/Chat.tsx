@@ -12,7 +12,7 @@ import React, { type PropsWithChildren, useCallback, useEffect, useMemo, useRef,
 import { SessionConfig } from '@dxos/ai';
 import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Surface from '@dxos/app-framework/Surface';
-import { TrajectoryStore } from '@dxos/assistant';
+import { Steps, TrajectoryStore } from '@dxos/assistant';
 import * as SlashCommand from '@dxos/assistant-toolkit/SlashCommand';
 import { Event } from '@dxos/async';
 import * as Agent from '@dxos/compute/Agent';
@@ -65,7 +65,6 @@ import { AssistantNamespace } from '../../namespace.ts';
 import {
   ChatStatus,
   ChatActivity as NaturalChatActivity,
-  ChatGoals as NaturalChatGoals,
   ChatPrompt as NaturalChatPrompt,
   type ChatPromptProps as NaturalChatPromptProps,
 } from '../ChatPrompt/index.ts';
@@ -149,7 +148,7 @@ const ChatRoot = ({
 
   // The chat model folds the feed and reconciles it with the streamed turn and the outbox.
   const { messages, delivery, queued, tail, lanes } = useAtomValue(chatModelState.thread);
-  const { alarms, selfWakes, forks, goals } = useAtomValue(chatModelState.trajectory);
+  const { alarms, selfWakes, forks, steps } = useAtomValue(chatModelState.trajectory);
 
   const dump = useDebug({ chatModel });
 
@@ -414,6 +413,7 @@ const ChatRoot = ({
       setController={setController}
       setVisibleRange={setVisibleRange}
       slashCommands={commands}
+      steps={steps}
       drawer={drawer}
       setDrawer={setDrawer}
       {...props}
@@ -425,7 +425,6 @@ const ChatRoot = ({
         forks={forks}
         alarms={alarms}
         selfWakes={selfWakes}
-        goals={goals}
         requestTiming={requestTiming}
         controller={controller}
         visibleRange={visibleRange}
@@ -884,11 +883,12 @@ type ChatPromptProps = Omit<
 >;
 
 /**
- * The composer with its drawers above it: the chat's checklist, and what it has in context (with any
+ * The composer with its drawers above it: the chat's tasks with the agent's steps, and what it has in context (with any
  * section a plugin contributes). One drawer is open at a time.
  */
 const ChatPrompt = ({ classNames, ...props }: ChatPromptProps) => {
-  const { chat, db, chatModel, event, started, slashCommands, drawer, setDrawer } = useChatContext(CHAT_PROMPT_NAME);
+  const { chat, db, chatModel, event, started, slashCommands, steps, drawer, setDrawer } =
+    useChatContext(CHAT_PROMPT_NAME);
 
   const [tasks] = useObject(chat, 'tasks');
   const available = useMemo(() => {
@@ -902,6 +902,18 @@ const ChatPrompt = ({ classNames, ...props }: ChatPromptProps) => {
     return drawers;
   }, [chat, chatModel, db, tasks]);
   const open = drawer && available.includes(drawer) ? drawer : undefined;
+
+  // The agent's first open step brings its panel up, once: a reader who then closes it keeps it closed.
+  const announcedRef = useRef(false);
+  const working = steps.steps.some(Steps.isOpen);
+  useEffect(() => {
+    if (working && !announcedRef.current) {
+      announcedRef.current = true;
+      if (!drawer) {
+        setDrawer('tasks');
+      }
+    }
+  }, [working, drawer, setDrawer]);
 
   // Switching drawers closes the open one first, so the next slides in rather than swapping in place.
   const [visible, setVisible] = useState(open);
@@ -992,13 +1004,24 @@ const ChatContextDrawer = () => {
 
 const CHAT_TASK_LIST_NAME = 'Chat.TaskList';
 
-/** Rows the chat's checklist shows before it scrolls. */
-const CHAT_TASK_ROWS = 4;
+/** Rows the chat's list shows before it scrolls. */
+const CHAT_TASK_ROWS = 8;
 
-const CHAT_TASK_COLUMNS: readonly TaskColumn[] = ['gutter', 'status', 'title', 'priority', 'estimate', 'actions'];
+const CHAT_TASK_COLUMNS: readonly TaskColumn[] = [
+  'gutter',
+  'status',
+  'title',
+  'priority',
+  'estimate',
+  'time',
+  'actions',
+];
 
+const FINISHED: ReadonlySet<Task.Status> = new Set<Task.Status>(['done', 'duplicate', 'cancelled', 'failed']);
+
+/** The chat's tasks and the agent's steps, as the one hierarchy they form, with the time spent on each. */
 const ChatTaskList = Util.composable<HTMLDivElement>((props, forwardedRef) => {
-  const { chat, event } = useChatContext(CHAT_TASK_LIST_NAME);
+  const { chat, event, steps } = useChatContext(CHAT_TASK_LIST_NAME);
   const { t } = UiHooks.useTranslation(AssistantNamespace.key);
 
   // Both the chat (membership) and each ref (row objects): a query re-emits only on membership.
@@ -1007,6 +1030,22 @@ const ChatTaskList = Util.composable<HTMLDivElement>((props, forwardedRef) => {
   const tasks = useAtomValue(
     useMemo(() => Atom.make((get) => Task.dedupeById((taskRefs ?? []).map((ref) => get(ref.atom)))), [taskRefs]),
   );
+
+  // Every task's status is read here, since one changed while no agent ran is not among the session's events.
+  const { timings, done } = useAtomValue(
+    useMemo(
+      () =>
+        Atom.make((get) => {
+          const statuses = [...tasks.map((task) => get(Obj.atom(task))), ...steps.steps].map(({ status }) => status);
+          return {
+            timings: Steps.withTasks(steps, tasks).timings,
+            done: statuses.filter((status) => status && FINISHED.has(status)).length,
+          };
+        }),
+      [steps, tasks],
+    ),
+  );
+  const total = tasks.length + steps.steps.length;
 
   // The same primitive the task commands use, so the parent edge and the refs cannot diverge.
   const handleCreate = useCallback(
@@ -1077,7 +1116,9 @@ const ChatTaskList = Util.composable<HTMLDivElement>((props, forwardedRef) => {
   return (
     <TaskList.Root
       tasks={tasks}
-      showGroupLabels={false}
+      steps={steps.steps}
+      timings={timings}
+      hierarchical
       // The prompt frames the list, and its rows are too narrow for who holds a task or its reference.
       flush
       columns={CHAT_TASK_COLUMNS}
@@ -1088,7 +1129,12 @@ const ChatTaskList = Util.composable<HTMLDivElement>((props, forwardedRef) => {
     >
       {/* The inset puts the list's outer columns on the same lines as the context drawer's icons and carets. */}
       <div {...Util.composableProps(props, { classNames: 'flex flex-col dx-grow px-1' })} ref={forwardedRef}>
-        {/* Sized to its rows up to four tasks; only a longer list scrolls, never showing a partial row. */}
+        {total > 0 && (
+          <div className='px-2 pt-1 text-end text-xs text-description' data-testid='assistant.chat-tasks.progress'>
+            {t('tasks-progress.label', { done, total })}
+          </div>
+        )}
+        {/* Sized to its rows up to a limit; only a longer list scrolls, never showing a partial row. */}
         <TaskList.Viewport rows={CHAT_TASK_ROWS}>
           <TaskList.Content />
         </TaskList.Viewport>
@@ -1183,20 +1229,6 @@ const ChatActivity = ({ classNames }: Util.ThemedClassName) => {
 ChatActivity.displayName = CHAT_ACTIVITY_NAME;
 
 //
-// Goals
-//
-
-const CHAT_GOALS_NAME = 'Chat.Goals';
-
-/** The goals the agent keeps for this chat, bound to the chat's feed; nothing when it has none. */
-const ChatGoals = ({ classNames }: Util.ThemedClassName) => {
-  const { goals } = useChatThreadContext(CHAT_GOALS_NAME);
-  return <NaturalChatGoals classNames={classNames} goals={goals ?? []} />;
-};
-
-ChatGoals.displayName = CHAT_GOALS_NAME;
-
-//
 // Suggestions
 //
 
@@ -1255,7 +1287,6 @@ export const Chat = {
   Content: ChatContent,
   Prompt: ChatPrompt,
   Activity: ChatActivity,
-  Goals: ChatGoals,
   Suggestions: ChatSuggestions,
   Status: ChatStatus,
   Thread: ChatThread,

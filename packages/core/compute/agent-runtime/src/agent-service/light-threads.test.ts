@@ -564,7 +564,7 @@ describe('light threads (scripted)', () => {
                 )(request)
               : { parts: [toolCall(Supervisor.START_WORK, {})] };
           },
-          () => ({ goals: true, supervisor: true }),
+          () => ({ steps: true, supervisor: true }),
         ),
       ),
       TestHelpers.provideTestContext,

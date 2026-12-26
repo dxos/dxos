@@ -196,8 +196,6 @@ const ChatEditor = forwardRef<HTMLDivElement, ChatArticleProps>(
                   </Layout.Grid>
                 )}
 
-                <ChatComponent.Goals classNames='mb-2' />
-
                 <ChatComponent.Prompt
                   {...chatProps}
                   autoFocus={!companionTo}
