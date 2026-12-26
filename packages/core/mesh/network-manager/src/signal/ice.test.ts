@@ -60,11 +60,11 @@ describe('Ice', () => {
 
   test('a request that hangs is aborted, and the next connection asks again', async ({ onTestFinished }) => {
     let requests = 0;
-    let aborted = 0;
+    const aborted = Promise.withResolvers<void>();
     const server = createServer((request, response) => {
       requests += 1;
       if (requests === 1) {
-        request.socket.once('close', () => (aborted += 1));
+        request.socket.once('close', () => aborted.resolve());
         return;
       }
       response.setHeader('content-type', 'application/json').end(JSON.stringify({ iceServers: providedIceServers }));
@@ -81,7 +81,7 @@ describe('Ice', () => {
     const provider = createIceProvider([create(Runtime_Services_IceProviderSchema, { urls })], { timeout: 50 });
     expect(await provider.getIceServers()).to.deep.eq([]);
     // Chromium holds later requests to a URL behind one that is still open.
-    await expect.poll(() => aborted).toBe(1);
+    await aborted.promise;
     expect(await provider.getIceServers()).to.deep.eq(providedIceServers);
   });
 });
