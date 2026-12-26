@@ -877,15 +877,18 @@ export class SqlPlanCompiler {
               WHERE ${uri} LIKE 'echo:%'`,
           );
         }
-        // Incoming: the reverse index keys targets by their local form; the property narrows the
-        // referrer's path.
+        // Incoming: the reverse index keys targets by their local form, so a referrer in another space
+        // counts only when its reference names the anchor's space; the property narrows the referrer's path.
         const pathCondition = this.#propPathCondition(step.traversal.property);
         return this.#define(
           'edges',
           sql`${project('incoming-ref', sql`r.propPath`, sql`t`)} FROM ${wsRef} w
             JOIN reverseRef r ON r.targetDXN = 'echo:///' || w.objectId
             JOIN objectMeta t ON t.recordId = r.recordId
-            WHERE ${pathCondition}`,
+            WHERE ${pathCondition} AND (t.spaceId = w.spaceId OR EXISTS (
+              SELECT 1 FROM objectSnapshot d, json_tree(d.snapshot) ref
+              WHERE d.recordId = t.recordId AND ref.key = '/' AND ref.type = 'text'
+                AND ${spaceIdOfUri(sql, sql`ref.atom`)} = w.spaceId AND ${localIdOfUri(sql, sql`ref.atom`)} = w.objectId))`,
         );
       }
       case 'RelationTraversal': {
