@@ -11,3 +11,5 @@ An outline row's menu opens on a press rather than on hover, and editor menus hi
 A document can turn its spelling and grammar checks on or off, each by itself, in its properties; one it leaves alone follows the user's settings.
 
 The comment agent is now the comments agent: `AppCapabilities.CommentAgentRunner` is renamed `CommentsAgentRunner`.
+
+The number of a numbered markdown heading is the size of its heading again.
