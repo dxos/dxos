@@ -289,7 +289,7 @@ export class Scene<T = unknown> implements SceneView {
     const actors = indices.map((index) => {
       const binding = this.#bindings.get(index);
       invariant(binding, `actor ${index} has no editor`);
-      return new Actor(index, this.flow.actors[index], this.clock, binding, this.flow.quiet);
+      return new Actor(index, this.flow.actors[index], this.clock, binding, this.flow.quiet, this.flow.typing);
     });
     const target = this.#target;
     invariant(target, 'the scene started before its space was seeded');

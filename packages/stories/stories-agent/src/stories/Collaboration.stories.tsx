@@ -46,7 +46,8 @@ export const Markdown: Story = {
  * actor's editor converges on the finished text, and Dev's three threads reach every actor.
  */
 export const MarkdownTest: Story = {
-  decorators: [withActors({ flow: markdownFlow })],
+  // By word, as every edit goes through four clients, and single keystrokes only matter to who watches.
+  decorators: [withActors({ flow: { ...markdownFlow, typing: 'words' } })],
   args: { stepped: true },
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(window.grid).toBeDefined(), { timeout: 45_000 });

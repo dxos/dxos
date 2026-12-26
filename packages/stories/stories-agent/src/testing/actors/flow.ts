@@ -9,7 +9,7 @@ import { type Type } from '@dxos/echo';
 import { log } from '@dxos/log';
 import * as Markdown from '@dxos/plugin-document/Markdown';
 
-import { type Actor, type ActorSpec, type QuietWindows } from './actor.ts';
+import { type Actor, type ActorSpec, type QuietWindows, type Typing } from './actor.ts';
 import { type VirtualClock } from './clock.ts';
 
 /**
@@ -36,6 +36,8 @@ export type ActorFlow<T = unknown> = {
   steps: ActorStep<T>[];
   /** Windows in which every actor stops editing, to give replication a chance to catch up. */
   quiet?: QuietWindows;
+  /** By keystroke unless stated; by word costs every actor's client a fraction of the edits. */
+  typing?: Typing;
   /** Scene length in ms, including a hold after the last step. */
   duration: number;
 };
