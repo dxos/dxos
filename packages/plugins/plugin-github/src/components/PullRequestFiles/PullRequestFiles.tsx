@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 
 import * as Field from '@dxos/react-ui/Field';
 import * as Hooks from '@dxos/react-ui/Hooks';
@@ -16,12 +16,15 @@ import { type PatchFile } from '../../walkthrough/patch.ts';
 import { WalkthroughView } from '../WalkthroughView/index.ts';
 import { type FileNode, diffFence } from './files.ts';
 import { FileTree } from './FileTree.tsx';
+import { useRevealLine } from './useRevealLine.ts';
 
 export type PullRequestFilesProps = {
   /** Undefined while the diff is loading. */
   tree?: FileNode;
   /** The file on screen. */
   file?: PatchFile;
+  /** The line of the file to keep in view. */
+  line?: Pick<DiffLineTarget, 'side' | 'line'>;
   reviewed: ReadonlySet<string>;
   total: number;
   /** Shown in place of the files when the diff could not be read. */
@@ -38,6 +41,7 @@ export type PullRequestFilesProps = {
 export const PullRequestFiles = ({
   tree,
   file,
+  line,
   reviewed,
   total,
   error,
@@ -47,6 +51,9 @@ export const PullRequestFiles = ({
 }: PullRequestFilesProps) => {
   const { t } = Hooks.useTranslation(GitHubNamespace.key);
   const fence = useMemo(() => (file && file.hunks.length > 0 ? diffFence(file) : undefined), [file]);
+
+  const rootRef = useRef<HTMLDivElement>(null);
+  useRevealLine(rootRef, fence, line);
 
   if (error) {
     return (
@@ -60,7 +67,7 @@ export const PullRequestFiles = ({
   }
 
   return (
-    <Layout.Grid grow cols={['fill', '18rem']} data-testid='pull-request.files'>
+    <Layout.Grid ref={rootRef} grow cols={['fill', '18rem']} data-testid='pull-request.files'>
       {fence ? (
         // Keyed by file so the next file opens at its top rather than at the previous one's scroll.
         <WalkthroughView key={file?.path} value={fence} onLineComment={onLineComment} />

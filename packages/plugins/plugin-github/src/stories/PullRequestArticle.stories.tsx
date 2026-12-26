@@ -5,7 +5,7 @@
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import * as ActivationEvents from '@dxos/app-framework/ActivationEvents';
@@ -21,8 +21,10 @@ import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Service from '@dxos/compute/Service';
 import { DXN } from '@dxos/echo';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
+import { useViewStateActions } from '@dxos/react-ui-attention';
 import { withLayout, withTheme } from '@dxos/react-ui/testing';
 import { PullRequest } from '@dxos/types';
+import { findDiffLine } from '@dxos/ui-editor';
 
 import { translations } from '#translations';
 import { GitHubOperation } from '#types';
@@ -30,6 +32,7 @@ import { GitHubOperation } from '#types';
 import { PullRequestArticle } from '../containers/PullRequestArticle/PullRequestArticle.tsx';
 import { PULL_REQUEST_13348_BODY, PULL_REQUEST_13348_RUNS } from '../testing/index.ts';
 import PULL_REQUEST_13363_PATCH from '../testing/pull-request-13363.patch?raw';
+import * as PullRequestTarget from '../types/PullRequestTarget.ts';
 
 /** Answers the article's GitHub reads from fixtures, so the story needs no connection or network. */
 const handlers = OperationHandlerSet.make(
@@ -80,7 +83,7 @@ const StoryCredentialsPlugin = Plugin.define(
 );
 
 // Built inside the render function so each mount gets its own object.
-const DefaultStory = () => {
+const DefaultStory = ({ target }: { target?: PullRequestTarget.PullRequestTarget }) => {
   const pullRequest = useMemo(
     () =>
       PullRequest.make({
@@ -95,6 +98,12 @@ const DefaultStory = () => {
       }),
     [],
   );
+  const { set } = useViewStateActions(PullRequestTarget.aspect, pullRequest.id);
+  useEffect(() => {
+    if (target) {
+      set(target);
+    }
+  }, [set, target]);
   return <PullRequestArticle role='article' attendableId='story' subject={pullRequest} />;
 };
 
@@ -138,5 +147,36 @@ export const Files: Story = {
     await waitFor(() => expect(files.querySelector('.cm-editor')).not.toBeNull(), { timeout: 10_000 });
     const host = files.querySelector('.cm-editor')?.parentElement;
     await expect(host && getComputedStyle(host).overflowY).toBe('hidden');
+  },
+};
+
+/** A link to a line of a file opens on the Files tab, at that file and line; coming back to the file does not. */
+export const LinkedLine: Story = {
+  args: {
+    target: {
+      files: true,
+      fileHash: '0d892251b5ba7d1083239ca1ae0cb7281d2b8f15d4cc4cdc8730ad61e09cae76',
+      line: { side: 'after', line: 211 },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const files = await canvas.findByTestId('pull-request.files', {}, { timeout: 10_000 });
+    await waitFor(
+      async () => {
+        const line = findDiffLine(files, { side: 'after', line: 211 });
+        await expect(line?.textContent).toContain('opts?.activity');
+        const viewport = line?.closest('.cm-scroller')?.getBoundingClientRect();
+        const bounds = line?.getBoundingClientRect();
+        await expect(viewport && bounds && bounds.top >= viewport.top && bounds.bottom <= viewport.bottom).toBe(true);
+      },
+      { timeout: 10_000 },
+    );
+
+    await userEvent.click(canvas.getByTestId('pull-request.toolbar.next-file'));
+    await waitFor(() => expect(files.textContent).not.toContain('opts?.activity'), { timeout: 10_000 });
+    await userEvent.click(canvas.getByTestId('pull-request.toolbar.previous-file'));
+    await waitFor(() => expect(files.querySelector('.cm-diff-line')).not.toBeNull(), { timeout: 10_000 });
+    await expect(files.querySelector('.cm-scroller')?.scrollTop).toBe(0);
   },
 };

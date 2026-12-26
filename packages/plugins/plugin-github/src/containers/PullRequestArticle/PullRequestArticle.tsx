@@ -36,7 +36,13 @@ import {
   WalkthroughPlaceholder,
   WalkthroughView,
 } from '../../components/index.ts';
-import { usePullRequestDiff, usePullRequestFiles, useSyncPullRequest } from '../../hooks/index.ts';
+import {
+  useFollowTarget,
+  usePullRequestDiff,
+  usePullRequestFiles,
+  usePullRequestTarget,
+  useSyncPullRequest,
+} from '../../hooks/index.ts';
 import { GitHubNamespace } from '../../namespace.ts';
 import { githubConnection } from '../../operations/pull-request.ts';
 import { newestWalkthrough } from '../../walkthrough/index.ts';
@@ -138,7 +144,16 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
   // The diff is only read once the files tab is first opened: most visits never look at it.
   const diff = usePullRequestDiff(pullRequestRef, spaceId, tab === 'files');
   const files = usePullRequestFiles(diff.diff, `${GitHubNamespace.key}.reviewed.${reference}`);
-  const { file, step, setReviewed } = files;
+  const { file, select, step, setReviewed } = files;
+
+  // A link into the changes opens the files tab at once, then its file and line when the diff has loaded.
+  const target = usePullRequestTarget(pullRequest.id);
+  const targetLine = useFollowTarget(target, files.files, tab === 'files' ? file?.path : undefined, select);
+  useEffect(() => {
+    if (target) {
+      setTab('files');
+    }
+  }, [target]);
 
   const handleFilesLineComment = useCallback(
     (target: DiffLineTarget, anchor: HTMLElement) => diff.commit && openLineComment(target, anchor, diff.commit),
@@ -543,6 +558,7 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
               <PullRequestFiles
                 tree={files.tree}
                 file={file}
+                line={targetLine}
                 reviewed={files.reviewed}
                 total={files.files.length}
                 error={diff.error && t('files-error.message')}

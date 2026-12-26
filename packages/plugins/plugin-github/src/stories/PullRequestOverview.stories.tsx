@@ -7,6 +7,7 @@ import React from 'react';
 import { expect, userEvent, within } from 'storybook/test';
 
 import { withPluginManager } from '@dxos/app-framework/testing';
+import { ClientPlugin } from '@dxos/plugin-client/testing';
 import * as PreviewEvents from '@dxos/plugin-preview/PreviewEvents';
 import * as CorePlugins from '@dxos/plugin-testing/CorePlugins';
 import * as Panel from '@dxos/react-ui/Panel';
@@ -32,7 +33,7 @@ const meta = {
     withTheme(),
     withLayout({ layout: 'fullscreen' }),
     withPluginManager({
-      plugins: [...CorePlugins.make(), GitHubPlugin.make(), FixtureLinkSourcePlugin()],
+      plugins: [...CorePlugins.make(), ClientPlugin.make({}), GitHubPlugin.make(), FixtureLinkSourcePlugin()],
       setupEvents: [PreviewEvents.Start],
     }),
   ],

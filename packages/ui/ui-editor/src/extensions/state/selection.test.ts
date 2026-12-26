@@ -18,7 +18,10 @@ import {
 const DOC_ID = 'doc';
 
 /** Mounts a view whose recorder writes into `store`. */
-const createRecordingView = (store: Map<string, EditorSelectionState>) => {
+const createRecordingView = (store: {
+  get: (id: string) => EditorSelectionState | undefined;
+  set: (id: string, state: EditorSelectionState) => void;
+}) => {
   const parent = document.createElement('div');
   document.body.append(parent);
   const view = new EditorView({
@@ -46,11 +49,12 @@ describe('selectionState', () => {
   const restored: EditorSelectionState = { scrollTo: 12, scrollOffset: 3, selection: { anchor: 15, head: 15 } };
 
   test('records the caret after a change', async ({ expect }) => {
-    const store = new Map<string, EditorSelectionState>();
-    const view = createRecordingView(store);
-    view.dispatch({ selection: { anchor: 4 } });
-    await sleep(1_200);
-    expect(store.get(DOC_ID)?.selection).toEqual({ anchor: 4, head: 4 });
+    const recorded = await new Promise<{ id: string; state: EditorSelectionState }>((resolve) => {
+      const view = createRecordingView({ get: () => undefined, set: (id, state) => resolve({ id, state }) });
+      view.dispatch({ selection: { anchor: 4 } });
+    });
+    expect(recorded.id).toBe(DOC_ID);
+    expect(recorded.state.selection).toEqual({ anchor: 4, head: 4 });
   });
 
   // The content fill at mount records the top of the document; that write must not land over the

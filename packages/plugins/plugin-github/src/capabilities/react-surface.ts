@@ -16,7 +16,7 @@ import * as Position from '@dxos/util/Position';
 import { Walkthrough } from '#types';
 
 import { GitHubCard, PullRequestCard } from '../cards/index.ts';
-import { IMPORT_PULL_REQUEST_DIALOG } from '../constants.ts';
+import { IMPORT_PULL_REQUEST_DIALOG, PULL_REQUESTS_NODE_TYPE } from '../constants.ts';
 import {
   ImportPullRequestDialog,
   PullRequestArticle,
@@ -63,12 +63,12 @@ export default Capability.makeModule(() =>
         component: PullRequestArticle,
         props: ({ role, data }) => ({ role, ...data }),
       }),
-      // The pull request type's node (the space's Database section) opens as the triage list rather
-      // than the generic type collection, which knows nothing of checks, tasks or relevance.
+      // The Development group's page, and the pull request type's node (the space's Database section),
+      // whose generic type collection would know nothing of checks, tasks or relevance.
       Surface.create({
         id: 'pullRequestsArticle',
         position: Position.first,
-        filter: AppSurface.subject(AppSurface.Article, isPullRequestType),
+        filter: AppSurface.subject(AppSurface.Article, isPullRequestsSubject),
         component: PullRequestsArticle,
         props: ({ role, data: { attendableId, properties } }) => ({
           role,
@@ -94,5 +94,5 @@ export default Capability.makeModule(() =>
 
 const PULL_REQUEST_TYPENAME = Type.getTypename(PullRequest.PullRequest);
 
-const isPullRequestType = (subject: unknown): subject is Type.AnyEntity =>
-  Type.isType(subject) && Type.getTypename(subject) === PULL_REQUEST_TYPENAME;
+const isPullRequestsSubject = (subject: unknown): subject is Type.AnyEntity | typeof PULL_REQUESTS_NODE_TYPE =>
+  subject === PULL_REQUESTS_NODE_TYPE || (Type.isType(subject) && Type.getTypename(subject) === PULL_REQUEST_TYPENAME);
