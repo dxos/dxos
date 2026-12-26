@@ -15,6 +15,8 @@ export type WelcomeError =
   | 'account-exists'
   | 'email-check-unavailable'
   | 'oauth'
+  | 'signup'
+  | 'invitation-invalid'
   | `passkey-${PasskeyError.Failure}`;
 
 export const passkeyError = (failure: PasskeyError.Failure): WelcomeError => `passkey-${failure}`;
@@ -27,11 +29,17 @@ export enum WelcomeState {
   WAITLIST_SUBMITTED = 4,
 }
 
+/** An account invitation that arrived with a space invitation; the sender supplied the address. */
+export type WelcomeInvitation = { email: string; code: string };
+
 export type WelcomeScreenProps = {
   state: WelcomeState;
   identity?: Identity | null;
   /** Failure from the last login/sign-up attempt; cleared when a new attempt starts. */
   error?: WelcomeError | null;
+
+  /** Opens the screen on a sign-up that only asks the user to confirm the address. */
+  invitation?: WelcomeInvitation;
 
   // Login tab.
   /** Existing-account email login. Server returns a recovery token inline (dev)
@@ -57,6 +65,8 @@ export type WelcomeScreenProps = {
    * provider-verified email.
    */
   onCreateAccountWithOAuth?: (args: { code: string; provider: string; loginHint?: string }) => MaybePromise<void>;
+  /** Continue with the identity already on this device, without an account. */
+  onSkipAccount?: () => MaybePromise<void>;
   /** Submit waitlist sign-up (no invitation code). */
   onJoinWaitlist?: (email: string) => MaybePromise<void>;
 };

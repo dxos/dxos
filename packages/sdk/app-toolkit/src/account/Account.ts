@@ -67,6 +67,12 @@ export class EmailProbeUnavailableError extends BaseError.extend(
 /** Hub-service refused to redeem the access code / mint the Account. */
 export class AccountRedemptionError extends BaseError.extend('AccountRedemptionError', 'Account redemption failed.') {}
 
+/** Hub-service refused to issue an account invitation; {@link accountErrorType} tells an empty quota from an outage. */
+export class InvitationIssueError extends BaseError.extend(
+  'InvitationIssueError',
+  'Could not issue an account invitation.',
+) {}
+
 /** Edge refused to complete OAuth recovery registration. */
 export class OAuthRegistrationError extends BaseError.extend(
   'OAuthRegistrationError',
@@ -105,6 +111,17 @@ export const isAccountMissing = (error: unknown): boolean => {
   const type = accountErrorType(error);
   return type === 'no_account' || type === 'identity_not_associated_with_account';
 };
+
+/** `unknown` when Hub could not be asked, which says nothing either way. */
+export type AccountStatus = 'present' | 'missing' | 'unknown';
+
+/** Whether the identity `hub` signs with has an account — never throws. */
+export const getStatus = Effect.fn(function* ({ hub }: { hub: HubHttpClient }) {
+  return yield* Effect.tryPromise(() => hub.getAccount(DxContext.default())).pipe(
+    Effect.map((): AccountStatus => 'present'),
+    Effect.catch((error) => Effect.succeed<AccountStatus>(isAccountMissing(error) ? 'missing' : 'unknown')),
+  );
+});
 
 //
 // Hub client
@@ -260,6 +277,50 @@ export const signUpWithEmail = Effect.fn(function* <E>({
 
   const identity = yield* ensureIdentity;
   return yield* redeemAccessCode({ hub, identity, email, code });
+});
+
+//
+// Invitation links
+//
+
+/** The parameters sign-up reads from a link; hub-service puts the same two in the links it emails. */
+export const withAccountInvitation = (link: string, { code, email }: { code: string; email: string }): string => {
+  const url = new URL(link);
+  url.searchParams.set('accountInvitationCode', code);
+  url.searchParams.set('email', email);
+  return url.toString();
+};
+
+/**
+ * Make `createLink`'s link work for the person at `email` whether or not they have an account yet: someone without one
+ * can also create it from the link, which spends one of the caller's account invitations.
+ *
+ * `createLink` runs before the invitation is issued, since an issued one cannot be taken back if the link fails.
+ */
+export const createInvitationLink = Effect.fn(function* <E>({
+  hub,
+  email,
+  createLink,
+}: {
+  hub: HubHttpClient;
+  email: string;
+  createLink: Effect.Effect<string, E>;
+}) {
+  const probe = yield* probeEmail({ hub, email });
+  if (probe === 'unavailable') {
+    return yield* Effect.fail(new EmailProbeUnavailableError());
+  }
+
+  const link = yield* createLink;
+  if (probe === 'exists') {
+    return { link };
+  }
+
+  const { code } = yield* Effect.tryPromise({
+    try: () => hub.issueAccountInvitation(DxContext.default()),
+    catch: InvitationIssueError.wrap(),
+  });
+  return { link: withAccountInvitation(link, { code, email }), code };
 });
 
 //

@@ -30,6 +30,22 @@ const pluginTranslations = [
         'contact-picker-add.label': 'Add member',
         'contact-picker-empty.message':
           'You have no contacts yet — people appear here once you share a space with them.',
+        'email-invitation.label': 'Invite by email',
+        'email-invitation.description':
+          'Create a link for one person to join this space as an editor. If they are new to Composer, the link also lets them create an account and uses one of your account invitations.',
+        'email-invitation.placeholder': 'Their email address',
+        'email-invitation-create.label': 'Create link',
+        'email-invitation-remaining.message_zero':
+          'You have no account invitations left, so only people who already have an account can use a link.',
+        'email-invitation-remaining.message_one': 'You have {{count}} account invitation left.',
+        'email-invitation-remaining.message_other': 'You have {{count}} account invitations left.',
+        'email-invitation-new.message':
+          'Send this link to {{email}}. It lets them create an account and join this space.',
+        'email-invitation-existing.message':
+          '{{email}} already has an account. Send them this link to join this space.',
+        'email-invitation-exhausted.message':
+          '{{email}} does not have an account, and you have no account invitations left.',
+        'email-invitation-failed.message': 'The link could not be created. Try again in a minute.',
         'role-editor.label': 'Editor',
         'role-viewer.label': 'Viewer',
         'role-admin.label': 'Admin',

@@ -11,9 +11,10 @@ import * as AppAnnotation from '@dxos/app-toolkit/AppAnnotation';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { Annotation, Obj } from '@dxos/echo';
+import { invariant } from '@dxos/invariant';
 import { log } from '@dxos/log';
 import { useConfig } from '@dxos/react-client';
-import { type SpaceMember_Role, useSpaceInvitations } from '@dxos/react-client/echo';
+import { SpaceMember_Role, useSpaceInvitations } from '@dxos/react-client/echo';
 import { useContacts } from '@dxos/react-client/halo';
 import {
   type CancellableInvitationObservable,
@@ -198,6 +199,26 @@ export const MembersContainer = ({ space, createInvitationUrl, heading = true }:
   );
   const showContactPicker = isSurfaceAvailable({ type: AppSurface.ContactPicker, data: contactPickerData });
 
+  const emailInvitationData = useMemo(
+    (): AppSurface.EmailInvitationData => ({
+      space,
+      createLink: async () => {
+        const { data, error } = await invokePromise(SpaceOperation.GetShareLink, {
+          space,
+          target: target && Obj.getURI(target),
+          multiUse: false,
+          role: SpaceMember_Role.EDITOR,
+        });
+        if (error) {
+          throw error;
+        }
+        invariant(data, 'missing share link');
+        return data;
+      },
+    }),
+    [space, target, invokePromise],
+  );
+
   const [selectedInvitation, setSelectedInvitation] = useState<CancellableInvitationObservable | null>(null);
   const handleSend = (event: { type: 'selectInvitation'; invitation: CancellableInvitationObservable }) => {
     setSelectedInvitation(event.invitation);
@@ -222,6 +243,7 @@ export const MembersContainer = ({ space, createInvitationUrl, heading = true }:
                 <Surface.Surface type={AppSurface.ContactPicker} data={contactPickerData} limit={1} />
               </Form.FieldSet>
             )}
+            <Surface.Surface type={AppSurface.EmailInvitation} data={emailInvitationData} limit={1} />
             <Form.FieldSet
               label={t('invitations.label')}
               description={selectedInvitation ? undefined : t('space-invitation.description')}

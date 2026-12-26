@@ -2,10 +2,12 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Effect from 'effect/Effect';
 import { describe, test } from 'vitest';
 
 import { Config } from '@dxos/client';
 import { DEFAULT_HUB_URL } from '@dxos/client-protocol';
+import * as EffectEx from '@dxos/effect/EffectEx';
 
 import * as Account from './Account.ts';
 
@@ -78,5 +80,85 @@ describe('accountErrorType', () => {
     const cyclic = new Error('a');
     cyclic.cause = cyclic;
     expect(Account.accountErrorType(cyclic)).toBeUndefined();
+  });
+});
+
+describe('createInvitationLink', () => {
+  const LINK = 'https://composer.space/?spaceInvitationCode=space';
+
+  /** Records the order of the calls that cost something: making the link and issuing an invitation. */
+  const setup = (checkEmailExists: () => Promise<{ exists: boolean }>) => {
+    const calls: string[] = [];
+    const hub = Account.createHubClient('https://hub.test/');
+    hub.checkEmailExists = checkEmailExists;
+    hub.issueAccountInvitation = async () => {
+      calls.push('issue');
+      return { code: 'ABCD2345' };
+    };
+    const create = (link: () => Promise<string> = async () => LINK) =>
+      EffectEx.runAndForwardErrors(
+        Account.createInvitationLink({
+          hub,
+          email: 'guest+1@example.com',
+          createLink: Effect.tryPromise(() => {
+            calls.push('link');
+            return link();
+          }),
+        }),
+      );
+    return { calls, create };
+  };
+
+  test('lets someone without an account sign up from the link', async ({ expect }) => {
+    const { calls, create } = setup(async () => ({ exists: false }));
+    const { link, code } = await create();
+    expect(code).toBe('ABCD2345');
+    expect(Object.fromEntries(new URL(link).searchParams)).toEqual({
+      spaceInvitationCode: 'space',
+      accountInvitationCode: 'ABCD2345',
+      email: 'guest+1@example.com',
+    });
+    expect(calls).toEqual(['link', 'issue']);
+  });
+
+  test('spends no invitation on someone who has an account', async ({ expect }) => {
+    const { calls, create } = setup(async () => ({ exists: true }));
+    expect(await create()).toEqual({ link: LINK });
+    expect(calls).toEqual(['link']);
+  });
+
+  test('spends nothing when the address cannot be checked or the link fails', async ({ expect }) => {
+    const unavailable = setup(() => Promise.reject(new Error('offline')));
+    await expect(unavailable.create()).rejects.toThrow(Account.EmailProbeUnavailableError);
+    expect(unavailable.calls).toEqual([]);
+
+    const broken = setup(async () => ({ exists: false }));
+    await expect(broken.create(() => Promise.reject(new Error('no link')))).rejects.toThrow();
+    expect(broken.calls).toEqual(['link']);
+  });
+});
+
+describe('getStatus', () => {
+  const getStatus = (error?: Error) => {
+    const hub = Account.createHubClient('https://hub.test/');
+    hub.getAccount = async () => {
+      if (error) {
+        throw error;
+      }
+      return {
+        identityDid: 'did:halo:me',
+        email: 'me@example.com',
+        emailVerified: true,
+        createdAt: new Date(0).toISOString(),
+        invitationsRemaining: 0,
+      };
+    };
+    return EffectEx.runAndForwardErrors(Account.getStatus({ hub }));
+  };
+
+  test('tells an identity without an account from a Hub that did not answer', async ({ expect }) => {
+    expect(await getStatus()).toBe('present');
+    expect(await getStatus(Object.assign(new Error('not found'), { data: { type: 'no_account' } }))).toBe('missing');
+    expect(await getStatus(new Error('offline'))).toBe('unknown');
   });
 });

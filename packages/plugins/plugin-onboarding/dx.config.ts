@@ -71,6 +71,7 @@ const config: Plugin.PluginConfig<OnboardingOptions> = Plugin.config<OnboardingO
           Capabilities.OperationInvoker,
           AppCapabilities.Layout,
           ClientCapabilities.Client,
+          ClientCapabilities.IdentityService,
         ],
         provides: [OnboardingCapabilities.Onboarding, ClientCapabilities.OnIdentityDeleted],
         // The manager reads `client.halo` synchronously at construction, so it needs the forked

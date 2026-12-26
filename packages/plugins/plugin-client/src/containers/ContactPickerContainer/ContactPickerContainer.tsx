@@ -18,6 +18,7 @@ import * as Select from '@dxos/react-ui/Select';
 import * as SystemButton from '@dxos/react-ui/SystemButton';
 import { ContactPicker } from '@dxos/shell/react';
 
+import { useCanAdmitMembers } from '../../hooks/index.ts';
 import { ClientNamespace } from '../../namespace.ts';
 
 const ROLES = [SpaceMember_Role.READER, SpaceMember_Role.EDITOR, SpaceMember_Role.ADMIN] as const;
@@ -56,10 +57,7 @@ export const ContactPickerContainer = ({ space, onAdd }: ContactPickerContainerP
   // TODO(mykola): Consider having EDGE accept an agent's regular inbox invitation, checking who signed its admission,
   //  instead of the separate `POST /compute/brain/:agent/spaces` call its admin's client makes.
   const agentKeys = selfKey ? AppSpace.agentsNotAdministeredBy(spaces, selfKey).map((key) => key.toHex()) : [];
-  const selfRole = members.find(
-    (member) => selfKey && toPublicKey(member.identity?.identityKey)?.equals(selfKey),
-  )?.role;
-  const canAdmit = selfRole === SpaceMember_Role.OWNER || selfRole === SpaceMember_Role.ADMIN;
+  const canAdmit = useCanAdmitMembers(space);
 
   const handleAdd = async () => {
     if (!selected) {

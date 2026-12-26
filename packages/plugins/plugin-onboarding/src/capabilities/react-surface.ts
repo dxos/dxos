@@ -12,15 +12,16 @@ import * as SupportSurface from '@dxos/plugin-support/SupportSurface';
 
 import { AboutDialog, AuthorizingDeviceDialog, NativeRedirectDialog } from '../components/index.ts';
 import { AUTHORIZING_DEVICE_DIALOG, NATIVE_REDIRECT_DIALOG, WELCOME_SCREEN } from '../constants.ts';
-import { WelcomeContainer } from '../containers/index.ts';
+import { WelcomeContainer, type WelcomeContainerProps } from '../containers/index.ts';
 
 export default Capability.makeModule(() =>
   Effect.succeed(
     Capability.contribute(Capabilities.ReactSurface, [
       Surface.create({
         id: 'welcome',
-        filter: AppSurface.component(AppSurface.Dialog, WELCOME_SCREEN),
+        filter: AppSurface.component<WelcomeContainerProps>(AppSurface.Dialog, WELCOME_SCREEN),
         component: WelcomeContainer,
+        props: ({ data: { props } }) => ({ ...props }),
       }),
       Surface.create({
         id: 'authorizingDevice',
