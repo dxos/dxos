@@ -214,7 +214,8 @@ export const read = Effect.fn('Conversation.read')(function* <I extends Item>(
     }
   });
 
-  const toLine = ({ author, text }: Pick<ExtractDocument, 'author' | 'text'>) => `${author}: ${text}`;
+  const toLine = ({ author, text }: Pick<ExtractDocument, 'author' | 'text'>) =>
+    author === undefined ? text : `${author}: ${text}`;
 
   const extract = Effect.fnUntraced(function* (batch: readonly I[]) {
     const siblings = byConversation.get(batch[0].conversation) ?? [];
@@ -241,6 +242,7 @@ export const read = Effect.fn('Conversation.read')(function* <I extends Item>(
     const learned = yield* memory.query(MemoryQuery.predicates()).pipe(Effect.mapError(memoryFailed));
     const extractOptions: ExtractOptions = {
       ...options.extract,
+      failUnparsed: true,
       rules,
       ontology: Vocabularies.DEFAULT.include(learned),
       // The authors too, as "I" and "we" are stored under who said it.

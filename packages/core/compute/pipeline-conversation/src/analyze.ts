@@ -7,6 +7,7 @@ import * as Effect from 'effect/Effect';
 import { type AiService } from '@dxos/ai';
 import { Database, Feed, Filter, Obj, Query, Scope } from '@dxos/echo';
 import { Fact, Hash, MemoryQuery, MemoryService, Sparql, Vocab } from '@dxos/echo-memory';
+import { EID } from '@dxos/keys';
 import { messageSource } from '@dxos/pipeline-email';
 import { SemanticIndexError } from '@dxos/pipeline-rdf';
 import { Message, Person, Thread } from '@dxos/types';
@@ -83,9 +84,40 @@ const outdatedSources = Effect.fnUntraced(function* (
   return [...found];
 });
 
+/** The sources of facts read from an object, such as a document or a chat, that is deleted. */
+const sourcesOfDeletedObjects = Effect.fnUntraced(function* (memory: MemoryService.Service, db: Database.Database) {
+  const rows = yield* memory
+    .query(MemoryQuery.sparql(`SELECT DISTINCT ?conversation WHERE { ?g <${Vocab.SIOC_HAS_CONTAINER}> ?conversation }`))
+    .pipe(Effect.mapError(memoryFailed));
+  const byId = new Map(
+    rows.flatMap(({ conversation }) => {
+      // An email thread's is not an object's URI, and its messages are looked up one by one.
+      const uri = conversation.value.includes('#') ? undefined : EID.tryParse(conversation.value);
+      const id = uri && EID.getEntityId(uri);
+      return id ? [[id, conversation.value] as const] : [];
+    }),
+  );
+  if (byId.size === 0) {
+    return [];
+  }
+  const deleted = yield* Database.query(
+    Query.select(Filter.id(...byId.keys()))
+      .from(db)
+      .options({ deleted: 'only' }),
+  ).run.pipe(
+    Effect.mapError((cause) => new SemanticIndexError({ message: 'Failed to read the deleted objects', cause })),
+  );
+  const facts = yield* Effect.forEach(
+    deleted.flatMap(({ id }) => byId.get(id) ?? []),
+    (conversation) => memory.query(MemoryQuery.facts({ conversation: Fact.SourceUri.make(conversation) })),
+  ).pipe(Effect.mapError(memoryFailed));
+  return facts.flat().map(({ attribution }) => attribution.source);
+});
+
 /**
- * Forgets the facts of every deleted message in the space, whichever conversation it was in, so that what reads the
- * memory next does not repeat what was taken back before a run of {@link analyze} has seen the deletion.
+ * Forgets the facts of every deleted message in the space, whichever conversation it was in, and of every deleted
+ * object that facts were read from, so that what reads the memory next does not repeat what was taken back before a run
+ * of {@link analyze} has seen the deletion.
  */
 export const forgetDeleted = Effect.fn('Conversation.forgetDeleted')(function* (): Effect.fn.Return<
   number,
@@ -116,10 +148,11 @@ export const forgetDeleted = Effect.fn('Conversation.forgetDeleted')(function* (
     const unsupported = new Set(deleted.filter((message) => !copies.has(contentOf(message))).map(messageSource));
     gone.push(...former.filter((source) => unsupported.has(source)));
   }
-  if (gone.length > 0) {
-    yield* memory.put([], { replaces: gone }).pipe(Effect.mapError(memoryFailed));
+  const sources = [...new Set([...gone, ...(yield* sourcesOfDeletedObjects(memory, db))])];
+  if (sources.length > 0) {
+    yield* memory.put([], { replaces: sources }).pipe(Effect.mapError(memoryFailed));
   }
-  return gone.length;
+  return sources.length;
 });
 
 /**
