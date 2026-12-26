@@ -187,7 +187,7 @@ export const CommentThreadList = ({ subject, attendableId, anchors, reviewBranch
           (message.sender.identityKey && member.identityKey === message.sender.identityKey),
       );
 
-      // The assistant writes replies with no name of its own; they are the comment agent's.
+      // The assistant writes replies with no name of its own; they are the comments agent's.
       const sender =
         message.sender.role === 'assistant' && !message.sender.name
           ? { ...message.sender, name: agentIdentity?.name }

@@ -53,7 +53,7 @@ export type CommentThreadProps = Pick<ThreadStatusProps, 'activity'> & {
   /** The local identity DID (decides message editability). */
   identityDid?: string;
   /**
-   * Actors the composer completes after `@` (space members and the comment agent), with the hue of each one's avatar
+   * Actors the composer completes after `@` (space members and the comments agent), with the hue of each one's avatar
    * that their mention pills take.
    */
   mentions?: Mention[];

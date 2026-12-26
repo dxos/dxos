@@ -246,9 +246,9 @@ service HistoryProvider
 ```
 
 ```mdl
-service CommentAgentRunner
+service CommentsAgentRunner
   desc: |
-    `AppCapabilities.CommentAgentRunner` (@dxos/app-toolkit): executes one agent turn for a thread +
+    `AppCapabilities.CommentsAgentRunner` (@dxos/app-toolkit): executes one agent turn for a thread +
     subject after the triggering message is in the thread's feed. plugin-assistant contributes it
     (a hidden chat per thread, running on the thread's feed, bound to the subject); stories and tests
     pass a stub through `ReviewPluginOptions.agentRunner`. Without one the agent never fires.
@@ -362,7 +362,7 @@ op RespondToThread
   desc: Run one agent turn against a thread. Scheduled by AddMessage when the gate passes.
   input: { thread: Ref<Thread>, subject: Ref<Obj.Any>, messageId: ObjectId }
   note: |
-    Writes a pending reply in the agent's name, runs the turn through `AppCapabilities.CommentAgentRunner` (3-minute
+    Writes a pending reply in the agent's name, runs the turn through `AppCapabilities.CommentsAgentRunner` (3-minute
     timeout), and puts the reply text the run returns in its place, or a failure notice when the turn fails. Meanwhile the
     pending reply shows the step the agent is at, and its toolbar stops the turn, which then ends and leaves "Stopped.".
     Turns on one thread run one at a time. An edit that
@@ -997,4 +997,20 @@ decision D-15: The agent's reply in a comment thread links the objects it create
   for: user:richburdon
   affects: [RespondToThread]
   why: The request came from a chat; comments share the agent, and showed such a link as plain text.
+```
+
+```mdl
+decision D-16: The comment agent is called the comments agent: `CommentAgentRunner` is `CommentsAgentRunner`, and so for the names related to it.
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [CommentsAgentRunner]
+```
+
+```mdl
+decision D-17: The saved setting keeps its key, `commentAgentMode`. Limits [D-16].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-6.2]
+  why: Profiles store the key, so a new one would turn the agent back on for a person who set it to `off`.
 ```

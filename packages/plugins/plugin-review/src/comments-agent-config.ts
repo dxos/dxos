@@ -13,7 +13,7 @@ import { CommentCapabilities } from '#types';
 /**
  * The comment-thread agent config the `commentAgentMode` setting (default `mention`) gives a new thread on any subject.
  */
-export const commentAgentConfig = Effect.fnUntraced(function* () {
+export const commentsAgentConfig = Effect.fnUntraced(function* () {
   const registry = yield* Capability.get(Capabilities.AtomRegistry);
   const [settingsAtom] = yield* Capability.getAll(CommentCapabilities.Settings);
   // Unset (settings saved before the default) is the default, `mention`; only an explicit `off` opts out.

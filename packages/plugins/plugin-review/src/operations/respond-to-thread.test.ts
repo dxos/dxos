@@ -19,7 +19,7 @@ import { createSubscriptionHarness, preloadSubscriptionHarness } from '../testin
 await preloadSubscriptionHarness();
 
 /** A thread whose comments are answered by `run`. */
-const setup = async (run: AppCapabilities.CommentAgentRunner['run']) => {
+const setup = async (run: AppCapabilities.CommentsAgentRunner['run']) => {
   const { harness, subject, thread, aliceDid, comment } = await createSubscriptionHarness({
     agentRunner: { run },
     agentIdentity: { name: 'Kai' },
