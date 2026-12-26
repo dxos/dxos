@@ -2,11 +2,13 @@
 // Copyright 2026 DXOS.org
 //
 
+import { translations as formTranslations } from '@dxos/react-ui-form/translations';
 import type * as Theme from '@dxos/react-ui/Theme';
 
 import { CallsNamespace } from './namespace.ts';
 
 export const translations = [
+  ...formTranslations,
   {
     'en-US': {
       [CallsNamespace.key]: {
@@ -14,10 +16,10 @@ export const translations = [
 
         'call-panel.label': 'Active Call',
 
-        'display-name.label': 'Display name',
-        'display-name.description': 'Set your display name before joining a meeting.',
-        'display-name-input.placeholder': 'Enter your name',
-        'set-display-name.label': 'Continue',
+        'display-name-dialog.title': 'Set your display name',
+        'display-name-dialog.description': 'Other people in the call see this name.',
+        'display-name-submit.button': 'Continue',
+        'display-name-failed.title': 'Could not save your display name',
 
         'call-tab.label': 'Call',
         'meeting-status.title': 'Calls',
