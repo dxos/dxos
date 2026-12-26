@@ -18,9 +18,15 @@ export type SavedPlugins = {
   offered: readonly string[] | undefined;
 };
 
+/** The keys saved under `key`; undefined when there are none, or when what is there is not a list of them. */
 const readKeys = (key: string): string[] | undefined => {
-  const value = localStorage.getItem(key);
-  return value === null ? undefined : JSON.parse(value);
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
+    return Array.isArray(value) && value.every((item) => typeof item === 'string') ? value : undefined;
+  } catch (error) {
+    log.warn('failed to read saved plugins', { key, error });
+    return undefined;
+  }
 };
 
 export const readSavedPlugins = (): SavedPlugins => ({
@@ -39,9 +45,15 @@ const saveKeys = (key: string, keys: readonly string[]): boolean => {
   }
 };
 
-export const saveEnabledPlugins = (enabled: readonly string[]): boolean => saveKeys(ENABLED_KEY, enabled);
-
-export const saveOfferedDefaults = (offered: readonly string[]): boolean => saveKeys(OFFERED_KEY, offered);
+/**
+ * Saves what is given. The enabled plugins go first, and the offers only with them: a new default recorded as offered
+ * but not saved as enabled would be off the next time.
+ */
+export const savePlugins = ({ enabled, offered }: Partial<SavedPlugins>) => {
+  if (!enabled || saveKeys(ENABLED_KEY, enabled)) {
+    offered && saveKeys(OFFERED_KEY, offered);
+  }
+};
 
 export type ResolveSavedPluginsOptions = {
   saved: SavedPlugins;

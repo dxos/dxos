@@ -44,6 +44,7 @@ export const Root = ({ plugin: key, title, children }: RootProps) => {
   const manager = PluginManagerProvider.usePluginManager();
   const enabled = useAtomValue(manager.enabled);
   const plugins = useAtomValue(manager.plugins);
+  const failures = useAtomValue(manager.failed);
   const { invokePromise } = Hooks.useOperationInvoker();
   const registryAvailable = usePluginRegistryAvailable();
   const [state, setState] = useState<'idle' | 'pending' | 'failed'>('idle');
@@ -65,7 +66,9 @@ export const Root = ({ plugin: key, title, children }: RootProps) => {
     setState(succeeded ? 'idle' : 'failed');
   };
 
-  const failed = disabled && state === 'failed';
+  // A plugin whose modules fail to start is turned off again after `enable` has succeeded.
+  const failed =
+    disabled && state !== 'pending' && (state === 'failed' || failures.some(({ id }) => id === disabled.key));
   return (
     <Banner.Root valence={failed ? 'error' : 'info'} icon='ph--puzzle-piece--regular' data-testid='missingPlugin'>
       <Banner.Title>
@@ -88,13 +91,12 @@ export const Root = ({ plugin: key, title, children }: RootProps) => {
           </Button.Root>
         </Button.Group>
       ) : (
-        key &&
         registryAvailable && (
           <Button.Group>
             <Button.Root
               variant='primary'
               onClick={() =>
-                void invokePromise(SettingsOperation.OpenPluginRegistry, { filter: key.split('.').at(-1) })
+                void invokePromise(SettingsOperation.OpenPluginRegistry, key ? { filter: key.split('.').at(-1) } : {})
               }
               data-testid='missingPlugin.find'
             >

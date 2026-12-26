@@ -4,9 +4,11 @@
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
 import { type Meta, type StoryObj } from '@storybook/react-vite';
+import * as Effect from 'effect/Effect';
 import React from 'react';
 import { expect, waitFor, within } from 'storybook/test';
 
+import * as ActivationEvents from '@dxos/app-framework/ActivationEvents';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as PluginManagerProvider from '@dxos/app-framework/PluginManagerProvider';
 import { makeOperationCapture, withPluginManager } from '@dxos/app-framework/testing';
@@ -22,7 +24,20 @@ const makePlugin = (key: string, name: string, dependsOn?: string[]) =>
 
 const CANVAS = 'org.dxos.plugin.canvas';
 const BROKEN = 'org.dxos.plugin.broken';
+const CRASHING = 'org.dxos.plugin.crashing';
 const REGISTRY = 'org.dxos.plugin.registry';
+
+/** Turned on without trouble, and then its one module cannot start. */
+const crashing = Plugin.make(
+  Plugin.define(Plugin.makeMeta({ key: DXN.make(CRASHING), name: 'Crashing' })).pipe(
+    Plugin.addModule({
+      id: 'Crash',
+      activatesOn: ActivationEvents.Startup,
+      provides: [],
+      activate: () => Effect.die(new Error('TEST: module failed')),
+    }),
+  ),
+)();
 
 /** Records the search the notice opens, as no plugin registry runs here. */
 const capture = makeOperationCapture([SettingsOperation.OpenPluginRegistry]);
@@ -49,6 +64,7 @@ const meta = {
         plugins: [
           makePlugin(CANVAS, 'Canvas'),
           makePlugin(BROKEN, 'Broken', ['org.dxos.plugin.absent']),
+          crashing,
           makePlugin(REGISTRY, 'Registry'),
         ],
         enabled: [REGISTRY],
@@ -107,6 +123,29 @@ export const Fails: Story = {
     (await canvas.findByTestId('missingPlugin.enable')).click();
     await expect(await canvas.findByText('The Broken plugin could not be enabled.')).toBeVisible();
     await expect(canvas.getByTestId('missingPlugin.enable')).toBeEnabled();
+  },
+};
+
+/** A plugin that was turned on, and off again as its module failed, says so too. */
+export const FailsToStart: Story = {
+  args: { plugin: CRASHING },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    (await canvas.findByTestId('missingPlugin.enable')).click();
+    await expect(await canvas.findByText('The Crashing plugin could not be enabled.')).toBeVisible();
+    await expect(canvas.getByTestId('missingPlugin.enable')).toBeEnabled();
+  },
+};
+
+/** With no plugin to name, the registry is opened with nothing filtered out. */
+export const FindsUnnamed: Story = {
+  args: { title: 'Nothing here can open this' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    (await canvas.findByTestId('missingPlugin.find')).click();
+    await waitFor(() =>
+      expect(capture.getCalls(SettingsOperation.OpenPluginRegistry).map(({ input }) => input)).toEqual([{}]),
+    );
   },
 };
 

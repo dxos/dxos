@@ -645,6 +645,9 @@ export type ImageMarkup = { url: string; alt: string };
 
 export type ImageRange = { from: number; to: number };
 
+/** Punctuation with a backslash before it, which markdown reads as the character alone. */
+const ESCAPED = /\\([!-/:-@[-`{-~])/g;
+
 /** The image the text on one side of a position is in, if any. */
 const imageAt = (state: EditorState, pos: number, side: -1 | 1): (ImageMarkup & ImageRange) | undefined => {
   let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, side);
@@ -658,7 +661,12 @@ const imageAt = (state: EditorState, pos: number, side: -1 | 1): (ImageMarkup & 
     ? {
         from: node.from,
         to: node.to,
-        url: url ? state.sliceDoc(url.from, url.to).replace(/^<(.*)>$/, '$1') : '',
+        url: url
+          ? state
+              .sliceDoc(url.from, url.to)
+              .replace(/^<(.*)>$/, '$1')
+              .replace(ESCAPED, '$1')
+          : '',
         alt: state.sliceDoc(open.to, close.from).replace(/\\([[\]\\])/g, '$1'),
       }
     : undefined;
@@ -728,10 +736,11 @@ export const setImage = (
     }
     const { from, to } = range ?? getImage(state) ?? getImageInsertion(state);
     const label = alt.replace(/\s*\n\s*/g, ' ').replace(/[[\]\\]/g, '\\$&');
-    // An address with a space or a parenthesis would end the markup early.
-    const target = /[\s()<>]/.test(url)
-      ? `<${url.replace(/\s/g, '%20').replace(/</g, '%3C').replace(/>/g, '%3E')}>`
-      : url;
+    // An address with a space or a parenthesis would end the markup early, and a backslash at its end would not end it.
+    const address = url.replace(/\\/g, '%5C');
+    const target = /[\s()<>]/.test(address)
+      ? `<${address.replace(/\s/g, '%20').replace(/</g, '%3C').replace(/>/g, '%3E')}>`
+      : address;
     const insert = `![${label}](${target})`;
     dispatch(
       state.update({

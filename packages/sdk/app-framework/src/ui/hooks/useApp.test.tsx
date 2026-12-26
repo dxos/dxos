@@ -9,11 +9,13 @@ import * as Atom from 'effect/reactivity/Atom';
 import React from 'react';
 import { onTestFinished, vi } from 'vitest';
 
+import * as EffectEx from '@dxos/effect/EffectEx';
 import { DXN } from '@dxos/keys';
 
 import { ActivationEvents, Capabilities } from '../../common/index.ts';
 import { Capability, Plugin, PluginManager } from '../../core/index.ts';
 import { PluginManagerError } from '../../core/plugin-manager/errors.ts';
+import { usePluginManager } from '../components/PluginManager/PluginManagerProvider.ts';
 import { STARTUP_WATCHDOG_TICK_MS } from './startup-watchdog.ts';
 import { STARTUP_FAILED_EVENT, type StartupDiagnostics, type UseAppOptions, useApp } from './useApp.tsx';
 
@@ -193,6 +195,12 @@ describe('useApp saved plugins', () => {
   const OFFERED = 'org.dxos.app-framework.offered-defaults';
   const [first, second] = ['org.dxos.plugin.first', 'org.dxos.plugin.second'];
 
+  let running: PluginManager.PluginManager | undefined;
+  const Root = ({ name }: { name: string }) => {
+    running = usePluginManager();
+    return <div>{name}</div>;
+  };
+
   /** Each plugin draws its own key, so what is on the page is what was enabled. */
   const plugins = [first, second].map((key) =>
     Plugin.define(Plugin.makeMeta({ key: DXN.make(key), name: key })).pipe(
@@ -201,7 +209,7 @@ describe('useApp saved plugins', () => {
         activatesOn: ActivationEvents.Startup,
         provides: [Capabilities.ReactRoot],
         activate: () =>
-          Effect.succeed([Capability.contribute(Capabilities.ReactRoot, { id: key, root: () => <div>{key}</div> })]),
+          Effect.succeed([Capability.contribute(Capabilities.ReactRoot, { id: key, root: () => <Root name={key} /> })]),
       }),
       Plugin.make,
     )(),
@@ -265,6 +273,43 @@ describe('useApp saved plugins', () => {
     assert.deepStrictEqual(read(ENABLED), [first]);
     assert.deepStrictEqual(read(OFFERED), [first]);
     view.unmount();
+  });
+
+  it('a default turned off stays off, though its offer could not be saved at the start', async () => {
+    seed({ [ENABLED]: [first], [OFFERED]: [first] });
+    const write = Storage.prototype.setItem;
+    let full = true;
+    const refused = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (key === OFFERED && full) {
+        throw new DOMException('full', 'QuotaExceededError');
+      }
+      write.call(this, key, value);
+    });
+    onTestFinished(() => refused.mockRestore());
+    const view = render(<Host defaults={defaults} cacheEnabled />);
+    await view.findByText(second);
+    assert.deepStrictEqual(read(OFFERED), [first]);
+    full = false;
+    assert.isDefined(running);
+    await EffectEx.runPromise(running.disable(second));
+    assert.deepStrictEqual(read(ENABLED), [first]);
+    view.unmount();
+
+    const again = render(<Host defaults={defaults} cacheEnabled />);
+    await again.findByText(first);
+    assert.isNull(again.queryByText(second));
+    again.unmount();
+  });
+
+  it('a damaged record is taken as none', async () => {
+    for (const damaged of ['{', '{}', '[1]']) {
+      seed({ [ENABLED]: [first] });
+      localStorage.setItem(OFFERED, damaged);
+      const view = render(<Host defaults={defaults} recentDefaults={recentDefaults} cacheEnabled />);
+      await view.findByText(second);
+      assert.deepStrictEqual(read(OFFERED), [first, second]);
+      view.unmount();
+    }
   });
 
   it('safe mode, and an app that saves nothing, offer nothing', async () => {

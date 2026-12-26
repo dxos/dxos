@@ -235,8 +235,9 @@ describe('SceneEditor aspects', () => {
     expect(table?.get('send-to-back')?.enabled).toBe(false);
   });
 
-  test('snap to grid edits the document as it is once the snap has loaded', async () => {
+  test('snap to grid edits what was selected, in the document as it is once the snap has loaded', async () => {
     let table: CommandTable | undefined;
+    let select: ((ids: string[]) => void) | undefined;
     const intents: LayoutIntent[] = [];
     const moved: LayoutIntent = { kind: 'move', ids: ['b'], delta: { x: 1, y: 0 } };
     const seen: { ids: readonly string[]; elements: number }[] = [];
@@ -244,6 +245,7 @@ describe('SceneEditor aspects', () => {
     const Probe = () => {
       const selection = useSceneSelection('Probe');
       table = useAtomValue(useSceneCommands('Probe').atoms.table);
+      select = selection.commands.select;
       useEffect(() => selection.commands.select(['b']), []);
       return null;
     };
@@ -280,6 +282,7 @@ describe('SceneEditor aspects', () => {
     const { rerender } = render(editor(documentWith(['a', 'b'])));
     expect(table?.get('snap-to-grid')?.enabled).toBe(true);
     act(() => table?.get('snap-to-grid')?.run?.());
+    act(() => select?.(['a']));
     rerender(editor(documentWith(['a', 'b', 'c'])));
     await act(async () => loaded.resolve());
     expect(seen).toEqual([{ ids: ['b'], elements: 3 }]);

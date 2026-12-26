@@ -3,7 +3,7 @@
 //
 
 import { SearchQuery } from '@codemirror/search';
-import { type EditorState } from '@codemirror/state';
+import { CharCategory, type EditorState, findClusterBreak } from '@codemirror/state';
 
 import { type SearchOptions } from './controller.ts';
 
@@ -69,6 +69,18 @@ const getReplacement = (query: SearchQuery, value: SearchRange): string => {
   });
 };
 
+/** Whether neither end of a match cuts a word in two. */
+const isWholeWord = (state: EditorState, { from, to }: SearchRange): boolean => {
+  const categorize = state.charCategorizer(state.selection.main.head);
+  return [from, to].every((pos) => {
+    const { from: start, text } = state.doc.lineAt(pos);
+    const offset = pos - start;
+    const before = text.slice(findClusterBreak(text, offset, false), offset);
+    const after = text.slice(offset, findClusterBreak(text, offset));
+    return categorize(before) !== CharCategory.Word || categorize(after) !== CharCategory.Word;
+  });
+};
+
 /** The matches in the document, in order; with `ranges`, those that lie within one of them. */
 export const findMatches = (
   state: EditorState,
@@ -78,14 +90,18 @@ export const findMatches = (
   if (!query.valid) {
     return [];
   }
+  // Words are checked here for an expression, since CodeMirror's cursor over several lines ends at the first match that
+  // is not a whole one.
+  const checked = query.regexp && query.wholeWord;
+  const source = checked ? createSearchQuery({ ...getSearchOptions(query), wholeWord: false }) : query;
   const matches: SearchMatch[] = [];
   for (const range of ranges) {
-    const cursor = query.getCursor(state, range.from, range.to);
+    const cursor = source.getCursor(state, range.from, range.to);
     for (let result = cursor.next(); !result.done; result = cursor.next()) {
       const { from, to } = result.value;
       // An expression such as `a*` also matches between characters, where there is nothing to select. Skipped here, since
       // CodeMirror's cursor over several lines ends at a match that the query's own `test` rejects.
-      if (from < to) {
+      if (from < to && (!checked || isWholeWord(state, result.value))) {
         const partial = 'precise' in result.value && !result.value.precise;
         matches.push({ from, to, replacement: partial ? undefined : getReplacement(query, result.value) });
       }

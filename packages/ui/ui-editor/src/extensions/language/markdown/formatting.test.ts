@@ -621,6 +621,14 @@ describe('images', () => {
     expect(getImage(state)?.url).to.equal('https://example.com/a%20(1).png');
   });
 
+  test('a backslash in an address leaves the markup whole; one that escapes is not part of the address', () => {
+    const state = set(at('', 0), { url: 'https://example.com/a\\', alt: 'a' });
+    expect(state.doc.toString()).to.equal('![a](https://example.com/a%5C)');
+    expect(getImage(state)?.url).to.equal('https://example.com/a%5C');
+    const escaped = getImage(at('![a](https://example.com/a\\_\\(1\\).png)', 3));
+    expect(escaped?.url).to.equal('https://example.com/a_(1).png');
+  });
+
   test('an image with no address yet is an image; one by reference is left alone', () => {
     const state = at('![a]()', 3);
     expect(getImage(state)).to.deep.equal({ from: 0, to: 6, url: '', alt: 'a' });

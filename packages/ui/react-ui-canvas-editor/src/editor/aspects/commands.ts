@@ -150,19 +150,19 @@ export const createCommandsAspect = <C>(
     'delete': deleteSelection,
     'bring-to-front': orderSelection('front'),
     'send-to-back': orderSelection('back'),
-    'snap-to-grid': () =>
+    'snap-to-grid': () => {
+      // What was selected when asked: the kernel may take a while to load, and the selection can change meanwhile.
+      const open = registry.get(atoms.layout);
+      const selection = registry.get(editorSelection.atoms.selection);
       void dimension.snapToGrid?.().then(
         (snap) => {
-          // Read once the kernel has loaded, so the edit is of the layout and selection as they then are.
-          const open = registry.get(atoms.layout);
-          const edit =
-            open === undefined || registry.get(atoms.readonly)
-              ? undefined
-              : snap(registry.get(atoms.document), open, registry.get(editorSelection.atoms.selection));
+          const current = open !== undefined && registry.get(atoms.layout) === open && !registry.get(atoms.readonly);
+          const edit = current ? snap(registry.get(atoms.document), open, selection) : undefined;
           open !== undefined && edit && intent(open, edit);
         },
         (error) => store.setNotice(error instanceof Error ? error.message : String(error)),
-      ),
+      );
+    },
     'group': () => {
       const open = registry.get(atoms.layout);
       const selection = registry.get(editorSelection.atoms.selection);

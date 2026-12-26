@@ -25,7 +25,7 @@ import { bootLoader } from '../components/App/loader.ts';
 import { PluginManagerProvider } from '../components/PluginManager/PluginManagerProvider.ts';
 import { SurfaceManager } from '../components/Surface/SurfaceManager.ts';
 import { SurfaceManagerProvider } from '../components/Surface/SurfaceManagerContext.ts';
-import { readSavedPlugins, resolveSavedPlugins, saveEnabledPlugins, saveOfferedDefaults } from './saved-plugins.ts';
+import { readSavedPlugins, resolveSavedPlugins, savePlugins } from './saved-plugins.ts';
 import { createStartupWatchdog } from './startup-watchdog.ts';
 
 export type StartupProgress = {
@@ -241,25 +241,22 @@ export const useApp = ({
     return mgr;
   }, [pluginManager, pluginLoader, plugins, enabled, onPluginRemove, pluginRegistryProvider]);
 
-  // Together, or a new default recorded as offered but not saved as enabled would be off the next time.
+  const offered = safeMode || isExternalManager ? undefined : resolved?.offered;
   useEffect(() => {
-    if (!resolved || safeMode || isExternalManager) {
+    if (!resolved || !offered) {
       return;
     }
     const changed = saved.enabled.length > 0 && resolved.enabled !== saved.enabled;
-    if (!changed || saveEnabledPlugins(resolved.enabled)) {
-      saveOfferedDefaults(resolved.offered);
-    }
-  }, [resolved, saved, safeMode, isExternalManager]);
+    savePlugins({ enabled: changed ? resolved.enabled : undefined, offered });
+  }, [resolved, saved, offered]);
 
   useEffect(() => {
     if (!cacheEnabled) {
       return;
     }
-    return manager.registry.subscribe(manager.enabled, (value) => {
-      saveEnabledPlugins(value);
-    });
-  }, [cacheEnabled, manager]);
+    // With the offers this list was made from: one whose record was refused at the start would undo an opt-out.
+    return manager.registry.subscribe(manager.enabled, (enabled) => savePlugins({ enabled, offered }));
+  }, [cacheEnabled, manager, offered]);
 
   useEffect(() => {
     Devtools.setup(manager);

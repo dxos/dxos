@@ -32,6 +32,13 @@ describe('findMatches', () => {
     expect(find('one bone one.', { search: 'one', wholeWord: true }).map(({ from }) => from)).toEqual([0, 9]);
   });
 
+  test('whole words of an expression, past those that are not', ({ expect }) => {
+    const options = { regexp: true, wholeWord: true };
+    expect(find('foobar foo', { ...options, search: 'foo\\s*' })).toMatchObject([{ from: 7, to: 10 }]);
+    expect(find('foobar foo', { ...options, search: 'foo' })).toMatchObject([{ from: 7, to: 10 }]);
+    expect(texts('a one\ntwo bone\ntwo', { ...options, search: 'one\\ntwo' })).toEqual(['one\ntwo']);
+  });
+
   test('regular expressions; a malformed one matches nothing', ({ expect }) => {
     expect(texts('a1 b22', { search: '[a-z]\\d+', regexp: true })).toEqual(['a1', 'b22']);
     expect(texts('a1 b22', { search: '[a-z', regexp: true })).toEqual([]);
