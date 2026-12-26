@@ -87,6 +87,34 @@ describe('shell middleware', () => {
     expect(fs.existsSync(path.join(root, 'survivor')), 'the spawned process group outlived the request').to.be.false;
   });
 
+  test('leaves what the task runner that started the host set out of a script', async ({ expect }) => {
+    const bin = path.join(root, 'node_modules', '.bin');
+    const original = { ...process.env };
+    Object.assign(process.env, {
+      MOON_WORKSPACE_ROOT: root,
+      MOON_HOME: '/moon-home',
+      INIT_CWD: root,
+      npm_config_user_agent: 'pnpm',
+      PATH: `${bin}${path.delimiter}${original.PATH}`,
+    });
+    const launched = await startHost({ root });
+    try {
+      const script = 'echo "$MOON_WORKSPACE_ROOT|$INIT_CWD|$npm_config_user_agent|$MOON_HOME"; echo "$PATH"';
+      const [variables, searchPath] = (await Shell.exec({ script }, { path: launched.path })).stdout.split('\n');
+      expect(variables).to.eq('|||/moon-home');
+      expect(searchPath.split(path.delimiter)).not.to.include(bin);
+    } finally {
+      await launched.close();
+      for (const name of ['MOON_WORKSPACE_ROOT', 'MOON_HOME', 'INIT_CWD', 'npm_config_user_agent', 'PATH']) {
+        if (original[name] === undefined) {
+          delete process.env[name];
+        } else {
+          process.env[name] = original[name];
+        }
+      }
+    }
+  });
+
   test('runs scripts after the host holds more descriptors than macOS can spawn with', async ({ expect, skip }) => {
     // A Composer dev server watches ~24k files with one descriptor each; `posix_spawn` rejects any at or above
     // `OPEN_MAX` (10240), so a runner prepared before then is the only thing that can still start a script.

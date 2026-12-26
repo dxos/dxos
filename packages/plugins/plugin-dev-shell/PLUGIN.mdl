@@ -358,3 +358,14 @@ decision D-12: The binding is a list with one folder per device, on the session 
     - Falling back to the configured root when the folder is on another device or gone, which would run commands in an unrelated checkout.
     - Letting an operation set the folder, since it is what holds the agent to one directory.
 ```
+
+```mdl
+decision D-13: A script runs in the dev server's environment without what moon, proto, pnpm and npm set for the task that started it, `node_modules` entries on `PATH` included; where those tools are installed is kept. Builds on [D-4], [D-12].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [op bash]
+  why: A session's folder can be another checkout, where the dev server's moon workspace, cache and binaries made `moon run` panic.
+  rejected:
+    - Starting scripts from a login shell, which runs the user's profile on every call and drops what they set for the dev server.
+```

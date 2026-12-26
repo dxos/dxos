@@ -3,6 +3,7 @@
 //
 
 import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
+import path from 'node:path';
 import { createInterface } from 'node:readline';
 
 import { log } from '@dxos/log';
@@ -36,6 +37,24 @@ type Reply = { id: number; result?: Shell.Result; error?: string };
 type Runner = {
   process: ChildProcessWithoutNullStreams;
   pending: Map<number, { resolve: (result: Shell.Result) => void; reject: (error: Error) => void }>;
+};
+
+/** What moon, proto, pnpm and npm set for the task that started the dev server. */
+const TASK_VARIABLE = /^(MOON_|PROTO_|PNPM_|npm_|INIT_CWD$|NODE_PATH$)/;
+
+/** Where those tools are installed, which holds for every folder. */
+const INSTALL_VARIABLES = ['MOON_HOME', 'PROTO_HOME', 'PNPM_HOME'];
+
+/**
+ * The environment a script runs in: the dev server's, without what its own task runner added. A script may run in
+ * another checkout, where the dev server's workspace, cache and `node_modules/.bin` make `moon` and `pnpm` fail.
+ */
+export const scriptEnvironment = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
+  const inherited = Object.entries(env).filter(
+    ([name]) => INSTALL_VARIABLES.includes(name) || !TASK_VARIABLE.test(name),
+  );
+  const searchPath = env.PATH?.split(path.delimiter).filter((entry) => !entry.split(path.sep).includes('node_modules'));
+  return { ...Object.fromEntries(inherited), ...(searchPath && { PATH: searchPath.join(path.delimiter) }) };
 };
 
 /**
@@ -172,6 +191,7 @@ export const make = (): ExecRunner => {
     let spawned: ChildProcessWithoutNullStreams;
     try {
       spawned = spawn(process.execPath, ['--input-type=module', '-e', RUNNER_PROGRAM], {
+        env: scriptEnvironment(process.env),
         stdio: ['pipe', 'pipe', 'pipe'],
       });
     } catch (error) {
