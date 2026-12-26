@@ -3,6 +3,7 @@
 //
 
 import { snippet } from '@codemirror/autocomplete';
+import { redoDepth, undoDepth } from '@codemirror/commands';
 import { syntaxTree } from '@codemirror/language';
 import {
   type ChangeSpec,
@@ -57,6 +58,17 @@ export type Formatting = Partial<{
   // If all selected blocks have the same (innermost) list style, that is indicated here.
   listStyle: null | 'ordered' | 'bullet' | 'task';
 }>;
+
+/** Whether the editor has a change to undo or redo. */
+export type HistoryStatus = Partial<{
+  canUndo: boolean;
+  canRedo: boolean;
+}>;
+
+export const getHistoryStatus = (state: EditorState): HistoryStatus => ({
+  canUndo: undoDepth(state) > 0,
+  canRedo: redoDepth(state) > 0,
+});
 
 export const formattingEquals = (a: Formatting, b: Formatting) =>
   a.blockType === b.blockType &&
@@ -423,35 +435,47 @@ const skipMarkers = (pos: number, tree: SyntaxNode, dir: -1 | 1, limit?: number)
 // TODO(burdon): Define and trigger snippets for codeblock, table, etc.
 const snippets = {
   codeblock: snippet(['```#{}', '', '```'].join('\n')),
-  // Three columns by three rows, the header among them, with a field in each empty cell.
-  table: snippet(
-    trim`
-      | #{} | #{} | #{} |
-      | --- | --- | --- |
-      | #{} | #{} | #{} |
-      | #{} | #{} | #{} |
-    ` + '\n',
-  ),
 };
+
+// Three columns by three rows, the header among them, with a field in each empty cell.
+const tableTemplate =
+  trim`
+    | #{} | #{} | #{} |
+    | --- | --- | --- |
+    | #{} | #{} | #{} |
+    | #{} | #{} | #{} |
+  ` + '\n';
 
 //
 // Table
 //
 
 /**
- * Inserts the table snippet at the start of the line holding `at` (default: the cursor).
+ * Inserts the table snippet on the line holding `at` (default: the cursor), or after that line's block when it has text.
  * `at` is what lets the slash menu insert at the trigger it just consumed rather than wherever the
  * selection happens to sit, so both entry points produce the same table.
  */
 export const insertTable = (view: EditorView, at?: number) => {
-  const {
-    selection: { main },
-    doc,
-  } = view.state;
-  const { number } = doc.lineAt(at ?? main.anchor);
-  const { from } = doc.line(number);
+  const { selection, doc } = view.state;
+  const line = doc.lineAt(at ?? selection.main.head);
+  if (!/\S/.test(line.text)) {
+    snippet(tableTemplate)(view, null, line.from, line.from);
+    return;
+  }
 
-  snippets.table(view, null, from, from);
+  let block: SyntaxNode = syntaxTree(view.state).resolveInner(line.from + line.text.search(/\S/), 1);
+  while (block.parent?.parent) {
+    block = block.parent;
+  }
+  // A block may end with the line break of its last line.
+  const last = doc.lineAt(Math.max(line.to, Math.min(block.to, doc.length)));
+  if (last.number === doc.lines) {
+    snippet('\n\n' + tableTemplate)(view, null, last.to, last.to);
+    return;
+  }
+  // From the start of the next line, since the snippet indents its lines as the line it starts on.
+  const next = doc.line(last.number + 1);
+  snippet('\n' + tableTemplate + (/\S/.test(next.text) ? '\n' : ''))(view, null, next.from, next.from);
 };
 
 //
@@ -581,6 +605,59 @@ export const addLink = ({ url, image }: { url?: string; image?: boolean } = {}):
     dispatch(
       state.update(changes, {
         userEvent: 'format.link.add',
+        scrollIntoView: true,
+      }),
+    );
+    return true;
+  };
+};
+
+//
+// Images
+//
+
+export type ImageMarkup = { url: string; alt: string };
+
+/** The image the caret is in, if any. */
+export const getImage = (state: EditorState): (ImageMarkup & { from: number; to: number }) | undefined => {
+  const { head } = state.selection.main;
+  for (const side of [-1, 1] as const) {
+    let node: SyntaxNode | null = syntaxTree(state).resolveInner(head, side);
+    while (node && node.name !== 'Image') {
+      node = node.parent;
+    }
+    const url = node?.getChild('URL');
+    const [open, close] = node?.getChildren('LinkMark') ?? [];
+    if (node && url && open && close) {
+      return {
+        from: node.from,
+        to: node.to,
+        url: state.sliceDoc(url.from, url.to).replace(/^<(.*)>$/, '$1'),
+        alt: state.sliceDoc(open.to, close.from).replace(/\\([[\]\\])/g, '$1'),
+      };
+    }
+  }
+  return undefined;
+};
+
+/** Inserts an image over the selection, or replaces the one the caret is in. */
+export const setImage = ({ url, alt = '' }: Partial<ImageMarkup> & Pick<ImageMarkup, 'url'>): StateCommand => {
+  return ({ state, dispatch }) => {
+    if (state.readOnly) {
+      return false;
+    }
+    const { from, to } = getImage(state) ?? state.selection.main;
+    const label = alt.replace(/\s*\n\s*/g, ' ').replace(/[[\]\\]/g, '\\$&');
+    // An address with a space or a parenthesis would end the markup early.
+    const target = /[\s()<>]/.test(url)
+      ? `<${url.replace(/\s/g, '%20').replace(/</g, '%3C').replace(/>/g, '%3E')}>`
+      : url;
+    const insert = `![${label}](${target})`;
+    dispatch(
+      state.update({
+        changes: { from, to, insert },
+        selection: { anchor: from + insert.length },
+        userEvent: 'input.image',
         scrollIntoView: true,
       }),
     );
@@ -1363,16 +1440,21 @@ export const getFormatting = (state: EditorState): Formatting => {
 };
 
 /**
- * Extension to compute and publish the current formatting state.
- * @param onStateChange - Callback invoked with the current formatting state when the editor state changes.
+ * Extension to compute and publish the current formatting and history state, which toolbars reflect.
+ * @param onStateChange - Callback invoked with the current state when the editor state changes.
  * @param delay - Debounce/throttle delay in ms.
  */
-export const formattingListener = (onStateChange: (state: Formatting) => void, delay = 100): Extension => {
-  return EditorView.updateListener.of(
-    debounceAndThrottle((update: ViewUpdate) => {
-      if (update.docChanged || update.selectionSet) {
-        onStateChange(getFormatting(update.state));
-      }
-    }, delay),
-  );
+export const formattingListener = (
+  onStateChange: (state: Formatting & HistoryStatus) => void,
+  delay = 100,
+): Extension => {
+  const publish = debounceAndThrottle((state: EditorState) => {
+    onStateChange({ ...getFormatting(state), ...getHistoryStatus(state) });
+  }, delay);
+  return EditorView.updateListener.of((update: ViewUpdate) => {
+    // Checked before the debounce, which keeps only the last update: one that changes nothing would drop those before it.
+    if (update.docChanged || update.selectionSet) {
+      publish(update.state);
+    }
+  });
 };

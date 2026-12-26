@@ -46,6 +46,7 @@ import {
   type DocumentToolbarProps,
   type DocumentToolbarState,
 } from '../DocumentToolbar/index.ts';
+import { type ImageUpload } from '../ImagePicker/index.ts';
 import { DialogPopover } from './DialogPopover.tsx';
 
 //
@@ -104,6 +105,8 @@ type DocumentEditorViewProps = Util.ThemedClassName<
   Omit<UseDocumentEditorProps, 'themeMode'> & {
     /** Called with the document as HTML whenever it changes. */
     onChange?: (html: string) => void;
+    /** Stores an image picked in the image form; without it the form takes an address only. */
+    onImageUpload?: ImageUpload;
   }
 >;
 
@@ -112,7 +115,7 @@ type DocumentEditorViewProps = Util.ThemedClassName<
  * Follows the Composer light/dark mode from the theme context; inside a `Root`, it feeds the toolbar.
  */
 const DocumentEditorView = forwardRef<DocumentEditorController, DocumentEditorViewProps>(
-  ({ classNames, extensions, onChange, onUpdate, ...props }, forwardedRef) => {
+  ({ classNames, extensions, onChange, onUpdate, onImageUpload, ...props }, forwardedRef) => {
     const themeMode = Hooks.useThemeMode();
     const context = useContext(DocumentEditorContext);
     const registry = useContext(RegistryContext);
@@ -231,6 +234,7 @@ const DocumentEditorView = forwardRef<DocumentEditorController, DocumentEditorVi
           editor={editor}
           request={request}
           getRange={() => range.current}
+          onImageUpload={onImageUpload}
           onClose={() => {
             range.current = undefined;
             setRequest(undefined);

@@ -13,5 +13,6 @@ export * from './layout.ts';
 export * from './objects.ts';
 export * from './search.ts';
 export * from './suggestions.ts';
+export * from './table.ts';
 export * from './theme.ts';
 export * from './widgets.ts';

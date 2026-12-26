@@ -297,7 +297,7 @@ export const TableTest: Story = {
     const source = () => canvas.getByTestId('editor.story.source').textContent ?? '';
     await userEvent.click(await canvas.findByRole('textbox'));
     // 1. The press takes the focus to the button, and the table takes it from there.
-    await userEvent.click(await find(canvasElement, '[aria-label="Create table"]:enabled'));
+    await userEvent.click(await find(canvasElement, '[aria-label="Insert table"]:enabled'));
     await waitFor(() => expect(source()).toContain('| --- | --- | --- |'));
     const first = await find(canvasElement, '[data-table-cell="r0c0"]');
     await waitFor(() => expect(document.activeElement).toBe(first));

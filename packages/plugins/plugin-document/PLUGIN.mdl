@@ -298,6 +298,14 @@ feat F-3: Formatting Toolbar
           the selection on, steps through them, and matches by case, whole word or regular expression
   req F-3.6: Where the document can be edited, the search bar replaces the selected match or every match, and in rich
              text a replacement keeps the marks of the text it replaces.
+  req F-3.7: Markdown and rich text documents name their block styles alike, draw the same bullets, and offer code block
+             both in the block style menu and as a button that turns it on and off.
+  req F-3.8: In both formats the toolbar inserts a table after the block that holds the caret, or in place of an empty
+             line, and undoes and redoes changes; undo and redo are disabled when there is nothing to undo or redo.
+  req F-3.9:
+    when: the user presses the toolbar's image button in a document, markdown or rich text
+    then: the same picker opens at the caret; it takes an address or, where the app stores files, an upload, and an
+          alternative text, and inserts the image or changes the one that is selected
 ```
 
 ```mdl
@@ -803,6 +811,40 @@ decision D-19: A match in rich text may cross marks but never blocks, the names 
   for: user:richburdon
   affects: [F-3.5, F-3.6]
   why: The markdown editor already replaced text, and a replacement across two blocks has no one block to go in; a chip's name belongs to another object.
+```
+
+```mdl
+decision D-20: Markdown and rich text documents share their block names (Heading 1, not Heading level 1), their bullets, code block in both the block style menu and the toolbar, and the toolbar's handling of tables, undo and redo, and images.
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [F-3.7, F-3.8]
+```
+
+```mdl
+decision D-21: Both formats use the same image picker.
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [F-3.9]
+```
+
+```mdl
+decision D-22: A new table goes after the whole block that holds the caret, a list included, or in place of an empty line; the caret moves to its first cell. Fills in [D-20].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3.8]
+  why: The button then works wherever the caret is, and never splits text or nests a table in a list item.
+  rejected: Offering the button on an empty line only, as markdown did.
+```
+
+```mdl
+decision D-23: The picker is a form for the image's address and alternative text, with an upload where the app stores files; rich text adds style and width. On an image, it edits that image. Fills in [D-21].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3.9]
+  why: Markdown has no syntax for style or width, and either format may hold an image from the web or from a file.
+  rejected: A file dialog alone, which cannot take an address or a description.
 ```
 
 ## Appendix: Extension Definitions

@@ -10,6 +10,7 @@ import { bulletList, heading, orderedList } from 'wordgard/schema';
 import { GardState } from 'wordgard/state';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
+import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { Obj, Query } from '@dxos/echo';
 import { Doc } from '@dxos/echo-doc';
@@ -33,6 +34,7 @@ import {
   objects as objectExtensions,
   revealAnchor,
   revealComment,
+  tableEditor,
   useSuggestions,
 } from '@dxos/react-ui-document';
 import * as Panel from '@dxos/react-ui/Panel';
@@ -148,7 +150,8 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
         accessor
           ? [
               commentsCompartment.of([]),
-              createBasicExtensions(),
+              createBasicExtensions({ tables: true }),
+              tableEditor(),
               documentLayout(),
               objectExtensions(),
               automerge(accessor),
@@ -183,6 +186,12 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
     }, [editor, accessor, richEditors, attendableId, documentId]);
     const initialValue = useMemo(() => accessor && automergeDoc(accessor), [accessor]);
 
+    const [upload] = Hooks.useCapabilities(AppCapabilities.FileUploader);
+    const handleImageUpload = useMemo(
+      () => (db && upload ? async (file: File) => (await upload(db, file))?.url : undefined),
+      [db, upload],
+    );
+
     if (!accessor) {
       return <Panel.Root role={role} ref={forwardedRef} />;
     }
@@ -197,6 +206,7 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
           )}
           <Panel.Body classNames='flex flex-col'>
             <DocumentEditor.View
+              onImageUpload={handleImageUpload}
               ref={setController}
               extensions={extensions}
               initialValue={initialValue}

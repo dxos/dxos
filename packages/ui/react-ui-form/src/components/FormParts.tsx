@@ -149,7 +149,8 @@ export const FormActions = ({ submitLabel, submitDisabled, iconOnly = false }: F
   }
 
   return (
-    <Button.Group justify='end'>
+    // Icon buttons carry an inset of their own, which spaces them as in a toolbar.
+    <Button.Group justify='end' classNames={iconOnly && 'gap-0'}>
       {onCancel && (
         <SystemButton.Cancel
           iconOnly={iconOnly}

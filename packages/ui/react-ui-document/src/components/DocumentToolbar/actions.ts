@@ -52,7 +52,7 @@ import { type Label } from '@dxos/ui-types';
 
 import { translationKey } from '#translations';
 
-import { canSearch, createCommentCommand, openSearch } from '../../extensions/index.ts';
+import { canSearch, createCommentCommand, insertTable, openSearch } from '../../extensions/index.ts';
 
 /** What the toolbar reflects: the latest editor state, published by the view on every update. */
 export type DocumentToolbarState = {
@@ -89,6 +89,8 @@ type ButtonItem = {
   element: SchemaElement;
   /** Overrides the button's own predicate. */
   enable?: (state: GardState) => boolean;
+  /** Undoes the button from a toggle, for a button that only sets its style. */
+  unset?: Menu.Button;
 };
 
 const blockItems: ButtonItem[] = [
@@ -121,6 +123,13 @@ const listItems: ButtonItem[] = [
   { id: 'bullet', button: bulletList.toggleButton, element: BulletList, icon: 'ph--list-bullets--regular' },
   { id: 'ordered', button: orderedList.toggleButton, element: OrderedList, icon: 'ph--list-numbers--regular' },
   { id: 'blockquote', button: blockquote.button, element: Blockquote, icon: 'ph--quotes--regular' },
+  {
+    id: 'codeblock',
+    button: codeBlock.button,
+    element: CodeBlock,
+    icon: 'ph--code-block--regular',
+    unset: paragraph.button,
+  },
 ];
 
 type TableCommand = {
@@ -146,14 +155,6 @@ const tableCommands: TableCommand[] = [
   tableCommand('split', 'ph--arrows-out-line-horizontal--regular', splitCell, null),
   tableCommand('header', 'ph--table--regular', toggleHeaderCell, null),
 ];
-
-const emptyTable = [
-  '<table>',
-  '<tr><th><p></p></th><th><p></p></th><th><p></p></th></tr>',
-  '<tr><td><p></p></td><td><p></p></td><td><p></p></td></tr>',
-  '<tr><td><p></p></td><td><p></p></td><td><p></p></td></tr>',
-  '</table>',
-].join('');
 
 /**
  * Whether a mark toggle's state applies: Wordgard's mark predicates are vacuously true for a selected node (an image),
@@ -259,7 +260,8 @@ export const createDocumentToolbarActions = ({
         (group) => {
           for (const item of present) {
             group.action(
-              item.id,
+              // Prefixed, since the toolbar has a code block toggle too and action ids are unique.
+              `block--${item.id}`,
               {
                 label: label(`block.${item.id}.label`),
                 icon: item.icon,
@@ -313,7 +315,7 @@ export const createDocumentToolbarActions = ({
                   disabled: disabled || !item.enabled,
                   testId: `document.toolbar.${item.id}`,
                 },
-                () => run(getEditor, item.button.run),
+                () => run(getEditor, (item.active && item.unset ? item.unset : item.button).run),
               );
             }
           },
@@ -322,6 +324,27 @@ export const createDocumentToolbarActions = ({
 
     const addTables: ActionGroupBuilderFn = (builder) => {
       if (!state?.schema.has(Table)) {
+        return;
+      }
+      // Only a table drawn by Wordgard holds the selection; one drawn by the grid editor has a toolbar of its own.
+      const commands = tableCommands.map((command) => ({ ...command, enabled: command.enabled(state) }));
+      if (!commands.some(({ enabled }) => enabled)) {
+        builder.action(
+          'table',
+          {
+            label: label('table.insert.label'),
+            icon: 'ph--table--regular',
+            iconOnly: true,
+            disabled,
+            testId: 'document.toolbar.table',
+          },
+          () => {
+            const editor = getEditor();
+            if (editor) {
+              insertTable(editor);
+            }
+          },
+        );
         return;
       }
       builder.group(
@@ -335,18 +358,13 @@ export const createDocumentToolbarActions = ({
           testId: 'document.toolbar.table',
         } satisfies ToolbarMenuActionGroupProperties,
         (group) => {
-          group.action('insert', { label: label('table.insert.label'), icon: 'ph--plus--regular', disabled }, () => {
-            const editor = getEditor();
-            editor?.paste(emptyTable);
-            editor?.focus();
-          });
-          for (const command of tableCommands) {
+          for (const command of commands) {
             group.action(
               command.id,
               {
                 label: label(`table.${command.id}.label`),
                 icon: command.icon,
-                disabled: disabled || !command.enabled(state),
+                disabled: disabled || !command.enabled,
               },
               () => run(getEditor, command.command),
             );

@@ -13767,9 +13767,6 @@ importers:
       micromark-extension-gfm:
         specifier: 'catalog:'
         version: 3.0.0
-      react-dropzone:
-        specifier: 'catalog:'
-        version: 14.2.3(react@19.3.1)
       typo-js:
         specifier: 'catalog:'
         version: 2.0.0
@@ -27906,6 +27903,9 @@ importers:
 
   packages/ui/react-ui-editor:
     dependencies:
+      '@codemirror/commands':
+        specifier: 'catalog:'
+        version: 6.11.1
       '@codemirror/search':
         specifier: 'catalog:'
         version: 6.7.2

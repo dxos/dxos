@@ -29,11 +29,13 @@ import { invariant } from '@dxos/invariant';
 import type * as Util from '@dxos/react-ui/Util';
 import {
   type Formatting,
+  type HistoryStatus,
   type SearchPanel,
   canCreateComment,
   focusBlockField,
   formattingListener,
   getFormatting,
+  getHistoryStatus,
   handleBlockWidgetKey,
   searchPanel,
 } from '@dxos/ui-editor';
@@ -161,11 +163,12 @@ const EditorView = ({ extensions: providedExtensions, ...props }: EditorViewProp
   const registry = useContext(RegistryContext);
   // The toolbars of this editor show the formatting at the selection.
   const formatting = useMemo(() => {
-    const publish = (formatting: Formatting) => registry.set(state, { ...registry.get(state), ...formatting });
+    const publish = (formatting: Formatting & HistoryStatus) =>
+      registry.set(state, { ...registry.get(state), ...formatting });
     return [
       // The listener reports a change only, so the formatting the document opens with is published here.
       ViewPlugin.define((view) => {
-        publish(getFormatting(view.state));
+        publish({ ...getFormatting(view.state), ...getHistoryStatus(view.state) });
         return {};
       }),
       formattingListener(publish),

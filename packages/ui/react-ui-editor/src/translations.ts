@@ -14,6 +14,8 @@ export const translations = [
         'comment.label': 'Add comment',
         'format.label': 'Format',
         'image.label': 'Insert image',
+        'undo.label': 'Undo',
+        'redo.label': 'Redo',
         'insert.label': 'Insert',
 
         'search.label': 'Search',
@@ -34,11 +36,11 @@ export const translations = [
         'block.label': 'Block',
         'block.blockquote.label': 'Block quote',
         'block.codeblock.label': 'Code block',
-        'block.table.label': 'Create table',
+        'block.table.label': 'Insert table',
 
         'formatting.label': 'Formatting',
         'formatting.strong.label': 'Bold',
-        'formatting.emphasis.label': 'Italics',
+        'formatting.emphasis.label': 'Italic',
         'formatting.strikethrough.label': 'Strikethrough',
         'formatting.code.label': 'Code',
         'formatting.link.label': 'Link',
@@ -48,10 +50,10 @@ export const translations = [
         'list.ordered.label': 'Numbered list',
         'list.task.label': 'Task list',
 
-        'heading.label': 'Heading level',
+        'heading.label': 'Block style',
         'heading-level.label_zero': 'Paragraph',
-        'heading-level.label_one': 'Heading level {{count}}',
-        'heading-level.label_other': 'Heading level {{count}}',
+        'heading-level.label_one': 'Heading {{count}}',
+        'heading-level.label_other': 'Heading {{count}}',
 
         'view-mode.label': 'Editor view',
         'view-mode.preview.label': 'Preview',

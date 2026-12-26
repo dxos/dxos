@@ -3,10 +3,10 @@
 //
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
-import { Editor } from '@dxos/react-ui-editor';
+import { Editor, tableEditor as markdownTableEditor, useEditorContext } from '@dxos/react-ui-editor';
 import { translations as editorTranslations } from '@dxos/react-ui-editor/translations';
 import { translations as menuTranslations } from '@dxos/react-ui-menu/translations';
 import * as Hooks from '@dxos/react-ui/Hooks';
@@ -14,15 +14,19 @@ import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 import {
+  type WidgetState,
   createBasicExtensions as createEditorExtensions,
   createMarkdownExtensions,
   createThemeExtensions,
   decorateMarkdown,
+  widgetHost,
 } from '@dxos/ui-editor';
 
 import { translations } from '#translations';
 
 import { createBasicExtensions } from '../../extensions/index.ts';
+import { type ImageUpload, MarkdownImagePicker } from '../ImagePicker/index.ts';
+import { tableEditor } from '../TableWidget/index.ts';
 import { DocumentEditor } from './DocumentEditor.tsx';
 
 /** One text in both formats: five gardens, one of them capitalised and one part of a longer word. */
@@ -45,6 +49,24 @@ const html = [
   '<p>Leave the garden to rest in winter.</p>',
 ].join('');
 
+const IMAGE = 'https://assets.dxos.org/brand/backgrounds/cards/echo-1x.svg';
+
+/** Stands in for the app's file store: every file is stored as the same image. */
+const uploadImage: ImageUpload = async () => IMAGE;
+
+/** The markdown toolbar with the image picker its host adds. */
+const MarkdownToolbar = () => {
+  const { controller } = useEditorContext('MarkdownToolbar');
+  const getView = useCallback(() => controller?.view ?? null, [controller]);
+  const [picking, setPicking] = useState(false);
+  return (
+    <>
+      <Editor.Toolbar alwaysActive onImage={() => setPicking(true)} />
+      <MarkdownImagePicker getView={getView} open={picking} onClose={() => setPicking(false)} onUpload={uploadImage} />
+    </>
+  );
+};
+
 type StoryProps = {
   readOnly?: boolean;
 };
@@ -52,27 +74,31 @@ type StoryProps = {
 /** Markdown on the left and rich text on the right; the same search in each. */
 const DefaultStory = ({ readOnly }: StoryProps) => {
   const themeMode = Hooks.useThemeMode();
+  const [widgets, setWidgets] = useState<WidgetState[]>([]);
   const markdownExtensions = useMemo(
     () => [
       createEditorExtensions({ search: true, readOnly, lineWrapping: true }),
       createThemeExtensions({ themeMode, slots: { scroller: { className: 'p-4' } } }),
       createMarkdownExtensions(),
       decorateMarkdown(),
+      widgetHost({ setWidgets }),
+      markdownTableEditor(),
     ],
     [themeMode, readOnly],
   );
-  const documentExtensions = useMemo(() => createBasicExtensions(), []);
+  const documentExtensions = useMemo(() => [createBasicExtensions({ tables: true }), tableEditor()], []);
 
   return (
     <Layout.Grid cols={2} grow classNames='bg-base-surface text-fg'>
-      <Editor.Root>
+      <Editor.Root widgets={widgets}>
         <Panel.Root classNames='border-e border-separator' data-testid='markdown'>
           <Panel.Header>
-            <Editor.Toolbar alwaysActive />
+            <MarkdownToolbar />
           </Panel.Header>
           <Panel.Body asChild>
             <Editor.View initialValue={markdown} extensions={markdownExtensions} />
           </Panel.Body>
+          <Editor.Blocks />
         </Panel.Root>
       </Editor.Root>
       <DocumentEditor.Root>
@@ -81,7 +107,12 @@ const DefaultStory = ({ readOnly }: StoryProps) => {
             <DocumentEditor.Toolbar alwaysActive />
           </Panel.Header>
           <Panel.Body classNames='flex flex-col'>
-            <DocumentEditor.View initialValue={html} extensions={documentExtensions} readOnly={readOnly} />
+            <DocumentEditor.View
+              initialValue={html}
+              extensions={documentExtensions}
+              readOnly={readOnly}
+              onImageUpload={uploadImage}
+            />
           </Panel.Body>
         </Panel.Root>
       </DocumentEditor.Root>
@@ -251,5 +282,82 @@ export const ReadOnly: Story = {
       await waitFor(() => expect(count()).toBe('1 of 5'));
       await expect(bar.queryByRole('textbox', { name: 'Replace' })).toBeNull();
     }
+  },
+};
+
+/** Puts the caret in a text: Wordgard takes it from the document's selection, which a synthetic click does not move. */
+const placeCaret = async (element: HTMLElement) => {
+  element.closest<HTMLElement>('[contenteditable="true"]')?.focus();
+  element.ownerDocument.getSelection()?.collapse(element.firstChild, 5);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+};
+
+/** The names of a toolbar's buttons, less those only one format has: underline, and the task list. */
+const buttonNames = (toolbar: HTMLElement) =>
+  Array.from(toolbar.querySelectorAll('button'), (button) => button.getAttribute('aria-label')).filter(
+    (name) => name !== 'Underline' && name !== 'Task list',
+  );
+
+/**
+ * Test, in each format, with the toolbar's buttons:
+ * 1. The toolbar offers the same buttons, in the same order.
+ * 2. Table inserts a table after the paragraph the caret is in; Undo takes it out, and Redo puts it back.
+ * 3. Code block makes the paragraph a code block, and pressed again a paragraph.
+ * 4. Image opens the same form, which takes an address or a file and inserts the image.
+ */
+export const Toolbar: Story = {
+  tags: ['test'],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const names: (string | null)[][] = [];
+    for (const { testId, prefix, text, code } of [
+      { testId: 'markdown', prefix: 'editor', text: '.cm-content', code: '.cm-codeblock-line' },
+      { testId: 'rich-text', prefix: 'document', text: 'wg-content', code: 'pre' },
+    ]) {
+      const element = await canvas.findByTestId(testId);
+      const pane = within(element);
+      const button = (id: string) => pane.getByTestId(`${prefix}.toolbar.${id}`);
+      const count = (selector: string) => element.querySelectorAll(`${text} ${selector}`).length;
+      await pane.findByTestId(`${prefix}.toolbar.undo`);
+      names.push(buttonNames(pane.getByRole('toolbar')));
+
+      await placeCaret(pane.getByText('Leave the garden to rest in winter.'));
+      await expect(button('undo')).toBeDisabled();
+      await userEvent.click(button('table'));
+      await waitFor(() => expect(count('[data-testid="table-editor"]')).toBe(1));
+      await waitFor(() => expect(button('undo')).toBeEnabled());
+      await userEvent.click(button('undo'));
+      await waitFor(() => expect(count('[data-testid="table-editor"]')).toBe(0));
+      await waitFor(() => expect(button('redo')).toBeEnabled());
+      await userEvent.click(button('redo'));
+      await waitFor(() => expect(count('[data-testid="table-editor"]')).toBe(1));
+      await waitFor(() => expect(button('undo')).toBeEnabled());
+      await userEvent.click(button('undo'));
+      await waitFor(() => expect(count('[data-testid="table-editor"]')).toBe(0));
+
+      await placeCaret(pane.getByText('Leave the garden to rest in winter.'));
+      await userEvent.click(button('codeblock'));
+      await waitFor(() => expect(count(code)).toBeGreaterThan(0));
+      await userEvent.click(button('codeblock'));
+      await waitFor(() => expect(count(code)).toBe(0));
+
+      await waitFor(() => expect(button('image')).toBeEnabled());
+      await userEvent.click(button('image'));
+      const source = await body.findByLabelText(/Image source/);
+      await waitFor(() => expect(source).toHaveFocus());
+      await expect(body.getByLabelText('Alternative text')).toBeVisible();
+      const input = body.getByTestId('document.image-form').querySelector<HTMLInputElement>('input[type="file"]');
+      await expect(input).not.toBeNull();
+      if (input) {
+        await userEvent.upload(input, new File(['image'], 'echo.png', { type: 'image/png' }));
+      }
+      await waitFor(() => expect(source).toHaveValue(IMAGE));
+      await expect(body.getByLabelText('Alternative text')).toHaveValue('echo');
+      await userEvent.click(body.getByTestId('save-button'));
+      await waitFor(() => expect(count(`img[src="${IMAGE}"]`)).toBe(1));
+      await waitFor(() => expect(body.queryByTestId('document.image-form')).toBeNull());
+    }
+    await expect(names[0]).toEqual(names[1]);
   },
 };
