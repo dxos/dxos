@@ -179,7 +179,7 @@ export const gemini35Flash: Model = make('com.google.model.gemini-3-5-flash.defa
   provider: Provider.edge.id,
   backend: 'google/gemini-3.5-flash',
   label: 'Gemini 3.5 Flash',
-  characteristics: { thinking: true, tools: true },
+  characteristics: { maxTokens: 64_000, thinking: true, tools: true },
   pricing: { input: 1.5, output: 9, cacheRead: 0.15 },
 });
 
@@ -187,7 +187,7 @@ export const gemini31ProPreview: Model = make('com.google.model.gemini-3-1-pro-p
   provider: Provider.edge.id,
   backend: 'google/gemini-3.1-pro-preview',
   label: 'Gemini 3.1 Pro (Preview)',
-  characteristics: { thinking: true, tools: true },
+  characteristics: { maxTokens: 64_000, thinking: true, tools: true },
   // Prompts over 200K tokens are billed at a higher tier; this catalog prices the short-prompt tier.
   pricing: { input: 2, output: 12, cacheRead: 0.2 },
 });
