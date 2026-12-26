@@ -121,6 +121,22 @@ describe('objectLinks', () => {
     view.destroy();
   });
 
+  test('a link that its factory declines does not count, so a later repeat gets its own id', async () => {
+    const link: typeof recording = {
+      ...recording,
+      factory: (props) => (props.label === 'skip' ? null : (recording.factory?.(props) ?? null)),
+    };
+    const view = createView('[skip](eid:x) [keep](eid:x) [last](eid:y) end', { link });
+    await rebuild(view);
+    view.dispatch({ changes: { from: view.state.doc.length, insert: ' [new](eid:x)' } });
+    expect([...new Set(decorations(view).map(({ id }) => id))]).toEqual([
+      'cm-url-eid:x-0',
+      'cm-url-eid:y-0',
+      'cm-url-eid:x-1',
+    ]);
+    view.destroy();
+  });
+
   test('non-matching schemes are ignored', async ({ expect }) => {
     const view = createView('![a](https://example.com/x.png)');
     expect(await rebuild(view)).toEqual([]);

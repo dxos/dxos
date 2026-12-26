@@ -180,7 +180,6 @@ export function linkWidgets({ match, link, image, props: toProps }: LinkWidgetsO
       // a widget would rename it and remount its portal; occurrence order is stable because edits above
       // force a full rebuild.
       const occurrence = counters.get(url) ?? 0;
-      counters.set(url, occurrence + 1);
       const id = `cm-url-${url}-${occurrence}`;
       const linkProps: LinkWidgetProps = {
         id,
@@ -207,6 +206,7 @@ export function linkWidgets({ match, link, image, props: toProps }: LinkWidgetsO
         if (!widget) {
           return undefined;
         }
+        counters.set(url, occurrence + 1);
         return {
           from: range.to,
           to: range.to,
@@ -223,6 +223,8 @@ export function linkWidgets({ match, link, image, props: toProps }: LinkWidgetsO
       if (!widget) {
         return undefined;
       }
+      // Counted only once there is a widget, as a later rebuild counts the ones that are drawn.
+      counters.set(url, occurrence + 1);
       return {
         ...range,
         decoration: Decoration.replace({

@@ -46,11 +46,43 @@ const List = ({ onCancel }: { onCancel: () => void }) => {
   );
 };
 
+/** A tile that links, a target that can start to refuse it, and whether the root holds a drag. */
+const Link = ({ source, canDrop, onDrop }: { source: boolean; canDrop: () => boolean; onDrop: () => boolean }) => {
+  const { dragging, addContainer, removeContainer } = useDndRootContext('Link');
+  const [tile, setTile] = useState<HTMLElement | null>(null);
+  const [target, setTarget] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (source) {
+      addContainer({ id: 'list', allowLink: true });
+      return () => removeContainer('list');
+    }
+  }, [source]);
+  useEffect(() => {
+    addContainer({ id: 'target', canDrop, onDrop });
+    return () => removeContainer('target');
+  }, [canDrop, onDrop]);
+  useEffect(() => (tile ? draggable({ element: tile, getInitialData: () => ({ ...TILE }) }) : undefined), [tile]);
+  useEffect(
+    () =>
+      target
+        ? dropTargetForElements({ element: target, canDrop, getData: () => ({ type: 'container', id: 'target' }) })
+        : undefined,
+    [target, canDrop],
+  );
+  return (
+    <>
+      <div ref={setTile} data-testid='tile' />
+      <div ref={setTarget} data-testid='target' />
+      {dragging && <div data-testid='dragging' />}
+    </>
+  );
+};
+
 const frames = (ms = 50) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
 
-const fire = async (target: EventTarget, type: string) => {
+const fire = async (target: EventTarget, type: string, init: MouseEventInit = {}) => {
   // The test DOM's `DragEvent` carries neither coordinates nor a data transfer, which a drag cannot start without.
-  const event = new MouseEvent(type, { bubbles: true, cancelable: true });
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true, ...init });
   Object.defineProperty(event, 'dataTransfer', { value: new DataTransfer() });
   target.dispatchEvent(event);
   await frames();
@@ -108,5 +140,42 @@ describe('Dnd.Root', () => {
     await frames(1_100);
     expect(screen.queryByTestId('tile')).toBeNull();
     await fire(next, 'dragend');
+  });
+
+  test('a drag whose source container has gone ends when it is released', async () => {
+    const props = { canDrop: () => true, onDrop: () => true };
+    const { rerender } = render(<Link source {...props} />, { wrapper: Dnd.Root });
+    await frames();
+    const tile = screen.getByTestId('tile');
+    await fire(tile, 'dragstart');
+    expect(screen.queryByTestId('dragging')).not.toBeNull();
+    rerender(<Link source={false} {...props} />);
+    await frames();
+
+    await fire(tile, 'dragend');
+    expect(screen.queryByTestId('dragging')).toBeNull();
+  });
+
+  test.each([
+    ['delivered to a target that still accepts it', true],
+    ['not delivered to a target that has come to refuse it', false],
+  ])('a link that the browser refused is %s', async (_, accepts) => {
+    const canDrop = vi.fn(() => true);
+    const onDrop = vi.fn(() => true);
+    render(<Link source canDrop={canDrop} onDrop={onDrop} />, { wrapper: Dnd.Root });
+    await frames();
+    const tile = screen.getByTestId('tile');
+    const target = screen.getByTestId('target');
+    const { elementFromPoint } = document;
+    document.elementFromPoint = () => target;
+    try {
+      await fire(tile, 'dragstart');
+      await fire(target, 'dragenter', { metaKey: true });
+      canDrop.mockReturnValue(accepts);
+      await fire(window, 'dragend', { metaKey: true });
+      expect(onDrop).toHaveBeenCalledTimes(accepts ? 1 : 0);
+    } finally {
+      document.elementFromPoint = elementFromPoint;
+    }
   });
 });

@@ -198,14 +198,6 @@ const DndRoot = ({ children }: DndRootProps) => {
 
           // Get the source container.
           const { data: sourceData, handler: sourceHandler } = getSourceHandler(source);
-          if (!sourceHandler) {
-            log.warn('invalid source', {
-              source: sourceData,
-              handlers: Object.keys(handlers),
-            });
-            return;
-          }
-
           // NOTE: When dragging is cancelled (e.g., user presses ESC) onDrop is only called after a subsequent event.
           // NOTE: pDND blocks ESC event propagation while dragging.
           // - ESC only flips internal state.
@@ -213,6 +205,14 @@ const DndRoot = ({ children }: DndRootProps) => {
           // - This avoids reentrancy and keeps pointer/keyboard behavior consistent.
           // - We set dragging to undefined in onDropTargetChange after a delay if there are no drop targets.
           try {
+            if (!sourceHandler) {
+              log.warn('invalid source', {
+                source: sourceData,
+                handlers: Object.keys(handlers),
+              });
+              return;
+            }
+
             const refusedLink = sourceHandler.allowLink
               ? getRefusedLink(location.current, lastOverRef.current)
               : undefined;
@@ -228,6 +228,12 @@ const DndRoot = ({ children }: DndRootProps) => {
                   location,
                   handlers: Object.keys(handlers),
                 });
+                return;
+              }
+
+              // The browser no longer asks a target that it refused, and its answer may have changed.
+              if (refusedLink && targetHandler.canDrop?.({ source: sourceData }) === false) {
+                log.info('cancelled');
                 return;
               }
 
