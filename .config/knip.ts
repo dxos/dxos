@@ -64,6 +64,8 @@ const AUXILIARY_ENTRY = [
   // ./src/testing/build.js`), which nothing imports.
   'src/testing/**/*.{ts,tsx,js,mjs,cjs}',
   'src/playwright/**/*.{ts,tsx}',
+  // The desktop app's end-to-end tests; `.js` for the script injected into its webview by path.
+  'src/tauri/**/*.{ts,tsx,js}',
   'src/vitest-setup.{ts,tsx}',
   // Spawned as their own process, so nothing imports them.
   'src/**/*-subprocess.{ts,tsx}',
@@ -403,6 +405,8 @@ const TRAVERSAL_MISSED: Record<string, string[]> = {
   // `src/open.ts` is reached only from the `drawing` bin (`src/bin/cli.ts`), which the production pass
   // does not count as an entry, and keeping it out of `src/index.ts` keeps `node:child_process` out of browsers.
   'packages/devtools/drawing': ['@dxos/errors'],
+  // `src/node/read-command.ts` is reached only from `bin/qa.ts`, which the production pass does not count as an entry.
+  'packages/common/qa': ['@dxos/errors'],
 };
 
 /**

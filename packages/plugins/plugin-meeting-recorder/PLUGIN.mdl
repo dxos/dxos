@@ -29,6 +29,7 @@ Each extension is defined in the Appendix or resolved via its URI.
 | `op`        | `org.dxos.mdl.op@1.1`         |
 | `test`      | `org.dxos.mdl.test@1.0`       |
 | `step`      | `org.dxos.mdl.step@1.0`       |
+| `decision`  | `org.dxos.mdl.decision@1.0`   |
 
 ## Types
 
@@ -147,6 +148,7 @@ feat F-2: Recording
   req F-2.3: On desktop, the system audio is transcribed with sender "<App> participants".
   req F-2.4: Each source is segmented at speech pauses (SpeakingMonitor), not at a fixed interval.
   req F-2.5: Without system-audio permission the recording continues from the microphone alone.
+  req F-2.6: Starting brings up the transcriber itself, so recording works before any transcript has been shown.
 ```
 
 ```mdl
@@ -229,6 +231,19 @@ test QA-1: Detect a meeting in another app and record it into a Meeting
     - name: Delete the meeting
       do: Right-click the meeting in the navtree and choose Delete.
       expect: the meeting leaves the navtree
+```
+
+## Changelog
+
+```mdl
+decision D-1: Starting a recording brings up the transcriber itself.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.6]
+  why: |
+    The transcriber starts when a transcript is first shown, which happens after the recorder asks for it, so the first
+    recording of a session failed and its meeting was removed while open.
 ```
 
 ---

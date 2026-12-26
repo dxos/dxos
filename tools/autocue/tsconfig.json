@@ -9,6 +9,9 @@
       "path": "../../packages/common/node-std"
     },
     {
+      "path": "../../packages/common/qa"
+    },
+    {
       "path": "../../packages/common/scene"
     },
     {

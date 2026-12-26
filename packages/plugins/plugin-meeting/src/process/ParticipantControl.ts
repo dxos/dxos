@@ -6,6 +6,7 @@
 
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
+import * as Semaphore from 'effect/Semaphore';
 
 import * as Process from '@dxos/compute/Process';
 import { Annotation, Obj } from '@dxos/echo';
@@ -45,14 +46,17 @@ type Listener = {
   meetingId: CallsService.MeetingId;
   /** The local process; a listener on EDGE is calls-service's to find. */
   process?: Process.Process<MeetingParticipantProcess.Input>;
-  /** Set by a Stop that arrived while the start was still spawning, so the start stops what it spawned. */
-  cancelled: boolean;
+  /** Shared by the room's starts since its last Stop, so a Stop reaches every one still on its way. */
+  run: { cancelled: boolean };
 };
 
 const listeners = new Map<string, Listener>();
 
 /** Local processes this app has sent `stop`: one keeps running until it notices, and a start meanwhile must not reuse it. */
 const stopping = new Set<string>();
+
+/** One local start at a time, so two at the same moment cannot each find no process and spawn one. */
+const localStarts = Semaphore.makeUnsafe(1);
 
 /**
  * The meeting's participant processes the manager lists as not ended, each hydrated with the definition, so a listed
@@ -108,6 +112,63 @@ const requireEdge = (edge: EdgeListener | undefined) =>
     ? Effect.succeed(edge)
     : Effect.die(new Error('This host cannot reach calls-service to start a listener on EDGE.'));
 
+/** Tells the meeting's local process to listen, spawning one when none runs; see {@link start}. */
+const startLocal = Effect.fnUntraced(function* (
+  manager: Process.Manager,
+  {
+    roomId,
+    meeting: uri,
+    space,
+    meetingId,
+    listener,
+    previous,
+  }: {
+    roomId: string;
+    meeting: URI.URI;
+    space?: SpaceId;
+    meetingId: CallsService.MeetingId;
+    listener: Listener;
+    previous?: Listener;
+  },
+) {
+  // The tracked process only for the same meeting: a process writes to the feed of the meeting it was started for.
+  const tracked =
+    previous?.meeting === uri && previous.process && !Process.isTerminal(previous.process.status.state)
+      ? previous.process
+      : undefined;
+  const running = union(tracked, yield* listed(manager, uri, space)).filter((process) => !stopping.has(process.pid));
+  for (const process of running) {
+    // A Stop that arrived while this start looked processes up wins: nothing is told to listen.
+    if (listener.run.cancelled) {
+      return false;
+    }
+    if (yield* submit(process, { _tag: 'listen', meetingId })) {
+      listener.process = process;
+      break;
+    }
+  }
+  if (!listener.process) {
+    const process = yield* spawnLocal(manager, uri, space);
+    // A Stop during the spawn: the new process is stopped before it is ever told to listen.
+    if (listener.run.cancelled) {
+      stopping.add(process.pid);
+      yield* submit(process, { _tag: 'stop' });
+      return false;
+    }
+    listener.process = process;
+    if (!(yield* submit(process, { _tag: 'listen', meetingId }))) {
+      log.warn('the new participant process refused to listen', { roomId, pid: process.pid });
+      return false;
+    }
+  }
+
+  if (listener.run.cancelled) {
+    yield* submit(listener.process, { _tag: 'stop' });
+    return false;
+  }
+  return true;
+});
+
 /**
  * Starts listening to the call in `roomId` (`meetingId` is the RealtimeKit meeting of the joined call). On EDGE (the
  * default), calls-service starts the meeting's one listener or reuses the running one, another device's included; dies
@@ -135,56 +196,23 @@ export const start = Effect.fn('ParticipantControl.start')(function* (
   const space = Obj.getDatabase(meeting)?.spaceId;
   const previous = listeners.get(roomId);
   // Registered before anything is started, so a Stop meanwhile finds it.
-  const listener: Listener = { meeting: uri, space, location, meetingId, cancelled: false };
+  const listener: Listener = { meeting: uri, space, location, meetingId, run: previous?.run ?? { cancelled: false } };
   listeners.set(roomId, listener);
 
   if (location === 'edge') {
     const listening = yield* requireEdge(edge);
     yield* listening.start({ meeting: uri, meetingId });
     // A Stop that reached calls-service before this start did stopped nothing, so the start is undone here.
-    if (listener.cancelled) {
+    if (listener.run.cancelled) {
       yield* listening.stop({ meeting: uri, meetingId });
       return false;
     }
     return true;
   }
 
-  // The tracked process only for the same meeting: a process writes to the feed of the meeting it was started for.
-  const tracked =
-    previous?.meeting === uri && previous.process && !Process.isTerminal(previous.process.status.state)
-      ? previous.process
-      : undefined;
-  const running = union(tracked, yield* listed(manager, uri, space)).filter((process) => !stopping.has(process.pid));
-  for (const process of running) {
-    // A Stop that arrived while this start looked processes up wins: nothing is told to listen.
-    if (listener.cancelled) {
-      return false;
-    }
-    if (yield* submit(process, { _tag: 'listen', meetingId })) {
-      listener.process = process;
-      break;
-    }
-  }
-  if (!listener.process) {
-    const process = yield* spawnLocal(manager, uri, space);
-    // A Stop during the spawn: the new process is stopped before it is ever told to listen.
-    if (listener.cancelled) {
-      stopping.add(process.pid);
-      yield* submit(process, { _tag: 'stop' });
-      return false;
-    }
-    listener.process = process;
-    if (!(yield* submit(process, { _tag: 'listen', meetingId }))) {
-      log.warn('the new participant process refused to listen', { roomId, pid: process.pid });
-      return false;
-    }
-  }
-
-  if (listener.cancelled) {
-    yield* submit(listener.process, { _tag: 'stop' });
-    return false;
-  }
-  return true;
+  return yield* startLocal(manager, { roomId, meeting: uri, space, meetingId, listener, previous }).pipe(
+    localStarts.withPermits(1),
+  );
 });
 
 /**
@@ -205,7 +233,7 @@ export const stop = Effect.fn('ParticipantControl.stop')(function* (
   const listener = listeners.get(roomId);
   listeners.delete(roomId);
   if (listener) {
-    listener.cancelled = true;
+    listener.run.cancelled = true;
   }
   const uri = listener?.meeting ?? (meeting && Obj.getURI(meeting));
   if (!uri) {

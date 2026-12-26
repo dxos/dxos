@@ -566,13 +566,13 @@ describe('xmlTags widget context', () => {
     // Simulate the draw cycle: the initial widget mounts, then the context effect replaces it —
     // new instance draws (mounted), old instance is destroyed afterwards.
     const before = stubWidget(view, 'a');
-    before.toDOM(view);
+    const dom = before.toDOM(view);
     expect(published.map((state) => state.id)).toContain('a');
 
     view.dispatch({ effects: widgetContextEffect.of({ rewind: () => {} }) });
     await flush();
     const after = stubWidget(view, 'a');
-    const dom = after.toDOM(view);
+    after.toDOM(view);
     before.destroy(dom);
 
     expect(published.map((state) => state.id)).toContain('a');

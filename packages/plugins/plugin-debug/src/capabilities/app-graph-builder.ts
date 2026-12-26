@@ -16,12 +16,14 @@ import * as Operation from '@dxos/compute/Operation';
 import * as GraphNodeMatcher from '@dxos/graph/GraphNodeMatcher';
 import * as Position from '@dxos/util/Position';
 
-import { DebugNodes } from '#types';
+import { DebugNodes, DebugOperation } from '#types';
 
 import { DebugNamespace } from '../namespace.ts';
 
 // A module singleton: the graph dedupes properties by reference.
 const REPORT_ISSUE_LABEL: [string, { ns: string }] = ['report-issue.label', { ns: DebugNamespace.key }];
+
+const CREATE_TEST_ACCOUNT_LABEL: [string, { ns: string }] = ['create-test-account.label', { ns: DebugNamespace.key }];
 
 /** The support plugin's dialog, by its id because that package is private and this one is published. */
 const REPORT_ISSUE_DIALOG = 'org.dxos.plugin.support.ReportIssueDialog';
@@ -102,6 +104,30 @@ export const createDebugExtension = () =>
       ]),
   });
 
+/** The command palette's way to an account, which the Account page offers only where a hub is configured. */
+export const createTestAccountExtension = () =>
+  AppGraphBuilder.createExtension({
+    id: 'createTestAccount',
+    match: GraphNodeMatcher.whenRoot,
+    actions: () =>
+      Effect.succeed([
+        AppGraphNode.makeAction({
+          id: 'createTestAccount',
+          data: () =>
+            Operation.invoke(
+              DebugOperation.CreateTestAccount,
+              {},
+              { notify: DebugOperation.CREATE_TEST_ACCOUNT_NOTIFY },
+            ),
+          properties: {
+            label: CREATE_TEST_ACCOUNT_LABEL,
+            icon: 'ph--user-circle-plus--regular',
+            testId: 'debugPlugin.createTestAccount',
+          },
+        }),
+      ]),
+  });
+
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
     const extensions = yield* Effect.all([
@@ -110,6 +136,8 @@ export default Capability.makeModule(
 
       // The Debug node, under the debug category: the panel's own pages, then the generator.
       createDebugExtension(),
+
+      createTestAccountExtension(),
 
       // Offered here rather than by the support plugin: only internal accounts may file issues.
       AppGraphBuilder.createExtension({

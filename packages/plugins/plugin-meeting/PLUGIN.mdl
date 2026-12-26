@@ -1178,6 +1178,69 @@ test QA-18: A call on the preview Composer takes its own notes
       expect: Kai leaves, and transcription stays off
 ```
 
+```mdl
+test QA-19: Two people on a real call in Composer are transcribed, a name they say is linked, and Kai answers
+  desc: |
+    The whole path in Composer, with nothing simulated but the microphones, which play synthesized speech: two identities
+    in two browsers, a RealtimeKit call, its transcription, the names routine and Kai's session on the real model. QA-18
+    covers the preview build, which starts transcription by itself; this one runs on any build and starts it by hand.
+  actors: agent
+  covers: [F-3.5, F-6.1, F-6.4]
+  status: partial            # 2026-12-25, recorded by autocue/real-call-kai.mjs with `CALL_PROCESS_HOST=local`; on preview EDGE Kai never answers, as compute-service's model call fails, and in the tab Kai has no tile
+  given:
+    - Composer is open against EDGE preview, with plugin-calls, plugin-debug and plugin-meeting enabled
+    - astrid: an identity named "Astrid Holm", bound to a test account, in a space made from the Alien Labs template,
+      which holds the person Omar Haddad
+    - kofi: a second identity in a browser of its own, named "Kofi Mensah", bound to a test account and joined to the
+      space by an invitation
+    - meeting: a meeting named "Search launch" in that space, with an empty transcript
+  steps:
+    - name: Join the call
+      do: As Astrid, open the meeting's Call tab, unmute and click Join. Join as Kofi the same way.
+      expect: each browser's grid shows a tile for Astrid Holm and one for Kofi Mensah
+    - name: Start transcription
+      do: As Astrid, start transcription from the call's toolbar.
+      expect: the control turns to Stop transcription, and Kai's tile joins the grid
+    - name: State a fact
+      do: As Astrid, say "Omar Haddad will ship the new search page on Friday."
+      expect: the Transcript tab shows the line under Astrid Holm
+    - name: The name is linked
+      do: Watch the line.
+      expect: "Omar Haddad" becomes a chip that names the space's person
+    - name: Ask Kai
+      do: As Kofi, say "Hey Kai, when does the new search page ship?"
+      note: Opening the line with "Kai" alone fails; the recognizer heard "Hi" or "Five", and no name means no answer.
+      expect: the question appears under Kofi Mensah, then Kai answers in the transcript that it ships on Friday
+  after:
+    - name: End the call
+      do: Stop transcription, then leave in both browsers.
+      expect: Kai leaves the call, and each browser is back in the lobby
+```
+
+```mdl
+test QA-20: On a real call in the Diagram story, the real model draws the diagram Kai is asked for
+  desc: |
+    The Diagram demo story with nothing faked but the speakers, who play their recorded tracks: a RealtimeKit call on
+    EDGE preview, its transcription, and Kai's session on the real model, running in the tab. QA-8 is the same story
+    with the call and the model scripted.
+  actors: human
+  covers: [F-3.5]
+  status: passing            # 2026-12-25, by stories-meeting's autocue/demo-diagram-live.mjs
+  given:
+    - storybook serves `stories/stories-meeting/demos/Diagram` `Default` in isolation mode with `call:real;model:real`
+  steps:
+    - name: Play the call
+      do: Show the meeting's transcript and click Play the call.
+      expect: Kofi's request for an architecture diagram appears in the transcript as it is spoken
+    - name: Watch Kai work
+      do: Watch Kai's chat.
+      expect: the chat shows the request, and a drawing appears beside it
+    - name: Read Kai's reply
+      do: Wait for Kai's line in the transcript.
+      expect: Kai replies once that the diagram is done, and the control reads "The call has ended."
+      note: The real model names the drawing itself, so its name is not checked.
+```
+
 ---
 
 ## Changelog
@@ -1933,6 +1996,24 @@ decision D-79: An outline snapshot is an `outline` annotation of the transcript 
   for: user:dmaretskyi
   affects: [F-11, F-12]
   why: The `summary` block and the `threadId` that carried this belonged to Message.
+```
+
+```mdl
+decision D-80: QA-19 walks a whole call in Composer with two real participants, and only their microphones are synthesized.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-19]
+  why: The other recorded calls use simulated colleagues or a story, so none showed two devices, transcription, the names routine and Kai working together in the app.
+```
+
+```mdl
+decision D-81: QA-20 runs the Diagram story on a real call with the real model, beside the scripted QA-8.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-20]
+  why: The scripted story cannot show that Kai's session starts where the chat can see it, which it did not on a real call.
 ```
 
 ## Appendix: Extension Definitions

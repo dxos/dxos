@@ -32,6 +32,8 @@ export default defineConfig({
   timeout: 180_000,
   webServer: {
     command: `pnpm vite --port ${PERF_PORT ?? 4173} --strictPort --configLoader native`,
+    // Playwright's default is this file's folder, where vite finds neither its config nor the build.
+    cwd: '../..',
     port: PERF_PORT ?? 4173,
     reuseExistingServer: false,
     // The harness drives the page itself; a polling debug port would only add network noise.

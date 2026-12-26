@@ -332,7 +332,8 @@ export const TableContent = Util.composable<HTMLDivElement, TableContentProps>(
         }
 
         const cell = closestCell(event.target);
-        if (!model || !cell) {
+        // A header has no data to copy, and copying nothing would empty the clipboard.
+        if (!cell || model.getCellType(cell) === 'header') {
           return;
         }
 

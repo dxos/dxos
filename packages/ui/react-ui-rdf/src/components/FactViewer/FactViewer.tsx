@@ -58,6 +58,7 @@ type FactViewerContextValue = {
   turtle: boolean;
   setTurtle: (turtle: boolean) => void;
   groupBy: GroupBy;
+  selected?: string | null;
   onSelect?: (fact: Fact.Fact) => void;
 };
 
@@ -85,6 +86,8 @@ type FactViewerRootProps = Util.ThemedClassName<{
   groupBy?: GroupBy;
   /** Heading of a source's group. */
   sourceLabel?: (source: string) => string | undefined;
+  /** Id of the selected fact, or null for none; when omitted each group tracks its own. */
+  selected?: string | null;
   /** Called with a fact the user picks. */
   onSelect?: (fact: Fact.Fact) => void;
   /** Custom composition; when omitted the default toolbar + list/graph body is rendered. */
@@ -100,7 +103,10 @@ type FactViewerRootProps = Util.ThemedClassName<{
  * (`FactViewer.Toolbar`, `FactViewer.List`, `FactViewer.Graph`) directly.
  */
 const FactViewerRoot = forwardRef<HTMLDivElement, FactViewerRootProps>(
-  ({ classNames, facts, context, predicate, groupBy = 'subject', sourceLabel, onSelect, children }, forwardedRef) => {
+  (
+    { classNames, facts, context, predicate, groupBy = 'subject', sourceLabel, selected, onSelect, children },
+    forwardedRef,
+  ) => {
     const [filter, setFilter] = useState('');
     const [view, setView] = useState<View>('list');
     const [turtle, setTurtle] = useState(false);
@@ -139,9 +145,10 @@ const FactViewerRoot = forwardRef<HTMLDivElement, FactViewerRootProps>(
         turtle,
         setTurtle,
         groupBy,
+        selected,
         onSelect,
       }),
-      [facts, context, predicate, groups, graph, filter, view, turtle, groupBy, onSelect],
+      [facts, context, predicate, groups, graph, filter, view, turtle, groupBy, selected, onSelect],
     );
 
     return (
@@ -249,7 +256,7 @@ const FactViewerList = ({ classNames }: FactViewerListProps) => {
               scrollElement={viewport}
               estimateSize={ESTIMATED_GROUP_HEIGHT}
               gap={GROUP_GAP}
-              padding={GROUP_GAP / 2}
+              padding={GROUP_GAP}
             />
           )}
         </ScrollArea.Viewport>
@@ -288,7 +295,7 @@ FactViewerGraph.displayName = 'FactViewer.Graph';
 type FactViewerGroupProps = Util.ThemedClassName<{ group: Group }>;
 
 const FactViewerGroup = forwardRef<HTMLDivElement, FactViewerGroupProps>(({ classNames, group }, forwardedRef) => {
-  const onSelect = useContext(FactViewerContext)?.onSelect;
+  const { selected, onSelect } = useContext(FactViewerContext) ?? {};
   const selectedRef = useRef<string>(undefined);
   const handleSelect = (id: string | undefined) => {
     selectedRef.current = id;
@@ -313,10 +320,14 @@ const FactViewerGroup = forwardRef<HTMLDivElement, FactViewerGroupProps>(({ clas
       {/* Bare content, so the list's one ScrollArea scrolls every group and each keeps its natural height. */}
       <Listbox.Root
         items={group.facts.map((fact) => ({ value: fact.id, label: fact.assertion.predicate }))}
+        // Every group is given the id, so a pick in one clears the others; an id that is no fact's selects none.
+        {...(selected !== undefined && { value: selected ?? '' })}
         // A second click on a fact asks for it again, as its message may have been closed or scrolled away since.
-        {...(onSelect ? { onValueChange: handleSelect, onDeselect: () => handleSelect(selectedRef.current) } : {})}
+        {...(onSelect
+          ? { onValueChange: handleSelect, onDeselect: () => handleSelect(selected ?? selectedRef.current) }
+          : {})}
       >
-        <Listbox.Content aria-label={group.subject}>
+        <Listbox.Content aria-label={group.subject} classNames={styles.groupRows()}>
           {group.facts.map((fact) => (
             <FactViewerRow key={fact.id} fact={fact} conflicting={group.conflictedIds.has(fact.id)} />
           ))}
@@ -334,14 +345,20 @@ FactViewerGroup.displayName = 'FactViewer.Group';
 
 type FactViewerTermProps = Util.ThemedClassName<{ term: Fact.Term }>;
 
-/** A subject or object, with an icon for the sort of thing it is when that is known. */
+/** The icon of a term that is a phrase or of a kind nobody told. */
+const UNKNOWN_ICON = { icon: 'ph--circle-dashed--regular', tone: 'subtle' } as const;
+
+/** A subject or object, with an icon for the sort of thing it is. */
 const FactViewerTerm = ({ classNames, term }: FactViewerTermProps) => {
   const kind = term.kind === 'entity' ? term.type : undefined;
-  const icon = kind && ENTITY_ICONS[kind];
+  const icon = (kind && ENTITY_ICONS[kind]) ?? UNKNOWN_ICON;
+  const label = formatTerm(term);
   return (
-    <span className={styles.term({ class: mx(classNames) })} data-entity-kind={kind}>
-      {icon && <Icon.Icon icon={icon} size='xs' classNames='shrink-0' />}
-      <span className='truncate'>{formatTerm(term)}</span>
+    <span className={styles.term({ class: mx(classNames) })} title={label} data-entity-kind={kind}>
+      <span className={styles.termIcon()}>
+        <Icon.Icon {...icon} size='xs' />
+      </span>
+      <span className={styles.termLabel()}>{label}</span>
     </span>
   );
 };
@@ -366,9 +383,11 @@ const FactViewerRow = forwardRef<HTMLDivElement, FactViewerRowProps>(
 
         <div className={styles.rowGrid()}>
           <div className={styles.rowTriple()}>
-            <FactViewerTerm term={assertion.subject} classNames='justify-end' />
+            <FactViewerTerm term={assertion.subject} />
             <span className={styles.cellDivider()} />
-            <span className={styles.cell({ class: 'text-center text-fg-muted' })}>{assertion.predicate}</span>
+            <span className={styles.cell({ class: 'text-fg-muted' })} title={assertion.predicate}>
+              {assertion.predicate}
+            </span>
             <span className={styles.cellDivider()} />
             <FactViewerTerm term={assertion.object} />
           </div>

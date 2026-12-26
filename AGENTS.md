@@ -387,6 +387,8 @@ Do not paste real credential values into any shell command, and do not paste the
   commentable Claude Artifact → `sharing-specs` skill (`.agents/skills/sharing-specs/SKILL.md`).
 - **Cloud sandbox / Claude Code on the web** — hooks that don't run, missing tooling, and the
   HTTPS egress proxy → `cloud-sandbox` skill (`.agents/skills/cloud-sandbox/SKILL.md`).
+- **Sharing a dev server at a public URL (tunnel)** — never tunnel straight to a dev server: it mounts a
+  shell route. Use the guarded script → `dev-tunnel` skill (`.agents/skills/dev-tunnel/SKILL.md`).
 - **`.agents/`** — everything for and from agents: skills, rules, the project registry,
   reviews, instructions, prompts, routines, sessions and superpowers specs/plans/handoffs.
   There is no `agents/` (no dot); `npx skills` and `.claude/skills` need the dot.
@@ -414,6 +416,8 @@ Do not paste real credential values into any shell command, and do not paste the
   - Memory grows, or boot loads too much? The skill's `MEMORY.md` and `BOOT.md`; `pnpm perf gate`
     runs the boot budget locally, the same target CI runs as `moon run composer-app:check-boot-budget`.
   - A node test suite is slow or leaks? `test-perf-leaks` skill.
+- **What is failing or flaky, and since which commit** — `pnpm qa failing` and the other reads of the QA service →
+  `qa-results` skill (`.agents/skills/qa-results/SKILL.md`).
 - **Deployed EDGE logs and traces** — which PostHog project holds which environment, how to query it, and how to line
   it up with an exported Composer log → `observability` skill (`.agents/skills/observability/SKILL.md`).
 - **Publishing a package to npm** — first publish of a new package and its trusted publisher via

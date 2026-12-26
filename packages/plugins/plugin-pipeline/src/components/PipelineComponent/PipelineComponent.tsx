@@ -7,8 +7,9 @@ import { useAtomValue } from '@effect/atom-react/Hooks';
 import React, { type FC, type PropsWithChildren } from 'react';
 
 import { Obj } from '@dxos/echo';
+import { moveItems, useContainerId, useMove } from '@dxos/react-ui-dnd';
 import type { MenuActions } from '@dxos/react-ui-menu';
-import { Board, type BoardModel, useBoard, useEventHandlerAdapter } from '@dxos/react-ui-mosaic';
+import { Board, type BoardModel, useBoard } from '@dxos/react-ui-mosaic';
 import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
@@ -17,6 +18,7 @@ import { type ProjectionModel } from '@dxos/schema';
 import { type Pipeline } from '@dxos/types';
 
 import { PipelineNamespace } from '../../namespace.ts';
+import { canHoldColumn } from './columns.ts';
 import { PipelineColumn } from './PipelineColumn.tsx';
 import { PIPELINE_ROOT, PipelineRootContext, usePipeline } from './PipelineContext.tsx';
 
@@ -84,15 +86,26 @@ type PipelineColumnsProps = {
 const PipelineColumns = Util.composable<HTMLDivElement, PipelineColumnsProps>(({ pipeline, ...props }) => {
   const { model } = useBoard(PIPELINE_COLUMNS_NAME);
   const columns = useAtomValue(model.columns);
-  const eventHandler = useEventHandlerAdapter<Pipeline.Column, Obj.Unknown>({
-    id: pipeline.id,
-    // TODO(wittjosiah): Cast because columns array is readonly.
-    items: columns as any,
-    getId: model.getColumnId,
-    get: (data) => data as unknown as Obj.Unknown,
-    make: (object) => object as unknown as Pipeline.Column,
-    canDrop: ({ source }) => model.isColumn(source.data),
-    onChange: (mutate) => Obj.update(pipeline, (pipeline) => mutate(pipeline.columns)),
+  const listId = Obj.getURI(pipeline);
+  const eventHandler = useMove<Pipeline.Column>({
+    id: useContainerId(listId),
+    listId,
+    ids: columns.map(model.getColumnId),
+    canDrop: ({ source }) => model.isColumn(source.data) && canHoldColumn(pipeline, source.data),
+    onMove: (move, source) => {
+      let moved = false;
+      Obj.update(pipeline, (pipeline) => {
+        moved = moveItems(pipeline.columns, { getId: model.getColumnId, move, insert: () => source.data });
+      });
+      return moved;
+    },
+    onRelease: (id) =>
+      Obj.update(pipeline, (pipeline) => {
+        const index = pipeline.columns.findIndex((column) => model.getColumnId(column) === id);
+        if (index !== -1) {
+          pipeline.columns.splice(index, 1);
+        }
+      }),
   });
 
   return <Board.Content {...props} eventHandler={eventHandler} Tile={PipelineColumn} />;

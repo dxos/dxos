@@ -8,14 +8,15 @@
  * and a manifest (FORMAT.md). The same folder is uploaded to R2, published as a Claude Artifact, or zipped.
  *
  *   node pack.mjs --demo /tmp/demo/demo.autocue.json [--demo /tmp/other] --out /tmp/bundle --title "Sheets"
- *     [--zip] [--upload [<slug>]] [--host dx.pub|r2] [--formats mp4,webm] [--script off] [--poster off|<seconds>] [--prompt <text>]
+ *     [--zip] [--upload [<slug>]] [--host dx.pub|r2] [--qa off] [--formats mp4,webm] [--script off] [--poster off|<seconds>] [--prompt <text>]
  *     [--rebuild]
  *
- * `--demo` takes a sidecar the trimmer wrote (`<name>.autocue.json`) or a directory holding one; repeat it for a
+ * `--demo` takes a sidecar the trimmer wrote (`<name>.autocue.json`), a directory holding one, or a bundle the
+ * performance harness wrote (`test-results/perf/bundles/<name>`), whose demos may have no video; repeat it for a
  * multi-demo bundle, in the order the reel should show them.
  *
- * `--poster <seconds>` takes the still from that time in the take, for a frame that shows what the demo made; without
- * it the still is a beat into the first chapter.
+ * Every demo with a video gets a thumbnail (`poster.jpg`): the frame its flow marked with `demo.thumbnail()`, else the
+ * end of its last chapter. `--poster <seconds>` takes the frame at that time in the take instead.
  */
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -35,6 +36,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FFMPEG = process.env.FFMPEG_PATH ?? 'ffmpeg';
+const MANIFEST = 'autocue.json';
 /** A Claude Artifact refuses a binary file over 15 MB. */
 const ARTIFACT_FILE_LIMIT = 15 * 1024 * 1024;
 
@@ -61,7 +63,7 @@ const parseArgs = () => {
 const options = parseArgs();
 if (!options.demo.length || !options.out) {
   console.error(
-    'usage: node pack.mjs --demo <sidecar.autocue.json|dir> [--demo …] --out <dir> [--title <text>] [--zip] [--upload [<slug>]] [--formats mp4,webm] [--script off] [--poster off|<seconds>] [--prompt <text>]',
+    'usage: node pack.mjs --demo <sidecar.autocue.json|dir> [--demo …] --out <dir> [--title <text>] [--zip] [--upload [<slug>]] [--qa off] [--formats mp4,webm] [--script off] [--poster off|<seconds>] [--prompt <text>]',
   );
   process.exit(1);
 }
@@ -173,7 +175,19 @@ const committedFlow = (recording, sidecarFile) => {
   return source;
 };
 
-/** A still from a beat into the first chapter, so the player shows the product rather than a black frame. */
+/**
+ * When the thumbnail is, in seconds: where `--poster` says, else where the flow marked it, else the end of the last
+ * chapter, which holds what the demo made.
+ */
+const posterAt = ({ thumbnail, chapters, duration }) => {
+  if (options.poster !== undefined && Number.isFinite(Number(options.poster))) {
+    return Number(options.poster);
+  }
+  const end = chapters?.at(-1)?.end ?? duration ?? 0;
+  return thumbnail ?? Math.max(chapters?.at(-1)?.at ?? 0, end - 1);
+};
+
+/** Writes the frame at a time as the demo's thumbnail. */
 const poster = (video, at, file) => {
   const result = spawnSync(
     FFMPEG,
@@ -357,6 +371,35 @@ const specOf = (recording, chapters) => {
 const ids = new Set();
 const files = [];
 const warnings = [];
+/** The demos of a bundle that is packed already, as the performance harness writes one; undefined for a sidecar. */
+const packBundle = (input) => {
+  const file = path.join(path.resolve(input), MANIFEST);
+  if (!existsSync(file)) {
+    return undefined;
+  }
+  return JSON.parse(readFileSync(file, 'utf8')).demos.map((demo) => {
+    if (ids.has(demo.id)) {
+      throw new Error(`two demos are named ${demo.id}`);
+    }
+    ids.add(demo.id);
+    const held = [...demo.videos.map(({ src }) => src), demo.perfcue?.file, demo.poster].filter(Boolean);
+    for (const name of held) {
+      const target = path.join(out, name);
+      if (!target.startsWith(out + path.sep)) {
+        throw new Error(`${file} names a file outside the bundle: ${name}`);
+      }
+      mkdirSync(path.dirname(target), { recursive: true });
+      copyFileSync(path.join(path.dirname(file), name), target);
+      files.push(name);
+    }
+    const { git: source } = demo.recording;
+    if (source?.dirty) {
+      warnings.push(`${demo.id} was measured with uncommitted changes, so its commit does not reproduce it`);
+    }
+    return demo;
+  });
+};
+
 const packDemo = (input, position) => {
   const sidecarFile = resolveSidecar(input);
   const sidecar = JSON.parse(readFileSync(sidecarFile, 'utf8'));
@@ -395,11 +438,12 @@ const packDemo = (input, position) => {
 
   let posterName;
   if (options.poster !== 'off') {
-    const at = Number.isFinite(Number(options.poster)) ? Number(options.poster) : (sidecar.chapters?.[0]?.at ?? 0) + 1;
     const name = `${id}/poster.jpg`;
-    if (poster(path.join(out, videos.at(-1).src), at, path.join(out, name))) {
+    if (poster(path.join(out, videos.at(-1).src), posterAt(sidecar), path.join(out, name))) {
       posterName = name;
       files.push(name);
+    } else {
+      warnings.push(`${id} has no thumbnail: ffmpeg gave no frame at ${posterAt(sidecar)}s`);
     }
   }
 
@@ -409,6 +453,20 @@ const packDemo = (input, position) => {
     writeFileSync(path.join(out, name), flowSource);
     files.push(name);
     script = { path: recording.flow, file: name, source: flowSource };
+  }
+
+  // A performance flow's metrics, written beside the take under the same name.
+  const perfcueFile = sidecarFile.replace(/\.autocue\.json$/, '.perfcue.json');
+  let perfcue;
+  if (perfcueFile !== sidecarFile && existsSync(perfcueFile)) {
+    const result = JSON.parse(readFileSync(perfcueFile, 'utf8'));
+    if (!Array.isArray(result.path) || typeof result.metrics !== 'object') {
+      throw new Error(`${perfcueFile} is not a test result`);
+    }
+    const name = `${id}/perfcue.json`;
+    copyFileSync(perfcueFile, path.join(out, name));
+    files.push(name);
+    perfcue = { file: name, result };
   }
 
   const chapters = (sidecar.chapters ?? []).map(({ at, end, title: chapter, subtitle }) => ({
@@ -431,6 +489,7 @@ const packDemo = (input, position) => {
     recording,
     script,
     spec: specOf(recording, chapters),
+    ...(perfcue ? { perfcue } : {}),
     prompt:
       (options.demo.length === 1 && typeof options.prompt === 'string' ? options.prompt : undefined) ??
       recording.prompt ??
@@ -440,7 +499,7 @@ const packDemo = (input, position) => {
 
 let demos;
 try {
-  demos = options.demo.map(packDemo);
+  demos = options.demo.flatMap((input, position) => packBundle(input) ?? packDemo(input, position));
 } catch (error) {
   console.error(error.message);
   process.exit(1);
@@ -600,6 +659,16 @@ const fragment = (html) => {
 const zip = archiveName ? archive() : undefined;
 const served = options.upload ? await upload() : undefined;
 const uploaded = served?.page;
+
+/**
+ * Sends the demos to the QA service, where they stand beside the tests of the flow they show. The command warns and
+ * never fails, so a demo is shared whether or not the service took it.
+ */
+const QA_PUSH = path.join(REPO, 'packages/common/qa/bin/qa.ts');
+if (served && options.qa !== 'off' && existsSync(QA_PUSH)) {
+  // To stderr, because this script's own output is JSON.
+  spawnSync(process.execPath, [QA_PUSH, 'push', '--bundle', out, '--url', served.page], { stdio: ['ignore', 2, 2] });
+}
 writeArtifact(served?.base);
 
 console.log(

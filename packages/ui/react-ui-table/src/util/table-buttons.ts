@@ -2,6 +2,8 @@
 // Copyright 2024 DXOS.org
 //
 
+import { escapeHtml } from '@dxos/util';
+
 export type TableButton = 'columnSettings' | 'rowMenu' | 'newColumn' | 'referencedCell' | 'sort' | 'saveDraftRow';
 
 export const BUTTON_IDENTIFIERS: { [K in TableButton]: string } = {
@@ -36,7 +38,7 @@ const createButton = ({
   type?: 'primary' | 'secondary';
 }) => {
   const dataAttrs = Object.entries(data)
-    .map(([k, v]) => `${k}="${v}"`)
+    .map(([key, value]) => `${key}="${escapeHtml(value)}"`)
     .join(' ');
 
   return `<div role="none" class="dx-grid__cell__block"><button ${attr} data-testid="${testId}" class="dx-control dx-button dx-button-square" data-size="sm" ${dataAttrs} ${disabled ? 'disabled' : ''} data-dx-grid-action="accessory"><svg data-size="4"><use href="/icons.svg#${icon}"/></svg></button></div>`;

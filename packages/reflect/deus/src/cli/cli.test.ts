@@ -150,6 +150,20 @@ describe('deus qa list', () => {
   });
 });
 
+describe('deus qa index', () => {
+  test('names the package, the spec and the automated specs of every test', async ({ expect }) => {
+    const { output } = await run(['qa', 'index']);
+    const flows: { id: string }[] = JSON.parse(output.join('\n'));
+    expect(new Set(flows.map(({ id }) => id)).size).toBe(flows.length);
+    expect(flows.find(({ id }) => id === 'org.dxos.app.composer#QA-1')).toMatchObject({
+      test: 'QA-1',
+      package: '@dxos/composer-app',
+      file: 'packages/apps/composer-app/spec/APP.mdl',
+      automated: expect.arrayContaining(['composer-e2e:basic.spec.ts#Basic tests › create document']),
+    });
+  });
+});
+
 describe('deus qa lint', () => {
   const root = `${FIXTURES}qa-lint`;
 

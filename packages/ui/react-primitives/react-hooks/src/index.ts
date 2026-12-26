@@ -19,6 +19,7 @@ export * from './useDynamicRef.ts';
 export * from './useFileDownload.ts';
 export * from './useForwardedRef.ts';
 export * from './useId.ts';
+export * from './useIsControlled.ts';
 export * from './useIsFocused.ts';
 export * from './useMediaQuery.ts';
 export * from './useMulticastObservable.ts';

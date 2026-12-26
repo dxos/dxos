@@ -26,7 +26,7 @@ routines, surfaces and ECHO writes. Never fake those.
 | Services  | the story's own arg            | another provider of that service's contract, via `capabilities`         | the plugin's provider              | `<name>/…`, listed in `services` for the legend   |
 | Seed data | —                              | not a fake: a `SpaceTemplate`                                           |                                    | `seed.ts`                                         |
 
-`DemoLegend`, at the foot of the call simulator, shows the split on screen from the same options. `real` for either option puts the client on EDGE preview. Changing either option in the story's controls rebuilds the whole app, plugins and scene included (`remountOnArgs` in `demo.ts`), so what runs is always what the legend says.
+`DemoLegend`, at the foot of the call simulator, shows the split on screen from the same options. `real` for either option puts the client on EDGE preview. Changing either option in the story's controls rebuilds the whole app, plugins and scene included (`remountOnArgs` in `demo.ts`), so what runs is always what the legend says. Its Kai pill says where Kai's session runs: in the page for every demo, under either option.
 
 Under either call the speakers are fake: one `FakeSpeakerProcess` per speaker of the script, on the page's one client
 and in its process manager (`cast.ts`). The process enters the call through a `Stage`, which is all that differs: a

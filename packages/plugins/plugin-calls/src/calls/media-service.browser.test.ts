@@ -350,7 +350,6 @@ describe('MediaService', () => {
     const first = registry.get(media.tracks).audioTrack;
 
     await media.setAudio(true);
-    // Released once the new capture replaces it in the meeting, not before: the SDK unpublishes only a live track.
     await waitForCondition({ condition: () => first?.readyState === 'ended', timeout: 3_000 });
     expect(registry.get(media.tracks).audioTrack?.readyState).toBe('live');
 
@@ -439,6 +438,38 @@ describe('MediaService', () => {
     await media.close();
   });
 
+  test('leaving and joining again publishes the same microphone and camera, still live', async ({ expect }) => {
+    const first = new FakeMeeting('meeting-1');
+    const second = new FakeMeeting('meeting-2');
+    const registry = AtomRegistry.make();
+    const media = new MediaServiceImpl({
+      session: fakeSession((authToken) => (authToken === 'meeting-1' ? first : second)),
+      registry,
+    });
+    await media.open();
+    await media.join(ticket('meeting-1'));
+    await media.setAudio(true);
+    await media.setVideo(true);
+    await waitForCondition({
+      condition: () => first.published.audio !== undefined && first.published.video !== undefined,
+      timeout: 3_000,
+    });
+
+    await media.leave();
+    expect(registry.get(media.tracks).audioTrack?.readyState).toBe('live');
+    expect(registry.get(media.tracks).videoTrack?.readyState).toBe('live');
+    await media.join(ticket('meeting-2'));
+
+    await waitForCondition({
+      condition: () => second.published.audio !== undefined && second.published.video !== undefined,
+      timeout: 3_000,
+    });
+    expect(second.published.audio?.readyState).toBe('live');
+    expect(second.published.video?.readyState).toBe('live');
+
+    await media.close();
+  });
+
   test('a publish to the old meeting that finishes after joining another does not block publishing there', async ({
     expect,
   }) => {
@@ -469,7 +500,8 @@ describe('MediaService', () => {
 
     await media.join(ticket('meeting-2'));
     release();
-    await stalePublish;
+    // The SDK refuses it when its track was released with the meeting it was for.
+    await Promise.allSettled([stalePublish]);
 
     await waitForCondition({ condition: () => second.published.audio !== undefined, timeout: 3_000 });
     expect(second.events).toContainEqual({ op: 'enable', kind: 'audio' });
@@ -520,7 +552,8 @@ describe('MediaService', () => {
     await started.wait();
     await media.leave();
     release();
-    await stalePublish;
+    // The SDK refuses it when its track was released with the meeting it was for.
+    await Promise.allSettled([stalePublish]);
     await media.join(ticket('meeting-2'));
 
     await waitForCondition({ condition: () => second.published.audio !== undefined, timeout: 3_000 });

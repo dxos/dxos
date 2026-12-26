@@ -243,7 +243,8 @@ const TaskListRoot = ({
   // Uncontrolled by default: a host that only wants the click callback still gets the selected
   // styling, and one that owns the selection passes `selected`.
   const [selectedState, setSelectedState] = useState<string | undefined>(selectedProp);
-  const selected = selectedProp ?? selectedState;
+  const selectedControlled = Hooks.useIsControlled(selectedProp);
+  const selected = selectedControlled ? selectedProp : selectedState;
   const selectable = selectableProp ?? (!!onTaskSelect || selectedProp !== undefined);
 
   // Passing `undefined` clears the selection — what `Escape` on a row and the edit pane's buttons do.

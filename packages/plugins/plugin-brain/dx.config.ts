@@ -10,11 +10,14 @@ import * as AppCapability from '@dxos/app-toolkit/AppCapability';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as AssistantCapabilities from '@dxos/plugin-assistant/AssistantCapabilities';
 import * as AssistantEvents from '@dxos/plugin-assistant/AssistantEvents';
+import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ClientEvents from '@dxos/plugin-client/ClientEvents';
 import * as InboxCapabilities from '@dxos/plugin-inbox/InboxCapabilities';
 import * as InboxEvents from '@dxos/plugin-inbox/InboxEvents';
 import * as ProjectCapabilities from '@dxos/plugin-projects/ProjectCapabilities';
 import * as ProjectsEvents from '@dxos/plugin-projects/ProjectsEvents';
+import * as ThreadCapabilities from '@dxos/plugin-thread/ThreadCapabilities';
+import * as ThreadEvents from '@dxos/plugin-thread/ThreadEvents';
 import { trim } from '@dxos/util';
 
 import { MEMORY_COMPANION_ID, PIPELINE_COMPANION_ID } from './src/constants.ts';
@@ -46,6 +49,14 @@ const config: Plugin.PluginConfig = Plugin.config({
     AppCapability.serviceProvider(() => import('./src/capabilities/fact-store.ts', { with: { type: 'module-url' } }), {
       name: 'FactStore',
     }),
+    // The space's facts, as `MemoryService`; EDGE's host provides its own over the space's Durable Object.
+    AppCapability.serviceProvider(
+      () => import('./src/capabilities/space-memory.ts', { with: { type: 'module-url' } }),
+      {
+        name: 'SpaceMemory',
+        environments: ['browser', 'node', 'tauri'],
+      },
+    ),
     Capability.lazyModule(
       'FactStoreRegistry',
       { provides: [BrainCapabilities.FactStoreRegistry], activatesOn: ClientEvents.Initialized },
@@ -61,6 +72,17 @@ const config: Plugin.PluginConfig = Plugin.config({
         activatesOn: InboxEvents.Start,
       },
       () => import('./src/capabilities/mailbox-processor.ts', { with: { type: 'module-url' } }),
+    ),
+    // Links the names in a chat's messages to the space's contacts; browser-only, as only a drawn chat shows them.
+    Capability.lazyModule(
+      'NamedObjects',
+      {
+        requires: [ClientCapabilities.Client],
+        provides: [ThreadCapabilities.NamedObjects],
+        activatesOn: ThreadEvents.Start,
+        environments: ['browser', 'tauri'],
+      },
+      () => import('./src/capabilities/named-objects.ts', { with: { type: 'module-url' } }),
     ),
     AppCapability.operationHandler(
       () => import('./src/capabilities/operation-handler.ts', { with: { type: 'module-url' } }),

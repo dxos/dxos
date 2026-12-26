@@ -76,6 +76,8 @@ export type RunnerOptions = {
    */
   snapshotStages?: ReadonlySet<string>;
   snapshotDir?: string;
+  /** The page's recording: `file` relative to the directory of the rows, and when it started. */
+  video?: { file: string; startedAt: number };
   /** Off, a snapshot holds only the allocator dumps; see {@link takeMemorySnapshot}. */
   heapSnapshots?: boolean;
   /**
@@ -227,7 +229,7 @@ export class StageRunner {
       return undefined;
     }
     this.#past = id === this.#until;
-    const { page, browserCdp, debugPort, network, mode } = this.#options;
+    const { page, browserCdp, debugPort, network, mode, video } = this.#options;
     await this.#throttle();
 
     this.#targets = await refreshTargets(debugPort, this.#targets, this.#options.include);
@@ -396,6 +398,8 @@ export class StageRunner {
       iteration: this.#options.iteration,
       ok,
       ...(error ? { error } : {}),
+      startedAt: new Date(before.at).toISOString(),
+      ...(video ? { video: { file: video.file, offsetMs: before.at - video.startedAt } } : {}),
       wallMs,
       cpuMsTotal: cpu.totalMs,
       cpuMsByProcess: cpu.byProcess,

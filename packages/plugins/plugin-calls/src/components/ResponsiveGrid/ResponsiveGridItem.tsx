@@ -103,6 +103,7 @@ export const ResponsiveGridItem = <T extends object = any>({
         classNames,
       )}
       style={style}
+      data-testid={self ? 'calls.participant.self' : 'calls.participant.remote'}
     >
       {children}
 
@@ -166,6 +167,7 @@ export const ResponsiveGridItem = <T extends object = any>({
           )}
           {name && (
             <div
+              data-testid='calls.participant.name'
               className={mx(
                 'bg-neutral-800 text-neutral-100 py-0.5 truncate rounded-sm',
                 pinned ? 'px-2' : 'px-1 text-xs',

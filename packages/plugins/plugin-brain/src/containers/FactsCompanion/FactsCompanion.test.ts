@@ -9,7 +9,7 @@ import { Fact, MemoryService } from '@dxos/echo-memory';
 import { MemorySqlite } from '@dxos/echo-memory-sqlite';
 import * as EffectEx from '@dxos/effect/EffectEx';
 
-import { queryFacts, refreshFacts } from './use-facts.ts';
+import { queryFacts, refreshFacts } from '../../space-facts.ts';
 
 const mk = (over: Partial<Fact.Encoded> & Pick<Fact.Encoded, 'id'>): Fact.Fact =>
   Fact.make({
