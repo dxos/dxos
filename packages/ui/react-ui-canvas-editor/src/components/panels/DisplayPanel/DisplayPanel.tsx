@@ -363,7 +363,7 @@ export const displayItems = ({
   }
   // Other people, not the drawing's geometry, so a group of its own after the grid's; viewing, so offered read-only too.
   onCursorsToggle &&
-    builder.separator('line').action(
+    builder.gap().action(
       'cursors',
       {
         label: "Cursors: show collaborators' pointers",
@@ -377,7 +377,7 @@ export const displayItems = ({
     );
   // Playing a shot is viewing, as the axes are, so a read-only scene offers it too.
   onTimelineToggle &&
-    builder.separator('line').action(
+    builder.gap().action(
       'timeline',
       {
         label: 'Timeline: show the shots staging the scene',
@@ -390,7 +390,7 @@ export const displayItems = ({
       onTimelineToggle,
     );
   return builder
-    .separator('line')
+    .gap()
     .custom('theme', { label: 'Theme' }, () => (
       <ThemeMenu registry={registry} theme={theme} themes={themes} override={override} onThemeChange={onThemeChange} />
     ))
@@ -404,6 +404,7 @@ export const DisplayPanel = ({ classNames, ...props }: DisplayPanelProps) => {
     <ActionToolbar
       {...menu}
       alwaysActive
+      framed
       // Visible overflow, so the focused trigger's ring is not clipped by the bar's horizontal scroll.
       classNames={mx(menuBarClasses, 'overflow-visible', classNames)}
       data-testid='canvas-display'

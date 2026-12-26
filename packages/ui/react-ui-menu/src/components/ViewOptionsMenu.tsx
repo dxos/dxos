@@ -6,7 +6,7 @@ import React, { useCallback, useMemo } from 'react';
 
 import * as Button from '@dxos/react-ui/Button';
 
-import { createLineSeparator, createMenuAction, createMenuItemGroup } from '../util.ts';
+import { createGap, createMenuAction, createMenuItemGroup } from '../util.ts';
 import { ActionMenu } from './ActionMenu.tsx';
 
 /** One choice of a {@link SortMenu} or {@link GroupMenu}, labelled by the host so each list keeps its own wording. */
@@ -74,7 +74,7 @@ export const SortMenu = <T extends string>({
           testId: `${testId}.${field.id}`,
         }),
       ),
-      createLineSeparator(`${testId}Separator`).nodes[0],
+      createGap(`${testId}Separator`).nodes[0],
       ...(['asc', 'desc'] as const).map((direction) =>
         createMenuAction(`sort-${direction}`, () => onChange({ ...value, direction }), {
           label: directionLabels[direction],

@@ -234,7 +234,7 @@ export const SpecSourceToolbar = (source: SpecSource) => {
     <>
       {diffAvailable && (
         <>
-          <Toolbar.Separator />
+          <Toolbar.Gap />
           <Toolbar.ToggleGroup
             type='single'
             value={diff ?? ''}

@@ -326,7 +326,7 @@ const InspectorPanelContent = () => {
           {/* No side padding, so its first and last icons line up with the sections' icons and carets. */}
           <Toolbar.Root classNames='px-0' data-testid='dock-toolbar'>
             {actions}
-            <Toolbar.Separator variant='gap' />
+            <Toolbar.Spacer />
             {compact ? (
               <Button.Root
                 variant='ghost'

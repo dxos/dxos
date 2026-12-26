@@ -84,7 +84,7 @@ export const InsightsPanel = ({ spaceId, subject, sourceLabel, onSelect, childre
             </Tabs.List>
             {subject && tab === 'insights' && (
               <>
-                <Toolbar.Separator variant='gap' />
+                <Toolbar.Spacer />
                 <ToggleGroup.Root
                   type='single'
                   value={scope}

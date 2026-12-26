@@ -66,7 +66,7 @@ export const BookmarkArticle = ({ role, attendableId, subject }: BookmarkArticle
           },
           () => handleSummarize(),
         )
-        .separator()
+        .spacer()
         .action(
           'openSource',
           {

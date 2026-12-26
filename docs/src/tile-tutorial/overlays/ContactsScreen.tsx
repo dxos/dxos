@@ -126,7 +126,7 @@ export const ContactsScreen = () => {
         <Panel.Header>
           <Toolbar.Root>
             <Toolbar.Text>Contacts</Toolbar.Text>
-            <Toolbar.Separator variant='gap' />
+            <Toolbar.Spacer />
             {contact && <EditDialog label='Edit' contact={contact} onSave={handleSave} />}
             {contact && <DeletePopover label='Delete' onDelete={() => handleDelete(contact.id)} />}
           </Toolbar.Root>

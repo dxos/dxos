@@ -65,7 +65,7 @@ export const PortfolioReports = ({ role, portfolio: subject }: PortfolioReportsP
               ))}
             </Select.Content>
           </Select.Root>
-          <Toolbar.Separator variant='gap' />
+          <Toolbar.Spacer />
           <SystemButton.Clipboard label={t('copy-xml.label')} value={report?.xml ?? ''} disabled={!report} />
         </Toolbar.Root>
       </Panel.Header>

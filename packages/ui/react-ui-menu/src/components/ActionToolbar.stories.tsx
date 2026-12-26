@@ -180,7 +180,7 @@ export const EmbeddedMenu: Story = {
     return (
       <Toolbar.Root>
         <Button.Root>Foo</Button.Root>
-        <Toolbar.Separator />
+        <Toolbar.Gap />
         <ActionMenu {...menu}>
           <Button.Root icon='ph--dots-three-vertical--regular' label='More' iconOnly />
         </ActionMenu>
@@ -204,7 +204,7 @@ export const EmbeddedMenu: Story = {
 
 /**
  * Every node kind the builder makes: icon buttons with a shortcut, disabled and hidden actions, a toggle, a single-select
- * toggle group, line and gap separators, a single-select (radio) and a multi-select (checkbox) dropdown, and the
+ * toggle group, a gap and a spacer, a single-select (radio) and a multi-select (checkbox) dropdown, and the
  * overflow menu with a submenu.
  */
 export const Builder: Story = {
@@ -239,7 +239,7 @@ export const Builder: Story = {
           .action('sync', { label: 'Sync', icon: 'ph--arrows-clockwise--regular', spin: true, testId: 'sync' }, () =>
             record('sync'),
           )
-          .separator('line')
+          .gap()
           .action(
             'bold',
             { label: 'Bold', icon: 'ph--text-b--regular', variant: 'toggle', checked: bold, testId: 'bold' },
@@ -252,7 +252,7 @@ export const Builder: Story = {
                 setView('grid'),
               ),
           )
-          .separator('gap')
+          .spacer()
           .group(
             'sort',
             { label: 'Sort', icon: 'ph--sort-ascending--regular', variant: 'dropdownMenu', testId: 'sort' },
@@ -283,7 +283,7 @@ export const Builder: Story = {
                 .action('copy', { label: 'Copy', icon: 'ph--copy--regular', keyBinding: 'meta+c' }, () =>
                   record('copy'),
                 )
-                .separator('line')
+                .gap()
                 .group('export', { label: 'Export', icon: 'ph--export--regular', testId: 'export' }, (sub) =>
                   sub
                     .action('pdf', { label: 'PDF' }, () => record('pdf'))
@@ -319,8 +319,8 @@ export const Builder: Story = {
     await expect(canvas.queryByTestId('secret')).toBeNull();
     await expect(canvas.getByTestId('sync').querySelector('svg')).toHaveAttribute('data-spin');
 
-    // A `gap` separator is Next's growing spacer.
-    await expect(canvas.getByRole('toolbar').querySelector('[data-part="gap"]')).not.toBeNull();
+    // The spacer grows.
+    await expect(canvas.getByRole('toolbar').querySelector('[data-part="spacer"]')).not.toBeNull();
 
     // Toggle and toggle group.
     await expect(canvas.getByTestId('bold')).toHaveAttribute('aria-pressed', 'false');
@@ -625,15 +625,15 @@ const SeparatorsStory = () => {
     () =>
       MenuBuilder.make()
         .action('snap', { label: 'Snap', icon: 'ph--magnet--regular', placement: { collapse: 1 } }, () => {})
-        .separator('line')
+        .gap()
         .action('axes', { label: 'Axes', icon: 'ph--vector-two--regular', placement: { collapse: 1 } }, () => {})
-        .separator('line')
+        .gap()
         .custom('zoom', { label: 'Zoom' }, () => <Toolbar.Text classNames='flex-none'>Zoom</Toolbar.Text>)
-        .separator('line')
+        .gap()
         .action('grid', { label: 'Grid', icon: 'ph--grid-four--regular', placement: { collapse: 1 } }, () => {})
-        .separator('gap')
+        .spacer()
         .action('guides', { label: 'Guides', icon: 'ph--squares-four--regular', placement: { collapse: 1 } }, () => {})
-        .separator('line')
+        .gap()
         .custom('theme', { label: 'Theme' }, () => <Toolbar.Text classNames='flex-none'>Theme</Toolbar.Text>)
         .build(),
     [],
@@ -646,16 +646,16 @@ const SeparatorsStory = () => {
 };
 
 /**
- * Collapsing the items between rules leaves none of them: a rule stays only between two items, and of the rules left
- * between two, the gap. The ⋮ menu lists them in the row's order, ruled where the row is.
+ * Collapsing the items between gaps leaves none of them: a gap stays only between two items, and of what is left
+ * between two, the spacer. The ⋮ menu lists them in the row's order, ruled where the row is.
  */
 export const Separators: Story = {
   render: () => <SeparatorsStory />,
   play: async ({ canvasElement }) => {
     const row = within(canvasElement).getByTestId('separators');
     await waitFor(() => expect(labels(canvasElement)).toEqual(['More']));
-    await expect(row.querySelector('[data-scope=separator]')).toBeNull();
-    await expect(row.querySelectorAll('[data-part=gap]')).toHaveLength(1);
+    await expect(row.querySelector('[data-part=gap]')).toBeNull();
+    await expect(row.querySelectorAll('[data-part=spacer]')).toHaveLength(1);
     await userEvent.click(within(row).getByTestId('toolbar.overflow'));
     const menu = await within(document.body).findByRole('menu');
     const entries = Array.from(menu.querySelectorAll('[role=menuitem], [role=separator]')).map((entry) =>

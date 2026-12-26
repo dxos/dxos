@@ -23,7 +23,7 @@ const StoryPanel = ({ children, label }: PropsWithChildren<{ label: string }>) =
       <Panel.Header>
         <Toolbar.Root>
           {label}
-          <Toolbar.Separator />
+          <Toolbar.Gap />
           {children}
         </Toolbar.Root>
       </Panel.Header>

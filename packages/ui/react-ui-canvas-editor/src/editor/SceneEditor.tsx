@@ -301,7 +301,7 @@ const EditorBar = () => {
   const menu = useMenuBuilder(() => {
     const builder = MenuBuilder.make();
     for (const part of BAR_PARTS) {
-      builder.separator('gap').subgraph(parts[part]);
+      builder.spacer().subgraph(parts[part]);
     }
     return builder.build();
   }, [parts]);
@@ -354,7 +354,7 @@ const OwnBar = ({ graph, classNames }: { graph: ActionGraphProps; classNames: st
   const menu = useMenuBuilder(() => graph, [graph]);
   return (
     <FloatingBar classNames={mx('w-max max-w-[calc(100%-1rem)]', classNames)}>
-      <ActionToolbar {...menu} alwaysActive classNames={menuBarClasses} />
+      <ActionToolbar {...menu} alwaysActive framed classNames={menuBarClasses} />
     </FloatingBar>
   );
 };
@@ -593,7 +593,7 @@ const ActionsBar = ({ classNames, actions }: { classNames: string } & Pick<Edito
     ].filter((group) => group.commands.length > 0);
     const builder = MenuBuilder.make();
     groups.forEach((group, index) => {
-      index > 0 && builder.separator('line');
+      index > 0 && builder.gap();
       group.commands.forEach((command) => addCommand(builder, command, group.collapse));
     });
     return builder.build();
@@ -875,7 +875,8 @@ const SceneEditorTimeline = ({ classNames = 'bottom-14' }: { classNames?: string
         {shotsBar && <ShotsBar shots={shots} current={shot?.id} onShotChange={commands.setShot} />}
       </div>
       <TimelineBar
-        classNames={mx(FLOATING_BAR, 'pointer-events-auto')}
+        framed
+        classNames='pointer-events-auto'
         time={time}
         duration={duration}
         playing={playing}
@@ -924,6 +925,7 @@ const ShotsBar = ({
     <ActionToolbar
       {...menu}
       alwaysActive
+      framed
       classNames={mx(menuBarClasses, 'ms-auto pointer-events-auto')}
       data-testid='timeline-shots'
     />

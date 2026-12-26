@@ -18,7 +18,7 @@ const Controls = ({ remaining, ready, playing, step, setPlaying, total }: Suppor
     (): ActionGraphProps =>
       MenuBuilder.make()
         .text('title', { label: total > 0 ? `Messages (${total})` : 'Messages' })
-        .separator('gap')
+        .spacer()
         .action(
           'step',
           {

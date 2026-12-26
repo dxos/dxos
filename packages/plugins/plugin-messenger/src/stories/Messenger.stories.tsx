@@ -249,7 +249,7 @@ const ReceiverColumn = () => {
             <Icon.Icon icon='ph--envelope--regular' />
           </Layout.Block>
           <span>Bob</span>
-          <Toolbar.Separator variant='gap' />
+          <Toolbar.Spacer />
           {containers.length > 0 && <UnreadBadge containers={containers} />}
           {opened && <span className='text-sm text-fg-muted'>{`Opened “${opened}”`}</span>}
         </Toolbar.Root>
@@ -362,7 +362,7 @@ const InviteeColumn = () => {
             <Icon.Icon icon='ph--envelope--regular' />
           </Layout.Block>
           <span>Bob</span>
-          <Toolbar.Separator variant='gap' />
+          <Toolbar.Spacer />
           {containers && containers.length > 0 && <UnreadBadge containers={containers} />}
           {joined && (
             <span className='text-sm text-fg-muted' data-testid='messenger.joined'>

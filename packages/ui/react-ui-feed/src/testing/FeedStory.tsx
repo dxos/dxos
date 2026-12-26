@@ -306,7 +306,7 @@ export const FeedStory = ({
                   data-testid='feed.debug.toggle'
                   onClick={toggleDebug}
                 />
-                <Toolbar.Separator />
+                <Toolbar.Gap />
                 <Field.Root>
                   <Input.Root
                     placeholder='Search…'

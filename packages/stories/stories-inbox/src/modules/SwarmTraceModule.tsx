@@ -88,9 +88,9 @@ const SwarmTraceModuleContainer = ({ space }: { space: Space }) => {
       <Panel.Header>
         <Toolbar.Root>
           <Toolbar.Text>Swarm Trace</Toolbar.Text>
-          <Toolbar.Separator />
+          <Toolbar.Gap />
           <Toolbar.Text>{events.length} events</Toolbar.Text>
-          <Toolbar.Separator />
+          <Toolbar.Gap />
           <Button.Root onClick={() => setEvents([])} disabled={events.length === 0}>
             Clear
           </Button.Root>

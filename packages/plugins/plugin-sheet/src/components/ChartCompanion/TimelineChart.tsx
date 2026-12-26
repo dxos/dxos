@@ -142,7 +142,7 @@ export const TimelineChart = ({ data, settings = {}, onChange, chrome = true }: 
           () => onChange({ future: !future }),
         )
         // The scale is the main view choice, so it sits apart at the end of the toolbar.
-        .separator('gap')
+        .spacer()
         .group(
           'scale',
           {

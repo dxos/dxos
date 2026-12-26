@@ -311,8 +311,9 @@ header, top-level rows, a nested form and a nested scroll pane — all passed (D
     track with an inset above and below; vertical it is control-tall with an inline inset, so a toolbar keeps three
     insets between any two neighbours. It claims `role=separator` (plus `aria-orientation` when vertical) unless
     `decorative`. `Menu.Separator` is Ark's part with the same rule; `Select.Separator` is always decorative, since a
-    listbox owns only options and groups. `Toolbar.Separator` takes the axis across the toolbar's orientation and is
-    not a roving item. Toolbar therefore became a namespace (`Toolbar.Root`), like every other composite.
+    listbox owns only options and groups. `Toolbar.Gap` parts groups of items, with
+    a rule only where the toolbar is `framed`, and `Toolbar.Spacer` pushes what follows to the end; neither is a
+    roving item. Toolbar therefore became a namespace (`Toolbar.Root`), like every other composite.
 
 39. **Text and layout parity.** `Typography truncate` keeps one block-tall line with an ellipsis and `tone='muted'`
     takes `--color-fg-muted` (the current `Card.Text` variants). `Label srOnly` hides the label visually but keeps

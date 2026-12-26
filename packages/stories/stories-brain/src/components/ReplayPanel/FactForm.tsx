@@ -67,7 +67,7 @@ export const FactForm = ({ disabled, onAddFact, onAdvance }: FactFormProps) => {
           onClick={() => fact && onAddFact(fact)}
           data-testid='goal-compiler.add-fact'
         />
-        <Toolbar.Separator />
+        <Toolbar.Gap />
         <Select.Root
           items={DURATIONS}
           value={[duration]}

@@ -327,7 +327,7 @@ export const PipelineDiscordModule = (_props: Surface.ComponentProps<Record<stri
               <Tag.Tag hue={RUN_HUE[runStatus]} data-testid='crawl-run-status'>
                 {runStatus}
               </Tag.Tag>
-              <Toolbar.Separator />
+              <Toolbar.Gap />
               <Button.Root
                 icon='ph--check--regular'
                 label={trigger ? 'Apply' : 'Start'}

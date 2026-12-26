@@ -13,7 +13,7 @@ import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as Hooks from '@dxos/app-toolkit/Hooks';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as GraphHooks from '@dxos/plugin-graph/Hooks';
-import { ActionMenu, type MenuItem, createLineSeparator } from '@dxos/react-ui-menu';
+import { ActionMenu, type MenuItem, createGap } from '@dxos/react-ui-menu';
 
 import { getListActions, useActions } from '#hooks';
 
@@ -140,9 +140,7 @@ const PointerMenu = ({ node, nodeActions = [], caller, x, y, native, commands, o
     () =>
       [nodeActions, nativeActions(native, commands), globalActions({ onHome: handleHome })]
         .filter((section) => section.length > 0)
-        .flatMap((section, index) =>
-          index === 0 ? section : [...createLineSeparator(`separator-${index}`).nodes, ...section],
-        ),
+        .flatMap((section, index) => (index === 0 ? section : [...createGap(`separator-${index}`).nodes, ...section])),
     [nodeActions, native, commands, handleHome],
   );
   const runAction = GraphHooks.useActionRunner();

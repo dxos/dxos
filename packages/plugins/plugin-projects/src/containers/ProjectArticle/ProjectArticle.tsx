@@ -593,7 +593,7 @@ const useSpecPickerActions = ({ specs, selected, onSelect, onAdd }: SpecPickerAc
             ),
           );
           if (onAdd) {
-            group.separator('line').action(
+            group.gap().action(
               'add-spec',
               {
                 label: ['add-spec.label', { ns: ProjectsNamespace.key }],
@@ -605,7 +605,7 @@ const useSpecPickerActions = ({ specs, selected, onSelect, onAdd }: SpecPickerAc
           }
         },
       );
-      group.separator('line');
+      group.gap();
     },
     [specs, selected, onSelect, onAdd, t],
   );
@@ -841,8 +841,8 @@ const useToolbarActions = ({
           },
           () => {},
         )
-        // The spec's tools sit beside the tabs, its editor's own gap pushing view and search to the end.
-        .separator(tab === 'spec' ? 'line' : 'gap')
+        // The spec's tools sit beside the tabs, its editor's own spacer pushing view and search to the end.
+        .subgraph((group) => (tab === 'spec' ? group.gap() : group.spacer()))
         .subgraph(tab === 'spec' ? specActions : undefined)
         .subgraph(
           tab === 'tasks'

@@ -15,4 +15,4 @@ The number of a numbered markdown heading is the size of its heading again.
 
 A canvas has its zoom buttons in a floating bar at the bottom left instead of in the toolbar, whose display buttons stay at the right in a read-only scene, and the inspectors in its panel have no frame around them.
 
-The line between groups of toolbar buttons stands further from them, in every toolbar.
+`Toolbar.Separator` is replaced by `Toolbar.Gap`, which parts two groups of items, and `Toolbar.Spacer`, which pushes what follows to the end. A gap is a short space, and a line only in a toolbar with the new `framed` prop, which draws a border around it. In `@dxos/react-ui-menu`, `MenuBuilder.separator('line')` is now `gap()` and `separator('gap')` is `spacer()`; `createLineSeparator` and `createGapSeparator` are `createGap` and `createSpacer`. In `@dxos/app-toolkit`, `makeToolbarSeparator` is `makeToolbarGap`.

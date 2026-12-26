@@ -354,8 +354,8 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
         },
         () => {},
       )
-      // The one growing gap: everything after it sits at the trailing edge.
-      .separator();
+      // The one spacer: everything after it sits at the trailing edge.
+      .spacer();
 
     if (tab === 'files') {
       builder
@@ -393,7 +393,7 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
           },
           () => handleToggleReviewed(),
         )
-        .separator('line');
+        .gap();
     }
 
     return builder
@@ -421,7 +421,7 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
         },
         () => handleToggleComposer(),
       )
-      .separator('line')
+      .gap()
       .action(
         'generateWalkthrough',
         {

@@ -163,7 +163,7 @@ const PreviewToolbar = Util.composable<HTMLDivElement>(({ children, ...props }, 
             disabled={paged.currentPage >= paged.pageCount}
             onClick={() => paged.api?.goToPage(paged.pageCount, 'instant')}
           />
-          <Toolbar.Separator />
+          <Toolbar.Gap />
           <Field.Root>
             <Input.Root
               ref={searchRef}
@@ -207,7 +207,7 @@ const PreviewToolbar = Util.composable<HTMLDivElement>(({ children, ...props }, 
           )}
         </>
       )}
-      <Toolbar.Separator />
+      <Toolbar.Gap />
       {/* An anchor rather than a button: `download` is what makes the browser save instead of
           navigate, and it works for the `data:`/`blob:`/presigned URLs every backend produces. */}
       <Toolbar.Link href={url} download={name ?? true} aria-label={t('download.label')} title={t('download.label')}>

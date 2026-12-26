@@ -180,7 +180,7 @@ export const InputPanel = ({
                 </Select.Root>
                 {onLoadDataset && (
                   <>
-                    <Toolbar.Separator />
+                    <Toolbar.Gap />
                     <Field.Root>
                       <Input.Root
                         min={1}
