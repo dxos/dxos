@@ -5,7 +5,6 @@
 import { create } from '@bufbuild/protobuf';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 
-import { sleep } from '@dxos/async';
 import { Context } from '@dxos/context';
 import { CredentialGenerator } from '@dxos/credentials';
 import { EdgeHttpClient } from '@dxos/edge-client';
@@ -91,7 +90,13 @@ describe('NotarizationPlugin', () => {
   });
 
   describe('edge polling', () => {
+    const pollingInterval = 1_000;
+
     const openPolling = async (error: EdgeCallFailedError) => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const spaceId = SpaceId.random();
       const edgeClient = new EdgeHttpClient('http://localhost');
       const getCredentials = vi.spyOn(edgeClient, 'getCredentialsForNotarization').mockRejectedValue(error);
@@ -107,7 +112,7 @@ describe('NotarizationPlugin', () => {
         spaceId,
         edgeClient,
         edgeFeatures: create(Runtime_Client_EdgeFeaturesSchema, { feedReplicator: true }),
-        activeEdgePollingInterval: 5,
+        activeEdgePollingInterval: pollingInterval,
       });
       plugin.setWriter(new MockHypercoreWriter<Credential>());
       plugin.setActiveEdgePollingEnabled(true);
@@ -126,20 +131,21 @@ describe('NotarizationPlugin', () => {
           data: { type: FeedProtocol.ErrorCode.SPACE_DELETED },
         }),
       );
-      await expect.poll(() => getCredentials.mock.calls.length).toBeGreaterThan(0);
-      await sleep(20);
+      await vi.advanceTimersByTimeAsync(pollingInterval);
       const calls = getCredentials.mock.calls.length;
+      expect(calls).toBeGreaterThan(0);
 
       // The agent manager re-enables polling whenever a space changes.
       plugin.setActiveEdgePollingEnabled(true);
-      await sleep(50);
+      await vi.advanceTimersByTimeAsync(5 * pollingInterval);
       expect(getCredentials.mock.calls.length).toBe(calls);
       expect(errors).toEqual([]);
     });
 
     test('continues after a failure that may pass', async () => {
       const { getCredentials } = await openPolling(new EdgeCallFailedError({ message: 'unavailable', status: 503 }));
-      await expect.poll(() => getCredentials.mock.calls.length).toBeGreaterThan(3);
+      await vi.advanceTimersByTimeAsync(5 * pollingInterval);
+      expect(getCredentials.mock.calls.length).toBeGreaterThanOrEqual(5);
     });
   });
 });

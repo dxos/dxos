@@ -10,8 +10,9 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 
 import { Event, sleep } from '@dxos/async';
 import { Context, ContextDisposedError } from '@dxos/context';
-import { type Entity, Filter, type Hypergraph, Query, Scope } from '@dxos/echo';
+import { type Entity, Filter, type Hypergraph, Obj, Query, Scope } from '@dxos/echo';
 import { type QueryAST } from '@dxos/echo-protocol';
+import { TestSchema } from '@dxos/echo/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
 import { DXN, EntityId, type SpaceId, SpaceId as SpaceId$ } from '@dxos/keys';
@@ -241,7 +242,7 @@ describe('IndexQuerySource', () => {
 
   describe('a hit from a space outside the query scope', () => {
     const runWithForeignHit = async (makeTestQuery: (spaceId: SpaceId) => QueryAST.Query) => {
-      const objectId = EntityId.random();
+      const person = Obj.make(TestSchema.Person, { name: 'Alice' });
       const service = await makeQueryClient({
         'QueryService.setConfig': () => Effect.void,
         'QueryService.execQuery': (request) =>
@@ -250,7 +251,7 @@ describe('IndexQuerySource', () => {
               () =>
                 void emit.single({
                   queryId: request.queryId,
-                  results: [{ id: objectId, spaceId: SpaceId$.random(), rank: 0 }],
+                  results: [{ id: person.id, spaceId: SpaceId$.random(), rank: 0 }],
                 }),
             );
           }),
@@ -260,14 +261,14 @@ describe('IndexQuerySource', () => {
         service,
         runtime: EffectContext.empty(),
         objectLoader: {
-          loadObject: async ({ objectId }) => ({ id: objectId }) as unknown as Entity.Unknown,
+          loadObject: async () => person,
           updateEvent: noopUpdateEvent,
         },
         graph: mockGraph,
       });
       onTestFinished(() => source.close());
       const results = await source.run(Context.default(), makeTestQuery(SpaceId$.random()));
-      return { objectId, results };
+      return { objectId: person.id, results };
     };
 
     test('is returned when a traversal reached it', async () => {
