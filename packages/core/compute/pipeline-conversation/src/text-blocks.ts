@@ -11,12 +11,15 @@ export type TextBlock = {
   readonly path: readonly string[];
 };
 
-const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
-const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
+const FENCE = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(`{3,}|~{3,})(.*)$/;
+const HEADING = /^\s{0,3}(#{1,6})\s+(\S.*)$/;
 const RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
 const ITEM = /^(\s*)(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*)$/;
 const CHECKBOX = /^(\s*(?:[-*+]|\d+[.)])\s+)\[[ xX]\]\s+/;
-const FRONT_MATTER = /^---\n[\s\S]*?\n---(?:\n|$)/;
+/** Starts with a property, which a rule at the top of a text does not. */
+const FRONT_MATTER = /^---\n(?=[\w-]+\s*:)[\s\S]*?\n---(?:\n|$)/;
+/** An address in angle brackets, or a tag; a comparison such as `<$5M` is neither. */
+const TAG = /<(?:[a-z][a-z0-9+.-]*:[^<>\s]*|\/?[a-z][\w-]*(?:\s[^<>\n]*)?\/?)>/gi;
 
 /**
  * The words of a line: a link's label without its address, and no emphasis, images, web addresses or HTML. A quote is
@@ -26,35 +29,41 @@ const toProse = (line: string): string =>
   line
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/<[^>\n]+>/g, '')
+    .replace(TAG, ' ')
     .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, '')
     .replace(/(\*\*|~~|`)(?=\S)(.+?)(?<=\S)\1/g, '$2')
     .replace(/(?<![\p{L}\p{N}*])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?![\p{L}\p{N}*])/gu, '$1')
     .replace(/(?<![\p{L}\p{N}_])(__|_)(?=[^\s_])(.+?)(?<=[^\s_])\1(?![\p{L}\p{N}_])/gu, '$2')
     .trimEnd();
 
-/** The lines outside fenced code and front matter; fenced ones come out blank, so they still end a paragraph. */
+/**
+ * The lines outside fenced code and front matter; fenced ones come out blank, so they still end a paragraph. A fence
+ * that is not closed yet ends at the next blank line: someone is writing it, and what follows has not become code.
+ */
 const proseLines = (markdown: string): string[] => {
-  let fence: string | undefined;
-  return markdown
+  const lines = markdown
     .replace(/\r\n/g, '\n')
     .replace(FRONT_MATTER, '')
     .replace(/<!--[\s\S]*?-->/g, '')
-    .split('\n')
-    .map((line) => {
-      const marker = FENCE.exec(line)?.[1];
-      if (fence !== undefined) {
-        if (marker?.startsWith(fence)) {
-          fence = undefined;
-        }
-        return '';
-      }
-      if (marker) {
-        fence = marker;
-        return '';
-      }
-      return toProse(line);
-    });
+    .split('\n');
+  const prose: string[] = [];
+  while (prose.length < lines.length) {
+    const start = prose.length;
+    const fence = FENCE.exec(lines[start])?.[1];
+    if (fence === undefined) {
+      prose.push(toProse(lines[start]));
+      continue;
+    }
+    const isClosing = (line: string) => {
+      const match = FENCE.exec(line);
+      return match !== null && match[1].startsWith(fence) && match[2].trim() === '';
+    };
+    const closing = lines.findIndex((line, index) => index > start && isClosing(line));
+    const blank = lines.findIndex((line, index) => index > start && line.trim() === '');
+    const end = closing >= 0 ? closing : blank >= 0 ? blank : lines.length - 1;
+    prose.push(...lines.slice(start, end + 1).map(() => ''));
+  }
+  return prose;
 };
 
 const hasWords = (text: string): boolean => /[\p{L}\p{N}]/u.test(text);
@@ -83,7 +92,7 @@ export const documentBlocks = (markdown: string): TextBlock[] => {
       while (headings.length > 0 && headings[headings.length - 1].level >= level) {
         headings.pop();
       }
-      headings.push({ level, text: heading[2] });
+      headings.push({ level, text: heading[2].trimEnd().replace(/\s#+$/, '').trimEnd() });
     } else if (line.trim() === '' || RULE.test(line)) {
       flush();
     } else {

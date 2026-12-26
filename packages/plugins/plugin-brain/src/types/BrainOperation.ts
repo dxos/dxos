@@ -235,7 +235,7 @@ export const QuerySparql = Operation.make({
     key: DXN.make('org.dxos.operation.brain.querySparql'),
     name: 'Query SPARQL',
     description:
-      'Runs a raw SPARQL SELECT against the space memory (an RDF quad store of facts in named graphs) and returns its solutions. Anything but a SELECT is refused.',
+      'Runs a raw SPARQL SELECT against the space memory (an RDF quad store of facts in named graphs) and returns its solutions. Anything but a SELECT is refused. A graph whose predicate is `mentions` only says that a document names something.',
     icon: 'ph--brain--regular',
   },
   services: [MemoryService.MemoryService, ...LOOKUP_SERVICES],

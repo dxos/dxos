@@ -6,7 +6,7 @@ import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 
 import { Fact, type MemoryError, MemoryQuery, MemoryService, Sparql, Vocab } from '@dxos/echo-memory';
-import { isMention, normalizeEntityId } from '@dxos/pipeline-rdf';
+import { normalizeEntityId } from '@dxos/pipeline-rdf';
 
 import { BrainOperation } from '#types';
 
@@ -125,6 +125,6 @@ export const queryResolvedFacts: (
     ),
   );
   return [...byId.values()].filter(
-    (fact) => !replaced.has(Fact.graphOf(fact)) && (query.predicate === 'mentions' || !isMention(fact)),
+    (fact) => !replaced.has(Fact.graphOf(fact)) && (query.predicate === Fact.MENTIONS || !Fact.isMention(fact)),
   );
 });

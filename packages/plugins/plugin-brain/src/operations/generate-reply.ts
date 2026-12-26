@@ -12,7 +12,7 @@ import * as Operation from '@dxos/compute/Operation';
 import { Database, Feed, Filter, Obj } from '@dxos/echo';
 import { Fact, MemoryQuery, MemoryService } from '@dxos/echo-memory';
 import { forgetDeleted } from '@dxos/pipeline-conversation';
-import { isMention, normalizeEntityId } from '@dxos/pipeline-rdf';
+import { normalizeEntityId } from '@dxos/pipeline-rdf';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import * as ReplyGeneration from '@dxos/plugin-inbox/ReplyGeneration';
 import { DraftMessage, Message } from '@dxos/types';
@@ -135,7 +135,7 @@ export const generateReply = (options: {
       const facts = yield* memory
         .query(MemoryQuery.facts({ entity: Fact.EntityKey.make(normalizeEntityId(participant)) }))
         .pipe(Effect.orElseSucceed((): readonly Fact.Fact[] => []));
-      for (const fact of facts.filter((fact) => !isMention(fact))) {
+      for (const fact of facts.filter((fact) => !Fact.isMention(fact))) {
         factsById.set(fact.id, fact);
       }
     }

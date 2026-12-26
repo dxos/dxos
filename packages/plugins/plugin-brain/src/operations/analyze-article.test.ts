@@ -3,6 +3,7 @@
 //
 
 import { describe, it } from '@effect/vitest';
+import * as AiError from 'effect/ai/AiError';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
@@ -114,6 +115,41 @@ describe('AnalyzeArticle', () => {
       yield* setEnabled(document, false);
       expect(yield* Fiber.join(fiber)).toMatchObject({ read: 25 });
       expect(yield* objectsOf(document)).toHaveLength(25);
+    }).pipe(Effect.provide(services(ai)));
+  });
+
+  it.live('a sentence read while it was being typed leaves nothing behind once it is finished', () =>
+    Effect.gen(function* () {
+      const document = yield* Database.add(Markdown.make({ content: 'Omar owns the par' }));
+      const text = yield* Database.load(document.content);
+      const write = (content: string) => Obj.update(text, (text) => void (text.content = content));
+      yield* setEnabled(document, true);
+      // As when the companion opens in the middle of the sentence.
+      yield* analyzeArticle.handler({ subject: Ref.make(document) });
+      expect(yield* objectsOf(document)).toEqual(['the par']);
+      write('Omar owns the parser');
+      // What was removed is what the text said before the first keystroke, which was nothing.
+      yield* analyzeArticle.handler({ subject: Ref.make(document), edited: ['Omar owns the parser'], removed: [] });
+      expect(yield* objectsOf(document)).toEqual(['the parser']);
+    }).pipe(Effect.provide(services())),
+  );
+
+  it.live('a paragraph that could not be read is read after the next edit', () => {
+    let failing = true;
+    const respond = ScriptedExtractor.make();
+    const error = new AiError.AiError({
+      module: 'test',
+      method: 'generateText',
+      reason: new AiError.RateLimitError({}),
+    });
+    const ai = ScriptedLanguageModel.scriptedAiService((request) => (failing ? { fail: error } : respond(request)));
+    return Effect.gen(function* () {
+      const document = yield* Database.add(Markdown.make({ content: DOCUMENT }));
+      yield* setEnabled(document, true);
+      const run = (edited: string[]) => analyzeArticle.handler({ subject: Ref.make(document), edited });
+      expect((yield* Effect.exit(run(['Omar owns the parser.'])))._tag).toBe('Failure');
+      failing = false;
+      expect(yield* run(['Priya owns the mailer.'])).toMatchObject({ read: 2 });
     }).pipe(Effect.provide(services(ai)));
   });
 

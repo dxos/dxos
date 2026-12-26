@@ -142,6 +142,18 @@ describe('analyzeText', () => {
       expect(totals).toEqual([1, 1, 1, 0]);
     }));
 
+  test('a model that answers nothing usable is asked for a few paragraphs, not for all of them', () =>
+    Effect.gen(function* () {
+      const { run, state } = yield* setup();
+      let asked = 0;
+      state.reply = { parts: [ScriptedLanguageModel.text('I cannot do that.')] };
+      const reply = state.reply;
+      Object.defineProperty(state, 'reply', { get: () => (asked++, reply) });
+      const text = Array.from({ length: 25 }, (_, index) => `Omar owns part ${index}.`).join('\n\n');
+      expect((yield* Effect.exit(run(text)))._tag).toBe('Failure');
+      expect(asked).toBeLessThan(25);
+    }));
+
   test('"we" in a document has no known speaker, so nothing is said of it', () =>
     Effect.gen(function* () {
       const { run, requests, objects } = yield* setup();

@@ -43,8 +43,29 @@ describe('documentBlocks', () => {
     expect(documentBlocks(plain)[0].text).toBe(plain);
   });
 
-  test('an unclosed fence leaves out the rest', ({ expect }) => {
-    expect(documentBlocks('Before.\n\n```\nAfter.').map(({ text }) => text)).toEqual(['Before.']);
+  test('a fence still being written leaves out its lines and nothing after them', ({ expect }) => {
+    const texts = (text: string) => documentBlocks(text).map(({ text }) => text);
+    expect(texts('Before.\n\n```ts\nconst one = 1;\n\nAfter.\n\nLast.')).toEqual(['Before.', 'After.', 'Last.']);
+    expect(texts('Before.\n\n```ts\nconst one = 1;')).toEqual(['Before.']);
+    expect(texts('Before.\n\n```ts\none\n\ntwo\n```\n\nAfter.')).toEqual(['Before.', 'After.']);
+    expect(texts('1. Run it:\n\n    ```sh\n    npm test\n    ```\n\nAfter.')).toEqual(['1. Run it:', 'After.']);
+  });
+
+  test('a comparison is not a tag, and a tag parts the words around it', ({ expect }) => {
+    const [{ text }] = documentBlocks('Revenue <$5M in 2024 and >$10M in 2025; x < y > z.');
+    expect(text).toBe('Revenue <$5M in 2024 and >$10M in 2025; x < y > z.');
+    expect(documentBlocks('Lisbon<br>Porto <https://example.com/a>')[0].text).toBe('Lisbon Porto');
+  });
+
+  test('a rule at the top is not front matter', ({ expect }) => {
+    expect(documentBlocks('---\n\nOne.\n\n---\n\nTwo.').map(({ text }) => text)).toEqual(['One.', 'Two.']);
+  });
+
+  test('a heading with a long run of spaces is read at once', ({ expect }) => {
+    const start = performance.now();
+    documentBlocks(`# a${' '.repeat(5_000)}b\n\nOne.`);
+    expect(performance.now() - start).toBeLessThan(500);
+    expect(documentBlocks('# Plan ##\n\nOne.')[0].path).toEqual(['Plan']);
   });
 });
 

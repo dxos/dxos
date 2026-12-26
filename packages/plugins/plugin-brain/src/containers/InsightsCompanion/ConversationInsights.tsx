@@ -12,6 +12,7 @@ import { type Fact } from '@dxos/echo-memory';
 import { useObject, useQuery } from '@dxos/echo-react';
 import { useMembers } from '@dxos/halo-react';
 import { type SpaceId } from '@dxos/keys';
+import { Profile } from '@dxos/pipeline-conversation';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import { Selection, useViewStateActions } from '@dxos/react-ui-attention';
@@ -100,11 +101,12 @@ export const ConversationInsights = ({ spaceId, conversation, attendableId }: Co
   const subject = useMemo(
     () => ({
       uri: conversation.uri,
+      run: Profile.uriOf(owner),
       label: t(isEmail ? 'insights-scope-email.label' : 'insights-scope-chat.label'),
       text,
       facts,
     }),
-    [conversation.uri, isEmail, text, facts, t],
+    [conversation.uri, owner, isEmail, text, facts, t],
   );
 
   return (

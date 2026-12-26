@@ -98,6 +98,21 @@ describe('MemorySqlite', () => {
     }).pipe(Effect.provide(MemorySqlite.layerMemory)),
   );
 
+  it.effect('that a document names someone wakes nothing, also after a rebuild', () =>
+    Effect.gen(function* () {
+      yield* atStart;
+      const service = yield* memory;
+      const fact = said('f1', 'chat:general/f1', 'dima');
+      const mention = Fact.make({ ...fact, assertion: { ...fact.assertion, predicate: Fact.MENTIONS } });
+      expect(Fact.isMention(mention)).toBe(true);
+      yield* service.subscribe(subscription('watch', 'wake(dima) :- about(F, "dima").'));
+      expect(yield* service.put([mention])).toBe(0);
+      yield* service.put([], { replaces: [Fact.SourceUri.make('chat:general/other')] });
+      expect(yield* service.put([said('f2', 'kai', 'dima')])).toBe(1);
+      expect(yield* service.query(MemoryQuery.facts())).toHaveLength(2);
+    }).pipe(Effect.provide(MemorySqlite.layerMemory)),
+  );
+
   it.effect('a file-backed memory keeps its event base across a reopen (T-4)', () =>
     Effect.gen(function* () {
       yield* atStart;

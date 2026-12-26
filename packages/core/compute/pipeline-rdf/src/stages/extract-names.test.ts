@@ -6,9 +6,11 @@ import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import { expect } from 'vitest';
 
+import { Fact } from '@dxos/echo-memory';
+
 import { queuedAiService } from '../testing/index.ts';
 import { type ExtractDocument } from '../types/index.ts';
-import { extractTranscriptFacts, isMention } from './extract-facts.ts';
+import { extractTranscriptFacts } from './extract-facts.ts';
 
 const DOCS: ExtractDocument[] = [
   { text: 'Priya met Okapi in Porto.', source: 'doc#1', conversation: 'doc', author: 'Alice', date: '2026-06-01' },
@@ -30,7 +32,7 @@ describe('extraction of names', () => {
       const results = yield* extractTranscriptFacts(DOCS, { names: true }).pipe(
         Effect.provide(queuedAiService([{ facts: [], names: NAMES }], [])),
       );
-      expect(results.flatMap(({ facts }) => facts).every(isMention)).toBe(true);
+      expect(results.flatMap(({ facts }) => facts).every(Fact.isMention)).toBe(true);
       const labels = results.map(({ facts }) =>
         facts.map(({ assertion: { object } }) => (object.kind === 'entity' ? object.label : undefined)),
       );

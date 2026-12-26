@@ -24,6 +24,7 @@ import {
 } from '#components';
 import { AgentPresence, BrainService, Goal, Profile } from '#types';
 
+import { sourceObjectId } from '../operations/knowledge.ts';
 import { useBrainStore } from './useBrainStore.ts';
 import { useTriggers } from './useTriggers.ts';
 
@@ -47,8 +48,7 @@ export type AgentKnowledgeData = {
 
 /** The name of a fact's source when it is an object in the space (a document); a chat message is a feed item, so has none. */
 const sourceName = (db: Database.Database | undefined, uri: string): string | undefined => {
-  const eid = EID.tryParse(uri);
-  const id = eid && EID.getEntityId(eid);
+  const id = sourceObjectId(uri);
   const object = id ? db?.getObjectById(id) : undefined;
   return object && Obj.getLabel(object);
 };

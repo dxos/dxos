@@ -17,7 +17,6 @@ import {
   SemanticIndexError,
   extractDocFacts,
   extractTranscriptFacts,
-  isMention,
 } from '@dxos/pipeline-rdf';
 import { type Person } from '@dxos/types';
 
@@ -65,6 +64,9 @@ const CONTEXT_ITEMS = 8;
 
 /** Failures after which a message is skipped until it is edited, so one bad message cannot stop a conversation. */
 export const MAX_FAILURES = 3;
+
+/** Items in a row that fail on their own before the model, rather than an item, is taken to be at fault. */
+const MAX_CONSECUTIVE_FAILURES = 3;
 
 /** Sources named in one SPARQL query. */
 export const SOURCE_BATCH = 200;
@@ -195,7 +197,7 @@ export const read = Effect.fn('Conversation.read')(function* <I extends Item>(
       .pipe(Effect.mapError(memoryFailed));
     batch.forEach((item) => settled.add(item));
     read += batch.length;
-    facts += found.filter((fact) => !isMention(fact)).length;
+    facts += found.filter((fact) => !Fact.isMention(fact)).length;
     sent = [...sent, ...batch.flatMap(({ date }) => (date ? [date] : []))].sort();
     reportProgress();
   });
@@ -259,10 +261,12 @@ export const read = Effect.fn('Conversation.read')(function* <I extends Item>(
   /** Reads a batch, and when it fails each item on its own, so only the one at fault is held back. */
   const readBatch = Effect.fnUntraced(function* (batch: readonly I[]) {
     const attempts = [batch, ...(batch.length > 1 ? batch.map((item) => [item]) : [])];
+    let failed = 0;
     for (const [index, attempt] of attempts.entries()) {
       const result = yield* Effect.result(extract(attempt));
       if (Result.isSuccess(result)) {
         yield* store(attempt, result.success);
+        failed = 0;
         if (index === 0) {
           return;
         }
@@ -273,6 +277,9 @@ export const read = Effect.fn('Conversation.read')(function* <I extends Item>(
           unclear.push({ item: attempt[0], error: result.failure });
         } else {
           yield* recordFailure(attempt[0], result.failure);
+          if (++failed >= MAX_CONSECUTIVE_FAILURES) {
+            return yield* Effect.fail(result.failure);
+          }
         }
       }
     }

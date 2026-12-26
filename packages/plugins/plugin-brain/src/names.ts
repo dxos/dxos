@@ -2,8 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Fact } from '@dxos/echo-memory';
-import { type KnownEntity, isMention } from '@dxos/pipeline-rdf';
+import { Fact } from '@dxos/echo-memory';
+import { type KnownEntity } from '@dxos/pipeline-rdf';
 
 /** What a name can be; other subjects and objects are phrases rather than names. */
 const NAMED = ['person', 'org', 'place', 'event'] as const;
@@ -61,7 +61,7 @@ export const namedEntities = (facts: readonly Fact.Fact[], contacts: readonly Kn
       if (name && !counted.has(name.id)) {
         counted.add(name.id);
         const known = found.get(name.id);
-        found.set(name.id, { ...name, ...known, facts: (known?.facts ?? 0) + (isMention(fact) ? 0 : 1) });
+        found.set(name.id, { ...name, ...known, facts: (known?.facts ?? 0) + (Fact.isMention(fact) ? 0 : 1) });
       }
     }
   }
@@ -74,7 +74,7 @@ export const namedEntities = (facts: readonly Fact.Fact[], contacts: readonly Kn
 export const listedFacts = (facts: readonly Fact.Fact[]): Fact.Fact[] => [
   ...new Map(
     facts
-      .filter((fact) => !isMention(fact))
+      .filter((fact) => !Fact.isMention(fact))
       .map((fact) => {
         const { subject, predicate, object } = fact.assertion;
         return [JSON.stringify([fact.attribution.source, subject, predicate, object]), fact] as const;

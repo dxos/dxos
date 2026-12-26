@@ -19,6 +19,12 @@ describe('findQuote', () => {
     expect(found('[Priya](echo:/a/b) owns it.', 'Priya owns it.')).toBe('Priya](echo:/a/b) owns it');
   });
 
+  test('a run of empty links is searched at once', ({ expect }) => {
+    const start = performance.now();
+    expect(findQuote(`Priya ${'[]()'.repeat(200)}`, 'Priya owns')).toBeUndefined();
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
   test('finds nothing for a quote that is not there or has no words', ({ expect }) => {
     expect(findQuote('Priya owns it.', 'Omar owns it')).toBeUndefined();
     expect(findQuote('Priya owns it.', '...')).toBeUndefined();

@@ -40,6 +40,8 @@ const isScope = (value: string): value is Scope => SCOPES.some((scope) => scope 
 export type InsightsSubject = {
   /** The conversation its facts are filed under. */
   readonly uri: string;
+  /** What its runs are recorded for, when that is not the conversation: an email's mailbox. */
+  readonly run?: string;
   /** What the switch between it and its space calls it. */
   readonly label: string;
   readonly text: string;
@@ -101,7 +103,12 @@ export const InsightsPanel = ({ spaceId, subject, sourceLabel, onSelect, childre
         </Panel.Header>
         <Panel.Body classNames='min-h-0' data-testid={`brain.insights.${scope}`}>
           {tab === 'pipeline' ? (
-            <PipelinePanel registry={registry} spaceId={spaceId} conversation={subject?.uri} names={names} />
+            <PipelinePanel
+              registry={registry}
+              spaceId={spaceId}
+              conversation={subject?.run ?? subject?.uri}
+              names={names}
+            />
           ) : scope === 'space' ? (
             <SpaceFacts spaceId={spaceId} names={subject && names}>
               {children}

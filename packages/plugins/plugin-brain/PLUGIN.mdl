@@ -578,6 +578,18 @@ feat F-8: Facts from documents and outlines as they are written
   req F-8.9:
     when: a document is in the rich text format
     then: it is read when its companion opens and not while someone writes, as its editor does not report edits
+
+  req F-8.10:
+    when: a paragraph was read while its writer was still in the middle of it
+    then: the next run on that device forgets what the unfinished text said
+
+  req F-8.11:
+    when: reading a paragraph fails, for example because the AI service is overloaded
+    then: the next run on that device reads it again, without waiting for the document to be opened again
+
+  req F-8.12:
+    when: a document names someone whom an agent watches or is asked about
+    then: naming them alone neither wakes the agent nor counts as something it knows about them
 ```
 
 ## Acceptance
@@ -1195,6 +1207,34 @@ decision D-56: A document nothing was read from opens on the space's facts. Fill
   for: user:richburdon
   affects: [F-3.4]
   why: The Facts tab showed them before, and an empty list would hide them.
+```
+
+```mdl
+decision D-57: A run also forgets paragraphs that this device's last run read and the text no longer has, and reads again those that failed. Fills in [D-53].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8.10, F-8.11, analyzeArticle]
+  why: Opening the companion reads the text at once, which can be in the middle of a sentence that no edit reports as removed.
+```
+
+```mdl
+decision D-58: `mentions` facts are kept out of an agent's recall, profiles and watch rules. Fills in [D-54].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8.12]
+  why: Recall returns the newest facts first, so one long document would crowd out what is known about a person.
+```
+
+```mdl
+decision D-59: A code fence that is not closed yet ends at the next blank line. Fills in [D-49].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8.4, analyzeArticle]
+  why: Someone writing a code block would otherwise make every later paragraph count as removed, and pay to read them all again.
+  rejected: Leaving out the rest of the document, as a renderer does.
 ```
 
 Extension block types used in this document are defined below using
