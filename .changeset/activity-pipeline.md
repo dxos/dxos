@@ -14,3 +14,5 @@ The comment agent is now the comments agent: `AppCapabilities.CommentAgentRunner
 The number of a numbered markdown heading is the size of its heading again.
 
 A canvas has its zoom buttons in a floating bar at the bottom left instead of in the toolbar, whose display buttons stay at the right in a read-only scene, and the inspectors in its panel have no frame around them.
+
+The line between groups of toolbar buttons stands further from them, in every toolbar.

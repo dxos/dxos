@@ -1,7 +1,7 @@
 /*
  * Separator: a 1px rule in the separator colour. Horizontal it spans its track (a popup's width, a stack's content
  * track); vertical it is half a control tall, centred, and inset like a control. In a toolbar it is as tall as the
- * toolbar (control.css).
+ * toolbar, with a wider margin (control.css).
  */
 
 @layer dx-components {

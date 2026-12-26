@@ -242,23 +242,21 @@ export const displayItems = ({
   onTimelineToggle,
 }: DisplayItemsProps): ActionGraphProps => {
   const builder = MenuBuilder.make();
-  // Snapping is to the grid, so its toggle leads the grid's; it is behaviour, the rest is what the canvas draws.
+  // Snapping is to the grid, so its toggle leads the grid's.
   onSnapToggle &&
-    builder
-      .action(
-        'snap',
-        {
-          label: `Snap (${shortcutFor('snap')}): snap moves, resizes and new nodes to the ${lattice && guides ? "lattice's cells" : 'major grid'}`,
-          icon: 'ph--magnet--regular',
-          variant: 'toggle',
-          checked: snap === true,
-          disabled: readonly,
-          testId: 'toolbar-snap',
-          placement: { collapse: 1 },
-        },
-        onSnapToggle,
-      )
-      .separator('line');
+    builder.action(
+      'snap',
+      {
+        label: `Snap (${shortcutFor('snap')}): snap moves, resizes and new nodes to the ${lattice && guides ? "lattice's cells" : 'major grid'}`,
+        icon: 'ph--magnet--regular',
+        variant: 'toggle',
+        checked: snap === true,
+        disabled: readonly,
+        testId: 'toolbar-snap',
+        placement: { collapse: 1 },
+      },
+      onSnapToggle,
+    );
   // A guide is drawn on the grid, so the toggle leads the grid options; on a lattice scene it is one side of the switch.
   onGuidesToggle &&
     lattice !== true &&

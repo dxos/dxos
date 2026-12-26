@@ -141,7 +141,7 @@ export const InputAndButton: Story = {
  * from the machine that implements its keyboard contract (decision 9): arrow keys, Home and End rove across its items,
  * and only one item is in the tab order. The visible space between any two adjacent items is three control insets: the
  * toolbar's gap plus each item's inline margin (an icon-only Button's inset cell, or the same margin on a Button, Input
- * or Select trigger); a Separator sits the same three insets from its neighbours and is skipped by the roving focus.
+ * or Select trigger); a Separator sits twice as far from its neighbours and is skipped by the roving focus.
  * A `Toolbar.ToggleGroup`'s items join the toolbar's roving focus, so the group adds no tab stop. A DragHandle is a
  * ghost icon-only Button outside the roving focus; Text truncates in the free space; a Link is an item. With
  * `loop={false}` arrows stop at the ends; a `disabled` toolbar disables every control and has no tab stop. Items that
@@ -189,11 +189,11 @@ export const Test: Story = {
 
     for (const size of ['md', 'lg'] as const) {
       // The toolbar adds no gap of its own: items are spaced by their own insets.
-      const expected = 2 * GEOMETRY[size].inset;
-      const items = ['add', 'remove', 'separator', 'button', 'input', 'select', 'list', 'grid'].map((part) =>
-        byTestId(canvasElement, `${part}-${size}`).getBoundingClientRect(),
-      );
+      const parts = ['add', 'remove', 'separator', 'button', 'input', 'select', 'list', 'grid'];
+      const items = parts.map((part) => byTestId(canvasElement, `${part}-${size}`).getBoundingClientRect());
       for (let index = 1; index < items.length; index++) {
+        const ruled = parts[index] === 'separator' || parts[index - 1] === 'separator';
+        const expected = (ruled ? 4 : 2) * GEOMETRY[size].inset;
         await expect(items[index].left - items[index - 1].right, `${size} gap ${index}`).toBeCloseTo(expected, 0);
       }
     }

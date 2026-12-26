@@ -1051,10 +1051,14 @@
   .dx-toolbar[aria-orientation='vertical'] {
     flex-direction: column;
   }
-  /* A rule divides the toolbar from edge to edge: a horizontal one already spans its column. */
+  /*
+   * A rule divides the toolbar from edge to edge: a horizontal one already spans its column. It stands twice as far from
+   * its neighbours as they do from each other, so it reads as parting groups.
+   */
   .dx-toolbar > .dx-separator[data-orientation='vertical'] {
     align-self: stretch;
     height: auto;
+    margin-inline: calc(3 * var(--dx-control-inset));
   }
   /*
    * A visible edge at either end of the toolbar starts one gap in, whether it is a labelled control or a square icon
