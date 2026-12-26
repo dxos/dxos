@@ -77,18 +77,28 @@ const TASK_STATUS: Record<CompanyStatus, Task.Status> = {
 
 /** `TaskList`: each company as a task, with a subtask for each person to call. */
 export const TaskListView = () => {
-  const { companies } = useShowcase();
-  const tasks = useMemo(
-    () =>
-      companies.flatMap(({ name, description, status, people }) => {
-        const calls = people.map((person) => Task.make({ title: `Call ${person.name}`, status: 'todo' }));
-        const subtasks = calls.map((call) => Ref.make(call));
-        return [Task.make({ title: name, description, status: TASK_STATUS[status], subtasks }), ...calls];
-      }),
-    [companies],
-  );
+  const { companies, selected, onSelect } = useShowcase();
+  const { tasks, companyOf } = useMemo(() => {
+    const companyOf = new Map<string, string>();
+    const tasks = companies.flatMap(({ id, name, description, status, people }) => {
+      const calls = people.map((person) => Task.make({ title: `Call ${person.name}`, status: 'todo' }));
+      const subtasks = calls.map((call) => Ref.make(call));
+      const task = Task.make({ title: name, description, status: TASK_STATUS[status], subtasks });
+      companyOf.set(task.id, id);
+      return [task, ...calls];
+    });
+    return { tasks, companyOf };
+  }, [companies]);
+  // An empty id rather than none, which would leave the list to track its own selection.
+  const current = tasks.find(({ id }) => selected !== undefined && companyOf.get(id) === selected)?.id ?? '';
   return (
-    <TaskList.Root tasks={tasks} hierarchical showDescription>
+    <TaskList.Root
+      tasks={tasks}
+      hierarchical
+      showDescription
+      selected={current}
+      onTaskSelect={(task) => onSelect(task && companyOf.get(task.id))}
+    >
       <TaskList.Viewport>
         <TaskList.Content />
       </TaskList.Viewport>

@@ -25,6 +25,9 @@
       "path": "../../core/echo/echo"
     },
     {
+      "path": "../../core/echo/echo-memory"
+    },
+    {
       "path": "../../plugins/plugin-canvas"
     },
     {
@@ -35,6 +38,9 @@
     },
     {
       "path": "../../plugins/plugin-illustrator"
+    },
+    {
+      "path": "../../plugins/plugin-inbox"
     },
     {
       "path": "../../plugins/plugin-kanban"
@@ -85,7 +91,13 @@
       "path": "../../ui/react-ui-document"
     },
     {
+      "path": "../../ui/react-ui-editor"
+    },
+    {
       "path": "../../ui/react-ui-explorer"
+    },
+    {
+      "path": "../../ui/react-ui-geo"
     },
     {
       "path": "../../ui/react-ui-graph"
@@ -109,6 +121,9 @@
       "path": "../../ui/react-ui-plot"
     },
     {
+      "path": "../../ui/react-ui-rdf"
+    },
+    {
       "path": "../../ui/react-ui-search"
     },
     {
@@ -124,7 +139,10 @@
       "path": "../../ui/react-ui-trace"
     },
     {
-      "path": "../../ui/react-ui-virtual"
+      "path": "../../ui/react-ui-transcription"
+    },
+    {
+      "path": "../../ui/ui-editor"
     },
     {
       "path": "../../ui/ui-types"
