@@ -51,7 +51,7 @@ export default Capability.makeModule(
     const capabilities = yield* Capability.Service;
     const operationService = yield* Capabilities.OperationInvoker;
     const client = yield* ClientCapabilities.Client;
-    const manager = yield* Effect.serviceOption(Plugin.Service);
+    const manager = yield* Plugin.Service;
 
     // Resolves only once a workspace is chosen: on a cold boot, choosing one afterwards would navigate away
     // from the pull request.
@@ -84,9 +84,7 @@ export default Capability.makeModule(
       }
 
       // The operations register when the app goes idle, which a link opened at boot is ahead of.
-      if (Option.isSome(manager)) {
-        yield* manager.value.activate(ActivationEvents.Idle);
-      }
+      yield* manager.activate(ActivationEvents.Idle);
 
       const others = client.spaces.get().filter((space) => AppSpace.isVisibleSpace(space) && space.id !== active.id);
       const space = (yield* findSpace([active, ...others], reference)) ?? active;
@@ -107,8 +105,8 @@ export default Capability.makeModule(
       });
     });
 
-    const handler: AppCapabilities.NavigationHandler = (url) =>
-      Effect.gen(function* () {
+    const handler: AppCapabilities.NavigationHandler = Effect.fnUntraced(
+      function* (url: URL) {
         const link = readLink(url);
         if (!link) {
           return;
@@ -132,10 +130,10 @@ export default Capability.makeModule(
             }),
           ),
         );
-      }).pipe(
-        Effect.provideService(Capability.Service, capabilities),
-        Effect.provideService(Operation.Service, operationService),
-      );
+      },
+      Effect.provideService(Capability.Service, capabilities),
+      Effect.provideService(Operation.Service, operationService),
+    );
 
     return Capability.contribute(AppCapabilities.NavigationHandler, handler);
   }),

@@ -2,20 +2,21 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useMemo, useRef } from 'react';
 
 import * as Field from '@dxos/react-ui/Field';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Status from '@dxos/react-ui/Status';
-import { type DiffLineTarget, findDiffLine } from '@dxos/ui-editor';
+import { type DiffLineTarget } from '@dxos/ui-editor';
 
 import { GitHubNamespace } from '../../namespace.ts';
 import { type PatchFile } from '../../walkthrough/patch.ts';
 import { WalkthroughView } from '../WalkthroughView/index.ts';
 import { type FileNode, diffFence } from './files.ts';
 import { FileTree } from './FileTree.tsx';
+import { useRevealLine } from './useRevealLine.ts';
 
 export type PullRequestFilesProps = {
   /** Undefined while the diff is loading. */
@@ -32,9 +33,6 @@ export type PullRequestFilesProps = {
   onReviewedChange: (path: string, reviewed: boolean) => void;
   onLineComment?: (target: DiffLineTarget, anchor: HTMLElement) => void;
 };
-
-/** How long after a file opens its line is kept in view, in milliseconds; past it, the reader's scroll wins. */
-const REVEAL_PERIOD = 1_000;
 
 /**
  * Every changed file, one at a time: the file's diff rendered as a walkthrough chunk, beside a rail
@@ -55,22 +53,7 @@ export const PullRequestFiles = ({
   const fence = useMemo(() => (file && file.hunks.length > 0 ? diffFence(file) : undefined), [file]);
 
   const rootRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const root = rootRef.current;
-    if (!root || !fence || !line) {
-      return;
-    }
-    // The editor renders the diff after mount, and renders it again once it has measured its width.
-    const reveal = () => findDiffLine(root, line)?.scrollIntoView({ block: 'center' });
-    reveal();
-    const observer = new MutationObserver(reveal);
-    observer.observe(root, { childList: true, subtree: true });
-    const timeout = setTimeout(() => observer.disconnect(), REVEAL_PERIOD);
-    return () => {
-      clearTimeout(timeout);
-      observer.disconnect();
-    };
-  }, [fence, line]);
+  useRevealLine(rootRef, fence, line);
 
   if (error) {
     return (
