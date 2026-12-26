@@ -17,7 +17,7 @@ import { OutlineOperation } from '#types';
 import { InvalidOperationInput } from '../errors.ts';
 import { resolveItem } from './outline-item.ts';
 
-const handler: Operation.WithHandler<typeof OutlineOperation.AnswerMention> = OutlineOperation.AnswerMention.pipe(
+const handler: Operation.WithHandler<typeof OutlineOperation.AssignItem> = OutlineOperation.AssignItem.pipe(
   Operation.withHandler(
     Effect.fnUntraced(function* ({ outline: outlineRef, item }) {
       const [runner] = yield* Capability.getAll(AppCapabilities.CompanionAgentRunner);
@@ -33,7 +33,7 @@ const handler: Operation.WithHandler<typeof OutlineOperation.AnswerMention> = Ou
       }
 
       const prompt = content.slice(range.from, range.to);
-      // A project has one main session, so a mention in its outline goes there rather than to a session of the outline's.
+      // A project has one main session, so an item of its outline goes there rather than to a session of the outline's.
       const parent = Obj.getParent(outline);
       const subject = Obj.instanceOf(Project.Project, parent) ? parent : outline;
 
@@ -41,14 +41,15 @@ const handler: Operation.WithHandler<typeof OutlineOperation.AnswerMention> = Ou
         subject,
         prompt,
         context: trim`
-          The user wrote this message as an item of the outline "${Obj.getLabel(outline) ?? 'Untitled'}" ({"/": "${Obj.getURI(outline)}"}).
+          The user assigned you this message, an item of the outline "${Obj.getLabel(outline) ?? 'Untitled'}" ({"/": "${Obj.getURI(outline)}"}).
           The outline, with the item between <request> tags, which are not part of it:
           <outline>
           ${content.slice(0, range.from)}<request>${prompt}</request>${content.slice(range.to)}
           </outline>
           The item's name, for the \`item\` parameter of ${Skill.toolName(OutlineOperation.UpdateOutlineItem)}: ${item}
 
-          Put the answer in the item where it makes sense: replace the request with it, once.
+          Do what the item asks. If it is a task to do, do it, and leave the item's text as it is.
+          If it asks for something, put the answer in the item where it makes sense: replace the request with it, once.
           - If the answer is an object (a task, a person, a document), pass it as \`object\`, so the item becomes a
             reference to it. Do not describe it in text instead.
           - If it is a short fact or a rewording, pass it as \`text\`, in the style of the items around it.

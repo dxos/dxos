@@ -354,6 +354,10 @@ feat F-7: Execution Trace
   req F-7.6: The process tree files each process under the objects it works for, named and drawn as the navigator
              draws them: agent > session > process, object > routine > script or operation for a triggered run,
              and the targeted object otherwise. A process with no known object stays at the top level.
+  req F-7.7: |
+    A Sessions section lists every session in the space, newest first, whether or not it has a process, with the state
+    of its process and, beneath it, the objects it is associated with. Each object says how the session holds it:
+    companion, task or context. Choosing a row opens it.
 ```
 
 ```mdl
@@ -1611,6 +1615,22 @@ decision D-80: QA-13 walks the grouping of [D-78] in a space made from the Follo
   for: user:dmaretskyi
   affects: [F-7.6, TracePanel, QA-13]
   why: The stories seed a static process manager, so only a run in the app shows that live processes land in the same groups.
+```
+
+```mdl
+decision D-81: The trace panel lists all sessions and the objects each is associated with, beside processes, trace and details.
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [F-7.7]
+```
+
+```mdl
+decision D-82: The section starts closed, and reads a session's context again when its process changes state rather than following its feed. Fills in [D-81].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.7]
+  why: A session's context is read from its feed, so following every session's would cost a space with many sessions for a view that is rarely open.
 ```
 
 ## Appendix: Extension Definitions

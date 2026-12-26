@@ -1,6 +1,7 @@
 # Agent service: events and routing
 
-Status: **proposed, waiting for approval**. Nothing here is implemented yet.
+Status: **proposed, waiting for approval**. None of the interface is implemented yet. The "Assign to Kai" menu item and the
+sessions panel are built, over the current interface.
 
 Work reaches a session through one verb, `sendEvent`. The service decides which session receives it, creates one when
 there is none, and prepares it. Operations stop doing that work. The interface goes from 20 members to 8.
@@ -165,7 +166,7 @@ crashing.
 | `EnsureCompanionChat` | **Thin**: gives the companion panel a chat to show before anything is sent; still unsaved     |
 | `BindChatContext`     | **Thin**: calls the function behind `prepareSession`                                          |
 | `AnswerQuestion`      | Records the answer, then sends an event to the session that asked                             |
-| `AnswerMention`       | Renamed `AssignItem`; describes the item and calls `sendEvent`                                |
+| `AssignItem`          | Was `AnswerMention`. Describes the item and calls `sendEvent`                                 |
 | `Relay`               | Keeps its relevance check, then sends an event                                                |
 | `RunPromptInNewChat`  | Unchanged: it opens a chat in the UI with the prompt filled in                                |
 

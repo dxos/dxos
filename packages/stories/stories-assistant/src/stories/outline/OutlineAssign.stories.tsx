@@ -27,7 +27,7 @@ import {
   useOutline,
 } from '../../testing/outline-story.tsx';
 
-const REQUEST = '@Kai find me the task about pricing';
+const REQUEST = 'Find me the task about pricing';
 const REPLY = 'Linked the pricing task.';
 
 /** What the model would find, read when the scripted tool call is emitted. */
@@ -58,7 +58,7 @@ const DefaultStory = () => {
     <OutlineSplit
       outline={outline}
       chat={chat}
-      fallback={<Status.Empty classNames='grow'>No session yet: mention @Kai in an item</Status.Empty>}
+      fallback={<Status.Empty classNames='grow'>No session yet: assign an item to Kai</Status.Empty>}
     />
   ) : (
     <Loading />
@@ -66,7 +66,7 @@ const DefaultStory = () => {
 };
 
 const meta = {
-  title: 'stories/stories-assistant/outline/OutlineMention',
+  title: 'stories/stories-assistant/outline/OutlineAssign',
   render: DefaultStory,
   parameters: storyParameters,
 } satisfies Meta<typeof DefaultStory>;
@@ -76,8 +76,8 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /**
- * Mentioning the agent in an item asks it, on the real model: write "@Kai find me the task about pricing" and press
- * Enter. The answer takes the item's place where it fits in one, and the session shows as the companion.
+ * "Assign to Kai" in an item's menu sends the item to the agent, on the real model: try it on "Find me the task about
+ * pricing". The answer takes the item's place where it fits in one, and the session shows as the companion.
  */
 export const Default: Story = {
   decorators: createOutlineDecorators(),
@@ -108,13 +108,23 @@ export const Test: Story = {
       { timeout: 10_000 },
     );
     await userEvent.keyboard(`{Enter}${REQUEST}`);
-    // Enter is a request only once the assistant, which loads after the outline, can answer it.
-    await outline.findByText('↵ to ask', undefined, { timeout: 10_000 });
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await waitFor(() => {
+        const trigger = canvasElement.querySelector<HTMLElement>('[data-testid="story.outline"] .cm-outliner-menu');
+        invariant(trigger && trigger.style.display !== 'none', 'No item menu.');
+        return trigger;
+      }),
+    );
+    // Offered only once the assistant, which loads after the outline, can take the item.
+    await userEvent.click(await body.findByText('Assign to Kai', undefined, { timeout: 10_000 }));
+    await outline.findByText('Kai is working…', undefined, { timeout: 10_000 });
+    getView().focus();
     await userEvent.keyboard('{Enter}Send the invites');
 
     await outline.findByRole('button', { name: new RegExp(`Started.*${PRICING}`) }, { timeout: 30_000 });
     const text = getView().state.doc.toString();
-    await expect(text).not.toContain('@Kai');
+    await expect(text).not.toContain(REQUEST);
     await expect(text).toMatch(/\n {2}- \[Review pricing page\]\(echo:[^)]+\)\n {2}- \[ \] Send the invites$/);
     await waitFor(() => expect(outline.queryByText('Kai is working…')).toBeNull(), { timeout: 20_000 });
 

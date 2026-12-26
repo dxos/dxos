@@ -104,14 +104,14 @@ export const OutlineArticle = ({
     [db, outline],
   );
 
-  // An item can mention the assistant, where one is installed to answer.
+  // An item can be assigned to the assistant, where one is installed.
   const { invokePromise } = AppHooks.useOperationInvoker();
   const [runner] = AppHooks.useCapabilities(AppCapabilities.CompanionAgentRunner);
   const [agent = AgentIdentity.DEFAULT_AGENT_IDENTITY] = AppHooks.useCapabilities(AgentIdentity.AgentIdentity);
-  const handleRequest = useCallback(
+  const handleAssign = useCallback(
     async (item: string) => {
       const { error } = await invokePromise(
-        OutlineOperation.AnswerMention,
+        OutlineOperation.AssignItem,
         { outline: Ref.make(outline), item },
         { spaceId: db?.spaceId },
       );
@@ -239,7 +239,7 @@ export const OutlineArticle = ({
           onConvertToTask={taskSet ? handleConvertToTask : undefined}
           onConvertToView={readonly ? undefined : handleConvertToView}
           agentName={runner && agent.name}
-          onRequest={readonly ? undefined : handleRequest}
+          onAssign={readonly ? undefined : handleAssign}
           onConvertibleChange={setConvertible}
           onSelectLink={handleSelectLink}
           resolveLinkLabel={resolveLinkLabel}

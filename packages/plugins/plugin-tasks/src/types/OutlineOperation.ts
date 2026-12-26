@@ -143,13 +143,12 @@ export const UpdateOutlineItem = Operation.make({
 }).pipe(Operation.mutation('write'));
 
 /**
- * Has the assistant answer an outline item that mentions it by name, in the outline's companion chat. Runs until the
- * answer is complete.
+ * Has the assistant work on an outline item, in the outline's companion chat. Runs until the assistant is done.
  */
-export const AnswerMention = Operation.make({
+export const AssignItem = Operation.make({
   meta: {
-    key: DXN.make('org.dxos.operation.tasks.answerOutlineMention'),
-    name: 'Answer Outline Mention',
+    key: DXN.make('org.dxos.operation.tasks.assignOutlineItem'),
+    name: 'Assign Outline Item',
     icon: 'ph--sparkle--regular',
     // An agent already runs inside a session; this starts another.
     skipRegistry: true,

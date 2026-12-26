@@ -24,6 +24,7 @@ import {
   TracePanel as NaturalTracePanel,
   type TracePanelProps as NaturalTracePanelProps,
   type ProcessEnvironment,
+  SessionList,
   parseProcessEnvironments,
   traceMessagesQuery,
   useExecutionGraph,
@@ -32,7 +33,7 @@ import {
 } from '@dxos/react-ui-trace';
 import * as Util from '@dxos/react-ui/Util';
 
-import { useProcessDescriptions, useRemoteProcessRefresh } from '#hooks';
+import { useProcessDescriptions, useRemoteProcessRefresh, useSessionEntries } from '#hooks';
 import { AssistantCapabilities } from '#types';
 
 export type TracePanelProps = AppSurface.SpaceArticleProps<Pick<NaturalTracePanelProps, 'onProcessTerminate'>>;
@@ -135,12 +136,23 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
         onSelectedChange={setSelected}
         onProcessTerminate={onProcessTerminate}
         onOpenLink={handleOpenLink}
+        sessions={<Sessions space={space} processesAtom={processesAtom} onOpen={handleOpenLink} />}
       />
     );
   },
 );
 
 TracePanel.displayName = 'TracePanel';
+
+type SessionsProps = Pick<TracePanelProps, 'space'> & {
+  processesAtom: Parameters<typeof useSessionEntries>[1];
+  onOpen: (uri: string) => void;
+};
+
+/** A component of its own so that the sessions are read only while their section is open. */
+const Sessions = ({ space, processesAtom, onOpen }: SessionsProps) => (
+  <SessionList classNames='max-h-[20lh]' sessions={useSessionEntries(space, processesAtom)} onOpen={onOpen} />
+);
 
 // Stable ref.
 const atomEmpty = Atom.make(() => [] as const);
