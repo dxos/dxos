@@ -38,7 +38,7 @@ import { Annotation, Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
 import { IdentityDid } from '@dxos/keys';
 import * as CallsService from '@dxos/plugin-calls/CallsService';
 import { Text } from '@dxos/schema';
-import { type Transcript } from '@dxos/types';
+import { Transcript } from '@dxos/types';
 
 import { Meeting } from '#types';
 
