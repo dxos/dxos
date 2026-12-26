@@ -249,6 +249,24 @@ describe('useApp saved plugins', () => {
     view.unmount();
   });
 
+  it('storage that refuses a write does not stop the app, and the default is offered again', async () => {
+    seed({ [ENABLED]: [first], [OFFERED]: [first] });
+    const write = Storage.prototype.setItem;
+    const refused = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (key === ENABLED) {
+        throw new DOMException('full', 'QuotaExceededError');
+      }
+      write.call(this, key, value);
+    });
+    onTestFinished(() => refused.mockRestore());
+    const view = render(<Host defaults={defaults} cacheEnabled />);
+    await view.findByText(second);
+    assert.isTrue(refused.mock.calls.some(([key]) => key === ENABLED));
+    assert.deepStrictEqual(read(ENABLED), [first]);
+    assert.deepStrictEqual(read(OFFERED), [first]);
+    view.unmount();
+  });
+
   it('safe mode, and an app that saves nothing, offer nothing', async () => {
     seed({ [ENABLED]: [first], [OFFERED]: [first] });
     const safe = render(<Host defaults={defaults} cacheEnabled safeMode />);

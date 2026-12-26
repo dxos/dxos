@@ -11,6 +11,7 @@ export default defineConfig({
     'CardSlot': 'src/ui/components/CardSlot/CardSlot.ts',
     'HomeSection': 'src/ui/components/HomeSection/HomeSection.tsx',
     'Hooks': 'src/ui/hooks/index.ts',
+    'MissingPlugin': 'src/ui/components/MissingPlugin/MissingPlugin.tsx',
     'NamePopover': 'src/ui/components/NamePopover/NamePopover.tsx',
     'NotFoundArticle': 'src/ui/components/NotFoundArticle/NotFoundArticle.tsx',
     'ObjectCard': 'src/ui/components/ObjectCard/ObjectCard.tsx',

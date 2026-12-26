@@ -29,7 +29,7 @@ export const translations = [
         'create-panel.variant.placeholder': 'Search variants...',
         'create-panel.submit.label': 'Create',
         'create-panel.continue.label': 'Continue',
-        'unsupported-variant.label': 'Unsupported game variant',
+        'unsupported-variant.title': 'Nothing here can open this game',
       },
     },
   },

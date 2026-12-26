@@ -39,7 +39,7 @@ export const createCommandsAspect = <C>(
     document: EditorDocument;
     selection: EditorSelection;
     tools: EditorTools;
-    dimension: Pick<Dimension, 'commands' | 'edits' | 'grouping' | 'solids'>;
+    dimension: Pick<Dimension, 'commands' | 'edits' | 'grouping' | 'solids' | 'snapToGrid'>;
   },
 ) => {
   const { atoms } = document;
@@ -150,6 +150,19 @@ export const createCommandsAspect = <C>(
     'delete': deleteSelection,
     'bring-to-front': orderSelection('front'),
     'send-to-back': orderSelection('back'),
+    'snap-to-grid': () =>
+      void dimension.snapToGrid?.().then(
+        (snap) => {
+          // Read once the kernel has loaded, so the edit is of the layout and selection as they then are.
+          const open = registry.get(atoms.layout);
+          const edit =
+            open === undefined || registry.get(atoms.readonly)
+              ? undefined
+              : snap(registry.get(atoms.document), open, registry.get(editorSelection.atoms.selection));
+          open !== undefined && edit && intent(open, edit);
+        },
+        (error) => store.setNotice(error instanceof Error ? error.message : String(error)),
+      ),
     'group': () => {
       const open = registry.get(atoms.layout);
       const selection = registry.get(editorSelection.atoms.selection);
@@ -272,6 +285,7 @@ export const createCommandsAspect = <C>(
           canUngroup: isGrouping(container) || (container === 'object' && dimension.grouping !== undefined) || shell,
           canMakeObject: model !== undefined && get(atoms.host).model,
           canOrder: config.dim === '2d',
+          canSnap: dimension.snapToGrid !== undefined,
           clipboard: get(atoms.host).clipboard,
         },
         run,

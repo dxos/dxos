@@ -39,6 +39,24 @@ describe('exportSTL', () => {
     expect(buffer.byteLength).toBe(84 + drawn * 50);
   });
 
+  test('a solid that was moved is exported where it is drawn', () => {
+    const { document } = DSL.readScenes(EXEMPLARS.solid);
+    const layout = document.layouts[0];
+    if (layout.dim !== '3d') {
+      return;
+    }
+    const at = (x: number) => {
+      const center = { x, y: 0, z: 0 };
+      const moved = { ...layout, elements: { ...layout.elements, bracket: { ...layout.elements.bracket, center } } };
+      // The first corner of the first triangle, after the header, the count and the normal.
+      return new DataView(exportSTL({ ...document, layouts: [moved] }, layout.id, ['bracket'], wasm)).getFloat32(
+        96,
+        true,
+      );
+    };
+    expect(at(5) - at(0)).toBeCloseTo(5);
+  });
+
   test('with no ids it exports every visible element, primitives included', () => {
     const { document } = DSL.readScenes(EXEMPLARS.cube);
     const layout = document.layouts[0];

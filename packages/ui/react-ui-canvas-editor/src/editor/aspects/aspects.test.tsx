@@ -234,4 +234,55 @@ describe('SceneEditor aspects', () => {
     expect(table?.get('bring-to-front')?.enabled).toBe(false);
     expect(table?.get('send-to-back')?.enabled).toBe(false);
   });
+
+  test('snap to grid edits the document as it is once the snap has loaded', async () => {
+    let table: CommandTable | undefined;
+    const intents: LayoutIntent[] = [];
+    const moved: LayoutIntent = { kind: 'move', ids: ['b'], delta: { x: 1, y: 0 } };
+    const seen: { ids: readonly string[]; elements: number }[] = [];
+    const loaded = Promise.withResolvers<void>();
+    const Probe = () => {
+      const selection = useSceneSelection('Probe');
+      table = useAtomValue(useSceneCommands('Probe').atoms.table);
+      useEffect(() => selection.commands.select(['b']), []);
+      return null;
+    };
+    const config: DimensionConfig<{ zoom: number }> = {
+      ...CONFIG,
+      create: createViewDimension({
+        Viewport: TestViewport,
+        camera: {
+          fit: () => ({ zoom: 1 }),
+          reset: (authored) => authored,
+          zoom: (camera) => camera,
+          percent: () => 100,
+        },
+        snapToGrid: async () => {
+          await loaded.promise;
+          return (document, _layout, ids) => {
+            seen.push({ ids, elements: Object.keys(document.layouts[0].elements).length });
+            return moved;
+          };
+        },
+      }),
+    };
+    const editor = (document: Scene.SceneDocument) => (
+      <SceneEditor.Root
+        config={config}
+        document={document}
+        scene='s'
+        onIntent={(_layout, intent) => intents.push(intent)}
+        display={DISPLAY}
+      >
+        <Probe />
+      </SceneEditor.Root>
+    );
+    const { rerender } = render(editor(documentWith(['a', 'b'])));
+    expect(table?.get('snap-to-grid')?.enabled).toBe(true);
+    act(() => table?.get('snap-to-grid')?.run?.());
+    rerender(editor(documentWith(['a', 'b', 'c'])));
+    await act(async () => loaded.resolve());
+    expect(seen).toEqual([{ ids: ['b'], elements: 3 }]);
+    expect(intents).toEqual([moved]);
+  });
 });

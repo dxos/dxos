@@ -19,7 +19,10 @@ const ZERO: Scene.Vec3 = { x: 0, y: 0, z: 0 };
 const radians = (degrees: number) => (degrees * Math.PI) / 180;
 
 /** A point scaled, turned by Euler degrees (x, then y, then z) and moved, as Manifold places a primitive. */
-const place = (element: Resolved3D, [x, y, z]: readonly [number, number, number]): [number, number, number] => {
+export const placePoint = (
+  element: Pick<Resolved3D, 'center' | 'rotation' | 'scale'>,
+  { x, y, z }: Scene.Vec3,
+): Scene.Vec3 => {
   const scale = element.scale ?? UNIT;
   const rotation = element.rotation ?? ZERO;
   const center = element.center ?? ZERO;
@@ -28,19 +31,26 @@ const place = (element: Resolved3D, [x, y, z]: readonly [number, number, number]
   [py, pz] = [py * Math.cos(ax) - pz * Math.sin(ax), py * Math.sin(ax) + pz * Math.cos(ax)];
   [px, pz] = [px * Math.cos(ay) + pz * Math.sin(ay), -px * Math.sin(ay) + pz * Math.cos(ay)];
   [px, py] = [px * Math.cos(az) - py * Math.sin(az), px * Math.sin(az) + py * Math.cos(az)];
-  return [px + center.x, py + center.y, pz + center.z];
+  return { x: px + center.x, y: py + center.y, z: pz + center.z };
 };
 
 /** An element's triangles in its layout's coordinates: a mesh's own, or Manifold's for primitives and solids. */
-const trianglesOf = (elements: Readonly<Record<string, Resolved3D>>, id: string, wasm: ManifoldToplevel): Triangles => {
+export const trianglesOf = (
+  elements: Readonly<Record<string, Resolved3D>>,
+  id: string,
+  wasm: ManifoldToplevel,
+): Triangles => {
   const element = elements[id];
   const mesh = element?.kind === 'mesh' ? meshProps(element.props) : undefined;
   if (element && mesh) {
     const positions: number[] = [];
     for (let vertex = 0; vertex < mesh.positions.length; vertex += 3) {
-      positions.push(
-        ...place(element, [mesh.positions[vertex], mesh.positions[vertex + 1], mesh.positions[vertex + 2]]),
-      );
+      const { x, y, z } = placePoint(element, {
+        x: mesh.positions[vertex],
+        y: mesh.positions[vertex + 1],
+        z: mesh.positions[vertex + 2],
+      });
+      positions.push(x, y, z);
     }
     return { positions, indices: mesh.indices };
   }
@@ -49,7 +59,10 @@ const trianglesOf = (elements: Readonly<Record<string, Resolved3D>>, id: string,
     const { vertProperties, triVerts, numProp } = solid.getMesh();
     const positions: number[] = [];
     for (let vertex = 0; vertex < vertProperties.length; vertex += numProp) {
-      positions.push(vertProperties[vertex], vertProperties[vertex + 1], vertProperties[vertex + 2]);
+      const point = { x: vertProperties[vertex], y: vertProperties[vertex + 1], z: vertProperties[vertex + 2] };
+      // A solid asked for by name is built about its layout's origin, so its own placing is still to be applied.
+      const { x, y, z } = element?.kind === 'solid' ? placePoint(element, point) : point;
+      positions.push(x, y, z);
     }
     return { positions, indices: Array.from(triVerts) };
   } finally {

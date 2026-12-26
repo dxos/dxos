@@ -82,7 +82,7 @@ describe('Editor2D on the shared parts', () => {
     // A shape is made with its tool, so the bar has no button that makes one.
     expect(bar.querySelector('[data-testid="toolbar-create"]')).toBeNull();
     expect(bar.querySelector('[data-testid="scene-action-layout"]')).not.toBeNull();
-    // Editing the selection, putting it together and combining solids are a group each: a rule parts them.
+    // Editing the selection, putting it together, combining solids and arranging are a group each: a rule parts them.
     const groups = [...bar.children].reduce<string[][]>(
       (runs, child) => {
         const id = child.getAttribute('data-testid')?.replace('scene-action-', '');
@@ -90,10 +90,11 @@ describe('Editor2D on the shared parts', () => {
       },
       [[]],
     );
-    expect(groups.slice(0, 3)).toEqual([
+    expect(groups.slice(0, 4)).toEqual([
       ['cut', 'copy', 'copy-image', 'paste', 'duplicate', 'delete'],
       ['group', 'ungroup', 'hull', 'hull-add', 'hull-remove', 'make-object'],
       ['join', 'subtract'],
+      ['snap-to-grid', 'layout'],
     ]);
     expect(groups[groups.length - 1]).toEqual(['undo', 'redo']);
     const undo = screen.getByTestId<HTMLButtonElement>('scene-action-undo');

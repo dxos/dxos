@@ -495,7 +495,7 @@ export const SplineTest: Story = {
   },
 };
 
-/** An enabled command of the bottom bar, from its ⋮ menu where the frame is too narrow to show it in the row. */
+/** An enabled command of the toolbar, from its ⋮ menu where the frame is too narrow to show it in the row. */
 const sceneAction = async (root: HTMLElement, id: string) => {
   const testId = `scene-action-${id}`;
   const bar = await within(root).findByTestId('scene-bar');

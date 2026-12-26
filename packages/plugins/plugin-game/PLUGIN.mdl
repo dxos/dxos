@@ -22,6 +22,7 @@ Each extension is defined in the Appendix or resolved via its URI.
 | `component` | `org.dxos.mdl.component@1.0`  |
 | `op`        | `org.dxos.mdl.op@1.0`         |
 | `test`      | `org.dxos.mdl.test@1.0`       |
+| `decision`  | `org.dxos.mdl.decision@1.0`   |
 
 ## Types
 
@@ -108,8 +109,8 @@ component GameArticle
   layout: |
     ┌─────────────────────────┐
     │ [variant.article]       │
-    │  (fallback: unsupported │
-    │   variant message)      │
+    │  (fallback: missing     │
+    │   plugin notice)        │
     └─────────────────────────┘
 ```
 
@@ -200,7 +201,7 @@ feat F-3: Game Article / Card Rendering
 
   req F-3.3:
     when: no matching variant is found for the loaded state object
-    then: GameArticle renders an "Unsupported game variant" fallback message
+    then: GameArticle renders app-toolkit's `MissingPlugin` notice, which offers to enable the variant's plugin
 
   req F-3.4:
     when: the variant ref is not yet loaded
@@ -265,7 +266,7 @@ scenario T-6: Unknown variant rejected
 scenario T-7: Unsupported variant fallback
   given: a Game whose variant typename has no registered GameVariant
   when: GameArticle renders
-  then: "Unsupported game variant" message is shown instead of crashing
+  then: the `MissingPlugin` notice is shown instead of crashing
 ```
 
 ---
@@ -311,12 +312,32 @@ test QA-1: Create a game through the variant picker and render it
         tester notes the new Game's id manually for the `after` stage below.
     - name: Open the game and confirm dispatch
       do: Click the Game row in the navtree.
-      expect: GameArticle resolves `game.variant` to the chess state object and delegates to chess's own article — a starting chess position renders, not the "Unsupported game variant" fallback
+      expect: GameArticle resolves `game.variant` to the chess state object and delegates to chess's own article — a starting chess position renders, not the missing plugin notice
   after:
     - name: Delete the game
       do: Right-click the Game row in the navtree and choose Delete.
       invoke: org.dxos.operation.space.removeObjects { objects: [$given.game], target: $given.collection }
       expect: the Game row leaves the navtree, its plank closes if open, and the hidden variant state object is also removed
+```
+
+---
+
+## Changelog
+
+```mdl
+decision D-1: A missing plugin has one standard notice with a button that enables the plugin.
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [F-3.3]
+```
+
+```mdl
+decision D-2: A game whose variant no enabled plugin draws shows that notice, app-toolkit's `MissingPlugin`; the plugin is the one the variant's typename names (`org.dxos.type.chess.state` is of `org.dxos.plugin.chess`). Fills in [D-1].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3.3, GameArticle, T-7]
+  why: A plugin that is off contributes no variant to match, so only the stored type says which one is needed.
 ```
 
 ---

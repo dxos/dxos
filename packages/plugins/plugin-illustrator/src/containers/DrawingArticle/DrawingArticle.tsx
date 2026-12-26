@@ -9,19 +9,20 @@ import * as Hooks from '@dxos/app-framework/Hooks';
 import * as PluginManagerProvider from '@dxos/app-framework/PluginManagerProvider';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
-import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
-import * as SettingsOperation from '@dxos/app-toolkit/SettingsOperation';
+import * as MissingPlugin from '@dxos/app-toolkit/MissingPlugin';
 import { Obj } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
 import { EID, URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { useSelection, useSelectionActions, useViewState, useViewStateActions } from '@dxos/react-ui-attention';
+import * as UiHooks from '@dxos/react-ui/Hooks';
 
-import { MissingRenderer, VariantSurface, hasVariantSurface } from '#components';
+import { VariantSurface, hasVariantSurface } from '#components';
 import { Drawing, IllustratorCapabilities } from '#types';
 
-import { findDisabledRenderer } from './renderer-plugin.ts';
+import { IllustratorNamespace } from '../../namespace.ts';
+import { getRendererPlugin } from './renderer-plugin.ts';
 import { type DrawingCamera, drawingViewAspect } from './view-state.ts';
 
 export type DrawingArticleProps = AppSurface.ObjectArticleProps<Drawing.Drawing> & {
@@ -99,7 +100,7 @@ export const DrawingArticle = ({ role, attendableId, subject: drawing, extrinsic
   }
 
   if (!match || !hasVariantSurface(match, 'article', canvas)) {
-    return <MissingRendererArticle canvas={canvas} />;
+    return <MissingRendererArticle role={role} canvas={canvas} />;
   }
 
   return (
@@ -122,20 +123,15 @@ export const DrawingArticle = ({ role, attendableId, subject: drawing, extrinsic
 
 DrawingArticle.displayName = 'DrawingArticle';
 
-/** Names the turned-off plugin that draws a canvas, and offers the registry to turn it on. */
-const MissingRendererArticle = ({ canvas }: { canvas: Obj.Unknown }) => {
-  const manager = PluginManagerProvider.usePluginManager();
-  const enabled = useAtomValue(manager.enabled);
-  const { invokePromise } = Hooks.useOperationInvoker();
-  const registryAvailable = ToolkitHooks.usePluginRegistryAvailable();
-  const profile = findDisabledRenderer(canvas, manager.getPlugins(), enabled)?.meta.profile;
-  const name = profile && (profile.name ?? profile.key);
+/** Shown in place of a drawing that no enabled plugin can draw. */
+const MissingRendererArticle = ({ role, canvas }: { role?: string; canvas: Obj.Unknown }) => {
+  const { t } = UiHooks.useTranslation(IllustratorNamespace.key);
+  const plugins = useAtomValue(PluginManagerProvider.usePluginManager().plugins);
   return (
-    <MissingRenderer
-      plugin={name}
-      onFindPlugin={
-        registryAvailable ? () => void invokePromise(SettingsOperation.OpenPluginRegistry, { filter: name }) : undefined
-      }
+    <MissingPlugin.Article
+      role={role}
+      plugin={getRendererPlugin(canvas, plugins)}
+      title={t('unsupported-variant.title')}
     />
   );
 };

@@ -246,10 +246,10 @@ export const useApp = ({
     if (!resolved || safeMode || isExternalManager) {
       return;
     }
-    if (saved.enabled.length > 0 && resolved.enabled !== saved.enabled) {
-      saveEnabledPlugins(resolved.enabled);
+    const changed = saved.enabled.length > 0 && resolved.enabled !== saved.enabled;
+    if (!changed || saveEnabledPlugins(resolved.enabled)) {
+      saveOfferedDefaults(resolved.offered);
     }
-    saveOfferedDefaults(resolved.offered);
   }, [resolved, saved, safeMode, isExternalManager]);
 
   useEffect(() => {

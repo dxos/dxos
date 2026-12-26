@@ -2,6 +2,8 @@
 // Copyright 2026 DXOS.org
 //
 
+import { log } from '@dxos/log';
+
 import { type Plugin } from '../../core/index.ts';
 
 const ENABLED_KEY = 'org.dxos.app-framework.enabled';
@@ -26,11 +28,20 @@ export const readSavedPlugins = (): SavedPlugins => ({
   offered: readKeys(OFFERED_KEY),
 });
 
-export const saveEnabledPlugins = (enabled: readonly string[]) =>
-  localStorage.setItem(ENABLED_KEY, JSON.stringify(enabled));
+/** Whether the keys were saved: a full or blocked storage costs the change at the next start, never this one. */
+const saveKeys = (key: string, keys: readonly string[]): boolean => {
+  try {
+    localStorage.setItem(key, JSON.stringify(keys));
+    return true;
+  } catch (error) {
+    log.warn('failed to save plugins', { key, error });
+    return false;
+  }
+};
 
-export const saveOfferedDefaults = (offered: readonly string[]) =>
-  localStorage.setItem(OFFERED_KEY, JSON.stringify(offered));
+export const saveEnabledPlugins = (enabled: readonly string[]): boolean => saveKeys(ENABLED_KEY, enabled);
+
+export const saveOfferedDefaults = (offered: readonly string[]): boolean => saveKeys(OFFERED_KEY, offered);
 
 export type ResolveSavedPluginsOptions = {
   saved: SavedPlugins;
