@@ -19,7 +19,7 @@ const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
 
 class LoginError extends BaseError.extend('QaLoginError', 'The login failed.') {}
 
-export type LoginOptions = { url?: string; stdin: boolean };
+type LoginOptions = { url?: string; stdin: boolean };
 
 /** Whether a token can be sent to an address without others on the network reading it. */
 const isPrivate = (address: string): boolean => {
