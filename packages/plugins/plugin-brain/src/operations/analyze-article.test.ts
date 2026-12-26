@@ -203,6 +203,27 @@ describe('AnalyzeArticle', () => {
     }).pipe(Effect.provide(services())),
   );
 
+  it.live('a paragraph removed while reading is off is forgotten once it is on again', () =>
+    Effect.gen(function* () {
+      const document = yield* Database.add(Markdown.make({ content: DOCUMENT }));
+      yield* setEnabled(document, true);
+      // Read by another device, so that this one has no record of the paragraph.
+      yield* analyzeText(document, { blocks: yield* loadBlocks(document) });
+      yield* setEnabled(document, false);
+      const text = yield* Database.load(document.content);
+      Obj.update(text, (text) => void (text.content = '# Team\n\nPriya owns the mailer.'));
+      const removed = ['Omar owns the parser.'];
+      expect(yield* analyzeArticle.handler({ subject: Ref.make(document), edited: [], removed })).toMatchObject({
+        read: 0,
+        forgotten: 0,
+      });
+      expect(yield* objectsOf(document)).toEqual(['the mailer', 'the parser']);
+      yield* setEnabled(document, true);
+      yield* analyzeArticle.handler({ subject: Ref.make(document) });
+      expect(yield* objectsOf(document)).toEqual(['the mailer']);
+    }).pipe(Effect.provide(services())),
+  );
+
   it.live('a paragraph that could not be read is read after the next edit', () => {
     let failing = true;
     const respond = ScriptedExtractor.make();

@@ -1284,6 +1284,15 @@ decision D-64: What an editor saw edited and removed is reported again after a r
   why: A read can fail before it reaches the operation, and only this editor knows that the paragraph was removed.
 ```
 
+```mdl
+decision D-65: What is edited and removed in an article while its reading is off is remembered until the app closes, and acted on once reading is on again. Extends [D-64].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8, analyzeArticle]
+  why: Reading the text again does not tell a removed paragraph from one that has not synced yet, so its facts would stay.
+```
+
 Extension block types used in this document are defined below using
 the core `ext` primitive — the only construct the base language provides.
 

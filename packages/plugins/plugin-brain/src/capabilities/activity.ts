@@ -16,6 +16,7 @@ import { ArticleInsights, BrainCapabilities, BrainOperation } from '#types';
 
 import { type Activity, makeActivityMonitor } from '../activity.ts';
 import { type Article, blocksOf, isArticle } from '../article-text.ts';
+import { ArticleNotReadError } from '../errors.ts';
 
 /**
  * Reads a document or an outline while it is open: once when its editor opens, for what is unread, then after edits
@@ -40,15 +41,15 @@ export default Capability.makeModule(
       get: (article) => open.get(article)?.at(-1),
     };
 
-    const analyze = (article: Article, activity?: Activity): Effect.Effect<void, Error> => {
+    const analyze = (article: Article, activity?: Activity): Effect.Effect<void, ArticleNotReadError> => {
       const db = Obj.getDatabase(article);
       if (!db) {
         return Effect.void;
       }
       return Effect.gen(function* () {
-        // The operation checks this too; asked here so that writing starts none while nobody turned it on.
+        // Writing starts nothing in an article that nobody ever turned on; one turned off still notes what is removed.
         const settings = yield* Effect.promise(() => db.query(ArticleInsights.query(article)).run());
-        if (!ArticleInsights.isFactsEnabled(settings)) {
+        if (settings.length === 0) {
           return;
         }
         const { invokePromise } = capabilities.get(Capabilities.OperationInvoker);
@@ -60,7 +61,7 @@ export default Capability.makeModule(
           ),
         );
         if (error) {
-          return yield* Effect.fail(error);
+          return yield* Effect.fail(new ArticleNotReadError({ cause: error }));
         }
       }).pipe(Effect.tapCause((cause) => Effect.sync(() => log.warn('article not read', { cause }))));
     };

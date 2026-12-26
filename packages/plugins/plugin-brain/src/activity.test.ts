@@ -103,6 +103,22 @@ describe('makeActivityMonitor', () => {
     }),
   );
 
+  it.effect('closing gives a failed run its activity again', () =>
+    Effect.gen(function* () {
+      const { runs, service, type, monitor } = yield* setup;
+      service.down = true;
+      type('One.');
+      yield* TestClock.adjust('5 seconds');
+      service.down = false;
+      monitor.close();
+      yield* TestClock.adjust('1 minute');
+      expect(runs).toEqual([
+        { edited: [], removed: ['Two.'] },
+        { edited: [], removed: ['Two.'] },
+      ]);
+    }),
+  );
+
   it.effect('closing runs what is pending, once', () =>
     Effect.gen(function* () {
       const { runs, type, monitor } = yield* setup;

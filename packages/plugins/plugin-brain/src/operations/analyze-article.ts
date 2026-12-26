@@ -73,11 +73,18 @@ const handler = BrainOperation.AnalyzeArticle.pipe(
       return yield* lockOf(subject).withPermit(
         Effect.gen(function* () {
           const settings = yield* Database.query(ArticleInsights.query(subject)).run;
+          const session = sessions.get(subject);
           if (!ArticleInsights.isFactsEnabled(settings)) {
+            // Kept for when it is turned on again, as nothing else tells that these were removed or written here.
+            if (edited || removed.length > 0) {
+              sessions.set(subject, {
+                present: new Set([...(session?.present ?? []), ...removed]),
+                edited: new Set([...(session?.edited ?? []), ...(edited ?? [])]),
+              });
+            }
             return NOTHING;
           }
           const blocks = yield* loadBlocks(subject);
-          const session = sessions.get(subject);
           const present = new Set(blocks.map(({ key }) => key));
           // This device's copy only moves forward, so what it said before and says no more was removed. An edit alone
           // does not tell: a run can read a sentence that is still being typed.
