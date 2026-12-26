@@ -36,7 +36,30 @@ const Send = Operation.make({
   output: Schema.String,
 });
 
+/** Delegates from inside a turn, on behalf of a session it names. */
+const DelegateFor = Operation.make({
+  meta: { key: DXN.make('com.example.operation.delegateFor'), name: 'Delegate for', description: 'Delegates.' },
+  services: [Agent.Service, Database.Service],
+  input: Schema.Struct({ caller: Schema.String }),
+  output: Schema.String,
+});
+
 const handlers = OperationHandlerSet.make(
+  DelegateFor.pipe(
+    Operation.withHandler(
+      Effect.fnUntraced(function* ({ caller }) {
+        const session = (yield* allSessions).find(({ name }) => name === caller);
+        if (!session) {
+          return 'not found';
+        }
+        const exit = yield* Agent.delegate(session, {
+          target: { kind: 'session' },
+          message: [{ _tag: 'text', text: 'Work.' }],
+        }).pipe(Effect.exit);
+        return Exit.isSuccess(exit) ? 'delegated' : 'refused';
+      }),
+    ),
+  ),
   Send.pipe(
     Operation.withHandler(
       Effect.fnUntraced(function* ({ to, wait }) {
@@ -56,7 +79,7 @@ const handlers = OperationHandlerSet.make(
 const SendSkill = Skill.make({
   key: 'org.dxos.skill.sendEvent',
   name: 'Send',
-  tools: Skill.toolDefinitions({ operations: [Send] }),
+  tools: Skill.toolDefinitions({ operations: [Send, DelegateFor] }),
 });
 
 const TestLayer = (agent?: AgentService.Options) =>
@@ -285,6 +308,68 @@ describe('Agent.sendEvent', () => {
       (effect) => TestHelpers.provideTestContext(effect, ctx),
     );
   });
+
+  it.effect('runs the next turn where the session was moved to, and leaves its process alone until then', (ctx) => {
+    const { expect } = ctx;
+    return Effect.gen(function* () {
+      const session = yield* makeSession();
+      const send = (content: string) =>
+        Agent.sendEvent({ content, target: { kind: 'session', session } }, { wait: true });
+      yield* send('One.');
+
+      Obj.update(session, (session) => {
+        session.remote = true;
+      });
+      yield* Agent.running(session);
+      // No EDGE here, so a turn that goes there fails.
+      expect(Exit.isFailure(yield* Effect.exit(send('Two.')))).toBe(true);
+
+      Obj.update(session, (session) => {
+        session.remote = false;
+      });
+      yield* send('Three.');
+      expect(yield* prompts(session)).toEqual(['One.', 'Three.']);
+    }).pipe(
+      Effect.provide(TestLayer({ sessionOptions: (session) => ({ location: Agent.sessionLocation(session) }) })),
+      (effect) => TestHelpers.provideTestContext(effect, ctx),
+    );
+  });
+
+  for (const { caller, count } of [
+    { caller: 'other', count: 2 },
+    { caller: 'self', count: 3 },
+  ]) {
+    it.effect(
+      `lets a turn delegate only as its own session: ${caller}`,
+      Effect.fnUntraced(
+        function* ({ expect }) {
+          const session = yield* AgentService.createSession({ skills: [SendSkill] });
+          Obj.update(session.chat, (chat) => {
+            chat.name = 'self';
+          });
+          const other = yield* makeSession();
+          Obj.update(other, (other) => {
+            other.name = 'other';
+          });
+          yield* Database.flush();
+          yield* session.submitPrompt('Go.');
+          yield* session.waitForCompletion();
+          expect(yield* allSessions).toHaveLength(count);
+        },
+        Effect.provide(
+          AssistantTestLayer({
+            operationHandlers: [handlers],
+            skills: [SendSkill],
+            aiService: scriptedAiService([
+              { parts: [toolCall(Skill.toolName(DelegateFor), { caller })] },
+              ...Array.from({ length: 4 }, () => ({ parts: [text('Acknowledged.')] })),
+            ]),
+          }),
+        ),
+        TestHelpers.provideTestContext,
+      ),
+    );
+  }
 
   for (const { to, received } of [
     { to: 'new', received: ['Go.'] },

@@ -109,6 +109,7 @@ describe('update-outline-item', () => {
         { item, text: 'x', object: outline },
         { item: 'item-2', text: 'x' },
         { item: 'a:b', text: 'x' },
+        { item: 'end:end', text: 'x' },
       ]) {
         const exit = yield* Effect.exit(updateOutlineItem.handler({ outline, ...input }));
         expect(String(exit)).toContain('InvalidOperationInput');

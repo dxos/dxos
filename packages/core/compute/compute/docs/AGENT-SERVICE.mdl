@@ -17,6 +17,8 @@ way, as `ServiceOptions` [F-3].
 The interface holds only what needs the service's own state. Functions about the calling process or its
 session are statics of the `Agent` module over the process manager [F-4].
 
+![How an event reaches a session](diagrams/agent-service.dx.svg)
+
 ```diagram
 diagram flow=down
 group callers "Callers" {
@@ -174,7 +176,7 @@ feat F-1: Sending an event
     then: every session the router names receives it, and a session is created for each `new` destination
   req F-1.4:
     when: a second event is sent about an object whose first event created a session
-    then: that session receives it
+    then: that session receives it. A session made with a `new` target about an object a project owns is the exception: later events about the object go to the project's session [F-2.4]
   req F-1.5:
     when: two events about one object are sent at the same time and no session works on it
     then: they take turns, so one session is created and receives both. This holds within one instance of the service: two devices that each send the first event before they sync create a session each, and later events go to the newest
@@ -220,6 +222,9 @@ feat F-3: What the app injects
   req F-3.3:
     when: a session is used for the first time in a run
     then: `prepareSession` runs before its turn starts
+  req F-3.5:
+    when: the location `sessionOptions` gives a session changes after it was opened
+    then: its next turn runs there, and its process is left alone until that turn
   req F-3.4:
     when: an operation sends an event
     then: it does not fire `AssistantEvents.Start`; plugin-assistant fires it from `onStart`
@@ -236,6 +241,9 @@ feat F-4: Current session
   req F-4.3:
     when: code sends a message to its own session
     then: it sends an event whose target is the current session
+  req F-4.4:
+    when: code in a process that works for one session calls `delegate` with another as the caller
+    then: it is refused; code outside any session's process may name any caller
 ```
 
 ```mdl
@@ -477,4 +485,33 @@ decision D-25: A session is refused when it waits for an event to itself, and a 
   for: user:dmaretskyi
   affects: [F-1.8, F-6.3]
   why: The first would never return, and the second would run without the restriction its caller asked for.
+```
+
+```mdl
+decision D-26: A session that moves between this device and EDGE runs its next turn where it now is. Fills in [D-16].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ServiceOptions, F-3.5]
+  why: An event names no location, so it would otherwise keep running where the session was first opened.
+  rejected:
+    - Moving on any verb: watching a session would end the turn it is running.
+```
+
+```mdl
+decision D-27: Work done for a session delegates as that session only. Fills in [D-17].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [CurrentSession, F-4.4]
+  why: The receiver is told who the work is from, so an operation could otherwise speak for a session it does not run in.
+```
+
+```mdl
+decision D-28: A `new` target about an object a project owns does not change where later events about that object go. Fills in [D-13].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [EventTarget, F-1.4]
+  why: Work on a project's objects stays in one session, whichever call started another.
 ```

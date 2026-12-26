@@ -20,7 +20,7 @@ export const resolveItem = (text: Text.Text, anchor: string): { from: number; to
   const accessor = Doc.createAccessor(text, ['content']);
   const range = Option.getOrUndefined(readRange(accessor, anchor));
   // The cursors of deleted characters meet at the next character left, which only a one-character item's own share.
-  if (!range || range.start > range.end) {
+  if (!range || range.start > range.end || range.start >= text.content.length) {
     return undefined;
   }
   if (range.start === range.end && toCursorRange(accessor, range.start, range.end) !== anchor) {

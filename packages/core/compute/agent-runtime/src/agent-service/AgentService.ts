@@ -573,32 +573,46 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
       // A verb names only the session, so it acts under the options the session was last opened with: falling back
       // to the defaults would read as a reconfiguration and terminate the live process mid-turn. They hold for the model
       // the session had then, since the provider is the one that serves it.
-      const openedWith = new Map<string, { model: string | undefined; options: Agent.OpenSessionOptions }>();
+      const openedWith = new Map<string, OpenedWith>();
       const optionsFor = (
         chat: Agent.Session,
         options: Agent.OpenSessionOptions | undefined,
-      ): Agent.OpenSessionOptions | undefined => {
+        turn: boolean,
+      ): OpenedWith | undefined => {
+        const model = chat.session?.model;
         const opened = openedWith.get(chat.id);
-        if (options === undefined && opened !== undefined && opened.model === chat.session?.model) {
-          return opened.options;
-        }
         const defaults = opts?.sessionOptions?.(chat);
+        if (opened !== undefined && options === undefined && (defaults === undefined || opened.model === model)) {
+          // A session moved since it was opened runs its next turn where it is now; until then its process is left alone.
+          return turn && defaults !== undefined && defaults.location !== opened.defaultLocation
+            ? {
+                ...opened,
+                options: { ...opened.options, location: defaults.location },
+                defaultLocation: defaults.location,
+              }
+            : { ...opened, model };
+        }
         return defaults === undefined && options === undefined
-          ? opened?.options
-          : { ...opened?.options, ...defaults, ...definedOptions(options) };
+          ? undefined
+          : {
+              model,
+              options: { ...opened?.options, ...defaults, ...definedOptions(options) },
+              defaultLocation: defaults?.location,
+            };
       };
       const handleFor = (
         chat: Agent.Session,
         options?: Agent.OpenSessionOptions,
+        { turn = false }: { readonly turn?: boolean } = {},
       ): Effect.Effect<SessionHandle, never, Database.Service> =>
         Effect.suspend(() => {
-          const resolved = optionsFor(chat, options);
+          const resolved = optionsFor(chat, options, turn);
           // Saved only once the open succeeds, so a refused reopen leaves the session's verbs on the options that worked.
-          return getHandle(chat, resolved, { reopen: options === undefined }).pipe(
+          return getHandle(chat, resolved?.options, { reopen: options === undefined }).pipe(
             Effect.tap(() =>
               Effect.sync(() => {
                 if (resolved !== undefined) {
-                  openedWith.set(chat.id, { model: chat.session?.model, options: resolved });
+                  openedWith.set(chat.id, resolved);
                 }
               }),
             ),
@@ -708,13 +722,29 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
           }
           yield* refuseRestricted;
           yield* prepare(session, about);
-          const handle = yield* withDatabaseOf(session, handleFor(session));
+          const handle = yield* withDatabaseOf(session, handleFor(session, undefined, { turn: true }));
           yield* handle.submitPrompt(event.content, {
             ...(event.sender ? { sender: event.sender } : {}),
             ...(thread ? { thread } : {}),
             ...(event.annotations ? { annotations: event.annotations } : {}),
           });
         });
+
+      /** Work done for a session delegates as that session only, since the receiver is told who the work is from. */
+      const refuseOtherCaller = (caller: Agent.Session): Effect.Effect<void> =>
+        Process.current.pipe(
+          Effect.map((process) =>
+            Option.getOrUndefined(Annotation.getDictionary(process.params.annotations, Process.SessionAnnotation)),
+          ),
+          Effect.orElseSucceed(() => undefined),
+          Effect.flatMap((own) => {
+            const ownId = own === undefined ? undefined : entityIdOf(own);
+            // An invocation may name its conversation by feed.
+            return own === undefined || ownId === caller.id || ownId === entityIdOf(caller.feed.uri)
+              ? Effect.void
+              : Effect.die(new Error('A session delegates work of its own only.'));
+          }),
+        );
 
       const sessions = verbsFromHandles(handleFor);
 
@@ -754,6 +784,7 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
             if (target.kind === 'thread') {
               return yield* Effect.die(new Error('Agent.delegate to a thread is not implemented.'));
             }
+            yield* refuseOtherCaller(caller);
             yield* refuseRestricted;
             yield* start;
             // An agent's primary session takes the work as a turn from the caller's agent, on its own permissions.
@@ -766,13 +797,26 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
                   )
                 : yield* prepareSessionDelegation(caller, request, target.session);
             yield* prepare(plan.receiver);
-            const handle = yield* handleFor(plan.receiver);
+            const handle = yield* handleFor(plan.receiver, undefined, { turn: true });
             yield* handle.submitPrompt(plan.prompt, plan.sender ? { sender: plan.sender } : undefined);
             return { session: Obj.getURI(plan.receiver) };
           }).pipe(Effect.scoped, (delegated) => withDatabaseOf(caller, delegated)),
       } satisfies Agent.ServiceApi;
     }),
   );
+
+/** What a session was last opened with. */
+type OpenedWith = {
+  readonly model: string | undefined;
+  readonly options: Agent.OpenSessionOptions;
+  /** Where the host said the session runs, to tell a move from a location the open named itself. */
+  readonly defaultLocation: Agent.AgentLocation | undefined;
+};
+
+const entityIdOf = (uri: string): string | undefined => {
+  const parsed = EID.tryParse(uri);
+  return parsed && EID.getEntityId(parsed);
+};
 
 /** A session an event reaches, and the object it is asked about when it was found or made for one. */
 type Receiver = { readonly session: Agent.Session; readonly about?: Obj.Unknown };

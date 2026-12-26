@@ -502,8 +502,8 @@ export type EventTarget =
   /** An existing session, in one of its threads; the main one when absent. */
   | { readonly kind: 'session'; readonly session: Session; readonly thread?: Thread }
   /**
-   * A new session, linked to `about` when given, so the next event about that object reaches it. One about nothing is
-   * created in the caller's database.
+   * A new session, linked to `about` when given, so the next event about that object reaches it, unless a project owns
+   * the object: events about it go to the project's session. One about nothing is created in the caller's database.
    */
   | { readonly kind: 'new'; readonly about?: Obj.Unknown; readonly name?: string }
   /** Whichever session works on the object; a new one when none does. */
@@ -624,7 +624,10 @@ export interface ServiceApi {
    */
   sendEvent: (event: Event, options?: SendEventOptions) => Effect.Effect<SendEventResult>;
 
-  /** Delegates work from `caller` to one of its threads, to another session of its agent, or to another agent. */
+  /**
+   * Delegates work from `caller` to one of its threads, to another session of its agent, or to another agent. Work done
+   * for a session can only name that session as the caller.
+   */
   delegate: (caller: Session, request: DelegateRequest) => Effect.Effect<DelegateResult>;
 
   /**
