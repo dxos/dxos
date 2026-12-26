@@ -88,6 +88,25 @@ describe('ProofingController', () => {
     expect(calls).toBe(2);
   });
 
+  test('a rule switched off while another is awaited does not run', async ({ expect }) => {
+    let grammar = true;
+    const spelling: Rule = {
+      id: 'spelling',
+      check: () =>
+        Effect.sync(() => {
+          grammar = false;
+          return new Map();
+        }),
+    };
+    const deferred = wordRule('grammar', 'teh');
+    const controller = new ProofingController([spelling, { ...deferred, deferred: true }], {
+      isEnabled: (id) => id !== 'grammar' || grammar,
+    });
+    await EffectEx.runPromise(controller.check('teh cat'));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(deferred.checked).toEqual([]);
+  });
+
   test('a link finding suppresses an overlapping spelling finding', async ({ expect }) => {
     const controller = new ProofingController([wordRule('spelling', 'Burdon'), wordRule('link', 'Burdon')]);
     const findings = await EffectEx.runPromise(controller.check('Ask Burdon.'));

@@ -179,19 +179,16 @@ const SceneEditorRoot = <C,>({
               </EditorBarProvider>
             </InspectorPanel.Root>
           ) : (
-            <EditorBarProvider>
-              <Root>
-                <SceneEditorViewport>
-                  {navigable ? (
-                    <>
-                      <SceneEditorNavigation />
-                      <SceneEditorCamera />
-                      <EditorBar floating />
-                    </>
-                  ) : null}
-                </SceneEditorViewport>
-              </Root>
-            </EditorBarProvider>
+            <Root>
+              <SceneEditorViewport>
+                {navigable ? (
+                  <>
+                    <SceneEditorNavigation />
+                    <SceneEditorCamera />
+                  </>
+                ) : null}
+              </SceneEditorViewport>
+            </Root>
           )}
         </OverlayContext.Provider>
       </SceneLookProvider>
@@ -265,7 +262,7 @@ const EditorShortcuts = () => {
 };
 
 /** The editor bar's parts, in order, spaced apart by gaps. */
-const BAR_PARTS = ['camera', 'actions', 'display'] as const;
+const BAR_PARTS = ['actions', 'display'] as const;
 
 type BarPart = (typeof BAR_PARTS)[number];
 
@@ -281,7 +278,7 @@ const BarPartsContext = createContext<BarParts>({});
 /** The root's `overlay`, which whichever viewport the role draws puts under its children. */
 const OverlayContext = createContext<ReactNode>(null);
 
-/** Holds the items that the camera, actions and display parts put in the editor's one bar. */
+/** Holds the items that the actions and display parts put in the editor's one bar. */
 const EditorBarProvider = ({ children }: PropsWithChildren) => {
   const [parts, setParts] = useState<BarParts>({});
   const setPart = useCallback<SetBarPart>(
@@ -296,11 +293,10 @@ const EditorBarProvider = ({ children }: PropsWithChildren) => {
 };
 
 /**
- * The editor's one bar, which the camera, actions and display parts share, so a narrow editor collapses their controls,
- * by rank, into its ⋮ menu. It is docked above the canvas, or `floating` over a picture's bottom edge, whose own frame
- * it must not shrink; nothing while no part has items.
+ * The editor's one bar, docked above the canvas, which the actions and display parts share, so a narrow editor collapses
+ * their controls, by rank, into its ⋮ menu; nothing while no part has items.
  */
-const EditorBar = ({ floating = false }: { floating?: boolean }) => {
+const EditorBar = () => {
   const parts = useContext(BarPartsContext);
   const menu = useMenuBuilder(() => {
     const builder = MenuBuilder.make();
@@ -312,16 +308,16 @@ const EditorBar = ({ floating = false }: { floating?: boolean }) => {
   if (!Object.values(parts).some(Boolean)) {
     return null;
   }
-  const bar = (
+  return (
     <ActionToolbar
       {...menu}
       alwaysActive
-      // Visible overflow, so the focused theme trigger's ring is not clipped by the bar's horizontal scroll.
-      classNames={mx(floating && menuBarClasses, 'w-full overflow-visible')}
+      // Visible overflow, so the focused theme trigger's ring is not clipped by the bar's horizontal scroll; and the
+      // display part stays at the end with no actions before it, as a gap that leads the bar is dropped.
+      classNames={mx('w-full overflow-visible', parts.display && 'justify-end-safe')}
       data-testid='scene-bar'
     />
   );
-  return floating ? <FloatingBar classNames='inset-x-2 bottom-2'>{bar}</FloatingBar> : bar;
 };
 
 /** The dimension's viewport, framed with the inspector panel; its children are the floating panels drawn over it. */
@@ -353,11 +349,11 @@ const useEditorBar = (part: BarPart, graph: ActionGraphProps | undefined): boole
   return setPart !== undefined;
 };
 
-/** A part's items as a bar of its own, floated at `classNames`, outside the editor's bar. */
+/** A part's items as a bar of its own, floated at `classNames` and never wider than the view. */
 const OwnBar = ({ graph, classNames }: { graph: ActionGraphProps; classNames: string }) => {
   const menu = useMenuBuilder(() => graph, [graph]);
   return (
-    <FloatingBar classNames={mx('w-max', classNames)}>
+    <FloatingBar classNames={mx('w-max max-w-[calc(100%-1rem)]', classNames)}>
       <ActionToolbar {...menu} alwaysActive classNames={menuBarClasses} />
     </FloatingBar>
   );
@@ -402,8 +398,8 @@ SceneEditorNavigation.displayName = 'SceneEditor.Navigation';
 
 const sameTool = (left: ActiveTool, right: ActiveTool): boolean => left.id === right.id && left.object === right.object;
 
-/** The tool rail, below the breadcrumbs: the config's tools by category; locked, only the select-category tools stay. */
-const SceneEditorTools = ({ classNames = 'top-14 bottom-2 left-2' }: { classNames?: string }) => {
+/** The tool rail, between the breadcrumbs and the camera bar: the config's tools by category; locked, only the select-category tools stay. */
+const SceneEditorTools = ({ classNames = 'top-14 bottom-14 left-2' }: { classNames?: string }) => {
   const { config, atoms, commands } = useSceneDocument('SceneEditor.Tools');
   const tools = useSceneTools('SceneEditor.Tools');
   const readonly = useAtomValue(atoms.readonly);
@@ -651,7 +647,10 @@ const useSelectionActions = (): ReactNode => {
 
 SceneEditorActions.displayName = 'SceneEditor.Actions';
 
-/** The camera bar: fit and zoom this viewer's view, beside the zoom as a percentage of the authored camera's. */
+/**
+ * The camera bar, floating over the view it moves: fit and zoom, beside the zoom as a percentage of the authored
+ * camera's.
+ */
 const SceneEditorCamera = ({ classNames = 'bottom-2 left-2' }: { classNames?: string }) => {
   const { atoms, commands } = useSceneNavigation('SceneEditor.Camera');
   const zoomable = useAtomValue(atoms.zoomable);
@@ -667,7 +666,7 @@ const SceneEditorCamera = ({ classNames = 'bottom-2 left-2' }: { classNames?: st
   );
   // The readout reads the zoom itself, so a zoom leaves the bar's graph as it is.
   const graph = useMemo(() => (zoomable ? cameraItems(actions, <ZoomReadout />) : undefined), [zoomable, actions]);
-  return useEditorBar('camera', graph) || !graph ? null : <OwnBar graph={graph} classNames={classNames} />;
+  return graph ? <OwnBar graph={graph} classNames={classNames} /> : null;
 };
 
 SceneEditorCamera.displayName = 'SceneEditor.Camera';
@@ -807,9 +806,10 @@ SceneEditorNotice.displayName = 'SceneEditor.Notice';
 /**
  * The Timeline panel (decision 16), shared by both dimensions and hidden until the display panel's toggle shows it: the
  * shots staging the open scene, played and scrubbed by sampling the shot into the viewport (never written), and keyed
- * from the selection's animatable fields into the shot's timeline; with no shot, the first key makes one.
+ * from the selection's animatable fields into the shot's timeline; with no shot, the first key makes one. It is above
+ * the camera bar, which a narrow view leaves no room beside.
  */
-const SceneEditorTimeline = ({ classNames = 'bottom-2' }: { classNames?: string }) => {
+const SceneEditorTimeline = ({ classNames = 'bottom-14' }: { classNames?: string }) => {
   const { registry } = useSceneServices('SceneEditor.Timeline');
   const { config, atoms } = useSceneDocument('SceneEditor.Timeline');
   const { atoms: timeAtoms, commands } = useSceneTime('SceneEditor.Timeline');

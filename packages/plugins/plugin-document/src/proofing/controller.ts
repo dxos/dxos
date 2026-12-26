@@ -99,12 +99,17 @@ export class ProofingController {
 
   /** The findings for the markdown, in its offsets, sorted by position. */
   check(markdown: string): Effect.Effect<Finding[]> {
-    const rules = this.#rules.filter(({ rule }) => this.#isEnabled(rule.id));
+    const rules = this.#rules;
+    const isEnabled = this.#isEnabled;
     const onDeferred = this.#onDeferred;
     return Effect.gen(function* () {
       const blocks = extractBlocks(markdown);
       const results = new Map<FindingKind, Map<string, Finding[]>>();
       for (const { rule, cache, inflight, settled, current } of rules) {
+        // Asked as each rule's turn comes, as one can be switched off while another is awaited.
+        if (!isEnabled(rule.id)) {
+          continue;
+        }
         const resolved = new Map<string, Finding[]>();
         const pending = new Map<string, Block>();
         // A deferred rule judges only the document's first blocks, which its answers are kept for.

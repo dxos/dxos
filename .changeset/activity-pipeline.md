@@ -2,6 +2,7 @@
 '@dxos/plugin-brain': minor
 '@dxos/plugin-document': minor
 '@dxos/app-toolkit': minor
+'@dxos/react-ui-canvas-editor': minor
 ---
 
 Documents and outlines can be read for names and facts while people write in them, and one Insights companion shows the names, facts and pipeline runs of a document, an outline, a chat or an email in place of the Facts and Pipeline companions.
@@ -13,3 +14,5 @@ A document can turn its spelling and grammar checks on or off, each by itself, i
 The comment agent is now the comments agent: `AppCapabilities.CommentAgentRunner` is renamed `CommentsAgentRunner`.
 
 The number of a numbered markdown heading is the size of its heading again.
+
+A canvas has its zoom buttons in a floating bar at the bottom left instead of in the toolbar, whose display buttons stay at the right in a read-only scene, and the inspectors in its panel have no frame around them.

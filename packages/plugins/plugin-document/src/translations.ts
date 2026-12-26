@@ -45,7 +45,7 @@ export const translations = [
         'proofing-suggestions-loading.label': 'Finding suggestions…',
         'document-checks.title': 'Checks',
         'document-checks.description':
-          'For everyone who edits this document. The grammar check sends changed paragraphs to a small AI model.',
+          'For everyone who edits this document. The grammar check sends the text to a small AI model, when the document opens and as it changes.',
         'enable-plugin.label': 'Enable plugin',
         'enable-plugin.tooltip': 'Open the plugin registry',
         'content-loading.placeholder': 'Loading…',
