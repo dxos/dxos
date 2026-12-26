@@ -1,0 +1,71 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { type Plugin } from '../../core/index.ts';
+
+const ENABLED_KEY = 'org.dxos.app-framework.enabled';
+
+const OFFERED_KEY = 'org.dxos.app-framework.offered-defaults';
+
+/** What a profile keeps about its plugins between sessions. */
+export type SavedPlugins = {
+  /** The enabled plugins; empty until the user or the app first changes them. */
+  enabled: readonly string[];
+  /** Every default the profile has been offered, on or off now; undefined in a profile saved before this was kept. */
+  offered: readonly string[] | undefined;
+};
+
+const readKeys = (key: string): string[] | undefined => {
+  const value = localStorage.getItem(key);
+  return value === null ? undefined : JSON.parse(value);
+};
+
+export const readSavedPlugins = (): SavedPlugins => ({
+  enabled: readKeys(ENABLED_KEY) ?? [],
+  offered: readKeys(OFFERED_KEY),
+});
+
+export const saveEnabledPlugins = (enabled: readonly string[]) =>
+  localStorage.setItem(ENABLED_KEY, JSON.stringify(enabled));
+
+export const saveOfferedDefaults = (offered: readonly string[]) =>
+  localStorage.setItem(OFFERED_KEY, JSON.stringify(offered));
+
+export type ResolveSavedPluginsOptions = {
+  saved: SavedPlugins;
+  defaults: readonly string[];
+  /** The defaults offered to a profile with no record of its offers; it is taken to have been offered the others. */
+  recentDefaults?: readonly string[];
+  plugins: readonly Plugin.Plugin[];
+};
+
+/**
+ * The plugins to enable, and the defaults offered by doing so. A default is enabled once in a profile with a saved list:
+ * after that the list alone says whether it is on. One that needs a plugin the user turned off stays off, since enabling
+ * it would enable that plugin too.
+ */
+export const resolveSavedPlugins = ({
+  saved,
+  defaults,
+  recentDefaults = [],
+  plugins,
+}: ResolveSavedPluginsOptions): { enabled: readonly string[]; offered: readonly string[] } => {
+  const before = new Set(saved.offered ?? defaults.filter((key) => !recentDefaults.includes(key)));
+  const offered = [...new Set([...before, ...defaults])];
+  if (saved.enabled.length === 0) {
+    return { enabled: defaults, offered };
+  }
+
+  const profiles = new Map(plugins.map(({ meta }) => [meta.profile.key, meta.profile]));
+  const needsTurnedOff = (key: string, visited = new Set<string>()): boolean => {
+    visited.add(key);
+    return (profiles.get(key)?.dependsOn ?? []).some((dependency) => {
+      const core = profiles.get(dependency)?.tags?.includes('system');
+      const turnedOff = !core && before.has(dependency) && !saved.enabled.includes(dependency);
+      return turnedOff || (!visited.has(dependency) && needsTurnedOff(dependency, visited));
+    });
+  };
+  const added = defaults.filter((key) => !before.has(key) && !saved.enabled.includes(key) && !needsTurnedOff(key));
+  return { enabled: added.length > 0 ? [...saved.enabled, ...added] : saved.enabled, offered };
+};

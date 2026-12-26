@@ -55,7 +55,9 @@ type Canvas
 component VariantProvider
   desc: Contributed by renderer plugins; supplies the canvas type, a scene-DSL builder
         (read/apply), a create factory, and Article/Card surface components. A drawing is matched to the
-        variant whose canvas type its canvas is, else by its `Canvas.schema`.
+        variant whose canvas type its canvas is, else by its `Canvas.schema`. When no variant matches and the
+        plugin that draws the canvas is installed but off, the article names that plugin and opens the plugin
+        registry at it; otherwise it says that the drawing is unsupported.
 ```
 
 ## Operations
@@ -456,4 +458,23 @@ decision D-14: A drawing in a card spans the card's three columns.
   date: 2026-12-24
   by: user:richburdon
   affects: [VariantProvider]
+```
+
+```mdl
+decision D-15: A drawing whose plugin is installed but off names that plugin and offers the plugin registry.
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [VariantProvider]
+  why: "Unsupported drawing variant" did not say that turning on a plugin shows the drawing.
+```
+
+```mdl
+decision D-16: The plugin is found by name: a plugin key ends in its renderer's name, as does a canvas typename or the format of `Canvas.schema`. Fills in [D-15].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [VariantProvider]
+  why: A plugin that is off contributes no variant to match, and the illustrator does not depend on its renderers.
+  rejected: A list of renderers in the illustrator, which each new renderer would have to edit.
 ```

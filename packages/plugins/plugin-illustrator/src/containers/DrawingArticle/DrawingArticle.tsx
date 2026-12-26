@@ -2,23 +2,26 @@
 // Copyright 2026 DXOS.org
 //
 
+import { useAtomValue } from '@effect/atom-react/Hooks';
 import React, { useCallback, useRef } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
+import * as PluginManagerProvider from '@dxos/app-framework/PluginManagerProvider';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
+import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
+import * as SettingsOperation from '@dxos/app-toolkit/SettingsOperation';
 import { Obj } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
 import { EID, URI } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { useSelection, useSelectionActions, useViewState, useViewStateActions } from '@dxos/react-ui-attention';
-import * as UiHooks from '@dxos/react-ui/Hooks';
 
-import { VariantSurface, hasVariantSurface } from '#components';
+import { MissingRenderer, VariantSurface, hasVariantSurface } from '#components';
 import { Drawing, IllustratorCapabilities } from '#types';
 
-import { IllustratorNamespace } from '../../namespace.ts';
+import { findDisabledRenderer } from './renderer-plugin.ts';
 import { type DrawingCamera, drawingViewAspect } from './view-state.ts';
 
 export type DrawingArticleProps = AppSurface.ObjectArticleProps<Drawing.Drawing> & {
@@ -33,7 +36,6 @@ export type DrawingArticleProps = AppSurface.ObjectArticleProps<Drawing.Drawing>
  * so a session following another sees what it sees.
  */
 export const DrawingArticle = ({ role, attendableId, subject: drawing, extrinsic }: DrawingArticleProps) => {
-  const { t } = UiHooks.useTranslation(IllustratorNamespace.key);
   const variants = Hooks.useCapabilities(IllustratorCapabilities.VariantProvider);
   const ref = drawing.canvas;
   // Subscribe via the snapshot for load/re-render, but hand variants the LIVE object —
@@ -97,11 +99,7 @@ export const DrawingArticle = ({ role, attendableId, subject: drawing, extrinsic
   }
 
   if (!match || !hasVariantSurface(match, 'article', canvas)) {
-    return (
-      <div className='p-4 text-sm'>
-        {t('unsupported-variant.label', { defaultValue: 'Unsupported drawing variant' })}
-      </div>
-    );
+    return <MissingRendererArticle canvas={canvas} />;
   }
 
   return (
@@ -123,6 +121,24 @@ export const DrawingArticle = ({ role, attendableId, subject: drawing, extrinsic
 };
 
 DrawingArticle.displayName = 'DrawingArticle';
+
+/** Names the turned-off plugin that draws a canvas, and offers the registry to turn it on. */
+const MissingRendererArticle = ({ canvas }: { canvas: Obj.Unknown }) => {
+  const manager = PluginManagerProvider.usePluginManager();
+  const enabled = useAtomValue(manager.enabled);
+  const { invokePromise } = Hooks.useOperationInvoker();
+  const registryAvailable = ToolkitHooks.usePluginRegistryAvailable();
+  const profile = findDisabledRenderer(canvas, manager.getPlugins(), enabled)?.meta.profile;
+  const name = profile && (profile.name ?? profile.key);
+  return (
+    <MissingRenderer
+      plugin={name}
+      onFindPlugin={
+        registryAvailable ? () => void invokePromise(SettingsOperation.OpenPluginRegistry, { filter: name }) : undefined
+      }
+    />
+  );
+};
 
 // Renderers convert through floating point, so a camera read back after it was applied differs in the last places.
 const sameCamera = (left: DrawingCamera, right: DrawingCamera) =>

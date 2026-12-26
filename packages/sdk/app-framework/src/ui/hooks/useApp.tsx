@@ -25,9 +25,8 @@ import { bootLoader } from '../components/App/loader.ts';
 import { PluginManagerProvider } from '../components/PluginManager/PluginManagerProvider.ts';
 import { SurfaceManager } from '../components/Surface/SurfaceManager.ts';
 import { SurfaceManagerProvider } from '../components/Surface/SurfaceManagerContext.ts';
+import { readSavedPlugins, resolveSavedPlugins, saveEnabledPlugins, saveOfferedDefaults } from './saved-plugins.ts';
 import { createStartupWatchdog } from './startup-watchdog.ts';
-
-const ENABLED_KEY = 'org.dxos.app-framework.enabled';
 
 export type StartupProgress = {
   /** Number of modules that have been activated. */
@@ -129,6 +128,11 @@ export type UseAppOptions = {
   plugins?: Plugin.Plugin[];
   defaults?: string[];
   /**
+   * Defaults that may be newer than a profile's saved list: enabled once in a profile that does not record which
+   * defaults it was offered. Defaults added from now on need no entry.
+   */
+  recentDefaults?: string[];
+  /**
    * Additional activation events to fire before startup.
    */
   setupEvents?: ActivationEvent.ActivationEvent[];
@@ -168,7 +172,8 @@ export type UseAppOptions = {
  *
  * @param params.pluginLoader A function which loads new plugins.
  * @param params.plugins All plugins available to the application. Plugins whose `meta.profile.tags` includes `'system'` are treated as core (force-enabled, not user-toggleable).
- * @param params.defaults Default plugins are enabled by default but can be disabled by the user.
+ * @param params.defaults Default plugins are enabled by default but can be disabled by the user. One added later is enabled once in a profile with a saved list.
+ * @param params.recentDefaults Defaults to enable once in a profile saved before its offered defaults were recorded.
  * @param params.cacheEnabled Whether to cache enabled plugins in localStorage.
  * @param params.safeMode Whether to enable safe mode, which disables optional plugins.
  * @param params.fallback Fallback component to render if an error occurs during startup.
@@ -180,6 +185,7 @@ export const useApp = ({
   pluginRegistryProvider,
   plugins: pluginsProp,
   defaults: defaultsProp,
+  recentDefaults,
   setupEvents: setupEventsProp,
   fallback = ErrorFallback,
   cacheEnabled = false,
@@ -214,11 +220,12 @@ export const useApp = ({
     progress: 0,
   });
   // TODO(wittjosiah): Migrate to Atom.kvs for isomorphic storage.
-  const cached: string[] = useMemo(() => JSON.parse(localStorage.getItem(ENABLED_KEY) ?? '[]'), []);
-  const enabled = useMemo(
-    () => (safeMode ? [] : cacheEnabled && cached.length > 0 ? cached : defaults),
-    [safeMode, cacheEnabled, cached, defaults],
+  const saved = useMemo(() => readSavedPlugins(), []);
+  const resolved = useMemo(
+    () => (cacheEnabled ? resolveSavedPlugins({ saved, defaults, recentDefaults, plugins }) : undefined),
+    [cacheEnabled, saved, defaults, recentDefaults, plugins],
   );
+  const enabled = useMemo(() => (safeMode ? [] : [...(resolved?.enabled ?? defaults)]), [safeMode, resolved, defaults]);
   const isExternalManager = !!pluginManager;
   const manager = useMemo(() => {
     const mgr =
@@ -234,12 +241,23 @@ export const useApp = ({
     return mgr;
   }, [pluginManager, pluginLoader, plugins, enabled, onPluginRemove, pluginRegistryProvider]);
 
+  // Together, or a new default recorded as offered but not saved as enabled would be off the next time.
+  useEffect(() => {
+    if (!resolved || safeMode || isExternalManager) {
+      return;
+    }
+    if (saved.enabled.length > 0 && resolved.enabled !== saved.enabled) {
+      saveEnabledPlugins(resolved.enabled);
+    }
+    saveOfferedDefaults(resolved.offered);
+  }, [resolved, saved, safeMode, isExternalManager]);
+
   useEffect(() => {
     if (!cacheEnabled) {
       return;
     }
     return manager.registry.subscribe(manager.enabled, (value) => {
-      localStorage.setItem(ENABLED_KEY, JSON.stringify(value));
+      saveEnabledPlugins(value);
     });
   }, [cacheEnabled, manager]);
 
