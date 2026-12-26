@@ -7,6 +7,7 @@ import { defineConfig } from '../../../vite.base.config.ts';
 export default defineConfig({
   entry: {
     'ns/MailSync': 'src/MailSync.ts',
+    'ns/Components': 'src/Components.ts',
     'ns/Containers': 'src/Containers.ts',
     'InboxSendSkill': 'src/skills/InboxSendSkill.ts',
     'InboxSkill': 'src/skills/InboxSkill.ts',
