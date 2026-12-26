@@ -39,6 +39,7 @@ import { UNASSIGNED_ICON } from '../../util/assignee.ts';
 import { type TaskMember, assigneeMenuActions } from '../../util/property-menus.ts';
 import { STATUS_ORDER } from '../../util/status-icons.ts';
 import { type TaskPlacement } from './hierarchy.ts';
+import { type TaskStep, type TaskTime } from './steps.ts';
 import { TaskDescription, type TaskDescriptionProps } from './TaskDescription.tsx';
 import { TaskListProvider, useTaskListContext } from './TaskListContext.ts';
 import { TaskListEditor, type TaskListEditorProps } from './TaskListEditor.tsx';
@@ -49,22 +50,20 @@ import {
   TaskMnemonic,
   TaskPriorityControl,
   TaskStatusControl,
+  TaskStepStatus,
+  TaskTimeLabel,
 } from './TaskRowCells.tsx';
 import { type TaskItemProps, type TaskSelectModifiers, TaskTreeNode } from './TaskTreeNode.tsx';
 import { DEFAULT_COLUMNS, type TaskColumn, TRACK, spanFromTitle } from './tracks.ts';
-import {
-  type TaskGroup,
-  buildTaskForest,
-  buildTaskGroups,
-  flattenVisibleTasks,
-  taskGroupNodeId,
-} from './tree-model.ts';
+import { type TaskGroup, buildTaskGroups, buildTaskTree, flattenVisibleTasks, taskGroupNodeId } from './tree-model.ts';
 import { usePreviewAnchor } from './usePreviewAnchor.ts';
 
 /** Shared empty set, so a list with nothing in flight does not allocate one per render. */
 const EMPTY_IDS: ReadonlySet<string> = new Set<string>();
 
 const EMPTY_MEMBERS: readonly TaskMember[] = [];
+
+const EMPTY_STEPS: readonly TaskStep[] = [];
 
 /** Shared empty map, for a tree rendered without the ordinal gutter. */
 const EMPTY_ORDINALS: ReadonlyMap<string, number> = new Map<string, number>();
@@ -97,6 +96,13 @@ type TaskListRootProps = PropsWithChildren<{
    * mutually exclusive, since a tree regrouped by status is no longer a tree.
    */
   hierarchical?: boolean;
+  /**
+   * A session's steps, each under the task or the step it is part of; `hierarchical` only. Their rows are read-only
+   * and show what a step has: its status, title, note and time.
+   */
+  steps?: readonly TaskStep[];
+  /** Show only the subtree at this task or step, its own row first; `hierarchical` only. */
+  anchor?: string;
   /**
    * Ids of the branches whose sub-tasks are hidden (controlled). Collapsed rather than expanded
    * ids, because a branch is open by default: tracking the expanded set would render a task's new
@@ -138,6 +144,8 @@ type TaskListRootProps = PropsWithChildren<{
    * template, so a field sits under the column it edits. Defaults to {@link DEFAULT_COLUMNS}.
    */
   columns?: readonly TaskColumn[];
+  /** Time spent on each task and step, by id, for the `time` column; an entry with a `since` counts up live. */
+  timings?: Readonly<Record<string, TaskTime>>;
   /** The space's members, offered by each row's assignee picker beside the space's contacts. */
   members?: readonly TaskMember[];
   /** The space whose contacts the assignee pickers offer; the first task's when omitted, so an empty list has none. */
@@ -214,6 +222,9 @@ export type TaskCreateHandler = (
 const TaskListRoot = ({
   children,
   tasks,
+  steps = EMPTY_STEPS,
+  timings,
+  anchor,
   groupByStatus = true,
   groups,
   showGroupLabels = true,
@@ -307,6 +318,9 @@ const TaskListRoot = ({
   return (
     <TaskListProvider
       tasks={tasks}
+      steps={steps}
+      timings={timings}
+      anchor={anchor}
       cells={cells}
       columns={columns}
       // Not gated on `!hierarchical` any more: the tree expresses a status group as a `group` node,
@@ -411,6 +425,9 @@ const buildGridTemplate = ({
         return 'minmax(0, 1fr)';
       case 'artifacts':
         return 'auto';
+      case 'time':
+        // The widest time, `59m 59s`, so the titles beside it end on one line and do not shift as it ticks.
+        return 'calc(1.5 * var(--dx-block-size))';
       default:
         return 'var(--dx-block-size)';
     }
@@ -428,6 +445,8 @@ type TaskListContentProps = {};
 const TaskListContent = (_props: TaskListContentProps) => {
   const {
     tasks,
+    steps,
+    anchor,
     groupByStatus,
     groups,
     hierarchical,
@@ -451,9 +470,11 @@ const TaskListContent = (_props: TaskListContentProps) => {
   const collapsed = useMemo(
     () =>
       new Set(
-        [...tasks.map((task) => task.id), ...(groups ?? []).map((group) => taskGroupNodeId(group))].filter(isCollapsed),
+        [...[...tasks, ...steps].map(({ id }) => id), ...(groups ?? []).map((group) => taskGroupNodeId(group))].filter(
+          isCollapsed,
+        ),
       ),
-    [tasks, groups, isCollapsed],
+    [tasks, steps, groups, isCollapsed],
   );
 
   // Grouping and hierarchy are alternatives: a status group holds its tasks flat, because a
@@ -468,11 +489,11 @@ const TaskListContent = (_props: TaskListContentProps) => {
       : grouping
         ? grouping.flatMap((status) => tasks.filter((task) => (task.status ?? 'todo') === status))
         : hierarchical
-          ? flattenVisibleTasks(buildTaskForest(tasks), collapsed)
+          ? flattenVisibleTasks(buildTaskTree(tasks, { steps, anchor }), collapsed)
           : tasks;
     // Past 99 the number outgrows the gutter, so it is dropped rather than shrunk.
     return new Map(ordered.flatMap((task, index) => (index < MAX_ORDINAL ? [[task.id, index + 1] as const] : [])));
-  }, [tasks, collapsed, groups, grouping, hierarchical]);
+  }, [tasks, steps, anchor, collapsed, groups, grouping, hierarchical]);
 
   // One path: every mode renders through `Tree`. A flat list is a tree of depth one, and a status
   // group is a `group` node the machine splices out of its own topology.
@@ -483,6 +504,8 @@ const TaskListContent = (_props: TaskListContentProps) => {
       groupByStatus={grouping}
       groups={groups}
       tasks={tasks}
+      steps={steps}
+      anchor={anchor}
       collapsed={collapsed}
       toggle={hierarchical || !!groups}
       columns={columns}
@@ -540,13 +563,16 @@ const TaskListItem = ({
   onTaskUpdate,
 }: TaskItemProps) => {
   const { t } = Hooks.useTranslation(itemTranslationKey);
-  const { cells, showGutter, showMnemonics, renderAspect } = useTaskListContext('TaskList.Item');
+  const { cells, showGutter, showMnemonics, timings, renderAspect } = useTaskListContext('TaskList.Item');
   const task = node.task;
   // Subscribed per row: the model is rebuilt from the task array, whose identity a property edit does not change, so
   // a rename made anywhere else would leave the row showing its old title. Read through the snapshot; the controls
   // still take the live object, which is what they write to.
   const [snapshot] = useObject(task);
   const current = snapshot ?? task;
+  if (node.step) {
+    return <TaskListStep step={node.step} indicator={indicator} />;
+  }
   if (!task || !current) {
     return null;
   }
@@ -607,6 +633,10 @@ const TaskListItem = ({
             <TaskListAssigneeControl task={task} assignee={assignee} delegate={delegate} />
           </Layout.Grid>
         );
+      case 'time': {
+        const time = timings?.[task.id];
+        return time && <TaskTimeLabel key={column} time={time} classNames={TRACK.time} />;
+      }
       case 'actions':
         return <TaskListItemActions key={column} task={task} classNames={TRACK.actions} />;
     }
@@ -641,6 +671,40 @@ const TaskListItem = ({
     </>
   );
 };
+
+/**
+ * A step's row, on the same tracks as a task's. It has fewer cells, and a quieter title, which is what tells the two
+ * apart: a step is only the session's, and nothing about it can be edited here.
+ */
+const TaskListStep = ({ step, indicator }: { step: TaskStep; indicator?: ReactNode }) => {
+  const { cells, timings } = useTaskListContext('TaskList.Step');
+  const time = timings?.[step.id];
+  return (
+    <>
+      {indicator}
+      {cells.includes('status') && <TaskStepStatus step={step} classNames={TRACK.status} />}
+      <span
+        className='row-start-1 min-w-0 truncate px-(--dx-gap-size) self-center text-sm text-fg-muted'
+        style={{ gridColumn: spanFromTitle(cells, ['artifacts', 'assignee', 'priority', 'estimate']) }}
+        data-testid='taskList.step.title'
+      >
+        {step.title}
+      </span>
+      {cells.includes('time') && time && <TaskTimeLabel time={time} classNames={TRACK.time} />}
+      {step.note && (
+        <span
+          className='row-start-2 min-w-0 px-(--dx-gap-size) pb-1 text-xs text-description'
+          style={{ gridColumn: spanFromTitle(cells, ['artifacts', 'assignee', 'priority', 'estimate']) }}
+          data-testid='taskList.step.note'
+        >
+          {step.note}
+        </span>
+      )}
+    </>
+  );
+};
+
+TaskListStep.displayName = 'TaskList.Step';
 
 //
 // Item actions — the trailing cell of a row.

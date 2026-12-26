@@ -179,7 +179,6 @@ const ChatModuleContainer = ({
           <Chat.Content>
             <Chat.Thread viewType={view} userHue={hue} />
             <div className='flex flex-col gap-1 p-1'>
-              <Chat.Goals />
               <Chat.Activity />
               <Chat.Suggestions suggestions={suggestions.slice(sent, sent + 1)} onSelect={handleSelect} />
               <Chat.Prompt {...chatProps} preset={preset?.id} />

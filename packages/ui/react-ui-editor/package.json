@@ -46,6 +46,7 @@
     "vitest-ui": "vitest --ui"
   },
   "dependencies": {
+    "@codemirror/commands": "catalog:",
     "@codemirror/search": "catalog:",
     "@codemirror/state": "catalog:",
     "@codemirror/view": "catalog:",

@@ -57,6 +57,15 @@ describe('large space edit replication', { timeout: 120_000 }, () => {
       )
       .toEqual(OBJECTS + 1);
 
+    // An edit made during the initial sync queues behind it, and this test times the live sync alone.
+    for (const { db } of [space, joined]) {
+      await expect
+        .poll(async () => (await db.getAutomergeSyncState()).peers?.map((peer) => peer.unsyncedDocumentCount), {
+          timeout: 60_000,
+        })
+        .toEqual([0]);
+    }
+
     for (const char of ['a', 'b', 'c', 'd', 'e']) {
       Obj.update(target, (target) => {
         target.text = `${target.text}${char}`;

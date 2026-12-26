@@ -31,6 +31,7 @@ import {
   getQueryDeletedOption,
   getTargetSpacesForQuery,
   queryTargetsSpacesOrFeeds,
+  queryTraversesGraph,
 } from '../query/index.ts';
 
 const HYDRATE_RECORDS_PER_YIELD_CHECK = 64;
@@ -717,6 +718,10 @@ export class IndexQuerySource implements RemoteQuerySource {
   }
 
   private _assertResultSpaces(query: QueryAST.Query, response: QueryService.QueryResponse): void {
+    // The scope bounds what a query selects, not where its traversals lead.
+    if (queryTraversesGraph(query)) {
+      return;
+    }
     const targetSpaces = getTargetSpacesForQuery(query);
     if (targetSpaces.length > 0) {
       invariant(

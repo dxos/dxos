@@ -11,6 +11,7 @@ export * from './decoration/index.ts';
 export * from './demo/index.ts';
 export * from './language/index.ts';
 export * from './review/index.ts';
+export * from './search/index.ts';
 export * from './state/index.ts';
 export * from './streaming/index.ts';
 export * from './structure/index.ts';

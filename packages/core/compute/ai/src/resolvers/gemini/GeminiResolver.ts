@@ -43,9 +43,9 @@ export const make = () =>
         if (!info || Model.developer(model) !== GOOGLE_DEVELOPER) {
           return Layer.unwrap(Effect.fail(new AiModelNotAvailableError(model)));
         }
-        // Gemini 3 always thinks and cannot be switched off, so opting out asks for the least effort;
-        // otherwise the provider's default (dynamic) effort applies.
-        const thinking = options?.thinking ?? true;
+        // A thinking Gemini cannot be switched off, so opting out asks for the least effort; otherwise, and for a
+        // model the catalog does not mark as thinking, the provider's default effort applies.
+        const thinking = !info.characteristics?.thinking || (options?.thinking ?? true);
         return ChatCompletionsAdapter.layer(info.backend, {
           body: thinking ? {} : { reasoning_effort: 'low' },
         }).pipe(Layer.provide(clientLayer));

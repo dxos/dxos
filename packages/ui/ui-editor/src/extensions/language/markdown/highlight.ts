@@ -7,7 +7,7 @@ import { HighlightStyle, type TagStyle } from '@codemirror/language';
 import { Tag, styleTags, tags } from '@lezer/highlight';
 import { type MarkdownConfig, Table } from '@lezer/markdown';
 
-import { fontBody, markdownTheme } from '../../../styles/index.ts';
+import { type HeadingLevel, fontBody, markdownTheme } from '../../../styles/index.ts';
 
 export type HighlightOptions = {
   /** Renders headings at the body text size, so every text row has the same height. */
@@ -163,8 +163,14 @@ const defineMarkdownHighlight = (headings: readonly TagStyle[]) =>
     },
   );
 
+const headingStyle = (tag: Tag, level: HeadingLevel): TagStyle => {
+  const { color, lineHeight, fontWeight } = markdownTheme.heading(level);
+  return { tag, color, lineHeight, fontWeight };
+};
+
 // Headings use CSS properties only (no `class`) so CodeMirror generates scoped CSS via StyleModule that overrides
 // vscodeDarkStyle's `t.heading` rule; `HighlightStyle` ignores the other properties when `class` is present.
+// The text size is `headingSize`'s: set here as well, a size in `em` would apply twice.
 // Built once: every `HighlightStyle.define` call mints a new stylesheet, which restyles the whole document.
 const markdownHighlight = defineMarkdownHighlight([
   {
@@ -172,12 +178,12 @@ const markdownHighlight = defineMarkdownHighlight([
     color: 'var(--color-cm-heading) !important',
     fontWeight: '300',
   },
-  { tag: tags.heading1, ...markdownTheme.heading(1) },
-  { tag: tags.heading2, ...markdownTheme.heading(2) },
-  { tag: tags.heading3, ...markdownTheme.heading(3) },
-  { tag: tags.heading4, ...markdownTheme.heading(4) },
-  { tag: tags.heading5, ...markdownTheme.heading(5) },
-  { tag: tags.heading6, ...markdownTheme.heading(6) },
+  headingStyle(tags.heading1, 1),
+  headingStyle(tags.heading2, 2),
+  headingStyle(tags.heading3, 3),
+  headingStyle(tags.heading4, 4),
+  headingStyle(tags.heading5, 5),
+  headingStyle(tags.heading6, 6),
 ]);
 
 // Without a size difference, weight is what tells a heading from body text.

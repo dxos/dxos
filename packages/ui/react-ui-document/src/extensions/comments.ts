@@ -290,7 +290,7 @@ export const comments = (options: CommentsOptions): GardState.Extension => {
             .map((comment) => restoreComment.of(comment))
         : [],
     ),
-    commentCreator.of(createComment),
+    readonly || !onCreate ? [] : commentCreator.of(createComment),
     KeyBinding.of({ key: "Mod-'", run: createComment }),
     Wordgard.domEventHandler('click', (event, editor) => {
       const target = event.target instanceof Element ? event.target.closest('[data-comment-id]') : null;
@@ -333,6 +333,9 @@ export const comments = (options: CommentsOptions): GardState.Extension => {
     }),
   ];
 };
+
+/** Whether `createCommentCommand` can comment on a selection here: the editor has `comments()`, which takes new ones. */
+export const canCreateComment = (state: GardState): boolean => state.facet(commentCreator.reader).length > 0;
 
 /** A command a toolbar button runs to comment on the selection, as `Mod-'` does; false without `comments()`. */
 export const createCommentCommand = (editor: Wordgard): boolean =>

@@ -50,7 +50,7 @@ describe('EdgeServices', () => {
       Effect.gen(function* () {
         const ai = yield* AiService.AiService;
         return yield* LanguageModel.generateText({ prompt: 'weather?' }).pipe(
-          Effect.provide(ai.languageModel(Model.gemini31ProPreview.id)),
+          Effect.provide(ai.languageModel(Model.gemini4Carbon.id)),
         );
       }),
       Context.make(EdgeServices.HostContext.AiProxy, proxy),
@@ -59,7 +59,7 @@ describe('EdgeServices', () => {
     expect(requests).toHaveLength(1);
     expect(requests[0].path).toBe(AiProtocol.GENERATE_PATH);
     const request = Schema.decodeUnknownSync(AiProtocol.GenerateRequest)(requests[0].body);
-    expect(request.model).toBe(Model.gemini31ProPreview.id);
+    expect(request.model).toBe(Model.gemini4Carbon.id);
   });
 
   test('trace events reach the host writer', async ({ expect }) => {

@@ -17,10 +17,9 @@ export const translations = [
         'open-object.label': 'Open',
         'add-object-to-space.label': 'Add to space',
         'more-options.label': 'More options',
-        'unsupported-type.title': 'Nothing here can open this',
+        'unsupported-type.title': "This item can't be opened",
         'unsupported-type.message':
           'No enabled plugin supports {{typename}}, so there is nothing to show. The item itself is unchanged and still stored in the space.',
-        'find-plugin.label': 'Find plugin',
         'json-card.size.label': 'JSON · {{count}} chars',
         'json-card.toggle.label': 'Toggle JSON',
       },
