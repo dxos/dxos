@@ -4,7 +4,7 @@
 
 import { decode as decodeCbor, encode as encodeCbor } from 'cbor-x';
 
-import { Event, Mutex, scheduleMicroTask } from '@dxos/async';
+import { Event, Mutex, scheduleMicroTask, scheduleTask } from '@dxos/async';
 import { Context, Resource } from '@dxos/context';
 import { type EdgeConnection } from '@dxos/edge-client';
 import { EdgeConnectionClosedError, EdgeIdentityChangedError } from '@dxos/edge-client';
@@ -20,11 +20,17 @@ import {
   MessageSchema as RouterMessageSchema,
 } from '@dxos/protocols/buf/dxos/edge/messenger_pb';
 import type { FeedBlock, ProtocolMessage } from '@dxos/protocols/feed-replication';
-import { ComplexMap, arrayToBuffer, bufferToArray, defaultMap, rangeFromTo } from '@dxos/util';
+import { ComplexMap, ComplexSet, arrayToBuffer, bufferToArray, defaultMap, rangeFromTo } from '@dxos/util';
+
+/** First wait for a `metadata` reply before asking again; doubles up to {@link METADATA_RETRY_MAX_MS}. */
+const METADATA_RETRY_INITIAL_MS = 5_000;
+const METADATA_RETRY_MAX_MS = 60_000;
 
 export type EdgeFeedReplicatorProps = {
   messenger: EdgeConnection;
   spaceId: SpaceId;
+  /** Overrides {@link METADATA_RETRY_INITIAL_MS}. */
+  metadataRetryMs?: number;
 };
 
 export class EdgeFeedReplicator extends Resource {
@@ -50,10 +56,25 @@ export class EdgeFeedReplicator extends Resource {
   /** Every block below this is held or already requested on this connection. */
   private _requestedUpTo = new ComplexMap<PublicKey, number>(PublicKey.hash);
 
-  constructor({ messenger, spaceId }: EdgeFeedReplicatorProps) {
+  /**
+   * Feeds asked for metadata on this connection that EDGE has not answered.
+   *
+   * EDGE drops replication frames from a socket that connected before its identity had an account,
+   * without a reply, and rebinds the socket only when a later such frame finds the account. A
+   * request sent once would leave the space without its feeds for the life of the connection.
+   */
+  private _awaitingMetadata = new ComplexSet<PublicKey>(PublicKey.hash);
+
+  /** Whether this connection has a probe pending for {@link _awaitingMetadata}. */
+  private _metadataProbePending = false;
+
+  private readonly _metadataRetryMs: number;
+
+  constructor({ messenger, spaceId, metadataRetryMs = METADATA_RETRY_INITIAL_MS }: EdgeFeedReplicatorProps) {
     super();
     this._messenger = messenger;
     this._spaceId = spaceId;
+    this._metadataRetryMs = metadataRetryMs;
   }
 
   protected override async _open(): Promise<void> {
@@ -122,6 +143,8 @@ export class EdgeFeedReplicator extends Resource {
     this._connectionCtx = undefined;
     this._remoteLength.clear();
     this._requestedUpTo.clear();
+    this._awaitingMetadata.clear();
+    this._metadataProbePending = false;
   }
 
   async addHypercore(feed: HypercoreWrapper<any>): Promise<void> {
@@ -139,14 +162,46 @@ export class EdgeFeedReplicator extends Resource {
 
   private async _replicateFeed(ctx: Context, feed: HypercoreWrapper<any>): Promise<void> {
     log('replicateFeed', { key: feed.key });
+    this._awaitingMetadata.add(feed.key);
     await this._sendMessage(ctx, {
       type: 'get-metadata',
       feedKey: feed.key.toHex(),
     });
+    if (!this._metadataProbePending) {
+      this._metadataProbePending = true;
+      this._probeUnansweredMetadata(ctx, this._metadataRetryMs);
+    }
 
     Event.wrap(feed.core as any, 'append').on(ctx, async () => {
       await this._pushBlocksIfNeeded(feed);
     });
+  }
+
+  /**
+   * Re-asks for one unanswered feed per tick, backing off: one frame is enough to have EDGE re-check
+   * the account, and the reconnect that follows re-requests every feed, so an identity that never gets
+   * an account costs one frame a minute rather than one per feed. Scheduled on the connection context,
+   * so a reconnect cancels it.
+   */
+  private _probeUnansweredMetadata(ctx: Context, delay: number): void {
+    scheduleTask(
+      ctx,
+      async () => {
+        const [feedKey] = this._awaitingMetadata;
+        if (!feedKey) {
+          this._metadataProbePending = false;
+          return;
+        }
+        log.info('no metadata reply from EDGE; asking again', {
+          feedKey,
+          unanswered: this._awaitingMetadata.size,
+          waitedMs: delay,
+        });
+        await this._sendMessage(ctx, { type: 'get-metadata', feedKey: feedKey.toHex() });
+        this._probeUnansweredMetadata(ctx, Math.min(delay * 2, METADATA_RETRY_MAX_MS));
+      },
+      delay,
+    );
   }
 
   private async _sendMessage(ctx: Context, message: ProtocolMessage): Promise<void> {
@@ -194,6 +249,7 @@ export class EdgeFeedReplicator extends Resource {
             return;
           }
 
+          this._awaitingMetadata.delete(feedKey);
           using _guard = await this._getPushMutex(feed.key).acquire();
 
           // A reply computed before EDGE's latest push reports less than EDGE holds.
