@@ -1,7 +1,7 @@
 {
   "name": "vscode-qa",
   "displayName": "DXOS QA",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Shows above each test and `.mdl` flow how it did in the QA service: runs, success rate, flakiness and last result.",
   "categories": [

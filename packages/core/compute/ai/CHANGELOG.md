@@ -1,5 +1,56 @@
 # @dxos/ai
 
+## 0.18.0
+
+### Minor Changes
+
+- 567b33e: The EDGE model catalog, and so Composer's model picker, offers Gemini 4 Carbon, Gemini 4 Neon, Gemini Helium and Gemini 3.5 Flash-Lite in place of Gemini 3.5 Flash and Gemini 3.1 Pro (Preview); `Model.gemini35Flash` and `Model.gemini31ProPreview` are removed.
+- 0064379: Gemini models are selectable as EDGE models, served through Vertex AI by the new `GeminiResolver`; the chat-completions adapter keeps a tool call's provider `extra_content` (Gemini's thought signature) and sends it back on the next turn, and `ContentBlock.ToolCall` stores it as `providerMetadata`.
+- 9eabc10: The model catalog lists three open-weight models that EDGE serves on Cloudflare Workers AI — gpt-oss 120B, Llama 4 Scout and Mistral Small 3.1 — in `Model.all`, with their prices, so pickers offer them and `AiUsage` costs them. `Model.protocolOnly` is removed; `Model.servedOverProtocol()` returns the catalog's EDGE models.
+- 3250c0d: Add the provider-neutral AI protocol (`@dxos/ai/protocol`): wire schemas for EDGE's `/ai/v1/generate` and `/ai/v1/models`, `AiProtocolClient` (a `LanguageModel` over the protocol) and `EdgeResolver`, which serves every EDGE catalog model. It attaches no credentials itself: a caller that wraps its `HttpClient` can send its own key for Anthropic and DeepSeek models, which `EdgeResolver.byokSource` names.
+- 7e2aa6f: Kai's reply in a meeting shows as a toast on every participant's device. While you are in the meeting's call, a short cue plays when the agent takes a turn and another when it answers, and the agent's tile reads "Listening" or "Working": a plugin contributes a tile's status through `CallsCapabilities.ParticipantStatus`, and `@dxos/react-ui-audio/sound` exports `createSoundEffect` with the two new effects. In a call, the local participant's tile reads "(You)", a tile has a "Mute for me" button (`CallManager.setSilenced`), and each participant's audio plays through its own element. One identity can put extra participants in a call: `CallsService.joinRoom` takes a `guestName`, `@dxos/plugin-calls/CallGuest` joins as a guest that publishes a media file, or live tracks with `CallGuest.publish`, and `@dxos/plugin-calls/Call` exports the call's components. `ScriptedLanguageModel` can script a provider-executed tool call (`providerToolCall`), and where two transcript annotations start at the same place the one that names an object wins.
+  
+  `@dxos/nlp/local` exports `parseTextLocal` and `localParser`, a part-of-speech tagger that runs on the device (wink-nlp's English model) and returns the same UPOS `Document` as `parseText`, without a model request. It is an entry of its own so that consumers of `@dxos/nlp` do not bundle the model. Scripts may import `@dxos/nlp/local` and `@dxos/pipeline-rdf`, in the app and on EDGE. The meeting noun routine links documents, projects, drawings and sheets by title, extracts a transcript line's facts into the space's memory when its `facts` input is set, and takes a capitalized word as a name only when the tagger calls it a proper noun or it is written in capitals, so a greeting such as "Hello" is no longer linked to a person whose name it resembles.
+  
+  `@dxos/plugin-meeting` exports `ParticipantControl` and `MeetingSession`, which start and stop a meeting's participant process and find its session from outside the plugin.
+
+### Patch Changes
+
+- 38ced3f: A new Availability Poll space template, exported as `@dxos/plugin-debug/AvailabilityPollSpace`, seeds a project whose agent plans, builds and checks a Cloudflare Worker from its spec, milestone by milestone. Agents get 64,000 output tokens on Claude Opus 5 and Sonnet 5 and see each context object on one line; the project, task, feature-map, sandbox and code-mode instructions describe delegated task status, milestone planning, task sets, sandbox commands and object lookup correctly; and the Gantt chart draws a live delegated run's work on its task.
+- 2464771: Hide the Workers AI chat models (gpt-oss 120B, Llama 4 Scout, Mistral Small 3.1) from the model catalog, and so from Composer's model picker, until EDGE serves them.
+- Updated dependencies [05d19a3]
+- Updated dependencies [1aaee09]
+- Updated dependencies [12ba949]
+- Updated dependencies [ab30077]
+- Updated dependencies [abddd5b]
+- Updated dependencies [9419325]
+- Updated dependencies [52a5292]
+- Updated dependencies [96ee92a]
+- Updated dependencies [b8f0a40]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [6fe828e]
+- Updated dependencies [48c6e00]
+- Updated dependencies [94efc6d]
+- Updated dependencies [37c0c6c]
+- Updated dependencies [6dc833e]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [2a3c74c]
+- Updated dependencies [545ec28]
+- Updated dependencies [65b8f0d]
+  - @dxos/echo@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/node-std@0.18.0
+  - @dxos/util@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

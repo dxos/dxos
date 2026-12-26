@@ -1,5 +1,21 @@
 # @dxos/mcp-client
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [567b33e]
+- Updated dependencies [0064379]
+- Updated dependencies [9eabc10]
+- Updated dependencies [3250c0d]
+- Updated dependencies [38ced3f]
+- Updated dependencies [2464771]
+- Updated dependencies [7e2aa6f]
+  - @dxos/ai@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/log@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

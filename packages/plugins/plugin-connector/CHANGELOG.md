@@ -1,5 +1,133 @@
 # @dxos/plugin-connector
 
+## 0.18.0
+
+### Minor Changes
+
+- 52152cd: A connector sync now shows as running from the moment it is fired until its backfill completes, across every continuation run, and a meter no run takes over fails with a timeout error. A mail backfill's progress total is counted once, kept on the cursor (`Cursor.readBacklog` / `writeBacklog`) and counted down by later runs; it never falls short of the mail left, so the bar cannot finish early. A run-scope cancel in the progress trace sink hides the cancelled run by its `runId`, and the swarm remote trace monitor resubscribes with backoff after a transport failure. Breaking: `withPendingSyncMonitor` and its `PENDING_SYNC_*` constants moved from `@dxos/plugin-inbox/MailSync` to `@dxos/plugin-connector/Binding` as `withPendingSyncMonitors`.
+
+### Patch Changes
+
+- 9419325: Reordering an ECHO array that holds refs no longer deletes the moved element, and a drop that the target does not accept leaves the item where it was. Tables escape stored text, ignore edits aimed at a header, and validate the row they write when sorted. Lists clear a controlled selection, keep the search query when items refresh, and announce the highlighted option to screen readers. Saving the sync-targets dialog changes only the targets that the user changed: `ConnectorCoordinator.setCursors` now takes the `selected` targets to add and the `stopped` ones to remove, and leaves the rest alone. That dialog also shows synced targets that the service no longer lists, so they can be stopped. A `Picker` built from its parts holds its items in the new `Picker.List`. `DndContainerHandler.onDrop` must now return a `boolean`: `true` once the item was added, because the source container removes it only then. An `onChange` given to `useEventHandlerAdapter` must run its mutator before it returns. Events in a `Calendar.Week` keep the same gap on every side, so back-to-back events no longer touch.
+- Updated dependencies [7f6439e]
+- Updated dependencies [e5add47]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [95565bc]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [a457f12]
+- Updated dependencies [ac5df84]
+- Updated dependencies [296efd1]
+- Updated dependencies [4a8493f]
+- Updated dependencies [d6ea4ea]
+- Updated dependencies [1aaee09]
+- Updated dependencies [12ba949]
+- Updated dependencies [62415d8]
+- Updated dependencies [a5df320]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [a5df320]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [ab30077]
+- Updated dependencies [24286eb]
+- Updated dependencies [29e7b76]
+- Updated dependencies [abddd5b]
+- Updated dependencies [9419325]
+- Updated dependencies [e7a9b24]
+- Updated dependencies [52a5292]
+- Updated dependencies [96ee92a]
+- Updated dependencies [b8f0a40]
+- Updated dependencies [38f956b]
+- Updated dependencies [0665bc9]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [3f25f94]
+- Updated dependencies [ede3361]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [be7d2db]
+- Updated dependencies [6fe828e]
+- Updated dependencies [174b0e2]
+- Updated dependencies [a7af8ed]
+- Updated dependencies [664db09]
+- Updated dependencies [0471a3a]
+- Updated dependencies [06e681f]
+- Updated dependencies [48c6e00]
+- Updated dependencies [2c50285]
+- Updated dependencies [5dab0a2]
+- Updated dependencies [d57c4d2]
+- Updated dependencies [94efc6d]
+- Updated dependencies [52152cd]
+- Updated dependencies [37c0c6c]
+- Updated dependencies [b5c2622]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [352c3fc]
+- Updated dependencies [5780381]
+- Updated dependencies [b04f8c0]
+- Updated dependencies [b930857]
+- Updated dependencies [7690d3c]
+- Updated dependencies [5080a7d]
+- Updated dependencies [02584ce]
+- Updated dependencies [52312c9]
+- Updated dependencies [cc0397f]
+- Updated dependencies [3094061]
+- Updated dependencies [6dc833e]
+- Updated dependencies [d3c40db]
+- Updated dependencies [52a4d2f]
+- Updated dependencies [3d2162a]
+- Updated dependencies [23ae207]
+- Updated dependencies [8d94d3b]
+- Updated dependencies [2718cd4]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [41b45cf]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [676fd45]
+- Updated dependencies [49790f7]
+- Updated dependencies [cc0397f]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+- Updated dependencies [545ec28]
+- Updated dependencies [65b8f0d]
+  - @dxos/compute@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/protocols@0.18.0
+  - @dxos/edge-compute@0.18.0
+  - @dxos/client@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-ui-form@0.18.0
+  - @dxos/plugin-client@0.18.0
+  - @dxos/plugin-routine@0.18.0
+  - @dxos/link@0.18.0
+  - @dxos/plugin-space@0.18.0
+  - @dxos/app-graph@0.18.0
+  - @dxos/react-ui-list@0.18.0
+  - @dxos/cli-util@0.18.0
+  - @dxos/echo-react@0.18.0
+  - @dxos/react-client@0.18.0
+  - @dxos/schema@0.18.0
+  - @dxos/react-ui-search@0.18.0
+  - @dxos/edge-client@0.18.0
+  - @dxos/react-ui-syntax-highlighter@0.18.0
+  - @dxos/halo-react@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/graph@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/node-std@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/ui-theme@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

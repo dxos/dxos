@@ -1,5 +1,65 @@
 # @dxos/plugin-progress
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [7f6439e]
+- Updated dependencies [ac46f00]
+- Updated dependencies [e5add47]
+- Updated dependencies [f1eb193]
+- Updated dependencies [95565bc]
+- Updated dependencies [bc5e2ab]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [a457f12]
+- Updated dependencies [ac5df84]
+- Updated dependencies [4a8493f]
+- Updated dependencies [1aaee09]
+- Updated dependencies [62415d8]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [ab30077]
+- Updated dependencies [56b78ea]
+- Updated dependencies [38f956b]
+- Updated dependencies [97e4a7d]
+- Updated dependencies [3f25f94]
+- Updated dependencies [1f7cddc]
+- Updated dependencies [695e9c0]
+- Updated dependencies [be7d2db]
+- Updated dependencies [664db09]
+- Updated dependencies [0471a3a]
+- Updated dependencies [06e681f]
+- Updated dependencies [2c50285]
+- Updated dependencies [5dab0a2]
+- Updated dependencies [37c0c6c]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [352c3fc]
+- Updated dependencies [5780381]
+- Updated dependencies [7690d3c]
+- Updated dependencies [5080a7d]
+- Updated dependencies [d3c40db]
+- Updated dependencies [52a4d2f]
+- Updated dependencies [2718cd4]
+- Updated dependencies [41b45cf]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+  - @dxos/compute@0.18.0
+  - @dxos/compute-runtime@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/plugin-status-bar@0.18.0
+  - @dxos/react-ui-components@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/ui-theme@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

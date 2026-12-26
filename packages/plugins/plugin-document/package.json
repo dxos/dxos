@@ -1,6 +1,6 @@
 {
   "name": "@dxos/plugin-document",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "description": "DXOS plugin for markdown and rich text documents",
   "homepage": "https://dxos.org",
   "bugs": "https://github.com/dxos/dxos/issues",

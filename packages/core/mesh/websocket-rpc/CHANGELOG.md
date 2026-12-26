@@ -1,5 +1,22 @@
 # @dxos/websocket-rpc
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [ac5df84]
+- Updated dependencies [296efd1]
+- Updated dependencies [4a8493f]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [b382ee0]
+- Updated dependencies [02584ce]
+- Updated dependencies [65b8f0d]
+  - @dxos/protocols@0.18.0
+  - @dxos/async@0.18.0
+  - @dxos/rpc@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/node-std@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

@@ -1,5 +1,45 @@
 # @dxos/agent-claude
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [0bb1251]
+- Updated dependencies [dc29bd4]
+- Updated dependencies [05d19a3]
+- Updated dependencies [c6f2ccb]
+- Updated dependencies [4a8493f]
+- Updated dependencies [1aaee09]
+- Updated dependencies [12ba949]
+- Updated dependencies [ab30077]
+- Updated dependencies [abddd5b]
+- Updated dependencies [9419325]
+- Updated dependencies [52a5292]
+- Updated dependencies [96ee92a]
+- Updated dependencies [b8f0a40]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [6fe828e]
+- Updated dependencies [98f93bc]
+- Updated dependencies [48c6e00]
+- Updated dependencies [94efc6d]
+- Updated dependencies [37c0c6c]
+- Updated dependencies [6dc833e]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [30c7296]
+- Updated dependencies [2a3c74c]
+- Updated dependencies [545ec28]
+- Updated dependencies [65b8f0d]
+  - @dxos/assistant@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/log@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

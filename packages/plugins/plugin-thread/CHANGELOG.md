@@ -1,5 +1,142 @@
 # @dxos/plugin-thread
 
+## 0.18.0
+
+### Minor Changes
+
+- 1aaee09: Channels and thread chats support replies, editing and deleting your own messages, emoji reactions to other people's, `@` mentions that alert people through their inbox, `+` object links, `/` commands, shortcodes for every emoji and starting a call, and a meeting can be created without a calendar event. Mentioning `@Kai` in a channel or thread chat gets a reply from the assistant, which works in a sub-thread of the chat's feed (`AppCapabilities.ChatAgentRunner`), shows the step it is at and can be stopped from the message's toolbar, as it now also does in comment threads (`PendingReply` in `@dxos/app-toolkit`). Its replies link the objects it created, and comments draw such links as chips. A new comment's input takes focus also when another companion tab was showing. It can create and edit objects from there but not delete them: `Process.Authority.withhold` refuses a process, and whatever it spawns, the operations of a mutation class. A chat's messages fade out under its top edge (`MessageList.Fade`; `ScrollContainer.Fade` takes `visible` from a host that scrolls its own viewport), and an SVG drawing spans its whole card. A call that cannot be joined now shows why, and the call button is disabled for an identity with no DXOS account. The assistant, chats and comments share one input (`ChatComposer` in `@dxos/react-ui-chat`) and one message list, and the assistant links objects with `+` instead of `@`. Breaking: `Message.Textbox`, `Message.Group` and the `editable` and `currentId` props are removed from `@dxos/react-ui-thread`; pass `onMessageUpdate`, `onMessageDelete` and `onMessageReply` to `Thread.Root` to offer editing, deleting and replying.
+- ff7c6a9: The Discord channel backend posts every send through the bot's `act` on EDGE, so a relay into another Discord thread and a DM the agent opens are posted at once, with Kai's token too; Discord sends no longer call Discord's REST API from the client with a pasted token. Mirrored delivery is removed: `ChannelBackendProvider.mirrored` and `ChannelBackend.isMirrored` are gone, and an agent posts every channel message through `SendToChannel`. Where the backend's capability is not visible (its own bundle on EDGE), `SendToChannel` and `OpenDirect` invoke the backend's own operations from `ThreadOperation.backendOperations(kind)`, which plugin-discord handles. `ThreadOperation.SendReceipt` gains an optional `thread`, the thread a message landed in; a DM opened by its first post reports its DM channel there, and plugin-agent keys the conversation's chat by it.
+
+### Patch Changes
+
+- Updated dependencies [7f6439e]
+- Updated dependencies [e5add47]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [95565bc]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [a457f12]
+- Updated dependencies [ac5df84]
+- Updated dependencies [296efd1]
+- Updated dependencies [4a8493f]
+- Updated dependencies [6aff9ce]
+- Updated dependencies [f82fd9c]
+- Updated dependencies [e62daa2]
+- Updated dependencies [e7a9b24]
+- Updated dependencies [d6ea4ea]
+- Updated dependencies [59046ad]
+- Updated dependencies [5d75f5a]
+- Updated dependencies [1aaee09]
+- Updated dependencies [12ba949]
+- Updated dependencies [62415d8]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [a5df320]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [ab30077]
+- Updated dependencies [29e7b76]
+- Updated dependencies [abddd5b]
+- Updated dependencies [9419325]
+- Updated dependencies [e7a9b24]
+- Updated dependencies [52a5292]
+- Updated dependencies [96ee92a]
+- Updated dependencies [b8f0a40]
+- Updated dependencies [38f956b]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [3f25f94]
+- Updated dependencies [77f7838]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [6fe828e]
+- Updated dependencies [174b0e2]
+- Updated dependencies [a7af8ed]
+- Updated dependencies [73b5fbd]
+- Updated dependencies [664db09]
+- Updated dependencies [0471a3a]
+- Updated dependencies [06e681f]
+- Updated dependencies [98f93bc]
+- Updated dependencies [7e2aa6f]
+- Updated dependencies [66f2573]
+- Updated dependencies [48c6e00]
+- Updated dependencies [2c50285]
+- Updated dependencies [5dab0a2]
+- Updated dependencies [cc0397f]
+- Updated dependencies [64206bc]
+- Updated dependencies [94efc6d]
+- Updated dependencies [37c0c6c]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [352c3fc]
+- Updated dependencies [5780381]
+- Updated dependencies [b04f8c0]
+- Updated dependencies [b930857]
+- Updated dependencies [7690d3c]
+- Updated dependencies [5080a7d]
+- Updated dependencies [02584ce]
+- Updated dependencies [8af364f]
+- Updated dependencies [a218123]
+- Updated dependencies [52312c9]
+- Updated dependencies [cc0397f]
+- Updated dependencies [6dc833e]
+- Updated dependencies [d3c40db]
+- Updated dependencies [2718cd4]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [41b45cf]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [ad06e1e]
+- Updated dependencies [676fd45]
+- Updated dependencies [cbb3406]
+- Updated dependencies [ac46f00]
+- Updated dependencies [0d57954]
+- Updated dependencies [04121a9]
+- Updated dependencies [fa9d751]
+- Updated dependencies [cc0397f]
+- Updated dependencies [5a43453]
+- Updated dependencies [2a3c74c]
+- Updated dependencies [5898a9c]
+- Updated dependencies [0d5f1c0]
+- Updated dependencies [545ec28]
+- Updated dependencies [65b8f0d]
+  - @dxos/compute@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/protocols@0.18.0
+  - @dxos/plugin-calls@0.18.0
+  - @dxos/react-ui-menu@0.18.0
+  - @dxos/react-ui-thread@0.18.0
+  - @dxos/plugin-review@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/ui-editor@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-ui-form@0.18.0
+  - @dxos/plugin-client@0.18.0
+  - @dxos/react-ui-editor@0.18.0
+  - @dxos/observability@0.18.0
+  - @dxos/plugin-space@0.18.0
+  - @dxos/app-graph@0.18.0
+  - @dxos/halo@0.18.0
+  - @dxos/echo-query@0.18.0
+  - @dxos/echo-react@0.18.0
+  - @dxos/react-client@0.18.0
+  - @dxos/react-ui-query@0.18.0
+  - @dxos/react-ui-attention@0.18.0
+  - @dxos/halo-react@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/display-name@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/ui-theme@0.18.0
+  - @dxos/ui-types@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

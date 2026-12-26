@@ -1,5 +1,27 @@
 # @dxos/react-ui-dnd
 
+## 0.18.0
+
+### Minor Changes
+
+- 4690e8b: Dragging an item with Command held (Control outside macOS) out of a container with `allowLink` adds a reference and leaves the item where it was. Add `Tag.IconGroup`, a `natural-earth` map projection, a controlled `FactViewer` selection and `@dxos/plugin-inbox/Components`; fix refused drags that returned late, link chips that went blank, transcripts that stayed empty, selections that were dropped and oversized `Timeline` text.
+
+### Patch Changes
+
+- 7e7aa44: Fix a link drag that the browser refused: it no longer reorders its own list, and it lands in the container rather than beside a tile that the pointer has left.
+- Updated dependencies [1aaee09]
+- Updated dependencies [695e9c0]
+- Updated dependencies [0471a3a]
+- Updated dependencies [37c0c6c]
+- Updated dependencies [d3c40db]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-hooks@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/ui-theme@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

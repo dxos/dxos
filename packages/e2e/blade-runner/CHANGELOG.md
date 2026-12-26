@@ -1,5 +1,99 @@
 # @dxos/blade-runner
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [ac46f00]
+- Updated dependencies [05d19a3]
+- Updated dependencies [bc5e2ab]
+- Updated dependencies [ac5df84]
+- Updated dependencies [296efd1]
+- Updated dependencies [4a8493f]
+- Updated dependencies [d6ea4ea]
+- Updated dependencies [1aaee09]
+- Updated dependencies [12ba949]
+- Updated dependencies [a5df320]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [24286eb]
+- Updated dependencies [56b78ea]
+- Updated dependencies [abddd5b]
+- Updated dependencies [9419325]
+- Updated dependencies [52a5292]
+- Updated dependencies [96ee92a]
+- Updated dependencies [b8f0a40]
+- Updated dependencies [0665bc9]
+- Updated dependencies [cd0e531]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [97e4a7d]
+- Updated dependencies [ede3361]
+- Updated dependencies [1f7cddc]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [d8b35fb]
+- Updated dependencies [be7d2db]
+- Updated dependencies [2a4a00c]
+- Updated dependencies [6fe828e]
+- Updated dependencies [f00bc5d]
+- Updated dependencies [ba17115]
+- Updated dependencies [c53dd84]
+- Updated dependencies [4b46d6b]
+- Updated dependencies [a7553d3]
+- Updated dependencies [48c6e00]
+- Updated dependencies [d57c4d2]
+- Updated dependencies [94efc6d]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [6b6ec2e]
+- Updated dependencies [7d8cddb]
+- Updated dependencies [02584ce]
+- Updated dependencies [3094061]
+- Updated dependencies [6dc833e]
+- Updated dependencies [52a4d2f]
+- Updated dependencies [d9141bc]
+- Updated dependencies [3d2162a]
+- Updated dependencies [d602fd7]
+- Updated dependencies [23ae207]
+- Updated dependencies [8d94d3b]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [41b45cf]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [7971b35]
+- Updated dependencies [47e0d5d]
+- Updated dependencies [545ec28]
+- Updated dependencies [65b8f0d]
+- Updated dependencies [1b4efd0]
+  - @dxos/compute-runtime@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/protocols@0.18.0
+  - @dxos/edge-compute@0.18.0
+  - @dxos/echo-client@0.18.0
+  - @dxos/client@0.18.0
+  - @dxos/echo-host@0.18.0
+  - @dxos/esbuild-plugins@0.18.0
+  - @dxos/plugin-script@0.18.0
+  - @dxos/network-manager@0.18.0
+  - @dxos/async@0.18.0
+  - @dxos/qa@0.18.0
+  - @dxos/echo-doc@0.18.0
+  - @dxos/client-protocol@0.18.0
+  - @dxos/echo-protocol@0.18.0
+  - @dxos/edge-client@0.18.0
+  - @dxos/messaging@0.18.0
+  - @dxos/rpc@0.18.0
+  - @dxos/config@0.18.0
+  - @dxos/tracing@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/debug@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/node-std@0.18.0
+  - @dxos/random@0.18.0
+  - @dxos/util@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

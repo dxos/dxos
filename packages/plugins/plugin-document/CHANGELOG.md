@@ -1,5 +1,181 @@
 # @dxos/plugin-markdown
 
+## 0.18.0
+
+### Minor Changes
+
+- 12ba949: Filter a channel's messages from its toolbar and move between messages with the arrow keys or a click. `@dxos/react-ui-query` now exports the inbox's `QueryFilter` and `useQueryFilter`, and `Popover.Content` takes a `level`; object cards in popovers use the card surface and show message summaries without link markup. A chat keeps following its newest message after a reply is sent.
+- 96ee92a: DevTools: the Services panel gains a dependency graph drawn on the canvas, with each provider shown as its service card and each requirement as an arrow, framed by host. It opens as a full article with a choice of semantic, depth, layered, ranked and force layouts. `ServiceCard` takes `requirements={false}` to omit its requirement rows.
+- b8f0a40: Chat voice input, dictation and transcript recording stream straight to a speech model and show words as they are spoken, without joining a call. `@dxos/ai` adds `TranscriptionService` and `TranscriptionModel`, and the new `transcribeFile` operation turns an audio file into a transcript. Requires an EDGE that serves `/ai/v1/transcribe`.
+  
+  A transcript is a data type of its own: its feed holds `Transcript.TranscriptEntry` objects (utterances, gaps and annotations) instead of `Message`s, and `Transcript.toLines` folds them into what to show. Transcripts recorded before this are not shown and are not migrated. `ContentBlock.Annotation` and `ContentBlock.Candidate` are removed. Meeting transcripts need an EDGE built from this version.
+  
+  `@dxos/edge-client` no longer forwards a caller's `content-length` on AI requests, which made them fail outside browsers.
+- 38f956b: Markdown and rich text documents now flag misspellings, suggest links to people and organizations in the space, and can check grammar with a small model. A right-click (or Mod+.) menu offers the fixes, Ignore and Stop ignoring, Cut, Copy and Paste, and actions that other plugins contribute through `ContextMenuExtension`; an action receives the document's URI as `document`.
+  
+  plugin-brain adds a Facts companion beside every object that takes comments, showing the facts of its space. plugin-deck exports its companion pane as `@dxos/plugin-deck/Companion`.
+  
+  Comments can carry a suggested change that is applied in place. `CommentOperation.Suggest` posts a comment from the comment agent (its `AgentIdentity`) holding a `change` block and an explanation; the suggestion is shown above the explanation, with Apply and Dismiss. `CollaborationOperation.AcceptChange` takes an optional `branch`: without one it replaces the anchored text with `change.after`, only while the text still reads `change.before`, and can be undone.
+  
+  The rich text toolbar's block style menu shows its translated names, and choosing a style keeps the caret where it was and returns the focus to the document.
+- 908e4a3: Markdown and rich text documents now share one search bar (Cmd/Ctrl-F, with match options and replace), one toolbar, one image picker that takes an address or an uploaded file, and a toolbar beside the selected text; rich text documents can also hold tables, and a page-wide image no longer flickers under the pointer. A plugin added to an app's defaults (`useApp`) now turns on once in a profile that already saved its plugins, and stays off if the user turns it off. A drawing, game or other object whose plugin is off now shows one standard notice (`MissingPlugin` in `@dxos/app-toolkit`) with a button that enables it. The canvas toolbar is docked along the top instead of floating at the bottom, a new Snap to grid command puts the selected shapes on the grid in place and in size, and an STL export of a moved solid now exports it where it is drawn. Breaking: `onImageUpload` on `Editor.Toolbar` (`@dxos/react-ui-editor`) is now `onImage`, which opens the host's picker, and the toolbar shows undo, redo and image unless `showHistory` and `showImage` are off.
+- 4331354: `@dxos/plugin-markdown` is now `@dxos/plugin-document`, so it can hold rich text documents as well as markdown ones. Import the plugin as `DocumentPlugin` from `@dxos/plugin-document/DocumentPlugin`, and the article, cards and settings as `DocumentArticle`, `DocumentCard`, `EditableDocumentCard` and `DocumentSettings`. The plugin's name is now "Documents". The plugin key, operation keys, skill key and typename are unchanged, so saved settings, enabled plugins and agents keep working; `Markdown`, `MarkdownOperation`, `MarkdownCapabilities`, `MarkdownEvents` and `MarkdownEditor` keep their names.
+  
+  A document now chooses its format when it is created: the create dialog offers Markdown or Rich text (markdown when left empty), and `Markdown.make({ format: 'richtext' })` makes a rich one. Rich documents open in a Wordgard editor with `/` block commands and `@` links. Read or replace a document body as markdown, in either format, with `readMarkdown` and `writeMarkdown` from the new `@dxos/plugin-document/MarkdownContent` export, instead of reading or assigning `Text.content`. The `Open` and `Update` operations already do this; branch, checkpoint and suggestion operations refuse rich documents. "Copy as rich text" makes a rich copy of a markdown document.
+- 8c5fbc4: plugin-inbox: a board layout for the mailbox. A toolbar toggle (remembered per mailbox view) shows conversations as horizontally scrolling columns, one per topic, with unsorted conversations leftmost and an empty column last; dragging a conversation onto the empty column starts a topic, onto another column moves it there. Topics are local tags listed in order on the new optional `Mailbox.topics` field, so `#topic` search works on them too; `Topics` is exported as a subpath. `CardTile.Root` in `@dxos/react-ui-card` now takes `draggable`. Arrow keys move between cards across columns. Across `@dxos/react-ui`, an empty `Menu` never opens and `Card.Menu` disables its trigger when it has no items; arrow-key focus groups (`@dxos/react-focus`) scroll the next item to the nearest edge smoothly instead of jumping it to the centre. Mail now has read state: a canonical `unread` system tag, mapped both ways to Gmail's `UNREAD` label (`@dxos/plugin-google`) and to the absence of JMAP's `$seen` keyword (`@dxos/plugin-jmap`, which gains a tag push for it) and removed when a message is opened, drives an envelope icon on every mailbox card.
+- 6dc833e: Remove deprecated and unused exports that had no remaining callers, including the legacy `@dxos/rpc` client/server helpers, `defineObjectMigration` (use `Migration.define`), `@dxos/async` `trigger()`, `ObservableValue` and `streamToArray`, `@dxos/react-client` `useKeyStore`, and `@dxos/shell` `ShellProvider`; see the PR for the full list. Breaking for any consumer still importing one of these names.
+- e446686: Rich text documents take comments. Select text and add a comment from the object's actions or with Mod-'; the range is highlighted in every open editor and stays on the same words as people edit, and the comments companion reveals it. `@dxos/react-ui-document` exports a `comments()` editor extension and, from `@dxos/react-ui-document/model`, the conversions between editor positions and Automerge cursors. `CommentOperation.Create` with `range` on a rich text document reads the range as offsets into its markdown view, which is what an agent sees. `fromCursor` in `@dxos/echo-client` now reads end-of-text cursors, which a later release will write so that text typed after a comment at the end of a document stays outside it.
+
+### Patch Changes
+
+- abddd5b: Queries that follow references or relations no longer fail when a hit lives in another space, and `referencedBy` ignores a referrer in another space unless its reference names the queried space. A space deleted on EDGE is no longer polled for credentials, and old drawings with box-shaped sizes migrate without one bad drawing stopping the rest of the space.
+- b70d657: Declare `@dxos/react-ui-document` as a runtime dependency of `@dxos/plugin-document`, and publish it, so the published plugin resolves the rich-text editor it imports.
+- 65b8f0d: Edits are no longer stranded in memory when WebKit's network process dies under the native app: the client detects that the ports to its worker and to the tab coordinator are dead, reopens the link, replaces the worker and writes the pending changes to disk, including feed items and their deletions, and the UI keeps redrawing. On macOS, Cmd+Q, Dock Quit and logout wait for unsaved changes. The sync status popover lists changes not yet on disk, the progress indicator shows an offline icon and hides replication progress while disconnected, and the help menu no longer changes height during an update check.
+- Updated dependencies [7f6439e]
+- Updated dependencies [0bb1251]
+- Updated dependencies [e5add47]
+- Updated dependencies [dc29bd4]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [567b33e]
+- Updated dependencies [0064379]
+- Updated dependencies [9eabc10]
+- Updated dependencies [3250c0d]
+- Updated dependencies [95565bc]
+- Updated dependencies [c6f2ccb]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [8352d6b]
+- Updated dependencies [38ced3f]
+- Updated dependencies [a457f12]
+- Updated dependencies [ac5df84]
+- Updated dependencies [4a8493f]
+- Updated dependencies [d6ea4ea]
+- Updated dependencies [5d75f5a]
+- Updated dependencies [1aaee09]
+- Updated dependencies [12ba949]
+- Updated dependencies [62415d8]
+- Updated dependencies [a5df320]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [a5df320]
+- Updated dependencies [89a0c8f]
+- Updated dependencies [ab30077]
+- Updated dependencies [29e7b76]
+- Updated dependencies [abddd5b]
+- Updated dependencies [9419325]
+- Updated dependencies [e7a9b24]
+- Updated dependencies [52a5292]
+- Updated dependencies [96ee92a]
+- Updated dependencies [b8f0a40]
+- Updated dependencies [38f956b]
+- Updated dependencies [908e4a3]
+- Updated dependencies [0665bc9]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [3f25f94]
+- Updated dependencies [77f7838]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [6fe828e]
+- Updated dependencies [174b0e2]
+- Updated dependencies [a7af8ed]
+- Updated dependencies [73b5fbd]
+- Updated dependencies [2464771]
+- Updated dependencies [664db09]
+- Updated dependencies [4690e8b]
+- Updated dependencies [0471a3a]
+- Updated dependencies [06e681f]
+- Updated dependencies [98f93bc]
+- Updated dependencies [7e2aa6f]
+- Updated dependencies [48c6e00]
+- Updated dependencies [2c50285]
+- Updated dependencies [5dab0a2]
+- Updated dependencies [d57c4d2]
+- Updated dependencies [cc0397f]
+- Updated dependencies [94efc6d]
+- Updated dependencies [37c0c6c]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [352c3fc]
+- Updated dependencies [5780381]
+- Updated dependencies [b04f8c0]
+- Updated dependencies [b930857]
+- Updated dependencies [7690d3c]
+- Updated dependencies [5080a7d]
+- Updated dependencies [8af364f]
+- Updated dependencies [a218123]
+- Updated dependencies [52312c9]
+- Updated dependencies [cc0397f]
+- Updated dependencies [7e7aa44]
+- Updated dependencies [6dc833e]
+- Updated dependencies [e446686]
+- Updated dependencies [d3c40db]
+- Updated dependencies [2718cd4]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [30c7296]
+- Updated dependencies [41b45cf]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [ad06e1e]
+- Updated dependencies [676fd45]
+- Updated dependencies [ac46f00]
+- Updated dependencies [0d57954]
+- Updated dependencies [04121a9]
+- Updated dependencies [fa9d751]
+- Updated dependencies [cc0397f]
+- Updated dependencies [5a43453]
+- Updated dependencies [2a3c74c]
+- Updated dependencies [5898a9c]
+- Updated dependencies [0d5f1c0]
+- Updated dependencies [545ec28]
+- Updated dependencies [65b8f0d]
+- Updated dependencies [1b4efd0]
+  - @dxos/compute@0.18.0
+  - @dxos/assistant@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/ai@0.18.0
+  - @dxos/app-framework@0.18.0
+  - @dxos/app-toolkit@0.18.0
+  - @dxos/echo-client@0.18.0
+  - @dxos/client@0.18.0
+  - @dxos/react-ui-menu@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/ui-editor@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-ui-form@0.18.0
+  - @dxos/plugin-client@0.18.0
+  - @dxos/react-ui-document@0.18.0
+  - @dxos/react-ui-editor@0.18.0
+  - @dxos/react-ui-dnd@0.18.0
+  - @dxos/plugin-space@0.18.0
+  - @dxos/app-graph@0.18.0
+  - @dxos/halo@0.18.0
+  - @dxos/async@0.18.0
+  - @dxos/plugin-attention@0.18.0
+  - @dxos/plugin-graph@0.18.0
+  - @dxos/echo-doc@0.18.0
+  - @dxos/echo-react@0.18.0
+  - @dxos/client-protocol@0.18.0
+  - @dxos/react-client@0.18.0
+  - @dxos/schema@0.18.0
+  - @dxos/versioning@0.18.0
+  - @dxos/react-ui-attention@0.18.0
+  - @dxos/react-ui-components@0.18.0
+  - @dxos/halo-react@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/react-hooks@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/react-focus@0.18.0
+  - @dxos/ui@0.18.0
+  - @dxos/ui-theme@0.18.0
+  - @dxos/ui-types@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

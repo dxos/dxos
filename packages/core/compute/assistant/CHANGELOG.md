@@ -1,5 +1,113 @@
 # @dxos/assistant
 
+## 0.18.0
+
+### Minor Changes
+
+- dc29bd4: A prompt queued while the agent's own turn on the main thread is running tools now joins that turn after the tool results, before the next model call, so a correction steers the work in progress instead of waiting for the turn to end. With parallel threads on, or on a producer that does not take up queued prompts (code mode, the Claude Agent SDK), queued prompts still wait for their own turn. Queued prompts in the chat show "Send now" as a text action beside "Remove".
+- c6f2ccb: The agent loop is now `Harness` in `@dxos/assistant`: the queue, turns, tool calls, request hooks, delegation and
+  wakes of one conversation, stepped by its host through `submit`, `run`, `childExited`, `stop` and `close`.
+  `SessionProcess` binds it to the process API, and a session's turns come from a `TurnProducer`.
+  
+  Two opt-in extensions build on it: steps the agent keeps for a conversation, and a supervisor turn that plans each
+  prompt into steps and hands over with `start_work`, so the same turn then does them. Experimental assistant settings turn them on, and a chat lists its steps
+  above the prompt.
+  
+  Breaking: `Delegation`, `DelegationStrategy`, `TurnProducer`, `TurnRequest`, `MakeTurnProducer`,
+  `MakeTurnProducerOptions`, `makeAiSessionTurnProducer`, `ThreadingOptions`, `Tenant`, `tenantOf`, `LaneRunner`,
+  `runLanes` and `DEFAULT_THREAD_LIMIT` moved from `@dxos/agent-runtime` to `@dxos/assistant`. Import them from
+  `@dxos/assistant`.
+- 4a8493f: echo-client's registry can now consult async sources for what it does not hold. `HypergraphImpl.registerRegistrySource(source)` takes a `RegistrySource` (`resolve(uri)`, and optionally `query(query)`) and replaces `registerTypeSource`. A registry query's `run()` asks the sources before it answers: by key, or, for a query that names none, by enumerating. A registry URI (`dxn:`) resolves through them too. `runSync()` and `results` still read only what the registry holds, and `@dxos/echo`'s `Registry` interface is unchanged. The compute runtime's `typeSource` option becomes `registrySource`. `describeTypes` now takes the type entities to describe rather than a database. The skill manager's `queryTypes` reads them with a registry-scoped database query, so it also lists types from the registry's sources.
+  
+  `PluginProtocol.Env` gains an optional `REGISTRY` (`PluginProtocol.Registry`). EDGE uses it to resolve and list the types, skills and operation records its enabled plugins publish, and a plugin bundle's host makes it the source of each invocation's registry. A skill bound by registry URI, `querySkills` and `queryTypes` then reach whichever plugin contributes the entity, not only the bundle's own. `TYPE_REGISTRY` remains for hosts published before `REGISTRY`.
+- 1aaee09: Channels and thread chats support replies, editing and deleting your own messages, emoji reactions to other people's, `@` mentions that alert people through their inbox, `+` object links, `/` commands, shortcodes for every emoji and starting a call, and a meeting can be created without a calendar event. Mentioning `@Kai` in a channel or thread chat gets a reply from the assistant, which works in a sub-thread of the chat's feed (`AppCapabilities.ChatAgentRunner`), shows the step it is at and can be stopped from the message's toolbar, as it now also does in comment threads (`PendingReply` in `@dxos/app-toolkit`). Its replies link the objects it created, and comments draw such links as chips. A new comment's input takes focus also when another companion tab was showing. It can create and edit objects from there but not delete them: `Process.Authority.withhold` refuses a process, and whatever it spawns, the operations of a mutation class. A chat's messages fade out under its top edge (`MessageList.Fade`; `ScrollContainer.Fade` takes `visible` from a host that scrolls its own viewport), and an SVG drawing spans its whole card. A call that cannot be joined now shows why, and the call button is disabled for an identity with no DXOS account. The assistant, chats and comments share one input (`ChatComposer` in `@dxos/react-ui-chat`) and one message list, and the assistant links objects with `+` instead of `@`. Breaking: `Message.Textbox`, `Message.Group` and the `editable` and `currentId` props are removed from `@dxos/react-ui-thread`; pass `onMessageUpdate`, `onMessageDelete` and `onMessageReply` to `Thread.Root` to offer editing, deleting and replying.
+- 98f93bc: Plugins can add items to a call's menu through `CallsCapabilities.CallMenu`; the meeting plugin uses it for Start/Stop transcription, and `MeetingOperation.SetTranscription` takes the call's room to activate its meeting. Transcript mentions are linked through `@dxos/pipeline-transcription`'s entity lookup; the proper-noun extraction and `findReferences` are removed from `@dxos/assistant/Extraction` (breaking).
+- 30c7296: An agent's goals are now steps: light tasks of one session, each part of another step, of one of the session's tasks, or of the session itself. A chat shows its tasks and steps as one tree above the prompt, with the time spent on each, which counts up while the item is worked on and stops when it is finished. `TaskList` takes `steps`, `timings` and an `anchor`, and has a `time` column; `Task.statusChangedAt` says when a task took its status.
+  
+  Breaking: `Goals` in `@dxos/assistant` is `Steps`, its tools are `step_add`, `step_update` and `step_list`, and `Goals.extension(feed, db)` is `Steps.extension({ chat, feed, db })`. `ExtensionOptions.goals` and the assistant's `goals` setting are `steps`, so a person who had turned goals on turns steps on once. `Chat.Goals` is gone: the tasks above `Chat.Prompt` include the steps. Goals already in a conversation are read as steps.
+
+### Patch Changes
+
+- 0bb1251: Agent turns now state today's date (UTC) at the end of the system prompt, so the model no longer resolves a date given without a year, such as a milestone on "12 December", to a past year. `createSystemPrompt` no longer renders its own date and time line, and `SystemPromptOptions` drops `DATETIME`. The model-fixture matcher in `@dxos/ai/testing` ignores the date section, in both Effect prompts and Anthropic request bodies, so recorded conversations replay on any day.
+- Updated dependencies [7f6439e]
+- Updated dependencies [ac46f00]
+- Updated dependencies [e5add47]
+- Updated dependencies [05d19a3]
+- Updated dependencies [f1eb193]
+- Updated dependencies [567b33e]
+- Updated dependencies [0064379]
+- Updated dependencies [9eabc10]
+- Updated dependencies [3250c0d]
+- Updated dependencies [bc5e2ab]
+- Updated dependencies [70fd4dc]
+- Updated dependencies [38ced3f]
+- Updated dependencies [a457f12]
+- Updated dependencies [ac5df84]
+- Updated dependencies [4a8493f]
+- Updated dependencies [1aaee09]
+- Updated dependencies [12ba949]
+- Updated dependencies [f3b7b73]
+- Updated dependencies [b3a4549]
+- Updated dependencies [1ae3f18]
+- Updated dependencies [ab30077]
+- Updated dependencies [56b78ea]
+- Updated dependencies [abddd5b]
+- Updated dependencies [9419325]
+- Updated dependencies [52a5292]
+- Updated dependencies [96ee92a]
+- Updated dependencies [b8f0a40]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [97e4a7d]
+- Updated dependencies [1f7cddc]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [be7d2db]
+- Updated dependencies [6fe828e]
+- Updated dependencies [2464771]
+- Updated dependencies [664db09]
+- Updated dependencies [06e681f]
+- Updated dependencies [7e2aa6f]
+- Updated dependencies [48c6e00]
+- Updated dependencies [94efc6d]
+- Updated dependencies [37c0c6c]
+- Updated dependencies [cc0397f]
+- Updated dependencies [b382ee0]
+- Updated dependencies [5780381]
+- Updated dependencies [7690d3c]
+- Updated dependencies [5080a7d]
+- Updated dependencies [6dc833e]
+- Updated dependencies [52a4d2f]
+- Updated dependencies [2718cd4]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [41b45cf]
+- Updated dependencies [c9e6cdc]
+- Updated dependencies [2a3c74c]
+- Updated dependencies [545ec28]
+- Updated dependencies [65b8f0d]
+- Updated dependencies [1b4efd0]
+  - @dxos/compute@0.18.0
+  - @dxos/compute-runtime@0.18.0
+  - @dxos/echo@0.18.0
+  - @dxos/ai@0.18.0
+  - @dxos/echo-client@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/echo-doc@0.18.0
+  - @dxos/schema@0.18.0
+  - @dxos/mcp-client@0.18.0
+  - @dxos/echo-protocol@0.18.0
+  - @dxos/effect@0.18.0
+  - @dxos/sql-sqlite@0.18.0
+  - @dxos/context@0.18.0
+  - @dxos/debug@0.18.0
+  - @dxos/errors@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/keys@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/node-std@0.18.0
+  - @dxos/util@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

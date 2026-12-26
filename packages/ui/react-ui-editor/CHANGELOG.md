@@ -1,5 +1,56 @@
 # @dxos/react-ui-editor
 
+## 0.18.0
+
+### Minor Changes
+
+- 37c0c6c: Outlines show objects, views and an agent's answers in their rows. A link to a task is a pill with the task's current status, and a link to a view lists the view's live results below it. A view's card and properties are now its editor, where the card showed raw JSON. An item assigned to the assistant with "Assign to Kai" in the row menu is answered in place through the outline's companion chat, with further items nested under it when the answer has several parts. The row menu gains "Toggle checkbox" and "Convert to view", and editor menus show keyboard shortcuts through `EditorMenuItem.keyBinding`. Updating an outline's checkbox by title no longer drops its indentation. Tab nests a row that has no text yet. An inline tag in an indented editor line is no longer clipped.
+  
+  For plugin authors: `@dxos/ui-editor` adds `liveItems`, `itemRequests`, `requestItem` and `createObjectLinkWatcher`, and `AssistantOperation.RunPromptInChat` takes a `context` that the chat shows folded above the prompt.
+- ad06e1e: Add slide templates to presentations: a page of nested grid cells that a slide fills, picked in the layout picker and edited with guides and rulers. A markdown document's tables are now edited in place by a table editor, and a tooltip no longer opens over the menu its trigger has opened. A new markdown table is three columns by three rows of empty cells, with the caret in its first cell. The table's toolbar shows only while the focus is in the table, Backspace or Delete beside a table goes into it without deleting it, and a table that holds a suggested change is shown as its markdown so the change stays in view. On a locked canvas the radial menu shows only Copy, where it used to show every command disabled and submenus that did not open. A slide whose frontmatter says `autosize: true` shrinks its body until each region fits its cell.
+- ac46f00: Tables in a markdown document draw the formatting inside their cells (bold, italic, struck and code text, and links), and a cell shows its markdown while it is edited. The handle over a column is at the column's left edge. A table larger than its space scrolls with the overlay scrollbar. The table's toolbar has smaller corners and the same inset on every side. An object's form that closes when done (`ObjectProperties` with `onClose`, such as the rename dialog) opens with the name focused, and Enter in a single-line field, or Cmd/Ctrl+Enter in any, saves and closes it; a number out of bounds, or text that is no number, is first replaced in the field by the value that would be saved.
+- 04121a9: `TableEditor.Root` takes `readOnly` to show a table that cannot be edited: its cells are read only, no row or column action is offered, and Tab at the table's edge leaves the table instead of adding a row. The `@dxos/react-ui-editor/testing` entry is now part of the library build (with `@dxos/random`, which it uses, as a dependency), and a row or column inserted after the focused cell was removed puts the focus in a cell that still exists.
+
+### Patch Changes
+
+- 77f7838: The editor's `/` menu now has the same 8px inset above and below its rows as at the sides, also when a highlighted row scrolls into view. Its height follows the theme's row size and counts group labels and separators, so `numItems` items always show.
+- 0d57954: A selection change in a fitted `GridEditor` draws again only the cells it selects or deselects, and a `TableEditor` cell is drawn again only when its own text, alignment or block changes, so a large table stays responsive as it is edited.
+- fa9d751: A fitted `GridEditor` takes the width of what its cells hold rather than its container's, so a grid wider than its host is scrolled by the host instead of squeezing its columns to nothing. `TableEditorFrame` draws its table in its own scroller, at most 32rem tall, with a band above and beside the table for the tracks' handles. A cell's typed text that was not yet written is dropped when `TableEditor.Root` becomes `readOnly`, so the cell shows the table's own text. `TableEditor.Root` takes `maxRows` and `maxColumns`: a table at either limit offers no insert for that track, and Tab past its last cell leaves it rather than adding a row.
+- Updated dependencies [5d75f5a]
+- Updated dependencies [1aaee09]
+- Updated dependencies [695e9c0]
+- Updated dependencies [73b5fbd]
+- Updated dependencies [0471a3a]
+- Updated dependencies [cc0397f]
+- Updated dependencies [37c0c6c]
+- Updated dependencies [b04f8c0]
+- Updated dependencies [b930857]
+- Updated dependencies [8af364f]
+- Updated dependencies [a218123]
+- Updated dependencies [d3c40db]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [ad06e1e]
+- Updated dependencies [0d57954]
+- Updated dependencies [fa9d751]
+- Updated dependencies [5a43453]
+- Updated dependencies [5898a9c]
+- Updated dependencies [0d5f1c0]
+- Updated dependencies [65b8f0d]
+  - @dxos/react-ui-menu@0.18.0
+  - @dxos/ui-editor@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/app-graph@0.18.0
+  - @dxos/react-ui-grid-layout@0.18.0
+  - @dxos/async@0.18.0
+  - @dxos/react-hooks@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/random@0.18.0
+  - @dxos/util@0.18.0
+  - @dxos/react-focus@0.18.0
+  - @dxos/ui-theme@0.18.0
+  - @dxos/ui-types@0.18.0
+
 ## 0.17.0
 
 ### Minor Changes

@@ -1,5 +1,64 @@
 # @dxos/react-ui-rdf
 
+## 0.18.0
+
+### Minor Changes
+
+- 9091c2f: Mentioning the assistant in a chat that is read for facts gives it the tools to look those facts up, so it can answer about things said before the messages it is given. Facts about a person or organization in the space are stored under that object, and the facts list marks people, organizations, places and events with an icon. A trigger that fires at startup before its operation is registered now runs once it is, and no longer loses the data it was waiting on. Filter boxes show plain words in the default text color.
+
+### Patch Changes
+
+- 3dc7959: Brain now provides each space's facts (`MemoryService` and `RdfStore`) in place of the Client plugin, so operations that declare them need Brain enabled. The Agent and Discord plugins enable it for you. Fact cards also have padding around and between them.
+- Updated dependencies [05d19a3]
+- Updated dependencies [5d75f5a]
+- Updated dependencies [1aaee09]
+- Updated dependencies [12ba949]
+- Updated dependencies [ab30077]
+- Updated dependencies [abddd5b]
+- Updated dependencies [9419325]
+- Updated dependencies [52a5292]
+- Updated dependencies [96ee92a]
+- Updated dependencies [b8f0a40]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [6fe828e]
+- Updated dependencies [73b5fbd]
+- Updated dependencies [0471a3a]
+- Updated dependencies [48c6e00]
+- Updated dependencies [cc0397f]
+- Updated dependencies [94efc6d]
+- Updated dependencies [37c0c6c]
+- Updated dependencies [b930857]
+- Updated dependencies [8af364f]
+- Updated dependencies [a218123]
+- Updated dependencies [6dc833e]
+- Updated dependencies [d3c40db]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [49790f7]
+- Updated dependencies [5a43453]
+- Updated dependencies [2a3c74c]
+- Updated dependencies [5898a9c]
+- Updated dependencies [0d5f1c0]
+- Updated dependencies [545ec28]
+- Updated dependencies [65b8f0d]
+  - @dxos/echo@0.18.0
+  - @dxos/react-ui-menu@0.18.0
+  - @dxos/types@0.18.0
+  - @dxos/ui-editor@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-ui-list@0.18.0
+  - @dxos/pipeline-rdf@0.18.0
+  - @dxos/react-ui-graph@0.18.0
+  - @dxos/react-hooks@0.18.0
+  - @dxos/echo-memory@0.18.0
+  - @dxos/ui-theme@0.18.0
+  - @dxos/ui-types@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

@@ -1,5 +1,50 @@
 # @dxos/react-ui-board
 
+## 0.18.0
+
+### Minor Changes
+
+- c1ba67a: `Board` tracks can differ in size and be dragged by `Board.Guides`, a board can scroll or grow in either direction (`scroll`, `growth`, `bounds.maxRows`), and with `keyboard` its tiles are navigated, selected, moved, resized, deleted and entered from the keyboard; selection in any collection now comes from `useSelectionModel` in `@dxos/react-ui`. Breaking: `Board.Root` takes `selection` in place of `selectionMode`, `selected`, `defaultSelected` and `onSelectedChange`, and the board geometry helpers take `Tracks` and track ranges in place of a cell size and counts.
+- ba17115: Finance gets one model with a portfolio dashboard, and IBKR becomes a connector that imports into it. `Plot` gains a `line` type for time series (ISO dates on a time axis, `dashed` series, and `masked` values for line and bar charts), and `Board.Root` takes `initialScroll: 'start'` for boards read from the top. `@dxos/plugin-google/Gmail` exposes the Gmail API service, its credentials and message types so a script can read mail without syncing a mailbox. Scripts may import `effect/Stream` and `@dxos/pipeline` to run pipeline stages, and `Database.resolve('dxn:<operation key>')` in a script resolves another plugin's operation for `Operation.invoke`, as in agent code mode.
+
+### Patch Changes
+
+- Updated dependencies [05d19a3]
+- Updated dependencies [1aaee09]
+- Updated dependencies [12ba949]
+- Updated dependencies [abddd5b]
+- Updated dependencies [9419325]
+- Updated dependencies [52a5292]
+- Updated dependencies [96ee92a]
+- Updated dependencies [b8f0a40]
+- Updated dependencies [127bbe7]
+- Updated dependencies [48eee56]
+- Updated dependencies [a393f81]
+- Updated dependencies [6f5a3c5]
+- Updated dependencies [695e9c0]
+- Updated dependencies [6fe828e]
+- Updated dependencies [4690e8b]
+- Updated dependencies [0471a3a]
+- Updated dependencies [48c6e00]
+- Updated dependencies [94efc6d]
+- Updated dependencies [37c0c6c]
+- Updated dependencies [7e7aa44]
+- Updated dependencies [6dc833e]
+- Updated dependencies [d3c40db]
+- Updated dependencies [0e21165]
+- Updated dependencies [5d9faab]
+- Updated dependencies [b11bcdc]
+- Updated dependencies [5a43453]
+- Updated dependencies [0d5f1c0]
+- Updated dependencies [545ec28]
+- Updated dependencies [65b8f0d]
+  - @dxos/echo@0.18.0
+  - @dxos/react-ui@0.18.0
+  - @dxos/react-ui-dnd@0.18.0
+  - @dxos/invariant@0.18.0
+  - @dxos/react-focus@0.18.0
+  - @dxos/ui-theme@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes

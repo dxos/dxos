@@ -1,5 +1,14 @@
 # @dxos/react-hooks
 
+## 0.18.0
+
+### Patch Changes
+
+- Updated dependencies [65b8f0d]
+  - @dxos/async@0.18.0
+  - @dxos/log@0.18.0
+  - @dxos/util@0.18.0
+
 ## 0.17.0
 
 ### Patch Changes
