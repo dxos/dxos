@@ -273,7 +273,7 @@ feat F-2: Companion Chat
     then: a companion chat panel is shown alongside the object
   req F-2.2:
     when: companion chat does not yet exist
-    then: op:EnsureCompanionChat gives the panel an unsaved one, which is saved when something is first sent to it
+    then: op:EnsureCompanionChat gives the panel an unsaved one, which is saved when something is first sent to it; the panel shows that turn while it runs, whoever sent it
   req F-2.3:
     when: op:EnsureCompanionChat resolves a companion chat
     then: op:BindChatContext runs every cap:SubjectContext contribution that applies to the primary
@@ -1734,6 +1734,15 @@ decision D-87: `RunPromptInChat` saves an unsaved chat under its `companionTo` b
   for: user:dmaretskyi
   affects: [EnsureCompanionChat, F-2.3]
   why: A thread belongs to one chat, so it means nothing for a chat still to be found.
+```
+
+```mdl
+decision D-88: A panel attaches to its chat's session once the chat is saved, not when the panel opens.
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.2]
+  why: An unsaved chat has no session to attach to, so a turn started from elsewhere, such as an outline item, ran beside a panel that looked idle.
 ```
 
 ## Appendix: Extension Definitions
