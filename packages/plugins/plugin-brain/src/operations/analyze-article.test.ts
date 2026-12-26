@@ -5,6 +5,7 @@
 import { describe, it } from '@effect/vitest';
 import * as AiError from 'effect/ai/AiError';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import { expect } from 'vitest';
@@ -16,7 +17,7 @@ import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import { Fact, MemoryQuery, MemoryService, Pipeline } from '@dxos/echo-memory';
 import { MemorySqlite } from '@dxos/echo-memory-sqlite';
 import * as RdfStore from '@dxos/echo-memory/RdfStore';
-import { Profile, forgetDeleted } from '@dxos/pipeline-conversation';
+import { Profile, analyzeText, forgetDeleted } from '@dxos/pipeline-conversation';
 import { ScriptedExtractor } from '@dxos/pipeline-conversation/testing';
 import * as Markdown from '@dxos/plugin-document/Markdown';
 import { Text } from '@dxos/schema';
@@ -24,6 +25,7 @@ import { Organization, Outline, Person } from '@dxos/types';
 
 import { ArticleInsights } from '#types';
 
+import { loadBlocks } from '../article-text.ts';
 import analyzeArticle from './analyze-article.ts';
 import { queryCompactFacts } from './query-facts.ts';
 import setArticleAnalysis from './set-article-analysis.ts';
@@ -171,6 +173,32 @@ describe('AnalyzeArticle', () => {
       write('Omar owns the parser');
       // What was removed is what the text said before the first keystroke, which was nothing.
       yield* analyzeArticle.handler({ subject: Ref.make(document), edited: ['Omar owns the parser'], removed: [] });
+      expect(yield* objectsOf(document)).toEqual(['the parser']);
+    }).pipe(Effect.provide(services())),
+  );
+
+  it.live('a paragraph whose removal could not be recorded is forgotten by the next run', () =>
+    Effect.gen(function* () {
+      const document = yield* Database.add(Markdown.make({ content: DOCUMENT }));
+      yield* setEnabled(document, true);
+      // As another device reads it, so that here only the edit says what was removed.
+      yield* analyzeText(document, { blocks: yield* loadBlocks(document) });
+      const text = yield* Database.load(document.content);
+      Obj.update(text, (text) => void (text.content = 'Omar owns the parser.'));
+      const memory = yield* MemoryService.MemoryService;
+      const failed = yield* analyzeArticle
+        .handler({ subject: Ref.make(document), edited: [], removed: ['Priya owns the mailer.'] })
+        .pipe(
+          Effect.provideService(MemoryService.MemoryService, {
+            ...memory,
+            query: () => Effect.die(new Error('Not available.')),
+          }),
+          Effect.exit,
+        );
+      expect(Exit.isFailure(failed)).toBe(true);
+      expect(yield* analyzeArticle.handler({ subject: Ref.make(document), edited: [] })).toMatchObject({
+        forgotten: 1,
+      });
       expect(yield* objectsOf(document)).toEqual(['the parser']);
     }).pipe(Effect.provide(services())),
   );

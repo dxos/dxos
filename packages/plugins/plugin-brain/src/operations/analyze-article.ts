@@ -52,8 +52,12 @@ const turnedOff = Effect.fnUntraced(function* (article: Article, found: readonly
       }
       check();
     };
-    const unsubscribe = [Obj.subscribe(article, check), query.subscribe(() => watch(query.results))];
     watch(found);
+    const unsubscribe = [
+      Obj.subscribe(article, check),
+      // At once too, for settings that arrived since the ones found were read.
+      query.subscribe(() => watch(query.results), { fire: true }),
+    ];
     return Effect.sync(() => [...unsubscribe, ...watched.values()].forEach((unsubscribe) => unsubscribe()));
   });
 });
@@ -80,8 +84,8 @@ const handler = BrainOperation.AnalyzeArticle.pipe(
           const gone = new Set([...removed, ...(session?.present ?? [])]).difference(present);
           // With what was written earlier, as reading that may have failed; what was read is not read again.
           const written = new Set([...(session?.edited ?? []), ...(edited ?? [])]).intersection(present);
-          // Until this run is through, so that one that stops early leaves nothing out.
-          sessions.set(subject, { present: present.union(session?.present ?? new Set()), edited: written });
+          // Until this run is through, so that one that stops early or fails leaves nothing out.
+          sessions.set(subject, { present: present.union(gone), edited: written });
           const title = Obj.getLabel(subject);
           const isOutline = Obj.instanceOf(Outline.Outline, subject);
           let done = NOTHING;

@@ -98,13 +98,21 @@ describe('ProofingController', () => {
           return new Map();
         }),
     };
-    const deferred = wordRule('grammar', 'teh');
-    const controller = new ProofingController([spelling, { ...deferred, deferred: true }], {
+    // Counted where it is called, as what a deferred rule does runs later.
+    let calls = 0;
+    const deferred: Rule = {
+      id: 'grammar',
+      deferred: true,
+      check: () => {
+        calls++;
+        return Effect.succeed(new Map());
+      },
+    };
+    const controller = new ProofingController([spelling, deferred], {
       isEnabled: (id) => id !== 'grammar' || grammar,
     });
     await EffectEx.runPromise(controller.check('teh cat'));
-    await new Promise((resolve) => setTimeout(resolve));
-    expect(deferred.checked).toEqual([]);
+    expect(calls).toBe(0);
   });
 
   test('a link finding suppresses an overlapping spelling finding', async ({ expect }) => {
