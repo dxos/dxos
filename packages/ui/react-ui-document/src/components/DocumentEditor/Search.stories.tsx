@@ -347,6 +347,7 @@ export const Toolbar: Story = {
       const source = await body.findByLabelText(/Image source/);
       await waitFor(() => expect(source).toHaveFocus());
       await expect(body.getByLabelText('Alternative text')).toBeVisible();
+      await userEvent.click(body.getByRole('button', { name: 'Upload image' }));
       const input = body.getByTestId('document.image-form').querySelector<HTMLInputElement>('input[type="file"]');
       await expect(input).not.toBeNull();
       if (input) {

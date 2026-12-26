@@ -3,13 +3,10 @@
 //
 
 import * as Schema from 'effect/Schema';
-import React, { type ChangeEvent, useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 
-import { log } from '@dxos/log';
 import { Form } from '@dxos/react-ui-form';
-import * as Button from '@dxos/react-ui/Button';
 import * as Hooks from '@dxos/react-ui/Hooks';
-import * as SystemButton from '@dxos/react-ui/SystemButton';
 
 import { translationKey } from '#translations';
 
@@ -26,8 +23,6 @@ const createImageSchema = (styles: readonly ImageStyle[]) =>
     style: Schema.optional(Schema.Literals(styles).annotate({ title: 'Image style' })),
     width: Schema.optional(Schema.Number.annotate({ title: 'Width in pixels' })),
   });
-
-const fieldOverrides = { src: { autoFocus: true } };
 
 export type ImageValues = Schema.Schema.Type<ReturnType<typeof createImageSchema>>;
 
@@ -54,25 +49,47 @@ export const ImageForm = ({ values: initialValues, styles, onUpload, onSave, onC
   const [values, setValues] = useState<Partial<ImageValues>>(initialValues);
   const [uploading, setUploading] = useState(false);
 
-  const handleFileChange = async ({ target }: ChangeEvent<HTMLInputElement>) => {
-    const file = target.files?.[0];
-    // Cleared so that picking the same file again is a change.
-    target.value = '';
-    if (!file || !onUpload) {
-      return;
-    }
-    setUploading(true);
-    try {
-      const src = await onUpload(file);
-      if (src) {
-        setValues((values) => ({ ...values, src, alt: values.alt || file.name.replace(/\.[^.]+$/, '') }));
+  const inputRef = useRef<HTMLInputElement>(null);
+  const fieldOverrides = useMemo(() => {
+    const upload = async (file: File) => {
+      setUploading(true);
+      try {
+        const src = await onUpload?.(file);
+        if (src) {
+          setValues((values) => ({ ...values, src, alt: values.alt || file.name.replace(/\.[^.]+$/, '') }));
+        }
+      } finally {
+        setUploading(false);
       }
-    } catch (error) {
-      log.catch(error);
-    } finally {
-      setUploading(false);
-    }
-  };
+    };
+
+    // Resolves with no value of its own, since an upload sets the alternative text too; the field shows a rejection.
+    const run = () =>
+      new Promise<undefined>((resolve, reject) => {
+        const input = inputRef.current;
+        if (!input) {
+          resolve(undefined);
+          return;
+        }
+        // Cleared so that picking the same file again is a change.
+        input.value = '';
+        input.onchange = () => {
+          const file = input.files?.[0];
+          if (file) {
+            upload(file).then(() => resolve(undefined), reject);
+          }
+        };
+        input.click();
+      });
+
+    return {
+      src: {
+        autoFocus: true,
+        readonly: uploading,
+        ...(onUpload && { action: { label: t('image.upload.label'), icon: 'ph--upload-simple--regular', run } }),
+      },
+    };
+  }, [onUpload, uploading, t]);
 
   return (
     <Form.Root
@@ -86,18 +103,7 @@ export const ImageForm = ({ values: initialValues, styles, onUpload, onSave, onC
     >
       <Form.Viewport>
         <Form.Content>
-          {onUpload && (
-            <Button.Group fill>
-              <SystemButton.Upload
-                accept='image/*'
-                iconOnly={false}
-                label={t('image.upload.label')}
-                disabled={uploading}
-                onFileChange={handleFileChange}
-                data-testid='document.image-form.upload'
-              />
-            </Button.Group>
-          )}
+          {onUpload && <input hidden type='file' accept='image/*' ref={inputRef} />}
           <Form.Fields />
           <Form.Actions iconOnly submitDisabled={uploading} />
         </Form.Content>
