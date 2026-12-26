@@ -15,6 +15,7 @@ export const CliLoginDialog: ComponentType<any> = lazy(() => import('./CliLoginD
 export const ContactPickerContainer: ComponentType<any> = lazy(() => import('./ContactPickerContainer/index.ts'));
 export const ContactsContainer: ComponentType<any> = lazy(() => import('./ContactsContainer/index.ts'));
 export const DevicesContainer: ComponentType<any> = lazy(() => import('./DevicesContainer/index.ts'));
+export const EmailInvitationContainer: ComponentType<any> = lazy(() => import('./EmailInvitationContainer/index.ts'));
 export const InvitationsContainer: ComponentType<any> = lazy(() => import('./InvitationsContainer/index.ts'));
 export const SpaceInvitationContainer: LazyExoticComponent<ComponentType<SpaceInvitationContainerProps>> = lazy(
   () => import('./SpaceInvitationContainer/index.ts'),

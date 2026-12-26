@@ -507,6 +507,12 @@ feat F-2: Membership and Sharing
   req F-2.2: MembersContainer shows all current members with their presence status.
   req F-2.3: User can generate single-use or multi-use invitation links.
   req F-2.4: User can get a direct shareable link to a space or object via op:SpaceOperation.GetShareLink.
+  req F-2.5:
+    when: a member enters an email address in the members settings
+    then: they get a single-use link that admits its holder as an editor; when the address has no account, the link also carries an account invitation and the address
+  req F-2.6:
+    when: someone without an account opens a link that carries both invitations
+    then: they confirm or change the address, the account is created, and only then do they join the space
 ```
 
 ```mdl
@@ -2330,6 +2336,23 @@ decision D-154: A View opens in ViewEditor on its own, as a card and as properti
   for: user:dmaretskyi
   affects: [ViewEditor, F-7.4]
   why: An outline links a View directly, and its card fell back to raw JSON.
+```
+
+```mdl
+decision D-155: A member invites someone who has no account by entering their email address, and gets one link to copy that carries both the space invitation and an account invitation. Emailing the link from Hub comes later.
+  date: 2026-12-26
+  by: user:wittjosiah
+  affects: [MembersContainer, F-2.5]
+  why: The address travels with the invitation, so Hub accounts keep a required email.
+```
+
+```mdl
+decision D-156: The guest confirms the address before anything is redeemed, and joins the space only once the account exists. A link made from an email address is single-use and admits an editor.
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [F-2.5, F-2.6]
+  why: A copied link does not prove who holds the mailbox, and EDGE replicates nothing to an identity without an account.
 ```
 
 ## Appendix: Extension Definitions

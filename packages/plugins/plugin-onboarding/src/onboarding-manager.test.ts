@@ -5,6 +5,7 @@
 import { describe, onTestFinished, test, vi } from 'vitest';
 
 import type * as Capabilities from '@dxos/app-framework/Capabilities';
+import type * as Account from '@dxos/app-toolkit/Account';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import { Trigger } from '@dxos/async';
 import { Client } from '@dxos/client';
@@ -252,6 +253,101 @@ describe('OnboardingManager', () => {
     expect(await new PendingSpaceInvitation(storage).take()).toBe('space-code');
   });
 
+  describe('a link that carries both a space and an account invitation', () => {
+    const LINK = {
+      hubUrl: 'https://hub.example.com',
+      spaceInvitationCode: 'space-code',
+      accountInvitationCode: 'XK4F9P2A',
+      email: 'guest@example.com',
+    };
+
+    test('asks for the address first, then joins once the account exists', async ({ expect }) => {
+      const redeeming = new Trigger();
+      const hub = stubHub({ redeem: () => redeeming.wait() });
+      const { manager, client, calls, getCalls } = await createManager(LINK);
+      await manager.initialize();
+      expect(getCalls(LayoutOperation.UpdateDialog)).toEqual([
+        expect.objectContaining({
+          input: expect.objectContaining({
+            subject: WELCOME_SCREEN,
+            props: { invitation: { email: 'guest@example.com', code: 'XK4F9P2A' } },
+          }),
+        }),
+      ]);
+      expect(getCalls(ClientOperation.CreateIdentity)).toHaveLength(0);
+
+      const signUp = manager.signUp({ email: 'mine@example.com', code: 'XK4F9P2A' });
+      await expect.poll(() => hub.redeemed).toEqual(['mine@example.com']);
+      expect(client.halo.identity.get()).not.toBeNull();
+      expect(closes(calls)).toBe(0);
+      expect(getCalls(SpaceOperation.Join)).toHaveLength(0);
+
+      redeeming.wake();
+      expect(await signUp).toBeUndefined();
+      expect(closes(calls)).toBe(1);
+      expect(getCalls(SpaceOperation.Join)).toEqual([
+        expect.objectContaining({ input: { invitationCode: 'space-code' } }),
+      ]);
+    });
+
+    test('a spent invitation creates no identity', async ({ expect }) => {
+      stubHub({ valid: false });
+      const { manager, getCalls } = await createManager(LINK);
+      await manager.initialize();
+
+      expect(await manager.signUp({ email: 'guest@example.com', code: 'XK4F9P2A' })).toBe('invitation-invalid');
+      expect(getCalls(ClientOperation.CreateIdentity)).toHaveLength(0);
+    });
+
+    test('a failed redemption keeps the gate shut until a retry succeeds', async ({ expect }) => {
+      let offline = true;
+      const hub = stubHub({ redeem: () => (offline ? Promise.reject(new Error('offline')) : undefined) });
+      const { manager, calls, getCalls } = await createManager({ ...LINK, accountStatus: 'missing' });
+      await manager.initialize();
+
+      expect(await manager.signUp({ email: 'guest@example.com', code: 'XK4F9P2A' })).toBe('signup');
+      expect(closes(calls)).toBe(0);
+
+      offline = false;
+      expect(await manager.signUp({ email: 'guest@example.com', code: 'XK4F9P2A' })).toBeUndefined();
+      expect(hub.redeemed).toHaveLength(2);
+      expect(getCalls(ClientOperation.CreateIdentity)).toHaveLength(1);
+      expect(getCalls(SpaceOperation.Join)).toHaveLength(1);
+    });
+
+    test('a redemption whose response was lost still lets the user in', async ({ expect }) => {
+      stubHub({ redeem: () => Promise.reject(new Error('connection reset')) });
+      const { manager, getCalls } = await createManager({ ...LINK, accountStatus: 'present' });
+      await manager.initialize();
+
+      expect(await manager.signUp({ email: 'guest@example.com', code: 'XK4F9P2A' })).toBeUndefined();
+      expect(getCalls(SpaceOperation.Join)).toHaveLength(1);
+    });
+
+    test('someone signed in with an account goes straight to the space', async ({ expect }) => {
+      const hub = stubHub();
+      const { manager, calls, getCalls } = await createManager({ ...LINK, identity: true, accountStatus: 'present' });
+      await manager.initialize();
+
+      expect(hub.redeemed).toEqual([]);
+      expect(dialogSubjects(calls)).not.toContain(WELCOME_SCREEN);
+      expect(getCalls(SpaceOperation.Join)).toHaveLength(1);
+    });
+
+    test('someone signed in without an account confirms the address, or skips it', async ({ expect }) => {
+      const hub = stubHub();
+      const { manager, calls, getCalls } = await createManager({ ...LINK, identity: true, accountStatus: 'missing' });
+      await manager.initialize();
+      expect(hub.redeemed).toEqual([]);
+      expect(dialogSubjects(calls)).toEqual([WELCOME_SCREEN]);
+      expect(getCalls(SpaceOperation.Join)).toHaveLength(0);
+
+      await manager.skipSignUp();
+      expect(hub.redeemed).toEqual([]);
+      expect(getCalls(SpaceOperation.Join)).toHaveLength(1);
+    });
+  });
+
   test('a refused token reports the link as expired', async ({ expect }) => {
     const { manager, toastIds } = await createManager({
       hubUrl: 'https://hub.example.com',
@@ -286,11 +382,15 @@ const createClient = async () => {
   return client;
 };
 
-const createInvoker = (failures: Map<string, Error> = new Map()) => {
+const createInvoker = (
+  failures: Map<string, Error> = new Map(),
+  handlers: Map<string, () => Promise<unknown>> = new Map(),
+) => {
   const calls: { key: string; input: unknown }[] = [];
   const invokePromise: Capabilities.OperationInvoker['invokePromise'] = async (operation, ...args) => {
     const key = String(operation.meta.key);
     calls.push({ key, input: args[0] });
+    await handlers.get(key)?.();
     // `invokePromise` reports a failed operation as `{ error }` rather than by rejecting.
     return failures.has(key) ? { error: failures.get(key) } : {};
   };
@@ -326,6 +426,32 @@ const stubEmailProbe = (outcome: 'exists' | 'available' | 'unavailable') => {
   onTestFinished(() => {
     vi.unstubAllGlobals();
   });
+};
+
+/** Stubs the hub routes a sign-up calls, for an address that is free. `redeem` settles the redemption. */
+const stubHub = ({ valid = true, redeem }: { valid?: boolean; redeem?: () => Promise<unknown> | undefined } = {}) => {
+  const redeemed: string[] = [];
+  const reply = (data: unknown) =>
+    new Response(JSON.stringify({ success: true, data }), { headers: { 'Content-Type': 'application/json' } });
+  vi.stubGlobal('fetch', async (input: unknown, init?: RequestInit) => {
+    switch (input instanceof URL ? input.pathname : undefined) {
+      case '/account/email/exists':
+        return reply({ exists: false });
+      case '/account/invitation-code/validate':
+        return reply({ valid });
+      case '/account/invitation-code/redeem': {
+        redeemed.push(JSON.parse(String(init?.body)).email);
+        await redeem?.();
+        return reply({ accountId: 'account', emailVerificationSent: true });
+      }
+      default:
+        throw new Error(`Unexpected hub request: ${String(input)}`);
+    }
+  });
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  return { redeemed };
 };
 
 /** The subjects of every dialog the manager opened, in order. */
@@ -399,6 +525,7 @@ const createManager = async (options: {
   redeemTokenError?: Error;
   storage?: PendingSpaceInvitationStorage;
   pendingSpaceInvitation?: PendingSpaceInvitation;
+  accountStatus?: Account.AccountStatus;
 }) => {
   const client = await createClient();
   if (options.identity) {
@@ -411,7 +538,12 @@ const createManager = async (options: {
   if (options.redeemTokenError !== undefined) {
     failures.set(String(ClientOperation.RedeemToken.meta.key), options.redeemTokenError);
   }
-  const { invokePromise, getCalls, calls, toastIds } = createInvoker(failures);
+  // The logout test keeps its identity, so there the operation is only recorded.
+  const createIdentity = async () => client.halo.identity.get() ?? client.halo.createIdentity();
+  const { invokePromise, getCalls, calls, toastIds } = createInvoker(
+    failures,
+    new Map([[String(ClientOperation.CreateIdentity.meta.key), createIdentity]]),
+  );
   const manager = new OnboardingManager({
     invokePromise,
     client,
@@ -423,6 +555,7 @@ const createManager = async (options: {
     token: options.token,
     email: options.email,
     accountInvitationCode: options.accountInvitationCode,
+    getAccountStatus: async () => options.accountStatus ?? 'unknown',
   });
   onTestFinished(() => manager.destroy());
   return { manager, client, getCalls, calls, toastIds };

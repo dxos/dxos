@@ -50,15 +50,7 @@ export const InvitationsContainer = () => {
     setPending(true);
     try {
       const result = await hubClient.issueAccountInvitation(new Context());
-      // Optimistically push the new code and decrement the remaining quota; the
-      // server consumes one slot at issue time. Next refresh reconciles.
-      setCache((prev) => ({
-        ...prev,
-        account: prev.account
-          ? { ...prev.account, invitationsRemaining: Math.max(0, prev.account.invitationsRemaining - 1) }
-          : prev.account,
-        invitations: [{ code: result.code, createdAt: new Date().toISOString() }, ...(prev.invitations ?? [])],
-      }));
+      setCache((prev) => AccountCache.recordIssuedInvitation(prev, result.code));
     } finally {
       setPending(false);
     }

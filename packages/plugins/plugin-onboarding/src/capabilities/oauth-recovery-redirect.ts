@@ -25,6 +25,7 @@ import {
   type OAuthRecoveryPendingSnapshot,
   oauthRecoveryPendingKey,
 } from '../operations/shared.ts';
+import { OnboardingCapabilities } from './capabilities.ts';
 
 const RECOVER_IDENTITY_RPC_TIMEOUT = 30_000;
 
@@ -122,7 +123,10 @@ const finalize = Effect.fnUntraced(function* (params: RedirectParams) {
   // The capability is contributed while the forked initialization is still running;
   // `halo` reads below need it complete.
   yield* Effect.promise(() => client.waitUntilInitialized());
-  yield* finalizeRedirect(client, invoker, params).pipe(
+  const manager = yield* Capability.waitFor(OnboardingCapabilities.Onboarding);
+  const finalized = finalizeRedirect(client, invoker, params);
+  // A registration creates the identity before its account; recovery brings back an identity that has one.
+  yield* (params.registrationToken ? manager.holdGate(finalized) : finalized).pipe(
     Effect.catch((error) =>
       Effect.gen(function* () {
         log.error('oauth recovery finalize failed', { error: describeError(error) });

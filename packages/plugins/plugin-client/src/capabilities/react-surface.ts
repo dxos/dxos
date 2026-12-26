@@ -16,6 +16,7 @@ import {
   ContactPickerContainer,
   ContactsContainer,
   DevicesContainer,
+  EmailInvitationContainer,
   InvitationsContainer,
   JoinDialog,
   ProfileContainer,
@@ -84,6 +85,12 @@ export default Capability.makeModule(
           id: 'contactPicker',
           filter: Surface.makeFilter(AppSurface.ContactPicker),
           component: ContactPickerContainer,
+          props: ({ data }) => data,
+        }),
+        Surface.create({
+          id: 'emailInvitation',
+          filter: Surface.makeFilter(AppSurface.EmailInvitation),
+          component: EmailInvitationContainer,
           props: ({ data }) => data,
         }),
         Surface.create({

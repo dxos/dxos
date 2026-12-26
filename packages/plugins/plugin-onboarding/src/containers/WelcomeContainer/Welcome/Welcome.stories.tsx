@@ -6,6 +6,7 @@ import '@fontsource/poiret-one';
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import React, { useState } from 'react';
+import { expect, fn, screen, userEvent } from 'storybook/test';
 
 import { useIdentity } from '@dxos/react-client/halo';
 import { withClientProvider } from '@dxos/react-client/testing';
@@ -90,6 +91,23 @@ export const PasskeyOnly: Story = {
   args: {
     onEmailLogin: undefined,
     onPasskey: () => console.log('passkey'),
+  },
+};
+
+/** Opened from a space invitation that also carries an account invitation. */
+export const Invitation: Story = {
+  decorators: [withClientProvider()],
+  args: {
+    ...signupArgs,
+    invitation: { email: 'guest@example.com', code: 'XK4F9P2A' },
+    onCreateAccount: fn(),
+    onPasskey: () => console.log('passkey'),
+  },
+  play: async ({ args }) => {
+    const email = await screen.findByDisplayValue('guest@example.com', undefined, { timeout: 10_000 });
+    await userEvent.clear(email);
+    await userEvent.type(email, 'mine@example.com{Enter}');
+    await expect(args.onCreateAccount).toHaveBeenCalledWith({ email: 'mine@example.com', code: 'XK4F9P2A' });
   },
 };
 

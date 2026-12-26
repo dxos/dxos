@@ -3,9 +3,12 @@
 //
 
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
+import * as ToolkitAccount from '@dxos/app-toolkit/Account';
+import * as EffectEx from '@dxos/effect/EffectEx';
 import { log } from '@dxos/log';
 import * as Account from '@dxos/plugin-client/Account';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
@@ -17,6 +20,7 @@ export default Capability.makeModule(
   Effect.fnUntraced(function* () {
     const { invokePromise } = yield* Capabilities.OperationInvoker;
     const client = yield* ClientCapabilities.Client;
+    const identityService = yield* ClientCapabilities.IdentityService;
     const searchProps = new URLSearchParams(window.location.search);
     const hubUrl = Account.getHubUrl(client.config);
 
@@ -31,6 +35,15 @@ export default Capability.makeModule(
       spaceInvitationCode: searchProps.get('spaceInvitationCode') ?? undefined,
       accountInvitationCode: searchProps.get('accountInvitationCode') ?? undefined,
       email: searchProps.get('email') ?? undefined,
+      getAccountStatus: async () => {
+        const edgeIdentity = Option.getOrUndefined(identityService.getEdgeIdentity());
+        if (!hubUrl || !edgeIdentity) {
+          return 'unknown';
+        }
+        const hub = ToolkitAccount.createHubClient(hubUrl);
+        hub.setIdentity(edgeIdentity);
+        return EffectEx.runPromise(ToolkitAccount.getStatus({ hub }));
+      },
     });
 
     // Don't block the `Startup` activation event on `initialize()`. The manager

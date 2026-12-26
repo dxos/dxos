@@ -22,6 +22,9 @@ export const translations = [
         'email-error.message': 'Failed to send verification email.',
         'account-exists-error.message': 'That email already has an account. Log in instead.',
         'email-check-unavailable-error.message': "Couldn't check that email just now. Please try again in a moment.",
+        'signup-error.message': "Couldn't create your account just now. Please try again.",
+        'invitation-invalid-error.message':
+          'This invitation has already been used or is no longer valid. Ask the person who sent it for a new one.',
         'log-in-instead-link.label': 'Log in with this email',
         'oauth-error.message': 'Could not connect to that account. Please try again.',
 
@@ -65,6 +68,9 @@ export const translations = [
         'signup-code.description': "Enter the code you were given. We'll verify it before continuing.",
         'signup-auth.title': 'Set up your account',
         'signup-auth.description': "Enter your email so we can confirm it later. You'll be admitted right away.",
+        'signup-invitation.title': "You're invited to a space",
+        'signup-invitation.description': 'Confirm your email to create your account and join. You can change it first.',
+        'skip-account-link.label': 'Continue without an account',
         'no-invitation-code-link.label': "Don't have a code? Join the waiting list",
         'have-invitation-code-link.label': 'Have an invitation code? Enter it here',
         'use-different-code-link.label': 'Use a different invitation code',
