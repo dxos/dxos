@@ -8,7 +8,7 @@ import * as Semaphore from 'effect/Semaphore';
 import * as Operation from '@dxos/compute/Operation';
 import { Database, Obj } from '@dxos/echo';
 import { log } from '@dxos/log';
-import { analyzeText } from '@dxos/pipeline-conversation';
+import { analyzeText, forgetDeleted } from '@dxos/pipeline-conversation';
 import { Outline } from '@dxos/types';
 
 import { ArticleInsights, BrainOperation } from '#types';
@@ -102,6 +102,8 @@ const handler = BrainOperation.AnalyzeArticle.pipe(
           ).pipe(
             // Each batch is stored as it is read, so stopping between them keeps the ones before.
             Effect.raceFirst(turnedOff(subject, settings).pipe(Effect.map(() => done))),
+            // A batch being stored when the article was deleted lands after the cleanup that a lookup made.
+            Effect.tap(() => (Obj.isDeleted(subject) ? forgetDeleted() : Effect.void)),
           );
         }),
       );

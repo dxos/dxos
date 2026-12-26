@@ -574,7 +574,7 @@ feat F-8: Facts from documents and outlines as they are written
 
   req F-8.8:
     when: the document or outline is deleted
-    then: a run that is going on stops, and a lookup does not return its facts
+    then: a run that is going on stops and forgets what it stored, and a lookup does not return its facts
 
   req F-8.9:
     when: a document is in the rich text format
@@ -1264,6 +1264,15 @@ decision D-62: The marker a list is written with is formatting. Extends [D-52].
   for: user:richburdon
   affects: [F-8.4, F-8.6]
   why: `-`, `*` and `+` are drawn alike, so changing one would pay to read the same words again.
+```
+
+```mdl
+decision D-63: A run that stops because its document was deleted forgets the document's facts. Extends [D-61].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8.8, analyzeArticle]
+  why: A batch being stored at that moment lands after a lookup's cleanup, and would stay until the next lookup.
 ```
 
 Extension block types used in this document are defined below using

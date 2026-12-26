@@ -109,7 +109,10 @@ describe('AnalyzeArticle', () => {
   });
 
   /** Does `stop` once the second batch is asked for, which is never answered. */
-  const stopped = (stop: (document: Markdown.Document) => Effect.Effect<unknown, unknown, Database.Service>) => {
+  const stopped = (
+    stop: (document: Markdown.Document) => Effect.Effect<unknown, unknown, Database.Service>,
+    { kept = 25 } = {},
+  ) => {
     let requests = 0;
     const respond = ScriptedExtractor.make();
     const ai = ScriptedLanguageModel.scriptedAiService((request) =>
@@ -127,7 +130,7 @@ describe('AnalyzeArticle', () => {
       yield* Effect.sleep('10 millis').pipe(Effect.repeat({ until: () => requests > 1 }));
       yield* stop(document);
       expect(yield* Fiber.join(fiber)).toEqual({ read: 25, facts: 25, forgotten: 1 });
-      expect(yield* objectsOf(document)).toHaveLength(25);
+      expect(yield* objectsOf(document)).toHaveLength(kept);
     }).pipe(Effect.provide(services(ai)));
   };
 
@@ -139,7 +142,9 @@ describe('AnalyzeArticle', () => {
     stopped((document) => addSettings(document, false)),
   );
 
-  it.live('it stops when the document is deleted', () => stopped((document) => Database.remove(document)));
+  it.live('it stops when the document is deleted, and leaves nothing of it', () =>
+    stopped((document) => Database.remove(document), { kept: 0 }),
+  );
 
   it.live('of settings that two devices made apart, one that says stop is enough', () =>
     Effect.gen(function* () {

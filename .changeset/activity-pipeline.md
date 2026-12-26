@@ -1,8 +1,6 @@
 ---
 '@dxos/plugin-brain': minor
-'@dxos/plugin-document': minor
 '@dxos/app-toolkit': minor
-'@dxos/react-ui-canvas-editor': minor
 ---
 
 Documents and outlines can be read for names and facts while people write in them, and one Insights companion shows the names, facts and pipeline runs of a document, an outline, a chat or an email in place of the Facts and Pipeline companions.
