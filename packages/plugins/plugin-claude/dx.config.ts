@@ -3,11 +3,14 @@
 //
 
 import * as ActivationEvents from '@dxos/app-framework/ActivationEvents';
+import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as Plugin from '@dxos/app-framework/Plugin';
 import * as AppActivationEvents from '@dxos/app-toolkit/AppActivationEvents';
 import * as AppCapability from '@dxos/app-toolkit/AppCapability';
 import * as AssistantCapabilities from '@dxos/plugin-assistant/AssistantCapabilities';
+import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
+import * as ClientEvents from '@dxos/plugin-client/ClientEvents';
 import * as ConnectorEvents from '@dxos/plugin-connector/ConnectorEvents';
 import * as ConnectorSpec from '@dxos/plugin-connector/ConnectorSpec';
 import * as ConnectorSurface from '@dxos/plugin-connector/ConnectorSurface';
@@ -76,6 +79,23 @@ const config: Plugin.PluginConfig = Plugin.config({
       content: () => import('./PLUGIN.mdl?raw', { with: { type: 'module-url' } }),
       mimeType: 'application/x-mdl',
     }),
+    // Folders chosen before projects carried their own move onto the projects as each space loads.
+    // `SchemaRegistered` pulls the idle-gated type registration ahead of it: the spaces load first on a cold boot.
+    Capability.lazyModule(
+      'MigrateProjectFolders',
+      {
+        requires: [
+          Capabilities.AtomRegistry,
+          ClientCapabilities.Client,
+          ClientCapabilities.SchemaRegistered,
+          ClaudeCapabilities.State,
+        ],
+        provides: [],
+        activatesOn: ClientEvents.SpacesAvailable,
+        environments: ['browser', 'node', 'tauri'],
+      },
+      () => import('./src/capabilities/migrate-project-folders.ts', { with: { type: 'module-url' } }),
+    ),
     Capability.lazyModule(
       'ProjectConfig',
       {

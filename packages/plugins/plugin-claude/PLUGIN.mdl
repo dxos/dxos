@@ -844,6 +844,17 @@ decision D-21: A chat delegated a task works in a worktree whichever folder it h
     - Moving the worktree when the folder changes to another repository, which would leave the changes in it behind.
 ```
 
+```mdl
+decision D-22: Folders in this plugin's device-local state (`State.repositories`) move onto their projects' workspace annotations (`Workspace.WorkspacesAnnotation`) as each space becomes ready, without overwriting a folder already on the project, and keeping entries for projects not in that space. Revises the part of [D-20] that left stored folders in state until edited.
+  date: 2026-12-26
+  by: agent:kai
+  for: user:dmaretskyi
+  affects: [F-9.6, F-9.8]
+  why: `Workspace.resolve` reads only the workspace annotation, so a project whose folder stayed in `State.repositories` gave its chats neither `AGENTS.md` nor the repository's skills.
+  rejected:
+    - Teaching `Workspace.resolve` to fall back to `State.repositories`, which would couple shared workspace resolution to this plugin's legacy state.
+```
+
 ## Appendix: Extension Definitions
 
 ```mdl

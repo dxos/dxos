@@ -33,6 +33,26 @@ export const projectFolder = (
   Workspace.hostPath(Workspace.get(project), device) ?? (state?.repositories?.[project.id]?.trim() || undefined);
 
 /**
+ * Moves `project`'s folder out of this device's old state (`State.repositories`) onto the project
+ * when it names none for `device`, keeping any folder already on the project, and returns `state`
+ * without `project`'s entry.
+ */
+export const moveProjectFolder = (
+  project: Project.Project,
+  { device, state }: { device: string; state: State.State },
+): State.State => {
+  if (!state.repositories || !(project.id in state.repositories)) {
+    return state;
+  }
+  const { [project.id]: stored, ...others } = state.repositories;
+  const folder = stored?.trim() || undefined;
+  if (folder && Workspace.hostPath(Workspace.get(project), device) === undefined) {
+    Workspace.setHostPath(project, device, folder);
+  }
+  return { ...state, repositories: others };
+};
+
+/**
  * The folder `chat` works in on `device`: its own, else its project's. `elsewhere` names whichever of the two has
  * folders on other devices only, so the work is refused rather than done in an unrelated folder.
  */

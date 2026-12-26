@@ -81,4 +81,33 @@ describe('Workspace', () => {
     });
     expect(Workspace.isIsolated(chat, { started: true })).toBe(true);
   });
+
+  test("moves a project's old folder onto the project without overwriting one already set", ({ expect }) => {
+    const moved = Project.make({ name: 'Moved' });
+    const kept = Project.make({ name: 'Kept' });
+    const blank = Project.make({ name: 'Blank' });
+    ComputeWorkspace.setHostPath(kept, 'laptop', '/current');
+    ComputeWorkspace.setHostPath(moved, 'desktop', '/desktop');
+
+    let state = Workspace.moveProjectFolder(moved, {
+      device: 'laptop',
+      state: {
+        repositories: {
+          [moved.id]: '  /Users/ada/code  ',
+          [kept.id]: '/old',
+          [blank.id]: '   ',
+          unknown: '/elsewhere',
+        },
+      },
+    });
+    expect(ComputeWorkspace.hostPath(ComputeWorkspace.get(moved), 'laptop')).toBe('/Users/ada/code');
+    expect(ComputeWorkspace.hostPath(ComputeWorkspace.get(moved), 'desktop')).toBe('/desktop');
+
+    state = Workspace.moveProjectFolder(kept, { device: 'laptop', state });
+    expect(ComputeWorkspace.hostPath(ComputeWorkspace.get(kept), 'laptop')).toBe('/current');
+
+    state = Workspace.moveProjectFolder(blank, { device: 'laptop', state });
+    expect(ComputeWorkspace.get(blank)).toEqual([]);
+    expect(state).toEqual({ repositories: { unknown: '/elsewhere' } });
+  });
 });
