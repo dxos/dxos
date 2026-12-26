@@ -2422,7 +2422,8 @@ export class EntityManager implements IDatabaseBinding {
         continue;
       }
       if (objectDocumentHandle?.url === automergeUrl) {
-        log.warn('object document was already loaded', logMeta);
+        // Expected when an object probed before it existed is then created here, which binds its document first.
+        log('object document was already loaded', logMeta);
         continue;
       }
       let handle: DocHandleProxy<DatabaseDirectory>;
@@ -3032,7 +3033,9 @@ export class EntityManager implements IDatabaseBinding {
       this._satisfactionRequests.set(objectId, request);
       this._satisfactionSubscriptions.set(
         objectId,
-        request.stateChanged.on(this._ctx!, () => this._scheduleThrottledUpdate([objectId])),
+        // Not bound to the context, whose dispose list would grow with every surfaced object: `open` registers
+        // one callback that clears these all.
+        request.stateChanged.on(() => this._scheduleThrottledUpdate([objectId])),
       );
     }
     return request;
