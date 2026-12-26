@@ -5,7 +5,7 @@ bundle on dx.pub. **Regenerate it, do not add rows by hand:** run `node .agents/
 after committing a flow and after `pack.mjs --upload`. Shows is kept across runs, so edit it freely; an empty one
 is filled from the flow's doc comment. `+N` counts a flow's earlier takes, listed under Bundles.
 
-171 flows, 105 bundles (listed from the links already here).
+171 flows, 106 bundles (listed from the `agent-artifacts` bucket).
 
 ## Apps
 
@@ -169,7 +169,7 @@ is filled from the flow's doc comment. `+N` counts a flow's earlier takes, liste
 | [stories-assistant/support-agent-catalog](../../../packages/stories/stories-assistant/autocue/support-agent-catalog.mjs) | The support agent demo with the host's services stacked on the right: each delegated session looks its product up in a product catalog service through an operation, and the catalog's card shows it built and counts the lookups. | compute AGENT-DELEGATION QA-3 | [2026-12-01 · 0:58](https://dx.pub/demo/2026-12-01-support-agent-catalog/) |
 | [stories-assistant/support-agent](../../../packages/stories/stories-assistant/autocue/support-agent.mjs) | The support inbox's pipeline answers what its documents cover and leaves tasks for the rest; a support agent keeps the account requests for people and hands two questions to sessions, which write the missing document, draft cited replies and close their tasks. | compute AGENT-DELEGATION QA-2 | [2026-11-27 · 0:59](https://dx.pub/demo/2026-11-27-support-agent/) |
 | [stories-assistant/support-pipeline](../../../packages/stories/stories-assistant/autocue/support-pipeline.mjs) | The agent grows a support pipeline from the `@dxos/pipeline-support` stages one at a time: senders matched to people and organizations, then facts, then a task per request; each test reads only the new mail, and each message's card shows its stages. | plugin-script QA-10 | [2026-12-08 · 1:04](https://dx.pub/demo/2026-12-08-support-pipeline-agent/) +1 |
-| [stories-assistant/task-steps](../../../packages/stories/stories-assistant/autocue/task-steps.mjs) | A session breaks its task into steps. | plugin-assistant QA-14 | — |
+| [stories-assistant/task-steps](../../../packages/stories/stories-assistant/autocue/task-steps.mjs) | A session breaks its task into steps. | plugin-assistant QA-14 | [2026-12-26 · 0:47](https://dx.pub/demo/2026-12-26-session-steps/) |
 | [stories-compute/agent-manager](../../../packages/stories/stories-compute/autocue/agent-manager.mjs) | Prompt background agents locally and on EDGE, and watch their transcripts stream. | stories-compute STORIES QA-1 | — |
 | [stories-compute/permissions](../../../packages/stories/stories-compute/autocue/permissions.mjs) | Real-model agents granted chosen permissions: local tool calls pass or are refused; EDGE runs unchecked. | stories-compute STORIES QA-2 | [2026-11-02 · 0:29](https://dx.pub/demo/2026-11-02-permissions/) |
 | [stories-compute/service-mesh](../../../packages/stories/stories-compute/autocue/service-mesh.mjs) | Translate through a mesh of two service hosts: a local one, and a remote one that models EDGE. | stories-compute STORIES QA-3 | [2026-12-01 · 0:42](https://dx.pub/demo/2026-12-01-service-mesh/) |
@@ -204,6 +204,7 @@ Every bundle on dx.pub, newest first. A flow outside the repository was a rehear
 
 | Bundle | Demos | Length |
 | --- | --- | --- |
+| [Tasks, steps and time spent](https://dx.pub/demo/2026-12-26-session-steps/) `2026-12-26-session-steps` | Tasks, steps and time spent ([flow](../../../packages/stories/stories-assistant/autocue/task-steps.mjs)) | 0:47 |
 | [Find what broke a test](https://dx.pub/demo/2026-12-25-find-what-broke-a-test/) `2026-12-25-find-what-broke-a-test` | Find what broke a test ([flow](../../../packages/plugins/plugin-qa/autocue/find-what-broke.mjs)) | 0:53 |
 | [Trace panel: who is running what](https://dx.pub/demo/2026-12-25-trace-panel-groups/) `2026-12-25-trace-panel-groups` | Trace panel: who is running what ([flow](../../../packages/plugins/plugin-assistant/autocue/trace-panel-groups.mjs)) | 0:40 |
 | [Ask @Kai from an outline](https://dx.pub/demo/2026-12-24-outline-venues/) `2026-12-24-outline-venues` | Ask @Kai from an outline ([flow](../../../packages/stories/stories-assistant/autocue/outline-mention.mjs)) | 0:34 |
