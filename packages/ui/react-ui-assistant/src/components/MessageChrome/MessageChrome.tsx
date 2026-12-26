@@ -61,7 +61,7 @@ type MessageChromeContextValue = {
   showAuthors?: boolean;
   /** Resolves a prompt's sender to a profile (e.g. a space member); the sender's own fields are the fallback. */
   getAuthor?: (sender: Actor.Actor) => MessageAuthor | undefined;
-  /** The lane a message belongs to, when the chat ran several at once; its gutter wears the lane's colour. */
+  /** The lane a message belongs to, when the chat ran several at once. */
   getLane?: (message: Message.Message) => ThreadLane | undefined;
   /** Reserve a gutter beside each block for its estimated token count. */
   showTokens?: boolean;
@@ -415,18 +415,10 @@ export const MessageChrome = ({ message, selected, children }: MessageChromeProp
   const author = useAuthor(message.sender);
   const showAuthor = prompt && showAuthors && !!author;
   const hue = showAuthor ? author.hue : userHue;
-  // The gutter runs down every row of a lane, so the requests a chat ran side by side read apart.
   const lane = getLane?.(message);
 
   return (
-    <Row
-      classNames={mx(
-        selected && 'bg-hover-surface',
-        lane && mx('border-s-2 rounded-s-none ps-3', getStyles(lane.hue).border),
-      )}
-      streaming={streaming}
-      lane={lane?.id}
-    >
+    <Row classNames={selected ? 'bg-hover-surface' : undefined} streaming={streaming} lane={lane?.id}>
       {verbose && <TurnSeparator {...verbose} edge='begin' id={message.id} getLane={getLane} />}
       {lane?.first === message.id && <LaneHeader lane={lane} classNames='pb-2' />}
       {prompt ? (

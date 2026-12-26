@@ -197,8 +197,9 @@ feat F-4: Show threads in the chat
 
   req F-4.2:
     when: requests are shown as blocks
-    then: the newest one, which the reader is in, has no gutter; every older one, a turn on main included, has a
-      gutter in its colour under a header with the purpose and the status
+    then: the newest one, which the reader is in, has no header unless it is a background thread shown by its answer
+      alone; every older one, a turn on main included, has a header with its coloured dot, purpose and status, and no
+      block has a gutter
 
   req F-4.3:
     when: a newer request moves past a light thread
@@ -403,7 +404,7 @@ test QA-1: Three prompts sent while the agent researches
       expect: the agent starts computing 5!, 6!, … one calculator call at a time
     - name: Ask a quick question
       do: While it computes, send "Meanwhile, what is 17 × 23?"
-      expect: the research stays in full, in a block with a coloured gutter; the new thread answers 391 in a block below it, without a gutter
+      expect: the research stays in full, in a block under a header with a coloured dot; the new thread answers 391 in a block below it, without a header
     - name: Ask another
       do: Send "And what is the capital of Australia?"
       expect: a third lane, in its own colour, answers Canberra
@@ -1201,4 +1202,13 @@ decision D-66: The requests a thread gets by stopping another one count as taken
   for: user:dmaretskyi
   affects: [F-3.5, F-3.7]
   why: The thread they came from has ended, so a request the next hand-over leaves out would be lost.
+```
+
+```mdl
+decision D-67: Threads are no longer told apart by a coloured left gutter; the lane header's dot carries the colour, and no block has a gutter. Revises the gutter in [D-3] and [D-56].
+  date: 2026-12-26
+  by: agent:composer
+  for: user:dmaretskyi
+  affects: [F-4.2, QA-1]
+  why: The left-side colour bar added visual clutter without helping group a lane's rows once the lane header and thread card carry the dot.
 ```
