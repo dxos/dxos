@@ -615,3 +615,118 @@ export const ContextMenuRichText: Story = {
     await expectContextMenu(canvasElement);
   },
 };
+
+const SELECTION_TEXT = 'Select some of these words to see what can be done with them.';
+
+/** Selects `words` in the open editor, whichever kind it is, as a drag over them would. */
+const selectWords = async (canvasElement: HTMLElement, words: string) => {
+  // The client and space initialize well past testing-library's default timeout.
+  await waitFor(() => expect(canvasElement.textContent).toContain(SELECTION_TEXT), { timeout: 15_000 });
+  const root = canvasElement.querySelector('wordgard-editor');
+  const editor = root && Wordgard.findFromDOM(root);
+  if (editor) {
+    const paragraph = Array.from(root.querySelectorAll<HTMLElement>('wg-content p')).find((element) =>
+      element.textContent?.includes(words),
+    );
+    invariant(paragraph, 'Missing words.');
+    const start = editor.posAtDOM(paragraph, 0) + (paragraph.textContent?.indexOf(words) ?? 0);
+    editor.focus();
+    editor.dispatch({ selection: { anchor: start, head: start + words.length } });
+    return;
+  }
+
+  const content = canvasElement.querySelector<HTMLElement>('.cm-content');
+  const view = content && EditorView.findFromDOM(content);
+  invariant(view, 'Missing editor.');
+  const start = view.state.doc.toString().indexOf(words);
+  view.focus();
+  view.dispatch({ selection: { anchor: start, head: start + words.length } });
+};
+
+const expectSelectionToolbar = async (canvasElement: HTMLElement, prefix: 'editor' | 'document') => {
+  const body = within(canvasElement.ownerDocument.body);
+  await selectWords(canvasElement, 'these words');
+  const toolbar = await body.findByTestId(`${prefix}.selection-toolbar`);
+  await waitFor(() => expect(toolbar).toBeVisible());
+  // No plugin adds comments here, so there is no comment to offer.
+  await expect(within(toolbar).queryByTestId(`${prefix}.toolbar.comment`)).toBeNull();
+  await userEvent.click(within(toolbar).getByTestId(`${prefix}.toolbar.strong`));
+  const bold = () =>
+    Array.from(canvasElement.querySelectorAll('.cm-content .font-bold, wg-content strong'), (item) => item.textContent);
+  await waitFor(() => expect(bold()).toContain('these words'));
+  await expect(toolbar).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() => expect(body.queryByTestId(`${prefix}.selection-toolbar`)).toBeNull());
+};
+
+/**
+ * Test:
+ * 1. Select words: a toolbar appears beside them, with Bold, Italic and Link (and Add comment where comments are on).
+ * 2. Bold applies to the words, and the toolbar stays.
+ * 3. Escape closes it.
+ */
+export const SelectionToolbar: Story = {
+  args: {
+    title: 'Selection toolbar',
+    content: SELECTION_TEXT,
+  },
+  play: async ({ canvasElement }) => {
+    await expectSelectionToolbar(canvasElement, 'editor');
+  },
+};
+
+/** The same toolbar in a rich text document. */
+export const SelectionToolbarRichText: Story = {
+  args: {
+    title: 'Selection toolbar rich text',
+    richText: ['# Selection toolbar rich text', SELECTION_TEXT].join('\n\n'),
+  },
+  play: async ({ canvasElement }) => {
+    await expectSelectionToolbar(canvasElement, 'document');
+  },
+};
+
+const SEARCH_CONTENT = ['Water the garden at dusk.', 'The **garden** rests in winter.'].join('\n\n');
+
+const expectSearch = async (canvasElement: HTMLElement, prefix: 'editor' | 'document') => {
+  // The client and space initialize well past testing-library's default timeout.
+  await waitFor(() => expect(canvasElement.textContent).toContain('Water the garden'), { timeout: 15_000 });
+  const canvas = within(canvasElement);
+  await userEvent.click(await canvas.findByTestId(`${prefix}.toolbar.search`));
+  const bar = within(await canvas.findByTestId('editor.search'));
+  await userEvent.type(bar.getByRole('textbox', { name: 'Search' }), 'garden');
+  await waitFor(() => expect(bar.getByTestId('editor.search.count')).toHaveTextContent('1 of 2'));
+  // The match is selected, but the selection's own toolbar waits for the text to have the focus.
+  await expect(within(canvasElement.ownerDocument.body).queryByTestId(`${prefix}.selection-toolbar`)).toBeNull();
+  await userEvent.type(bar.getByRole('textbox', { name: 'Replace' }), 'orchard');
+  await userEvent.click(bar.getByTestId('editor.search.replace-all'));
+  await waitFor(() => expect(canvasElement.textContent).toContain('The orchard rests'));
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() => expect(canvas.queryByTestId('editor.search')).toBeNull());
+};
+
+/**
+ * Test:
+ * 1. The toolbar's magnifying glass opens a search bar under the text; typing selects the first match and counts them.
+ * 2. Replace all changes each match in the document, and Escape closes the bar.
+ */
+export const Search: Story = {
+  args: {
+    title: 'Search',
+    content: SEARCH_CONTENT,
+  },
+  play: async ({ canvasElement }) => {
+    await expectSearch(canvasElement, 'editor');
+  },
+};
+
+/** The same search in a rich text document. */
+export const SearchRichText: Story = {
+  args: {
+    title: 'Search rich text',
+    richText: SEARCH_CONTENT,
+  },
+  play: async ({ canvasElement }) => {
+    await expectSearch(canvasElement, 'document');
+  },
+};

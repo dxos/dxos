@@ -17,6 +17,7 @@ const state: SceneMenuState = {
   canCreate: true,
   canDelete: true,
   canOrder: true,
+  canSnap: true,
   canGroup: true,
   canUngroup: false,
   canMakeObject: true,
@@ -35,6 +36,7 @@ describe('sceneMenuItems', () => {
       'delete',
       'bring-to-front',
       'send-to-back',
+      'snap-to-grid',
       'group',
       'ungroup',
       'make-object',
@@ -77,6 +79,7 @@ const STATE: CommandState = {
   canUngroup: false,
   canMakeObject: true,
   canOrder: true,
+  canSnap: true,
 };
 
 const handlers = (onRun: (id: SceneMenuCommand) => void): Record<SceneMenuCommand, () => void> => ({
@@ -89,6 +92,7 @@ const handlers = (onRun: (id: SceneMenuCommand) => void): Record<SceneMenuComman
   'delete': () => onRun('delete'),
   'bring-to-front': () => onRun('bring-to-front'),
   'send-to-back': () => onRun('send-to-back'),
+  'snap-to-grid': () => onRun('snap-to-grid'),
   'group': () => onRun('group'),
   'ungroup': () => onRun('ungroup'),
   'make-object': () => onRun('make-object'),

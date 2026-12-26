@@ -3,6 +3,7 @@
 //
 
 export * as AgentService from './AgentService.ts';
+export * as EventRouter from './EventRouter.ts';
 // `SessionProcess` itself, not just its key: a remote host (EDGE) puts the definition in its own
 // process registry, so it has to be able to name it.
 export {

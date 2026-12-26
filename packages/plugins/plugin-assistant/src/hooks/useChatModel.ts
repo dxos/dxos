@@ -16,8 +16,8 @@ import * as Credential from '@dxos/compute/Credential';
 import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as SqlService from '@dxos/compute/SqlService';
 import type * as Trajectory from '@dxos/compute/Trajectory';
-import { Database, Obj, Ref, Registry } from '@dxos/echo';
-import { useObject } from '@dxos/echo-react';
+import { Database, Filter, Obj, Ref, Registry } from '@dxos/echo';
+import { useObject, useQuery } from '@dxos/echo-react';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { log } from '@dxos/log';
 import * as UiHooks from '@dxos/react-ui/Hooks';
@@ -128,8 +128,11 @@ export const useChatModel = ({
 
   // A remount (e.g. the user navigated to another page mid-turn) gets a fresh chat model whose
   // active/streaming state starts empty, while the agent process for the feed keeps running;
-  // adopting it restores the running indicator and the streamed blocks.
-  useEffect(() => (readonly ? undefined : chatModel?.adopt()), [chatModel, readonly]);
+  // adopting it restores the running indicator and the streamed blocks. A companion shows its chat before it is saved,
+  // and a chat has no process to adopt until then.
+  const [savedChat] = useQuery(db, chat ? Filter.id(chat.id) : Filter.nothing());
+  const saved = savedChat !== undefined;
+  useEffect(() => (readonly || !saved ? undefined : chatModel?.adopt()), [chatModel, readonly, saved]);
 
   return chatModel;
 };

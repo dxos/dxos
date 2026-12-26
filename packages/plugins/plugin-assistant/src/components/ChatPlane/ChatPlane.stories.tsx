@@ -514,28 +514,19 @@ export const Navigate: Story = {
       return;
     }
 
-    // Settled on the second thread before the step starts.
-    await waitFor(
-      () => {
-        const start = viewport.scrollLeft;
-        return new Promise<void>((resolve, reject) =>
-          requestAnimationFrame(() => (viewport.scrollLeft === start ? resolve() : reject(new Error('scrolling')))),
-        );
-      },
-      { timeout: 10_000 },
-    );
+    const expectCentered = (element: HTMLElement) => {
+      const frame = viewport.getBoundingClientRect();
+      const column = element.getBoundingClientRect();
+      return expect(Math.abs(column.left + column.width / 2 - (frame.left + frame.width / 2))).toBeLessThan(2);
+    };
+
+    // By where the strip rests, as the first frame of an eased scroll does not move it.
+    await waitFor(() => expectCentered(columns()[1]), { timeout: 10_000 });
 
     const target = columns()[2];
     const samples = await sampleScroll(viewport, async () => {
       await userEvent.click(target);
-      await waitFor(
-        () => {
-          const frame = viewport.getBoundingClientRect();
-          const column = target.getBoundingClientRect();
-          return expect(Math.abs(column.left + column.width / 2 - (frame.left + frame.width / 2))).toBeLessThan(2);
-        },
-        { timeout: 5_000 },
-      );
+      await waitFor(() => expectCentered(target), { timeout: 5_000 });
     });
 
     const steps = samples.slice(1).map((value, index) => value - samples[index]);

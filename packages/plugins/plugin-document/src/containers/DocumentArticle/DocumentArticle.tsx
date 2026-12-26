@@ -396,6 +396,7 @@ const DocumentArticleImpl = forwardRef<
           <Editor.Root {...editorRootProps}>
             <RegisterEditorView id={id} attendableId={attendableId} />
             <RefocusEditor request={focusRequest} />
+            {menuEnabled && <Editor.SelectionToolbar />}
             <DocumentMenu
               menu={proofingState.menu}
               checker={proofingState.checker}

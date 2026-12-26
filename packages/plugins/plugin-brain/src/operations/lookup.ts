@@ -6,6 +6,7 @@ import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 
 import * as Agent from '@dxos/compute/Agent';
+import * as Process from '@dxos/compute/Process';
 import { forgetDeleted } from '@dxos/pipeline-conversation';
 
 import * as ConversationRoutine from '../ConversationRoutine.ts';
@@ -24,12 +25,15 @@ export const prepareLookup = Effect.fnUntraced(function* (session: Agent.Session
 
 /**
  * {@link prepareLookup} for the session the calling tool works for; none when no assistant called it, in which case
- * EDGE provides no `Agent.Service` at all.
+ * the host may provide no process manager at all.
  */
 export const prepareCurrentLookup = Effect.gen(function* () {
-  const agent = yield* Effect.serviceOption(Agent.Service);
-  const session = Option.isSome(agent)
-    ? yield* agent.value.currentSession.pipe(Effect.orElseSucceed(() => undefined))
+  const manager = yield* Effect.serviceOption(Process.ManagerService);
+  const session = Option.isSome(manager)
+    ? yield* Agent.currentSession.pipe(
+        Effect.provideService(Process.ManagerService, manager.value),
+        Effect.orElseSucceed(() => undefined),
+      )
     : undefined;
   yield* prepareLookup(session);
 });

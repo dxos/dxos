@@ -633,10 +633,10 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
           skills: [GateSkill],
           decorateAgent: (service) => ({
             ...service,
-            submitPrompt: (session, prompt, options) =>
-              JSON.stringify(prompt).includes('Second.')
+            sendEvent: (event, options) =>
+              JSON.stringify(event.content).includes('Second.')
                 ? Effect.die(new Error('offline'))
-                : service.submitPrompt(session, prompt, options),
+                : service.sendEvent(event, options),
           }),
         });
         const { started, release } = yield* makeGate;
@@ -666,10 +666,10 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
           skills: [GateSkill],
           decorateAgent: (service) => ({
             ...service,
-            submitPrompt: (session, prompt, options) =>
-              JSON.stringify(prompt).includes('Second.')
+            sendEvent: (event, options) =>
+              JSON.stringify(event.content).includes('Second.')
                 ? Effect.die(new Error('offline'))
-                : service.submitPrompt(session, prompt, options),
+                : service.sendEvent(event, options),
           }),
         });
         const { started, release } = yield* makeGate;
@@ -696,10 +696,10 @@ describe('ChatModel (scripted agent)', { timeout: 30_000 }, () => {
           skills: [GateSkill],
           decorateAgent: (service) => ({
             ...service,
-            submitPrompt: (session, prompt, options) =>
-              JSON.stringify(prompt).includes('Third.')
+            sendEvent: (event, options) =>
+              JSON.stringify(event.content).includes('Third.')
                 ? Effect.die(new Error('offline'))
-                : service.submitPrompt(session, prompt, options),
+                : service.sendEvent(event, options),
           }),
         });
         // Read throughout, as the chat does; an atom nobody reads is reset, which would hide a stale value.

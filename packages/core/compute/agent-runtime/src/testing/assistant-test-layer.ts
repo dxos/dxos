@@ -199,25 +199,13 @@ const lateAgentService = (holder: AgentServiceHolder): Context.Service.Shape<typ
   return {
     open: (chat, options) => late((service) => service.open(chat, options)),
     hydrate: () => late((service) => service.hydrate()),
-    getContext: (chat) => late((service) => service.getContext(chat)),
-    addContext: (chat, context) => late((service) => service.addContext(chat, context)),
-    submitPrompt: (chat, prompt, options) => late((service) => service.submitPrompt(chat, prompt, options)),
+    sendEvent: (event, options) => late((service) => service.sendEvent(event, options)),
+    delegate: (caller, request) => late((service) => service.delegate(caller, request)),
     running: (chat) => late((service) => service.running(chat)),
     waitForCompletion: (chat) => late((service) => service.waitForCompletion(chat)),
     terminate: (chat) => late((service) => service.terminate(chat)),
     subscribeEphemeral: (chat, options) =>
       Stream.unwrap(late((service) => Effect.succeed(service.subscribeEphemeral(chat, options)))),
-    currentSession: late((service) => service.currentSession),
-    currentFeed: late((service) => service.currentFeed),
-    currentAgent: late((service) => service.currentAgent),
-    currentThread: late((service) => service.currentThread),
-    enqueueMessage: (options) => late((service) => service.enqueueMessage(options)),
-    setAlarm: (options) => late((service) => service.setAlarm(options)),
-    listSessions: (options) => late((service) => service.listSessions(options)),
-    listAgents: () => late((service) => service.listAgents()),
-    spawn: (definition, options) => late((service) => service.spawn(definition, options)),
-    delegate: (request) => late((service) => service.delegate(request)),
-    waitForThread: (thread) => late((service) => service.waitForThread(thread)),
   };
 };
 

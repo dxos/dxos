@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useCallback, useMemo, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Plot } from 'wordgard/doc';
 import { Decoration, type Wordgard } from 'wordgard/editor';
 import { type GardState } from 'wordgard/state';
@@ -13,7 +13,13 @@ import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import { type TableCrossing, type TableEdit } from '@dxos/ui-editor';
 import { mx } from '@dxos/ui-theme';
 
-import { type WidgetComponentProps, getWidgetHost, reactWidget } from '../../extensions/index.ts';
+import {
+  type WidgetComponentProps,
+  clearCreatedTable,
+  getWidgetHost,
+  isCreatedTable,
+  reactWidget,
+} from '../../extensions/index.ts';
 import {
   MAX_GRID_COLUMNS,
   MAX_GRID_ROWS,
@@ -99,6 +105,12 @@ const TableWidget = ({ editor, dom }: WidgetComponentProps<null>) => {
   const { doc, readOnly } = useSyncExternalStore(host.subscribeUpdates, () => editor.state);
   const located = useMemo(() => locate(editor, dom, doc), [editor, dom, doc]);
   const node = located?.node;
+  const [created] = useState(() => (node && isCreatedTable(node) ? node : undefined));
+  useEffect(() => {
+    if (created) {
+      clearCreatedTable(created);
+    }
+  }, [created]);
   const fits = useMemo(() => !node || fitsGrid(node), [node]);
   const table = useMemo(() => (node && fits ? toMarkdownTable(node) : undefined), [node, fits]);
   // The grid cannot write merged cells back, so a table with any is shown but not edited here.
@@ -161,7 +173,7 @@ const TableWidget = ({ editor, dom }: WidgetComponentProps<null>) => {
       onEdit={handleEdit}
       onLeave={handleLeave}
     >
-      <TableEditorFrame first={located?.pos === 0} />
+      <TableEditorFrame first={located?.pos === 0} enter={!!created} />
     </TableEditor.Root>
   );
 };

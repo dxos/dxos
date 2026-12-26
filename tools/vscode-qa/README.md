@@ -29,7 +29,8 @@ The extension needs a token of the QA service with the scope `read`. It takes th
 
 1. the one set with **DXOS QA: Set Token**, which VS Code keeps in its secret storage;
 2. `DX_QA_TOKEN`, with `DX_QA_URL`, from the environment VS Code was started with;
-3. the same two from `.secrets/qa.env` in the checkout, or in the primary checkout of a worktree.
+3. the same two from `.secrets/qa.env` in the checkout, or in the primary checkout of a worktree;
+4. what `pnpm qa login` stored in `~/.config/dxos/qa.env`.
 
 The status bar says when there is no token, or when the service could not be read. Nothing else does.
 
