@@ -231,16 +231,15 @@ const DndRoot = ({ children }: DndRootProps) => {
                 return;
               }
 
-              // The browser no longer asks a target that it refused, and its answer may have changed.
-              if (refusedLink && targetHandler.canDrop?.({ source: sourceData }) === false) {
+              const link = isLinking(sourceHandler, targetHandler, current.input);
+              // Only a link is completed for the browser, and only if the target, which it no longer asks, still accepts it.
+              if (refusedLink && (!link || targetHandler.canDrop?.({ source: sourceData }) === false)) {
                 log.info('cancelled');
                 return;
               }
 
               // TODO(burdon): Check object doesn't already exist in the collection.
-              resolveDrop(sourceHandler, targetHandler, sourceData, targetData, {
-                link: isLinking(sourceHandler, targetHandler, current.input),
-              });
+              resolveDrop(sourceHandler, targetHandler, sourceData, targetData, { link });
             }
           } finally {
             handleCancel(location);
