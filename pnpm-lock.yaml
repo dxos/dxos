@@ -13779,9 +13779,6 @@ importers:
       micromark-extension-gfm:
         specifier: 'catalog:'
         version: 3.0.0
-      react-dropzone:
-        specifier: 'catalog:'
-        version: 14.2.3(react@19.3.1)
       typo-js:
         specifier: 'catalog:'
         version: 2.0.0
@@ -15438,6 +15435,9 @@ importers:
       '@dxos/util':
         specifier: workspace:*
         version: link:../../common/util
+      '@effect/atom-react':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(react@19.3.1)(scheduler@0.28.0)
       effect:
         specifier: 4.1.5
         version: 4.1.5
@@ -27830,6 +27830,9 @@ importers:
       effect:
         specifier: 4.1.5
         version: 4.1.5
+      happy-dom:
+        specifier: 'catalog:'
+        version: 20.7.0
       react:
         specifier: ~19.3.1
         version: 19.3.1
@@ -27948,6 +27951,9 @@ importers:
 
   packages/ui/react-ui-editor:
     dependencies:
+      '@codemirror/commands':
+        specifier: 'catalog:'
+        version: 6.11.1
       '@codemirror/search':
         specifier: 'catalog:'
         version: 6.7.2

@@ -1048,15 +1048,23 @@
   .dx-toolbar > .dx-tabs-list {
     margin-inline: var(--dx-control-inset);
   }
+  .dx-toolbar[aria-orientation='vertical'] {
+    flex-direction: column;
+  }
+  /* A rule divides the toolbar from edge to edge: a horizontal one already spans its column. */
+  .dx-toolbar > .dx-separator[data-orientation='vertical'] {
+    align-self: stretch;
+    height: auto;
+  }
   /*
    * A visible edge at either end of the toolbar starts one gap in, whether it is a labelled control or a square icon
    * button, so the two ends match. A Block is a cell of its own, even when empty (a Board column's place for a drag
-   * handle it does not have).
+   * handle it does not have). A vertical toolbar's ends are its top and bottom.
    */
-  .dx-toolbar:has(> :first-child:not(.dx-block, .dx-toolbar-text, .dx-toolbar-gap)) {
+  .dx-toolbar:not([aria-orientation='vertical']):has(> :first-child:not(.dx-block, .dx-toolbar-text, .dx-toolbar-gap)) {
     padding-inline-start: calc(var(--dx-gap-size) - var(--dx-control-inset));
   }
-  .dx-toolbar:has(> :last-child:not(.dx-block, .dx-toolbar-text, .dx-toolbar-gap)) {
+  .dx-toolbar:not([aria-orientation='vertical']):has(> :last-child:not(.dx-block, .dx-toolbar-text, .dx-toolbar-gap)) {
     padding-inline-end: calc(var(--dx-gap-size) - var(--dx-control-inset));
   }
   .dx-toolbar > .dx-input {

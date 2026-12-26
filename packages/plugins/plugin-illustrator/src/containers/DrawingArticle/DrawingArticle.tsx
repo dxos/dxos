@@ -2,12 +2,15 @@
 // Copyright 2026 DXOS.org
 //
 
+import { useAtomValue } from '@effect/atom-react/Hooks';
 import React, { useCallback, useRef } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
+import * as PluginManagerProvider from '@dxos/app-framework/PluginManagerProvider';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as GraphPath from '@dxos/app-toolkit/GraphPath';
 import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
+import * as MissingPlugin from '@dxos/app-toolkit/MissingPlugin';
 import { Obj } from '@dxos/echo';
 import { useObject } from '@dxos/echo-react';
 import { EID, URI } from '@dxos/keys';
@@ -19,6 +22,7 @@ import { VariantSurface, hasVariantSurface } from '#components';
 import { Drawing, IllustratorCapabilities } from '#types';
 
 import { IllustratorNamespace } from '../../namespace.ts';
+import { getRendererPlugin } from './renderer-plugin.ts';
 import { type DrawingCamera, drawingViewAspect } from './view-state.ts';
 
 export type DrawingArticleProps = AppSurface.ObjectArticleProps<Drawing.Drawing> & {
@@ -33,7 +37,6 @@ export type DrawingArticleProps = AppSurface.ObjectArticleProps<Drawing.Drawing>
  * so a session following another sees what it sees.
  */
 export const DrawingArticle = ({ role, attendableId, subject: drawing, extrinsic }: DrawingArticleProps) => {
-  const { t } = UiHooks.useTranslation(IllustratorNamespace.key);
   const variants = Hooks.useCapabilities(IllustratorCapabilities.VariantProvider);
   const ref = drawing.canvas;
   // Subscribe via the snapshot for load/re-render, but hand variants the LIVE object —
@@ -97,11 +100,7 @@ export const DrawingArticle = ({ role, attendableId, subject: drawing, extrinsic
   }
 
   if (!match || !hasVariantSurface(match, 'article', canvas)) {
-    return (
-      <div className='p-4 text-sm'>
-        {t('unsupported-variant.label', { defaultValue: 'Unsupported drawing variant' })}
-      </div>
-    );
+    return <MissingRendererArticle role={role} canvas={canvas} />;
   }
 
   return (
@@ -123,6 +122,19 @@ export const DrawingArticle = ({ role, attendableId, subject: drawing, extrinsic
 };
 
 DrawingArticle.displayName = 'DrawingArticle';
+
+/** Shown in place of a drawing that no enabled plugin can draw. */
+const MissingRendererArticle = ({ role, canvas }: { role?: string; canvas: Obj.Unknown }) => {
+  const { t } = UiHooks.useTranslation(IllustratorNamespace.key);
+  const plugins = useAtomValue(PluginManagerProvider.usePluginManager().plugins);
+  return (
+    <MissingPlugin.Article
+      role={role}
+      plugin={getRendererPlugin(canvas, plugins)}
+      title={t('unsupported-variant.title')}
+    />
+  );
+};
 
 // Renderers convert through floating point, so a camera read back after it was applied differs in the last places.
 const sameCamera = (left: DrawingCamera, right: DrawingCamera) =>

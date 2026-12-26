@@ -181,6 +181,11 @@
       "types": "./dist/types/src/app/LinkAction.d.ts",
       "import": "./dist/lib/app/LinkAction.mjs"
     },
+    "./MissingPlugin": {
+      "source": "./src/ui/components/MissingPlugin/MissingPlugin.tsx",
+      "types": "./dist/types/src/ui/components/MissingPlugin/MissingPlugin.d.ts",
+      "import": "./dist/lib/MissingPlugin.mjs"
+    },
     "./NamePopover": {
       "source": "./src/ui/components/NamePopover/NamePopover.tsx",
       "types": "./dist/types/src/ui/components/NamePopover/NamePopover.d.ts",

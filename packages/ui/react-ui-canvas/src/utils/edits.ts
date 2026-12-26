@@ -16,8 +16,10 @@ import {
   type Node,
   type NodeId,
   type Point,
+  type Size,
   endpointNode,
   isHullNode,
+  isPointEndpoint,
   isViewNode,
   linkPath,
 } from '@dxos/scene';
@@ -28,6 +30,7 @@ import { type LatticeSpec } from './lattice.ts';
 import { layoutView } from './layout.ts';
 import { sortByZ } from './order.ts';
 import { nodeBounds, resizeNode } from './shapes.ts';
+import { snapSize, snapTo } from './snap.ts';
 
 /** A change to the open scene; the same scene back when there is nothing to change. */
 export type SceneEdit = (scene: RenderList2D) => RenderList2D;
@@ -61,7 +64,72 @@ export const moveNodes =
     return changed ? { ...scene, nodes } : scene;
   };
 
-/** Gives an unlocked node the frame `bounds`. */
+/** How far {@link snapElements} may change a node's size; one that is not resizable is only moved. */
+export type SnapLimits = { resizable: boolean; minSize: Size; maxSize?: Size };
+
+/**
+ * Puts the unlocked elements of `ids` on the grid of `step`: a node's top-left on a line, and its size the nearest whole
+ * number of steps within its `limits`; a link's free ends and control points on the nearest lines' crossings. A hull
+ * stands nowhere of its own, so snapping one is snapping the nodes inside it.
+ */
+export const snapElements =
+  (ids: readonly ElementId[], step: number, limits: (node: Node) => SnapLimits): SceneEdit =>
+  (scene) => {
+    const all = Object.values(scene.nodes);
+    const inside = ids.flatMap((id) => {
+      const node = scene.nodes[id];
+      return node !== undefined && isHullNode(node) ? hullDescendants(all, id).map((member) => member.id) : [];
+    });
+    const nodes = { ...scene.nodes };
+    const links = { ...scene.links };
+    let changed = false;
+    for (const id of new Set([...ids, ...inside])) {
+      const node = nodes[id];
+      if (node && !node.locked && !isHullNode(node)) {
+        const { resizable, minSize, maxSize } = limits(node);
+        const from = nodeBounds(node);
+        const to = {
+          x: snapTo(from.x, step),
+          y: snapTo(from.y, step),
+          width: resizable ? snapSize(from.width, step, minSize.width, maxSize?.width) : from.width,
+          height: resizable ? snapSize(from.height, step, minSize.height, maxSize?.height) : from.height,
+        };
+        if (to.x !== from.x || to.y !== from.y || to.width !== from.width || to.height !== from.height) {
+          nodes[id] = resizeNode(node, to);
+          changed = true;
+        }
+      }
+      const link = links[id];
+      if (link && !link.locked) {
+        const snapped = snapLink(link, step);
+        if (snapped !== link) {
+          links[id] = snapped;
+          changed = true;
+        }
+      }
+    }
+    return changed ? { ...scene, nodes, links } : scene;
+  };
+
+/** A link with its free ends and control points on the grid; the same link back when they are, or it has none. */
+const snapLink = (link: Link, step: number): Link => {
+  let changed = false;
+  const snap = (point: Point): Point => {
+    const snapped = { x: snapTo(point.x, step), y: snapTo(point.y, step) };
+    changed ||= snapped.x !== point.x || snapped.y !== point.y;
+    return snapped;
+  };
+  const end = (endpoint: Link['source']): Link['source'] =>
+    isPointEndpoint(endpoint) ? { ...endpoint, point: snap(endpoint.point) } : endpoint;
+  const next: Link = {
+    ...link,
+    source: end(link.source),
+    target: end(link.target),
+    ...(link.points ? { points: link.points.map(snap) } : {}),
+  };
+  return changed ? next : link;
+};
+
 /**
  * Moves the nodes `ids` by `delta` into the hull `hull`, or out of every hull where it is undefined ({@link joinHull}):
  * what a move dropped over a hull, or away from the one it started in, makes.
@@ -71,6 +139,7 @@ export const moveIntoHull =
   (scene) =>
     joinHull(moveNodes(ids, delta)(scene), ids, hull, lattice);
 
+/** Gives an unlocked node the frame `bounds`. */
 export const resizeTo =
   (id: NodeId, bounds: Bounds): SceneEdit =>
   (scene) => {

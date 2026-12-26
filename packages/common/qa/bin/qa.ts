@@ -7,20 +7,22 @@
 /**
  *   pnpm qa status | runs | failing | flaky | test <id or words>   [--branch <name> | --all-branches] [--days <n>]
  *                                                                 [--kind <kind>] [--limit <n>] [--json]
+ *   pnpm qa login [--stdin] [--url <address>]
  *   node packages/common/qa/bin/qa.ts push [--dry-run] [--bundle <dir> [--url <page>]]
  *
  * The first line reads from the QA service: see the `qa-results` skill. It exits 1 when it cannot answer.
  *
  * `push` sends the results of the tests that just ran to the QA service, at `DX_QA_URL` with `DX_QA_TOKEN`; with `--bundle`,
- * the demos of an autocue bundle instead. Never fails: it runs after the tests, whose outcome it only reports. On a
- * developer's machine, both variables can be in `.secrets/qa.env`, here or in the primary checkout.
+ * the demos of an autocue bundle instead. Never fails: it runs after the tests, whose outcome it only reports.
+ *
+ * `login` reads the token from 1Password, or from stdin, once and keeps it in `~/.config/dxos/qa.env` for every checkout.
+ * The environment, and `.secrets/qa.env` here or in the primary checkout, go before it.
  */
 
-import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { parseArgs, parseEnv } from 'node:util';
+import { parseArgs } from 'node:util';
 
+import { readCredentials } from '../src/node/credentials.ts';
 import { collect, collectBundle, markPushed, send } from '../src/node/push.ts';
 
 const WORKSPACE_ROOT = path.resolve(import.meta.dirname, '../../../..');
@@ -40,24 +42,12 @@ const { positionals, values } = parseArgs({
     'days': { type: 'string', default: '30' },
     'kind': { type: 'string' },
     'limit': { type: 'string' },
+    'stdin': { type: 'boolean', default: false },
     'json': { type: 'boolean', default: false },
   },
 });
 
-/** What the environment has, over what the secrets file has. */
-const readCredentials = (): Record<string, string | undefined> => {
-  // A new worktree has no secrets of its own, so the primary checkout's are read too.
-  const primary = path.dirname(
-    execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], {
-      cwd: WORKSPACE_ROOT,
-      encoding: 'utf8',
-    }).trim(),
-  );
-  const file = [WORKSPACE_ROOT, primary]
-    .map((root) => path.join(root, '.secrets', 'qa.env'))
-    .find((candidate) => existsSync(candidate));
-  return { ...(file ? parseEnv(readFileSync(file, 'utf8')) : {}), ...process.env };
-};
+const findCredentials = () => readCredentials({ workspaceRoot: WORKSPACE_ROOT, env: process.env });
 
 const push = async () => {
   const { bundle, url: page } = values;
@@ -76,12 +66,12 @@ const push = async () => {
     return;
   }
 
-  const { DX_QA_URL: url, DX_QA_TOKEN: token } = readCredentials();
-  if (!url || !token) {
-    notice(`${url ? 'DX_QA_TOKEN' : 'DX_QA_URL'} is not set; the results were not pushed.`);
+  const credentials = findCredentials();
+  if (!credentials) {
+    notice(`there is no token; the results were not pushed.${inActions ? '' : ' Run `pnpm qa login` once.'}`);
     return;
   }
-  await send(collected, { url, token, warn });
+  await send(collected, { ...credentials, warn });
   if (!bundle) {
     markPushed(WORKSPACE_ROOT);
   }
@@ -98,6 +88,9 @@ if (command === 'push') {
     const reason = error instanceof Error && error.cause instanceof Error ? ` (${error.cause.message})` : '';
     warn(`the results were not pushed: ${error instanceof Error ? error.message : String(error)}${reason}`);
   }
+} else if (command === 'login') {
+  const { login } = await import('../src/node/login.ts');
+  process.exitCode = await login({ url: values.url, stdin: values.stdin });
 } else {
   // Loaded only here: a push runs where no package was built or installed.
   const { read } = await import('../src/node/read-command.ts');
@@ -109,7 +102,7 @@ if (command === 'push') {
     kind: values.kind,
     limit: values.limit === undefined ? undefined : Number(values.limit),
     json: values.json,
-    credentials: readCredentials(),
+    credentials: findCredentials(),
     workspaceRoot: WORKSPACE_ROOT,
   });
 }

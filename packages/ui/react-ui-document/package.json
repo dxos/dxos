@@ -25,6 +25,11 @@
       "types": "./dist/types/src/index.d.ts",
       "import": "./dist/lib/index.mjs"
     },
+    "./image-picker": {
+      "source": "./src/components/ImagePicker/index.ts",
+      "types": "./dist/types/src/components/ImagePicker/index.d.ts",
+      "import": "./dist/lib/image-picker.mjs"
+    },
     "./model": {
       "source": "./src/model/index.ts",
       "types": "./dist/types/src/model/index.d.ts",

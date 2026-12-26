@@ -4,6 +4,7 @@
 
 import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
 import * as Schema from 'effect/Schema';
 import { expect } from 'vitest';
 
@@ -273,6 +274,45 @@ describe('steps and tasks (scripted)', () => {
         const view = yield* Steps.load(session.feed);
         expect(view.tasks).toEqual([{ id: task.id, status: 'done' }]);
         expect(view.timings[task.id]).toEqual({ spent: Date.parse(Task.statusChangedAt(task) ?? '') - (since ?? 0) });
+      },
+      Effect.provide(layer({}, [])),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.effect(
+    'a change of a task while its session runs has the date in its log, or the time of the write when none was logged',
+    Effect.fnUntraced(
+      function* (_) {
+        const session = yield* AgentService.createSession();
+        const task = yield* Agent.addTask(session.chat, 'Launch', { status: 'started' });
+        const recorder = yield* Effect.forkChild(Steps.recordTasks(session.chat, session.feed));
+        /** The time of the task, once the recorder has written that it is `status`. */
+        const recorded = Effect.fnUntraced(function* (status: Task.Status) {
+          while (true) {
+            const { tasks, timings } = yield* Steps.load(session.feed);
+            if (tasks.some((record) => record.id === task.id && record.status === status)) {
+              return timings[task.id];
+            }
+            // The feed is written in real time, which the test clock does not advance.
+            yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 10)));
+          }
+        });
+
+        const { since = 0 } = yield* recorded('started');
+        Task.setStatus(task, 'done', { date: new Date(since + 7_000).toISOString() });
+        expect(yield* recorded('done')).toEqual({ spent: 7_000 });
+
+        const before = Date.now();
+        Obj.update(task, (task) => {
+          task.status = 'started';
+        });
+        const again = yield* recorded('started');
+        expect(again.spent).toBe(7_000);
+        expect(again.since).toBeGreaterThanOrEqual(before);
+        expect(again.since).toBeLessThan(since + 7_000);
+        yield* Fiber.interrupt(recorder);
       },
       Effect.provide(layer({}, [])),
       TestHelpers.provideTestContext,
