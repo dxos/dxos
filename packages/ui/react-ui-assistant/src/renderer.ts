@@ -65,6 +65,20 @@ export const createRenderer = (
 
     // Emitted after the run they interleave with, so the panel stays whole.
     let deferred: string[] = [];
+    // Held until activity follows: a synthetic prompt with no activity after it renders its own panel.
+    let pendingSynthetic: { block: ContentBlock.Text; index: number }[] = [];
+
+    // A block still streaming carries no info: its count and time change with every chunk, and a run reads as one.
+    const pushBlock = (block: ContentBlock.Any, index: number) =>
+      run.push(verbose && !block.pending ? { ...block, info: infoOf(index) } : block);
+
+    const pushRun = (block: ContentBlock.Any, index: number) => {
+      for (const synthetic of pendingSynthetic) {
+        pushBlock(synthetic.block, synthetic.index);
+      }
+      pendingSynthetic = [];
+      pushBlock(block, index);
+    };
 
     const flushRun = () => {
       if (run.length) {
@@ -76,11 +90,19 @@ export const createRenderer = (
         segments.push(...deferred);
         deferred = [];
       }
+      for (const { block, index } of pendingSynthetic) {
+        const rendered = blockToMarkdown(message, block, getObjectLabel, getObjectIcon, verbose);
+        if (!rendered) {
+          continue;
+        }
+        pushTokens(estimateBlockTokens(block));
+        if (verbose && !isPrompt(message) && !isHostRow(message)) {
+          segments.push(blockInfoTag(block, infoOf(index)));
+        }
+        segments.push(rendered);
+      }
+      pendingSynthetic = [];
     };
-
-    // A block still streaming carries no info: its count and time change with every chunk, and a run reads as one.
-    const pushRun = (block: ContentBlock.Any, index: number) =>
-      run.push(verbose && !block.pending ? { ...block, info: infoOf(index) } : block);
 
     for (const { block, index } of blocks) {
       if (block._tag === 'toolCall' || block._tag === 'toolResult') {
@@ -93,6 +115,13 @@ export const createRenderer = (
       const recovered = isPrompt(message) ? undefined : recoveredToolResult(block);
       if (recovered) {
         pushRun(recovered, index);
+        continue;
+      }
+
+      if (!isPrompt(message) && block._tag === 'text' && block.disposition === 'synthetic') {
+        if (block.text.trim().length || block.pending) {
+          pendingSynthetic.push({ block, index });
+        }
         continue;
       }
 
