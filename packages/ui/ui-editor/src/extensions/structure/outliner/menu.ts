@@ -40,9 +40,10 @@ export const menu = (options: MenuOptions = {}): Extension => [
 
         // Outer `dx-anchor` (fires `dx-anchor-activate`, driving the popover) styled as an `dx-button`;
         // inner element holds the phosphor glyph. Mirrors the drag grip's construction.
+        // Click only: an anchor otherwise also activates on hover, for previews.
         this.tag = Domino.of('dx-anchor')
           .classNames('dx-control dx-button dx-button-square cm-popover-trigger cm-outliner-menu')
-          .attributes({ 'data-variant': 'ghost', 'data-size': 'sm' })
+          .attributes({ 'trigger': 'click', 'data-variant': 'ghost', 'data-size': 'sm' })
           .append(
             Domino.of('div')
               .classNames('cm-popover-trigger-icon')

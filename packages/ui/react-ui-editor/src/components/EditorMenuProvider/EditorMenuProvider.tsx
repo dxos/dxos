@@ -52,6 +52,8 @@ export type EditorMenuProviderProps = PropsWithChildren<{
   onCancel?: (event: { view: EditorView }) => void;
   onQueryChange?: (query: string) => void;
   onNavigate?: (direction: 'up' | 'down') => void;
+  /** The pointer moved onto an item; a caller that tracks `currentItem` makes it current, so Enter picks it. */
+  onHighlight?: (item: EditorMenuItem) => void;
 }>;
 
 /**
@@ -76,6 +78,7 @@ export const EditorMenuProvider = ({
   onCancel,
   onQueryChange,
   onNavigate,
+  onHighlight,
 }: EditorMenuProviderProps) => {
   const { t } = Hooks.useTranslation(translationKey);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -135,6 +138,14 @@ export const EditorMenuProvider = ({
     },
     [getViewRef, onSelect, setOpen],
   );
+
+  // For a caller that tracks no current item, which is a menu driven by the pointer alone.
+  const [hoveredItem, setHoveredItem] = useState<string>();
+  useEffect(() => {
+    if (!open) {
+      setHoveredItem(undefined);
+    }
+  }, [open]);
 
   const menuGroups = groups?.filter((group) => group.items.length > 0) ?? [];
 
@@ -223,7 +234,13 @@ export const EditorMenuProvider = ({
           </Field.Root>
         )}
         <Popover.Body>
-          <Menu groups={menuGroups} currentItem={currentItem} search={search} onSelect={handleSelect} />
+          <Menu
+            groups={menuGroups}
+            currentItem={currentItem ?? hoveredItem}
+            search={search}
+            onSelect={handleSelect}
+            onHighlight={onHighlight ?? ((item) => setHoveredItem(item.id))}
+          />
         </Popover.Body>
       </Popover.Content>
 
@@ -264,15 +281,15 @@ type MenuProps = {
   groups: EditorMenuGroup[];
   /** A search input sits above the list, separated by the content's gap. */
   search?: boolean;
-} & Pick<MenuGroupProps, 'currentItem' | 'onSelect'>;
+} & Pick<MenuGroupProps, 'currentItem' | 'onSelect' | 'onHighlight'>;
 
-const Menu = ({ groups, currentItem, search, onSelect }: MenuProps) => {
+const Menu = ({ groups, currentItem, search, onSelect, onHighlight }: MenuProps) => {
   return (
     // The popover body's gutter insets only the sides; the same inset above and below keeps the rows equally framed.
     <ul className={search ? 'pb-(--dx-gap-size)' : 'py-(--dx-gap-size)'}>
       {groups.map((group, index) => (
         <Fragment key={group.id}>
-          <MenuGroup group={group} currentItem={currentItem} onSelect={onSelect} />
+          <MenuGroup group={group} currentItem={currentItem} onSelect={onSelect} onHighlight={onHighlight} />
           {index < groups.length - 1 && <Layout.Separator />}
         </Fragment>
       ))}
@@ -287,9 +304,9 @@ const Menu = ({ groups, currentItem, search, onSelect }: MenuProps) => {
 type MenuGroupProps = {
   group: EditorMenuGroup;
   currentItem?: string;
-} & Pick<MenuItemProps, 'onSelect'>;
+} & Pick<MenuItemProps, 'onSelect' | 'onHighlight'>;
 
-const MenuGroup = ({ group, currentItem, onSelect }: MenuGroupProps) => {
+const MenuGroup = ({ group, currentItem, onSelect, onHighlight }: MenuGroupProps) => {
   const { t } = Hooks.useTranslation();
 
   return (
@@ -301,7 +318,13 @@ const MenuGroup = ({ group, currentItem, onSelect }: MenuGroupProps) => {
       )}
 
       {group.items.map((item) => (
-        <MenuItem key={item.id} item={item} current={currentItem === item.id} onSelect={onSelect} />
+        <MenuItem
+          key={item.id}
+          item={item}
+          current={currentItem === item.id}
+          onSelect={onSelect}
+          onHighlight={onHighlight}
+        />
       ))}
     </>
   );
@@ -315,14 +338,16 @@ type MenuItemProps = {
   item: EditorMenuItem;
   current: boolean;
   onSelect?: (item: EditorMenuItem) => void;
+  onHighlight?: (item: EditorMenuItem) => void;
 };
 
-const MenuItem = ({ item, current, onSelect }: MenuItemProps) => {
+const MenuItem = ({ item, current, onSelect, onHighlight }: MenuItemProps) => {
   const { t } = Hooks.useTranslation();
 
   const listRef = useRef<HTMLLIElement>(null);
   useEffect(() => {
-    if (current && listRef.current) {
+    // A row under the pointer stays where it is, else each scroll would bring the next one under it.
+    if (current && listRef.current && !listRef.current.matches(':hover')) {
       // Instant, not smooth: held arrow keys retarget faster than a smooth scroll can settle, and each
       // new animation supersedes the last, so the list stalls then jumps.
       listRef.current.scrollIntoView({ behavior: 'instant', block: 'nearest' });
@@ -340,6 +365,8 @@ const MenuItem = ({ item, current, onSelect }: MenuItemProps) => {
       className='dx-menu-item scroll-my-(--dx-gap-size)'
       data-highlighted={current ? '' : undefined}
       onClick={handleSelect}
+      // Not on enter, which also fires when the list scrolls under a pointer at rest.
+      onPointerMove={current ? undefined : () => onHighlight?.(item)}
     >
       {item.icon && <Icon.Icon icon={item.icon} hue={item.iconHue} />}
       <span className='dx-menu-item-text'>{Theme.toLocalizedString(item.label, t)}</span>
