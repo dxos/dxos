@@ -32,6 +32,35 @@ export const projectFolder = (
 ): string | undefined =>
   Workspace.hostPath(Workspace.get(project), device) ?? (state?.repositories?.[project.id]?.trim() || undefined);
 
+/**
+ * The folder `chat` works in on `device`: its own, else its project's. `elsewhere` names whichever of the two has
+ * folders on other devices only, so the work is refused rather than done in an unrelated folder.
+ */
+export const sessionFolder = (
+  chat: Agent.Session,
+  options: { device?: string; state?: State.State },
+): { folder?: string; elsewhere?: 'chat' | 'project' } => {
+  const own = Workspace.get(chat);
+  if (own.length > 0) {
+    const folder = Workspace.hostPath(own, options.device);
+    return folder ? { folder } : { elsewhere: 'chat' };
+  }
+  const project = projectOf(chat);
+  const folder = project && projectFolder(project, options);
+  if (folder) {
+    return { folder };
+  }
+  return project && Workspace.get(project).length > 0 ? { elsewhere: 'project' } : {};
+};
+
+/**
+ * Whether `chat` works in a worktree of its folder: one delegated a task does, whichever folder it has, so its changes
+ * stay apart from the checkout and from other delegations. Settled by its first turn (`started`), as an agent moved to
+ * another directory later loses its conversation.
+ */
+export const isIsolated = (chat: Agent.Session, { started }: { started: boolean }): boolean =>
+  chat.tasks.length > 0 && (!started || Obj.getKeys(chat, BRANCH_KEY).length > 0);
+
 /** Names the chat's worktree: its space and id, which is how a sweep finds the chat again. */
 export const worktreeKey = (chat: Agent.Session): string | undefined => {
   const spaceId = Obj.getDatabase(chat)?.spaceId;

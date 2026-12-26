@@ -1247,3 +1247,14 @@ decision D-69: Stopping the chat ends its open threads at once, as a restart doe
   affects: [F-3.9]
   why: Stop cleared the lanes from memory and left their threads open, so the chat showed them as running until the next prompt.
 ```
+
+```mdl
+decision D-70: The service that stops a session's process ends its threads, once the process is gone. Corrects [D-69].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.9]
+  why: The chat's stop button ends the process and never reached the harness's own stop, where [D-69] ended the threads.
+  rejected:
+    - Ending them whenever a harness closes, which a process that only sleeps does too.
+```

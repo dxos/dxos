@@ -17,7 +17,7 @@ import { log } from '@dxos/log';
 import INSTRUCTIONS_SCRIPT from './read-instructions.sh?raw';
 import SKILLS_SCRIPT from './read-skills.sh?raw';
 
-/** Characters of an instruction file the model is given; the rest it can read itself. */
+/** Bytes of an instruction file the model is given; the script cuts it just past them, and the rest it can read itself. */
 const MAX_INSTRUCTIONS = 60_000;
 
 /** Characters of a skill's description in the list, which is there to choose a skill by. */
@@ -38,8 +38,8 @@ const readFiles = (
   { machine }: Workspace.Resolved,
   script: string,
 ): Effect.Effect<readonly File[], MachineService.MachineError> =>
-  Effect.flatMap(machine.exec({ command: script, timeout: READ_TIMEOUT }), ({ success, stdout, stderr }) =>
-    success
+  Effect.flatMap(machine.exec({ command: script, timeout: READ_TIMEOUT }), ({ success, stdout, stderr, truncated }) =>
+    success && !truncated
       ? Effect.succeed(
           stdout
             .replaceAll('\r\n', '\n')
@@ -50,7 +50,11 @@ const readFiles = (
               return { path: entry.slice(0, end), text: entry.slice(end + 1) };
             }),
         )
-      : Effect.fail(new MachineService.MachineError({ message: `Could not read the repository: ${stderr.trim()}` })),
+      : Effect.fail(
+          new MachineService.MachineError({
+            message: `Could not read the repository: ${truncated ? 'too much text' : stderr.trim()}`,
+          }),
+        ),
   );
 
 export type RepositorySkill = { readonly name: string; readonly description: string; readonly path: string };
@@ -70,7 +74,9 @@ const parseFrontmatter = (yaml: typeof Yaml, text: string): Effect.Effect<unknow
       const entries = Object.fromEntries(
         [...text.matchAll(/^([\w-]+): *(.+)$/gm)].map(([, key, value]) => [key, value]),
       );
-      return { ...entries, [NOT_FOR_MODEL]: entries[NOT_FOR_MODEL] === 'true' };
+      // Only a plain no lists the skill: `true # manual only` is still its author's wish.
+      const hidden = entries[NOT_FOR_MODEL];
+      return { ...entries, [NOT_FOR_MODEL]: hidden !== undefined && !/^["']?false\b/i.test(hidden) };
     }),
   );
 
@@ -109,18 +115,21 @@ const listSkills = Effect.fnUntraced(function* (folder: Workspace.Resolved) {
 const clip = (text: string, length: number): string =>
   text.length > length ? `${text.slice(0, length).trimEnd()}…` : text;
 
-/** What `read` says of the session's folder: nothing without one, or when it cannot be read, which its tools report. */
+/**
+ * What `read` says of the session's folder: nothing without one, which withdraws what an earlier folder said, and
+ * `undefined` when it cannot be read, which its tools report.
+ */
 const fromFolder =
   (key: string, workspace: Extension.Context['workspace']) =>
   (
     read: (folder: Workspace.Resolved) => Effect.Effect<readonly string[], MachineService.MachineError>,
-  ): Effect.Effect<readonly string[]> =>
+  ): Effect.Effect<readonly string[] | undefined> =>
     workspace.pipe(
       Effect.flatMap((folder) => (folder ? read(folder) : Effect.succeed([]))),
       Effect.catch((error) =>
         Effect.sync(() => {
           log.warn('repository not read', { extension: key, error });
-          return [];
+          return undefined;
         }),
       ),
     );
@@ -148,8 +157,8 @@ export const repositoryInstructions: Extension.Definition = {
                 return [];
               }
               const sections = distinct.map(({ path, text }) =>
-                text.length > MAX_INSTRUCTIONS
-                  ? `# ${path}\n\n${clip(text, MAX_INSTRUCTIONS)}\n\n(Cut here; read ${path} for the rest.)`
+                new TextEncoder().encode(text).length > MAX_INSTRUCTIONS
+                  ? `# ${path}\n\n${text.trimEnd()}…\n\n(Cut here; read ${path} for the rest.)`
                   : `# ${path}\n\n${text.trimEnd()}`,
               );
               return [

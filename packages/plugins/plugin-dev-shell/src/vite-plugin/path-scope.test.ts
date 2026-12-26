@@ -40,6 +40,10 @@ describe('resolveWithin', () => {
     expect(() => resolveWithin(root, 'escape-link')).to.throw(/outside/);
   });
 
+  test('holds everything when the root is the whole disk', ({ expect }) => {
+    expect(resolveWithin('/', root)).to.eq(root);
+  });
+
   test('refuses a directory that does not exist', ({ expect }) => {
     expect(() => resolveWithin(root, 'nope')).to.throw(/does not exist/);
   });

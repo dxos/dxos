@@ -458,6 +458,46 @@ describe('light threads (scripted)', () => {
     ),
   );
 
+  it.effect(
+    'stopping the session ends the threads it had open, without another prompt',
+    Effect.fnUntraced(
+      function* (_) {
+        const session = yield* AgentService.createSession();
+        yield* session.submitPrompt('Name a colour.');
+        yield* session.waitForCompletion();
+        const prompt = Message.make({ sender: { role: 'user' }, blocks: [{ _tag: 'text', text: 'Name an animal.' }] });
+        const open = yield* TrajectoryStore.openLightThread(session.feed, { purpose: 'Cut off' });
+        yield* TrajectoryStore.turn(session.feed, { prompt, thread: open }, () => Effect.void);
+        const fork = yield* TrajectoryStore.forkThread(session.feed, {
+          from: (yield* read(session.feed, Reducer.prompt)).entries[0].source[0],
+        });
+
+        yield* session.terminate();
+
+        const { lanes } = yield* read(session.feed, Reducer.thread);
+        expect([open, fork].map((id) => lanes.find((lane) => lane.id === id)?.status)).toEqual(['done', 'running']);
+      },
+      Effect.provide(forkLayer(true)),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  // The gate runs on real time.
+  it.live(
+    'stopping the session mid-turn leaves no thread running',
+    Effect.fnUntraced(
+      function* (_) {
+        const { session } = yield* askTwice;
+        yield* waitFor(session.feed, (view) => view.lanes.some((lane) => lane.kind === 'light'));
+        yield* session.terminate();
+        const { lanes } = yield* read(session.feed, Reducer.thread);
+        expect(lanes.filter((lane) => lane.kind !== 'turn' && lane.status === 'running')).toEqual([]);
+      },
+      Effect.provide(managingLayer(managingScript(() => toolCall(Lanes.THREAD_LIST, {}), { label: 'stoppable' }))),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
   // Live clock: the waiting tool polls the feed on a timer.
   it.live(
     'a turn delegates to subagents in background threads, waits for them and answers from their results',

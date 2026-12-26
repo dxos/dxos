@@ -7,7 +7,7 @@ import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as Scope from 'effect/Scope';
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -173,5 +173,23 @@ describe('NodeMachine', () => {
       const exit = yield* MachineService.create({ spaceId: 'space', id: 'sandbox' }).pipe(Effect.exit);
       expect(Exit.isFailure(exit)).toBe(true);
     }, Effect.provide(NodeMachine.layer)),
+  );
+
+  it.live(
+    'a folder whose name ends in a backslash is the folder files are read from',
+    Effect.fn(
+      function* ({ expect }) {
+        const parent = yield* Effect.promise(() => mkdtemp(join(tmpdir(), 'node-machine-')));
+        yield* Effect.addFinalizer(() => Effect.promise(() => rm(parent, { recursive: true, force: true })));
+        const folder = join(parent, 'odd\\');
+        yield* Effect.promise(() => mkdir(folder));
+        const machine = yield* MachineService.get({ provider: MachineService.HOST_PROVIDER, id: `${folder}/` });
+        yield* machine.writeFile('note.txt', new TextEncoder().encode('here'));
+        const { bytes } = yield* machine.readFile(join(folder, 'note.txt'));
+        expect(new TextDecoder().decode(bytes)).toBe('here');
+      },
+      Effect.scoped,
+      Effect.provide(NodeMachine.layer),
+    ),
   );
 });

@@ -523,7 +523,7 @@ export const extension = ({ chat, feed, db }: Session, { maxIdle = 2 }: Options 
     // Every step tool answers with the list, so the steps are out of view only after a compaction.
     restate: (reason) =>
       reason === 'began'
-        ? Effect.succeed([])
+        ? Effect.succeed(undefined)
         : Effect.gen(function* () {
             const open = (yield* current).filter(isOpen);
             return open.length > 0

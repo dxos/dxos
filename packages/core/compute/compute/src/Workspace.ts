@@ -84,7 +84,8 @@ export const setHostPath = (object: Obj.Unknown, device: string, path: string | 
 
 /**
  * The directory `session` works in on `device`'s own machine: its own, else its project's; `undefined` when neither
- * names any. Fails when they name only directories elsewhere, so work never runs in an unrelated directory instead.
+ * names any. Fails when they name only directories elsewhere, or none by its full path, so work never runs in an
+ * unrelated directory instead.
  */
 export const resolveHostPath = (
   session: Agent.Session,
@@ -96,12 +97,18 @@ export const resolveHostPath = (
     return Effect.succeed(undefined);
   }
   const path = hostPath(workspaces, device);
-  return path !== undefined
+  if (path === undefined) {
+    return Effect.fail(
+      new UnavailableError({
+        message: 'This session works in a folder on another machine. Choose its folder on this device first.',
+      }),
+    );
+  }
+  // Providers read a relative path as the id of a machine, `host` being the one with no folder.
+  return MachineService.isAbsolutePath(path)
     ? Effect.succeed(path)
     : Effect.fail(
-        new UnavailableError({
-          message: 'This session works in a folder on another machine. Choose its folder on this device first.',
-        }),
+        new UnavailableError({ message: `The working folder '${path}' must be a full path, such as /Users/me/code.` }),
       );
 };
 

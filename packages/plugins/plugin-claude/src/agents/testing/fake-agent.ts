@@ -10,12 +10,13 @@ import * as acp from '@agentclientprotocol/sdk';
  * cancelled, `crash` asks to run one and fails without waiting, and every turn ends by echoing the
  * prompt in two chunks of one message; a prompt `env:NAME` echoes that environment variable's value instead. Reloading a session it never hosted fails as Claude Code's does.
  * Each session's `_meta`, from opening or reloading it, is pushed to `opened`, and how it was opened
- * with which MCP servers to `servers`, as `new: a, b` or `load: a, b`.
+ * with which MCP servers to `servers`, as `new: a, b` or `load: a, b`; the directory it was opened in to `folders`.
  */
 export const makeFakeAgent = ({
   opened = [],
   servers = [],
-}: { opened?: unknown[]; servers?: string[] } = {}): acp.AgentApp => {
+  folders = [],
+}: { opened?: unknown[]; servers?: string[]; folders?: string[] } = {}): acp.AgentApp => {
   let sessions = 0;
   const history = new Map<string, string[]>();
   const cancellers = new Map<string, () => void>();
@@ -28,6 +29,7 @@ export const makeFakeAgent = ({
     }))
     .onRequest(acp.methods.agent.session.new, ({ params }) => {
       opened.push(params._meta);
+      folders.push(params.cwd);
       servers.push(`new: ${params.mcpServers.map(({ name }) => name).join(', ')}`);
       const sessionId = `fake-${++sessions}`;
       history.set(sessionId, []);
@@ -44,6 +46,7 @@ export const makeFakeAgent = ({
     })
     .onRequest(acp.methods.agent.session.load, async ({ params, client }) => {
       opened.push(params._meta);
+      folders.push(params.cwd);
       servers.push(`load: ${params.mcpServers.map(({ name }) => name).join(', ')}`);
       const lines = history.get(params.sessionId);
       if (!lines) {

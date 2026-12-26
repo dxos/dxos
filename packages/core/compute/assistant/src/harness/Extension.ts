@@ -49,9 +49,10 @@ export interface Extension {
   /**
    * What the model has to have in view, placed in the conversation and never in the system prompt. As a turn begins, a
    * text already in the conversation the turn sees is left out, so an extension answers the same text every time and
-   * it is said once, then again only when it changes or a summary replaced it.
+   * it is said once, then again only when it changes or a summary replaced it. No texts withdraws what it said before;
+   * `undefined` leaves that as it is, for an extension that has nothing to add or cannot tell now.
    */
-  readonly restate?: (reason: RestateReason) => Effect.Effect<readonly string[], never, Database.Service>;
+  readonly restate?: (reason: RestateReason) => Effect.Effect<readonly string[] | undefined, never, Database.Service>;
   /**
    * Called when the request would end; a prompt answered here continues it instead, so an extension has to stop
    * answering once its prompts change nothing.
@@ -83,20 +84,28 @@ export type Definition = {
   readonly make: (context: Context) => Effect.Effect<Extension | undefined, never, Database.Service | Scope.Scope>;
 };
 
+const WITHDRAWN = 'The earlier notes with this name no longer apply. Do not follow them.';
+
 /**
  * The notes that put `texts` of the extension `name` in the view of a turn that sees `seen`: those not said since the
  * last summary, and those said before another note of the extension that is no longer true, which would otherwise read
- * as its latest word. The name is in each note, as the conversation is all that outlives the session's process.
+ * as its latest word. An extension with nothing left to say gets a note that withdraws what it said. The name is in each
+ * note, as the conversation is all that outlives the session's process.
  */
 export const notesNotInView = (
   name: string,
-  texts: readonly string[],
+  texts: readonly string[] | undefined,
   seen: readonly Message.Message[],
 ): readonly string[] => {
+  if (texts === undefined) {
+    return [];
+  }
   const opening = `<note from="${name}">\n`;
-  const notes = texts.map((text) => `${opening}${text}\n</note>`);
   const summary = seen.findLastIndex(({ blocks }) => blocks.some(({ _tag }) => _tag === 'summary'));
   const view = seen.slice(summary + 1).map((message) => Message.extractText(message));
+  const said = view.some((text) => text.startsWith(opening));
+  const current = texts.length > 0 || !said ? texts : [WITHDRAWN];
+  const notes = current.map((text) => `${opening}${text}\n</note>`);
   const outdated = view.findLastIndex((text) => text.startsWith(opening) && !notes.includes(text));
   return notes.filter((note) => view.lastIndexOf(note) <= outdated);
 };

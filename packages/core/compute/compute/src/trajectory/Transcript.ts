@@ -28,8 +28,8 @@ const TITLE_TEXT = 80;
 /** `text` as a title: one line, a link as its label, cut to length. */
 export const toTitle = (text: string): string | undefined => {
   const title = text
-    // A title recorded before links were labelled may end inside one.
-    .replace(/!?\[([^\]]*)\]\([^)\s]*(?:\)|$)/g, '$1')
+    // An address may hold a pair of parentheses, and a title recorded before links were labelled may end inside one.
+    .replace(/!?\[([^\]]*)\]\((?:[^()\s]|\([^()\s]*(?:\)|$))*(?:\)|$)/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
   return title.length === 0 ? undefined : title.length > TITLE_TEXT ? `${title.slice(0, TITLE_TEXT - 1)}…` : title;

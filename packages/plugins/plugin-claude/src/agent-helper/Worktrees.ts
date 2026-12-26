@@ -77,6 +77,12 @@ export const ensure = async (
 
   const path = join(context.root, key);
   if (await exists(path)) {
+    // The chat's folder was changed to another repository, which its worktree cannot follow.
+    const store = ['rev-parse', '--path-format=absolute', '--git-common-dir'];
+    const [current, wanted] = [await git(store, path), await git(store, top.stdout)];
+    if (current.ok && wanted.ok && current.stdout !== wanted.stdout) {
+      throw new WorktreeError(409, `this chat's changes are in ${path}, a worktree of another repository`);
+    }
     const existing = await describe(context, key, path);
     return { ...existing, path: within(path) };
   }

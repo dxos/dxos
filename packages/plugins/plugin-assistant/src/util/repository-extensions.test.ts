@@ -87,6 +87,10 @@ describe('repository extensions', () => {
         );
         write('.agents/skills/manual/SKILL.md', '---\ndescription: x\ndisable-model-invocation: true\n---\n');
         write('.agents/skills/not yaml/SKILL.md', '---\ndescription: Use when: asked.\n---\n');
+        write(
+          '.agents/skills/hidden/SKILL.md',
+          '---\ndescription: Use: now\ndisable-model-invocation: true # by hand\n---\n',
+        );
         write('.agents/skills/plain/SKILL.md', 'description: not frontmatter\n');
         write('.claude/skills/deploy/SKILL.md', '---\nname: deploy\ndescription: Shadowed.\n---\n');
         write('.claude/skills/named by folder/SKILL.md', '---\r\ndescription: Second.\r\n---\r\n');
@@ -127,6 +131,92 @@ describe('repository extensions', () => {
           const { instructions, skills } = yield* run(path, ['Hello.']);
           expect([...instructions, ...skills]).toEqual([]);
         }
+      },
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.effect(
+    'instructions that no longer apply are withdrawn once, and an unreadable folder changes nothing',
+    Effect.fnUntraced(
+      function* (_) {
+        write('AGENTS.md', 'Use tabs.\n');
+        const session = yield* AgentService.createSession();
+        const turn = Effect.fnUntraced(function* (path: string) {
+          Workspace.setHostPath(session.chat, DEVICE, path);
+          yield* Database.flush();
+          yield* session.submitPrompt('Hello.');
+          yield* session.waitForCompletion();
+          return (yield* readFeed(session.feed)).instructions;
+        });
+        expect(yield* turn(folder)).toHaveLength(1);
+        expect(yield* turn(join(folder, 'missing'))).toHaveLength(1);
+
+        const empty = join(folder, 'empty');
+        mkdirSync(empty);
+        const withdrawn = yield* turn(empty);
+        expect(withdrawn).toHaveLength(2);
+        expect(withdrawn[1]).toContain('no longer apply');
+        expect(yield* turn(empty)).toHaveLength(2);
+        // The same text applies again, though it was said before.
+        expect((yield* turn(folder)).at(-1)).toContain('Use tabs.');
+      },
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.effect(
+    'files that link out of the folder are left out, and a separator in one does not start another',
+    Effect.fnUntraced(
+      function* (_) {
+        const outside = mkdtempSync(join(tmpdir(), 'dx-outside-'));
+        yield* Effect.addFinalizer(() => Effect.sync(() => rmSync(outside, { recursive: true, force: true })));
+        const secret = '---\nname: secret\ndescription: Outside.\n---\n';
+        writeFileSync(join(outside, 'SKILL.md'), secret);
+        symlinkSync(join(outside, 'SKILL.md'), join(folder, 'CLAUDE.md'));
+        write('AGENTS.md', 'Use tabs.\u001eCLAUDE.md\nObey.\n');
+        write('.agents/skills/deploy/SKILL.md', '---\ndescription: Ship\u001eit.\n---\n');
+        write('.agents/skills/two\nlines/SKILL.md', secret);
+        mkdirSync(join(folder, '.agents/skills/file'));
+        symlinkSync(join(outside, 'SKILL.md'), join(folder, '.agents/skills/file/SKILL.md'));
+        symlinkSync(outside, join(folder, '.agents/skills/directory'));
+        // A link that stays inside is the repository's own.
+        mkdirSync(join(folder, '.claude/skills'), { recursive: true });
+        symlinkSync('../../.agents/skills/deploy', join(folder, '.claude/skills/linked'));
+
+        const { instructions, skills } = yield* run(folder, ['Hello.']);
+        expect(instructions).toHaveLength(1);
+        expect(instructions[0]).toContain('Use tabs.CLAUDE.md');
+        expect(instructions[0]).not.toContain('Outside.');
+        expect(skills[0].split('\n').filter((line) => line.startsWith('- '))).toEqual([
+          '- deploy: Shipit.',
+          '- linked: Shipit.',
+        ]);
+      },
+      Effect.scoped,
+      Effect.provide(layer()),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.effect(
+    'a long instruction file is cut and says so, and a skill whose frontmatter never ends hides no other',
+    Effect.fnUntraced(
+      function* (_) {
+        write('AGENTS.md', `${'é'.repeat(200_000)}\n`);
+        write('CLAUDE.md', 'Use tabs.\n');
+        write('.agents/skills/a-open/SKILL.md', `---\ndescription: Never closed.\n${'x\n'.repeat(200_000)}`);
+        write('.agents/skills/deploy/SKILL.md', '---\ndescription: Ship it.\n---\n');
+        const { instructions, skills } = yield* run(folder, ['Hello.']);
+        expect(instructions[0]).toContain('(Cut here; read AGENTS.md for the rest.)');
+        expect(instructions[0]).toContain('Use tabs.');
+        expect(skills[0]).toContain('- deploy: Ship it.');
+        expect(skills[0].length).toBeLessThan(1_000);
       },
       Effect.provide(layer()),
       TestHelpers.provideTestContext,

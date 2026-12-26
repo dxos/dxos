@@ -59,6 +59,14 @@ describe('Workspace', () => {
     expect(Exit.isFailure(resolve(session, undefined))).toBe(true);
   });
 
+  test('a folder that is not a full path is an error, as it would name a machine', ({ expect }) => {
+    const session = makeSession();
+    Workspace.setHostPath(session, LAPTOP, 'host');
+    expect(Exit.isFailure(resolve(session, LAPTOP))).toBe(true);
+    Workspace.setHostPath(session, LAPTOP, 'C:\\code');
+    expect(resolve(session, LAPTOP)).toEqual(Exit.succeed('C:\\code'));
+  });
+
   test('a session started where another works does not follow it afterwards', ({ expect }) => {
     const caller = makeSession();
     Workspace.setHostPath(caller, LAPTOP, '/worktree');

@@ -4,6 +4,7 @@
 
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
 import * as Option from 'effect/Option';
 import type * as Scope from 'effect/Scope';
 
@@ -14,14 +15,23 @@ import { log } from '@dxos/log';
 /** How long a contributed extension has to answer; the turn waits for it, and it may be reading from a machine. */
 const TIMEOUT = Duration.seconds(10);
 
-/** Runs a plugin's code so that a defect or a stall costs the session that answer alone, not the turn. */
+/**
+ * Runs a plugin's code so that a defect or a stall costs the session that answer alone, not the turn. It runs in a fiber
+ * of its own, interrupted however the wait ends but not waited for, as code that cannot be interrupted would otherwise
+ * hold the turn past the deadline.
+ */
 const guard = <A, R>(
   effect: Effect.Effect<A, never, R>,
   extension: string,
   step: string,
 ): Effect.Effect<Option.Option<A>, never, R> =>
-  effect.pipe(
-    Effect.timeoutOption(TIMEOUT),
+  Effect.forkDetach(effect).pipe(
+    Effect.flatMap((fiber) =>
+      Fiber.join(fiber).pipe(
+        Effect.timeoutOption(TIMEOUT),
+        Effect.onExit(() => Effect.sync(() => fiber.interruptUnsafe())),
+      ),
+    ),
     Effect.tap((answer) =>
       Option.isNone(answer)
         ? Effect.sync(() => log.warn('contributed extension did not answer in time', { extension, step }))
@@ -74,7 +84,7 @@ export const buildExtensions = (
                     key,
                     'restate',
                   ),
-                  Option.getOrElse((): readonly string[] => []),
+                  Option.getOrUndefined,
                 ),
             }),
             ...(requestEnded && {

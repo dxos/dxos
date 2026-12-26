@@ -563,7 +563,23 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
                   Effect.flatMap((next) => next.submitPrompt(prompt, submitOptions)),
                   Effect.provide(databaseContext),
                 );
-              const session = makeSession(handle, chat, feed, releaseSession, isFinished, resubmit);
+              // Under the session's lock, so no process that a next prompt starts runs threads beside this. Threads on
+              // EDGE are left to its next process, as what the last one wrote may not have reached this device.
+              const endThreads = lockFor(chat.id)
+                .withPermits(1)(
+                  Effect.gen(function* () {
+                    const threading = opts?.threading?.();
+                    const current = sessionCache.get(chat.id);
+                    if (threading !== undefined && location !== 'edge' && current?.handle === handle) {
+                      yield* TrajectoryStore.endAbandonedThreads(feed, {
+                        pending: [],
+                        policy: { ...TrajectoryStore.DEFAULT_THREAD_POLICY, ...threading.policy },
+                      });
+                    }
+                  }),
+                )
+                .pipe(Effect.provide(databaseContext));
+              const session = makeSession(handle, chat, feed, releaseSession, endThreads, isFinished, resubmit);
               sessionCache.set(chat.id, {
                 model,
                 harness,
@@ -855,6 +871,7 @@ const makeSession = (
   chat: Agent.Session,
   feed: Feed.Feed,
   releaseSession: () => void,
+  endThreads: Effect.Effect<void>,
   isFinished: Effect.Effect<boolean>,
   resubmit: (prompt: string | ContentBlock.Any[], options?: Agent.SubmitPromptOptions) => Effect.Effect<void>,
 ): SessionHandle => ({
@@ -914,6 +931,6 @@ const makeSession = (
   // The stopped turn's queue entry is NOT discarded here: `terminate` blocks while a tool holds the
   // turn open, so anything it did afterwards would land after the reader's next prompt. The next
   // process to spawn on this feed discards what it inherits instead (see `onSpawn` in agent-process).
-  terminate: () => process.terminate().pipe(Effect.tap(() => Effect.sync(releaseSession))),
+  terminate: () => process.terminate().pipe(Effect.andThen(endThreads), Effect.andThen(Effect.sync(releaseSession))),
   subscribeEphemeral: (options) => process.subscribeEphemeral(options),
 });

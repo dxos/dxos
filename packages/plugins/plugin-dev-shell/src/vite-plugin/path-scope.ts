@@ -7,6 +7,10 @@ import * as path from 'node:path';
 
 import { DevShellError } from '#shell';
 
+/** Whether `target` is `root` or under it; a root of `/` ends in the separator already. */
+const contains = (root: string, target: string): boolean =>
+  target === root || target.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
+
 /**
  * Resolves a requested working directory against the host's root, refusing anything outside it.
  *
@@ -29,7 +33,7 @@ export const resolveWithin = (root: string, requested?: string): string => {
   } catch {
     throw new DevShellError({ message: 'cwd does not exist', context: { root, requested } });
   }
-  if (real !== realRoot && !real.startsWith(realRoot + path.sep)) {
+  if (!contains(realRoot, real)) {
     throw new DevShellError({ message: 'cwd is outside the configured root', context: { root, requested } });
   }
 

@@ -887,6 +887,11 @@ export const HiddenTest: Story = {
     canvasElement.style.display = '';
     await waitFor(() => expect(within(tree).queryByText('Branch 1')).not.toBeNull());
     await expect(tree.getBoundingClientRect().height).toBeGreaterThan(0);
+    // The extent came back too: the last row can be scrolled to.
+    await waitFor(() => {
+      tree.scrollIntoView({ block: 'end' });
+      return expect(within(tree).queryByText('Branch 40')).not.toBeNull();
+    });
   },
 };
 

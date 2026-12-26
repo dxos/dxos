@@ -669,10 +669,13 @@ feat F-10: Contributed extensions
     then: each session's process builds its own as it starts, called after steps and the supervisor
   req F-10.4:
     when: a contributed extension fails, or does not answer within 10 s
-    then: that answer is empty, the failure is logged, and the turn goes on
+    then: that answer is left out, the failure is logged, and the turn goes on
   req F-10.5:
     when: an extension asks for the session's folder and the folder is on another device
     then: it gets an error that says so, never another folder
+  req F-10.6:
+    when: an extension that said a text answers that it has none
+    then: a note withdraws the earlier text, once; an extension that cannot tell changes nothing
 ```
 
 ```mdl
@@ -1350,4 +1353,15 @@ decision D-68: Plugins contribute extensions as definitions the session process 
   rejected:
     - Lifecycle hooks, which run around a request and cannot keep a text in view.
     - Giving an extension the path alone, which it could then read on the wrong device.
+```
+
+```mdl
+decision D-69: An extension's answer to `restate` is its texts, none to withdraw what it said, or `undefined` to leave that. Extends [D-67].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Extension, F-10.4, F-10.6]
+  why: A text that stopped applying stayed in the conversation as the extension's latest word.
+  rejected:
+    - Withdrawing on a failure too, which would take back a true text over a passing fault.
 ```

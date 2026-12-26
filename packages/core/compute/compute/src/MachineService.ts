@@ -326,6 +326,9 @@ export const exec = (request: ExecRequest): Effect.Effect<ExecResult, MachineErr
 /** Whether `path` is absolute, on a POSIX or a Windows machine. */
 export const isAbsolutePath = (path: string): boolean => /^(?:[a-zA-Z]:)?[\\/]/.test(path);
 
+/** Without the separators it ends in; a backslash is one only on Windows, and part of a name elsewhere. */
+const trimEnd = (directory: string): string => directory.replace(directory.startsWith('/') ? /\/+$/ : /[\\/]+$/, '');
+
 /**
  * `machine` working in `directory`: commands start there and relative paths resolve against it. It confines nothing, as
  * absolute paths still reach the rest of the machine.
@@ -336,7 +339,7 @@ export const inDirectory = (machine: Machine, directory: string): Machine => {
       ? directory
       : isAbsolutePath(path)
         ? path
-        : `${directory.replace(/[\\/]+$/, '')}/${path}`;
+        : `${trimEnd(directory)}/${path}`;
   return {
     ...machine,
     info: { ...machine.info, id: directory },

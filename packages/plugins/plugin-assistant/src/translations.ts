@@ -296,7 +296,7 @@ export const translations: Theme.Resource[] = [
         'subscriptions.label': 'Subscriptions',
         'working-folder.label': 'Working folder on this device',
         'working-folder.description':
-          "Where the agent's shell and file tools run. Empty uses the project's code folder, if it has one.",
+          "Where the agent's shell and file tools run. A chat with no folder on any device uses its project's code folder.",
 
         // Per-space Home article: starter-prompt cards + the pinned assistant prompt.
         'space-home.suggestions.heading': 'Get started',

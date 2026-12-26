@@ -4,7 +4,9 @@
 
 import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
 import type * as Layer from 'effect/Layer';
+import * as TestClock from 'effect/testing/TestClock';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,6 +24,7 @@ import { Message } from '@dxos/types';
 
 import { AssistantTestLayer } from '../testing/index.ts';
 import * as AgentService from './AgentService.ts';
+import { buildExtensions } from './contributed-extensions.ts';
 
 const { text, scriptedAiService } = ScriptedLanguageModel;
 
@@ -137,6 +140,30 @@ describe('contributed extensions (scripted)', () => {
       TestHelpers.provideTestContext,
     ),
     { timeout: 30_000 },
+  );
+
+  it.effect(
+    'an extension that cannot be interrupted does not hold the turn past its deadline',
+    Effect.fnUntraced(
+      function* (_) {
+        const { chat, feed } = yield* AgentService.createSession();
+        const [stuck] = yield* buildExtensions(
+          [
+            {
+              key: 'com.example.extension.stuck',
+              make: () => Effect.succeed({ name: 'stuck', restate: () => Effect.uninterruptible(Effect.never) }),
+            },
+          ],
+          { chat, feed, workspace: Effect.succeed(undefined) },
+        );
+        const answer = yield* Effect.forkChild(stuck.restate?.('began') ?? Effect.die('not built'));
+        yield* TestClock.adjust('10 seconds');
+        expect(yield* Fiber.join(answer)).toBeUndefined();
+      },
+      Effect.scoped,
+      Effect.provide(layer([])),
+      TestHelpers.provideTestContext,
+    ),
   );
 
   it.effect(
