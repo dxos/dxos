@@ -57,6 +57,7 @@
     "@dxos/node-std": "workspace:*",
     "@dxos/plugin-script": "workspace:*",
     "@dxos/protocols": "workspace:*",
+    "@dxos/qa": "workspace:*",
     "@dxos/random": "workspace:*",
     "@dxos/rpc": "workspace:*",
     "@dxos/tracing": "workspace:*",
@@ -87,5 +88,6 @@
   },
   "publishConfig": {
     "access": "restricted"
-  }
+  },
+  "slice": "testing"
 }

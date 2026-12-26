@@ -8,9 +8,10 @@ import { type Line, type Timeline } from './call.ts';
 import diagram from './diagram/tracks.json';
 import entities from './entities/tracks.json';
 import facts from './facts/tracks.json';
-import { type Script, type Speaker, SPEAKERS } from './script.ts';
+import { PEOPLE, type Script, type Speaker } from './script.ts';
 import speakers from './speakers/tracks.json';
 import spreadsheet from './spreadsheet/tracks.json';
+import summary from './summary/tracks.json';
 import support from './support/tracks.json';
 import tasks from './tasks/tracks.json';
 import productDemo from './tracks.json';
@@ -74,6 +75,7 @@ const MANIFESTS: Readonly<Record<string, Rendered>> = {
   facts,
   speakers,
   spreadsheet,
+  summary,
   support,
   tasks,
   // The Notes variant of the Tasks story plays the same call.
@@ -81,7 +83,7 @@ const MANIFESTS: Readonly<Record<string, Rendered>> = {
   'web-search': webSearch,
 };
 
-const isSpeaker = (speaker: string): speaker is Speaker => speaker === 'kai' || Object.hasOwn(SPEAKERS, speaker);
+const isSpeaker = (speaker: string): speaker is Speaker => speaker === 'kai' || Object.hasOwn(PEOPLE, speaker);
 
 /**
  * The rendered timeline when it is this script's: the same lines by the same speakers, in order. Tracks rendered

@@ -58,6 +58,63 @@ op AppendChannelMessage
     channel: Channel
     sender: Actor
     text: String
+    parentMessage?: ObjectId
+    repliedTo?: String
+```
+
+```mdl
+op SetReaction
+  key: org.dxos.operation.thread.setReaction
+  desc: Append a reaction of `sender` to a message of the channel, or one that takes it off again.
+  in:
+    channel: Channel
+    sender: Actor
+    message: ObjectId
+    emoji: String
+    removed?: Boolean
+```
+
+```mdl
+op UpdateMessage
+  key: org.dxos.operation.thread.updateMessage
+  desc: Replace the text of a message in a channel. Alerts nobody.
+  in:
+    channel: Channel
+    message: Message
+    text: String
+```
+
+```mdl
+op DeleteMessage
+  key: org.dxos.operation.thread.deleteMessage
+  desc: Remove a message from a channel.
+  in:
+    channel: Channel
+    message: Message
+```
+
+```mdl
+op SendMessageAlerts
+  key: org.dxos.operation.thread.sendMessageAlerts
+  desc: |
+    Alert the space members `text` mentions as `@name`, and the member with the DID `repliedTo`, through
+    `AppCapabilities.InboxSender`; does nothing without a sender. AppendChannelMessage schedules it.
+  in:
+    subject: Ref<Obj>
+    text: String
+    repliedTo?: String
+```
+
+```mdl
+op AnswerMention
+  key: org.dxos.operation.thread.answerMention
+  desc: |
+    Answer a message that mentions the assistant through `AppCapabilities.ChatAgentRunner` (3-minute limit); does
+    nothing without a runner or a mention. AppendChannelMessage schedules it, and a thread chat invokes it.
+  in:
+    chat: Ref<Obj>
+    message: ObjectId
+    context?: Ref<Obj>
 ```
 
 ```mdl
@@ -115,6 +172,58 @@ feat F-1: Channel chat
     pinned composer; sending invokes AppendChannelMessage.
   req F-1.2: Externally-synced channels (those carrying foreign-key Obj.Meta) MUST
     render read-only — the composer is suppressed.
+  req F-1.3: The messages MUST grow up from the composer: a short chat sits on it, a long one opens at its newest
+    message, and a new message is followed unless the reader has scrolled up.
+  req F-1.4: The composer MUST be a field of its own, without an avatar, that has focus when the channel opens
+    and keeps it after Enter sends, with a button that inserts an emoji at the caret. The chat beside a call MUST NOT
+    take focus. In comments it MUST instead read as the thread's next message: behind
+    the author's avatar, with neither border, background nor emoji button.
+  req F-1.5: Each message's heading MUST end in its time, right-aligned and relative ("5 minutes ago"), with the full
+    date in a tooltip. The message's buttons MUST float in a toolbar above the row's top right corner while the message
+    is hovered, tapped or holds focus. A pointer MUST rest on the message for 200 ms first; focus from the keyboard
+    shows the toolbar at once.
+  req F-1.6: In a chat's composer, `@` MUST offer the space's other members and insert `@name`; `+` MUST offer the
+    space's objects and insert a link, shown as a chip there and in the sent message; and `/` at the start MUST offer
+    the channel's commands and run the one picked. `+` and a digit (`+1`) offers nothing.
+  req F-1.7: Sending a message that mentions a member as `@name`, or replies to one, MUST post one alert that opens
+    the channel to that member's inbox. The author, and anyone who has left the space when it is sent, are
+    never alerted.
+  req F-1.8: `:` and two letters MUST offer every emoji of the picker by shortcode, the common ones first, and a complete
+    name (`:avocado:`) MUST become its emoji on Enter or a closing colon.
+  req F-1.9: Markdown MUST format as it is typed and in the sent message, in chats and comments. In a sent message an
+    image MUST load and show, one that fails to load MUST become a link to its address, and only a web, mail or phone
+    address MUST become a link. In an input an image MUST stay as source.
+  req F-1.10: Where messages can be edited, the author MUST edit one in the composer at the foot of the thread, which
+    says so. Enter and the check button save; Escape and the cancel button drop the edit; either way the draft comes back.
+    An emptied message MUST NOT be saved.
+  req F-1.11: Once the reader scrolls up, a button MUST offer the way back to the newest message. Up and Down MUST step
+    between messages.
+  req F-1.12: Where messages can be edited or deleted, only the author MUST be offered it. A host that does not
+    handle an edit or a deletion MUST NOT show its button.
+  req F-1.13: Every message of another author MUST offer a reply where the channel's backend keeps the link (`replies`), as the feed
+    backend does. The composer names the author it replies to, keeps the draft, and drops the reply on Escape or its
+    cancel button. The sent message shows the author and the start of the original, which a click scrolls to; an
+    original that is gone is named as unavailable.
+  req F-1.14: A channel MUST show its toolbar at all times, also when it holds no action.
+  req F-1.15: A chat message under the pointer MUST be highlighted.
+  req F-1.16: The toolbar of another person's message MUST offer the reactions +1, thanks and love where the channel's backend keeps reactions
+    (`reactions`), as the feed does, and in a thread chat. A message MUST show each emoji put on it with the number of
+    people, named in a tooltip, and mark the reader's own. A click on one MUST add the reader's, or take it off. A
+    reaction is a message that names the original; it MUST NOT show as a row of its own.
+  req F-1.17: A channel's call button MUST stand at the end of its toolbar.
+  req F-1.18: An author MUST be able to edit and delete their own messages in a thread chat, and in a channel whose
+    backend can (`updateMessage`, `deleteMessage`), as the feed can.
+  req F-1.19: Where an assistant is installed, `@` MUST offer it by its name (`Kai`) beside the people, in a thread
+    chat and a channel kept in a feed. A person's message that mentions it MUST be answered in the chat: "Working on
+    it…" at once, then the reply in its place, or that it could not respond. It MUST NOT answer a message that does not
+    mention it. It reads that message, the up to 19 before it, the one it replies to and the objects it links; its work MUST
+    stay in a thread of its own inside the chat's feed, and only its final reply MUST show in the chat.
+    Meanwhile that message MUST show the step the assistant is at, to everyone in the chat, and anyone in the chat MAY
+    stop it from the message's toolbar; it then shows "Stopped." and the turn MUST end.
+    A reply that has not come after three minutes, waiting included, MUST show as failed, also when the app that was
+    to write it has closed. It MAY create and change objects, and MUST NOT delete them, whoever asks.
+  req F-1.20: A name that a plugin's `NamedObjects` capability gives for an object MUST show in a chat's messages as a link to
+    that object, with its preview card. An `@name`, code and a link MUST stay as they are, and so MUST the stored message.
 ```
 
 ```mdl
@@ -232,4 +341,522 @@ decision D-3: A failure of a backend's own operation, a missing handler included
   why: Across bundles on EDGE a nested invocation's failure does not arrive as a typed error, and a caller such as an agent's relay must fall through to its next route rather than fail.
   rejected:
     - Failing with ChannelBackendNotFoundError only for a missing handler: on EDGE it is indistinguishable from any other nested failure.
+```
+
+```mdl
+decision D-4: A chat reads like Discord's: messages grow up from the composer, which is an encapsulated field that keeps focus after Enter and has an emoji button. A message's time is relative and right-aligned.
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1]
+```
+
+```mdl
+decision D-5: Comment threads keep their composer, a row with the author's avatar; the field is a variant (`Thread.Textbox variant='field'`) that chats use. Fills in [D-4].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1]
+  why: The request was about the chat, and a comment thread is a short list in a companion rather than a page with a fixed foot.
+```
+
+```mdl
+decision D-6: In a chat's composer `@` is for people, `+` for objects and `/` for commands, and a mention posts an alert to the person's inbox.
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.6, F-1.7, SendMessageAlerts]
+```
+
+```mdl
+decision D-7: A mention is the plain text `@name`, matched to members by display name when the message is sent, so two members with one name are both alerted. The first command is `/call`. Fills in [D-6].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.6, F-1.7]
+  why: Comment threads already write mentions this way, and it reads the same wherever the message is shown.
+  rejected: A link that carries the person's DID.
+```
+
+```mdl
+decision D-8: Messages between people render markdown, and the assistant, chats and comments share one input.
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.4, F-1.9]
+```
+
+```mdl
+decision D-9: A comment's composer is the same field with the author's avatar inside it, in line with the avatars above. Replaces the separate row of [D-5]. Images in a message are not loaded. Fills in [D-8].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.4, F-1.9]
+  why: Loading an image from an address in a message tells that server who read it, and when.
+```
+
+```mdl
+decision D-10: Chats and comments draw a message's text with the assistant's block (`MarkdownBlock`), which takes each chat's rules for images, links and heading size.
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.9]
+```
+
+```mdl
+decision D-11: A message is edited in the chats' own input, so Enter saves the edit and Shift-Enter adds a line; Enter used to add a line. Fills in [D-10].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.10]
+  why: Enter then means the same thing when a message is edited as when it is written.
+```
+
+```mdl
+decision D-12: An image in a message loads and shows, as it does in a document. Replaces the rule on images in [D-9].
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.9]
+  why: It is what a reader expects, since a markdown document already works that way.
+```
+
+```mdl
+decision D-13: An image that fails to load becomes a link, and an image stays as source in an input until it is sent. Fills in [D-12].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.9]
+  why: A message holding only a broken image would look empty, and an input would request each half-typed address.
+```
+
+```mdl
+decision D-14: A chat's messages are drawn by the assistant's list (`MessageList`), which adds a button back to the newest message and arrow keys that step between messages. Comments stay outside it.
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.3, F-1.11]
+  why: A feature added to the list then reaches both chats. A comment thread sits in the panel's own scroll area, and the list needs its own.
+```
+
+```mdl
+decision D-15: A message is edited in the composer at the foot of the thread, not in its row. Only its author can delete it. Its time follows the author's name instead of being right-aligned. Replaces in-row editing in [D-11].
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.5, F-1.10, F-1.12]
+```
+
+```mdl
+decision D-16: An unsent draft steps aside while a message is edited and comes back after, and an emptied message is not saved. Comments follow the same rules. Fills in [D-15].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.10, F-1.12]
+  why: The composer holds one text at a time, and removing a message is what delete is for.
+```
+
+```mdl
+decision D-17: Editing and deleting are each optional: a thread shows a button only when its host passes the callback that handles it. A channel passes neither for now.
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.10, F-1.12]
+```
+
+```mdl
+decision D-18: A message's time is right-aligned at the end of its row. Replaces the rule on time in [D-15].
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.5]
+```
+
+```mdl
+decision D-19: A message's buttons sit just before its time; a message without a heading keeps them at the end of its line. Fills in [D-18].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.5]
+  why: The times then line up on every message, and the buttons cover nothing, also on a touch screen, where they always show.
+```
+
+```mdl
+decision D-20: A message's buttons float in a toolbar above the top right of its row, and a message can be replied to. Replaces [D-19].
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.5, F-1.13]
+```
+
+```mdl
+decision D-21: A reply is stored as the message's `parentMessage` and offered only where the backend keeps it. The author replied to is not alerted. Comments offer no reply button, and the toolbar of a comment thread's first message sits inside its row. Fills in [D-20].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.5, F-1.13, AppendChannelMessage]
+  why: A synced network would drop the link in silence. A comment thread is itself a reply, and its own buttons are right above its first message.
+```
+
+```mdl
+decision D-22: A reply alerts the author of the original through their inbox, as a mention does. Replaces the rule on alerts in [D-21].
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.7, F-1.13, SendMessageAlerts]
+```
+
+```mdl
+decision D-23: The input of a comment thread has no border and no background, also while focused. A chat's input keeps both.
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.4]
+```
+
+```mdl
+decision D-24: The input of a comment thread has no emoji button. Its `:` shortcodes stay.
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.4, F-1.8]
+```
+
+```mdl
+decision D-25: Opening a channel puts the caret in its input.
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.4]
+```
+
+```mdl
+decision D-26: The chat beside a call does not take focus when it opens. Fills in [D-25].
+  date: 2026-12-23
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.4]
+  why: The person has just started a call, and its controls are what they use next.
+```
+
+```mdl
+decision D-27: A channel always shows its toolbar, even an empty one. Adds [F-1.14].
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.14]
+```
+
+```mdl
+decision D-28: A chat message is highlighted under the pointer. Adds [F-1.15].
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.15]
+```
+
+```mdl
+decision D-29: A person cannot reply to their own message. Replaces the rule in [D-20] that any message can be replied to.
+  date: 2026-12-23
+  by: user:richburdon
+  affects: [F-1.13]
+```
+
+```mdl
+decision D-30: Each edit of a message has its own undo history, so Undo during an edit stops at the message's text and never brings back the draft.
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.10]
+  why: The draft and the message shared one editor, so Undo could put the draft into the message being edited, and saving would overwrite it.
+```
+
+```mdl
+decision D-31: A person can put an emoji on an earlier message. The reaction is posted as a new message and combined into the original. Adds [F-1.16].
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.16, op:SetReaction]
+```
+
+```mdl
+decision D-32: Taking a reaction off posts another message, and a person's last word on an emoji counts. A reaction alerts nobody. Fills in [D-31].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.16, op:SetReaction]
+  why: The feed then only grows, so two devices cannot disagree on what was removed, and an alert for each emoji would be noise.
+```
+
+```mdl
+decision D-33: The input shows no "Enter to add" hint, in chats and comments.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.4]
+```
+
+```mdl
+decision D-34: The call button stands at the end of a channel's toolbar. Adds [F-1.17].
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.17]
+```
+
+```mdl
+decision D-35: The toolbar of a message offers three reactions, +1 (👍), thanks (🙏) and love (❤️), and no emoji picker.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.16]
+```
+
+```mdl
+decision D-36: The toolbar of a message shows and hides at once, without a delay or a fade.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.12, F-1.13, F-1.16]
+```
+
+```mdl
+decision D-37: `:name:` matches any emoji, with autocomplete, as in Discord.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.8]
+```
+
+```mdl
+decision D-38: The emojis beyond the common ones load when a shortcode is first started. `-` and `_` are the same in a name. Fills in [D-37].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.8]
+  why: Their names are part of the picker's 480 KB database, which a chat should not load to open.
+```
+
+```mdl
+decision D-39: A person can react only to other people's messages.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.16]
+```
+
+```mdl
+decision D-40: Authors can edit and delete their messages in chats, as in comments. Adds [F-1.18].
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.18, op:UpdateMessage, op:DeleteMessage]
+```
+
+```mdl
+decision D-41: An edit alerts nobody, and only a backend that can change a sent message offers it. Fills in [D-40].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.18, op:UpdateMessage]
+  why: A mention would alert again at each correction, and a synced Slack or Discord channel has no way to change the original.
+```
+
+```mdl
+decision D-42: Who gets an alert is settled when the message is sent. One already on its way to a person who then leaves the space can still reach their inbox.
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.7, SendMessageAlerts]
+  why: The inbox does not know which space an alert came from. Checking when it is delivered is recorded as follow-up work.
+```
+
+```mdl
+decision D-43: The assistant answers in chats, and only a message that mentions it as `@Kai`. Adds [F-1.19].
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.19, op:AnswerMention]
+```
+
+```mdl
+decision D-44: The assistant works in a sub-thread within the chat's feed and writes only its final reply to the chat, as the agent does in Discord.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.19, op:AnswerMention]
+```
+
+```mdl
+decision D-45: That sub-thread starts with no history: the assistant is given at most the last 20 messages, and one session under the feed serves all its turns in a chat. Fills in [D-44].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.19]
+  why: A thread that inherited the feed would send the whole channel to the model, and a session under the channel would be taken for its assistant panel's.
+```
+
+```mdl
+decision D-46: The assistant answers a chat's mentions one at a time, and the synced "Working on it…" messages say whose turn it is. Fills in [D-43].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.19, op:AnswerMention]
+  why: Prompts on a feed share one queue, which an agent that starts on another device clears. Two mentions sent before either device has synced can still overlap.
+```
+
+```mdl
+decision D-47: A "Working on it…" whose time is up is shown as failed.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.19]
+```
+
+```mdl
+decision D-48: Three minutes cover the wait for earlier turns as well as the turn, and whoever has the chat open marks an overdue reply as failed, half a minute later. Fills in [D-47].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.19, op:AnswerMention]
+  why: One limit from the moment of asking lets every device tell that a turn is over, even when the app that ran it has closed.
+```
+
+```mdl
+decision D-49: From a chat the assistant can create and edit objects, but not delete them. Amends [D-43].
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.19]
+```
+
+```mdl
+decision D-50: The runtime refuses the assistant's chat turns every operation marked as deleting, also those that other operations call; such a turn runs no script, routine, code mode or call on EDGE, and starts no turn in another session. Fills in [D-49].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.19]
+  why: Instructions alone do not hold a model that also reads what others wrote, a run elsewhere would not have the limit, and code holds the database itself.
+```
+
+```mdl
+decision D-51: While the assistant works, its message in the chat shows the current step, to everyone.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.19, op:AnswerMention]
+```
+
+```mdl
+decision D-52: A step is shown as the name of the tool alone, and at most one a second is written. Fills in [D-51].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.19, op:AnswerMention]
+  why: What the assistant passes to a tool may not be for everyone in the chat, and each step written is stored and synced.
+```
+
+```mdl
+decision D-53: The toolbar of the assistant's message can stop its turn.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.19, op:AnswerMention]
+```
+
+```mdl
+decision D-54: Anyone in the chat can stop a turn, by marking its message, which the app that runs the turn reads. Fills in [D-53].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.19, op:AnswerMention]
+  why: The turn holds up everyone's next question, and may run on another device than the one that stops it.
+```
+
+```mdl
+decision D-55: A step reads as what the assistant is doing ("Querying objects…"), and shimmers while it lasts.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.19]
+```
+
+```mdl
+decision D-56: The wording is made from the tool's name where the step is reported, and the tools keep their names; code that the assistant writes reads "Running code…", without the title it gives it. Fills in [D-52], [D-55].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.19]
+  why: Menus use the same names, and a title the model writes may say what is not for everyone in the chat.
+```
+
+```mdl
+decision D-57: A reply of the assistant's always links the objects it created.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.19]
+```
+
+```mdl
+decision D-58: It links the objects it changed or names too, inline as `[Title](echo:...)`. Fills in [D-57].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.19]
+  why: Messages draw that form as a chip, and not the card that the assistant's general instructions ask for.
+```
+
+```mdl
+decision D-59: The link in a reply is the object's title in the sentence, not a link in parentheses after it.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1.19]
+```
+
+```mdl
+decision D-60: The messages of a chat fade out under its top edge while there are more above.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1]
+```
+
+```mdl
+decision D-61: The scrollbar of a chat is on the outer edge of its pane; the side margins are inside the scroll area.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1]
+```
+
+```mdl
+decision D-62: The messages show no focus ring; up and down move a current message, which is highlighted, and a click moves it too.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1]
+```
+
+```mdl
+decision D-63: The current message is shown only while the messages have the focus, and the first arrow takes the message nearest the end the arrow comes from. Fills in [D-62].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1]
+  why: Without the focus the arrows do nothing here, and the reader starts from what is in view.
+```
+
+```mdl
+decision D-64: The channel's toolbar has the message filter that the inbox has, with the same components and query language.
+  date: 2026-12-24
+  by: user:richburdon
+  affects: [F-1]
+```
+
+```mdl
+decision D-65: The filter matches the text and the sender of the messages in memory, and a channel has no saved filters. Fills in [D-64].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1]
+  why: A backend hands over its messages rather than a feed to query, and a channel has nowhere to keep a filter.
+```
+
+```mdl
+decision D-66: A message's toolbar waits 200 ms before it appears.
+  date: 2026-12-25
+  by: user:richburdon
+  supersedes: D-36
+  affects: [F-1.5]
+```
+
+```mdl
+decision D-67: The toolbar takes no clicks while it waits, leaves at once, and has no wait when the keyboard reaches it. Fills in [D-66].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.5]
+  why: A click must not land on a button that is not shown yet.
+```
+
+```mdl
+decision D-68: Names in a chat's messages link to their objects, with a hover card. Adds [F-1.20].
+  date: 2026-12-25
+  by: user:richburdon
+  affects: [F-1.20]
+```
+
+```mdl
+decision D-69: Another plugin says which objects a chat's messages name, through the `NamedObjects` capability; the chat only draws the links. Fills in [D-68].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-1.20]
+  why: The chat works without a plugin that reads messages.
 ```

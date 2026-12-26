@@ -5,11 +5,17 @@ version: 0.1.0
 ---
 
 A real-time voice-to-text transcription plugin for DXOS Composer.
-Captures spoken audio from a microphone, streams it to Cloudflare RealtimeKit's live
-transcription in a one-person meeting (the same transcription calls use), and stores the
-final, timestamped segments in an ECHO `Transcript` object backed by a `Feed`.
+Captures spoken audio from a microphone, streams it to a speech model
+(`org.dxos.compute.transcription`), and stores the final, timestamped segments in an ECHO
+`Transcript` object backed by a `Feed`.
 The plugin also exposes skill-compatible operations that let AI assistants open and
 summarize transcripts inside agent workflows.
+
+## Dependencies
+
+```mdl
+uses org.dxos.compute.transcription: The transcribers, the service that provides them and the two ways they reach a model.
+```
 
 ## Extensions
 
@@ -18,6 +24,7 @@ Each extension is defined in the Appendix or resolved via its URI.
 
 | Term        | URI                            |
 |-------------|--------------------------------|
+| `uses`      | `dxos.spec.core/uses`          |
 | `type`      | `org.dxos.mdl.type@1.0`       |
 | `feat`      | `org.dxos.mdl.feat@1.0`       |
 | `scenario`  | `org.dxos.mdl.scenario@1.0`   |
@@ -28,30 +35,8 @@ Each extension is defined in the Appendix or resolved via its URI.
 
 ## Types
 
-```mdl
-type TranscriptSegment
-  fields:
-    text: string              # transcribed text for this segment
-    started: string           # ISO-8601 wall-clock timestamp of segment start
-```
-
-```mdl
-type Message
-  fields:
-    id: string
-    created: string           # ISO-8601 creation timestamp
-    blocks: TranscriptSegment[]
-    sender:
-      identityDid?: string    # DID of the speaker, if known
-```
-
-```mdl
-type Transcript
-  fields:
-    id: string
-    feed: Ref<Feed>           # ECHO feed that stores Message objects
-    started?: string          # ISO-8601 timestamp when recording started
-```
+The transcript's data model (`Transcript`, `TranscriptEntry`, `Utterance`, `Annotation`, `Speaker`) is defined in
+`org.dxos.compute.transcription` [org.dxos.compute.transcription#F-6].
 
 ```mdl
 type Settings
@@ -63,10 +48,10 @@ type Settings
 
 ```mdl
 component Transcription
-  desc: Read-only CodeMirror editor that renders transcript messages as Markdown with byline headings.
+  desc: Read-only CodeMirror editor that renders transcript lines as Markdown with byline headings.
   props:
     transcript?: Transcript
-    model: TranscriptModel<Message>
+    model: TranscriptModel<Line | Gap>
   slots:
     (none — self-contained editor viewport)
   layout: |
@@ -123,7 +108,7 @@ Pure operations — no side-effects.
 ```mdl
 op openTranscript
   key: org.dxos.operation.transcription.open
-  desc: Loads a Transcript from ECHO, reads all Messages from its Feed, and returns the full text content rendered with speaker bylines.
+  desc: Loads a Transcript from ECHO, reads all entries from its Feed, and returns the full text content rendered with speaker bylines.
   input:
     transcript: Ref<Transcript>
   output: string
@@ -163,28 +148,31 @@ op summarizeTranscript
 ```
 
 ```mdl
-op enrichMessage
-  key: org.dxos.operation.transcription.enrichMessage
-  desc: Finds the proper nouns in each transcript block of a Message, full-text-searches the space's people and organizations for each, and links a noun only when one match out-ranks the rest, rewriting the text with inline `[noun](dxn)` reference links and recording `references`; the other nouns are kept as `candidates`.
+op annotateUtterance
+  key: org.dxos.operation.transcription.annotateUtterance
+  desc: Finds the proper nouns in an Utterance, full-text-searches the space's people and organizations for each, and returns an `entity` Annotation for each noun, with a `reference` only when one match out-ranks the rest.
   input:
-    message: Message
+    utterance: Utterance
   output:
-    message: Message
+    annotations: Annotation[]
   effects: [echo:read]
   requires: [Database]
   note: |
-    Nouns are found deterministically (capitalized word runs), with no model call. Callers fall
-    back to the raw message if it fails, and gate it by the entityExtraction setting.
+    Nouns are found deterministically (capitalized word runs), with no model call. A failure leaves the
+    utterance without annotations; the entityExtraction setting gates the call.
 ```
 
 ```mdl
-op normalizeSentences
-  key: org.dxos.operation.transcription.normalizeSentence
-  desc: Post-processes an array of raw transcript messages, merging word-level tokens into grammatically complete sentences.
+op transcribeFile
+  key: org.dxos.operation.transcription.transcribeFile
+  desc: Transcribes an audio recording into a new transcript [org.dxos.compute.transcription#F-5].
   input:
-    messages: Message[]
-  output: Message[]
-  note: pure transformation; no effects or service dependencies
+    file: Ref<File>
+    started: string               # ISO-8601; when the recording began
+  output:
+    transcript: Ref<Transcript>
+  effects: [echo:read, echo:write, http]
+  requires: [Database, TranscriptionService]
 ```
 
 ## Features
@@ -204,35 +192,35 @@ feat F-2: Live Transcription
   uses: [Transcription]
 
   req F-2.1:
-    when: a transcriber opens
-    then: it joins this identity's one-person RealtimeKit meeting through EDGE's RealtimeKit proxy
-      (`<edge>/calls/realtimekit/*`, signed by the identity), which returns a short-lived participant token
+    when: chat voice input, dictation or transcript recording starts
+    then: its transcriber comes from `TranscriptionCapabilities.TrackTranscriber` and streams directly to a speech
+      model [org.dxos.compute.transcription#F-1]
 
   req F-2.2:
-    when: recording starts
-    then: the track is published to the meeting, and RealtimeKit streams its transcription back; recording stops by
-      muting it
+    when: a meeting is recorded
+    then: its transcriber comes from `TranscriptionManagerProvider` and joins the identity's one-person RealtimeKit
+      meeting [org.dxos.compute.transcription#F-4]
 
   req F-2.3:
-    when: RealtimeKit delivers a transcript for this peer
-    then: revisions are ignored and each final segment is delivered once, timed by when it was spoken, in arrival order
+    when: a final segment arrives
+    then: it is delivered once, timed by when it was spoken, in spoken order; partial text is never stored
 
   req F-2.4:
     when: EDGE is not configured
-    then: no microphone is requested and opening fails with TranscriptionNotConfiguredError
+    then: no microphone is requested and the recording controls are disabled
 ```
 
 ```mdl
 feat F-3: Transcript Persistence
-  uses: [Message, Transcript, TranscriptionArticle]
+  uses: [TranscriptionArticle]
 
   req F-3.1:
-    when: aligned segments are produced
-    then: a Message object with the segments is appended to the Transcript's ECHO Feed
+    when: an utterance is final
+    then: it is appended to the Transcript's ECHO Feed as a TranscriptEntry
 
   req F-3.2:
-    when: a messageEnricher is configured
-    then: Message is passed through the enricher before being written to the Feed
+    when: entityExtraction is on
+    then: op:annotateUtterance runs on each stored utterance, and its annotations are appended as entries
 
   req F-3.3:
     when: a peer's ECHO space receives the Feed update
@@ -246,11 +234,17 @@ feat F-4: Transcript Display
 
   req F-4.1:
     when: a Transcript object is opened
-    then: all Messages are rendered in the Transcription editor with speaker bylines and timestamps
+    then: all utterances, with their annotations applied, are rendered in the Transcription editor with speaker bylines and timestamps
 
   req F-4.2:
     when: new messages arrive during live recording
     then: the TranscriptModel is updated and the editor scrolls to show the latest content
+
+  req F-4.3:
+    when: a speaker's utterance has no sentence-ending mark and the same speaker's next one, with nothing between them,
+      starts within 15 seconds of its start
+    then: both are shown as one line under the first one's time, with their annotations; the feed keeps them apart, and
+      op:openTranscript and the transcript's text content read as the view does
 ```
 
 ```mdl
@@ -326,23 +320,23 @@ scenario T-2: Record and persist segment
   given: a Transcript with a Feed, microphone capture active
   when: the user speaks and silence is detected
   then:
-    - RealtimeKit delivers at least one final segment
-    - a Message is appended to the Feed
-    - Message.blocks contains at least one TranscriptSegment with non-empty text
+    - the transcriber delivers at least one final segment
+    - a TranscriptEntry is appended to the Feed
+    - it holds a final Utterance with non-empty text
 ```
 
 ```mdl
 scenario T-3: Keep only final segments
   given: a transcriber is recording
-  when: RealtimeKit sends partial revisions of a segment, then its final text
+  when: the model sends partial revisions of a segment, then its final text
   then:
-    - only the final text is delivered
-    - another peer's segments in the same meeting are not delivered
+    - only the final text is stored
+    - in a call, another peer's segments are not delivered
 ```
 
 ```mdl
 scenario T-4: Open transcript
-  given: a Transcript with three Messages in its Feed
+  given: a Transcript with three utterances in its Feed
   when: op:openTranscript is invoked
   then:
     - content string contains three byline sections
@@ -357,16 +351,6 @@ scenario T-5: Summarize transcript
     - summary is a non-empty Markdown string
     - speaker names appear in bold
     - a tasks section is present if actionable tasks were detected
-```
-
-```mdl
-scenario T-6: Sentence normalization is pure
-  given: an array of raw word-level Messages
-  when: op:normalizeSentences is called
-  then:
-    - output messages contain complete sentences
-    - no ECHO writes occur
-    - input array is not mutated
 ```
 
 ```mdl
@@ -444,7 +428,7 @@ test QA-2: Record, transcribe, and summarize a meeting
       note: NO `invoke` — microphone capture is a hardware/permission-gated browser action, not an operation.
     - name: Speak a sentence
       do: Say a short sentence aloud, then pause for a couple of seconds.
-      expect: a Message with at least one TranscriptSegment of non-empty text is appended to the Feed
+      expect: a final Utterance with non-empty text is appended to the Feed
       blocked: |
         Cannot run from the debug port: it requires a live microphone, real speech, and a live
         RealtimeKit session — none of which an automated snippet can produce or fake without
@@ -475,7 +459,7 @@ test QA-2: Record, transcribe, and summarize a meeting
 test QA-3: Append mock text in the Transcription story
   desc: |
     The message list with no audio and no network: the story's `TextMock` variant appends one scripted sentence at a
-    time, as committed transcript blocks would arrive, so this checks the list, not the pipeline or the service.
+    time, as final utterances would arrive, so this checks the list, not the pipeline or the service.
   actors: human
   covers: [F-4.2]
   status: unverified
@@ -503,7 +487,7 @@ test QA-4: Transcribe an audio file live through RealtimeKit
   covers: [F-1.1, F-1.2, F-2.4]
   status: unverified
   given:
-    - storybook serves `plugins/plugin-transcription/stories/Transcription` `File` in isolation mode
+    - storybook serves `plugins/plugin-transcription/stories/TranscriptionInCall` `File` in isolation mode
   steps:
     - name: Play the file
       do: Click Play in the story's toolbar.
@@ -767,6 +751,111 @@ decision D-27: A transcript embedded as a section shows no recording toolbar ([F
   why: In a meeting the meeting's own toolbar controls transcription, so the transcript's toggle was a second control that starts a separate recorder writing to the same feed.
   rejected:
     - Keep the toolbar in every role: the person asked why a meeting needs the second toolbar, and nothing does.
+```
+
+```mdl
+decision D-28: The stories that transcribe through a RealtimeKit call move to `TranscriptionInCall` (`Live`, `File`) and say so in a banner; `DirectTranscription` adds stories that stream audio over a WebSocket to Nova-3 or Flux on Workers AI, with a waveform, the measured delays and none of our processing on the text. `Transcription` keeps `TextMock`.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [QA-4]
+  why: A call seems too much for transcription alone, so the direct stories show the latency and accuracy of the models without one.
+```
+
+```mdl
+decision D-29: A transcription call queues what is said while it connects and for 1.5 s after publishing, plays the backlog 1.5x faster at the same pitch until it has caught up, and reports partial text through `onPartial`. A calls-service token is reused for an hour, and the call can be prepared ahead of recording. The `TranscriptionInCall` stories show partials; the app's surfaces do not yet. Refines [D-16].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QA-4]
+  why: Text took about 12 s to appear and the opening words were lost, since audio was sent only once connected, RealtimeKit transcribes nothing in the first second or so of a track, and partials were dropped.
+  rejected:
+    - Play the backlog at normal speed and only shorten pauses: continuous speech stayed about 5 s behind for 15 s.
+```
+
+```mdl
+decision D-30: Live transcription streams directly to a speech model over a WebSocket by default; only meetings go through the RealtimeKit call.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-2, T-2, T-3]
+  supersedes: D-16
+```
+
+```mdl
+decision D-31: From [D-16], the `Transcriber` interface, its `CreateTranscriber` seam and the scripted transcriber stay, and Whisper at `/transcribe` stays removed; how each path works moves to `org.dxos.compute.transcription`. Fills in [D-30].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2]
+  why: [D-30] changes only which path is the default. Chat uses the transcribers as well as this plugin, so their design needs a home outside it.
+```
+
+```mdl
+decision D-32: The capability components take a transcriber from is `TranscriptionCapabilities.TrackTranscriber`; `TranscriptionService` names the core service outside this plugin. Fills in [D-30].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2]
+  why: The service that reaches speech models must also run where there is no plugin or browser, so the plugin only offers it to components for a microphone track.
+```
+
+```mdl
+decision D-33: A transcript is stored as its own data type rather than as Messages with transcript blocks.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-3, F-4, T-2]
+```
+
+```mdl
+decision D-34: The data model is specified in `org.dxos.compute.transcription`, and `enrichMessage` becomes `annotateUtterance`, which returns annotations instead of rewriting the text. Fills in [D-33].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [annotateUtterance, F-3.1, F-3.2]
+  why: Calls, meetings and file transcription write the same transcripts, so the type cannot belong to this plugin. An operation that returned a changed Message has nothing to return once stored text is never edited.
+```
+
+```mdl
+decision D-35: `transcribeFile` belongs to this plugin and is visible to agents, and the recording controls are disabled while transcription is unavailable.
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [transcribeFile, F-2.4]
+  why: The plugin already owns the operations that create and read transcripts, and a disabled control says why nothing can be recorded.
+```
+
+```mdl
+decision D-36: There is no sentence-normalization operation; the scenario T-6 goes with it.
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [annotateUtterance]
+  why: Nothing called it. Sentences are joined as they arrive by the transcriber (org.dxos.compute.transcription), and stored text is never edited, so a pass over stored text has nothing to write.
+```
+
+```mdl
+decision D-37: The editor's times count from the transcript's first line, and it shows a gap as a line of its own. Fills in [D-33].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Transcription]
+  why: Entries carry times on the transcript's clock, which may have started long before anyone spoke.
+```
+
+```mdl
+decision D-38: A transcript is split into lines less aggressively than the call's transcription cuts it.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-4.3]
+```
+
+```mdl
+decision D-39: Fragments of one sentence are joined when the transcript is read, not when it is written, and only within 15 seconds. Fills in [D-38].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.3, Transcription]
+  why: Joining on read delays no line, repairs transcripts already written, and keeps the ids annotations point at.
+  rejected: Holding a fragment until its sentence ends, which would delay the live transcript.
 ```
 
 ## Appendix: Extension Definitions

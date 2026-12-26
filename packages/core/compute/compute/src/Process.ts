@@ -128,6 +128,12 @@ export const ThreadAnnotation = Annotation.make({
   schema: Schema.String,
 });
 
+/** The `Trigger` that fired the process; absent for work nothing triggered. A spawned child does not inherit it. */
+export const TriggerAnnotation = Annotation.make({
+  id: 'org.dxos.process.trigger',
+  schema: URI.Schema,
+});
+
 /** Whether `info` is a conversation's agent process (stamped {@link HarnessHostAnnotation} at spawn). */
 export const isHarnessHost = (info: Pick<Process, 'params'>): boolean =>
   Option.getOrElse(Annotation.getDictionary(info.params.annotations, HarnessHostAnnotation), () => false);
@@ -317,6 +323,15 @@ export interface Status {
  * A process read from a tree or list is a cheap snapshot that reaches its runtime only once a
  * live member is used (see {@link make}).
  */
+/** Options for {@link Process.runUntilSettled}. */
+export interface RunUntilSettledOptions {
+  /**
+   * Also wait through an alarm set for a later time, not only one that is due now. Defaults to `true`.
+   * The wait can be very long (up to the longest timer the process sets), which is why drains turn it off.
+   */
+  readonly waitForFutureAlarms?: boolean;
+}
+
 export interface Process<_Input = any, _Output = any, _Rpcs extends Rpc.Any = any> extends Data {
   submitInput(input: _Input): Effect.Effect<void>;
   subscribeOutputs(): Stream.Stream<_Output>;
@@ -367,9 +382,10 @@ export interface Process<_Input = any, _Output = any, _Rpcs extends Rpc.Any = an
    * Unlike {@link runToCompletion}, this does NOT wait for background children (e.g. delegated
    * sub-agents) to finish — so a supervisor's chat turn returns as soon as its reply is complete,
    * while sub-agents continue running and report back out of band. Still waits through
-   * alarm-pending hybernation (more queued turn work). Defects on {@link State.FAILED}.
+   * alarm-pending hybernation (more queued turn work) unless the alarm lies in the future and
+   * {@link RunUntilSettledOptions.waitForFutureAlarms} is off. Defects on {@link State.FAILED}.
    */
-  runUntilSettled(): Effect.Effect<void>;
+  runUntilSettled(options?: RunUntilSettledOptions): Effect.Effect<void>;
 
   /**
    * Submits each input in order, then streams outputs until the process reaches {@link State.IDLE}
@@ -402,6 +418,11 @@ export const Authority = Schema.Struct({
   principal: Principal.Principal,
   /** The grants the process holds for that principal. */
   grants: Schema.Array(Grant.Grant),
+  /**
+   * Operations of these mutation classes are refused whatever the grants, to the process and to those it spawns. An
+   * operation that states no class is not refused.
+   */
+  withhold: Schema.optional(Schema.Array(Operation.MutationAnnotation.schema)),
 }).pipe(Schema.annotate({ title: 'Authority' }));
 export type Authority = Schema.Schema.Type<typeof Authority>;
 

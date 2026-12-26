@@ -23,6 +23,7 @@ import { invariant } from '@dxos/invariant';
 import { EID, EntityId, PublicKey, SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { openAndClose } from '@dxos/test-utils';
+import { arrayMove } from '@dxos/util';
 
 import { Doc } from '../automerge/index.ts';
 import { EchoTestBuilder, createTmpPath } from '../testing/index.ts';
@@ -1048,6 +1049,79 @@ describe('Reactive Object with ECHO database', () => {
       expect(Obj.isDeleted(task)).to.be.false;
       expect(Obj.getMeta(task).tags[1]).to.eq(urgent);
       expect(Obj.isDeleted(Obj.getMeta(task).tags[1])).to.be.true;
+    });
+
+    describe('elements removed from an array', () => {
+      const Item = Type.makeObject(DXN.make('com.example.type.testArrayItem', '0.1.0'))(
+        Schema.Struct({ name: Schema.String }),
+      );
+      const List = Type.makeObject(DXN.make('com.example.type.testArrayList', '0.1.0'))(
+        Schema.Struct({
+          refs: Schema.Array(Ref.Ref(Item)),
+          entries: Schema.Array(Schema.Struct({ name: Schema.String, item: Ref.Ref(Item) })),
+        }),
+      );
+
+      const setup = async () => {
+        const { db } = await builder.createDatabase({ types: [Item, List] });
+        const items = ['a', 'b', 'c'].map((name) => db.add(Obj.make(Item, { name })));
+        const list = db.add(
+          Obj.make(List, {
+            refs: items.map((item) => Ref.make(item)),
+            entries: items.map((item) => ({ name: item.name, item: Ref.make(item) })),
+          }),
+        );
+        return { db, items, list };
+      };
+
+      test('come back as refs that resolve', async () => {
+        const { items, list } = await setup();
+        Obj.update(list, (list) => {
+          const removed = [...list.refs.splice(1, 1), list.refs.pop(), list.refs.shift()];
+          expect(removed.every((ref) => Ref.isRef(ref))).to.be.true;
+          expect(removed.map((ref) => ref?.target)).to.deep.eq([items[1], items[2], items[0]]);
+
+          const [entry] = list.entries.splice(0, 1);
+          expect(entry.name).to.eq('a');
+          expect(entry.item.target).to.eq(items[0]);
+        });
+      });
+
+      test('can be put back, so an in-place move keeps every element', async () => {
+        const { db, list } = await setup();
+        Obj.update(list, (list) => {
+          arrayMove(list.refs, 0, 2);
+          arrayMove(list.entries, 2, 0);
+        });
+        await db.flush();
+        expect(list.refs.map((ref) => ref.target?.name)).to.deep.eq(['b', 'c', 'a']);
+        expect(list.entries.map(({ name, item }) => [name, item.target?.name])).to.deep.eq([
+          ['c', 'c'],
+          ['a', 'a'],
+          ['b', 'b'],
+        ]);
+      });
+
+      test('are not lost when the position to put them back at is past the end', async () => {
+        const { list } = await setup();
+        Obj.update(list, (list) => {
+          arrayMove(list.refs, 0, list.refs.length);
+        });
+        expect(list.refs.map((ref) => ref.target?.name)).to.deep.eq(['b', 'c', 'a']);
+      });
+
+      test('come back as tags from the tags of an object', async () => {
+        const { db } = await builder.createDatabase({ types: [Tag.Tag] });
+        const [first, second] = ['first', 'second'].map((label) => db.add(Tag.make({ label })));
+        const task = db.add(Obj.make(TestSchema.Expando, { title: 'A' }));
+        Obj.update(task, (task) => {
+          Obj.addTag(task, first);
+          Obj.addTag(task, second);
+          const { tags } = Obj.getMeta(task);
+          tags.push(...tags.splice(0, 1));
+        });
+        expect(Obj.getMeta(task).tags).to.deep.eq([second, first]);
+      });
     });
 
     test('object with meta pushed to array', async () => {

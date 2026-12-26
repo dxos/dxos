@@ -3,6 +3,7 @@
 //
 
 export * from './asr/index.ts';
+export * from './markup.ts';
 export * from './pipeline.ts';
 export * from './runtime/index.ts';
 export * from './stages/index.ts';

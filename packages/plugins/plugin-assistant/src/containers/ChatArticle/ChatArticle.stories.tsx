@@ -733,6 +733,44 @@ class HeldFile extends globalThis.File {
   }
 }
 
+/** `+` links an object, `@` offers nothing, and `+1` is sent as typed. */
+export const LinkObject: Story = {
+  args: {
+    workspace: true,
+    messages: [{ prompt: '+1', reply: 'Noted.' }],
+  },
+  play: async ({ canvasElement }) => {
+    const rows = () =>
+      Array.from(canvasElement.ownerDocument.querySelectorAll('.dx-menu-item-text'), (row) => row.textContent);
+
+    // Select-all is bound to a different key on each platform.
+    const clear = async () => {
+      await userEvent.keyboard('{Backspace>30/}');
+      await expect(composerText(canvasElement)).not.toContain('Q4');
+    };
+
+    await typePrompt(canvasElement, '@Q4');
+    await expect(rows()).toEqual([]);
+    await clear();
+
+    await userEvent.keyboard('+Q4');
+    await waitFor(() => void expect(rows()).toEqual(['Q4 roadmap']), { timeout: 15_000, interval: 200 });
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => void expect(composerText(canvasElement)).toContain('Q4 roadmap'), { timeout: 10_000 });
+    await expect(composerText(canvasElement)).not.toContain('+');
+    await clear();
+
+    await userEvent.keyboard('+1');
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => void expect(threadText(canvasElement)).toContain('Noted.'), {
+      timeout: 15_000,
+      interval: 200,
+    });
+    await expect(threadText(canvasElement)).toContain('+1');
+    await expect(threadText(canvasElement)).not.toContain('Q4');
+  },
+};
+
 export const AttachFiles: Story = {
   args: {
     workspace: true,

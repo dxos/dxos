@@ -80,6 +80,9 @@
       "path": "../../core/echo/echo-query"
     },
     {
+      "path": "../../core/echo/echo-react"
+    },
+    {
       "path": "../../core/protocols"
     },
     {
@@ -137,6 +140,9 @@
       "path": "../../plugins/plugin-game"
     },
     {
+      "path": "../../plugins/plugin-google"
+    },
+    {
       "path": "../../plugins/plugin-higgsfield"
     },
     {
@@ -189,6 +195,9 @@
     },
     {
       "path": "../../plugins/plugin-tasks"
+    },
+    {
+      "path": "../../plugins/plugin-testing"
     },
     {
       "path": "../../plugins/plugin-thread"

@@ -323,6 +323,35 @@ describe('TriggerManager', () => {
     }).pipe(Effect.provide(TestLayer({ remote: recorder.layer })));
   });
 
+  it.effect(
+    'invokeTrigger refuses a process with operations withheld, whose limits a run would not have',
+    ({ expect }) => {
+      const recorder = recordingRemoteManager();
+      return Effect.gen(function* () {
+        const functionObj = yield* registerOperation(Reply);
+        const trigger = Trigger.make({
+          runnable: Ref.make(functionObj),
+          enabled: true,
+          remote: true,
+          spec: Trigger.specDirect(),
+        });
+        yield* Database.add(trigger);
+        yield* withMonitor((monitor) =>
+          Effect.gen(function* () {
+            const exit = yield* monitor
+              .invokeTrigger({ trigger, event: { data: {} } satisfies TriggerEvent.DirectEvent })
+              .pipe(
+                Effect.provideService(Verifier.Admission, { isRestricted: () => true, admit: () => Effect.void }),
+                Effect.exit,
+              );
+            expect(Exit.hasDies(exit)).toBe(true);
+            expect(recorder.invocations).toEqual([]);
+          }),
+        );
+      }).pipe(Effect.provide(TestLayer({ remote: recorder.layer })));
+    },
+  );
+
   it.effect('invokeTrigger refuses a disabled trigger without dispatching it', ({ expect }) => {
     const recorder = recordingRemoteManager();
     return Effect.gen(function* () {

@@ -95,9 +95,9 @@ describe('reconcileCursors', () => {
     connection: Connection.Connection,
     connector: ConnectorSpec.ConnectorEntry,
     selected: ReadonlyArray<SyncTargetSelection>,
-    existingTarget?: Ref.Ref<Obj.Unknown>,
+    { stopped = [], existingTarget }: { stopped?: readonly string[]; existingTarget?: Ref.Ref<Obj.Unknown> } = {},
   ) =>
-    reconcileCursors({ invoker, db, connection, connector, selected, existingTarget }).pipe(
+    reconcileCursors({ invoker, db, connection, connector, selected, stopped, existingTarget }).pipe(
       Effect.provide(Database.layer(db)),
       EffectEx.runAndForwardErrors,
     );
@@ -144,14 +144,14 @@ describe('reconcileCursors', () => {
     expect(second.added).toBe(1);
   });
 
-  test('removes cursors that drop out of the new submission', async ({ expect }) => {
+  test('removes the cursors of stopped targets', async ({ expect }) => {
     const { db, connection } = await setup();
     await reconcile(db, connection, makeConnector(), [
       { externalId: 'a', name: 'A' },
       { externalId: 'b', name: 'B' },
     ]);
 
-    const result = await reconcile(db, connection, makeConnector(), [{ externalId: 'a', name: 'A' }]);
+    const result = await reconcile(db, connection, makeConnector(), [], { stopped: ['b', 'unbound'] });
     expect(result.added).toBe(0);
     expect(result.removed).toBe(1);
 
@@ -159,6 +159,20 @@ describe('reconcileCursors', () => {
     expect(cursors.length).toBe(1);
     invariant(Cursor.isExternal(cursors[0]));
     expect(cursors[0].spec.externalId).toBe('a');
+  });
+
+  test('leaves a binding alone that is neither selected nor stopped', async ({ expect }) => {
+    const { db, connection } = await setup();
+    await reconcile(db, connection, makeConnector(), [{ externalId: 'a', name: 'A' }]);
+
+    const result = await reconcile(db, connection, makeConnector(), [{ externalId: 'b', name: 'B' }]);
+    expect(result).toMatchObject({ added: 1, removed: 0 });
+
+    const cursors = await queryCursors(db, connection);
+    expect(cursors.map((cursor) => cursor.spec.kind === 'external' && cursor.spec.externalId).sort()).toEqual([
+      'a',
+      'b',
+    ]);
   });
 
   test('preserves an already-bound target (and its sync state) when re-selected', async ({ expect }) => {
@@ -196,13 +210,9 @@ describe('reconcileCursors', () => {
     const { db, connection } = await setup();
     const mailbox = db.add(Obj.make(Expando.Expando, { name: 'existing mailbox' }));
 
-    const result = await reconcile(
-      db,
-      connection,
-      makeConnector(),
-      [{ externalId: 'inbox', name: 'Inbox' }],
-      Ref.make(mailbox),
-    );
+    const result = await reconcile(db, connection, makeConnector(), [{ externalId: 'inbox', name: 'Inbox' }], {
+      existingTarget: Ref.make(mailbox),
+    });
     expect(result.added).toBe(1);
 
     const cursors = await queryCursors(db, connection);

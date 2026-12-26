@@ -20,6 +20,22 @@ describe('resolveDrop', () => {
     expect(onTake).not.toHaveBeenCalled();
   });
 
+  test('two views of one list → the target reorders, and the source is not asked to give the item up', () => {
+    const onDrop = vi.fn();
+    const onTake = vi.fn();
+    resolveDrop({ id: 'c1', listId: 'list', onTake }, { id: 'c2', listId: 'list', onDrop }, source, target);
+    expect(onDrop).toHaveBeenCalledWith({ source, target });
+    expect(onTake).not.toHaveBeenCalled();
+  });
+
+  test('different lists → the source is asked to give the item up', () => {
+    const onDrop = vi.fn();
+    const onTake = vi.fn();
+    resolveDrop({ id: 'c1', listId: 'list-1', onTake }, { id: 'c2', listId: 'list-2', onDrop }, source, target);
+    expect(onTake).toHaveBeenCalled();
+    expect(onDrop).not.toHaveBeenCalled();
+  });
+
   test('different handlers → source.onTake then target.onDrop with transferred object', async () => {
     const transferred = { id: 'a', moved: true };
     const sourceHandler: DndContainerHandler = {
@@ -38,5 +54,24 @@ describe('resolveDrop', () => {
     const targetOnDrop = vi.fn();
     resolveDrop({ id: 'c1' }, { id: 'c2', onDrop: targetOnDrop }, source, target);
     expect(targetOnDrop).not.toHaveBeenCalled();
+  });
+
+  test('target without onDrop → the source is not asked to give the item up', () => {
+    const onTake = vi.fn();
+    resolveDrop({ id: 'c1', onTake }, { id: 'c2' }, source, target);
+    expect(onTake).not.toHaveBeenCalled();
+  });
+
+  test('the source learns whether the target accepted the item', async () => {
+    const accepted: boolean[] = [];
+    const sourceHandler: DndContainerHandler = {
+      id: 'c1',
+      onTake: async (_, cb) => {
+        accepted.push(await cb(source.data));
+      },
+    };
+    resolveDrop(sourceHandler, { id: 'c2', onDrop: () => true }, source, target);
+    resolveDrop(sourceHandler, { id: 'c2', onDrop: () => false }, source, target);
+    await vi.waitFor(() => expect(accepted).toEqual([true, false]));
   });
 });

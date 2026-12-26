@@ -3,6 +3,7 @@
 //
 
 export * from './BlockInfoWidget.tsx';
+export * from './ErrorWidget.tsx';
 export * from './FallbackWidget.tsx';
 export * from './ReasoningWidget.ts';
 export * from './ReferenceWidget.ts';

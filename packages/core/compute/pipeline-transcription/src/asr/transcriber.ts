@@ -3,31 +3,35 @@
 //
 
 import { BaseError } from '@dxos/errors';
-import { type ContentBlock } from '@dxos/types';
+import { type Transcript } from '@dxos/types';
 
 /**
  * A live speech-to-text session over one audio source.
  *
- * Segments reach the `onSegments` callback it was built with, final and in the order they were spoken.
+ * What it hears reaches the `onUtterance` callback it was built with, in the order it was spoken.
  */
 export interface Transcriber {
-  /** Connects the session; no audio is sent until {@link start}. */
+  /** When the zero of its utterances' clock was, in epoch milliseconds; unset until audio is first heard. */
+  readonly startedAt: number | undefined;
+  /** Opens the session, rejecting when a session already started cannot connect; hears nothing until {@link start}. */
   open(): Promise<unknown>;
-  /** Ends the session, dropping segments still pending. */
+  /** Ends the session, dropping utterances still pending. */
   close(): Promise<unknown>;
-  /** Starts sending audio. */
+  /** Starts hearing audio; called before {@link open} resolves, it should keep what it hears until connected. */
   start(): void;
-  /** Stops sending audio; segments for audio already sent still arrive. */
+  /** Hears nothing more; utterances for audio already heard still arrive. */
   stop(): void;
-  /** Stops sending audio and resolves once the segments for audio already sent are delivered. */
+  /** Stops, and resolves once every utterance for audio already heard is delivered. */
   flush(): Promise<void>;
-  /** Releases a pending {@link flush}, dropping the segments it was waiting for. */
+  /** Releases a pending {@link flush}, dropping the utterances it was waiting for. */
   abort(): void;
 }
 
 export type TranscriberCallbacks = {
-  /** Receives final segments in spoken order; the next batch waits for this one to settle. */
-  onSegments: (segments: ContentBlock.Transcript[]) => Promise<void>;
+  /** Receives partials and finals in spoken order; the next one waits for this one to settle. */
+  onUtterance: (utterance: Transcript.Utterance) => Promise<void> | void;
+  /** Called with true once audio reaches the model, and with false when it no longer does. */
+  onConnectedChange?: (connected: boolean) => void;
   /**
    * Called once when the service ends the session for good (the meeting ended, or this participant was removed or
    * refused), after which the transcriber takes no more audio; a consumer stops its recording here.

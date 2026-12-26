@@ -65,5 +65,6 @@
   "publishConfig": {
     "access": "public"
   },
-  "beast": {}
+  "beast": {},
+  "slice": "runtime-shared"
 }

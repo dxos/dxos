@@ -268,7 +268,7 @@ export const ResetSkill = Operation.make({
     skill: Schema.String.annotate({ description: 'The registry key of the skill to reset.' }),
   }),
   output: Schema.Struct({}),
-});
+}).pipe(Operation.mutation('destructive'));
 
 /**
  * Returns the agent's chat with a person, creating it with the agent's base context on first use.

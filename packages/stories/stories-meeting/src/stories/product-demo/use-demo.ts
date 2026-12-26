@@ -19,18 +19,22 @@ import * as MeetingSession from '@dxos/plugin-meeting/MeetingSession';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
 import { useClient } from '@dxos/react-client';
 import { useIdentity } from '@dxos/react-client/halo';
-import { Message } from '@dxos/types';
+import { Transcript } from '@dxos/types';
 
 import { type DemoCall, type Scene, type SpeakerState } from './call.ts';
-import { type Demo, type DemoArgs, HUB_URL, isOnline } from './demo.ts';
+import { type Demo, type DemoArgs, HUB_URL, type ModelKind, isOnline } from './demo.ts';
 import { makeRealCall } from './real-call.ts';
-import { AGENT_NAME, type Job, MEETING_NAME, SPEAKERS } from './script.ts';
+import { AGENT_NAME, type Job, MEETING_NAME, PEOPLE } from './script.ts';
 import { makeSimulatedCall } from './simulated-call.ts';
 import { loadTimeline } from './timeline.ts';
 
 /** How often the transcript is read for Kai's reply, and how long the call waits for one. */
 const REPLY_POLL = 500;
-const REPLY_TIMEOUT = 2 * 60 * 1_000;
+const REPLY_TIMEOUT: Record<ModelKind, number> = {
+  scripted: 2 * 60 * 1_000,
+  // The real model draws, reads and corrects its work over many turns.
+  real: 10 * 60 * 1_000,
+};
 
 export type DemoStatus = 'seeding' | 'ready' | 'playing' | 'done' | 'failed';
 
@@ -58,11 +62,11 @@ export type UseDemoOptions = DemoArgs & {
 const sleep = (millis: number) => new Promise((resolve) => setTimeout(resolve, millis));
 
 /** Kai's lines in the transcript, oldest first: the ones the meeting's reply operation wrote. */
-const agentLines = async ({ space, feed }: Scene): Promise<Message.Message[]> => {
-  const messages = await space.db.query(Query.select(Filter.type(Message.Message)).from(feed)).run();
-  return messages
-    .filter((message) => message.properties?.meeting?.agent === true)
-    .sort((left, right) => left.created.localeCompare(right.created));
+const agentLines = async ({ space, feed }: Scene): Promise<Transcript.Line[]> => {
+  const entries = await space.db.query(Query.select(Filter.type(Transcript.TranscriptEntry)).from(feed)).run();
+  return Transcript.toLines(entries.map(({ content }) => content)).flatMap((line) =>
+    line._tag === 'utterance' && line.speaker?.actor?.role === 'assistant' ? [line] : [],
+  );
 };
 
 /**
@@ -88,11 +92,16 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
       return undefined;
     }
     if (demo.makeCall) {
-      return demo.makeCall({ callManager, processManager: manager, calls });
+      return demo.makeCall({ callManager, processManager: manager, calls, script: demo.script });
     }
     return kind === 'real'
-      ? makeRealCall({ callManager, processManager: manager, calls })
-      : makeSimulatedCall({ callManager, processManager: manager, requireTracks: demo.requireTracks });
+      ? makeRealCall({ callManager, processManager: manager, calls, script: demo.script })
+      : makeSimulatedCall({
+          callManager,
+          processManager: manager,
+          script: demo.script,
+          requireTracks: demo.requireTracks,
+        });
   }, [kind, demo, callManager, calls, manager]);
   const [status, setStatus] = useState<DemoStatus>('seeding');
   const [scene, setScene] = useState<Scene>();
@@ -140,9 +149,9 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
         demo.world.db = space.db;
 
         // The meeting's agent session, made now rather than on the first line that names Kai, so it has the tools the
-        // call's requests need before one arrives.
+        // call's requests need before one arrives. Its turns run in this tab, beside the participant process.
         const session = await EffectEx.runAndForwardErrors(
-          (demo.session?.(meeting) ?? MeetingSession.ensureSession(meeting)).pipe(
+          (demo.session?.(meeting) ?? MeetingSession.ensureSession(meeting, { remote: false })).pipe(
             Effect.provide(Database.layer(space.db)),
           ),
         );
@@ -158,7 +167,7 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
         });
 
         const { timeline, media } = await loadTimeline(demo.script, demo.name);
-        if (!media) {
+        if (!media && !call.live) {
           // Not a failure of the scene: each speaker says what it is missing.
           log.warn('the call has no tracks', { story: demo.name });
         }
@@ -184,9 +193,9 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
 
   /** Waits for Kai's `count`th line, and links what it made where the line mentions it. */
   const awaitReply = useCallback(
-    async (scene: Scene, job: Job, count: number, signal: AbortSignal): Promise<Message.Message | undefined> => {
-      const deadline = Date.now() + REPLY_TIMEOUT;
-      let reply: Message.Message | undefined;
+    async (scene: Scene, job: Job, count: number, signal: AbortSignal): Promise<Transcript.Line | undefined> => {
+      const deadline = Date.now() + REPLY_TIMEOUT[model];
+      let reply: Transcript.Line | undefined;
       while (!reply && !signal.aborted && Date.now() < deadline) {
         reply = (await agentLines(scene)).at(count - 1);
         if (!reply) {
@@ -199,26 +208,18 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
 
       const { space, feed } = scene;
       const made = demo.jobs.find(({ id }) => id === job)?.made?.({ db: space.db, world: demo.world });
-      const text = reply.blocks.find((block) => block._tag === 'transcript')?.text ?? '';
       const quote = demo.script.replies[job]?.mention;
-      const start = quote ? text.indexOf(quote) : -1;
+      const start = quote ? reply.text.indexOf(quote) : -1;
       if (made && quote && start >= 0) {
         // An annotation, as the Annotate nouns routine writes for the people and companies a line names.
-        const annotation = Message.make({
-          parentMessage: reply.id,
-          sender: { role: 'assistant', name: AGENT_NAME },
-          blocks: [
-            {
-              _tag: 'annotation',
-              message: Ref.make(reply),
-              block: 0,
-              start,
-              end: start + quote.length,
-              quote,
-              kind: 'proper-noun',
-              reference: made,
-            },
-          ],
+        const annotation = Transcript.makeEntry({
+          _tag: 'entity',
+          utterance: reply.id,
+          start,
+          end: start + quote.length,
+          quote,
+          kind: 'proper-noun',
+          reference: made,
         });
         await EffectEx.runAndForwardErrors(
           Feed.append(feed, [annotation]).pipe(Effect.provide(Database.layer(space.db))),
@@ -226,7 +227,7 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
       }
       return reply;
     },
-    [demo],
+    [demo, model],
   );
 
   const play = useCallback(async () => {
@@ -266,7 +267,7 @@ export const useDemo = (demo: Demo, { call: kind, model, onScene }: UseDemoOptio
             throw new Error(`${AGENT_NAME} did not reply to the ${line.job} request.`);
           }
         } else {
-          const speaker = SPEAKERS[line.speaker];
+          const speaker = PEOPLE[line.speaker];
           setSpeaking(`${speaker} is speaking`);
           await until(line.end);
           if (signal.aborted) {

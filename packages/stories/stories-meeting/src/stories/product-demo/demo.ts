@@ -32,7 +32,7 @@ import { Config } from '@dxos/react-client';
 import { type DemoCall } from './call.ts';
 import { type KaiJob, type World, makeKai } from './kai.ts';
 import { type RealCallOptions } from './real-call.ts';
-import { type Script } from './script.ts';
+import { LOCAL_USER, type Script } from './script.ts';
 import { scriptedCallsProvider } from './simulated-call.ts';
 
 //
@@ -40,7 +40,8 @@ import { scriptedCallsProvider } from './simulated-call.ts';
 // the boundaries named here, chosen by one option, so a story runs the same over the fake and the real thing:
 //
 // - Call (`DemoCall`, `call.ts`): `simulated` plays plugin-calls' simulated participants and serves the scripted
-//   lines as the `CallsService` transcript; `real` is a RealtimeKit call with each speaker a guest.
+//   lines as the `CallsService` transcript; `real` is a RealtimeKit call you can be in
+//   alone, which each speaker joins as a guest on Play.
 // - Model (the AI service): `scripted` puts `ScriptedLanguageModel` behind the assistant plugin; `real` leaves the
 //   plugin's own model.
 // - Services (`Boundary`, e.g. web search): another provider of that service's own contract, contributed by the story.
@@ -128,12 +129,22 @@ export type Demo = DemoDefinition & { readonly world: World };
 
 export const defineDemo = (definition: DemoDefinition): Demo => ({ ...definition, world: {} });
 
+/** Where Kai's session runs: beside the participant process, which every demo's call starts in the page. */
+const kaiBoundary = (demo: Demo, { model }: DemoArgs): Boundary => ({
+  name: 'Kai',
+  kind: 'local',
+  fake: false,
+  // The scripted model has nothing to say in a story that gives it no jobs.
+  label: model === 'scripted' && demo.jobs.length === 0 ? 'in this tab, not asked here' : 'in this tab',
+});
+
 /** What stands behind each boundary of `demo` under `args`. */
 export const demoBoundaries = (demo: Demo, args: DemoArgs): readonly Boundary[] => [
   args.call === 'simulated'
     ? { name: 'Call', kind: args.call, fake: true, label: 'simulated participants' }
     : { name: 'Call', kind: args.call, fake: false },
   { name: 'Model', kind: args.model, fake: args.model === 'scripted' },
+  kaiBoundary(demo, args),
   ...(demo.services?.(args) ?? []),
 ];
 
@@ -170,7 +181,7 @@ export const demoCapabilities = (demo: Demo, args: DemoArgs): Capability.AnyCont
 export const demoClientPlugin = (args: DemoArgs, demo?: Demo): Plugin.Plugin =>
   ClientPlugin.make({
     config: demo?.config?.(args) ?? demoConfig(args),
-    onClientInitialized: ({ client }) => initializeIdentity(client),
+    onClientInitialized: ({ client }) => initializeIdentity(client, { displayName: LOCAL_USER }),
   });
 
 /** The assistant, with the model boundary set: the scripted model as the AI service's middleware, or none. */
@@ -206,7 +217,8 @@ export const demoPlugins = (demo: Demo, args: DemoArgs): Plugin.Plugin[] => [
   demoAssistantPlugin(demo, args),
   CallsPlugin.make(),
   DocumentPlugin.make(),
-  MeetingPlugin.make(),
+  // Where the demo itself listens, so Start transcription reuses that listener rather than adding one on EDGE.
+  MeetingPlugin.make({ defaultProcessHost: 'local' }),
   PreviewPlugin.make(),
   RoutinePlugin.make(),
   // Runs the seeded routine's script in this page, as the app does when EDGE does not host it.

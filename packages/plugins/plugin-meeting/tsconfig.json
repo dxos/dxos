@@ -56,13 +56,13 @@
       "path": "../../core/compute/link"
     },
     {
-      "path": "../../core/compute/nlp"
-    },
-    {
       "path": "../../core/compute/pipeline"
     },
     {
       "path": "../../core/compute/pipeline-rdf"
+    },
+    {
+      "path": "../../core/compute/pipeline-transcription"
     },
     {
       "path": "../../core/echo/echo"
@@ -126,6 +126,9 @@
     },
     {
       "path": "../plugin-assistant"
+    },
+    {
+      "path": "../plugin-attention"
     },
     {
       "path": "../plugin-calls"

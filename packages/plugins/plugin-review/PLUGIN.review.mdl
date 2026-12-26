@@ -305,8 +305,7 @@ verdict F-5.3: Mutations go through comment operations; Delete and DeleteMessage
 verdict F-6.1: The trigger gate fires only on user messages in unresolved threads, by mode and @mention.
   status: done
   evidence: [github:dxos/dxos/packages/plugins/plugin-review/src/should-trigger-agent.ts#shouldTriggerAgent, github:dxos/dxos/packages/plugins/plugin-review/src/operations/add-message.ts, github:dxos/dxos/packages/plugins/plugin-review/src/operations/respond-to-thread.ts]
-  tests: [github:dxos/dxos/packages/plugins/plugin-review/src/should-trigger-agent.test.ts, github:dxos/dxos/packages/plugins/plugin-review/src/util/pending.test.ts]
-  note: The gate is fully tested; the failure path that keeps the user's message is implemented in RespondToThread but not unit-tested.
+  tests: [github:dxos/dxos/packages/plugins/plugin-review/src/should-trigger-agent.test.ts, github:dxos/dxos/packages/plugins/plugin-review/src/operations/respond-to-thread.test.ts]
 ```
 
 ```mdl

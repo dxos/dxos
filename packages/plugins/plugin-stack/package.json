@@ -113,6 +113,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@dxos/echo-client": "workspace:*",
     "@dxos/plugin-client": "workspace:*",
     "@dxos/plugin-document": "workspace:*",
     "@dxos/plugin-illustrator": "workspace:*",
@@ -139,5 +140,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "slice": "plugin-features"
 }

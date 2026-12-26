@@ -8,7 +8,7 @@ import * as Option from 'effect/Option';
 
 import type * as Trajectory from '@dxos/compute/Trajectory';
 import { Annotation } from '@dxos/echo';
-import { type Message } from '@dxos/types';
+import { Transcript } from '@dxos/types';
 
 import * as Addressing from '../process/Addressing.ts';
 
@@ -21,16 +21,36 @@ export const CLOCK_SKEW_MS = 5_000;
 /** The longest description a toast shows; the full reply is in the transcript. */
 export const MAX_SUMMARY_LENGTH = 180;
 
-/** Whether the meeting's agent wrote the line through `MeetingOperation.Reply`, as opposed to a speaker's line. */
-export const isAgentReply = (message: Message.Message): boolean => message.properties?.meeting?.agent === true;
+/** A line the meeting's agent wrote through `MeetingOperation.Reply`, as opposed to what a speaker said. */
+export type Reply = {
+  readonly id: string;
+  /** Who wrote it. */
+  readonly name?: string;
+  /** What it says, as one line of text. */
+  readonly text: string;
+  readonly created: string;
+  /** The transcript line it answers, by id. */
+  readonly replyTo?: string;
+};
 
-/** The reply as one line of text. */
-export const text = (message: Message.Message): string =>
-  message.blocks
-    .flatMap((block) => (block._tag === 'transcript' || block._tag === 'text' ? [block.text] : []))
-    .join(' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+/** The agent's lines among a transcript's entries. */
+export const toReplies = (
+  transcript: Pick<Transcript.Transcript, 'started'>,
+  contents: readonly Transcript.TranscriptEntry['content'][],
+): Reply[] =>
+  contents.flatMap((content) =>
+    content._tag === 'utterance' && content.speaker?.actor?.role === 'assistant'
+      ? [
+          {
+            id: content.id,
+            name: content.speaker.actor.name,
+            text: content.text.replace(/\s+/g, ' ').trim(),
+            created: new Date(Transcript.startedAt(transcript) + content.start).toISOString(),
+            replyTo: content.replyTo,
+          },
+        ]
+      : [],
+  );
 
 /** `value` cut at a word boundary to at most `max` characters, with an ellipsis when it was cut. */
 export const summarize = (value: string, max = MAX_SUMMARY_LENGTH): string => {
@@ -59,17 +79,9 @@ const isNew = (item: { readonly id: string; readonly created: string }, { since,
 const oldestFirst = (first: { readonly created: string }, second: { readonly created: string }) =>
   first.created.localeCompare(second.created);
 
-/**
- * The lines of a meeting's transcript feed to announce: the agent's replies written since the watch began and not
- * announced yet, oldest first.
- */
-export const selectReplies = (
-  messages: readonly Message.Message[],
-  options: SelectOptions,
-): readonly Message.Message[] =>
-  messages
-    .filter((message) => isAgentReply(message) && text(message).length > 0 && isNew(message, options))
-    .toSorted(oldestFirst);
+/** The agent's replies to announce: those written since the watch began and not announced yet, oldest first. */
+export const selectReplies = (replies: readonly Reply[], options: SelectOptions): readonly Reply[] =>
+  replies.filter((reply) => reply.text.length > 0 && isNew(reply, options)).toSorted(oldestFirst);
 
 /**
  * Whether the event is a turn the participant process handed to the meeting's agent session: the prompt the session

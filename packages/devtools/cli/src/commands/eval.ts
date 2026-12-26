@@ -120,15 +120,23 @@ export const evaluateCommand = Command.make(
       Effect.provide(toolExecutionLayer(yield* contributedHandlers)),
     );
 
+    const { db } = yield* Database.Service;
+    const own = dialect.skill?.();
     if (instructions) {
-      const { db } = yield* Database.Service;
       // A dialect with its own skill states the API there, which code mode puts beside these instructions.
-      const own = dialect.skill?.().instructions.source.target?.content;
       return yield* writeDrained(
-        [dialect.instructions({ operations, types: describeTypes(db.registry.list()) }), own]
+        [
+          dialect.instructions({ operations, types: describeTypes(db.registry.list()) }),
+          own?.instructions.source.target?.content,
+        ]
           .filter((part) => part !== undefined)
           .join('\n\n'),
       );
+    }
+
+    // Registered as for an agent's turn, so that a program can `read` the documents the instructions point to.
+    if (own !== undefined && db.registry.getByURI(Skill.registryURI(Skill.getKey(own))) === undefined) {
+      db.registry.add(Skill.registryEntities(own));
     }
 
     const program = yield* readProgram(code, file);

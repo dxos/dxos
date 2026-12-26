@@ -56,6 +56,11 @@ const config: Plugin.PluginConfig = Plugin.config({
         environments: ['browser', 'tauri'],
       },
     ),
+    AppCapability.reactContext(
+      () => import('./src/capabilities/react-context.tsx', { with: { type: 'module-url' } }),
+      // The desktop app has its own dialog, from plugin-native.
+      { environments: ['browser'] },
+    ),
     AppCapability.pluginAsset({
       pluginId: DevShellNamespace.key,
       path: 'PLUGIN.mdl',

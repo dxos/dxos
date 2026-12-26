@@ -4,6 +4,7 @@
 
 import { DeferredTask, Event, sleep } from '@dxos/async';
 import { Resource } from '@dxos/context';
+import { log } from '@dxos/log';
 
 const monitorAudioLevel = ({
   mediaStreamTrack,
@@ -17,6 +18,11 @@ const monitorAudioLevel = ({
   let timeout = -1;
   let interval = -1;
   const audioContext = new AudioContext();
+  // Created outside a user gesture it may start suspended, and would then measure silence forever.
+  if (audioContext.state === 'suspended') {
+    log.info('audio level monitor started suspended; resuming');
+    audioContext.resume().catch((err) => log.catch(err));
+  }
   const stream = new MediaStream();
   stream.addTrack(mediaStreamTrack);
   const mediaStreamAudioSourceNode = audioContext.createMediaStreamSource(stream);

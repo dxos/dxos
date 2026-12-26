@@ -37,10 +37,12 @@
   "dependencies": {
     "@codemirror/state": "catalog:",
     "@codemirror/view": "catalog:",
+    "@dxos/ai": "workspace:*",
     "@dxos/async": "workspace:*",
     "@dxos/av": "workspace:*",
     "@dxos/context": "workspace:*",
     "@dxos/echo": "workspace:*",
+    "@dxos/effect": "workspace:*",
     "@dxos/invariant": "workspace:*",
     "@dxos/log": "workspace:*",
     "@dxos/pipeline-transcription": "workspace:*",
@@ -70,5 +72,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "slice": "ui"
 }

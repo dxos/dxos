@@ -15,6 +15,7 @@ import * as Mode from '@dxos/plugin-agent/Mode';
 import * as Relay from '@dxos/plugin-agent/Relay';
 import { translations as agentTranslations } from '@dxos/plugin-agent/translations';
 import * as TriggerOperation from '@dxos/plugin-agent/TriggerOperation';
+import * as BrainPlugin from '@dxos/plugin-brain/BrainPlugin';
 import * as ThreadPlugin from '@dxos/plugin-thread/ThreadPlugin';
 import * as ModuleContainer from '@dxos/storybook-testing/ModuleContainer';
 import { HasSubject, Organization, Person, ProfileOf } from '@dxos/types';
@@ -130,7 +131,7 @@ const GOALS_REQUESTS: Requests = {
  */
 export const Default: Story = {
   decorators: createDecorators({
-    plugins: [ThreadPlugin.make(), AgentPlugin.make()],
+    plugins: [ThreadPlugin.make(), BrainPlugin.make(), AgentPlugin.make()],
     types: TYPES,
     onReady: ({ db, invoker }) => setupPlayground({ db, invoker, model: PLAYGROUND_MODEL, read: true }),
   }),
@@ -152,7 +153,7 @@ export const PlaygroundRemote: Story = {
   // The EDGE is read when the harness boots: local unless a story's `StoryEdge.Toolbar` picked another.
   decorators: createDecorators(() => ({
     config: edgeConfig(),
-    plugins: [ThreadPlugin.make(), AgentPlugin.make()],
+    plugins: [ThreadPlugin.make(), BrainPlugin.make(), AgentPlugin.make()],
     types: TYPES,
     onReady: ({ db, invoker }) => setupPlayground({ db, invoker, read: true, remote: true }),
   })),
@@ -253,7 +254,7 @@ const panel = async (canvasElement: HTMLElement, participant: string): Promise<H
  */
 export const PlaygroundScripted: Story = {
   decorators: createDecorators({
-    plugins: [ThreadPlugin.make(), AgentPlugin.make()],
+    plugins: [ThreadPlugin.make(), BrainPlugin.make(), AgentPlugin.make()],
     types: TYPES,
     scripted: makePlaygroundScript(refs),
     onReady: async ({ db, invoker }) => {
@@ -366,7 +367,7 @@ export const PlaygroundScripted: Story = {
  */
 export const Goals: Story = {
   decorators: createDecorators({
-    plugins: [ThreadPlugin.make(), AgentPlugin.make()],
+    plugins: [ThreadPlugin.make(), BrainPlugin.make(), AgentPlugin.make()],
     types: TYPES,
     onReady: ({ db, invoker }) => setupPlayground({ db, invoker, model: PLAYGROUND_MODEL }),
   }),
@@ -436,7 +437,7 @@ const expectWatches = (canvasElement: HTMLElement, count: number) =>
  */
 export const GoalsScripted: Story = {
   decorators: createDecorators({
-    plugins: [ThreadPlugin.make(), AgentPlugin.make()],
+    plugins: [ThreadPlugin.make(), BrainPlugin.make(), AgentPlugin.make()],
     types: TYPES,
     scripted: makePlaygroundScript(refs),
     onReady: async ({ db, invoker }) => {

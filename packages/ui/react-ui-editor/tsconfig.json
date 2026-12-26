@@ -62,6 +62,9 @@
       "path": "../../sdk/schema"
     },
     {
+      "path": "../react-primitives/react-focus"
+    },
+    {
       "path": "../react-primitives/react-hooks"
     },
     {

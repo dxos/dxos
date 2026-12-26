@@ -4,7 +4,8 @@
 
 import React from 'react';
 
-import { type Manifest, Player } from '@dxos/autocue/player';
+import { Player } from '@dxos/autocue/player';
+import { type Autocue } from '@dxos/qa';
 import * as Layout from '@dxos/react-ui/Layout';
 import { useTranslation } from '@dxos/react-ui/Theme';
 
@@ -49,7 +50,7 @@ export const BundleStatus = ({
 }: {
   url?: string;
   bundle: BundleState;
-  children: (manifest: Manifest) => React.ReactNode;
+  children: (manifest: Autocue.Manifest) => React.ReactNode;
 }) => {
   const { t } = useTranslation(AutocueNamespace.key);
   if (!url) {

@@ -20,5 +20,6 @@
   },
   "devDependencies": {
     "vitest": "catalog:"
-  }
+  },
+  "slice": "tooling"
 }

@@ -42,7 +42,12 @@ export const CommandPopover = ({ completion, getView, anchorRef, rows = 8 }: Com
     [anchorRef],
   );
   const items = useMemo<UiListbox.Option[]>(
-    () => completion.options.map(({ label, detail }, index) => ({ value: String(index), label, description: detail })),
+    () =>
+      completion.options.map(({ label, displayLabel, detail }, index) => ({
+        value: String(index),
+        label: displayLabel ?? label,
+        description: detail,
+      })),
     [completion.options],
   );
 

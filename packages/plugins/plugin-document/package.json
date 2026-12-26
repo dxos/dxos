@@ -156,6 +156,7 @@
     "@codemirror/commands": "catalog:",
     "@codemirror/state": "catalog:",
     "@codemirror/view": "catalog:",
+    "@dxos/ai": "workspace:*",
     "@dxos/app-framework": "workspace:*",
     "@dxos/app-graph": "workspace:*",
     "@dxos/app-toolkit": "workspace:*",
@@ -184,6 +185,7 @@
     "@dxos/react-ui-attention": "workspace:*",
     "@dxos/react-ui-components": "workspace:*",
     "@dxos/react-ui-dnd": "workspace:*",
+    "@dxos/react-ui-document": "workspace:*",
     "@dxos/react-ui-editor": "workspace:*",
     "@dxos/react-ui-form": "workspace:*",
     "@dxos/react-ui-menu": "workspace:*",
@@ -197,7 +199,9 @@
     "@effect/atom-react": "catalog:",
     "micromark": "catalog:",
     "micromark-extension-gfm": "catalog:",
-    "react-dropzone": "catalog:"
+    "react-dropzone": "catalog:",
+    "typo-js": "catalog:",
+    "wordgard": "catalog:"
   },
   "devDependencies": {
     "@dxos/agent-runtime": "workspace:*",
@@ -207,7 +211,6 @@
     "@dxos/protocols": "workspace:*",
     "@dxos/random": "workspace:*",
     "@dxos/react-ui": "workspace:*",
-    "@dxos/react-ui-document": "workspace:*",
     "@dxos/react-ui-mosaic": "workspace:*",
     "@dxos/ui-theme": "workspace:*",
     "@effect/atom-react": "catalog:",
@@ -218,8 +221,7 @@
     "happy-dom": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "vite": "catalog:",
-    "wordgard": "catalog:"
+    "vite": "catalog:"
   },
   "peerDependencies": {
     "@dxos/react-ui": "workspace:^",
@@ -231,5 +233,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "slice": "plugin-core"
 }

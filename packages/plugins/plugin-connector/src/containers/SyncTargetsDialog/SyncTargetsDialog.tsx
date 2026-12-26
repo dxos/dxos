@@ -24,8 +24,9 @@ import { osTranslations } from '@dxos/ui-theme';
 
 import { ConnectorCoordination, ConnectorSpec } from '#types';
 
-import * as Binding from '../../Binding.ts';
 import { ConnectorNamespace } from '../../namespace.ts';
+import { getBoundTargets, getUnlistedTargets, resolveChanges } from './targets.ts';
+import { useTargetEdits } from './useTargetEdits.ts';
 
 export type SyncTargetsDialogProps = {
   connection: Connection.Connection;
@@ -46,32 +47,28 @@ export const SyncTargetsDialog = ({ connection, availableTargets, existingTarget
 
   const db = Obj.getDatabase(connection);
   const allCursors = useQuery(db, Filter.type(Cursor.Cursor));
-  const initiallySelected = useMemo(() => {
-    const ids = new Set<string>();
-    for (const cursor of allCursors) {
-      if (Binding.isForConnection(cursor, connection) && cursor.spec.externalId) {
-        ids.add(cursor.spec.externalId);
-      }
-    }
-    return ids;
-  }, [allCursors, connection]);
+  const bound = useMemo(() => getBoundTargets(allCursors, connection), [allCursors, connection]);
 
-  const [selected, setSelected] = useState<Set<string>>(() => new Set(initiallySelected));
+  const targets = useMemo<ConnectorSpec.RemoteTarget[]>(
+    () => [
+      ...availableTargets,
+      ...getUnlistedTargets(availableTargets, bound).map((target) => ({
+        ...target,
+        description: t('unlisted-target.message'),
+      })),
+    ],
+    [availableTargets, bound, t],
+  );
+
+  const { getEdits, selected, select, selectAll, selectNone } = useTargetEdits(targets, bound);
+
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
 
   const targetItems = useMemo(
-    () => availableTargets.map((target) => ({ value: target.id, label: target.name, description: target.description })),
-    [availableTargets],
+    () => targets.map((target) => ({ value: target.id, label: target.name, description: target.description })),
+    [targets],
   );
-
-  const handleSelectAll = useCallback(() => {
-    setSelected(new Set(availableTargets.map((target) => target.id)));
-  }, [availableTargets]);
-
-  const handleSelectNone = useCallback(() => {
-    setSelected(new Set());
-  }, []);
 
   const handleSubmit = useCallback(async () => {
     if (!db) {
@@ -81,15 +78,17 @@ export const SyncTargetsDialog = ({ connection, availableTargets, existingTarget
     setSubmitting(true);
     setError(undefined);
     try {
-      const chosen = availableTargets
-        .filter((target) => selected.has(target.id))
-        .map((target) => ({ externalId: target.id, name: target.name }));
+      // Read again rather than taken from the hook, which may not have loaded yet.
+      const cursors = await db.query(Filter.type(Cursor.Cursor)).run();
+      const bound = getBoundTargets(cursors, connection);
+      const { selected, stopped } = resolveChanges(availableTargets, getEdits(bound));
       const coordinator = manager.capabilities.get(ConnectorCoordination.ConnectorCoordinator);
       await EffectEx.runAndForwardErrors(
         coordinator.setCursors({
           db,
           connection: Ref.make(connection),
-          selected: chosen,
+          selected,
+          stopped,
           existingTarget,
         }),
       );
@@ -100,7 +99,7 @@ export const SyncTargetsDialog = ({ connection, availableTargets, existingTarget
     } finally {
       setSubmitting(false);
     }
-  }, [availableTargets, selected, connection, db, existingTarget, manager, invokePromise]);
+  }, [availableTargets, getEdits, connection, db, existingTarget, manager, invokePromise]);
 
   return (
     <Dialog.Content>
@@ -113,18 +112,18 @@ export const SyncTargetsDialog = ({ connection, availableTargets, existingTarget
       <Dialog.Body>
         <Dialog.Description>{t('sync-targets-dialog.description')}</Dialog.Description>
 
-        {availableTargets.length > 0 && (
+        {targets.length > 0 && (
           <Layout.Flex gap='sm' classNames='py-form-gap'>
-            <Button.Root onClick={handleSelectAll} disabled={submitting}>
+            <Button.Root onClick={selectAll} disabled={submitting}>
               {t('select-all.label')}
             </Button.Root>
-            <Button.Root onClick={handleSelectNone} disabled={submitting}>
+            <Button.Root onClick={selectNone} disabled={submitting}>
               {t('select-none.label')}
             </Button.Root>
           </Layout.Flex>
         )}
 
-        {availableTargets.length === 0 ? (
+        {targets.length === 0 ? (
           <Status.Empty>{t('no-available-targets.message')}</Status.Empty>
         ) : (
           <ScrollArea.Root>
@@ -133,8 +132,8 @@ export const SyncTargetsDialog = ({ connection, availableTargets, existingTarget
               <Listbox.Root
                 items={targetItems}
                 selectionMode='multiple'
-                value={[...selected]}
-                onValueChange={(value) => setSelected(new Set(value))}
+                value={selected}
+                onValueChange={select}
                 disabled={submitting}
               >
                 <Listbox.Content aria-label={t('sync-targets-dialog.title')}>

@@ -785,6 +785,83 @@ describe('ManagerImpl', () => {
   );
 
   it.effect(
+    'work scheduled after a handler asked to finish still runs',
+    Effect.fn(function* ({ expect }) {
+      const manager = yield* ProcessManager.Service;
+      const finishing = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let alarms = 0;
+      const executable = Operation.makeDurable({
+        key: 'test.input-while-finishing',
+        input: Schema.Void,
+        output: Schema.Void,
+        services: [],
+      }).pipe(
+        Operation.withDurableHandler((ctx) =>
+          Effect.succeed({
+            onSpawn: () => Effect.void,
+            onInput: () => ctx.setAlarm(0),
+            onAlarm: () =>
+              Effect.gen(function* () {
+                alarms++;
+                ctx.succeed();
+                yield* Deferred.succeed(finishing, undefined);
+                yield* Deferred.await(release);
+              }),
+            onChildEvent: () => Effect.void,
+          }),
+        ),
+      );
+
+      const handle = yield* manager.spawn(executable);
+      yield* handle.submitInput(undefined);
+      yield* Deferred.await(finishing);
+      // Accepted while the first alarm's handler is still returning, so the process owes it a turn.
+      yield* handle.submitInput(undefined);
+      yield* Deferred.succeed(release, undefined);
+      yield* handle.runUntilSettled();
+
+      expect(alarms).toEqual(2);
+      expect(handle.status.state).toEqual(Process.State.SUCCEEDED);
+    }, Effect.provide(TestLayer)),
+  );
+
+  it.effect(
+    'runUntilSettled waits for a future alarm only when asked to',
+    Effect.fn(function* ({ expect }) {
+      const manager = yield* ProcessManager.Service;
+      const executable = Operation.makeDurable({
+        key: 'test.future-alarm',
+        input: Schema.Void,
+        output: Schema.Void,
+        services: [],
+      }).pipe(
+        Operation.withDurableHandler((ctx) =>
+          Effect.succeed({
+            onSpawn: () => Effect.void,
+            onInput: () => ctx.setAlarm(60_000),
+            onAlarm: () => Effect.void,
+            onChildEvent: () => Effect.void,
+          }),
+        ),
+      );
+
+      const handle = yield* manager.spawn(executable);
+      yield* handle.submitInput(undefined);
+      // The alarm lies a minute out, so a caller that does not wait for future alarms is released now.
+      yield* handle.runUntilSettled({ waitForFutureAlarms: false });
+      expect(handle.status.state).toEqual(Process.State.HYBERNATING);
+      expect(handle.alarmDueAt).not.toBeNull();
+
+      const waiting = yield* Effect.forkChild(handle.runUntilSettled());
+      yield* Effect.yieldNow;
+      expect(waiting.pollUnsafe()).toBeUndefined();
+      yield* handle.terminate();
+      yield* Fiber.join(waiting);
+    }, Effect.provide(TestLayer)),
+  );
+
+  it.effect(
     'termination',
     Effect.fn(function* ({ expect }) {
       const manager = yield* ProcessManager.Service;
@@ -1508,6 +1585,22 @@ describe('ProcessOperationInvoker edge dispatch', () => {
       // Without `on: 'edge'` the operation still runs locally, as a process.
       expect(yield* invoker.invoke(Double, { value: 1 })).toEqual(2);
       expect(locations).toEqual([undefined]);
+    }, Effect.provide(TestLayer)),
+  );
+
+  it.effect(
+    'refuses an on:edge invocation from a process with operations withheld, whose limits the call cannot carry',
+    Effect.fn(function* ({ expect }) {
+      const calls: Array<{ deployedId: string; input: unknown; spaceId?: Key.SpaceId }> = [];
+      const invoker = yield* makeRecordingInvoker([], makeRemote(calls));
+      const exit = yield* invoker
+        .invoke(Double, { value: 1 }, { on: 'edge', spaceId })
+        .pipe(
+          Effect.provideService(Verifier.Admission, { isRestricted: () => true, admit: () => Effect.void }),
+          Effect.exit,
+        );
+      expect(Exit.hasDies(exit)).toEqual(true);
+      expect(calls).toEqual([]);
     }, Effect.provide(TestLayer)),
   );
 

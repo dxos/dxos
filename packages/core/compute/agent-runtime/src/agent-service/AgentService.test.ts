@@ -1823,6 +1823,39 @@ describe('Agent Service', () => {
         );
 
         it.effect(
+          'refuses to delegate from a session with operations withheld, which the receiver would run',
+          Effect.fnUntraced(
+            function* (_) {
+              const alpha = yield* makeAgent('Alpha', [DelegateSkill]);
+              const beta = yield* makeAgent('Beta');
+              const caller = yield* AgentService.bindSession(alpha.chat, {
+                authority: {
+                  principal: Principal.process('process://test/alpha'),
+                  grants: [],
+                  withhold: ['destructive'],
+                },
+              });
+              yield* caller.submitPrompt(`Tell ${Obj.getURI(beta.agent)}`);
+              yield* caller.waitForCompletion();
+              expect(yield* replyTexts(caller.feed)).toContain('Could not hand off.');
+              expect(yield* TrajectoryStore.messages(beta.feed)).toEqual([]);
+            },
+            Effect.provide(
+              ScriptedTestLayer(
+                makeScriptedModel([
+                  {
+                    when: (request) => answersTool(request) && !latest(request).includes('Started session'),
+                    turn: { parts: [text('Could not hand off.')] },
+                  },
+                  ...tellReplies,
+                ]).script,
+              ),
+            ),
+            TestHelpers.provideTestContext,
+          ),
+        );
+
+        it.effect(
           'refuses to delegate to its own agent',
           Effect.fnUntraced(
             function* (_) {

@@ -22,8 +22,9 @@ import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Trace from '@dxos/compute/Trace';
 import { DXN, Ref } from '@dxos/echo';
 import { SpaceId } from '@dxos/keys';
-import { Permission, Requirement } from '@dxos/permission';
+import { Permission, Principal, Requirement } from '@dxos/permission';
 
+import * as OperationProcess from './OperationProcess.ts';
 import * as ProcessManager from './ProcessManager.ts';
 import * as ProcessOperationInvoker from './ProcessOperationInvoker.ts';
 import * as RemoteProcessManager from './RemoteProcessManager.ts';
@@ -96,6 +97,20 @@ const Optional = Operation.make({
   output: Schema.String,
 });
 
+/** Two ways for a process to run a script: through the invoker, and by spawning the script itself. */
+const InvokeScript = Operation.make({
+  meta: { key: DXN.make('com.example.operation.invokeScript'), name: 'Invoke script' },
+  input: Schema.Void,
+  output: Schema.Void,
+});
+
+const SpawnScript = Operation.make({
+  meta: { key: DXN.make('com.example.operation.spawnScript'), name: 'Spawn script' },
+  input: Schema.Void,
+  output: Schema.Void,
+  services: [Process.ManagerService],
+});
+
 const failingRunner: ScriptRunner.ScriptRunner = {
   run: () => Effect.fail(new Operation.ScriptError({ message: 'no backend here' })),
 };
@@ -128,6 +143,14 @@ const testLayer = (
       OperationHandlerSet.provide(
         OperationHandlerSet.make(
           FromScript,
+          InvokeScript.pipe(
+            Operation.withHandler(() => Operation.invoke(Greet, undefined, { on: 'local' }).pipe(Effect.asVoid)),
+          ),
+          SpawnScript.pipe(
+            Operation.withHandler(() =>
+              Process.spawn(Greet, {}).pipe(Effect.flatMap(Process.awaitOutput), Effect.asVoid),
+            ),
+          ),
           Optional.pipe(Operation.withHandler((input) => Effect.succeed(JSON.stringify(input)))),
         ),
       ),
@@ -236,6 +259,25 @@ describe('script operations', () => {
       expect(yield* Process.awaitOutput(handle)).toBe("effect:print('hello')");
       expect(handle.key).toBe(DXN.getName(KEY));
       expect(echo.requests[0]?.input).toEqual({ name: 'spawned' });
+    }).pipe(Effect.provide(testLayer(echo.runner)));
+  });
+
+  it.effect('a process with operations withheld runs no script, invoked or spawned', () => {
+    const echo = makeEchoRunner();
+    return Effect.gen(function* () {
+      for (const withhold of [['destructive'], []] as const) {
+        const authority: Process.Authority = {
+          principal: Principal.process('process://test/restricted'),
+          grants: [],
+          withhold,
+        };
+        for (const op of [InvokeScript, SpawnScript]) {
+          const handle = yield* Process.spawn(OperationProcess.make(op), undefined, { authority });
+          const exit = yield* Process.awaitOutput(handle).pipe(Effect.exit);
+          expect(Exit.isSuccess(exit)).toBe(withhold.length === 0);
+        }
+        expect(echo.requests).toHaveLength(withhold.length === 0 ? 2 : 0);
+      }
     }).pipe(Effect.provide(testLayer(echo.runner)));
   });
 

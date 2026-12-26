@@ -7,6 +7,7 @@ import { defineConfig } from '../../../vite.base.config.ts';
 export default defineConfig({
   entry: {
     'ns/Cell': 'src/Cell.ts',
+    'ns/CompanionLayout': 'src/CompanionLayout.ts',
     'ns/ModuleContainer': 'src/ModuleContainer.ts',
     'ns/ModuleSurfacesPlugin': 'src/ModuleSurfacesPlugin.ts',
     'ns/StoryAiPlugin': 'src/StoryAiPlugin.ts',

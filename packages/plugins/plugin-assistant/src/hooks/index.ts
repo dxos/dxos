@@ -23,6 +23,7 @@ export * from './useSelectionContext.ts';
 export * from './useSlashCommands.ts';
 export * from './useHomeSuggestions.ts';
 export * from './useMarkFeedRead.ts';
+export * from './useProcessDescriptions.ts';
 export * from './useProcessEphemeralStatus.ts';
 export * from './useRemoteProcessRefresh.ts';
 export * from './useSessionTimeline.ts';

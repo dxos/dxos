@@ -281,10 +281,11 @@ export const meter = (broker: ServiceBroker.ServiceBroker, options: MeterOptions
     });
 
   const wrapMethod =
-    (key: string, method: string, call: (payload: unknown) => unknown) =>
-    (payload: unknown): unknown => {
+    (key: string, method: string, call: (...args: unknown[]) => unknown) =>
+    // A service of the runtime may take more than a payload, such as the options a language model is resolved with.
+    (...args: unknown[]): unknown => {
       const start = Date.now();
-      const result = call(payload);
+      const result = call(...args);
       if (!Effect.isEffect(result)) {
         return result;
       }
@@ -301,7 +302,7 @@ export const meter = (broker: ServiceBroker.ServiceBroker, options: MeterOptions
           if (reported === undefined && listing === undefined) {
             return Effect.void;
           }
-          return record(key, method, start, reported ?? priceOf(listing?.metadata, payload, value));
+          return record(key, method, start, reported ?? priceOf(listing?.metadata, args[0], value));
         }),
       );
     };
@@ -316,7 +317,7 @@ export const meter = (broker: ServiceBroker.ServiceBroker, options: MeterOptions
         const wrapped = Object.fromEntries(
           Object.entries(service).map(([name, member]) => [
             name,
-            typeof member === 'function' ? wrapMethod(tag.key, name, (payload) => member(payload)) : member,
+            typeof member === 'function' ? wrapMethod(tag.key, name, (...args) => member(...args)) : member,
           ]),
         );
         return yield* asService(tag, wrapped);

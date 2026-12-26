@@ -73,7 +73,7 @@ export const RemoveCase = Operation.make({
     removed: Schema.Boolean,
   }),
   services: [Database.Service],
-});
+}).pipe(Operation.mutation('destructive'));
 
 export const SetCaseOrder = Operation.make({
   meta: {

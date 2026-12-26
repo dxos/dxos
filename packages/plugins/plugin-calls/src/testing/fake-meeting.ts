@@ -134,6 +134,9 @@ export class FakeMeeting implements RealtimeKitMeeting {
 
   async leave(): Promise<void> {
     this.left = true;
+    // The SDK stops what it published as it leaves, a track the caller supplied included.
+    this.published.audio?.stop();
+    this.published.video?.stop();
   }
 
   /** Test helper: replaces the remote roster and fires a media change, as RealtimeKit does. */
@@ -159,6 +162,9 @@ export class FakeMeeting implements RealtimeKitMeeting {
     // so peers keep showing it.
     if (op === 'disable' && this.published[kind]?.readyState === 'ended') {
       return;
+    }
+    if (op === 'enable' && track?.readyState === 'ended') {
+      throw new Error('track ended');
     }
     this.events.push({ op, kind });
     this.published[kind] = op === 'enable' ? track : undefined;

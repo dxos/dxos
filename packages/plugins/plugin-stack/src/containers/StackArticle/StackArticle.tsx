@@ -4,25 +4,26 @@
 
 import { useAtomValue } from '@effect/atom-react/Hooks';
 import * as Atom from 'effect/reactivity/Atom';
-import React, { useCallback, useId, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import { type Collection, Obj } from '@dxos/echo';
 import * as SpaceOperation from '@dxos/plugin-space/SpaceOperation';
-import { type DndContainerHandler } from '@dxos/react-ui-dnd';
+import { nudgeMove, useContainerId, useMove } from '@dxos/react-ui-dnd';
 import { ActionMenu, createMenuAction } from '@dxos/react-ui-menu';
 import { Mosaic } from '@dxos/react-ui-mosaic';
 import * as Button from '@dxos/react-ui/Button';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
-import { arrayMove, isNonNullable } from '@dxos/util';
+import { isNonNullable } from '@dxos/util';
 
 import { Stack, type StackSectionItem } from '#components';
 import { StackCapabilities } from '#types';
 
 import { StackNamespace } from '../../namespace.ts';
+import { getSectionId, moveSection } from './sections.ts';
 
 export type StackArticleProps = AppSurface.ObjectArticleProps<Collection.Collection>;
 
@@ -37,87 +38,43 @@ export const StackArticle = ({ attendableId, subject: collection }: StackArticle
     () => collectionObjects.map((object) => ({ id: Obj.getURI(object), object })),
     [collectionObjects],
   );
+  const ids = useMemo(() => items.map(getId), [items]);
 
   const collapsed = useMemo<ReadonlySet<string>>(
     () => new Set(Object.keys(collapsedSections).filter((id) => collapsedSections[id])),
     [collapsedSections],
   );
 
-  // Index of a section within the collection by its object URI.
-  const findIndex = useCallback(
-    (id: string) => collection.objects.findIndex((ref) => ref.target != null && Obj.getURI(ref.target) === id),
-    [collection],
-  );
+  const listId = Obj.getURI(collection);
+  const eventHandler = useMove<StackSectionItem>({
+    id: useContainerId(listId),
+    listId,
+    ids,
+    onMove: (move) => moveSection(collection, move),
+  });
 
-  // Per-instance discriminator so the same collection opened in two planks doesn't collide in the Mosaic registry.
-  const instanceId = useId();
-
-  // Reorder sections in place. Placeholder/tile drop locations are 1-based with half-step placeholders
-  // between tiles, so the floor of the drop location is the destination array index (see Mosaic.Stack).
-  const eventHandler = useMemo<DndContainerHandler<StackSectionItem>>(
-    () => ({
-      id: `${Obj.getURI(collection)}:${instanceId}`,
-      canDrop: ({ source }) =>
-        collection.objects.some((ref) => ref.target != null && Obj.getURI(ref.target) === source.id),
-      onDrop: ({ source, target }) => {
-        const to =
-          target?.type === 'tile' || target?.type === 'placeholder'
-            ? target.location
-            : target?.type === 'container'
-              ? collection.objects.length
-              : -1;
-        const insert = typeof to === 'number' && to >= 0 ? Math.floor(to) : -1;
-        if (insert < 0) {
-          return;
-        }
-
-        Obj.update(collection, (collection) => {
-          const from = findIndex(source.id);
-          if (from !== -1) {
-            arrayMove(collection.objects, from, insert);
-          }
-        });
-      },
-    }),
-    [collection, findIndex, instanceId],
-  );
-
-  const handleMoveUp = useCallback(
-    (id: string) => {
-      const index = findIndex(id);
-      if (index > 0) {
-        Obj.update(collection, (collection) => {
-          const [ref] = collection.objects.splice(index, 1);
-          collection.objects.splice(index - 1, 0, ref);
-        });
+  const handleNudge = useCallback(
+    (id: string, direction: 'up' | 'down') => {
+      const move = nudgeMove({ ids, id, direction });
+      if (move) {
+        moveSection(collection, move);
       }
     },
-    [collection, findIndex],
+    [collection, ids],
   );
-
-  const handleMoveDown = useCallback(
-    (id: string) => {
-      const index = findIndex(id);
-      if (index >= 0 && index < collection.objects.length - 1) {
-        Obj.update(collection, (collection) => {
-          const [ref] = collection.objects.splice(index, 1);
-          collection.objects.splice(index + 1, 0, ref);
-        });
-      }
-    },
-    [collection, findIndex],
-  );
+  const handleMoveUp = useCallback((id: string) => handleNudge(id, 'up'), [handleNudge]);
+  const handleMoveDown = useCallback((id: string) => handleNudge(id, 'down'), [handleNudge]);
 
   const handleDelete = useCallback(
     (id: string) => {
-      const index = findIndex(id);
+      const index = collection.objects.findIndex((ref) => getSectionId(ref) === id);
       if (index >= 0) {
         Obj.update(collection, (collection) => {
           collection.objects.splice(index, 1);
         });
       }
     },
-    [collection, findIndex],
+    [collection],
   );
 
   const handleAdd = useCallback(
@@ -132,16 +89,14 @@ export const StackArticle = ({ attendableId, subject: collection }: StackArticle
       }
 
       // The created object is appended; move it to immediately after the originating section.
-      const from = findIndex(Obj.getURI(object));
-      const anchor = findIndex(id);
-      if (from >= 0 && anchor >= 0) {
-        Obj.update(collection, (collection) => {
-          const [ref] = collection.objects.splice(from, 1);
-          collection.objects.splice(anchor < from ? anchor + 1 : anchor, 0, ref);
-        });
+      const createdId = Obj.getURI(object);
+      const others = collection.objects.map(getSectionId).filter((other) => other != null && other !== createdId);
+      const anchor = others.indexOf(id);
+      if (anchor !== -1) {
+        moveSection(collection, { id: createdId, before: others[anchor + 1] });
       }
     },
-    [collection, invokePromise, findIndex],
+    [collection, invokePromise],
   );
 
   const handleCollapse = useCallback(

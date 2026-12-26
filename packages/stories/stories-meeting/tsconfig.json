@@ -44,6 +44,12 @@
       "path": "../../core/compute/link"
     },
     {
+      "path": "../../core/compute/pipeline"
+    },
+    {
+      "path": "../../core/compute/pipeline-transcription"
+    },
+    {
       "path": "../../core/echo/echo"
     },
     {
@@ -60,6 +66,9 @@
     },
     {
       "path": "../../plugins/plugin-attention"
+    },
+    {
+      "path": "../../plugins/plugin-brain"
     },
     {
       "path": "../../plugins/plugin-calls"

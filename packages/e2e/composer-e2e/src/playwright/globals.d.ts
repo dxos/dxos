@@ -48,7 +48,8 @@ declare global {
   /** The HALO identity, narrowed to what the account helpers read. */
   type DebugIdentity = {
     did: string;
-    identityKey: { toHex: () => string };
+    /** `dxos.keys.PublicKey` as buf decodes it, with none of the domain class's methods. */
+    identityKey: { data: Uint8Array };
     profile?: { displayName?: string };
   };
 
@@ -56,7 +57,10 @@ declare global {
   var dxos:
     | {
         spaces?: () => DebugSpace[];
-        client?: { halo: { identity: { get: () => DebugIdentity | undefined }; devices: { get: () => unknown[] } } };
+        client?: {
+          config: { values: { runtime?: { services?: { edge?: { url?: string } } } } };
+          halo: { identity: { get: () => DebugIdentity | undefined }; devices: { get: () => unknown[] } };
+        };
       }
     | undefined;
 

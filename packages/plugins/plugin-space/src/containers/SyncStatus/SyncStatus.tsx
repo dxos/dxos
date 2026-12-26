@@ -9,7 +9,8 @@ import * as LayoutOperation from '@dxos/app-toolkit/LayoutOperation';
 import * as StatusBar from '@dxos/plugin-status-bar/StatusBar';
 import { type EdgeStatus, EdgeStatus_ConnectionState } from '@dxos/protocols/buf/dxos/client/services_pb';
 import { useClient } from '@dxos/react-client';
-import { type SpaceSyncStateMap, getSyncSummary, useSyncState } from '@dxos/react-client/echo';
+import { SpaceState, type SpaceSyncStateMap, getSyncSummary, useSyncState } from '@dxos/react-client/echo';
+import { Listbox } from '@dxos/react-ui-list';
 import * as Button from '@dxos/react-ui/Button';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Icon from '@dxos/react-ui/Icon';
@@ -18,7 +19,7 @@ import * as Popover from '@dxos/react-ui/Popover';
 import { iconSize, mx } from '@dxos/ui-theme';
 import { Unit, type UnitFormat } from '@dxos/util';
 
-import { type SaveState, createClientSaveTracker, getIcon, getStatus } from '#components';
+import { type SaveState, type UnsavedSpace, createClientSaveTracker, getIcon, getStatus } from '#components';
 import { useEdgeStatus, useStalled } from '#hooks';
 
 import { SpaceNamespace } from '../../namespace.ts';
@@ -30,10 +31,18 @@ export const SyncStatus = () => {
   const state = useSyncState();
   const edgeStatus = useEdgeStatus();
   const [save, setSave] = useState<SaveState>('saved');
-  useEffect(() => createClientSaveTracker(client, setSave), []);
+  const [unsaved, setUnsaved] = useState<UnsavedSpace[]>([]);
+  useEffect(
+    () =>
+      createClientSaveTracker(client, (state, unsaved) => {
+        setSave(state);
+        setUnsaved(unsaved);
+      }),
+    [client],
+  );
   useSaveFailureToast(save);
 
-  return <SyncStatusIndicator state={state} save={save} edgeStatus={edgeStatus} />;
+  return <SyncStatusIndicator state={state} save={save} unsaved={unsaved} edgeStatus={edgeStatus} />;
 };
 
 const SAVE_FAILURE_TOAST_ID = `${SpaceNamespace.key}/save-failing`;
@@ -70,10 +79,12 @@ const useSaveFailureToast = (save: SaveState) => {
 export const SyncStatusIndicator = ({
   state,
   save,
+  unsaved = [],
   edgeStatus,
 }: {
   state: SpaceSyncStateMap;
   save: SaveState;
+  unsaved?: UnsavedSpace[];
   edgeStatus: EdgeStatus;
 }) => {
   const { t } = UiHooks.useTranslation(SpaceNamespace.key);
@@ -101,9 +112,46 @@ export const SyncStatusIndicator = ({
         </StatusBar.Item>
       </Popover.Trigger>
       <Popover.Content>
+        <UnsavedChanges unsaved={unsaved} />
         <EdgeConnectionPopover status={edgeStatus} />
       </Popover.Content>
     </Popover.Root>
+  );
+};
+
+/** Changes that exist only in this page, by space; empty once everything is on disk. */
+const UnsavedChanges = ({ unsaved }: { unsaved: UnsavedSpace[] }) => {
+  const { t } = UiHooks.useTranslation(SpaceNamespace.key);
+  const client = useClient();
+  if (unsaved.length === 0) {
+    return null;
+  }
+
+  return (
+    <Listbox.Root
+      items={unsaved.map(({ spaceId, objects }) => {
+        const space = client.spaces.get(spaceId);
+        return {
+          value: spaceId,
+          icon: 'ph--floppy-disk--regular',
+          label: (space?.state.get() === SpaceState.SPACE_READY && space.properties.name) || t('unnamed-space.label'),
+          description: t('unsaved-objects.message', { count: objects }),
+        };
+      })}
+    >
+      <Listbox.Content aria-label={t('unsaved-changes.label')} data-testid='spacePlugin.unsavedChanges'>
+        <Listbox.ItemGroup>
+          <Listbox.ItemGroupLabel>{t('unsaved-changes.label')}</Listbox.ItemGroupLabel>
+          {unsaved.map(({ spaceId }) => (
+            <Listbox.Item key={spaceId} id={spaceId}>
+              <Listbox.ItemIcon />
+              <Listbox.ItemText />
+              <Listbox.ItemDescription />
+            </Listbox.Item>
+          ))}
+        </Listbox.ItemGroup>
+      </Listbox.Content>
+    </Listbox.Root>
   );
 };
 

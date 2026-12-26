@@ -94,6 +94,12 @@ import { FeedItemWriteError } from '../errors.ts';
 import { FeedHandle } from '../feed/feed-handle.ts';
 import { type HypergraphImpl } from '../hypergraph.ts';
 
+/** The changes of a database that its host has not stored. */
+export type DatabaseSaveState = SaveStateChangedEvent & {
+  /** Feed objects with a write or a deletion the host has not acknowledged. */
+  pendingFeedObjects: number;
+};
+
 /** Whether the entity lives in a feed: its parent is the feed, or it carries the block keys a feed stamps on a read. */
 const isFeedItem = (entity: Entity.Unknown): boolean => {
   const parent = Obj.isObject(entity) ? Obj.getParent(entity) : undefined;
@@ -108,7 +114,7 @@ export interface EchoDatabase extends Database.Database {
   /**
    * Get notification about the data being saved to disk.
    */
-  readonly saveStateChanged: ReadOnlyEvent<SaveStateChangedEvent>;
+  readonly saveStateChanged: ReadOnlyEvent<DatabaseSaveState>;
 
   /** Whether a change exists only in this client, so losing the page would lose it. Synchronous, for `beforeunload`. */
   hasUnsavedChanges(): boolean;
@@ -404,7 +410,8 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
    */
   readonly _entityManager: EntityManager;
 
-  readonly saveStateChanged: ReadOnlyEvent<SaveStateChangedEvent>;
+  readonly saveStateChanged = new Event<DatabaseSaveState>();
+  #documentSaveState: SaveStateChangedEvent = { unsavedDocuments: [], pendingCreations: 0, failing: false };
 
   private readonly _hypergraph: HypergraphImpl;
   private _rootUrl: string | undefined = undefined;
@@ -429,10 +436,6 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
    * EDGE queue addressed by the feed object's URI; this map caches the per-feed client handle.
    */
   readonly #feeds = new Map<EID.EID, FeedHandle>();
-  /**
-   * Disposals of handles retired by a service swap. A disposal that lost writes is kept until {@link flush} raises it.
-   */
-  readonly #retiredFeeds = new Set<Promise<void>>();
 
   constructor(params: EchoDatabaseProps) {
     super();
@@ -457,7 +460,10 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
       recordWrites: params.workingSet !== undefined,
     });
 
-    this.saveStateChanged = this._entityManager.saveStateChanged;
+    this._entityManager.saveStateChanged.on((state) => {
+      this.#documentSaveState = state;
+      this.#emitSaveState();
+    });
     this.#workingSet = params.workingSet;
 
     // Effect hashes an unmarked object structurally, walking its prototype chain — on a database
@@ -583,8 +589,6 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
       }
     }
     this.#feeds.clear();
-    await Promise.allSettled([...this.#retiredFeeds]);
-    this.#retiredFeeds.clear();
     await this._entityManager.close(ctx);
   }
 
@@ -1002,6 +1006,7 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
       namespace,
     );
     this.#feeds.set(feedUri, handle);
+    handle.pendingWritesChanged.on(() => this.#emitSaveState());
     this._feedHandleCreated.emit(handle);
     return handle;
   }
@@ -1055,8 +1060,21 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
     const handle = this.#feeds.get(feedUri);
     if (handle) {
       this.#feeds.delete(feedUri);
-      await handle.dispose();
+      try {
+        await handle.dispose();
+      } finally {
+        this.#emitSaveState();
+      }
     }
+  }
+
+  #emitSaveState(): void {
+    const feeds = [...this.#feeds.values()].map((handle) => handle.pendingWrites);
+    this.saveStateChanged.emit({
+      ...this.#documentSaveState,
+      pendingFeedObjects: feeds.reduce((total, { objects }) => total + objects, 0),
+      failing: this.#documentSaveState.failing || feeds.some(({ failing }) => failing),
+    });
   }
 
   #getFeedHandle(feed: Feed.Feed): FeedHandle {
@@ -1093,18 +1111,13 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
 
   hasUnsavedChanges(): boolean {
     return (
-      this._entityManager.hasUnsavedChanges() ||
-      this.#retiredFeeds.size > 0 ||
-      [...this.#feeds.values()].some((handle) => handle.hasPendingWrites())
+      this._entityManager.hasUnsavedChanges() || [...this.#feeds.values()].some((handle) => handle.hasPendingWrites())
     );
   }
 
   async flush(opts?: Database.FlushOptions): Promise<void> {
     await this._entityManager.flush(opts);
-    await Promise.all([
-      ...[...this.#feeds.values()].map((handle) => handle.waitForPendingWrites()),
-      ...[...this.#retiredFeeds].map((disposal) => disposal.finally(() => this.#retiredFeeds.delete(disposal))),
-    ]);
+    await Promise.all([...this.#feeds.values()].map((handle) => handle.waitForPendingWrites()));
   }
 
   async runMigrations(migrations: Migration.Migration[]): Promise<void> {
@@ -1551,16 +1564,8 @@ export class DatabaseImpl extends Resource implements EchoDatabase {
   }): void {
     this._entityManager._updateServices({ dataService, queryService });
     if (feedService !== undefined && feedService !== this.#feedService) {
-      const stale = [...this.#feeds.values()];
-      this.#feeds.clear();
-      for (const handle of stale) {
-        // Tracked because `dispose` drains pending writes: dropping the handle from `#feeds` alone would let `flush()`
-        // resolve while that drain is still running, or after it lost the writes.
-        const disposal = handle.dispose().then(() => {
-          this.#retiredFeeds.delete(disposal);
-        });
-        disposal.catch((err) => log.warn('retired feed handle lost writes', { err }));
-        this.#retiredFeeds.add(disposal);
+      for (const handle of this.#feeds.values()) {
+        handle.setService(feedService);
       }
       this.#feedService = feedService;
     }

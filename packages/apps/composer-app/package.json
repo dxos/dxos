@@ -58,6 +58,7 @@
     "@dxos/edge-client": "workspace:*",
     "@dxos/effect": "workspace:*",
     "@dxos/graph": "workspace:*",
+    "@dxos/host-bridge": "workspace:*",
     "@dxos/invariant": "workspace:*",
     "@dxos/keys": "workspace:*",
     "@dxos/log-store-idb": "workspace:*",
@@ -274,5 +275,6 @@
     "vite-plugin-solid": "catalog:",
     "vite-plugin-wasm": "catalog:",
     "workbox-window": "catalog:"
-  }
+  },
+  "slice": "apps"
 }

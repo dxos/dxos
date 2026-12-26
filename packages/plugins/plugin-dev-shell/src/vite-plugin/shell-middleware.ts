@@ -5,6 +5,7 @@
 import { existsSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Http2ServerRequest, Http2ServerResponse } from 'node:http2';
 import * as path from 'node:path';
 
 import { log } from '@dxos/log';
@@ -28,6 +29,10 @@ export const MAX_TIMEOUT = 600_000;
 /** Per-stream output cap, in characters; beyond this the stream is clipped and `truncated` is set. */
 export const MAX_OUTPUT_CHARS = 200_000;
 
+/** A dev server request: browsers use HTTP/2 when the server has TLS. */
+export type AnyRequest = IncomingMessage | Http2ServerRequest;
+export type AnyResponse = ServerResponse | Http2ServerResponse;
+
 export type MakeOptions = {
   /** Root every script starts in; a request may name a subdirectory but never escape it. */
   root: string;
@@ -44,7 +49,7 @@ export type MakeOptions = {
   runner?: ExecRunner.ExecRunner;
 };
 
-export type Middleware = ((req: IncomingMessage, res: ServerResponse, next: () => void) => Promise<void>) & {
+export type Middleware = ((req: AnyRequest, res: AnyResponse, next: () => void) => Promise<void>) & {
   /** Stops the runner this middleware started or was given. */
   close: () => Promise<void>;
 };
@@ -79,7 +84,7 @@ export const make = ({
   // never call it — but the mounted root is the first thing to check when a tool misbehaves.
   log.debug('dev shell mounted', { path, root: realRoot, scriptsDir });
 
-  const middleware = async (req: IncomingMessage, res: ServerResponse, next: () => void): Promise<void> => {
+  const middleware = async (req: AnyRequest, res: AnyResponse, next: () => void): Promise<void> => {
     const isFiles = req.url?.startsWith(filesPath) ?? false;
     if (req.method !== 'POST' || !(isFiles || req.url?.startsWith(path))) {
       return next();
@@ -100,7 +105,7 @@ export const make = ({
 
     // Belt to the same braces, for a client that is not a browser and sends the header anyway.
     const origin = req.headers.origin;
-    if (origin && hostOf(origin) !== req.headers.host) {
+    if (origin && hostOf(origin) !== hostHeader(req)) {
       return fail(res, 403, 'cross-origin request');
     }
 
@@ -156,7 +161,7 @@ export const make = ({
  * One file call under the root. A path that resolves outside it, through `..` or a symlink, is refused, as a `cwd`
  * is; a file being written may not exist yet, so its parent directory is what is checked.
  */
-const serveFiles = async (root: string, req: IncomingMessage, res: ServerResponse): Promise<void> => {
+const serveFiles = async (root: string, req: AnyRequest, res: AnyResponse): Promise<void> => {
   let request: Shell.FilesRequest;
   try {
     request = JSON.parse(await readBody(req));
@@ -242,6 +247,9 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 export const isLoopback = (address: string | undefined): boolean =>
   address !== undefined && (address === '::1' || /^127\./.test(address) || /^::ffff:127\./.test(address));
 
+/** The host a request was sent to: HTTP/2, which browsers use over TLS, carries it as `:authority` and sends no `host`. */
+export const hostHeader = (req: AnyRequest) => req.headers.host ?? req.headers[':authority'];
+
 /** An opaque origin — `null`, from a sandboxed frame — has no host, so it can never match. */
 export const hostOf = (origin: string): string | undefined => {
   try {
@@ -261,12 +269,12 @@ export const hostOf = (origin: string): string | undefined => {
 const clampTimeout = (requested: number | undefined, fallback: number, max: number): number =>
   typeof requested === 'number' && Number.isFinite(requested) && requested > 0 ? Math.min(requested, max) : fallback;
 
-export const fail = (res: ServerResponse, status: number, error: string): void => {
+export const fail = (res: AnyResponse, status: number, error: string): void => {
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(JSON.stringify({ error }));
 };
 
-export const readBody = (req: IncomingMessage): Promise<string> =>
+export const readBody = (req: AnyRequest): Promise<string> =>
   new Promise((resolve, reject) => {
     // Chunks are concatenated as bytes and decoded once: appending them as strings decodes each
     // independently, so a multi-byte character split across two packets arrives as replacement

@@ -7,6 +7,7 @@ import * as Effect from 'effect/Effect';
 import type * as Plugin from '@dxos/app-framework/Plugin';
 import * as ProcessManagerPlugin from '@dxos/app-framework/ProcessManagerPlugin';
 import { type Client, type Config } from '@dxos/client';
+import { type ClientServicesProvider } from '@dxos/client-protocol';
 import { Blob } from '@dxos/echo';
 import type * as Observability from '@dxos/observability/Observability';
 import * as AssistantPlugin from '@dxos/plugin-assistant/AssistantPlugin';
@@ -27,6 +28,8 @@ import { File } from '@dxos/types';
 
 export type PluginConfig = {
   config?: Config;
+  /** Client services to use instead of starting the CLI's own. */
+  services?: ClientServicesProvider;
   namespace: string;
   observability: () => Promise<Observability.Observability>;
   isDev?: boolean;
@@ -73,7 +76,7 @@ export const getDefaults = (): string[] => [
   TasksPlugin.meta.profile.key,
 ];
 
-export const getPlugins = ({ config, namespace, observability, identify }: PluginConfig): Plugin.Plugin[] => {
+export const getPlugins = ({ config, services, namespace, observability, identify }: PluginConfig): Plugin.Plugin[] => {
   return [
     // Declared in Projects' `dependsOn`; the manager refuses to resolve Projects without it.
     AssistantPlugin.make(),
@@ -84,6 +87,7 @@ export const getPlugins = ({ config, namespace, observability, identify }: Plugi
     // without them `file.createFromUpload` from `dx mcp serve` fails with `Schema not registered`.
     ClientPlugin.make({
       config,
+      services,
       initializeOnUse: true,
       types: [File.File, Blob.Blob],
       onClientInitialized: identify ? ({ client }) => Effect.promise(() => identify(client)) : undefined,

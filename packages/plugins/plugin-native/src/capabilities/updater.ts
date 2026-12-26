@@ -22,7 +22,7 @@ import { NativeCapabilities, Update } from '#types';
 
 import { TAURI_LOCALHOST_PORTS } from '../constants.ts';
 import { NativeNamespace } from '../namespace.ts';
-import { saveBeforeLeaving, unsavedChangesToast } from '../unsaved-changes.ts';
+import { leaveAnyway, saveBeforeLeaving, unsavedChangesToast } from '../unsaved-changes.ts';
 
 const SUPPORTS_OTA = ['linux', 'macos', 'windows'];
 
@@ -73,12 +73,13 @@ export default Capability.makeModule(
 
     // The shell cannot hold a relaunch the way it holds a quit, so changes only this page has are saved first.
     const relaunchSaved = async () => {
-      if (await saveBeforeLeaving(capabilities.getAll(AppCapabilities.UnsavedChanges))) {
+      const guards = () => capabilities.getAll(AppCapabilities.UnsavedChanges);
+      if (await saveBeforeLeaving(guards())) {
         await relaunch();
       } else {
         await invokePromise(
           LayoutOperation.AddToast,
-          unsavedChangesToast('restart', () => void relaunch()),
+          unsavedChangesToast('restart', () => void leaveAnyway(guards(), relaunch)),
         );
       }
     };

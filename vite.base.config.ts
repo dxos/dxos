@@ -29,6 +29,8 @@ import { ModuleUrlPlugin } from '@dxos/vite-plugin-module-url';
 // would force every package's `:test`/`:test-browser`/`:test-storybook` task to
 // build the plugin first, which introduces a moon dep cycle through @dxos/log
 // (vite-plugin-log -> log -> ... -> log:test -> vite-plugin-log).
+// By relative path for the same reason: every package's tests would otherwise build it first.
+import { createQaReporter } from './packages/common/qa/src/node/vitest-reporter.ts';
 import { DxosLogPlugin } from './tools/vite-plugin-log/src/plugin.ts';
 import { TEST_TAGS } from './vitest.tags.ts';
 
@@ -1026,7 +1028,10 @@ const createMoonRerunReporter = (options: { moonProject: string; projectType?: s
 
 const resolveReporterConfig = (cwd: string): ViteUserConfig['test'] => {
   const packageJson = pkgUp.sync({ cwd });
-  const packageDir = packageJson!.split('/').slice(0, -1).join('/');
+  if (!packageJson) {
+    throw new Error(`package.json not found above ${cwd}`);
+  }
+  const packageDir = packageJson.split('/').slice(0, -1).join('/');
   const packageDirName = packageDir.split('/').pop();
   if (!packageDirName) {
     throw new Error('packageDirName not found');
@@ -1034,6 +1039,12 @@ const resolveReporterConfig = (cwd: string): ViteUserConfig['test'] => {
 
   const projectType = resolveProjectType();
   const moonRerunReporter = createMoonRerunReporter({ moonProject: packageDirName, projectType });
+  const qaReporter = createQaReporter({
+    workspaceRoot,
+    packageName: JSON.parse(readFileSync(packageJson, 'utf8')).name ?? packageDirName,
+    project: packageDirName,
+    projectType,
+  });
   const resultsDirectory = join(workspaceRoot, 'test-results', packageDirName, ...(projectType ? [projectType] : []));
   const reportsDirectory = join(workspaceRoot, 'coverage', packageDirName, ...(projectType ? [projectType] : []));
   // The v8 coverage provider imports `node:inspector/promises`, which the workerd runtime does not
@@ -1043,7 +1054,7 @@ const resolveReporterConfig = (cwd: string): ViteUserConfig['test'] => {
   if (xmlReport) {
     return {
       passWithNoTests: true,
-      reporters: [['junit', { addFileAttribute: true }], 'verbose', moonRerunReporter],
+      reporters: [['junit', { addFileAttribute: true }], 'verbose', moonRerunReporter, qaReporter],
       outputFile: join(resultsDirectory, 'results.xml'),
       coverage: {
         enabled: coverageEnabled,
@@ -1054,7 +1065,7 @@ const resolveReporterConfig = (cwd: string): ViteUserConfig['test'] => {
 
   return {
     passWithNoTests: true,
-    reporters: ['json', 'default', moonRerunReporter],
+    reporters: ['json', 'default', moonRerunReporter, qaReporter],
     outputFile: join(resultsDirectory, 'results.json'),
     coverage: {
       enabled: coverageEnabled,

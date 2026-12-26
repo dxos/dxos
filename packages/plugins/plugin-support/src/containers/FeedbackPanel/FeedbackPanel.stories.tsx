@@ -25,6 +25,7 @@ const makeObservability = (): Observability.Observability =>
     isAvailable: () => Effect.succeed(true),
     support: {
       uploadLogs: async () => 'story/logs.ndjson',
+      exportLogs: async () => undefined,
       uploadNdjson: async () => 'story/trajectory.ndjson',
       sessionContext: () => undefined,
       flushLogs: async (ticketId: string) => {

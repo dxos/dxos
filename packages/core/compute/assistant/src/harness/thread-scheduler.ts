@@ -71,12 +71,27 @@ export type LaneRunner<R> = {
   readonly merge: (thread: Trajectory.ThreadId) => Effect.Effect<void, never, R>;
   /** The fork `message` was sent into, which runs it; none for a prompt on main. */
   readonly forked: (message: Message.Message) => Effect.Effect<Trajectory.ThreadId | undefined, never, R>;
-  /** The light thread of a turn that answered `message` and died mid-way, so its redelivery runs there again. */
-  readonly interrupted: (message: Message.Message) => Effect.Effect<Trajectory.ThreadId | undefined, never, R>;
+  /**
+   * Where the turn that took up `message` and died mid-way ran, so its redelivery runs there again: a light thread, or
+   * no thread for main. Undefined when no turn died with it.
+   */
+  readonly interrupted: (
+    message: Message.Message,
+  ) => Effect.Effect<{ readonly thread?: Trajectory.ThreadId } | undefined, never, R>;
+  /** Where `message` runs when another thread sent it; none for every other prompt. */
+  readonly posted: (message: Message.Message) => Posted | undefined;
   /** The subagent thread `message` was delegated to, which runs it; none for a person's prompt. */
   readonly delegated: (message: Message.Message) => Effect.Effect<Trajectory.ThreadId | undefined, never, R>;
   /** Whether the turn answering `message` has begun and taken it up, so a light thread opened now sees it. */
   readonly started: (message: Message.Message) => Effect.Effect<boolean, never, R>;
+};
+
+/** Where a message one thread sent another runs, when that thread did not read it while its turn ran. */
+export type Posted = {
+  /** The thread it was sent to; absent for the turn on main. */
+  readonly thread?: Trajectory.ThreadId;
+  /** The thread's running turn read it, so it needs no turn of its own. */
+  readonly taken: boolean;
 };
 
 type Finished = { readonly id: string; readonly thread?: Trajectory.ThreadId; readonly exit: Exit.Exit<void> };
@@ -85,7 +100,8 @@ type Finished = { readonly id: string; readonly thread?: Trajectory.ThreadId; re
  * Runs queued prompts in parallel lanes until the queue is drained and every lane has ended: the first prompt runs on
  * main, and a prompt that arrives while lanes run opens a light thread, up to `limit` of them; the rest wait in order.
  * A task delegated to a subagent runs in the thread it was delegated to, up to `limit` subagents besides, and a prompt
- * sent into a fork runs in the fork, one at a time. When a thread's turn ends the runner merges it into main if its
+ * sent into a fork runs in the fork, one at a time. A message one thread sent another runs in that thread once its
+ * turn has ended, before the thread merges. When a thread's turn ends the runner merges it into main if its
  * merge policy says so. `wake` signals a new prompt; a lane that fails fails the run once the others have ended.
  */
 export const runLanes = <R>(
@@ -101,6 +117,8 @@ export const runLanes = <R>(
     const subagents = new Set<Trajectory.ThreadId>();
     // Forks with a turn running; they count against no limit.
     const forks = new Set<Trajectory.ThreadId>();
+    // The set a fork or subagent thread counts in while it runs, to count it there again when a message restarts it.
+    const kinds = new Map<Trajectory.ThreadId, Set<Trajectory.ThreadId>>();
     const pendingById = new Map<string, Message.Message>();
 
     // A light thread snapshots the lanes running when it opens, so a lane started a moment ago (a burst of queued
@@ -123,6 +141,9 @@ export const runLanes = <R>(
     });
     // Handled in this run: the queue read is eventually consistent, so an acked prompt can still read as pending.
     const handled = new Set<string>();
+    // Prompts of turns that died mid-way, kept here until they run: running one closes the dead turn, after which
+    // the others that turn had read no longer read as pending.
+    const interrupted = new Map<string, { message: Message.Message; thread?: Trajectory.ThreadId }>();
     let failure: Cause.Cause<never> | undefined;
 
     const start = (message: Message.Message, thread: Trajectory.ThreadId | undefined) =>
@@ -156,9 +177,44 @@ export const runLanes = <R>(
 
     while (true) {
       if (failure === undefined) {
-        const queue = (yield* runner.pending).filter((message) => !handled.has(message.id));
+        const pending = yield* runner.pending;
+        const waiting = [
+          ...pending,
+          ...[...interrupted.values()].flatMap(({ message }) =>
+            pending.some(({ id }) => id === message.id) ? [] : [message],
+          ),
+        ].filter((message) => !handled.has(message.id));
+        const resumable = new Map<string, Trajectory.ThreadId>();
+        for (const message of waiting) {
+          const died = runner.posted(message) === undefined ? yield* runner.interrupted(message) : undefined;
+          if (died !== undefined) {
+            interrupted.set(message.id, { message, ...died });
+            if (died.thread !== undefined) {
+              resumable.set(message.id, died.thread);
+            }
+          }
+        }
+        // Messages between threads go first: their thread is open already, and new threads may fill the limit.
+        const queue = [
+          ...waiting.filter((message) => runner.posted(message) !== undefined),
+          ...waiting.filter((message) => runner.posted(message) === undefined),
+        ];
         for (const message of queue) {
-          const resumed = yield* runner.interrupted(message);
+          const posted = runner.posted(message);
+          if (posted !== undefined) {
+            if (!posted.taken && ![...running.values()].includes(posted.thread)) {
+              if (posted.thread !== undefined) {
+                kinds.get(posted.thread)?.add(posted.thread);
+              }
+              yield* start(message, posted.thread);
+            }
+            continue;
+          }
+          const died = interrupted.get(message.id)?.thread;
+          if (died !== undefined && [...running.values()].includes(died)) {
+            continue;
+          }
+          const resumed = resumable.get(message.id);
           const subagent = resumed === undefined ? yield* runner.delegated(message) : undefined;
           const fork = resumed === undefined && subagent === undefined ? yield* runner.forked(message) : undefined;
           const lights = [...running.values()].filter(
@@ -172,6 +228,7 @@ export const runLanes = <R>(
               continue;
             }
             forks.add(fork);
+            kinds.set(fork, forks);
             yield* start(message, fork);
           } else if (subagent !== undefined) {
             // Its thread is already open; subagents run beside the light threads, which they do not count against.
@@ -179,6 +236,7 @@ export const runLanes = <R>(
               continue;
             }
             subagents.add(subagent);
+            kinds.set(subagent, subagents);
             yield* start(message, subagent);
           } else if (
             // A running fork is apart from main, so a prompt on main still runs on main beside it.

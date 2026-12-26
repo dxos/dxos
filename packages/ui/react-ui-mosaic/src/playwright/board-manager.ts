@@ -63,6 +63,8 @@ export class ColumnManager {
     if (!handleBox) {
       throw new Error('column drag handle has no bounding box — the drag never started');
     }
+    // An `nth(N)` locator names the next column once the dragged one is hidden, so the element is pinned first.
+    const targetHandle = await target.elementHandle();
 
     await handle.hover();
     await this._page.mouse.down();
@@ -77,13 +79,16 @@ export class ColumnManager {
       // Allow the drag monitor to register and the DOM to settle
       // (the dragged column is removed from visible items, shifting remaining columns).
       await this._page.waitForTimeout(200);
-      const box = await target.boundingBox();
-      if (!box) {
-        throw new Error('column drop target has no bounding box — nothing to drop onto');
+      // Aimed twice: the gap that opens on the first hover moves the target, and would take the drop in its place.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const box = await targetHandle?.boundingBox();
+        if (!box) {
+          throw new Error('column drop target has no bounding box — nothing to drop onto');
+        }
+        await this._page.mouse.move(offset.x + box.x + box.width / 2, offset.y + box.y + box.height / 2, { steps: 4 });
+        // Allow the drop target to process the hover, and the gap to open, before the next step.
+        await this._page.waitForTimeout(200);
       }
-      await this._page.mouse.move(offset.x + box.x + box.width / 2, offset.y + box.y + box.height / 2, { steps: 4 });
-      // Allow the drop target to process the hover before releasing.
-      await this._page.waitForTimeout(100);
     } finally {
       await this._page.mouse.up();
     }

@@ -102,3 +102,13 @@ jobs:
             echo '{"event":"ci.mail-canary.failure","properties":{"check":"RUN","class":"SETUP","message":"the canary did not run; see the job log"}}' >> "$EVENTS"
           fi
           node scripts/ci-event.mjs --batch "$EVENTS"
+
+      - name: Push results to QA
+        if: ${{ !cancelled() }}
+        # Longer than the command's own deadlines, which are 6 minutes together.
+        timeout-minutes: 7
+        continue-on-error: true
+        uses: ./.github/actions/qa-push
+        with:
+          url: ${{ vars.DX_QA_URL }}
+          token: ${{ secrets.DX_QA_TOKEN }}

@@ -29,10 +29,12 @@
     "ws": "catalog:"
   },
   "devDependencies": {
+    "@dxos/qa": "workspace:*",
     "@playwright/test": "catalog:",
     "@types/ws": "catalog:"
   },
   "publishConfig": {
     "access": "restricted"
-  }
+  },
+  "slice": "tooling"
 }

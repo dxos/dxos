@@ -40,5 +40,5 @@ const AudioTrack = ({ track }: { track: MediaStreamTrack }) => {
     };
   }, [track]);
 
-  return <audio ref={ref} autoPlay />;
+  return <audio ref={ref} autoPlay data-testid='calls.audio' />;
 };

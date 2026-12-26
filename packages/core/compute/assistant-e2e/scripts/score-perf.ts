@@ -62,6 +62,12 @@ const readBudgets = (): Record<string, Budget> => parseBudgets(JSON.parse(readFi
 
 if (command === 'score') {
   scoreStageRun({
+    source: {
+      package: '@dxos/assistant-e2e',
+      file: 'packages/core/compute/assistant-e2e/src/playwright/perf-chat.spec.ts',
+      command: 'moon run assistant-e2e:e2e-perf',
+    },
+    ...(values.counters ? { pass: 'counters' } : {}),
     workspaceRoot: WORKSPACE_ROOT,
     dir: path.resolve(values.dir),
     flow: FLOW,

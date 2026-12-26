@@ -2,12 +2,15 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Effect from 'effect/Effect';
+
 import type * as Instructions from '@dxos/compute/Instructions';
 import * as Routine from '@dxos/compute/Routine';
 import type * as Script from '@dxos/compute/Script';
 import * as Trigger from '@dxos/compute/Trigger';
-import { type Feed, Obj, Ref } from '@dxos/echo';
+import { Database, type Feed, Filter, Obj, Query, Ref } from '@dxos/echo';
 
+import { ensurePipelineCursor } from './pipeline-cursor.ts';
 import { runInstructionsRef } from './run-instructions.ts';
 
 const isEmptyRecord = (value: unknown): boolean =>
@@ -117,3 +120,52 @@ export const makeRoutine = ({
   }
   return routine;
 };
+
+/** The foreign key of a routine that something owns one of, such as a meeting's transcript or a chat. */
+export type RoutineKey = { readonly source: string; readonly id: string };
+
+/** The routines made for `key`, the one in use (the oldest) first. */
+export const findRoutines = Effect.fnUntraced(function* (key: RoutineKey) {
+  const routines = yield* Database.query(Query.select(Filter.foreignKeys(Routine.Routine, [key]))).run;
+  return routines.sort((left, right) => left.id.localeCompare(right.id));
+});
+
+/** Turns every trigger of a routine on or off. */
+export const setRoutineEnabled = Effect.fnUntraced(function* (routine: Routine.Routine, enabled: boolean) {
+  for (const trigger of yield* Effect.forEach(routine.triggers, (ref) => Database.load(ref))) {
+    if (trigger.enabled !== enabled) {
+      Obj.update(trigger, (trigger) => {
+        trigger.enabled = enabled;
+      });
+    }
+  }
+  yield* Database.flush();
+});
+
+/**
+ * The one routine for `key`, made the first time it is asked for. Two devices that make one at once each keep the oldest
+ * and turn off the triggers of the rest, so its work is done once.
+ */
+export const ensureRoutine = Effect.fnUntraced(function* <E, R>({
+  key,
+  make,
+}: {
+  key: RoutineKey;
+  make: () => Effect.Effect<Routine.Routine, E, R>;
+}) {
+  const [existing, ...duplicates] = yield* findRoutines(key);
+  if (existing) {
+    yield* Effect.forEach(duplicates, (duplicate) => setRoutineEnabled(duplicate, false), { discard: true });
+    return { routine: existing, created: false };
+  }
+
+  const made = yield* make();
+  Obj.update(made, (made) => {
+    Obj.getMeta(made).keys.push({ ...key });
+  });
+  const routine = yield* Database.add(made);
+  // A pipeline reads past its own Cursor, which only exists once the routine is saved.
+  yield* ensurePipelineCursor(routine);
+  yield* Database.flush();
+  return { routine, created: true };
+});

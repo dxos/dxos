@@ -13,6 +13,16 @@ import * as FileSystem from 'effect/FileSystem';
 import * as Option from 'effect/Option';
 import * as Path from 'effect/Path';
 
+import {
+  type QaSuite,
+  type QaTest,
+  frontmatter,
+  isDialect,
+  isIndexedSpec,
+  parseSuites,
+  parseTests,
+} from '../spec-index/index.ts';
+import { git, lines } from './git.ts';
 import { qaLint } from './qa-lint.ts';
 
 /**
@@ -23,113 +33,10 @@ export const JsonOutput: Context.Reference<boolean> = Context.Reference<boolean>
   defaultValue: () => false,
 });
 
-// Enumerates the executable `test QA-n` blocks and the `suite` blocks that group them across the repo's `.mdl` specs
-// (the Deus.QA dialect, `lang/qa.mdl`). Deliberately regex-based rather than a real parser: the block grammar is still
-// settling, and a listing that breaks on an unparsed field is worse than one that reports what it found.
-
 /** Directories never searched; `__fixtures__` hold test inputs, not runnable plans. */
 const SKIP = new Set(['node_modules', 'dist', '.git', '.moon', 'out', 'temp', '.cache', '__fixtures__']);
 
-const STAGES = ['before', 'steps', 'after'] as const;
-
-type Stage = (typeof STAGES)[number];
-
-export type StageCounts = Record<Stage, number>;
-
-export type QaTest = {
-  file: string;
-  plugin: string;
-  id: string;
-  title: string;
-  status: string;
-  actors: string;
-  /** Per stage, so a partial run's size is visible; `steps` is the test, the other two are fixture. */
-  stages: StageCounts;
-  covers: string;
-  tags: string[];
-};
-
-export type TestRef = { plugin: string; id: string };
-
-export type QaSuite = {
-  file: string;
-  plugin: string;
-  id: string;
-  title: string;
-  tags: string[];
-  tests: TestRef[];
-};
-
 export type QaDocument = { file: string; text: string };
-
-type Block = { file: string; plugin: string; id: string; title: string; body: string };
-
-/** Steps per stage. A stage header sits at two spaces; its steps are `- name:`/`- do:` at four. */
-const countStages = (body: string): StageCounts => {
-  const counts: StageCounts = { before: 0, steps: 0, after: 0 };
-  let stage: Stage | undefined;
-  for (const line of body.split('\n')) {
-    const header = line.match(/^ {2}(\w+):\s*$/);
-    if (header) {
-      stage = STAGES.find((candidate) => candidate === header[1]);
-      continue;
-    }
-    if (stage && /^ {4}- +(?:name|do):/.test(line)) {
-      counts[stage]++;
-    }
-  }
-  return counts;
-};
-
-/** The short name a test or suite is addressed by: `markdown` for plugin-document, `app` for APP.mdl. */
-export const shortName = (file: string): string =>
-  file.match(/plugin-([\w-]+)\//)?.[1] ?? (file.endsWith('APP.mdl') ? 'app' : file.replace(/\.mdl$/, ''));
-
-const parseList = (value: string | undefined): string[] =>
-  (value ?? '')
-    .split(',')
-    .map((item) => item.trim())
-    .filter(Boolean);
-
-/** Blocks of one kind in a document. Several blocks may share one fence, so headers are matched per line. */
-const parseBlocks = (text: string, file: string, kind: string): Block[] =>
-  [...text.matchAll(/```mdl\n([\s\S]*?)```/g)].flatMap(([, fence]) => {
-    const headers = [...fence.matchAll(new RegExp(`^${kind}\\s+([\\w.-]+)\\s*(?::\\s*(.*))?$`, 'gm'))];
-    return headers.map((header, index) => ({
-      file,
-      plugin: shortName(file),
-      id: header[1],
-      title: (header[2] ?? '').trim(),
-      body: fence.slice(header.index, headers[index + 1]?.index ?? fence.length),
-    }));
-  });
-
-export const parseTests = (text: string, file: string): QaTest[] =>
-  parseBlocks(text, file, 'test').map(({ body, ...block }) => ({
-    ...block,
-    status: body.match(/^\s*status:\s*(\w+)/m)?.[1] ?? 'unverified',
-    actors: body.match(/^\s*actors:\s*([\w|\s]+?)\s*$/m)?.[1]?.trim() ?? 'both',
-    stages: countStages(body),
-    covers: body.match(/^\s*covers:\s*\[(.*?)\]/m)?.[1] ?? '',
-    tags: parseList(body.match(/^\s*tags:\s*\[(.*?)\]/m)?.[1]),
-  }));
-
-export const parseSuites = (text: string, file: string): QaSuite[] =>
-  parseBlocks(text, file, 'suite').map(({ body, ...block }) => ({
-    ...block,
-    tags: parseList(body.match(/^\s*tags:\s*\[(.*?)\]/m)?.[1]),
-    // A bare `QA-1` is this document's test; `markdown:QA-1` names another plugin's.
-    tests: parseList(body.match(/^\s*tests:\s*\[(.*?)\]/m)?.[1]).map((ref) => {
-      const [plugin, id] = ref.includes(':') ? ref.split(':') : [block.plugin, ref];
-      return { plugin, id };
-    }),
-  }));
-
-/**
- * A dialect definition (`org.dxos.spec.*`) carries example tests to document its own syntax; those are illustrations,
- * not plans, and listing them as runnable is a trap.
- */
-export const isDialect = (text: string): boolean => /^id:\s*org\.dxos\.spec\./m.test(text.split('---')[1] ?? '');
 
 export type QaQuery = {
   /** `[<plugin> <testId>]` resolves exactly; a single value is a substring filter over path, id and title. */
@@ -147,6 +54,7 @@ const resolveSuite = (tests: QaTest[], suite: QaSuite): QaTest[] =>
     (ref) =>
       tests.find((candidate) => candidate.plugin === ref.plugin && candidate.id === ref.id) ?? {
         file: suite.file,
+        line: suite.line,
         plugin: ref.plugin,
         id: ref.id,
         title: '(unresolved)',
@@ -155,6 +63,7 @@ const resolveSuite = (tests: QaTest[], suite: QaSuite): QaTest[] =>
         stages: { before: 0, steps: 0, after: 0 },
         covers: '',
         tags: [],
+        automated: [],
       },
   );
 
@@ -294,7 +203,62 @@ const list = Command.make(
   }),
 ).pipe(Command.withDescription('List the executable `test` and `suite` blocks across the .mdl specs, numbered.'));
 
+/** A `test` of a spec, for a reader that shows its results: `id` is `<spec id>#<test id>`. */
+export type QaFlow = {
+  id: string;
+  test: string;
+  title: string;
+  /** The npm package whose directory holds the spec. */
+  package: string;
+  file: string;
+  automated: string[];
+};
+
+/** Every test of the checkout's tracked specs, with the package that owns each. */
+export const buildFlowIndex = Effect.fnUntraced(function* (root: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const packageOf = (directory: string): Effect.Effect<string> =>
+    fs.readFileString(path.join(root, directory, 'package.json')).pipe(
+      Effect.map((text): string => JSON.parse(text).name),
+      Effect.catch(() => (directory === '.' ? Effect.succeed('') : packageOf(path.dirname(directory)))),
+    );
+  const files = lines(yield* git(root, '-c', 'core.quotePath=false', 'ls-files', '--', '*.mdl')).filter(isIndexedSpec);
+  const flows = yield* Effect.forEach(files, (file) =>
+    Effect.gen(function* () {
+      const text = yield* fs.readFileString(path.join(root, file));
+      const tests = isDialect(text) ? [] : parseTests(text, file);
+      if (tests.length === 0) {
+        return [];
+      }
+      const owner = yield* packageOf(path.dirname(file));
+      const spec = frontmatter(text).id ?? file;
+      return tests.map(({ id, title, automated }): QaFlow => ({
+        id: `${spec}#${id}`,
+        test: id,
+        title,
+        package: owner,
+        file,
+        automated,
+      }));
+      // A tracked file deleted in the working tree is no longer a spec.
+    }).pipe(Effect.orElseSucceed((): QaFlow[] => [])),
+  );
+  return flows.flat();
+});
+
+const flowIndex = Command.make(
+  'index',
+  { out: Flag.String('out').pipe(Flag.withDescription('Write the index to this file.'), Flag.optional) },
+  Effect.fnUntraced(function* ({ out }) {
+    const fs = yield* FileSystem.FileSystem;
+    const root = yield* git(process.cwd(), 'rev-parse', '--show-toplevel');
+    const json = JSON.stringify(yield* buildFlowIndex(root), null, 2);
+    yield* Option.isSome(out) ? fs.writeFileString(out.value, `${json}\n`) : Console.log(json);
+  }),
+).pipe(Command.withDescription('Index every `test` block of the checkout, with the specs that automate it, as JSON.'));
+
 export const qa = Command.make('qa').pipe(
   Command.withDescription('Deus.QA tools.'),
-  Command.withSubcommands([list, qaLint]),
+  Command.withSubcommands([list, flowIndex, qaLint]),
 );

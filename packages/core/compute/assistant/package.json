@@ -73,6 +73,11 @@
       "types": "./dist/types/src/harness/Harness.d.ts",
       "import": "./dist/lib/harness/Harness.mjs"
     },
+    "./Lanes": {
+      "source": "./src/harness/Lanes.ts",
+      "types": "./dist/types/src/harness/Lanes.d.ts",
+      "import": "./dist/lib/harness/Lanes.mjs"
+    },
     "./Legacy": {
       "source": "./src/session/Legacy.ts",
       "types": "./dist/types/src/session/Legacy.d.ts",
@@ -87,6 +92,11 @@
       "source": "./src/harness/Supervisor.ts",
       "types": "./dist/types/src/harness/Supervisor.d.ts",
       "import": "./dist/lib/harness/Supervisor.mjs"
+    },
+    "./ThreadToolkit": {
+      "source": "./src/session/ThreadToolkit.ts",
+      "types": "./dist/types/src/session/ThreadToolkit.d.ts",
+      "import": "./dist/lib/session/ThreadToolkit.mjs"
     },
     "./TrajectoryCache": {
       "source": "./src/session/TrajectoryCache.ts",
@@ -138,5 +148,6 @@
   "publishConfig": {
     "access": "public"
   },
-  "beast": {}
+  "beast": {},
+  "slice": "ai"
 }

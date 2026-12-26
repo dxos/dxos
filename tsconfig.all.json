@@ -67,6 +67,9 @@
       "path": "packages/devtools/cli/tsconfig.json"
     },
     {
+      "path": "packages/e2e/cli-e2e/tsconfig.json"
+    },
+    {
       "path": "packages/devtools/cli-util/tsconfig.json"
     },
     {
@@ -289,6 +292,9 @@
       "path": "packages/core/halo/halo-react/tsconfig.json"
     },
     {
+      "path": "packages/sdk/host-bridge/tsconfig.json"
+    },
+    {
       "path": "packages/common/hypercore/tsconfig.json"
     },
     {
@@ -386,6 +392,9 @@
     },
     {
       "path": "packages/core/compute/pipeline/tsconfig.json"
+    },
+    {
+      "path": "packages/core/compute/pipeline-conversation/tsconfig.json"
     },
     {
       "path": "packages/core/compute/pipeline-discord/tsconfig.json"
@@ -827,6 +836,9 @@
     },
     {
       "path": "packages/core/protocols/tsconfig.json"
+    },
+    {
+      "path": "packages/common/qa/tsconfig.json"
     },
     {
       "path": "packages/common/random/tsconfig.json"

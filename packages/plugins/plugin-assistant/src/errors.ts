@@ -13,4 +13,10 @@ export class CommentThreadNotPersistedError extends BaseError.extend(
   'The comment thread is not in a database.',
 ) {}
 
+/** An agent turn was asked for in a chat between people that is not yet saved. */
+export class ChatNotPersistedError extends BaseError.extend(
+  'ChatNotPersistedError',
+  'The chat is not in a database.',
+) {}
+
 export class ReadOnlyHostError extends BaseError.extend('ReadOnlyHostError', 'A read-only host runs no agent turns.') {}

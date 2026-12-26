@@ -8,11 +8,11 @@ import * as Schema from 'effect/Schema';
 import * as Process from '@dxos/compute/Process';
 import * as Trace from '@dxos/compute/Trace';
 import { Annotation, Obj } from '@dxos/echo';
-import { EID } from '@dxos/keys';
 import { Task } from '@dxos/types';
 import { getHashHue } from '@dxos/ui-theme';
 
 import { type Span, buildSpanTree, flattenSpanTree } from '../execution-graph/index.ts';
+import { entityKey } from '../util/index.ts';
 import {
   type DelegationSource,
   type Lane,
@@ -126,12 +126,6 @@ const TASK_STATUS: Partial<Record<Task.Status, LaneStatus>> = {
   review: 'review',
   done: 'done',
   failed: 'failed',
-};
-
-/** Entity id of an ECHO URI, the join key between a process target, a trace meta and a chat. */
-const entityKey = (uri: string): string => {
-  const eid = EID.tryParse(uri);
-  return (eid && EID.getEntityId(eid)) ?? uri;
 };
 
 const eventFeedKey = (event: Trace.FlatEvent): string | undefined =>

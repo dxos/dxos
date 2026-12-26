@@ -177,6 +177,7 @@ const toFact = (
           : {}),
       ...(doc.agent && doc.author ? { agentLabel: doc.author } : {}),
       source: Fact.SourceUri.make(doc.source),
+      ...(doc.conversation ? { conversation: Fact.SourceUri.make(doc.conversation) } : {}),
       generatedAtTime: doc.date ?? context.recordedAt,
     },
     recordedAt: context.recordedAt,
@@ -223,6 +224,9 @@ const extractLlmDocFacts = (
     for (const chunkText of chunk(doc.text)) {
       const payload = yield* extractChunk({ ...doc, text: chunkText }, options);
       for (const candidate of payload.facts) {
+        if (doc.context && !quotes(candidate, doc)) {
+          continue;
+        }
         const fact = toFact(candidate, doc, context);
         if (fact) {
           labelled.push([fact, candidate.graph ?? '']);
@@ -231,6 +235,12 @@ const extractLlmDocFacts = (
     }
     return placeFacts(doc, labelled, context.ontology);
   });
+
+/** Whether the candidate quotes the document: shown earlier messages too, the model may state a fact from those. */
+const quotes = (candidate: ExtractedFact, doc: ExtractDocument): boolean => {
+  const quote = candidate.quote ? normalizeText(candidate.quote) : '';
+  return quote.length > 0 && normalizeText(doc.text).includes(quote);
+};
 
 /** What System One extraction of one document produced, with how each claim was routed. */
 export type SystemOneDocFacts = { readonly facts: Fact.Fact[]; readonly report: SystemOneReport };
@@ -259,6 +269,10 @@ export const extractSystemOneDocFacts = (
       version: '1',
     };
     const labelled = candidates.flatMap(({ fact: candidate, via }) => {
+      // System One reads the document alone; the model it falls back to is shown the earlier messages too.
+      if (via === 'fallback' && doc.context && !quotes(candidate, doc)) {
+        return [];
+      }
       const fact = toFact(candidate, doc, context, via === 'system-one' ? systemOne : fallback);
       return fact ? [[fact, `${via}:${candidate.graph ?? ''}`] as const] : [];
     });
@@ -348,7 +362,8 @@ const attribute = (candidate: TranscriptFact, docs: readonly TaggedDoc[]): Tagge
  * become one transcript, each message tagged with its author and date so references across them resolve, and every
  * fact is attributed back to the message it cites (see {@link TRANSCRIPT_RULE}), taking that message's source, author
  * and date. Pure derivation like {@link extractDocFacts}: no store, no cursor. Returns one entry per document, in
- * order, including documents that yielded no facts.
+ * order, including documents that yielded no facts. The documents are consecutive messages, so a `context` they carry
+ * is what came before the first of them.
  */
 export const extractTranscriptFacts = (
   docs: readonly ExtractDocument[],
@@ -383,10 +398,20 @@ const extractLlmTranscriptFacts = (
     const context = yield* factContext(options);
     const tagged = docs.map((doc, index): TaggedDoc => ({ tag: `m${index + 1}`, doc }));
     const labelled = new Map<TaggedDoc, Array<readonly [Fact.Fact, string]>>(tagged.map((entry) => [entry, []]));
+    // The first messages of a conversation have none before them, but a later request of the same batch does.
+    const hasContext = docs.some((doc) => doc.context || doc.conversation);
     for (const transcript of packTranscripts(tagged, options?.maxTranscriptChars ?? DEFAULT_MAX_TRANSCRIPT_CHARS)) {
+      const first = tagged.indexOf(transcript.docs[0]);
+      // A batch split over several requests shows each one the messages that ended the one before.
+      const earlier = hasContext
+        ? withContext(docs[first], docs.slice(Math.max(0, first - CONTEXT_MESSAGES), first)).context
+        : undefined;
       const label = transcript.docs.map(({ doc }) => doc.source).join(',');
-      const payload = yield* extractTranscript(transcript.text, label, options);
+      const payload = yield* extractTranscript(transcript.text, label, { ...options, context: earlier });
       for (const candidate of payload.facts) {
+        if (earlier && !transcript.docs.some(({ doc }) => quotes(candidate, doc))) {
+          continue;
+        }
         const target = attribute(candidate, transcript.docs);
         const fact = toFact(candidate, target.doc, context);
         if (fact) {

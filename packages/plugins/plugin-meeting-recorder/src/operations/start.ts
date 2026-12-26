@@ -14,6 +14,7 @@ import { invariant } from '@dxos/invariant';
 import { log } from '@dxos/log';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as MeetingOperation from '@dxos/plugin-meeting/MeetingOperation';
+import * as TranscriptionEvents from '@dxos/plugin-transcription/TranscriptionEvents';
 
 import { defaultMeetingName } from '#recorder';
 import { MeetingRecorderCapabilities, MeetingRecorderOperation } from '#types';
@@ -37,6 +38,10 @@ const handler: Operation.WithHandler<typeof MeetingRecorderOperation.Start> = Me
       registry.set(stateAtom, { phase: 'starting', app });
       const resetOnFailure = Effect.onError(() => Effect.sync(() => registry.set(stateAtom, { phase: 'idle' })));
 
+      // The transcriber otherwise activates only once a transcript has been shown, after the recorder needs it.
+      const manager = yield* Capability.get(Capabilities.PluginManager);
+      yield* manager.activate(TranscriptionEvents.Start).pipe(resetOnFailure);
+
       const db = yield* Effect.gen(function* () {
         if (targetDb) {
           return targetDb;
@@ -59,7 +64,7 @@ const handler: Operation.WithHandler<typeof MeetingRecorderOperation.Start> = Me
       );
 
       const recorder = yield* Capability.get(MeetingRecorderCapabilities.Recorder);
-      const { systemAudio } = yield* Effect.promise(() => recorder.start({ db, meeting, app })).pipe(
+      const { systemAudio } = yield* Effect.promise(() => recorder.start({ meeting, app })).pipe(
         // Nothing was recorded (e.g. the microphone was refused), so leave no empty meeting behind.
         Effect.onError(() => Effect.sync(() => db.remove(meeting))),
         resetOnFailure,

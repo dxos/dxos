@@ -33,6 +33,7 @@ export {
   useForwardedRef,
   useId,
   useInterval,
+  useIsControlled,
   useIsFocused,
   useMediaQuery,
   useMergeRefs,

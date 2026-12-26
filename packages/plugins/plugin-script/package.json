@@ -203,6 +203,7 @@
     "@dxos/pipeline": "workspace:*",
     "@dxos/pipeline-email": "workspace:*",
     "@dxos/pipeline-rdf": "workspace:*",
+    "@dxos/pipeline-transcription": "workspace:*",
     "@dxos/plugin-chess": "workspace:*",
     "@dxos/plugin-client": "workspace:*",
     "@dxos/plugin-document": "workspace:*",
@@ -272,5 +273,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "slice": "plugin-shell"
 }

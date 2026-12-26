@@ -1,0 +1,101 @@
+{
+  "name": "vscode-qa",
+  "displayName": "DXOS QA",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shows above each test and `.mdl` flow how it did in the QA service: runs, success rate, flakiness and last result.",
+  "categories": [
+    "Testing"
+  ],
+  "homepage": "https://dxos.org",
+  "bugs": "https://github.com/dxos/dxos/issues",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dxos/dxos"
+  },
+  "license": "MIT",
+  "author": "info@dxos.org",
+  "publisher": "dxos",
+  "type": "module",
+  "main": "./dist/extension.cjs",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "It reads the QA service's address and token from the workspace's `.secrets/qa.env`."
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "dxosQa.setToken",
+        "title": "Set Token",
+        "category": "DXOS QA"
+      },
+      {
+        "command": "dxosQa.clearToken",
+        "title": "Clear Token",
+        "category": "DXOS QA"
+      },
+      {
+        "command": "dxosQa.refresh",
+        "title": "Read Results Again",
+        "category": "DXOS QA"
+      }
+    ],
+    "configuration": {
+      "title": "DXOS QA",
+      "properties": {
+        "dxosQa.url": {
+          "type": "string",
+          "scope": "application",
+          "default": "https://qa-service.dxos.workers.dev",
+          "description": "Address of the QA service. When it is not set, `DX_QA_URL` from the environment or `.secrets/qa.env` is used first."
+        },
+        "dxosQa.days": {
+          "type": "integer",
+          "default": 30,
+          "minimum": 1,
+          "maximum": 90,
+          "description": "How many days of runs are counted."
+        },
+        "dxosQa.branch": {
+          "type": "string",
+          "default": "",
+          "description": "Count only the runs of this branch, such as `main`. Empty counts the runs of every branch."
+        },
+        "dxosQa.refreshMinutes": {
+          "type": "integer",
+          "default": 30,
+          "minimum": 5,
+          "description": "How old the results may get before they are read again, while the window is in use."
+        },
+        "dxosQa.codeLens": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a line above each test and flow. The hover and the mark in the margin stay when this is off."
+        }
+      }
+    }
+  },
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "dependencies": {
+    "@dxos/deus": "workspace:*",
+    "@dxos/effect": "workspace:*",
+    "@dxos/qa": "workspace:*",
+    "effect": "catalog:",
+    "oxc-parser": "catalog:",
+    "storybook": "catalog:"
+  },
+  "devDependencies": {
+    "@types/vscode": "catalog:",
+    "@vscode/vsce": "catalog:",
+    "esbuild": "catalog:",
+    "vitest": "catalog:"
+  },
+  "slice": "apps"
+}

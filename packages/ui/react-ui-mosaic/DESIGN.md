@@ -161,7 +161,7 @@ Focus.Group                        focus zone (current/selection semantics)
 | `useMosaicContainer`           | Current container state: orientation, currentId, selection. |
 | `useMosaicTile`                | Per-tile drag/resize state.                                 |
 | `useVisibleItems`              | Hide the dragged item from a Stack during a drag.           |
-| `useEventHandlerAdapter`       | Wrap a mutable array with drop handlers (Ref-aware).        |
+| `useMove` (`react-ui-dnd`)     | The drop handler for a container whose items reorder.       |
 | `useDefaultColumnEventHandler` | Pre-wired drop handling for Board columns.                  |
 | `useContainerDebug`            | Optional debug overlay.                                     |
 | `useBoard` / `useBoardColumn`  | Read the Board model / column context.                      |

@@ -1,0 +1,226 @@
+# Package slices: every package names one in the `slice` field of its package.json, and may depend only on its own slice
+# and the slices listed for it. `pnpm check-slices --list` prints the members.
+# Checked by scripts/check-slices.ts; the reasoning is in .agents/projects/architecture-rules/SLICES.md.
+#
+# Slices are in dependency order: `dependsOn` may name only slices above.
+
+# Every slice may depend on these. Among themselves, they follow `dependsOn`.
+universal: [vendor, common, tooling]
+
+# A dev dependency may use these too, because tests and stories run against a real implementation.
+devDependsOn:
+  - core-api
+  - ai
+  - ui
+  - runtime-shared
+  - runtime-worker
+  - runtime-tab
+  - runtime-workerd
+  - runtime-cli
+  - app-framework
+  - plugin-host
+  - plugin-core
+  - testing
+
+slices:
+  vendor:
+    description: >-
+      Vendored third-party forks and Node polyfills.
+    dependsOn: []
+
+  common:
+    description: >-
+      Domain-free utilities.
+    dependsOn:
+      - vendor
+
+  tooling:
+    description: >-
+      Build and lint plugins, codegen, test helpers, codebase introspection. Mostly used from
+      `devDependencies`.
+    dependsOn:
+      - vendor
+      - common
+
+  core-api:
+    description: >-
+      The contracts product code is written against: `echo`, `echo-memory`, `halo` and `compute`, plus the
+      schema and protocol packages their signatures need. No storage, network or process implementation.
+    dependsOn: []
+
+  ai:
+    description: >-
+      Assistant sessions, skills, conductor, extraction and ingestion pipelines. Written against `core-api`.
+    dependsOn:
+      - core-api
+
+  runtime-shared:
+    description: >-
+      Implementation of the APIs that more than one runtime uses: ECHO client and host, storage, mesh,
+      credentials, process manager, agent runtime, EDGE client.
+    dependsOn:
+      - core-api
+      - ai
+
+  runtime-worker:
+    description: >-
+      What runs in the browser worker: the client services.
+    dependsOn:
+      - core-api
+      - ai
+      - runtime-shared
+
+  ui:
+    description: >-
+      Theme, primitives and components, including those bound to the core APIs: editors, forms, tables, chat.
+      Also the React and Solid hooks for `echo` and `halo`.
+    dependsOn:
+      - core-api
+      - ai
+
+  runtime-tab:
+    description: >-
+      What runs in the browser tab: the client, its React bindings, the shell and observability.
+    dependsOn:
+      - core-api
+      - ai
+      - runtime-shared
+      - runtime-worker
+      - ui
+
+  app-framework:
+    description: >-
+      Plugin manager, capabilities, surfaces and the conventions plugins share.
+    dependsOn:
+      - core-api
+      - ai
+      - ui
+
+  runtime-workerd:
+    description: >-
+      What runs in or deploys to Cloudflare workers: function and plugin hosts, the sync worker.
+    dependsOn:
+      - core-api
+      - ai
+      - runtime-shared
+      - app-framework
+
+  plugin-host:
+    description: >-
+      The only product plugins that may see a runtime. They bind the core APIs to an implementation.
+    dependsOn:
+      - core-api
+      - ai
+      - runtime-shared
+      - runtime-worker
+      - ui
+      - runtime-tab
+      - app-framework
+      - runtime-workerd
+
+  plugin-core:
+    description: >-
+      Base plugins that others extend: space, layout, markdown, files, tasks, connectors, routines.
+    dependsOn:
+      - core-api
+      - ai
+      - ui
+      - app-framework
+      - plugin-host
+
+  plugin-features:
+    description: >-
+      Product features: assistant, comms, data views, drawing, projects, media, games.
+    dependsOn:
+      - core-api
+      - ai
+      - ui
+      - app-framework
+      - plugin-host
+      - plugin-core
+
+  plugin-integrations:
+    description: >-
+      Adapters to external services and devices.
+    dependsOn:
+      - core-api
+      - ai
+      - ui
+      - app-framework
+      - plugin-host
+      - plugin-core
+      - plugin-features
+
+  plugin-shell:
+    description: >-
+      Application chrome, native hosts, onboarding, and developer plugins and panels.
+    dependsOn:
+      - core-api
+      - ai
+      - runtime-shared
+      - runtime-worker
+      - ui
+      - runtime-tab
+      - app-framework
+      - runtime-workerd
+      - plugin-host
+      - plugin-core
+      - plugin-features
+      - plugin-integrations
+
+  runtime-cli:
+    description: >-
+      What runs in the terminal: the CLI, the Claude SDK host and the plugin builder.
+    dependsOn:
+      - core-api
+      - ai
+      - runtime-shared
+      - runtime-worker
+      - ui
+      - runtime-tab
+      - app-framework
+      - runtime-workerd
+      - plugin-host
+      - plugin-core
+      - plugin-features
+      - plugin-integrations
+      - plugin-shell
+
+  testing:
+    description: >-
+      Storybooks, end-to-end suites, evals and benchmarks.
+    dependsOn:
+      - core-api
+      - ai
+      - runtime-shared
+      - runtime-worker
+      - ui
+      - runtime-tab
+      - app-framework
+      - runtime-workerd
+      - plugin-host
+      - plugin-core
+      - plugin-features
+      - plugin-integrations
+      - plugin-shell
+      - runtime-cli
+
+  apps:
+    description: >-
+      Shipped applications, bots, examples, internal tools and docs.
+    dependsOn:
+      - core-api
+      - ai
+      - runtime-shared
+      - runtime-worker
+      - ui
+      - runtime-tab
+      - app-framework
+      - runtime-workerd
+      - plugin-host
+      - plugin-core
+      - plugin-features
+      - plugin-integrations
+      - plugin-shell
+      - runtime-cli
+      - testing

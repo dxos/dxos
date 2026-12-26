@@ -15,6 +15,13 @@ export const translations = [
       [DebugNamespace.key]: {
         'plugin.name': 'Debug',
         'debug.label': 'Debug',
+        'report-issue.label': 'Report an issue',
+        'create-test-account.label': 'Create test account',
+        'create-test-account.description':
+          'Gives this identity a throwaway account, without an invitation. Dev and preview environments only.',
+        'create-test-account.success.message': 'Your account is ready',
+        'create-test-account.error.message':
+          'Could not create a test account. Only dev and preview environments allow it.',
         'refresh.label': 'Refresh',
         'kms-panel.title': 'KMS',
         'kms-panel.source.label': 'Source',

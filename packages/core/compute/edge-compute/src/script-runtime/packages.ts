@@ -51,6 +51,7 @@ export const SCRIPT_RUNTIME_PACKAGES = [
   '@dxos/pipeline-email',
   '@dxos/pipeline-rdf',
   '@dxos/pipeline-support',
+  '@dxos/pipeline-transcription/meeting',
   '@dxos/schema',
   '@dxos/types',
   '@dxos/util',

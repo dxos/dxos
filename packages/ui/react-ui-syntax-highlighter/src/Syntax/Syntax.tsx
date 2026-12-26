@@ -155,16 +155,21 @@ type SyntaxFilterProps = ComposableProps<{
 
 /** JSONPath filter input. Only meaningful when `Syntax.Root` is in JSON mode. */
 const SyntaxFilter = forwardRef<HTMLInputElement, SyntaxFilterProps>(
-  ({ classNames, placeholder = 'JSONPath (e.g., $.graph.nodes)' }, forwardedRef) => {
+  ({ classNames, placeholder = 'JSONPath ($.graph.nodes)' }, forwardedRef) => {
     const { mode, filterText, setFilterText, filterError } = useSyntaxContext(SYNTAX_FILTER_NAME);
     if (mode !== 'json') {
       throw new Error(`\`${SYNTAX_FILTER_NAME}\` requires \`Syntax.Root\` to be in JSON mode (pass \`data\`).`);
     }
 
     return (
-      <Field.Root validationValence={filterError ? 'error' : 'success'}>
+      <Field.Root validationValence={filterError ? 'error' : undefined}>
         <Input.Root
-          classNames={['p-1 px-2 font-mono', filterError && 'border-rose-500', classNames]}
+          classNames={[
+            'p-1 px-2 font-mono border',
+            // The focus and error rings are drawn inside the border, which would double them.
+            filterError ? 'border-transparent' : 'border-separator focus-visible:border-transparent',
+            classNames,
+          ]}
           variant='subdued'
           value={filterText}
           placeholder={placeholder}
