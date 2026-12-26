@@ -69,7 +69,7 @@ const makeAgentServiceSpec = (codeModeTurnProducer: AssistantOptions.AssistantPl
               const [registry] = manager.getAll(Capabilities.AtomRegistry);
               const values = settings && registry?.get(settings);
               return {
-                goals: values?.goals ?? false,
+                steps: values?.steps ?? false,
                 supervisor: values?.supervisor ?? false,
                 contributed: manager.getAll(AssistantCapabilities.HarnessExtension),
               };

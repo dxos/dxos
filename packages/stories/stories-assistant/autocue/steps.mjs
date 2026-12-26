@@ -3,28 +3,27 @@
 //
 
 /**
- * An agent that keeps goals. A planning turn, which can only change goals, turns the request into three of them
- * before any work starts. The agent then works the list: it finishes one goal, parks another as blocked and asks for
- * what it needs. The answer unblocks that goal and withdraws the third, and the list above the prompt follows every
+ * An agent that keeps steps. A planning turn, which can only change steps, turns the request into three of them
+ * before any work starts. The agent then works the list: it finishes one step, parks another as blocked and asks for
+ * what it needs. The answer unblocks that step and withdraws the third, and the list above the prompt follows every
  * change.
  *
- * @title Goals and the supervisor
+ * @title Steps and the supervisor
  * @mdl packages/plugins/plugin-assistant/PLUGIN.mdl test QA-11
  * @app storybook via `DX_STORIES=stories/stories-assistant moon run storybook-react:serve` on :9009,
- *   story `stories-stories-assistant-chat-goals--default` in isolation mode
+ *   story `stories-stories-assistant-chat-steps--default` in isolation mode
  */
 
-const GOALS = '[data-testid="assistant.chat-goals"]';
-const GOAL = '[data-testid="assistant.chat-goals"] [data-testid="taskList.item.status"]';
-const PROGRESS = '[data-testid="assistant.chat-goals.progress"]';
+const STEP = '[data-testid="taskList.step.status"]';
+const PROGRESS = '[data-testid="assistant.chat-tasks.progress"]';
 const SUGGESTION = '[data-testid="chat.suggestion"]';
 
-/** Waits until the goals, in the order listed, are in `states`. */
+/** Waits until the steps, in the order listed, are in `states`. */
 const waitForStates = (page, states, timeout = 60_000) =>
   page.waitForFunction(
     ([selector, expected]) =>
-      [...document.querySelectorAll(selector)].map((goal) => goal.textContent).join() === expected,
-    [GOAL, states.join()],
+      [...document.querySelectorAll(selector)].map((row) => row.textContent).join() === expected,
+    [STEP, states.join()],
     { timeout },
   );
 
@@ -38,36 +37,36 @@ export const steps = [
   },
   {
     name: 'Ask the assistant to plan the product launch',
-    narration: 'The request first reaches a planning turn, which can only change goals.',
+    narration: 'The request first reaches a planning turn, which can only change steps.',
     run: async ({ demo, page }) => {
-      await demo.title({ value: 'Goals and the supervisor', subtitle: 'plugin-assistant QA-10', hold: 3_600 });
+      await demo.title({ value: 'Steps and the supervisor', subtitle: 'plugin-assistant QA-11', hold: 3_600 });
       await demo.caption({
         value: 'Ask for a plan',
-        subtitle: 'a planning turn records it as goals',
+        subtitle: 'a planning turn records it as steps',
         position: 'top',
       });
       await demo.sleep({ ms: 1_500 });
       await demo.click({ selector: SUGGESTION, label: 'Plan the product launch.' });
-      await page.locator(GOALS).waitFor({ state: 'visible', timeout: 60_000 });
-      await page.locator(GOAL).nth(2).waitFor({ state: 'visible', timeout: 60_000 });
-      await demo.hover({ selector: `${GOAL} >> nth=0`, label: 'Goal' });
+      await page.locator(STEP).first().waitFor({ state: 'visible', timeout: 60_000 });
+      await page.locator(STEP).nth(2).waitFor({ state: 'visible', timeout: 60_000 });
+      await demo.hover({ selector: `${STEP} >> nth=0`, label: 'Step' });
       await demo.sleep({ ms: 2_000 });
     },
   },
   {
     name: 'Wait for the turn to finish',
-    narration: 'The agent then works the list: one goal is done, and one waits for an answer only a person has.',
+    narration: 'The agent then works the list: one step is done, and one waits for an answer only a person has.',
     run: async ({ demo, page }) => {
       await demo.caption({
-        value: 'The agent works the goals',
+        value: 'The agent works the steps',
         subtitle: 'one done, one blocked on a question',
         position: 'top',
       });
       await waitForStates(page, ['Done', 'Blocked', 'Backlog']);
       await page.getByText('What is it?', { exact: false }).first().waitFor({ state: 'visible', timeout: 30_000 });
-      await demo.hover({ selector: `${GOAL}:has-text("Done")`, label: 'Done' });
+      await demo.hover({ selector: `${STEP}:has-text("Done")`, label: 'Done' });
       await demo.sleep({ ms: 2_500 });
-      await demo.hover({ selector: `${GOAL}:has-text("Blocked")`, label: 'Blocked' });
+      await demo.hover({ selector: `${STEP}:has-text("Blocked")`, label: 'Blocked' });
       await demo.sleep({ ms: 3_500 });
     },
   },
@@ -76,7 +75,7 @@ export const steps = [
     narration: 'The answer unblocks the pricing page, and withdraws the webinar.',
     run: async ({ demo, page }) => {
       await demo.caption({
-        value: 'Answer, and withdraw a goal',
+        value: 'Answer, and withdraw a step',
         subtitle: 'the planning turn updates the list first',
         position: 'top',
       });
@@ -88,17 +87,17 @@ export const steps = [
         .getByText('The launch is ready', { exact: false })
         .first()
         .waitFor({ state: 'visible', timeout: 30_000 });
-      await demo.hover({ selector: `${GOAL}:has-text("Cancelled")`, label: 'Cancelled' });
+      await demo.hover({ selector: `${STEP}:has-text("Cancelled")`, label: 'Cancelled' });
       await demo.sleep({ ms: 3_000 });
     },
   },
   {
-    name: 'Read the goals list',
+    name: 'Read the steps list',
     narration:
-      'The goals are events of the conversation itself, so the list the reader sees is the one the model is shown.',
+      'The steps are events of the conversation itself, so the list the reader sees is the one the model is shown.',
     run: async ({ demo, page }) => {
       await demo.caption({
-        value: 'Every goal is settled',
+        value: 'Every step is settled',
         subtitle: 'the list is read from the conversation the model sees',
         position: 'top',
       });

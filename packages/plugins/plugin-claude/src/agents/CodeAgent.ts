@@ -17,7 +17,7 @@ import * as Capability from '@dxos/app-framework/Capability';
 import { type Client } from '@dxos/client';
 import * as Agent from '@dxos/compute/Agent';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import * as SessionWorkspace from '@dxos/compute/Workspace';
+import * as ComputeWorkspace from '@dxos/compute/Workspace';
 import { Database, Filter, Obj, Query } from '@dxos/echo';
 import { log } from '@dxos/log';
 import { McpServer } from '@dxos/mcp-server';
@@ -228,8 +228,8 @@ export const make = (definition: Definition): Effect.Effect<CodeAgent, never, Sc
       },
       workspace: (chat) =>
         Effect.gen(function* () {
-          const own = SessionWorkspace.get(chat);
-          const ownFolder = SessionWorkspace.hostPath(own, device());
+          const own = ComputeWorkspace.get(chat);
+          const ownFolder = ComputeWorkspace.hostPath(own, device());
           if (own.length > 0 && !ownFolder) {
             return yield* Effect.fail(
               new AgentError({

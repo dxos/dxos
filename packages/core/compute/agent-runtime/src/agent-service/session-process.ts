@@ -13,9 +13,9 @@ import { AiService, OpaqueToolkit } from '@dxos/ai';
 import {
   type DelegationStrategy,
   type Extension,
-  Goals,
   Harness,
   type MakeTurnProducer,
+  Steps,
   Supervisor,
   type ThreadingOptions,
   TrajectoryStore,
@@ -95,8 +95,8 @@ export interface SessionProcessOptions {
   threading?: () => ThreadingOptions | undefined;
 
   /**
-   * The opt-in extensions, read when the process spawns: goals the agent keeps and is held to, and a supervisor turn
-   * that plans each prompt into goals before any work starts (which needs goals), then those plugins contribute.
+   * The opt-in extensions, read when the process spawns: steps the agent keeps and is held to, and a supervisor turn
+   * that plans each prompt into steps before any work starts (which needs steps), then those plugins contribute.
    */
   extensions?: () => ExtensionOptions | undefined;
 
@@ -117,7 +117,7 @@ export interface SessionProcessOptions {
 }
 
 export type ExtensionOptions = {
-  readonly goals?: boolean | Goals.Options;
+  readonly steps?: boolean | Steps.Options;
   readonly supervisor?: boolean;
   /** Built for each session, and called after the two above. */
   readonly contributed?: readonly Extension.Definition[];
@@ -283,8 +283,8 @@ export const SessionProcess = (options: SessionProcessOptions) =>
         });
         const harness = yield* Harness.make({
           extensions: [
-            ...(enabled?.goals || enabled?.supervisor
-              ? [Goals.extension(feed, db, typeof enabled.goals === 'object' ? enabled.goals : {})]
+            ...(enabled?.steps || enabled?.supervisor
+              ? [Steps.extension({ chat, feed, db }, typeof enabled.steps === 'object' ? enabled.steps : {})]
               : []),
             ...(enabled?.supervisor ? [Supervisor.extension({ threads: threading !== undefined })] : []),
             ...contributed,
@@ -307,6 +307,7 @@ export const SessionProcess = (options: SessionProcessOptions) =>
         // The producers end with the process; what is queued and what still runs stays for the process that resumes.
         const closeServices = yield* Effect.context<Database.Service | StorageService.StorageService>();
         yield* Effect.addFinalizer(() => harness.close.pipe(Effect.provide(closeServices)));
+        yield* Effect.forkScoped(Steps.recordTasks(chat, feed));
 
         // Each call to the harness answers with when to call it next; the process API is how this host does that.
         const follow = (wake: Harness.Wake) =>

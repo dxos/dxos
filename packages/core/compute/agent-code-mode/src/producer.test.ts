@@ -11,7 +11,7 @@ import { expect } from 'vitest';
 import { AgentService } from '@dxos/agent-runtime';
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
-import { Alarm, Goals, Lanes, Supervisor, TrajectoryStore } from '@dxos/assistant';
+import { Alarm, Lanes, Steps, Supervisor, TrajectoryStore } from '@dxos/assistant';
 import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
@@ -194,42 +194,42 @@ describe('harness extensions', () => {
       results: messages
         .flatMap((message) => message.blocks)
         .filter((block): block is ContentBlock.ToolResult => block._tag === 'toolResult'),
-      goals: yield* Goals.list(feed),
+      steps: yield* Steps.list(feed),
     };
   });
 
   const offered: { tools: readonly string[]; system: string }[] = [];
   it.effect(
-    'an agent that keeps goals has the goal tools beside eval, and an open goal continues the request',
+    'an agent that keeps steps has the step tools beside eval, and an open step continues the request',
     Effect.fnUntraced(
       function* (_) {
         const session = yield* AgentService.createSession();
         yield* session.submitPrompt('Say hello.');
         yield* session.waitForCompletion();
 
-        const { texts, results, goals } = yield* readFeed(session.feed);
-        expect(goals).toEqual([{ id: 'g1', title: 'Say hello', state: 'completed', refs: [] }]);
+        const { texts, results, steps } = yield* readFeed(session.feed);
+        expect(steps).toEqual([{ id: 's1', title: 'Say hello', status: 'done', refs: [] }]);
         expect(results.map(({ name, error }) => [name, error])).toEqual([
-          [Goals.GOAL_ADD, undefined],
+          [Steps.STEP_ADD, undefined],
           [EVAL_TOOL_NAME, undefined],
-          [Goals.GOAL_UPDATE, undefined],
+          [Steps.STEP_UPDATE, undefined],
         ]);
-        expect(texts.filter((line) => line.startsWith('These goals are still open'))).toHaveLength(1);
-        expect([...offered[0].tools].sort()).toEqual([EVAL_TOOL_NAME, ...Goals.TOOLS].sort());
-        expect(offered[0].system).toContain(`\`${Goals.GOAL_ADD}\``);
+        expect(texts.filter((line) => line.startsWith('These steps are still open'))).toHaveLength(1);
+        expect([...offered[0].tools].sort()).toEqual([EVAL_TOOL_NAME, ...Steps.TOOLS].sort());
+        expect(offered[0].system).toContain(`\`${Steps.STEP_ADD}\``);
       },
       Effect.provide(
         AssistantTestLayer({
           types: [Alarm.Alarm],
-          agent: { makeTurnProducer: makeCodeModeTurnProducer(), extensions: () => ({ goals: true }) },
+          agent: { makeTurnProducer: makeCodeModeTurnProducer(), extensions: () => ({ steps: true }) },
           aiService: scriptedAiService((request, index) => {
             offered.push({ tools: request.tools, system: request.system });
             return (
               [
-                { parts: [toolCall(Goals.GOAL_ADD, { title: 'Say hello' })] },
+                { parts: [toolCall(Steps.STEP_ADD, { title: 'Say hello' })] },
                 { parts: [text('I will say it.')] },
                 { parts: [evalCall] },
-                { parts: [toolCall(Goals.GOAL_UPDATE, { id: 'g1', state: 'completed' })] },
+                { parts: [toolCall(Steps.STEP_UPDATE, { id: 's1', status: 'done' })] },
               ][index] ?? { parts: [text('Nothing more.')] }
             );
           }),
@@ -248,13 +248,13 @@ describe('harness extensions', () => {
         yield* session.submitPrompt('Say hello.');
         yield* session.waitForCompletion();
 
-        const { texts, results, goals } = yield* readFeed(session.feed);
+        const { texts, results, steps } = yield* readFeed(session.feed);
         const evals = results.filter(({ name }) => name === EVAL_TOOL_NAME);
         expect(evals).toHaveLength(2);
         expect(evals[0].error).toContain('not available in supervisor mode');
         expect(evals[1].error).toBeUndefined();
         expect(JSON.stringify(evals[1].result)).toContain('hello');
-        expect(goals.map(({ state }) => state)).toEqual(['completed']);
+        expect(steps.map(({ status }) => status)).toEqual(['done']);
         expect(texts.filter((line) => line.startsWith('Mode:')).map((note) => note.split('.')[0])).toEqual([
           'Mode: supervisor',
         ]);
@@ -264,14 +264,14 @@ describe('harness extensions', () => {
           types: [Alarm.Alarm],
           agent: {
             makeTurnProducer: makeCodeModeTurnProducer(),
-            extensions: () => ({ goals: true, supervisor: true }),
+            extensions: () => ({ steps: true, supervisor: true }),
           },
           aiService: scriptedAiService([
             { parts: [evalCall] },
-            { parts: [toolCall(Goals.GOAL_ADD, { title: 'Say hello' })] },
+            { parts: [toolCall(Steps.STEP_ADD, { title: 'Say hello' })] },
             { parts: [toolCall(Supervisor.START_WORK, {})] },
             { parts: [evalCall] },
-            { parts: [toolCall(Goals.GOAL_UPDATE, { id: 'g1', state: 'completed' })] },
+            { parts: [toolCall(Steps.STEP_UPDATE, { id: 's1', status: 'done' })] },
             { parts: [text('Said hello.')] },
             ...nothingMore,
           ]),
@@ -434,7 +434,7 @@ describe('parallel threads', () => {
           agent: {
             makeTurnProducer: makeCodeModeTurnProducer({ dialect: EffectDialect }),
             threading: () => ({ limit: 3 }),
-            extensions: () => ({ goals: true, supervisor: true }),
+            extensions: () => ({ steps: true, supervisor: true }),
           },
           aiService: scriptedAiService((request) => {
             requests.push(request);

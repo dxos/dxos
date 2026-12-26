@@ -6,7 +6,7 @@
 
 import type * as Agent from '@dxos/compute/Agent';
 import * as Project from '@dxos/compute/Project';
-import * as SessionWorkspace from '@dxos/compute/Workspace';
+import * as Workspace from '@dxos/compute/Workspace';
 import { Obj } from '@dxos/echo';
 import { SpaceId } from '@dxos/keys';
 
@@ -30,8 +30,7 @@ export const projectFolder = (
   project: Project.Project,
   { device, state }: { device?: string; state?: State.State },
 ): string | undefined =>
-  SessionWorkspace.hostPath(SessionWorkspace.get(project), device) ??
-  (state?.repositories?.[project.id]?.trim() || undefined);
+  Workspace.hostPath(Workspace.get(project), device) ?? (state?.repositories?.[project.id]?.trim() || undefined);
 
 /** Names the chat's worktree: its space and id, which is how a sweep finds the chat again. */
 export const worktreeKey = (chat: Agent.Session): string | undefined => {

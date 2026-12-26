@@ -11,6 +11,8 @@ import { launchKitSessions } from './launch-kit-sessions.ts';
 import { launchKit } from './launch-kit.ts';
 import { savingsPlans } from './savings-plans.ts';
 import { supportAgent, supportAgentCatalog } from './support-agent.ts';
+import { taskSteps } from './task-steps.ts';
+import { taskThreads } from './task-threads.ts';
 
 export * from './build-plugin.ts';
 export * from './crm-agents.ts';
@@ -18,6 +20,8 @@ export * from './launch-kit-sessions.ts';
 export * from './launch-kit.ts';
 export * from './savings-plans.ts';
 export * from './support-agent.ts';
+export * from './task-steps.ts';
+export * from './task-threads.ts';
 
 /**
  * The scenes a story can play, by name; each is served as the model `org.dxos.model.scripted.<name>`, so a name is
@@ -31,7 +35,9 @@ export type ScriptName =
   | 'launchKitSessions'
   | 'savingsPlans'
   | 'supportAgent'
-  | 'supportAgentCatalog';
+  | 'supportAgentCatalog'
+  | 'taskSteps'
+  | 'taskThreads';
 
 // Annotated, since the declaration emit cannot name `Scene` through the inferred type.
 export const Scripts: Readonly<Record<ScriptName, ScriptedScene.Scene>> = {
@@ -43,4 +49,6 @@ export const Scripts: Readonly<Record<ScriptName, ScriptedScene.Scene>> = {
   savingsPlans,
   supportAgent,
   supportAgentCatalog,
+  taskSteps,
+  taskThreads,
 };

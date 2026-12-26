@@ -8,7 +8,7 @@ import * as Schema from 'effect/Schema';
 
 import * as Capability from '@dxos/app-framework/Capability';
 import type * as Project from '@dxos/compute/Project';
-import * as SessionWorkspace from '@dxos/compute/Workspace';
+import * as ComputeWorkspace from '@dxos/compute/Workspace';
 import { Annotation } from '@dxos/echo';
 import { log } from '@dxos/log';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
@@ -39,7 +39,7 @@ export default Capability.makeModule(
     const folder = Atom.family((project: Project.Project) =>
       Atom.writable(
         (get) => {
-          get(Annotation.atom(project, SessionWorkspace.WorkspacesAnnotation));
+          get(Annotation.atom(project, ComputeWorkspace.WorkspacesAnnotation));
           return Workspace.projectFolder(project, { device: deviceKey(), state: get(stateAtom) });
         },
         (ctx, value: string | undefined) => {
@@ -48,7 +48,7 @@ export default Capability.makeModule(
             log.warn('code folder not saved: this device has no key yet', { project: project.id });
             return;
           }
-          SessionWorkspace.setHostPath(project, device, value?.trim() || undefined);
+          ComputeWorkspace.setHostPath(project, device, value?.trim() || undefined);
           const { repositories: { [project.id]: _, ...others } = {}, ...state } = ctx.get(stateAtom);
           ctx.set(stateAtom, { ...state, repositories: others });
         },

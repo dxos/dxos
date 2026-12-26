@@ -66,7 +66,6 @@ export const ChatDialog = ({ chat }: ChatDialogProps) => {
         </NaturalChatDialog.Content>
         <NaturalChatDialog.Footer classNames='p-1.5'>
           {/* What the request is doing before the first token arrives. */}
-          <Chat.Goals classNames='mb-1' />
           <Chat.Activity />
           {/* Queued prompts the agent has not taken up yet, stacked right above the composer. */}
           <Chat.Prompt {...chatProps} preset={preset?.id} expandable />

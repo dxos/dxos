@@ -298,6 +298,20 @@ const PENDING = '[data-testid="thread.message.stop"]';
 const TRANSLATE = '@kai translate this into japanese';
 
 /**
+ * A comment on a Markdown document, left for you to answer: the real assistant replies, on the EDGE the toolbar picks
+ * (dev by default). Nothing plays by itself.
+ *
+ * Try:
+ * 1. Reply `@Kai summarise this document in one sentence`: Kai answers in the thread.
+ * 2. Select text and click the toolbar's comment button: a new thread anchored to the selection opens.
+ */
+export const Default: Story = {
+  decorators: liveDecorators(markdownSubject),
+  parameters: { columns: TRACE_COLUMNS },
+  tags: ['!test'],
+};
+
+/**
  * A comment on a Markdown document, answered by a fake assistant (no EDGE).
  *
  * Try:
@@ -310,8 +324,41 @@ export const Markdown: Story = {
   play: replyAndAwaitAgent({ text: TRANSLATE, reply: new RegExp(`^${FAKE_REPLY}$`) }),
 };
 
+/**
+ * A comment on a Markdown document, answered by the real assistant with the markdown skills. Pick an EDGE in the
+ * toolbar (see the package README).
+ *
+ * The play replies `@kai translate this into japanese` and waits for Kai to translate the commented phrase in place
+ * and say so; a turn takes up to a minute.
+ *
+ * Try:
+ * 1. Reply `@Kai summarise this document in one sentence`: Kai answers in the thread.
+ * 2. Reply `@Kai add a closing paragraph`: Kai edits the document and says what it changed.
+ */
+export const MarkdownAgent: Story = {
+  decorators: liveDecorators(markdownSubject),
+  parameters: { columns: TRACE_COLUMNS },
+  play: async (context) => {
+    await replyAndAwaitAgent({ text: TRANSLATE, timeout: 120_000 })(context);
+    // A translation is an edit in place: the anchored English phrase leaves the document, and the comment stays on the
+    // text that replaced it.
+    await waitFor(
+      () => {
+        if (context.canvasElement.querySelector('.cm-content')?.textContent?.includes(COMMENTED)) {
+          throw new Error('the commented phrase was not translated in place');
+        }
+        if (!context.canvasElement.querySelector('.cm-comment')?.textContent) {
+          throw new Error('the comment lost its range');
+        }
+      },
+      { timeout: 30_000 },
+    );
+  },
+  tags: ['!test'],
+};
+
 /** The toolbar of a message that waits for the assistant's reply stops the turn. */
-export const Stop: Story = {
+export const MarkdownStop: Story = {
   decorators: fakeDecorators(markdownSubject),
   play: async (context) => {
     const canvas = within(context.canvasElement);
@@ -349,44 +396,12 @@ export const Canvas: Story = {
 };
 
 /**
- * A comment on a Markdown document, answered by the real assistant with the markdown skills. Pick an EDGE in the
- * toolbar (see the package README).
- *
- * The play replies `@kai translate this into japanese` and waits for Kai to translate the commented phrase in place
- * and say so; a turn takes up to a minute.
- *
- * Try:
- * 1. Reply `@Kai summarise this document in one sentence`: Kai answers in the thread.
- * 2. Reply `@Kai add a closing paragraph`: Kai edits the document and says what it changed.
- */
-export const MarkdownAgent: Story = {
-  decorators: liveDecorators(markdownSubject),
-  parameters: { columns: TRACE_COLUMNS },
-  play: async (context) => {
-    await replyAndAwaitAgent({ text: TRANSLATE, timeout: 120_000 })(context);
-    // A translation is an edit in place: the anchored English phrase leaves the document, and the comment stays on the
-    // text that replaced it.
-    await waitFor(
-      () => {
-        if (context.canvasElement.querySelector('.cm-content')?.textContent?.includes(COMMENTED)) {
-          throw new Error('the commented phrase was not translated in place');
-        }
-        if (!context.canvasElement.querySelector('.cm-comment')?.textContent) {
-          throw new Error('the comment lost its range');
-        }
-      },
-      { timeout: 30_000 },
-    );
-  },
-  tags: ['!test'],
-};
-
-/**
  * A canvas drawing of `A → B` whose seeded comment asks Kai to add `C`: the real assistant answers it on load with the
  * illustrator's skills (pick an EDGE in the toolbar; dev by default).
  *
  * Try:
- * 1. Wait for Kai: C appears on the canvas, connected from B, and Kai says so in one line.
+ * 1. Wait for Kai: C appears on the canvas, connected from B, the view fits all three, and Kai says so
+ *    in one line.
  * 2. Reply `@Kai what is this diagram about?`: Kai answers in the thread.
  */
 export const CanvasAgent: Story = {
