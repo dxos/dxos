@@ -176,6 +176,32 @@ export const RunPromptInChat = Operation.make({
 });
 
 /**
+ * Sends a prompt or an event to a chat and returns what the agent answered once its turn has settled. Takes and returns
+ * plain data, as its caller is another process (`dx session prompt`).
+ */
+export const PromptSession = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.assistant.promptSession'),
+    name: 'Prompt Session',
+    icon: 'ph--chat-text--regular',
+    // As for `RunPromptInChat`.
+    skipRegistry: true,
+  },
+  services: [Capability.Service, Database.Service, Agent.Service],
+  input: Schema.Struct({
+    /** Object id of the chat. */
+    session: Schema.String,
+    prompt: Schema.String,
+    /** The prompt reports something that happened, rather than being what the reader says. */
+    event: Schema.optional(Schema.Boolean),
+  }),
+  output: Schema.Struct({
+    /** The last thing the agent said; absent when it said nothing. */
+    answer: Schema.optional(Schema.String),
+  }),
+});
+
+/**
  * Answers a request an agent raised in a chat (allow or refuse a tool call) and hands the choice to the
  * agent waiting on it.
  */

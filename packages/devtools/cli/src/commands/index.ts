@@ -14,3 +14,4 @@ export * from './mailbox/index.ts';
 export * from './mcp/index.ts';
 export * from './repl.ts';
 export * from './reset.ts';
+export * from './session/index.ts';

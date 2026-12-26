@@ -10,10 +10,16 @@
   ],
   "references": [
     {
+      "path": "../../common/effect"
+    },
+    {
       "path": "../../common/errors"
     },
     {
       "path": "../../common/log"
+    },
+    {
+      "path": "../../core/mesh/rpc"
     },
     {
       "path": "../../core/mesh/websocket-rpc"

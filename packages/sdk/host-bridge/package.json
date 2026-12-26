@@ -33,15 +33,17 @@
     "@dxos/client-protocol": "workspace:*",
     "@dxos/errors": "workspace:*",
     "@dxos/log": "workspace:*",
+    "@dxos/rpc": "workspace:*",
     "@dxos/websocket-rpc": "workspace:*",
+    "effect": "catalog:",
     "ws": "catalog:"
   },
   "devDependencies": {
     "@bufbuild/protobuf": "catalog:",
     "@dxos/client": "workspace:*",
+    "@dxos/effect": "workspace:*",
     "@dxos/protocols": "workspace:*",
     "@types/ws": "catalog:",
-    "effect": "catalog:",
     "vite": "catalog:"
   },
   "peerDependencies": {

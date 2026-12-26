@@ -12,3 +12,5 @@ Plugins can add behaviour around an agent's turns with `AssistantCapabilities.Ha
 Gemini models can write up to 64,000 tokens, thinking included, where a turn that needed much thought used to end without a reply. A chat with Gemini goes on after a tool call that carries no signature, which includes a chat switched to it from another model.
 
 A parallel thread whose process died no longer reads as running, and stopping a chat ends its threads. A thread is titled by what was asked, without the notes the system adds and with a link as its label. A long task list that was hidden and shown again draws its rows, and a long chat summarized with steps on no longer fails to record its prompt.
+
+`dx session prompt` sends a prompt or an event to a chat of an open Composer app (`DX_HOST`), waits until its agent has finished, and prints the answer.

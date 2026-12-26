@@ -302,6 +302,21 @@ export const threadAnswer = (
 ): Effect.Effect<string | undefined, never, Database.Service> =>
   Effect.map(load(feed, Reducer.thread), ({ state }) => finalAnswer(state, thread) || undefined);
 
+/** The ids of the messages a conversation holds, for {@link answerSince} to tell what a turn adds. */
+export const messageIds = (feed: Feed.Feed): Effect.Effect<ReadonlySet<string>, never, Database.Service> =>
+  Effect.map(load(feed, Reducer.thread), ({ state }) => new Set(state.items.map((item) => item.id)));
+
+/** The last thing the assistant said to the reader that is not among `before`; undefined when it said nothing. */
+export const answerSince = (
+  feed: Feed.Feed,
+  before: ReadonlySet<string>,
+): Effect.Effect<string | undefined, never, Database.Service> =>
+  Effect.map(load(feed, Reducer.thread), ({ state }) => {
+    const subagents = new Set(state.lanes.filter(({ kind }) => kind === 'fresh').map(({ id }) => id));
+    const items = state.items.filter(({ id, lane }) => !before.has(id) && !(lane !== undefined && subagents.has(lane)));
+    return lastAnswer(items) || undefined;
+  });
+
 /** Ends a thread without joining it to main. */
 export const closeThread = (
   feed: Feed.Feed,
@@ -367,8 +382,11 @@ export const delegatedThread = Effect.fnUntraced(function* (
 
 /** The text of a lane's last assistant message: what a subagent answers. */
 const finalAnswer = (view: Reducer.ThreadView, lane: Trajectory.ThreadId): string =>
-  view.items
-    .filter((item) => item.lane === lane && item.sender.role === 'assistant' && item.status !== 'rewound')
+  lastAnswer(view.items.filter((item) => item.lane === lane));
+
+const lastAnswer = (items: Reducer.ThreadView['items']): string =>
+  items
+    .filter((item) => item.sender.role === 'assistant' && item.status !== 'rewound')
     .map((item) => Message.extractText(Message.make({ sender: 'assistant', blocks: [...item.blocks] })).trim())
     .filter((value) => value.length > 0)
     .at(-1) ?? '';

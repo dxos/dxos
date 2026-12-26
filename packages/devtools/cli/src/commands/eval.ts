@@ -8,11 +8,8 @@ import * as Options from 'effect/cli/Flag';
 import * as Console from 'effect/Console';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
-import * as FileSystem from 'effect/FileSystem';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
-import * as Stdio from 'effect/Stdio';
-import * as Stream from 'effect/Stream';
 
 import {
   type Dialect,
@@ -47,6 +44,7 @@ import {
   types,
   workerSandbox,
 } from '../util/index.ts';
+import { readText } from '../util/read-text.ts';
 import { dedupeOperations } from './mcp/local-server.ts';
 
 /** Keyed by the name each dialect reports in traces, so the flag names the dialect the same way. */
@@ -139,7 +137,7 @@ export const evaluateCommand = Command.make(
       db.registry.add(Skill.registryEntities(own));
     }
 
-    const program = yield* readProgram(code, file);
+    const program = yield* readText({ text: code, file, what: 'program' });
     // The text the eval tool hands a model, put together the same way: a script process on a worker thread, against
     // the space this command opened.
     const { ok, output } = yield* evaluate({
@@ -185,24 +183,6 @@ export const evaluateCommand = Command.make(
   ),
   Command.provideEffectDiscard(() => withTypes(...types)),
 );
-
-/** The program from the argument, the file, or stdin, in that order. */
-const readProgram = Effect.fnUntraced(function* (code: Option.Option<string>, file: Option.Option<string>) {
-  if (Option.isSome(code) && code.value !== '-') {
-    return code.value;
-  }
-  if (Option.isSome(file)) {
-    const fs = yield* FileSystem.FileSystem;
-    return yield* fs.readFileString(file.value);
-  }
-  const stdio = yield* Stdio.Stdio;
-  if (yield* stdio.stdinIsTerminal) {
-    return yield* Effect.fail(
-      new CliError({ message: 'No program: pass it as an argument, with --file, or on stdin.' }),
-    );
-  }
-  return yield* stdio.stdin.pipe(Stream.decodeText(), Stream.mkString);
-});
 
 /** The curated and plugin-contributed skills named by key, or all of them when none is named. */
 const resolveSkills = Effect.fnUntraced(function* (keys: readonly string[]) {

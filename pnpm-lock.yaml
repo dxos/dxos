@@ -23947,9 +23947,15 @@ importers:
       '@dxos/log':
         specifier: workspace:*
         version: link:../../common/log
+      '@dxos/rpc':
+        specifier: workspace:*
+        version: link:../../core/mesh/rpc
       '@dxos/websocket-rpc':
         specifier: workspace:*
         version: link:../../core/mesh/websocket-rpc
+      effect:
+        specifier: 4.1.5
+        version: 4.1.5
       ws:
         specifier: '>=8.17.1'
         version: 8.18.3
@@ -23960,15 +23966,15 @@ importers:
       '@dxos/client':
         specifier: workspace:*
         version: link:../client
+      '@dxos/effect':
+        specifier: workspace:*
+        version: link:../../common/effect
       '@dxos/protocols':
         specifier: workspace:*
         version: link:../../core/protocols
       '@types/ws':
         specifier: 'catalog:'
         version: 8.18.2
-      effect:
-        specifier: 4.1.5
-        version: 4.1.5
       vite:
         specifier: ^8.4.2
         version: 8.4.2(@types/node@22.10.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.1)
