@@ -21,6 +21,10 @@ spin it off into a separate untracked thread.
 
 ## Space binding — read this before any other call
 
+An agent running on EDGE (for example, answering in Discord) already works in its own space, and
+`whoami` does not run there: skip this section and `/project setup`, and omit `spaceId`. Run locally
+(an MCP client, a Composer chat), follow this section as written.
+
 The repo pins the spaces its projects may live in in a committed config file,
 `.agents/projects/space.yml`:
 
