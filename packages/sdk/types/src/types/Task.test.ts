@@ -618,6 +618,36 @@ const seedTree = () =>
     return { root, child, grandchild, sibling };
   });
 
+describe('statusChangedAt', () => {
+  const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 12, minute)).toISOString();
+
+  test('a task with no log has no date', ({ expect }) => {
+    expect(Task.statusChangedAt(Task.make({ title: 'A' }))).toBeUndefined();
+  });
+
+  test('a task whose status never changed took it when it was created', ({ expect }) => {
+    const history: Task.HistoryEntry[] = [
+      { date: at(0), event: 'created', description: 'Created this task' },
+      { date: at(1), event: 'updated', description: 'Priority set to high' },
+    ];
+    expect(Task.statusChangedAt(Task.make({ title: 'A', history }))).toBe(at(0));
+  });
+
+  test('later entries that leave the status alone are passed over', ({ expect }) => {
+    const task = Task.make({
+      title: 'A',
+      status: 'todo',
+      history: [{ date: at(0), event: 'created', description: 'Created this task' }],
+    });
+    const change = Task.setStatus(task, 'started');
+    Task.update(task, { priority: 'high' });
+    Task.ask(task, { text: 'Which one?' });
+    expect(change).toBeDefined();
+    expect(task.history).toHaveLength(4);
+    expect(Task.statusChangedAt(task)).toBe(change?.date);
+  });
+});
+
 describe('legacy history', () => {
   it.effect('loads change entries logged before entries carried ids', () =>
     Effect.gen(function* () {

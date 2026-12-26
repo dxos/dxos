@@ -8,11 +8,14 @@ import { describe, test } from 'vitest';
 import { Obj, Ref } from '@dxos/echo';
 import { Task } from '@dxos/types';
 
+import { type TaskStep, formatTime } from './steps.ts';
 import {
   TASK_TREE_ROOT_ID,
+  type TaskNode,
   buildStatusGroups,
   buildTaskForest,
   buildTaskGroups,
+  buildTaskTree,
   createTaskTreeModel,
   flattenVisibleTasks,
   taskGroupNodeId,
@@ -39,6 +42,55 @@ describe('buildTaskForest', () => {
     // A malformed set: each is the other's parent, so neither is a root,
     // which renders nothing rather than looping.
     expect(count(buildTaskForest([one, two]))).toEqual(0);
+  });
+});
+
+describe('steps', () => {
+  const step = (id: string, parent?: string): TaskStep => ({
+    id,
+    title: id,
+    status: 'todo',
+    ...(parent ? { parent } : {}),
+  });
+
+  /** Every row's id by depth, tasks named by title. */
+  const outline = (nodes: readonly TaskNode[], depth = 0): string[] =>
+    nodes.flatMap((node) => [
+      `${'  '.repeat(depth)}${node.task?.title ?? node.step?.title}`,
+      ...outline(node.children, depth + 1),
+    ]);
+
+  test('steps nest under tasks and steps, after the sub-tasks, and the rest are roots', ({ expect }) => {
+    const { a, a2, tasks } = fixture();
+    const steps = [step('s1', a.id), step('s2', 's1'), step('s3', a2.id), step('s4'), step('s5', 'gone')];
+    expect(outline(buildTaskForest(tasks, steps).children)).toEqual([
+      'a',
+      '  a1',
+      '    a1x',
+      '  a2',
+      '    s3',
+      '  s1',
+      '    s2',
+      'b',
+      's4',
+      's5',
+    ]);
+  });
+
+  test('a step cycle terminates rather than hanging', ({ expect }) => {
+    expect(outline(buildTaskForest([], [step('s1', 's2'), step('s2', 's1'), step('s3')]).children)).toEqual(['s3']);
+  });
+
+  test('an anchor shows only the subtree at a task or a step', ({ expect }) => {
+    const { a, tasks } = fixture();
+    const steps = [step('s1', a.id), step('s2', 's1'), step('s3', 's2'), step('s4')];
+    expect(outline(buildTaskTree(tasks, { steps, anchor: 's2' }).children)).toEqual(['s2', '  s3']);
+    expect(outline(buildTaskTree(tasks, { steps, anchor: a.id }).children)).toHaveLength(7);
+    expect(outline(buildTaskTree(tasks, { steps, anchor: 'gone' }).children)).toEqual([]);
+  });
+
+  test('time is shown in two units at most', ({ expect }) => {
+    expect([999, 42_000, 245_000, 7_800_000].map(formatTime)).toEqual(['0s', '42s', '4m 5s', '2h 10m']);
   });
 });
 
