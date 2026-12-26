@@ -1715,7 +1715,7 @@ decision D-84: QA-10 asks Gemini 4 Neon. The catalog keeps only Google's current
 ```
 
 ```mdl
-decision D-84: A chat's working folder is a field in its properties, shown only where the app can open a folder dialog, and only a person sets it.
+decision D-85: A chat's working folder is a field in its properties, shown only where the app can open a folder dialog, and only a person sets it.
   date: 2026-12-26
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1726,7 +1726,7 @@ decision D-84: A chat's working folder is a field in its properties, shown only 
 ```
 
 ```mdl
-decision D-85: Sessions created from a project that has a working folder inherit it.
+decision D-86: Sessions created from a project that has a working folder inherit it.
   date: 2026-12-26
   by: user:dmaretskyi
   affects: [F-13.3, F-13.4]
@@ -1734,7 +1734,7 @@ decision D-85: Sessions created from a project that has a working folder inherit
 ```
 
 ```mdl
-decision D-86: A plugin adds behaviour around the turns of every chat with the `HarnessExtension` capability, whose definitions the agent process builds for each chat. Not a setting: enabling the plugin is the choice.
+decision D-87: A plugin adds behaviour around the turns of every chat with the `HarnessExtension` capability, whose definitions the agent process builds for each chat. Not a setting: enabling the plugin is the choice.
   date: 2026-12-26
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1743,7 +1743,7 @@ decision D-86: A plugin adds behaviour around the turns of every chat with the `
 ```
 
 ```mdl
-decision D-87: A chat reads the agent instructions and lists the skills of the repository in its folder, through two harness extensions the plugin contributes. Only the top of the folder is read. Uses [D-86].
+decision D-88: A chat reads the agent instructions and lists the skills of the repository in its folder, through two harness extensions the plugin contributes. Only the top of the folder is read. Uses [D-87].
   date: 2026-12-26
   by: agent:claude-code
   for: user:dmaretskyi
@@ -1756,7 +1756,7 @@ decision D-87: A chat reads the agent instructions and lists the skills of the r
 ```
 
 ```mdl
-decision D-88: A chat that no longer has the repository is told once that its instructions no longer apply, only files inside the folder are read, and each is bounded. Corrects [D-87].
+decision D-89: A chat that no longer has the repository is told once that its instructions no longer apply, only files inside the folder are read, and each is bounded. Corrects [D-88].
   date: 2026-12-26
   by: agent:claude-code
   for: user:dmaretskyi
