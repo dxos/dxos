@@ -8,6 +8,7 @@ import * as Context from 'effect/Context';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import { EdgeServices } from '@dxos/compute-runtime';
+import * as Process from '@dxos/compute/Process';
 import type * as Service from '@dxos/compute/Service';
 import { type SpaceId } from '@dxos/keys';
 import { type PluginProtocol } from '@dxos/protocols';
@@ -58,12 +59,17 @@ export const make = ({
   refreshWorkingSet,
   operations,
 }: Options): EdgeServices.Extension => {
+  const pluginAdapters = activation.capabilities.getAll(Capabilities.HostServiceAdapter);
+  // A call with a session gets the process manager that names it as its current process, unless a plugin serves its own.
+  const sessionManager =
+    scope.agent !== undefined && !pluginAdapters.some(({ service }) => service === Process.ManagerService.key);
   const hostServices = HostServices.providers(scope.services, [
-    ...activation.capabilities.getAll(Capabilities.HostServiceAdapter),
+    ...pluginAdapters,
     ...HostServices.builtinAdapters,
-  ]);
+  ]).filter((provider) => !(sessionManager && provider.tag.key === Process.ManagerService.key));
   const providers: Service.AnyProvider[] = [
     ...HostProviders.providers,
+    ...(sessionManager ? [HostProviders.processManager(pid)] : []),
     ...(operations
       ? [
           HostServices.operations({

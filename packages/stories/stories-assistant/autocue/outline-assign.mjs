@@ -3,15 +3,15 @@
 //
 
 /**
- * An outline item that asks the assistant. Under "Book the venue" the author writes "@kai what are some good venues in
- * Florence" and carries on. Kai answers in the outline itself: it creates an organization in the space for each venue,
+ * An outline item assigned to the assistant. Under "Book the venue" the author writes "What are some good venues in
+ * Florence" and chooses "Assign to Kai" in the item's menu. Kai answers in the outline itself: it creates an organization in the space for each venue,
  * gives the item a short title, and nests the venues under it as references. Hovering over one shows its card. The
  * request runs in the outline's companion session, which appears beside it.
  *
- * @title Ask @Kai from an outline
+ * @title Assign an outline item to Kai
  * @mdl packages/plugins/plugin-tasks/PLUGIN.mdl test QA-4
  * @app storybook via `DX_STORIES=stories/stories-assistant VITE_DX_DISABLE_ANIMATIONS=true
- *   moon run storybook-react:serve` on :9009, story `stories-stories-assistant-outline-outlinemention--default` in
+ *   moon run storybook-react:serve` on :9009, story `stories-stories-assistant-outline-outlineassign--default` in
  *   isolation mode. The story asks the real model.
  */
 
@@ -19,7 +19,7 @@ const OUTLINE = '[data-testid="story.outline"]';
 const CHAT = '[data-testid="story.chat"]';
 const LINE = `${OUTLINE} .cm-line`;
 const PILL = `${OUTLINE} .cm-content dx-anchor`;
-const REQUEST = '@kai what are some good venues in Florence';
+const REQUEST = 'What are some good venues in Florence';
 
 export const steps = [
   {
@@ -42,14 +42,14 @@ export const steps = [
     },
   },
   {
-    name: 'Mention @kai and ask for venues',
-    narration: 'Mention Kai in an item, and ask.',
+    name: 'Assign a question to Kai',
+    narration: 'Write a question, and assign it to Kai from the item menu.',
     run: async ({ demo, page }) => {
-      await demo.caption({ value: 'Mention @kai and ask for venues', subtitle: 'Enter sends it' });
+      await demo.caption({ value: 'Assign a question to Kai', subtitle: 'from the item menu' });
       await demo.type({ selector: `${OUTLINE} .cm-content`, value: REQUEST, delay: 60 });
-      await page.locator(OUTLINE).getByText('↵ to ask').waitFor({ state: 'visible', timeout: 10_000 });
+      await demo.click({ selector: `${OUTLINE} .cm-outliner-menu`, label: 'Item menu' });
       await demo.sleep({ ms: 1_500 });
-      await demo.press({ key: 'Enter' });
+      await demo.click({ selector: 'li:has-text("Assign to Kai")', label: 'Assign to Kai' });
       await page.locator(OUTLINE).getByText('Kai is working…').waitFor({ state: 'visible', timeout: 10_000 });
       await demo.sleep({ ms: 1_500 });
     },

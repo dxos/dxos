@@ -39,8 +39,8 @@ Delegation is started by operations, and there can be many of them. Every one of
 `AgentService`; an operation never spawns a process itself.
 
 `AgentService` is a global singleton that manages agents and sessions. Code finds where it runs
-through `AgentService.currentAgent`, `AgentService.currentSession` and
-`AgentService.currentThread`, which read the current process (`Process.current`) and discover the
+through `Agent.currentAgent`, `Agent.currentSession` and
+`Agent.currentThread`, functions beside the service (`org.dxos.compute.agent-service#F-4`), which read the current process (`Process.current`) and discover the
 `Agent`, `Session` and thread from its annotations.
 `HarnessService` is deprecated; what it serves moves to `AgentService`.
 
@@ -65,6 +65,12 @@ spawns a process for a thread (a tool call, or code execution), it adds a thread
 that thread.
 
 The eventual goal is that every agent has its own identity and its own personal space.
+
+## Dependencies
+
+```mdl
+uses org.dxos.compute.agent-service: the service every delegation goes through, and the current-session functions
+```
 
 ## Extensions
 
@@ -312,26 +318,26 @@ feat F-13: AgentService
     then: it goes through `AgentService`, which manages both
 
   req F-13.2:
-    when: code yields `AgentService.currentSession`
+    when: code yields `Agent.currentSession`
     then: it gets the `Session` named by the session annotation of `Process.current`, and fails
           with `NoCurrentSessionError` when there is none
 
   req F-13.3:
-    when: code yields `AgentService.currentAgent`
+    when: code yields `Agent.currentAgent`
     then: it gets the `Agent` named by the agent annotation of `Process.current`, or none for a
           standalone session
 
   req F-13.4:
     when: code needs to find other agents or sessions
-    then: `AgentService` discovers them from the annotations of the processes it manages
+    then: `Agent.listAgents` and `Agent.listSessions` discover them from the annotations of the running processes
 
   req F-13.5:
     when: code uses `HarnessService`
-    then: the service is deprecated; each of its reads and control verbs has an `AgentService`
-          replacement scoped by `currentSession`
+    then: the service is deprecated; each of its reads and control verbs has a replacement in the
+          `Agent` module scoped by `currentSession`
 
   req F-13.6:
-    when: code yields `AgentService.currentThread`
+    when: code yields `Agent.currentThread`
     then: it gets the thread named by the thread annotation of `Process.current`, or none for
           work on the session's main thread
 ```
@@ -353,10 +359,9 @@ feat F-14: Agent module
     then: `Agent.Agent` moves without the helpers that need `@dxos/assistant` (the context binder)
 
   req F-14.3:
-    when: code acts on a session (submits a prompt, reads or adds context, waits, terminates,
-          subscribes to its trace)
+    when: code acts on a session (waits, terminates, subscribes to its trace)
     then: it calls a standalone verb on the `Agent` module that takes the `Agent.Session` as its
-          first argument; there is no session handle with methods
+          first argument, and sends it input with `Agent.sendEvent`; there is no session handle with methods
 ```
 
 ```mdl
@@ -908,4 +913,13 @@ decision D-49: QA-3 walks [D-48] in a new story, `support/SupportAgentCatalog`, 
   by: agent:claude-code
   for: user:dmaretskyi
   affects: [F-2.2]
+```
+
+```mdl
+decision D-50: The functions about the calling process (`currentSession`, `currentAgent`, `currentThread`, `setAlarm`, discovery) are not members of `AgentService`; they are functions of the `Agent` module over the process manager. A session gets its input through `Agent.sendEvent`, and its context is read from and written to its feed. Follows `org.dxos.compute.agent-service#D-8` and `org.dxos.compute.agent-service#D-17`, and replaces where [D-33], [D-35] and [D-38] put them.
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-13.2, F-13.3, F-13.4, F-13.5, F-13.6, F-14.3]
+  why: None of them needs the service's own state.
 ```

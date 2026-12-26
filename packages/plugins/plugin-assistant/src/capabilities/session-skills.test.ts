@@ -57,8 +57,7 @@ describe('session default skills', () => {
       const session = db.add(Agent.makeSession({ feed: Ref.make(feed) }));
       const ask = (prompt: string) =>
         harness.runPromise(
-          Agent.submitPrompt(session, prompt).pipe(
-            Effect.andThen(Agent.waitForCompletion(session)),
+          Agent.sendEvent({ content: prompt, target: { kind: 'session', session } }, { wait: true }).pipe(
             Effect.provide(ServiceBroker.provide({ space: db.spaceId }, Database.Service, Agent.Service)),
           ),
         );

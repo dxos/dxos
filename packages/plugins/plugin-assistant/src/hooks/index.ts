@@ -26,6 +26,7 @@ export * from './useMarkFeedRead.ts';
 export * from './useProcessDescriptions.ts';
 export * from './useProcessEphemeralStatus.ts';
 export * from './useRemoteProcessRefresh.ts';
+export * from './useSessionEntries.ts';
 export * from './useSessionTimeline.ts';
 
 export { type ChatModel, type LiveChatModel } from '../chat-model/index.ts';

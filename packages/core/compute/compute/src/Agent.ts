@@ -6,7 +6,7 @@
 
 import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';
-import type * as DateTime from 'effect/DateTime';
+import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import * as Option from 'effect/Option';
 import * as Atom from 'effect/reactivity/Atom';
@@ -23,8 +23,8 @@ import { log } from '@dxos/log';
 import { ArchivableAnnotation, feedUnreadAtom } from '@dxos/schema';
 import { ContentBlock, Task } from '@dxos/types';
 
-import type * as Operation from './Operation.ts';
-import type * as Process from './Process.ts';
+import * as Operation from './Operation.ts';
+import * as Process from './Process.ts';
 import type * as Trace from './Trace.ts';
 import * as Trajectory from './trajectory/Trajectory.ts';
 import * as Instructions from './types/Instructions.ts';
@@ -497,18 +497,44 @@ export type PromptSender = {
   readonly email?: string;
 };
 
-/** Options for {@link submitPrompt}. */
-export type SubmitPromptOptions = {
+/** Where an {@link Event} goes. Only an `object` target is routed; the others name their session themselves. */
+export type EventTarget =
+  /** An existing session, in one of its threads; the main one when absent. */
+  | { readonly kind: 'session'; readonly session: Session; readonly thread?: Thread }
+  /**
+   * A new session, linked to `about` when given, so the next event about that object reaches it, with two exceptions:
+   * a task on a session's task list goes to that session, and any other object a project owns goes to the project's
+   * session. One about nothing is created in the caller's database.
+   */
+  | { readonly kind: 'new'; readonly about?: Obj.Unknown; readonly name?: string }
+  /** Whichever session works on the object; a new one when none does. */
+  | { readonly kind: 'object'; readonly object: Obj.Unknown };
+
+/** Something that happened, for an agent to act on: a payload, and where it goes. */
+export interface Event {
+  /** What the session receives as its next turn: a plain user prompt, or content blocks (e.g. synthetic context + prompt). */
+  readonly content: string | readonly ContentBlock.Any[];
+  readonly target: EventTarget;
   /** Recorded on the appended user message; a named sender is shown to the model as the speaker. */
   readonly sender?: PromptSender;
-  /** The fork to send the prompt into; main when absent. */
-  readonly thread?: Thread;
   /**
-   * Typed metadata on where the prompt came from, copied into the appended message's `properties`, where tools read
-   * each value with `Annotation.getDictionary`.
+   * Typed metadata on where the event came from, copied into the appended message's `properties`, where tools read each
+   * value with `Annotation.getDictionary`.
    */
   readonly annotations?: Annotation.Dictionary;
-};
+}
+
+/** Options for {@link sendEvent}. */
+export interface SendEventOptions {
+  /** Return once the turns the event started have settled, rather than once it is queued. */
+  readonly wait?: boolean;
+}
+
+/** What {@link sendEvent} answers. */
+export interface SendEventResult {
+  /** The sessions that received the event; empty when the router dropped it. */
+  readonly sessions: readonly Session[];
+}
 
 /** Options for {@link open}: how the session's process is spawned. */
 export interface OpenSessionOptions {
@@ -537,12 +563,6 @@ export interface OpenSessionOptions {
 
 /** Raised when the calling process works for no session. */
 export class NoCurrentSessionError extends BaseError.extend('NoCurrentSessionError', 'Not running in a session') {}
-
-/** Options for {@link enqueueMessage}. */
-export interface EnqueueMessageOptions {
-  /** The message to enqueue. */
-  readonly content: readonly ContentBlock.Any[];
-}
 
 /** Options for {@link setAlarm}. */
 export interface SetAlarmOptions {
@@ -593,14 +613,27 @@ export interface DelegateResult {
 }
 
 /**
- * Manages agents and sessions: a global singleton. Implementation lives in `@dxos/agent-runtime`.
- * No member asks its caller for a service: session verbs use the session's database, and the current-process verbs
- * find their caller through {@link Process.CurrentProcess}.
+ * Runs agent sessions: a global singleton, whose implementation lives in `@dxos/agent-runtime` (see
+ * `docs/AGENT-SERVICE.mdl`). Work reaches a session as an event ({@link ServiceApi.sendEvent}). No member asks its
+ * caller for a service: each uses the database of the session or object it is given. Functions about the calling
+ * process's own session are not members; see {@link currentSession} and those beside it.
  */
 export interface ServiceApi {
   /**
+   * Delivers an event to the sessions its target names, creating, linking and preparing one where the target calls for
+   * it, and starts their turns.
+   */
+  sendEvent: (event: Event, options?: SendEventOptions) => Effect.Effect<SendEventResult>;
+
+  /**
+   * Delegates work from `caller` to one of its threads, to another session of its agent, or to another agent. Work done
+   * for a session can only name that session as the caller.
+   */
+  delegate: (caller: Session, request: DelegateRequest) => Effect.Effect<DelegateResult>;
+
+  /**
    * Opens a session: gets or spawns the `SessionProcess` bound to it (its spawn target), which reads the
-   * feed, the steering instructions and the model from the session.
+   * feed, the steering instructions and the model from the session. Only a caller with options of its own needs it.
    */
   open: (session: Session, options?: OpenSessionOptions) => Effect.Effect<void>;
 
@@ -609,19 +642,6 @@ export interface ServiceApi {
    * Each record is rehydrated with a fresh process built from the layer options.
    */
   hydrate: () => Effect.Effect<void>;
-
-  /** The context objects bound to the session. */
-  getContext: (session: Session) => Effect.Effect<Ref.Ref<Obj.Unknown>[]>;
-
-  /** Binds context objects to the session. */
-  addContext: (session: Session, context: Ref.Ref<Obj.Unknown>[]) => Effect.Effect<void>;
-
-  /** Submits a turn: a plain user prompt, or pre-built content blocks (e.g. synthetic context + prompt). */
-  submitPrompt: (
-    session: Session,
-    prompt: string | ContentBlock.Any[],
-    options?: SubmitPromptOptions,
-  ) => Effect.Effect<void>;
 
   /**
    * True while the session is working on a turn (running, or waiting on a tool call or alarm); false
@@ -644,57 +664,6 @@ export interface ServiceApi {
    * stream survives after the parent scope closes; interrupt it on dispose.
    */
   subscribeEphemeral: (session: Session, options?: Process.SubscribeEphemeralOptions) => Stream.Stream<Trace.Message>;
-
-  /** The session the calling process works for, named by its {@link Process.SessionAnnotation}. */
-  readonly currentSession: Effect.Effect<Session, NoCurrentSessionError>;
-
-  /**
-   * The feed the calling process's conversation runs on: its session's, or the bare feed an invocation names (a
-   * conversation with no session object).
-   */
-  readonly currentFeed: Effect.Effect<Feed.Feed, NoCurrentSessionError>;
-
-  /**
-   * The agent the calling process works for, named by its {@link Process.AgentAnnotation}, else the agent its
-   * session runs as; none for a standalone session.
-   */
-  readonly currentAgent: Effect.Effect<Option.Option<Agent>>;
-
-  /**
-   * The thread the calling process works for, named by its {@link Process.ThreadAnnotation}; none for work
-   * on the session's main thread.
-   */
-  readonly currentThread: Effect.Effect<Option.Option<Thread>>;
-
-  /** Enqueues a message into the current session's input queue. */
-  enqueueMessage: (options: EnqueueMessageOptions) => Effect.Effect<void, NoCurrentSessionError>;
-
-  /** Schedules a self-wake of the current session. */
-  setAlarm: (options: SetAlarmOptions) => Effect.Effect<void, NoCurrentSessionError>;
-
-  /** Sessions with a live process, found from the annotations of the processes this service manages. */
-  listSessions: (options?: ListSessionsOptions) => Effect.Effect<readonly URI.URI[]>;
-
-  /** Agents with a live process, found from the annotations of the processes this service manages. */
-  listAgents: () => Effect.Effect<readonly URI.URI[]>;
-
-  /**
-   * Spawns a process for agent work, stamped with the session, agent and thread annotations of the caller
-   * (or of `options`). Operations spawn through this rather than through {@link Process.ManagerService}.
-   */
-  spawn: <I, O, Rpcs extends Rpc.Any = never>(
-    definition: Operation.Durable<I, O, any, Rpcs>,
-    options?: SpawnOptions,
-  ) => Effect.Effect<Process.Process<I, O, Rpcs>>;
-
-  /**
-   * Delegates work to a thread of the current session, to another session of the current agent, or to
-   * another agent.
-   */
-  delegate: (request: DelegateRequest) => Effect.Effect<DelegateResult, NoCurrentSessionError>;
-
-  /** Waits until a thread of the current session has finished, and returns what it answered. */
-  waitForThread: (thread: Thread) => Effect.Effect<string, NoCurrentSessionError>;
 }
 
 /** The agent service; see {@link ServiceApi}. */
@@ -704,23 +673,20 @@ export class Service extends Context.Service<Service, ServiceApi>()('@dxos/compu
 // Verbs.
 //
 
+/** Delivers an event to the sessions its target names. See {@link ServiceApi.sendEvent}. */
+export const sendEvent = (event: Event, options?: SendEventOptions) =>
+  Service.use((service) => service.sendEvent(event, options));
+
+/** Delegates work from `caller` to a thread, another session of its agent, or another agent. */
+export const delegate = (caller: Session, request: DelegateRequest) =>
+  Service.use((service) => service.delegate(caller, request));
+
 /** Opens a session: gets or spawns its process. See {@link ServiceApi.open}. */
 export const open = (session: Session, options?: OpenSessionOptions) =>
   Service.use((service) => service.open(session, options));
 
 /** Hydrates session processes persisted by a previous run. */
 export const hydrate = () => Service.use((service) => service.hydrate());
-
-/** The context objects bound to the session. */
-export const getContext = (session: Session) => Service.use((service) => service.getContext(session));
-
-/** Binds context objects to the session. */
-export const addContext = (session: Session, context: Ref.Ref<Obj.Unknown>[]) =>
-  Service.use((service) => service.addContext(session, context));
-
-/** Submits a turn to the session: a plain prompt, or pre-built content blocks. */
-export const submitPrompt = (session: Session, prompt: string | ContentBlock.Any[], options?: SubmitPromptOptions) =>
-  Service.use((service) => service.submitPrompt(session, prompt, options));
 
 /** An atom that is true while the session is working on a turn. */
 export const running = (session: Session) => Service.use((service) => service.running(session));
@@ -738,56 +704,6 @@ export const subscribeEphemeral = (
 ): Stream.Stream<Trace.Message, never, Service> =>
   Stream.unwrap(Effect.map(Service, (service) => service.subscribeEphemeral(session, options)));
 
-/** The session the calling process works for. */
-export const currentSession: Effect.Effect<Session, NoCurrentSessionError, Service> = Effect.flatMap(
-  Service,
-  (service) => service.currentSession,
-);
-
-/** The feed the calling process's conversation runs on. */
-export const currentFeed: Effect.Effect<Feed.Feed, NoCurrentSessionError, Service> = Effect.flatMap(
-  Service,
-  (service) => service.currentFeed,
-);
-
-/** The agent the calling process works for; none for a standalone session. */
-export const currentAgent: Effect.Effect<Option.Option<Agent>, never, Service> = Effect.flatMap(
-  Service,
-  (service) => service.currentAgent,
-);
-
-/** The thread the calling process works for; none for the session's main thread. */
-export const currentThread: Effect.Effect<Option.Option<Thread>, never, Service> = Effect.flatMap(
-  Service,
-  (service) => service.currentThread,
-);
-
-/** Enqueues a message into the current session's input queue. */
-export const enqueueMessage = (options: EnqueueMessageOptions) =>
-  Service.use((service) => service.enqueueMessage(options));
-
-/** Schedules a self-wake of the current session. */
-export const setAlarm = (options: SetAlarmOptions) => Service.use((service) => service.setAlarm(options));
-
-/** Sessions with a live process. */
-export const listSessions = (options?: ListSessionsOptions) => Service.use((service) => service.listSessions(options));
-
-/** Agents with a live process. */
-export const listAgents = () => Service.use((service) => service.listAgents());
-
-/** Spawns a process for agent work, stamped with the caller's session, agent and thread. */
-export const spawn = <I, O, Rpcs extends Rpc.Any = never>(
-  definition: Operation.Durable<I, O, any, Rpcs>,
-  options?: SpawnOptions,
-): Effect.Effect<Process.Process<I, O, Rpcs>, never, Service> =>
-  Effect.flatMap(Service, (service) => service.spawn(definition, options));
-
-/** Delegates work to a thread, another session of the current agent, or another agent. */
-export const delegate = (request: DelegateRequest) => Service.use((service) => service.delegate(request));
-
-/** Waits until a thread of the current session has finished, and returns what it answered. */
-export const waitForThread = (thread: Thread) => Service.use((service) => service.waitForThread(thread));
-
 //
 // Session control.
 //
@@ -795,7 +711,7 @@ export const waitForThread = (thread: Thread) => Service.use((service) => servic
 /**
  * The control RPCs of a live session process: what every session process serves as its `rpcs`, so a session drives
  * whichever process runs it. Handlers run on the process's server fiber and write their durable effect, a queued
- * message or an alarm, to the conversation feed. `Agent.Service` calls them through the process handle's `rpc`.
+ * message or an alarm, to the conversation feed.
  */
 export const SessionControlRpcs = RpcGroup.make(
   Rpc.make('setAlarm', {
@@ -810,3 +726,196 @@ export const SessionControlRpcs = RpcGroup.make(
 
 /** Union of the RPCs declared in {@link SessionControlRpcs}. */
 export type SessionControlRpc = RpcGroup.Rpcs<typeof SessionControlRpcs>;
+
+/**
+ * Names the running session process with `key`, whose definition is a layer above. A handle to a process in another
+ * runtime supplies no RPC client without one; it is never spawned.
+ */
+const sessionControl = (key: string) =>
+  Operation.makeDurable({
+    key,
+    input: Schema.Unknown,
+    output: Schema.Void,
+    services: [],
+    rpcs: SessionControlRpcs,
+  }).pipe(
+    Operation.withDurableHandler(() =>
+      Effect.die(new Error('Session control names a running process; it is not one.')),
+    ),
+  );
+
+//
+// Current session: the calling process, found through the process manager.
+//
+
+/** What the current-session functions read the calling process and its objects through. */
+type CurrentSessionServices = Process.ManagerService | Database.Service;
+
+/** The value of `annotation` on the calling process; none outside a process. */
+const currentAnnotation = <T>(
+  annotation: Annotation.Annotation<T>,
+): Effect.Effect<Option.Option<T>, never, Process.ManagerService> =>
+  Process.ManagerService.use((manager) => manager.current).pipe(
+    Effect.map((process) => Annotation.getDictionary(process.params.annotations, annotation)),
+    Effect.orElseSucceed(() => Option.none<T>()),
+  );
+
+/** What the calling process's {@link Process.SessionAnnotation} names: its session, or the bare feed it runs on. */
+const currentConversation: Effect.Effect<Obj.Unknown, NoCurrentSessionError, CurrentSessionServices> = Effect.gen(
+  function* () {
+    const uri = yield* currentAnnotation(Process.SessionAnnotation);
+    if (Option.isNone(uri)) {
+      return yield* Effect.fail(new NoCurrentSessionError());
+    }
+    const target = yield* Database.resolve(uri.value).pipe(Effect.mapError(() => new NoCurrentSessionError()));
+    return Obj.isObject(target) ? target : yield* Effect.fail(new NoCurrentSessionError());
+  },
+);
+
+/** The session the calling process works for, named by its {@link Process.SessionAnnotation}. */
+export const currentSession: Effect.Effect<Session, NoCurrentSessionError, CurrentSessionServices> = Effect.gen(
+  function* () {
+    const target = yield* currentConversation;
+    if (Obj.instanceOf(Session, target)) {
+      return target;
+    }
+    // An invocation that names its conversation by feed (`Operation.withInvocationOptions`) carries the feed's URI.
+    const session = Obj.instanceOf(Feed.Feed, target) ? yield* loadSessionForFeed(target) : undefined;
+    return session ?? (yield* Effect.fail(new NoCurrentSessionError()));
+  },
+);
+
+/**
+ * The feed the calling process's conversation runs on: its session's, or the bare feed an invocation names (a
+ * conversation with no session object).
+ */
+export const currentFeed: Effect.Effect<Feed.Feed, NoCurrentSessionError, CurrentSessionServices> = Effect.gen(
+  function* () {
+    const target = yield* currentConversation;
+    if (Obj.instanceOf(Feed.Feed, target)) {
+      return target;
+    }
+    if (Obj.instanceOf(Session, target)) {
+      return yield* Database.load(target.feed).pipe(Effect.mapError(() => new NoCurrentSessionError()));
+    }
+    return yield* Effect.fail(new NoCurrentSessionError());
+  },
+);
+
+/**
+ * The agent the calling process works for, named by its {@link Process.AgentAnnotation}, else the agent its
+ * session runs as; none for a standalone session.
+ */
+export const currentAgent: Effect.Effect<Option.Option<Agent>, never, CurrentSessionServices> = Effect.gen(
+  function* () {
+    const uri = yield* currentAnnotation(Process.AgentAnnotation);
+    if (Option.isSome(uri)) {
+      return yield* Database.resolve(uri.value, Agent).pipe(Effect.option);
+    }
+    // A process stamped with its session alone (EDGE runs a conversation's operation so) works for the session's agent.
+    const session = yield* Effect.option(currentSession);
+    return Option.isSome(session) ? Option.fromUndefinedOr(yield* loadForSession(session.value)) : Option.none<Agent>();
+  },
+);
+
+/**
+ * The thread the calling process works for, named by its {@link Process.ThreadAnnotation}; none for work on the
+ * session's main thread.
+ */
+export const currentThread: Effect.Effect<Option.Option<Thread>, never, Process.ManagerService> = Effect.map(
+  currentAnnotation(Process.ThreadAnnotation),
+  Option.flatMap(Schema.decodeUnknownOption(Thread)),
+);
+
+/** Schedules a self-wake of the current session, through the live process that owns its alarms. */
+export const setAlarm = ({
+  at,
+  message,
+}: SetAlarmOptions): Effect.Effect<void, NoCurrentSessionError, CurrentSessionServices> =>
+  Effect.gen(function* () {
+    const manager = yield* Process.ManagerService;
+    const target = Obj.getURI(yield* currentSession);
+    const host = (yield* manager.list({ target })).find(
+      (process) => Process.isHarnessHost(process) && !Process.isTerminal(process.state),
+    );
+    if (host === undefined) {
+      return yield* Effect.fail(new NoCurrentSessionError());
+    }
+    const location = Option.getOrUndefined(
+      Annotation.getDictionary(host.params.annotations, Process.LocationAnnotation),
+    );
+    const process = yield* manager.attach<unknown, void, SessionControlRpc>(host.pid, { location });
+    const { rpc } = yield* process.hydrate(sessionControl(host.key));
+    yield* rpc.setAlarm({ at: DateTime.toUtc(at), message }).pipe(Effect.orDie);
+  });
+
+/** Delegates work of the current session; see {@link delegate}. */
+export const delegateCurrent = (
+  request: DelegateRequest,
+): Effect.Effect<DelegateResult, NoCurrentSessionError, Service | CurrentSessionServices> =>
+  Effect.flatMap(currentSession, (caller) => delegate(caller, request));
+
+//
+// Live processes.
+//
+
+/** The distinct values of `annotation` across `processes`. */
+const uniqueAnnotations = <T>(processes: readonly Process.Process[], annotation: Annotation.Annotation<T>): T[] => [
+  ...new Set(
+    processes.flatMap((process) => Option.toArray(Annotation.getDictionary(process.params.annotations, annotation))),
+  ),
+];
+
+/** Sessions with a live process, found from the annotations of the processes. */
+export const listSessions = ({ agent }: ListSessionsOptions = {}): Effect.Effect<
+  readonly URI.URI[],
+  never,
+  Process.ManagerService
+> =>
+  Process.ManagerService.use((manager) => manager.list()).pipe(
+    Effect.map((processes) =>
+      uniqueAnnotations(
+        processes.filter(
+          (process) =>
+            agent === undefined ||
+            Option.getOrUndefined(Annotation.getDictionary(process.params.annotations, Process.AgentAnnotation)) ===
+              agent,
+        ),
+        Process.SessionAnnotation,
+      ),
+    ),
+  );
+
+/** Agents with a live process, found from the annotations of the processes. */
+export const listAgents = (): Effect.Effect<readonly URI.URI[], never, Process.ManagerService> =>
+  Process.ManagerService.use((manager) => manager.list()).pipe(
+    Effect.map((processes) => uniqueAnnotations(processes, Process.AgentAnnotation)),
+  );
+
+/**
+ * Spawns a process for agent work. It inherits the session, agent and thread of the calling process, over which `options`
+ * may name another session and thread.
+ */
+export const spawn = <I, O, Rpcs extends Rpc.Any = never>(
+  definition: Operation.Durable<I, O, any, Rpcs>,
+  { session, thread, ...options }: SpawnOptions = {},
+): Effect.Effect<Process.Process<I, O, Rpcs>, never, Process.ManagerService> =>
+  Process.ManagerService.use((manager) =>
+    manager.spawn(
+      definition,
+      session === undefined && thread === undefined
+        ? options
+        : {
+            ...options,
+            annotations: Annotation.buildDictionary((dictionary) => {
+              Object.assign(dictionary, options.annotations);
+              if (session !== undefined) {
+                Annotation.setDictionary(dictionary, Process.SessionAnnotation, session);
+              }
+              if (thread !== undefined) {
+                Annotation.setDictionary(dictionary, Process.ThreadAnnotation, thread);
+              }
+            }),
+          },
+    ),
+  );
