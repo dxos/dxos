@@ -58,6 +58,7 @@ type FactViewerContextValue = {
   turtle: boolean;
   setTurtle: (turtle: boolean) => void;
   groupBy: GroupBy;
+  selected?: string | null;
   onSelect?: (fact: Fact.Fact) => void;
 };
 
@@ -85,6 +86,8 @@ type FactViewerRootProps = Util.ThemedClassName<{
   groupBy?: GroupBy;
   /** Heading of a source's group. */
   sourceLabel?: (source: string) => string | undefined;
+  /** Id of the selected fact, or null for none; when omitted each group tracks its own. */
+  selected?: string | null;
   /** Called with a fact the user picks. */
   onSelect?: (fact: Fact.Fact) => void;
   /** Custom composition; when omitted the default toolbar + list/graph body is rendered. */
@@ -100,7 +103,10 @@ type FactViewerRootProps = Util.ThemedClassName<{
  * (`FactViewer.Toolbar`, `FactViewer.List`, `FactViewer.Graph`) directly.
  */
 const FactViewerRoot = forwardRef<HTMLDivElement, FactViewerRootProps>(
-  ({ classNames, facts, context, predicate, groupBy = 'subject', sourceLabel, onSelect, children }, forwardedRef) => {
+  (
+    { classNames, facts, context, predicate, groupBy = 'subject', sourceLabel, selected, onSelect, children },
+    forwardedRef,
+  ) => {
     const [filter, setFilter] = useState('');
     const [view, setView] = useState<View>('list');
     const [turtle, setTurtle] = useState(false);
@@ -139,9 +145,10 @@ const FactViewerRoot = forwardRef<HTMLDivElement, FactViewerRootProps>(
         turtle,
         setTurtle,
         groupBy,
+        selected,
         onSelect,
       }),
-      [facts, context, predicate, groups, graph, filter, view, turtle, groupBy, onSelect],
+      [facts, context, predicate, groups, graph, filter, view, turtle, groupBy, selected, onSelect],
     );
 
     return (
@@ -288,7 +295,7 @@ FactViewerGraph.displayName = 'FactViewer.Graph';
 type FactViewerGroupProps = Util.ThemedClassName<{ group: Group }>;
 
 const FactViewerGroup = forwardRef<HTMLDivElement, FactViewerGroupProps>(({ classNames, group }, forwardedRef) => {
-  const onSelect = useContext(FactViewerContext)?.onSelect;
+  const { selected, onSelect } = useContext(FactViewerContext) ?? {};
   const selectedRef = useRef<string>(undefined);
   const handleSelect = (id: string | undefined) => {
     selectedRef.current = id;
@@ -313,8 +320,12 @@ const FactViewerGroup = forwardRef<HTMLDivElement, FactViewerGroupProps>(({ clas
       {/* Bare content, so the list's one ScrollArea scrolls every group and each keeps its natural height. */}
       <Listbox.Root
         items={group.facts.map((fact) => ({ value: fact.id, label: fact.assertion.predicate }))}
+        // Every group is given the id, so a pick in one clears the others; an id that is no fact's selects none.
+        {...(selected !== undefined && { value: selected ?? '' })}
         // A second click on a fact asks for it again, as its message may have been closed or scrolled away since.
-        {...(onSelect ? { onValueChange: handleSelect, onDeselect: () => handleSelect(selectedRef.current) } : {})}
+        {...(onSelect
+          ? { onValueChange: handleSelect, onDeselect: () => handleSelect(selected ?? selectedRef.current) }
+          : {})}
       >
         <Listbox.Content aria-label={group.subject} classNames={styles.groupRows()}>
           {group.facts.map((fact) => (

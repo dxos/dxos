@@ -150,8 +150,8 @@ export const steps = [
     name: 'Ask Gemini',
     narration: 'Gemini answers through the same route; nothing goes to the per-provider routes.',
     run: async ({ demo, page }) => {
-      await caption(demo, 'Pick Gemini 3.5 Flash and ask another');
-      await pickModel(demo, page, 'Gemini 3.5 Flash');
+      await caption(demo, 'Pick Gemini 4 Neon and ask another');
+      await pickModel(demo, page, 'Gemini 4 Neon');
       await ask(demo, page, 'In one sentence, what is a CRDT?', /replicat|conflict|data type/);
       await caption(demo, 'Gemini answered through the same /ai/v1/generate route');
       await demo.sleep({ ms: 2_500 });

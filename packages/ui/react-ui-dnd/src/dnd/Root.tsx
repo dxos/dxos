@@ -4,13 +4,15 @@
 
 import { combine } from '@atlaskit/pragmatic-drag-and-drop/combine';
 import { type ElementDragPayload, monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
-import { type DragLocationHistory } from '@atlaskit/pragmatic-drag-and-drop/types';
-import React, { type PropsWithChildren, useCallback, useEffect, useState } from 'react';
+import { type DragLocation, type DragLocationHistory } from '@atlaskit/pragmatic-drag-and-drop/types';
+import React, { type PropsWithChildren, useCallback, useEffect, useRef, useState } from 'react';
 
 import { log } from '@dxos/log';
 
 import { DndRootContextProvider } from './DndRootContext.ts';
-import { resolveDrop } from './resolve-drop.ts';
+import { forwardDragEnd } from './forward-drag-end.ts';
+import { getRefusedLink } from './refused-link.ts';
+import { isLinking, resolveDrop } from './resolve-drop.ts';
 import { type DndContainerHandler, type DndData, type DndTileData } from './types.ts';
 
 //
@@ -31,7 +33,13 @@ type DndDraggingTarget = {
 export type DndDraggingState = {
   source: DndDraggingSource;
   target?: DndDraggingTarget;
+  /** A drop would leave the item where it is, so its container keeps showing it. */
+  link?: boolean;
 };
+
+// TODO(burdon): Check id matches.
+const getSourceContainer = ({ initial }: DragLocationHistory): Element | undefined =>
+  initial.dropTargets.find((target) => target.data.type === 'container')?.element;
 
 //
 // Root
@@ -48,6 +56,8 @@ type DndRootProps = PropsWithChildren;
 const DndRoot = ({ children }: DndRootProps) => {
   const [handlers, setHandlers] = useState<Record<string, DndContainerHandler>>({});
   const [dragging, setDragging] = useState<DndDraggingState | undefined>();
+  // A ref, since the monitor below registers again when a container mounts, also during a drag.
+  const lastOverRef = useRef<DragLocation>(undefined);
 
   const getSourceHandler = useCallback(
     (source: ElementDragPayload): { data: DndTileData; handler?: DndContainerHandler } => {
@@ -58,8 +68,8 @@ const DndRoot = ({ children }: DndRootProps) => {
   );
 
   const getTargetHandler = useCallback(
-    (location: DragLocationHistory): { data?: DndData; handler?: DndContainerHandler } => {
-      for (const target of location.current.dropTargets) {
+    ({ current }: Pick<DragLocationHistory, 'current'>): { data?: DndData; handler?: DndContainerHandler } => {
+      for (const target of current.dropTargets) {
         const data = target.data as DndData;
         let containerId: string;
         switch (data.type) {
@@ -93,22 +103,24 @@ const DndRoot = ({ children }: DndRootProps) => {
           source: {
             data: sourceData,
             handler: handlers[sourceData.containerId],
-            // TODO(burdon): Check id matches.
-            container: location.initial.dropTargets.find((target) => target.data.type === 'container')?.element,
+            container: getSourceContainer(location),
           },
           target: targetData && {
             data: targetData,
             handler,
           },
+          link: isLinking(handlers[sourceData.containerId], handler, location.current.input),
         };
       });
     };
 
-    const handleCancel = () => {
+    const handleCancel = (location: DragLocationHistory) => {
+      // From the location rather than the state, which a long hold over nothing has already cleared.
+      const container = getSourceContainer(location);
       setDragging((dragging) => {
         requestAnimationFrame(() => {
           dragging?.target?.handler?.onCancel?.();
-          dragging?.source?.container?.dispatchEvent(new CustomEvent('dnd:cancel', { bubbles: true }));
+          container?.dispatchEvent(new CustomEvent('dnd:cancel', { bubbles: true }));
         });
 
         return undefined;
@@ -131,6 +143,8 @@ const DndRoot = ({ children }: DndRootProps) => {
             location: location.current.dropTargets.map((target) => target.data),
           });
 
+          forwardDragEnd(source.element);
+          lastOverRef.current = undefined;
           handleChange({ source, location });
         },
 
@@ -148,6 +162,7 @@ const DndRoot = ({ children }: DndRootProps) => {
           if (location.current.dropTargets.length === 0) {
             noTargetTimeout = setTimeout(() => setDragging(undefined), 1_000);
           } else {
+            lastOverRef.current = location.current;
             handleChange({ source, location });
           }
         },
@@ -156,8 +171,14 @@ const DndRoot = ({ children }: DndRootProps) => {
          * Dragging within any container.
          */
         onDrag: ({ source, location }) => {
-          const { data } = getSourceHandler(source);
+          if (location.current.dropTargets.length > 0) {
+            lastOverRef.current = location.current;
+          }
+          const { data, handler: sourceHandler } = getSourceHandler(source);
           const { handler } = getTargetHandler(location);
+          // The key can be pressed or released without a change of target.
+          const link = isLinking(sourceHandler, handler, location.current.input);
+          setDragging((dragging) => (dragging && dragging.link !== link ? { ...dragging, link } : dragging));
           if (handler) {
             const { clientX: x, clientY: y } = location.current.input;
             handler.onDrag?.({ source: data, position: { x, y } });
@@ -168,6 +189,8 @@ const DndRoot = ({ children }: DndRootProps) => {
          * Dragging ended.
          */
         onDrop: ({ source, location }) => {
+          // Left to run, it would end a drag started within a second of this one.
+          clearTimeout(noTargetTimeout);
           log.info('Root.onDrop', {
             source: source.data,
             location: location.current.dropTargets.map((target) => target.data),
@@ -175,14 +198,6 @@ const DndRoot = ({ children }: DndRootProps) => {
 
           // Get the source container.
           const { data: sourceData, handler: sourceHandler } = getSourceHandler(source);
-          if (!sourceHandler) {
-            log.warn('invalid source', {
-              source: sourceData,
-              handlers: Object.keys(handlers),
-            });
-            return;
-          }
-
           // NOTE: When dragging is cancelled (e.g., user presses ESC) onDrop is only called after a subsequent event.
           // NOTE: pDND blocks ESC event propagation while dragging.
           // - ESC only flips internal state.
@@ -190,11 +205,23 @@ const DndRoot = ({ children }: DndRootProps) => {
           // - This avoids reentrancy and keeps pointer/keyboard behavior consistent.
           // - We set dragging to undefined in onDropTargetChange after a delay if there are no drop targets.
           try {
-            if (location.current.dropTargets.length === 0) {
+            if (!sourceHandler) {
+              log.warn('invalid source', {
+                source: sourceData,
+                handlers: Object.keys(handlers),
+              });
+              return;
+            }
+
+            const refusedLink = sourceHandler.allowLink
+              ? getRefusedLink(location.current, lastOverRef.current)
+              : undefined;
+            const current = refusedLink ?? location.current;
+            if (current.dropTargets.length === 0) {
               log.info('cancelled');
             } else {
               // Get the target container.
-              const { data: targetData, handler: targetHandler } = getTargetHandler(location);
+              const { data: targetData, handler: targetHandler } = getTargetHandler({ current });
               if (!targetHandler) {
                 log.warn('invalid target', {
                   source: sourceData,
@@ -204,11 +231,18 @@ const DndRoot = ({ children }: DndRootProps) => {
                 return;
               }
 
+              const link = isLinking(sourceHandler, targetHandler, current.input);
+              // Only a link is completed for the browser, and only if the target, which it no longer asks, still accepts it.
+              if (refusedLink && (!link || targetHandler.canDrop?.({ source: sourceData }) === false)) {
+                log.info('cancelled');
+                return;
+              }
+
               // TODO(burdon): Check object doesn't already exist in the collection.
-              resolveDrop(sourceHandler, targetHandler, sourceData, targetData);
+              resolveDrop(sourceHandler, targetHandler, sourceData, targetData, { link });
             }
           } finally {
-            handleCancel();
+            handleCancel(location);
           }
         },
       }),

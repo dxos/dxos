@@ -154,6 +154,27 @@ test.describe('Board', () => {
     await expect(col2.item(0).title()).toHaveText(draggedLabel!);
   });
 
+  test('a card released where nothing accepts it returns at once', async () => {
+    const col0 = board.column(0);
+    const countBefore = await col0.items().count();
+    const handle = await col0.item(0).locator.getByTestId('mosaicBoard.cardDragHandle').boundingBox();
+    const last = await board.columns().last().boundingBox();
+    if (!handle || !last) {
+      throw new Error('the card or the last column has no bounding box');
+    }
+
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(handle.x + handle.width, handle.y + handle.height, { steps: 4 });
+    await expect(col0.items()).toHaveCount(countBefore - 1);
+    // Right of the last column, where the board takes only columns.
+    await page.mouse.move(last.x + last.width + 40, last.y + 200, { steps: 4 });
+    await page.mouse.up();
+
+    // Well within the second after which a drag over nothing is given up; the pointer stays still.
+    await expect(col0.items()).toHaveCount(countBefore, { timeout: 500 });
+  });
+
   test('create new item', async () => {
     const column = board.column(0);
     const countBefore = await column.items().count();
