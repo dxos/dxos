@@ -5,12 +5,10 @@
 // @import-as-namespace
 
 import * as Cause from 'effect/Cause';
-import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Atom from 'effect/reactivity/Atom';
-import * as Schema from 'effect/Schema';
 import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 
@@ -27,17 +25,15 @@ import * as Agent from '@dxos/compute/Agent';
 import type * as Hook from '@dxos/compute/Hook';
 import type * as Instructions from '@dxos/compute/Instructions';
 import * as Process from '@dxos/compute/Process';
-import * as ServiceBroker from '@dxos/compute/ServiceBroker';
 import * as Skill from '@dxos/compute/Skill';
 import * as Trace from '@dxos/compute/Trace';
-import * as Trajectory from '@dxos/compute/Trajectory';
 import { Annotation, Database, Feed, Obj, Ref, Registry } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
-import { DXN, EID, type SpaceId, type URI } from '@dxos/keys';
+import { DXN, EID, type SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
-import { type ContentBlock } from '@dxos/types';
 
-import { prepareAgentDelegation, prepareSessionDelegation } from './delegation.ts';
+import { type DelegationPlan, prepareAgentDelegation, prepareSessionDelegation } from './delegation.ts';
+import * as EventRouter from './EventRouter.ts';
 import { type McpEndpointOf } from './mcp-servers.ts';
 import {
   type AgentInput,
@@ -50,6 +46,9 @@ import {
 /** Live handle to a spawned agent process, carrying its `Agent.SessionControlRpcs`. */
 type AgentHandle = Process.Process<AgentInput, void, Agent.SessionControlRpc>;
 
+/** What a turn carries besides its content; see {@link Agent.Event}. */
+export type PromptOptions = Pick<Agent.Event, 'sender' | 'annotations'> & { readonly thread?: Agent.Thread };
+
 /**
  * A session with the `Agent` verbs bound to it, for callers (mostly tests) that drive one session at a time.
  */
@@ -58,7 +57,7 @@ export interface SessionHandle {
   readonly feed: Feed.Feed;
   getContext: () => Effect.Effect<Ref.Ref<Obj.Unknown>[], never, Database.Service>;
   addContext: (context: Ref.Ref<Obj.Unknown>[]) => Effect.Effect<void, never, Database.Service>;
-  submitPrompt: (prompt: string | ContentBlock.Any[], options?: Agent.SubmitPromptOptions) => Effect.Effect<void>;
+  submitPrompt: (prompt: Agent.Event['content'], options?: PromptOptions) => Effect.Effect<void>;
   readonly running: Atom.Atom<boolean>;
   waitForCompletion: () => Effect.Effect<void>;
   terminate: () => Effect.Effect<void>;
@@ -75,16 +74,19 @@ export const bindSession = (
   Effect.gen(function* () {
     yield* Agent.open(chat, options);
     const feed = yield* Database.load(chat.feed).pipe(Effect.orDie);
-    const service = yield* Agent.Service;
     const context = yield* Effect.context<Agent.Service | Database.Service>();
     const running = yield* Agent.running(chat);
     return {
       chat,
       feed,
-      getContext: () => Agent.getContext(chat).pipe(Effect.provideService(Agent.Service, service)),
-      addContext: (refs) => Agent.addContext(chat, refs).pipe(Effect.provideService(Agent.Service, service)),
-      submitPrompt: (prompt, submitOptions) =>
-        Agent.submitPrompt(chat, prompt, submitOptions).pipe(Effect.provide(context)),
+      getContext: () => AiContext.boundObjects(feed),
+      addContext: (refs) => bindObjects(feed, refs),
+      submitPrompt: (prompt, { thread, ...options } = {}) =>
+        Agent.sendEvent({
+          content: prompt,
+          target: { kind: 'session', session: chat, ...(thread ? { thread } : {}) },
+          ...options,
+        }).pipe(Effect.asVoid, Effect.provide(context)),
       running,
       waitForCompletion: () => Agent.waitForCompletion(chat).pipe(Effect.provide(context)),
       terminate: () => Agent.terminate(chat).pipe(Effect.provide(context)),
@@ -164,14 +166,39 @@ const extendsAuthority = (live: Process.Authority | undefined, opened: Process.A
   sameWithheld(live, opened) &&
   opened.grants.every((grant, index) => grant.id === live.grants[index]?.id);
 
+/** What a new session is for. */
+export type CreateOptions = {
+  /** The object the session is linked to. */
+  readonly about?: Obj.Unknown;
+  readonly name?: string;
+};
+
 export interface Options {
   systemPrompt?: string;
 
   /**
-   * Resolves a calling process's services (its database) for the current-process verbs. Read at call time, since the
-   * resolver can be contributed after the service is built; the one in the layer's context when absent.
+   * Runs once, before the first event or `open`: where the host loads what sessions need. Not run when the layer is
+   * built, which a host does at startup only to revive sessions.
    */
-  serviceBroker?: () => ServiceBroker.ServiceBroker | undefined;
+  onStart?: Effect.Effect<void>;
+
+  /** Decides which sessions an event about an object goes to; {@link EventRouter.byObject} when absent. */
+  router?: EventRouter.EventRouter;
+
+  /**
+   * Makes the session a `new` destination needs. The service links it to `about` and saves it when it is not saved yet,
+   * so a host may answer with a chat it already shows for that object. A bare session when absent.
+   */
+  createSession?: (options: CreateOptions) => Effect.Effect<Agent.Session, never, Database.Service>;
+
+  /**
+   * Readies a session before its first turn of this run, and again for each object it is first asked about: the host's
+   * context for `about`, and what a session needs to run. Must be safe to repeat.
+   */
+  prepareSession?: (session: Agent.Session, about?: Obj.Unknown) => Effect.Effect<void, never, Database.Service>;
+
+  /** The open options (provider, location) of a session whose caller named none. */
+  sessionOptions?: (session: Agent.Session) => Agent.OpenSessionOptions;
 
   /**
    * Produces each turn. Defaults to DXOS's own `AiSession`; substituting it swaps the engine while
@@ -239,34 +266,6 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
     Agent.Service,
     Effect.gen(function* () {
       const processManager = yield* Process.ManagerService;
-      const ambientResolver = yield* Effect.serviceOption(ServiceBroker.ServiceBroker);
-
-      /** Runs `effect` against the calling process's database, resolved as the runtime resolves it for that process. */
-      const withCurrentDatabase = <A, E>(
-        effect: Effect.Effect<A, E, Database.Service>,
-      ): Effect.Effect<A, E | Agent.NoCurrentSessionError> =>
-        Effect.gen(function* () {
-          // An operation that declares `Database.Service` already runs against its process's database.
-          const ambient = yield* Effect.serviceOption(Database.Service);
-          if (Option.isSome(ambient)) {
-            return yield* Effect.provideService(effect, Database.Service, ambient.value);
-          }
-          const process = yield* Process.current.pipe(Effect.mapError(() => new Agent.NoCurrentSessionError()));
-          const resolver = opts?.serviceBroker?.() ?? Option.getOrUndefined(ambientResolver);
-          if (resolver === undefined) {
-            return yield* Effect.fail(new Agent.NoCurrentSessionError());
-          }
-          const database = yield* ServiceBroker.resolve(Database.Service, {
-            space: process.environment.space,
-            conversation: process.environment.conversation,
-            process: process.pid,
-          }).pipe(
-            Effect.provideService(ServiceBroker.ServiceBroker, resolver),
-            Effect.mapError(() => new Agent.NoCurrentSessionError()),
-          );
-          return yield* Effect.provideService(effect, Database.Service, database);
-        }).pipe(Effect.scoped);
-
       // Spaces an edge session has been opened on this run. One remote runtime spans them all and
       // cannot enumerate them, so this is what `hydrate` has to walk.
       const remoteSpaces = new Set<SpaceId>();
@@ -551,10 +550,7 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
               // Releasing the cache first is what keeps this from recursing: `getSession` then
               // takes its spawn path and returns a NEW session whose process is live, so that
               // session's own `submitPrompt` submits directly.
-              const resubmit = (
-                prompt: string | ContentBlock.Any[],
-                submitOptions?: Agent.SubmitPromptOptions,
-              ): Effect.Effect<void> =>
+              const resubmit = (prompt: Agent.Event['content'], submitOptions?: PromptOptions): Effect.Effect<void> =>
                 Effect.sync(releaseSession).pipe(
                   Effect.andThen(getHandle(chat, options)),
                   Effect.flatMap((next) => next.submitPrompt(prompt, submitOptions)),
@@ -577,275 +573,312 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
           ),
         );
 
-      const currentSession = Effect.gen(function* () {
-        const uri = yield* currentAnnotation(Process.SessionAnnotation);
-        if (Option.isNone(uri)) {
-          return yield* Effect.fail(new Agent.NoCurrentSessionError());
-        }
-        // An invocation that names its conversation by feed (`Operation.withInvocationOptions`) carries the feed's URI.
-        const target = yield* Database.resolve(uri.value).pipe(
-          Effect.mapError(() => new Agent.NoCurrentSessionError()),
-        );
-        if (Obj.instanceOf(Agent.Session, target)) {
-          return target;
-        }
-        const session = Obj.instanceOf(Feed.Feed, target) ? yield* Agent.loadSessionForFeed(target) : undefined;
-        if (session === undefined) {
-          return yield* Effect.fail(new Agent.NoCurrentSessionError());
-        }
-        return session;
-      }).pipe(withCurrentDatabase);
-
-      const currentFeed = Effect.gen(function* () {
-        const uri = yield* currentAnnotation(Process.SessionAnnotation);
-        if (Option.isNone(uri)) {
-          return yield* Effect.fail(new Agent.NoCurrentSessionError());
-        }
-        const target = yield* Database.resolve(uri.value).pipe(
-          Effect.mapError(() => new Agent.NoCurrentSessionError()),
-        );
-        if (Obj.instanceOf(Feed.Feed, target)) {
-          return target;
-        }
-        if (Obj.instanceOf(Agent.Session, target)) {
-          return yield* Database.load(target.feed).pipe(Effect.mapError(() => new Agent.NoCurrentSessionError()));
-        }
-        return yield* Effect.fail(new Agent.NoCurrentSessionError());
-      }).pipe(withCurrentDatabase);
-
-      /** The live process of the current session, which owns its queue and alarms. */
-      const currentHost = Effect.gen(function* () {
-        const session = yield* currentSession;
-        const cached = sessionCache.get(session.id);
-        if (cached === undefined || Process.isTerminal(cached.handle.status.state)) {
-          return yield* Effect.fail(new Agent.NoCurrentSessionError());
-        }
-        return cached.handle;
-      });
-
       // A verb names only the session, so it acts under the options the session was last opened with: falling back
-      // to the defaults would read as a reconfiguration and terminate the live process mid-turn.
-      const openedWith = new Map<string, Agent.OpenSessionOptions>();
+      // to the defaults would read as a reconfiguration and terminate the live process mid-turn. They hold for the model
+      // the session had then, since the provider is the one that serves it.
+      const openedWith = new Map<string, { model: string | undefined; options: Agent.OpenSessionOptions }>();
+      const optionsFor = (
+        chat: Agent.Session,
+        options: Agent.OpenSessionOptions | undefined,
+      ): Agent.OpenSessionOptions | undefined => {
+        const opened = openedWith.get(chat.id);
+        if (options === undefined && opened !== undefined && opened.model === chat.session?.model) {
+          return opened.options;
+        }
+        const defaults = opts?.sessionOptions?.(chat);
+        return defaults === undefined && options === undefined
+          ? opened?.options
+          : { ...opened?.options, ...defaults, ...definedOptions(options) };
+      };
       const handleFor = (
         chat: Agent.Session,
         options?: Agent.OpenSessionOptions,
-      ): Effect.Effect<SessionHandle, never, Database.Service> => {
-        // Saved only once the open succeeds, so a refused reopen leaves the session's verbs on the options that worked.
-        return getHandle(chat, options ?? openedWith.get(chat.id), { reopen: options === undefined }).pipe(
-          Effect.tap(() =>
-            Effect.sync(() => {
-              if (options !== undefined) {
-                openedWith.set(chat.id, options);
-              }
-            }),
-          ),
-        );
-      };
+      ): Effect.Effect<SessionHandle, never, Database.Service> =>
+        Effect.suspend(() => {
+          const resolved = optionsFor(chat, options);
+          // Saved only once the open succeeds, so a refused reopen leaves the session's verbs on the options that worked.
+          return getHandle(chat, resolved, { reopen: options === undefined }).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                if (resolved !== undefined) {
+                  openedWith.set(chat.id, { model: chat.session?.model, options: resolved });
+                }
+              }),
+            ),
+          );
+        });
 
-      /**
-       * Hands work to another session of the caller's agent (see `prepareSessionDelegation`); the receiver's first turn
-       * starts at once.
-       */
       // Another session runs under its own authority, so work handed to it would escape what the caller's withholds.
       const refuseRestricted = Verifier.refuseRestricted('Starting a turn in another session');
 
-      const delegateToSession = (
-        request: Agent.DelegateRequest,
-        target: URI.URI | undefined,
-        sender?: Agent.PromptSender,
-      ): Effect.Effect<Agent.DelegateResult, Agent.NoCurrentSessionError, Database.Service> =>
-        Effect.gen(function* () {
-          yield* refuseRestricted;
-          const caller = yield* currentSession;
-          const { receiver, prompt } = yield* prepareSessionDelegation(caller, request, target);
-          const handle = yield* handleFor(receiver);
-          yield* handle.submitPrompt(prompt, sender ? { sender } : undefined);
-          return { session: Obj.getURI(receiver) };
-        }).pipe(Effect.scoped);
+      // Uninterruptible, since the cached outcome is every later caller's too.
+      const start = yield* Effect.cached(Effect.uninterruptible(opts?.onStart ?? Effect.void));
 
-      /**
-       * Hands work to another agent: its primary session takes the message (or the task) as a turn from the caller's
-       * agent, and runs on that agent's own permissions, never the caller's.
-       */
-      const delegateToAgent = (
-        request: Agent.DelegateRequest,
-        target: URI.URI,
-      ): Effect.Effect<Agent.DelegateResult, Agent.NoCurrentSessionError, Database.Service> =>
-        Effect.gen(function* () {
-          yield* refuseRestricted;
-          const caller = yield* currentSession;
-          const agent = yield* Database.resolve(target, Agent.Agent).pipe(Effect.orDie);
-          const { receiver, prompt, sender } = yield* prepareAgentDelegation(caller, agent, request);
-          const handle = yield* handleFor(receiver);
-          yield* handle.submitPrompt(prompt, { sender });
-          return { session: Obj.getURI(receiver) };
-        }).pipe(Effect.scoped);
+      const router = opts?.router ?? EventRouter.byObject;
+      // Two events about one object would otherwise each find no session and create one.
+      const routing = yield* Semaphore.make(1);
 
-      const sessions = serviceFromHandles(handleFor);
-      const service: Agent.ServiceApi = {
-        ...sessions,
-        open: (chat, options) => Effect.andThen(refuseRestricted, sessions.open(chat, options)),
-        submitPrompt: (chat, prompt, options) =>
-          Effect.andThen(refuseRestricted, sessions.submitPrompt(chat, prompt, options)),
-        hydrate: hydrateAgents,
-        currentSession,
-        currentFeed,
-        currentAgent: Effect.gen(function* () {
-          const uri = yield* currentAnnotation(Process.AgentAnnotation);
-          if (Option.isSome(uri)) {
-            return yield* Database.resolve(uri.value, Agent.Agent).pipe(withCurrentDatabase, Effect.option);
+      const prepared = new Set<string>();
+      const prepare = (chat: Agent.Session, about?: Obj.Unknown): Effect.Effect<void> =>
+        Effect.suspend(() => {
+          const key = `${chat.id}:${about?.id ?? ''}`;
+          if (opts?.prepareSession === undefined || prepared.has(key)) {
+            return Effect.void;
           }
-          // A process stamped with its session alone (EDGE's operation-service runs a conversation's operation so)
-          // works for the agent that session runs as, as EDGE's bundle host answers too.
-          const session = yield* Effect.option(currentSession);
-          return Option.isSome(session)
-            ? Option.fromUndefinedOr(yield* Agent.loadForSession(session.value))
-            : Option.none<Agent.Agent>();
-        }),
-        currentThread: Effect.map(
-          currentAnnotation(Process.ThreadAnnotation),
-          Option.flatMap(Schema.decodeUnknownOption(Trajectory.ThreadId)),
-        ),
-        enqueueMessage: ({ content }) =>
-          Effect.flatMap(currentHost, (host) => host.rpc.enqueueMessage({ content: [...content] }).pipe(Effect.orDie)),
-        setAlarm: ({ at, message }) =>
-          Effect.flatMap(currentHost, (host) =>
-            host.rpc.setAlarm({ at: DateTime.toUtc(at), message }).pipe(Effect.orDie),
-          ),
-        listSessions: (listOptions) =>
-          Effect.map(processManager.list(), (processes) =>
-            uniqueAnnotations(
-              processes.filter(
-                (process) =>
-                  listOptions?.agent === undefined ||
-                  Option.getOrUndefined(
-                    Annotation.getDictionary(process.params.annotations, Process.AgentAnnotation),
-                  ) === listOptions.agent,
+          return withDatabaseOf(chat, opts.prepareSession(chat, about)).pipe(
+            Effect.tap(() => Effect.sync(() => prepared.add(key))),
+          );
+        });
+
+      /** Makes a session, links it to `about` and saves it, so its process and the next event find it. */
+      const create = ({ about, name }: CreateOptions): Effect.Effect<Agent.Session, never, Database.Service> =>
+        Effect.gen(function* () {
+          const session = yield* (opts?.createSession ?? makeBareSession)({ about, name });
+          // Linked first: the parent is what files the session under the object rather than in the space's chat list.
+          if (about !== undefined) {
+            Agent.linkCompanion({ session, subject: about });
+          }
+          if (Obj.getDatabase(session) === undefined) {
+            yield* Database.add(session);
+          }
+          yield* Database.flush();
+          return session;
+        });
+
+      /** The sessions an event reaches, each with the object it is asked about when it was found or made for one. */
+      const receivers = (event: Agent.Event): Effect.Effect<readonly Receiver[]> => {
+        const { target } = event;
+        switch (target.kind) {
+          case 'session':
+            return Effect.succeed([{ session: target.session }]);
+          case 'new': {
+            const created = Effect.map(create(target), (session) => [{ session, about: target.about }]);
+            return target.about === undefined ? withCallerDatabase(created) : withDatabaseOf(target.about, created);
+          }
+          case 'object':
+            return withDatabaseOf(
+              target.object,
+              router.route({ ...event, target }).pipe(
+                Effect.flatMap(
+                  Effect.forEach((destination) =>
+                    destination.kind === 'session'
+                      ? Effect.succeed<Receiver>({
+                          session: destination.session,
+                          about: Agent.getCompanionSubject(destination.session),
+                        })
+                      : Effect.map(create(destination), (session): Receiver => ({ session, about: destination.about })),
+                  ),
+                ),
               ),
-              Process.SessionAnnotation,
-            ),
-          ),
-        listAgents: () =>
-          Effect.map(processManager.list(), (processes) => uniqueAnnotations(processes, Process.AgentAnnotation)),
-        // TODO(dmaretskyi): Stamp the caller's session, agent and thread annotations (F-12.2).
-        spawn: (definition, spawnOptions) =>
-          Effect.gen(function* () {
-            const caller = yield* Effect.option(Process.current);
-            // Inside a process, spawn through its own manager: the child is held to the caller's authorities whatever
-            // parent it names.
-            const scoped = yield* Effect.serviceOption(Process.ManagerService);
-            if (Option.isSome(caller) && Option.isSome(scoped)) {
-              return yield* scoped.value.spawn(definition, spawnOptions);
-            }
-            return yield* processManager.spawn(definition, {
-              // The caller is the parent unless the spawn names its own.
-              ...(Option.isSome(caller) ? { parentProcessId: caller.value.pid } : {}),
-              ...spawnOptions,
-            });
-          }),
-        delegate: (request) => {
-          switch (request.target.kind) {
-            case 'session':
-              return withCurrentDatabase(delegateToSession(request, request.target.session));
-            case 'agent':
-              return withCurrentDatabase(delegateToAgent(request, request.target.agent));
-            case 'thread':
-              return Effect.die(new Error('Agent.delegate to a thread is not implemented.'));
-          }
-        },
+            ).pipe(routing.withPermits(1));
+        }
       };
 
-      return service;
+      /** The live process of `session` when it is the caller's own: it queues the message behind the turn it is running. */
+      const ownProcess = (session: Agent.Session): Effect.Effect<AgentHandle | undefined> =>
+        Process.current.pipe(
+          Effect.map((process) => {
+            const own = Option.getOrUndefined(
+              Annotation.getDictionary(process.params.annotations, Process.SessionAnnotation),
+            );
+            const live = sessionCache.get(session.id)?.handle;
+            return live && !Process.isTerminal(live.status.state) && own === Obj.getURI(session) ? live : undefined;
+          }),
+          Effect.orElseSucceed(() => undefined),
+        );
+
+      const submit = ({ session, about }: Receiver, event: Agent.Event): Effect.Effect<void> =>
+        Effect.gen(function* () {
+          const thread = event.target.kind === 'session' ? event.target.thread : undefined;
+          const own = yield* ownProcess(session);
+          if (own !== undefined && thread === undefined && !event.sender && !event.annotations) {
+            const { content } = event;
+            return yield* own.rpc
+              .enqueueMessage({ content: typeof content === 'string' ? [{ _tag: 'text', text: content }] : content })
+              .pipe(Effect.orDie);
+          }
+          yield* refuseRestricted;
+          yield* prepare(session, about);
+          const handle = yield* withDatabaseOf(session, handleFor(session));
+          yield* handle.submitPrompt(event.content, {
+            ...(event.sender ? { sender: event.sender } : {}),
+            ...(thread ? { thread } : {}),
+            ...(event.annotations ? { annotations: event.annotations } : {}),
+          });
+        });
+
+      const sessions = verbsFromHandles(handleFor);
+
+      return {
+        ...sessions,
+        sendEvent: (event, { wait = false } = {}) =>
+          Effect.gen(function* () {
+            // Refused before anything is created for it; only the caller's own session may still be reached.
+            if (event.target.kind !== 'session') {
+              yield* refuseRestricted;
+            }
+            yield* start;
+            const targets = yield* receivers(event);
+            yield* Effect.forEach(targets, (target) => submit(target, event), { discard: true });
+            if (wait) {
+              yield* Effect.forEach(targets, ({ session }) => sessions.waitForCompletion(session), {
+                concurrency: 'unbounded',
+                discard: true,
+              });
+            }
+            return { sessions: targets.map(({ session }) => session) };
+          }),
+        open: (chat, options) =>
+          refuseRestricted.pipe(
+            Effect.andThen(start),
+            Effect.andThen(prepare(chat)),
+            Effect.andThen(sessions.open(chat, options)),
+          ),
+        hydrate: hydrateAgents,
+        delegate: (caller, request) =>
+          Effect.gen(function* () {
+            const { target } = request;
+            if (target.kind === 'thread') {
+              return yield* Effect.die(new Error('Agent.delegate to a thread is not implemented.'));
+            }
+            yield* refuseRestricted;
+            yield* start;
+            // An agent's primary session takes the work as a turn from the caller's agent, on its own permissions.
+            const plan: DelegationPlan & { readonly sender?: Agent.PromptSender } =
+              target.kind === 'agent'
+                ? yield* prepareAgentDelegation(
+                    caller,
+                    yield* Database.resolve(target.agent, Agent.Agent).pipe(Effect.orDie),
+                    request,
+                  )
+                : yield* prepareSessionDelegation(caller, request, target.session);
+            yield* prepare(plan.receiver);
+            const handle = yield* handleFor(plan.receiver);
+            yield* handle.submitPrompt(plan.prompt, plan.sender ? { sender: plan.sender } : undefined);
+            return { session: Obj.getURI(plan.receiver) };
+          }).pipe(Effect.scoped, (delegated) => withDatabaseOf(caller, delegated)),
+      } satisfies Agent.ServiceApi;
     }),
   );
 
+/** A session an event reaches, and the object it is asked about when it was found or made for one. */
+type Receiver = { readonly session: Agent.Session; readonly about?: Obj.Unknown };
+
+/** A session with no default skills or context: what a host that injects no `createSession` gets. */
+const makeBareSession = ({ name }: CreateOptions): Effect.Effect<Agent.Session, never, Database.Service> =>
+  Effect.map(Database.add(TrajectoryStore.makeFeed()), (feed) =>
+    Agent.makeSession({ feed: Ref.make(feed), ...(name !== undefined ? { name } : {}) }),
+  );
+
+/** `options` without the members set to `undefined`, which would hide the defaults they are laid over. */
+const definedOptions = ({
+  provider,
+  systemPrompt,
+  location,
+  authority,
+}: Agent.OpenSessionOptions = {}): Agent.OpenSessionOptions => ({
+  ...(provider !== undefined ? { provider } : {}),
+  ...(systemPrompt !== undefined ? { systemPrompt } : {}),
+  ...(location !== undefined ? { location } : {}),
+  ...(authority !== undefined ? { authority } : {}),
+});
+
+/** Binds context objects to the conversation on `feed`. */
+const bindObjects = (feed: Feed.Feed, objects: Ref.Ref<Obj.Unknown>[]): Effect.Effect<void, never, Database.Service> =>
+  Effect.gen(function* () {
+    const runtime = yield* Effect.context<Database.Service>();
+    const binder = yield* EffectEx.acquireReleaseResource(() => new AiContext.Binder({ feed, runtime }));
+    yield* Effect.promise(() => binder.bind({ skills: [], objects }));
+  }).pipe(Effect.scoped);
+
+/** The verbs that act on one live session, over the handle `handleFor` returns. */
+const verbsFromHandles = (
+  handleFor: (
+    chat: Agent.Session,
+    options?: Agent.OpenSessionOptions,
+  ) => Effect.Effect<SessionHandle, never, Database.Service>,
+): Omit<Agent.ServiceApi, 'sendEvent' | 'delegate' | 'hydrate'> => ({
+  open: (chat, options) => withDatabaseOf(chat, Effect.asVoid(handleFor(chat, options))),
+  running: (chat) =>
+    withDatabaseOf(
+      chat,
+      Effect.map(handleFor(chat), (handle) => handle.running),
+    ),
+  waitForCompletion: (chat) =>
+    withDatabaseOf(
+      chat,
+      Effect.flatMap(handleFor(chat), (handle) => handle.waitForCompletion()),
+    ),
+  terminate: (chat) =>
+    withDatabaseOf(
+      chat,
+      Effect.flatMap(handleFor(chat), (handle) => handle.terminate()),
+    ),
+  subscribeEphemeral: (chat, options) =>
+    Stream.unwrap(
+      withDatabaseOf(
+        chat,
+        Effect.map(handleFor(chat), (handle) => handle.subscribeEphemeral(options)),
+      ),
+    ),
+});
+
 /**
- * An {@link Agent.ServiceApi} whose session verbs act on the handle `handleFor` returns; every other member dies.
- * The live service builds on it, and tests stub the service with it.
+ * An {@link Agent.ServiceApi} for tests, whose verbs act on the handle `handleFor` returns: it reaches named sessions
+ * only, and routes and delegates nothing.
  */
 export const serviceFromHandles = (
   handleFor: (
     chat: Agent.Session,
     options?: Agent.OpenSessionOptions,
   ) => Effect.Effect<SessionHandle, never, Database.Service>,
-): Agent.ServiceApi => ({
-  open: (chat, options) => withSessionDatabase(chat, Effect.asVoid(handleFor(chat, options))),
-  hydrate: () => Effect.void,
-  getContext: (chat) =>
-    withSessionDatabase(
-      chat,
-      Effect.flatMap(handleFor(chat), (handle) => handle.getContext()),
-    ),
-  addContext: (chat, context) =>
-    withSessionDatabase(
-      chat,
-      Effect.flatMap(handleFor(chat), (handle) => handle.addContext(context)),
-    ),
-  submitPrompt: (chat, prompt, options) =>
-    withSessionDatabase(
-      chat,
-      Effect.flatMap(handleFor(chat), (handle) => handle.submitPrompt(prompt, options)),
-    ),
-  running: (chat) =>
-    withSessionDatabase(
-      chat,
-      Effect.map(handleFor(chat), (handle) => handle.running),
-    ),
-  waitForCompletion: (chat) =>
-    withSessionDatabase(
-      chat,
-      Effect.flatMap(handleFor(chat), (handle) => handle.waitForCompletion()),
-    ),
-  terminate: (chat) =>
-    withSessionDatabase(
-      chat,
-      Effect.flatMap(handleFor(chat), (handle) => handle.terminate()),
-    ),
-  subscribeEphemeral: (chat, options) =>
-    Stream.unwrap(
-      withSessionDatabase(
-        chat,
-        Effect.map(handleFor(chat), (handle) => handle.subscribeEphemeral(options)),
-      ),
-    ),
-  currentSession: Effect.die(new Error('Agent.currentSession is not implemented.')),
-  currentFeed: Effect.die(new Error('Agent.currentFeed is not implemented.')),
-  currentAgent: Effect.die(new Error('Agent.currentAgent is not implemented.')),
-  currentThread: Effect.die(new Error('Agent.currentThread is not implemented.')),
-  enqueueMessage: () => Effect.die(new Error('Agent.enqueueMessage is not implemented.')),
-  setAlarm: () => Effect.die(new Error('Agent.setAlarm is not implemented.')),
-  listSessions: () => Effect.succeed([]),
-  listAgents: () => Effect.succeed([]),
-  spawn: () => Effect.die(new Error('Agent.spawn is not implemented.')),
-  delegate: () => Effect.die(new Error('Agent.delegate is not implemented.')),
-  waitForThread: () => Effect.die(new Error('Agent.waitForThread is not implemented.')),
-});
+): Agent.ServiceApi => {
+  const verbs = verbsFromHandles(handleFor);
+  return {
+    ...verbs,
+    sendEvent: ({ content, target, sender, annotations }, { wait = false } = {}) =>
+      Effect.gen(function* () {
+        if (target.kind !== 'session') {
+          return yield* Effect.die(new Error(`Agent.sendEvent to a target of kind ${target.kind} is not implemented.`));
+        }
+        const { session, thread } = target;
+        const handle = yield* withDatabaseOf(session, handleFor(session));
+        yield* handle.submitPrompt(content, {
+          ...(sender ? { sender } : {}),
+          ...(thread ? { thread } : {}),
+          ...(annotations ? { annotations } : {}),
+        });
+        if (wait) {
+          yield* verbs.waitForCompletion(session);
+        }
+        return { sessions: [session] };
+      }),
+    delegate: () => Effect.die(new Error('Agent.delegate is not implemented.')),
+    hydrate: () => Effect.void,
+  };
+};
 
-/** The value of `annotation` on the calling process; none outside a process. */
-const currentAnnotation = <T>(annotation: Annotation.Annotation<T>): Effect.Effect<Option.Option<T>> =>
-  Process.current.pipe(
-    Effect.map((process) => Annotation.getDictionary(process.params.annotations, annotation)),
-    Effect.orElseSucceed(() => Option.none<T>()),
-  );
-
-/** Runs `effect` against the database the session lives in. */
-const withSessionDatabase = <A, E>(
-  session: Agent.Session,
+/** Runs `effect` against the database `object` lives in. */
+const withDatabaseOf = <A, E>(
+  object: Obj.Unknown,
   effect: Effect.Effect<A, E, Database.Service>,
 ): Effect.Effect<A, E> =>
   Effect.suspend(() => {
-    const database = Obj.getDatabase(session);
+    const database = Obj.getDatabase(object);
     return database === undefined
-      ? Effect.die(new Error('The session is not in a database.'))
+      ? Effect.die(new Error(`${Obj.getTypename(object) ?? 'The object'} is not in a database.`))
       : effect.pipe(Effect.provide(Database.layer(database)));
   });
 
-/** The distinct values of `annotation` across `processes`. */
-const uniqueAnnotations = <T>(processes: readonly Process.Process[], annotation: Annotation.Annotation<T>): T[] => [
-  ...new Set(
-    processes.flatMap((process) => Option.toArray(Annotation.getDictionary(process.params.annotations, annotation))),
-  ),
-];
+/** Runs `effect` against the calling effect's own database, for a session about no object that would name one. */
+const withCallerDatabase = <A, E>(effect: Effect.Effect<A, E, Database.Service>): Effect.Effect<A, E> =>
+  Effect.flatMap(
+    Effect.serviceOption(Database.Service),
+    Option.match({
+      onNone: () => Effect.die(new Error('A new session about no object needs a caller with a database.')),
+      onSome: (database) => Effect.provideService(effect, Database.Service, database),
+    }),
+  );
 
 const makeSession = (
   process: AgentHandle,
@@ -853,30 +886,15 @@ const makeSession = (
   feed: Feed.Feed,
   releaseSession: () => void,
   isFinished: Effect.Effect<boolean>,
-  resubmit: (prompt: string | ContentBlock.Any[], options?: Agent.SubmitPromptOptions) => Effect.Effect<void>,
+  resubmit: (prompt: Agent.Event['content'], options?: PromptOptions) => Effect.Effect<void>,
 ): SessionHandle => ({
   chat,
   feed,
-  getContext: () =>
-    Effect.gen(function* () {
-      const runtime = yield* Effect.context<Database.Service>();
-      const binder = yield* EffectEx.acquireReleaseResource(() => new AiContext.Binder({ feed, runtime }));
-      return binder.getObjects().map((object) => Ref.make(object));
-    }).pipe(Effect.scoped),
-  addContext: (context: Ref.Ref<Obj.Unknown>[]) =>
-    Effect.gen(function* () {
-      const runtime = yield* Effect.context<Database.Service>();
-      const binder = yield* EffectEx.acquireReleaseResource(() => new AiContext.Binder({ feed, runtime }));
-      yield* Effect.promise(() =>
-        binder.bind({
-          skills: [],
-          objects: context,
-        }),
-      );
-    }).pipe(Effect.scoped),
+  getContext: () => AiContext.boundObjects(feed),
+  addContext: (context) => bindObjects(feed, context),
   // Suspended so the state is read per call: a session outlives the process that served its last
   // turn, and submitting to a finished one drops the prompt.
-  submitPrompt: (prompt: string | ContentBlock.Any[], options?: Agent.SubmitPromptOptions) =>
+  submitPrompt: (prompt: Agent.Event['content'], options?: PromptOptions) =>
     Effect.flatMap(isFinished, (finished) =>
       finished
         ? resubmit(prompt, options)

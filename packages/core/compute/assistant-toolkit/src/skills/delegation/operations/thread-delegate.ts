@@ -12,7 +12,7 @@ import { ThreadDelegate } from './definitions.ts';
 const handler: Operation.WithHandler<typeof ThreadDelegate> = ThreadDelegate.pipe(
   Operation.withHandler(
     Effect.fn(function* ({ task, purpose }) {
-      const { thread } = yield* Agent.delegate({
+      const { thread } = yield* Agent.delegateCurrent({
         target: { kind: 'thread' },
         message: [{ _tag: 'text', text: task }],
         purpose,

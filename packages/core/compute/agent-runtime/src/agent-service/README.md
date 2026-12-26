@@ -7,6 +7,15 @@ The agent is a long-lived `SessionProcess` that handles user turns;
 when a `DelegationStrategy` is injected it also acts as a **supervisor** that delegates work 
 to linked child processes and folds their results back into the conversation.
 
+## Sending work
+
+`Agent.sendEvent` is the only way work reaches a session. An event is a payload and a target: a session, a new session,
+or an object. For an object the injected `EventRouter` names the destinations; the default, `EventRouter.byObject`, picks
+the session that works on the object, or asks for a new one linked to it. A turn that sends to its own session queues the
+event behind itself. What only the host knows (activation, how a chat is made and what it holds, its provider) comes in as
+the `onStart`, `createSession`, `prepareSession` and `sessionOptions` options. The spec is `AGENT-SERVICE.mdl` in
+`@dxos/compute`.
+
 ## Layering
 
 The supervisor behaviour is split across three layers so `@dxos/functions-runtime` stays agnostic of

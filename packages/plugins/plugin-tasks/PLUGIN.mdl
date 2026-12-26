@@ -686,6 +686,14 @@ decision D-21: An item that is a task to do keeps its text when the agent is don
   why: Any item can now be assigned, not only one written as a question, and replacing a plan's own line would lose it.
 ```
 
+```mdl
+decision D-22: Assigning an item is one `Agent.sendEvent` about the outline: the agent service finds or starts the session, the project's for an outline a project owns. The menu item shows where a plugin provides the agent service. Replaces the `CompanionAgentRunner` of [D-15].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.8]
+```
+
 ## Appendix: Extension Definitions
 
 ```mdl

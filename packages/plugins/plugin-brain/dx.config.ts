@@ -9,7 +9,6 @@ import * as Plugin from '@dxos/app-framework/Plugin';
 import * as AppCapability from '@dxos/app-toolkit/AppCapability';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
 import * as AssistantCapabilities from '@dxos/plugin-assistant/AssistantCapabilities';
-import * as AssistantEvents from '@dxos/plugin-assistant/AssistantEvents';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ClientEvents from '@dxos/plugin-client/ClientEvents';
 import * as InboxCapabilities from '@dxos/plugin-inbox/InboxCapabilities';
@@ -126,7 +125,7 @@ const config: Plugin.PluginConfig = Plugin.config({
     ),
     Capability.lazyModule(
       'SubjectContext',
-      { provides: [AssistantCapabilities.SubjectContext], activatesOn: AssistantEvents.Start },
+      { provides: [AssistantCapabilities.SubjectContext] },
       () => import('./src/capabilities/subject-context.ts', { with: { type: 'module-url' } }),
     ),
     AppCapability.translations(() => import('./src/translations.ts', { with: { type: 'module-url' } })),

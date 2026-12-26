@@ -38,7 +38,7 @@ import { Annotation, Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
 import { IdentityDid } from '@dxos/keys';
 import * as CallsService from '@dxos/plugin-calls/CallsService';
 import { Text } from '@dxos/schema';
-import { type ContentBlock, Transcript } from '@dxos/types';
+import { type Transcript } from '@dxos/types';
 
 import { Meeting } from '#types';
 
@@ -74,8 +74,8 @@ const countedTranscript = (events: Events, onPull: (pulls: number) => void) => {
 /** What the process handed to the agent: the session it opened and the prompt it submitted there. */
 type Handoff = {
   session: Agent.Session;
-  prompt: string | ContentBlock.Any[];
-  options?: Agent.SubmitPromptOptions;
+  prompt: Agent.Event['content'];
+  options?: Pick<Agent.Event, 'sender' | 'annotations'>;
 };
 
 /** An `Agent.Service` that records each handoff and resolves `next` on each. */
@@ -84,28 +84,20 @@ const fakeAgent = (handoffs: Handoff[], next: { current: Deferred.Deferred<void>
   return {
     open: () => Effect.void,
     hydrate: unused,
-    getContext: unused,
-    addContext: unused,
-    submitPrompt: (session, prompt, options) =>
+    sendEvent: ({ content, target, sender, annotations }) =>
       Effect.gen(function* () {
-        handoffs.push({ session, prompt, options });
+        if (target.kind !== 'session') {
+          return yield* Effect.die('unused');
+        }
+        handoffs.push({ session: target.session, prompt: content, options: { sender, annotations } });
         yield* Deferred.succeed(next.current, undefined);
+        return { sessions: [target.session] };
       }),
     running: unused,
     waitForCompletion: unused,
     terminate: unused,
     subscribeEphemeral: () => Stream.die('unused'),
-    currentSession: Effect.die('unused'),
-    currentFeed: Effect.die('unused'),
-    currentAgent: Effect.die('unused'),
-    currentThread: Effect.die('unused'),
-    enqueueMessage: unused,
-    setAlarm: unused,
-    listSessions: unused,
-    listAgents: unused,
-    spawn: unused,
     delegate: unused,
-    waitForThread: unused,
   };
 };
 
@@ -232,13 +224,17 @@ describe('MeetingParticipantProcess and the agent', () => {
       const handoffs: Handoff[] = [];
       const agent: Agent.ServiceApi = {
         ...fakeAgent(handoffs, { current: yield* Deferred.make<void>() }),
-        submitPrompt: (_session, prompt) =>
+        sendEvent: ({ content: prompt, target }) =>
           Effect.gen(function* () {
+            if (target.kind !== 'session') {
+              return yield* Effect.die('unused');
+            }
             const index = handoffs.length;
-            handoffs.push({ session: _session, prompt });
+            handoffs.push({ session: target.session, prompt });
             yield* Deferred.succeed(entered[index], undefined);
             yield* Deferred.await(gates[index]);
             delivered.push(textOf(prompt).at(-1) ?? '');
+            return { sessions: [target.session] };
           }),
       };
       yield* Effect.gen(function* () {

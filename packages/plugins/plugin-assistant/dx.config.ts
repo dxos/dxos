@@ -141,7 +141,6 @@ const config: Plugin.PluginConfig<AssistantOptions.AssistantPluginOptions | void
             AssistantCapabilities.CompanionChatCache,
             AssistantCapabilities.HomeSuggestionsCache,
           ],
-          activatesOn: AssistantEvents.Start,
         },
         () => import('./src/capabilities/state.ts', { with: { type: 'module-url' } }),
       ),
@@ -194,17 +193,6 @@ const config: Plugin.PluginConfig<AssistantOptions.AssistantPluginOptions | void
           environments: ['browser', 'node', 'tauri'],
         },
         () => import('./src/capabilities/chat-agent-runner.ts', { with: { type: 'module-url' } }),
-      ),
-      // As for comments: an outline can ask the agent before the assistant UI opens.
-      Capability.lazyModule(
-        'CompanionAgentRunner',
-        {
-          requires: [Capabilities.OperationInvoker],
-          provides: [AppCapabilities.CompanionAgentRunner],
-          activatesOn: ActivationEvents.Startup,
-          environments: ['browser', 'node', 'tauri'],
-        },
-        () => import('./src/capabilities/companion-agent-runner.ts', { with: { type: 'module-url' } }),
       ),
       Capability.lazyModule(
         'Agents',
@@ -262,7 +250,8 @@ const config: Plugin.PluginConfig<AssistantOptions.AssistantPluginOptions | void
       ),
       Capability.lazyModule(
         'SubjectContext',
-        { provides: [AssistantCapabilities.SubjectContext], activatesOn: AssistantEvents.Start },
+        // Not on `AssistantEvents.Start`: a chat is given its context before anything starts a session in it.
+        { provides: [AssistantCapabilities.SubjectContext] },
         () => import('./src/capabilities/subject-context.ts', { with: { type: 'module-url' } }),
       ),
       Capability.lazyModule(

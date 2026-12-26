@@ -50,11 +50,10 @@ const handler: Operation.WithHandler<typeof Relay> = Relay.pipe(
           }
         }
 
-        // The durable session is bound to the chat, so it recovers its steering (and its queue)
-        // from the chat itself on every rehydration.
-        yield* Agent.open(chat, { location: Agent.sessionLocation(chat) });
-        const content = prompt ?? JSON.stringify(event);
-        yield* Agent.submitPrompt(chat, [{ _tag: 'text', text: content, disposition: 'synthetic' }]);
+        yield* Agent.sendEvent({
+          content: [{ _tag: 'text', text: prompt ?? JSON.stringify(event), disposition: 'synthetic' }],
+          target: { kind: 'session', session: chat },
+        });
       },
       Effect.provide(AiService.languageModel('com.anthropic.model.claude-sonnet-5.default')),
     ),

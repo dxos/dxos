@@ -7,6 +7,7 @@
 import * as Schema from 'effect/Schema';
 
 import * as Capability from '@dxos/app-framework/Capability';
+import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import { Database, Obj, Ref, Type } from '@dxos/echo';
 import { DXN } from '@dxos/keys';
@@ -153,7 +154,7 @@ export const AssignItem = Operation.make({
     // An agent already runs inside a session; this starts another.
     skipRegistry: true,
   },
-  services: [Capability.Service, Database.Service],
+  services: [Agent.Service, Database.Service],
   input: Schema.Struct({
     outline: Ref.Ref(Outline.Outline),
     item: ItemAnchor,

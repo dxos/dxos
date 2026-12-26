@@ -220,7 +220,7 @@ export type AgentVerbs = {
       options?: {
         sender?: { name?: string; identityDid?: string; email?: string };
         thread?: string;
-        /** The encoded `Agent.SubmitPromptOptions.annotations`, copied into the appended message's `properties`. */
+        /** The encoded `Agent.Event.annotations`, copied into the appended message's `properties`. */
         annotations?: Record<string, unknown>;
       },
     ];

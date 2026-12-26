@@ -10,6 +10,10 @@ multi-provider LLM support, and deep ECHO integration.
 ## Dependencies
 
 ```mdl
+uses org.dxos.compute.agent-service: the assistant injects what sessions need into the agent service
+```
+
+```mdl
 uses org.dxos.assistant.harness: The goals and supervisor extensions the settings turn on, and the fold the goals list is read with.
 ```
 
@@ -269,7 +273,7 @@ feat F-2: Companion Chat
     then: a companion chat panel is shown alongside the object
   req F-2.2:
     when: companion chat does not yet exist
-    then: op:EnsureCompanionChat creates one and optionally persists it
+    then: op:EnsureCompanionChat gives the panel an unsaved one, which is saved when something is first sent to it
   req F-2.3:
     when: op:EnsureCompanionChat resolves a companion chat
     then: op:BindChatContext runs every cap:SubjectContext contribution that applies to the primary
@@ -1631,6 +1635,15 @@ decision D-82: The section starts closed, and reads a session's context again wh
   for: user:dmaretskyi
   affects: [F-7.7]
   why: A session's context is read from its feed, so following every session's would cost a space with many sessions for a view that is rarely open.
+```
+
+```mdl
+decision D-83: The assistant gives the agent service what it knows about sessions as options: firing `AssistantEvents.Start`, making a chat (the unsaved one its panel shows, when there is one), binding a subject's context, and the model and provider a chat runs with. `RunPromptInChat` only turns its input into an event, and no operation fires the start event. The `CompanionAgentRunner` capability is removed. Implements `org.dxos.compute.agent-service#F-3` and `org.dxos.compute.agent-service#F-5`.
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [EnsureCompanionChat, F-2.2, F-2.3]
+  why: An event about an object then reaches the chat its panel shows, whoever sends it.
 ```
 
 ## Appendix: Extension Definitions

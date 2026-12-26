@@ -203,16 +203,14 @@ export const deliverToAgent = async ({
   // The header and the message as separate blocks, the header marked as the host's, as EDGE submits them.
   await run(
     Effect.gen(function* () {
-      const service = yield* Agent.Service;
-      yield* service.open(chat);
-      yield* service.submitPrompt(
-        chat,
-        [
+      yield* Agent.sendEvent({
+        content: [
           ContentBlock.Text.make({ text: promptHeader(message, agent), disposition: 'synthetic' }),
           ContentBlock.Text.make({ text: message.text }),
         ],
-        { sender: { name: message.author.name } },
-      );
+        target: { kind: 'session', session: chat },
+        sender: { name: message.author.name },
+      });
     }),
   );
   return chat;

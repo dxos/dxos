@@ -19,7 +19,7 @@ block below is discovered by the agentic-review harness.
 rule machine-written-prompt-text-is-synthetic: Text the reader did not write goes into a conversation as synthetic
   A user-role message is drawn as the reader's own words, so text that code places there on
   anyone else's behalf must carry `disposition: 'synthetic'`, which the chat draws as context
-  instead of a user bubble. Flag a text block built for `submitPrompt`, `enqueueMessage`,
+  instead of a user bubble. Flag a text block built for `Agent.sendEvent`,
   `Agent.delegate`'s `message`, `RunPromptInChat`, or a feed append with a user sender when its
   text comes from another session or agent (delegation, a relay), a trigger, a resumed question,
   a recovered tool result, or a runtime note such as "You have been assigned the task below.",
@@ -34,7 +34,7 @@ rule machine-written-prompt-text-is-synthetic: Text the reader did not write goe
   files:
     - packages/**/src/**/*.ts
     - packages/**/src/**/*.tsx
-  grep: submitPrompt|enqueueMessage|delegate\(|RunPromptInChat|_tag: 'text'|Text\.make\(
+  grep: sendEvent|submitPrompt|enqueueMessage|delegate\(|RunPromptInChat|_tag: 'text'|Text\.make\(
   unit: file
   context: diff
   system-one: on
@@ -53,8 +53,8 @@ rule standing-instructions-live-in-skills: What an agent is told to do every tim
   The procedure is then in the system prompt, cached across turns, drawn in the chat as a bound
   skill and not as a message, and shared by every run instead of being pasted into each one.
   Flag code that builds prompt text containing a procedure or role ("You are ...", numbered
-  steps, "use the ... tool", "always/never ...") and submits it with `submitPrompt`,
-  `enqueueMessage`, `RunPromptInChat`, `createRequest`, `Agent.delegate` or a feed append. Flag a
+  steps, "use the ... tool", "always/never ...") and submits it with
+  `Agent.sendEvent`, `RunPromptInChat`, `createRequest`, `Agent.delegate` or a feed append. Flag a
   routine or trigger seed whose `Instructions.text` is such a procedure when the same change
   could put it in a skill, and a template that interpolates the event's data into a paragraph of
   instructions. Do not flag a one-line statement of what happened ("A message has arrived in the
@@ -68,7 +68,7 @@ rule standing-instructions-live-in-skills: What an agent is told to do every tim
   files:
     - packages/**/src/**/*.ts
     - packages/**/src/**/*.tsx
-  grep: submitPrompt|enqueueMessage|RunPromptInChat|createRequest|delegate\(|Instructions\.make\(|makeRoutine\(
+  grep: sendEvent|submitPrompt|enqueueMessage|RunPromptInChat|createRequest|delegate\(|Instructions\.make\(|makeRoutine\(
   unit: file
   context: diff
   system-one: on

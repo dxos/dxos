@@ -17,10 +17,6 @@ way, as `ServiceOptions` [F-3].
 The interface holds only what needs the service's own state. Functions about the calling process or its
 session are statics of the `Agent` module over the process manager [F-4].
 
-> **Today** the service has 20 members, among them `submitPrompt`, `enqueueMessage`, `getContext`,
-> `addContext`, `waitForThread`, and the current-session functions. Finding, creating and preparing a session
-> is done by the operations `EnsureCompanionChat`, `BindChatContext` and `RunPromptInChat`.
-
 ```diagram
 diagram flow=down
 group callers "Callers" {
@@ -420,4 +416,22 @@ decision D-19: Approve [D-11] to [D-18].
   date: 2026-12-26
   by: user:dmaretskyi
   affects: [AgentService, EventRouter, ServiceOptions, CurrentSession, F-1, F-2, F-3, F-4, F-5, F-6]
+```
+
+```mdl
+decision D-20: The app's `onStart` does not have to run before a chat is given its context: plugin-assistant loads its context providers and chat state when the app is idle, not on `AssistantEvents.Start`. Fills in [D-14] and [D-16].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ServiceOptions, F-3.4, F-5.3]
+  why: The comment and channel runners bind context to a chat before they send anything to it, and operations no longer fire the event.
+```
+
+```mdl
+decision D-21: `AnswerQuestion` still wakes the asking session through `RunPromptInChat` rather than calling `sendEvent` itself. Fills in [D-9].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.1]
+  why: The answer must be recorded on a host that has no agent service, so the operation cannot declare one.
 ```
