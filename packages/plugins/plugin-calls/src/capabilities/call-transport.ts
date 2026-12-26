@@ -18,9 +18,11 @@ import * as Account from '@dxos/plugin-client/Account';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import { type Label } from '@dxos/ui-types';
 
+import { type DisplayNameDialogProps } from '#containers';
 import { CallsCapabilities } from '#types';
 
 import { makeAccountCheck } from '../calls/account-check.ts';
+import { DISPLAY_NAME_DIALOG } from '../constants.ts';
 import { CallsNamespace } from '../namespace.ts';
 
 const ACCOUNT_REQUIRED: Label = ['account-required.message', { ns: CallsNamespace.key }];
@@ -91,6 +93,23 @@ export default Capability.makeModule(
       });
     };
 
+    const join = async (roomId: string) => {
+      const callManager = capabilities.get(CallsCapabilities.Manager);
+      // Joining is exclusive — a second join is ignored (and `setRoomId` is ignored while joined),
+      // so leave any in-progress call before switching rooms.
+      if (callManager.joined) {
+        await callManager.leave();
+      }
+      callManager.setRoomId(roomId);
+      try {
+        await callManager.join();
+      } catch (error) {
+        // Shown here, so that no control that starts a call can fail in silence.
+        await showError(error);
+        throw error;
+      }
+    };
+
     return Capability.contribute(CallsCapabilities.CallTransportProvider, {
       kind: CLOUDFLARE_TRANSPORT_KIND,
       label: 'Cloudflare',
@@ -99,20 +118,17 @@ export default Capability.makeModule(
         return Atom.make((get) => (get(missing) ? ACCOUNT_REQUIRED : undefined));
       },
       join: async (roomId) => {
-        const callManager = capabilities.get(CallsCapabilities.Manager);
-        // Joining is exclusive — a second join is ignored (and `setRoomId` is ignored while joined),
-        // so leave any in-progress call before switching rooms.
-        if (callManager.joined) {
-          await callManager.leave();
+        const identity = capabilities.get(ClientCapabilities.IdentityService).getSnapshot();
+        // Asked here, so that no control that starts a call can skip it.
+        if (Option.isSome(identity) && !identity.value.displayName?.trim()) {
+          const { invokePromise } = capabilities.get(Capabilities.OperationInvoker);
+          await invokePromise(LayoutOperation.UpdateDialog, {
+            subject: DISPLAY_NAME_DIALOG,
+            props: { onSaved: () => join(roomId) } satisfies DisplayNameDialogProps,
+          });
+          return;
         }
-        callManager.setRoomId(roomId);
-        try {
-          await callManager.join();
-        } catch (error) {
-          // Shown here, so that no control that starts a call can fail in silence.
-          await showError(error);
-          throw error;
-        }
+        await join(roomId);
       },
       leave: async () => {
         const callManager = capabilities.get(CallsCapabilities.Manager);

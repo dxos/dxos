@@ -327,14 +327,21 @@ component Toolbar
 
 ```mdl
 component Lobby
-  desc: Pre-join surface. Shown when display name is missing or when a
-        preview is required before connecting.
+  desc: Pre-join surface. Shown when a preview is required before connecting.
   props:
     channel?: Channel
-  state:
-    displayName: string
   emits:
     onJoin()
+```
+
+```mdl
+component DisplayNameDialog
+  desc: Asks a user without a display name for one, saves it to their profile
+        and goes on with the join.
+  props:
+    onSaved()
+  state:
+    displayName: string
 ```
 
 ```mdl
@@ -521,7 +528,7 @@ feat F-1: Start Call from a Channel
 
   req F-1.3:
     when: user invokes the Start video call action and has no display name
-    then: Lobby is shown; on save of display name, op:startCall is invoked
+    then: DisplayNameDialog opens; on save of display name, op:startCall is invoked
     errors: [DisplayNameMissing]
 ```
 
@@ -628,18 +635,21 @@ feat F-5: Call Events
 ```
 
 ```mdl
-feat F-6: Lobby / Display Name Gate
-  uses: [CallArticle, Lobby, startCall]
+feat F-6: Display Name Gate
+  uses: [CallsCapabilities.CallTransportProvider, DisplayNameDialog, startCall]
 
   req F-6.1: Users without a profile.displayName cannot join a call.
   req F-6.2:
     when: a user without a display name attempts to join
-    then: Lobby is rendered (CallArticle is replaced by Lobby) with a
-          display-name form
+    then: DisplayNameDialog opens over whatever control started the call, and
+          no session is joined
   req F-6.3:
-    when: user submits a display name in the Lobby
-    then: identity.updateProfile({ displayName }) is invoked; op:startCall
-          resumes automatically
+    when: user submits a display name in the dialog, with its button or Enter
+    then: identity.updateProfile is invoked with the name and the rest of the
+          profile unchanged; op:startCall resumes automatically
+  req F-6.4:
+    when: user closes the dialog
+    then: the profile is unchanged and no session is joined
 ```
 
 ```mdl
@@ -781,7 +791,7 @@ scenario T-4: Display-name gate
   given: identity.profile.displayName is undefined
   when: user clicks "Start video call"
   then:
-    - Lobby is shown
+    - DisplayNameDialog is shown
     - op:startCall is NOT invoked
     - on submitting a display name, identity.updateProfile runs and
       op:startCall is invoked automatically
@@ -876,8 +886,8 @@ test QA-1: Start a video call from a Channel, toggle media, leave
   covers: [F-1.2, F-2.1, F-2.2, F-3.1, F-3.2, F-4.1, F-4.2, F-4.3, T-1, T-2, T-3, T-7]
   status: unverified
   given:
-    - an identity exists, with a display name set on its profile (F-6.1 — without one, Lobby
-      blocks the join)
+    - an identity exists, with a display name set on its profile (F-6.1 — without one, a dialog
+      asks for it before the join)
     - space: a space is open
     - channel: a Channel (chat) exists in that space, with plugin-thread active
     - plugin-calls is enabled — it defaults ON only in dev environments (isDev); elsewhere it must
@@ -1341,6 +1351,17 @@ decision D-40: QA-3 calls between the desktop app and a browser, and is run by h
   for: user:dmaretskyi
   affects: [QA-3]
   why: CI has no Mac to run it on.
+```
+
+```mdl
+decision D-41: A user without a display name is asked for one in a dialog that the transport provider's `join` opens, and the join resumes once they save it. Replaces the Lobby form of [F-6.2] and adds [F-6.4].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:wittjosiah
+  affects: [CallsCapabilities.CallTransportProvider, DisplayNameDialog, F-1.3, F-6.2, F-6.3, F-6.4, Lobby, T-4]
+  why: The prompt was lost when calls moved out of plugin-thread. A channel starts its call without a lobby, and every control that starts a call goes through the provider, so asking there covers them all.
+  rejected:
+    - A form in the Lobby: a call started from a channel's toolbar or its `/call` command never shows the Lobby.
 ```
 
 ## Appendix: Extension Definitions

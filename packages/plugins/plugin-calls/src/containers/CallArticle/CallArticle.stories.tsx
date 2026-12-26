@@ -4,12 +4,17 @@
 
 import { type Meta, type StoryObj } from '@storybook/react-vite';
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 import * as Atom from 'effect/reactivity/Atom';
-import React from 'react';
+import React, { useLayoutEffect } from 'react';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
+import * as Hooks from '@dxos/app-framework/Hooks';
 import * as Plugin from '@dxos/app-framework/Plugin';
+import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
+import * as StorybookPlugin from '@dxos/plugin-testing/StorybookPlugin';
 import { withLayout } from '@dxos/react-ui/testing';
 
 import { CallsCapabilities } from '#types';
@@ -61,6 +66,20 @@ const DefaultStory = () => {
   return <CallArticle roomId={STORY_ROOM_ID} />;
 };
 
+/** The lobby of a call whose join needs no meeting: it goes straight to a seeded call, under the user's saved name. */
+const LobbyStory = () => {
+  const callManager = Hooks.useCapability(CallsCapabilities.Manager);
+  const identity = Hooks.useCapability(ClientCapabilities.IdentityService);
+  useLayoutEffect(() => {
+    callManager.join = async () => {
+      const name = Option.getOrUndefined(identity.getSnapshot())?.displayName ?? '';
+      const named = { ...self, name };
+      callManager._setState(makeCallState(named, [named, makeUser('bob', 'Bob')]));
+    };
+  }, [callManager, identity]);
+  return <CallArticle roomId={STORY_ROOM_ID} />;
+};
+
 const meta = {
   title: 'plugins/plugin-calls/containers/CallArticle',
   render: DefaultStory,
@@ -79,4 +98,29 @@ export const Default: Story = {
 /** Another plugin's item (a transcription toggle) in the call. */
 export const WithMenu: Story = {
   decorators: [withCallManager({ plugins: [CallMenuStoryPlugin()] })],
+};
+
+/** A user without a display name is asked for one on Join, and is in the call once they save it. */
+export const WithoutDisplayName: Story = {
+  render: LobbyStory,
+  decorators: [withCallManager({ plugins: [StorybookPlugin.make({})] })],
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const join = await body.findByRole('button', { name: 'Join' }, { timeout: 20_000 });
+    // Disabled until the transport is contributed.
+    await waitFor(() => expect(join).toBeEnabled(), { timeout: 10_000 });
+    await userEvent.click(join);
+    const dialog = within(await body.findByTestId('calls.displayName.dialog', undefined, { timeout: 10_000 }));
+    await expect(body.queryByTestId('call.toolbar.leave')).toBeNull();
+
+    const input = await dialog.findByRole('textbox');
+    // A blank name is no name, so Enter leaves the dialog open.
+    await userEvent.type(input, '  {Enter}');
+    await expect(body.queryByTestId('call.toolbar.leave')).toBeNull();
+    await userEvent.clear(input);
+    await userEvent.type(input, 'Dana{Enter}');
+    await body.findByTestId('call.toolbar.leave', undefined, { timeout: 10_000 });
+    await body.findByText('Dana (You)');
+    await waitFor(() => expect(body.queryByTestId('calls.displayName.dialog')).toBeNull());
+  },
 };

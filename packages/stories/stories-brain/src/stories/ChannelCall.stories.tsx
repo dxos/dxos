@@ -153,12 +153,25 @@ const FakeAgentPlugin = Plugin.define(
   Plugin.make,
 );
 
-const decorators = (options: Pick<StoryHarness.Options, 'config' | 'Wrapper'>) => [
+/** Who starts the call. */
+const CALLER = 'Dana';
+
+type DecoratorOptions = Pick<StoryHarness.Options, 'config' | 'Wrapper'> & {
+  /** Leaves the caller without a display name, which starting a call then asks for. */
+  unnamed?: boolean;
+};
+
+const decorators = ({ unnamed, ...options }: DecoratorOptions) => [
   withMosaic(),
   ...StoryHarness.decorators({
     types: TYPES,
     plugins: [SpacePlugin.make({}), CallsPlugin.make(), ThreadPlugin.make(), FakeAgentPlugin()],
-    onInit: seed,
+    onInit: async (props) => {
+      if (!unnamed) {
+        await props.client.halo.updateProfile(create(ProfileDocumentSchema, { displayName: CALLER }));
+      }
+      await seed(props);
+    },
     ...options,
   }),
 ];
@@ -229,10 +242,12 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 // Calls are offered only where EDGE is configured; the simulation never contacts this one.
-const simulated = decorators({
+const SIMULATED = {
   config: new Config({ runtime: { services: { edge: { url: 'http://edge.invalid' } } } }),
   Wrapper: SimulatedCall,
-});
+};
+
+const simulated = decorators(SIMULATED);
 
 /** Start and leave a call from the channel, with no network. */
 export const Default: Story = { decorators: simulated };
@@ -282,6 +297,32 @@ export const Test: Story = {
     await canvas.findByRole('button', { name: 'Start video call' }, { timeout: 10_000 });
     await waitFor(() => expect(canvas.queryByTestId('deck.companion')).toBeNull());
     await expect(canvas.getAllByText(lastMessage)).toHaveLength(1);
+  },
+};
+
+/** A caller without a display name is asked for one: Cancel joins nothing, and a name saved with Enter joins the call. */
+export const DisplayNameTest: Story = {
+  decorators: decorators({ ...SIMULATED, unnamed: true }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(document.body);
+    const start = () => canvas.findByRole('button', { name: 'Start video call' }, { timeout: 30_000 });
+    const openDialog = async () => {
+      await userEvent.click(await start());
+      return within(await body.findByTestId('calls.displayName.dialog', undefined, { timeout: 10_000 }));
+    };
+
+    const cancelled = await openDialog();
+    await userEvent.click(cancelled.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(body.queryByTestId('calls.displayName.dialog')).toBeNull());
+    await expect(canvas.queryByRole('button', { name: 'Leave' })).toBeNull();
+
+    const dialog = await openDialog();
+    await expect(canvas.queryByRole('button', { name: 'Leave' })).toBeNull();
+    await userEvent.type(await dialog.findByRole('textbox'), `${CALLER}{Enter}`);
+    await canvas.findByRole('button', { name: 'Leave' }, { timeout: 10_000 });
+    await canvas.findByText(`${CALLER} (You)`);
+    await waitFor(() => expect(body.queryByTestId('calls.displayName.dialog')).toBeNull());
   },
 };
 
