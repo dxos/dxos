@@ -207,5 +207,23 @@ describe('analyzeText', () => {
       expect(kept.every(({ recordedAt }) => recordedAt !== '2020-01-01T00:00:00.000Z')).toBe(true);
       expect(kept[0].attribution.source).toBe(blockSource(subject, PARSER));
       expect(requests).toHaveLength(1);
+
+      yield* memory.put(older.map((fact) => ({ ...fact, graph: undefined })));
+      yield* run('', { removed: [PARSER] });
+      expect(yield* stored).toEqual([]);
+    }));
+
+  test('a model that answers nothing usable is given up on also where what is unread is scattered', () =>
+    Effect.gen(function* () {
+      const { run, state } = yield* setup();
+      const lines = Array.from({ length: 10 }, (_, index) => `Omar owns part ${index}.`);
+      const even = lines.filter((_, index) => index % 2 === 0);
+      yield* run(lines.join('\n\n'), { edited: even });
+      let asked = 0;
+      const reply = { parts: [ScriptedLanguageModel.text('I cannot do that.')] };
+      Object.defineProperty(state, 'reply', { get: () => (asked++, reply) });
+      expect((yield* Effect.exit(run(lines.join('\n\n'))))._tag).toBe('Failure');
+      // Three paragraphs, each asked for twice, and the getter is read twice for each request.
+      expect(asked).toBe(12);
     }));
 });

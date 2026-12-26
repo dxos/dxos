@@ -192,6 +192,13 @@ const NAMED_KINDS: ReadonlySet<string> = new Set(['person', 'org', 'place', 'eve
 /** Graph label of the `mentions` facts, which no statement the model emits shares. */
 const MENTIONS_GRAPH = 'mentions';
 
+/** Part of a word in a script that puts spaces between words and seldom inflects names; others attach to a name. */
+const WORD_PART = String.raw`[\p{Script=Latin}\p{N}]`;
+
+/** Whether the text holds the name as a whole, so that "Ann" is not found in "Joanna". */
+const holdsName = (text: string, name: string): boolean =>
+  new RegExp(`(?<!${WORD_PART})${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!${WORD_PART})`, 'u').test(text);
+
 /** A `mentions` fact of the document's conversation for each name its text holds; a name it does not hold is dropped. */
 const toMentions = (
   names: readonly ExtractedName[],
@@ -202,7 +209,7 @@ const toMentions = (
   const seen = new Set<string>();
   return names.flatMap(({ label, kind }) => {
     const name = normalizeText(label);
-    if (!kind || !NAMED_KINDS.has(kind) || !name || seen.has(name) || !text.includes(name)) {
+    if (!kind || !NAMED_KINDS.has(kind) || !name || seen.has(name) || !holdsName(text, name)) {
       return [];
     }
     seen.add(name);

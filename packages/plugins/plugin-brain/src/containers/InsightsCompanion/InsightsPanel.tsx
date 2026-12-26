@@ -22,6 +22,7 @@ import { Organization, Outline, Person } from '@dxos/types';
 
 import { BrainCapabilities } from '#types';
 
+import { TabPanel } from '../../components/index.ts';
 import { useFacts } from '../../hooks/use-facts.ts';
 import { type NamedEntity, isAbout, listedFacts, namedEntities } from '../../names.ts';
 import { BrainNamespace } from '../../namespace.ts';
@@ -101,7 +102,7 @@ export const InsightsPanel = ({ spaceId, subject, sourceLabel, onSelect, childre
             )}
           </Toolbar.Root>
         </Panel.Header>
-        <Panel.Body classNames='min-h-0' data-testid={`brain.insights.${scope}`}>
+        <TabPanel tab={tab} data-testid={`brain.insights.${scope}`}>
           {tab === 'pipeline' ? (
             <PipelinePanel
               registry={registry}
@@ -118,7 +119,7 @@ export const InsightsPanel = ({ spaceId, subject, sourceLabel, onSelect, childre
               {children}
             </FactList>
           )}
-        </Panel.Body>
+        </TabPanel>
       </Panel.Root>
     </Tabs.Root>
   );

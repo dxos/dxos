@@ -67,7 +67,11 @@ describe('names', () => {
 
   test('lists a statement that two devices read from the same text once', ({ expect }) => {
     const [okapi, porto] = [term('okapi', 'Okapi', 'org'), term('porto', 'Porto', 'place')];
-    expect(listedFacts([fact('a', okapi, porto), fact('b', okapi, porto)])).toHaveLength(1);
+    const twice = [fact('a', okapi, porto), fact('b', okapi, porto)];
+    expect(listedFacts(twice)).toHaveLength(1);
+    expect(namedEntities(twice).map(({ facts }) => facts)).toEqual([1, 1]);
+    const denied: Fact.Fact = { ...fact('c', okapi, porto), factuality: { value: 'CT-', polarity: '-' } };
+    expect(listedFacts([...twice, denied])).toHaveLength(2);
   });
 
   test('a fact is about a name also where its kind was not told', ({ expect }) => {

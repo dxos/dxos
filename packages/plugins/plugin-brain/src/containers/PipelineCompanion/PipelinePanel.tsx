@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { type PropsWithChildren, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 
 import { type Pipeline } from '@dxos/echo-memory';
 import { Scene2DView } from '@dxos/react-ui-canvas';
@@ -13,6 +13,7 @@ import * as Tabs from '@dxos/react-ui/Tabs';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 
 import { type FactStoreRegistry } from '../../capabilities/fact-store-registry.ts';
+import { TabPanel } from '../../components/index.ts';
 import { type NamedEntity } from '../../names.ts';
 import { BrainNamespace } from '../../namespace.ts';
 import { TOP_SOURCES, count, elapsed, modelName, moment, totals, usd } from './pipeline-diagram.ts';
@@ -70,7 +71,7 @@ export const PipelinePanel = ({ registry, spaceId, conversation, names: entities
             </Tabs.List>
           </Toolbar.Root>
         </Panel.Header>
-        <PipelineTabPanel tab={tab}>
+        <TabPanel tab={tab}>
           {tab === 'pipeline' ? (
             state && <PipelineDiagram state={state} />
           ) : (
@@ -80,7 +81,7 @@ export const PipelinePanel = ({ registry, spaceId, conversation, names: entities
               </ScrollArea.Viewport>
             </ScrollArea.Root>
           )}
-        </PipelineTabPanel>
+        </TabPanel>
         <Panel.Footer classNames='px-3 py-1 border-t border-separator'>
           <span role='status' className='text-xs text-fg-muted' data-testid='brain.pipeline.status'>
             {state ? statusOf(state) : none}
@@ -88,16 +89,6 @@ export const PipelinePanel = ({ registry, spaceId, conversation, names: entities
         </Panel.Footer>
       </Panel.Root>
     </Tabs.Root>
-  );
-};
-
-/** The chosen tab's panel. Not `Tabs.Content`, which mounts hidden for a frame, where the canvas would measure zero. */
-const PipelineTabPanel = ({ tab, children }: PropsWithChildren<{ tab: PipelineTab }>) => {
-  const { hidden: _hidden, ...props } = Tabs.useContext().getContentProps({ value: tab });
-  return (
-    <Panel.Body {...props} classNames='min-h-0 dx-focus-ring'>
-      {children}
-    </Panel.Body>
   );
 };
 

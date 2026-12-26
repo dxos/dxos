@@ -120,18 +120,20 @@ describe('QueryFacts trimming', () => {
         attribution: { ...fact.attribution, conversation: 'echo://space/document' },
       }),
     );
-    const { about, named } = await EffectEx.runPromise(
+    const { about, named, byIri } = await EffectEx.runPromise(
       Effect.gen(function* () {
         const store = yield* seededStore;
         yield* store.putFacts(mentions);
         return {
           about: yield* queryCompactFacts({ entity: 'alice' }),
           named: yield* queryCompactFacts({ entity: 'alice', predicate: 'mentions' }),
+          byIri: yield* queryCompactFacts({ entity: 'alice', predicate: 'https://schema.org/mentions' }),
         };
       }).pipe(Effect.provide(MemoryLayer)),
     );
     expect(about.facts.map(({ id }) => id).sort()).toEqual(['f-1', 'f-2']);
     expect(named.total).toBeGreaterThan(0);
+    expect(byIri.total).toBe(named.total);
   });
 
   test('cuts a large result to a window with a note, and offset reads the next window', async ({ expect }) => {

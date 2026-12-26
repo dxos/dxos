@@ -106,8 +106,10 @@ describe('MemorySqlite', () => {
       const mention = Fact.make({ ...fact, assertion: { ...fact.assertion, predicate: Fact.MENTIONS } });
       expect(Fact.isMention(mention)).toBe(true);
       yield* service.subscribe(subscription('watch', 'wake(dima) :- about(F, "dima").'));
-      expect(yield* service.put([mention])).toBe(0);
-      yield* service.put([], { replaces: [Fact.SourceUri.make('chat:general/other')] });
+      // Removing a fact is what rebuilds the rules.
+      const other = said('f3', 'kai', 'indexer');
+      expect(yield* service.put([mention, other])).toBe(0);
+      yield* service.put([], { replaces: [other.attribution.source] });
       expect(yield* service.put([said('f2', 'kai', 'dima')])).toBe(1);
       expect(yield* service.query(MemoryQuery.facts())).toHaveLength(2);
     }).pipe(Effect.provide(MemorySqlite.layerMemory)),

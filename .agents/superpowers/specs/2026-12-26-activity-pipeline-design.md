@@ -220,7 +220,7 @@ the text are not topics yet: the extraction drops them, and answering them belon
 ### Turning it on
 
 One settings object per article, a child of it, holds which steps are on and since when. For email the owner is the mailbox,
-as today. If two devices each create one, the oldest wins, as with routines. The companion shows a switch per step:
+as today. If two devices each create one, reading is on only while both say so. The companion shows a switch per step:
 
 - **Facts** is off until someone turns it on, with today's notice: everyone in the space sees the results, and reading uses
   the space's AI budget. For a document or outline it reads the whole text, and says how long that is. A chat still starts

@@ -100,23 +100,59 @@ describe('AnalyzeArticle', () => {
     }).pipe(Effect.provide(services())),
   );
 
-  it.live('turned off while it runs, it stops and keeps the batches it has read', () => {
+  /** Settings another device made before the two had synced. */
+  const addSettings = Effect.fnUntraced(function* (subject: Obj.Unknown, enabled: boolean) {
+    const [own] = yield* Database.query(ArticleInsights.query(subject)).run;
+    return yield* Database.add(
+      Obj.make(ArticleInsights.ArticleInsights, { [Obj.Meta]: { keys: Obj.getMeta(own).keys }, facts: { enabled } }),
+    );
+  });
+
+  /** Does `stop` once the second batch is asked for, which is never answered. */
+  const stopped = (stop: (document: Markdown.Document) => Effect.Effect<unknown, unknown, Database.Service>) => {
     let requests = 0;
     const respond = ScriptedExtractor.make();
     const ai = ScriptedLanguageModel.scriptedAiService((request) =>
       ++requests === 1 ? respond(request) : { parts: [ScriptedLanguageModel.text('')], delay: '30 seconds' },
     );
     return Effect.gen(function* () {
-      const content = Array.from({ length: 60 }, (_, index) => `Omar owns part ${index}.`).join('\n\n');
-      const document = yield* Database.add(Markdown.make({ content }));
+      const lines = Array.from({ length: 60 }, (_, index) => `Omar owns part ${index}.`);
+      const document = yield* Database.add(Markdown.make({ content: 'Priya owns the mailer.' }));
       yield* setEnabled(document, true);
+      yield* analyzeArticle.handler({ subject: Ref.make(document) });
+      requests = 0;
+      const text = yield* Database.load(document.content);
+      Obj.update(text, (text) => void (text.content = lines.join('\n\n')));
       const fiber = yield* Effect.forkChild(analyzeArticle.handler({ subject: Ref.make(document) }));
       yield* Effect.sleep('10 millis').pipe(Effect.repeat({ until: () => requests > 1 }));
-      yield* setEnabled(document, false);
-      expect(yield* Fiber.join(fiber)).toMatchObject({ read: 25 });
+      yield* stop(document);
+      expect(yield* Fiber.join(fiber)).toEqual({ read: 25, facts: 25, forgotten: 1 });
       expect(yield* objectsOf(document)).toHaveLength(25);
     }).pipe(Effect.provide(services(ai)));
-  });
+  };
+
+  it.live('turned off while it runs, it stops and keeps the batches it has read', () =>
+    stopped((document) => setEnabled(document, false)),
+  );
+
+  it.live('it stops for settings that arrive from another device while it runs', () =>
+    stopped((document) => addSettings(document, false)),
+  );
+
+  it.live('it stops when the document is deleted', () => stopped((document) => Database.remove(document)));
+
+  it.live('of settings that two devices made apart, one that says stop is enough', () =>
+    Effect.gen(function* () {
+      const document = yield* Database.add(Markdown.make({ content: DOCUMENT }));
+      const run = analyzeArticle.handler({ subject: Ref.make(document) });
+      yield* setEnabled(document, true);
+      const other = yield* addSettings(document, false);
+      expect(yield* run).toMatchObject({ read: 0 });
+      yield* setEnabled(document, true);
+      expect(other.facts.enabled).toBe(true);
+      expect(yield* run).toMatchObject({ read: 2 });
+    }).pipe(Effect.provide(services())),
+  );
 
   it.live('a sentence read while it was being typed leaves nothing behind once it is finished', () =>
     Effect.gen(function* () {

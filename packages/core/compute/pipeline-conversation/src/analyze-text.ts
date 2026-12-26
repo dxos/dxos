@@ -12,10 +12,19 @@ import { Person } from '@dxos/types';
 
 import { type AnalyzeResult } from './analyze.ts';
 import * as Profile from './Profile.ts';
-import { type Item, type ReadOptions, isRead, memoryFailed, read, sourcesWithFacts } from './read.ts';
+import {
+  type AnalyzeProgress,
+  type Item,
+  type ReadOptions,
+  isRead,
+  memoryFailed,
+  read,
+  sourcesWithFacts,
+} from './read.ts';
 import { type TextBlock } from './text-blocks.ts';
 
-export type AnalyzeTextOptions = Pick<ReadOptions<Item>, 'batchSize' | 'extract' | 'onProgress'> & {
+export type AnalyzeTextOptions = Pick<ReadOptions<Item>, 'batchSize' | 'extract'> & {
+  readonly onProgress?: (progress: AnalyzeProgress & Pick<AnalyzeResult, 'forgotten'>) => void;
   readonly title?: string;
   /** Everything the text says now. */
   readonly blocks: readonly TextBlock[];
@@ -50,7 +59,7 @@ export const blockSource = (subject: Obj.Unknown, key: string): Fact.SourceUri =
  */
 export const analyzeText = Effect.fn('Conversation.analyzeText')(function* (
   subject: Obj.Unknown,
-  { title, blocks, edited, removed = [], again = false, ...options }: AnalyzeTextOptions,
+  { title, blocks, edited, removed = [], again = false, onProgress, ...options }: AnalyzeTextOptions,
 ): Effect.fn.Return<
   AnalyzeResult,
   SemanticIndexError,
@@ -81,7 +90,8 @@ export const analyzeText = Effect.fn('Conversation.analyzeText')(function* (
     yield* memory.put([], { replaces: gone }).pipe(Effect.mapError(memoryFailed));
   }
   if (!again) {
-    yield* keepNewestReading(stored);
+    const forgotten = new Set<string>(gone);
+    yield* keepNewestReading(stored.filter(({ attribution }) => !forgotten.has(attribution.source)));
   }
 
   const wanted = edited && new Set(edited);
@@ -104,6 +114,7 @@ export const analyzeText = Effect.fn('Conversation.analyzeText')(function* (
   const people = unread.size > 0 ? yield* Database.query(Filter.type(Person.Person)).run : [];
   const { read: count, facts } = yield* read(items, unread, {
     ...options,
+    onProgress: (progress) => onProgress?.({ ...progress, forgotten: gone.length }),
     extract: { ...options.extract, names: true },
     people,
     speakerOf: () => Effect.succeed({}),

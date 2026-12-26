@@ -4,7 +4,7 @@
 
 import { describe, test } from 'vitest';
 
-import { documentBlocks, outlineBlocks } from './text-blocks.ts';
+import { documentBlocks, findQuote, outlineBlocks } from './text-blocks.ts';
 
 describe('documentBlocks', () => {
   test('a heading is what a paragraph is under, not a paragraph', ({ expect }) => {
@@ -20,6 +20,7 @@ describe('documentBlocks', () => {
     expect(keys('# A\n\nOne.\n\nTwo.')).toEqual(keys('# B\n\nOne.\n\nTwo.'));
     expect(keys('One.\n\nTwo.').sort()).toEqual(keys('Two.\n\nOne.').sort());
     expect(keys('- [ ] Ship it')).toEqual(keys('- [x] Ship it'));
+    expect(keys('* One\n+ Two\n1) Three')).toEqual(keys('- One\n- Two\n1. Three'));
     expect(keys('One.\n\nOne.')).toEqual(['One.']);
   });
 
@@ -39,7 +40,7 @@ describe('documentBlocks', () => {
   test('emphasis is not part of what a paragraph says, so formatting a word keeps its key', ({ expect }) => {
     const [{ text }] = documentBlocks('It needs **40 TB** of *fast* __cheap__ _new_ ~~old~~ `ssd` ***storage***.');
     expect(text).toBe('It needs 40 TB of fast cheap new old ssd storage.');
-    const plain = '* one\n* two * 3 * 4 is a_b_c and 2*3*4';
+    const plain = '- one\n- two * 3 * 4 is a_b_c and 2*3*4';
     expect(documentBlocks(plain)[0].text).toBe(plain);
   });
 
@@ -83,5 +84,53 @@ describe('outlineBlocks', () => {
 
   test('ticking an item keeps its key', ({ expect }) => {
     expect(outlineBlocks('- [ ] One')).toEqual(outlineBlocks('- [x] One'));
+  });
+});
+
+describe('findQuote', () => {
+  /** What is found of a quote in the block that starts with `start`. */
+  const found = (markdown: string, start: string, quote?: string, outline = false) => {
+    const block = (outline ? outlineBlocks : documentBlocks)(markdown).findLast(({ text }) => text.startsWith(start));
+    const range = findQuote(markdown, { outline, key: block?.key ?? '', quote });
+    return range && markdown.slice(range.from, range.to);
+  };
+
+  test('finds a quote through formatting, line breaks and links', ({ expect }) => {
+    expect(found('So **Priya** owns\nthe [mailer](echo:/a/b).', 'So', 'priya owns the mailer')).toBe(
+      'Priya** owns\nthe [mailer',
+    );
+    expect(found('[Priya](echo:/a/b) owns it.', 'Priya', 'Priya owns it.')).toBe('Priya](echo:/a/b) owns it');
+    expect(found('North**pine** is in Oslo.', 'North', 'Northpine is in Oslo')).toBe('North**pine** is in Oslo');
+  });
+
+  test('finds whole words only', ({ expect }) => {
+    expect(findQuote('Supriya owns it. Priya owns it.', { outline: false, key: 'x', quote: 'Priya' })).toBeUndefined();
+    const text = 'Supriya owns it. Priya owns it.';
+    expect(findQuote(text, { outline: false, key: text, quote: 'Priya owns it' })).toEqual({ from: 17, to: 30 });
+  });
+
+  test('looks in the block it was read from, not in code or another item that says the same', ({ expect }) => {
+    const document = '---\ntitle: x\n---\n<!-- a\n\nb -->\n```\nPriya owns it.\n```\r\n\r\nNote: Priya owns it.';
+    const [{ key }] = documentBlocks(document);
+    expect(findQuote(document, { outline: false, key, quote: 'Priya owns it' })?.from).toBe(
+      document.lastIndexOf('Priya'),
+    );
+    const outline = '- Okapi\n  - owner: Ben\n- Northpine\n  - owner: Ben';
+    const last = outlineBlocks(outline).at(-1);
+    expect(findQuote(outline, { outline: true, key: last?.key ?? '', quote: 'owner: Ben' })?.from).toBe(
+      outline.lastIndexOf('owner'),
+    );
+  });
+
+  test('finds the whole block where it does not hold the quote', ({ expect }) => {
+    expect(found('One.\n\nPriya owns it.', 'Priya', 'Omar owns it')).toBe('Priya owns it');
+    expect(found('One.\n\nPriya owns it.', 'Priya')).toBe('Priya owns it');
+  });
+
+  test('links that are not finished are searched at once', ({ expect }) => {
+    const text = `${'Priya ]('.repeat(16_000)}\n\nPriya owns it.`;
+    const start = performance.now();
+    expect(found(text, 'Priya owns', 'Priya owns it')).toBe('Priya owns it');
+    expect(performance.now() - start).toBeLessThan(500);
   });
 });

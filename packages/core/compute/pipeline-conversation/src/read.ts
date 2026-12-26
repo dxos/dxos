@@ -256,12 +256,13 @@ export const read = Effect.fn('Conversation.read')(function* <I extends Item>(
       : yield* extractTranscriptFacts(docs, extractOptions);
   });
 
+  /** Counted over the whole read, as an item that is already read parts the ones around it into batches of one. */
+  let failed = 0;
   const unclear: { readonly item: I; readonly error: SemanticIndexError }[] = [];
 
   /** Reads a batch, and when it fails each item on its own, so only the one at fault is held back. */
   const readBatch = Effect.fnUntraced(function* (batch: readonly I[]) {
     const attempts = [batch, ...(batch.length > 1 ? batch.map((item) => [item]) : [])];
-    let failed = 0;
     for (const [index, attempt] of attempts.entries()) {
       const result = yield* Effect.result(extract(attempt));
       if (Result.isSuccess(result)) {

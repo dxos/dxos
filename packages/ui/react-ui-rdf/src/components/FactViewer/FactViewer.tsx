@@ -261,7 +261,7 @@ const FactViewerList = ({ classNames, children }: FactViewerListProps) => {
             // Groups have no fixed height (a quote, a TriG snippet), so each is measured as it scrolls into view.
             <VirtualList
               count={groups.length + lead}
-              getKey={(index) => (index < lead ? 'lead' : groups[index - lead].key)}
+              getKey={(index) => (index < lead ? 'lead' : `group:${groups[index - lead].key}`)}
               renderItem={(index) => (index < lead ? children : <FactViewerGroup group={groups[index - lead]} />)}
               scrollElement={viewport}
               estimateSize={ESTIMATED_GROUP_HEIGHT}

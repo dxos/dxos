@@ -25,22 +25,19 @@ export class ArticleInsights extends Type.makeObject<ArticleInsights>(
 export const query = (article: Obj.Unknown) =>
   Query.select(Filter.foreignKeys(ArticleInsights, [{ source: KEY_SOURCE, id: article.id }]));
 
-/** The one that counts: the oldest, which every device picks alike. */
-export const pick = (found: readonly ArticleInsights[]): ArticleInsights | undefined =>
-  [...found].sort((left, right) => left.id.localeCompare(right.id)).at(0);
-
-export const find = Effect.fnUntraced(function* (article: Obj.Unknown) {
-  return pick(yield* Database.query(query(article)).run);
-});
+/** Whether the article is read for facts: not once any of its settings objects says stop, whichever device made it. */
+export const isFactsEnabled = (found: readonly ArticleInsights[]): boolean =>
+  found.length > 0 && found.every(({ facts }) => facts.enabled);
 
 /** Turns the reading of the article for facts on or off. */
 export const setFactsEnabled = Effect.fnUntraced(function* (article: Obj.Unknown, enabled: boolean) {
-  const existing = yield* find(article);
-  if (existing) {
-    Obj.update(existing, (existing) => {
-      existing.facts.enabled = enabled;
+  const found = yield* Database.query(query(article)).run;
+  for (const insights of found) {
+    Obj.update(insights, (insights) => {
+      insights.facts.enabled = enabled;
     });
-  } else if (enabled) {
+  }
+  if (found.length === 0 && enabled) {
     const insights = Obj.make(ArticleInsights, {
       [Obj.Meta]: { keys: [{ source: KEY_SOURCE, id: article.id }] },
       facts: { enabled },

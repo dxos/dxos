@@ -53,6 +53,7 @@ export const namedEntities = (facts: readonly Fact.Fact[], contacts: readonly Kn
       found.set(iri, { id: iri, label, kind, linked: true, facts: 0 });
     }
   }
+  const listed = new Set(listedFacts(facts));
   for (const fact of facts) {
     // A name that is both subject and object is still in one fact.
     const counted = new Set<string>();
@@ -61,7 +62,7 @@ export const namedEntities = (facts: readonly Fact.Fact[], contacts: readonly Kn
       if (name && !counted.has(name.id)) {
         counted.add(name.id);
         const known = found.get(name.id);
-        found.set(name.id, { ...name, ...known, facts: (known?.facts ?? 0) + (Fact.isMention(fact) ? 0 : 1) });
+        found.set(name.id, { ...name, ...known, facts: (known?.facts ?? 0) + (listed.has(fact) ? 1 : 0) });
       }
     }
   }
@@ -77,7 +78,8 @@ export const listedFacts = (facts: readonly Fact.Fact[]): Fact.Fact[] => [
       .filter((fact) => !Fact.isMention(fact))
       .map((fact) => {
         const { subject, predicate, object } = fact.assertion;
-        return [JSON.stringify([fact.attribution.source, subject, predicate, object]), fact] as const;
+        const { polarity } = fact.factuality;
+        return [JSON.stringify([fact.attribution.source, subject, predicate, object, polarity]), fact] as const;
       }),
   ).values(),
 ];

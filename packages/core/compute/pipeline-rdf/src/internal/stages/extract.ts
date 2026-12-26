@@ -283,7 +283,8 @@ export const parseTranscriptPayload = (raw: string): TranscriptPayload => ({
 /** A span that parses as JSON with a `facts` array; its entries stay unknown so each one is decoded on its own. */
 const decodeFactsSpan = Schema.decodeUnknownOption(
   Schema.fromJsonString(
-    Schema.Struct({ facts: Schema.Array(Schema.Unknown), names: Schema.optional(Schema.Array(Schema.Unknown)) }),
+    // Names of any shape, so that malformed ones do not cost the facts.
+    Schema.Struct({ facts: Schema.Array(Schema.Unknown), names: Schema.optional(Schema.Unknown) }),
   ),
 );
 
@@ -299,7 +300,9 @@ const salvagePayload = <F>(
     if (Option.isSome(payload)) {
       return {
         facts: payload.value.facts.flatMap((entry) => Option.toArray(decode(entry))),
-        names: (payload.value.names ?? []).flatMap((entry) => Option.toArray(decodeName(entry))),
+        names: Array.isArray(payload.value.names)
+          ? payload.value.names.flatMap((entry) => Option.toArray(decodeName(entry)))
+          : [],
       };
     }
   }

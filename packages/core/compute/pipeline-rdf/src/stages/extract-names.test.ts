@@ -41,6 +41,23 @@ describe('extraction of names', () => {
   );
 
   it.effect(
+    'a name is a whole word, except where words are not set apart',
+    Effect.fnUntraced(function* () {
+      const [doc] = DOCS;
+      const docs = ['Ann joined.', 'Joanna joined.', "Ann's team met.", '田中さんが来た。'].map((text, index) => ({
+        ...doc,
+        text,
+        source: `doc#${index}`,
+      }));
+      const names = ['Ann', '田中'].map((label) => ({ label, kind: 'person' }));
+      const results = yield* extractTranscriptFacts(docs, { names: true }).pipe(
+        Effect.provide(queuedAiService([{ facts: [], names }], [])),
+      );
+      expect(results.map(({ facts }) => facts.length)).toEqual([1, 0, 1, 1]);
+    }),
+  );
+
+  it.effect(
     'the request does not ask for names unless told to, and ignores any it is given',
     Effect.fnUntraced(function* () {
       const prompts: unknown[] = [];

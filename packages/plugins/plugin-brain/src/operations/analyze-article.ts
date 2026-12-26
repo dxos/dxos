@@ -32,17 +32,31 @@ const lockOf = (article: Article): Semaphore.Semaphore => {
   return lock;
 };
 
-const turnedOff = (insights: ArticleInsights.ArticleInsights) =>
-  Effect.callback<void>((resume) => {
+/** Completes once the article is deleted or its reading is turned off, also by a settings object that arrives later. */
+const turnedOff = Effect.fnUntraced(function* (article: Article, found: readonly ArticleInsights.ArticleInsights[]) {
+  const { db } = yield* Database.Service;
+  yield* Effect.callback<void>((resume) => {
+    const query = db.query(ArticleInsights.query(article));
+    const watched = new Map<ArticleInsights.ArticleInsights, () => void>();
     const check = () => {
-      if (!insights.facts.enabled) {
+      const present = [...watched.keys()].filter((settings) => !Obj.isDeleted(settings));
+      if (Obj.isDeleted(article) || !ArticleInsights.isFactsEnabled(present)) {
         resume(Effect.void);
       }
     };
-    const unsubscribe = Obj.subscribe(insights, check);
-    check();
-    return Effect.sync(unsubscribe);
+    const watch = (settings: readonly ArticleInsights.ArticleInsights[]) => {
+      for (const object of settings) {
+        if (!watched.has(object)) {
+          watched.set(object, Obj.subscribe(object, check));
+        }
+      }
+      check();
+    };
+    const unsubscribe = [Obj.subscribe(article, check), query.subscribe(() => watch(query.results))];
+    watch(found);
+    return Effect.sync(() => [...unsubscribe, ...watched.values()].forEach((unsubscribe) => unsubscribe()));
   });
+});
 
 const handler = BrainOperation.AnalyzeArticle.pipe(
   Operation.withHandler(
@@ -54,8 +68,8 @@ const handler = BrainOperation.AnalyzeArticle.pipe(
       }
       return yield* lockOf(subject).withPermit(
         Effect.gen(function* () {
-          const insights = yield* ArticleInsights.find(subject);
-          if (!insights?.facts.enabled) {
+          const settings = yield* Database.query(ArticleInsights.query(subject)).run;
+          if (!ArticleInsights.isFactsEnabled(settings)) {
             return NOTHING;
           }
           const blocks = yield* loadBlocks(subject);
@@ -81,13 +95,13 @@ const handler = BrainOperation.AnalyzeArticle.pipe(
                 title,
                 blocks,
                 onProgress: (progress) => {
-                  done = { ...NOTHING, read: progress.read, facts: progress.facts };
+                  done = { read: progress.read, facts: progress.facts, forgotten: progress.forgotten };
                   onProgress(progress);
                 },
               }).pipe(Effect.tap(() => Effect.sync(() => sessions.set(subject, { present, edited: written })))),
           ).pipe(
             // Each batch is stored as it is read, so stopping between them keeps the ones before.
-            Effect.raceFirst(turnedOff(insights).pipe(Effect.map(() => done))),
+            Effect.raceFirst(turnedOff(subject, settings).pipe(Effect.map(() => done))),
           );
         }),
       );

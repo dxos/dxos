@@ -8,7 +8,7 @@ import * as Effect from 'effect/Effect';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
-import { Database, Obj, Ref } from '@dxos/echo';
+import { Obj, Ref } from '@dxos/echo';
 import { log } from '@dxos/log';
 import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
 
@@ -47,8 +47,8 @@ export default Capability.makeModule(
       }
       return Effect.gen(function* () {
         // The operation checks this too; asked here so that writing starts none while nobody turned it on.
-        const insights = yield* ArticleInsights.find(article).pipe(Effect.provide(Database.layer(db)));
-        if (!insights?.facts.enabled) {
+        const settings = yield* Effect.promise(() => db.query(ArticleInsights.query(article)).run());
+        if (!ArticleInsights.isFactsEnabled(settings)) {
           return;
         }
         const { invokePromise } = capabilities.get(Capabilities.OperationInvoker);

@@ -568,12 +568,13 @@ feat F-8: Facts from documents and outlines as they are written
     then: it is read again
 
   req F-8.7:
-    when: reading is turned off while a run is going on, or before it starts
-    then: no more is sent to a model, and what was read is kept
+    when: reading is turned off while a run is going on, or before it starts, on this device or another
+    then: once this device knows, no more is sent to a model, and what was read is kept; it stays off until a member
+          turns it on again, also where two devices had each turned it on before they synced
 
   req F-8.8:
     when: the document or outline is deleted
-    then: a lookup does not return its facts
+    then: a run that is going on stops, and a lookup does not return its facts
 
   req F-8.9:
     when: a document is in the rich text format
@@ -1235,6 +1236,34 @@ decision D-59: A code fence that is not closed yet ends at the next blank line. 
   affects: [F-8.4, analyzeArticle]
   why: Someone writing a code block would otherwise make every later paragraph count as removed, and pay to read them all again.
   rejected: Leaving out the rest of the document, as a renderer does.
+```
+
+```mdl
+decision D-60: An article with several settings objects is read only while all of them say so, and turning reading on or off changes them all. Fills in [D-50].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8.7, analyzeArticle]
+  why: Two devices can each make one before they sync, and a member's stop must not be undone by the other's.
+  rejected: Letting the oldest count, which can be the one that was not stopped.
+```
+
+```mdl
+decision D-61: A run stops when its document is deleted. Fills in [D-49].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8.8, analyzeArticle]
+  why: It would otherwise store facts after the cleanup that a lookup makes.
+```
+
+```mdl
+decision D-62: The marker a list is written with is formatting. Extends [D-52].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-8.4, F-8.6]
+  why: `-`, `*` and `+` are drawn alike, so changing one would pay to read the same words again.
 ```
 
 Extension block types used in this document are defined below using

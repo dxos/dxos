@@ -3,14 +3,16 @@
 //
 
 import { EditorView } from '@codemirror/view';
+import { useAtomValue } from '@effect/atom-react/Hooks';
+import * as Atom from 'effect/reactivity/Atom';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
 import { Obj, Ref } from '@dxos/echo';
 import { type Fact } from '@dxos/echo-memory';
-import { useObject, useQuery } from '@dxos/echo-react';
+import { useQuery } from '@dxos/echo-react';
 import { type SpaceId } from '@dxos/keys';
-import { Profile } from '@dxos/pipeline-conversation';
+import { Profile, findQuote } from '@dxos/pipeline-conversation';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import { Outline } from '@dxos/types';
 
@@ -19,7 +21,6 @@ import { BrainCapabilities, BrainOperation, ArticleInsights as Settings } from '
 import { type Article } from '../../article-text.ts';
 import { useArticleBlocks, useArticleFacts } from '../../hooks/use-article.ts';
 import { BrainNamespace } from '../../namespace.ts';
-import { findQuote } from '../../quote.ts';
 import { InsightsPanel } from './InsightsPanel.tsx';
 import { ReadingSwitch } from './ReadingSwitch.tsx';
 
@@ -66,12 +67,11 @@ export const ArticleInsights = ({ spaceId, article }: ArticleInsightsProps) => {
   const handleSelect = useCallback(
     ({ assertion, attribution }: Fact.Fact) => {
       const view = editors?.get(Obj.getURI(article));
-      if (!view) {
-        return;
-      }
-      const markdown = view.state.doc.toString();
+      const block = blocks.get(attribution.source);
       const range =
-        findQuote(markdown, assertion.quote ?? '') ?? findQuote(markdown, blocks.get(attribution.source)?.text ?? '');
+        view &&
+        block &&
+        findQuote(view.state.doc.toString(), { outline: isOutline, key: block.key, quote: assertion.quote });
       if (range) {
         view.dispatch({
           selection: { anchor: range.from, head: range.to },
@@ -79,7 +79,7 @@ export const ArticleInsights = ({ spaceId, article }: ArticleInsightsProps) => {
         });
       }
     },
-    [editors, article, blocks],
+    [editors, article, isOutline, blocks],
   );
 
   return (
@@ -106,15 +106,18 @@ export const ArticleInsights = ({ spaceId, article }: ArticleInsightsProps) => {
 const useReading = (spaceId: SpaceId, article: Article) => {
   const { invokePromise } = Hooks.useOperationInvoker();
   const found = useQuery(Obj.getDatabase(article), Settings.query(article));
-  const [facts] = useObject(Settings.pick(found), 'facts');
-  const enabled = facts?.enabled ?? false;
+  const enabled = useAtomValue(
+    useMemo(
+      () =>
+        Atom.make((get) => {
+          found.forEach((settings) => get(Obj.atomProperty(settings, 'facts')));
+          return Settings.isFactsEnabled(found);
+        }),
+      [found],
+    ),
+  );
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string>();
-
-  // Reads what is unread, which is all a rich text document gets: its editor does not report what is typed.
-  useEffect(() => {
-    void invokePromise(BrainOperation.AnalyzeArticle, { subject: Ref.make(article) }, { spaceId });
-  }, [invokePromise, article, spaceId]);
 
   const read = useCallback(
     async (options: { again?: boolean } = {}) => {
@@ -130,6 +133,9 @@ const useReading = (spaceId: SpaceId, article: Article) => {
     [invokePromise, article, spaceId],
   );
 
+  // Reads what is unread, which is all a rich text document gets: its editor does not report what is typed.
+  useEffect(() => void read(), [read]);
+
   const toggle = useCallback(async () => {
     const { error } = await invokePromise(
       BrainOperation.SetArticleAnalysis,
@@ -143,5 +149,12 @@ const useReading = (spaceId: SpaceId, article: Article) => {
     }
   }, [invokePromise, article, spaceId, enabled, read]);
 
-  return { enabled, reading, error, toggle, readAgain: useCallback(() => read({ again: true }), [read]) };
+  // The first read finds out only when it runs whether it may.
+  return {
+    enabled,
+    reading: enabled && reading,
+    error,
+    toggle,
+    readAgain: useCallback(() => read({ again: true }), [read]),
+  };
 };
