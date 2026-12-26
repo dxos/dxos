@@ -21,6 +21,7 @@ import * as ChatCompletionsAdapter from '../ChatCompletionsAdapter.ts';
 import * as GeminiResolver from './GeminiResolver.ts';
 
 const FLASH = 'com.google.model.gemini-3-5-flash.default';
+const FLASH_LITE = 'com.google.model.gemini-3-5-flash-lite.default';
 const GEMMA = 'com.google.model.gemma-4-12b.default';
 const DEEPSEEK = 'com.deepseek.model.deepseek-v4-flash.default';
 
@@ -57,6 +58,15 @@ describe('GeminiResolver', () => {
     Effect.fn(function* ({ expect }) {
       const body = yield* send(FLASH, { provider: Provider.edge.id, thinking: false });
       expect(body.reasoning_effort).toBe('low');
+    }),
+  );
+
+  it.effect(
+    'does not raise the effort of a model that is not marked as thinking',
+    Effect.fn(function* ({ expect }) {
+      const body = yield* send(FLASH_LITE, { provider: Provider.edge.id, thinking: false });
+      expect(body.model).toBe('google/gemini-3.5-flash-lite');
+      expect(body).not.toHaveProperty('reasoning_effort');
     }),
   );
 
