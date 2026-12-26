@@ -40,10 +40,16 @@
       "path": "../../core/compute/compute"
     },
     {
+      "path": "../../core/compute/compute-runtime"
+    },
+    {
       "path": "../../core/echo/echo"
     },
     {
       "path": "../../core/echo/echo-client"
+    },
+    {
+      "path": "../../core/protocols"
     },
     {
       "path": "../../sdk/app-framework"
@@ -62,6 +68,9 @@
     },
     {
       "path": "../plugin-claude"
+    },
+    {
+      "path": "../plugin-client"
     },
     {
       "path": "../plugin-projects"

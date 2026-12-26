@@ -3,6 +3,7 @@
 //
 
 import type * as Reducer from '@dxos/compute/Reducer';
+import * as Transcript from '@dxos/compute/Transcript';
 import { EntityId } from '@dxos/keys';
 import { type LaneLine, type ThreadLane, laneTag } from '@dxos/react-ui-assistant/types';
 import { Message } from '@dxos/types';
@@ -37,12 +38,10 @@ const toLines = (message: Message.Message): LaneLine[] => {
   });
 };
 
-/** A lane's title when it has none of its own (a turn on main): the start of its request. */
-const titleOf = (messages: readonly Message.Message[]): string | undefined => {
-  const request = messages.find((message) => message.sender.role === 'user');
-  const value = request ? Message.extractText(request).replace(/\s+/g, ' ').trim() : '';
-  return value.length === 0 ? undefined : value.length > 80 ? `${value.slice(0, 79)}…` : value;
-};
+/** A lane's title: its own, else (a turn on main) the start of its request. */
+const titleOf = (lane: Reducer.Lane, messages: readonly Message.Message[]): string | undefined =>
+  (lane.purpose !== undefined ? Transcript.toTitle(lane.purpose) : undefined) ??
+  Transcript.requestTitle(messages.filter(({ sender }) => sender.role === 'user').map(({ blocks }) => blocks));
 
 /**
  * Lane rows kept between arrangements of one chat: a row is reused while its text is unchanged, so a lane's card keeps
@@ -176,7 +175,7 @@ export const arrangeLanes = ({
     return {
       id: lane.id,
       hue: hueOf(lane),
-      title: lane.purpose ?? titleOf(buckets.get(lane.id) ?? []),
+      title: titleOf(lane, buckets.get(lane.id) ?? []),
       // A delegated lane is a thread of this chat, whoever runs it.
       ...(lane.kind === 'fresh'
         ? { owner: 'thread' }
@@ -184,7 +183,9 @@ export const arrangeLanes = ({
           ? { owner: lane.owner.name }
           : {}),
       status: lane.status,
-      ...(waitingOn ? { waitingOn: { hue: hueOf(waitingOn), title: waitingOn.purpose } } : {}),
+      ...(waitingOn
+        ? { waitingOn: { hue: hueOf(waitingOn), title: titleOf(waitingOn, buckets.get(waitingOn.id) ?? []) } }
+        : {}),
       started: lane.created,
       // A background lane's header rides on its final answer.
       first: finals.get(lane.id) ?? buckets.get(lane.id)?.[0]?.id,

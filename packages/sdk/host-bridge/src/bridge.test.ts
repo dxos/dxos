@@ -14,11 +14,13 @@ import { WebSocket as NodeWebSocket, WebSocketServer } from 'ws';
 
 import { Config, createClientServices } from '@dxos/client';
 import { type ClientServicesRpc, makeDeferredClientServicesRpc } from '@dxos/client-protocol';
+import * as EffectEx from '@dxos/effect/EffectEx';
 import { ConfigSchema } from '@dxos/protocols/buf/dxos/config_pb';
 
 import { type HostAddress, parseHostAddress } from './address.ts';
-import { registerDevServerHost } from './app/dev-server.ts';
+import { type RegisterDevServerHostOptions, registerDevServerHost } from './app/dev-server.ts';
 import { registerTauriHost } from './app/tauri.ts';
+import { invokeHostOperation } from './operation-rpc.ts';
 import { HOST_PATH } from './protocol.ts';
 import { HostRelay, type HostRelayOptions } from './vite-plugin/relay.ts';
 
@@ -130,6 +132,53 @@ describe('dev server bridge', () => {
     const closed = services.closed?.waitForCount(1);
     dispose();
     expect(await closed).toBeInstanceOf(Error);
+  });
+
+  describe('operations', () => {
+    const openOperations = async (services: Partial<RegisterDevServerHostOptions['services']>) => {
+      const origin = await startRelay();
+      stubBrowserWebSocket(origin);
+      const dispose = registerDevServerHost({ services: { ...makeServices('app'), ...services }, origin });
+      onTestFinished(dispose);
+      const address = parseHostAddress(origin);
+      await vi.waitUntil(() => getName(address).catch(() => undefined));
+      return { address, dispose };
+    };
+
+    test('run in the app, which returns their output', async ({ expect }) => {
+      const { address } = await openOperations({
+        invokeOperation: async (key, input, options) => ({ key, input, options }),
+      });
+      const request = { key: 'org.example.echo', input: { text: 'hello' }, spaceId: 'space' };
+      expect(await EffectEx.runPromise(invokeHostOperation(address, request))).toEqual({
+        key: request.key,
+        input: request.input,
+        options: { spaceId: 'space' },
+      });
+    });
+
+    test('report why they failed', async ({ expect }) => {
+      const { address } = await openOperations({ invokeOperation: () => Promise.reject(new Error('No such chat.')) });
+      await expect(EffectEx.runPromise(invokeHostOperation(address, { key: 'x', input: {} }))).rejects.toThrow(
+        'No such chat.',
+      );
+    });
+
+    test('end when the app goes away', async ({ expect }) => {
+      const { promise: started, resolve: onStarted } = Promise.withResolvers<void>();
+      const { address, dispose } = await openOperations({
+        invokeOperation: () => {
+          onStarted();
+          return new Promise(() => {});
+        },
+      });
+      const running = expect(
+        EffectEx.runPromise(invokeHostOperation(address, { key: 'x', input: {} })),
+      ).rejects.toThrow();
+      await started;
+      dispose();
+      await running;
+    });
   });
 
   test('says so when no app is open', async ({ expect }) => {

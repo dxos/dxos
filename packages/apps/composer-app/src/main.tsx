@@ -661,7 +661,13 @@ const main = async () => {
 
   // The popover is a second page of the same app, and one page answers `dx`.
   if (!isPopover) {
-    void offerClientServices({ client, services, isDesktopApp: isTauri && !isMobile, isDevServer: __DX_HOST_BRIDGE__ });
+    void offerClientServices({
+      client,
+      services,
+      composer,
+      isDesktopApp: isTauri && !isMobile,
+      isDevServer: __DX_HOST_BRIDGE__,
+    });
   }
 
   startupMark('plugins:start');

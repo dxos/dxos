@@ -7,6 +7,9 @@ import { BaseError } from '@dxos/errors';
 /** `runPromptInChat` was given neither a chat nor an object whose companion chat should run it. */
 export class ChatNotSpecifiedError extends BaseError.extend('ChatNotSpecifiedError', 'Pass `chat` or `companionTo`.') {}
 
+/** `sendToSession` was given an id that no chat in the space has. */
+export class ChatNotFoundError extends BaseError.extend('ChatNotFoundError', 'No such chat in the space.') {}
+
 /** A comment-thread agent turn was asked for on a thread that is not yet saved. */
 export class CommentThreadNotPersistedError extends BaseError.extend(
   'CommentThreadNotPersistedError',

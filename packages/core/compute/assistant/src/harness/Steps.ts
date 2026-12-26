@@ -527,10 +527,16 @@ export const extension = ({ chat, feed, db }: Session, { maxIdle = 2 }: Options 
       }
       return undefined;
     },
-    restate: Effect.gen(function* () {
-      const open = (yield* current).filter(isOpen);
-      return open.length > 0 ? [`The steps of this session that are not finished:\n${yield* printSome(open)}`] : [];
-    }),
+    // Every step tool answers with the list, so the steps are out of view only after a compaction.
+    restate: (reason) =>
+      reason === 'began'
+        ? Effect.succeed(undefined)
+        : Effect.gen(function* () {
+            const open = (yield* current).filter(isOpen);
+            return open.length > 0
+              ? [`The steps of this session that are not finished:\n${yield* printSome(open)}`]
+              : [];
+          }),
     requestEnded: Effect.gen(function* () {
       const steps = yield* current;
       const owed = steps.filter(isOwed);

@@ -194,7 +194,9 @@ export const provider = (options?: Options): MachineService.ProviderFactory =>
     get: (ref) =>
       ref.id === machine.info.id
         ? Effect.succeed(machine)
-        : Effect.fail(new MachineService.MachineError({ message: `No host machine '${ref.id}'.` })),
+        : MachineService.isAbsolutePath(ref.id)
+          ? Effect.succeed(MachineService.inDirectory(machine, ref.id))
+          : Effect.fail(new MachineService.MachineError({ message: `No host machine '${ref.id}'.` })),
   }));
 
 /** {@link MachineService.MachineService} with the desktop host alone. */

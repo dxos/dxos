@@ -4,7 +4,7 @@ description: >-
   Run `dx` commands and `dx eval` programs inside a Composer app that is already open — a local dev
   server or the desktop app — by setting `DX_HOST`. Use when asked to read, query, create or change
   data in the running Composer (spaces, objects, documents, tasks), to invoke an operation in it, to
-  seed it with data, or to check what a change did to its data. For the page itself (UI state,
+  seed it with data, to prompt a chat's agent and wait for its answer, or to check what a change did to its data. For the page itself (UI state,
   plugins, layout) use `composer-debug`; for a scripted UI test use `composer-qa`.
 ---
 
@@ -67,7 +67,20 @@ yield* print(yield* Operation.invoke(create, { name: 'Notes', content: '# Notes'
 JS
 ```
 
-## 3. Find the API
+## 3. Prompt an agent in the app
+
+`dx session prompt` sends a prompt to a chat, blocks until the agent's turn has settled, and prints its answer. The turn
+runs in the app and shows in the chat. It can take many minutes, so run it in the background. The agent can run commands
+on the person's machine: prompt only the chats you were asked to.
+
+```bash
+dx session prompt <chat id> --space-id <id> --file prompt.md
+dx session prompt <chat id> --space-id <id> --event "CI failed on the branch."   # an event, not the person's words
+```
+
+`Lost the connection` means that the page reloaded. Read the chat before you send the prompt again.
+
+## 4. Find the API
 
 Ask the program environment instead of guessing names:
 

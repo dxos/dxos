@@ -36,7 +36,7 @@ const report = (result, code) => {
 
 const fail = (error) => report({ applied: false, files: [], error }, 1);
 
-const contains = (dir, target) => target === dir || target.startsWith(dir + sep);
+const contains = (dir, target) => target === dir || target.startsWith(dir.endsWith(sep) ? dir : dir + sep);
 
 const readStdin = async () => {
   // Decoded once, after the last chunk: decoding per chunk turns a multi-byte character split across

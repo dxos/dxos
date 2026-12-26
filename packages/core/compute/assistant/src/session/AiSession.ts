@@ -25,7 +25,7 @@ import { Resource } from '@dxos/context';
 import { Database, Feed, Obj, Registry } from '@dxos/echo';
 import * as RuntimeProvider from '@dxos/effect/RuntimeProvider';
 import { invariant } from '@dxos/invariant';
-import { EID } from '@dxos/keys';
+import { EID, EntityId } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { McpToolkit } from '@dxos/mcp-client';
 import { type ContentBlock, Message } from '@dxos/types';
@@ -106,9 +106,12 @@ export type RunProps<R = never> = {
 
   /**
    * Notes placed in the conversation, never in the system prompt: when the turn begins, and after a summary replaced
-   * the history, when what it dropped has to be said again.
+   * the history, when what it dropped has to be said again. `seen` is the conversation as the turn has it.
    */
-  notes?: (reason: 'began' | 'compacted') => Effect.Effect<readonly string[], never, Database.Service>;
+  notes?: (
+    reason: 'began' | 'compacted',
+    seen: readonly Message.Message[],
+  ) => Effect.Effect<readonly string[], never, Database.Service>;
 };
 
 export type TurnSource = TrajectoryStore.TurnSource;
@@ -249,14 +252,14 @@ export class Session extends Resource {
   }
 
   /**
-   * The events one output of the turn becomes. The turn's prompt is its first user message (see
-   * `TrajectoryStore.promptEvents`); any later user-role output is a note from the system (e.g. a tool fault), not
-   * something a person typed.
+   * The events one output of the turn becomes. The turn's prompt is the message with its id (see
+   * `TrajectoryStore.promptEvents`); any other user-role output is a note from the system (e.g. a tool fault, or what
+   * is said again after a summary, which comes before the prompt), not something a person typed.
    */
   #outputEvents(
     message: Message.Message,
     turn: Trajectory.ThreadId,
-    prompt: { source?: TurnSource; resumed: boolean; written: boolean; steered: Set<string> },
+    prompt: { id: string; source?: TurnSource; resumed: boolean; steered: Set<string> },
   ) {
     if (message.sender.role !== 'user') {
       return [toEvent(message, turn)];
@@ -265,10 +268,9 @@ export class Session extends Resource {
     if (prompt.steered.has(message.id)) {
       return TrajectoryStore.promptEvents(message, turn, { message: message.id });
     }
-    if (prompt.written) {
+    if (message.id !== prompt.id) {
       return [toEvent(message, turn, { role: 'event', name: 'system' })];
     }
-    prompt.written = true;
     return TrajectoryStore.promptEvents(message, turn, prompt.source, { resumed: prompt.resumed });
   }
 
@@ -313,7 +315,12 @@ export class Session extends Resource {
                 delegate: params.delegation,
               }),
             );
-      const prompt = { source, resumed, written: false, steered: new Set<string>() };
+      const prompt = {
+        id: source && 'message' in source ? source.message : EntityId.random(),
+        source,
+        resumed,
+        steered: new Set<string>(),
+      };
       markWork('session.history-loaded');
       const skills = this.context.getSkills();
       const objects = this.context.getObjects();
@@ -366,7 +373,7 @@ export class Session extends Resource {
         afterSummary: params.notes
           ? Effect.suspend(() => {
               compacted = true;
-              return params.notes?.('compacted') ?? Effect.succeed([]);
+              return params.notes?.('compacted', []) ?? Effect.succeed([]);
             }).pipe(Effect.provideService(Database.Service, Context.get(this._runtime, Database.Service)))
           : undefined,
         onOutput: (message) =>
@@ -382,13 +389,13 @@ export class Session extends Resource {
         instructions: this.#instructions,
         prompt: params.prompt,
         sender: params.sender,
-        promptId: source && 'message' in source ? source.message : undefined,
+        promptId: prompt.id,
         system: params.system,
         systemPrompt: yield* formatSystem(skills, objects),
       });
 
       if (params.notes && !compacted) {
-        for (const note of yield* params.notes('began')) {
+        for (const note of yield* params.notes('began', history)) {
           yield* request.submitNotice(note);
         }
       }

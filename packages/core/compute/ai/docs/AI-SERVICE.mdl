@@ -679,3 +679,12 @@ decision D-19: Functions and hosted agents on EDGE resolve every model with `Edg
   affects: [EdgeResolver, F-4.2]
   why: The binding call carries no client identity, which the HTTP route requires, so EDGE answers it through a method only a bound worker can call; a deployed script reaches models through EDGE, so a provider SDK in its runtime is dead weight.
 ```
+
+```mdl
+decision D-20: `EdgeResolver` sends the catalog's `maxTokens` as `maxOutputTokens`, and each Gemini model has one, 64,000, which covers its thinking and its reply.
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [GenerateRequest, EdgeResolver]
+  why: EDGE's catalog can be older than the caller's, and its fallback of 8,192 ended Gemini's turns in the middle of a thought, with no reply.
+```

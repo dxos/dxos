@@ -17,6 +17,7 @@ import { Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
 import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import { type ContentBlock, Message } from '@dxos/types';
 
+import { AgentError } from '../errors.ts';
 import * as AcpAgent from './AcpAgent.ts';
 import { makeFakeAgent } from './testing/fake-agent.ts';
 
@@ -291,6 +292,39 @@ describe('AcpAgent', () => {
       expect(servers).toEqual(['new: linear.example.com', 'load: linear.example.com, github.example.com']);
       expect(offers).toEqual([['key-1'], ['key-2'], ['key-1', 'none']]);
       expect(AcpAgent.sessionIdOf(chat, 'fake')).toBe('fake-1');
+    }).pipe(Effect.scoped, Effect.provide(TestLayer)),
+  );
+
+  it.live('reopens the session when the chat works in another folder', () =>
+    Effect.gen(function* () {
+      const { feed, chat, options } = yield* setup();
+      const folders: string[] = [];
+      const app = makeFakeAgent({ folders });
+      const turn = (prompt: string, cwd: string) =>
+        AcpAgent.runTurn(
+          { ...options, connect: () => Effect.succeed(inMemory(app)), workspace: () => Effect.succeed(cwd) },
+          { chat, feed },
+          { prompt },
+        );
+      yield* turn('first', '/work');
+      yield* turn('second', '/work');
+      yield* turn('third', '/moved');
+      expect(folders).toEqual(['/work', '/moved']);
+      expect(AcpAgent.sessionIdOf(chat, 'fake')).toBe('fake-1');
+    }).pipe(Effect.scoped, Effect.provide(TestLayer)),
+  );
+
+  it.live('a device without a folder for the chat does not claim it', () =>
+    Effect.gen(function* () {
+      const { feed, chat, options } = yield* setup();
+      const here = { ...options, device: () => 'here' };
+      const refused = { ...here, workspace: () => Effect.fail(new AgentError({ message: 'elsewhere' })) };
+      const exit = yield* Effect.exit(AcpAgent.runTurn(refused, { chat, feed }, { prompt: 'first' }));
+      expect(exit._tag).toBe('Failure');
+      expect(chat.session?.host).toBeUndefined();
+
+      yield* AcpAgent.runTurn(here, { chat, feed }, { prompt: 'second' });
+      expect(chat.session?.host).toBe('here');
     }).pipe(Effect.scoped, Effect.provide(TestLayer)),
   );
 

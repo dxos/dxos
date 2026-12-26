@@ -16,6 +16,7 @@ import * as Reducer from '@dxos/compute/Reducer';
 import * as Trajectory from '@dxos/compute/Trajectory';
 import * as Transcript from '@dxos/compute/Transcript';
 import { type Database, Feed, Filter, type Obj, Ref } from '@dxos/echo';
+import { log } from '@dxos/log';
 import { Message } from '@dxos/types';
 
 import * as Legacy from './Legacy.ts';
@@ -301,6 +302,33 @@ export const threadAnswer = (
 ): Effect.Effect<string | undefined, never, Database.Service> =>
   Effect.map(load(feed, Reducer.thread), ({ state }) => finalAnswer(state, thread) || undefined);
 
+/**
+ * The last thing the assistant said in the turn or thread that answered `prompt`, up to the next prompt there: one a
+ * person typed, or one of `others`. What the harness adds along the way (a background tool's result) is part of the
+ * answer's turn, and so is a prompt the running turn took up. Undefined when the assistant said nothing.
+ */
+export const answerTo = (
+  feed: Feed.Feed,
+  prompt: Trajectory.EventId,
+  { others = new Set() }: { others?: ReadonlySet<Trajectory.EventId> } = {},
+): Effect.Effect<string | undefined, never, Database.Service> =>
+  Effect.map(load(feed, Reducer.thread), ({ state }) => {
+    const start = state.items.findIndex(({ id, status }) => id === prompt && status === 'consumed');
+    if (start === -1) {
+      return undefined;
+    }
+    const { lane, thread } = state.items[start];
+    const turn = state.items.slice(start + 1).filter((item) => item.lane === lane);
+    const next = turn.findIndex(
+      (item) =>
+        (item.thread === undefined || item.thread !== thread) &&
+        (others.has(item.id) ||
+          (item.sender.role === 'user' &&
+            item.blocks.some((block) => block._tag === 'text' && block.disposition !== 'synthetic'))),
+    );
+    return lastAnswer(next === -1 ? turn : turn.slice(0, next)) || undefined;
+  });
+
 /** Ends a thread without joining it to main. */
 export const closeThread = (
   feed: Feed.Feed,
@@ -366,8 +394,11 @@ export const delegatedThread = Effect.fnUntraced(function* (
 
 /** The text of a lane's last assistant message: what a subagent answers. */
 const finalAnswer = (view: Reducer.ThreadView, lane: Trajectory.ThreadId): string =>
-  view.items
-    .filter((item) => item.lane === lane && item.sender.role === 'assistant' && item.status !== 'rewound')
+  lastAnswer(view.items.filter((item) => item.lane === lane));
+
+const lastAnswer = (items: Reducer.ThreadView['items']): string =>
+  items
+    .filter((item) => item.sender.role === 'assistant' && item.status !== 'rewound')
     .map((item) => Message.extractText(Message.make({ sender: 'assistant', blocks: [...item.blocks] })).trim())
     .filter((value) => value.length > 0)
     .at(-1) ?? '';
@@ -739,6 +770,37 @@ export const interruptedLane = Effect.fnUntraced(function* (
   const { state } = yield* load(feed, Reducer.prompt);
   const parent = state.threads[turn]?.parent;
   return parent !== undefined && state.threads[parent] && !state.threads[parent].closed ? { thread: parent } : {};
+});
+
+/**
+ * Ends the threads whose work died with their process, and joins what they did to main as a stopped thread's is: left
+ * open they would read as running for good, and a thread that waits for one would wait in vain. A thread that one of the
+ * `pending` prompts runs in stays open. Only for a process that runs the feed's threads and has none running.
+ */
+export const endAbandonedThreads = Effect.fnUntraced(function* (
+  feed: Feed.Feed,
+  { pending, policy = DEFAULT_THREAD_POLICY }: { pending: readonly Message.Message[]; policy?: ThreadPolicy },
+): Effect.fn.Return<void, never, Database.Service> {
+  const { state: view } = yield* load(feed, Reducer.thread);
+  const open = view.lanes.filter(
+    (lane) =>
+      (lane.kind === 'light' || lane.kind === 'fresh') &&
+      (lane.status === 'running' || lane.status === 'waiting') &&
+      mergePolicyOf(policy, lane.kind) === 'auto',
+  );
+  if (open.length === 0) {
+    return;
+  }
+  const waiting = new Set(pending.map(({ id }) => id));
+  const resumed = new Set(view.items.filter(({ id }) => waiting.has(id)).map(({ lane }) => lane));
+  const { state: session } = yield* load(feed, Reducer.session);
+  for (const lane of open.filter(({ id }) => !resumed.has(id))) {
+    log.info('ending a thread its process abandoned', { thread: lane.id, started: lane.created });
+    for (const turn of session.turns.filter((turn) => turn !== lane.id && view.laneOf[turn] === lane.id)) {
+      yield* append(feed, [interrupted(turn)]);
+    }
+    yield* mergeThread(feed, lane.id, undefined, { policy });
+  }
 });
 
 /**

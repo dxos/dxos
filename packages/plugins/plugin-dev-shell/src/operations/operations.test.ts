@@ -3,16 +3,26 @@
 //
 
 import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterAll, beforeAll, describe, test } from 'vitest';
 
+import * as Capability from '@dxos/app-framework/Capability';
+import * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
+import { layerCurrentProcess } from '@dxos/compute-runtime/testing';
+import * as Agent from '@dxos/compute/Agent';
 import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Process from '@dxos/compute/Process';
 import * as Skill from '@dxos/compute/Skill';
+import * as Workspace from '@dxos/compute/Workspace';
+import { Annotation, Database, Feed, Obj, Ref } from '@dxos/echo';
+import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 
 import { DevShellOperationHandlerSet } from '#operations';
@@ -21,6 +31,7 @@ import { DevShellSkill } from '#skills';
 import { DevShellOperation } from '#types';
 
 import { type Host, startHost } from '../vite-plugin/testing.ts';
+import { machineFor } from './workspace-machine.ts';
 
 /**
  * Covers the wiring the app depends on: the skill's tool ids resolving to these definitions, the
@@ -40,7 +51,7 @@ describe('dev shell operations', () => {
     // this supplies the origin the page would have.
     realFetch = globalThis.fetch;
     const patched: typeof globalThis.fetch = (input, init) =>
-      realFetch(typeof input === 'string' && input.startsWith('/') ? host.path : input, init);
+      realFetch(typeof input === 'string' && input.startsWith('/') ? new URL(input, host.path) : input, init);
     globalThis.fetch = patched;
   });
 
@@ -91,18 +102,92 @@ describe('dev shell operations', () => {
     expect(result.error).to.be.a('string');
   });
 
+  describe('in a session', () => {
+    const DEVICE = 'this-device';
+    let folder: string;
+
+    beforeAll(() => {
+      folder = path.join(root, 'workspace');
+      fs.mkdirSync(path.join(folder, 'nested'), { recursive: true });
+    });
+
+    const makeSession = () => Agent.makeSession({ feed: Ref.make(Feed.make()) });
+
+    const run = <A, E>(effect: Effect.Effect<A, E, MachineService.MachineService>) =>
+      EffectEx.runPromise(effect.pipe(Effect.provide(machines)));
+
+    test('commands and files are held to its folder', async ({ expect }) => {
+      const session = makeSession();
+      Workspace.setHostPath(session, DEVICE, folder);
+      const machine = await run(machineFor(session, DEVICE));
+
+      const result = await run(machine.exec({ command: 'pwd; echo "$DX_DEV_SHELL_ROOT"', cwd: 'nested' }));
+      expect(result.stdout).to.eq(`${path.join(folder, 'nested')}\n${folder}\n`);
+
+      await run(machine.writeFile('written.txt', new TextEncoder().encode('here')));
+      expect(fs.readFileSync(path.join(folder, 'written.txt'), 'utf8')).to.eq('here');
+      expect(fs.existsSync(path.join(root, 'written.txt'))).to.be.false;
+
+      // The dev server's own root is outside the session's folder like any other directory.
+      await expect(run(machine.exec({ command: 'pwd', cwd: root }))).rejects.toThrow(/outside/);
+      await expect(run(machine.listFiles(root))).rejects.toThrow(/outside/);
+    });
+
+    test("a session with no folder uses the dev server's root", async ({ expect }) => {
+      const machine = await run(machineFor(makeSession(), DEVICE));
+      expect((await run(machine.exec({ command: 'pwd' }))).stdout).to.eq(`${root}\n`);
+    });
+
+    test('a folder that is gone is reported, not replaced', async ({ expect }) => {
+      const session = makeSession();
+      Workspace.setHostPath(session, DEVICE, path.join(folder, 'missing'));
+      const machine = await run(machineFor(session, DEVICE));
+      await expect(run(machine.exec({ command: 'pwd' }))).rejects.toThrow(/does not exist/);
+    });
+
+    test('bash refuses to run when the folder is on another device', async ({ expect }) => {
+      const session = makeSession();
+      Workspace.setHostPath(session, 'another-device', folder);
+      await expect(invoke(DevShellOperation.Bash, { script: 'pwd' }, session)).rejects.toThrow(/another machine/);
+    });
+  });
+
   /**
    * Loads the handler through the set the plugin contributes and validates the result against the
    * definition's output schema — the shape the model actually receives, which the handler's own types
    * do not pin down (an extra or missing optional field passes typecheck and fails at the tool call).
    */
-  // The host is the dev server's machine, as in a page the dev server serves.
-  const invoke = <I, O>(definition: Operation.Definition<I, O, MachineService.MachineService>, input: I): Promise<O> =>
+  const invoke = <I, O>(
+    definition: Operation.Definition<
+      I,
+      O,
+      MachineService.MachineService | Process.ManagerService | Database.Service | Capability.Service
+    >,
+    input: I,
+    session?: Agent.Session,
+  ): Promise<O> =>
     EffectEx.runPromise(
       Effect.gen(function* () {
         const { handler } = yield* OperationHandlerSet.getHandler(DevShellOperationHandlerSet, definition);
-        const output = yield* handler(input);
+        const saved = session && (yield* Database.add(session));
+        const annotations = Annotation.buildDictionary((dictionary) => {
+          if (saved) {
+            Annotation.setDictionary(dictionary, Process.SessionAnnotation, Obj.getURI(saved));
+          }
+        });
+        const output = yield* handler(input).pipe(Effect.provide(layerCurrentProcess(annotations)));
         return yield* Schema.decodeUnknownEffect(definition.output)(output);
-      }).pipe(Effect.provide(MachineService.layer([Effect.sync(() => DevServerMachine.provider())]))),
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            machines,
+            TestDatabaseLayer({ types: [Agent.Session, Feed.Feed] }),
+            Layer.succeed(Capability.Service, CapabilityManager.make({ registry: Registry.make() })),
+          ),
+        ),
+      ),
     );
+
+  // The host is the dev server's machine, as in a page the dev server serves.
+  const machines = MachineService.layer([Effect.sync(() => DevServerMachine.provider())]);
 });

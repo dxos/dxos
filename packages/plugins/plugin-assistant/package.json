@@ -276,6 +276,7 @@
     "@dxos/plugin-status-bar": "workspace:*",
     "@dxos/plugin-tasks": "workspace:*",
     "@dxos/plugin-transcription": "workspace:*",
+    "@dxos/protocols": "workspace:*",
     "@dxos/react-client": "workspace:*",
     "@dxos/react-hooks": "workspace:*",
     "@dxos/react-list": "workspace:*",
@@ -302,7 +303,8 @@
     "@dxos/util": "workspace:*",
     "@effect/ai-openai": "catalog:",
     "@effect/atom-react": "catalog:",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "yaml": "catalog:"
   },
   "devDependencies": {
     "@dxos/assistant-toolkit": "workspace:*",
@@ -315,7 +317,6 @@
     "@dxos/plugin-preview": "workspace:*",
     "@dxos/plugin-table": "workspace:*",
     "@dxos/plugin-testing": "workspace:*",
-    "@dxos/protocols": "workspace:*",
     "@dxos/random": "workspace:*",
     "@dxos/react-ui": "workspace:*",
     "@dxos/react-ui-syntax-highlighter": "workspace:*",

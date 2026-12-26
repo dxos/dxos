@@ -6,9 +6,11 @@
 
 import * as Schema from 'effect/Schema';
 
+import * as Capability from '@dxos/app-framework/Capability';
 import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
-import { DXN } from '@dxos/echo';
+import * as Process from '@dxos/compute/Process';
+import { Database, DXN } from '@dxos/echo';
 import { trim } from '@dxos/util';
 
 /**
@@ -42,7 +44,7 @@ export const Bash = Operation.make({
     description: trim`
       Run a shell script on the developer's machine and return its output.
 
-      The script runs under bash in the harness's working directory, so pipes, redirections, globs
+      The script runs under bash in this session's working folder, so pipes, redirections, globs
       and multiple lines all work as they would in a terminal. Use it to explore and inspect (ls,
       cat, rg, git status, git diff), and to run the project's own tooling (tests, linters, builds).
 
@@ -57,8 +59,8 @@ export const Bash = Operation.make({
     }),
     cwd: Schema.optional(Schema.String).annotate({
       description: trim`
-        Directory to run in, relative to the harness root. Defaults to the root itself; a path
-        outside it is refused.
+        Directory to run in, relative to the session's working folder. Defaults to the folder
+        itself; a path outside it is refused.
       `,
     }),
     timeout: Schema.optional(Schema.Number).annotate({
@@ -80,7 +82,7 @@ export const Bash = Operation.make({
     cwd: Schema.String.annotate({ description: 'Absolute directory the script ran in.' }),
     durationMs: Schema.Number,
   }),
-  services: [MachineService.MachineService],
+  services: [MachineService.MachineService, Process.ManagerService, Database.Service, Capability.Service],
 });
 
 export const Edits = Operation.make({
@@ -104,7 +106,7 @@ export const Edits = Operation.make({
       description: 'Edits to apply, in order.',
     }),
     cwd: Schema.optional(Schema.String).annotate({
-      description: 'Directory relative paths resolve against, relative to the harness root.',
+      description: "Directory relative paths resolve against, relative to the session's working folder.",
     }),
   }),
   output: Schema.Struct({
@@ -121,5 +123,5 @@ export const Edits = Operation.make({
       description: 'Set iff applied is false; names the failing edit and why it did not match.',
     }),
   }),
-  services: [MachineService.MachineService],
+  services: [MachineService.MachineService, Process.ManagerService, Database.Service, Capability.Service],
 });

@@ -72,7 +72,7 @@ export const makeRequest = (
     const request: AiProtocol.GenerateRequest = {
       model: config.model,
       ...(config.provider !== undefined ? { provider: config.provider } : {}),
-      prompt,
+      prompt: signsToolCalls(config.model) ? signFirstCalls(prompt) : prompt,
       ...(options.tools.length > 0 ? { tools: toolDefinitions(options.tools) } : {}),
       toolChoice: options.toolChoice,
       responseFormat: responseFormat(options.responseFormat),
@@ -215,6 +215,30 @@ const signsToolCalls = (model: string): boolean => {
   const id = DXN.tryMake(model);
   return id !== undefined && Model.developer(id) === 'com.google';
 };
+
+/** What Google documents for a call it has no signature for (Vertex AI, "Thought signatures"). */
+const UNSIGNED_CALL = { google: { thoughtSignature: 'skip_thought_signature_validator' } };
+
+/**
+ * Marks the first tool call of each assistant message that has no signature. Gemini refuses the whole conversation
+ * over one, and it can lack one: Gemini sometimes sends none, and another model wrote the call before a switch.
+ */
+const signFirstCalls = (prompt: AiProtocol.GenerateRequest['prompt']): AiProtocol.GenerateRequest['prompt'] =>
+  prompt.map((message) => {
+    if (message.role !== 'assistant' || typeof message.content === 'string') {
+      return message;
+    }
+    const first = message.content.find((part) => part.type === 'tool-call');
+    if (first === undefined || first.options?.google !== undefined) {
+      return message;
+    }
+    return {
+      ...message,
+      content: message.content.map((part) =>
+        part === first ? { ...part, options: { ...part.options, ...UNSIGNED_CALL } } : part,
+      ),
+    };
+  });
 
 /**
  * Copies the metadata of each `tool-call` onto the call's `tool-params-start`, the part {@link AiParser} builds the

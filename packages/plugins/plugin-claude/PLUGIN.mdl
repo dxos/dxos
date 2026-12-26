@@ -342,6 +342,20 @@ feat F-9: Claude Code (cloud)
       folder on this device, below the project's repositories, as a path the
       user types or, in the desktop app and under a dev server, chooses in the
       system's folder dialog
+
+  req F-9.8:
+    when: a chat has a working folder of its own on this device
+    then: |
+      Claude Code works in that folder, or in a worktree of it when the chat
+      was delegated a task; a chat whose folders, its own or its project's,
+      are all on other devices is refused with that reason
+
+  req F-9.9:
+    when: a chat's folder changes between turns
+    then: |
+      the next turn runs in the new folder; a chat with a worktree is refused
+      when the new folder belongs to another repository or to none, and keeps
+      its worktree when its tasks are deleted
 ```
 
 ## Acceptance
@@ -806,6 +820,40 @@ decision D-19: The code folder field uses the form toolkit's directory field (`D
   date: 2026-12-24
   by: user:dmaretskyi
   affects: [F-9.6]
+```
+
+```mdl
+decision D-20: The code folder is the project's workspace annotation (`Workspace.WorkspacesAnnotation`), one path per device, instead of this plugin's device-local state, so Composer's own agent works in it too. A folder already in that state is read until the folder is next set. Replaces the device-local storage of [D-14].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.6, F-9.8]
+  why: The dev shell's tools need the same folder and cannot read another plugin's state.
+  rejected:
+    - Moving the stored folders in a migration, since the state is per device and reading it costs one lookup.
+```
+
+```mdl
+decision D-21: A chat delegated a task works in a worktree whichever folder it has, settled by its first turn. A folder set only on other devices is refused for a project as for a chat. Extends [D-20].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-8.3, F-9.8, F-9.9]
+  why: A delegated chat takes its caller's folder, so it worked in the caller's checkout; and an agent moved to another directory later loses its conversation.
+  rejected:
+    - Moving the worktree when the folder changes to another repository, which would leave the changes in it behind.
+```
+
+```mdl
+decision D-22: Folders in this plugin's device-local state (`State.repositories`) are copied onto their projects' workspace annotations (`Workspace.WorkspacesAnnotation`) as each space becomes ready, without overwriting a folder already on the project. The stored folder stays until the folder is next set, so a lost copy is made again. Revises the part of [D-20] that left stored folders in state until edited.
+  date: 2026-12-26
+  by: agent:kai
+  for: user:dmaretskyi
+  affects: [F-9.6, F-9.8]
+  why: `Workspace.resolve` reads only the workspace annotation, so a project whose folder stayed in `State.repositories` gave its chats neither `AGENTS.md` nor the repository's skills.
+  rejected:
+    - Teaching `Workspace.resolve` to fall back to `State.repositories`, which would couple shared workspace resolution to this plugin's legacy state.
+    - Removing the stored folder once it is copied, which loses it when the copy is not saved, or when another device writes the project's first folder at the same time.
 ```
 
 ## Appendix: Extension Definitions

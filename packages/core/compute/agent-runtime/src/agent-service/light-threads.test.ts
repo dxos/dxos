@@ -419,6 +419,91 @@ describe('light threads (scripted)', () => {
     { timeout: 30_000 },
   );
 
+  it.effect(
+    'the next prompt ends the threads a dead process left open, and keeps what they did',
+    Effect.fnUntraced(
+      function* (_) {
+        const session = yield* AgentService.createSession();
+        yield* session.submitPrompt('Name a colour.');
+        yield* session.waitForCompletion();
+
+        // What a process that died mid-way leaves: one thread whose turn never ended, one whose turn did.
+        const prompt = Message.make({ sender: { role: 'user' }, blocks: [{ _tag: 'text', text: 'Name an animal.' }] });
+        const cut = yield* TrajectoryStore.openLightThread(session.feed, { purpose: 'Cut off' });
+        const turn = yield* TrajectoryStore.beginTurn(session.feed, { thread: cut });
+        yield* TrajectoryStore.append(session.feed, TrajectoryStore.promptEvents(prompt, turn));
+        const unmerged = yield* TrajectoryStore.openLightThread(session.feed, { purpose: 'Never merged' });
+        yield* TrajectoryStore.turn(session.feed, { prompt, thread: unmerged }, () => Effect.void);
+        const fork = yield* TrajectoryStore.forkThread(session.feed, {
+          from: (yield* read(session.feed, Reducer.prompt)).entries[0].source[0],
+        });
+        const statuses = (view: Reducer.ThreadView) =>
+          [cut, unmerged, fork].map((id) => view.lanes.find((lane) => lane.id === id)?.status);
+        expect(statuses(yield* read(session.feed, Reducer.thread))).toEqual(['running', 'running', 'running']);
+
+        yield* session.submitPrompt('Name a shape.');
+        yield* session.waitForCompletion();
+
+        // A fork waits for a person, so it is no leftover.
+        const view = yield* read(session.feed, Reducer.thread);
+        expect(statuses(view)).toEqual(['done', 'done', 'running']);
+        // The new prompt did not run beside them.
+        expect(view.lanes.at(-1)?.beside ?? []).toEqual([fork]);
+        const history = historyTexts(yield* TrajectoryStore.history(session.feed));
+        expect(history.filter((value) => value === 'Name an animal.')).toHaveLength(2);
+        expect((yield* read(session.feed, Reducer.session)).turns).toEqual([]);
+      },
+      Effect.provide(forkLayer(true)),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  // Off covers a session whose threads were switched off after it opened some.
+  for (const threads of [true, false]) {
+    it.effect(
+      `stopping the session ends the threads it had open, without another prompt (threads ${threads ? 'on' : 'off'})`,
+      Effect.fnUntraced(
+        function* (_) {
+          const session = yield* AgentService.createSession();
+          yield* session.submitPrompt('Name a colour.');
+          yield* session.waitForCompletion();
+          const prompt = Message.make({
+            sender: { role: 'user' },
+            blocks: [{ _tag: 'text', text: 'Name an animal.' }],
+          });
+          const open = yield* TrajectoryStore.openLightThread(session.feed, { purpose: 'Cut off' });
+          yield* TrajectoryStore.turn(session.feed, { prompt, thread: open }, () => Effect.void);
+          const fork = yield* TrajectoryStore.forkThread(session.feed, {
+            from: (yield* read(session.feed, Reducer.prompt)).entries[0].source[0],
+          });
+
+          yield* session.terminate();
+
+          const { lanes } = yield* read(session.feed, Reducer.thread);
+          expect([open, fork].map((id) => lanes.find((lane) => lane.id === id)?.status)).toEqual(['done', 'running']);
+        },
+        Effect.provide(forkLayer(threads)),
+        TestHelpers.provideTestContext,
+      ),
+    );
+  }
+
+  // The gate runs on real time.
+  it.live(
+    'stopping the session mid-turn leaves no thread running',
+    Effect.fnUntraced(
+      function* (_) {
+        const { session } = yield* askTwice;
+        yield* waitFor(session.feed, (view) => view.lanes.some((lane) => lane.kind === 'light'));
+        yield* session.terminate();
+        const { lanes } = yield* read(session.feed, Reducer.thread);
+        expect(lanes.filter((lane) => lane.kind !== 'turn' && lane.status === 'running')).toEqual([]);
+      },
+      Effect.provide(managingLayer(managingScript(() => toolCall(Lanes.THREAD_LIST, {}), { label: 'stoppable' }))),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
   // Live clock: the waiting tool polls the feed on a timer.
   it.live(
     'a turn delegates to subagents in background threads, waits for them and answers from their results',

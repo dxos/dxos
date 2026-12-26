@@ -74,7 +74,7 @@ type MachineRef
   desc: Addresses a machine.
   fields:
     provider: string
-    id: string
+    id: string                  # of a `host`: `host`, or an absolute path for the host working in that directory
     spaceId?: string            # required by providers that key machines by space (sandboxes)
     location?: local | remote   # overrides the provider's preference, for one that runs machines in both
 ```
@@ -517,4 +517,13 @@ decision D-24: The dev server's machine is served as its own `dev-server` provid
   for: user:dmaretskyi
   affects: [F-5.1, F-5.6]
   why: `applyEdits` needs the editor script and root only the dev server sets up, and `runBash` runs in that root; resolving the platform host instead would run them on the desktop or a Node process.
+```
+
+```mdl
+decision D-25: A `host` id that is an absolute path is the host with that working directory, as the dev server's machine already takes it. On a platform host it sets where commands start and relative paths resolve, and confines nothing.
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [MachineRef]
+  why: A caller that works in a session's folder then needs no knowledge of which host serves it.
 ```

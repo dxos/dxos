@@ -185,6 +185,16 @@ feat F-3: Join
   req F-3.4:
     when: a person sends a prompt after threads have merged
     then: its prompt holds the closure of every merged thread in merge order
+
+  req F-3.8:
+    when: the session's process starts to run lanes, and a light or delegated thread is open that no waiting prompt
+      runs in
+    then: its unfinished turn ends as interrupted and the thread merges into main as a stopped one does; a fork and a
+      thread with the `manual` policy stay open
+
+  req F-3.9:
+    when: a person stops the chat
+    then: every light or delegated thread that was open ends as in [F-3.8], so none reads as running; on EDGE the session's next process ends them
 ```
 
 ```mdl
@@ -199,6 +209,11 @@ feat F-4: Show threads in the chat
     when: requests are shown as blocks
     then: the newest one, which the reader is in, has no gutter; every older one, a turn on main included, has a
       gutter in its colour under a header with the purpose and the status
+
+  req F-4.5:
+    when: a lane's title comes from its request
+    then: it is the start of what the person wrote, on one line: text the system added is left out, and a link shows
+      as its label
 
   req F-4.3:
     when: a newer request moves past a light thread
@@ -1201,4 +1216,45 @@ decision D-66: The requests a thread gets by stopping another one count as taken
   for: user:dmaretskyi
   affects: [F-3.5, F-3.7]
   why: The thread they came from has ended, so a request the next hand-over leaves out would be lost.
+```
+
+```mdl
+decision D-67: The process that starts to run a session's lanes first ends the threads an earlier process left open. Extends [F-3.2].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.8]
+  why: Only the process that ran a thread merged it, so one that died left a thread that read as running for good and that other threads waited for in vain.
+  rejected:
+    - Closing the thread without a merge, which loses work the person saw happen.
+    - Showing an old thread as ended in the chat alone, which leaves the wait and the model's list of threads wrong.
+```
+
+```mdl
+decision D-68: A lane's title leaves out text the system wrote and shows a link as its label. Fills in [F-4.2].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.5]
+  why: The mode note comes before every request, and an image's address fills the title's 80 characters, so neither told two threads apart.
+```
+
+```mdl
+decision D-69: Stopping the chat ends its open threads at once, as a restart does. Extends [D-67].
+  date: 2026-12-26
+  by: agent:composer
+  for: user:dmaretskyi
+  affects: [F-3.9]
+  why: Stop cleared the lanes from memory and left their threads open, so the chat showed them as running until the next prompt.
+```
+
+```mdl
+decision D-70: The service that stops a session's process ends its threads, once the process is gone. On EDGE that is left to the next process, since the last one's events may not have reached the device that stops it. Corrects [D-69].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.9]
+  why: The chat's stop button ends the process and never reached the harness's own stop, where [D-69] ended the threads.
+  rejected:
+    - Ending them whenever a harness closes, which a process that only sleeps does too.
 ```

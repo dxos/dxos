@@ -11,7 +11,7 @@ import * as Struct from 'effect/Struct';
 
 import type { SessionProcessDefinition } from '@dxos/agent-runtime';
 import * as Capability from '@dxos/app-framework/Capability';
-import { type AiContext, type MakeTurnProducer } from '@dxos/assistant';
+import { type AiContext, type Extension, type MakeTurnProducer } from '@dxos/assistant';
 import type * as SlashCommand from '@dxos/assistant-toolkit/SlashCommand';
 import type * as ComputeAgent from '@dxos/compute/Agent';
 import type * as Instructions from '@dxos/compute/Instructions';
@@ -160,6 +160,15 @@ export const Agent = Capability.make<Agent>()(`${AssistantNamespace.key}.capabil
  */
 export const SessionProcess = Capability.make<SessionProcessDefinition>()(
   `${AssistantNamespace.key}.capability.agentProcess`,
+);
+
+/**
+ * Behaviour around the turns of every chat the assistant's own agent runs on this device: tools, texts kept in the
+ * model's view, follow-ups. Built for each chat as its process starts, with the machines it can reach and the folder it
+ * works in; a contribution applies to processes started after it.
+ */
+export const HarnessExtension = Capability.make<Extension.Definition>()(
+  `${AssistantNamespace.key}.capability.harnessExtension`,
 );
 
 /**

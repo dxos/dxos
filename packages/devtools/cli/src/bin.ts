@@ -43,6 +43,7 @@ import {
   reflect,
   repl,
   reset,
+  session,
 } from './commands/index.ts';
 import { getCore, getDefaults, getPlugins } from './commands/plugin-defs.ts';
 import { setDispatcher } from './dispatcher.ts';
@@ -205,6 +206,7 @@ const program = Effect.gen(function* () {
       fn,
       mailbox,
       mcp,
+      session,
 
       // TODO(burdon): Admin-only. Where should these commands live?
       admin,

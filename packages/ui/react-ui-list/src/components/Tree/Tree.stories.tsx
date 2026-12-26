@@ -872,6 +872,29 @@ export const MeasuredTest: Story = {
   },
 };
 
+/** A `measured` tree sized by its rows, hidden and shown again, as in a drawer: its rows measure nothing while hidden. */
+export const HiddenTest: Story = {
+  args: { tree: () => createWideTree(40, 1), virtual: 'measured', height: 'auto' },
+  play: async ({ canvasElement }) => {
+    const tree = within(canvasElement).getByRole('tree');
+    await waitFor(() => expect(within(tree).queryByText('Branch 1')).not.toBeNull());
+
+    canvasElement.style.display = 'none';
+    // Resizes are reported after layout, and what they change renders in the frame after.
+    await nextFrame();
+    await nextFrame();
+    await nextFrame();
+    canvasElement.style.display = '';
+    await waitFor(() => expect(within(tree).queryByText('Branch 1')).not.toBeNull());
+    await expect(tree.getBoundingClientRect().height).toBeGreaterThan(0);
+    // The extent came back too: the last row can be scrolled to.
+    await waitFor(() => {
+      tree.scrollIntoView({ block: 'end' });
+      return expect(within(tree).queryByText('Branch 40')).not.toBeNull();
+    });
+  },
+};
+
 /** Dispatches a native drag event at a fraction of the element's height, as the browser would mid-drag. */
 const dispatchDrag = (element: HTMLElement, type: string, dataTransfer: DataTransfer, fraction = 0.5) => {
   const { x, y, width, height } = element.getBoundingClientRect();

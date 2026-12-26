@@ -198,6 +198,7 @@ export const make = (definition: Definition): Effect.Effect<CodeAgent, never, Sc
       });
 
     const sessionMeta = definition.sessionMeta;
+    const device = () => toPublicKey(manager.getAll(ClientCapabilities.Client).at(0)?.halo.device?.deviceKey)?.toHex();
     const options: AcpAgent.AgentOptions = {
       id: definition.id,
       sessions,
@@ -226,10 +227,18 @@ export const make = (definition: Definition): Effect.Effect<CodeAgent, never, Sc
       },
       workspace: (chat) =>
         Effect.gen(function* () {
-          const project = Workspace.projectOf(chat);
-          const folder =
-            (project && state()?.repositories?.[project.id]?.trim()) ||
-            (yield* helper()?.defaultFolder ?? Effect.succeed(undefined));
+          const { folder: chosen, elsewhere } = Workspace.sessionFolder(chat, { device: device(), state: state() });
+          if (elsewhere) {
+            return yield* Effect.fail(
+              new AgentError({
+                message:
+                  elsewhere === 'chat'
+                    ? 'This chat works in a folder on another machine: choose its folder on this device in its properties.'
+                    : "This chat's project has its code folder on another machine: choose one on this device on the project's overview.",
+              }),
+            );
+          }
+          const folder = chosen ?? (yield* helper()?.defaultFolder ?? Effect.succeed(undefined));
           if (!folder) {
             return yield* Effect.fail(
               new AgentError({
@@ -246,11 +255,10 @@ export const make = (definition: Definition): Effect.Effect<CodeAgent, never, Sc
             );
           }
 
-          // Delegated work gets a worktree of its own, so its changes stay apart from the checkout and
-          // from other delegations; a chat with no tasks works in the folder itself.
           const key = Workspace.worktreeKey(chat);
           const agentHelper = helper();
-          if (chat.tasks.length === 0 || !key || !agentHelper) {
+          const started = AcpAgent.sessionIdOf(chat, definition.id) !== undefined;
+          if (!Workspace.isIsolated(chat, { started }) || !key || !agentHelper) {
             return folder;
           }
           const worktree = yield* agentHelper.worktrees.ensure({
@@ -274,7 +282,7 @@ export const make = (definition: Definition): Effect.Effect<CodeAgent, never, Sc
           ),
         ),
       connections: (chat, servers, token) => proxies.offer(chat.id, servers, token),
-      device: () => toPublicKey(manager.getAll(ClientCapabilities.Client).at(0)?.halo.device?.deviceKey)?.toHex(),
+      device,
     };
 
     const agent: AssistantCapabilities.Agent = {

@@ -266,6 +266,16 @@ const config: Plugin.PluginConfig<AssistantOptions.AssistantPluginOptions | void
         mimeType: 'application/x-mdl',
       }),
       Capability.lazyModule(
+        'Repository',
+        // An EDGE worker has no machine with a folder on it.
+        {
+          provides: [AssistantCapabilities.HarnessExtension],
+          activatesOn: ActivationEvents.Startup,
+          environments: ['browser', 'node', 'tauri'],
+        },
+        () => import('./src/capabilities/repository.ts', { with: { type: 'module-url' } }),
+      ),
+      Capability.lazyModule(
         'SlashCommands',
         { provides: [AssistantCapabilities.SlashCommands], activatesOn: ActivationEvents.Startup },
         () => import('./src/capabilities/slash-commands.ts', { with: { type: 'module-url' } }),

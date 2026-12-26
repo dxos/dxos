@@ -33,6 +33,7 @@ import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import * as Trace from '@dxos/compute/Trace';
 import * as Trajectory from '@dxos/compute/Trajectory';
+import * as Workspace from '@dxos/compute/Workspace';
 import { Annotation, Database, Feed, Filter, Obj, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { TestHelpers } from '@dxos/effect/testing';
@@ -1646,17 +1647,19 @@ describe('Agent Service', () => {
             Obj.update(caller.chat, (chat) => {
               chat.session = { model: DXN.make('com.example.model.poet') };
             });
+            Workspace.setHostPath(caller.chat, 'device', '/code');
             yield* Database.flush();
 
             yield* caller.submitPrompt(`Hand off ${Obj.getURI(task)}`);
             yield* caller.waitForCompletion();
             expect(yield* replyTexts(caller.feed)).toContain('Handed off.');
 
-            // A new session, named for the work, runs on the caller's model with the caller's skills and context.
+            // A new session, named for the work, runs on the caller's model with the caller's skills, context and folder.
             const [receiver] = yield* otherSessions(caller.chat);
             expect(receiver).toBeDefined();
             expect(receiver.name).toBe('Poem');
             expect(receiver.session?.model).toBe(caller.chat.session?.model);
+            expect(Workspace.hostPath(Workspace.get(receiver), 'device')).toBe('/code');
             expect(yield* boundSkills(receiver)).toEqual(expect.arrayContaining(['Delegate', 'Ping']));
             expect(
               (yield* AiContext.boundObjects(yield* Database.load(receiver.feed))).map((ref) => Task.refEntityId(ref)),
