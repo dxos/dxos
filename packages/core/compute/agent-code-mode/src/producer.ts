@@ -186,7 +186,7 @@ const runCodeModeTurn = ({
             afterSummary: params.notes
               ? Effect.suspend(() => {
                   compacted = true;
-                  return params.notes?.('compacted') ?? Effect.succeed([]);
+                  return params.notes?.('compacted', []) ?? Effect.succeed([]);
                 }).pipe(Effect.provide(runtime))
               : undefined,
             onOutput: (message) =>
@@ -209,7 +209,7 @@ const runCodeModeTurn = ({
           });
 
           if (params.notes && !compacted) {
-            for (const note of yield* params.notes('began')) {
+            for (const note of yield* params.notes('began', history)) {
               yield* request.submitNotice(note);
             }
           }

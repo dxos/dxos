@@ -45,7 +45,6 @@ const handler: Operation.WithHandler<typeof AssistantOperation.ForkChat> = Assis
         { name: sourceName ? `${sourceName} (fork)` : undefined },
         { spaceId: db.spaceId },
       );
-      Workspace.set(newChat, Workspace.get(chat));
       yield* Operation.invoke(SpaceOperation.AddObject, { object: newChat }, { spaceId: db.spaceId });
       const newFeed = yield* Database.load(newChat.feed);
 
@@ -67,6 +66,11 @@ const handler: Operation.WithHandler<typeof AssistantOperation.ForkChat> = Assis
       if (companionTo) {
         // Wire the forked chat as a companion and switch to it without navigating away.
         Agent.linkCompanion({ session: newChat, subject: companionTo });
+      }
+      // After the fork is filed, which decides whether it can read its project's folder there.
+      Workspace.inherit(newChat, chat);
+
+      if (companionTo) {
         yield* Database.flush();
         const operationInvoker = yield* Capability.get(Capabilities.OperationInvoker);
         yield* Effect.promise(() =>

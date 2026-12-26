@@ -215,6 +215,8 @@ export interface Options {
   threading?: () => ThreadingOptions | undefined;
   /** The opt-in extensions of processes spawned from now on (see `SessionProcessOptions.extensions`). */
   extensions?: () => ExtensionOptions | undefined;
+  /** The key of the device this service runs on (see `SessionProcessOptions.device`). */
+  device?: () => string | undefined;
   /** The MCP server a connection exposes (see `SessionProcessOptions.mcpEndpoint`). */
   mcpEndpoint?: McpEndpointOf;
   /** Lifecycle hooks the agent process can run (see `SessionProcessOptions.hooks`). */
@@ -333,6 +335,7 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
           resident: opts?.resident,
           threading: opts?.threading,
           extensions: opts?.extensions,
+          device: opts?.device,
           mcpEndpoint: opts?.mcpEndpoint,
           hooks: opts?.hooks,
         });

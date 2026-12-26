@@ -54,6 +54,20 @@ export const set = (object: Obj.Unknown, workspaces: readonly Workspace[]): void
   }
 };
 
+/**
+ * Starts `session` where `source` works, for a session made from another: with the source's own workspaces, else, when
+ * `session` is not filed under the source's project and so cannot read them there, with that project's.
+ */
+export const inherit = (session: Agent.Session, source: Agent.Session): void => {
+  const own = get(source);
+  const project = Agent.peekProject(source);
+  if (own.length > 0) {
+    set(session, own);
+  } else if (project && Agent.peekProject(session)?.id !== project.id) {
+    set(session, get(project));
+  }
+};
+
 const isHostOf = (workspace: Workspace, device: string | undefined): boolean =>
   workspace.machine.provider === MachineService.HOST_PROVIDER && device !== undefined && workspace.device === device;
 
@@ -90,3 +104,19 @@ export const resolveHostPath = (
         }),
       );
 };
+
+/** A session's folder, and the machine that has it, working there. */
+export type Resolved = { readonly machine: MachineService.Machine; readonly path: string };
+
+/** {@link resolveHostPath}, with the host at that directory; `undefined` when the session has no folder. */
+export const resolve = (
+  session: Agent.Session,
+  device: string | undefined,
+): Effect.Effect<Resolved | undefined, UnavailableError | MachineService.MachineError, MachineService.MachineService> =>
+  Effect.gen(function* () {
+    const path = yield* resolveHostPath(session, device);
+    if (path === undefined) {
+      return undefined;
+    }
+    return { machine: yield* MachineService.get({ provider: MachineService.HOST_PROVIDER, id: path }), path };
+  });

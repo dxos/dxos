@@ -319,12 +319,21 @@ service Extension
     Extension.owesWork() → boolean                                  # true: `Wake.settled` stays false
     Extension.route(entry: QueueEntry) → Route | null               # where a new entry runs first; null: no opinion
     Extension.tools() → Toolkit | null                              # tools every turn's list carries; a mode says who may call them
-    Extension.restate(turn: TurnInfo, reason: began | compacted) → Message[]   # placed in the conversation, never in the system prompt
+    Extension.restate(reason: began | compacted) → string[]         # placed in the conversation, never in the system prompt ([F-10])
     Extension.switches() → Map<string, Mode>                        # tools that move the turn that calls them to a mode ([F-8.6])
   note: |
     Today each of the first six is inline in `SessionProcess`: the request hooks of `Hook`, the delegation strategy,
-    tool backgrounding (`ToolCallManager`) and the self-wake budget. Nothing today routes an entry, gives a turn
-    tools or restates anything from outside a producer.
+    tool backgrounding (`ToolCallManager`) and the self-wake budget.
+```
+
+```mdl
+type ExtensionContext
+  desc: What an extension the host did not write is built from, once for each session as its process starts.
+  fields:
+    chat:       Session
+    feed:       Feed
+    machines?:  MachineService                       # absent: the runtime has none
+    workspace:  () → { machine, path } | null        # the session's folder on this device, resolved at each call
 ```
 
 ```mdl
@@ -612,6 +621,25 @@ feat F-4: Lanes and guests
   req F-4.4:
     when: a subagent's task runs
     then: it runs on the producer of `Config.agent` with `delegation` false
+```
+
+```mdl
+feat F-10: Contributed extensions
+  req F-10.1:
+    when: a turn begins and an extension restates a text
+    then: the text is placed in the conversation as a note that names the extension, unless the turn already has it in view
+  req F-10.2:
+    when: a text was said only before the last summary, or before a later text of the same extension that is no longer true
+    then: it is not in view, and is placed again
+  req F-10.3:
+    when: a plugin contributes an extension
+    then: each session's process builds its own as it starts, called after goals and the supervisor
+  req F-10.4:
+    when: a contributed extension fails, or does not answer within 10 s
+    then: that answer is empty, the failure is logged, and the turn goes on
+  req F-10.5:
+    when: an extension asks for the session's folder and the folder is on another device
+    then: it gets an error that says so, never another folder
 ```
 
 ```mdl
@@ -1224,4 +1252,27 @@ decision D-61: A note a code-mode turn is given is an event of the system in the
   for: user:dmaretskyi
   affects: [F-8.3]
   why: A user message consumed by an open turn reads as owed a reply, so with parallel threads every note opened a thread that answered it.
+```
+
+```mdl
+decision D-62: `restate` takes only the reason and is asked at the start of every turn, and the harness drops a text the turn already has in view. Goals still answer only after a compaction, as in [D-21].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Extension, F-10.1, F-10.2]
+  why: An extension can then answer the same text every time; what a turn has in view depends on its thread and on summaries, which only the harness sees.
+  rejected:
+    - Remembering what was said in the harness or the extension, which is lost when the session's process ends and is wrong in a parallel thread.
+```
+
+```mdl
+decision D-63: Plugins contribute extensions as definitions the session process builds, each with the session, the machines of the process and the session's folder. A failure or a stall of one is contained. Fills in [F-5.4].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ExtensionContext, F-10.3, F-10.4, F-10.5]
+  why: What a repository tells its agents is on the session's machine, and code the host did not write must not be able to end a conversation.
+  rejected:
+    - Lifecycle hooks, which run around a request and cannot keep a text in view.
+    - Giving an extension the path alone, which it could then read on the wrong device.
 ```

@@ -43,7 +43,15 @@ import {
   makeToolResolverFromOperations,
 } from '../tool-runtime/index.ts';
 import { type DelegationStrategy } from './delegation-strategy.ts';
-import { type Entry, type Extension, type Mode, modeNote, refusal } from './Extension.ts';
+import {
+  type Entry,
+  type Extension,
+  type Mode,
+  type RestateReason,
+  modeNote,
+  notesNotInView,
+  refusal,
+} from './Extension.ts';
 import * as Lanes from './Lanes.ts';
 import { type ThreadingOptions, runLanes, tenantOf } from './thread-scheduler.ts';
 import {
@@ -952,13 +960,18 @@ const build = (options: HarnessOptions, scope: Scope.Closeable): Effect.Effect<H
           ...(routed !== undefined || lane !== undefined ? { toolGate } : {}),
           ...(extensions.length > 0
             ? {
-                notes: (reason: 'began' | 'compacted') =>
-                  reason === 'began'
-                    ? Effect.succeed(routed !== undefined && switched ? [modeNote(routed)] : [])
-                    : Effect.map(
-                        Effect.forEach(extensions, (extension) => extension.restate ?? Effect.succeed([])),
-                        (notes) => [...(mode !== undefined ? [modeNote(mode)] : []), ...notes.flat()],
-                      ),
+                notes: (reason: RestateReason, seen: readonly Message.Message[]) =>
+                  Effect.map(
+                    Effect.forEach(extensions, ({ name, restate }) =>
+                      restate
+                        ? Effect.map(restate(reason), (texts) => notesNotInView(name, texts, seen))
+                        : Effect.succeed([]),
+                    ),
+                    (restated) => {
+                      const noted = reason === 'compacted' ? mode : switched ? routed : undefined;
+                      return [...(noted !== undefined ? [modeNote(noted)] : []), ...restated.flat()];
+                    },
+                  ),
               }
             : {}),
         })

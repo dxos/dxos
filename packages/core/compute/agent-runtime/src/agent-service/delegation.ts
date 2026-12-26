@@ -60,7 +60,7 @@ export const prepareSessionDelegation = (
               }),
             );
             Agent.seedSession(session, caller.session);
-            Workspace.set(session, Workspace.get(caller));
+            Workspace.inherit(session, caller);
             return session;
           });
     return yield* assign(receiver, request);

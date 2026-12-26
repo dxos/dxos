@@ -67,4 +67,25 @@ describe('Workspace', () => {
     Workspace.setHostPath(caller, LAPTOP, '/moved');
     expect(resolve(session, LAPTOP)).toEqual(Exit.succeed('/worktree'));
   });
+
+  test('a session made from another works in the same folder, whether or not it is in the project', ({ expect }) => {
+    const project = Project.make({ name: 'Project' });
+    Workspace.setHostPath(project, LAPTOP, '/project');
+    const source = makeSession(project);
+
+    const outside = makeSession();
+    Workspace.inherit(outside, source);
+    expect(resolve(outside, LAPTOP)).toEqual(Exit.succeed('/project'));
+
+    // One in the project reads the folder there, so it follows the project when that moves.
+    const inside = makeSession(project);
+    Workspace.inherit(inside, source);
+    expect(Workspace.get(inside)).toEqual([]);
+    Workspace.setHostPath(project, LAPTOP, '/moved');
+    expect(resolve(inside, LAPTOP)).toEqual(Exit.succeed('/moved'));
+
+    Workspace.setHostPath(source, LAPTOP, '/worktree');
+    Workspace.inherit(inside, source);
+    expect(resolve(inside, LAPTOP)).toEqual(Exit.succeed('/worktree'));
+  });
 });

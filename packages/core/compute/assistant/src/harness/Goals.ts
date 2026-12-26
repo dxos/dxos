@@ -227,10 +227,14 @@ export const extension = (feed: Feed.Feed, db: Database.Database, { maxIdle = 2 
       }
       return undefined;
     },
-    restate: Effect.map(current, (goals) => {
-      const open = goals.filter(isOpen);
-      return open.length > 0 ? [`The goals of this conversation that are not finished:\n${format(open)}`] : [];
-    }),
+    // Every goal tool answers with the whole list, so the goals are out of view only after a compaction.
+    restate: (reason) =>
+      reason === 'began'
+        ? Effect.succeed([])
+        : Effect.map(current, (goals) => {
+            const open = goals.filter(isOpen);
+            return open.length > 0 ? [`The goals of this conversation that are not finished:\n${format(open)}`] : [];
+          }),
     requestEnded: Effect.map(current, (goals) => {
       const owed = goals.filter(isOwed);
       if (owed.length === 0) {

@@ -7,7 +7,7 @@ import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Layer from 'effect/Layer';
 import * as Scope from 'effect/Scope';
-import { rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -48,6 +48,26 @@ describe('NodeMachine', () => {
         const output = yield* Effect.promise(() => new Response(child.stdout).text());
         expect(output).toBe('echo');
         expect(yield* child.exited).toBe(0);
+      },
+      Effect.scoped,
+      Effect.provide(NodeMachine.layer),
+    ),
+  );
+
+  it.live(
+    'a directory as the id is the host working there',
+    Effect.fn(
+      function* ({ expect }) {
+        const directory = yield* Effect.acquireRelease(
+          Effect.promise(async () => realpath(await mkdtemp(join(tmpdir(), 'dx-machine-')))),
+          (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
+        );
+        const machine = yield* MachineService.get({ provider: MachineService.HOST_PROVIDER, id: directory });
+        yield* machine.writeFile('nested/file.txt', new TextEncoder().encode('here'));
+        expect((yield* machine.exec({ command: 'pwd; cat nested/file.txt' })).stdout).toBe(`${directory}\nhere`);
+        expect((yield* machine.exec({ command: 'pwd', cwd: 'nested' })).stdout).toBe(`${directory}/nested\n`);
+        expect((yield* machine.listFiles('.')).map(({ name }) => name)).toEqual(['nested']);
+        expect((yield* machine.readFile(join(directory, 'nested/file.txt'))).bytes).toHaveLength(4);
       },
       Effect.scoped,
       Effect.provide(NodeMachine.layer),

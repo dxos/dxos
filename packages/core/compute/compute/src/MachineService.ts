@@ -39,7 +39,10 @@ export const Repository = Schema.Struct({
 });
 export type Repository = Schema.Schema.Type<typeof Repository>;
 
-/** Addresses a machine: the provider that runs it and its id there, scoped to a space where the provider is. */
+/**
+ * Addresses a machine: the provider that runs it and its id there, scoped to a space where the provider is. An absolute
+ * path as the id of a `host` names the host at that directory ({@link inDirectory}).
+ */
 export const MachineRef = Schema.Struct({
   provider: Schema.String,
   id: Schema.String,
@@ -319,6 +322,31 @@ export const spawn = (options: SpawnOptions): Effect.Effect<Process, MachineErro
 /** Runs a bash script on the host. */
 export const exec = (request: ExecRequest): Effect.Effect<ExecResult, MachineError, MachineService> =>
   Effect.flatMap(host, (machine) => machine.exec(request));
+
+/** Whether `path` is absolute, on a POSIX or a Windows machine. */
+export const isAbsolutePath = (path: string): boolean => /^(?:[a-zA-Z]:)?[\\/]/.test(path);
+
+/**
+ * `machine` working in `directory`: commands start there and relative paths resolve against it. It confines nothing, as
+ * absolute paths still reach the rest of the machine.
+ */
+export const inDirectory = (machine: Machine, directory: string): Machine => {
+  const resolve = (path: string | undefined): string =>
+    path === undefined || path === '' || path === '.'
+      ? directory
+      : isAbsolutePath(path)
+        ? path
+        : `${directory.replace(/[\\/]+$/, '')}/${path}`;
+  return {
+    ...machine,
+    info: { ...machine.info, id: directory },
+    exec: (request) => machine.exec({ ...request, cwd: resolve(request.cwd) }),
+    spawn: (options) => machine.spawn({ ...options, cwd: resolve(options.cwd) }),
+    readFile: (path) => machine.readFile(resolve(path)),
+    writeFile: (path, content) => machine.writeFile(resolve(path), content),
+    listFiles: (path) => machine.listFiles(resolve(path)),
+  };
+};
 
 /** Quotes `value` as one bash word. */
 export const quote = (value: string): string =>

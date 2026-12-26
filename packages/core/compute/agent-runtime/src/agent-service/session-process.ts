@@ -12,6 +12,7 @@ import * as Struct from 'effect/Struct';
 import { AiService, OpaqueToolkit } from '@dxos/ai';
 import {
   type DelegationStrategy,
+  type Extension,
   Goals,
   Harness,
   type MakeTurnProducer,
@@ -23,6 +24,7 @@ import { OperationProcess } from '@dxos/compute-runtime';
 import * as Agent from '@dxos/compute/Agent';
 import * as Credential from '@dxos/compute/Credential';
 import type * as Hook from '@dxos/compute/Hook';
+import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Process from '@dxos/compute/Process';
@@ -31,12 +33,14 @@ import * as Skill from '@dxos/compute/Skill';
 import * as SqlService from '@dxos/compute/SqlService';
 import * as StorageService from '@dxos/compute/StorageService';
 import * as Trajectory from '@dxos/compute/Trajectory';
+import * as Workspace from '@dxos/compute/Workspace';
 import { Annotation, Database, Feed, Obj, Ref, Registry } from '@dxos/echo';
 import { type DXN } from '@dxos/keys';
 import { log } from '@dxos/log';
 import { Actor, ContentBlock, Message } from '@dxos/types';
 
 import { mcpServerTypes } from '../mcp-server-types.ts';
+import { buildExtensions } from './contributed-extensions.ts';
 import { type McpEndpointOf, loadMcpServers } from './mcp-servers.ts';
 import { withTurnStatus } from './turn-status.ts';
 
@@ -92,9 +96,12 @@ export interface SessionProcessOptions {
 
   /**
    * The opt-in extensions, read when the process spawns: goals the agent keeps and is held to, and a supervisor turn
-   * that plans each prompt into goals before any work starts (which needs goals).
+   * that plans each prompt into goals before any work starts (which needs goals), then those plugins contribute.
    */
   extensions?: () => ExtensionOptions | undefined;
+
+  /** The key of the device the process runs on, which picks the session's folder there (see `Workspace`). */
+  device?: () => string | undefined;
 
   /**
    * The MCP server a connection exposes. Defaults to the endpoint the connection stores itself, which
@@ -112,6 +119,8 @@ export interface SessionProcessOptions {
 export type ExtensionOptions = {
   readonly goals?: boolean | Goals.Options;
   readonly supervisor?: boolean;
+  /** Built for each session, and called after the two above. */
+  readonly contributed?: readonly Extension.Definition[];
 };
 
 export const SESSION_PROCESS_KEY = 'org.dxos.testing.process.agent';
@@ -197,7 +206,8 @@ export const SessionProcess = (options: SessionProcessOptions) =>
       ServiceBroker.ServiceBroker,
     ],
     // Where the host has one, `TrajectoryCache` keeps its checkpoints there, shared with the chat UI on this device.
-    optionalServices: [SqlService.SqlService],
+    // The machines are what contributed extensions read the session's folder with.
+    optionalServices: [SqlService.SqlService, MachineService.MachineService],
     rpcs: Agent.SessionControlRpcs,
   }).pipe(
     Operation.withDurableHandler((ctx) =>
@@ -260,12 +270,24 @@ export const SessionProcess = (options: SessionProcessOptions) =>
         const enabled = options.extensions?.();
         const threading = options.threading?.();
         const { db } = yield* Database.Service;
+        const machines = Option.getOrUndefined(yield* Effect.serviceOption(MachineService.MachineService));
+        const contributed = yield* buildExtensions(enabled?.contributed ?? [], {
+          chat,
+          feed,
+          machines,
+          workspace: machines
+            ? Effect.suspend(() => Workspace.resolve(chat, options.device?.())).pipe(
+                Effect.provideService(MachineService.MachineService, machines),
+              )
+            : Effect.succeed(undefined),
+        });
         const harness = yield* Harness.make({
           extensions: [
             ...(enabled?.goals || enabled?.supervisor
               ? [Goals.extension(feed, db, typeof enabled.goals === 'object' ? enabled.goals : {})]
               : []),
             ...(enabled?.supervisor ? [Supervisor.extension({ threads: threading !== undefined })] : []),
+            ...contributed,
           ],
           chat,
           feed,

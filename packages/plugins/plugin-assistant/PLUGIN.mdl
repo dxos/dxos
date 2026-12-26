@@ -427,7 +427,8 @@ feat F-13: Working Folder
 
   req F-13.1: Where the app can open this device's folder dialog, a chat's properties hold its working folder on this device: where the agent's shell and file tools run.
   req F-13.2: An empty folder means the project's code folder, which the field shows as its placeholder.
-  req F-13.3: A fork of a chat, and a session it delegates to, start with the chat's working folders.
+  req F-13.3: A fork of a chat, and a session it delegates to, start with the chat's working folders, or with its project's when the chat has none and the new session is not in that project.
+  req F-13.4: A session created in a project works in the project's folder, and follows it when it moves, until it is given a folder of its own.
 ```
 
 ## Acceptance
@@ -1698,4 +1699,21 @@ ext op
     effects?: EffectList
     requires?: ServiceList
     note?: Prose
+```
+
+```mdl
+decision D-82: Sessions created from a project that has a working folder inherit it.
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [F-13.3, F-13.4]
+  why: The folder is configured once, on the project.
+```
+
+```mdl
+decision D-83: A plugin adds behaviour around the turns of every chat with the `HarnessExtension` capability, whose definitions the agent process builds for each chat. Not a setting: enabling the plugin is the choice.
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-13]
+  why: Goals and the supervisor were the only extensions, and were named in the agent process.
 ```

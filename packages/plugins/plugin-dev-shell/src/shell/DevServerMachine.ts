@@ -96,7 +96,7 @@ export const provider = (options: Options = {}): MachineService.Provider => {
     get: (ref) =>
       ref.id === machine.info.id
         ? Effect.succeed(machine)
-        : isAbsolute(ref.id)
+        : MachineService.isAbsolutePath(ref.id)
           ? Effect.succeed(make({ ...options, root: ref.id }))
           : Effect.fail(
               new MachineService.MachineError({ message: `No ${machine.info.provider} machine '${ref.id}'.` }),
@@ -109,8 +109,6 @@ export const get = MachineService.get({ provider: PROVIDER, id: PROVIDER });
 
 /** The dev server's machine held to `root`, an absolute directory. */
 export const at = (root: string) => MachineService.get({ provider: PROVIDER, id: root });
-
-const isAbsolute = (path: string): boolean => path.startsWith('/');
 
 /** The route takes no environment, so variables are exported ahead of the script. */
 const withEnv = (command: string, env: Readonly<Record<string, string>> = {}): string => {

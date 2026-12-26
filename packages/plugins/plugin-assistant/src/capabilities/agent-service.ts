@@ -14,8 +14,10 @@ import * as Process from '@dxos/compute/Process';
 import * as Service from '@dxos/compute/Service';
 import { Obj } from '@dxos/echo';
 import { Principal } from '@dxos/permission';
+import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ConnectorSpec from '@dxos/plugin-connector/ConnectorSpec';
 import * as RoutineCapabilities from '@dxos/plugin-routine/RoutineCapabilities';
+import { toPublicKey } from '@dxos/protocols/buf';
 
 import { AssistantCapabilities, AssistantOptions } from '#types';
 
@@ -66,8 +68,13 @@ const makeAgentServiceSpec = (codeModeTurnProducer: AssistantOptions.AssistantPl
               const [settings] = manager.getAll(AssistantCapabilities.Settings);
               const [registry] = manager.getAll(Capabilities.AtomRegistry);
               const values = settings && registry?.get(settings);
-              return { goals: values?.goals ?? false, supervisor: values?.supervisor ?? false };
+              return {
+                goals: values?.goals ?? false,
+                supervisor: values?.supervisor ?? false,
+                contributed: manager.getAll(AssistantCapabilities.HarnessExtension),
+              };
             },
+            device: () => toPublicKey(manager.getAll(ClientCapabilities.Client).at(0)?.halo.device?.deviceKey)?.toHex(),
             hooks: () => manager.getAll(AppCapabilities.HookDefinition),
             // A session another agent delegated to, or one opened with no authority named, acts with its own: the one a
             // plugin contributes for it, or itself with no grants, so a consentable call can still be put to the person.
