@@ -670,6 +670,25 @@ export const getImage = (state: EditorState): (ImageMarkup & ImageRange) | undef
   return imageAt(state, head, -1) ?? imageAt(state, head, 1);
 };
 
+/** The outermost image that a position is inside of, whether its address is in it or by reference. */
+const imageAround = (state: EditorState, pos: number): ImageRange | undefined => {
+  let image: ImageRange | undefined;
+  for (let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos); node; node = node.parent) {
+    if (node.name === 'Image' && node.from < pos && pos < node.to) {
+      image = { from: node.from, to: node.to };
+    }
+  }
+  return image;
+};
+
+/** Where a new image goes: the selection, less any part of an image it cuts through, whose markup would break. */
+export const getImageInsertion = (state: EditorState): ImageRange => {
+  const { from, to } = state.selection.main;
+  const start = imageAround(state, from)?.to ?? from;
+  const end = imageAround(state, to)?.from ?? to;
+  return { from: start, to: Math.max(start, end) };
+};
+
 const setTrackedImage = StateEffect.define<ImageRange>();
 
 /** The range of the image a form edits, moved through each change; text put at either end stays outside it. */
@@ -698,7 +717,7 @@ export const getTrackedImage = (state: EditorState): (ImageMarkup & ImageRange) 
   return image?.from === range?.from && image?.to === range?.to ? image : undefined;
 };
 
-/** Puts an image in place of a range: by default the image the caret is in, or else the selection. */
+/** Puts an image in place of a range: by default the image the caret is in, or else {@link getImageInsertion}. */
 export const setImage = (
   { url, alt = '' }: Partial<ImageMarkup> & Pick<ImageMarkup, 'url'>,
   range?: ImageRange,
@@ -707,7 +726,7 @@ export const setImage = (
     if (state.readOnly) {
       return false;
     }
-    const { from, to } = range ?? getImage(state) ?? state.selection.main;
+    const { from, to } = range ?? getImage(state) ?? getImageInsertion(state);
     const label = alt.replace(/\s*\n\s*/g, ' ').replace(/[[\]\\]/g, '\\$&');
     // An address with a space or a parenthesis would end the markup early.
     const target = /[\s()<>]/.test(url)

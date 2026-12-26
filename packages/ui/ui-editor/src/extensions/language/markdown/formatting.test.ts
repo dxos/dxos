@@ -630,6 +630,23 @@ describe('images', () => {
     expect(getImage(at('![a][b]\n\n[b]: https://example.com/b.png', 3))).to.equal(undefined);
   });
 
+  test('a new image goes beside an image by reference, never inside it', () => {
+    const reference = '![a][b]';
+    const doc = `x ${reference} y\n\n[b]: https://example.com/b.png`;
+    const start = 2;
+    const end = start + reference.length;
+    const insert = (anchor: number, head = anchor) => {
+      const state = EditorState.create({ doc, selection: { anchor, head }, extensions: markdownLanguage });
+      return set(state, { url: 'c.png' }).doc.line(1).text;
+    };
+    expect(insert(start + 3)).to.equal(`x ${reference}![](c.png) y`);
+    expect(insert(start + 2, start + 3)).to.equal(`x ${reference}![](c.png) y`);
+    expect(insert(start + 3, end + 2)).to.equal(`x ${reference}![](c.png)`);
+    expect(insert(0, start + 3)).to.equal(`![](c.png)${reference} y`);
+    expect(insert(start)).to.equal(`x ![](c.png)${reference} y`);
+    expect(insert(start, end)).to.equal('x ![](c.png) y');
+  });
+
   test('an image goes in place of a given range, whatever the caret is in', () => {
     const first = '![a](https://example.com/a.png)';
     const state = at(first, first.length);

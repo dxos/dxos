@@ -10,8 +10,8 @@ import { type SearchOptions } from './controller.ts';
 export type SearchRange = { from: number; to: number };
 
 export type SearchMatch = SearchRange & {
-  /** What the query replaces this match with. */
-  replacement: string;
+  /** What the query replaces this match with; none for a match on part of a character, as of `f` in `ﬃ`. */
+  replacement?: string;
 };
 
 /** Longer selections are text to edit rather than to look for. */
@@ -86,7 +86,8 @@ export const findMatches = (
       // An expression such as `a*` also matches between characters, where there is nothing to select. Skipped here, since
       // CodeMirror's cursor over several lines ends at a match that the query's own `test` rejects.
       if (from < to) {
-        matches.push({ from, to, replacement: getReplacement(query, result.value) });
+        const partial = 'precise' in result.value && !result.value.precise;
+        matches.push({ from, to, replacement: partial ? undefined : getReplacement(query, result.value) });
       }
     }
   }

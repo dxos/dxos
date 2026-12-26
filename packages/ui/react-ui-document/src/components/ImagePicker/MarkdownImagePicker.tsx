@@ -5,7 +5,7 @@
 import React, { useLayoutEffect, useMemo } from 'react';
 
 import { type EditorController } from '@dxos/react-ui-editor';
-import { getImage, getTrackedImage, setImage, trackImage } from '@dxos/ui-editor';
+import { getImage, getImageInsertion, getTrackedImage, setImage, trackImage } from '@dxos/ui-editor';
 
 import { FormPopover } from './FormPopover.tsx';
 import { ImageForm, type ImageUpload } from './ImageForm.tsx';
@@ -18,7 +18,10 @@ export type MarkdownImagePickerProps = {
   onUpload?: ImageUpload;
 };
 
-/** The image form for a markdown editor: inserts an image at the caret, or edits the one the caret is in. */
+/**
+ * The image form for a markdown editor: inserts an image at the caret, or edits the one the caret is in. An image by
+ * reference is left alone, and the new one goes after it.
+ */
 export const MarkdownImagePicker = ({ getView, open, onClose, onUpload }: MarkdownImagePickerProps) => {
   const request = useMemo(() => {
     const view = open ? getView() : null;
@@ -63,7 +66,7 @@ export const MarkdownImagePicker = ({ getView, open, onClose, onUpload }: Markdo
               ? current?.url === request.image.url
                 ? current
                 : undefined
-              : view?.state.selection.main;
+              : view && getImageInsertion(view.state);
             if (view && range && src.trim()) {
               setImage({ url: src.trim(), alt }, range)(view);
             }

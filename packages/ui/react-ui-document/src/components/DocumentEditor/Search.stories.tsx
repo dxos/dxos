@@ -440,6 +440,14 @@ export const ImageChanges: Story = {
       await expect(view.state.doc.toString()).toBe(change);
     }
 
+    // An image by reference has no address of its own to edit, and is not broken up by a new one.
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: '![a][b]' }, selection: { anchor: 3 } });
+    await openForm();
+    await userEvent.type(body.getByLabelText(/Image source/), 'https://example.com/c.png');
+    await userEvent.click(body.getByTestId('save-button'));
+    await closed();
+    await expect(view.state.doc.toString()).toBe('![a][b]![](https://example.com/c.png)');
+
     // Two images with one address: each edit is of the image it was opened on.
     const twin = image('a');
     for (const { caret, expected } of [

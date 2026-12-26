@@ -144,6 +144,18 @@ describe('search', () => {
     expect(html()).toBe('<p>c<img src="https://example.com/a.png">c</p><pre><code>c</code></pre>');
   });
 
+  test('a match on part of a character is stepped to, but not replaced', async ({ expect }) => {
+    const { controller, html, position } = await open('<p>\uFB03 f</p>');
+    controller.setOptions({ search: 'f' });
+    controller.setOptions({ replace: 'X' });
+    expect(position()).toBe('1 of 2');
+    controller.replace();
+    expect(html()).toBe('<p>\uFB03 f</p>');
+    expect(position()).toBe('2 of 2');
+    controller.replaceAll();
+    expect(html()).toBe('<p>\uFB03 X</p>');
+  });
+
   test('opened again, selects the first match of the last search', async ({ expect }) => {
     const { editor, controller, selected } = await open('<p>one two one</p>');
     controller.setOptions({ search: 'one' });

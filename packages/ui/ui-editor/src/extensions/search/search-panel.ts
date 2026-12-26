@@ -131,14 +131,14 @@ class EditorSearchController extends SearchController {
     const { state } = this.#view;
     const matches = getMatches(state);
     const index = selectedMatch(matches, state.selection.main);
-    if (index < 0) {
+    const { from, to, replacement } = matches[index] ?? {};
+    if (replacement === undefined) {
       this.next();
       return;
     }
     if (state.readOnly) {
       return;
     }
-    const { from, to, replacement } = matches[index];
     const changes = state.changes({ from, to, insert: replacement });
     const next = matches.length > 1 ? matches[(index + 1) % matches.length] : undefined;
     this.#view.dispatch({
@@ -150,10 +150,12 @@ class EditorSearchController extends SearchController {
 
   replaceAll(): void {
     const { state } = this.#view;
-    const matches = getMatches(state);
-    if (!state.readOnly && matches.length > 0) {
+    const changes = getMatches(state).flatMap(({ from, to, replacement }) =>
+      replacement === undefined ? [] : [{ from, to, insert: replacement }],
+    );
+    if (!state.readOnly && changes.length > 0) {
       this.#view.dispatch({
-        changes: matches.map(({ from, to, replacement }) => ({ from, to, insert: replacement })),
+        changes,
         userEvent: 'input.replace.all',
       });
     }

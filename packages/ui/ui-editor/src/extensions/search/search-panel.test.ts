@@ -56,6 +56,19 @@ describe('searchPanel', () => {
     expect(text()).toBe('bXb X');
   });
 
+  test('a match on part of a character is found and stepped to, but not replaced', async ({ expect }) => {
+    const { controller, text, selection } = await open('\uFB03 f');
+    controller.setOptions({ search: 'f' });
+    controller.setOptions({ replace: 'X' });
+    expect(controller.status.count).toBe(2);
+    expect(selection()).toEqual([0, 1]);
+    controller.replace();
+    expect(text()).toBe('\uFB03 f');
+    expect(selection()).toEqual([2, 3]);
+    controller.replaceAll();
+    expect(text()).toBe('\uFB03 X');
+  });
+
   test('the keys leave the selection alone when every match is empty', async ({ expect }) => {
     const { view, controller, selection } = await open('xxxx', 1);
     controller.setOptions({ search: '\\s*', regexp: true });

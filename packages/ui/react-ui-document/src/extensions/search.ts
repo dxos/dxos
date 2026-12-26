@@ -192,8 +192,8 @@ class DocumentSearchController extends SearchController {
     const { state } = this.#editor;
     const matches = this.#matches();
     const match = matches[selectedMatch(matches, state.selection)];
-    if (match && !state.readOnly) {
-      const change = this.#replacement(match);
+    if (match?.replacement !== undefined && !state.readOnly) {
+      const change = this.#replacement(match, match.replacement);
       const length = change.insert.reduce((length, node) => length + node.length, 0);
       this.#dispatch({
         changes: change,
@@ -205,10 +205,12 @@ class DocumentSearchController extends SearchController {
   }
 
   replaceAll(): void {
-    const matches = this.#matches();
-    if (matches.length > 0 && !this.#editor.state.readOnly) {
+    const changes = this.#matches().flatMap((match) =>
+      match.replacement === undefined ? [] : [this.#replacement(match, match.replacement)],
+    );
+    if (changes.length > 0 && !this.#editor.state.readOnly) {
       this.#dispatch({
-        changes: matches.map((match) => this.#replacement(match)),
+        changes,
         userEvent: 'input.replace.all',
       });
     }
@@ -243,7 +245,7 @@ class DocumentSearchController extends SearchController {
    * The replacement takes the marks of the text it replaces, and in code its lines; an empty text node is invalid, so a
    * deletion has none.
    */
-  #replacement({ from, to, replacement }: SearchMatch) {
+  #replacement({ from, to }: SearchRange, replacement: string) {
     const start = this.#editor.state.doc.resolve(from);
     const code = start.textblockParent?.node.type.hasRole(Node.Role.Code);
     const marks = start.nodeAfter?.marks;
