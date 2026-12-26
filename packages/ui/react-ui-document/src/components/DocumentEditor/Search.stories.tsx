@@ -199,6 +199,24 @@ export const Find: Story = {
   },
 };
 
+/** Test: in each format, a match in a heading is marked over the full height of its text, not that of body text. */
+export const Heading: Story = {
+  tags: ['test'],
+  play: async ({ canvasElement }) => {
+    for (const pane of panes) {
+      const { field, count, text } = await openPane(canvasElement, pane);
+      await userEvent.type(field, 'garden');
+      await waitFor(() => expect(count()).toBe('1 of 5'));
+      const [heading, body] = Array.from(text()?.querySelectorAll(pane.matches) ?? [], (match) => ({
+        height: match.getBoundingClientRect().height,
+        fontSize: parseFloat(getComputedStyle(match).fontSize),
+      }));
+      await expect(heading.fontSize).toBeGreaterThan(body.fontSize);
+      await expect(heading.height).toBeGreaterThan(heading.fontSize);
+    }
+  },
+};
+
 /**
  * Test, in each format:
  * 1. Enter in the replacement field replaces the selected match and selects the next.

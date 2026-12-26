@@ -224,6 +224,10 @@ export const baseTheme = EditorView.baseTheme({
     background: 'var(--color-cm-highlight-surface)',
     color: 'var(--color-cm-highlight)',
   },
+  // The highlighter colors elements within a match, headings with `!important`.
+  '.cm-content .cm-searchMatch *': {
+    color: 'inherit !important',
+  },
   '.cm-content .cm-searchMatch-selected': {
     outline: '2px solid var(--color-focus)',
   },
