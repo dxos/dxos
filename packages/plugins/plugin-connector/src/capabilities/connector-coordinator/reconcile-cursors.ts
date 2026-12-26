@@ -15,7 +15,10 @@ import { ConnectorSpec } from '#types';
 import * as Binding from '../../Binding.ts';
 
 /** A user-chosen remote target to bind. */
-export type SyncTargetSelection = { externalId: string; name?: string };
+export type SyncTargetSelection = {
+  externalId: string;
+  name?: string;
+};
 
 export type ReconcileCursorsInput = {
   /** Resolves the connector's `materializeTarget` operation against the connection's space. */
@@ -24,14 +27,17 @@ export type ReconcileCursorsInput = {
   db: Database.Database;
   connection: Connection.Connection;
   connector: ConnectorSpec.ConnectorEntry;
+  /** Targets to bind; one that is bound already is left as it is. */
   selected: ReadonlyArray<SyncTargetSelection>;
+  /** Remote ids whose cursors are removed. Targets in neither list are left alone. */
+  stopped: ReadonlyArray<string>;
   /** Bind this pre-existing object as the first newly-selected target instead of materializing one. */
   existingTarget?: Ref.Ref<Obj.Unknown>;
 };
 
 /**
- * Reconcile a connection's external-sync {@link Cursor} objects against the chosen remote targets:
- * remove deselected cursors (the synced object is left in place), and create one cursor per
+ * Apply the user's changes to a connection's external-sync {@link Cursor} objects:
+ * remove the stopped cursors (the synced object is left in place), and create one cursor per
  * newly-selected target — binding `existingTarget` for the first new selection, otherwise
  * materializing a fresh local root via `connector.sync.materializeTarget`. A connector with no
  * `materializeTarget` (no dedicated local root type, e.g. Google Contacts) binds the connection
@@ -48,6 +54,7 @@ export const reconcileCursors = ({
   connection,
   connector,
   selected,
+  stopped,
   existingTarget,
 }: ReconcileCursorsInput) =>
   Effect.gen(function* () {
@@ -62,14 +69,14 @@ export const reconcileCursors = ({
         existingByRemote.set(cursor.spec.externalId, cursor);
       }
     }
-    const selectedIds = new Set(selected.map((sel) => sel.externalId));
+    const stoppedIds = new Set(stopped);
 
     let added = 0;
     let removed = 0;
 
-    // Remove deselected cursors (leave the synced object in place).
+    // Remove stopped cursors (leave the synced object in place).
     for (const cursor of existingCursors) {
-      if (cursor.spec.externalId !== undefined && !selectedIds.has(cursor.spec.externalId)) {
+      if (cursor.spec.externalId !== undefined && stoppedIds.has(cursor.spec.externalId)) {
         yield* Database.remove(cursor);
         removed++;
       }

@@ -17,6 +17,9 @@ import { isTauri } from '@dxos/util';
 import { initEchoHostWasm } from '../util/automerge-wasm.ts';
 import { LOG_STORE_DB_NAME, LOG_STORE_MAX_BYTES, WorkerLogProcessor, initializeObservability } from '../util/index.ts';
 
+/** Set in vite.config.ts `define`. */
+declare const __DX_TAURI__: boolean;
+
 /**
  * Echo's hot paths log at verbose per document and message, and every forwarded line costs a postMessage;
  * `dxlog` or `runtime.client.log.filter` raises it.
@@ -56,6 +59,7 @@ void initEchoHostWasm().catch((err) => log.verbose('early wasm init failed; retr
 
 runDedicatedWorker({
   sqliteLayer,
+  isNativeApp: __DX_TAURI__,
   onBeforeStart: async (cfg) => {
     const logFilter = cfg.get('runtime.client.log.filter');
     if (logFilter) {

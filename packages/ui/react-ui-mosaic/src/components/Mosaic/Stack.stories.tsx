@@ -49,7 +49,7 @@ const useReorderableStack = () => {
             ? Math.floor(target.location)
             : undefined;
         if (to === undefined || to < 0) {
-          return;
+          return false;
         }
         setItems((prev) => {
           const from = prev.findIndex((item) => item.id === source.id);
@@ -60,6 +60,7 @@ const useReorderableStack = () => {
           arrayMove(next, from, to);
           return next;
         });
+        return true;
       },
     }),
     [],

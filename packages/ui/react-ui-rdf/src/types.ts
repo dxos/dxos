@@ -2,10 +2,14 @@
 // Copyright 2026 DXOS.org
 //
 
+import * as Option from 'effect/Option';
+
+import { Annotation, Type } from '@dxos/echo';
 import { type Fact } from '@dxos/echo-memory';
 import { type FactGraph } from '@dxos/pipeline-rdf';
 import { type TreeNode } from '@dxos/react-ui-graph';
-import { type ChromaticPalette, type MessageValence, type NeutralPalette } from '@dxos/ui-types';
+import { Event, Organization, Person } from '@dxos/types';
+import { type ChromaticPalette, type Hue, type MessageValence, type NeutralPalette, hues } from '@dxos/ui-types';
 
 export type GroupBy = 'subject' | 'source';
 
@@ -138,12 +142,23 @@ export const graphToTreeNode = (graph: FactGraph, rootId: string): TreeNode | un
   return build(rootId);
 };
 
-/** Icons of the kinds of entity worth telling apart at a glance; a concept or a thing gets none. */
-export const ENTITY_ICONS: Readonly<Partial<Record<Fact.EntityKind, string>>> = {
-  person: 'ph--user--regular',
-  org: 'ph--building-office--regular',
-  place: 'ph--map-pin--regular',
-  event: 'ph--calendar-blank--regular',
+const ICON_HUES: readonly Hue[] = ['neutral', ...hues];
+
+export type EntityIcon = { readonly icon: string; readonly hue?: Hue };
+
+/** The icon that a type's objects have elsewhere, such as in the navigation tree. */
+const typeIcon = (type: Type.AnyEntity): EntityIcon | undefined =>
+  Annotation.IconAnnotation.get(Type.getSchema(type)).pipe(
+    Option.map(({ icon, hue }) => ({ icon, hue: ICON_HUES.find((known) => known === hue) })),
+    Option.getOrUndefined,
+  );
+
+/** Icons of the kinds of entity worth telling apart at a glance; a concept or a thing gets none, and a place has no type. */
+export const ENTITY_ICONS: Readonly<Partial<Record<Fact.EntityKind, EntityIcon>>> = {
+  person: typeIcon(Person.Person),
+  org: typeIcon(Organization.Organization),
+  place: { icon: 'ph--map-pin--regular' },
+  event: typeIcon(Event.Event),
 };
 
 /** Render ids like `q3-board-meeting` as `Q3 Board Meeting`. */

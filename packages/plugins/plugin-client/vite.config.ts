@@ -8,6 +8,7 @@ export default defineConfig({
   entry: {
     'ns/EdgeAiClient': 'src/EdgeAiClient.ts',
     'ns/HaloServices': 'src/HaloServices.ts',
+    'ns/TestAccount': 'src/TestAccount.ts',
     'index': 'src/index.ts',
     'components': 'src/components/index.ts',
     'containers': 'src/containers/index.ts',
@@ -21,6 +22,7 @@ export default defineConfig({
     'ClientAction': 'src/types/ClientAction.ts',
     'ClientCapabilities': 'src/types/ClientCapabilities.ts',
     'ClientEvents': 'src/types/ClientEvents.ts',
+    'ClientSurface': 'src/types/ClientSurface.ts',
     'CliLogin': 'src/types/CliLogin.ts',
     'PasskeyError': 'src/types/PasskeyError.ts',
     'types': 'src/types/index.ts',

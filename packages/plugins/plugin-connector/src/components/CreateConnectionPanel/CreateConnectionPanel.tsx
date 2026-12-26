@@ -67,7 +67,7 @@ export const CreateConnectionPanel = ({
       ),
     [connectors],
   );
-  const { results, handleSearch } = useSearchListResults({
+  const { results, query, handleSearch } = useSearchListResults({
     items: sorted,
     extract: (connector) => connector.label ?? connector.id,
   });
@@ -186,7 +186,7 @@ export const CreateConnectionPanel = ({
     return (
       <Form.Root schema={ConnectorSelection} values={selection} onSave={handleContinue} onCancel={onCancel}>
         <Form.Content>
-          <SearchList.Root onSearch={handleSearch}>
+          <SearchList.Root defaultValue={query} onSearch={handleSearch}>
             <SearchList.Input
               classNames='mb-form-gap'
               autoFocus

@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import { type Alarm, type Goals } from '@dxos/assistant';
+import { type Alarm, type Steps } from '@dxos/assistant';
 import type * as SlashCommand from '@dxos/assistant-toolkit/SlashCommand';
 import { type Event } from '@dxos/async';
 import type * as Agent from '@dxos/compute/Agent';
@@ -43,12 +43,12 @@ export type ChatContextValue = {
   readonly?: boolean;
   /** Whether the conversation has begun; a boolean, so it changes once rather than per message. */
   started: boolean;
-  /** How many prompts wait behind the running turn; a count, so it changes per enqueue rather than per block. */
-  queueSize: number;
   setController: (controller: ChatThreadController | null) => void;
   setVisibleRange: (range: MessageRange | undefined) => void;
   /** The `/` commands submit runs: what plugins contribute, then one per skill. */
   slashCommands: readonly SlashCommand.SlashCommand[];
+  /** The agent's steps and the time spent on them and on the tasks; its identity changes only when they do. */
+  steps: Steps.View;
   /** The drawer open above the prompt, if any. */
   drawer?: ChatDrawer;
   setDrawer: (drawer?: ChatDrawer) => void;
@@ -67,8 +67,6 @@ export type ChatThreadContextValue = {
   alarms: Alarm.Alarm[];
   /** Alarms that have woken the agent since the last user prompt. */
   selfWakes: number;
-  /** The goals the agent keeps for the chat; none unless it runs with goals. */
-  goals?: readonly Goals.Goal[];
   requestTiming: ChatRequestTiming | null;
   /** The thread's controller, shared between `Agent.Thread` and `Agent.Outline`. */
   controller: ChatThreadController | null;

@@ -5,6 +5,7 @@
 // @import-as-namespace
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
+import { type Fact } from '@dxos/echo-memory';
 
 /** One statement a scripted extractor finds; `quote` is what it was read from. */
 export type Statement = {
@@ -12,6 +13,9 @@ export type Statement = {
   readonly predicate: string;
   readonly object: string;
   readonly quote: string;
+  /** What sort of thing each is, when the reader says. */
+  readonly subjectType?: Fact.EntityKind;
+  readonly objectType?: Fact.EntityKind;
 };
 
 /** What a scripted extractor finds in one message. */

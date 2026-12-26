@@ -10,7 +10,7 @@ multi-provider LLM support, and deep ECHO integration.
 ## Dependencies
 
 ```mdl
-uses org.dxos.assistant.harness: The goals and supervisor extensions the settings turn on, and the fold the goals list is read with.
+uses org.dxos.assistant.harness: The steps and supervisor extensions the settings turn on, and the fold the steps and the time spent are read with.
 ```
 
 ## Extensions
@@ -251,6 +251,9 @@ feat F-1: AI Chat
     when: a prompt waits in the agent's queue behind a running turn
     then: its "Send now" action stops the running turn and sends that prompt next, with the other
       waiting prompts behind it in the order they had
+  req F-1.9:
+    when: the agent is working, however many prompts already wait
+    then: user can send another prompt, which joins the queue
   req F-1.8:
     when: the chat runs on this device with a model EDGE serves (Claude, DeepSeek, Gemini, an open-weight model)
     then: each request goes to EDGE's provider-neutral AI protocol (`/ai/v1/generate`) and the answer streams back,
@@ -272,6 +275,9 @@ feat F-2: Companion Chat
     then: op:BindChatContext runs every cap:SubjectContext contribution that applies to the primary
       object and binds the merged result — by default the object itself plus the skills its type
       declares via Skill.SkillsAnnotation
+  req F-2.4:
+    when: the user starts a new chat for an object that already has one
+    then: the new chat is bound to the object as the first one is, so it has the same skills and instructions
 ```
 
 ```mdl
@@ -284,6 +290,10 @@ feat F-3: Skill System
     when: user selects a skill for a chat
     then: chat uses that skill's instructions and tool set
   req F-3.4: op:RunPromptInNewChat accepts skill keys to bind before sending the prompt.
+  req F-3.5: Every session that Composer's own engine runs (a chat, a companion, a meeting, a routine, a thread) has the SkillManager skill, whatever skills its creator bound, so its agent can look up and enable the others.
+  req F-3.6:
+    when: the user turns the SkillManager skill off for a conversation
+    then: that conversation's agent no longer has it
 ```
 
 ```mdl
@@ -341,6 +351,9 @@ feat F-7: Execution Trace
              silent past the span timeout shows as terminated and lost.
   req F-7.5: A running process's row shows how long it has run, counting up each second; an ended one shows its
              wall time.
+  req F-7.6: The process tree files each process under the objects it works for, named and drawn as the navigator
+             draws them: agent > session > process, object > routine > script or operation for a triggered run,
+             and the targeted object otherwise. A process with no known object stays at the top level.
 ```
 
 ```mdl
@@ -398,13 +411,15 @@ feat F-11: Prompt and Tool Call Aspects
 ```
 
 ```mdl
-feat F-12: Goals
+feat F-12: Tasks and steps
   uses: [Chat, ChatPanel]
 
-  req F-12.1: `Settings.goals` and `Settings.supervisor` are opt-in, off by default, and turn on the harness extensions of the same names (`org.dxos.assistant.harness#F-6`, `org.dxos.assistant.harness#F-7`) for the chats started after the change.
-  req F-12.2: Above the prompt the chat lists the conversation's goals in the order they were added, each with its title, its note and its state, and counts those in a final state (`completed`, `cancelled`, `failed`) against the total.
-  req F-12.3: The list is read from the trajectory with the fold the harness restates goals from, so it changes as each goal tool call lands and is the same after a reload.
-  req F-12.4: A conversation with no goals shows no list.
+  req F-12.1: `Settings.steps` and `Settings.supervisor` are opt-in, off by default, and turn on the harness extensions of the same names (`org.dxos.assistant.harness#F-6`, `org.dxos.assistant.harness#F-7`) for the chats started after the change.
+  req F-12.2: One panel above the prompt lists the chat's tasks and the agent's steps as the one hierarchy they form, each step under the step or the task it is part of. It counts those that are finished against the total.
+  req F-12.3: The steps are read from the trajectory with the fold the harness restates them from, so the list changes as each step tool call lands and is the same after a reload.
+  req F-12.4: The panel opens by itself when the agent first has a step to do, and stays closed once the reader closes it.
+  req F-12.5: A step's row uses the status icons and surface of a task's row, shows its note, and is read-only; a task's row keeps its controls.
+  req F-12.6: Each task and step that was worked on shows the time spent on it (`org.dxos.assistant.harness#Timing`). The time counts up every second while the item runs, and holds still once the item is finished or waits.
 ```
 
 ## Acceptance
@@ -792,47 +807,47 @@ test QA-10: Claude and Gemini answer through EDGE's AI protocol
 ```
 
 ```mdl
-test QA-11: Goals change as the agent plans, works and hears news
+test QA-11: Steps change as the agent plans, works and hears news
   desc: |
-    With the goals and supervisor extensions on, a message is planned into goals before any work starts.
-    The agent then works the goals, and the list above the prompt follows every change.
+    With the steps and supervisor extensions on, a message is planned into steps before any work starts.
+    The agent then works the steps, and the list above the prompt follows every change.
   actors: human
   status: unverified
   given:
     - an identity exists
     - space: a space is open
-    - goals: "Goals (experimental)" and "Supervisor (experimental)" are on in the assistant settings
-    - model: the scripted model of the `Goals` story, which plans three goals: the announcement post, the pricing
+    - steps: "Steps (experimental)" and "Supervisor (experimental)" are on in the assistant settings
+    - model: the scripted model of the `Steps` story, which plans three steps: the announcement post, the pricing
       page and the launch webinar
     - chat: a new chat "Launch plan", open in a plank
   steps:
     - name: Ask for a plan
       do: Ask the assistant to plan the product launch.
-      expect: a goals list appears above the prompt before any work is done, with each goal `todo` or `backlog`
-    - name: The agent works the goals
+      expect: the panel above the prompt opens with the steps before any work is done, with each step `todo` or `backlog`
+    - name: The agent works the steps
       do: Wait for the turn to finish.
-      expect: one goal is `completed`, one is `blocked` with a note that says what it waits for, and the agent
+      expect: one step is `done`, one is `blocked` with a note that says what it waits for, and the agent
         asks for it and stops
-    - name: Answer, and withdraw a goal
+    - name: Answer, and withdraw a step
       do: Give the price the agent asked for, and tell it to cancel the webinar.
-      expect: the blocked goal becomes `completed` and the withdrawn one `cancelled`
+      expect: the blocked step becomes `done` and the withdrawn one `cancelled`
     - name: Read the finished list
-      do: Read the goals list.
-      expect: every goal is struck through and the count reads "3 of 3 done"
+      do: Read the steps list.
+      expect: every step shows the `done` or `cancelled` icon and the count reads "3 of 3 done"
 ```
 
 ```mdl
-test QA-12: An agent builds a Worker from a spec, with goals
+test QA-12: An agent builds a Worker from a spec, with steps
   desc: |
     With a real model and a coding sandbox on EDGE, the agent is given a spec and asked to build it. The planning
-    turn cannot read the spec, so it records the request as one goal and hands over; the worker reads the spec and
-    states its features as goals before it does them.
+    turn cannot read the spec, so it records the request as one step and hands over; the worker reads the spec and
+    states its features as steps before it does them.
   actors: human
   status: unverified
   given:
     - an identity exists
     - space: a space is open, with the document "Hello Worker spec"
-    - goals: "Goals (experimental)" and "Supervisor (experimental)" are on in the assistant settings
+    - steps: "Steps (experimental)" and "Supervisor (experimental)" are on in the assistant settings
     - chat: a new chat with the spec and the Sandbox skill in its context
   steps:
     - name: Read the spec
@@ -840,14 +855,105 @@ test QA-12: An agent builds a Worker from a spec, with goals
       expect: it states three features, F-1 to F-3
     - name: Ask for the build
       do: Ask the assistant to build what the spec describes, in a sandbox.
-      expect: a goals list appears with one goal that restates the request, and no reply comes before the work starts
-    - name: The worker states the spec's features as goals
-      do: Wait for the goals list to grow.
-      expect: the list has a goal for each feature of the spec
+      expect: the panel above the prompt opens with one step that restates the request, and no reply comes before the work starts
+    - name: The worker states the spec's features as steps
+      do: Wait for the steps list to grow.
+      expect: the list has a step for each feature of the spec
     - name: The agent builds, checks and deploys
       do: Wait for the turn to finish.
-      expect: every goal is `completed`, and the reply gives the URL of the deployed Worker
-  note: The model and the sandbox are live, so how many goals the worker states and how long the run takes vary.
+      expect: every step is `done`, and the reply gives the URL of the deployed Worker
+  note: The model and the sandbox are live, so how many steps the worker states and how long the run takes vary.
+```
+
+```mdl
+test QA-13: The trace panel groups processes under the objects they work for
+  desc: |
+    In a space made from the Follow-ups template, routines on the mailbox and an agent's chat all run at once.
+    The trace panel files each process under what it works for, named and drawn as in the sidebar.
+  actors: human
+  covers: [F-7.6]
+  status: unverified
+  given:
+    - an identity exists, on an EDGE that serves the assistant's model
+    - space: a new space from the "Follow-ups" template
+    - routines: "Contacts from mail" and "Draft replies", created from their templates for the space's mailbox
+  steps:
+    - name: Open the trace panel
+      do: Open the Trace tab of the space's sidebar.
+      expect: the panel shows; setting the space up left a few finished operations in it, which name no object
+    - name: Run a routine on the mailbox
+      do: Open "Draft replies" and press Run.
+      expect: a row for the mailbox holds a row for the routine, which holds the run
+    - name: A new email triggers a routine
+      do: Enable "Contacts from mail", then let a new email arrive.
+      expect: the routine appears under the same mailbox row, with no one pressing Run
+    - name: Ask an agent
+      do: Start a chat and ask it to write a document.
+      expect: a row for the chat holds the agent's process, and each tool call appears in the trace below
+  after:
+    - name: Disable the triggered routine
+      do: Open "Contacts from mail" and turn Enable off.
+      expect: the switch is off, and a new email starts no run
+    - name: Delete what the run made
+      do: Delete the chat, the document it wrote, and the drafts and contacts the routines made.
+      expect: none of them is left; the space, the mailbox and the two routines of `given` remain
+```
+
+```mdl
+test QA-14: A session breaks its task into steps, and the time spent on each is shown
+  desc: |
+    A task of a project is assigned to an agent. The session it opens adds steps of its own under the task, and the
+    panel above its prompt shows the tree with the time spent on every row.
+  actors: human
+  status: unverified
+  given:
+    - an identity exists
+    - space: a space is open, with a project that has four tasks
+    - steps: "Steps (experimental)" is on in the assistant settings
+    - model: the scripted model of the `TaskSteps` story, which adds five steps, two of them under another step
+  steps:
+    - name: Assign a task
+      do: Open the assignee menu of the task "Blog post" and choose "Default agent".
+      expect: a session opens beside the project, and its panel shows the task as `started` with its time counting up
+    - name: The session adds its steps
+      do: Wait for the panel to grow.
+      expect: five steps are under the task, two of them under the step "Write the draft", and none is in the
+        project's list
+    - name: The timers count
+      do: Watch the panel while the session works.
+      expect: the time of a started step and of everything it is part of counts up, and a step that is `done` or
+        `cancelled` keeps its time
+    - name: The session finishes
+      do: Wait for the reply.
+      expect: every step is `done` or `cancelled`, the task is finished or in review, and no time counts up
+```
+
+```mdl
+test QA-15: A session works a task and its subtasks in threads, and one panel shows the steps of all of them
+  desc: |
+    A project task with three subtasks is assigned to an agent. One session holds all four tasks. It hands two subtasks
+    to threads that run side by side, and each thread adds steps of its own under its subtask.
+  actors: human
+  status: unverified
+  given:
+    - an identity exists
+    - space: a space is open, with a project whose task "Launch kit" has three subtasks
+    - settings: "Steps (experimental)" and parallel threads are on in the assistant settings
+    - model: the scripted model of the `TaskSteps` story `Threads`, which starts two threads with two steps each
+  steps:
+    - name: Assign the task
+      do: Open the assignee menu of the task "Launch kit" and choose "Default agent".
+      expect: one session opens, and its panel shows the task with its three subtasks beneath it
+    - name: The threads start
+      do: Wait for the session to delegate.
+      expect: a column opens for each of two threads
+    - name: Each thread adds its steps
+      do: Watch the panel while the threads work.
+      expect: two steps are under the subtask of each thread, a step of each thread counts up at the same time, and
+        none is in the project's list
+    - name: The threads report
+      do: Wait for both columns to close.
+      expect: every step and subtask is finished or in review, and no time counts up
 ```
 
 ## Changelog
@@ -1480,6 +1586,112 @@ decision D-70: A failed request shows as a row at the end of the thread, with it
   date: 2026-12-24
   by: user:dmaretskyi
   affects: [F-1.5, QA-7]
+```
+
+```mdl
+decision D-71: A new thread for an object is bound to the object when it is created, as its first chat is.
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.4]
+  why: Only the first chat had the object's skills and instructions, so a project's second chat could not use the skills its project turns on.
+```
+
+```mdl
+decision D-72: The goals above the prompt look like the chat's task list below them, using the task list's rows.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-12.5]
+```
+
+```mdl
+decision D-73: A goal is drawn as an unstored task whose status matches its state (`active` as `started`, `completed` as `done`), with its note on the row's second line. Titles are cut at one line, as a task's are. Fills in [D-72].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-12.2, F-12.5]
+  why: One row component cannot drift from itself, and a goal stays an event of the conversation rather than an object.
+```
+
+```mdl
+decision D-74: The prompt queue has no limit; only the threads that run at once are limited, to three.
+  date: 2026-12-24
+  by: user:dmaretskyi
+  affects: [F-1.9]
+```
+
+```mdl
+decision D-75: `ChatModel.sendNow` runs one press at a time, and a second press on the same prompt does nothing. Fills in [D-43].
+  date: 2026-12-24
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.7]
+  why: Two presses that overlapped each read the same waiting prompts and sent them all again, which filled the queue with copies.
+```
+
+```mdl
+decision D-76: Every chat has the Skill Manager skill by default.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-3.5]
+```
+
+```mdl
+decision D-77: The default is given to a session when it runs and is not written to its feed; the user can still turn it off for a conversation. It covers every session Composer's own engine runs, existing ones included. Fills in [D-76].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.5, F-3.6]
+  why: A meeting, a routine and a chat each bind their own skills on creation, so a default kept there would have to be repeated by each, and would miss the sessions that already exist.
+  rejected: Binding the skill in every place that creates a session.
+```
+
+```mdl
+decision D-78: The TracePanel's process tree groups processes as agent > session > process, and the others under the object they use, e.g. mailbox > routine > script, matching the navigator's names and style.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-7.6, TracePanel]
+```
+
+```mdl
+decision D-79: A triggered run's object is the owner of the feed that fires it, else the first object its input names, else the routine's owner. A process row shows its operation's or script's icon, with its status at the row's end. Fills in [D-78].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.6, TracePanel]
+  why: A process names the trigger that fired it from its start, and the trace names it for a run that has finished or ran on EDGE; the trigger then leads to the routine.
+```
+
+```mdl
+decision D-80: QA-13 walks the grouping of [D-78] in a space made from the Follow-ups template, with routines run by hand and by a new email beside a working agent.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.6, TracePanel, QA-13]
+  why: The stories seed a static process manager, so only a run in the app shows that live processes land in the same groups.
+```
+
+```mdl
+decision D-81: The chat's tasks and the agent's steps are one panel, a hierarchy, with the time spent on each and a timer that counts while an item is worked on and freezes when it is done or cancelled. Replaces the separate list of [D-63].
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [F-12, QA-14]
+```
+
+```mdl
+decision D-82: The panel is the chat's task drawer, which opens by itself when the agent first has a step to do. A step is drawn from its own value and not as an unstored task, which replaces [D-73]. Fills in [D-81].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-12.2, F-12.4, F-12.5]
+  why: The drawer already holds the tasks with their controls, and opening it keeps the steps in view as their list was.
+```
+
+```mdl
+decision D-83: QA-15 walks the hierarchy at its full depth: a task, its subtasks and the steps of several threads of one session, in the one panel of [D-81].
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [QA-15]
 ```
 
 ## Appendix: Extension Definitions

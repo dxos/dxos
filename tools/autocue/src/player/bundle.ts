@@ -5,7 +5,7 @@
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 
-import { type Manifest } from './types.ts';
+import { type Autocue } from '@dxos/qa';
 
 /** The manifest's file name at the bundle root, as `pack.mjs` writes it. */
 export const MANIFEST_FILE = 'autocue.json';
@@ -39,7 +39,7 @@ const webUrl = (path: string | URL, base?: string | URL): string => {
  * Rewrites the bundle-relative paths of `manifest` against `root`, so the player can run on a page that is not the
  * bundle's own `index.html`.
  */
-export const rebaseManifest = (manifest: Manifest, root: string | URL): Manifest => {
+export const rebaseManifest = (manifest: Autocue.Manifest, root: string | URL): Autocue.Manifest => {
   const absolute = (path: string) => webUrl(path, root);
   return {
     ...manifest,
@@ -87,14 +87,15 @@ const isDemo = (value: unknown) =>
   isObject(value) &&
   'videos' in value &&
   Array.isArray(value.videos) &&
-  value.videos.length > 0 &&
+  // A performance flow may have been measured and not recorded; any other demo without a video shows nothing.
+  (value.videos.length > 0 || ('perfcue' in value && isObject(value.perfcue))) &&
   value.videos.every((video) => isObject(video) && 'src' in video && typeof video.src === 'string') &&
   'chapters' in value &&
   Array.isArray(value.chapters) &&
   'recording' in value &&
   isRecording(value.recording);
 
-const isManifest = (value: unknown): value is Manifest =>
+const isManifest = (value: unknown): value is Autocue.Manifest =>
   isObject(value) &&
   'format' in value &&
   value.format === 'autocue@1' &&
@@ -106,7 +107,7 @@ const isManifest = (value: unknown): value is Manifest =>
  * Fetches the manifest of the autocue bundle at `url` (its folder, `index.html` or manifest) and rebases its
  * paths so the player can play it from any page. The host must allow the page's origin (dx.pub does).
  */
-export const loadBundle = (url: string): Effect.Effect<Manifest, BundleError> =>
+export const loadBundle = (url: string): Effect.Effect<Autocue.Manifest, BundleError> =>
   Effect.gen(function* () {
     const { root, manifestUrl } = yield* Effect.try({
       try: () => ({ root: bundleRoot(url), manifestUrl: manifestOf(url) }),

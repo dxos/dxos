@@ -117,9 +117,11 @@ const FeatureKanbanColumn = ({ data: status, location }: MosaicTileProps<Feature
         void cb(source.data);
       },
       onDrop: ({ source }) => {
-        if (isFeatureModel(source.data) && source.data.status !== status) {
-          onChange?.(source.data.id, { status });
+        if (!onChange || !isFeatureModel(source.data) || source.data.status === status) {
+          return false;
         }
+        onChange(source.data.id, { status });
+        return true;
       },
     }),
     [status, onChange],

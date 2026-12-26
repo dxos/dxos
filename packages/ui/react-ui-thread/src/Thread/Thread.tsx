@@ -73,6 +73,7 @@ const ThreadRoot = ({
   mentions,
   strictMentions,
   resolveLink,
+  namedObjects,
   onMessageUpdate,
   onMessageReply,
   onMessageReact,
@@ -102,6 +103,7 @@ const ThreadRoot = ({
       mentions={mentions}
       strictMentions={strictMentions}
       resolveLink={resolveLink}
+      namedObjects={namedObjects}
       registerComposerFocus={registerComposerFocus}
       focusComposer={focusComposer}
       target={target}

@@ -7,7 +7,6 @@ import { EditorView, ViewPlugin } from '@codemirror/view';
 
 import { addEventListener, combine, debounceAndThrottle, throttle } from '@dxos/async';
 import { Domino } from '@dxos/ui';
-import { getSize } from '@dxos/ui-theme';
 
 import { crawlerActiveEffect, crawlerLineEffect } from './crawler.ts';
 
@@ -224,7 +223,7 @@ export const autoScroll = ({ scrollOnResize = true }: AutoScrollProps = {}) => {
           const button = Domino.of('button')
             .classNames('dx-control dx-button dx-button-square')
             .attributes({ 'data-size': 'sm', 'data-variant': 'primary' })
-            .append(Domino.of('dx-icon').classNames(getSize(4)).attributes({ icon: 'ph--arrow-down--regular' }))
+            .append(Domino.svg('ph--arrow-down--regular'))
             .on('click', () => {
               setPinned(true);
               view.dispatch({

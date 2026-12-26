@@ -23,7 +23,7 @@ import { type ProcessEnvironment, filterProcesses } from './trace-filter.ts';
 import { useTraceMenu } from './useTraceMenu.ts';
 
 export type TracePanelProps = Util.ThemedClassName<
-  Pick<ProcessTreeProps, 'onProcessTerminate' | 'onSelectedChange' | 'resolveLabel' | 'runs' | 'selected'> & {
+  Pick<ProcessTreeProps, 'onProcessTerminate' | 'onSelectedChange' | 'describe' | 'runs' | 'selected'> & {
     /** The live process tree; narrowed here by `environments`. */
     processes: readonly Process.Process[];
     /** The trace as a commit graph, built by `useExecutionGraph` (already narrowed to `selected`). */
@@ -52,7 +52,7 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
       environments,
       onEnvironmentsChange,
       debug = false,
-      resolveLabel,
+      describe,
       runs,
       selected = NO_SELECTION,
       onSelectedChange,
@@ -124,10 +124,10 @@ export const TracePanel = Util.composable<HTMLDivElement, TracePanelProps>(
                       </Accordion.ItemTrigger>
                       <Accordion.ItemContent classNames='p-0'>
                         <ProcessTreeContainer
-                          classNames='max-h-[8lh]'
+                          classNames='max-h-[20lh]'
                           processes={processes}
                           environments={environments}
-                          resolveLabel={resolveLabel}
+                          describe={describe}
                           runs={runs}
                           selected={selected}
                           onSelectedChange={onSelectedChange}
@@ -218,7 +218,7 @@ const SECTIONS: TraceSection[] = [{ id: 'processes' }, { id: 'trace' }, { id: 'd
 const NO_SELECTION: readonly string[] = [];
 
 type ProcessTreeContainerProps = Util.ThemedClassName<
-  Pick<ProcessTreeProps, 'onProcessTerminate' | 'onSelectedChange' | 'resolveLabel' | 'runs' | 'selected'> & {
+  Pick<ProcessTreeProps, 'onProcessTerminate' | 'onSelectedChange' | 'describe' | 'runs' | 'selected'> & {
     processes: readonly Process.Process[];
     environments: readonly ProcessEnvironment[];
   }
@@ -229,7 +229,7 @@ const ProcessTreeContainer = ({
   classNames,
   processes,
   environments,
-  resolveLabel,
+  describe,
   runs,
   selected,
   onSelectedChange,
@@ -249,7 +249,7 @@ const ProcessTreeContainer = ({
       classNames={classNames}
       depth={3}
       processes={visibleProcesses}
-      resolveLabel={resolveLabel}
+      describe={describe}
       runs={runs}
       selected={selected}
       onSelectedChange={onSelectedChange}

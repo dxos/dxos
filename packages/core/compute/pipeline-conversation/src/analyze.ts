@@ -31,6 +31,15 @@ export type Conversation = {
   readonly feed: Feed.Feed;
 };
 
+export type AnalyzeProgress = {
+  readonly read: number;
+  readonly facts: number;
+  readonly total: number;
+  /** ISO times the first and last message read so far were sent. */
+  readonly firstAt?: string;
+  readonly lastAt?: string;
+};
+
 export type AnalyzeOptions = {
   readonly profile: Profile.Profile;
   /** Looks back from the newest message until this many in a row are already read (default {@link DEFAULT_LOOKBACK}). */
@@ -40,8 +49,8 @@ export type AnalyzeOptions = {
   /** Messages per model request (default {@link DEFAULT_BATCH_SIZE}). */
   readonly batchSize?: number;
   readonly extract?: Omit<ExtractOptions, 'rules' | 'ontology' | 'entities'>;
-  /** Called with how many messages there are to read, then after each batch. */
-  readonly onProgress?: (progress: { readonly read: number; readonly facts: number; readonly total: number }) => void;
+  /** Called with how many messages there are to read, then as each batch is stored. */
+  readonly onProgress?: (progress: AnalyzeProgress) => void;
 };
 
 export type AnalyzeResult = {
@@ -301,7 +310,10 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
 
   let read = 0;
   let facts = 0;
-  onProgress?.({ read, facts, total: unread.size });
+  let sent: string[] = [];
+  const reportProgress = () =>
+    onProgress?.({ read, facts, total: unread.size, firstAt: sent.at(0), lastAt: sent.at(-1) });
+  reportProgress();
 
   if (unread.size > 0) {
     const people = yield* Database.query(Filter.type(Person.Person)).run;
@@ -321,6 +333,8 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
       batch.forEach((entry) => settled.add(entry));
       read += batch.length;
       facts += found.length;
+      sent = [...sent, ...batch.map(({ message }) => message.created)].sort();
+      reportProgress();
     });
 
     /** Counts a message the model could not read; at the last failure what it said before is forgotten too. */
@@ -398,7 +412,6 @@ export const analyze = Effect.fn('Conversation.analyze')(function* (
 
     for (const batch of unreadRuns(entries, unread, batchSize)) {
       yield* readBatch(batch);
-      onProgress?.({ read, facts, total: unread.size });
     }
 
     if (unclear.length > 0 && read === 0) {

@@ -63,15 +63,15 @@
       "types": "./dist/types/src/harness/Extension.d.ts",
       "import": "./dist/lib/harness/Extension.mjs"
     },
-    "./Goals": {
-      "source": "./src/harness/Goals.ts",
-      "types": "./dist/types/src/harness/Goals.d.ts",
-      "import": "./dist/lib/harness/Goals.mjs"
-    },
     "./Harness": {
       "source": "./src/harness/Harness.ts",
       "types": "./dist/types/src/harness/Harness.d.ts",
       "import": "./dist/lib/harness/Harness.mjs"
+    },
+    "./Lanes": {
+      "source": "./src/harness/Lanes.ts",
+      "types": "./dist/types/src/harness/Lanes.d.ts",
+      "import": "./dist/lib/harness/Lanes.mjs"
     },
     "./Legacy": {
       "source": "./src/session/Legacy.ts",
@@ -83,10 +83,20 @@
       "types": "./dist/types/src/session/SessionLink.d.ts",
       "import": "./dist/lib/session/SessionLink.mjs"
     },
+    "./Steps": {
+      "source": "./src/harness/Steps.ts",
+      "types": "./dist/types/src/harness/Steps.d.ts",
+      "import": "./dist/lib/harness/Steps.mjs"
+    },
     "./Supervisor": {
       "source": "./src/harness/Supervisor.ts",
       "types": "./dist/types/src/harness/Supervisor.d.ts",
       "import": "./dist/lib/harness/Supervisor.mjs"
+    },
+    "./ThreadToolkit": {
+      "source": "./src/session/ThreadToolkit.ts",
+      "types": "./dist/types/src/session/ThreadToolkit.d.ts",
+      "import": "./dist/lib/session/ThreadToolkit.mjs"
     },
     "./TrajectoryCache": {
       "source": "./src/session/TrajectoryCache.ts",

@@ -112,6 +112,9 @@
       "path": "../../ui/react-ui-syntax-highlighter"
     },
     {
+      "path": "../../ui/ui-editor"
+    },
+    {
       "path": "../plugin-assistant"
     },
     {
@@ -134,6 +137,9 @@
     },
     {
       "path": "../plugin-testing"
+    },
+    {
+      "path": "../plugin-thread"
     }
   ]
 }

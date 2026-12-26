@@ -16,7 +16,16 @@
   ],
   "references": [
     {
+      "path": "../../common/graph"
+    },
+    {
+      "path": "../../common/util"
+    },
+    {
       "path": "../../core/echo/echo"
+    },
+    {
+      "path": "../../core/echo/echo-memory"
     },
     {
       "path": "../../plugins/plugin-canvas"
@@ -29,6 +38,9 @@
     },
     {
       "path": "../../plugins/plugin-illustrator"
+    },
+    {
+      "path": "../../plugins/plugin-inbox"
     },
     {
       "path": "../../plugins/plugin-kanban"
@@ -46,7 +58,13 @@
       "path": "../../plugins/plugin-table"
     },
     {
+      "path": "../../sdk/app-framework"
+    },
+    {
       "path": "../../sdk/app-toolkit"
+    },
+    {
+      "path": "../../sdk/react-client"
     },
     {
       "path": "../../sdk/schema"
@@ -55,7 +73,79 @@
       "path": "../../sdk/types"
     },
     {
+      "path": "../../ui/react-ui"
+    },
+    {
+      "path": "../../ui/react-ui-board"
+    },
+    {
+      "path": "../../ui/react-ui-calendar"
+    },
+    {
+      "path": "../../ui/react-ui-dashboard"
+    },
+    {
+      "path": "../../ui/react-ui-dnd"
+    },
+    {
+      "path": "../../ui/react-ui-document"
+    },
+    {
+      "path": "../../ui/react-ui-editor"
+    },
+    {
+      "path": "../../ui/react-ui-explorer"
+    },
+    {
+      "path": "../../ui/react-ui-geo"
+    },
+    {
+      "path": "../../ui/react-ui-graph"
+    },
+    {
+      "path": "../../ui/react-ui-grid"
+    },
+    {
+      "path": "../../ui/react-ui-grid-layout"
+    },
+    {
+      "path": "../../ui/react-ui-list"
+    },
+    {
+      "path": "../../ui/react-ui-masonry"
+    },
+    {
+      "path": "../../ui/react-ui-mosaic"
+    },
+    {
+      "path": "../../ui/react-ui-plot"
+    },
+    {
+      "path": "../../ui/react-ui-rdf"
+    },
+    {
+      "path": "../../ui/react-ui-search"
+    },
+    {
       "path": "../../ui/react-ui-table"
+    },
+    {
+      "path": "../../ui/react-ui-task"
+    },
+    {
+      "path": "../../ui/react-ui-thread"
+    },
+    {
+      "path": "../../ui/react-ui-trace"
+    },
+    {
+      "path": "../../ui/react-ui-transcription"
+    },
+    {
+      "path": "../../ui/ui-editor"
+    },
+    {
+      "path": "../../ui/ui-types"
     },
     {
       "path": "../storybook-testing"

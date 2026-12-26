@@ -1,0 +1,1579 @@
+---
+id: org.dxos.qa
+name: QA results
+version: 0.1.0
+---
+
+A record of every test run, kept long enough to see a test change over time: whether it was green, how
+long it took, what it measured, and a video of it where there is one. Vitest, Playwright and the
+performance flows all write the same `RunReport`. CI and local runs push reports to `qa-service`, a
+Cloudflare worker of its own in the EDGE repository, and Composer's QA plugin draws them.
+
+```
+ vitest ──────┐                          ┌─ D1       tokens, one row per report
+ playwright ──┤  RunReport   qa-service ─┼─ R2       the whole report, videos, traces
+ perfcue ─────┘  (push, never            └─ Basin    one row per test and per stage
+                  fails a build)               │
+                                               ▼
+                    Composer QA plugin ◀── matrix · history · run
+```
+
+Three dimensions run through the design:
+
+- **The test**: a hierarchical name, then the stages inside the test when it has any.
+- **The run**: one execution of a set of tests at one commit. Every report of the run shares its id.
+- **The metric**: an open set of named numbers. A performance test has dozens, a unit test has its duration.
+
+A `score` from 0 to 1 is the one number every test has. For a pass/fail test it is 0 or 1. For a
+performance flow it is how well its metrics met their budgets.
+
+**Today**: Check sends JUnit files to Trunk, nightly e2e and the performance flows send events to PostHog,
+and unit test results are not kept. Both of those stay. This is added beside them and is meant to replace
+them later [D-7].
+
+## Dependencies
+
+```mdl
+uses org.dxos.compute.service-http: Defines the URL, the encoding and the errors the contract is served with.
+```
+
+```mdl
+uses org.dxos.plugin.autocue: Plays the bundle a perfcue run records, and gains a view of its metrics.
+```
+
+## Extensions
+
+| Term        | URI                          |
+| ----------- | ---------------------------- |
+| `uses`      | `dxos.spec.core/uses`        |
+| `type`      | `org.dxos.mdl.type@1.0`      |
+| `service`   | `org.dxos.mdl.service@1.0`   |
+| `feat`      | `org.dxos.mdl.feat@1.0`      |
+| `op`        | `org.dxos.mdl.op@1.1`        |
+| `component` | `org.dxos.mdl.component@1.0` |
+| `scenario`  | `org.dxos.mdl.scenario@1.0`  |
+| `binding`   | `org.dxos.mdl.binding@1.0`   |
+| `route`     | `org.dxos.mdl.route@1.0`     |
+| `keyspace`  | `org.dxos.mdl.keyspace@1.0`  |
+| `table`     | `org.dxos.mdl.table@1.0`     |
+| `decision`  | `org.dxos.mdl.decision@1.0`  |
+
+## The report
+
+These are Effect schemas exported by `@dxos/qa`. The worker, the reporters and the plugin all import
+them, so there is one definition of a run.
+
+```mdl
+type RunReport
+  desc: >
+    What one process pushes: the results of the tests it ran. A suite split over CI cells pushes one
+    report per cell, and the reports share `run.id`.
+  fields:
+    format: "qa-report@1"
+    id: string                 # derived from run.id, run.attempt and shard, so a repeated push is the same report
+    run: Run
+    shard?: string             # which part of the run this is, e.g. "test-node/2"
+    source: Source
+    commits?: Commit[]         # the line of history that ends with source.commit, newest first; 200 at most
+    machine: Machine
+    tests: TestResult[]
+```
+
+```mdl
+type Run
+  desc: One execution of a set of tests.
+  fields:
+    id: string                 # shared by every report of the run; the workflow run id in CI
+    attempt?: number           # the re-run number in CI, from 1
+    name: string               # "Check", "Perf nightly", "local"
+    trigger: ci | nightly | local
+    startedAt: string          # ISO-8601
+    finishedAt?: string
+    url?: string               # the CI run's page
+```
+
+```mdl
+type Source
+  desc: The code that was tested.
+  fields:
+    repository: string         # "dxos/dxos"
+    commit: string             # full hash
+    branch?: string
+    pullRequest?: number
+    dirty?: boolean            # the checkout had uncommitted changes, so `commit` does not fully name it
+```
+
+```mdl
+type Commit
+  desc: One change on a line of history.
+  fields:
+    hash: string
+    parent?: string            # the commit before it on the line: a merge's first parent; absent when not known
+    title: string              # the first line of its message
+    author: string             # a name, never an address
+    committedAt: string        # ISO 8601
+```
+
+```mdl
+type Machine
+  desc: Where the tests ran. Timings from different machines are not comparable, so this is a filter.
+  fields:
+    id: string                 # a hash of the host name locally; the runner class in CI, whose hosts are throwaway
+    os: string
+    arch: string
+    cpus?: number
+    memoryBytes?: number
+```
+
+```mdl
+type TestResult
+  desc: One test in one run.
+  fields:
+    path: string[]             # the hierarchical name, outermost first: the npm package that owns the test, describe blocks, title; a story has its file's name in place of the blocks, and a performance flow has only its name
+    variant?: string           # what the same test was repeated over: a browser, a fixture size
+    kind: unit | browser | storybook | e2e | perf | demo
+    file?: string              # relative to the repository root
+    line?: number
+    flows?: string[]           # the `.mdl` tests this automates, as `<spec id>#<test id>`
+    status: TestStatus
+    startedAt?: string
+    durationMs: number
+    score: number              # 0 to 1
+    metrics: Metrics
+    stages?: Stage[]
+    attempts?: number          # above 1 when the runner retried
+    error?: TestError
+    artifacts?: Artifact[]
+  note: >
+    A test's identity, `testId`, is a hash of `path` and `variant`. The file is left out, so moving a
+    test keeps its history. Renaming it starts a new one.
+```
+
+```mdl
+type TestStatus
+  desc: >
+    `flaky` is a test that failed and then passed in the same run. It is kept apart from `passed`,
+    since finding such tests is a reason to keep this record.
+  literals: passed | failed | flaky | skipped
+```
+
+```mdl
+type Stage
+  desc: A named part of a test, in order. It has the same measurements as a test.
+  fields:
+    name: string               # matches the step `id` or `name` of the flow, where there is one
+    status: TestStatus
+    offsetMs?: number          # from the start of the test, which is also where it is in the video
+    durationMs: number
+    score?: number
+    metrics: Metrics
+```
+
+```mdl
+type Metrics
+  desc: >
+    Metrics by name. The set is open: a reporter adds a metric by writing it, with no change to this
+    schema or to the store. `durationMs` is a field of its own and is not repeated here.
+  value: "Record<string, Metric>"
+```
+
+```mdl
+type Metric
+  desc: One measurement, with the budget that scored it at the time.
+  fields:
+    value: number
+    unit?: ns | µs | ms | bytes | count | ops/s | ratio
+    direction?: lower | higher # which way is better; `lower` when absent
+    target?: number            # the value that scores 1
+    limit?: number             # the worst expected value, which scores 0.5
+    score?: number
+```
+
+```mdl
+type TestError
+  desc: The last failure of a test that did not pass.
+  fields:
+    message: string            # terminal colors removed
+    stack?: string
+```
+
+```mdl
+type Artifact
+  desc: A file a test left behind. Its bytes are uploaded apart from the report.
+  fields:
+    name: string
+    kind: video | screenshot | trace | profile | log | autocue | other
+    contentType: string
+    sha256: string             # its key in the store, so one file pushed twice is stored once
+    size: number               # bytes
+    stage?: string             # the stage it belongs to, when it is not the whole test's
+```
+
+## Recording
+
+```mdl
+feat F-1: Every kind of test writes the same report
+  uses: [RunReport]
+
+  req F-1.1: A Vitest reporter writes one TestResult per test, for unit, browser and storybook projects.
+    The path is the package name, the describe blocks and the title.
+  req F-1.2: A converter reads Playwright's JSON report and writes one TestResult per test and browser.
+    Its `@QA-n` tags become `flows`. The test that drives a performance flow is left out when the flow's bundle is there.
+  req F-1.3: The performance harness writes one TestResult for each fixture of a flow, with a Stage for each stage, and
+    each metric carries its budget. A stage that failed in every iteration is `failed`, and in some of them, `flaky`.
+  req F-1.6: The first segment of every path is an npm package name. What sort of test it is stands in `kind`, never in
+    the path.
+  req F-1.7: A report carries the history that led to its commit, as first parents, so a merged branch is one change. In
+    a checkout without that history the report has no `commits`.
+  req F-1.4: The score of a test that is not a performance flow is 1 when it passed or was flaky, and 0 when
+    it failed. A skipped test scores 0 and is left out of every average.
+  req F-1.8: A recorded demo is a TestResult of kind `demo`: its chapters are the stages, its video and still are
+    artifacts, and `flows` names the `.mdl` test it shows, as `<spec id>#<test id>`. It passes, since it checks nothing.
+  req F-1.5: Reports are written to `test-results/qa-reports/` whether or not anything is pushed.
+```
+
+```mdl
+feat F-2: Perfcue is an autocue that measures
+  uses: [TestResult, Stage]
+
+  req F-2.1: A perfcue is a performance flow with a `.mdl` test, stages, metrics and, optionally, a
+    recording. Its result is a TestResult of kind `perf`, with its stages named after the flow's steps.
+  req F-2.2: An autocue bundle is the main output of the performance harness: `bundles/<suite>-<flow>/` beside the rows, with
+    one demo per fixture. The stages are its chapters and the TestResult is its `perfcue`.
+  req F-2.5: The video may be missing. A flow is recorded only when asked, because encoding changes what is measured.
+    With a video a chapter is where the stage is in it. Without one, the stages are laid end to end.
+  req F-2.3: The player shows each chapter's metrics beside it, and in place of the picture when there is no video. A bundle without the file plays as it does now.
+  req F-2.4: A bundle is stored as an artifact of kind `autocue`, so a run links to its demo.
+```
+
+```mdl
+feat F-3: A push never decides a build
+  uses: [op:push]
+
+  req F-3.1: Pushing is one of the last steps of each CI job that runs tests, and runs when tests failed too.
+  req F-3.9: The nightly runs push like the others: end-to-end tests, performance, EDGE latency, EDGE load and the mail canary. A
+    blade-runner plan writes its outcome as one test with its measurements as metrics.
+  req F-3.2: When the push fails for any reason, it prints a warning and exits 0. With no token it prints a notice
+    and exits 0, which is the case for a pull request from a fork.
+  req F-3.3: A push has a deadline of 60 seconds for reports and 5 minutes for artifacts, so a slow
+    service cannot hold up a job.
+  req F-3.4: The same command, `pnpm qa:push`, pushes from a developer's machine, with the address in `DX_QA_URL`
+    and the token in `DX_QA_TOKEN`. It sends the results written since the last push.
+  req F-3.7: `qa.ts push --bundle <dir>` sends the demos of an autocue bundle as one run named `Demo`, of the commit
+    they were recorded at, with the page the bundle is hosted at as the run's `url`. Sending a take again replaces it.
+  req F-3.8: Packing a demo with the autocue skill uploads it to dx.pub and then sends it with this command, so a
+    service that does not answer never keeps a demo from being shared.
+  req F-3.6: Each cell of a CI matrix names its part of the run, so that two cells never write the same report.
+  req F-3.5: The push to PostHog and the upload to Trunk stay as they are.
+```
+
+```mdl
+op push
+  desc: >
+    `node packages/common/qa/bin/qa.ts push`. Reads what the runners left under `test-results`: the Vitest
+    reports in `qa-reports/`, Playwright's JSON reports, the bundles of the performance flows with their videos,
+    and the score events of the ECHO benchmarks. Adds the run, source and machine, and sends one report. Artifacts go first, so a stored report never names a file that is missing.
+  input:
+    dry-run?: boolean          # prints what would be sent
+  output: void
+```
+
+## The service
+
+```mdl
+feat F-4: Store reports
+  uses: [QaService.pushReport, route:putArtifact]
+
+  req F-4.1: `qa-service` is a worker of its own. It shares no code or data with `metrics-service`.
+  req F-4.2: A report is validated against the schema, and one that does not match is refused with the
+    path of the first field that is wrong.
+  req F-4.3: The report is written to R2, then recorded in D1, then its rows are sent to Basin.
+  req F-4.4: Pushing a report again stores nothing new and answers as the first push did. If the first push
+    stopped before its rows were sent, the second one sends them.
+  req F-4.5: Every test and every stage becomes one row in `test_rows`. A stage's row carries its
+    test's identity, so a stage can be followed over time without joining.
+```
+
+```mdl
+feat F-5: Answer the questions a dashboard asks
+  uses: [QaService.getMatrix, QaService.getHistory, QaService.getRun, QaService.getTestTotals, QaService.listDemos]
+
+  req F-5.1: When was this test passing, and when was it failing? `getHistory` returns one test's results over runs,
+    newest first, with its stages.
+  req F-5.2: How did these tests do over the last runs? `getMatrix` returns tests against runs, with the status, score,
+    duration and chosen metrics of each cell.
+  req F-5.3: What happened in this run? `getRun` returns the run's reports in full, read from D1 and R2. It is
+    correct as soon as the push returns.
+  req F-5.4: Basin shows a new row a minute or more after it is sent. Matrix and history therefore also read from R2
+    each report received in the last 10 minutes, or whose rows were not sent. A report found in both counts once. D1 shows
+    a row at once, so while the rows are in D1 only the reports whose rows were not sent are read from R2.
+  req F-5.5: Every list has a limit, and a response that was cut short says so.
+  req F-5.6: How does each test do in general? `getTestTotals` returns, for every test that ran since a time, in how many
+    runs it had each status, its mean duration and its last result. One answer covers all tests of the repository, so a
+    reader never asks test by test.
+  req F-5.7: In the totals a test counts once in each run. When a CI job was run again and the attempts disagree, the test
+    is flaky in that run.
+  req F-5.8: What was recorded? `listDemos` returns the demos themselves, newest first, with their chapters, flows and
+    artifact links. A performance test that has a recording is not a demo.
+  req F-5.9: A page of demos ends with a whole run, so it can hold a few more than its limit, and the start of its last run
+    asks for the next page without a gap.
+```
+
+```mdl
+feat F-10: Data expires
+  uses: [binding:RETENTION_DAYS]
+
+  req F-10.1: A run is deleted when its last report arrived more than `RETENTION_DAYS` days ago. The default is 90 days, which
+    is three months.
+  req F-10.2: A run is deleted whole: its reports in R2, its records in D1 and its test rows. Until then all of it is there.
+  req F-10.3: An artifact or a commit is deleted when no report has named it for `RETENTION_DAYS` and one day more, so it
+    outlives every report that needs it.
+  req F-10.4: A deletion that stops part way is finished by the next one.
+  req F-10.5: Tokens do not expire.
+  req F-10.6: A value of `RETENTION_DAYS` that is not a whole number of days, at least 1, deletes nothing.
+```
+
+```mdl
+feat F-6: One token
+  uses: [table:tokens]
+
+  req F-6.1: A request carries `Authorization: Bearer <token>`. D1 holds the token's hash, never the token.
+  req F-6.2: A token has a scope: `write` may push and read, `read` may only read.
+  req F-6.3: A token is made by a script that prints it once. The team's copy is in the 1Password dev vault, and CI
+    reads it from the GitHub secret `DX_QA_TOKEN`.
+  req F-6.4: A browser cannot add a header to a video element, so `getRun` returns artifact links that are signed and
+    expire after an hour. The token itself never appears in a URL.
+```
+
+### The contract
+
+The service is a `Service` contract, made with `Service.make` from `@dxos/compute` and exported by `@dxos/qa` as
+`QaService.Contract`. The worker implements the contract's client type, and a consumer holds the same type, so there is
+one definition of each method. The contract declares the payload and the result of every method as an Effect schema.
+
+Each method is served at `POST /service/org.dxos.service.qa/<method>`, as `org.dxos.compute.service-http` specifies.
+The payload and the result cross as the JSON encoding of their schemas.
+
+```mdl
+service QaService
+  desc: The contract `org.dxos.service.qa`, version 0.1.0. It has no properties and no events.
+  ops:
+    QaService.pushReport(report: RunReport) → PushReceipt              # `write`
+    QaService.listRuns(query: RunsQuery) → RunList                     # `read`
+    QaService.getRun(query: { runId: string }) → RunDetail | null      # `read`; null when no report names the run
+    QaService.getMatrix(query: MatrixQuery) → Matrix                   # `read`
+    QaService.getHistory(query: HistoryQuery) → History | null         # `read`; null when no row names the test
+    QaService.getTestTotals(query: TestTotalsQuery) → TestTotalsList   # `read`
+    QaService.listDemos(query: DemosQuery) → { demos: Demo[] }         # `read`; newest first
+    QaService.listCommits(query: CommitsQuery) → { commits: Commit[] } # `read`; first parents from the head, newest first
+  note: The scope after each method is the one its token needs. A `write` token may also read.
+```
+
+```mdl
+type RunsQuery
+  desc: Which runs to list, newest first.
+  fields:
+    branch?: string
+    name?: string
+    trigger?: ci | nightly | local
+    limit?: number             # 50 when absent, 200 at most
+```
+
+```mdl
+type MatrixQuery
+  desc: Which tests, over which runs.
+  fields:
+    kind?: TestKind
+    prefix?: string[]          # only tests under this path
+    branch?: string
+    name?: string
+    runs?: number              # 30 when absent, 100 at most
+```
+
+```mdl
+type HistoryQuery
+  desc: One test, over its latest runs.
+  fields:
+    testId: string
+    branch?: string
+    limit?: number             # 50 when absent, 500 at most
+```
+
+```mdl
+type TestTotalsQuery
+  desc: Every test, over the runs since a time.
+  fields:
+    since: string              # ISO 8601; only runs that started then or later
+    branch?: string
+```
+
+```mdl
+type DemosQuery
+  desc: A page of demos, newest first.
+  fields:
+    limit?: number             # 50 when absent, 200 at most
+    before?: string            # ISO 8601; only runs that started earlier
+```
+
+```mdl
+type CommitsQuery
+  desc: >
+    A line of history. The list ends early at a commit that no report brought. The commits after a passing run's commit,
+    up to a failing run's, are the ones that can have broken the test.
+  fields:
+    repository: string
+    head: string               # the full hash of the newest commit
+    limit?: number             # 100 when absent, 500 at most
+```
+
+```mdl
+type PushReceipt
+  desc: What was stored.
+  fields:
+    id: string                 # RunReport.id
+    tests: number
+    duplicate: boolean         # the report was stored before, and nothing new was
+```
+
+### Routes
+
+```mdl
+route callQaService: Calls one method of the contract.
+  method: POST
+  path: /service/org.dxos.service.qa/:method
+  auth: a token with the scope the method needs
+  input:
+    body: the method's payload    # gzip accepted; 25 MB at most after decompression
+  output: the method's result
+  errors:
+    400: invalid-request; the payload does not match its schema, or is too large
+    401: unauthorized; no token, or one that is unknown or revoked
+    403: forbidden; the token's scope is too small
+    404: member-not-found; the contract has no such method
+    409: version-mismatch
+    500: failed
+  note: A failure's body is `{ error: ErrorBody }`, from `org.dxos.compute.service-http`.
+```
+
+Artifacts are not in the contract. They are bytes of up to 100 MB, and a video element reads them with GET and range
+requests.
+
+```mdl
+route putArtifact: Stores one file.
+  method: PUT
+  path: /artifacts/:sha256
+  auth: a `write` token
+  input:
+    body: bytes                # 100 MB at most
+  output: { sha256: string, size: number }
+  errors:
+    400: the bytes do not hash to `sha256`
+    413: the file is too large
+  note: `HEAD` on the same path tells a pusher that the file is already stored.
+```
+
+```mdl
+route getArtifact: Serves one file, with range requests so a video can seek.
+  method: GET
+  path: /artifacts/:sha256
+  auth: a signature in the query made by `QaService.getRun`, or a `read` token
+  output: bytes
+```
+
+### What the read methods return
+
+```mdl
+type RunSummary
+  desc: A run, summed over its reports.
+  fields:
+    run: Run
+    source: Source
+    machines: Machine[]
+    counts: Counts
+    score?: number             # the mean over tests that were not skipped
+    durationMs: number         # summed over tests
+```
+
+```mdl
+type Counts
+  desc: How many tests had each status.
+  fields:
+    passed: number
+    failed: number
+    flaky: number
+    skipped: number
+```
+
+```mdl
+type RunList
+  desc: Runs, newest first.
+  fields:
+    runs: RunSummary[]
+```
+
+```mdl
+type RunDetail
+  desc: One run in full.
+  fields:
+    run: RunSummary
+    reports: RunReport[]       # each artifact with a signed `url`
+```
+
+```mdl
+type Matrix
+  desc: >
+    Tests against runs. The dashboard turns this one shape into every view: runs as columns, or
+    metrics as columns for one run.
+  fields:
+    runs: RunSummary[]         # oldest first, as columns read
+    rows: MatrixRow[]
+    metrics: "Record<string, { unit?, direction? }>"   # every metric that appears in a cell
+    readAt: string             # when the data was read
+    truncated: boolean
+```
+
+```mdl
+type MatrixRow
+  desc: A test, or one stage of it, across the runs.
+  fields:
+    testId: string
+    path: string[]
+    variant?: string
+    kind: TestKind
+    flows?: string[]             # the `.mdl` tests it names, on the test's own row
+    stage?: string             # absent on the test's own row
+    cells: (Cell | null)[]     # one per run, in the order of `runs`; null when it did not run
+```
+
+```mdl
+type Cell
+  desc: One test or stage in one run.
+  fields:
+    status: TestStatus
+    score?: number
+    durationMs: number
+    metrics: "Record<string, number>"
+```
+
+```mdl
+type History
+  desc: One test over runs.
+  fields:
+    testId: string
+    path: string[]
+    variant?: string
+    kind: TestKind
+    entries: HistoryEntry[]    # newest first
+```
+
+```mdl
+type HistoryEntry
+  desc: One test in one run, with its stages.
+  fields:
+    run: RunSummary
+    cell: Cell
+    error?: string             # the first 300 characters
+    stages: { name: string, cell: Cell }[]
+```
+
+```mdl
+type TestTotalsList
+  desc: The tests that ran since a time.
+  fields:
+    tests: TestTotals[]        # the one that ran last is first; 20,000 at most
+    since: string
+    readAt: string             # when the data was read
+    truncated: boolean
+```
+
+```mdl
+type TestTotals
+  desc: One test, summed over runs. Its stages are not in it.
+  fields:
+    testId: string
+    path: string[]
+    variant?: string
+    kind: TestKind
+    file?: string              # where it was when it last ran
+    flows?: string[]
+    counts: Counts             # in how many runs it had each status
+    durationMs?: number        # the mean over the runs that did not skip it
+    last: { status: TestStatus, startedAt: string, error?: string }   # of the newest run; `error` when it failed
+```
+
+```mdl
+type Demo
+  desc: A recorded demo with the run it was sent in.
+  fields:
+    run: RunSummary
+    test: TestResult           # of kind `demo`, in full; each artifact with a signed `url`
+```
+
+## What is stored where
+
+R2 is the record: a report is kept there whole until it expires [F-10], and D1 `reports` and Basin can both be rebuilt from it. D1 answers "which
+runs are there" and "who may ask". Basin answers questions over many runs.
+
+| Data                                                     | D1                    | R2 `qa-results`        | Basin              |
+| -------------------------------------------------------- | --------------------- | ---------------------- | ------------------ |
+| Token: name, scope, hash                                 | `tokens`              |                        |                    |
+| Token itself                                             | nowhere               | nowhere                | nowhere            |
+| Run: id, name, trigger, start                            | `reports`             | in the report          | every row          |
+| Run: attempt, end, link                                  | `reports.summary`     | in the report          |                    |
+| Commit and branch                                        | `reports`             | in the report          | every row          |
+| Repository, pull request, uncommitted changes            | `reports.summary`     | in the report          |                    |
+| Machine id                                               | `reports.summary`     | in the report          | every row          |
+| Machine: OS, architecture, CPUs, memory                  | `reports.summary`     | in the report          |                    |
+| Shard                                                    |                       | in the report          |                    |
+| Counts, score sum, total duration of a report            | `reports.summary`     |                        |                    |
+| Test: path, variant, kind, file, flows                   |                       | in the report          | every row          |
+| Test: status, score, duration                            |                       | in the report          | one row per test   |
+| Test: line, start, attempts                              |                       | in the report          |                    |
+| Stage: name, order, status, score, duration              |                       | in the report          | one row per stage  |
+| Stage: offset in the video                               |                       | in the report          |                    |
+| Metrics: value, unit, direction, budget, score           |                       | in the report          | `metrics`          |
+| Error message                                            |                       | in full, in the report | first 300 characters |
+| Error stack                                              |                       | in the report          |                    |
+| Artifact: name, kind, type, hash, size, stage            |                       | in the report          |                    |
+| Artifact bytes                                           |                       | `artifacts/`           |                    |
+| Whether the rows reached Basin                           | `reports.rowsSentAt`  |                        |                    |
+| When a report last named an artifact                     | `artifacts`           |                        |                    |
+
+What expires, and when. "Kept" is `RETENTION_DAYS`, 90 days by default.
+
+| Data                          | Counted from                                   | Deleted from                           |
+| ----------------------------- | ---------------------------------------------- | -------------------------------------- |
+| Run, with its reports         | when its last report arrived                   | D1 `reports`, R2 `reports/`            |
+| Test rows                     | as their run                                   | D1 `test_rows`; not from Basin [D-47]  |
+| Commit                        | when a report last brought it, and a day more  | D1 `commits`                           |
+| Artifact                      | when a report last named it, and a day more    | R2 `artifacts/`, D1 `artifacts`        |
+| Token                         | never                                          |                                        |
+
+| Method       | Reads                                                                                   |
+| ------------ | --------------------------------------------------------------------------------------- |
+| `pushReport` | D1 `reports`, for a duplicate; then writes R2, D1 and Basin [F-4.3]                     |
+| `listRuns`   | D1 `reports`                                                                            |
+| `getRun`     | D1 `reports`, then the run's reports from R2                                            |
+| `getMatrix`  | D1 `reports` for the runs, Basin for the rows, R2 for reports not in Basin yet [F-5.4]  |
+| `getHistory` | as `getMatrix`                                                                          |
+| `getTestTotals` | Basin, which sums the rows; and as `getMatrix` for the runs with reports not in Basin yet |
+| `listDemos`  | Basin for which reports have demos, then as `getRun`                                    |
+
+### D1: the `qa` database
+
+```mdl
+binding DB: Tokens, and one row per report.
+  type: D1Database
+  target: the `qa` database
+```
+
+```mdl
+table tokens: One access token.
+  store: DB (d1_migrations)
+  columns:
+    id: TEXT PRIMARY KEY
+    name: TEXT                 # who or what holds it, e.g. "github-actions"
+    hash: TEXT UNIQUE          # sha256 of the token, as hex
+    scope: TEXT                # read | write
+    createdAt: TEXT            # ISO 8601
+    revokedAt?: TEXT           # ISO 8601; NULL while the token works
+```
+
+```mdl
+table reports: One stored report, with enough of it to list runs without reading R2.
+  store: DB (d1_migrations)
+  columns:
+    id: TEXT PRIMARY KEY       # RunReport.id
+    runId: TEXT                # Run.id
+    runName: TEXT              # Run.name
+    trigger: TEXT              # ci | nightly | local
+    startedAt: TEXT            # Run.startedAt, ISO 8601
+    commitHash: TEXT           # Source.commit
+    branch?: TEXT              # Source.branch
+    summary: TEXT              # json ReportSummary
+    rowsSentAt?: TEXT          # ISO 8601; NULL until Basin has accepted the rows
+    receivedAt: TEXT           # ISO 8601
+  indexes:
+    - reports_run(runId): a run is read whole
+    - reports_started(startedAt): runs are listed newest first
+```
+
+```mdl
+table commits: One commit that a report brought. Many reports bring the same one.
+  store: DB (d1_migrations)
+  columns:
+    repository: TEXT           # "dxos/dxos"; the primary key is (repository, hash)
+    hash: TEXT
+    parent?: TEXT              # NULL until a report knows it
+    title: TEXT
+    author: TEXT
+    committedAt: TEXT          # ISO 8601
+    seenAt: TEXT               # ISO 8601; when a report last brought it, to the day
+```
+
+```mdl
+table artifacts: One file that reports name.
+  store: DB (d1_migrations)
+  columns:
+    sha256: TEXT PRIMARY KEY
+    seenAt: TEXT               # ISO 8601; when a report last named it
+```
+
+```mdl
+type ReportSummary
+  desc: >
+    What a report adds to its run's summary. Of several attempts at one shard, only the last counts.
+  fields:
+    run: Run
+    shard?: string
+    source: Source
+    machine: Machine
+    counts: Counts
+    scoreSum: number           # over tests that were not skipped
+    durationMs: number         # summed over tests
+```
+
+### R2: the `qa-results` bucket
+
+```mdl
+binding STORE: Whole reports and artifacts.
+  type: R2Bucket
+  target: the `qa-results` bucket
+```
+
+```mdl
+keyspace store: Reports and artifacts.
+  store: R2 STORE
+  keys:
+    reports/<runId>/<reportId>.json: RunReport   # JSON, gzip as its content encoding; artifacts have no `url`
+    artifacts/<sha256>: bytes                    # the file's content type as object metadata, and no other metadata
+  bound: both expire [F-10]; `qa-service` deletes them, and the bucket has no lifecycle rule for them
+```
+
+### Basin: the `qa.test_rows` table
+
+```mdl
+binding ROWS: Takes test rows into Basin.
+  type: Pipeline
+  target: the `qa_test_rows` stream, whose pipeline writes the `qa.test_rows` table in the `qa-basin` bucket
+```
+
+```mdl
+binding BASIN_TOKEN: Reads the table over Basin SQL's HTTP API, which has no binding.
+  type: Secret<string>
+```
+
+```mdl
+table test_rows: One test, or one stage of a test, in one run.
+  store: Basin table `qa.test_rows`
+  columns:
+    report_id: string          # RunReport.id
+    run_id: string             # Run.id
+    run_name: string           # Run.name
+    trigger: string            # ci | nightly | local
+    run_started_at: timestamp  # Run.startedAt
+    commit_hash: string        # Source.commit
+    branch?: string            # Source.branch
+    machine_id: string         # Machine.id
+    test_id: string            # hash of the path and variant
+    path: json                 # string[], the hierarchical name
+    path_key: string           # the path joined with U+001F, so a prefix filter is a LIKE
+    variant?: string
+    kind: string               # TestKind
+    stage: string              # Stage.name; empty on the test's own row
+    stage_index: int32         # order in the test; -1 on the test's own row
+    file?: string
+    flows: json                # string[]; empty when the test names none
+    status: string             # TestStatus
+    score?: float64            # NULL for a stage that has none
+    duration_ms: float64
+    metrics: json              # Metrics: value, unit, direction, target, limit and score by name
+    error?: string             # the first 300 characters; NULL on a stage's row
+  note: >
+    A Basin stream's schema cannot change after it is created. `metrics` is JSON so that a new
+    metric needs no new column.
+```
+
+### Local development
+
+The dev service has no Basin tokens yet, and Pipelines and Basin have no local emulation. For now in dev, and always in
+local mode and in tests, `qa-service` keeps the same rows in a
+`test_rows` table that it creates in its D1 database. Once a deployed service uses Basin, its database needs no such table.
+
+### Expiration
+
+```mdl
+binding RETENTION_DAYS: How many days a run is kept.
+  type: string                 # a whole number; 90 when it is not set
+```
+
+The worker's scheduled handler deletes what is older [F-10], each day at 03:30 UTC (`30 3 * * *`).
+
+### Not a store
+
+```mdl
+binding ARTIFACT_URL_SECRET: Signs artifact links.
+  type: Secret<string>
+```
+
+## The dashboard
+
+```mdl
+feat F-7: See tests, runs and metrics together
+  uses: [component:ResultsGrid]
+
+  req F-7.1: The rows are a tree: groups by path, then tests, then stages. Each group shows a summary of what is
+    under it, so a collapsed group still shows that something in it failed.
+  req F-7.2: A selector sets what the columns are: runs, metrics of one run, or the score alone.
+  req F-7.3: When the columns are runs, a second selector sets what a cell shows: status, score, duration or
+    any metric.
+  req F-7.4: A row carries a small trend line of its last runs, colored by whether it is getting better or worse.
+    For a metric, `direction` says which way is better.
+  req F-7.5: Status is never shown by color alone.
+  req F-7.6: Selecting a row opens its details: history, stages, metrics against their budgets, the last error, and
+    the video of the selected run with its stages as chapters.
+  req F-7.7: Filters are kind, branch, run name, and only tests that failed or were flaky.
+  req F-7.8: A chart of a measure over runs shows a point for each run, a trend line through them, and a band for the
+    variance around the line. It does not join one run to the next.
+```
+
+```mdl
+component ResultsGrid
+  desc: The tree of tests against the chosen columns.
+  props:
+    matrix: Matrix
+    axis: runs | metrics | score
+    measure: string            # status, score, durationMs, or a metric name
+    selected?: { testId: string, stage?: string, runId?: string }
+  actions:
+    onSelect(selection: { testId: string, stage?: string, runId?: string })
+  layout: |
+    ┌──────────────────────────────────────────────────────────────┐
+    │ Columns [Runs ▾]  Show [Score ▾]  Kind [Perf ▾]  [✗ failing] │
+    ├───────────────────────────┬────────┬─────┬─────┬─────┬───────┤
+    │                           │ trend  │ a1b │ c3d │ e5f │ 9f0 ● │
+    │ ▾ composer-app            │ ╱╲__   │ .91 │ .90 │ .74 │ .73   │
+    │   ▾ Projects flow         │ ‾‾╲_   │ .88 │ .87 │ .52 │ .51   │
+    │       boot                │ ____   │ .97 │ .97 │ .96 │ .97   │
+    │       open project        │ ‾‾╲_   │ .84 │ .82 │ .31 │ .30   │
+    │ ▸ @dxos/echo              │ ____   │  ✓  │  ✓  │  ✗  │  ✓    │
+    └───────────────────────────┴────────┴─────┴─────┴─────┴───────┘
+```
+
+```mdl
+feat F-8: Stories come first
+
+  req F-8.1: Several designs of the dashboard are built as stories on the same seeded data, and one is chosen for the
+    plugin.
+  req F-8.2: The seeded data covers unit, e2e and performance tests over 30 runs. It includes a test that broke and was fixed, a flaky
+    test, a slow regression, a test that was added midway, and a run that is missing a suite.
+  req F-8.3: A live story reads the service with a token and address from the environment, and says which variable
+    is missing when there is none.
+```
+
+```mdl
+feat F-9: The dashboards in Composer
+
+  req F-9.1: They are part of the existing QA plugin (`org.dxos.plugin.qa`). Its test plans, which are ECHO objects, are unchanged.
+  req F-9.2: The plugin adds a connector. The user pastes a token, it is checked against the service, and a wrong
+    one is refused in the form.
+  req F-9.3: Once connected, the dashboards appear in the navigation tree. They are not objects, and the user
+    creates nothing.
+```
+
+```mdl
+feat F-11: An editor shows how each test does
+
+  req F-11.1: A VS Code extension, `tools/vscode-qa`, shows a line above each test of a test file or stories file: its runs in the
+    last 30 days, the share that passed, whether it is flaky and how often, its last result and when, and its mean time.
+  req F-11.2: It shows the same above each `test` block of a `.mdl` spec, summed over the tests in its `automated:` and those that
+    name the flow. The line says when no test automates the flow, and when its tests did not run.
+  req F-11.3: A demo does not count towards a flow's success. The line says when one was recorded.
+  req F-11.4: A test whose last run failed, or that is flaky, also has a mark in the margin and on the scrollbar. The
+    hover has the numbers of each test and browser, and the last error.
+  req F-11.5: A title is read from the source. A title that is known only when the test runs gets no line.
+  req F-11.6: The results come in one request, are shared by the windows, and are read again in the background when
+    they are old and the window is in use.
+  req F-11.7: The token is in the editor's secret storage, or is `DX_QA_TOKEN` from the environment or `.secrets/qa.env`. It is never
+    shown or logged. Without one, or when a read fails, one item in the status bar says so and nothing else does.
+```
+
+```mdl
+feat F-12: An agent asks what the tests say
+  uses: [op:read]
+
+  req F-12.1: `pnpm qa` answers from the service which tests fail, which are flaky, how the last runs did, and how one test did over
+    its runs. It changes nothing.
+  req F-12.2: A failing test is shown with the run in which it began to fail, the commits that can have caused it, its error, its file
+    and the command that runs it. When it never passed on its branch, the last run in which it passed on `main` is the one to
+    compare with.
+  req F-12.3: It answers for `main` over 30 days unless told otherwise. When there are no results it says so and names the
+    branches that have some, and never says that the tests pass.
+  req F-12.4: With `--json` it prints the same as data. It exits with 1 when it could not answer, and never prints the token.
+  req F-12.5: The skill `qa-results` tells an agent when to ask, and how to go from the answer to a fix.
+```
+
+```mdl
+op read
+  desc: >
+    `pnpm qa <status|runs|failing|flaky|test>`. Reads the service with the address in `DX_QA_URL` and the token in
+    `DX_QA_TOKEN`, from the environment or `.secrets/qa.env`.
+  input:
+    query?: string             # for `test`: an id, or words of the name
+    branch?: string            # `main` by default
+    days?: number              # 30 by default
+    kind?: TestKind
+    limit?: number             # 10 by default
+    json?: boolean
+  output: void
+```
+
+## Acceptance
+
+```mdl
+scenario T-1: A repeated push stores one report
+  given: a report that was pushed
+  when: the same report is pushed again
+  then: the response has `duplicate: true`, and the run's counts do not change
+```
+
+```mdl
+scenario T-2: Cells of one run add up
+  given: two reports with the same run id and different shards
+  when: the run is read
+  then: its counts are the sum of both, and both reports are returned
+```
+
+```mdl
+scenario T-3: A broken service does not break a build
+  given: a service that refuses the connection, or answers 500
+  when: `push` runs
+  then: it prints a warning and exits 0
+```
+
+```mdl
+scenario T-4: A read token cannot write
+  given: a token with scope `read`
+  when: it is used on `pushReport`
+  then: the service answers 403 and stores nothing
+```
+
+```mdl
+scenario T-5: A new metric needs no migration
+  given: a stored history of a test
+  when: a report adds a metric that was never seen
+  then: the matrix returns the metric for that run, and nothing for the runs before it
+```
+
+```mdl
+scenario T-6: An old run is gone from every store
+  given: a run whose last report arrived 91 days ago, and a retention time of 90 days
+  when: the expiration runs
+  then: the run is in no list, `getRun` answers null, and its reports, records and rows are deleted
+```
+
+```mdl
+scenario T-7: A file lives as long as the last report that names it
+  given: a file that an expired run and a newer run both name
+  when: the expiration runs
+  then: the file is still there, and it is deleted after the newer run expires
+```
+
+```mdl
+scenario T-8: The retention time can be configured
+  given: `RETENTION_DAYS` is 7
+  when: the expiration runs
+  then: a run of 6 days ago is kept, and one of 8 days ago is deleted
+```
+
+```mdl
+scenario T-9: Two attempts at a run are one run of a test
+  given: a run in which a test failed, and a second attempt at its job in which the test passed
+  when: the totals are read
+  then: the test was flaky in one run, and neither passed nor failed in another
+```
+
+```mdl
+scenario T-10: Demos page through without a gap
+  given: a run with three demos, and older runs with one each
+  when: demos are listed two at a time, each page before the start of the last one's run
+  then: the first page holds the three, and every demo is listed once
+```
+
+## Changelog
+
+```mdl
+decision D-1: QA results are kept by a service on Cloudflare, in the EDGE repository, that takes in every test run and answers queries over them.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-4, F-5]
+```
+
+```mdl
+decision D-2: One run is described by one Effect schema with extensible metrics, a score from 0 to 1, an optional list of stages, a hierarchical test name, and the commit and machine it ran on. Runs of a suite share a run id.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [RunReport, Run, TestResult, Metrics]
+```
+
+```mdl
+decision D-3: The store is one where Cloudflare takes in data, keeps it in R2 and runs analytical queries over it. Each test run is an entry in it.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [table:test_rows]
+```
+
+```mdl
+decision D-4: Access is by a token held in the 1Password dev vault and in a GitHub secret for CI, with D1 holding access tokens unless Cloudflare Access is a better fit.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-6]
+```
+
+```mdl
+decision D-5: Pushing results is one of the last stages of CI jobs and local runs. A failed push prints a warning and succeeds.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-3]
+```
+
+```mdl
+decision D-6: A performance flow is like an autocue with performance metrics: a flow spec, stages, perhaps a recording. Autocue may be extended to read a metrics file with a shared schema.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-2]
+```
+
+```mdl
+decision D-7: PostHog and Trunk stay for now. This service is added beside them and is meant to replace them.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-3.5]
+```
+
+```mdl
+decision D-8: The dashboard is a tree of tests against an axis chosen from a drop-down, with a small trend line in cells and a detail view per test. It is prototyped as several stories, seeded and live, and then becomes a Composer plugin with a token connector and no objects to create.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-7, F-8, F-9]
+```
+
+```mdl
+decision D-9: The service is a new `qa-service`. It does not reuse `metrics-service`, which has a specific purpose of its own.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-4.1]
+```
+
+```mdl
+decision D-10: The store in [D-3] is Cloudflare Basin (Pipelines into an Iceberg table on R2, read with Basin SQL).
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [table:test_rows, binding:ROWS, binding:BASIN_TOKEN]
+  why: It is the product that matches the description, and rows are kept as long as we like.
+  rejected: Analytics Engine, which samples and keeps three months. D1 alone, which is capped at 10 GB per database.
+```
+
+```mdl
+decision D-11: Each report is one R2 object. Basin holds one row per test and one per stage. D1 holds one row per report. Fills in [D-3].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-4.3, F-4.5, F-5.3]
+  why: Basin shows a new row a minute or more after it is sent, so a run that was just pushed is read from D1 and R2.
+```
+
+```mdl
+decision D-12: Metrics are one JSON column, not a column or a row per metric.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [table:test_rows]
+  why: A Basin stream's schema cannot be changed after it is created, and metrics have to stay open.
+```
+
+```mdl
+decision D-13: Tokens are in D1, not Cloudflare Access. Fills in [D-4].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-6]
+  why: An Access service token is two headers, and Access answers a browser's preflight request itself, so a Composer connector with one pasted token would not work.
+```
+
+```mdl
+decision D-14: The performance flow in [D-6] is named "perfcue", and its metrics file is one TestResult.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2]
+  why: The name was dictated and came through as "perf_q, kind of like AutoQ". One schema means a take and a CI run compare directly.
+```
+
+```mdl
+decision D-15: The dashboards extend the existing QA plugin rather than adding a second one. Fills in [D-8].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.1]
+  why: `org.dxos.plugin.qa` already holds test plans and their runs, and lists "how CI pushes runs" as an open question that this answers.
+```
+
+```mdl
+decision D-16: A test's identity is its hierarchical name and variant, not its file.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [TestResult]
+  why: Files move often here, and a move should not end a test's history.
+```
+
+```mdl
+decision D-17: A matrix names the unit and direction of each metric once, and the analytical row keeps both.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5, F-7.4, table:test_rows]
+  why: A cell holds a bare number, and without a direction a trend cannot say whether it is getting better.
+```
+
+```mdl
+decision D-18: The spec declares the API of `qa-service`. The service is a contract like the ones in `@dxos/compute`, if that works.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [QaService]
+```
+
+```mdl
+decision D-19: The spec declares exactly what is stored in each of D1, R2 and Basin.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [table:tokens, table:reports, table:test_rows, keyspace:store]
+```
+
+```mdl
+decision D-20: The contract is `org.dxos.service.qa`, and it is served as `org.dxos.compute.service-http` specifies. It replaces the five JSON routes. Fills in [D-18].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QaService, route:callQaService]
+  why: The worker, the push command and the plugin then share one typed definition, and the URL shape was already decided for every contract.
+  rejected: A REST route per method, which states each input and output a second time.
+```
+
+```mdl
+decision D-21: Artifacts stay plain routes outside the contract. Fills in [D-18].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [route:putArtifact, route:getArtifact]
+  why: A contract carries JSON, and a video element can only send a GET with a range.
+```
+
+```mdl
+decision D-22: `qa-service` serves the contract itself and checks its own tokens. It is not behind EDGE's gateway.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [route:callQaService, F-6]
+  why: The gateway asks for a caller's identity, and a CI job has only a token [D-4].
+```
+
+```mdl
+decision D-23: Matrix and history add recent reports from R2 to what Basin returns. Fills in [D-11].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.4]
+  why: The run someone just pushed is the one they open first.
+```
+
+```mdl
+decision D-24: Basin's table has a bucket of its own, `qa-basin`. Fills in [D-19].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [binding:ROWS]
+  why: Only Basin writes that bucket, so no lifecycle rule for artifacts can delete a table's files.
+```
+
+```mdl
+decision D-25: A run or test that is not there is a `null` result, not an error. Fills in [D-18].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QaService]
+  why: A contract's methods fail in one way only, that the call did not work, so an absent run would look like a broken service.
+```
+
+```mdl
+decision D-26: Each ECHO benchmark is a performance test of its own, with its time per call as a metric. Fills in [D-7].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [op:push]
+  why: A benchmark has a budget and a score like a flow, but no stages.
+```
+
+```mdl
+decision D-27: A re-run of a CI job replaces the attempt before it in the run's counts and score.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [ReportSummary]
+  why: Counting both attempts would show a failure that the re-run fixed, and every other test of the job twice.
+```
+
+```mdl
+decision D-28: The name of a story includes the name of its file.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [TestResult]
+  why: Stories of different components share names such as "Default", which made them one test.
+```
+
+```mdl
+decision D-29: In local mode the rows are kept in D1 instead of Basin. Fills in [D-10].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [test_rows]
+  why: Pipelines and Basin have no local emulation, and the service must run on a developer's machine.
+```
+
+```mdl
+decision D-30: Charts of a measure over runs show points, a trend line and the variance, instead of a line from run to run.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-7.8]
+```
+
+```mdl
+decision D-31: The trend is a line fitted locally to the nearest half of the runs, at least ten, and the band is two standard deviations around it. Failed runs are shown and do not shape either. Fills in [D-30].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-7.8]
+  why: One straight line would hide when a step happened, and a failed run stopped early or timed out.
+```
+
+```mdl
+decision D-32: An autocue bundle with perfcue metrics is the main output format of the performance harness, and its video may be missing.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-2.2, F-2.5]
+```
+
+```mdl
+decision D-33: The harness writes a demo per fixture, takes a recording when one was made, and never records by itself. Fills in [D-32].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-2.2, F-2.5]
+  why: Encoding a video takes CPU from the app, so a run that always recorded would measure the recorder.
+```
+
+```mdl
+decision D-34: Every path starts with the npm package that owns the test, and the kind of test is not part of the path.
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [TestResult, F-1.6]
+  why: Some roots were packages and others were names of suites, so one list held two sorts of thing.
+```
+
+```mdl
+decision D-35: The Playwright test that drives a flow is not a test of its own when the flow's bundle is there. Fills in [D-32].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.2]
+  why: Both report one execution, which showed the flow twice. Without a bundle the test is what says why.
+```
+
+```mdl
+decision D-36: The service is deployed to dev only, and every report goes there.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [qa-service]
+```
+
+```mdl
+decision D-37: The dev service keeps its rows in D1 until its Basin tokens exist. Fills in [D-36].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [test_rows]
+  why: Basin needs two more Cloudflare API tokens. R2 holds every report, so the rows can be sent to Basin later.
+```
+
+```mdl
+decision D-38: Store each commit's name, hash, author and time, so the git timeline can be rebuilt and shown, and a person sees exactly after which change something started failing.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [Commit, table:commits]
+```
+
+```mdl
+decision D-39: Each report brings up to 200 commits of first-parent history, and the service keeps each commit once. Fills in [D-38].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [RunReport, F-1.7, table:commits]
+  why: The commits between two runs matter most, and no test ran on them. CI already has the history, so the service needs no access to GitHub.
+```
+
+```mdl
+decision D-40: A dashboard reads the line of history with `listCommits` and works out the suspects itself. Fills in [D-38].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [QaService]
+  why: Every view needs a different pair of runs, and one line answers them all.
+```
+
+```mdl
+decision D-41: An author is a name, and the email address is not stored. Fills in [D-38].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Commit]
+  why: Every holder of a read token sees it.
+```
+
+```mdl
+decision D-42: How long a report is also read from R2 depends on the row store: 10 minutes for Basin and none for D1. Fills in [D-37].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.4]
+  why: R2 is read for at most 50 reports, so many pushes at once hid the oldest runs, and D1 does not need it.
+```
+
+```mdl
+decision D-43: Data in the service expires. How long it is kept can be configured, and the default is 3 months.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-10, keyspace:store, table:reports, table:commits, table:test_rows]
+```
+
+```mdl
+decision D-44: One setting, `RETENTION_DAYS`, holds for every store, counts days, and is 90 by default. Fills in [D-43].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [binding:RETENTION_DAYS, F-10.1]
+  why: A store that kept its part longer would answer for runs that the others no longer have.
+  rejected: A time for each store or each kind of test, until someone needs one.
+```
+
+```mdl
+decision D-45: A run expires whole, by the time its last report arrived. Fills in [D-43].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.2]
+  why: The cells of a CI matrix arrive over an hour, and a run with half of them would show wrong counts.
+```
+
+```mdl
+decision D-46: The service deletes artifacts itself, by when a report last named them, in place of the bucket's rule. Fills in [D-43].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-10.3, table:artifacts, keyspace:store]
+  why: A push uploads a file only once, so a rule on its age deletes a file that newer reports still use.
+```
+
+```mdl
+decision D-47: The rows of an expired run stay in Basin, where no answer shows them, once the service uses it. Fills in [D-43].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [table:test_rows]
+  why: Basin SQL cannot delete, and its snapshot expiration does not remove rows. In D1, where the rows are now, they are deleted.
+```
+
+```mdl
+decision D-48: Tokens do not expire with the data. Fills in [D-43].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [table:tokens]
+  why: CI would stop pushing three months after its token was made, and nobody would see a failure [F-3.2].
+```
+
+```mdl
+decision D-49: The autocue skill uploads demos to the QA service too, and not only to dx.pub.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-3.8]
+```
+
+```mdl
+decision D-50: A demo is a test of a new kind, `demo`, in a run of its own, and not an artifact of the flow's tests. Fills in [D-49].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.8, F-3.7, type:TestResult]
+  why: It is made apart from any test run, and most flows have no automated test to attach it to.
+```
+
+```mdl
+decision D-51: The page on dx.pub stays the link to share. Fills in [D-49].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.8]
+  why: The service needs a token to read, and deletes a demo after the retention period [D-43].
+```
+
+```mdl
+decision D-52: A matrix row carries the flows its test names. Fills in [D-49].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [type:MatrixRow]
+  why: A demo is known by the flow it shows, and no spec lists it.
+```
+
+```mdl
+decision D-53: A VS Code extension annotates every test and every `.mdl` flow with what the QA service knows about it: how many times it ran in the last 30 days, its success rate, whether it is flaky, and so on.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-5]
+```
+
+```mdl
+decision D-54: `getTestTotals` returns every test summed over the runs since a time, in one answer. Fills in [D-53].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.6, QaService, type:TestTotals]
+  why: A matrix holds 20,000 rows, which is about two full CI runs, and an editor shows many tests at a time.
+  rejected: A query for each test or file.
+```
+
+```mdl
+decision D-55: In the totals, attempts at one run count as one run, and as flaky when they disagree. Fills in [D-53].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.7]
+  why: The attempts test the same commit, so a different result is what flaky means [type:TestStatus]. Counting only the last attempt hides it.
+```
+
+```mdl
+decision D-56: The dashboards have another page, Demos, with all the submissions that are only an autocue, as cards or as a list, which the viewer switches between, newest first.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-5, F-9]
+```
+
+```mdl
+decision D-57: `listDemos` returns whole demos, newest first, and pages by the start of the run. Fills in [D-56].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.8, F-5.9, QaService, type:Demo]
+  why: A card needs the still, the video and the chapters, which no row holds, and the demos are among many more runs of tests.
+```
+
+```mdl
+decision D-58: "Only an autocue" means a test of kind `demo`, so a performance test with a recording is left out. Fills in [D-56].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-5.8]
+  why: A performance test measured something, and the pages of tests show it.
+```
+
+```mdl
+decision D-59: A test is found by its package and its titles, read from the source without running it. Fills in [D-53].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11.1, F-11.5]
+  why: That is the identity the reporters write, and a guess would show another test's numbers.
+  rejected: Running the test runner to list the tests, which takes seconds for each file.
+```
+
+```mdl
+decision D-60: A flow is failing when the last run of any of its tests failed, and its rates are over the runs of all of them. Fills in [D-53].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11.2, F-11.4]
+  why: A flow with one broken test does not work, however well the others do.
+```
+
+```mdl
+decision D-61: A token goes only to the address from the same place, or to one the user set for the whole editor. Fills in [D-53].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11.7]
+  why: A checkout can hold a `.secrets/qa.env` or workspace settings of someone else, which could send the user's token elsewhere.
+```
+
+```mdl
+decision D-62: "Not run" is shown only where the service has results of the package and the answer was not cut off. Fills in [D-53].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-11.1]
+  why: Elsewhere a missing result says nothing about the test.
+```
+
+```mdl
+decision D-63: The nightly end-to-end runs also push their data.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-3.9]
+```
+
+```mdl
+decision D-64: This covers the EDGE latency, EDGE load and mail canary nightlies, but not the scores of the assistant evals. Fills in [D-63].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.9]
+  why: The three drive a deployed system from end to end; an eval's score is of a model and needs a kind of its own.
+```
+
+```mdl
+decision D-65: An agent can query the service for the current state of the tests, for example to fix what is failing.
+  date: 2026-12-25
+  by: user:dmaretskyi
+  affects: [F-12, op:read]
+```
+
+```mdl
+decision D-66: The query is a command of `@dxos/qa` beside the push, and the skill only says how to use it. Fills in [D-65].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-12.1, F-12.5]
+  why: A person can run it too, and it finds the commits with the same code as the dashboard.
+  rejected: A script inside the skill, which would hold a second copy of the API.
+```
+
+```mdl
+decision D-67: No results is an answer of its own, never shown as success. Fills in [D-65].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-12.3]
+  why: A branch without runs would otherwise read as green.
+```
+
+```mdl
+decision D-68: A test that never passed on a branch is compared with its last good run on `main`. Fills in [D-65].
+  date: 2026-12-25
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-12.2]
+  why: Most branches are new, so without it no commit could be named for the very failures that the branch caused.
+```

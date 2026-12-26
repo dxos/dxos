@@ -79,8 +79,8 @@ const MosaicPlaceholder = <Location extends DndLocation = DndLocation>({
   scrollingRef.current = scrolling;
   const activeLocationRef = useRef(activeLocation);
   activeLocationRef.current = activeLocation;
-  // `useEventHandlerAdapter` mints a new handler whenever `items` changes, so `canDrop` must read the
-  // current one rather than the value captured when the target was registered.
+  // A container may mint a new handler whenever its items change, so `canDrop` must read the current one rather than
+  // the value captured when the target was registered.
   const eventHandlerRef = useRef(eventHandler);
   eventHandlerRef.current = eventHandler;
 

@@ -3,12 +3,22 @@
 //
 
 /** A cell on a row's title line. A list's `columns` orders them, and its rows and its create row both follow it. */
-export type TaskColumn = 'gutter' | 'priority' | 'status' | 'title' | 'artifacts' | 'estimate' | 'assignee' | 'actions';
+export type TaskColumn =
+  | 'gutter'
+  | 'priority'
+  | 'status'
+  | 'title'
+  | 'artifacts'
+  | 'estimate'
+  | 'assignee'
+  | 'time'
+  | 'actions';
 
 /**
  * The project list's order: status ahead of the title, then who has it, how urgent it is and how big — the three
  * read together at the end of the row rather than split either side of the title. `estimate` is a column like any
- * other: a host that does not size its tasks leaves it out of its own `columns`.
+ * other: a host that does not size its tasks leaves it out of its own `columns`. `time` is left out here, since only a
+ * host that counts time (see the list's `timings`) has any to show.
  */
 export const DEFAULT_COLUMNS: readonly TaskColumn[] = [
   'gutter',
@@ -34,6 +44,7 @@ export const TRACK = {
   artifacts: 'row-start-1 col-[artifacts]',
   estimate: 'row-start-1 col-[estimate]',
   assignee: 'row-start-1 col-[assignee]',
+  time: 'row-start-1 col-[time]',
   actions: 'row-start-1 col-[actions]',
 } as const;
 

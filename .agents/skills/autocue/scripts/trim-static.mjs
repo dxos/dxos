@@ -567,17 +567,35 @@ let stepCues = [];
 /** The chapters on the output's clock, for the autocue sidecar. */
 let chapterMarks = [];
 
-const annotate = async () => {
-  const at = (sourceFrame) => {
-    for (let frame = sourceFrame; frame < read; frame++) {
-      const output = outputFrameOf.get(frame);
-      if (output !== undefined) {
-        return (openFrames + output) / options.fps;
-      }
+/** Where a source frame is on the output's clock. */
+const at = (sourceFrame) => {
+  for (let frame = sourceFrame; frame < read; frame++) {
+    const output = outputFrameOf.get(frame);
+    if (output !== undefined) {
+      return (openFrames + output) / options.fps;
     }
-    return (openFrames + kept) / options.fps;
-  };
+  }
+  return (openFrames + kept) / options.fps;
+};
 
+/**
+ * The frame that the flow marked as its thumbnail, on the output's clock. A pause is cut from its end, so the mark walks
+ * back to a frame that was kept, which shows the same picture.
+ */
+const thumbnailAt = () => {
+  if (!Number.isFinite(timeline.thumbnail)) {
+    return undefined;
+  }
+  for (let frame = Math.round((timeline.thumbnail / 1000) * options.fps); frame >= 0; frame--) {
+    const output = outputFrameOf.get(frame);
+    if (output !== undefined) {
+      return +((openFrames + output) / options.fps).toFixed(3);
+    }
+  }
+  return undefined;
+};
+
+const annotate = async () => {
   // Two captions issued back to back describe the same instant — the earlier one was never really on
   // screen — and would otherwise become a zero-length chapter that players discard silently. The later
   // one wins: it describes what the viewer is about to see.
@@ -910,6 +928,7 @@ const writeSidecar = () => {
         videos: videos.map((video) => path.resolve(video)),
         uploaded,
         chapters: chapterMarks,
+        thumbnail: thumbnailAt(),
         flow: timeline.flow,
         recording: timeline.recording,
       },

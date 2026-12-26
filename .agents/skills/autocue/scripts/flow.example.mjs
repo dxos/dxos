@@ -45,6 +45,8 @@ export const steps = [
       await demo.click({ text: 'Chess', exact: true });
       // Judge the step by the screen, as a `.mdl` `expect:` would.
       await page.getByText('Chess', { exact: true }).first().waitFor({ state: 'visible', timeout: 10_000 });
+      // The still that the player and the dashboards show before play: the result, not a menu.
+      await demo.thumbnail();
     },
   },
 ];

@@ -90,6 +90,7 @@
     "@dxos/plugin-crm": "workspace:*",
     "@dxos/plugin-debug": "workspace:*",
     "@dxos/plugin-game": "workspace:*",
+    "@dxos/plugin-google": "workspace:*",
     "@dxos/plugin-higgsfield": "workspace:*",
     "@dxos/plugin-map": "workspace:*",
     "@dxos/plugin-modelcontextprotocol": "workspace:*",

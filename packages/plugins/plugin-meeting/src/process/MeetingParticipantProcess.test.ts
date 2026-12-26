@@ -321,6 +321,33 @@ describe('ParticipantControl', () => {
     }),
   );
 
+  it.live('starts at the same moment, and one made while it listens, share one listener', () =>
+    Effect.gen(function* () {
+      const events = yield* makeEvents();
+      const calls = fakeCalls(events);
+      yield* Effect.gen(function* () {
+        const { meeting } = yield* createMeeting;
+        const manager = yield* Process.ManagerService;
+        const start = ParticipantControl.start(manager, {
+          roomId: ROOM,
+          meeting,
+          meetingId: RTK_MEETING,
+          location: 'local',
+        });
+        yield* Effect.all([start, start], { concurrency: 'unbounded' });
+        for (let turn = 0; turn < 200 && calls.record.meetingIds.length === 0; turn++) {
+          yield* Effect.sleep('10 millis');
+        }
+        yield* start;
+        // Past the delay at which a second listen would begin.
+        yield* Effect.sleep(MeetingParticipantProcess.ALARM_DELAY_MS + 200);
+        expect(yield* processesOf(meeting)).toHaveLength(1);
+        expect(calls.record.meetingIds).toEqual(['rtk-meeting']);
+        yield* ParticipantControl.stop(manager, { roomId: ROOM, meeting });
+      }).pipe(Effect.provide(makeLayer(calls.client)));
+    }),
+  );
+
   it.live('a start right after a stop spawns anew rather than reusing the stopping process', () =>
     Effect.gen(function* () {
       const events = yield* makeEvents();
@@ -357,23 +384,24 @@ describe('ParticipantControl', () => {
     }),
   );
 
-  it.live('a stop while a start is still looking up processes wins: nothing listens', () =>
+  it.live('a stop while two starts are still on their way wins: nothing listens', () =>
     Effect.gen(function* () {
       const events = yield* makeEvents();
       const calls = fakeCalls(events);
       yield* Effect.gen(function* () {
         const { meeting } = yield* createMeeting;
         const manager = yield* Process.ManagerService;
-        const starting = yield* ParticipantControl.start(manager, {
+        const start = ParticipantControl.start(manager, {
           roomId: ROOM,
           meeting,
           meetingId: RTK_MEETING,
           location: 'local',
-        }).pipe(Effect.forkChild);
+        });
+        const starting = yield* Effect.all([start, start], { concurrency: 'unbounded' }).pipe(Effect.forkChild);
         yield* Effect.yieldNow;
         yield* ParticipantControl.stop(manager, { roomId: ROOM, meeting });
 
-        expect(yield* Fiber.join(starting)).toBe(false);
+        expect(yield* Fiber.join(starting)).toEqual([false, false]);
         yield* Effect.sleep('300 millis');
         expect(calls.record.meetingIds).toEqual([]);
         const running = (yield* processesOf(meeting)).filter((process) => !Process.isTerminal(process.state));

@@ -5,7 +5,7 @@
 import React, { useState } from 'react';
 
 import type * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import { ObjectsTree } from '@dxos/devtools';
+import { ObjectsTree, redactSecret } from '@dxos/devtools';
 import { type Entity, Filter, Obj, Query } from '@dxos/echo';
 import { useQuery } from '@dxos/echo-react';
 import { type EntityId } from '@dxos/keys';
@@ -28,7 +28,10 @@ export const DebugSpaceObjectsPanel = ({ space, onOpen, canOpen }: DebugSpaceObj
   // TODO(burdon): Guard.
   const [selectedObject] = useQuery(
     space.db,
-    selectedId ? Query.select(Filter.id(selectedId)) : Query.select(Filter.nothing()),
+    // The tree also lists deleted objects and the messages of feeds.
+    selectedId
+      ? Query.select(Filter.id(selectedId)).options({ deleted: 'include' }).from(space.db, { includeFeeds: true })
+      : Query.select(Filter.nothing()),
   );
 
   return (
@@ -58,7 +61,7 @@ export const DebugSpaceObjectsPanel = ({ space, onOpen, canOpen }: DebugSpaceObj
               />
             </ScrollArea.Viewport>
           </ScrollArea.Root>
-          {selectedObject && <JsonHighlighter classNames='p-1' data={selectedObject} />}
+          {selectedObject && <JsonHighlighter classNames='p-1' data={selectedObject} replacer={redactSecret} />}
         </Layout.Grid>
       </Panel.Body>
     </Panel.Root>

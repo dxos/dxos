@@ -11,10 +11,11 @@ import { expect } from 'vitest';
 import { AgentService } from '@dxos/agent-runtime';
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
-import { TrajectoryStore } from '@dxos/assistant';
+import { Alarm, Lanes, Steps, Supervisor, TrajectoryStore } from '@dxos/assistant';
 import * as SkillManagerSkill from '@dxos/assistant-toolkit/SkillManagerSkill';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Reducer from '@dxos/compute/Reducer';
 import * as Skill from '@dxos/compute/Skill';
 import * as Template from '@dxos/compute/Template';
 import { Database, Feed, Obj, Ref, Type } from '@dxos/echo';
@@ -22,7 +23,7 @@ import { TestHelpers } from '@dxos/effect/testing';
 import { DXN } from '@dxos/keys';
 import { AccessToken, Connection } from '@dxos/link';
 import { startTestServer } from '@dxos/mcp-client/testing';
-import { type ContentBlock } from '@dxos/types';
+import { type ContentBlock, Message } from '@dxos/types';
 
 import { EffectDialect } from './dialect-effect.ts';
 import { PlainDialect } from './dialect-plain.ts';
@@ -182,6 +183,106 @@ describe('turn cap', () => {
   );
 });
 
+describe('harness extensions', () => {
+  const evalCall = toolCall(EVAL_TOOL_NAME, { title: 'Say hello', code: "yield* print('hello');" });
+  const nothingMore = Array.from({ length: 4 }, () => ({ parts: [text('Nothing more.')] }));
+
+  const readFeed = Effect.fnUntraced(function* (feed: Feed.Feed) {
+    const messages = yield* TrajectoryStore.history(feed);
+    return {
+      texts: messages.map((message) => Message.extractText(message)),
+      results: messages
+        .flatMap((message) => message.blocks)
+        .filter((block): block is ContentBlock.ToolResult => block._tag === 'toolResult'),
+      steps: yield* Steps.list(feed),
+    };
+  });
+
+  const offered: { tools: readonly string[]; system: string }[] = [];
+  it.effect(
+    'an agent that keeps steps has the step tools beside eval, and an open step continues the request',
+    Effect.fnUntraced(
+      function* (_) {
+        const session = yield* AgentService.createSession();
+        yield* session.submitPrompt('Say hello.');
+        yield* session.waitForCompletion();
+
+        const { texts, results, steps } = yield* readFeed(session.feed);
+        expect(steps).toEqual([{ id: 's1', title: 'Say hello', status: 'done', refs: [] }]);
+        expect(results.map(({ name, error }) => [name, error])).toEqual([
+          [Steps.STEP_ADD, undefined],
+          [EVAL_TOOL_NAME, undefined],
+          [Steps.STEP_UPDATE, undefined],
+        ]);
+        expect(texts.filter((line) => line.startsWith('These steps are still open'))).toHaveLength(1);
+        expect([...offered[0].tools].sort()).toEqual([EVAL_TOOL_NAME, ...Steps.TOOLS].sort());
+        expect(offered[0].system).toContain(`\`${Steps.STEP_ADD}\``);
+      },
+      Effect.provide(
+        AssistantTestLayer({
+          types: [Alarm.Alarm],
+          agent: { makeTurnProducer: makeCodeModeTurnProducer(), extensions: () => ({ steps: true }) },
+          aiService: scriptedAiService((request, index) => {
+            offered.push({ tools: request.tools, system: request.system });
+            return (
+              [
+                { parts: [toolCall(Steps.STEP_ADD, { title: 'Say hello' })] },
+                { parts: [text('I will say it.')] },
+                { parts: [evalCall] },
+                { parts: [toolCall(Steps.STEP_UPDATE, { id: 's1', status: 'done' })] },
+              ][index] ?? { parts: [text('Nothing more.')] }
+            );
+          }),
+        }),
+      ),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.effect(
+    'a supervisor cannot run code until it hands over with start_work',
+    Effect.fnUntraced(
+      function* (_) {
+        const session = yield* AgentService.createSession();
+        yield* session.submitPrompt('Say hello.');
+        yield* session.waitForCompletion();
+
+        const { texts, results, steps } = yield* readFeed(session.feed);
+        const evals = results.filter(({ name }) => name === EVAL_TOOL_NAME);
+        expect(evals).toHaveLength(2);
+        expect(evals[0].error).toContain('not available in supervisor mode');
+        expect(evals[1].error).toBeUndefined();
+        expect(JSON.stringify(evals[1].result)).toContain('hello');
+        expect(steps.map(({ status }) => status)).toEqual(['done']);
+        expect(texts.filter((line) => line.startsWith('Mode:')).map((note) => note.split('.')[0])).toEqual([
+          'Mode: supervisor',
+        ]);
+      },
+      Effect.provide(
+        AssistantTestLayer({
+          types: [Alarm.Alarm],
+          agent: {
+            makeTurnProducer: makeCodeModeTurnProducer(),
+            extensions: () => ({ steps: true, supervisor: true }),
+          },
+          aiService: scriptedAiService([
+            { parts: [evalCall] },
+            { parts: [toolCall(Steps.STEP_ADD, { title: 'Say hello' })] },
+            { parts: [toolCall(Supervisor.START_WORK, {})] },
+            { parts: [evalCall] },
+            { parts: [toolCall(Steps.STEP_UPDATE, { id: 's1', status: 'done' })] },
+            { parts: [text('Said hello.')] },
+            ...nothingMore,
+          ]),
+        }),
+      ),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+});
+
 const { EnableSkills, QueryOperations, QuerySkills } = SkillManagerSkill.Operations;
 
 class Ticket extends Type.makeObject<Ticket>(DXN.make('com.example.type.ticket', '0.1.0'))(
@@ -297,6 +398,69 @@ const SCENARIOS = [
     ],
   },
 ];
+
+describe('parallel threads', () => {
+  const requests: ScriptedLanguageModel.ScriptedRequest[] = [];
+
+  it.live(
+    'the notes a turn is given open no threads, and a thread can hand its request to the one running',
+    Effect.fnUntraced(
+      function* (_) {
+        requests.length = 0;
+        const session = yield* AgentService.createSession();
+        yield* session.submitPrompt('Write a poem about the sea.');
+        yield* session.submitPrompt('Actually, make the poem short.');
+        yield* session.waitForCompletion();
+
+        const { state: view } = yield* TrajectoryStore.load(session.feed, Reducer.thread);
+        // One lane per prompt: a mode note is not a prompt.
+        expect(view.lanes.map((lane) => [lane.kind, lane.status])).toEqual([
+          ['turn', 'done'],
+          ['light', 'done'],
+        ]);
+        const notes = view.items.filter((item) =>
+          item.blocks.some((block) => block._tag === 'text' && block.text.startsWith('Mode: supervisor')),
+        );
+        expect(notes.map((item) => item.sender.role)).toEqual(['event', 'event']);
+        // The first turn read the handed-over request at its next step, and has the thread tools beside `eval`.
+        expect(requests.at(-1)?.text).toContain('Actually, make the poem short.');
+        expect(requests[0].tools).toEqual(
+          expect.arrayContaining([EVAL_TOOL_NAME, Lanes.THREAD_SEND, 'thread_wait', 'thread_delegate']),
+        );
+      },
+      Effect.provide(
+        AssistantTestLayer({
+          types: [Alarm.Alarm],
+          agent: {
+            makeTurnProducer: makeCodeModeTurnProducer({ dialect: EffectDialect }),
+            threading: () => ({ limit: 3 }),
+            extensions: () => ({ steps: true, supervisor: true }),
+          },
+          aiService: scriptedAiService((request) => {
+            requests.push(request);
+            const [, sibling] = /<thread id="([^"]+)"/.exec(request.text) ?? [];
+            const answered = request.prompt.content.at(-1)?.role === 'tool';
+            if (request.text.includes('You are thread')) {
+              return {
+                parts: [
+                  answered
+                    ? text('Handed over.')
+                    : toolCall(Lanes.THREAD_SEND, { thread: sibling, message: 'Make it short.', finish: true }),
+                ],
+              };
+            }
+            const started = JSON.stringify(request.prompt.content).includes('Mode: worker');
+            return started
+              ? { parts: [text('A short poem.')] }
+              : { delay: '3 seconds', parts: [toolCall(Supervisor.START_WORK, {})] };
+          }),
+        }),
+      ),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+});
 
 describe("code mode states the enabled skills and the Skill Manager's lookups", () => {
   describe.each(SCENARIOS)('$name dialect', ({ dialect, steps, querySkillsCall }) => {

@@ -18,7 +18,7 @@ import * as Util from '@dxos/react-ui/Util';
 import { Message, Thread } from '@dxos/types';
 
 import { MessageThread } from '#components';
-import { useAgentName, useChatMenu, useSelectedMessage, useStatus } from '#hooks';
+import { useAgentName, useChatMenu, useNamedObjects, useSelectedMessage, useStatus } from '#hooks';
 import { ThreadOperation } from '#types';
 
 export type ThreadArticleProps = Util.ThemedClassName<
@@ -53,6 +53,7 @@ export const ThreadArticle = Util.composable<HTMLDivElement, ThreadArticleProps>
     const feed = useResolveRef(thread.feed);
     const feedMessages = useQuery(feed ? space?.db : undefined, feed ? Thread.messagesQuery(feed) : NO_FEED);
     const messages = useMemo(() => Thread.sortMessages(feedMessages), [feedMessages]);
+    const namedObjects = useNamedObjects(thread);
     const readOnly = ToolkitHooks.useReadOnly();
     ToolkitHooks.useSettleOverdue(messages, !readOnly);
 
@@ -143,6 +144,7 @@ export const ThreadArticle = Util.composable<HTMLDivElement, ThreadArticleProps>
             identity={identity}
             members={members}
             messages={messages}
+            namedObjects={namedObjects}
             {...selected}
             activity={activity}
             onSend={handleSend}

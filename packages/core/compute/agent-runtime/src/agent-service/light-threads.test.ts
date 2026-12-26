@@ -9,7 +9,7 @@ import * as Schema from 'effect/Schema';
 import { expect } from 'vitest';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
-import { Alarm, TrajectoryStore } from '@dxos/assistant';
+import { Alarm, Lanes, Supervisor, TrajectoryStore } from '@dxos/assistant';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
 import * as Reducer from '@dxos/compute/Reducer';
@@ -39,6 +39,8 @@ const Gate = Operation.make({
 
 let gateStarted: Deferred.Deferred<void> | undefined;
 let gateRelease: Deferred.Deferred<void> | undefined;
+/** Set when a `stoppable` gate was interrupted. */
+let gateStopped = false;
 
 const handlers = OperationHandlerSet.make(
   Gate.pipe(
@@ -46,7 +48,10 @@ const handlers = OperationHandlerSet.make(
       Effect.fnUntraced(function* ({ label }) {
         if (gateStarted && gateRelease) {
           yield* Deferred.succeed(gateStarted, undefined);
-          yield* Deferred.await(gateRelease).pipe(Effect.uninterruptible);
+          const released = Deferred.await(gateRelease);
+          yield* label === 'stoppable'
+            ? released.pipe(Effect.onInterrupt(() => Effect.sync(() => (gateStopped = true))))
+            : Effect.uninterruptible(released);
         }
         return `${label}: released`;
       }),
@@ -128,6 +133,59 @@ const layer = () =>
     agent: { threading: () => ({ limit: 3 }) },
     aiService: scriptedAiService(script),
   });
+
+/** Requests the managing tests' model saw, in call order. */
+const managingRequests: ScriptedLanguageModel.ScriptedRequest[] = [];
+
+/**
+ * The first prompt parks in the gate, then answers with whether it was handed the second request; the light thread
+ * calls `tool` on it once, and then an ordinary tool, which is refused once it handed its request over.
+ */
+const managingScript =
+  (tool: (sibling: string) => ReturnType<typeof toolCall>, { label = 'poem' }: { label?: string } = {}) =>
+  (request: ScriptedLanguageModel.ScriptedRequest) => {
+    managingRequests.push(request);
+    const [, sibling] = /<thread id="([^"]+)"/.exec(request.text) ?? [];
+    if (sibling !== undefined && request.text.includes('You are thread')) {
+      const results = request.prompt.content.filter((message) => message.role === 'tool').length;
+      return {
+        parts: [results === 0 ? tool(sibling) : results === 1 ? toolCall(Lanes.THREAD_LIST, {}) : text('Handed over.')],
+      };
+    }
+    const handed = JSON.stringify(request.prompt.content).includes('Another thread hands you its request');
+    return {
+      parts: [
+        handed || JSON.stringify(request.prompt.content).includes(`"name":"${Skill.toolName(Gate)}"`)
+          ? text(handed ? 'A short poem.' : 'A long poem.')
+          : toolCall(Skill.toolName(Gate), { label }),
+      ],
+    };
+  };
+
+const managingLayer = (
+  script: ReturnType<typeof managingScript>,
+  extensions: AgentService.Options['extensions'] = undefined,
+) =>
+  AssistantTestLayer({
+    types: [Alarm.Alarm],
+    operationHandlers: [handlers],
+    skills: [GateSkill],
+    agent: { threading: () => ({ limit: 3 }), extensions },
+    aiService: scriptedAiService(script),
+  });
+
+/** Starts the poem, then asks for a change to it while the first turn is parked in the gate. */
+const askTwice = Effect.gen(function* () {
+  managingRequests.length = 0;
+  gateStarted = yield* Deferred.make<void>();
+  const release = yield* Deferred.make<void>();
+  gateRelease = release;
+  const session = yield* AgentService.createSession({ skills: [GateSkill] });
+  yield* session.submitPrompt('Write a poem about the sea.');
+  yield* Deferred.await(gateStarted);
+  yield* session.submitPrompt('Actually, make the poem short.');
+  return { session, release: Deferred.succeed(release, undefined) };
+});
 
 const read = <S>(feed: Feed.Feed, reducer: Reducer.Durable<S>) =>
   Effect.map(TrajectoryStore.load(feed, reducer), ({ state }) => state);
@@ -407,6 +465,107 @@ describe('light threads (scripted)', () => {
           agent: { threading: () => ({ limit: 3 }) },
           aiService: scriptedAiService(delegationScript),
         }),
+      ),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  for (const when of ['now', 'after'] as const) {
+    it.live(
+      `a light thread hands an overlapping request to the running thread (${when}) and ends`,
+      Effect.fnUntraced(
+        function* (_) {
+          const { session, release } = yield* askTwice;
+          yield* waitFor(session.feed, (view) => view.lanes[1]?.status === 'done');
+          yield* release;
+          yield* session.waitForCompletion();
+
+          const view = yield* read(session.feed, Reducer.thread);
+          const texts = view.lanes.map((lane) => itemTexts(view, lane.id).at(-1));
+          // Read now, the first thread answers once with the change in it; read after, it finishes and answers again.
+          expect(texts).toEqual(
+            when === 'now' ? ['A short poem.', 'Handed over.'] : ['A long poem.', 'Handed over.', 'A short poem.'],
+          );
+          expect(view.lanes.every((lane) => lane.status === 'done')).toBe(true);
+          const taker = managingRequests.find((request) => request.text.includes('Another thread hands you'));
+          expect(taker?.text).toContain('Actually, make the poem short.');
+          // Having handed its request over, the light thread could call nothing more.
+          const refused = managingRequests.find(
+            (request) =>
+              request.text.includes('You are thread') &&
+              afterTool(request) &&
+              JSON.stringify(request.prompt.content).includes('has this request now'),
+          );
+          expect(refused).toBeDefined();
+          // The message was answered once: nothing is left waiting.
+          expect(view.items.filter((item) => item.status === 'queued')).toEqual([]);
+        },
+        Effect.provide(
+          managingLayer(
+            managingScript((thread) =>
+              toolCall(Lanes.THREAD_SEND, { thread, message: 'Make it short.', when, finish: true }),
+            ),
+          ),
+        ),
+        TestHelpers.provideTestContext,
+      ),
+      { timeout: 30_000 },
+    );
+  }
+
+  it.live(
+    'a thread stops another, whose prompt is not answered again',
+    Effect.fnUntraced(
+      function* (_) {
+        gateStopped = false;
+        // The gate is never released: the first turn ends because it was stopped, and its operation with it.
+        const { session } = yield* askTwice;
+        yield* waitFor(session.feed, (view) => view.lanes[0]?.status === 'done');
+        yield* Effect.promise(() => expect.poll(() => gateStopped, { timeout: 5_000 }).toBe(true));
+        yield* session.waitForCompletion();
+        const view = yield* read(session.feed, Reducer.thread);
+        expect(view.lanes.map((lane) => lane.status)).toEqual(['done', 'done']);
+        expect(itemTexts(view, view.lanes[0].id)).not.toContain('A long poem.');
+        expect(view.items.filter((item) => item.status === 'queued')).toEqual([]);
+      },
+      Effect.provide(
+        managingLayer(managingScript((thread) => toolCall(Lanes.THREAD_STOP, { thread }), { label: 'stoppable' })),
+      ),
+      TestHelpers.provideTestContext,
+    ),
+    { timeout: 30_000 },
+  );
+
+  it.live(
+    'a supervisor in a light thread hands an overlapping request over before any work starts',
+    Effect.fnUntraced(
+      function* (_) {
+        const { session, release } = yield* askTwice;
+        yield* waitFor(session.feed, (view) => view.lanes[1]?.status === 'done');
+        yield* release;
+        yield* session.waitForCompletion();
+        const view = yield* read(session.feed, Reducer.thread);
+        expect(view.lanes).toHaveLength(2);
+        expect(itemTexts(view, view.lanes[0].id).at(-1)).toEqual('A short poem.');
+        // Each lane is told its mode, although the turn that began before it was in the same one.
+        for (const lane of view.lanes) {
+          expect(itemTexts(view, lane.id).filter((value) => value.startsWith('Mode: supervisor'))).toHaveLength(1);
+        }
+      },
+      Effect.provide(
+        managingLayer(
+          (request) => {
+            const planned = JSON.stringify(request.prompt.content).includes('Mode: worker');
+            const light = request.text.includes('You are thread');
+            return light || planned
+              ? managingScript((thread) =>
+                  toolCall(Lanes.THREAD_SEND, { thread, message: 'Make it short.', finish: true }),
+                )(request)
+              : { parts: [toolCall(Supervisor.START_WORK, {})] };
+          },
+          () => ({ steps: true, supervisor: true }),
+        ),
       ),
       TestHelpers.provideTestContext,
     ),

@@ -31,6 +31,7 @@ export const GroupSegments = {
   content: 'content',
   communications: 'communications',
   crm: 'crm',
+  development: 'development',
   system: 'system',
   debug: 'debug',
 } as const;
@@ -45,6 +46,7 @@ export const GroupTypes = {
   content: 'org.dxos.navtree.group.content',
   communications: 'org.dxos.navtree.group.communications',
   crm: 'org.dxos.navtree.group.crm',
+  development: 'org.dxos.navtree.group.development',
   system: 'org.dxos.navtree.group.system',
   debug: 'org.dxos.navtree.group.debug',
 } as const;

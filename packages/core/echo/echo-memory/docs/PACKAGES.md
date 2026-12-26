@@ -27,7 +27,7 @@ client-services (existing)     SpaceMemories: per space, one QuadStore over the 
                                `facts` feed, and one RdfMemory over it; served as
                                MemoryService and RdfStoreService RPCs
 @dxos/client                   client.memory(spaceId), client.rdf(spaceId)          page
-plugin-client (existing)       space layers: MemoryService and RdfStore for         Composer
+plugin-brain (existing)        space layers: MemoryService and RdfStore for         Composer
                                operations
 ```
 
@@ -43,7 +43,7 @@ plugin-client (existing)       space layers: MemoryService and RdfStore for     
    `facts` feed first and applied by reading it back, so the feed replicates the store and rebuilds it.
    Export and import are serialized and parsed there, beside the store [F-10].
 4. **Pages and operations call it.** `client.memory(spaceId)` is a space's MemoryService over the bridge, and
-   plugin-client's space-affinity layer gives it to an operation that asks for `MemoryService`. Agent memory on
+   plugin-brain's space-affinity layer gives it to an operation that asks for `MemoryService`. Agent memory on
    EDGE comes through the host-service proxy, which replaces `BrainWire`.
 
 ## Questions

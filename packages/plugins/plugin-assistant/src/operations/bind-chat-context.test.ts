@@ -5,6 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
+import * as Atom from 'effect/reactivity/Atom';
 import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
@@ -17,6 +18,7 @@ import * as Operation from '@dxos/compute/Operation';
 import * as Skill from '@dxos/compute/Skill';
 import { Database, Feed, Obj, Ref } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
+import { invariant } from '@dxos/invariant';
 import { EntityId } from '@dxos/keys';
 import { Text } from '@dxos/schema';
 
@@ -167,6 +169,41 @@ describe('BindChatContext over a stable subject', () => {
         yield* Operation.invoke(AssistantOperation.BindChatContext, { chat, subject });
 
         expect(yield* bindingCount(chat)).toBe(first);
+      },
+      Effect.provide(TestLayer),
+      TestHelpers.provideTestContext,
+    ),
+  );
+});
+
+describe('SetCurrentChat', () => {
+  beforeEach(() => {
+    setupMarkers({ contributeRegistry: true });
+    manager.contribute({
+      module: 'test',
+      interface: AssistantCapabilities.State,
+      implementation: Atom.make<AssistantCapabilities.AssistantState>({ currentChat: {}, pendingPrompts: {} }).pipe(
+        Atom.keepAlive,
+      ),
+    });
+    manager.contribute({
+      module: 'test',
+      interface: AssistantCapabilities.CompanionChatCache,
+      implementation: Atom.make<Record<string, Obj.Unknown | undefined>>({}).pipe(Atom.keepAlive),
+    });
+  });
+
+  it.effect(
+    'binds a new thread to its subject',
+    Effect.fnUntraced(
+      function* (_) {
+        const subject = yield* makeText('subject');
+
+        yield* Operation.invoke(AssistantOperation.SetCurrentChat, { companionTo: subject, chat: undefined });
+
+        const chat = atomRegistry.get(manager.get(AssistantCapabilities.CompanionChatCache))[Obj.getURI(subject)];
+        invariant(Obj.instanceOf(Agent.Session, chat));
+        expect(yield* boundText(chat)).toEqual(expect.arrayContaining([UNCONDITIONAL, GATED]));
       },
       Effect.provide(TestLayer),
       TestHelpers.provideTestContext,

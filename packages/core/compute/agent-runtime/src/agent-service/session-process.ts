@@ -12,9 +12,9 @@ import * as Struct from 'effect/Struct';
 import { AiService, OpaqueToolkit } from '@dxos/ai';
 import {
   type DelegationStrategy,
-  Goals,
   Harness,
   type MakeTurnProducer,
+  Steps,
   Supervisor,
   type ThreadingOptions,
   TrajectoryStore,
@@ -91,8 +91,8 @@ export interface SessionProcessOptions {
   threading?: () => ThreadingOptions | undefined;
 
   /**
-   * The opt-in extensions, read when the process spawns: goals the agent keeps and is held to, and a supervisor turn
-   * that plans each prompt into goals before any work starts (which needs goals).
+   * The opt-in extensions, read when the process spawns: steps the agent keeps and is held to, and a supervisor turn
+   * that plans each prompt into steps before any work starts (which needs steps).
    */
   extensions?: () => ExtensionOptions | undefined;
 
@@ -110,7 +110,7 @@ export interface SessionProcessOptions {
 }
 
 export type ExtensionOptions = {
-  readonly goals?: boolean | Goals.Options;
+  readonly steps?: boolean | Steps.Options;
   readonly supervisor?: boolean;
 };
 
@@ -258,13 +258,14 @@ export const SessionProcess = (options: SessionProcessOptions) =>
           Database.Service | Operation.Service | Credential.CredentialsService | Registry.Service
         >();
         const enabled = options.extensions?.();
+        const threading = options.threading?.();
         const { db } = yield* Database.Service;
         const harness = yield* Harness.make({
           extensions: [
-            ...(enabled?.goals || enabled?.supervisor
-              ? [Goals.extension(feed, db, typeof enabled.goals === 'object' ? enabled.goals : {})]
+            ...(enabled?.steps || enabled?.supervisor
+              ? [Steps.extension({ chat, feed, db }, typeof enabled.steps === 'object' ? enabled.steps : {})]
               : []),
-            ...(enabled?.supervisor ? [Supervisor.extension()] : []),
+            ...(enabled?.supervisor ? [Supervisor.extension({ threads: threading !== undefined })] : []),
           ],
           chat,
           feed,
@@ -276,7 +277,7 @@ export const SessionProcess = (options: SessionProcessOptions) =>
           provider: options.provider,
           enableToolBackgrounding: options.enableToolBackgrounding,
           delegationStrategy: options.delegationStrategy,
-          threading: options.threading?.(),
+          threading,
           mcpServers: loadMcpServers({ feed, endpointOf: options.mcpEndpoint }).pipe(Effect.provide(mcpContext)),
           hooks: options.hooks,
           aroundTurn: withTurnStatus(chat),
@@ -284,6 +285,7 @@ export const SessionProcess = (options: SessionProcessOptions) =>
         // The producers end with the process; what is queued and what still runs stays for the process that resumes.
         const closeServices = yield* Effect.context<Database.Service | StorageService.StorageService>();
         yield* Effect.addFinalizer(() => harness.close.pipe(Effect.provide(closeServices)));
+        yield* Effect.forkScoped(Steps.recordTasks(chat, feed));
 
         // Each call to the harness answers with when to call it next; the process API is how this host does that.
         const follow = (wake: Harness.Wake) =>

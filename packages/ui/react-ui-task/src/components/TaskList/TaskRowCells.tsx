@@ -21,6 +21,7 @@ import { getHashHue, mx } from '@dxos/ui-theme';
 
 import { translationKey } from '#translations';
 
+import { type TaskStep, type TaskTime, formatTime } from './steps.ts';
 import { TaskField } from './TaskField.tsx';
 import { useTaskListContext } from './TaskListContext.ts';
 
@@ -206,3 +207,50 @@ export const TaskEstimateLabel = ({ estimate }: { estimate?: Task.Estimate }) =>
   ) : null;
 
 TaskEstimateLabel.displayName = 'TaskList.EstimateLabel';
+
+/** A step's status: read-only, since only the agent whose step it is changes it. A started one spins as a task's does. */
+export const TaskStepStatus = ({ step, classNames }: { step: TaskStep; classNames?: string }) => (
+  <TaskField
+    field='status'
+    value={step.status}
+    working={step.status === 'started'}
+    testId='taskList.step.status'
+    classNames={classNames}
+  />
+);
+
+TaskStepStatus.displayName = 'TaskList.StepStatus';
+
+const TICK_MS = 1_000;
+
+/** Time spent on a row's item: counts up while it is worked on, and holds still once it is not. */
+export const TaskTimeLabel = ({ time, classNames }: { time: TaskTime; classNames?: string }) => {
+  const { t } = Hooks.useTranslation(translationKey);
+  const { spent, since } = time;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (since === undefined) {
+      return;
+    }
+    setNow(Date.now());
+    const interval = setInterval(() => setNow(Date.now()), TICK_MS);
+    return () => clearInterval(interval);
+  }, [since]);
+
+  // The first render of a new stretch still holds the last one's clock.
+  const elapsed = since === undefined ? spent : spent + Math.max(0, now - since);
+  return (
+    <Typography.Text asChild tone='muted'>
+      <span
+        className={mx('self-center text-end text-xs tabular-nums whitespace-nowrap', classNames)}
+        aria-label={t('task-time.label', { time: formatTime(elapsed) })}
+        data-testid='taskList.item.time'
+        data-running={since !== undefined}
+      >
+        {formatTime(elapsed)}
+      </span>
+    </Typography.Text>
+  );
+};
+
+TaskTimeLabel.displayName = 'TaskList.TimeLabel';

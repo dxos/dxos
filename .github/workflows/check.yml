@@ -560,7 +560,7 @@ jobs:
         run: >-
           env -u MOON_AFFECTED -u MOON_BASE -u MOON_HEAD
           moon run protocols:gen-buf diagram:prebuild-lezer echo-query:prebuild-lezer deus:prebuild-lezer
-          ui-types:prebuild-phosphor plugin-code:prebuild-spec-index plugin-tldraw:prebuild
+          ui-types:prebuild-phosphor plugin-code:prebuild-spec-index plugin-qa:prebuild-flow-index plugin-tldraw:prebuild
           observability:prebuild react-ui-experimental:prebuild react-ui-gameboard:prebuild
 
       - name: Lint
@@ -865,6 +865,17 @@ jobs:
           shard: ${{ strategy.job-index }}
           of: ${{ strategy.job-total }}
 
+      - name: Push results to QA
+        if: ${{ !cancelled() }}
+        # Longer than the command's own deadlines, which are 6 minutes together.
+        timeout-minutes: 7
+        continue-on-error: true
+        uses: ./.github/actions/qa-push
+        with:
+          url: ${{ vars.DX_QA_URL }}
+          token: ${{ secrets.DX_QA_TOKEN }}
+          shard: test-node-${{ strategy.job-index }}
+
       # The merge queue drops a PR once `test` fails, and `test` waits on every cell: cancelling turns one
       # failure into that verdict now instead of after the slowest cell (or a hung one) finishes.
       - name: Cancel run on failure
@@ -914,6 +925,17 @@ jobs:
         uses: ./.github/actions/advisory
         with:
           model-fixture: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+
+      - name: Push results to QA
+        if: ${{ !cancelled() }}
+        # Longer than the command's own deadlines, which are 6 minutes together.
+        timeout-minutes: 7
+        continue-on-error: true
+        uses: ./.github/actions/qa-push
+        with:
+          url: ${{ vars.DX_QA_URL }}
+          token: ${{ secrets.DX_QA_TOKEN }}
+          shard: advisory
 
   test-browser:
     name: test browser
@@ -1002,6 +1024,17 @@ jobs:
           suite: browser
           targets: ${{ env.CELL_TARGETS }}
           shard: ${{ env.CELL_SHARD }}
+
+      - name: Push results to QA
+        if: ${{ !cancelled() }}
+        # Longer than the command's own deadlines, which are 6 minutes together.
+        timeout-minutes: 7
+        continue-on-error: true
+        uses: ./.github/actions/qa-push
+        with:
+          url: ${{ vars.DX_QA_URL }}
+          token: ${{ secrets.DX_QA_TOKEN }}
+          shard: test-browser-${{ matrix.cell }}
 
       # The merge queue drops a PR once `test` fails, and `test` waits on every cell: cancelling turns one
       # failure into that verdict now instead of after the slowest cell (or a hung one) finishes.
@@ -1150,6 +1183,17 @@ jobs:
           DX_POSTHOG_API_KEY: ${{ secrets.COMPOSER_APP_PROD_POSTHOG_API_KEY }}
         run: node packages/e2e/composer-e2e/scripts/publish-results.mjs
 
+      - name: Push results to QA
+        if: ${{ !cancelled() }}
+        # Longer than the command's own deadlines, which are 6 minutes together.
+        timeout-minutes: 7
+        continue-on-error: true
+        uses: ./.github/actions/qa-push
+        with:
+          url: ${{ vars.DX_QA_URL }}
+          token: ${{ secrets.DX_QA_TOKEN }}
+          shard: e2e-composer-${{ env.PLAYWRIGHT_BROWSER }}-${{ env.CELL_SHARD }}
+
       - name: Upload Traces
         uses: actions/upload-artifact@v7
         if: always()
@@ -1277,6 +1321,17 @@ jobs:
         timeout-minutes: 35
         run: >-
           moon exec --on-failure continue ${{ steps.shard.outputs.targets }}
+
+      - name: Push results to QA
+        if: ${{ !cancelled() }}
+        # Longer than the command's own deadlines, which are 6 minutes together.
+        timeout-minutes: 7
+        continue-on-error: true
+        uses: ./.github/actions/qa-push
+        with:
+          url: ${{ vars.DX_QA_URL }}
+          token: ${{ secrets.DX_QA_TOKEN }}
+          shard: e2e-rest-${{ env.PLAYWRIGHT_BROWSER }}-${{ env.CELL_SHARD }}
 
       - name: Upload Traces
         uses: actions/upload-artifact@v7
