@@ -65,7 +65,7 @@ const config: Plugin.PluginConfig<ObservabilityOptions.ObservabilityPluginOption
       Capability.lazyModule(
         'namespace',
         {
-          environments: ['browser', 'node', 'tauri'],
+          environments: ['browser', 'node', 'tauri', 'workerd'],
           requires: [],
           provides: [ObservabilityCapabilities.Namespace],
         },
@@ -74,7 +74,7 @@ const config: Plugin.PluginConfig<ObservabilityOptions.ObservabilityPluginOption
       Capability.lazyModule(
         'observability',
         {
-          environments: ['browser', 'node', 'tauri'],
+          environments: ['browser', 'node', 'tauri', 'workerd'],
           requires: [],
           provides: [ObservabilityCapabilities.Observability],
         },
@@ -96,11 +96,7 @@ const config: Plugin.PluginConfig<ObservabilityOptions.ObservabilityPluginOption
       ),
       AppCapability.operationHandler(
         () => import('./src/capabilities/operation-handler.ts', { with: { type: 'module-url' } }),
-        { environments: ['browser', 'node', 'tauri'] },
-      ),
-      AppCapability.operationHandler(
-        () => import('./src/capabilities/operation-handler.workerd.ts', { with: { type: 'module-url' } }),
-        { name: 'OperationHandlerWorkerd', environments: ['workerd'] },
+        { environments: ['browser', 'node', 'tauri', 'workerd'] },
       ),
       Capability.lazyModule(
         'PrivacyBanner',

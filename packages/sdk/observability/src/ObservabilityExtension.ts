@@ -158,8 +158,7 @@ export type Ai = {
   captureToolCall(toolCall: ToolCall): void;
 };
 
-/** The client name an MCP event carries when no request named its client; `@posthog/mcp` drops a falsy one. */
-export const UNKNOWN_MCP_CLIENT = 'unknown';
+export { UNKNOWN_MCP_CLIENT } from './mcp-client.ts';
 
 /** What every MCP event carries: the session it groups under and the client it came from. */
 export type McpSession = {

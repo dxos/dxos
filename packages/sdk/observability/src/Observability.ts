@@ -19,8 +19,10 @@ export * from './storage/index.ts';
 
 const attachAiCapture = async (observability: Observability): Promise<CleanupFn> => {
   const { AiSpanProcessor, contentCaptureAllowed } = await import('./ai/AiObservability.ts');
-  const { Otel } = await import('./extensions/index.ts');
-  return Otel.addSpanProcessor(
+  // The fanout alone, not the extensions barrel: a dynamic import's target is bundled whole, and the
+  // barrel would carry every OTel exporter and posthog-js into hosts that use neither.
+  const { addSpanProcessor } = await import('./extensions/otel/span-fanout.ts');
+  return addSpanProcessor(
     new AiSpanProcessor({
       captureInference: (inference) => observability.ai.captureInference(inference),
       captureTurn: (turn) => observability.ai.captureTurn(turn),
