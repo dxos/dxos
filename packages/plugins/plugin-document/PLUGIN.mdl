@@ -887,6 +887,13 @@ decision D-26: The spellcheck switch covers misspellings only, not mentions that
   why: The `proofing` setting covers both, but a mention is not a spelling mistake; and another person's switch must not clear one's undo history.
 ```
 
+```mdl
+decision D-27: Approve [D-25]: a document's grammar check applies to everyone who edits it, also to those whose own setting is off.
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [F-12.1]
+```
+
 ## Appendix: Extension Definitions
 
 ```mdl
