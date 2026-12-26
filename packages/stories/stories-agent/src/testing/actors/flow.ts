@@ -3,6 +3,7 @@
 //
 
 import type * as Plugin from '@dxos/app-framework/Plugin';
+import type * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import { type Client } from '@dxos/client';
 import { type Space } from '@dxos/client/echo';
 import { type Type } from '@dxos/echo';
@@ -33,6 +34,8 @@ export type ActorFlow<T = unknown> = {
   types?: Type.AnyEntity[];
   /** Plugins an actor's app adds to the harness's own, by actor. */
   plugins?: (spec: ActorSpec, index: number) => Plugin.Plugin[];
+  /** Answers comments that mention it, in the app of the actor who wrote the comment. */
+  agent?: AppCapabilities.CommentsAgentRunner;
   steps: ActorStep<T>[];
   /** Windows in which every actor stops editing, to give replication a chance to catch up. */
   quiet?: QuietWindows;
