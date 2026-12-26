@@ -7,7 +7,7 @@ import { expect, waitFor, within } from 'storybook/test';
 
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import { Goals, Supervisor } from '@dxos/assistant';
+import { Steps, Supervisor } from '@dxos/assistant';
 import { Filter, Ref } from '@dxos/echo';
 import * as AssistantSkill from '@dxos/plugin-assistant/AssistantSkill';
 import * as Markdown from '@dxos/plugin-document/Markdown';
@@ -24,12 +24,12 @@ import { createDecorators, storyParameters, submitPrompt } from '../../testing/i
 const { text, reasoning, toolCall } = ScriptedLanguageModel;
 
 /**
- * Goals and the supervisor: a prompt first reaches a planning turn that can only change goals, then a worker turn
- * does them. The goals sit above the prompt and change as the agent works; an open goal keeps it going after its
+ * Steps and the supervisor: a prompt first reaches a planning turn that can only change steps, then a worker turn
+ * does them. The steps sit above the prompt and change as the agent works; an open step keeps it going after its
  * reply, and a blocked one waits for the reader. See `packages/core/compute/assistant/docs/HARNESS.mdl`.
  */
 const meta: Meta<typeof ModuleContainer.Root> = {
-  title: 'stories/stories-assistant/chat/Goals',
+  title: 'stories/stories-assistant/chat/Steps',
   render: ModuleContainer.Root,
   parameters: storyParameters,
 };
@@ -38,20 +38,21 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-/** The prompts the demo sends, in order: a plan, then news that unblocks one goal and withdraws another. */
+/** The prompts the demo sends, in order: a plan, then news that unblocks one step and withdraws another. */
 const PROMPTS = {
   plan: 'Plan the product launch.',
   news: 'The price is $29. And cancel the webinar.',
 } as const;
 
-const add = (title: string, state?: Goals.State) => toolCall(Goals.GOAL_ADD, { title, ...(state ? { state } : {}) });
+const add = (title: string, status?: Steps.Status) =>
+  toolCall(Steps.STEP_ADD, { title, ...(status ? { status } : {}) });
 const startWork = () => toolCall(Supervisor.START_WORK, {});
-const update = (id: string, state: Goals.State, note?: string) =>
-  toolCall(Goals.GOAL_UPDATE, { id, state, ...(note ? { note } : {}) });
+const update = (id: string, status: Steps.Status, note?: string) =>
+  toolCall(Steps.STEP_UPDATE, { id, status, ...(note ? { note } : {}) });
 
 /**
- * The agent's model calls in order. Each prompt starts in supervisor mode, which plans it into goals and hands over
- * with `start_work`; the same turn then does the goals in worker mode.
+ * The agent's model calls in order. Each prompt starts in supervisor mode, which plans it into steps and hands over
+ * with `start_work`; the same turn then does the steps in worker mode.
  */
 const CALLS: readonly ScriptedLanguageModel.ScriptedTurn[] = [
   // Supervisor, for the plan.
@@ -66,10 +67,10 @@ const CALLS: readonly ScriptedLanguageModel.ScriptedTurn[] = [
   },
   { delay: '1200 millis', parts: [startWork()] },
   // Worker, in the same turn.
-  { delay: '1500 millis', parts: [update('g1', 'active')] },
-  { delay: '2500 millis', parts: [text('Drafting the announcement.'), update('g1', 'completed', 'Draft is ready.')] },
-  { delay: '1500 millis', parts: [update('g2', 'active')] },
-  { delay: '2 seconds', parts: [update('g2', 'blocked', 'Needs the final price.')] },
+  { delay: '1500 millis', parts: [update('s1', 'started')] },
+  { delay: '2500 millis', parts: [text('Drafting the announcement.'), update('s1', 'done', 'Draft is ready.')] },
+  { delay: '1500 millis', parts: [update('s2', 'started')] },
+  { delay: '2 seconds', parts: [update('s2', 'blocked', 'Needs the final price.')] },
   {
     delay: '1200 millis',
     parts: [text('The announcement is drafted. The pricing page needs the final price. What is it?')],
@@ -77,12 +78,12 @@ const CALLS: readonly ScriptedLanguageModel.ScriptedTurn[] = [
   // Supervisor, for the news.
   {
     delay: '1500 millis',
-    parts: [update('g2', 'todo', 'The price is $29.'), update('g3', 'cancelled', 'Withdrawn by the reader.')],
+    parts: [update('s2', 'todo', 'The price is $29.'), update('s3', 'cancelled', 'Withdrawn by the reader.')],
   },
   { delay: '1200 millis', parts: [startWork()] },
   // Worker, in the same turn.
-  { delay: '1500 millis', parts: [update('g2', 'active')] },
-  { delay: '2500 millis', parts: [update('g2', 'completed', 'The page shows $29.')] },
+  { delay: '1500 millis', parts: [update('s2', 'started')] },
+  { delay: '2500 millis', parts: [update('s2', 'done', 'The page shows $29.')] },
   { delay: '1200 millis', parts: [text('The pricing page shows $29. The launch is ready.')] },
 ];
 
@@ -92,7 +93,7 @@ const callsSoFar = ({ prompt }: ScriptedLanguageModel.ScriptedRequest): number =
 
 const script: ScriptedLanguageModel.ScriptedTurnGenerator = (request) => {
   // Side calls (chat naming) offer no tools.
-  if (!request.tools.includes(Goals.GOAL_ADD)) {
+  if (!request.tools.includes(Steps.STEP_ADD)) {
     return { parts: [text('Launch plan')] };
   }
   return CALLS[callsSoFar(request)] ?? { parts: [text('Nothing more to do.')] };
@@ -105,15 +106,13 @@ const PROMPTED_CHAT = {
 
 const decorators = createDecorators({
   scripted: script,
-  assistantSettings: { goals: true, supervisor: true },
+  assistantSettings: { steps: true, supervisor: true },
 });
 
-const goalStates = (canvasElement: HTMLElement): string[] =>
-  [...canvasElement.querySelectorAll('[data-testid="assistant.chat-goals"] [data-testid="taskList.item.status"]')].map(
-    (status) => status.textContent ?? '',
-  );
+const stepStatuses = (canvasElement: HTMLElement): string[] =>
+  [...canvasElement.querySelectorAll('[data-testid="taskList.step.status"]')].map((status) => status.textContent ?? '');
 
-/** Send the two prompts offered above the composer, one after the other, and watch the goals change. */
+/** Send the two prompts offered above the composer, one after the other, and watch the steps change. */
 export const Default: Story = {
   decorators,
   args: {
@@ -123,7 +122,7 @@ export const Default: Story = {
 };
 
 /**
- * Scripted (offline): the plan becomes three goals, the worker finishes one and is blocked on another, and the
+ * Scripted (offline): the plan becomes three steps, the worker finishes one and is blocked on another, and the
  * reader's news unblocks that one and cancels the third.
  */
 export const Scripted: Story = {
@@ -134,20 +133,22 @@ export const Scripted: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await submitPrompt(canvasElement, PROMPTS.plan);
-    // The supervisor only plans: the goals appear before any work is done.
-    await waitFor(() => expect(goalStates(canvasElement)).toEqual(['To Do', 'To Do', 'Backlog']), { timeout: 30_000 });
-    // The worker ends with one goal done and one waiting on the reader; neither holds the agent.
-    await waitFor(() => expect(goalStates(canvasElement)).toEqual(['Done', 'Blocked', 'Backlog']), {
+    // The supervisor only plans: the steps appear before any work is done.
+    await waitFor(() => expect(stepStatuses(canvasElement)).toEqual(['To Do', 'To Do', 'Backlog']), {
+      timeout: 30_000,
+    });
+    // The worker ends with one step done and one waiting on the reader; neither holds the agent.
+    await waitFor(() => expect(stepStatuses(canvasElement)).toEqual(['Done', 'Blocked', 'Backlog']), {
       timeout: 60_000,
     });
     await canvas.findAllByText(/What is it\?/, {}, { timeout: 30_000 });
 
     await submitPrompt(canvasElement, PROMPTS.news);
-    await waitFor(() => expect(goalStates(canvasElement)).toEqual(['Done', 'Done', 'Cancelled']), {
+    await waitFor(() => expect(stepStatuses(canvasElement)).toEqual(['Done', 'Done', 'Cancelled']), {
       timeout: 60_000,
     });
     await canvas.findAllByText(/The launch is ready/, {}, { timeout: 30_000 });
-    await expect(canvas.getByTestId('assistant.chat-goals.progress')).toHaveTextContent('3 of 3 done');
+    await expect(canvas.getByTestId('assistant.chat-tasks.progress')).toHaveTextContent('3 of 3 done');
   },
 };
 
@@ -158,15 +159,15 @@ const SPEC_NAME = 'Hello Worker spec';
 
 /**
  * A real model and a real coding sandbox on EDGE: the chat starts beside a spec of a Cloudflare Worker, and the agent
- * builds it. The supervisor turn can only record goals, so the goals it states are coarse; once it hands over, the
- * worker reads the spec and states its features as goals, then does them in the sandbox.
+ * builds it. The supervisor turn can only record steps, so the steps it states are coarse; once it hands over, the
+ * worker reads the spec and states its features as steps, then does them in the sandbox.
  *
  * Live AI and a live sandbox, so it is excluded from CI `test` runs (`tags: ['!test']`); it needs a reachable EDGE
  * (`config.remote`).
  */
 export const Live: Story = {
   decorators: createDecorators({
-    assistantSettings: { goals: true, supervisor: true },
+    assistantSettings: { steps: true, supervisor: true },
     skills: [AssistantSkill.key, MarkdownSkill.key, Sandbox.SKILL_KEY],
     lazyPlugins: async () => {
       const SandboxPlugin = await import('@dxos/plugin-sandbox/SandboxPlugin');

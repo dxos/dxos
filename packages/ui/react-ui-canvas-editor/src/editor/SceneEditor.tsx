@@ -141,13 +141,17 @@ const SceneEditorRoot = <C,>({
   );
   useLayoutEffect(sync);
 
-  const refit = useRef(refitKey);
+  // Asked for a pass after the key, in the render where the 2D engine takes the document `sync` just gave it: a fit in
+  // the key's own pass would frame the scene as it was before the edit the key came with.
+  const [requested, setRequested] = useState(refitKey);
+  useLayoutEffect(() => setRequested(refitKey), [refitKey]);
+  const refit = useRef(requested);
   useEffect(() => {
-    if (refit.current !== refitKey) {
-      refit.current = refitKey;
+    if (refit.current !== requested) {
+      refit.current = requested;
       services.navigation.commands.fit();
     }
-  }, [refitKey, services]);
+  }, [requested, services]);
 
   const readonly = (props.readonly ?? false) || !editsInRole(props.role);
   const { Root, Viewport, shortcuts = true } = services;

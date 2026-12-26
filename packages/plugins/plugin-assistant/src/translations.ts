@@ -129,8 +129,7 @@ export const translations: Theme.Resource[] = [
         'activity.sleeping.label': 'Waiting to wake',
         'activity.attempt': 'attempt {{attempt}}',
 
-        'goals.title': 'Goals',
-        'goals.progress.label': '{{done}} of {{total}} done',
+        'tasks-progress.label': '{{done}} of {{total}} done',
 
         'assistant-dialog.title': 'Assistant',
         'open-assistant.label': 'Open assistant',

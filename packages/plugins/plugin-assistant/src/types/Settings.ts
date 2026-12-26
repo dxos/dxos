@@ -100,18 +100,18 @@ export const Settings = Schema.Struct({
         'Other installed agents (by id, e.g. claude-code) that work in the same chat: a prompt starting with @<id> runs on that agent in its own thread. Requires parallel threads.',
     }),
   ),
-  goals: Schema.optional(
+  steps: Schema.optional(
     Schema.Boolean.annotate({
-      title: 'Goals (experimental)',
+      title: 'Steps (experimental)',
       description:
-        'The agent keeps a list of goals for each chat, shown above the prompt, and keeps working while one is to do or in progress. Applies to agents started after the change.',
+        'The agent breaks its work in each chat into steps, shown with its tasks above the prompt, and keeps working while one is to do or in progress. Applies to agents started after the change.',
     }),
   ),
   supervisor: Schema.optional(
     Schema.Boolean.annotate({
       title: 'Supervisor (experimental)',
       description:
-        'Each prompt first reaches a planning turn that can only change goals; the work then runs against the goals. Turns goals on. Applies to agents started after the change.',
+        'Each prompt first reaches a planning turn that can only change steps; the work then runs against the steps. Turns steps on. Applies to agents started after the change.',
     }),
   ),
   defaultAgent: Schema.optional(
