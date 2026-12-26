@@ -12,7 +12,7 @@ import { Obj } from '@dxos/echo';
 import { Text } from '@dxos/schema';
 import * as Position from '@dxos/util/Position';
 
-import { DocumentCard, DocumentSettings, EditableDocumentCard } from '#containers';
+import { DocumentCard, DocumentProperties, DocumentSettings, EditableDocumentCard } from '#containers';
 import { Markdown } from '#types';
 
 import { MarkdownNamespace } from '../namespace.ts';
@@ -59,6 +59,12 @@ export default Capability.makeModule(() =>
           role,
           ref,
         }),
+      }),
+      Surface.create({
+        id: 'surface.documentProperties',
+        filter: AppSurface.object(AppSurface.ObjectProperties, Markdown.Document),
+        component: DocumentProperties,
+        props: ({ data: { subject } }) => ({ subject }),
       }),
       Surface.create({
         id: 'surface.pluginSettings',

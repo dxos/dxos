@@ -70,6 +70,8 @@ type Document
     description?: string
     content: Ref<Text>          # collaborative text payload
     history?: History           # checkpoints + branches (@dxos/versioning)
+    spellcheck?: boolean        # absent follows settings.proofing
+    grammarCheck?: boolean      # absent follows settings.grammar
 ```
 
 ```mdl
@@ -81,6 +83,8 @@ type Settings
     folding?: boolean
     editorInputMode?: string    # default | vim | vscode
     diffView?: DiffView         # branch compare variant (default suggest)
+    proofing?: boolean          # underline misspellings and linkable mentions (default true)
+    grammar?: off | model       # underline grammar mistakes (default off)
     experimental?: boolean
     debug?: boolean
 ```
@@ -345,7 +349,7 @@ feat F-7: Comments
 
   req F-7.1: Editor supports anchored comment threads on text ranges (via plugin-comments'
     ExtensionProvider).
-  req F-7.2: Whether the comment agent answers a thread follows plugin-review's `commentAgentMode`
+  req F-7.2: Whether the comments agent answers a thread follows plugin-review's `commentAgentMode`
     setting, which applies to comment threads on every subject.
 ```
 
@@ -395,6 +399,16 @@ feat F-11: Independence
 
   req F-11.1: plugin-document MUST NOT import plugin-comments source; the comment + suggestion-source
     wiring is via MarkdownCapabilities slots only.
+```
+
+```mdl
+feat F-12: Spelling and grammar checks
+
+  req F-12.1: A document can turn spelling and grammar checks on or off, each by itself, in both formats. A check the
+    document has not set follows the user's settings; one it has set overrides them for everyone who edits it.
+  req F-12.2: The document's properties show a switch for each check, in the state that applies.
+  req F-12.3: Turning spelling off leaves the underlines on mentions that can be linked, which follow settings.proofing.
+  req F-12.4: Switching a check keeps the open editor, with its selection and undo history.
 ```
 
 ## Acceptance
@@ -845,6 +859,32 @@ decision D-23: The picker is a form for the image's address and alternative text
   affects: [F-3.9]
   why: Markdown has no syntax for style or width, and either format may hold an image from the web or from a file.
   rejected: A file dialog alone, which cannot take an address or a description.
+```
+
+```mdl
+decision D-24: A document has a property for spellcheck and another for grammar check, which turn each on or off.
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [Document, F-12.1]
+```
+
+```mdl
+decision D-25: The properties are optional: absent follows the user's settings, and a set one overrides them for every editor of the document. Fills in [D-24].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [Document, F-12.1, F-12.2]
+  why: Documents stored before need no migration, and a grammar check that settings leave off can be turned on for one document.
+  rejected: Applying the document's choice only when the settings allow it, which would leave the grammar switch dead by default.
+```
+
+```mdl
+decision D-26: The spellcheck switch covers misspellings only, not mentions that can be linked, and switching a check keeps the editor. Fills in [D-24].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-12.3, F-12.4]
+  why: The `proofing` setting covers both, but a mention is not a spelling mistake; and another person's switch must not clear one's undo history.
 ```
 
 ## Appendix: Extension Definitions

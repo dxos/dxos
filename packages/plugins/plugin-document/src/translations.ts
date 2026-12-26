@@ -43,6 +43,9 @@ export const translations = [
         'proofing-link.label': 'Link to {{label}}',
         'proofing-no-suggestions.label': 'No suggestions',
         'proofing-suggestions-loading.label': 'Finding suggestions…',
+        'document-checks.title': 'Checks',
+        'document-checks.description':
+          'For everyone who edits this document. The grammar check sends changed paragraphs to a small AI model.',
         'enable-plugin.label': 'Enable plugin',
         'enable-plugin.tooltip': 'Open the plugin registry',
         'content-loading.placeholder': 'Loading…',
