@@ -10,6 +10,8 @@ export const translations = [
   {
     'en-US': {
       [translationKey]: {
+        'comment.label': 'Add comment',
+
         'block.label': 'Block style',
         'block.paragraph.label': 'Paragraph',
         'block.heading1.label': 'Heading 1',

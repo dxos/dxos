@@ -77,6 +77,7 @@ const EditorColumn = ({ accessor, store, autoFocus }: EditorColumnProps) => {
       <div className='flex flex-col overflow-hidden border-e border-separator' data-testid='document.column'>
         <DocumentEditor.Toolbar alwaysActive classNames='border-b border-separator' />
         <DocumentEditor.View extensions={extensions} initialValue={initialValue} autoFocus={autoFocus} />
+        <DocumentEditor.SelectionToolbar />
       </div>
     </DocumentEditor.Root>
   );
@@ -161,7 +162,7 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-/** Select text in either editor and press Comment. */
+/** Select text in either editor, then press Add comment in the toolbar beside it, or Comment on the right. */
 export const Default: Story = {};
 
 /**
@@ -194,5 +195,52 @@ export const Lifecycle: Story = {
     editorB.dispatch({ changes: { from: 1, insert: [Leaf.text('Two ')] } });
     await waitFor(() => expect(left).toHaveTextContent('Two Comments'), { timeout });
     await expect(left.querySelector('[data-comment-id="thread-1"]')).toHaveTextContent(/^Comments$/);
+  },
+};
+
+/**
+ * Test:
+ * 1. Selected text shows the toolbar beside it; Bold applies to the selection and leaves the toolbar open.
+ * 2. Add comment makes a thread of the selected words.
+ * 3. Escape closes it.
+ * 4. Link opens the link form with the focus in it, which closes the toolbar.
+ */
+export const SelectionToolbar: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const [left] = await canvas.findAllByTestId('document.column');
+    const editor = findEditor(left);
+    if (!editor) {
+      throw new Error('Missing editor.');
+    }
+    const shown = () => body.queryByTestId('document.selection-toolbar');
+
+    editor.focus();
+    await expect(shown()).toBeNull();
+    editor.dispatch({ selection: { anchor: 1, head: 9 } });
+    await waitFor(() => expect(shown()).toBeVisible());
+
+    const toolbar = within(await body.findByTestId('document.selection-toolbar'));
+    await userEvent.click(toolbar.getByTestId('document.toolbar.strong'));
+    await waitFor(() => expect(left.querySelector('h1 strong')).toHaveTextContent('Comments'));
+    await expect(shown()).toBeVisible();
+
+    await userEvent.click(toolbar.getByTestId('document.toolbar.comment'));
+    await waitFor(() => expect(canvas.getByTestId('thread-1')).toHaveTextContent('Comments'), { timeout });
+
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(shown()).toBeNull());
+
+    editor.focus();
+    editor.dispatch({ selection: { anchor: 1 } });
+    editor.dispatch({ selection: { anchor: 1, head: 9 } });
+    await waitFor(() => expect(shown()).toBeVisible());
+    await userEvent.click(
+      within(await body.findByTestId('document.selection-toolbar')).getByTestId('document.toolbar.link'),
+    );
+    const form = await body.findByTestId('document.link-form');
+    await waitFor(() => expect(form.contains(document.activeElement)).toBe(true));
+    await waitFor(() => expect(shown()).toBeNull());
   },
 };

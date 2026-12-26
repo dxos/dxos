@@ -22,6 +22,7 @@ import { createPortal } from 'react-dom';
 import { Wordgard } from 'wordgard/editor';
 import { GardSelection } from 'wordgard/state';
 
+import { SelectionPopup } from '@dxos/react-ui-editor';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import type * as Util from '@dxos/react-ui/Util';
 import { mx } from '@dxos/ui-theme';
@@ -29,6 +30,7 @@ import { mx } from '@dxos/ui-theme';
 import {
   type DialogRequest,
   type MountedWidget,
+  canCreateComment,
   createBasicExtensions,
   dialogs,
   getWidgetHost,
@@ -36,7 +38,12 @@ import {
 } from '../../extensions/index.ts';
 import { type UseDocumentEditorProps, useDocumentEditor } from '../../hooks/index.ts';
 import { toHtml } from '../../util/index.ts';
-import { DocumentToolbar, type DocumentToolbarProps, type DocumentToolbarState } from '../DocumentToolbar/index.ts';
+import {
+  type DocumentFormat,
+  DocumentToolbar,
+  type DocumentToolbarProps,
+  type DocumentToolbarState,
+} from '../DocumentToolbar/index.ts';
 import { DialogPopover } from './DialogPopover.tsx';
 
 //
@@ -249,6 +256,65 @@ const DocumentEditorToolbar = (props: DocumentEditorToolbarProps) => {
 DocumentEditorToolbar.displayName = 'DocumentEditor.Toolbar';
 
 //
+// SelectionToolbar
+//
+
+const selectionFormats: readonly DocumentFormat[] = ['strong', 'emphasis', 'link'];
+
+type DocumentEditorSelectionToolbarProps = Util.ThemedClassName<{}>;
+
+/**
+ * The actions for selected text, in a popup beside it: comment (in an editor with `comments()`), bold, italic and link.
+ * Not shown while the editor is read-only, nor for a selected node (an image, a chip).
+ */
+const DocumentEditorSelectionToolbar = ({ classNames }: DocumentEditorSelectionToolbarProps) => {
+  const { editor, state } = useDocumentEditorContext(DocumentEditorSelectionToolbar.displayName);
+  if (!editor) {
+    return null;
+  }
+
+  return (
+    <SelectionPopup
+      content={editor.contentDOM}
+      scroller={editor.scrollDOM}
+      hasSelection={() => {
+        const { readOnly, selection } = editor.state;
+        return !readOnly && selection instanceof GardSelection.Text && !selection.empty;
+      }}
+      data-testid='document.selection-toolbar'
+    >
+      <SelectionActions classNames={classNames} editor={editor} state={state} />
+    </SelectionPopup>
+  );
+};
+
+DocumentEditorSelectionToolbar.displayName = 'DocumentEditor.SelectionToolbar';
+
+/** Mounted as the popup opens, so it asks the editor then whether it takes comments. */
+const SelectionActions = ({
+  classNames,
+  editor,
+  state,
+}: DocumentEditorSelectionToolbarProps & { editor: Wordgard } & Pick<DocumentEditorContextValue, 'state'>) => {
+  const getEditor = useCallback(() => editor, [editor]);
+  return (
+    <DocumentToolbar
+      alwaysActive
+      classNames={classNames}
+      state={state}
+      getEditor={getEditor}
+      showComment={canCreateComment(editor.state)}
+      showBlocks={false}
+      showFormatting={selectionFormats}
+      showLists={false}
+      showTables={false}
+      showImage={false}
+      showHistory={false}
+    />
+  );
+};
+
+//
 // DocumentEditor
 //
 
@@ -256,6 +322,12 @@ export const DocumentEditor = {
   Root: DocumentEditorRoot,
   View: DocumentEditorView,
   Toolbar: DocumentEditorToolbar,
+  SelectionToolbar: DocumentEditorSelectionToolbar,
 };
 
-export type { DocumentEditorRootProps, DocumentEditorToolbarProps, DocumentEditorViewProps };
+export type {
+  DocumentEditorRootProps,
+  DocumentEditorSelectionToolbarProps,
+  DocumentEditorToolbarProps,
+  DocumentEditorViewProps,
+};

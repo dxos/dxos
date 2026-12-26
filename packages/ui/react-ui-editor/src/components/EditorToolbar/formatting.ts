@@ -20,9 +20,11 @@ const formats = {
   link: 'ph--link--regular',
 };
 
-/** Add formatting actions to the builder. */
+type Format = keyof typeof formats;
+
+/** Add formatting actions to the builder: all of them, or those of `types`. */
 export const addFormatting =
-  (state: EditorToolbarState, getView: () => EditorView): ActionGroupBuilderFn =>
+  (state: EditorToolbarState, getView: () => EditorView, types?: readonly Format[]): ActionGroupBuilderFn =>
   (builder) => {
     const formatting: Formatting = state;
     builder.group(
@@ -36,7 +38,9 @@ export const addFormatting =
         disabled: isReadonly(state),
       } as ToolbarMenuActionGroupProperties,
       (group) => {
-        for (const [type, icon] of Object.entries(formats)) {
+        for (const [type, icon] of Object.entries(formats).filter(
+          ([type]) => !types || types.some((id) => id === type),
+        )) {
           const checked = !!formatting[type as keyof Formatting];
           group.action(
             type,

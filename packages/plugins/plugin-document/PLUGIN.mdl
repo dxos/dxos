@@ -288,6 +288,10 @@ feat F-3: Formatting Toolbar
   req F-3.3: Headings and marks form a Format group, and lists, blocks and image an Insert group. Each shows its
              buttons while the toolbar has room and folds into a menu under its name when it does not, Insert first.
              Insert then moves into More, before the other tools; Format moves last.
+  req F-3.4:
+    when: text is selected in an editable document opened as an article, markdown or rich text
+    then: a toolbar beside the selection offers Bold, Italic and Link, then Add comment where the editor takes comments;
+          it waits for the end of a drag, and closes on Escape, when the selection empties or when focus leaves the text
 ```
 
 ```mdl
@@ -744,6 +748,29 @@ decision D-13: The package is `@dxos/plugin-document` and the plugin `DocumentPl
   date: 2026-12-22
   by: user:richburdon
   why: The plugin will hold rich text documents as well as markdown ones; the keys are saved in profiles and agents, so renaming them would reset settings and break saved tools.
+```
+
+```mdl
+decision D-14: Selecting text in a document shows a small menu beside the selection with Add comment, bold, italic and link, in both rich text and markdown documents.
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [F-3.4]
+```
+
+```mdl
+decision D-15: The menu shows only in an editable article, waits for the end of a drag, and closes on Escape or when focus leaves the text. Add comment is offered only where the editor takes comments. Fills in [D-14].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3.4]
+  why: A card or a readonly document has nothing to edit, and a menu that follows the pointer mid-drag covers the text being selected.
+```
+
+```mdl
+decision D-16: Add comment is last in the menu, since a different plugin contributes it.
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [F-3.4]
 ```
 
 ## Appendix: Extension Definitions

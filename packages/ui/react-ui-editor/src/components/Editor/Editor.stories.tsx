@@ -17,12 +17,17 @@ import { Text } from '@dxos/schema';
 import {
   type WidgetState,
   automerge,
+  comments,
   createBasicExtensions,
   createMarkdownExtensions,
   createThemeExtensions,
   decorateMarkdown,
+  documentId,
   widgetHost,
 } from '@dxos/ui-editor';
+import { type Comment } from '@dxos/ui-editor/types';
+
+import { translations } from '#translations';
 
 import { createMenuGroup } from '../EditorMenuProvider/index.ts';
 import { tableEditor } from '../TableEditor/index.ts';
@@ -56,6 +61,7 @@ const meta = {
   decorators: [withExtensions, withTheme(), withLayout({ layout: 'column' }), withAttention()],
   parameters: {
     layout: 'fullscreen',
+    translations,
   },
   args: {
     initialValue,
@@ -128,6 +134,41 @@ export const Floating: Story = {
   args: {
     initialValue: 'Monday',
   },
+};
+
+/** An editor whose comments are kept in the story, so that the toolbar offers to add one. */
+const SelectionStory = ({ extensions, ...args }: EditorViewProps) => {
+  const commentExtensions = useMemo(() => {
+    let current: Comment[] = [];
+    let update = () => {};
+    return [
+      documentId.of('story'),
+      comments({
+        id: 'story',
+        getComments: () => current,
+        subscribe: (sink) => {
+          update = sink;
+          return () => {};
+        },
+        onCreate: ({ cursor }) => {
+          current = [...current, { id: `comment-${current.length + 1}`, cursor }];
+          update();
+        },
+      }),
+    ];
+  }, []);
+
+  return (
+    <Editor.Root>
+      <Editor.View {...args} extensions={[extensions ?? [], commentExtensions].flat()} />
+      <Editor.SelectionToolbar />
+    </Editor.Root>
+  );
+};
+
+/** Select text with the pointer or the keyboard: add comment, bold, italic and link appear beside it. */
+export const SelectionToolbar: Story = {
+  render: SelectionStory,
 };
 
 /** What a selector finds under `root`, once it is there. */
@@ -256,7 +297,7 @@ export const TableTest: Story = {
     const source = () => canvas.getByTestId('editor.story.source').textContent ?? '';
     await userEvent.click(await canvas.findByRole('textbox'));
     // 1. The press takes the focus to the button, and the table takes it from there.
-    await userEvent.click(await find(canvasElement, '[aria-label="block.table.label"]:enabled'));
+    await userEvent.click(await find(canvasElement, '[aria-label="Create table"]:enabled'));
     await waitFor(() => expect(source()).toContain('| --- | --- | --- |'));
     const first = await find(canvasElement, '[data-table-cell="r0c0"]');
     await waitFor(() => expect(document.activeElement).toBe(first));
@@ -264,5 +305,47 @@ export const TableTest: Story = {
     await userEvent.keyboard('Fruit{Tab}');
     await waitFor(() => expect(source().split('\n')[0]).toMatch(/^\| Fruit +\|/));
     await expect(document.activeElement).toBe(canvasElement.querySelector('[data-table-cell="r0c1"]'));
+  },
+};
+
+/**
+ * Test:
+ * 1. Selected text shows the toolbar beside it.
+ * 2. Bold keeps the selection, and so the toolbar.
+ * 3. Escape closes it, and it stays closed; the next selection opens it again.
+ * 4. Add comment highlights the selected words, and closes it with the selection.
+ */
+export const SelectionToolbarTest: Story = {
+  ...SelectionToolbar,
+  play: async ({ canvasElement }) => {
+    const body = within(document.body);
+    const content = await within(canvasElement).findByRole('textbox');
+    const view = CodeMirrorView.findFromDOM(content);
+    if (!view) {
+      throw new Error('Missing editor.');
+    }
+    const shown = () => body.queryByTestId('editor.selection-toolbar');
+    const select = (text: string) => {
+      const from = view.state.doc.toString().indexOf(text);
+      view.dispatch({ selection: { anchor: from, head: from + text.length } });
+    };
+
+    view.focus();
+    await expect(shown()).toBeNull();
+    select('does');
+    await waitFor(() => expect(shown()).toBeVisible());
+
+    await userEvent.click(body.getByTestId('editor.toolbar.strong'));
+    await waitFor(() => expect(view.state.doc.toString()).toContain('**does**'));
+    await expect(shown()).toBeVisible();
+
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(shown()).toBeNull());
+    select('Monday');
+    await waitFor(() => expect(shown()).toBeVisible());
+
+    await userEvent.click(body.getByTestId('editor.toolbar.comment'));
+    await waitFor(() => expect(content.querySelector('.cm-comment')).toHaveTextContent('Monday'));
+    await waitFor(() => expect(shown()).toBeNull());
   },
 };

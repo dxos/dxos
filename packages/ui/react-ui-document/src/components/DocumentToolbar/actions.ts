@@ -52,6 +52,8 @@ import { type Label } from '@dxos/ui-types';
 
 import { translationKey } from '#translations';
 
+import { createCommentCommand } from '../../extensions/index.ts';
+
 /** What the toolbar reflects: the latest editor state, published by the view on every update. */
 export type DocumentToolbarState = {
   state?: GardState;
@@ -59,8 +61,11 @@ export type DocumentToolbarState = {
 };
 
 export type DocumentToolbarFeatures = Partial<{
+  /** Offer to comment on the selection (default false); for an editor with `comments()`. */
+  showComment: boolean;
   showBlocks: boolean;
-  showFormatting: boolean;
+  /** Offer the inline marks: all of them, or those listed. */
+  showFormatting: boolean | readonly DocumentFormat[];
   showLists: boolean;
   showTables: boolean;
   showImage: boolean;
@@ -92,7 +97,10 @@ const blockItems: ButtonItem[] = [
   { id: 'codeblock', button: codeBlock.button, element: CodeBlock, icon: 'ph--code-block--regular' },
 ];
 
-const formattingItems: ButtonItem[] = [
+/** The inline marks a toolbar offers. */
+export type DocumentFormat = 'strong' | 'emphasis' | 'underline' | 'strikethrough' | 'code' | 'link';
+
+const formattingItems: (ButtonItem & { id: DocumentFormat })[] = [
   { id: 'strong', button: strong.button, element: Strong, icon: 'ph--text-b--regular' },
   { id: 'emphasis', button: emphasis.button, element: Emphasis, icon: 'ph--text-italic--regular' },
   { id: 'underline', button: underline.button, element: Underline, icon: 'ph--text-underline--regular' },
@@ -192,6 +200,7 @@ const label = (key: string): Label => [key, { ns: translationKey }];
 export const createDocumentToolbarActions = ({
   state: stateAtom,
   getEditor,
+  showComment = false,
   showBlocks = true,
   showFormatting = true,
   showLists = true,
@@ -204,6 +213,25 @@ export const createDocumentToolbarActions = ({
     const has = (element: SchemaElement) => !!state?.schema.has(element);
     const hasHistory = state?.field(history.field, false) !== undefined;
     const disabled = !editable;
+
+    const addComment: ActionGroupBuilderFn = (builder) => {
+      builder.separator('line').action(
+        'comment',
+        {
+          label: label('comment.label'),
+          icon: 'ph--chat-text--regular',
+          iconOnly: true,
+          disabled,
+          testId: 'document.toolbar.comment',
+        },
+        () => {
+          const editor = getEditor();
+          if (editor) {
+            createCommentCommand(editor);
+          }
+        },
+      );
+    };
 
     const addBlocks: ActionGroupBuilderFn = (builder) => {
       const items = blockItems.map((item) => ({ ...item, ...inspect(item.button, state, has(item.element)) }));
@@ -363,12 +391,17 @@ export const createDocumentToolbarActions = ({
       }
     };
 
+    const formats = Array.isArray(showFormatting)
+      ? formattingItems.filter(({ id }) => showFormatting.includes(id))
+      : formattingItems;
+
     return MenuBuilder.make()
       .subgraph(showBlocks && addBlocks)
-      .subgraph(showFormatting && addToggles('formatting', formattingItems, 'multiple', selectsMarks))
+      .subgraph(showFormatting && addToggles('formatting', formats, 'multiple', selectsMarks))
       .subgraph(showLists && addToggles('list', listItems, 'single', selectsText))
       .subgraph(showTables && addTables)
       .subgraph(showImage && addImage)
+      .subgraph(showComment && addComment)
       .separator('gap')
       .subgraph(showHistory && addHistory)
       .menu(TOOLBAR_OVERFLOW_ID, () => {})

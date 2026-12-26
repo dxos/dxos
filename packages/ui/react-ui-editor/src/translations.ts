@@ -11,7 +11,7 @@ export const translations = [
   {
     'en-US': {
       [translationKey]: {
-        'comment.label': 'Create comment',
+        'comment.label': 'Add comment',
         'format.label': 'Format',
         'image.label': 'Insert image',
         'insert.label': 'Insert',

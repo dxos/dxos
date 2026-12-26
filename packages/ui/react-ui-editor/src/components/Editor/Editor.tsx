@@ -29,6 +29,7 @@ import { invariant } from '@dxos/invariant';
 import type * as Util from '@dxos/react-ui/Util';
 import {
   type Formatting,
+  canCreateComment,
   focusBlockField,
   formattingListener,
   getFormatting,
@@ -49,7 +50,9 @@ import {
   EditorToolbarMenu as NaturalEditorToolbarMenu,
   type EditorToolbarMenuProps as NaturalEditorToolbarMenuProps,
   type EditorToolbarProps as NaturalEditorToolbarProps,
+  SelectionToolbar as NaturalSelectionToolbar,
 } from '../EditorToolbar/index.ts';
+import { SelectionPopup } from '../SelectionPopup/index.ts';
 import { type EditorController, noopController } from './controller.ts';
 import { EditorContextProvider, type EditorContextValue, useEditorContext } from './EditorContext.ts';
 import {
@@ -345,6 +348,56 @@ const EditorFloatingToolbar = ({ classNames, side = 'top', boundary, ...props }:
 EditorFloatingToolbar.displayName = EDITOR_FLOATING_TOOLBAR_NAME;
 
 //
+// SelectionToolbar
+//
+
+const EDITOR_SELECTION_TOOLBAR_NAME = 'Editor.SelectionToolbar';
+
+type EditorSelectionToolbarProps = Util.ThemedClassName<{}>;
+
+/**
+ * The actions for selected text, in a popup beside it: comment (in an editor with `comments()`), bold, italic and link.
+ * Not shown while the editor is read-only.
+ */
+const EditorSelectionToolbar = ({ classNames }: EditorSelectionToolbarProps) => {
+  const { controller, state } = useEditorContext(EDITOR_SELECTION_TOOLBAR_NAME);
+  const view = controller?.view;
+  if (!view) {
+    return null;
+  }
+
+  return (
+    <SelectionPopup
+      content={view.contentDOM}
+      scroller={view.scrollDOM}
+      hasSelection={() => !view.state.readOnly && !view.state.selection.main.empty}
+      data-testid='editor.selection-toolbar'
+    >
+      <EditorSelectionActions classNames={classNames} view={view} state={state} />
+    </SelectionPopup>
+  );
+};
+
+EditorSelectionToolbar.displayName = EDITOR_SELECTION_TOOLBAR_NAME;
+
+/** Mounted as the popup opens, so it asks the editor then whether it takes comments. */
+const EditorSelectionActions = ({
+  classNames,
+  view,
+  state,
+}: EditorSelectionToolbarProps & { view: CodeMirrorView } & Pick<EditorContextValue, 'state'>) => {
+  const getView = useCallback(() => view, [view]);
+  return (
+    <NaturalSelectionToolbar
+      classNames={classNames}
+      state={state}
+      getView={getView}
+      showComment={canCreateComment(view.state)}
+    />
+  );
+};
+
+//
 // Blocks
 //
 
@@ -566,6 +619,7 @@ export const Editor = {
   Root: EditorRoot,
   Toolbar: EditorToolbar,
   FloatingToolbar: EditorFloatingToolbar,
+  SelectionToolbar: EditorSelectionToolbar,
   ToolbarMenu: EditorToolbarMenu,
   Content: EditorContent,
   View: EditorView,
@@ -580,6 +634,7 @@ export type {
   EditorController,
   EditorFloatingToolbarProps,
   EditorRootProps,
+  EditorSelectionToolbarProps,
   EditorToolbarMenuProps,
   EditorToolbarProps,
   EditorToolbarState,

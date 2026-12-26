@@ -615,3 +615,73 @@ export const ContextMenuRichText: Story = {
     await expectContextMenu(canvasElement);
   },
 };
+
+const SELECTION_TEXT = 'Select some of these words to see what can be done with them.';
+
+/** Selects `words` in the open editor, whichever kind it is, as a drag over them would. */
+const selectWords = async (canvasElement: HTMLElement, words: string) => {
+  // The client and space initialize well past testing-library's default timeout.
+  await waitFor(() => expect(canvasElement.textContent).toContain(SELECTION_TEXT), { timeout: 15_000 });
+  const root = canvasElement.querySelector('wordgard-editor');
+  const editor = root && Wordgard.findFromDOM(root);
+  if (editor) {
+    const paragraph = Array.from(root.querySelectorAll<HTMLElement>('wg-content p')).find((element) =>
+      element.textContent?.includes(words),
+    );
+    invariant(paragraph, 'Missing words.');
+    const start = editor.posAtDOM(paragraph, 0) + (paragraph.textContent?.indexOf(words) ?? 0);
+    editor.focus();
+    editor.dispatch({ selection: { anchor: start, head: start + words.length } });
+    return;
+  }
+
+  const content = canvasElement.querySelector<HTMLElement>('.cm-content');
+  const view = content && EditorView.findFromDOM(content);
+  invariant(view, 'Missing editor.');
+  const start = view.state.doc.toString().indexOf(words);
+  view.focus();
+  view.dispatch({ selection: { anchor: start, head: start + words.length } });
+};
+
+const expectSelectionToolbar = async (canvasElement: HTMLElement, prefix: 'editor' | 'document') => {
+  const body = within(canvasElement.ownerDocument.body);
+  await selectWords(canvasElement, 'these words');
+  const toolbar = await body.findByTestId(`${prefix}.selection-toolbar`);
+  await waitFor(() => expect(toolbar).toBeVisible());
+  // No plugin adds comments here, so there is no comment to offer.
+  await expect(within(toolbar).queryByTestId(`${prefix}.toolbar.comment`)).toBeNull();
+  await userEvent.click(within(toolbar).getByTestId(`${prefix}.toolbar.strong`));
+  const bold = () =>
+    Array.from(canvasElement.querySelectorAll('.cm-content .font-bold, wg-content strong'), (item) => item.textContent);
+  await waitFor(() => expect(bold()).toContain('these words'));
+  await expect(toolbar).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() => expect(body.queryByTestId(`${prefix}.selection-toolbar`)).toBeNull());
+};
+
+/**
+ * Test:
+ * 1. Select words: a toolbar appears beside them, with Bold, Italic and Link (and Add comment where comments are on).
+ * 2. Bold applies to the words, and the toolbar stays.
+ * 3. Escape closes it.
+ */
+export const SelectionToolbar: Story = {
+  args: {
+    title: 'Selection toolbar',
+    content: SELECTION_TEXT,
+  },
+  play: async ({ canvasElement }) => {
+    await expectSelectionToolbar(canvasElement, 'editor');
+  },
+};
+
+/** The same toolbar in a rich text document. */
+export const SelectionToolbarRichText: Story = {
+  args: {
+    title: 'Selection toolbar rich text',
+    richText: ['# Selection toolbar rich text', SELECTION_TEXT].join('\n\n'),
+  },
+  play: async ({ canvasElement }) => {
+    await expectSelectionToolbar(canvasElement, 'document');
+  },
+};

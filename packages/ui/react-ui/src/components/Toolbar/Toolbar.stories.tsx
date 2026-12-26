@@ -180,11 +180,11 @@ export const Test: Story = {
     await expect(getComputedStyle(scroller).overflowY).toBe('hidden');
     await expect(getComputedStyle(scroller).scrollbarWidth).toBe('none');
 
-    // The separator is a half-control-tall vertical rule and no item: roving focus passes over it.
+    // The separator is a vertical rule as tall as the toolbar and no item: roving focus passes over it.
     const separator = byTestId(canvasElement, 'separator-md');
     await expect(separator).toHaveAttribute('role', 'separator');
     await expect(separator).toHaveAttribute('aria-orientation', 'vertical');
-    await expect(separator.getBoundingClientRect().height).toBeCloseTo(controlSize('md') / 2, 0);
+    await expect(separator.getBoundingClientRect().height).toBeCloseTo(scroller.getBoundingClientRect().height, 0);
     await expect(separator).not.toHaveAttribute('tabindex');
 
     for (const size of ['md', 'lg'] as const) {
@@ -288,6 +288,36 @@ export const Test: Story = {
     await userEvent.keyboard('{ArrowLeft}');
     await expect(wrap).toHaveFocus();
     await expect(settings.querySelectorAll('[tabindex="0"]')).toHaveLength(1);
+  },
+};
+
+/** A vertical toolbar stacks its items; its separator is a horizontal rule as wide as the toolbar. */
+export const Vertical: Story = {
+  render: () => (
+    <Toolbar.Root orientation='vertical'>
+      <Button icon='ph--plus--regular' label='Add' iconOnly />
+      <Button icon='ph--minus--regular' label='Remove' iconOnly />
+      <Toolbar.Separator />
+      <Button icon='ph--gear--regular' label='Settings' iconOnly />
+    </Toolbar.Root>
+  ),
+  decorators: [withLayout({ classNames: 'p-0 w-8' })],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const toolbar = canvas.getByRole('toolbar').getBoundingClientRect();
+    const separator = canvas.getByRole('separator');
+    await expect(separator).toHaveAttribute('data-orientation', 'horizontal');
+    const rule = separator.getBoundingClientRect();
+    await expect(rule.width).toBeCloseTo(toolbar.width, 0);
+    await expect(rule.height).toBeCloseTo(1, 0);
+
+    const remove = canvas.getByRole('button', { name: 'Remove' });
+    const settings = canvas.getByRole('button', { name: 'Settings' });
+    await expect(remove.getBoundingClientRect().bottom).toBeLessThan(rule.top);
+    await expect(settings.getBoundingClientRect().top).toBeGreaterThan(rule.bottom);
+    remove.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    await waitFor(() => expect(settings).toHaveFocus());
   },
 };
 

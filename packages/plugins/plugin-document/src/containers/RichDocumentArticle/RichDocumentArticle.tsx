@@ -206,6 +206,7 @@ export const RichDocumentArticle = forwardRef<HTMLDivElement, RichDocumentArticl
           </Panel.Body>
         </Panel.Root>
         <SuggestionPopover {...popoverProps} />
+        {menuEnabled && <DocumentEditor.SelectionToolbar />}
         <DocumentMenu
           menu={proofingState.menu}
           checker={proofingState.checker}

@@ -147,17 +147,17 @@ export const DialogPopover = ({ editor, request, getRange, onClose }: DialogPopo
     editor?.focus();
   };
 
-  if (!editor || !request) {
+  if (!editor) {
     return null;
   }
 
+  // Mounted while closed: a popover that mounts open does not move the focus into its content.
   return (
-    <Popover.Root open onOpenChange={({ open }) => !open && handleClose()} positioning={positioning}>
+    <Popover.Root open={!!request} onOpenChange={({ open }) => !open && handleClose()} positioning={positioning}>
       <Popover.Content classNames='dx-card-popover-width dx-density-md' arrow={false}>
         <Popover.Body>
-          {request.kind === 'link' ? (
-            <LinkForm editor={editor} request={request} latest={latest} onClose={onClose} />
-          ) : (
+          {request?.kind === 'link' && <LinkForm editor={editor} request={request} latest={latest} onClose={onClose} />}
+          {request?.kind === 'image' && (
             <ImageForm editor={editor} request={request} latest={latest} onClose={onClose} />
           )}
         </Popover.Body>
