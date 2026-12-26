@@ -801,7 +801,7 @@ test QA-10: Claude and Gemini answer through EDGE's AI protocol
       do: Pick "Claude Sonnet 5" in the agent picker, then ask "In one sentence, what is a local-first app?".
       expect: an answer about local-first software streams in, and the browser sent it to `/ai/v1/generate`
     - name: Ask Gemini
-      do: Pick "Gemini 3.5 Flash" in the agent picker, then ask "In one sentence, what is a CRDT?".
+      do: Pick "Gemini 4 Neon" in the agent picker, then ask "In one sentence, what is a CRDT?".
       expect: an answer about CRDTs streams in, also from `/ai/v1/generate`, and no request went to
         `/ai/generate/anthropic` or `/ai/generate/vertex`
 ```
@@ -1692,6 +1692,13 @@ decision D-83: QA-15 walks the hierarchy at its full depth: a task, its subtasks
   date: 2026-12-26
   by: user:dmaretskyi
   affects: [QA-15]
+```
+
+```mdl
+decision D-84: QA-10 asks Gemini 4 Neon. The catalog keeps only Google's current models, so Gemini 3.5 Flash and Gemini 3.1 Pro (Preview) are gone from the agent picker.
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [QA-10]
 ```
 
 ## Appendix: Extension Definitions

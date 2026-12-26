@@ -20,7 +20,7 @@ import * as Provider from '../../Provider.ts';
 import * as ChatCompletionsAdapter from '../ChatCompletionsAdapter.ts';
 import * as GeminiResolver from './GeminiResolver.ts';
 
-const FLASH = 'com.google.model.gemini-3-5-flash.default';
+const NEON = 'com.google.model.gemini-4-neon.default';
 const FLASH_LITE = 'com.google.model.gemini-3-5-flash-lite.default';
 const GEMMA = 'com.google.model.gemma-4-12b.default';
 const DEEPSEEK = 'com.deepseek.model.deepseek-v4-flash.default';
@@ -30,16 +30,16 @@ type Captured = Record<string, unknown>[];
 
 describe('GeminiResolver', () => {
   test('catalogs Gemini under the edge provider with the Vertex publisher prefix', ({ expect }) => {
-    const info = Model.get(Provider.edge.id, DXN.make(FLASH));
-    expect(info?.backend).toBe('google/gemini-3.5-flash');
-    expect(Model.developer(DXN.make(FLASH))).toBe('com.google');
+    const info = Model.get(Provider.edge.id, DXN.make(NEON));
+    expect(info?.backend).toBe('google/gemini-4-neon');
+    expect(Model.developer(DXN.make(NEON))).toBe('com.google');
   });
 
   it.effect(
     'claims an edge Gemini model and sends its back-end name',
     Effect.fn(function* ({ expect }) {
-      const body = yield* send(FLASH, { provider: Provider.edge.id });
-      expect(body.model).toBe('google/gemini-3.5-flash');
+      const body = yield* send(NEON, { provider: Provider.edge.id });
+      expect(body.model).toBe('google/gemini-4-neon');
       // The provider's default effort applies unless thinking is turned off.
       expect(body).not.toHaveProperty('reasoning_effort');
     }),
@@ -48,15 +48,15 @@ describe('GeminiResolver', () => {
   it.effect(
     'claims an edge Gemini model when no provider is named',
     Effect.fn(function* ({ expect }) {
-      const body = yield* send(FLASH);
-      expect(body.model).toBe('google/gemini-3.5-flash');
+      const body = yield* send(NEON);
+      expect(body.model).toBe('google/gemini-4-neon');
     }),
   );
 
   it.effect(
     'asks for low reasoning effort when thinking is off',
     Effect.fn(function* ({ expect }) {
-      const body = yield* send(FLASH, { provider: Provider.edge.id, thinking: false });
+      const body = yield* send(NEON, { provider: Provider.edge.id, thinking: false });
       expect(body.reasoning_effort).toBe('low');
     }),
   );
@@ -83,7 +83,7 @@ describe('GeminiResolver', () => {
   it.effect(
     'declines a Gemini model requested from another provider',
     Effect.fn(function* ({ expect }) {
-      const error = yield* declined(FLASH, { provider: Provider.ollama.id });
+      const error = yield* declined(NEON, { provider: Provider.ollama.id });
       expect(error.message).toContain('AI Model not available');
     }),
   );
