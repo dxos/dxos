@@ -242,23 +242,21 @@ export const displayItems = ({
   onTimelineToggle,
 }: DisplayItemsProps): ActionGraphProps => {
   const builder = MenuBuilder.make();
-  // Snapping is to the grid, so its toggle leads the grid's; it is behaviour, the rest is what the canvas draws.
+  // Snapping is to the grid, so its toggle leads the grid's.
   onSnapToggle &&
-    builder
-      .action(
-        'snap',
-        {
-          label: `Snap (${shortcutFor('snap')}): snap moves, resizes and new nodes to the ${lattice && guides ? "lattice's cells" : 'major grid'}`,
-          icon: 'ph--magnet--regular',
-          variant: 'toggle',
-          checked: snap === true,
-          disabled: readonly,
-          testId: 'toolbar-snap',
-          placement: { collapse: 1 },
-        },
-        onSnapToggle,
-      )
-      .separator('line');
+    builder.action(
+      'snap',
+      {
+        label: `Snap (${shortcutFor('snap')}): snap moves, resizes and new nodes to the ${lattice && guides ? "lattice's cells" : 'major grid'}`,
+        icon: 'ph--magnet--regular',
+        variant: 'toggle',
+        checked: snap === true,
+        disabled: readonly,
+        testId: 'toolbar-snap',
+        placement: { collapse: 1 },
+      },
+      onSnapToggle,
+    );
   // A guide is drawn on the grid, so the toggle leads the grid options; on a lattice scene it is one side of the switch.
   onGuidesToggle &&
     lattice !== true &&
@@ -365,7 +363,7 @@ export const displayItems = ({
   }
   // Other people, not the drawing's geometry, so a group of its own after the grid's; viewing, so offered read-only too.
   onCursorsToggle &&
-    builder.separator('line').action(
+    builder.gap().action(
       'cursors',
       {
         label: "Cursors: show collaborators' pointers",
@@ -379,7 +377,7 @@ export const displayItems = ({
     );
   // Playing a shot is viewing, as the axes are, so a read-only scene offers it too.
   onTimelineToggle &&
-    builder.separator('line').action(
+    builder.gap().action(
       'timeline',
       {
         label: 'Timeline: show the shots staging the scene',
@@ -392,7 +390,7 @@ export const displayItems = ({
       onTimelineToggle,
     );
   return builder
-    .separator('line')
+    .gap()
     .custom('theme', { label: 'Theme' }, () => (
       <ThemeMenu registry={registry} theme={theme} themes={themes} override={override} onThemeChange={onThemeChange} />
     ))
@@ -406,6 +404,7 @@ export const DisplayPanel = ({ classNames, ...props }: DisplayPanelProps) => {
     <ActionToolbar
       {...menu}
       alwaysActive
+      framed
       // Visible overflow, so the focused trigger's ring is not clipped by the bar's horizontal scroll.
       classNames={mx(menuBarClasses, 'overflow-visible', classNames)}
       data-testid='canvas-display'

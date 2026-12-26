@@ -94,7 +94,7 @@ export const ContactsPanel = () => (
     <Panel.Header>
       <Toolbar.Root>
         <Toolbar.Text>Contacts</Toolbar.Text>
-        <Toolbar.Separator variant='gap' />
+        <Toolbar.Spacer />
         <Button.Root icon='ph--plus--regular' label='Add contact' iconOnly />
       </Toolbar.Root>
     </Panel.Header>

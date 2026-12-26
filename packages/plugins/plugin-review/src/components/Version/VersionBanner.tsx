@@ -79,7 +79,7 @@ export const VersionBanner = ({
           </Tooltip.Trigger>
         )}
       </Layout.Flex>
-      <Toolbar.Separator />
+      <Toolbar.Gap />
       {mode === 'checkpoint' && onRestore && (
         <Button.Root variant='ghost' onClick={onRestore}>
           {t('restore.label')}

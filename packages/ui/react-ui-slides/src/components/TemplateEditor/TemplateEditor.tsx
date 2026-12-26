@@ -144,7 +144,7 @@ const TemplateEditorToolbar = ({ classNames }: TemplateEditorToolbarProps) => {
   const gridActions = useCallback<GridEditor.MenuExtension>(
     (menu) =>
       menu
-        .separator('line')
+        .gap()
         .group(
           'page',
           {
@@ -218,7 +218,7 @@ const TemplateEditorToolbar = ({ classNames }: TemplateEditorToolbarProps) => {
 
   const cellActions = useCallback<GridEditor.MenuExtension>(
     (menu) =>
-      menu.separator('line').group(
+      menu.gap().group(
         'role',
         {
           label: label('template.role.label'),

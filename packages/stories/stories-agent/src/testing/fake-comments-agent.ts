@@ -20,7 +20,7 @@ const FAKE_LATENCY = '1500 millis';
  * meanwhile, as for the real agent) it returns a canned reply, with no model, so a story runs offline and
  * deterministically.
  */
-export const fakeCommentAgent: AppCapabilities.CommentAgentRunner = {
+export const fakeCommentsAgent: AppCapabilities.CommentsAgentRunner = {
   run: ({ onStatus }) =>
     Effect.gen(function* () {
       yield* Effect.sleep(FAKE_LATENCY);

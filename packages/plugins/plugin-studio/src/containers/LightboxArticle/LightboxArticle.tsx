@@ -166,7 +166,7 @@ export const LightboxArticle = ({ role, subject: lightbox, attendableId }: Light
           },
           () => void handleAddArtifact(),
         )
-        .separator()
+        .spacer()
         .action(
           'center',
           {

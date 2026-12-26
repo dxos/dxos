@@ -12,6 +12,8 @@ import * as AssistantCapabilities from '@dxos/plugin-assistant/AssistantCapabili
 import * as AssistantEvents from '@dxos/plugin-assistant/AssistantEvents';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as ClientEvents from '@dxos/plugin-client/ClientEvents';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
+import * as MarkdownEvents from '@dxos/plugin-document/MarkdownEvents';
 import * as InboxCapabilities from '@dxos/plugin-inbox/InboxCapabilities';
 import * as InboxEvents from '@dxos/plugin-inbox/InboxEvents';
 import * as ProjectCapabilities from '@dxos/plugin-projects/ProjectCapabilities';
@@ -45,6 +47,17 @@ const config: Plugin.PluginConfig = Plugin.config({
     // value-imports the `@dxos/pipeline-rdf` barrel.
     AppCapability.appGraphBuilder(
       () => import('./src/capabilities/app-graph-builder.ts', { with: { type: 'module-url' } }),
+    ),
+    AppCapability.schema(() => import('./src/capabilities/schema.ts', { with: { type: 'module-url' } })),
+    // Browser-only: it listens to the editor.
+    Capability.lazyModule(
+      'Activity',
+      {
+        provides: [BrainCapabilities.ArticleEditors, MarkdownCapabilities.ExtensionProvider],
+        activatesOn: MarkdownEvents.Start,
+        environments: ['browser', 'tauri'],
+      },
+      () => import('./src/capabilities/activity.ts', { with: { type: 'module-url' } }),
     ),
     AppCapability.serviceProvider(() => import('./src/capabilities/fact-store.ts', { with: { type: 'module-url' } }), {
       name: 'FactStore',

@@ -1044,7 +1044,7 @@ const useThreadViewActions = ({ options, onCollapseAll, onExpandAll }: UseThread
             onToggleLoadImages,
           ),
         )
-        .separator('gap')
+        .spacer()
         .subgraph(
           onCollapseAll
             ? (builder) =>

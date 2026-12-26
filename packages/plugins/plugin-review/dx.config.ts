@@ -176,7 +176,7 @@ const config: Plugin.PluginConfig<ReviewPluginOptions> = Plugin.config<ReviewPlu
     // Unconditional `provides`: the body contributes nothing when no runner is given.
     Capability.lazyModule(
       'agent-runner-override',
-      { requires: [], provides: [AppCapabilities.CommentAgentRunner] },
+      { requires: [], provides: [AppCapabilities.CommentsAgentRunner] },
       () => import('./src/capabilities/agent-runner-override.ts', { with: { type: 'module-url' } }),
     ),
   ],

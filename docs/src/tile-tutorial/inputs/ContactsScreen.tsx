@@ -27,7 +27,7 @@ export const ContactsScreen = () => {
       <Panel.Header>
         <Toolbar.Root>
           <Toolbar.Text>Contacts</Toolbar.Text>
-          <Toolbar.Separator variant='gap' />
+          <Toolbar.Spacer />
           <Toolbar.Text>{contacts.length} contacts</Toolbar.Text>
         </Toolbar.Root>
       </Panel.Header>

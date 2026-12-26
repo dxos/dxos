@@ -116,7 +116,7 @@ const ScrollToolbar = ({
 }) => {
   return (
     <Toolbar.Root>
-      <Toolbar.Separator variant='gap' />
+      <Toolbar.Spacer />
       <Button variant='ghost' icon='ph--arrow-line-left--regular' iconOnly label='start' onClick={() => setIndex(0)} />
       <Button
         variant='ghost'
@@ -132,7 +132,7 @@ const ScrollToolbar = ({
         label='end'
         onClick={() => setIndex(items.length - 1)}
       />
-      <Toolbar.Separator variant='gap' />
+      <Toolbar.Spacer />
       <Toolbar.Text>
         {index + 1}/{items.length}
       </Toolbar.Text>

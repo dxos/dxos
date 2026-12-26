@@ -109,7 +109,7 @@ export const QueryPanel = ({
             data-testid='query-panel.generate'
             onClick={onGenerate}
           />
-          <Toolbar.Separator />
+          <Toolbar.Gap />
           <Button.Root
             icon={pending === 'run' ? 'ph--spinner-gap--regular' : 'ph--play--regular'}
             spin={pending === 'run'}

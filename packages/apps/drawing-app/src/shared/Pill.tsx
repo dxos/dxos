@@ -150,7 +150,7 @@ export const PillToolbar = ({ onShare, ...slots }: PillToolbarProps) => {
       .custom('space', { label: 'Space', placement: { collapse: 2 } }, ({ collapsed }) => (
         <PillSlot name='space' collapsed={collapsed} />
       ))
-      .separator('line')
+      .gap()
       .custom('diagram', { label: 'Diagram', placement: { collapse: 1 } }, ({ collapsed }) => (
         <PillSlot name='diagram' collapsed={collapsed} />
       ))

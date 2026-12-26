@@ -12,7 +12,6 @@ import { recipes } from '../../recipes.ts';
 import { type Size } from '../../sizes.ts';
 import { composable, composableProps, slottable } from '../../util/slots.ts';
 import * as ScrollArea from '../ScrollArea/ScrollArea.tsx';
-import { Separator, type SeparatorProps } from '../Separator/Separator.tsx';
 import * as ToggleGroup from '../ToggleGroup/ToggleGroup.tsx';
 import { ToolbarContext, useToolbarItem } from './toolbar-context.ts';
 import * as toolbar from './toolbar-machine.ts';
@@ -24,6 +23,8 @@ import * as toolbar from './toolbar-machine.ts';
 type ToolbarRootProps = {
   size?: Size;
   orientation?: toolbar.Orientation;
+  /** Draws a border around the toolbar on a surface of its own, for one that floats over content. */
+  framed?: boolean;
   /** Arrow keys wrap from the last item to the first and back; on by default. */
   loop?: boolean;
   /** Disables every control in the toolbar. */
@@ -49,7 +50,7 @@ const ToolbarElement = composable<HTMLDivElement, HTMLAttributes<HTMLDivElement>
  */
 const ToolbarRoot = slottable<HTMLDivElement, ToolbarRootProps>(
   (
-    { children, asChild, size, orientation = 'horizontal', loop = true, disabled, inactive, ...props },
+    { children, asChild, size, orientation = 'horizontal', framed, loop = true, disabled, inactive, ...props },
     forwardedRef,
   ) => {
     const service = useMachine(toolbar.machine, { id: useId(), orientation, loop, disabled });
@@ -67,6 +68,7 @@ const ToolbarRoot = slottable<HTMLDivElement, ToolbarRootProps>(
               // A toolbar that is also a landmark (an app bar's `banner`) keeps the role it is given.
               role={rest.role ?? rootProps.role}
               data-size={size}
+              data-framed={framed ? '' : undefined}
               data-inactive={inactive ? '' : undefined}
               classNames={className}
               ref={forwardedRef}
@@ -83,35 +85,47 @@ const ToolbarRoot = slottable<HTMLDivElement, ToolbarRootProps>(
 ToolbarRoot.displayName = 'Toolbar.Root';
 
 //
-// Separator
+// Gap
 //
 
-type ToolbarSeparatorProps = Omit<SeparatorProps, 'orientation'> & {
-  /** `gap` is an empty spacer that grows, pushing the items after it to the toolbar's end. */
-  variant?: 'line' | 'gap';
-};
+type ToolbarGapProps = {};
 
 /**
- * A rule from edge to edge across the toolbar's axis (vertical in a horizontal toolbar), or with `variant='gap'` a growing spacer; not an
- * item, so roving focus skips it.
+ * Parts two groups of items: a rule from edge to edge across a `framed` toolbar, where it meets the frame, and a short
+ * space in any other. Not an item, so roving focus skips it.
  */
-const ToolbarSeparator = composable<HTMLDivElement, ToolbarSeparatorProps>(({ variant, ...props }, forwardedRef) => {
+const ToolbarGap = composable<HTMLDivElement, ToolbarGapProps>((props, forwardedRef) => {
   const api = useContext(ToolbarContext);
-  if (variant === 'gap') {
-    const { className, ...rest } = composableProps(props, { classNames: recipes.toolbarGap() });
-    return <div {...rest} role='none' data-scope='toolbar' data-part='gap' className={className} ref={forwardedRef} />;
-  }
-
+  const { className, ...rest } = composableProps(props, { classNames: recipes.toolbarGap() });
   return (
-    <Separator
-      {...props}
-      orientation={api?.orientation === 'vertical' ? 'horizontal' : 'vertical'}
+    <div
+      {...rest}
+      role='separator'
+      // `separator` is horizontal by default, so only the vertical case spells out its orientation.
+      aria-orientation={api?.orientation === 'vertical' ? undefined : 'vertical'}
+      data-scope='toolbar'
+      data-part='gap'
+      className={className}
       ref={forwardedRef}
     />
   );
 });
 
-ToolbarSeparator.displayName = 'Toolbar.Separator';
+ToolbarGap.displayName = 'Toolbar.Gap';
+
+//
+// Spacer
+//
+
+type ToolbarSpacerProps = {};
+
+/** Empty space that grows, pushing the items after it to the toolbar's end; not an item, so roving focus skips it. */
+const ToolbarSpacer = composable<HTMLDivElement, ToolbarSpacerProps>((props, forwardedRef) => {
+  const { className, ...rest } = composableProps(props, { classNames: recipes.toolbarSpacer() });
+  return <div {...rest} role='none' data-scope='toolbar' data-part='spacer' className={className} ref={forwardedRef} />;
+});
+
+ToolbarSpacer.displayName = 'Toolbar.Spacer';
 
 //
 // Text
@@ -186,17 +200,19 @@ const ToolbarToggleGroup = forwardRef<HTMLDivElement, ToolbarToggleGroupProps>((
 
 ToolbarToggleGroup.displayName = 'Toolbar.ToggleGroup';
 export type {
+  ToolbarGapProps as GapProps,
   ToolbarLinkProps as LinkProps,
   ToolbarRootProps as RootProps,
-  ToolbarSeparatorProps as SeparatorProps,
+  ToolbarSpacerProps as SpacerProps,
   ToolbarTextProps as TextProps,
   ToolbarToggleGroupProps as ToggleGroupProps,
 };
 
 export {
+  ToolbarGap as Gap,
   ToolbarLink as Link,
   ToolbarRoot as Root,
-  ToolbarSeparator as Separator,
+  ToolbarSpacer as Spacer,
   ToolbarText as Text,
   ToolbarToggleGroup as ToggleGroup,
 };

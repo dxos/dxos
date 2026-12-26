@@ -37,7 +37,7 @@ export const ContactsToolbar = ({ count }: { count: number }) => {
   return (
     <Toolbar.Root>
       <Toolbar.Text>{t('count.label', { count })}</Toolbar.Text>
-      <Toolbar.Separator variant='gap' />
+      <Toolbar.Spacer />
       <Button.Root icon='ph--plus--regular' label={t('add.label')} iconOnly />
     </Toolbar.Root>
   );

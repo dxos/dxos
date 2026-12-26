@@ -144,8 +144,8 @@ export const useToolbar = ({ magazine }: UseToolbarProps) => {
               );
             },
           )
-          // `gap` is a flexible spacer that pushes the trailing group to the trailing edge.
-          .separator('gap')
+          // The spacer pushes the trailing group to the trailing edge.
+          .spacer()
           .action(
             'add-feed',
             {

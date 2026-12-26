@@ -166,7 +166,7 @@ const DefaultStory = ({
                 data-testid='assistant.auto'
                 onClick={toggleAuto}
               />
-              <Toolbar.Separator />
+              <Toolbar.Gap />
               <MessageList.Nav ends={false} classNames='contents' />
             </Toolbar.Root>
           </Panel.Header>

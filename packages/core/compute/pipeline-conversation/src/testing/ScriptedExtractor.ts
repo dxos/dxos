@@ -53,6 +53,13 @@ export const readSentences: Reader = (text, author) =>
     quote: quote.trim(),
   }));
 
+/** The names in a statement whose kind the reader says. */
+const namesOf = ({ subject, object, subjectType, objectType }: Statement) =>
+  [
+    { label: subject, kind: subjectType },
+    { label: object, kind: objectType },
+  ].filter(({ kind }) => kind !== undefined);
+
 /**
  * A model that answers fact extraction requests with what `read` finds in each message and nothing else, for tests and
  * stories; the pipeline and the memory around it are the real ones.
@@ -74,5 +81,10 @@ export const make =
         ...(tag ? { message: tag } : {}),
       })),
     );
-    return { parts: [ScriptedLanguageModel.text(JSON.stringify({ facts }))], ...(delay ? { delay } : {}) };
+    // Names are asked for of documents only.
+    const names = request.system.includes('output "names"') ? facts.flatMap(namesOf) : undefined;
+    return {
+      parts: [ScriptedLanguageModel.text(JSON.stringify({ facts, names }))],
+      ...(delay ? { delay } : {}),
+    };
   };

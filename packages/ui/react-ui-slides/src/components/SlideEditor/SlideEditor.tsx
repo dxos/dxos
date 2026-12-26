@@ -356,7 +356,7 @@ const SlideEditorToolbar = ({ classNames }: SlideEditorToolbarProps) => {
             },
             onRedo,
           )
-          .separator('line')
+          .gap()
           .action(
             'join',
             {
@@ -377,7 +377,7 @@ const SlideEditorToolbar = ({ classNames }: SlideEditorToolbarProps) => {
             },
             onSplit,
           )
-          .separator('line')
+          .gap()
           .action(
             'picture',
             {

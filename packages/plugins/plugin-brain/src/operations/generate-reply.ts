@@ -135,7 +135,7 @@ export const generateReply = (options: {
       const facts = yield* memory
         .query(MemoryQuery.facts({ entity: Fact.EntityKey.make(normalizeEntityId(participant)) }))
         .pipe(Effect.orElseSucceed((): readonly Fact.Fact[] => []));
-      for (const fact of facts) {
+      for (const fact of facts.filter((fact) => !Fact.isMention(fact))) {
         factsById.set(fact.id, fact);
       }
     }

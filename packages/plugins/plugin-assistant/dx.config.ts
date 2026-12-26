@@ -175,14 +175,14 @@ const config: Plugin.PluginConfig<AssistantOptions.AssistantPluginOptions | void
       // Present from startup so a comment posted before the assistant UI opens can still be answered. Headless hosts
       // (EDGE) provide no operation invoker and host no comment UI.
       Capability.lazyModule(
-        'CommentAgentRunner',
+        'CommentsAgentRunner',
         {
           requires: [Capabilities.OperationInvoker],
-          provides: [AppCapabilities.CommentAgentRunner],
+          provides: [AppCapabilities.CommentsAgentRunner],
           activatesOn: ActivationEvents.Startup,
           environments: ['browser', 'node', 'tauri'],
         },
-        () => import('./src/capabilities/comment-agent-runner.ts', { with: { type: 'module-url' } }),
+        () => import('./src/capabilities/comments-agent-runner.ts', { with: { type: 'module-url' } }),
       ),
       // As for comments: a chat can mention the agent before the assistant UI opens.
       Capability.lazyModule(

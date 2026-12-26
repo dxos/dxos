@@ -10,11 +10,13 @@ import { AiUsage } from '@dxos/ai';
 import * as Pipeline from '@dxos/echo-memory/Pipeline';
 import * as RdfStore from '@dxos/echo-memory/RdfStore';
 
-/** What one reading of a conversation did. */
+/** What one reading of a conversation or an article did. */
 export type Run = {
-  /** The conversation's URI. */
+  /** The URI of what was read. */
   readonly id: string;
   readonly name: string;
+  /** What it is read by. */
+  readonly unit: 'messages' | 'paragraphs' | 'items';
   readonly status: 'done' | 'failed';
   /** Epoch milliseconds. */
   readonly start: number;
@@ -29,9 +31,9 @@ export type Run = {
 
 const EXTRACT = 'extract-facts';
 
-/** The steps of `analyze` in `@dxos/pipeline-conversation`, in the order it runs them. */
-const STAGES: readonly (readonly [id: string, label: string])[] = [
-  ['read', 'Read messages'],
+/** The steps of `read` in `@dxos/pipeline-conversation`, in the order it runs them. */
+const stagesOf = ({ unit }: Run): readonly (readonly [id: string, label: string])[] => [
+  ['read', `Read ${unit}`],
   ['match-contacts', 'Match contacts'],
   [EXTRACT, 'Extract facts'],
 ];
@@ -92,7 +94,7 @@ export const merge = (previous: Pipeline.State | undefined, run: Run): Pipeline.
         ...(lastItemAt ? { lastItemAt } : {}),
       },
     ],
-    stages: STAGES.map(([id, label], order) => ({
+    stages: stagesOf(run).map(([id, label], order) => ({
       id,
       label,
       order,

@@ -161,7 +161,7 @@ export const NotificationsPanel = ({
             },
           ),
         )
-        .separator()
+        .spacer()
         .action(
           'mark-all-read',
           {

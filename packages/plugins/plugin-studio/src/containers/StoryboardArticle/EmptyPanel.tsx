@@ -22,7 +22,7 @@ export const EmptyPanel = ({ label, attendableId }: EmptyPanelProps) => {
   const { graph } = Hooks.useAppGraph();
   const menuActions = useMenuBuilder(
     (get) => {
-      const builder = MenuBuilder.make().separator('gap');
+      const builder = MenuBuilder.make().spacer();
       if (attendableId) {
         builder.subgraph(graphActions(graph, get, attendableId, { filter: isToolbarAction }));
       }

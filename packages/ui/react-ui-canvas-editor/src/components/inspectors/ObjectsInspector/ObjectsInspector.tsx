@@ -95,7 +95,7 @@ export const ObjectsInspector = ({
             onClick={onImport}
           />
         )}
-        <Toolbar.Separator variant='gap' />
+        <Toolbar.Spacer />
         <InspectorMenu data-testid='objects-menu'>
           <Menu.Item
             item={{ value: 'duplicate', label: 'Duplicate object', icon: 'ph--copy--regular' }}

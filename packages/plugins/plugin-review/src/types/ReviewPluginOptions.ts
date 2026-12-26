@@ -11,6 +11,6 @@ import type * as AgentIdentity from './AgentIdentity.ts';
  * capability, so a second provider would trip the duplicate-provider check.
  */
 export type ReviewPluginOptions = {
-  agentRunner?: AppCapabilities.CommentAgentRunner;
+  agentRunner?: AppCapabilities.CommentsAgentRunner;
   agentIdentity?: AgentIdentity.AgentIdentity;
 };

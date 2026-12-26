@@ -85,7 +85,7 @@ export const ContactsScreen = () => {
         <Toolbar.Root>
           <Toolbar.Text>{t('title.label')}</Toolbar.Text>
           <Toolbar.Text>{t('count.label', { count: contacts.length })}</Toolbar.Text>
-          <Toolbar.Separator variant='gap' />
+          <Toolbar.Spacer />
           <Button.Root icon='ph--plus--regular' label={t('add.label')} iconOnly onClick={handleAdd} />
           {contact && <EditDialog label={t('edit.label')} contact={contact} onSave={handleSave} />}
           {contact && <DeletePopover label={t('delete.label')} onDelete={() => handleDelete(contact.id)} />}

@@ -79,8 +79,8 @@ export const PostToolbar = ({
             },
             onMarkUnread,
           )
-          // `gap` is a flexible spacer that pushes the link actions to the trailing edge.
-          .separator('gap')
+          // The spacer pushes the link actions to the trailing edge.
+          .spacer()
           .action(
             'refresh',
             {

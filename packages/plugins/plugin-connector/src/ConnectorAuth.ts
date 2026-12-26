@@ -146,9 +146,7 @@ export const actions = ({
       testId: 'connectorPlugin.connect',
       actions: [
         ...connections.map(reuseAction),
-        ...(connections.length > 0 && offered.length > 0
-          ? [AppNode.makeToolbarSeparator('connectorAuth-separator')]
-          : []),
+        ...(connections.length > 0 && offered.length > 0 ? [AppNode.makeToolbarGap('connectorAuth-separator')] : []),
         ...offered.map(connectAction),
       ],
     }),

@@ -59,6 +59,8 @@ const overlaps = (a: Finding, b: Finding): boolean => a.from < b.to && b.from < 
 export type ProofingControllerOptions = {
   /** Called when a deferred rule finishes, so the editor checks again and picks up its findings from the cache. */
   onDeferred?: () => void;
+  /** Whether a rule runs, asked on every check, so a check can be switched without a new controller. */
+  isEnabled?: (ruleId: FindingKind) => boolean;
 };
 
 export class ProofingController {
@@ -71,8 +73,9 @@ export class ProofingController {
     current: { keys: Set<string> };
   }[];
   readonly #onDeferred?: () => void;
+  readonly #isEnabled: (ruleId: FindingKind) => boolean;
 
-  constructor(rules: readonly Rule[], { onDeferred }: ProofingControllerOptions = {}) {
+  constructor(rules: readonly Rule[], { onDeferred, isEnabled = () => true }: ProofingControllerOptions = {}) {
     this.#rules = rules.map((rule) => ({
       rule,
       cache: new FindingCache(),
@@ -81,6 +84,7 @@ export class ProofingController {
       current: { keys: new Set<string>() },
     }));
     this.#onDeferred = onDeferred;
+    this.#isEnabled = isEnabled;
   }
 
   /** Forgets cached findings, e.g. for the link rule when the space's people change. */
@@ -96,11 +100,16 @@ export class ProofingController {
   /** The findings for the markdown, in its offsets, sorted by position. */
   check(markdown: string): Effect.Effect<Finding[]> {
     const rules = this.#rules;
+    const isEnabled = this.#isEnabled;
     const onDeferred = this.#onDeferred;
     return Effect.gen(function* () {
       const blocks = extractBlocks(markdown);
       const results = new Map<FindingKind, Map<string, Finding[]>>();
       for (const { rule, cache, inflight, settled, current } of rules) {
+        // Asked as each rule's turn comes, as one can be switched off while another is awaited.
+        if (!isEnabled(rule.id)) {
+          continue;
+        }
         const resolved = new Map<string, Finding[]>();
         const pending = new Map<string, Block>();
         // A deferred rule judges only the document's first blocks, which its answers are kept for.

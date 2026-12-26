@@ -26,6 +26,27 @@ describe('BrainService', () => {
     expect(BrainService.factText(denial)).toBe('not: Kai has spoken with Dima');
   });
 
+  it('that a document names someone is not a fact about them', ({ expect }) => {
+    const mention = Fact.make({
+      id: 'fact-1',
+      assertion: {
+        subject: { kind: 'entity', entity: 'echo:/document' },
+        predicate: Fact.MENTIONS,
+        object: { kind: 'entity', entity: 'kai', label: 'Kai' },
+      },
+      factuality: { value: 'CT+', polarity: '+' },
+      attribution: {
+        source: 'echo:/document#1',
+        conversation: 'echo:/document',
+        generatedAtTime: '2026-10-13T12:00:00Z',
+      },
+      recordedAt: '2026-10-13T12:00:00Z',
+      extractor: { id: 'test', model: 'none', version: '1' },
+      sourceHash: 'fact-1',
+    });
+    expect(BrainService.currentFacts([mention], '2026-10-16T12:00:00Z')).toEqual([]);
+  });
+
   it('a fact expires at the instant its validTo names, whatever the offset or precision', ({ expect }) => {
     const fact = (id: string, validTo?: string): Fact.Fact =>
       Fact.make({

@@ -67,7 +67,7 @@ export const GoalPanel = ({
           onClick={onCompile}
           data-testid='goal-compiler.compile'
         />
-        <Toolbar.Separator variant='gap' />
+        <Toolbar.Spacer />
         <Input.Switch
           label='Ollama'
           checked={ollama}

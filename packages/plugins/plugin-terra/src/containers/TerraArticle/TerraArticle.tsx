@@ -362,7 +362,7 @@ export const TerraArticle = ({ role, attendableId, subject: terra }: TerraArticl
           () => handleAddRandomObject(),
         )
         // Pushes the gizmo toggle to the end, beside the view tabs.
-        .separator('gap')
+        .spacer()
         .action(
           'toggle-gizmos',
           {

@@ -7,7 +7,7 @@ import * as Atom from 'effect/reactivity/Atom';
 import React, { useMemo } from 'react';
 import { type Mock, expect, fn, screen, userEvent, within } from 'storybook/test';
 
-import { type ActionGraphProps, createGapSeparator, createMenuAction, createMenuItemGroup } from '@dxos/react-ui-menu';
+import { type ActionGraphProps, createMenuAction, createMenuItemGroup, createSpacer } from '@dxos/react-ui-menu';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 
 import { translations } from '#translations';
@@ -44,7 +44,7 @@ const buildCompanionOnlyActions = (): ActionGraphProps => {
 
 const buildDefaultActions = (): ActionGraphProps => {
   const result: ActionGraphProps = { nodes: [], edges: [] };
-  const gapSeparator = createGapSeparator('navbar-gap');
+  const spacer = createSpacer('navbar-spacer');
   const mainMenuGroup = createMenuItemGroup(MAIN_MENU_GROUP_ID, {
     variant: 'dropdownMenu',
     icon: 'ph--plus--regular',
@@ -78,10 +78,10 @@ const buildDefaultActions = (): ActionGraphProps => {
       label: 'Settings',
     }),
   ];
-  result.nodes.push(...companions, ...gapSeparator.nodes, mainMenuGroup, ...menuActions);
+  result.nodes.push(...companions, ...spacer.nodes, mainMenuGroup, ...menuActions);
   result.edges.push(
     ...companions.map((c) => ({ source: 'root', target: c.id, relation: 'child' })),
-    ...gapSeparator.edges,
+    ...spacer.edges,
     { source: 'root', target: mainMenuGroup.id, relation: 'child' },
     ...menuActions.map((action) => ({ source: MAIN_MENU_GROUP_ID, target: action.id, relation: 'child' })),
   );
