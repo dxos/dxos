@@ -198,6 +198,11 @@
       "source": "./src/types/TriggerEvent.ts",
       "types": "./dist/types/src/types/TriggerEvent.d.ts",
       "import": "./dist/lib/types/TriggerEvent.mjs"
+    },
+    "./Workspace": {
+      "source": "./src/Workspace.ts",
+      "types": "./dist/types/src/Workspace.d.ts",
+      "import": "./dist/lib/Workspace.mjs"
     }
   },
   "types": "dist/types/src/index.d.ts",

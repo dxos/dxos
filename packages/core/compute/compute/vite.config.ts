@@ -29,6 +29,7 @@ export default defineConfig({
     'SqlService': 'src/SqlService.ts',
     'StorageService': 'src/StorageService.ts',
     'Trace': 'src/Trace.ts',
+    'Workspace': 'src/Workspace.ts',
     'trajectory/Reducer': 'src/trajectory/Reducer.ts',
     'trajectory/Trajectory': 'src/trajectory/Trajectory.ts',
     'trajectory/Transcript': 'src/trajectory/Transcript.ts',

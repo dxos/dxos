@@ -20,7 +20,7 @@ export const Settings = Capability.makeSingleton<Atom.Writable<SettingsModule.Se
   `${ClaudeNamespace.key}.capability.settings`,
 );
 
-/** What the plugin keeps on this device only, such as each project's repository folder. */
+/** What the plugin keeps on this device only. */
 export const State = Capability.makeSingleton<Atom.Writable<StateModule.State>>()(
   `${ClaudeNamespace.key}.capability.state`,
 );

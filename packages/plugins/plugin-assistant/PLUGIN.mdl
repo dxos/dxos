@@ -421,6 +421,15 @@ feat F-12: Goals
   req F-12.5: The goals use the rows, status icons and surface of the chat's task list, and are read-only.
 ```
 
+```mdl
+feat F-13: Working Folder
+  uses: [Chat]
+
+  req F-13.1: Where the app can open this device's folder dialog, a chat's properties hold its working folder on this device: where the agent's shell and file tools run.
+  req F-13.2: An empty folder means the project's code folder, which the field shows as its placeholder.
+  req F-13.3: A fork of a chat, and a session it delegates to, start with the chat's working folders.
+```
+
 ## Acceptance
 
 ```mdl
@@ -1611,6 +1620,17 @@ decision D-80: QA-13 walks the grouping of [D-78] in a space made from the Follo
   for: user:dmaretskyi
   affects: [F-7.6, TracePanel, QA-13]
   why: The stories seed a static process manager, so only a run in the app shows that live processes land in the same groups.
+```
+
+```mdl
+decision D-81: A chat's working folder is a field in its properties, shown only where the app can open a folder dialog, and only a person sets it.
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-13]
+  why: A browser page off the machine cannot run anything in a folder, and the folder is what holds the agent's tools to one directory.
+  rejected:
+    - A control in the prompt, which is for what changes from turn to turn.
 ```
 
 ## Appendix: Extension Definitions

@@ -9,7 +9,7 @@ import * as Struct from 'effect/Struct';
 
 /** What the plugin keeps on this device: persisted locally and never synced, unlike its settings. */
 export const State = Schema.Struct({
-  /** The repository folder of each project, by project id; a path means nothing on another device. */
+  /** Folders chosen before projects carried their own (`Workspace.WorkspacesAnnotation`), by project id. */
   repositories: Schema.optional(Schema.Record(Schema.String, Schema.String)),
 }).mapFields(Struct.map(Schema.mutableKey));
 

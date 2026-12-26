@@ -40,13 +40,14 @@ export const Repository = Schema.Struct({
 export type Repository = Schema.Schema.Type<typeof Repository>;
 
 /** Addresses a machine: the provider that runs it and its id there, scoped to a space where the provider is. */
-export type MachineRef = {
-  readonly provider: string;
-  readonly id: string;
-  readonly spaceId?: string;
+export const MachineRef = Schema.Struct({
+  provider: Schema.String,
+  id: Schema.String,
+  spaceId: Schema.optional(Schema.String),
   /** Where the provider runs it, for a provider that runs machines in more than one place; its preference when unset. */
-  readonly location?: Location;
-};
+  location: Schema.optional(Location),
+});
+export type MachineRef = Schema.Schema.Type<typeof MachineRef>;
 
 export const MachineInfo = Schema.Struct({
   provider: Schema.String,

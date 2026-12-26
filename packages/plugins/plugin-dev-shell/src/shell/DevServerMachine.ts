@@ -28,13 +28,15 @@ export type Options = {
   readonly origin?: string;
   /** The provider id the machine is served under: {@link PROVIDER}, or `host` where the platform has none. */
   readonly provider?: string;
+  /** Absolute directory everything runs in and is held to; the dev server's own root when unset. */
+  readonly root?: string;
 };
 
 /**
  * The developer's machine, reached through the dev server serving this page (the dev shell's vite routes): one runs a
  * script to completion, so this machine cannot stream a process, and one reads, writes and lists files under the root.
  */
-export const make = ({ origin = '', provider = PROVIDER }: Options = {}): MachineService.Machine => {
+export const make = ({ origin = '', provider = PROVIDER, root }: Options = {}): MachineService.Machine => {
   const routes = { exec: `${origin}${Shell.PATH}`, files: `${origin}${Shell.FILES_PATH}` };
   const call = <A>(run: (signal: AbortSignal) => Promise<A>) =>
     Effect.tryPromise({
@@ -44,12 +46,12 @@ export const make = ({ origin = '', provider = PROVIDER }: Options = {}): Machin
     });
 
   return {
-    info: info(provider),
+    info: { ...info(provider), ...(root !== undefined && { id: root }) },
     exec: ({ command, cwd, env, timeout, stdin }) =>
       call((signal) =>
         // With no limit asked for, the route's own ceiling applies rather than its short default.
         Shell.exec(
-          { script: withEnv(command, env), cwd, timeout: timeout ?? NO_TIMEOUT, stdin },
+          { root, script: withEnv(command, env), cwd, timeout: timeout ?? NO_TIMEOUT, stdin },
           { signal, path: routes.exec },
         ),
       ).pipe(
@@ -73,15 +75,19 @@ export const make = ({ origin = '', provider = PROVIDER }: Options = {}): Machin
         }),
       ),
     readFile: (path) =>
-      call((signal) => Shell.readFile(path, { signal, path: routes.files })).pipe(
+      call((signal) => Shell.readFile(path, { signal, path: routes.files, root })).pipe(
         Effect.map((bytes) => ({ bytes, type: isText(bytes) ? 'text/plain' : 'application/octet-stream' })),
       ),
-    writeFile: (path, content) => call((signal) => Shell.writeFile(path, content, { signal, path: routes.files })),
-    listFiles: (path) => call((signal) => Shell.listFiles(path, { signal, path: routes.files })),
+    writeFile: (path, content) =>
+      call((signal) => Shell.writeFile(path, content, { signal, path: routes.files, root })),
+    listFiles: (path) => call((signal) => Shell.listFiles(path, { signal, path: routes.files, root })),
   };
 };
 
-/** A provider of the developer's machine through the dev server, under `options.provider`. */
+/**
+ * A provider of the developer's machine through the dev server, under `options.provider`. An absolute path as the id
+ * names the same machine held to that directory.
+ */
 export const provider = (options: Options = {}): MachineService.Provider => {
   const machine = make(options);
   return {
@@ -90,12 +96,21 @@ export const provider = (options: Options = {}): MachineService.Provider => {
     get: (ref) =>
       ref.id === machine.info.id
         ? Effect.succeed(machine)
-        : Effect.fail(new MachineService.MachineError({ message: `No ${machine.info.provider} machine '${ref.id}'.` })),
+        : isAbsolute(ref.id)
+          ? Effect.succeed(make({ ...options, root: ref.id }))
+          : Effect.fail(
+              new MachineService.MachineError({ message: `No ${machine.info.provider} machine '${ref.id}'.` }),
+            ),
   };
 };
 
 /** The dev server's machine, as the dev shell's operations reach it. */
 export const get = MachineService.get({ provider: PROVIDER, id: PROVIDER });
+
+/** The dev server's machine held to `root`, an absolute directory. */
+export const at = (root: string) => MachineService.get({ provider: PROVIDER, id: root });
+
+const isAbsolute = (path: string): boolean => path.startsWith('/');
 
 /** The route takes no environment, so variables are exported ahead of the script. */
 const withEnv = (command: string, env: Readonly<Record<string, string>> = {}): string => {

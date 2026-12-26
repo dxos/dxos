@@ -295,6 +295,9 @@ export const translations: Theme.Resource[] = [
         'instructions.placeholder': 'Enter instructions, goals, and constraints for the assistant.',
         'reset-history.button': 'Reset',
         'subscriptions.label': 'Subscriptions',
+        'working-folder.label': 'Working folder on this device',
+        'working-folder.description':
+          "Where the agent's shell and file tools run. Empty uses the project's code folder, if it has one.",
 
         // Per-space Home article: starter-prompt cards + the pinned assistant prompt.
         'space-home.suggestions.heading': 'Get started',

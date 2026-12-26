@@ -17,6 +17,7 @@ export const PluginUrlPrompt: ComponentType<any> = lazy(() => import('./PluginUr
 export const ThreadCard: ComponentType<any> = lazy(() => import('./ThreadCard/index.ts'));
 export const ObjectCardSurface: ComponentType<any> = lazy(() => import('./ObjectCardSurface/index.ts'));
 export const QuestionSurface: ComponentType<any> = lazy(() => import('./QuestionSurface/index.ts'));
+export const SessionProperties: ComponentType<any> = lazy(() => import('./SessionProperties/index.ts'));
 export const SpaceAssistantSettings: ComponentType<any> = lazy(() => import('./SpaceAssistantSettings/index.ts'));
 export const SpaceHomePrompt: ComponentType<any> = lazy(() => import('./SpaceHomePrompt/index.ts'));
 export const SpaceHomeSuggestions: ComponentType<any> = lazy(() => import('./SpaceHomeSuggestions/index.ts'));

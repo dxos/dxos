@@ -35,3 +35,20 @@ export const resolveWithin = (root: string, requested?: string): string => {
 
   return real;
 };
+
+/**
+ * The root one request is held to: `requested`, the folder a person chose for the session, else the host's own. It is a
+ * separate field from the `cwd` a model passes, so a model still cannot retarget the host.
+ */
+export const resolveRoot = (hostRoot: string, requested?: string): string => {
+  if (requested === undefined) {
+    return hostRoot;
+  }
+  if (typeof requested !== 'string' || !path.isAbsolute(requested)) {
+    throw new DevShellError({ message: 'the working folder must be an absolute path', context: { requested } });
+  }
+  if (!fs.statSync(requested, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new DevShellError({ message: `the working folder does not exist: ${requested}`, context: { requested } });
+  }
+  return fs.realpathSync(requested);
+};

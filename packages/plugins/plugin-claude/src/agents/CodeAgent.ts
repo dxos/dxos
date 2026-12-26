@@ -17,6 +17,7 @@ import * as Capability from '@dxos/app-framework/Capability';
 import { type Client } from '@dxos/client';
 import * as Agent from '@dxos/compute/Agent';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as SessionWorkspace from '@dxos/compute/Workspace';
 import { Database, Filter, Obj, Query } from '@dxos/echo';
 import { log } from '@dxos/log';
 import { McpServer } from '@dxos/mcp-server';
@@ -198,6 +199,7 @@ export const make = (definition: Definition): Effect.Effect<CodeAgent, never, Sc
       });
 
     const sessionMeta = definition.sessionMeta;
+    const device = () => toPublicKey(manager.getAll(ClientCapabilities.Client).at(0)?.halo.device?.deviceKey)?.toHex();
     const options: AcpAgent.AgentOptions = {
       id: definition.id,
       sessions,
@@ -226,9 +228,20 @@ export const make = (definition: Definition): Effect.Effect<CodeAgent, never, Sc
       },
       workspace: (chat) =>
         Effect.gen(function* () {
+          const own = SessionWorkspace.get(chat);
+          const ownFolder = SessionWorkspace.hostPath(own, device());
+          if (own.length > 0 && !ownFolder) {
+            return yield* Effect.fail(
+              new AgentError({
+                message: `This chat works in a folder on another machine: choose its folder on this device in its properties.`,
+              }),
+            );
+          }
+
           const project = Workspace.projectOf(chat);
           const folder =
-            (project && state()?.repositories?.[project.id]?.trim()) ||
+            ownFolder ||
+            (project && Workspace.projectFolder(project, { device: device(), state: state() })) ||
             (yield* helper()?.defaultFolder ?? Effect.succeed(undefined));
           if (!folder) {
             return yield* Effect.fail(
@@ -247,10 +260,10 @@ export const make = (definition: Definition): Effect.Effect<CodeAgent, never, Sc
           }
 
           // Delegated work gets a worktree of its own, so its changes stay apart from the checkout and
-          // from other delegations; a chat with no tasks works in the folder itself.
+          // from other delegations; a chat with no tasks, or with a folder of its own, works in the folder itself.
           const key = Workspace.worktreeKey(chat);
           const agentHelper = helper();
-          if (chat.tasks.length === 0 || !key || !agentHelper) {
+          if (ownFolder || chat.tasks.length === 0 || !key || !agentHelper) {
             return folder;
           }
           const worktree = yield* agentHelper.worktrees.ensure({
@@ -274,7 +287,7 @@ export const make = (definition: Definition): Effect.Effect<CodeAgent, never, Sc
           ),
         ),
       connections: (chat, servers, token) => proxies.offer(chat.id, servers, token),
-      device: () => toPublicKey(manager.getAll(ClientCapabilities.Client).at(0)?.halo.device?.deviceKey)?.toHex(),
+      device,
     };
 
     const agent: AssistantCapabilities.Agent = {

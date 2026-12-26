@@ -27,3 +27,4 @@ export * as MachineService from './MachineService.ts';
 export * as SqlService from './SqlService.ts';
 export * as StorageService from './StorageService.ts';
 export * as Trace from './Trace.ts';
+export * as Workspace from './Workspace.ts';

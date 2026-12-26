@@ -8,6 +8,7 @@ import type * as Scope from 'effect/Scope';
 import { AiContext, TrajectoryStore } from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
 import * as Skill from '@dxos/compute/Skill';
+import * as Workspace from '@dxos/compute/Workspace';
 import { Database, Obj, Ref } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { type URI } from '@dxos/keys';
@@ -59,6 +60,7 @@ export const prepareSessionDelegation = (
               }),
             );
             Agent.seedSession(session, caller.session);
+            Workspace.set(session, Workspace.get(caller));
             return session;
           });
     return yield* assign(receiver, request);

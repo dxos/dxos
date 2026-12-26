@@ -6,10 +6,12 @@
 
 import type * as Agent from '@dxos/compute/Agent';
 import * as Project from '@dxos/compute/Project';
+import * as SessionWorkspace from '@dxos/compute/Workspace';
 import { Obj } from '@dxos/echo';
 import { SpaceId } from '@dxos/keys';
 
 import { AGENT_KEY_PREFIX } from '../constants.ts';
+import type * as State from '../types/State.ts';
 
 const SEPARATOR = '_';
 const MAX_SLUG = 40;
@@ -19,6 +21,17 @@ export const projectOf = (chat: Agent.Session): Project.Project | undefined => {
   const parent = Obj.getParent(chat);
   return parent && Obj.instanceOf(Project.Project, parent) ? parent : undefined;
 };
+
+/**
+ * The project's code folder on `device`. Folders chosen before projects carried them are in this device's own state,
+ * and are read until the folder is next set.
+ */
+export const projectFolder = (
+  project: Project.Project,
+  { device, state }: { device?: string; state?: State.State },
+): string | undefined =>
+  SessionWorkspace.hostPath(SessionWorkspace.get(project), device) ??
+  (state?.repositories?.[project.id]?.trim() || undefined);
 
 /** Names the chat's worktree: its space and id, which is how a sweep finds the chat again. */
 export const worktreeKey = (chat: Agent.Session): string | undefined => {

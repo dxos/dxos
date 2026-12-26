@@ -342,6 +342,12 @@ feat F-9: Claude Code (cloud)
       folder on this device, below the project's repositories, as a path the
       user types or, in the desktop app and under a dev server, chooses in the
       system's folder dialog
+
+  req F-9.8:
+    when: a chat has a working folder of its own on this device
+    then: |
+      Claude Code works in that folder, with no worktree made for it; a chat
+      whose own folders are all on other devices is refused with that reason
 ```
 
 ## Acceptance
@@ -806,6 +812,17 @@ decision D-19: The code folder field uses the form toolkit's directory field (`D
   date: 2026-12-24
   by: user:dmaretskyi
   affects: [F-9.6]
+```
+
+```mdl
+decision D-20: The code folder is the project's workspace annotation (`@dxos/compute/Workspace`), one path per device, instead of this plugin's device-local state, so Composer's own agent works in it too. A folder already in that state is read until the folder is next set. Replaces the device-local storage of [D-14].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.6, F-9.8]
+  why: The dev shell's tools need the same folder and cannot read another plugin's state.
+  rejected:
+    - Moving the stored folders in a migration, since the state is per device and reading it costs one lookup.
 ```
 
 ## Appendix: Extension Definitions

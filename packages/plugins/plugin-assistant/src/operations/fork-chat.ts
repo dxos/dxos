@@ -13,6 +13,7 @@ import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
 import * as Reducer from '@dxos/compute/Reducer';
 import * as Trajectory from '@dxos/compute/Trajectory';
+import * as Workspace from '@dxos/compute/Workspace';
 import { Database, Obj, Ref } from '@dxos/echo';
 import { invariant } from '@dxos/invariant';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
@@ -44,6 +45,7 @@ const handler: Operation.WithHandler<typeof AssistantOperation.ForkChat> = Assis
         { name: sourceName ? `${sourceName} (fork)` : undefined },
         { spaceId: db.spaceId },
       );
+      Workspace.set(newChat, Workspace.get(chat));
       yield* Operation.invoke(SpaceOperation.AddObject, { object: newChat }, { spaceId: db.spaceId });
       const newFeed = yield* Database.load(newChat.feed);
 
