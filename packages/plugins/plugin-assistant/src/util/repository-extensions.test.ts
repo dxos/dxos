@@ -91,6 +91,10 @@ describe('repository extensions', () => {
           '.agents/skills/hidden/SKILL.md',
           '---\ndescription: Use: now\ndisable-model-invocation: true # by hand\n---\n',
         );
+        write(
+          '.agents/skills/unsure/SKILL.md',
+          '---\ndescription: Use: now\ndisable-model-invocation: false-ish\n---\n',
+        );
         write('.agents/skills/plain/SKILL.md', 'description: not frontmatter\n');
         write('.claude/skills/deploy/SKILL.md', '---\nname: deploy\ndescription: Shadowed.\n---\n');
         write('.claude/skills/named by folder/SKILL.md', '---\r\ndescription: Second.\r\n---\r\n');

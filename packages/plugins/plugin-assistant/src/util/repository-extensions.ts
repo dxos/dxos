@@ -76,7 +76,7 @@ const parseFrontmatter = (yaml: typeof Yaml, text: string): Effect.Effect<unknow
       );
       // Only a plain no lists the skill: `true # manual only` is still its author's wish.
       const hidden = entries[NOT_FOR_MODEL];
-      return { ...entries, [NOT_FOR_MODEL]: hidden !== undefined && !/^["']?false\b/i.test(hidden) };
+      return { ...entries, [NOT_FOR_MODEL]: hidden !== undefined && !/^(["']?)false\1(\s+#.*)?\s*$/i.test(hidden) };
     }),
   );
 
