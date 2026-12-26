@@ -210,7 +210,7 @@ export function linkWidgets({ match, link, image, props: toProps }: LinkWidgetsO
         return {
           from: range.to,
           to: range.to,
-          decoration: Decoration.widget({ widget, side: 1, tag: props._tag }),
+          decoration: Decoration.widget({ widget, side: 1, tag: props._tag, counter: url }),
         };
       }
       const widget = createWidget({
@@ -225,7 +225,14 @@ export function linkWidgets({ match, link, image, props: toProps }: LinkWidgetsO
       }
       return {
         ...range,
-        decoration: Decoration.replace({ widget, block: isBlock, atomic: true, inclusive: true, tag: props._tag }),
+        decoration: Decoration.replace({
+          widget,
+          block: isBlock,
+          atomic: true,
+          inclusive: true,
+          tag: props._tag,
+          counter: url,
+        }),
       };
     },
   };
