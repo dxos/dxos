@@ -25,7 +25,7 @@ import * as AiProtocol from './AiProtocol.ts';
 import * as AiProtocolClient from './AiProtocolClient.ts';
 
 const MODEL = 'dxn:com.anthropic.model.claude-sonnet-5.default';
-const GEMINI = 'dxn:com.google.model.gemini-3-5-flash.default';
+const GEMINI = 'dxn:com.google.model.gemini-4-neon.default';
 
 const EPOCH = new Date(0).toISOString();
 

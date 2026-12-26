@@ -208,23 +208,6 @@ export const gemini35FlashLite: Model = make('com.google.model.gemini-3-5-flash-
   pricing: { input: 0.3, output: 2.5, cacheRead: 0.03 },
 });
 
-export const gemini35Flash: Model = make('com.google.model.gemini-3-5-flash.default', {
-  provider: Provider.edge.id,
-  backend: 'google/gemini-3.5-flash',
-  label: 'Gemini 3.5 Flash',
-  characteristics: { maxTokens: 64_000, thinking: true, tools: true },
-  pricing: { input: 1.5, output: 9, cacheRead: 0.15 },
-});
-
-export const gemini31ProPreview: Model = make('com.google.model.gemini-3-1-pro-preview.default', {
-  provider: Provider.edge.id,
-  backend: 'google/gemini-3.1-pro-preview',
-  label: 'Gemini 3.1 Pro (Preview)',
-  characteristics: { maxTokens: 64_000, thinking: true, tools: true },
-  // Prompts over 200K tokens are billed at a higher tier; this catalog prices the short-prompt tier.
-  pricing: { input: 2, output: 12, cacheRead: 0.2 },
-});
-
 // Open-weight models on Cloudflare Workers AI, which EDGE reaches through AI Gateway's OpenAI-compatible endpoint;
 // `@cf/` names the Workers AI back end. Prices are Workers AI's per-token list prices.
 
@@ -361,9 +344,7 @@ export const all: readonly Model[] = [
   gemini4Carbon,
   gemini4Neon,
   geminiHelium,
-  gemini35Flash,
   gemini35FlashLite,
-  gemini31ProPreview,
 
   // Workers AI open-weight models (`gptOss120b`, `llama4Scout`, `mistralSmall31`) are left out until EDGE serves them.
 

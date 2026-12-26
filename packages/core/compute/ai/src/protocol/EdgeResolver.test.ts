@@ -32,7 +32,7 @@ describe('EdgeResolver', () => {
       yield* Effect.gen(function* () {
         const { languageModel } = yield* AiModelResolver.AiModelResolver;
         yield* LanguageModel.generateText({ prompt: 'hello' }).pipe(
-          Effect.provide(languageModel(Model.gemini31ProPreview.id)),
+          Effect.provide(languageModel(Model.gemini4Carbon.id)),
         );
       }).pipe(Effect.provide(resolver));
 
