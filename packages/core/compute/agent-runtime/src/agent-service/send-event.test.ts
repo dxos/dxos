@@ -5,8 +5,10 @@
 import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
 import * as Schema from 'effect/Schema';
 
+import { Model } from '@dxos/ai';
 import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import { TrajectoryStore } from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
@@ -19,7 +21,7 @@ import { TestHelpers } from '@dxos/effect/testing';
 import { DXN, EntityId } from '@dxos/keys';
 import { Principal } from '@dxos/permission';
 import { Text } from '@dxos/schema';
-import { Message } from '@dxos/types';
+import { Message, Task } from '@dxos/types';
 
 import { AssistantTestLayer } from '../testing/index.ts';
 import * as AgentService from './AgentService.ts';
@@ -84,7 +86,7 @@ const SendSkill = Skill.make({
 
 const TestLayer = (agent?: AgentService.Options) =>
   AssistantTestLayer({
-    types: [Text.Text],
+    types: [Text.Text, Task.Task],
     agent,
     aiService: scriptedAiService(Array.from({ length: 8 }, () => ({ parts: [text('Acknowledged.')] }))),
   });
@@ -335,6 +337,95 @@ describe('Agent.sendEvent', () => {
     );
   });
 
+  it.effect('readies the session a task is assigned to for that task', (ctx) => {
+    const { expect } = ctx;
+    const host: string[] = [];
+    return Effect.gen(function* () {
+      const task = yield* Database.add(Task.make({ title: 'Book the venue' }));
+      const session = yield* makeSession();
+      Obj.update(session, (session) => {
+        session.tasks = [Ref.make(task)];
+      });
+      yield* Database.flush();
+      const { sessions } = yield* Agent.sendEvent(
+        { content: 'Hello.', target: { kind: 'object', object: task } },
+        { wait: true },
+      );
+      expect(sessions.map(({ id }) => id)).toEqual([session.id]);
+      expect(host).toEqual(['Book the venue']);
+    }).pipe(
+      Effect.provide(
+        TestLayer({
+          prepareSession: (_, about) =>
+            Effect.sync(() => {
+              host.push(label(about));
+            }),
+        }),
+      ),
+      (effect) => TestHelpers.provideTestContext(effect, ctx),
+    );
+  });
+
+  it.effect('keeps the location a session was opened with when its model changes', (ctx) => {
+    const { expect } = ctx;
+    return Effect.gen(function* () {
+      const session = yield* makeSession();
+      Obj.update(session, (session) => {
+        session.remote = true;
+      });
+      yield* Agent.open(session, { location: 'local' });
+      const send = (content: string) =>
+        Agent.sendEvent({ content, target: { kind: 'session', session } }, { wait: true });
+      yield* send('One.');
+      Obj.update(session, (session) => {
+        session.session = { ...session.session, model: Model.claudeSonnet5.id };
+      });
+      // No EDGE here, so a turn that goes there fails.
+      yield* send('Two.');
+      expect(yield* prompts(session)).toEqual(['One.', 'Two.']);
+    }).pipe(
+      Effect.provide(TestLayer({ sessionOptions: (session) => ({ location: Agent.sessionLocation(session) }) })),
+      (effect) => TestHelpers.provideTestContext(effect, ctx),
+    );
+  });
+
+  it.effect('keeps the restrictions of an open that a lookup overlaps', (ctx) => {
+    const { expect } = ctx;
+    let resolved = 0;
+    return Effect.gen(function* () {
+      const session = yield* makeSession();
+      const opening = yield* Agent.open(session, {
+        authority: {
+          principal: Principal.process('process://local/restricted'),
+          grants: [],
+          withhold: ['destructive'],
+        },
+      }).pipe(Effect.forkChild);
+      // The options are resolved right before the process is spawned, so the lookup starts while the open is under way.
+      while (resolved === 0) {
+        yield* Effect.yieldNow;
+      }
+      yield* Agent.running(session);
+      yield* Fiber.join(opening);
+
+      yield* Agent.terminate(session);
+      yield* Agent.sendEvent({ content: 'Hello.', target: { kind: 'session', session } }, { wait: true });
+      const manager = yield* Process.ManagerService;
+      const live = (yield* manager.processTree).filter(({ state }) => !Process.isTerminal(state));
+      expect(live.map(({ authorities }) => authorities?.at(-1)?.withhold)).toEqual([['destructive']]);
+    }).pipe(
+      Effect.provide(
+        TestLayer({
+          sessionOptions: () => {
+            resolved++;
+            return { location: 'local' };
+          },
+        }),
+      ),
+      (effect) => TestHelpers.provideTestContext(effect, ctx),
+    );
+  });
+
   for (const { caller, count } of [
     { caller: 'other', count: 2 },
     { caller: 'self', count: 3 },
@@ -400,4 +491,8 @@ describe('Agent.sendEvent', () => {
 });
 
 const label = (object: Obj.Unknown | undefined): string =>
-  Obj.instanceOf(Text.Text, object) ? object.content : 'nothing';
+  Obj.instanceOf(Text.Text, object)
+    ? object.content
+    : Obj.instanceOf(Task.Task, object)
+      ? (object.title ?? '')
+      : 'nothing';

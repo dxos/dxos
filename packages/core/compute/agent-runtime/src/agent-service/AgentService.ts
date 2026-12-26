@@ -392,183 +392,181 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
         opts?.defaultAuthority ? opts.defaultAuthority(chat) : Effect.succeed(undefined);
 
       /**
+       * Runs under the session's lock, which the caller holds.
+       *
        * `reopen` is a verb acting on the options the session was last opened with: its authority may since have gained
        * grants, which it keeps, so it reuses a process whose authority extends the saved one rather than replacing it.
        */
-      const getHandle = (
+      const acquireHandle = (
         chat: Agent.Session,
         options?: Agent.OpenSessionOptions,
         { reopen = false }: { readonly reopen?: boolean } = {},
       ): Effect.Effect<SessionHandle, never, Database.Service> =>
-        Effect.suspend(() =>
-          lockFor(chat.id).withPermits(1)(
-            Effect.gen(function* () {
-              const provider = options?.provider ?? opts?.provider;
-              // Read off the chat rather than passed in: the process is bound to the chat, so its
-              // model and steering are whatever the chat points at when the process is spawned.
-              const model = chat.session?.model;
-              const harness = SessionConfig.harnessOf(chat.session);
-              const instructions = chat.instructions?.uri;
-              const location: Agent.AgentLocation = options?.location ?? 'local';
-              const authority = options?.authority;
-              const executable = executableFor(chat, provider);
-              if (location === 'edge' && authority !== undefined) {
-                // A remote spawn carries no authority and an EDGE snapshot returns none, so one asked for would be
-                // dropped silently; refusing it keeps a session from running without the limits it was opened with.
-                return yield* Effect.die(new Error('A session on EDGE cannot be opened with an authority yet.'));
-              }
-              if (location === 'edge' && executable.key !== SESSION_PROCESS_KEY) {
-                // EDGE spawns by key from its own registry, which holds no process a plugin contributed.
-                return yield* Effect.die(
-                  new Error(`Agent process ${executable.key} runs only locally, but the chat asked for edge.`),
-                );
-              }
-              const cached = sessionCache.get(chat.id);
-              if (cached) {
-                // A grant extends a live process's authority after it was cached, so the check reads the live one. An EDGE
-                // session is never opened with an authority, so the fallback serves only a process the tree has dropped.
-                const cachedPid = cached.handle.pid;
-                const liveAuthority =
-                  authority === undefined
-                    ? undefined
-                    : ((yield* processManager.processTree)
-                        .find((process) => process.pid === cachedPid)
-                        ?.authorities?.at(-1) ?? cached.authority);
-                if (
-                  cached.model === model &&
-                  cached.harness === harness &&
-                  cached.provider === provider &&
-                  cached.instructions === instructions &&
-                  cached.location === location &&
-                  cached.process === executable.key &&
-                  // No authority asked for is no demand for a process without one, so it reuses any.
-                  (authority === undefined || (reopen ? extendsAuthority : sameAuthority)(liveAuthority, authority)) &&
-                  !Process.isTerminal(cached.handle.status.state)
-                ) {
-                  return cached.session;
+        Effect.gen(function* () {
+          const provider = options?.provider ?? opts?.provider;
+          // Read off the chat rather than passed in: the process is bound to the chat, so its
+          // model and steering are whatever the chat points at when the process is spawned.
+          const model = chat.session?.model;
+          const harness = SessionConfig.harnessOf(chat.session);
+          const instructions = chat.instructions?.uri;
+          const location: Agent.AgentLocation = options?.location ?? 'local';
+          const authority = options?.authority;
+          const executable = executableFor(chat, provider);
+          if (location === 'edge' && authority !== undefined) {
+            // A remote spawn carries no authority and an EDGE snapshot returns none, so one asked for would be
+            // dropped silently; refusing it keeps a session from running without the limits it was opened with.
+            return yield* Effect.die(new Error('A session on EDGE cannot be opened with an authority yet.'));
+          }
+          if (location === 'edge' && executable.key !== SESSION_PROCESS_KEY) {
+            // EDGE spawns by key from its own registry, which holds no process a plugin contributed.
+            return yield* Effect.die(
+              new Error(`Agent process ${executable.key} runs only locally, but the chat asked for edge.`),
+            );
+          }
+          const cached = sessionCache.get(chat.id);
+          if (cached) {
+            // A grant extends a live process's authority after it was cached, so the check reads the live one. An EDGE
+            // session is never opened with an authority, so the fallback serves only a process the tree has dropped.
+            const cachedPid = cached.handle.pid;
+            const liveAuthority =
+              authority === undefined
+                ? undefined
+                : ((yield* processManager.processTree)
+                    .find((process) => process.pid === cachedPid)
+                    ?.authorities?.at(-1) ?? cached.authority);
+            if (
+              cached.model === model &&
+              cached.harness === harness &&
+              cached.provider === provider &&
+              cached.instructions === instructions &&
+              cached.location === location &&
+              cached.process === executable.key &&
+              // No authority asked for is no demand for a process without one, so it reuses any.
+              (authority === undefined || (reopen ? extendsAuthority : sameAuthority)(liveAuthority, authority)) &&
+              !Process.isTerminal(cached.handle.status.state)
+            ) {
+              return cached.session;
+            }
+
+            if (!Process.isTerminal(cached.handle.status.state)) {
+              // Model, harness, provider, steering instructions, location or process changed (e.g. the user
+              // toggled online/offline, or moved the chat to the cloud): terminate the
+              // existing process so the conversation continues on a fresh process bound to the new
+              // configuration. Conversation history is preserved via the feed, which the new
+              // process replays.
+              yield* cached.handle.terminate();
+            }
+            sessionCache.delete(chat.id);
+          }
+
+          const feed = yield* Database.load(chat.feed).pipe(Effect.orDie);
+          const target = Obj.getURI(chat);
+          const parsedEchoUri = EID.tryParse(target);
+          const spaceId = parsedEchoUri ? EID.getSpaceId(parsedEchoUri) : undefined;
+          const processLocation = locationFor(options?.location, spaceId);
+
+          // Reuse a still-running process for this feed only when there was no cached session
+          // (e.g. after the UI remounted). A process adopted this way re-reads the chat when it
+          // hydrates, so it picks up a model selected while this client was away.
+          const processes = yield* processManager.handles({
+            target,
+            key: executable.key,
+            location: processLocation,
+          });
+          let activeProcess = processes.find((process) => !Process.isTerminal(process.status.state));
+          if (activeProcess && authority !== undefined) {
+            // A running process keeps the authority it was spawned with, so one asked for under another is never
+            // adopted; one already running under the same authority is, so a remount does not cut its turn short.
+            const activePid = activeProcess.pid;
+            const listed = (yield* processManager.processTree).find((process) => process.pid === activePid);
+            if (!(reopen ? extendsAuthority : sameAuthority)(listed?.authorities?.at(-1), authority)) {
+              yield* activeProcess.terminate();
+              activeProcess = undefined;
+            }
+          }
+
+          const agent = yield* Agent.loadForSession(chat);
+          // Only a fresh spawn takes the default: an adopted process keeps the authority it was spawned with.
+          const spawnAuthority =
+            authority ?? (!activeProcess && location === 'local' ? yield* defaultAuthorityFor(chat) : undefined);
+          let handle: AgentHandle;
+          if (activeProcess) {
+            // `hydrate` returns the live handle; the listed one may be a dormant view whose
+            // methods die with "Process not hydrated" (see ProcessManager's DormantHandle).
+            handle = yield* activeProcess.hydrate(executable);
+          } else {
+            handle = yield* processManager.spawn(executable, {
+              location: processLocation,
+              name: 'Agent',
+              target,
+              ...(spawnAuthority !== undefined ? { authority: spawnAuthority } : {}),
+              // Stamp the host marker so the harness control surface is discoverable by annotation
+              // lookup (set once at spawn, immutable — the identity plane).
+              annotations: Annotation.buildDictionary((dictionary) => {
+                Annotation.setDictionary(dictionary, Process.HarnessHostAnnotation, true);
+                Annotation.setDictionary(dictionary, Process.SessionAnnotation, target);
+                if (agent !== undefined) {
+                  Annotation.setDictionary(dictionary, Process.AgentAnnotation, Obj.getURI(agent));
                 }
+              }),
+              environment: {
+                ...(spaceId !== undefined ? { space: spaceId } : {}),
+                conversation: Obj.getURI(feed),
+              },
+              traceMeta: {
+                conversation: Ref.make(feed),
+              },
+            });
+          }
 
-                if (!Process.isTerminal(cached.handle.status.state)) {
-                  // Model, harness, provider, steering instructions, location or process changed (e.g. the user
-                  // toggled online/offline, or moved the chat to the cloud): terminate the
-                  // existing process so the conversation continues on a fresh process bound to the new
-                  // configuration. Conversation history is preserved via the feed, which the new
-                  // process replays.
-                  yield* cached.handle.terminate();
-                }
-                sessionCache.delete(chat.id);
-              }
-
-              const feed = yield* Database.load(chat.feed).pipe(Effect.orDie);
-              const target = Obj.getURI(chat);
-              const parsedEchoUri = EID.tryParse(target);
-              const spaceId = parsedEchoUri ? EID.getSpaceId(parsedEchoUri) : undefined;
-              const processLocation = locationFor(options?.location, spaceId);
-
-              // Reuse a still-running process for this feed only when there was no cached session
-              // (e.g. after the UI remounted). A process adopted this way re-reads the chat when it
-              // hydrates, so it picks up a model selected while this client was away.
-              const processes = yield* processManager.handles({
-                target,
-                key: executable.key,
-                location: processLocation,
-              });
-              let activeProcess = processes.find((process) => !Process.isTerminal(process.status.state));
-              if (activeProcess && authority !== undefined) {
-                // A running process keeps the authority it was spawned with, so one asked for under another is never
-                // adopted; one already running under the same authority is, so a remount does not cut its turn short.
-                const activePid = activeProcess.pid;
-                const listed = (yield* processManager.processTree).find((process) => process.pid === activePid);
-                if (!(reopen ? extendsAuthority : sameAuthority)(listed?.authorities?.at(-1), authority)) {
-                  yield* activeProcess.terminate();
-                  activeProcess = undefined;
-                }
-              }
-
-              const agent = yield* Agent.loadForSession(chat);
-              // Only a fresh spawn takes the default: an adopted process keeps the authority it was spawned with.
-              const spawnAuthority =
-                authority ?? (!activeProcess && location === 'local' ? yield* defaultAuthorityFor(chat) : undefined);
-              let handle: AgentHandle;
-              if (activeProcess) {
-                // `hydrate` returns the live handle; the listed one may be a dormant view whose
-                // methods die with "Process not hydrated" (see ProcessManager's DormantHandle).
-                handle = yield* activeProcess.hydrate(executable);
-              } else {
-                handle = yield* processManager.spawn(executable, {
-                  location: processLocation,
-                  name: 'Agent',
-                  target,
-                  ...(spawnAuthority !== undefined ? { authority: spawnAuthority } : {}),
-                  // Stamp the host marker so the harness control surface is discoverable by annotation
-                  // lookup (set once at spawn, immutable — the identity plane).
-                  annotations: Annotation.buildDictionary((dictionary) => {
-                    Annotation.setDictionary(dictionary, Process.HarnessHostAnnotation, true);
-                    Annotation.setDictionary(dictionary, Process.SessionAnnotation, target);
-                    if (agent !== undefined) {
-                      Annotation.setDictionary(dictionary, Process.AgentAnnotation, Obj.getURI(agent));
-                    }
+          const releaseSession = () => {
+            sessionCache.delete(chat.id);
+          };
+          // A process that finished its turn releases its host, so the NEXT prompt on this
+          // session has nowhere to land — it is dropped as "input dropped (already finished)"
+          // and the conversation silently stops accepting turns. Re-entering `getSession`
+          // spawns a fresh process for the same feed (history is replayed from it), which is
+          // the path an app already takes when it re-reads the session per prompt.
+          const databaseContext = yield* Effect.context<Database.Service>();
+          // A REMOTE handle's status is a snapshot the client polls, so a process that finished
+          // moments ago still reads as running here — and the host then drops the prompt. What
+          // the host actually knows is the manager's `list`. A local handle is the live process
+          // itself, so its status is authoritative, and the local `list` reads every persisted
+          // process record — a storage round trip per record before every prompt.
+          const isFinished: Effect.Effect<boolean> = Effect.suspend(() =>
+            Process.isTerminal(handle.status.state) || location !== 'edge'
+              ? Effect.succeed(Process.isTerminal(handle.status.state))
+              : processManager.handles({ target, key: executable.key, location: processLocation }).pipe(
+                  Effect.map((live) => {
+                    const current = live.find((process) => process.pid === handle.pid);
+                    return current === undefined || Process.isTerminal(current.status.state);
                   }),
-                  environment: {
-                    ...(spaceId !== undefined ? { space: spaceId } : {}),
-                    conversation: Obj.getURI(feed),
-                  },
-                  traceMeta: {
-                    conversation: Ref.make(feed),
-                  },
-                });
-              }
-
-              const releaseSession = () => {
-                sessionCache.delete(chat.id);
-              };
-              // A process that finished its turn releases its host, so the NEXT prompt on this
-              // session has nowhere to land — it is dropped as "input dropped (already finished)"
-              // and the conversation silently stops accepting turns. Re-entering `getSession`
-              // spawns a fresh process for the same feed (history is replayed from it), which is
-              // the path an app already takes when it re-reads the session per prompt.
-              const databaseContext = yield* Effect.context<Database.Service>();
-              // A REMOTE handle's status is a snapshot the client polls, so a process that finished
-              // moments ago still reads as running here — and the host then drops the prompt. What
-              // the host actually knows is the manager's `list`. A local handle is the live process
-              // itself, so its status is authoritative, and the local `list` reads every persisted
-              // process record — a storage round trip per record before every prompt.
-              const isFinished: Effect.Effect<boolean> = Effect.suspend(() =>
-                Process.isTerminal(handle.status.state) || location !== 'edge'
-                  ? Effect.succeed(Process.isTerminal(handle.status.state))
-                  : processManager.handles({ target, key: executable.key, location: processLocation }).pipe(
-                      Effect.map((live) => {
-                        const current = live.find((process) => process.pid === handle.pid);
-                        return current === undefined || Process.isTerminal(current.status.state);
-                      }),
-                      Effect.orElseSucceed(() => false),
-                    ),
-              );
-              // Releasing the cache first is what keeps this from recursing: `getSession` then
-              // takes its spawn path and returns a NEW session whose process is live, so that
-              // session's own `submitPrompt` submits directly.
-              const resubmit = (prompt: Agent.Event['content'], submitOptions?: PromptOptions): Effect.Effect<void> =>
-                Effect.sync(releaseSession).pipe(
-                  Effect.andThen(getHandle(chat, options)),
-                  Effect.flatMap((next) => next.submitPrompt(prompt, submitOptions)),
-                  Effect.provide(databaseContext),
-                );
-              const session = makeSession(handle, chat, feed, releaseSession, isFinished, resubmit);
-              sessionCache.set(chat.id, {
-                model,
-                harness,
-                provider,
-                instructions,
-                location,
-                process: executable.key,
-                authority: spawnAuthority,
-                handle,
-                session,
-              });
-              return session;
-            }),
-          ),
-        );
+                  Effect.orElseSucceed(() => false),
+                ),
+          );
+          // Releasing the cache first is what keeps this from recursing: `getSession` then
+          // takes its spawn path and returns a NEW session whose process is live, so that
+          // session's own `submitPrompt` submits directly.
+          const resubmit = (prompt: Agent.Event['content'], submitOptions?: PromptOptions): Effect.Effect<void> =>
+            Effect.sync(releaseSession).pipe(
+              Effect.andThen(acquireHandle(chat, options).pipe(lockFor(chat.id).withPermits(1))),
+              Effect.flatMap((next) => next.submitPrompt(prompt, submitOptions)),
+              Effect.provide(databaseContext),
+            );
+          const session = makeSession(handle, chat, feed, releaseSession, isFinished, resubmit);
+          sessionCache.set(chat.id, {
+            model,
+            harness,
+            provider,
+            instructions,
+            location,
+            process: executable.key,
+            authority: spawnAuthority,
+            handle,
+            session,
+          });
+          return session;
+        });
 
       // A verb names only the session, so it acts under the options the session was last opened with: falling back
       // to the defaults would read as a reconfiguration and terminate the live process mid-turn. They hold for the model
@@ -582,33 +580,37 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
         const model = chat.session?.model;
         const opened = openedWith.get(chat.id);
         const defaults = opts?.sessionOptions?.(chat);
-        if (opened !== undefined && options === undefined && (defaults === undefined || opened.model === model)) {
-          // A session moved since it was opened runs its next turn where it is now; until then its process is left alone.
-          return turn && defaults !== undefined && defaults.location !== opened.defaultLocation
-            ? {
-                ...opened,
-                options: { ...opened.options, location: defaults.location },
-                defaultLocation: defaults.location,
-              }
-            : { ...opened, model };
+        if (opened === undefined && defaults === undefined && options === undefined) {
+          return undefined;
         }
-        return defaults === undefined && options === undefined
-          ? undefined
-          : {
-              model,
-              options: { ...opened?.options, ...defaults, ...definedOptions(options) },
-              defaultLocation: defaults?.location,
-            };
+        const reuse =
+          opened !== undefined && options === undefined && (defaults === undefined || opened.model === model);
+        // A session moved since it was opened runs its next turn where it is now; until then its process is left alone.
+        // Nothing else moves it: a new model changes the provider, not the location the open asked for.
+        const moved =
+          opened === undefined ||
+          ((turn || options !== undefined) && defaults !== undefined && defaults.location !== opened.defaultLocation);
+        return {
+          model,
+          options: {
+            ...opened?.options,
+            ...(reuse ? {} : defaults),
+            location: moved ? defaults?.location : opened.options.location,
+            ...definedOptions(options),
+          },
+          defaultLocation: moved ? defaults?.location : opened.defaultLocation,
+        };
       };
       const handleFor = (
         chat: Agent.Session,
         options?: Agent.OpenSessionOptions,
         { turn = false }: { readonly turn?: boolean } = {},
       ): Effect.Effect<SessionHandle, never, Database.Service> =>
+        // Resolved and saved under the lock too, so a verb that overlaps an open sees the options that open saves.
         Effect.suspend(() => {
           const resolved = optionsFor(chat, options, turn);
           // Saved only once the open succeeds, so a refused reopen leaves the session's verbs on the options that worked.
-          return getHandle(chat, resolved?.options, { reopen: options === undefined }).pipe(
+          return acquireHandle(chat, resolved?.options, { reopen: options === undefined }).pipe(
             Effect.tap(() =>
               Effect.sync(() => {
                 if (resolved !== undefined) {
@@ -617,7 +619,7 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
               }),
             ),
           );
-        });
+        }).pipe(lockFor(chat.id).withPermits(1));
 
       // Another session runs under its own authority, so work handed to it would escape what the caller's withholds.
       const refuseRestricted = Verifier.refuseRestricted('Starting a turn in another session');
@@ -687,7 +689,7 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
                     destination.kind === 'session'
                       ? Effect.succeed<Receiver>({
                           session: destination.session,
-                          about: Agent.getCompanionSubject(destination.session),
+                          about: destination.about ?? Agent.getCompanionSubject(destination.session),
                         })
                       : Effect.map(create(destination), (session): Receiver => ({ session, about: destination.about })),
                   ),

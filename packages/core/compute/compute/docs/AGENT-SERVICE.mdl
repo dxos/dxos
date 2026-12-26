@@ -100,7 +100,7 @@ type Destination
   fields:
     kind: session | new
     session?: Session                   # kind session
-    about?: Object                      # kind new: links the session, so the next event about it finds this one
+    about?: Object                      # kind new: links the session, so the next event about it finds this one; kind session: what it is readied for, its companion subject when absent
 ```
 
 ```mdl
@@ -221,10 +221,13 @@ feat F-3: What the app injects
     then: that chat becomes the session, so the open panel shows the turn
   req F-3.3:
     when: a session is used for the first time in a run
-    then: `prepareSession` runs before its turn starts
+    then: `prepareSession` runs before its turn starts, and again for each object the session is first asked about, a task on its task list included
   req F-3.5:
     when: the location `sessionOptions` gives a session changes after it was opened
-    then: its next turn runs there, and its process is left alone until that turn
+    then: its next turn runs there, and its process is left alone until that turn. Changing the session's model does not move it
+  req F-3.6:
+    when: a call that names no options overlaps the `open` of the same session
+    then: the session keeps the options of that `open`, its authority included
   req F-3.4:
     when: an operation sends an event
     then: it does not fire `AssistantEvents.Start`; plugin-assistant fires it from `onStart`
@@ -523,4 +526,22 @@ decision D-29: The session a task is assigned to comes before the session linked
   for: user:dmaretskyi
   affects: [EventTarget, F-1.4, F-2.4]
   why: An assignment names the session doing the work, which is more exact than who owns the task.
+```
+
+```mdl
+decision D-30: The router tells the service which task it found a session by, so the session is readied for that task. Fills in [D-16] and [D-24].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [Destination, EventRouter, F-3.3]
+  why: The session is not the task's companion, so its turn would run without the task's context and skills.
+```
+
+```mdl
+decision D-31: What a session was opened with outlasts a change of its model and a call that overlaps the open. Only the provider follows the model. Fills in [D-26].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.5, F-3.6]
+  why: A session opened on this device would otherwise move to EDGE with a new model, and one opened with restrictions could lose them.
 ```

@@ -16,7 +16,8 @@ export type ObjectEvent = Agent.Event & { readonly target: Extract<Agent.EventTa
 
 /** One answer of the router. */
 export type Destination =
-  | { readonly kind: 'session'; readonly session: Agent.Session }
+  /** `about` is what the session is readied for before the turn; the object it is the companion of when absent. */
+  | { readonly kind: 'session'; readonly session: Agent.Session; readonly about?: Obj.Unknown }
   /** A session that does not exist yet; linked to `about`, so the next event about it reaches the same one. */
   | { readonly kind: 'new'; readonly about: Obj.Unknown };
 
@@ -37,7 +38,11 @@ export const byObject: EventRouter = {
   route: Effect.fnUntraced(function* ({ target: { object } }) {
     const parent = Obj.getParent(object);
     const subject = Obj.instanceOf(Project.Project, parent) ? parent : object;
-    const session = newest(yield* assignedSessions(object)) ?? newest(yield* companionSessions(subject));
+    const assigned = newest(yield* assignedSessions(object));
+    if (assigned) {
+      return [{ kind: 'session', session: assigned, about: object }];
+    }
+    const session = newest(yield* companionSessions(subject));
     return [session ? { kind: 'session', session } : { kind: 'new', about: subject }];
   }),
 };
