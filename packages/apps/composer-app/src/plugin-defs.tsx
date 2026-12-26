@@ -125,14 +125,15 @@ import { type ScriptedScene } from './util/index.ts';
 export type { PluginConfig, State } from './plugin-defs.core.tsx';
 
 /**
- * Plugin keys enabled by default for new users, per environment (dev/local).
+ * Plugin keys enabled by default for new users, per environment (dev/preview/local).
  *
- * New keys go in the `isDev` block, and only for plugins that hit no permission-gated API on
- * activation: a `fetch` or `WebSocket` to localhost raises Chrome's local network prompt at boot.
+ * New keys go in the `isDev` block, or in `isDev || isPreview` to reach preview too, and only for
+ * plugins that hit no permission-gated API on activation: a `fetch` or `WebSocket` to localhost
+ * raises Chrome's local network prompt at boot.
  *
  * NOTE: Keep alphabetically sorted.
  */
-export const getDefaults = ({ isDev, isLocal, isMobile, scriptedModel }: PluginConfig): string[] =>
+export const getDefaults = ({ isDev, isLocal, isMobile, isPreview, scriptedModel }: PluginConfig): string[] =>
   [
     // The mocked service-discovery scene: its mock services and the budget its demo sets.
     scriptedModel === 'service-discovery' && [
@@ -170,13 +171,19 @@ export const getDefaults = ({ isDev, isLocal, isMobile, scriptedModel }: PluginC
     // listed under labs below; the dedupe at the end collapses the two entries.
     TranscriptionPlugin.meta.profile.key,
 
+    // Dev and preview defaults.
+    (isDev || isPreview) && [
+      BrainPlugin.meta.profile.key,
+      CallsPlugin.meta.profile.key,
+      MeetingPlugin.meta.profile.key,
+    ],
+
     // Dev-only defaults (`isDev`: the `dev` environment or local `DX_DEV=true` — not preview, not a
     // plain `serve`). Sidekick is also gated on `isDev` for availability, not just defaults (below).
     isDev && [
       AutocuePlugin.meta.profile.key,
       BloggerPlugin.meta.profile.key,
       BookmarksPlugin.meta.profile.key,
-      CallsPlugin.meta.profile.key,
       CloudflareOsPlugin.meta.profile.key,
       CodePlugin.meta.profile.key,
       CodeGraphPlugin.meta.profile.key,
@@ -198,7 +205,6 @@ export const getDefaults = ({ isDev, isLocal, isMobile, scriptedModel }: PluginC
       LibraryPlugin.meta.profile.key,
       LingoPlugin.meta.profile.key,
       MagazinePlugin.meta.profile.key,
-      MeetingPlugin.meta.profile.key,
       MeetingRecorderPlugin.meta.profile.key,
       OsrmPlugin.meta.profile.key,
       PaymentsPlugin.meta.profile.key,
