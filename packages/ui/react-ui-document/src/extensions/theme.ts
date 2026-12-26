@@ -151,8 +151,16 @@ export const defaultTheme = Wordgard.theme({
   // Typography (the Tailwind preflight resets these).
   //
 
+  // Inline, so hovering an image leaves the paragraph to size it: in Wordgard's inline-block, an image as wide as its
+  // container has no width, and leaves the pointer that drew the handle. The handle then has only a line to be tall in.
   '.wg-resize-hover': {
+    display: 'inline',
+    lineHeight: 'normal',
     verticalAlign: 'bottom',
+  },
+  '.wg-resize-handle': {
+    height: 'auto',
+    aspectRatio: '1',
   },
   '.wg-object-embed': {
     margin: '0 0 0.75em',
@@ -161,8 +169,7 @@ export const defaultTheme = Wordgard.theme({
     [content('p', 'ul', 'ol', 'blockquote', 'pre', 'table', 'figure')]: {
       margin: '0 0 0.75em',
     },
-    // Wordgard lays images out inline (a figure aligns its image as text, and hovering wraps it in an inline-block for
-    // the resize handle); the Tailwind preflight makes every image a block.
+    // Wordgard lays images out inline (a figure aligns its image as text); the Tailwind preflight makes every image a block.
     [content('img')]: {
       display: 'inline',
       verticalAlign: 'bottom',
