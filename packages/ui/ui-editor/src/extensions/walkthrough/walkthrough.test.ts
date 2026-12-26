@@ -10,7 +10,7 @@ import { describe, expect, test } from 'vitest';
 import { invariant } from '@dxos/invariant';
 
 import { createMarkdownExtensions } from '../language/index.ts';
-import { type DiffLayout, diffBlocks } from './diff-block.ts';
+import { type DiffLayout, diffBlocks, findDiffLine } from './diff-block.ts';
 import { walkthroughOutline, walkthroughSidebar } from './sidebar.ts';
 
 const DOC = [
@@ -87,6 +87,16 @@ describe('DiffBlockWidget', () => {
 
     return dom;
   };
+
+  test('finds an unchanged line by its number on either side, in both layouts', () => {
+    const doc = ['```diff file=src/a.ts', '@@ -100,1 +100,2 @@', '+added();', ' keep();', '```'].join('\n');
+    for (const layout of ['split', 'inline'] as const) {
+      const dom = render(doc, layout);
+      expect(findDiffLine(dom, { side: 'before', line: 100 })?.textContent).to.contain('keep();');
+      expect(findDiffLine(dom, { side: 'after', line: 101 })?.textContent).to.contain('keep();');
+      expect(findDiffLine(dom, { side: 'after', line: 100 })?.textContent).to.contain('added();');
+    }
+  });
 
   test('renders the header from the fence metadata', () => {
     const dom = render(DOC, 'split');

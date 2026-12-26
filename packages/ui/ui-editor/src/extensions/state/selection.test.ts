@@ -49,11 +49,12 @@ describe('selectionState', () => {
   const restored: EditorSelectionState = { scrollTo: 12, scrollOffset: 3, selection: { anchor: 15, head: 15 } };
 
   test('records the caret after a change', async ({ expect }) => {
-    const recorded = await new Promise<EditorSelectionState>((resolve) => {
-      const view = createRecordingView({ get: () => undefined, set: (_id, state) => resolve(state) });
+    const recorded = await new Promise<{ id: string; state: EditorSelectionState }>((resolve) => {
+      const view = createRecordingView({ get: () => undefined, set: (id, state) => resolve({ id, state }) });
       view.dispatch({ selection: { anchor: 4 } });
     });
-    expect(recorded.selection).toEqual({ anchor: 4, head: 4 });
+    expect(recorded.id).toBe(DOC_ID);
+    expect(recorded.state.selection).toEqual({ anchor: 4, head: 4 });
   });
 
   // The content fill at mount records the top of the document; that write must not land over the

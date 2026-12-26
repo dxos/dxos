@@ -150,7 +150,7 @@ export const Files: Story = {
   },
 };
 
-/** A link to a line of a file opens on the Files tab, at that file and line. */
+/** A link to a line of a file opens on the Files tab, at that file and line; coming back to the file does not. */
 export const LinkedLine: Story = {
   args: {
     target: {
@@ -172,5 +172,11 @@ export const LinkedLine: Story = {
       },
       { timeout: 10_000 },
     );
+
+    await userEvent.click(canvas.getByTestId('pull-request.toolbar.next-file'));
+    await waitFor(() => expect(files.textContent).not.toContain('opts?.activity'), { timeout: 10_000 });
+    await userEvent.click(canvas.getByTestId('pull-request.toolbar.previous-file'));
+    await waitFor(() => expect(files.querySelector('.cm-diff-line')).not.toBeNull(), { timeout: 10_000 });
+    await expect(files.querySelector('.cm-scroller')?.scrollTop).toBe(0);
   },
 };

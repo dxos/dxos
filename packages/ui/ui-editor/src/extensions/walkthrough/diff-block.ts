@@ -64,8 +64,7 @@ export type DiffLineTarget = {
 export const findDiffLine = (
   root: ParentNode,
   { side, line }: Pick<DiffLineTarget, 'side' | 'line'>,
-): HTMLElement | undefined =>
-  root.querySelector<HTMLElement>(`.cm-diff-line[data-side="${side}"][data-line="${line}"]`) ?? undefined;
+): HTMLElement | undefined => root.querySelector<HTMLElement>(`.cm-diff-line[data-${side}="${line}"]`) ?? undefined;
 
 /**
  * Renders ```diff fenced blocks as diff chunks inside an otherwise ordinary markdown document, so a
@@ -345,7 +344,7 @@ class DiffBlockWidget extends WidgetType {
     if (row.before) {
       grid.appendChild(number(row.before.number, removal ? '-' : undefined, removal ? 'removed' : undefined));
       const cell = grid.appendChild(code(row.before.text, removal ? 'removed' : undefined));
-      address(cell, 'before', row.before.number);
+      address(cell, { before: row.before });
       this.#attachComment(cell, 'before', row.before.number, row.before.text);
       pending.push({ element: cell, side: 'before', index: before.length });
       before.push(row.before.text);
@@ -359,7 +358,7 @@ class DiffBlockWidget extends WidgetType {
         number(row.after.number, addition ? '+' : undefined, addition ? 'added' : undefined, 'cm-diff-split'),
       );
       const cell = grid.appendChild(code(row.after.text, addition ? 'added' : undefined));
-      address(cell, 'after', row.after.number);
+      address(cell, { after: row.after });
       this.#attachComment(cell, 'after', row.after.number, row.after.text);
       pending.push({ element: cell, side: 'after', index: after.length });
       after.push(row.after.text);
@@ -392,8 +391,8 @@ class DiffBlockWidget extends WidgetType {
       // Context lines are highlighted from the `after` text, which holds every line the result has.
       const side = line.kind === 'removed' ? 'before' : 'after';
       const lineNumber = side === 'before' ? line.before?.number : line.after?.number;
+      address(element, line);
       if (lineNumber !== undefined) {
-        address(element, side, lineNumber);
         this.#attachComment(element, side, lineNumber, cell.text);
       }
       const source = side === 'before' ? before : after;
@@ -459,10 +458,14 @@ class DiffBlockWidget extends WidgetType {
 // Cells
 //
 
-/** Marks a code cell with the line it shows, which {@link findDiffLine} looks up. */
-const address = (cell: HTMLElement, side: DiffLineTarget['side'], line: number): void => {
-  cell.dataset.side = side;
-  cell.dataset.line = String(line);
+/** Marks a code cell with the line it shows on each side, which {@link findDiffLine} looks up. */
+const address = (cell: HTMLElement, { before, after }: Pick<DiffRow, 'before' | 'after'>): void => {
+  if (before) {
+    cell.dataset.before = String(before.number);
+  }
+  if (after) {
+    cell.dataset.after = String(after.number);
+  }
 };
 
 const number = (value: number | undefined, marker?: string, status?: string, ...classes: string[]): HTMLElement => {

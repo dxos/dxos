@@ -35,15 +35,21 @@ describe('opensPullRequest', () => {
   });
 });
 
-test('the whole link survives the trip to Composer', ({ expect }) => {
-  const link = `${REPO}/pull/1/files?w=1&x=2#diff-abcR12`;
-  const url = new URL(toComposerUrl('https://composer.space', link));
-  expect(url.origin).toBe('https://composer.space');
-  expect(url.searchParams.get('githubPullRequest')).toBe(link);
+describe('toComposerUrl', () => {
+  test('the whole link survives the trip to Composer', ({ expect }) => {
+    const link = `${REPO}/pull/1/files?w=1&x=2#diff-abcR12`;
+    const url = new URL(toComposerUrl('https://composer.space', link));
+    expect(url.origin).toBe('https://composer.space');
+    expect(url.searchParams.get('githubPullRequest')).toBe(link);
+  });
 });
 
-test('the rule leaves links from Composer and GitHub alone', ({ expect }) => {
-  const { condition, action } = createRule('http://localhost:5173/');
-  expect(condition.excludedInitiatorDomains).toEqual(['github.com', 'localhost']);
-  expect(action.redirect?.regexSubstitution).toBe('http://localhost:5173/?githubPullRequest=https://github.com/\\1\\2');
+describe('createRule', () => {
+  test('the rule leaves links from Composer and GitHub alone', ({ expect }) => {
+    const { condition, action } = createRule('http://localhost:5173/');
+    expect(condition.excludedInitiatorDomains).toEqual(['github.com', 'localhost']);
+    expect(action.redirect?.regexSubstitution).toBe(
+      'http://localhost:5173/?githubPullRequest=https://github.com/\\1\\2',
+    );
+  });
 });

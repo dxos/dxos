@@ -23,38 +23,6 @@ import { PullRequest } from '@dxos/types';
 import { GITHUB_PROVIDER_ID, GITHUB_SOURCE } from '../constants.ts';
 import { createPullRequestsExtensions } from './app-graph-builder.ts';
 
-const setup = async () => {
-  const harness = await Harness.createComposerTestApp({
-    plugins: [ClientPlugin.make({ types: [AccessToken.AccessToken, Connection.Connection, PullRequest.PullRequest] })],
-  });
-  const client = harness.get(ClientCapabilities.Client);
-  await client.waitUntilInitialized();
-  await harness.invoke(ClientOperation.CreateIdentity, {});
-  const space = await client.spaces.create();
-  await space.waitUntilReady();
-
-  const builder = harness.get(AppCapabilities.AppGraph);
-  // Stands for the space's node, which the test app does not have.
-  const spaceNode = AppGraphBuilder.createExtension({
-    id: 'space',
-    match: GraphNodeMatcher.whenRoot,
-    connector: () =>
-      Effect.succeed([AppGraphNode.make({ id: space.id, type: 'org.dxos.type.space', data: space, properties: {} })]),
-  });
-  AppGraphBuilder.addExtension(builder, await harness.runPromise(spaceNode));
-  AppGraphBuilder.addExtension(builder, await harness.runPromise(createPullRequestsExtensions()));
-
-  const childrenOf = async (id: string) => {
-    AppGraph.expandSync(builder.graph, id, 'child');
-    await AppGraphBuilder.flush(builder);
-    return AppGraph.getConnections(builder.graph, id, 'child').map((node) => node.id);
-  };
-  const spacePath = `${GraphNode.RootId}/${space.id}`;
-  const group = `${spacePath}/${GraphPath.GroupSegments.development}`;
-  await childrenOf(GraphNode.RootId);
-  return { harness, builder, space, childrenOf, spacePath, group };
-};
-
 describe('the pull requests page in the navigation tree', () => {
   test('appears once the space holds a pull request', async ({ expect }) => {
     const { harness, space, childrenOf, spacePath, group } = await setup();
@@ -89,3 +57,35 @@ describe('the pull requests page in the navigation tree', () => {
     await expect.poll(() => childrenOf(spacePath)).toEqual([group]);
   });
 });
+
+const setup = async () => {
+  const harness = await Harness.createComposerTestApp({
+    plugins: [ClientPlugin.make({ types: [AccessToken.AccessToken, Connection.Connection, PullRequest.PullRequest] })],
+  });
+  const client = harness.get(ClientCapabilities.Client);
+  await client.waitUntilInitialized();
+  await harness.invoke(ClientOperation.CreateIdentity, {});
+  const space = await client.spaces.create();
+  await space.waitUntilReady();
+
+  const builder = harness.get(AppCapabilities.AppGraph);
+  // Stands for the space's node, which the test app does not have.
+  const spaceNode = AppGraphBuilder.createExtension({
+    id: 'space',
+    match: GraphNodeMatcher.whenRoot,
+    connector: () =>
+      Effect.succeed([AppGraphNode.make({ id: space.id, type: 'org.dxos.type.space', data: space, properties: {} })]),
+  });
+  AppGraphBuilder.addExtension(builder, await harness.runPromise(spaceNode));
+  AppGraphBuilder.addExtension(builder, await harness.runPromise(createPullRequestsExtensions()));
+
+  const childrenOf = async (id: string) => {
+    AppGraph.expandSync(builder.graph, id, 'child');
+    await AppGraphBuilder.flush(builder);
+    return AppGraph.getConnections(builder.graph, id, 'child').map((node) => node.id);
+  };
+  const spacePath = `${GraphNode.RootId}/${space.id}`;
+  const group = `${spacePath}/${GraphPath.GroupSegments.development}`;
+  await childrenOf(GraphNode.RootId);
+  return { harness, builder, space, childrenOf, spacePath, group };
+};

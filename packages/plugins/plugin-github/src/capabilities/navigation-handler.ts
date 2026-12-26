@@ -147,14 +147,25 @@ const findSpace = Effect.fnUntraced(function* (
   const matches = yield* Effect.forEach(
     spaces.filter((space) => space.state.get() !== SpaceState.SPACE_INACTIVE),
     (space) =>
-      Effect.promise(async () => {
+      Effect.tryPromise(async () => {
+        // With `lazySpaceOpen` a space stays closed until something opens it, and waiting alone never ends.
+        if (space.state.get() === SpaceState.SPACE_CLOSED) {
+          await space.open();
+        }
         await space.waitUntilReady();
         const [pullRequests, repos] = await Promise.all([
           space.db.query(Filter.type(PullRequest.PullRequest, { owner, repo, number })).run(),
           space.db.query(Filter.type(Repo.Repo, { owner, name: repo })).run(),
         ]);
         return { space, pullRequest: pullRequests.length > 0, repo: repos.length > 0 };
-      }).pipe(Effect.timeoutOption(SPACE_TIMEOUT), Effect.map(Option.getOrUndefined)),
+      }).pipe(
+        Effect.timeout(SPACE_TIMEOUT),
+        // One broken space must not keep the others from being searched.
+        Effect.catch((error) => {
+          log.warn('space not searched for the pull request', { space: space.id, error });
+          return Effect.succeed(undefined);
+        }),
+      ),
     { concurrency: 'unbounded' },
   );
   return (matches.find((match) => match?.pullRequest) ?? matches.find((match) => match?.repo))?.space;

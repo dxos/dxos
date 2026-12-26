@@ -148,7 +148,7 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
 
   // A link into the changes opens the files tab at once, then its file and line when the diff has loaded.
   const target = usePullRequestTarget(pullRequest.id);
-  const targetLine = useFollowTarget(target, files.files, select);
+  const targetLine = useFollowTarget(target, files.files, tab === 'files' ? file?.path : undefined, select);
   useEffect(() => {
     if (target) {
       setTab('files');
@@ -558,7 +558,7 @@ export const PullRequestArticle = ({ role, attendableId, subject: pullRequest }:
               <PullRequestFiles
                 tree={files.tree}
                 file={file}
-                line={file && targetLine?.path === file.path ? targetLine.line : undefined}
+                line={targetLine}
                 reviewed={files.reviewed}
                 total={files.files.length}
                 error={diff.error && t('files-error.message')}

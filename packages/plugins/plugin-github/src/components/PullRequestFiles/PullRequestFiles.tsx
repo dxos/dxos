@@ -23,7 +23,7 @@ export type PullRequestFilesProps = {
   tree?: FileNode;
   /** The file on screen. */
   file?: PatchFile;
-  /** The line of the file to bring into view. */
+  /** The line of the file to keep in view. */
   line?: Pick<DiffLineTarget, 'side' | 'line'>;
   reviewed: ReadonlySet<string>;
   total: number;

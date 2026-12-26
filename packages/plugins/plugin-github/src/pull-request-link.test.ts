@@ -40,6 +40,11 @@ describe('parsePullRequestLink', () => {
     expect(target('L7-R12')).toEqual({ files: true, fileHash: README_HASH, line: { side: 'before', line: 7 } });
   });
 
+  test('a line of a single commit opens the file only', ({ expect }) => {
+    const url = `${PULL}/commits/abc#diff-${README_HASH}R12`;
+    expect(parsePullRequestLink(url)).toEqual({ reference, target: { files: true, fileHash: README_HASH } });
+  });
+
   test('anything else is not a pull request', ({ expect }) => {
     for (const url of [
       'https://github.com/dxos/dxos',

@@ -477,7 +477,7 @@ feat F-9: Pull Request Review
       browser extension does with every pull request link
     then: the pull request opens in the space that holds it, else the one that holds its repository, else the
       active one, imported if no space holds it; a link into the changed files opens the Files tab at the
-      linked file and line
+      linked file and line, or at the file alone for a line of a single commit, which is numbered differently
 
   req F-9.15:
     when: the pull request a link names cannot be imported
@@ -923,7 +923,7 @@ decision D-11: The extension hands Composer the link in a query parameter, and C
   by: agent:claude-code
   for: user:dmaretskyi
   affects: [F-9.14, F-9.15]
-  why: A redirect works in any Composer without pairing the extension to a tab, and "Open on GitHub" has to be able to leave.
+  why: Fills in [D-10]. A redirect works in any Composer without pairing the extension to a tab, and "Open on GitHub" has to be able to leave.
   rejected:
     - Sending the page's snapshot as the Composer extension does [F-9.5]: it needs GitHub's page to load first.
 ```
