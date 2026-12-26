@@ -225,9 +225,9 @@ export const ThreadsScripted: Story = {
     // Two threads work at once: a column each, and a step of each counting in the one panel.
     await waitFor(() => expect(columns()).toBe(THREAD_TASKS.length), { timeout: 60_000 });
     await waitFor(
-      () => {
+      async () => {
         for (const { outline } of THREAD_TASKS) {
-          expect(time(outline).dataset.running).toBe('true');
+          await expect(time(outline).dataset.running).toBe('true');
         }
       },
       { timeout: 60_000 },
@@ -238,9 +238,9 @@ export const ThreadsScripted: Story = {
     // Every thread reports and every clock stops.
     await waitFor(() => expect(columns()).toBe(0), { timeout: 120_000 });
     await waitFor(
-      () => {
-        expect(times()).toHaveLength(total);
-        expect(times().every((time) => time.dataset.running === 'false')).toBe(true);
+      async () => {
+        await expect(times()).toHaveLength(total);
+        await expect(times().every((time) => time.dataset.running === 'false')).toBe(true);
       },
       { timeout: 60_000 },
     );
