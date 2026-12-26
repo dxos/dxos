@@ -849,23 +849,22 @@ export const serviceFromHandles = (
   const verbs = verbsFromHandles(handleFor);
   return {
     ...verbs,
-    sendEvent: ({ content, target, sender, annotations }, { wait = false } = {}) =>
-      Effect.gen(function* () {
-        if (target.kind !== 'session') {
-          return yield* Effect.die(new Error(`Agent.sendEvent to a target of kind ${target.kind} is not implemented.`));
-        }
-        const { session, thread } = target;
-        const handle = yield* withDatabaseOf(session, handleFor(session));
-        yield* handle.submitPrompt(content, {
-          ...(sender ? { sender } : {}),
-          ...(thread ? { thread } : {}),
-          ...(annotations ? { annotations } : {}),
-        });
-        if (wait) {
-          yield* verbs.waitForCompletion(session);
-        }
-        return { sessions: [session] };
-      }),
+    sendEvent: Effect.fnUntraced(function* ({ content, target, sender, annotations }, { wait = false } = {}) {
+      if (target.kind !== 'session') {
+        return yield* Effect.die(new Error(`Agent.sendEvent to a target of kind ${target.kind} is not implemented.`));
+      }
+      const { session, thread } = target;
+      const handle = yield* withDatabaseOf(session, handleFor(session));
+      yield* handle.submitPrompt(content, {
+        ...(sender ? { sender } : {}),
+        ...(thread ? { thread } : {}),
+        ...(annotations ? { annotations } : {}),
+      });
+      if (wait) {
+        yield* verbs.waitForCompletion(session);
+      }
+      return { sessions: [session] };
+    }),
     delegate: () => Effect.die(new Error('Agent.delegate is not implemented.')),
     hydrate: () => Effect.void,
   };

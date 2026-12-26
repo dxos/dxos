@@ -132,13 +132,15 @@ rule agent-event-names-its-object: An event about an object targets the object, 
 rule agent-trigger-declares-the-service: An operation that triggers an agent declares `Agent.Service` and starts nothing
   `Agent.Service` is a contract in `@dxos/compute`, so a plugin can trigger an agent without
   depending on plugin-assistant, and the service itself starts the assistant before the first event
-  (`AgentService.Options.onStart`). Flag an operation whose handler calls an `Agent` verb and does
-  not list `Agent.Service` in its `services`, one that reads it with `Effect.serviceOption`, code
-  outside plugin-assistant that activates `AssistantEvents.Start` or takes `Plugin.Service` in
-  order to send an event, and a plugin that adds a dependency on `@dxos/plugin-assistant` only to
-  invoke `RunPromptInChat`. Do not flag a module's `activatesOn: AssistantEvents.Start`, code that
-  offers a UI control only where some plugin provides the service, or a handler that uses only the
-  functions of the current session, which need `Process.ManagerService`. Fix: `services:
+  (`AgentService.Options.onStart`). Flag an operation definition (`Operation.make`) whose handler
+  calls an `Agent` verb and which does not list `Agent.Service` in its `services`, a handler that
+  reads it with `Effect.serviceOption`, code outside plugin-assistant that activates
+  `AssistantEvents.Start` or takes `Plugin.Service` in order to send an event, and a plugin that
+  adds a dependency on `@dxos/plugin-assistant` only to invoke `RunPromptInChat`. Do not flag a file
+  that holds only the handler, since the definition with its `services` is usually in another one
+  (`types/*Operation.ts`, `definitions.ts`), a module's `activatesOn: AssistantEvents.Start`, code
+  that offers a UI control only where some plugin provides the service, or a handler that uses only
+  the functions of the current session, which need `Process.ManagerService`. Fix: `services:
   [Agent.Service, ...]` on the operation and `yield* Agent.sendEvent(...)` in its handler.
   scope: repo
   files:
@@ -149,7 +151,7 @@ rule agent-trigger-declares-the-service: An operation that triggers an agent dec
   context: diff
   system-one: on
   severity: warn
-  question: Does this change trigger an agent without declaring `Agent.Service`, or by starting the assistant or depending on plugin-assistant itself?
+  question: Does this change define an operation that triggers an agent without `Agent.Service` in its `services`, read that service optionally, or trigger an agent by starting the assistant or depending on plugin-assistant itself?
 ```
 
 ```mdl
