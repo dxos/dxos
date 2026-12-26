@@ -5,19 +5,20 @@
 import React, { type PropsWithChildren, useDeferredValue, useMemo, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
-import { Filter } from '@dxos/echo';
+import { Filter, Obj } from '@dxos/echo';
 import { type Fact } from '@dxos/echo-memory';
 import { useQuery } from '@dxos/echo-react';
 import { type SpaceId } from '@dxos/keys';
-import { entityFinder } from '@dxos/pipeline-conversation';
+import { Profile, entityFinder } from '@dxos/pipeline-conversation';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
+import * as Markdown from '@dxos/plugin-document/Markdown';
 import { FactViewer, type FactViewerRootProps } from '@dxos/react-ui-rdf';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import * as Panel from '@dxos/react-ui/Panel';
 import * as Tabs from '@dxos/react-ui/Tabs';
 import * as ToggleGroup from '@dxos/react-ui/ToggleGroup';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
-import { Organization, Person } from '@dxos/types';
+import { Organization, Outline, Person } from '@dxos/types';
 
 import { BrainCapabilities } from '#types';
 
@@ -161,9 +162,18 @@ const SpaceFacts = ({
   const client = Hooks.useCapability(ClientCapabilities.Client);
   const stored = useFacts(client, spaceId);
   const facts = useMemo(() => listedFacts(stored ?? []), [stored]);
+  const db = client.spaces.get(spaceId)?.db;
+  const documents = useQuery(db, Filter.type(Markdown.Document));
+  const outlines = useQuery(db, Filter.type(Outline.Outline));
+  const sourceLabel = useMemo(() => {
+    const labels = new Map(
+      [...documents, ...outlines].map((article) => [Profile.uriOf(article), Obj.getLabel(article)]),
+    );
+    return (source: string) => labels.get(source.split('#')[0]);
+  }, [documents, outlines]);
   const all = useMemo(() => names ?? namedEntities(stored ?? []), [names, stored]);
   return (
-    <FactList facts={facts} names={all}>
+    <FactList facts={facts} names={all} sourceLabel={sourceLabel}>
       {children}
     </FactList>
   );

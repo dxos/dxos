@@ -36,6 +36,13 @@ describe('documentBlocks', () => {
     expect(documentBlocks(text).map(({ text }) => text)).toEqual(['See Priya at  now.', 'After.']);
   });
 
+  test('emphasis is not part of what a paragraph says, so formatting a word keeps its key', ({ expect }) => {
+    const [{ text }] = documentBlocks('It needs **40 TB** of *fast* __cheap__ _new_ ~~old~~ `ssd` ***storage***.');
+    expect(text).toBe('It needs 40 TB of fast cheap new old ssd storage.');
+    const plain = '* one\n* two * 3 * 4 is a_b_c and 2*3*4';
+    expect(documentBlocks(plain)[0].text).toBe(plain);
+  });
+
   test('an unclosed fence leaves out the rest', ({ expect }) => {
     expect(documentBlocks('Before.\n\n```\nAfter.').map(({ text }) => text)).toEqual(['Before.']);
   });

@@ -58,6 +58,7 @@ type FactViewerContextValue = {
   turtle: boolean;
   setTurtle: (turtle: boolean) => void;
   groupBy: GroupBy;
+  sourceLabel?: (source: string) => string | undefined;
   selected?: string | null;
   onSelect?: (fact: Fact.Fact) => void;
 };
@@ -84,7 +85,7 @@ type FactViewerRootProps = Util.ThemedClassName<{
   predicate?: string;
   /** Lists facts by the entity they are about (default), or by the source they were read from, newest first. */
   groupBy?: GroupBy;
-  /** Heading of a source's group. */
+  /** What to call a source: the heading of its group, or part of what a fact is attributed to. */
   sourceLabel?: (source: string) => string | undefined;
   /** Id of the selected fact, or null for none; when omitted each group tracks its own. */
   selected?: string | null;
@@ -145,10 +146,11 @@ const FactViewerRoot = forwardRef<HTMLDivElement, FactViewerRootProps>(
         turtle,
         setTurtle,
         groupBy,
+        sourceLabel,
         selected,
         onSelect,
       }),
-      [facts, context, predicate, groups, graph, filter, view, turtle, groupBy, selected, onSelect],
+      [facts, context, predicate, groups, graph, filter, view, turtle, groupBy, sourceLabel, selected, onSelect],
     );
 
     return (
@@ -383,8 +385,11 @@ const FactViewerRow = forwardRef<HTMLDivElement, FactViewerRowProps>(
   ({ classNames, fact, conflicting }, forwardedRef) => {
     const { assertion, factuality, attribution } = fact;
     // A row can render outside a Root (composed by hand), where it has no Turtle toggle.
-    const { turtle = false, groupBy = 'subject' } = useContext(FactViewerContext) ?? {};
+    const { turtle = false, groupBy = 'subject', sourceLabel } = useContext(FactViewerContext) ?? {};
     const source = useMemo(() => (turtle ? formatRawFact(fact) : undefined), [turtle, fact]);
+    // An object's address tells a reader nothing.
+    const origin =
+      sourceLabel?.(attribution.source) ?? (/^echo:/.test(attribution.source) ? undefined : attribution.source);
     return (
       <Listbox.Item id={fact.id} classNames={styles.row({ conflicting, class: mx(classNames) })} ref={forwardedRef}>
         {assertion.quote && <div className={styles.rowQuote()}>"{assertion.quote}"</div>}
@@ -410,9 +415,7 @@ const FactViewerRow = forwardRef<HTMLDivElement, FactViewerRowProps>(
 
         {groupBy !== 'source' && (
           <div className={styles.rowAttribution()}>
-            {[attribution.agent, attribution.source, formatDate(attribution.generatedAtTime)]
-              .filter(Boolean)
-              .join(' · ')}
+            {[attribution.agent, origin, formatDate(attribution.generatedAtTime)].filter(Boolean).join(' · ')}
           </div>
         )}
 

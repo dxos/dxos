@@ -14,7 +14,7 @@ import { Profile } from '@dxos/pipeline-conversation';
 import * as UiHooks from '@dxos/react-ui/Hooks';
 import { Outline } from '@dxos/types';
 
-import { ArticleInsights as Settings, BrainCapabilities, BrainOperation } from '#types';
+import { BrainCapabilities, BrainOperation, ArticleInsights as Settings } from '#types';
 
 import { type Article } from '../../article-text.ts';
 import { useArticleBlocks, useArticleFacts } from '../../hooks/use-article.ts';

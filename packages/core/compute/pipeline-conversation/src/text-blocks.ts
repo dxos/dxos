@@ -18,13 +18,19 @@ const ITEM = /^(\s*)(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*)$/;
 const CHECKBOX = /^(\s*(?:[-*+]|\d+[.)])\s+)\[[ xX]\]\s+/;
 const FRONT_MATTER = /^---\n[\s\S]*?\n---(?:\n|$)/;
 
-/** The words of a line: a link's label without its address, and no images, web addresses or HTML. */
+/**
+ * The words of a line: a link's label without its address, and no emphasis, images, web addresses or HTML. A quote is
+ * looked for in these words, and a model leaves the formatting out of one.
+ */
 const toProse = (line: string): string =>
   line
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/<[^>\n]+>/g, '')
     .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, '')
+    .replace(/(\*\*|~~|`)(?=\S)(.+?)(?<=\S)\1/g, '$2')
+    .replace(/(?<![\p{L}\p{N}*])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?![\p{L}\p{N}*])/gu, '$1')
+    .replace(/(?<![\p{L}\p{N}_])(__|_)(?=[^\s_])(.+?)(?<=[^\s_])\1(?![\p{L}\p{N}_])/gu, '$2')
     .trimEnd();
 
 /** The lines outside fenced code and front matter; fenced ones come out blank, so they still end a paragraph. */

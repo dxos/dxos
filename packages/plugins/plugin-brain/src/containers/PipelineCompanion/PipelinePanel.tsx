@@ -144,11 +144,15 @@ const PipelineStats = ({ state, entities }: PipelineStatsProps) => {
           [t('pipeline-time.label'), `${moment(state.startedAt)} → ${moment(state.endedAt)} UTC`],
           [t('pipeline-duration.label'), elapsed(state) ?? '–'],
           [
-            t('pipeline-messages.label'),
+            sum.first ? t('pipeline-messages.label') : (stages[0]?.label ?? t('pipeline-messages.label')),
             state.id ? count(sum.items) : `${count(sum.items)} · ${count(sum.sources)} channels`,
           ],
-          [t('pipeline-first.label'), moment(sum.first)],
-          [t('pipeline-last.label'), moment(sum.last)],
+          ...(sum.first
+            ? [
+                [t('pipeline-first.label'), moment(sum.first)],
+                [t('pipeline-last.label'), moment(sum.last)],
+              ]
+            : []),
           [t('pipeline-facts.label'), state.facts !== undefined ? count(state.facts) : '–'],
           [t('pipeline-calls.label'), `${count(sum.calls)} · ${count(sum.tokens)} tokens`],
           [t('pipeline-cost.label'), sum.costUsd !== undefined ? usd(sum.costUsd) : '–'],

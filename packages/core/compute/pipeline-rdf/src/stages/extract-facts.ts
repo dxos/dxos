@@ -270,7 +270,7 @@ const extractLlmDocFacts = (
           labelled.push([fact, candidate.graph ?? '']);
         }
       }
-      names.push(...(payload.names ?? []));
+      names.push(...((options?.names && payload.names) || []));
     }
     labelled.push(...toMentions(names, doc, context));
     return placeFacts(doc, labelled, context.ontology);
@@ -459,7 +459,7 @@ const extractLlmTranscriptFacts = (
           labelled.get(target)?.push([fact, candidate.graph ?? '']);
         }
       }
-      names.push(...(payload.names ?? []));
+      names.push(...((options?.names && payload.names) || []));
     }
     for (const [{ doc }, facts] of labelled) {
       facts.push(...toMentions(names, doc, context));

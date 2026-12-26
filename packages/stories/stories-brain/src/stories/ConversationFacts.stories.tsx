@@ -38,7 +38,7 @@ import * as StoryAiPlugin from '@dxos/storybook-testing/StoryAiPlugin';
 import * as StoryHarness from '@dxos/storybook-testing/StoryHarness';
 import { Channel, Message, Organization, Person, Thread } from '@dxos/types';
 
-const COMPANIONS = ['facts', 'pipeline'];
+const COMPANIONS = ['insights'];
 
 const LUCIA = { name: 'Lucía Ferreira', email: 'lucia@example.com' };
 const BEN = { name: 'Ben Achterberg', email: 'ben@example.com' };
@@ -419,7 +419,7 @@ export const Assistant: Story = { decorators: assistantDecorators(scriptedAssist
 
 /**
  * People, organizations and places are found in the messages. Priya, Northpine and Okapi are contacts of the space and
- * are linked to them; Idris, Mei and Halden Labs are not, so they stay names. The Pipeline tab lists them.
+ * are linked to them; Idris, Mei and Halden Labs are not, so they stay names. Insights and its Pipeline tab list them.
  */
 export const Entities: Story = { decorators: decorators(seedEntities, scriptedEntities) };
 
@@ -556,7 +556,7 @@ export const TestEntities: Story = {
   ...Entities,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole('tab', { name: 'Pipeline' }, BOOT));
+    await userEvent.click(await canvas.findByTestId('brain.insights.tab.pipeline', undefined, BOOT));
     await expect(await canvas.findByTestId('brain.pipeline.diagram', undefined, BOOT)).toHaveTextContent(
       'Extract facts',
     );

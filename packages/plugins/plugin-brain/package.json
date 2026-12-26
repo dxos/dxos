@@ -64,6 +64,11 @@
       "types": "./dist/types/src/types/BrainEvents.d.ts",
       "import": "./dist/lib/BrainEvents.mjs"
     },
+    "./ArticleInsights": {
+      "source": "./src/types/ArticleInsights.ts",
+      "types": "./dist/types/src/types/ArticleInsights.d.ts",
+      "import": "./dist/lib/ArticleInsights.mjs"
+    },
     "./BrainOperation": {
       "source": "./src/types/BrainOperation.ts",
       "types": "./dist/types/src/types/BrainOperation.d.ts",
@@ -121,6 +126,9 @@
       ],
       "BrainEvents": [
         "dist/types/src/types/BrainEvents.d.ts"
+      ],
+      "ArticleInsights": [
+        "dist/types/src/types/ArticleInsights.d.ts"
       ],
       "BrainOperation": [
         "dist/types/src/types/BrainOperation.d.ts"

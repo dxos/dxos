@@ -7,7 +7,7 @@ import { useMemo } from 'react';
 import * as Hooks from '@dxos/app-framework/Hooks';
 import { Obj } from '@dxos/echo';
 import { useObject, useResolveRef } from '@dxos/echo-react';
-import { type TextBlock, Profile, blockSource } from '@dxos/pipeline-conversation';
+import { Profile, type TextBlock, blockSource } from '@dxos/pipeline-conversation';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 
 import { type Article, blocksOf, markdownOf } from '../article-text.ts';
