@@ -1,0 +1,24 @@
+{
+  "name": "@dxos/github-redirect-crx",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Chrome extension that opens GitHub pull request links in Composer.",
+  "homepage": "https://dxos.org",
+  "bugs": "https://github.com/dxos/dxos/issues",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dxos/dxos"
+  },
+  "license": "FSL-1.1-Apache-2.0",
+  "author": "DXOS.org",
+  "type": "module",
+  "dependencies": {
+    "webextension-polyfill": "catalog:"
+  },
+  "devDependencies": {
+    "@crxjs/vite-plugin": "catalog:",
+    "@types/webextension-polyfill": "catalog:",
+    "vite": "catalog:"
+  },
+  "slice": "apps"
+}

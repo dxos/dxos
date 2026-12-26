@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>GitHub pull requests in Composer</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font: 14px system-ui;
+      }
+      body {
+        display: grid;
+        gap: 12px;
+        width: 260px;
+        margin: 16px;
+      }
+      label.field {
+        display: grid;
+        gap: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <label><input type="checkbox" id="enabled" /> Open pull requests in Composer</label>
+    <label class="field">Composer address <input type="url" id="composer-url" /></label>
+    <script type="module" src="./src/popup.ts"></script>
+  </body>
+</html>

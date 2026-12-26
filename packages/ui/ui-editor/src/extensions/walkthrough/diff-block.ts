@@ -60,6 +60,13 @@ export type DiffLineTarget = {
   text: string;
 };
 
+/** The rendered cell of a line, if a diff under `root` shows it. */
+export const findDiffLine = (
+  root: ParentNode,
+  { side, line }: Pick<DiffLineTarget, 'side' | 'line'>,
+): HTMLElement | undefined =>
+  root.querySelector<HTMLElement>(`.cm-diff-line[data-side="${side}"][data-line="${line}"]`) ?? undefined;
+
 /**
  * Renders ```diff fenced blocks as diff chunks inside an otherwise ordinary markdown document, so a
  * walkthrough can interleave prose, headings and diagrams with the changes it narrates.
@@ -338,6 +345,7 @@ class DiffBlockWidget extends WidgetType {
     if (row.before) {
       grid.appendChild(number(row.before.number, removal ? '-' : undefined, removal ? 'removed' : undefined));
       const cell = grid.appendChild(code(row.before.text, removal ? 'removed' : undefined));
+      address(cell, 'before', row.before.number);
       this.#attachComment(cell, 'before', row.before.number, row.before.text);
       pending.push({ element: cell, side: 'before', index: before.length });
       before.push(row.before.text);
@@ -351,6 +359,7 @@ class DiffBlockWidget extends WidgetType {
         number(row.after.number, addition ? '+' : undefined, addition ? 'added' : undefined, 'cm-diff-split'),
       );
       const cell = grid.appendChild(code(row.after.text, addition ? 'added' : undefined));
+      address(cell, 'after', row.after.number);
       this.#attachComment(cell, 'after', row.after.number, row.after.text);
       pending.push({ element: cell, side: 'after', index: after.length });
       after.push(row.after.text);
@@ -384,6 +393,7 @@ class DiffBlockWidget extends WidgetType {
       const side = line.kind === 'removed' ? 'before' : 'after';
       const lineNumber = side === 'before' ? line.before?.number : line.after?.number;
       if (lineNumber !== undefined) {
+        address(element, side, lineNumber);
         this.#attachComment(element, side, lineNumber, cell.text);
       }
       const source = side === 'before' ? before : after;
@@ -448,6 +458,12 @@ class DiffBlockWidget extends WidgetType {
 //
 // Cells
 //
+
+/** Marks a code cell with the line it shows, which {@link findDiffLine} looks up. */
+const address = (cell: HTMLElement, side: DiffLineTarget['side'], line: number): void => {
+  cell.dataset.side = side;
+  cell.dataset.line = String(line);
+};
 
 const number = (value: number | undefined, marker?: string, status?: string, ...classes: string[]): HTMLElement => {
   const element = document.createElement('div');

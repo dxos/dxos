@@ -466,6 +466,22 @@ feat F-9: Pull Request Review
     then: an "Import owner/repo#123 from GitHub" row appears above the results without a request to
       GitHub, and choosing it files the pull request in the active space through ImportPullRequest and
       opens it in the deck
+
+  req F-9.13:
+    when: the space has a GitHub connection or holds a pull request
+    then: a "Pull requests" page in the navtree's Development group lists the space's pull requests, which the
+      background sync of [F-4] keeps current
+
+  req F-9.14:
+    when: Composer is opened at `/?githubPullRequest=<github.com URL>`, as the `@dxos/github-redirect-crx`
+      browser extension does with every pull request link
+    then: the pull request opens in the space that holds it, else the one that holds its repository, else the
+      active one, imported if no space holds it; a link into the changed files opens the Files tab at the
+      linked file and line
+
+  req F-9.15:
+    when: the pull request a link names cannot be imported
+    then: a toast says why and offers to open the link on GitHub
 ```
 
 ## Acceptance
@@ -883,6 +899,33 @@ decision D-8: Operation handlers read a Ref with `Database.load(ref)`, never `re
   affects: [F-9.12]
   why: A Ref decoded from an operation's input is bound but not loaded, and `load` resolves at once for a loaded ref, so a `target` read adds a second path that is empty exactly where it matters.
   source: https://github.com/dxos/dxos/pull/14574#discussion_r4616910154
+```
+
+```mdl
+decision D-9: The navtree's Development group holds a page listing the space's pull requests.
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [F-9.13]
+  why: The list was reachable only through the type's node in the database.
+```
+
+```mdl
+decision D-10: A standalone browser extension opens every GitHub pull request link in Composer, including links to a file.
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [F-9.14]
+  why: Pull requests are reviewed in Composer, but links to them open GitHub.
+```
+
+```mdl
+decision D-11: The extension hands Composer the link in a query parameter, and Composer imports the pull request itself; a pull request link followed from Composer stays on GitHub.
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-9.14, F-9.15]
+  why: A redirect works in any Composer without pairing the extension to a tab, and "Open on GitHub" has to be able to leave.
+  rejected:
+    - Sending the page's snapshot as the Composer extension does [F-9.5]: it needs GitHub's page to load first.
 ```
 
 ## Appendix: Extension Definitions

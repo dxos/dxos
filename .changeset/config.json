@@ -98,6 +98,7 @@
       "@dxos/functions-runtime-cloudflare",
       "@dxos/functions-simulator-cloudflare",
       "@dxos/functions-testing",
+      "@dxos/github-redirect-crx",
       "@dxos/graph",
       "@dxos/halo",
       "@dxos/halo-adapter-client",

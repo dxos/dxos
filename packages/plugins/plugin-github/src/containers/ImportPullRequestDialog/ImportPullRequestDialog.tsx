@@ -16,11 +16,10 @@ import * as SystemButton from '@dxos/react-ui/SystemButton';
 
 import { GitHubOperation } from '#types';
 
-import { GitHubRepoInaccessibleError } from '../../errors.ts';
 import { parsePullRequestReference } from '../../extensions/index.ts';
 import { useOpenObject } from '../../hooks/index.ts';
+import { importFailureKey, importFailureStatus } from '../../import-failure.ts';
 import { GitHubNamespace } from '../../namespace.ts';
-import { GitHubApi } from '../../services/index.ts';
 
 const ImportPullRequestForm = Schema.Struct({
   reference: Schema.String.pipe(
@@ -37,35 +36,6 @@ const ImportPullRequestForm = Schema.Struct({
 });
 
 type ImportPullRequestForm = Schema.Schema.Type<typeof ImportPullRequestForm>;
-
-/**
- * The status `GitHubRepoInaccessibleError` recorded, for the case the HTTP failure has already been
- * folded into it and `GitHubApi.responseStatus` no longer sees a response.
- */
-const readStatus = (error: unknown): number | undefined => {
-  if (!GitHubRepoInaccessibleError.is(error)) {
-    return undefined;
-  }
-  const status = error.context.status;
-  return typeof status === 'number' ? status : undefined;
-};
-
-/**
- * Names the failure the user can act on. A rejected credential and a repository the connection
- * cannot see both read as "not found" from the API, but only the first is fixed by reconnecting —
- * and a space with no connection at all is fixed by making one.
- */
-const importFailureKey = (error: unknown): string => {
-  if (!GitHubRepoInaccessibleError.is(error)) {
-    return 'import-pull-request-failed.title';
-  }
-  if (error.context.tokenStatus === 401 || error.context.tokenUnavailable === true) {
-    return 'import-pull-request-token-rejected.title';
-  }
-  return error.context.connected === true
-    ? 'import-pull-request-inaccessible.title'
-    : 'import-pull-request-not-connected.title';
-};
 
 /**
  * Imports a pull request the user names, into the space they are working in, and opens it.
@@ -104,7 +74,7 @@ export const ImportPullRequestDialog = () => {
 
       const pullRequest = data?.pullRequest.target;
       if (error || !pullRequest) {
-        const status = GitHubApi.responseStatus(error) ?? readStatus(error);
+        const status = importFailureStatus(error);
         // A minified build serialises the invoker's error as a bare, headerless stack, so the name and
         // the HTTP status it carries are logged explicitly — without them a feedback bundle names the
         // failure without saying what it was.

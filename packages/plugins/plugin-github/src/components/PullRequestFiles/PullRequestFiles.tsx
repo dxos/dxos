@@ -2,14 +2,14 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 
 import * as Field from '@dxos/react-ui/Field';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import * as Status from '@dxos/react-ui/Status';
-import { type DiffLineTarget } from '@dxos/ui-editor';
+import { type DiffLineTarget, findDiffLine } from '@dxos/ui-editor';
 
 import { GitHubNamespace } from '../../namespace.ts';
 import { type PatchFile } from '../../walkthrough/patch.ts';
@@ -22,6 +22,8 @@ export type PullRequestFilesProps = {
   tree?: FileNode;
   /** The file on screen. */
   file?: PatchFile;
+  /** The line of the file to bring into view. */
+  line?: Pick<DiffLineTarget, 'side' | 'line'>;
   reviewed: ReadonlySet<string>;
   total: number;
   /** Shown in place of the files when the diff could not be read. */
@@ -31,6 +33,9 @@ export type PullRequestFilesProps = {
   onLineComment?: (target: DiffLineTarget, anchor: HTMLElement) => void;
 };
 
+/** How long after a file opens its line is kept in view, in milliseconds; past it, the reader's scroll wins. */
+const REVEAL_PERIOD = 1_000;
+
 /**
  * Every changed file, one at a time: the file's diff rendered as a walkthrough chunk, beside a rail
  * listing the changed files as a tree the reader checks off as they go.
@@ -38,6 +43,7 @@ export type PullRequestFilesProps = {
 export const PullRequestFiles = ({
   tree,
   file,
+  line,
   reviewed,
   total,
   error,
@@ -47,6 +53,24 @@ export const PullRequestFiles = ({
 }: PullRequestFilesProps) => {
   const { t } = Hooks.useTranslation(GitHubNamespace.key);
   const fence = useMemo(() => (file && file.hunks.length > 0 ? diffFence(file) : undefined), [file]);
+
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || !fence || !line) {
+      return;
+    }
+    // The editor renders the diff after mount, and renders it again once it has measured its width.
+    const reveal = () => findDiffLine(root, line)?.scrollIntoView({ block: 'center' });
+    reveal();
+    const observer = new MutationObserver(reveal);
+    observer.observe(root, { childList: true, subtree: true });
+    const timeout = setTimeout(() => observer.disconnect(), REVEAL_PERIOD);
+    return () => {
+      clearTimeout(timeout);
+      observer.disconnect();
+    };
+  }, [fence, line]);
 
   if (error) {
     return (
@@ -60,7 +84,7 @@ export const PullRequestFiles = ({
   }
 
   return (
-    <Layout.Grid grow cols={['fill', '18rem']} data-testid='pull-request.files'>
+    <Layout.Grid ref={rootRef} grow cols={['fill', '18rem']} data-testid='pull-request.files'>
       {fence ? (
         // Keyed by file so the next file opens at its top rather than at the previous one's scroll.
         <WalkthroughView key={file?.path} value={fence} onLineComment={onLineComment} />

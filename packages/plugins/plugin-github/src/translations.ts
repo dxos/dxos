@@ -35,6 +35,7 @@ export const translations = [
       },
       [GitHubNamespace.key]: {
         'plugin.name': 'GitHub',
+        'nav-tree-group-development.label': 'Development',
         'sync-now.label': 'Sync now',
         'sync-toast.success.label': 'Sync complete',
         'sync-toast.error.label': 'Sync failed',
