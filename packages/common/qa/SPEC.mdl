@@ -257,8 +257,8 @@ feat F-3: A push never decides a build
     and exits 0, which is the case for a pull request from a fork.
   req F-3.3: A push has a deadline of 60 seconds for reports and 5 minutes for artifacts, so a slow
     service cannot hold up a job.
-  req F-3.4: The same command, `pnpm qa:push`, pushes from a developer's machine, with the address in `DX_QA_URL`
-    and the token in `DX_QA_TOKEN`. It sends the results written since the last push.
+  req F-3.4: The same command, `pnpm qa:push`, pushes from a developer's machine, with the token of
+    [op:login]. It sends the results written since the last push.
   req F-3.7: `qa.ts push --bundle <dir>` sends the demos of an autocue bundle as one run named `Demo`, of the commit
     they were recorded at, with the page the bundle is hosted at as the run's `url`. Sending a take again replaces it.
   req F-3.8: Packing a demo with the autocue skill uploads it to dx.pub and then sends it with this command, so a
@@ -894,7 +894,7 @@ feat F-11: An editor shows how each test does
   req F-11.5: A title is read from the source. A title that is known only when the test runs gets no line.
   req F-11.6: The results come in one request, are shared by the windows, and are read again in the background when
     they are old and the window is in use.
-  req F-11.7: The token is in the editor's secret storage, or is `DX_QA_TOKEN` from the environment or `.secrets/qa.env`. It is never
+  req F-11.7: The token is in the editor's secret storage, or is the one [op:login] finds. It is never
     shown or logged. Without one, or when a read fails, one item in the status bar says so and nothing else does.
 ```
 
@@ -914,10 +914,22 @@ feat F-12: An agent asks what the tests say
 ```
 
 ```mdl
+op login
+  desc: >
+    `pnpm qa login`. Reads the token from 1Password, or from stdin, and stores it with its address in `~/.config/dxos/qa.env`,
+    readable by the user only, when the service accepts it. Every command then uses the first token of: `DX_QA_TOKEN` in
+    the environment, `.secrets/qa.env` in the checkout, the same in the primary checkout, and the stored one. A token goes
+    to the address in the environment or to the one stored beside it, and else to the default one.
+  input:
+    stdin?: boolean            # read the token from stdin
+    url?: string               # the deployed service by default
+  output: void
+```
+
+```mdl
 op read
   desc: >
-    `pnpm qa <status|runs|failing|flaky|test>`. Reads the service with the address in `DX_QA_URL` and the token in
-    `DX_QA_TOKEN`, from the environment or `.secrets/qa.env`.
+    `pnpm qa <status|runs|failing|flaky|test>`. Reads the service with the token of [op:login].
   input:
     query?: string             # for `test`: an id, or words of the name
     branch?: string            # `main` by default
@@ -1576,4 +1588,30 @@ decision D-68: A test that never passed on a branch is compared with its last go
   for: user:dmaretskyi
   affects: [F-12.2]
   why: Most branches are new, so without it no commit could be named for the very failures that the branch caused.
+```
+
+```mdl
+decision D-69: The command line logs in once and keeps its token in one place for the whole machine, not in a repository, so it is used without a prompt.
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [op:login]
+```
+
+```mdl
+decision D-70: The token is in `~/.config/dxos/qa.env`, a file for the user only, and the editor's extension reads it too. Fills in [D-69].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [op:login, F-11.7]
+  why: Keys for fixtures are in the same directory, and a file works the same on every system.
+  rejected: The keychain of the system, which is another tool on each platform and can prompt.
+```
+
+```mdl
+decision D-71: A token is sent to the address stored beside it, and an address alone in a checkout is ignored. Fills in [D-69].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [op:login]
+  why: A checkout could otherwise send the machine's token to an address of its own.
 ```

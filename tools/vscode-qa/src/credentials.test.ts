@@ -57,13 +57,23 @@ describe('readSecrets', () => {
     await write('one/packages/a/index.ts', '');
     const checkout = await findCheckout(path.join(root, 'one/packages/a'));
     expect(checkout).toBe(path.join(root, 'one'));
-    expect(await readSecrets(path.join(root, 'one'))).toEqual([{ DX_QA_TOKEN: 'primary' }]);
+    expect(await readSecrets(path.join(root, 'one'), root)).toEqual([{ DX_QA_TOKEN: 'primary' }]);
     await write('one/.secrets/qa.env', 'DX_QA_TOKEN=own\n');
-    expect((await readSecrets(path.join(root, 'one')))[0]).toEqual({ DX_QA_TOKEN: 'own' });
+    expect((await readSecrets(path.join(root, 'one'), root))[0]).toEqual({ DX_QA_TOKEN: 'own' });
+  });
+
+  test('the login of the command line is used last', async ({ expect }) => {
+    await write('main/.git/HEAD', '');
+    await write('main/.secrets/qa.env', 'DX_QA_TOKEN=own\n');
+    await write('.config/dxos/qa.env', 'DX_QA_TOKEN=stored\n');
+    expect(await readSecrets(path.join(root, 'main'), root)).toEqual([
+      { DX_QA_TOKEN: 'own' },
+      { DX_QA_TOKEN: 'stored' },
+    ]);
   });
 
   test('a checkout without secrets has none', async ({ expect }) => {
     await write('main/.git/HEAD', '');
-    expect(await readSecrets(path.join(root, 'main'))).toEqual([]);
+    expect(await readSecrets(path.join(root, 'main'), root)).toEqual([]);
   });
 });

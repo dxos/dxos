@@ -3,6 +3,7 @@
 //
 
 import { readFile, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { parseEnv } from 'node:util';
 
@@ -56,11 +57,17 @@ const primaryCheckout = async (checkout: string): Promise<string | undefined> =>
   return common && path.dirname(path.resolve(absolute, common.trim()));
 };
 
-/** What `.secrets/qa.env` holds, of the checkout and then of the primary one, since a new worktree has no secrets. */
-export const readSecrets = async (checkout: string): Promise<Variables[]> => {
+/**
+ * What `.secrets/qa.env` holds, of the checkout and then of the primary one, since a new worktree has no secrets; then
+ * what `pnpm qa login` stored for every checkout.
+ */
+export const readSecrets = async (checkout: string, home = homedir()): Promise<Variables[]> => {
   const primary = await primaryCheckout(checkout);
   const files = await Promise.all(
-    [checkout, ...(primary ? [primary] : [])].map((root) => readText(path.join(root, '.secrets', 'qa.env'))),
+    [
+      ...[checkout, ...(primary ? [primary] : [])].map((root) => path.join(root, '.secrets', 'qa.env')),
+      path.join(home, '.config', 'dxos', 'qa.env'),
+    ].map(readText),
   );
   return files.flatMap((text) => (text === undefined ? [] : [{ ...parseEnv(text) }]));
 };
