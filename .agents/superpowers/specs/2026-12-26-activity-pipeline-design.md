@@ -1,7 +1,6 @@
 # Activity pipeline: names, facts and web research beside anything you work on — design
 
-Status: **draft 2026-12-26, for Rich to approve.** Four choices are Rich's; they are listed under
-[Decisions needed](#decisions-needed) with a recommendation each, and the text below assumes the recommendations.
+Status: **approved by Rich, 2026-12-26.** Rich made the four choices under [Decisions](#decisions).
 
 Builds on [conversation facts](2026-12-24-conversation-facts-design.md) (PRs
 [14894](https://github.com/dxos/dxos/pull/14894) to [14920](https://github.com/dxos/dxos/pull/14920)) and on section
@@ -298,15 +297,16 @@ no page is not shown; a dismissed one stays dismissed.
 2. That EDGE can find a `Processor` in its registry and run its operation (2). Until then EDGE keeps running today's `AnalyzeConversation`.
 3. That `mentions` facts do not crowd out others in the assistant's lookups, which return at most 50 rows (1).
 
-## Decisions needed
+## Decisions
 
-1. **Where a document is read.** *Recommended: the device where someone types.* The alternative is EDGE, which also covers
-   edits made while nobody has it open, but needs changes in the EDGE repository first.
-2. **Whether web research searches by itself.** *Recommended: yes, once its own switch is on.* The alternative is that it
-   lists topics and each waits for a click: nothing is sent unseen, but there is less in the companion when you look.
-3. **Where web results are kept.** *Recommended: apart from the space's facts.* The alternative is storing them as facts
-   marked with their page, so the assistant can use them, at the risk of repeating a page as if a colleague had said it.
-4. **One companion or several.** *Recommended: one Insights tab.* The alternative keeps Facts and Pipeline and adds Web.
+Made by Rich on 2026-12-26, each as recommended.
+
+1. **A document is read on the device where someone types.** Not chosen: EDGE, which would also cover edits made while nobody
+   has it open, but needs changes in the EDGE repository first.
+2. **Web research searches by itself once its own switch is on.** Not chosen: listing topics that each wait for a click.
+3. **Web results are kept apart from the space's facts.** Not chosen: storing them as facts marked with their page, which
+   the assistant could repeat as if a colleague had said it.
+4. **One Insights tab.** Not chosen: keeping Facts and Pipeline and adding Web.
 
 ## Left to the builder
 
