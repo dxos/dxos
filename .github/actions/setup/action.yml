@@ -188,9 +188,19 @@ runs:
 
     # Installs the toolchains `.moon/toolchains.yml` declares, which the first moon task would do anyway.
     # Deliberately not `auto-install` on setup-toolchain: that installs everything pinned, rust included as
-    # proto's 1.2 GB default-profile toolchain, where the step below installs the minimal profile.
+    # proto's 1.2 GB default-profile toolchain, where the step below installs the minimal profile. Retried
+    # because moon fetches its own pinned proto from GitHub releases without retrying, so one dropped
+    # connection to github.com otherwise fails the job.
     - name: Install moon toolchains
-      run: moon setup
+      run: |
+        for attempt in 1 2 3; do
+          moon setup && exit 0
+          [ "$attempt" -lt 3 ] || break
+          echo "::warning::moon setup failed (attempt $attempt/3); retrying in $((attempt * 15))s."
+          sleep $((attempt * 15))
+        done
+        echo "::error::moon setup failed after 3 attempts."
+        exit 1
       shell: bash
 
     # Only a job whose crate inputs changed compiles, since moon's remote cache restores the addon and
