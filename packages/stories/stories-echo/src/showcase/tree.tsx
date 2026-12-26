@@ -84,7 +84,7 @@ export const TaskListView = () => {
       const calls = people.map((person) => Task.make({ title: `Call ${person.name}`, status: 'todo' }));
       const subtasks = calls.map((call) => Ref.make(call));
       const task = Task.make({ title: name, description, status: TASK_STATUS[status], subtasks });
-      companyOf.set(task.id, id);
+      [task, ...calls].forEach((item) => companyOf.set(item.id, id));
       return [task, ...calls];
     });
     return { tasks, companyOf };

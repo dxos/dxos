@@ -67,22 +67,27 @@ export const InboxView = () => {
 const Conversation = ({ company }: { company: Company }) => {
   const items = useMemo(() => createThread(company), [company]);
   const options = useMemo(() => Atom.make<Components.MessageOptions>({ viewMode: 'markdown' }), []);
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  // By position, as the messages are made again, with new ids, whenever a company changes.
+  const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(new Set());
   const expanded = useMemo(
-    () => new Set(items.map(Components.keyOf).filter((key) => !collapsed.has(key))),
+    () => new Set(items.filter((_, index) => !collapsed.has(index)).map(Components.keyOf)),
     [items, collapsed],
   );
-  const handleExpandedChange = useCallback((id: string, open: boolean) => {
-    setCollapsed((collapsed) => {
-      const next = new Set(collapsed);
-      if (open) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
-  }, []);
+  const handleExpandedChange = useCallback(
+    (id: string, open: boolean) => {
+      const index = items.findIndex((item) => Components.keyOf(item) === id);
+      setCollapsed((collapsed) => {
+        const next = new Set(collapsed);
+        if (open) {
+          next.delete(index);
+        } else {
+          next.add(index);
+        }
+        return next;
+      });
+    },
+    [items],
+  );
   return (
     <Dnd.Root>
       <Components.ConversationStack.Root
