@@ -16,7 +16,7 @@ import * as Surface from '@dxos/app-framework/Surface';
 import * as AppCapabilities from '@dxos/app-toolkit/AppCapabilities';
 import * as AppSpace from '@dxos/app-toolkit/AppSpace';
 import * as AppSurface from '@dxos/app-toolkit/AppSurface';
-import { MemoryEdgeInbox } from '@dxos/client-services/testing';
+import { MemoryEdgeFeeds, MemoryEdgeInbox } from '@dxos/client-services/testing';
 import { Database, DXN, Feed, Filter } from '@dxos/echo';
 import * as EffectEx from '@dxos/effect/EffectEx';
 import { invariant } from '@dxos/invariant';
@@ -287,7 +287,7 @@ export const Test: Story = {
 
 /**
  * Alice and Bob in one channel: `@` offers people, `+` objects and `/` commands, and a mention reaches the other
- * person's inbox. Bob's channel stays empty here, because a feed replicates only through EDGE.
+ * person's inbox. In-memory relays stand in for EDGE, so both see the same messages.
  */
 export const Mentions: Story = {
   render: MentionsStory,
@@ -297,6 +297,7 @@ export const Mentions: Story = {
       createIdentity: true,
       createSpace: true,
       inboxRelay: new MemoryEdgeInbox(),
+      feedRelay: new MemoryEdgeFeeds(),
       types: TYPES,
       onInitialized: async (client, index) => {
         await client.halo.createIdentity(create(ProfileDocumentSchema, { displayName: TEAM[index] }));
@@ -311,7 +312,7 @@ export const Mentions: Story = {
   ],
 };
 
-/** Alice mentions Bob and links a task: her message shows both, and only Bob is alerted. */
+/** Alice mentions Bob and links a task: the message shows both in each channel, and only Bob is alerted. */
 export const MentionsTest: Story = {
   ...Mentions,
   play: async ({ canvasElement }) => {
@@ -338,9 +339,18 @@ export const MentionsTest: Story = {
     await expect(alerts).toHaveLength(1);
     await expect(alerts[0]).toHaveTextContent('You were mentioned in engineering');
     await expect(alerts[0]).toHaveTextContent(`@Bob can you take ${TASK_TITLE}`);
-    const sent = canvas.getAllByTestId('thread.message').at(-1);
-    await expect(sent).toHaveTextContent('@Bob can you take');
-    await expect(sent?.querySelector('dx-anchor[eid]')).toHaveTextContent(TASK_TITLE);
+    await waitFor(
+      async () => {
+        const sent = canvas
+          .getAllByTestId('thread.message')
+          .filter((message) => message.textContent?.includes('@Bob can you take'));
+        await expect(sent).toHaveLength(TEAM.length);
+        for (const message of sent) {
+          await expect(message.querySelector('dx-anchor[eid]')).toHaveTextContent(TASK_TITLE);
+        }
+      },
+      { timeout: 10_000 },
+    );
   },
 };
 

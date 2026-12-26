@@ -92,12 +92,15 @@ export class TestBuilder {
   /**
    * Create local services host.
    * @param options - fastPeerPresenceUpdate: enable for faster space-member online/offline status changes;
-   *   inboxRelay: an inbox relay (e.g. `MemoryEdgeInbox`) shared with other clients in place of EDGE.
+   *   inboxRelay: an inbox relay (e.g. `MemoryEdgeInbox`) shared with other clients in place of EDGE;
+   *   feedRelay: likewise for feeds (e.g. `MemoryEdgeFeeds`), without which feed contents (thread messages, facts) stay
+   *   on the client that wrote them.
    */
   createLocalClientServices(options?: {
     fastPeerPresenceUpdate?: boolean;
     sqlitePath?: string;
     inboxRelay?: IdentityManager.InboxRelay;
+    feedRelay?: ServiceStack.FeedRelay;
   }): LocalClientServices {
     // When a sqlitePath is provided (options or builder or config.dataRoot), run FILE-backed SQLite; otherwise use MEMORY.
     const configDataRoot = this.config.get('runtime.client.storage.dataRoot');
@@ -115,6 +118,7 @@ export class TestBuilder {
       },
       sqlitePath,
       inboxRelay: options?.inboxRelay,
+      feedRelay: options?.feedRelay,
       ...this.networking,
     });
 

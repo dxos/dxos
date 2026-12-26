@@ -18,6 +18,7 @@
     "@dxos/app-toolkit": "workspace:*",
     "@dxos/async": "workspace:*",
     "@dxos/client": "workspace:*",
+    "@dxos/client-services": "workspace:*",
     "@dxos/compute": "workspace:*",
     "@dxos/crawler": "workspace:*",
     "@dxos/echo": "workspace:*",

@@ -32,6 +32,10 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
+/** The two comments panels, Ben's and Dev's, each show the text. */
+const expectInBothPanels = (canvasElement: HTMLElement, text: string) =>
+  expect(canvasElement.textContent?.split(text)).toHaveLength(3);
+
 /** Steps the scene to its end, and checks that every actor's editor has the finished text and the three threads. */
 const playMarkdown = async (canvasElement: HTMLElement) => {
   await waitFor(() => expect(window.grid).toBeDefined(), { timeout: 45_000 });
@@ -58,9 +62,9 @@ const playMarkdown = async (canvasElement: HTMLElement) => {
         await expect(text).toContain('a fortnight later');
         await expect(view?.dom.querySelectorAll('.cm-comment').length).toBeGreaterThanOrEqual(3);
       }
-      // Ben's answers reach the comments panels.
-      await expect(canvasElement.textContent).toContain('Design partners first');
-      await expect(canvasElement.textContent).toContain(lastReply);
+      for (const message of ['Which spaces are in the first cohort', 'Design partners first', lastReply]) {
+        await expectInBothPanels(canvasElement, message);
+      }
     },
     { timeout: 10_000 },
   );
@@ -107,7 +111,7 @@ export const MarkdownDiagramTest: Story = {
           await expect(view?.dom.textContent).toContain('Laptop');
           await expect(view?.dom.textContent).toContain('Desktop');
         }
-        await expect(canvasElement.textContent).toContain(DIAGRAM_REPLY);
+        await expectInBothPanels(canvasElement, DIAGRAM_REPLY);
       },
       { timeout: 30_000 },
     );

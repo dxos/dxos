@@ -10,6 +10,7 @@ import * as Effect from 'effect/Effect';
 import * as AppSpace from '@dxos/app-toolkit/AppSpace';
 import { Trigger } from '@dxos/async';
 import { type Client } from '@dxos/client';
+import { MemoryEdgeFeeds } from '@dxos/client-services/testing';
 import { type Space } from '@dxos/client/echo';
 import { Invitation_AuthMethod, Invitation_State, InvitationEncoder } from '@dxos/client/invitations';
 import { TestBuilder, performInvitation } from '@dxos/client/testing';
@@ -115,7 +116,8 @@ export class Scene<T = unknown> implements SceneView {
     readonly solo?: number,
   ) {
     const builder = new TestBuilder();
-    this.services = solo === undefined ? flow.actors.map(() => builder.createLocalClientServices()) : [];
+    const feedRelay = new MemoryEdgeFeeds();
+    this.services = solo === undefined ? flow.actors.map(() => builder.createLocalClientServices({ feedRelay })) : [];
     this.#seeker = {
       total: flow.duration,
       seek: async (ms) => {
