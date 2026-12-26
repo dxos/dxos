@@ -43,7 +43,7 @@ export const makeHostOperationHandlers = (invokeOperation: InvokeOperation | und
           }
           return JSON.stringify((await invokeOperation(key, JSON.parse(input), { spaceId })) ?? null);
         },
-        catch: (error) => new HostOperationError({ message: describe(error) }),
+        catch: (error) => new HostOperationError({ message: `${key} failed: ${describe(error)}` }),
       }),
   });
 

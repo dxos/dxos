@@ -8,58 +8,38 @@ import * as Layer from 'effect/Layer';
 import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
 
 import { AssistantTestLayer } from '@dxos/agent-runtime/testing';
+import { ScriptedLanguageModel } from '@dxos/ai/testing';
 import * as Capabilities from '@dxos/app-framework/Capabilities';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
 import { TrajectoryStore } from '@dxos/assistant';
 import * as Agent from '@dxos/compute/Agent';
 import * as Operation from '@dxos/compute/Operation';
-import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
-import { Database, Feed, Obj, Ref } from '@dxos/echo';
+import { Database, Feed, Ref } from '@dxos/echo';
 import { TestHelpers } from '@dxos/effect/testing';
 import { EntityId } from '@dxos/keys';
-import { ContentBlock, Message } from '@dxos/types';
+import { Message } from '@dxos/types';
 
 import { AssistantOperationHandlerSet } from '#operations';
 import { AssistantOperation } from '#types';
 
 EntityId.dangerouslyDisableRandomness();
 
-const say = (sender: 'user' | 'assistant', text: string) =>
-  Message.make({ sender: { role: sender }, blocks: [ContentBlock.Text.make({ text })] });
-
-/** An agent that repeats what it is told, or says nothing to `silence`, in place of a model's turn. */
-const repeatPrompt: Operation.WithHandler<typeof AssistantOperation.RunPromptInChat> =
-  AssistantOperation.RunPromptInChat.pipe(
-    Operation.withHandler(
-      Effect.fnUntraced(function* ({ chat, prompt, disposition, wait }) {
-        const db = chat && Obj.getDatabase(chat);
-        if (!db || !wait) {
-          return yield* Effect.die(new Error('Not waited for.'));
-        }
-        yield* Database.load(chat.feed).pipe(
-          Effect.flatMap((feed) =>
-            Feed.append(feed, [
-              say('user', prompt),
-              ...(prompt === 'silence' ? [] : [say('assistant', `${disposition ?? 'user'}: ${prompt}`)]),
-            ]),
-          ),
-          Effect.provide(Database.layer(db)),
-        );
-      }),
+/** An assistant whose model says `replies`, one a turn. */
+const TestLayer = (...replies: string[]) =>
+  AssistantTestLayer({
+    operationHandlers: AssistantOperationHandlerSet,
+    types: [Agent.Session, Feed.Feed, Message.Message],
+    aiService: ScriptedLanguageModel.scriptedAiService(
+      replies.map((reply) => ({ parts: reply ? [ScriptedLanguageModel.text(reply)] : [] })),
     ),
-  );
-
-const TestLayer = AssistantTestLayer({
-  operationHandlers: OperationHandlerSet.merge(OperationHandlerSet.make(repeatPrompt), AssistantOperationHandlerSet),
-  types: [Agent.Session, Feed.Feed, Message.Message],
-  extraServices: Layer.sync(Capability.Service, () => {
-    const registry = AtomRegistry.make();
-    const manager = CapabilityManager.make({ registry });
-    manager.contribute({ module: 'test', interface: Capabilities.AtomRegistry, implementation: registry });
-    return manager;
-  }),
-});
+    extraServices: Layer.sync(Capability.Service, () => {
+      const registry = AtomRegistry.make();
+      const manager = CapabilityManager.make({ registry });
+      manager.contribute({ module: 'test', interface: Capabilities.AtomRegistry, implementation: registry });
+      return manager;
+    }),
+  });
 
 const makeChat = Effect.gen(function* () {
   const feed = yield* Database.add(TrajectoryStore.makeFeed());
@@ -76,12 +56,39 @@ describe('SendToSession', () => {
         const { id: session } = yield* makeChat;
         const send = (prompt: string, event?: boolean) =>
           Operation.invoke(AssistantOperation.SendToSession, { session, prompt, event });
-        expect(yield* send('first')).toEqual({ answer: 'user: first' });
-        expect(yield* send('second', true)).toEqual({ answer: 'synthetic: second' });
+        expect(yield* send('first')).toEqual({ answer: 'One.' });
+        expect(yield* send('second', true)).toEqual({ answer: 'Two.' });
         // Not the answer to an earlier prompt.
-        expect((yield* send('silence')).answer).toBeUndefined();
+        expect((yield* send('third')).answer).toBeUndefined();
       },
-      Effect.provide(TestLayer),
+      Effect.provide(TestLayer('One.', 'Two.', '')),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect(
+    'gives each of two callers the answer to its own prompt',
+    Effect.fnUntraced(
+      function* ({ expect }) {
+        const chat = yield* makeChat;
+        const answers = yield* Effect.forEach(
+          ['first', 'second'],
+          (prompt) =>
+            Operation.invoke(AssistantOperation.SendToSession, {
+              session: chat.id,
+              prompt,
+              event: prompt === 'second',
+            }),
+          { concurrency: 'unbounded' },
+        );
+        // Whichever prompt ran first got the first reply, so the conversation says which answer is whose.
+        const history = yield* TrajectoryStore.history(yield* Database.load(chat.feed));
+        const texts = history.map((message) => Message.extractText(message)).filter(Boolean);
+        const replyTo = (prompt: string) => texts[texts.indexOf(prompt) + 1];
+        expect(answers.map(({ answer }) => answer)).toEqual([replyTo('first'), replyTo('second')]);
+        expect(new Set(answers.map(({ answer }) => answer))).toEqual(new Set(['One.', 'Two.']));
+      },
+      Effect.provide(TestLayer('One.', 'Two.')),
       TestHelpers.provideTestContext,
     ),
   );
@@ -98,7 +105,7 @@ describe('SendToSession', () => {
           expect(String(result)).toContain('No such chat');
         }
       },
-      Effect.provide(TestLayer),
+      Effect.provide(TestLayer()),
       TestHelpers.provideTestContext,
     ),
   );

@@ -8,6 +8,12 @@ import { type HostedServices } from '@dxos/host-bridge';
 import { SpaceId } from '@dxos/keys';
 import { log } from '@dxos/log';
 
+/**
+ * What `dx` may run in the app: any local process can connect, so it gets no other operation. Named by key, as this
+ * module loads before the plugins do.
+ */
+const HOSTED_OPERATIONS: ReadonlySet<string> = new Set(['org.dxos.operation.assistant.sendToSession']);
+
 export type OfferClientServicesOptions = {
   client: Client;
   services: ClientServicesProvider;
@@ -40,6 +46,9 @@ export const offerClientServices = async ({
         return provider.rpc;
       },
       invokeOperation: async (key, input, { spaceId }) => {
+        if (!HOSTED_OPERATIONS.has(key)) {
+          throw new Error('Not an operation that dx may run.');
+        }
         if (!composer.invoke) {
           throw new Error('Composer is still starting.');
         }

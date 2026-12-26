@@ -46,7 +46,8 @@ How it works: [`@dxos/host-bridge`](../../sdk/host-bridge/README.md). For agents
 The agent runs in the app, with the app's tools and machine, and the chat shows the turn as it happens.
 
 ```bash
-DX_HOST=http://localhost:5173 dx session prompt <chat id> "Run the tests." --space-id <id>
+export DX_HOST=http://localhost:5173
+dx session prompt <chat id> "Run the tests." --space-id <id>
 dx session prompt <chat id> --space-id <id> --file prompt.md     # or pipe the prompt on stdin
 dx session prompt <chat id> --space-id <id> --event "CI failed."  # something that happened, not something you say
 ```

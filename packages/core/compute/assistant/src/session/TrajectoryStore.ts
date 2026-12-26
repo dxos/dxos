@@ -302,19 +302,29 @@ export const threadAnswer = (
 ): Effect.Effect<string | undefined, never, Database.Service> =>
   Effect.map(load(feed, Reducer.thread), ({ state }) => finalAnswer(state, thread) || undefined);
 
-/** The ids of the messages a conversation holds, for {@link answerSince} to tell what a turn adds. */
-export const messageIds = (feed: Feed.Feed): Effect.Effect<ReadonlySet<string>, never, Database.Service> =>
-  Effect.map(load(feed, Reducer.thread), ({ state }) => new Set(state.items.map((item) => item.id)));
-
-/** The last thing the assistant said to the reader that is not among `before`; undefined when it said nothing. */
-export const answerSince = (
+/**
+ * The last thing the assistant said in the turn or thread that answered `prompt`, up to the next prompt there: one a
+ * person typed, or one of `others`. What the harness adds along the way (a background tool's result) is part of the
+ * answer's turn. Undefined when the assistant said nothing.
+ */
+export const answerTo = (
   feed: Feed.Feed,
-  before: ReadonlySet<string>,
+  prompt: Trajectory.EventId,
+  { others = new Set() }: { others?: ReadonlySet<Trajectory.EventId> } = {},
 ): Effect.Effect<string | undefined, never, Database.Service> =>
   Effect.map(load(feed, Reducer.thread), ({ state }) => {
-    const subagents = new Set(state.lanes.filter(({ kind }) => kind === 'fresh').map(({ id }) => id));
-    const items = state.items.filter(({ id, lane }) => !before.has(id) && !(lane !== undefined && subagents.has(lane)));
-    return lastAnswer(items) || undefined;
+    const start = state.items.findIndex(({ id }) => id === prompt);
+    if (start === -1 || state.items[start].lane === undefined) {
+      return undefined;
+    }
+    const { lane } = state.items[start];
+    const turn = state.items.slice(start + 1).filter((item) => item.lane === lane);
+    const next = turn.findIndex(
+      ({ id, sender, blocks }) =>
+        others.has(id) ||
+        (sender.role === 'user' && blocks.some((block) => block._tag === 'text' && block.disposition !== 'synthetic')),
+    );
+    return lastAnswer(next === -1 ? turn : turn.slice(0, next)) || undefined;
   });
 
 /** Ends a thread without joining it to main. */

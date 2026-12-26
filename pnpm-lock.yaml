@@ -13242,12 +13242,12 @@ importers:
         specifier: 4.1.5
         version: 4.1.5
     devDependencies:
-      '@dxos/agent-runtime':
-        specifier: workspace:*
-        version: link:../../core/compute/agent-runtime
       '@dxos/assistant':
         specifier: workspace:*
         version: link:../../core/compute/assistant
+      '@dxos/compute-runtime':
+        specifier: workspace:*
+        version: link:../../core/compute/compute-runtime
       '@dxos/echo-client':
         specifier: workspace:*
         version: link:../../core/echo/echo-client

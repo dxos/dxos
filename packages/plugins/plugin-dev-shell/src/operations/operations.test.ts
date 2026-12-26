@@ -3,6 +3,7 @@
 //
 
 import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
 import * as Registry from 'effect/reactivity/AtomRegistry';
 import * as Schema from 'effect/Schema';
 import * as fs from 'node:fs';
@@ -10,16 +11,18 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterAll, beforeAll, describe, test } from 'vitest';
 
-import { AgentService } from '@dxos/agent-runtime';
 import * as Capability from '@dxos/app-framework/Capability';
 import * as CapabilityManager from '@dxos/app-framework/CapabilityManager';
+import { layerCurrentProcess } from '@dxos/compute-runtime/testing';
 import * as Agent from '@dxos/compute/Agent';
 import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
 import * as OperationHandlerSet from '@dxos/compute/OperationHandlerSet';
+import * as Process from '@dxos/compute/Process';
 import * as Skill from '@dxos/compute/Skill';
 import * as Workspace from '@dxos/compute/Workspace';
-import { Feed, Ref } from '@dxos/echo';
+import { Annotation, Database, Feed, Obj, Ref } from '@dxos/echo';
+import { TestDatabaseLayer } from '@dxos/echo-client/testing';
 import * as EffectEx from '@dxos/effect/EffectEx';
 
 import { DevShellOperationHandlerSet } from '#operations';
@@ -155,24 +158,33 @@ describe('dev shell operations', () => {
    * do not pin down (an extra or missing optional field passes typecheck and fails at the tool call).
    */
   const invoke = <I, O>(
-    definition: Operation.Definition<I, O, MachineService.MachineService | Agent.Service | Capability.Service>,
+    definition: Operation.Definition<
+      I,
+      O,
+      MachineService.MachineService | Process.ManagerService | Database.Service | Capability.Service
+    >,
     input: I,
     session?: Agent.Session,
   ): Promise<O> =>
     EffectEx.runPromise(
       Effect.gen(function* () {
         const { handler } = yield* OperationHandlerSet.getHandler(DevShellOperationHandlerSet, definition);
-        const output = yield* handler(input);
+        const saved = session && (yield* Database.add(session));
+        const annotations = Annotation.buildDictionary((dictionary) => {
+          if (saved) {
+            Annotation.setDictionary(dictionary, Process.SessionAnnotation, Obj.getURI(saved));
+          }
+        });
+        const output = yield* handler(input).pipe(Effect.provide(layerCurrentProcess(annotations)));
         return yield* Schema.decodeUnknownEffect(definition.output)(output);
       }).pipe(
-        Effect.provide(machines),
-        Effect.provideService(Agent.Service, {
-          ...AgentService.serviceFromHandles(() => Effect.die(new Error('No session is run here.'))),
-          currentSession: session
-            ? Effect.succeed(session)
-            : Effect.fail(new Agent.NoCurrentSessionError({ message: 'Outside a session.' })),
-        }),
-        Effect.provideService(Capability.Service, CapabilityManager.make({ registry: Registry.make() })),
+        Effect.provide(
+          Layer.mergeAll(
+            machines,
+            TestDatabaseLayer({ types: [Agent.Session, Feed.Feed] }),
+            Layer.succeed(Capability.Service, CapabilityManager.make({ registry: Registry.make() })),
+          ),
+        ),
       ),
     );
 

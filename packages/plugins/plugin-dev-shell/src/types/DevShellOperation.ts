@@ -7,10 +7,10 @@
 import * as Schema from 'effect/Schema';
 
 import * as Capability from '@dxos/app-framework/Capability';
-import * as Agent from '@dxos/compute/Agent';
 import * as MachineService from '@dxos/compute/MachineService';
 import * as Operation from '@dxos/compute/Operation';
-import { DXN } from '@dxos/echo';
+import * as Process from '@dxos/compute/Process';
+import { Database, DXN } from '@dxos/echo';
 import { trim } from '@dxos/util';
 
 /**
@@ -82,7 +82,7 @@ export const Bash = Operation.make({
     cwd: Schema.String.annotate({ description: 'Absolute directory the script ran in.' }),
     durationMs: Schema.Number,
   }),
-  services: [MachineService.MachineService, Agent.Service, Capability.Service],
+  services: [MachineService.MachineService, Process.ManagerService, Database.Service, Capability.Service],
 });
 
 export const Edits = Operation.make({
@@ -123,5 +123,5 @@ export const Edits = Operation.make({
       description: 'Set iff applied is false; names the failing edit and why it did not match.',
     }),
   }),
-  services: [MachineService.MachineService, Agent.Service, Capability.Service],
+  services: [MachineService.MachineService, Process.ManagerService, Database.Service, Capability.Service],
 });
