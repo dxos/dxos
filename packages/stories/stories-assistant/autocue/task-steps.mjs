@@ -43,6 +43,7 @@ export const steps = [
     run: async ({ demo, page }) => {
       await demo.title({ value: 'Tasks, steps and time spent', subtitle: 'plugin-assistant QA-14', hold: 3_600 });
       await demo.caption({
+        position: 'middle',
         value: 'Assign a task to an agent',
         subtitle: 'the project is on the left, the session on the right',
       });
@@ -61,6 +62,7 @@ export const steps = [
       'The session breaks the task into steps of its own. They stay in the session, so the project does not list them.',
     run: async ({ demo, page }) => {
       await demo.caption({
+        position: 'middle',
         value: 'The session adds its steps under the task',
         subtitle: 'they stay in the session: the project list is unchanged',
       });
@@ -76,13 +78,14 @@ export const steps = [
       await waitForClock(page, 'Settle who it is for', false);
       await waitForClock(page, 'Outline the sections', true);
       await demo.caption({
+        position: 'middle',
         value: 'Every row counts its own time',
         subtitle: 'a parent runs while a step beneath it does; a finished one is frozen',
       });
-      await demo.hover({ selector: `${row('Outline the sections')} ${TIME}`, label: 'Running' });
+      await demo.hover({ selector: row('Outline the sections'), label: 'Running' });
       await demo.sleep({ ms: 2_500 });
       await demo.thumbnail();
-      await demo.hover({ selector: `${row('Settle who it is for')} ${TIME}`, label: 'Frozen' });
+      await demo.hover({ selector: row('Settle who it is for'), label: 'Frozen' });
     },
   },
   {
@@ -90,8 +93,12 @@ export const steps = [
     narration: 'A step the agent withdraws freezes too.',
     run: async ({ demo, page }) => {
       await page.locator(`${row('Commission an illustration')}:has-text("Cancelled")`).waitFor({ timeout: 60_000 });
-      await demo.caption({ value: 'A cancelled step freezes too', subtitle: 'with a note that says why' });
-      await demo.hover({ selector: `${row('Commission an illustration')} ${TIME}`, label: 'Frozen' });
+      await demo.caption({
+        position: 'middle',
+        value: 'A cancelled step freezes too',
+        subtitle: 'with a note that says why',
+      });
+      await demo.hover({ selector: row('Commission an illustration'), label: 'Frozen' });
       await demo.sleep({ ms: 2_000 });
     },
   },
@@ -107,8 +114,12 @@ export const steps = [
         `${SESSION} ${TIME}`,
         { timeout: 60_000 },
       );
-      await demo.caption({ value: 'Every clock has stopped', subtitle: 'the tree says where the time went' });
-      await demo.hover({ selector: `${SESSION} ${TIME} >> nth=0`, label: 'The whole task' });
+      await demo.caption({
+        position: 'middle',
+        value: 'Every clock has stopped',
+        subtitle: 'the tree says where the time went',
+      });
+      await demo.hover({ selector: `${SESSION} [data-testid="taskList.item"] >> nth=0`, label: 'The whole task' });
       await demo.sleep({ ms: 9_000 });
     },
   },
