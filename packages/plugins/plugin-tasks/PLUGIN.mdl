@@ -636,7 +636,7 @@ decision D-15: Enter sends the item and moves on. The item is named by automerge
   date: 2026-12-24
   by: agent:claude-code
   for: user:dmaretskyi
-  affects: [F-1.8, op:updateOutlineItem, op:assignOutlineItem]
+  affects: [F-1.8, op:updateOutlineItem, op:answerOutlineMention]
   why: The author keeps writing while the agent works. Assigning the text would orphan the cursors of other pending items and of comments.
 ```
 

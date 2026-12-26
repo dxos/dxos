@@ -1,6 +1,6 @@
 # Agent service: events and routing
 
-Status: **proposed, waiting for approval**. None of the interface is implemented yet. The "Assign to Kai" menu item and the
+Status: **approved on 2026-12-26**. The living spec is `org.dxos.compute.agent-service` (`AGENT-SERVICE.mdl`). None of the interface is implemented yet. The "Assign to Kai" menu item and the
 sessions panel are built, over the current interface.
 
 Work reaches a session through one verb, `sendEvent`. The service decides which session receives it, creates one when
@@ -192,7 +192,7 @@ Plugin bundles on EDGE get their own `Agent.Service`, which calls EDGE over a fi
 - Subscriptions, such as a session that asks to hear about a pull request.
 - A separate context entity.
 
-## 9. Choices to confirm
+## 9. Choices confirmed
 
 1. **Task lists route.** An event about a task goes to the session that has it on its list. The alternative is
    companions only.
