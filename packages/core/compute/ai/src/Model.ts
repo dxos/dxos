@@ -175,6 +175,39 @@ export const deepseekV4Pro: Model = make('com.deepseek.model.deepseek-v4-pro.def
   characteristics: { thinking: true, tools: true },
 });
 
+export const gemini4Carbon: Model = make('com.google.model.gemini-4-carbon.default', {
+  provider: Provider.edge.id,
+  backend: 'google/gemini-4-carbon',
+  label: 'Gemini 4 Carbon',
+  characteristics: { contextWindow: 1_048_576, maxTokens: 64_000, image: true, thinking: true, tools: true },
+  pricing: { input: 4, output: 20, cacheRead: 0.2 },
+});
+
+export const gemini4Neon: Model = make('com.google.model.gemini-4-neon.default', {
+  provider: Provider.edge.id,
+  backend: 'google/gemini-4-neon',
+  label: 'Gemini 4 Neon',
+  characteristics: { contextWindow: 1_048_576, maxTokens: 64_000, image: true, thinking: true, tools: true },
+  pricing: { input: 3, output: 15, cacheRead: 0.15 },
+});
+
+export const geminiHelium: Model = make('com.google.model.gemini-helium.default', {
+  provider: Provider.edge.id,
+  backend: 'google/gemini-helium',
+  label: 'Gemini Helium',
+  characteristics: { contextWindow: 1_048_576, maxTokens: 64_000, image: true, thinking: true, tools: true },
+  pricing: { input: 1.5, output: 7.5, cacheRead: 0.075 },
+});
+
+export const gemini35FlashLite: Model = make('com.google.model.gemini-3-5-flash-lite.default', {
+  provider: Provider.edge.id,
+  backend: 'google/gemini-3.5-flash-lite',
+  label: 'Gemini 3.5 Flash-Lite',
+  // Thinks minimally by default; `thinking` stays unset because opting out asks for low effort, which is more.
+  characteristics: { contextWindow: 1_048_576, maxTokens: 64_000, image: true, tools: true },
+  pricing: { input: 0.3, output: 2.5, cacheRead: 0.03 },
+});
+
 export const gemini35Flash: Model = make('com.google.model.gemini-3-5-flash.default', {
   provider: Provider.edge.id,
   backend: 'google/gemini-3.5-flash',
@@ -325,7 +358,11 @@ export const all: readonly Model[] = [
 
   // Edge — Gemini via Vertex AI, through the DXOS edge intermediary (OpenAI-compatible chat
   // completions). Vertex names the model with its publisher prefix.
+  gemini4Carbon,
+  gemini4Neon,
+  geminiHelium,
   gemini35Flash,
+  gemini35FlashLite,
   gemini31ProPreview,
 
   // Workers AI open-weight models (`gptOss120b`, `llama4Scout`, `mistralSmall31`) are left out until EDGE serves them.
