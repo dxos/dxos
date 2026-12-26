@@ -32,18 +32,21 @@ EntityId.dangerouslyDisableRandomness();
 const Send = Operation.make({
   meta: { key: DXN.make('com.example.operation.sendEvent'), name: 'Send', description: 'Sends an event.' },
   services: [Agent.Service, Process.ManagerService, Database.Service],
-  input: Schema.Struct({ to: Schema.Literals(['self', 'new']) }),
+  input: Schema.Struct({ to: Schema.Literals(['self', 'new']), wait: Schema.optional(Schema.Boolean) }),
   output: Schema.String,
 });
 
 const handlers = OperationHandlerSet.make(
   Send.pipe(
     Operation.withHandler(
-      Effect.fnUntraced(function* ({ to }) {
-        const exit = yield* Agent.sendEvent({
-          content: 'From inside the turn.',
-          target: to === 'self' ? { kind: 'session', session: yield* Agent.currentSession } : { kind: 'new' },
-        }).pipe(Effect.exit);
+      Effect.fnUntraced(function* ({ to, wait }) {
+        const exit = yield* Agent.sendEvent(
+          {
+            content: 'From inside the turn.',
+            target: to === 'self' ? { kind: 'session', session: yield* Agent.currentSession } : { kind: 'new' },
+          },
+          { wait },
+        ).pipe(Effect.exit);
         return Exit.isSuccess(exit) ? 'sent' : 'refused';
       }),
     ),
@@ -64,12 +67,12 @@ const TestLayer = (agent?: AgentService.Options) =>
   });
 
 /** First turn sends an event, `to` as the tool takes it; later turns reply plainly. */
-const SendingLayer = (to: 'self' | 'new') =>
+const SendingLayer = (to: 'self' | 'new', wait = false) =>
   AssistantTestLayer({
     operationHandlers: [handlers],
     skills: [SendSkill],
     aiService: scriptedAiService([
-      { parts: [toolCall(Skill.toolName(Send), { to })] },
+      { parts: [toolCall(Skill.toolName(Send), { to, wait })] },
       ...Array.from({ length: 4 }, () => ({ parts: [text('Acknowledged.')] })),
     ]),
   });
@@ -229,6 +232,59 @@ describe('Agent.sendEvent', () => {
       TestHelpers.provideTestContext,
     ),
   );
+
+  it.effect(
+    'refuses to wait for an event a turn sends to its own session',
+    Effect.fnUntraced(
+      function* ({ expect }) {
+        const session = yield* AgentService.createSession({ skills: [SendSkill] });
+        yield* session.submitPrompt('Go.');
+        yield* session.waitForCompletion();
+        expect(yield* prompts(session.chat)).toEqual(['Go.']);
+      },
+      Effect.provide(SendingLayer('self', true)),
+      TestHelpers.provideTestContext,
+    ),
+  );
+
+  it.effect('does not take an event about an object to a session of something under it', (ctx) =>
+    Effect.gen(function* () {
+      const object = yield* makeSubject;
+      const part = yield* Database.add(Obj.make(Text.Text, { [Obj.Parent]: object, content: 'part' }));
+      const { sessions: ofPart } = yield* Agent.sendEvent({
+        content: 'One.',
+        target: { kind: 'object', object: part },
+      });
+      const { sessions } = yield* Agent.sendEvent(
+        { content: 'Two.', target: { kind: 'object', object } },
+        { wait: true },
+      );
+      ctx.expect(sessions[0].id).not.toBe(ofPart[0].id);
+      ctx.expect(Obj.getParent(sessions[0])?.id).toBe(object.id);
+    }).pipe(Effect.provide(TestLayer()), (effect) => TestHelpers.provideTestContext(effect, ctx)),
+  );
+
+  it.effect('sends nothing when the host fails to start, and starts it again for the next event', (ctx) => {
+    const { expect } = ctx;
+    let attempts = 0;
+    return Effect.gen(function* () {
+      const session = yield* makeSession();
+      const send = (content: string) =>
+        Agent.sendEvent({ content, target: { kind: 'session', session } }, { wait: true });
+      expect(Exit.isFailure(yield* Effect.exit(send('One.')))).toBe(true);
+      yield* send('Two.');
+      yield* send('Three.');
+      expect(yield* prompts(session)).toEqual(['Two.', 'Three.']);
+      expect(attempts).toBe(2);
+    }).pipe(
+      Effect.provide(
+        TestLayer({
+          onStart: Effect.suspend(() => (++attempts === 1 ? Effect.die(new Error('not started')) : Effect.void)),
+        }),
+      ),
+      (effect) => TestHelpers.provideTestContext(effect, ctx),
+    );
+  });
 
   for (const { to, received } of [
     { to: 'new', received: ['Go.'] },

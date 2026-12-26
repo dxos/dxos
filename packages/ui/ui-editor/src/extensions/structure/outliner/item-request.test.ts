@@ -75,6 +75,12 @@ describe('requestItem', () => {
     expect(pendingLine()).toContain('Pricing');
   });
 
+  test('sends an item of one character', ({ expect }) => {
+    const { requests, send } = setup('- [ ] ?');
+    expect(send()).toBe(true);
+    expect(requests).toEqual([{ text: '?', anchor: '6:6' }]);
+  });
+
   test('does not send an item with nothing in it', ({ expect }) => {
     for (const doc of ['- [ ] ', '- [ ]   ']) {
       const { requests, send } = setup(doc);

@@ -63,6 +63,7 @@ import {
   OtherSkill,
   RecordThenDelegate,
   ResolveRegistry,
+  RestrictSession,
   SPAWN_TARGET,
   SpawnWork,
   TEST_PLUGIN_KEY,
@@ -323,6 +324,18 @@ describe('PluginHost', () => {
         ]);
       },
     );
+
+    test('a session is not opened with a restriction EDGE would drop', { timeout: 20_000 }, async ({ expect }) => {
+      const { host, env, spaceId, uri } = await sessionInSpace();
+      const fake = makeAgentSession({ currentSession: async () => uri, open: async () => null });
+      expect(
+        await host.invoke({ operationKey: String(RestrictSession.meta.key), spaceId, input: {} }, env, {
+          conversation: uri,
+          agent: fake.session,
+        }),
+      ).toEqual({ ok: true, output: { refused: true } });
+      expect(fake.calls.map(([verb]) => verb)).not.toContain('open');
+    });
 
     test("the session's own failure keeps its type across the boundary", { timeout: 20_000 }, async ({ expect }) => {
       const { host, env, spaceId, uri } = await sessionInSpace();

@@ -608,8 +608,20 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
       // Another session runs under its own authority, so work handed to it would escape what the caller's withholds.
       const refuseRestricted = Verifier.refuseRestricted('Starting a turn in another session');
 
-      // Uninterruptible, since the cached outcome is every later caller's too.
-      const start = yield* Effect.cached(Effect.uninterruptible(opts?.onStart ?? Effect.void));
+      let started = false;
+      const starting = yield* Semaphore.make(1);
+      // Only a success is kept, so an event after a failed start tries it again rather than running without it.
+      const start = Effect.suspend(() =>
+        started
+          ? Effect.void
+          : (opts?.onStart ?? Effect.void).pipe(
+              Effect.andThen(
+                Effect.sync(() => {
+                  started = true;
+                }),
+              ),
+            ),
+      ).pipe(Effect.uninterruptible, starting.withPermits(1));
 
       const router = opts?.router ?? EventRouter.byObject;
       // Two events about one object would otherwise each find no session and create one.
@@ -716,6 +728,10 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
             }
             yield* start;
             const targets = yield* receivers(event);
+            // The event queues behind the caller's turn, which cannot end while the caller waits for it.
+            if (wait && (yield* Effect.forEach(targets, ({ session }) => ownProcess(session))).some(Boolean)) {
+              return yield* Effect.die(new Error('A session cannot wait for an event it sends to itself.'));
+            }
             yield* Effect.forEach(targets, (target) => submit(target, event), { discard: true });
             if (wait) {
               yield* Effect.forEach(targets, ({ session }) => sessions.waitForCompletion(session), {

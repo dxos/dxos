@@ -113,8 +113,13 @@ export const make = (options: Options): Agent.ServiceApi => {
   return {
     open: (target, options) =>
       // EDGE opens a session's process as the session was created; it would drop these silently.
-      options?.provider !== undefined || options?.systemPrompt !== undefined || options?.location !== undefined
-        ? Effect.die(new Error('Agent.open with provider, systemPrompt or location is not supported on EDGE.'))
+      options?.provider !== undefined ||
+      options?.systemPrompt !== undefined ||
+      options?.location !== undefined ||
+      options?.authority !== undefined
+        ? Effect.die(
+            new Error('Agent.open with provider, systemPrompt, location or authority is not supported on EDGE.'),
+          )
         : run('open', [sessionUri(target)]),
 
     // The session's processes are EDGE's: there is nothing a bundle hydrates.

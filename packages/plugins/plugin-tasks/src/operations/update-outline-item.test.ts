@@ -120,15 +120,28 @@ describe('update-outline-item', () => {
       expect(text.content).toBe('- One\n- Three');
     }).pipe(Effect.provide(TestLayer)),
   );
+
+  it.effect('finds an item of one character, and refuses it once it is gone', () =>
+    Effect.gen(function* () {
+      const { outline, text, item } = yield* seed('- One\n- ?\n- Three', '?');
+      yield* updateOutline.handler({ outline, content: `- Zero\n${text.content}` });
+      const { content } = yield* updateOutlineItem.handler({ outline, item, text: 'Pricing' });
+      expect(content).toBe('- Zero\n- One\n- Pricing\n- Three');
+
+      const exit = yield* Effect.exit(updateOutlineItem.handler({ outline, item, text: 'x' }));
+      expect(String(exit)).toContain('InvalidOperationInput');
+      expect(text.content).toBe(content);
+    }).pipe(Effect.provide(TestLayer)),
+  );
 });
 
-/** An outline holding {@link REQUEST}, and the request's name. */
-const seed = (content: string) =>
+/** An outline holding `request`, and the request's name. */
+const seed = (content: string, request = REQUEST) =>
   Effect.gen(function* () {
     const outline = yield* Database.add(Outline.make({ name: 'Launch plan', content }));
     yield* Database.flush();
     const text = yield* Database.load(outline.content);
-    const from = content.indexOf(REQUEST);
-    const item = toCursorRange(Doc.createAccessor(text, ['content']), from, from + REQUEST.length - 1);
+    const from = content.indexOf(request);
+    const item = toCursorRange(Doc.createAccessor(text, ['content']), from, from + request.length - 1);
     return { outline: Ref.make(outline), text, item };
   });

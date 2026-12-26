@@ -48,9 +48,9 @@ const assignedSessions = (object: Obj.Unknown): Effect.Effect<readonly Agent.Ses
     ? Database.query(Query.select(Filter.id(object.id)).referencedBy(Agent.Session, 'tasks')).run.pipe(Effect.orDie)
     : Effect.succeed([]);
 
-/** The sessions `subject` parents, leaving out those bridged from a conversation elsewhere (a Discord thread). */
+/** The sessions `subject` itself parents, not those of objects under it, leaving out those bridged from a conversation elsewhere (a Discord thread). */
 const companionSessions = (subject: Obj.Unknown): Effect.Effect<readonly Agent.Session[], never, Database.Service> =>
-  Database.query(Filter.and(Filter.type(Agent.Session), Filter.childOf(subject))).run.pipe(
+  Database.query(Filter.and(Filter.type(Agent.Session), Filter.childOf(subject, { transitive: false }))).run.pipe(
     Effect.orDie,
     Effect.map((sessions) => sessions.filter((session) => Obj.getMeta(session).keys.length === 0)),
   );

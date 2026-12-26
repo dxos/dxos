@@ -141,6 +141,7 @@ const config: Plugin.PluginConfig<AssistantOptions.AssistantPluginOptions | void
             AssistantCapabilities.CompanionChatCache,
             AssistantCapabilities.HomeSuggestionsCache,
           ],
+          activatesOn: AssistantEvents.Start,
         },
         () => import('./src/capabilities/state.ts', { with: { type: 'module-url' } }),
       ),
@@ -250,8 +251,7 @@ const config: Plugin.PluginConfig<AssistantOptions.AssistantPluginOptions | void
       ),
       Capability.lazyModule(
         'SubjectContext',
-        // Not on `AssistantEvents.Start`: a chat is given its context before anything starts a session in it.
-        { provides: [AssistantCapabilities.SubjectContext] },
+        { provides: [AssistantCapabilities.SubjectContext], activatesOn: AssistantEvents.Start },
         () => import('./src/capabilities/subject-context.ts', { with: { type: 'module-url' } }),
       ),
       Capability.lazyModule(

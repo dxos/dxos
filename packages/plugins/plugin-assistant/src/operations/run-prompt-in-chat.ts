@@ -21,9 +21,17 @@ const handler: Operation.WithHandler<typeof AssistantOperation.RunPromptInChat> 
         const target: Agent.EventTarget | undefined = chat
           ? { kind: 'session', session: chat, ...(thread ? { thread } : {}) }
           : companionTo && { kind: 'object', object: companionTo };
-        // The restriction goes on the process of a chat the caller names, so it cannot be put on one still to be found.
-        if (!target || (withhold && !chat)) {
+        // A restriction goes on the process of one chat and a thread belongs to one, so neither fits a chat to be found.
+        if (!target || ((withhold || thread) && !chat)) {
           return yield* Effect.fail(new ChatNotSpecifiedError());
+        }
+        const db = companionTo && Obj.getDatabase(companionTo);
+        // A session runs only once its chat is saved, and an unsaved one's companion is where it is saved.
+        if (chat && companionTo && db && !Obj.getDatabase(chat)) {
+          Agent.linkCompanion({ session: chat, subject: companionTo });
+          db.add(chat);
+          yield* Operation.invoke(AssistantOperation.SetCurrentChat, { companionTo, chat });
+          yield* Effect.promise(() => db.flush());
         }
         if (chat && withhold) {
           yield* Agent.open(chat, {

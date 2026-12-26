@@ -177,10 +177,13 @@ feat F-1: Sending an event
     then: that session receives it
   req F-1.5:
     when: two events about one object are sent at the same time and no session works on it
-    then: they take turns, so one session is created and receives both
+    then: they take turns, so one session is created and receives both. This holds within one instance of the service: two devices that each send the first event before they sync create a session each, and later events go to the newest
   req F-1.6:
     when: an event is sent with `wait`
     then: the call returns once every turn it started has settled; without it, once the event is queued
+  req F-1.8:
+    when: a session sends an event with `wait` and the event reaches that same session
+    then: it is refused before it is queued, since the turn that waits is the one it would run after
   req F-1.7:
     when: the outliner's "Assign to Kai" menu item is chosen
     then: it makes one `AgentService.sendEvent` call, about the outline
@@ -194,13 +197,13 @@ feat F-2: Default routing
     then: it receives the event
   req F-2.2:
     when: several sessions work on the object
-    then: the most recently created one receives the event
+    then: one that has the object on its task list comes before its companions, and the most recently created comes first within each
   req F-2.3:
     when: no session works on the object
     then: the destination is `new`, about that object
   req F-2.4:
     when: the object is owned by a project
-    then: the event is routed as one about the project
+    then: the event is routed as one about the project; a session of something the project owns does not match the project
   req F-2.5:
     when: an object is only bound to a session's context, such as an image dropped in the chat
     then: the session does not match
@@ -210,7 +213,7 @@ feat F-2: Default routing
 feat F-3: What the app injects
   req F-3.1:
     when: the service handles its first event or `open`
-    then: `onStart` runs once before it; building the service does not run it
+    then: `onStart` runs once before it; building the service does not run it. When `onStart` fails, the event fails with it and the next one runs it again
   req F-3.2:
     when: a session is created for an object whose companion panel shows an unsaved chat
     then: that chat becomes the session, so the open panel shows the turn
@@ -245,7 +248,7 @@ feat F-5: Operations over the service
     then: it only gives the companion panel a chat to show, unsaved until something is sent
   req F-5.3:
     when: `BindChatContext` runs
-    then: it calls the function behind `prepareSession`
+    then: it fires `AssistantEvents.Start` and calls the function behind `prepareSession`
   req F-5.4:
     when: a mention in a comment or a channel reaches its runner
     then: the runner behaves as before and submits through `AgentService.sendEvent`
@@ -259,6 +262,9 @@ feat F-6: Plugin bundles on EDGE
   req F-6.2:
     when: a bundle sends an event about an object or to a new session
     then: it fails with an error that says a bundle reaches only a named session
+  req F-6.3:
+    when: a bundle opens a session with a provider, system prompt, location or authority
+    then: it is refused, since EDGE opens the session's process as it was created and would drop them
 ```
 
 ## Changelog
@@ -434,4 +440,41 @@ decision D-21: `AnswerQuestion` still wakes the asking session through `RunPromp
   for: user:dmaretskyi
   affects: [F-5.1]
   why: The answer must be recorded on a host that has no agent service, so the operation cannot declare one.
+```
+
+```mdl
+decision D-22: plugin-assistant's context providers and chat state load on `AssistantEvents.Start`, and `BindChatContext` fires it itself. Sending an event still does not.
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  supersedes: D-20
+  affects: [ServiceOptions, F-3.4, F-5.3]
+  why: Loaded when the app is idle, they could be missing for an early event or comment, and the session was then never given its context.
+```
+
+```mdl
+decision D-23: A failed `onStart` fails the event and is tried again for the next one. Fills in [D-14].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-3.1]
+  why: A turn without the app's skills and tools looks like a working agent that cannot do its job.
+```
+
+```mdl
+decision D-24: `EventRouter.byObject` matches only the sessions the object itself parents, prefers a session with the object on its task list, and promises one session per object within one instance only. Fills in [D-3] and [D-15].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [EventRouter, F-1.5, F-2.2, F-2.4]
+  why: A session about a document in a project is not the project's. Devices that are out of sync share nothing to take turns on.
+```
+
+```mdl
+decision D-25: A session is refused when it waits for an event to itself, and a bundle on EDGE when it opens a session with an authority.
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-1.8, F-6.3]
+  why: The first would never return, and the second would run without the restriction its caller asked for.
 ```

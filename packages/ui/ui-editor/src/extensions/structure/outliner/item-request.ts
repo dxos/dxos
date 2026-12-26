@@ -16,7 +16,7 @@ import { type Item, treeFacet } from './tree.ts';
 export type ItemRequest = {
   text: string;
   /**
-   * Cursors on the text's first and last characters, as `first:last`, which stay with them through later edits. Not on
+   * Cursors on the text's first and last characters, as `first:last` (the same one twice for a single character), which stay with them through later edits. Not on
    * the character after the text, as what the author writes next would then be part of it.
    */
   anchor: string;
@@ -54,8 +54,7 @@ const pendingField = StateField.define<readonly Pending[]>({
 const getRequest = (state: EditorState, item: Item): ItemRequest | undefined => {
   const { from, to } = item.contentRange;
   const text = state.doc.sliceString(from, to).trimEnd();
-  // A single character has no two ends for the anchor to name.
-  if (text.length < 2) {
+  if (text.length === 0) {
     return undefined;
   }
 

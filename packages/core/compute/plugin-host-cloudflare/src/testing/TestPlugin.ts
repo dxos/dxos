@@ -5,6 +5,7 @@
 import * as Context from 'effect/Context';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
 import * as Option from 'effect/Option';
 import * as Rpc from 'effect/rpc/Rpc';
 import * as RpcGroup from 'effect/rpc/RpcGroup';
@@ -29,6 +30,7 @@ import { Database, Feed, Filter, Obj, Ref, Registry } from '@dxos/echo';
 import { TestSchema } from '@dxos/echo/testing';
 import { BaseError } from '@dxos/errors';
 import { DXN, EntityId, URI } from '@dxos/keys';
+import { Principal } from '@dxos/permission';
 
 export const TEST_PLUGIN_KEY = 'org.dxos.plugin.hostTest';
 
@@ -332,6 +334,27 @@ export const UseAgent = Operation.make({
   }),
 });
 
+/** Opens its session with a restriction, which EDGE cannot apply. */
+export const RestrictSession = Operation.make({
+  meta: { key: DXN.make('com.example.operation.restrictSession'), name: 'Restrict Session' },
+  services: [Agent.Service, Process.ManagerService, Database.Service],
+  types: [Agent.Session, Feed.Feed],
+  input: Schema.Struct({}),
+  output: Schema.Struct({ refused: Schema.Boolean }),
+});
+
+const RestrictSessionHandler = RestrictSession.pipe(
+  Operation.withHandler(
+    Effect.fnUntraced(function* () {
+      const session = yield* Agent.currentSession.pipe(Effect.orDie);
+      const opened = yield* Agent.open(session, {
+        authority: { principal: Principal.make(Obj.getURI(session)), grants: [], withhold: ['destructive'] },
+      }).pipe(Effect.exit);
+      return { refused: Exit.isFailure(opened) };
+    }),
+  ),
+);
+
 const UseAgentHandler = UseAgent.pipe(
   Operation.withHandler(
     Effect.fnUntraced(function* ({ text }) {
@@ -494,6 +517,7 @@ export const TestPlugin = Plugin.define(Plugin.makeMeta({ key: DXN.make(TEST_PLU
             HiddenHandler,
             MakeSessionHandler,
             UseAgentHandler,
+            RestrictSessionHandler,
             CurrentSessionOrNoneHandler,
             SpawnWorkHandler,
             CallEchoHandler,
