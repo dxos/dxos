@@ -234,6 +234,8 @@ export const SelectionToolbar: Story = {
 
     editor.focus();
     editor.dispatch({ selection: { anchor: 1 } });
+    // The editor draws a selection later, so two at once would leave the browser's as it was.
+    await waitFor(() => expect(canvasElement.ownerDocument.getSelection()?.isCollapsed).toBe(true));
     editor.dispatch({ selection: { anchor: 1, head: 9 } });
     await waitFor(() => expect(shown()).toBeVisible());
     await userEvent.click(

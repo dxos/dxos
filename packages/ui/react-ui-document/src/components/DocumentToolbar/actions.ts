@@ -52,7 +52,7 @@ import { type Label } from '@dxos/ui-types';
 
 import { translationKey } from '#translations';
 
-import { createCommentCommand } from '../../extensions/index.ts';
+import { canSearch, createCommentCommand, openSearch } from '../../extensions/index.ts';
 
 /** What the toolbar reflects: the latest editor state, published by the view on every update. */
 export type DocumentToolbarState = {
@@ -70,6 +70,8 @@ export type DocumentToolbarFeatures = Partial<{
   showTables: boolean;
   showImage: boolean;
   showHistory: boolean;
+  /** Offer search, in an editor with `search()`. */
+  showSearch: boolean;
 }>;
 
 export type DocumentToolbarActionsProps = {
@@ -207,6 +209,7 @@ export const createDocumentToolbarActions = ({
   showTables = true,
   showImage = true,
   showHistory = true,
+  showSearch = true,
 }: DocumentToolbarActionsProps): Atom.Atom<ActionGraphProps> =>
   Atom.make((get) => {
     const { state, editable = true } = get(stateAtom);
@@ -391,6 +394,27 @@ export const createDocumentToolbarActions = ({
       }
     };
 
+    const addSearch: ActionGroupBuilderFn = (builder) => {
+      if (state && canSearch(state)) {
+        // Reads the document only, so a read-only one offers it too.
+        builder.action(
+          'search',
+          {
+            label: label('search.label'),
+            icon: 'ph--magnifying-glass--regular',
+            iconOnly: true,
+            testId: 'document.toolbar.search',
+          },
+          () => {
+            const editor = getEditor();
+            if (editor) {
+              openSearch(editor);
+            }
+          },
+        );
+      }
+    };
+
     const formats = Array.isArray(showFormatting)
       ? formattingItems.filter(({ id }) => showFormatting.includes(id))
       : formattingItems;
@@ -404,6 +428,7 @@ export const createDocumentToolbarActions = ({
       .subgraph(showComment && addComment)
       .separator('gap')
       .subgraph(showHistory && addHistory)
+      .subgraph(showSearch && addSearch)
       .menu(TOOLBAR_OVERFLOW_ID, () => {})
       .build();
   });

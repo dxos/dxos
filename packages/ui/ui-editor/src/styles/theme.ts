@@ -215,17 +215,17 @@ export const baseTheme = EditorView.baseTheme({
 
   /**
    * Search.
-   * NOTE: Matches comment.
+   * NOTE: Matches comment, over the colors CodeMirror gives a match in each theme.
    */
-  '.cm-searchMatch': {
+  '.cm-content .cm-searchMatch': {
     margin: '0 -3px',
     padding: '3px',
     borderRadius: '3px',
     background: 'var(--color-cm-highlight-surface)',
     color: 'var(--color-cm-highlight)',
   },
-  '.cm-searchMatch-selected': {
-    textDecoration: 'underline',
+  '.cm-content .cm-searchMatch-selected': {
+    outline: '2px solid var(--color-focus)',
   },
 
   /**
@@ -325,39 +325,40 @@ export const baseTheme = EditorView.baseTheme({
    *   </div>
    * </div
    */
-  // TODO(burdon): Implement custom panel (with icon buttons).
+  // CodeMirror's own panels; `searchPanel` puts a search bar of our components in place of the find panel.
   '.cm-panels': {},
   '.cm-panel': {
     backgroundColor: 'var(--surface-bg)',
   },
-  '.cm-panel input, .cm-panel button, .cm-panel label': {
-    color: 'var(--color-fg-subtle)',
-    fontSize: '14px',
-    all: 'unset',
-    margin: '3px !important',
-    padding: '2px 6px !important',
-    outline: '1px solid transparent',
-  },
-  '.cm-panel input, .cm-panel button': {
+  '.cm-panel:not(.dx-search-panel) input, .cm-panel:not(.dx-search-panel) button, .cm-panel:not(.dx-search-panel) label':
+    {
+      color: 'var(--color-fg-subtle)',
+      fontSize: '14px',
+      all: 'unset',
+      margin: '3px !important',
+      padding: '2px 6px !important',
+      outline: '1px solid transparent',
+    },
+  '.cm-panel:not(.dx-search-panel) input, .cm-panel:not(.dx-search-panel) button': {
     backgroundColor: 'var(--color-input-surface)',
   },
-  '.cm-panel input:focus, .cm-panel button:focus': {
+  '.cm-panel:not(.dx-search-panel) input:focus, .cm-panel:not(.dx-search-panel) button:focus': {
     outline: '1px solid var(--color-focus-ring-subtle)',
   },
-  '.cm-panel label': {
+  '.cm-panel:not(.dx-search-panel) label': {
     display: 'inline-flex',
     alignItems: 'center',
     cursor: 'pointer',
   },
-  '.cm-panel input.cm-textfield': {},
-  '.cm-panel input[type=checkbox]': {
+  '.cm-panel:not(.dx-search-panel) input.cm-textfield': {},
+  '.cm-panel:not(.dx-search-panel) input[type=checkbox]': {
     width: '8px',
     height: '8px',
     marginRight: '6px !important',
     padding: '2px !important',
     color: 'var(--color-focus-ring-subtle)',
   },
-  '.cm-panel button': {
+  '.cm-panel:not(.dx-search-panel) button': {
     '&:hover': {
       // TODO(burdon): Replace with layer and @apply bg-accent-bg-hover
       backgroundColor: 'var(--color-accent-bg-hover) !important',
@@ -368,6 +369,9 @@ export const baseTheme = EditorView.baseTheme({
   },
   '.cm-panel.cm-search': {
     padding: '4px',
+    borderTop: '1px solid var(--color-separator)',
+  },
+  '.cm-panel.dx-search-panel': {
     borderTop: '1px solid var(--color-separator)',
   },
 });

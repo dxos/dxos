@@ -292,6 +292,12 @@ feat F-3: Formatting Toolbar
     when: text is selected in an editable document opened as an article, markdown or rich text
     then: a toolbar beside the selection offers Bold, Italic and Link, then Add comment where the editor takes comments;
           it waits for the end of a drag, and closes on Escape, when the selection empties or when focus leaves the text
+  req F-3.5:
+    when: the user opens search in a document, markdown or rich text, with the toolbar's button or Mod-F
+    then: the same search bar opens under the text; it highlights and counts the matches, selects the first one from
+          the selection on, steps through them, and matches by case, whole word or regular expression
+  req F-3.6: Where the document can be edited, the search bar replaces the selected match or every match, and in rich
+             text a replacement keeps the marks of the text it replaces.
 ```
 
 ```mdl
@@ -771,6 +777,32 @@ decision D-16: Add comment is last in the menu, since a different plugin contrib
   date: 2026-12-26
   by: user:richburdon
   affects: [F-3.4]
+```
+
+```mdl
+decision D-17: Search works the same way in markdown and rich text documents.
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [F-3.5]
+```
+
+```mdl
+decision D-18: Each editor keeps its own search state and hands a `SearchController` to one shared `SearchBar`, which takes the place of CodeMirror's panel; rich text is searched with CodeMirror's own query. Fills in [D-17].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3.5]
+  why: One query and one bar cannot drift apart, while the editors differ in how they select, scroll and highlight.
+  rejected: Giving the bar a separate implementation for each editor; searching the rendered page, which misses the document's structure and cannot replace.
+```
+
+```mdl
+decision D-19: A match in rich text may cross marks but never blocks, the names shown in object chips are not searched, and search includes replace in both formats. Fills in [D-17].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-3.5, F-3.6]
+  why: The markdown editor already replaced text, and a replacement across two blocks has no one block to go in; a chip's name belongs to another object.
 ```
 
 ## Appendix: Extension Definitions

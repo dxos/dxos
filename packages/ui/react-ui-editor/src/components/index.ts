@@ -6,6 +6,7 @@ export * from './Editor/index.ts';
 
 export * from './EditorMenuProvider/index.ts';
 export * from './EditorPreviewProvider/index.ts';
+export * from './SearchBar/index.ts';
 export * from './SelectionPopup/index.ts';
 export * from './TableEditor/index.ts';
 export * from './EditorToolbar/view-mode.ts';

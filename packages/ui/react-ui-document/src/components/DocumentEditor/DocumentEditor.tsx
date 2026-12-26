@@ -22,9 +22,10 @@ import { createPortal } from 'react-dom';
 import { Wordgard } from 'wordgard/editor';
 import { GardSelection } from 'wordgard/state';
 
-import { SelectionPopup } from '@dxos/react-ui-editor';
+import { SearchPanelPortal, SelectionPopup } from '@dxos/react-ui-editor';
 import * as Hooks from '@dxos/react-ui/Hooks';
 import type * as Util from '@dxos/react-ui/Util';
+import { type SearchPanel } from '@dxos/ui-editor';
 import { mx } from '@dxos/ui-theme';
 
 import {
@@ -35,6 +36,7 @@ import {
   dialogs,
   getWidgetHost,
   mapDialogRequest,
+  search,
 } from '../../extensions/index.ts';
 import { type UseDocumentEditorProps, useDocumentEditor } from '../../hooks/index.ts';
 import { toHtml } from '../../util/index.ts';
@@ -122,9 +124,11 @@ const DocumentEditorView = forwardRef<DocumentEditorController, DocumentEditorVi
     // The open form's range, moved through every change made while it is open (e.g., a peer's): the form applies to
     // it, while it shows what it opened with, so a change elsewhere does not reset what is being typed in it.
     const range = useRef<DialogRequest | undefined>(undefined);
+    const [searchPanel, setSearchPanel] = useState<SearchPanel>();
     const allExtensions = useMemo(
       () => [
         extensions ?? createBasicExtensions(),
+        search({ onPanel: setSearchPanel }),
         dialogs({
           onRequest: (request) => {
             range.current = request;
@@ -232,6 +236,7 @@ const DocumentEditorView = forwardRef<DocumentEditorController, DocumentEditorVi
             setRequest(undefined);
           }}
         />
+        <SearchPanelPortal panel={searchPanel} />
         {widgets.map(({ key, dom, element }) => createPortal(element, dom, key))}
       </>
     );
@@ -310,6 +315,7 @@ const SelectionActions = ({
       showTables={false}
       showImage={false}
       showHistory={false}
+      showSearch={false}
     />
   );
 };

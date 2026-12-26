@@ -1,0 +1,105 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { SearchQuery } from '@codemirror/search';
+import { type EditorState } from '@codemirror/state';
+
+import { type SearchOptions } from './controller.ts';
+
+export type SearchRange = { from: number; to: number };
+
+export type SearchMatch = SearchRange & {
+  /** What the query replaces this match with. */
+  replacement: string;
+};
+
+/** Longer selections are text to edit rather than to look for. */
+const MAX_SELECTED_QUERY = 100;
+
+export const defaultSearchOptions: SearchOptions = {
+  search: '',
+  replace: '',
+  caseSensitive: false,
+  wholeWord: false,
+  regexp: false,
+};
+
+export const createSearchQuery = (options: SearchOptions): SearchQuery => new SearchQuery(options);
+
+export const getSearchOptions = ({
+  search,
+  replace,
+  caseSensitive,
+  wholeWord,
+  regexp,
+}: SearchQuery): SearchOptions => ({ search, replace, caseSensitive, wholeWord, regexp });
+
+/** The selected text as something to search for; undefined when it is empty or too long to be. */
+export const selectedSearch = (text: string): string | undefined =>
+  text.length > 0 && text.length <= MAX_SELECTED_QUERY && !text.includes('\n') ? text : undefined;
+
+const unquote = (text: string): string =>
+  text.replace(/\\([nrt\\])/g, (_, char: string) =>
+    char === 'n' ? '\n' : char === 'r' ? '\r' : char === 't' ? '\t' : '\\',
+  );
+
+/** The replacement with its escapes and, for a regular expression, its group references filled in, as CodeMirror does. */
+const getReplacement = (query: SearchQuery, value: SearchRange): string => {
+  const text = unquote(query.replace);
+  const groups = query.regexp && 'match' in value && Array.isArray(value.match) ? value.match : undefined;
+  if (!groups) {
+    return text;
+  }
+  return text.replace(/\$([$&]|\d+)/g, (reference: string, name: string) => {
+    if (name === '$') {
+      return '$';
+    }
+    if (name === '&') {
+      return groups[0];
+    }
+    // `$12` is group 12, or group 1 and a `2` where there are fewer.
+    for (let length = name.length; length > 0; length--) {
+      const group = Number(name.slice(0, length));
+      if (group > 0 && group < groups.length) {
+        return (groups[group] ?? '') + name.slice(length);
+      }
+    }
+    return reference;
+  });
+};
+
+/** The matches in the document, in order; with `ranges`, those that lie within one of them. */
+export const findMatches = (
+  state: EditorState,
+  query: SearchQuery,
+  ranges: readonly SearchRange[] = [{ from: 0, to: state.doc.length }],
+): SearchMatch[] => {
+  if (!query.valid) {
+    return [];
+  }
+  const matches: SearchMatch[] = [];
+  for (const range of ranges) {
+    const cursor = query.getCursor(state, range.from, range.to);
+    for (let result = cursor.next(); !result.done; result = cursor.next()) {
+      const { from, to } = result.value;
+      // An expression such as `a*` also matches between characters, where there is nothing to select.
+      if (from < to) {
+        matches.push({ from, to, replacement: getReplacement(query, result.value) });
+      }
+    }
+  }
+  return matches;
+};
+
+/** The first match from a position on, going round to the first. */
+export const matchFrom = <Match extends SearchRange>(matches: readonly Match[], pos: number): Match | undefined =>
+  matches.find((match) => match.from >= pos) ?? matches[0];
+
+/** The last match that ends by a position, going round to the last. */
+export const matchBefore = <Match extends SearchRange>(matches: readonly Match[], pos: number): Match | undefined =>
+  matches.findLast((match) => match.to <= pos) ?? matches.at(-1);
+
+/** The index of the match that is exactly the selection, or -1. */
+export const selectedMatch = (matches: readonly SearchRange[], { from, to }: SearchRange): number =>
+  matches.findIndex((match) => match.from === from && match.to === to);

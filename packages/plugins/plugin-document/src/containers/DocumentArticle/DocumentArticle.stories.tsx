@@ -685,3 +685,48 @@ export const SelectionToolbarRichText: Story = {
     await expectSelectionToolbar(canvasElement, 'document');
   },
 };
+
+const SEARCH_CONTENT = ['Water the garden at dusk.', 'The **garden** rests in winter.'].join('\n\n');
+
+const expectSearch = async (canvasElement: HTMLElement, prefix: 'editor' | 'document') => {
+  // The client and space initialize well past testing-library's default timeout.
+  await waitFor(() => expect(canvasElement.textContent).toContain('Water the garden'), { timeout: 15_000 });
+  const canvas = within(canvasElement);
+  await userEvent.click(await canvas.findByTestId(`${prefix}.toolbar.search`));
+  const bar = within(await canvas.findByTestId('editor.search'));
+  await userEvent.type(bar.getByRole('textbox', { name: 'Search' }), 'garden');
+  await waitFor(() => expect(bar.getByTestId('editor.search.count')).toHaveTextContent('1 of 2'));
+  // The match is selected, but the selection's own toolbar waits for the text to have the focus.
+  await expect(within(canvasElement.ownerDocument.body).queryByTestId(`${prefix}.selection-toolbar`)).toBeNull();
+  await userEvent.type(bar.getByRole('textbox', { name: 'Replace' }), 'orchard');
+  await userEvent.click(bar.getByTestId('editor.search.replace-all'));
+  await waitFor(() => expect(canvasElement.textContent).toContain('The orchard rests'));
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() => expect(canvas.queryByTestId('editor.search')).toBeNull());
+};
+
+/**
+ * Test:
+ * 1. The toolbar's magnifying glass opens a search bar under the text; typing selects the first match and counts them.
+ * 2. Replace all changes each match in the document, and Escape closes the bar.
+ */
+export const Search: Story = {
+  args: {
+    title: 'Search',
+    content: SEARCH_CONTENT,
+  },
+  play: async ({ canvasElement }) => {
+    await expectSearch(canvasElement, 'editor');
+  },
+};
+
+/** The same search in a rich text document. */
+export const SearchRichText: Story = {
+  args: {
+    title: 'Search rich text',
+    richText: SEARCH_CONTENT,
+  },
+  play: async ({ canvasElement }) => {
+    await expectSearch(canvasElement, 'document');
+  },
+};

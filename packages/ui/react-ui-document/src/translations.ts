@@ -43,6 +43,7 @@ export const translations = [
         'table.header.label': 'Toggle header cell',
 
         'image.label': 'Insert image',
+        'search.label': 'Search',
         'undo.label': 'Undo',
         'redo.label': 'Redo',
       },

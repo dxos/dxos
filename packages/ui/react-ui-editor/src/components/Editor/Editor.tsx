@@ -29,11 +29,13 @@ import { invariant } from '@dxos/invariant';
 import type * as Util from '@dxos/react-ui/Util';
 import {
   type Formatting,
+  type SearchPanel,
   canCreateComment,
   focusBlockField,
   formattingListener,
   getFormatting,
   handleBlockWidgetKey,
+  searchPanel,
 } from '@dxos/ui-editor';
 import { mx } from '@dxos/ui-theme';
 import { isNonNullable } from '@dxos/util';
@@ -52,6 +54,7 @@ import {
   type EditorToolbarProps as NaturalEditorToolbarProps,
   SelectionToolbar as NaturalSelectionToolbar,
 } from '../EditorToolbar/index.ts';
+import { SearchPanelPortal } from '../SearchBar/index.ts';
 import { SelectionPopup } from '../SelectionPopup/index.ts';
 import { type EditorController, noopController } from './controller.ts';
 import { EditorContextProvider, type EditorContextValue, useEditorContext } from './EditorContext.ts';
@@ -87,9 +90,11 @@ const EditorRoot = forwardRef<EditorController | null, EditorRootProps>(
 
     // TODO(burdon): Consider lighter-weight approach if EditorMenuProvider is not needed.
     const { groupsRef, extension, ...menuProps } = useEditorMenu(props);
+    const [panel, setPanel] = useState<SearchPanel>();
+    const searchExtension = useMemo(() => searchPanel(setPanel), []);
     const extensions = useMemo(
-      () => [extension, extensionsProp].filter(isNonNullable).flat(),
-      [extension, extensionsProp],
+      () => [extension, searchExtension, extensionsProp].filter(isNonNullable).flat(),
+      [extension, searchExtension, extensionsProp],
     );
 
     // External controller.
@@ -113,6 +118,7 @@ const EditorRoot = forwardRef<EditorController | null, EditorRootProps>(
           {...menuProps}
         >
           {children}
+          <SearchPanelPortal panel={panel} />
         </EditorMenuProvider>
       </EditorContextProvider>
     );
