@@ -613,6 +613,14 @@ export const update = (task: Task, requested: Edit, options: EditOptions = {}): 
 export const setStatus = (task: Task, status: Status, options?: EditOptions): ChangeEntry | undefined =>
   update(task, { status }, options);
 
+/** When the task took the status it has now, as its log says; undefined for a task with no such entry. */
+export const statusChangedAt = (task: Task): string | undefined =>
+  task.history?.findLast(
+    (entry) =>
+      entry.event === 'created' ||
+      (entry.event === 'updated' && /\bStatus (set to|changed from) /.test(entry.description ?? '')),
+  )?.date;
+
 /**
  * Closes a task on its person's say-so — the one write that may reach `done` on a task a person answers for.
  * Reserved for a surface that acts for a person; never wire an agent tool to it.

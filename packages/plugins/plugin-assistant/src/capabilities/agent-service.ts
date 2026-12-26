@@ -14,7 +14,6 @@ import * as Agent from '@dxos/compute/Agent';
 import * as Process from '@dxos/compute/Process';
 import * as Service from '@dxos/compute/Service';
 import { Obj, Registry } from '@dxos/echo';
-import { log } from '@dxos/log';
 import { Principal } from '@dxos/permission';
 import * as ConnectorSpec from '@dxos/plugin-connector/ConnectorSpec';
 import * as RoutineCapabilities from '@dxos/plugin-routine/RoutineCapabilities';
@@ -51,10 +50,7 @@ const makeAgentServiceSpec = (
           return AgentServiceRuntime.layer({
             // The skills and toolkits a session runs with ride this event, and nothing else fires it for an event sent
             // before any assistant UI has opened.
-            onStart: plugins.activate(AssistantEvents.Start).pipe(
-              Effect.catch((error) => Effect.sync(() => log.warn('assistant not started', { error }))),
-              Effect.asVoid,
-            ),
+            onStart: plugins.activate(AssistantEvents.Start).pipe(Effect.orDie, Effect.asVoid),
             ...makeSessionOptions(manager, registry),
             delegationStrategy: strategies[0],
             makeTurnProducer: (options) => resolveTurnProducer(manager, codeMode)(options),
@@ -79,7 +75,7 @@ const makeAgentServiceSpec = (
               const [settings] = manager.getAll(AssistantCapabilities.Settings);
               const [registry] = manager.getAll(Capabilities.AtomRegistry);
               const values = settings && registry?.get(settings);
-              return { goals: values?.goals ?? false, supervisor: values?.supervisor ?? false };
+              return { steps: values?.steps ?? false, supervisor: values?.supervisor ?? false };
             },
             hooks: () => manager.getAll(AppCapabilities.HookDefinition),
             // A session another agent delegated to, or one opened with no authority named, acts with its own: the one a

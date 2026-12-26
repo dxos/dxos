@@ -486,7 +486,7 @@ feat F-17: Camera
   req F-17.2: Fit frames the open layout's elements; actual size takes the authored camera's scale, centred on the
     content; zoom steps by 1.25; the readout is the zoom as a percentage of the authored camera's.
   req F-17.3: A new `refitKey` frames the open layout's content even after the viewer moved the camera, so an
-    agent's edit can bring its result into view.
+    agent's edit can bring its result into view. A key that arrives with an edit frames the content as edited.
 ```
 
 ```mdl
@@ -1118,6 +1118,23 @@ decision D-64: Both dimensions have `CameraOps`: `camera2D` (fit, reset, zoom an
   for: user:richburdon
   affects: [CameraOps, EditorStore, DimensionConfig]
   why: The two editors built the same aspects from differently shaped state, and only 3D had camera maths; one shape lets a part read either without a branch (COMMON-CORE-PLAN Phase J.4). The engine keeps its animated moves because they know its fit inset and fit mode, which pure maths over a document does not.
+```
+
+```mdl
+decision D-65: After an agent edits a drawing, the view fits the drawing.
+  date: 2026-12-26
+  by: user:richburdon
+  affects: [F-17.3]
+```
+
+```mdl
+decision D-66: The editor fits one render after a new `refitKey`, once the engine holds the document that came with it. Fills in [D-65].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:richburdon
+  affects: [F-17.3]
+  why: The 2D engine takes the document in a layout effect of the render after the key's own, so a fit in the key's own render framed the content from before the edit and left a new shape outside the view.
+  rejected: Reading the document again in plugin-canvas when the key changes; the engine still held the old one.
 ```
 
 ---

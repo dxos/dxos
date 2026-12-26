@@ -14,6 +14,7 @@ import { type Person, type Task } from '@dxos/types';
 
 import { type TaskMember } from '../../util/property-menus.ts';
 import { type TaskPlacement } from './hierarchy.ts';
+import { type TaskStep, type TaskTime } from './steps.ts';
 import { type TaskDescriptionProps } from './TaskDescription.tsx';
 import { type TaskCreateHandler } from './TaskList.tsx';
 import { type TaskSelectModifiers } from './TaskTreeNode.tsx';
@@ -28,6 +29,11 @@ const TASK_LIST_NAME = 'TaskList.Root';
 
 export type TaskListContextValue = {
   tasks: readonly Task.Task[];
+  steps: readonly TaskStep[];
+  /** Time spent on each task and step, by id; one absent shows none. */
+  timings?: Readonly<Record<string, TaskTime>>;
+  /** The task or step whose subtree is all the list shows. */
+  anchor?: string;
   groupByStatus: boolean;
   /** Host-defined groups, rendered as collapsible headers; supersedes `groupByStatus`. */
   groups?: readonly TaskGroup[];
