@@ -26,6 +26,8 @@ export type AnalyzeTextOptions = Pick<ReadOptions<Item>, 'batchSize' | 'extract'
    * apart, so another device may have read a paragraph that has not arrived here.
    */
   readonly removed?: readonly string[];
+  /** Forgets everything read from the text first, so that all of it is read again. */
+  readonly again?: boolean;
 };
 
 const RULES = [
@@ -48,7 +50,7 @@ export const blockSource = (subject: Obj.Unknown, key: string): Fact.SourceUri =
  */
 export const analyzeText = Effect.fn('Conversation.analyzeText')(function* (
   subject: Obj.Unknown,
-  { title, blocks, edited, removed = [], ...options }: AnalyzeTextOptions,
+  { title, blocks, edited, removed = [], again = false, ...options }: AnalyzeTextOptions,
 ): Effect.fn.Return<
   AnalyzeResult,
   SemanticIndexError,
@@ -66,14 +68,21 @@ export const analyzeText = Effect.fn('Conversation.analyzeText')(function* (
 
   // Before the model is asked for anything, so an outage does not keep what was taken back.
   const present = new Set<string>(items.map(({ source }) => source));
-  const gone = yield* sourcesWithFacts(
-    memory,
-    removed.map((key) => blockSource(subject, key)).filter((source) => !present.has(source)),
-  );
+  const stored = yield* memory
+    .query(MemoryQuery.facts({ conversation: Fact.SourceUri.make(conversation) }))
+    .pipe(Effect.mapError(memoryFailed));
+  const gone = again
+    ? [...new Set([...stored.map(({ attribution }) => attribution.source), ...items.map(({ source }) => source)])]
+    : yield* sourcesWithFacts(
+        memory,
+        removed.map((key) => blockSource(subject, key)).filter((source) => !present.has(source)),
+      );
   if (gone.length > 0) {
     yield* memory.put([], { replaces: gone }).pipe(Effect.mapError(memoryFailed));
   }
-  yield* keepNewestReading(conversation);
+  if (!again) {
+    yield* keepNewestReading(stored);
+  }
 
   const wanted = edited && new Set(edited);
   const unread = new Map<(typeof items)[number], string | undefined>();
@@ -114,11 +123,8 @@ export const analyzeText = Effect.fn('Conversation.analyzeText')(function* (
 });
 
 /** Drops all but the newest reading of a block that two devices read before they had synced. */
-const keepNewestReading = Effect.fnUntraced(function* (conversation: string) {
+const keepNewestReading = Effect.fnUntraced(function* (stored: readonly Fact.Fact[]) {
   const memory = yield* MemoryService.MemoryService;
-  const stored = yield* memory
-    .query(MemoryQuery.facts({ conversation: Fact.SourceUri.make(conversation) }))
-    .pipe(Effect.mapError(memoryFailed));
   for (const [source, facts] of Map.groupBy(stored, ({ attribution }) => attribution.source)) {
     const newest = facts.reduce((latest, { recordedAt }) => (recordedAt > latest ? recordedAt : latest), '');
     const kept = facts.filter(({ recordedAt }) => recordedAt === newest);

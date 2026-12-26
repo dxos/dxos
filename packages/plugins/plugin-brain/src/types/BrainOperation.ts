@@ -69,6 +69,54 @@ export const SetConversationAnalysis = Operation.make({
   output: Schema.Void,
 });
 
+/** Brings the space's memory in step with a document or an outline; does nothing while its reading is off. */
+export const AnalyzeArticle = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.brain.analyzeArticle'),
+    name: 'Analyze Article',
+    description: "Extracts names and facts from a document's or outline's new text into the space's memory.",
+    icon: 'ph--brain--regular',
+  },
+  services: [AiService.AiService, Database.Service, MemoryService.MemoryService, ServiceBroker.ServiceBroker],
+  input: Schema.Struct({
+    subject: Ref.Ref(Obj.Unknown).annotate({ description: 'The document or outline to read.' }),
+    edited: Schema.optional(
+      Schema.Array(Schema.String).annotate({
+        description: 'Keys of the only paragraphs to read; every unread one without it.',
+      }),
+    ),
+    removed: Schema.optional(
+      Schema.Array(Schema.String).annotate({
+        description: 'Keys of paragraphs the caller saw removed, whose facts are forgotten.',
+      }),
+    ),
+    again: Schema.optional(
+      Schema.Boolean.annotate({ description: 'Forgets what was read from it first, so that all of it is read again.' }),
+    ),
+  }),
+  output: Schema.Struct({
+    read: Schema.Number,
+    facts: Schema.Number,
+    forgotten: Schema.Number,
+  }),
+});
+
+/** Turns the reading of a document or an outline for facts on or off, for everyone in the space. */
+export const SetArticleAnalysis = Operation.make({
+  meta: {
+    key: DXN.make('org.dxos.operation.brain.setArticleAnalysis'),
+    name: 'Set Article Analysis',
+    description: "Starts or stops extracting names and facts from a document's or outline's text.",
+    icon: 'ph--brain--regular',
+  },
+  services: [Database.Service],
+  input: Schema.Struct({
+    subject: Ref.Ref(Obj.Unknown).annotate({ description: 'The document or outline.' }),
+    enabled: Schema.Boolean,
+  }),
+  output: Schema.Void,
+});
+
 /** Default number of messages {@link AnalyzeMailbox} reads per commit. */
 export const DEFAULT_ANALYZE_MAILBOX_PAGE_SIZE = 10;
 

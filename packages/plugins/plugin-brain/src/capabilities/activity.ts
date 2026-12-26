@@ -1,0 +1,83 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import { Transaction } from '@codemirror/state';
+import { ViewPlugin } from '@codemirror/view';
+import * as Effect from 'effect/Effect';
+
+import * as Capabilities from '@dxos/app-framework/Capabilities';
+import * as Capability from '@dxos/app-framework/Capability';
+import { Database, Obj, Ref } from '@dxos/echo';
+import { log } from '@dxos/log';
+import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
+
+import { ArticleInsights, BrainOperation } from '#types';
+
+import { type Activity, makeActivityMonitor } from '../activity.ts';
+import { type Article, blocksOf, isArticle } from '../article-text.ts';
+
+/**
+ * Reads a document or an outline while it is open: once when its editor opens, for what is unread, then after edits
+ * made in that editor. A rich text document has an editor of its own, so it is read only when its companion opens.
+ */
+export default Capability.makeModule(
+  Effect.fnUntraced(function* () {
+    const capabilities = yield* Capability.Service;
+
+    const analyze = (article: Article, activity?: Activity): Effect.Effect<void> => {
+      const db = Obj.getDatabase(article);
+      if (!db) {
+        return Effect.void;
+      }
+      return Effect.gen(function* () {
+        // The operation checks this too; asked here so that writing starts none while nobody turned it on.
+        const insights = yield* ArticleInsights.find(article).pipe(Effect.provide(Database.layer(db)));
+        if (!insights?.facts.enabled) {
+          return;
+        }
+        const { invokePromise } = capabilities.get(Capabilities.OperationInvoker);
+        const { error } = yield* Effect.promise(() =>
+          invokePromise(
+            BrainOperation.AnalyzeArticle,
+            { subject: Ref.make(article), ...activity },
+            { spaceId: db.spaceId },
+          ),
+        );
+        if (error) {
+          log.warn('article not read', { error });
+        }
+      }).pipe(Effect.catchCause((cause) => Effect.sync(() => log.warn('article not read', { cause }))));
+    };
+
+    return Capability.contribute(MarkdownCapabilities.ExtensionProvider, [
+      ({ document, subject, reviewBranch, branchText }) => {
+        const article = document ?? subject;
+        // A branch is a proposal: what it says is not in the document yet.
+        if (!isArticle(article) || reviewBranch || branchText) {
+          return undefined;
+        }
+        return ViewPlugin.define(() => {
+          const monitor = Effect.runSync(
+            makeActivityMonitor({
+              blocksOf: (text) => blocksOf(article, text),
+              run: (activity) => analyze(article, activity),
+            }),
+          );
+          Effect.runFork(analyze(article));
+          return {
+            update: ({ transactions }) => {
+              for (const transaction of transactions) {
+                // Not by user event, which an outline's own commands do not set.
+                if (transaction.docChanged && !transaction.annotation(Transaction.remote)) {
+                  monitor.change(transaction.startState.doc, transaction.newDoc);
+                }
+              }
+            },
+            destroy: () => monitor.close(),
+          };
+        });
+      },
+    ]);
+  }),
+);

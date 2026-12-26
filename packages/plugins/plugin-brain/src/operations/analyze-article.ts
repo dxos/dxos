@@ -1,0 +1,83 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import * as Effect from 'effect/Effect';
+import * as Semaphore from 'effect/Semaphore';
+
+import * as Operation from '@dxos/compute/Operation';
+import { Database, Obj } from '@dxos/echo';
+import { log } from '@dxos/log';
+import { analyzeText } from '@dxos/pipeline-conversation';
+import { Outline } from '@dxos/types';
+
+import { ArticleInsights, BrainOperation } from '#types';
+
+import { type Article, isArticle, loadBlocks } from '../article-text.ts';
+import { recordRun } from './record-run.ts';
+
+const NOTHING = { read: 0, facts: 0, forgotten: 0 };
+
+const locks = new WeakMap<Article, Semaphore.Semaphore>();
+
+/** One run at a time for each article, as two would each pay for the same paragraphs. */
+const lockOf = (article: Article): Semaphore.Semaphore => {
+  const lock = locks.get(article) ?? Semaphore.makeUnsafe(1);
+  locks.set(article, lock);
+  return lock;
+};
+
+const turnedOff = (insights: ArticleInsights.ArticleInsights) =>
+  Effect.callback<void>((resume) => {
+    const check = () => {
+      if (!insights.facts.enabled) {
+        resume(Effect.void);
+      }
+    };
+    const unsubscribe = Obj.subscribe(insights, check);
+    check();
+    return Effect.sync(unsubscribe);
+  });
+
+const handler = BrainOperation.AnalyzeArticle.pipe(
+  Operation.withHandler(
+    Effect.fnUntraced(function* ({ subject: subjectRef, ...options }) {
+      const subject = yield* Database.load(subjectRef);
+      if (!isArticle(subject)) {
+        log.warn('not a document or an outline', { subject: subjectRef.uri });
+        return NOTHING;
+      }
+      return yield* lockOf(subject).withPermit(
+        Effect.gen(function* () {
+          const insights = yield* ArticleInsights.find(subject);
+          if (!insights?.facts.enabled) {
+            return NOTHING;
+          }
+          const blocks = yield* loadBlocks(subject);
+          const title = Obj.getLabel(subject);
+          const isOutline = Obj.instanceOf(Outline.Outline, subject);
+          let done = NOTHING;
+          return yield* recordRun(
+            { subject, name: title ?? (isOutline ? 'Outline' : 'Document'), unit: isOutline ? 'items' : 'paragraphs' },
+            (onProgress) =>
+              analyzeText(subject, {
+                ...options,
+                title,
+                blocks,
+                onProgress: (progress) => {
+                  done = { ...NOTHING, read: progress.read, facts: progress.facts };
+                  onProgress(progress);
+                },
+              }),
+          ).pipe(
+            // Each batch is stored as it is read, so stopping between them keeps the ones before.
+            Effect.raceFirst(turnedOff(insights).pipe(Effect.map(() => done))),
+          );
+        }),
+      );
+    }),
+  ),
+  Operation.opaqueHandler,
+);
+
+export default handler;

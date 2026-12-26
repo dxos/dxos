@@ -167,6 +167,16 @@ describe('analyzeText', () => {
       expect(yield* forgetDeleted()).toBe(0);
     }));
 
+  test('all of it can be read again, also a paragraph that had no facts', () =>
+    Effect.gen(function* () {
+      const { run, requests, objects } = yield* setup();
+      const text = `${PARSER}\n\nNothing here.`;
+      yield* run(text);
+      expect(yield* run(text, { again: true })).toMatchObject({ read: 2 });
+      expect(requests).toHaveLength(2);
+      expect(yield* objects()).toEqual(['the parser']);
+    }));
+
   test('of two readings of a paragraph made apart, the newer stays', () =>
     Effect.gen(function* () {
       const { subject, run, memory, stored, requests } = yield* setup();
