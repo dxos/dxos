@@ -22,7 +22,8 @@ type Snapshot = { readonly toString: () => string };
 
 export type ActivityMonitorOptions = {
   readonly blocksOf: (text: string) => readonly TextBlock[];
-  readonly run: (activity: Activity) => Effect.Effect<void>;
+  /** What a failed run was given is given again to the next one. */
+  readonly run: (activity: Activity) => Effect.Effect<void, unknown>;
 };
 
 export type ActivityMonitor = {
@@ -37,14 +38,16 @@ export const makeActivityMonitor = Effect.fnUntraced(function* ({ blocksOf, run 
   const fork = Effect.runForkWith(yield* Effect.context<never>());
   // Kept as texts and compared at the end, so that a keystroke costs nothing.
   let steps: { readonly before: Snapshot; after: Snapshot }[] = [];
+  let failed: Activity[] = [];
   let timer: Fiber.Fiber<void> | undefined;
   let lastRun = Number.NEGATIVE_INFINITY;
 
   const flush = Effect.gen(function* () {
     const pending = steps;
     steps = [];
-    const edited = new Set<string>();
-    const removed = new Set<string>();
+    const edited = new Set(failed.flatMap((activity) => activity.edited));
+    const removed = new Set(failed.flatMap((activity) => activity.removed));
+    failed = [];
     for (const { before, after } of pending) {
       const old = new Set(blocksOf(before.toString()).map(({ key }) => key));
       const current = new Set(blocksOf(after.toString()).map(({ key }) => key));
@@ -54,7 +57,8 @@ export const makeActivityMonitor = Effect.fnUntraced(function* ({ blocksOf, run 
     if (edited.size > 0 || removed.size > 0) {
       lastRun = yield* Clock.currentTimeMillis;
       // On its own, so that the next edit does not stop it with the timer.
-      fork(run({ edited: [...edited], removed: [...removed] }));
+      const activity: Activity = { edited: [...edited], removed: [...removed] };
+      fork(run(activity).pipe(Effect.catchCause(() => Effect.sync(() => void failed.push(activity)))));
     }
   });
 

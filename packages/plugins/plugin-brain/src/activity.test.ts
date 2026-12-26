@@ -13,13 +13,19 @@ import { type Activity, makeActivityMonitor } from './activity.ts';
 
 const setup = Effect.gen(function* () {
   const runs: Activity[] = [];
+  const service = { down: false };
   const monitor = yield* makeActivityMonitor({
     blocksOf: documentBlocks,
-    run: (activity) => Effect.sync(() => void runs.push(activity)),
+    run: (activity) =>
+      Effect.suspend(() => {
+        runs.push(activity);
+        return service.down ? Effect.fail('down') : Effect.void;
+      }),
   });
   let text = new String('One.\n\nTwo.');
   return {
     runs,
+    service,
     monitor,
     type: (next: string) => {
       const before = text;
@@ -77,6 +83,23 @@ describe('makeActivityMonitor', () => {
       type('One.\n\n\nTwo.');
       yield* TestClock.adjust('5 seconds');
       expect(runs).toEqual([]);
+    }),
+  );
+
+  it.effect('what a failed run was given is given to the next run, and to no run after it', () =>
+    Effect.gen(function* () {
+      const { runs, service, type, monitor } = yield* setup;
+      service.down = true;
+      type('One.');
+      yield* TestClock.adjust('5 seconds');
+      expect(runs).toEqual([{ edited: [], removed: ['Two.'] }]);
+      service.down = false;
+      type('One.\n\nThree.');
+      yield* TestClock.adjust('1 minute');
+      expect(runs.slice(1)).toEqual([{ edited: ['Three.'], removed: ['Two.'] }]);
+      monitor.close();
+      yield* TestClock.adjust('1 minute');
+      expect(runs).toHaveLength(2);
     }),
   );
 

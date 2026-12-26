@@ -40,7 +40,7 @@ export default Capability.makeModule(
       get: (article) => open.get(article)?.at(-1),
     };
 
-    const analyze = (article: Article, activity?: Activity): Effect.Effect<void> => {
+    const analyze = (article: Article, activity?: Activity): Effect.Effect<void, Error> => {
       const db = Obj.getDatabase(article);
       if (!db) {
         return Effect.void;
@@ -60,9 +60,9 @@ export default Capability.makeModule(
           ),
         );
         if (error) {
-          log.warn('article not read', { error });
+          return yield* Effect.fail(error);
         }
-      }).pipe(Effect.catchCause((cause) => Effect.sync(() => log.warn('article not read', { cause }))));
+      }).pipe(Effect.tapCause((cause) => Effect.sync(() => log.warn('article not read', { cause }))));
     };
 
     const extensions = Capability.contribute(MarkdownCapabilities.ExtensionProvider, [
@@ -80,7 +80,7 @@ export default Capability.makeModule(
               run: (activity) => analyze(article, activity),
             }),
           );
-          Effect.runFork(analyze(article));
+          Effect.runFork(analyze(article).pipe(Effect.ignoreCause));
           return {
             update: ({ transactions }) => {
               for (const transaction of transactions) {
