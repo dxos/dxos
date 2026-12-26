@@ -30,7 +30,7 @@ const TestLayer = TestDatabaseLayer({ types: [Project.Project, Agent.Session, Fe
 
 describe('migrateProjectFolders', () => {
   it.effect(
-    'moves stored folders onto projects in the space, skips set or blank ones, and keeps unknown projects',
+    'copies stored folders onto projects in the space, skips set or blank ones, and restores a copy that was lost',
     () =>
       Effect.gen(function* () {
         const moved = yield* Database.add(Project.make({ name: 'Moved' }));
@@ -43,24 +43,24 @@ describe('migrateProjectFolders', () => {
 
         const registry = Registry.make();
         const stateAtom = Atom.make<State.State>({
-          repositories: {
-            [moved.id]: '/Users/ada/moved',
-            [kept.id]: '/Users/ada/old',
-            [blank.id]: '   ',
-            'unknown-project-id': '/Users/ada/other-space',
-          },
+          repositories: { [moved.id]: '/Users/ada/moved', [kept.id]: '/Users/ada/old', [blank.id]: '   ' },
         }).pipe(Atom.keepAlive);
+        const migrate = migrateSpaceFolders({ device: () => 'laptop', registry, stateAtom });
 
-        const count = yield* migrateSpaceFolders({ device: () => 'laptop', registry, stateAtom });
-        expect(count).toBe(3);
+        expect(yield* migrate).toBe(1);
 
         expect(Workspace.hostPath(Workspace.get(moved), 'laptop')).toBe('/Users/ada/moved');
         expect(yield* Workspace.resolveHostPath(chat, 'laptop')).toBe('/Users/ada/moved');
         expect(Workspace.hostPath(Workspace.get(kept), 'laptop')).toBe('/already-set');
         expect(Workspace.get(blank)).toEqual([]);
-        expect(registry.get(stateAtom)).toEqual({
-          repositories: { 'unknown-project-id': '/Users/ada/other-space' },
-        });
+
+        expect(yield* migrate).toBe(0);
+        // Another device's concurrent first write won, so this device's folder is gone from the project.
+        Workspace.set(moved, []);
+        Workspace.setHostPath(moved, 'desktop', '/desktop');
+        expect(yield* migrate).toBe(1);
+        expect(Workspace.hostPath(Workspace.get(moved), 'laptop')).toBe('/Users/ada/moved');
+        expect(Workspace.hostPath(Workspace.get(moved), 'desktop')).toBe('/desktop');
       }).pipe(Effect.provide(TestLayer)),
   );
 
@@ -129,12 +129,6 @@ describe('migrateProjectFolders', () => {
         await runModule(startup);
 
         await expect.poll(() => Workspace.hostPath(Workspace.get(firstProject), device)).toBe('/Users/ada/first');
-        expect(registry.get(stateAtom)).toEqual({
-          repositories: {
-            [secondProject.id]: '/Users/ada/second',
-            missing: '/Users/ada/missing',
-          },
-        });
 
         await spaceB.open();
         await spaceB.waitUntilReady();
@@ -142,9 +136,6 @@ describe('migrateProjectFolders', () => {
         await expect
           .poll(() => reloadedSecond && Workspace.hostPath(Workspace.get(reloadedSecond), device))
           .toBe('/Users/ada/second');
-        expect(registry.get(stateAtom)).toEqual({
-          repositories: { missing: '/Users/ada/missing' },
-        });
       } finally {
         await EffectEx.runPromise(Scope.close(startup, Exit.void));
       }

@@ -53,13 +53,25 @@ describe('SendToSession', () => {
     'returns the answer to each prompt, and none for a turn that says nothing',
     Effect.fnUntraced(
       function* ({ expect }) {
-        const { id: session } = yield* makeChat;
+        const chat = yield* makeChat;
+        const session = chat.id;
         const send = (prompt: string, event?: boolean) =>
           Operation.invoke(AssistantOperation.SendToSession, { session, prompt, event });
         expect(yield* send('first')).toEqual({ answer: 'One.' });
         expect(yield* send('second', true)).toEqual({ answer: 'Two.' });
         // Not the answer to an earlier prompt.
         expect((yield* send('third')).answer).toBeUndefined();
+
+        const history = yield* TrajectoryStore.history(yield* Database.load(chat.feed));
+        const dispositions = history
+          .filter(({ sender }) => sender.role === 'user')
+          .flatMap(({ blocks }) => blocks.flatMap((block) => (block._tag === 'text' ? [block] : [])))
+          .map(({ text, disposition }) => [text, disposition]);
+        expect(dispositions).toEqual([
+          ['first', undefined],
+          ['second', 'synthetic'],
+          ['third', undefined],
+        ]);
       },
       Effect.provide(TestLayer('One.', 'Two.', '')),
       TestHelpers.provideTestContext,

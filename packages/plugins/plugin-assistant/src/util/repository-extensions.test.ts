@@ -82,7 +82,7 @@ describe('repository extensions', () => {
         write('AGENTS.md', 'Use tabs.\n');
         symlinkSync('AGENTS.md', join(folder, 'CLAUDE.md'));
         write(
-          '.agents/skills/deploy/SKILL.md',
+          '.agents/skills/ship/SKILL.md',
           '---\nname: deploy\ndescription: >-\n  Ship the\n  app: safely.\n---\n\nRun ship.sh.\n',
         );
         write('.agents/skills/manual/SKILL.md', '---\ndescription: x\ndisable-model-invocation: true\n---\n');
@@ -106,19 +106,22 @@ describe('repository extensions', () => {
         expect(instructions[0].split('Use tabs.')).toHaveLength(2);
         expect(skills).toHaveLength(1);
         expect(skills[0].split('\n').filter((line) => line.startsWith('- '))).toEqual([
-          '- deploy: Ship the app: safely.',
           '- not yaml: Use when: asked.',
+          '- deploy: Ship the app: safely.',
           '- named by folder: Second.',
         ]);
 
-        expect(results).toHaveLength(2);
+        expect(results).toHaveLength(3);
         expect(results[0].result).toContain('Run ship.sh.');
-        expect(results[0].result).toContain('.agents/skills/deploy');
-        expect(results[1].result).toContain("no skill '../../secret'");
+        expect(results[0].result).toContain('.agents/skills/ship');
+        // By its folder's name too, which its own name differs from.
+        expect(results[1].result).toBe(results[0].result);
+        expect(results[2].result).toContain("no skill '../../secret'");
       },
       Effect.provide(
         layer([
           { parts: [toolCall(REPO_SKILL, { name: 'deploy' })] },
+          { parts: [toolCall(REPO_SKILL, { name: 'ship' })] },
           { parts: [toolCall(REPO_SKILL, { name: '../../secret' })] },
         ]),
       ),

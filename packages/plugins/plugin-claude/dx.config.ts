@@ -79,7 +79,7 @@ const config: Plugin.PluginConfig = Plugin.config({
       content: () => import('./PLUGIN.mdl?raw', { with: { type: 'module-url' } }),
       mimeType: 'application/x-mdl',
     }),
-    // Folders chosen before projects carried their own move onto the projects as each space loads.
+    // Folders chosen before projects carried their own are copied onto the projects as each space loads.
     // `SchemaRegistered` pulls the idle-gated type registration ahead of it: the spaces load first on a cold boot.
     Capability.lazyModule(
       'MigrateProjectFolders',

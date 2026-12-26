@@ -202,7 +202,10 @@ export const repositorySkills: Extension.Definition = {
                   return 'This chat has no working folder, so there is no repository to read skills from.';
                 }
                 const skills = yield* listSkills(folder);
-                const skill = skills.find((candidate) => candidate.name === name);
+                // Repositories also refer to a skill by its folder, whose name its frontmatter can differ from.
+                const skill =
+                  skills.find((candidate) => candidate.name === name) ??
+                  skills.find((candidate) => candidate.path.split('/').at(-2) === name);
                 if (!skill) {
                   return `The repository has no skill '${name}'. It has: ${skills.map(({ name }) => name).join(', ') || 'none'}.`;
                 }

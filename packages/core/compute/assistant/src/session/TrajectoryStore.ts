@@ -305,7 +305,7 @@ export const threadAnswer = (
 /**
  * The last thing the assistant said in the turn or thread that answered `prompt`, up to the next prompt there: one a
  * person typed, or one of `others`. What the harness adds along the way (a background tool's result) is part of the
- * answer's turn. Undefined when the assistant said nothing.
+ * answer's turn, and so is a prompt the running turn took up. Undefined when the assistant said nothing.
  */
 export const answerTo = (
   feed: Feed.Feed,
@@ -313,16 +313,18 @@ export const answerTo = (
   { others = new Set() }: { others?: ReadonlySet<Trajectory.EventId> } = {},
 ): Effect.Effect<string | undefined, never, Database.Service> =>
   Effect.map(load(feed, Reducer.thread), ({ state }) => {
-    const start = state.items.findIndex(({ id }) => id === prompt);
-    if (start === -1 || state.items[start].lane === undefined) {
+    const start = state.items.findIndex(({ id, status }) => id === prompt && status === 'consumed');
+    if (start === -1) {
       return undefined;
     }
-    const { lane } = state.items[start];
+    const { lane, thread } = state.items[start];
     const turn = state.items.slice(start + 1).filter((item) => item.lane === lane);
     const next = turn.findIndex(
-      ({ id, sender, blocks }) =>
-        others.has(id) ||
-        (sender.role === 'user' && blocks.some((block) => block._tag === 'text' && block.disposition !== 'synthetic')),
+      (item) =>
+        (item.thread === undefined || item.thread !== thread) &&
+        (others.has(item.id) ||
+          (item.sender.role === 'user' &&
+            item.blocks.some((block) => block._tag === 'text' && block.disposition !== 'synthetic'))),
     );
     return lastAnswer(next === -1 ? turn : turn.slice(0, next)) || undefined;
   });

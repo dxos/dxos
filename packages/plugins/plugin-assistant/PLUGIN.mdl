@@ -439,7 +439,7 @@ feat F-13: Working Folder
   req F-13.3: A fork of a chat, and a session it delegates to, start with the chat's working folders, or with its project's when the chat has none and the new session is not in that project.
   req F-13.4: A session created in a project works in the project's folder, and follows it when it moves, until it is given a folder of its own.
   req F-13.5: A chat with a working folder has the text of the folder's `AGENTS.md` and `CLAUDE.md` in view, one of them when they are the same, each cut at 60,000 bytes with a note that says so. A file that links out of the folder is not read.
-  req F-13.6: It also has the name and description of each skill in the folder's `.agents/skills` and `.claude/skills`, and the agent reads one with `repo_skill`. A skill its author keeps from the model (`disable-model-invocation`) is not listed, nor is one that links out of the folder.
+  req F-13.6: It also has the name and description of each skill in the folder's `.agents/skills` and `.claude/skills`, and the agent reads one with `repo_skill`, by that name or its folder's. A skill its author keeps from the model (`disable-model-invocation`) is not listed, nor is one that links out of the folder.
   req F-13.7: Both are read again as each turn begins, so an edit reaches the next turn, and a folder that cannot be read changes nothing. When the chat has no folder any more, or the folder has no such files, the agent is told once that the earlier text no longer applies.
 ```
 

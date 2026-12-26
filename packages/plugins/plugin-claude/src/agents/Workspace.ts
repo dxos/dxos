@@ -33,23 +33,20 @@ export const projectFolder = (
   Workspace.hostPath(Workspace.get(project), device) ?? (state?.repositories?.[project.id]?.trim() || undefined);
 
 /**
- * Moves `project`'s folder out of this device's old state (`State.repositories`) onto the project
- * when it names none for `device`, keeping any folder already on the project, and returns `state`
- * without `project`'s entry.
+ * Copies `project`'s folder from this device's old state (`State.repositories`) onto the project when it names none
+ * for `device`; returns whether it did. The entry stays until the folder is next set, as the copy can still be lost:
+ * to a crash before it is saved, or to another device writing the project's first folder at the same time.
  */
-export const moveProjectFolder = (
+export const copyProjectFolder = (
   project: Project.Project,
   { device, state }: { device: string; state: State.State },
-): State.State => {
-  if (!state.repositories || !(project.id in state.repositories)) {
-    return state;
+): boolean => {
+  const folder = state.repositories?.[project.id]?.trim();
+  if (!folder || Workspace.hostPath(Workspace.get(project), device) !== undefined) {
+    return false;
   }
-  const { [project.id]: stored, ...others } = state.repositories;
-  const folder = stored?.trim() || undefined;
-  if (folder && Workspace.hostPath(Workspace.get(project), device) === undefined) {
-    Workspace.setHostPath(project, device, folder);
-  }
-  return { ...state, repositories: others };
+  Workspace.setHostPath(project, device, folder);
+  return true;
 };
 
 /**

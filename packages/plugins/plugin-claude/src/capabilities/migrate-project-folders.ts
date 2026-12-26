@@ -25,8 +25,8 @@ const hasPending = (state: State.State): boolean =>
   state.repositories !== undefined && Object.keys(state.repositories).length > 0;
 
 /**
- * Moves the folders stored in `stateAtom` for the projects in the database onto those projects;
- * entries for projects not in this database stay in `stateAtom` for their own spaces.
+ * Copies the folders stored in `stateAtom` for the projects in the database onto those that name none for this
+ * device; returns how many it copied.
  */
 export const migrateSpaceFolders = ({
   device,
@@ -46,20 +46,8 @@ export const migrateSpaceFolders = ({
     if (!key) {
       return 0;
     }
-    const current = registry.get(stateAtom);
-    let next = current;
-    let moved = 0;
-    for (const project of projects) {
-      const updated = Workspace.moveProjectFolder(project, { device: key, state: next });
-      if (updated !== next) {
-        next = updated;
-        moved++;
-      }
-    }
-    if (next !== current) {
-      registry.set(stateAtom, next);
-    }
-    return moved;
+    const state = registry.get(stateAtom);
+    return projects.filter((project) => Workspace.copyProjectFolder(project, { device: key, state })).length;
   });
 
 const migrateSpace = (
@@ -75,8 +63,8 @@ const migrateSpace = (
     Effect.tap((projects) =>
       Effect.sync(() =>
         projects > 0
-          ? log.info('project folders moved to workspace annotations', { space: space.id, projects })
-          : log.verbose('no project folders to move', { space: space.id }),
+          ? log.info('project folders copied to workspace annotations', { space: space.id, projects })
+          : log.verbose('no project folders to copy', { space: space.id }),
       ),
     ),
     Effect.asVoid,
@@ -89,7 +77,7 @@ const migrateSpace = (
   );
 
 /**
- * Moves folders chosen before D-20 out of this device's local state (`State.repositories`) onto
+ * Copies folders chosen before D-20 from this device's local state (`State.repositories`) onto
  * each project's workspace annotation as its space becomes ready, once per space per session.
  */
 export default Capability.makeModule(
