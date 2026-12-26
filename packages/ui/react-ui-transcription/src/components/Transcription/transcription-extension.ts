@@ -3,7 +3,7 @@
 //
 
 import { type Extension, RangeSetBuilder } from '@codemirror/state';
-import { EditorView, GutterMarker, ViewPlugin, type ViewUpdate, gutter } from '@codemirror/view';
+import { EditorView, GutterMarker, ViewPlugin, gutter } from '@codemirror/view';
 import { intervalToDuration } from 'date-fns/intervalToDuration';
 
 import { type CleanupFn } from '@dxos/async';
@@ -73,25 +73,26 @@ export const transcription = ({ model }: TranscriptionOptions): Extension => {
     ViewPlugin.fromClass(
       class {
         private readonly _cleanup: CleanupFn;
-        private readonly _adapter: EditorChunkDocument;
-        private _initialized = false;
 
         // Following the bottom is left to the editor's `scroller()` extension, whose spring eases each new row in.
         constructor(view: EditorView) {
-          this._adapter = new EditorChunkDocument(view);
-          this._cleanup = model.update.on(() => {
-            model.sync(this._adapter);
-          });
-        }
-
-        update(_update: ViewUpdate) {
-          // Initial sync.
-          if (!this._initialized) {
-            this._initialized = true;
-            setTimeout(() => {
-              model.sync(this._adapter);
-            });
-          }
+          const adapter = new EditorChunkDocument(view);
+          let started = false;
+          const sync = () => {
+            if (!started) {
+              started = true;
+              // The model may have written its lines to an earlier editor.
+              model.restart();
+            }
+            model.sync(adapter);
+          };
+          const unsubscribe = model.update.on(sync);
+          // Later, as a view cannot be changed while it is being made.
+          const timeout = setTimeout(sync);
+          this._cleanup = () => {
+            clearTimeout(timeout);
+            unsubscribe();
+          };
         }
 
         destroy() {

@@ -68,7 +68,7 @@ export type TimelineScale = Schema.Schema.Type<typeof TimelineScale>;
 
 export const TIMELINE_SCALES: readonly TimelineScale[] = TimelineScale.literals;
 
-/** Text size, or `auto` to follow the timeline's width; spacing scales with it. */
+/** Text size, or `auto` for medium, less in a narrow timeline; spacing scales with it. */
 export const TimelineFontSize = Schema.Literals(['auto', 'xs', 'sm', 'md', 'lg', 'xl']);
 export type TimelineFontSize = Schema.Schema.Type<typeof TimelineFontSize>;
 

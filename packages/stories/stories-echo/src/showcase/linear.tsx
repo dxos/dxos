@@ -23,13 +23,13 @@ const toOption = ({ id, name, description }: Company): UiListbox.Option => ({
   description,
 });
 
-/** `Listbox` from `react-ui`: several rows can be picked, so its selection is its own. */
+/** `Listbox` from `react-ui`: rows with an icon, a description and a check. */
 export const ListboxView = () => {
-  const { companies } = useShowcase();
-  const [value, setValue] = useState<string[]>([]);
+  const { companies, selected, onSelect } = useShowcase();
+  const value = useMemo(() => (selected ? [selected] : []), [selected]);
   const items = useMemo(() => companies.map(toOption), [companies]);
   return (
-    <UiListbox.Root items={items} selectionMode='multiple' value={value} onValueChange={setValue}>
+    <UiListbox.Root items={items} value={value} onValueChange={([id]) => onSelect(id)}>
       <UiListbox.Viewport>
         <UiListbox.Content aria-label='Companies'>
           {items.map((item) => (
@@ -67,10 +67,10 @@ const getName = ({ name }: Company) => name;
 
 /** `OrderedList`: rows reorder by their handle and open to their detail. */
 export const OrderedListView = () => {
-  const { companies, onMove } = useShowcase();
+  const { companies, selected, onSelect, onMove } = useShowcase();
   const [open, setOpen] = useState<string>();
   return (
-    <OrderedList.Root items={companies} getLabel={getName} onMove={onMove}>
+    <OrderedList.Root items={companies} getLabel={getName} value={selected} onValueChange={onSelect} onMove={onMove}>
       {({ items }) => (
         <OrderedList.Viewport>
           <OrderedList.Content aria-label='Companies'>

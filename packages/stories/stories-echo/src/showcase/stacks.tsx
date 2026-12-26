@@ -7,13 +7,12 @@ import React, { type PropsWithChildren, useMemo, useState } from 'react';
 import { Dnd, type DndContainerHandler, type DndData } from '@dxos/react-ui-dnd';
 import { Mosaic } from '@dxos/react-ui-mosaic';
 import { Thread } from '@dxos/react-ui-thread';
-import { Window, useListModel } from '@dxos/react-ui-virtual';
 import * as Focus from '@dxos/react-ui/Focus';
 import * as ScrollArea from '@dxos/react-ui/ScrollArea';
 import { Message } from '@dxos/types';
 import { toFallback } from '@dxos/util';
 
-import { CompanyCard, CompanyTile } from './CompanyTile.tsx';
+import { CompanyTile } from './CompanyTile.tsx';
 import { type Company, useShowcase } from './ShowcaseProvider.tsx';
 
 const getId = ({ id }: Company) => id;
@@ -115,21 +114,6 @@ export const VirtualStackView = () => {
         />
       </ScrollArea.Viewport>
     </StackContainer>
-  );
-};
-
-/** `Window`: the windowing engine under the feeds, with no selection or keys of its own. */
-export const WindowView = () => {
-  const { companies } = useShowcase();
-  const model = useListModel(companies, getId);
-  const extents = useMemo(() => ({ of: () => CARD_EXTENT, exact: false }), []);
-  return (
-    <Window classNames='dx-grow' model={model} extents={extents}>
-      {(index) => {
-        const company = model.at(index);
-        return company && <CompanyCard company={company} />;
-      }}
-    </Window>
   );
 };
 

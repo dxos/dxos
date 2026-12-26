@@ -2,20 +2,17 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 
 import { Format } from '@dxos/echo/Format';
 import { Calendar } from '@dxos/react-ui-calendar';
-import { Hypercube, createMemorySource } from '@dxos/react-ui-explorer';
 import { type DxGridPlaneCells, Grid } from '@dxos/react-ui-grid';
 import { Timeline, toPlotData } from '@dxos/react-ui-plot';
 import { DynamicTable, type TableFeatures, type TablePropertyDefinition } from '@dxos/react-ui-table';
 import { Gantt, type GanttLane, type GanttLaneStatus } from '@dxos/react-ui-trace';
-import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 
 import { REFERENCE_DATE } from './fixture.ts';
-import { COMPANY_ICON } from './linear.tsx';
 import { type CompanyStatus, STATUSES, useShowcase } from './ShowcaseProvider.tsx';
 
 const TABLE_PROPERTIES: TablePropertyDefinition[] = [
@@ -33,13 +30,25 @@ const TABLE_PROPERTIES: TablePropertyDefinition[] = [
 ];
 
 const TABLE_FEATURES: Partial<TableFeatures> = {
-  selection: { enabled: true, mode: 'multiple' },
+  selection: { enabled: true, mode: 'single' },
   dataEditable: false,
 };
 
 /** `DynamicTable`: typed columns with sorting, resizing and row selection. */
 export const TableView = () => {
-  const { companies } = useShowcase();
+  const { companies, selected, onSelect } = useShowcase();
+  const [shown, setShown] = useState({ selected, version: 0 });
+  if (shown.selected !== selected) {
+    setShown({ selected, version: shown.version + 1 });
+  }
+  const selection = useMemo(() => (selected ? [selected] : []), [selected]);
+  const handleSelectionChanged = useCallback(
+    ([id]: string[]) => {
+      setShown((shown) => ({ ...shown, selected: id }));
+      onSelect(id);
+    },
+    [onSelect],
+  );
   const rows = useMemo(
     () =>
       companies.map(({ id, name, status, value, people, description }) => ({
@@ -52,7 +61,20 @@ export const TableView = () => {
       })),
     [companies],
   );
-  return <DynamicTable properties={TABLE_PROPERTIES} rows={rows} features={TABLE_FEATURES} />;
+  return (
+    // As wide as its columns, in the middle of a wider parent.
+    <div className='grid min-h-0 w-full max-w-[980px] mx-auto'>
+      <DynamicTable
+        // Keyed: the table reads its selection once, on mount, so one made elsewhere mounts it again.
+        key={shown.version}
+        properties={TABLE_PROPERTIES}
+        rows={rows}
+        features={TABLE_FEATURES}
+        selection={selection}
+        onSelectionChanged={handleSelectionChanged}
+      />
+    </div>
+  );
 };
 
 const GRID_HEADINGS = ['Name', 'Stage', 'Value', 'Contact'];
@@ -76,16 +98,19 @@ export const GridView = () => {
     return { grid, frozenRowsStart: headings };
   }, [companies]);
   return (
-    <Grid.Root id='companies'>
-      <Grid.Content
-        limitColumns={GRID_HEADINGS.length}
-        limitRows={companies.length}
-        columnDefault={{ grid: { size: 160, resizeable: true } }}
-        rowDefault={{ grid: { size: GRID_ROW }, frozenRowsStart: { size: GRID_ROW, readonly: true } }}
-        frozen={{ frozenRowsStart: 1 }}
-        initialCells={cells}
-      />
-    </Grid.Root>
+    // Four columns of a fixed 160px, in the middle of a wider parent.
+    <div className='grid min-h-0 w-full max-w-[640px] mx-auto'>
+      <Grid.Root id='companies'>
+        <Grid.Content
+          limitColumns={GRID_HEADINGS.length}
+          limitRows={companies.length}
+          columnDefault={{ grid: { size: 160, resizeable: true } }}
+          rowDefault={{ grid: { size: GRID_ROW }, frozenRowsStart: { size: GRID_ROW, readonly: true } }}
+          frozen={{ frozenRowsStart: 1 }}
+          initialCells={cells}
+        />
+      </Grid.Root>
+    </div>
   );
 };
 
@@ -95,7 +120,8 @@ export const CalendarMonthView = () => {
   const dates = useMemo(() => companies.map(({ meeting }) => ({ startDate: meeting.start })), [companies]);
   return (
     <Calendar.Root>
-      <Panel.Root>
+      {/* The month is seven columns of a fixed 40px, so the panel is as wide and sits in the middle. */}
+      <Panel.Root classNames='w-[280px] mx-auto'>
         <Panel.Header>
           <Calendar.Toolbar />
         </Panel.Header>
@@ -131,7 +157,7 @@ const LANE_STATUS: Record<CompanyStatus, GanttLaneStatus> = {
 
 /** `Gantt`: a lane for the time spent on each company. */
 export const GanttView = () => {
-  const { companies } = useShowcase();
+  const { companies, onSelect } = useShowcase();
   const { lanes, markers, range } = useMemo(() => {
     const periods = companies.map(({ engagement }) => ({
       start: engagement.start.getTime(),
@@ -156,7 +182,15 @@ export const GanttView = () => {
     };
   }, [companies]);
   return (
-    <Gantt.Root lanes={lanes} markers={markers} range={range} axis='time' showNow={false} classNames='p-4'>
+    <Gantt.Root
+      lanes={lanes}
+      markers={markers}
+      range={range}
+      axis='time'
+      showNow={false}
+      classNames='p-4'
+      onLaneSelect={({ id }) => onSelect(id)}
+    >
       <Gantt.Legend />
       <Gantt.Chart />
     </Gantt.Root>
@@ -188,45 +222,4 @@ export const TimelineView = () => {
     [companies],
   );
   return <Timeline classNames='h-full' data={data} options={TIMELINE_OPTIONS} />;
-};
-
-/** `Hypercube`: one company between the objects that point at it and those it points at. */
-export const HypercubeView = () => {
-  const { companies, selected } = useShowcase();
-  const source = useMemo(
-    () =>
-      createMemorySource({
-        nodes: companies.flatMap(({ id, name, description, statusTitle, people }) => [
-          {
-            id,
-            label: name,
-            typename: 'Organization',
-            icon: COMPANY_ICON,
-            hue: 'amber' as const,
-            description,
-            properties: [{ label: 'Stage', value: statusTitle }],
-          },
-          ...people.map((person) => ({
-            id: person.id,
-            label: person.name,
-            typename: 'Person',
-            icon: 'ph--user--regular',
-            hue: 'sky' as const,
-          })),
-        ]),
-        references: companies.flatMap(({ id, people }) =>
-          people.map((person) => ({ source: person.id, property: 'organization', targets: [id] })),
-        ),
-      }),
-    [companies],
-  );
-  const focus = selected ?? companies[0].id;
-  return (
-    // Keyed: the focus is read once, on mount.
-    <Hypercube.Root key={focus} source={source} defaultFocus={[focus]} mode='expand' cardMode='full'>
-      <Layout.Container>
-        <Hypercube.Viewport />
-      </Layout.Container>
-    </Hypercube.Root>
-  );
 };
