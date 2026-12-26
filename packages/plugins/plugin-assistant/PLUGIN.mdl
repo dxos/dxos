@@ -928,6 +928,34 @@ test QA-14: A session breaks its task into steps, and the time spent on each is 
       expect: every step is `done` or `cancelled`, the task is finished or in review, and no time counts up
 ```
 
+```mdl
+test QA-15: A session works a task and its subtasks in threads, and one panel shows the steps of all of them
+  desc: |
+    A project task with three subtasks is assigned to an agent. One session holds all four tasks. It hands two subtasks
+    to threads that run side by side, and each thread adds steps of its own under its subtask.
+  actors: human
+  status: unverified
+  given:
+    - an identity exists
+    - space: a space is open, with a project whose task "Launch kit" has three subtasks
+    - settings: "Steps (experimental)" and parallel threads are on in the assistant settings
+    - model: the scripted model of the `TaskSteps` story `Threads`, which starts two threads with two steps each
+  steps:
+    - name: Assign the task
+      do: Open the assignee menu of the task "Launch kit" and choose "Default agent".
+      expect: one session opens, and its panel shows the task with its three subtasks beneath it
+    - name: The threads start
+      do: Wait for the session to delegate.
+      expect: a column opens for each of two threads
+    - name: Each thread adds its steps
+      do: Watch the panel while the threads work.
+      expect: two steps are under the subtask of each thread, a step of each thread counts up at the same time, and
+        none is in the project's list
+    - name: The threads report
+      do: Wait for both columns to close.
+      expect: every step and subtask is finished or in review, and no time counts up
+```
+
 ## Changelog
 
 ```mdl
@@ -1657,6 +1685,13 @@ decision D-82: The panel is the chat's task drawer, which opens by itself when t
   for: user:dmaretskyi
   affects: [F-12.2, F-12.4, F-12.5]
   why: The drawer already holds the tasks with their controls, and opening it keeps the steps in view as their list was.
+```
+
+```mdl
+decision D-83: QA-15 walks the hierarchy at its full depth: a task, its subtasks and the steps of several threads of one session, in the one panel of [D-81].
+  date: 2026-12-26
+  by: user:dmaretskyi
+  affects: [QA-15]
 ```
 
 ## Appendix: Extension Definitions
