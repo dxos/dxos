@@ -230,7 +230,10 @@ FactViewerToolbar.displayName = 'FactViewer.Toolbar';
 // List
 //
 
-type FactViewerListProps = Util.ThemedClassName<{}>;
+type FactViewerListProps = Util.ThemedClassName<{
+  /** Shown above the groups, and scrolled with them. */
+  children?: ReactNode;
+}>;
 
 /** A subject group's height before it is measured: its header and a few fact rows. */
 const ESTIMATED_GROUP_HEIGHT = 200;
@@ -238,21 +241,26 @@ const ESTIMATED_GROUP_HEIGHT = 200;
 /** Space between groups, and above the first and below the last, in px. */
 const GROUP_GAP = 8;
 
-const FactViewerList = ({ classNames }: FactViewerListProps) => {
+const FactViewerList = ({ classNames, children }: FactViewerListProps) => {
   const { groups } = useFactViewerContext('List');
+  // A row like the groups, so that the virtualizer knows how far down they start.
+  const lead = children ? 1 : 0;
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
   return (
     <Panel.Body asChild>
       <ScrollArea.Root classNames={classNames}>
         <ScrollArea.Viewport classNames={styles.listViewport()} ref={setViewport}>
           {groups.length === 0 ? (
-            <Status.Empty>No facts.</Status.Empty>
+            <>
+              {children}
+              <Status.Empty>No facts.</Status.Empty>
+            </>
           ) : (
             // Groups have no fixed height (a quote, a TriG snippet), so each is measured as it scrolls into view.
             <VirtualList
-              count={groups.length}
-              getKey={(index) => groups[index].key}
-              renderItem={(index) => <FactViewerGroup group={groups[index]} />}
+              count={groups.length + lead}
+              getKey={(index) => (index < lead ? 'lead' : groups[index - lead].key)}
+              renderItem={(index) => (index < lead ? children : <FactViewerGroup group={groups[index - lead]} />)}
               scrollElement={viewport}
               estimateSize={ESTIMATED_GROUP_HEIGHT}
               gap={GROUP_GAP}

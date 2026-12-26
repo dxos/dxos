@@ -75,7 +75,7 @@ describe('analyzeText', () => {
   test('reads each paragraph once, with its names', () =>
     Effect.gen(function* () {
       const { run, requests, objects } = yield* setup();
-      expect(yield* run(`# Team\n\n${PARSER}\n\n${MAILER}`, { title: 'Plan' })).toMatchObject({ read: 2 });
+      expect(yield* run(`# Team\n\n${PARSER}\n\n${MAILER}`, { title: 'Plan' })).toMatchObject({ read: 2, facts: 2 });
       expect(requests).toHaveLength(1);
       expect(requests[0].text).toContain('Title: Plan');
       expect(requests[0].text).toContain('Under "Team"');

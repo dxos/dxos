@@ -192,6 +192,12 @@ const NAMED_KINDS: ReadonlySet<string> = new Set(['person', 'org', 'place', 'eve
 /** Graph label of the `mentions` facts, which no statement the model emits shares. */
 const MENTIONS_GRAPH = 'mentions';
 
+/** Whether a fact only says that a document names something, as {@link ExtractOptions.names} has it stored. */
+export const isMention = ({ assertion: { subject, predicate }, attribution }: Fact.Fact): boolean =>
+  predicate === 'mentions' &&
+  subject.kind === 'entity' &&
+  subject.entity === Fact.EntityKey.make(attribution.conversation ?? attribution.source);
+
 /** A `mentions` fact of the document's conversation for each name its text holds; a name it does not hold is dropped. */
 const toMentions = (
   names: readonly ExtractedName[],

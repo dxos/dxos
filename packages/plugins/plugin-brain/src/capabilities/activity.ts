@@ -3,7 +3,7 @@
 //
 
 import { Transaction } from '@codemirror/state';
-import { ViewPlugin } from '@codemirror/view';
+import { type EditorView, ViewPlugin } from '@codemirror/view';
 import * as Effect from 'effect/Effect';
 
 import * as Capabilities from '@dxos/app-framework/Capabilities';
@@ -12,7 +12,7 @@ import { Database, Obj, Ref } from '@dxos/echo';
 import { log } from '@dxos/log';
 import * as MarkdownCapabilities from '@dxos/plugin-document/MarkdownCapabilities';
 
-import { ArticleInsights, BrainOperation } from '#types';
+import { ArticleInsights, BrainCapabilities, BrainOperation } from '#types';
 
 import { type Activity, makeActivityMonitor } from '../activity.ts';
 import { type Article, blocksOf, isArticle } from '../article-text.ts';
@@ -24,6 +24,21 @@ import { type Article, blocksOf, isArticle } from '../article-text.ts';
 export default Capability.makeModule(
   Effect.fnUntraced(function* () {
     const capabilities = yield* Capability.Service;
+
+    // An article can be open twice; the one opened last is scrolled.
+    const open = new Map<string, readonly EditorView[]>();
+    const editors: BrainCapabilities.ArticleEditors = {
+      register: (article, view) => {
+        open.set(article, [...(open.get(article) ?? []), view]);
+        return () => {
+          open.set(
+            article,
+            (open.get(article) ?? []).filter((other) => other !== view),
+          );
+        };
+      },
+      get: (article) => open.get(article)?.at(-1),
+    };
 
     const analyze = (article: Article, activity?: Activity): Effect.Effect<void> => {
       const db = Obj.getDatabase(article);
@@ -50,14 +65,15 @@ export default Capability.makeModule(
       }).pipe(Effect.catchCause((cause) => Effect.sync(() => log.warn('article not read', { cause }))));
     };
 
-    return Capability.contribute(MarkdownCapabilities.ExtensionProvider, [
+    const extensions = Capability.contribute(MarkdownCapabilities.ExtensionProvider, [
       ({ document, subject, reviewBranch, branchText }) => {
         const article = document ?? subject;
         // A branch is a proposal: what it says is not in the document yet.
         if (!isArticle(article) || reviewBranch || branchText) {
           return undefined;
         }
-        return ViewPlugin.define(() => {
+        return ViewPlugin.define((view) => {
+          const unregister = editors.register(Obj.getURI(article), view);
           const monitor = Effect.runSync(
             makeActivityMonitor({
               blocksOf: (text) => blocksOf(article, text),
@@ -74,10 +90,15 @@ export default Capability.makeModule(
                 }
               }
             },
-            destroy: () => monitor.close(),
+            destroy: () => {
+              unregister();
+              monitor.close();
+            },
           };
         });
       },
     ]);
+
+    return [Capability.contribute(BrainCapabilities.ArticleEditors, editors), extensions];
   }),
 );

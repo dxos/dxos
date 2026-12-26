@@ -14,8 +14,5 @@ export const MEMORY_COMPANION_ID = 'memory';
 /** Id of the workspace-wide Pipeline panel in the deck's context sidebar. */
 export const PIPELINE_COMPANION_ID = 'pipeline';
 
-/** Variant (and surface literal) of the Pipeline companion beside a chat. */
-export const PIPELINE_COMPANION_VARIANT = 'pipeline';
-
-/** Variant (and surface literal) of the Facts companion beside a text document. */
-export const FACTS_COMPANION_VARIANT = 'facts';
+/** Variant (and surface literal) of the Insights companion beside an article, a chat or an email. */
+export const INSIGHTS_COMPANION_VARIANT = 'insights';

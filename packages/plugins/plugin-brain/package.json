@@ -173,6 +173,7 @@
     "@dxos/plugin-thread": "workspace:*",
     "@dxos/react-ui-attention": "workspace:*",
     "@dxos/react-ui-canvas": "workspace:*",
+    "@dxos/react-ui-list": "workspace:*",
     "@dxos/react-ui-rdf": "workspace:*",
     "@dxos/react-ui-syntax-highlighter": "workspace:*",
     "@dxos/scene": "workspace:*",

@@ -5,42 +5,41 @@
 import React, { useCallback, useMemo, useState } from 'react';
 
 import * as Hooks from '@dxos/app-framework/Hooks';
-import * as ToolkitHooks from '@dxos/app-toolkit/Hooks';
 import * as Routine from '@dxos/compute/Routine';
 import { generateName } from '@dxos/display-name';
 import { Filter, Obj, Ref } from '@dxos/echo';
 import { type Fact } from '@dxos/echo-memory';
 import { useObject, useQuery } from '@dxos/echo-react';
 import { useMembers } from '@dxos/halo-react';
+import { type SpaceId } from '@dxos/keys';
 import * as ClientCapabilities from '@dxos/plugin-client/ClientCapabilities';
 import * as Mailbox from '@dxos/plugin-inbox/Mailbox';
 import { Selection, useViewStateActions } from '@dxos/react-ui-attention';
-import { FactViewer } from '@dxos/react-ui-rdf';
-import * as Banner from '@dxos/react-ui/Banner';
-import * as Button from '@dxos/react-ui/Button';
 import * as UiHooks from '@dxos/react-ui/Hooks';
-import * as Panel from '@dxos/react-ui/Panel';
+import { Message } from '@dxos/types';
 
 import { BrainOperation } from '#types';
 
 import * as ConversationRoutine from '../../ConversationRoutine.ts';
+import { type ConversationScope, useConversationFacts } from '../../hooks/use-conversation.ts';
 import { BrainNamespace } from '../../namespace.ts';
-import { type ConversationScope, useConversationFacts } from './use-conversation.ts';
+import { InsightsPanel } from './InsightsPanel.tsx';
+import { ReadingSwitch } from './ReadingSwitch.tsx';
 
-export type ConversationFactsProps = {
+export type ConversationInsightsProps = {
+  spaceId: SpaceId;
   conversation: ConversationScope;
   /** The app-graph node of the chat or email, whose view a picked fact scrolls. */
   attendableId?: string;
 };
 
-/** The facts read from one conversation, newest message first, with the switch that starts and stops reading it. */
-export const ConversationFacts = ({ conversation, attendableId }: ConversationFactsProps) => {
+/** The names in one conversation and the facts read from it, newest message first, with the switch that starts and stops reading it. */
+export const ConversationInsights = ({ spaceId, conversation, attendableId }: ConversationInsightsProps) => {
   const { t, dtLocale } = UiHooks.useTranslation(BrainNamespace.key);
   const { owner } = conversation;
   const db = Obj.getDatabase(owner);
   const client = Hooks.useCapability(ClientCapabilities.Client);
   const { invokePromise } = Hooks.useOperationInvoker();
-  const readOnly = ToolkitHooks.useReadOnly();
 
   const { facts, messages } = useConversationFacts(conversation);
   const members = useMembers(db?.spaceId);
@@ -96,41 +95,29 @@ export const ConversationFacts = ({ conversation, attendableId }: ConversationFa
     setError(error?.message);
   }, [invokePromise, owner, enabled, client, db]);
 
+  const text = useMemo(() => [...messages.values()].map(Message.extractText).join('\n'), [messages]);
+  const isEmail = Mailbox.instanceOf(owner);
+  const subject = useMemo(
+    () => ({
+      uri: conversation.uri,
+      label: t(isEmail ? 'insights-scope-email.label' : 'insights-scope-chat.label'),
+      text,
+      facts,
+    }),
+    [conversation.uri, isEmail, text, facts, t],
+  );
+
   return (
-    <FactViewer.Root facts={facts} groupBy='source' sourceLabel={sourceLabel} onSelect={handleSelect}>
-      <FactViewer.Toolbar views={false} />
-      <FactViewer.List />
-      {!readOnly && (
-        <Panel.Footer>
-          <Banner.Root valence={error ? 'error' : 'neutral'} icon='ph--brain--regular'>
-            <Banner.Title>
-              {t(
-                enabled
-                  ? 'extract-on.title'
-                  : Mailbox.instanceOf(owner)
-                    ? 'extract-mailbox.title'
-                    : 'extract-chat.title',
-              )}
-            </Banner.Title>
-            <Banner.Body>
-              {error
-                ? t('extract-failed.message', { error })
-                : t(enabled ? 'extract-on.message' : 'extract-off.message')}
-            </Banner.Body>
-            <Button.Group>
-              <Button.Root
-                variant={enabled ? 'default' : 'primary'}
-                data-testid='brain.facts.toggle'
-                onClick={handleToggle}
-              >
-                {t(enabled ? 'extract-stop.button' : 'extract-start.button')}
-              </Button.Root>
-            </Button.Group>
-          </Banner.Root>
-        </Panel.Footer>
-      )}
-    </FactViewer.Root>
+    <InsightsPanel spaceId={spaceId} subject={subject} sourceLabel={sourceLabel} onSelect={handleSelect}>
+      <ReadingSwitch
+        title={t(enabled ? 'extract-on.title' : isEmail ? 'extract-mailbox.title' : 'extract-chat.title')}
+        message={t(enabled ? 'extract-on.message' : 'extract-off.message')}
+        error={error && t('extract-failed.message', { error })}
+        enabled={enabled}
+        onToggle={handleToggle}
+      />
+    </InsightsPanel>
   );
 };
 
-ConversationFacts.displayName = 'ConversationFacts';
+ConversationInsights.displayName = 'ConversationInsights';

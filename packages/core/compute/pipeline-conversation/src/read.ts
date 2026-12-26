@@ -17,6 +17,7 @@ import {
   SemanticIndexError,
   extractDocFacts,
   extractTranscriptFacts,
+  isMention,
 } from '@dxos/pipeline-rdf';
 import { type Person } from '@dxos/types';
 
@@ -194,7 +195,7 @@ export const read = Effect.fn('Conversation.read')(function* <I extends Item>(
       .pipe(Effect.mapError(memoryFailed));
     batch.forEach((item) => settled.add(item));
     read += batch.length;
-    facts += found.length;
+    facts += found.filter((fact) => !isMention(fact)).length;
     sent = [...sent, ...batch.flatMap(({ date }) => (date ? [date] : []))].sort();
     reportProgress();
   });

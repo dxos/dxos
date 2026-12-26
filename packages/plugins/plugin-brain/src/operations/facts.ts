@@ -6,7 +6,7 @@ import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 
 import { Fact, type MemoryError, MemoryQuery, MemoryService, Sparql, Vocab } from '@dxos/echo-memory';
-import { normalizeEntityId } from '@dxos/pipeline-rdf';
+import { isMention, normalizeEntityId } from '@dxos/pipeline-rdf';
 
 import { BrainOperation } from '#types';
 
@@ -86,7 +86,8 @@ const replacedGraphsSparql = `SELECT DISTINCT ?graph WHERE {
 /**
  * Runs a structured query with its entity names resolved through {@link resolveEntityKeys}: one store query per
  * combination of the keys they resolve to, merged by fact id in first-seen order, without any graph another graph in
- * the store supersedes or retracts.
+ * the store supersedes or retracts. That a document names something is left out unless it is asked for, since there is one
+ * such fact for each paragraph and a lookup returns only so many.
  */
 export const queryResolvedFacts: (
   query: Sparql.Pattern,
@@ -123,5 +124,7 @@ export const queryResolvedFacts: (
       graph?.termType === 'NamedNode' ? [graph.value] : [],
     ),
   );
-  return [...byId.values()].filter((fact) => !replaced.has(Fact.graphOf(fact)));
+  return [...byId.values()].filter(
+    (fact) => !replaced.has(Fact.graphOf(fact)) && (query.predicate === 'mentions' || !isMention(fact)),
+  );
 });

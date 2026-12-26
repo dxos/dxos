@@ -53,7 +53,7 @@ const config: Plugin.PluginConfig = Plugin.config({
     Capability.lazyModule(
       'Activity',
       {
-        provides: [MarkdownCapabilities.ExtensionProvider],
+        provides: [BrainCapabilities.ArticleEditors, MarkdownCapabilities.ExtensionProvider],
         activatesOn: MarkdownEvents.Start,
         environments: ['browser', 'tauri'],
       },
