@@ -5,6 +5,7 @@
 import { Leaf, Node, Plot } from 'wordgard/doc';
 import { Decoration, KeyBinding, Panel, Wordgard } from 'wordgard/editor';
 import { GardState, Transaction } from 'wordgard/state';
+import { LineBreak } from 'wordgard/types';
 
 import {
   EditorState,
@@ -31,14 +32,14 @@ const SCROLL_OPTIONS = { y: 'nearest', yMargin: 48 } as const;
 /** The editor draws the whole document, so a search for one letter would otherwise wrap every word of a long one. */
 const MAX_HIGHLIGHTS = 1_000;
 
-/** Stands for a chip, an image or a line break: it is no part of any word. */
+/** Stands for a chip or an image: it is no part of any word, nor of any match. */
 const OBJECT_REPLACEMENT = '\uFFFC';
 
 type SearchText = {
   /** The text as CodeMirror holds one, for its query to search. */
   state: EditorState;
-  /** The content of each textblock: a match lies within one. */
-  blocks: SearchRange[];
+  /** The runs of text in each textblock, between its chips and images: a match lies within one. */
+  runs: SearchRange[];
 };
 
 const searchTexts = new WeakMap<Plot.Doc, SearchText>();
@@ -48,7 +49,7 @@ const getSearchText = (doc: Plot.Doc): SearchText => {
   let searchText = searchTexts.get(doc);
   if (!searchText) {
     let text = '';
-    const blocks: SearchRange[] = [];
+    const runs: SearchRange[] = [];
     const pad = (length: number) => {
       text += '\n'.repeat(length - text.length);
     };
@@ -57,27 +58,41 @@ const getSearchText = (doc: Plot.Doc): SearchText => {
         return;
       }
       pad(pos + 1);
+      let from = text.length;
+      const endRun = () => {
+        if (from < text.length) {
+          runs.push({ from, to: text.length });
+        }
+      };
       for (const child of node.content) {
-        text += child.is(Leaf.Text) ? child.param : OBJECT_REPLACEMENT.repeat(child.length);
+        if (child.is(Leaf.Text)) {
+          text += child.param;
+        } else if (child.is(LineBreak.type)) {
+          text += '\n';
+        } else {
+          endRun();
+          text += OBJECT_REPLACEMENT.repeat(child.length);
+          from = text.length;
+        }
       }
-      blocks.push({ from: pos + 1, to: text.length });
+      endRun();
       return false;
     });
     pad(doc.length);
     // Splitting at `\r\n` as well would drop a character, and shift every position after it.
-    searchText = { state: EditorState.create({ doc: text, extensions: EditorState.lineSeparator.of('\n') }), blocks };
+    searchText = { state: EditorState.create({ doc: text, extensions: EditorState.lineSeparator.of('\n') }), runs };
     searchTexts.set(doc, searchText);
   }
   return searchText;
 };
 
-/** The matches in a document, as editor positions; none spans two blocks. */
+/** The matches in a document, as editor positions; none spans two blocks, or holds a chip or an image. */
 export const findDocumentMatches = (doc: Plot.Doc, options: SearchOptions): SearchMatch[] => {
   if (!options.search) {
     return [];
   }
-  const { state, blocks } = getSearchText(doc);
-  return findMatches(state, createSearchQuery(options), blocks);
+  const { state, runs } = getSearchText(doc);
+  return findMatches(state, createSearchQuery(options), runs);
 };
 
 type SearchState = { open: boolean; options: SearchOptions; matches: readonly SearchMatch[] };
@@ -224,12 +239,20 @@ class DocumentSearchController extends SearchController {
     });
   }
 
-  /** The replacement takes the marks of the text it replaces; an empty text node is invalid, so a deletion has none. */
+  /**
+   * The replacement takes the marks of the text it replaces, and in code its lines; an empty text node is invalid, so a
+   * deletion has none.
+   */
   #replacement({ from, to, replacement }: SearchMatch) {
     const start = this.#editor.state.doc.resolve(from);
     const code = start.textblockParent?.node.type.hasRole(Node.Role.Code);
-    const text = code ? replacement : replacement.replace(/[\r\n]+/g, ' ');
-    return { from, to, insert: text ? [Leaf.text(text, start.nodeAfter?.marks)] : [] };
+    const marks = start.nodeAfter?.marks;
+    const lines = code ? replacement.split(/\r\n?|\n/) : [replacement.replace(/[\r\n]+/g, ' ')];
+    const insert = lines.flatMap((line, index) => [
+      ...(index > 0 ? [LineBreak.withMarks(marks ?? [])] : []),
+      ...(line ? [Leaf.text(line, marks)] : []),
+    ]);
+    return { from, to, insert };
   }
 }
 
@@ -260,8 +283,14 @@ export const openSearch = (editor: Wordgard): boolean => {
   }
   const { from, to } = state.selection;
   const selected = selectedSearch(state.doc.textContent({ from, to }));
+  const options = selected ? { ...search.options, search: selected } : search.options;
+  const match = matchFrom(findDocumentMatches(state.doc, options), from);
   editor.dispatch({
-    effects: setSearch.of({ open: true, options: selected ? { ...search.options, search: selected } : search.options }),
+    effects: [
+      setSearch.of({ open: true, options }),
+      ...(match ? [Wordgard.scrollIntoView(match.from, SCROLL_OPTIONS)] : []),
+    ],
+    ...(match ? { selection: { anchor: match.from, head: match.to }, userEvent: 'select.search' } : {}),
   });
   if (search.open) {
     const field = Panel.get(editor, createPanel)?.dom.querySelector<HTMLInputElement>(`[${SEARCH_FIELD_ATTRIBUTE}]`);

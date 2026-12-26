@@ -66,6 +66,15 @@ describe('findDocumentMatches', () => {
     expect(find('<p>one</p><p>two</p>', { search: '^two$', regexp: true })).toEqual(['two']);
   });
 
+  test('lines of code', ({ expect }) => {
+    const html = '<pre><code>a\ngarden\nb</code></pre>';
+    expect(find(html, { search: '^garden$', regexp: true })).toEqual(['garden']);
+  });
+
+  test('never a chip or an image', ({ expect }) => {
+    expect(find('<p>a<img src="https://example.com/a.png">b</p>', { search: '.+', regexp: true })).toEqual(['a', 'b']);
+  });
+
   test('after an empty block and characters outside the basic plane', ({ expect }) => {
     expect(find('<p></p><p>😀 garden</p><p>garden</p>', { search: 'garden' })).toEqual(['garden', 'garden']);
   });
@@ -120,6 +129,29 @@ describe('search', () => {
       editor.dispatch(spec);
     }
     expect(html()).toBe('<p>a1 b2</p><p>c3</p>');
+  });
+
+  test('replaces the text around an image, and keeps the lines of code', async ({ expect }) => {
+    const before = '<p>a<img src="https://example.com/a.png">b</p><pre><code>one\ntwo</code></pre>';
+    const { controller, html } = await open(before);
+    const same = html();
+    controller.setOptions({ search: '[^]+', regexp: true });
+    controller.setOptions({ replace: '$&' });
+    controller.replaceAll();
+    expect(html()).toBe(same);
+    controller.setOptions({ replace: 'c' });
+    controller.replaceAll();
+    expect(html()).toBe('<p>c<img src="https://example.com/a.png">c</p><pre><code>c</code></pre>');
+  });
+
+  test('opened again, selects the first match of the last search', async ({ expect }) => {
+    const { editor, controller, selected } = await open('<p>one two one</p>');
+    controller.setOptions({ search: 'one' });
+    controller.close();
+    editor.dispatch({ selection: { anchor: 5 } });
+    openSearch(editor);
+    expect(selected()).toBe('one');
+    expect(editor.state.selection.from).toBe(9);
   });
 
   test('an empty replacement deletes', async ({ expect }) => {

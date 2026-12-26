@@ -451,6 +451,30 @@ const tableTemplate =
 //
 
 /**
+ * Inserts the table snippet at the start of a line, between `before` and `after`. The text around it goes in first, since
+ * the snippet indents its lines as the line it starts on.
+ */
+const insertTableBetween = (view: EditorView, from: number, before: string, after = '') => {
+  const surround = view.state.update({ changes: { from, insert: before + after } });
+  const start = from + before.length;
+  snippet(tableTemplate)(
+    {
+      state: surround.state,
+      dispatch: ({ changes, newSelection, effects }) =>
+        view.dispatch({
+          changes: surround.changes.compose(changes),
+          selection: newSelection,
+          effects,
+          scrollIntoView: true,
+        }),
+    },
+    null,
+    start,
+    start,
+  );
+};
+
+/**
  * Inserts the table snippet on the line holding `at` (default: the cursor), or after that line's block when it has text.
  * `at` is what lets the slash menu insert at the trigger it just consumed rather than wherever the
  * selection happens to sit, so both entry points produce the same table.
@@ -470,12 +494,11 @@ export const insertTable = (view: EditorView, at?: number) => {
   // A block may end with the line break of its last line.
   const last = doc.lineAt(Math.max(line.to, Math.min(block.to, doc.length)));
   if (last.number === doc.lines) {
-    snippet('\n\n' + tableTemplate)(view, null, last.to, last.to);
+    insertTableBetween(view, last.to, '\n\n');
     return;
   }
-  // From the start of the next line, since the snippet indents its lines as the line it starts on.
   const next = doc.line(last.number + 1);
-  snippet('\n' + tableTemplate + (/\S/.test(next.text) ? '\n' : ''))(view, null, next.from, next.from);
+  insertTableBetween(view, next.from, '\n', next.text ? '\n' : '');
 };
 
 //
@@ -618,8 +641,10 @@ export const addLink = ({ url, image }: { url?: string; image?: boolean } = {}):
 
 export type ImageMarkup = { url: string; alt: string };
 
+export type ImageRange = { from: number; to: number };
+
 /** The image the caret is in, if any. */
-export const getImage = (state: EditorState): (ImageMarkup & { from: number; to: number }) | undefined => {
+export const getImage = (state: EditorState): (ImageMarkup & ImageRange) | undefined => {
   const { head } = state.selection.main;
   for (const side of [-1, 1] as const) {
     let node: SyntaxNode | null = syntaxTree(state).resolveInner(head, side);
@@ -627,12 +652,13 @@ export const getImage = (state: EditorState): (ImageMarkup & { from: number; to:
       node = node.parent;
     }
     const url = node?.getChild('URL');
-    const [open, close] = node?.getChildren('LinkMark') ?? [];
-    if (node && url && open && close) {
+    // An image by reference (`![a][b]`) has no parentheses, and its address is elsewhere.
+    const [open, close, start, end] = node?.getChildren('LinkMark') ?? [];
+    if (node && open && close && start && end) {
       return {
         from: node.from,
         to: node.to,
-        url: state.sliceDoc(url.from, url.to).replace(/^<(.*)>$/, '$1'),
+        url: url ? state.sliceDoc(url.from, url.to).replace(/^<(.*)>$/, '$1') : '',
         alt: state.sliceDoc(open.to, close.from).replace(/\\([[\]\\])/g, '$1'),
       };
     }
@@ -640,13 +666,16 @@ export const getImage = (state: EditorState): (ImageMarkup & { from: number; to:
   return undefined;
 };
 
-/** Inserts an image over the selection, or replaces the one the caret is in. */
-export const setImage = ({ url, alt = '' }: Partial<ImageMarkup> & Pick<ImageMarkup, 'url'>): StateCommand => {
+/** Puts an image in place of a range: by default the image the caret is in, or else the selection. */
+export const setImage = (
+  { url, alt = '' }: Partial<ImageMarkup> & Pick<ImageMarkup, 'url'>,
+  range?: ImageRange,
+): StateCommand => {
   return ({ state, dispatch }) => {
     if (state.readOnly) {
       return false;
     }
-    const { from, to } = getImage(state) ?? state.selection.main;
+    const { from, to } = range ?? getImage(state) ?? state.selection.main;
     const label = alt.replace(/\s*\n\s*/g, ' ').replace(/[[\]\\]/g, '\\$&');
     // An address with a space or a parenthesis would end the markup early.
     const target = /[\s()<>]/.test(url)
@@ -1193,9 +1222,13 @@ export const removeCodeblock: StateCommand = ({ state, dispatch }) => {
           lastBlock = node.from;
           const firstLine = state.doc.lineAt(node.from);
           if (node.name === 'FencedCode') {
-            changes.push({ from: node.from, to: firstLine.to + 1 + node.from - firstLine.from });
+            changes.push({
+              from: node.from,
+              to: Math.min(firstLine.to + 1 + node.from - firstLine.from, state.doc.length),
+            });
             const lastLine = state.doc.lineAt(node.to);
-            if (/^([\s>]|[-*+] |\d+[).])*`+$/.test(lastLine.text)) {
+            // The second mark is the closing fence; a block without one runs to the end of its container.
+            if (node.node.getChildren('CodeMark').length > 1) {
               changes.push({
                 from: lastLine.from - (lastLine.number === firstLine.number + 1 ? 0 : 1),
                 to: lastLine.to,

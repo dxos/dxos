@@ -29,6 +29,7 @@ export const MarkdownImagePicker = ({ getView, open, onClose, onUpload }: Markdo
     const { left, right, top, bottom } =
       view.coordsAtPos(image?.from ?? view.state.selection.main.from) ?? view.contentDOM.getBoundingClientRect();
     return {
+      image,
       values: { src: image?.url ?? '', alt: image?.alt ?? '' },
       anchor: new DOMRect(left, top, right - left, bottom - top),
     };
@@ -46,10 +47,17 @@ export const MarkdownImagePicker = ({ getView, open, onClose, onUpload }: Markdo
           values={request.values}
           onUpload={onUpload}
           onSave={({ src, alt }) => {
-            // Read again from the selection, which the editor has moved through any change made meanwhile.
+            // Read again, since a peer may have changed the text meanwhile: an image that is gone is not put back, nor
+            // does this one take the place of another.
             const view = getView();
-            if (view && src.trim()) {
-              setImage({ url: src.trim(), alt })(view);
+            const current = view && getImage(view.state);
+            const range = request.image
+              ? current?.url === request.image.url
+                ? current
+                : undefined
+              : view?.state.selection.main;
+            if (view && range && src.trim()) {
+              setImage({ url: src.trim(), alt }, range)(view);
             }
             handleClose();
           }}

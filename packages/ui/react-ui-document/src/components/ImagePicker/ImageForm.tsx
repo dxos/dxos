@@ -98,7 +98,12 @@ export const ImageForm = ({ values: initialValues, styles, onUpload, onSave, onC
       fieldOverrides={fieldOverrides}
       testId='document.image-form'
       onValuesChanged={setValues}
-      onSave={onSave}
+      onSave={(values) => {
+        // `Mod-Enter` saves past the disabled button, and would close the form before the file has an address.
+        if (!uploading) {
+          onSave(values);
+        }
+      }}
       onCancel={onCancel}
     >
       <Form.Viewport>

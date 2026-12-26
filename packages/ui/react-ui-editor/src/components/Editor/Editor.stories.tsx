@@ -312,7 +312,8 @@ export const TableTest: Story = {
  * Test:
  * 1. Selected text shows the toolbar beside it.
  * 2. Bold keeps the selection, and so the toolbar.
- * 3. Escape closes it, and it stays closed; the next selection opens it again.
+ * 3. Escape closes it, and it stays closed; the next selection opens it again. Pressed on one of its buttons, it gives
+ *    the focus back to the text.
  * 4. Add comment highlights the selected words, and closes it with the selection.
  */
 export const SelectionToolbarTest: Story = {
@@ -341,6 +342,17 @@ export const SelectionToolbarTest: Story = {
 
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(shown()).toBeNull());
+    select('Monday');
+    await waitFor(() => expect(shown()).toBeVisible());
+
+    body.getByTestId('editor.toolbar.strong').focus();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(shown()).toBeNull());
+    await expect(content).toHaveFocus();
+    // Long enough for the focus moving back to have opened it again.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await expect(shown()).toBeNull();
+    select('does');
     select('Monday');
     await waitFor(() => expect(shown()).toBeVisible());
 

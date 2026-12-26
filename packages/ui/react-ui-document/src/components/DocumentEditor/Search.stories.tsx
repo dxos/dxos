@@ -14,6 +14,7 @@ import * as Layout from '@dxos/react-ui/Layout';
 import * as Panel from '@dxos/react-ui/Panel';
 import { withLayout, withRegistry, withTheme } from '@dxos/react-ui/testing';
 import {
+  EditorView,
   type WidgetState,
   createBasicExtensions as createEditorExtensions,
   createMarkdownExtensions,
@@ -55,24 +56,25 @@ const IMAGE = 'https://assets.dxos.org/brand/backgrounds/cards/echo-1x.svg';
 const uploadImage: ImageUpload = async () => IMAGE;
 
 /** The markdown toolbar with the image picker its host adds. */
-const MarkdownToolbar = () => {
+const MarkdownToolbar = ({ onUpload }: { onUpload: ImageUpload }) => {
   const { controller } = useEditorContext('MarkdownToolbar');
   const getView = useCallback(() => controller?.view ?? null, [controller]);
   const [picking, setPicking] = useState(false);
   return (
     <>
       <Editor.Toolbar alwaysActive onImage={() => setPicking(true)} />
-      <MarkdownImagePicker getView={getView} open={picking} onClose={() => setPicking(false)} onUpload={uploadImage} />
+      <MarkdownImagePicker getView={getView} open={picking} onClose={() => setPicking(false)} onUpload={onUpload} />
     </>
   );
 };
 
 type StoryProps = {
   readOnly?: boolean;
+  onUpload?: ImageUpload;
 };
 
 /** Markdown on the left and rich text on the right; the same search in each. */
-const DefaultStory = ({ readOnly }: StoryProps) => {
+const DefaultStory = ({ readOnly, onUpload = uploadImage }: StoryProps) => {
   const themeMode = Hooks.useThemeMode();
   const [widgets, setWidgets] = useState<WidgetState[]>([]);
   const markdownExtensions = useMemo(
@@ -93,7 +95,7 @@ const DefaultStory = ({ readOnly }: StoryProps) => {
       <Editor.Root widgets={widgets}>
         <Panel.Root classNames='border-e border-separator' data-testid='markdown'>
           <Panel.Header>
-            <MarkdownToolbar />
+            <MarkdownToolbar onUpload={onUpload} />
           </Panel.Header>
           <Panel.Body asChild>
             <Editor.View initialValue={markdown} extensions={markdownExtensions} />
@@ -111,7 +113,7 @@ const DefaultStory = ({ readOnly }: StoryProps) => {
               initialValue={html}
               extensions={documentExtensions}
               readOnly={readOnly}
-              onImageUpload={uploadImage}
+              onImageUpload={onUpload}
             />
           </Panel.Body>
         </Panel.Root>
@@ -282,6 +284,11 @@ export const ReadOnly: Story = {
       await waitFor(() => expect(count()).toBe('1 of 5'));
       await expect(bar.queryByRole('textbox', { name: 'Replace' })).toBeNull();
     }
+    // The view mode is not read-only here: the toolbar goes by the editor's own state.
+    const toolbar = within(within(canvasElement).getByTestId('markdown'));
+    for (const name of ['image', 'strong', 'table']) {
+      await expect(toolbar.getByTestId(`editor.toolbar.${name}`)).toBeDisabled();
+    }
   },
 };
 
@@ -360,5 +367,76 @@ export const Toolbar: Story = {
       await waitFor(() => expect(body.queryByTestId('document.image-form')).toBeNull());
     }
     await expect(names[0]).toEqual(names[1]);
+  },
+};
+
+let pendingUpload = Promise.withResolvers<string>();
+
+/**
+ * Test, in markdown:
+ * 1. `Mod-Enter` does not save while a file is uploading, and saves once it has its address.
+ * 2. An image that a peer replaces while its form is open is not overwritten, and one that is gone is not put back.
+ */
+export const ImageChanges: Story = {
+  tags: ['test'],
+  args: { onUpload: () => pendingUpload.promise },
+  beforeEach: () => {
+    pendingUpload = Promise.withResolvers<string>();
+  },
+  play: async ({ canvasElement }) => {
+    const pane = await within(canvasElement).findByTestId('markdown');
+    const body = within(canvasElement.ownerDocument.body);
+    const content = await waitFor(() => {
+      const element = pane.querySelector<HTMLElement>('.cm-content');
+      if (!element) {
+        throw new Error('The editor is not ready.');
+      }
+      return element;
+    });
+    const view = EditorView.findFromDOM(content);
+    if (!view) {
+      throw new Error('The editor is not ready.');
+    }
+    const openForm = async () => {
+      await userEvent.click(await within(pane).findByTestId('editor.toolbar.image'));
+      const form = await body.findByTestId('document.image-form');
+      await waitFor(() => expect(body.getByLabelText(/Image source/)).toHaveFocus());
+      return form;
+    };
+    const closed = () => waitFor(() => expect(body.queryByTestId('document.image-form')).toBeNull());
+    const image = (name: string) => `![${name}](https://example.com/${name}.png)`;
+
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: '' } });
+    const form = await openForm();
+    await userEvent.type(body.getByLabelText(/Image source/), 'https://example.com/typed.png');
+    await userEvent.click(body.getByRole('button', { name: 'Upload image' }));
+    const input = form.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) {
+      throw new Error('The form has no file input.');
+    }
+    await userEvent.upload(input, new File(['image'], 'echo.png', { type: 'image/png' }));
+    await waitFor(() => expect(body.getByTestId('save-button')).toBeDisabled());
+    body.getByLabelText('Alternative text').focus();
+    await userEvent.keyboard('{Control>}{Enter}{/Control}');
+    await expect(body.getByTestId('document.image-form')).toBeVisible();
+    await expect(view.state.doc.toString()).toBe('');
+    pendingUpload.resolve(IMAGE);
+    await waitFor(() => expect(body.getByLabelText(/Image source/)).toHaveValue(IMAGE));
+    await waitFor(() => expect(body.getByTestId('save-button')).toBeEnabled());
+    body.getByLabelText('Alternative text').focus();
+    await userEvent.keyboard('{Control>}{Enter}{/Control}');
+    await closed();
+    await expect(view.state.doc.toString()).toBe(`![echo](${IMAGE})`);
+
+    for (const change of [image('b'), '']) {
+      const doc = image('a');
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: doc }, selection: { anchor: 3 } });
+      await openForm();
+      view.dispatch({ changes: { from: 0, to: doc.length, insert: change } });
+      await userEvent.type(body.getByLabelText('Alternative text'), 'mine');
+      await userEvent.click(body.getByTestId('save-button'));
+      await closed();
+      await expect(view.state.doc.toString()).toBe(change);
+    }
   },
 };

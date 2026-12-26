@@ -2,10 +2,11 @@
 // Copyright 2024 DXOS.org
 //
 
+import { history, undo } from '@codemirror/commands';
 import { markdownLanguage } from '@codemirror/lang-markdown';
 import { EditorSelection, EditorState, type StateCommand } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
 
 import {
   type Formatting,
@@ -504,6 +505,17 @@ describe('addCodeblock', () => {
 describe('removeCodeblock', () => {
   testCommand('removes fenced code blocks', '```\ncode{}\n```', removeCodeblock, 'code{}');
 
+  testCommand('removes code blocks fenced with tildes', '~~~\ncode{}\n~~~', removeCodeblock, 'code{}');
+
+  testCommand(
+    'keeps the last line of a block with no closing fence',
+    '~~~\ncode{}\n```',
+    removeCodeblock,
+    'code{}\n```',
+  );
+
+  testCommand('removes a fence that is the whole document', '{```}', removeCodeblock, '');
+
   testCommand('removes indented code blocks', '    code{}', removeCodeblock, 'code{}');
 
   testCommand('does nothing on regular text', 'not code{}', removeCodeblock, null);
@@ -556,6 +568,24 @@ describe('insertTable', () => {
     expect(inserted('Last.', 'Last')).to.equal(`Last.\n\n${table}\n`);
     expect(inserted('Last.\n', 'Last')).to.equal(`Last.\n\n${table}\n`);
   });
+
+  test('at the start of the line, whatever the indentation of the lines around it', () => {
+    expect(inserted('- a\n  - b', 'b')).to.equal(`- a\n  - b\n\n${table}\n`);
+    expect(inserted('One.\n\n    code', 'code')).to.equal(`One.\n\n    code\n\n${table}\n`);
+    expect(inserted('One.\n    \nTwo.', 'One')).to.equal(`One.\n\n${table}\n\n    \nTwo.`);
+  });
+
+  test('is one step to undo, with the cursor in the first cell', () => {
+    const doc = '- a\n  - b';
+    const view = new EditorView({
+      state: EditorState.create({ doc, selection: { anchor: doc.length }, extensions: [markdownLanguage, history()] }),
+    });
+    onTestFinished(() => view.destroy());
+    insertTable(view);
+    expect(view.state.selection.main.head).to.equal(`${doc}\n\n| `.length);
+    undo(view);
+    expect(view.state.doc.toString()).to.equal(doc);
+  });
 });
 
 describe('images', () => {
@@ -587,6 +617,29 @@ describe('images', () => {
     const state = set(at('', 0), { url: 'https://example.com/a (1).png', alt: 'a' });
     expect(state.doc.toString()).to.equal('![a](<https://example.com/a%20(1).png>)');
     expect(getImage(state)?.url).to.equal('https://example.com/a%20(1).png');
+  });
+
+  test('an image with no address yet is an image; one by reference is left alone', () => {
+    const state = at('![a]()', 3);
+    expect(getImage(state)).to.deep.equal({ from: 0, to: 6, url: '', alt: 'a' });
+    expect(set(state, { url: 'https://example.com/a.png', alt: 'a' }).doc.toString()).to.equal(
+      '![a](https://example.com/a.png)',
+    );
+    expect(getImage(at('![a][b]\n\n[b]: https://example.com/b.png', 3))).to.equal(undefined);
+  });
+
+  test('an image goes in place of a given range, whatever the caret is in', () => {
+    const first = '![a](https://example.com/a.png)';
+    const state = at(first, first.length);
+    let result = state;
+    setImage(
+      { url: 'https://example.com/b.png' },
+      { from: first.length, to: first.length },
+    )({
+      state,
+      dispatch: (transaction) => (result = transaction.state),
+    });
+    expect(result.doc.toString()).to.equal(`${first}![](https://example.com/b.png)`);
   });
 
   test('no image at the caret, and none in read-only text', () => {

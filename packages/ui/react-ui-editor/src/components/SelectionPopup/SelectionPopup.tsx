@@ -88,6 +88,10 @@ export const SelectionPopup = ({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         dismissed = true;
+        // Its buttons go away with it, and the focus with them.
+        if (latest.current.element?.contains(document.activeElement)) {
+          content.focus({ preventScroll: true });
+        }
         schedule();
       }
     };
