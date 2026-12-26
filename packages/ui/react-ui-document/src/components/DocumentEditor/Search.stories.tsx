@@ -376,6 +376,7 @@ let pendingUpload = Promise.withResolvers<string>();
  * Test, in markdown:
  * 1. `Mod-Enter` does not save while a file is uploading, and saves once it has its address.
  * 2. An image that a peer replaces while its form is open is not overwritten, and one that is gone is not put back.
+ * 3. An edit of one of two images with the same address does not move to the other.
  */
 export const ImageChanges: Story = {
   tags: ['test'],
@@ -437,6 +438,24 @@ export const ImageChanges: Story = {
       await userEvent.click(body.getByTestId('save-button'));
       await closed();
       await expect(view.state.doc.toString()).toBe(change);
+    }
+
+    // Two images with one address: each edit is of the image it was opened on.
+    const twin = image('a');
+    for (const { caret, expected } of [
+      { caret: 3, expected: twin },
+      { caret: twin.length + 3, expected: twin.replace('[a]', '[amine]') },
+    ]) {
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: twin + twin },
+        selection: { anchor: caret },
+      });
+      await openForm();
+      view.dispatch({ changes: { from: 0, to: twin.length, insert: '' } });
+      await userEvent.type(body.getByLabelText('Alternative text'), 'mine');
+      await userEvent.click(body.getByTestId('save-button'));
+      await closed();
+      await expect(view.state.doc.toString()).toBe(expected);
     }
   },
 };

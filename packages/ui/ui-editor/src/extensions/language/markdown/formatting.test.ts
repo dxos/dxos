@@ -20,6 +20,7 @@ import {
   convertList,
   getFormatting,
   getImage,
+  getTrackedImage,
   insertTable,
   removeBlockquote,
   removeCodeblock,
@@ -29,6 +30,7 @@ import {
   setHeading,
   setImage,
   toggleList,
+  trackImage,
 } from './formatting.ts';
 
 export const emptyFormatting: Formatting = {
@@ -640,6 +642,29 @@ describe('images', () => {
       dispatch: (transaction) => (result = transaction.state),
     });
     expect(result.doc.toString()).to.equal(`${first}![](https://example.com/b.png)`);
+  });
+
+  test('an image is followed through changes, and not taken for a neighbour with the same address', () => {
+    const image = '![a](https://example.com/a.png)';
+    const { length } = image;
+    const track = (index: number, changes: { from: number; to?: number; insert?: string }) => {
+      const view = new EditorView({ state: at(image + image, 0) });
+      onTestFinished(() => view.destroy());
+      trackImage(view, { from: 0, to: length });
+      // The second call replaces what the first one follows.
+      trackImage(view, { from: index * length, to: (index + 1) * length });
+      view.dispatch({ changes });
+      const tracked = getTrackedImage(view.state);
+      return tracked && [tracked.from, tracked.to];
+    };
+    expect(track(0, { from: 0, to: length })).to.equal(undefined);
+    expect(track(1, { from: length, to: 2 * length })).to.equal(undefined);
+    expect(track(1, { from: 0, to: length })).to.deep.equal([0, length]);
+    expect(track(0, { from: 0, insert: image })).to.deep.equal([length, 2 * length]);
+    expect(track(0, { from: length, insert: image })).to.deep.equal([0, length]);
+    expect(track(0, { from: 3, insert: 'b' })).to.deep.equal([0, length + 1]);
+    expect(track(0, { from: 0, to: 2 * length, insert: image })).to.equal(undefined);
+    expect(getTrackedImage(at(image, 3))).to.equal(undefined);
   });
 
   test('no image at the caret, and none in read-only text', () => {

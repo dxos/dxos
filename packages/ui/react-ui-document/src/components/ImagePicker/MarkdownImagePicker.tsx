@@ -2,10 +2,10 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { useMemo } from 'react';
+import React, { useLayoutEffect, useMemo } from 'react';
 
 import { type EditorController } from '@dxos/react-ui-editor';
-import { getImage, setImage } from '@dxos/ui-editor';
+import { getImage, getTrackedImage, setImage, trackImage } from '@dxos/ui-editor';
 
 import { FormPopover } from './FormPopover.tsx';
 import { ImageForm, type ImageUpload } from './ImageForm.tsx';
@@ -35,6 +35,14 @@ export const MarkdownImagePicker = ({ getView, open, onClose, onUpload }: Markdo
     };
   }, [open, getView]);
 
+  // Before anything else can change the text, and not while rendering, since it dispatches.
+  useLayoutEffect(() => {
+    const view = getView();
+    if (view && request?.image) {
+      trackImage(view, request.image);
+    }
+  }, [getView, request]);
+
   const handleClose = () => {
     onClose();
     getView()?.focus();
@@ -50,7 +58,7 @@ export const MarkdownImagePicker = ({ getView, open, onClose, onUpload }: Markdo
             // Read again, since a peer may have changed the text meanwhile: an image that is gone is not put back, nor
             // does this one take the place of another.
             const view = getView();
-            const current = view && getImage(view.state);
+            const current = view && getTrackedImage(view.state);
             const range = request.image
               ? current?.url === request.image.url
                 ? current

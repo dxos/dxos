@@ -12,6 +12,8 @@ import {
   type Extension,
   type Line,
   type StateCommand,
+  StateEffect,
+  StateField,
   type Text,
 } from '@codemirror/state';
 import { EditorView, type ViewUpdate, keymap } from '@codemirror/view';
@@ -643,27 +645,57 @@ export type ImageMarkup = { url: string; alt: string };
 
 export type ImageRange = { from: number; to: number };
 
-/** The image the caret is in, if any. */
-export const getImage = (state: EditorState): (ImageMarkup & ImageRange) | undefined => {
-  const { head } = state.selection.main;
-  for (const side of [-1, 1] as const) {
-    let node: SyntaxNode | null = syntaxTree(state).resolveInner(head, side);
-    while (node && node.name !== 'Image') {
-      node = node.parent;
-    }
-    const url = node?.getChild('URL');
-    // An image by reference (`![a][b]`) has no parentheses, and its address is elsewhere.
-    const [open, close, start, end] = node?.getChildren('LinkMark') ?? [];
-    if (node && open && close && start && end) {
-      return {
+/** The image the text on one side of a position is in, if any. */
+const imageAt = (state: EditorState, pos: number, side: -1 | 1): (ImageMarkup & ImageRange) | undefined => {
+  let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, side);
+  while (node && node.name !== 'Image') {
+    node = node.parent;
+  }
+  const url = node?.getChild('URL');
+  // An image by reference (`![a][b]`) has no parentheses, and its address is elsewhere.
+  const [open, close, start, end] = node?.getChildren('LinkMark') ?? [];
+  return node && open && close && start && end
+    ? {
         from: node.from,
         to: node.to,
         url: url ? state.sliceDoc(url.from, url.to).replace(/^<(.*)>$/, '$1') : '',
         alt: state.sliceDoc(open.to, close.from).replace(/\\([[\]\\])/g, '$1'),
-      };
-    }
-  }
-  return undefined;
+      }
+    : undefined;
+};
+
+/** The image the caret is in, if any. */
+export const getImage = (state: EditorState): (ImageMarkup & ImageRange) | undefined => {
+  const { head } = state.selection.main;
+  return imageAt(state, head, -1) ?? imageAt(state, head, 1);
+};
+
+const setTrackedImage = StateEffect.define<ImageRange>();
+
+/** The range of the image a form edits, moved through each change; text put at either end stays outside it. */
+const trackedImage = StateField.define<ImageRange>({
+  create: () => ({ from: 0, to: 0 }),
+  update: (range, tr) => {
+    const set = tr.effects.find((effect) => effect.is(setTrackedImage));
+    return set ? set.value : { from: tr.changes.mapPos(range.from, 1), to: tr.changes.mapPos(range.to, -1) };
+  },
+});
+
+/** Follows an image through later changes, in place of any image followed before; see {@link getTrackedImage}. */
+export const trackImage = (view: EditorView, { from, to }: ImageRange) => {
+  const range = { from, to };
+  view.dispatch({
+    effects: view.state.field(trackedImage, false)
+      ? setTrackedImage.of(range)
+      : StateEffect.appendConfig.of(trackedImage.init(() => range)),
+  });
+};
+
+/** The image given to {@link trackImage} as it is now, if it is still in the text. */
+export const getTrackedImage = (state: EditorState): (ImageMarkup & ImageRange) | undefined => {
+  const range = state.field(trackedImage, false);
+  const image = range && range.from < range.to ? imageAt(state, range.from, 1) : undefined;
+  return image?.from === range?.from && image?.to === range?.to ? image : undefined;
 };
 
 /** Puts an image in place of a range: by default the image the caret is in, or else the selection. */
