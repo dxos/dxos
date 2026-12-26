@@ -429,6 +429,9 @@ feat F-13: Working Folder
   req F-13.2: An empty folder means the project's code folder, which the field shows as its placeholder.
   req F-13.3: A fork of a chat, and a session it delegates to, start with the chat's working folders, or with its project's when the chat has none and the new session is not in that project.
   req F-13.4: A session created in a project works in the project's folder, and follows it when it moves, until it is given a folder of its own.
+  req F-13.5: A chat with a working folder has the text of the folder's `AGENTS.md` and `CLAUDE.md` in view, one of them when they are the same, each cut at 60,000 characters.
+  req F-13.6: It also has the name and description of each skill in the folder's `.agents/skills` and `.claude/skills`, and the agent reads one with `repo_skill`. A skill its author keeps from the model (`disable-model-invocation`) is not listed.
+  req F-13.7: Both are read again as each turn begins, so an edit reaches the next turn, and a folder that cannot be read adds nothing.
 ```
 
 ## Acceptance
@@ -1716,4 +1719,17 @@ decision D-83: A plugin adds behaviour around the turns of every chat with the `
   for: user:dmaretskyi
   affects: [F-13]
   why: Goals and the supervisor were the only extensions, and were named in the agent process.
+```
+
+```mdl
+decision D-84: A chat reads the agent instructions and lists the skills of the repository in its folder, through two harness extensions the plugin contributes. Only the top of the folder is read. Uses [D-83].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [F-13.5, F-13.6, F-13.7]
+  why: An agent that codes in a repository has to follow what the repository tells every other agent.
+  rejected:
+    - Turning the repository's skills into Composer skills, which are objects of a space and would sync to devices without the folder.
+    - Putting the text in the system prompt, where each edit of a file would discard the prompt cache.
+    - One extension for both, which would say the skills again whenever the instructions change.
 ```

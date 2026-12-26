@@ -8,3 +8,5 @@
 A chat or a project can name the folder its agents work in on each device (`@dxos/compute/Workspace`): the dev shell's Bash and Edit tools and Claude Code run there, sessions created from a project inherit its folder, and a chat whose folder is on another device is told so instead of running elsewhere. The folder is set in a chat's properties or in the project's "Code folder on this device".
 
 Plugins can add behaviour around an agent's turns with `AssistantCapabilities.HarnessExtension`. Each chat gets its own extension, which can reach the chat's machine and folder. `Extension.restate` is now a function of the reason and is also asked when a turn begins; a text the model already has in view is not repeated. A long chat that was summarized with goals on no longer fails to record the prompt it was answering.
+
+A chat with a working folder follows the repository there: the agent is given its `AGENTS.md` and `CLAUDE.md`, and a list of the skills in `.agents/skills` and `.claude/skills`, which it reads with `repo_skill`.

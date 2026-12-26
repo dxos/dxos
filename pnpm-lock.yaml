@@ -9964,6 +9964,9 @@ importers:
       effect:
         specifier: 4.1.5
         version: 4.1.5
+      yaml:
+        specifier: 'catalog:'
+        version: 2.9.1
     devDependencies:
       '@dxos/edge-compute':
         specifier: workspace:*

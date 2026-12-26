@@ -303,7 +303,8 @@
     "@dxos/util": "workspace:*",
     "@effect/ai-openai": "catalog:",
     "@effect/atom-react": "catalog:",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "yaml": "catalog:"
   },
   "devDependencies": {
     "@dxos/assistant-toolkit": "workspace:*",
