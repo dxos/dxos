@@ -5,7 +5,7 @@
 import { forceParsing, syntaxTree } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
 import { EditorView, WidgetType } from '@codemirror/view';
-import { describe, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 
 import { decorationSetToArray } from '../../util/index.ts';
 import { extendedMarkdown, xmlTags } from '../language/xml/index.ts';
@@ -105,6 +105,35 @@ describe('objectLinks', () => {
     const view = createView('![a](eid:x)\n\n![b](eid:x)');
     const ids = (await rebuild(view)).map((decoration) => decoration.id);
     expect(ids).toEqual(['cm-url-eid:x-0', 'cm-url-eid:x-1']);
+    view.destroy();
+  });
+
+  // Only the end of the document is rebuilt then, and two widgets with one id would render into one placeholder.
+  test.each([
+    ['a repeat added', ' [c](eid:x)', ['cm-url-eid:x-0', 'cm-url-eid:x-1', 'cm-url-eid:x-2']],
+    ['text typed', ' more', ['cm-url-eid:x-0', 'cm-url-eid:x-1']],
+  ])('%s after the last link leaves the earlier ids alone', async (_, insert, expected) => {
+    const view = createView('[a](eid:x) and [b](eid:x) end');
+    await rebuild(view);
+    view.dispatch({ changes: { from: view.state.doc.length, insert } });
+    expect([...new Set(decorations(view).map(({ from, id }) => `${from} ${id}`))]).toHaveLength(expected.length);
+    expect([...new Set(decorations(view).map(({ id }) => id))]).toEqual(expected);
+    view.destroy();
+  });
+
+  test('a link that its factory declines does not count, so a later repeat gets its own id', async () => {
+    const link: typeof recording = {
+      ...recording,
+      factory: (props) => (props.label === 'skip' ? null : (recording.factory?.(props) ?? null)),
+    };
+    const view = createView('[skip](eid:x) [keep](eid:x) [last](eid:y) end', { link });
+    await rebuild(view);
+    view.dispatch({ changes: { from: view.state.doc.length, insert: ' [new](eid:x)' } });
+    expect([...new Set(decorations(view).map(({ id }) => id))]).toEqual([
+      'cm-url-eid:x-0',
+      'cm-url-eid:y-0',
+      'cm-url-eid:x-1',
+    ]);
     view.destroy();
   });
 

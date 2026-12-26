@@ -13,8 +13,9 @@ import * as Panel from '@dxos/react-ui/Panel';
 import * as Toolbar from '@dxos/react-ui/Toolbar';
 
 import { KanbanView } from './columns.tsx';
+import { GraphView } from './graphs.tsx';
 import { OrderedListView } from './linear.tsx';
-import { DashboardView, GraphView, MasonryView } from './spatial.tsx';
+import { DashboardView, MasonryView } from './spatial.tsx';
 import { ThreadView } from './stacks.tsx';
 import { CalendarWeekView, GanttView, TableView } from './tracks.tsx';
 import { TreeView } from './tree.tsx';

@@ -4,7 +4,7 @@
 
 import { describe, expect, test, vi } from 'vitest';
 
-import { resolveDrop } from './resolve-drop.ts';
+import { isLinking, resolveDrop } from './resolve-drop.ts';
 import { type DndContainerHandler, type DndTileData } from './types.ts';
 
 const source: DndTileData = { type: 'tile', containerId: 'c1', id: 'a', data: { id: 'a' }, location: 0 };
@@ -50,6 +50,14 @@ describe('resolveDrop', () => {
     expect(targetOnDrop).toHaveBeenCalledWith({ source: { ...source, data: transferred }, target });
   });
 
+  test('a link → the target receives the item and the source keeps it', () => {
+    const onDrop = vi.fn();
+    const onTake = vi.fn();
+    resolveDrop({ id: 'c1', onTake }, { id: 'c2', onDrop }, source, target, { link: true });
+    expect(onDrop).toHaveBeenCalledWith({ source, target, link: true });
+    expect(onTake).not.toHaveBeenCalled();
+  });
+
   test('different handlers but source lacks onTake → no throw, target.onDrop not called', () => {
     const targetOnDrop = vi.fn();
     resolveDrop({ id: 'c1' }, { id: 'c2', onDrop: targetOnDrop }, source, target);
@@ -73,5 +81,27 @@ describe('resolveDrop', () => {
     resolveDrop(sourceHandler, { id: 'c2', onDrop: () => true }, source, target);
     resolveDrop(sourceHandler, { id: 'c2', onDrop: () => false }, source, target);
     await vi.waitFor(() => expect(accepted).toEqual([true, false]));
+  });
+});
+
+describe('isLinking', () => {
+  const held = { metaKey: true, ctrlKey: false };
+  const from: DndContainerHandler = { id: 'c1', listId: 'list', allowLink: true };
+
+  test.each<[string, DndContainerHandler, DndContainerHandler | undefined, boolean]>([
+    ['another list', from, { id: 'c2' }, true],
+    ['no target', from, undefined, true],
+    ['the same container', from, from, false],
+    ['another view of the same list', from, { id: 'c2', listId: 'list' }, false],
+    [
+      'the same container, which allows repeats',
+      { ...from, allowRepeats: true },
+      { ...from, allowRepeats: true },
+      true,
+    ],
+    ['a source that does not allow it', { id: 'c1' }, { id: 'c2' }, false],
+  ])('%s', (_, sourceHandler, targetHandler, expected) => {
+    expect(isLinking(sourceHandler, targetHandler, held)).toBe(expected);
+    expect(isLinking(sourceHandler, targetHandler, { metaKey: false, ctrlKey: false })).toBe(false);
   });
 });

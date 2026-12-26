@@ -82,6 +82,11 @@
       "types": "./dist/types/src/skills/CalendarSkill.d.ts",
       "import": "./dist/lib/CalendarSkill.mjs"
     },
+    "./Components": {
+      "source": "./src/Components.ts",
+      "types": "./dist/types/src/Components.d.ts",
+      "import": "./dist/lib/ns/Components.mjs"
+    },
     "./Containers": {
       "source": "./src/Containers.ts",
       "types": "./dist/types/src/Containers.d.ts",

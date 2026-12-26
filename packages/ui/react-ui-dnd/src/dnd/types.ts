@@ -3,6 +3,7 @@
 //
 
 import { type ElementDragPayload } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
+import { type Input } from '@atlaskit/pragmatic-drag-and-drop/types';
 
 export type GetId<TData = any> = (data: TData) => string;
 
@@ -19,6 +20,9 @@ export const getSourceData = <TData = any, TLocation = any>(
 ): DndTileData<TData, TLocation> | null => {
   return source.data.type === 'tile' ? (source.data as DndTileData<TData, TLocation>) : null;
 };
+
+/** Whether the key that adds a reference instead of moving is held: Command on a Mac, Control elsewhere. */
+export const isLinkKey = ({ metaKey, ctrlKey }: Pick<Input, 'metaKey' | 'ctrlKey'>): boolean => metaKey || ctrlKey;
 
 /**
  * Draggable item.
@@ -92,8 +96,9 @@ export interface DndContainerHandler<TData = any, TObject = any> {
    * Insert/rearrange the item at the given location.
    * Return whether the item is now in this list, also when it was there before: a source container of another list
    * removes its item only then, so that a drop the target ignores loses nothing.
+   * With `link`, the item also stays where it was dragged from.
    */
-  onDrop?: (props: { source: DndTileData<TData>; target?: DndData }) => boolean;
+  onDrop?: (props: { source: DndTileData<TData>; target?: DndData; link?: boolean }) => boolean;
 
   /**
    * Request the object to be dropped.
@@ -101,6 +106,18 @@ export interface DndContainerHandler<TData = any, TObject = any> {
    * The callback resolves to true once the target has accepted the object. Only then may the source remove it.
    */
   onTake?: (props: { source: DndTileData<TData> }, cb: (object: TObject) => Promise<boolean>) => void;
+
+  /**
+   * Whether an item dragged out with the link key held (see `isLinkKey`) also stays here, so that both lists refer to
+   * the same object. The target then receives the item's data as it is, and `onTake` is not called.
+   */
+  allowLink?: boolean;
+
+  /**
+   * Whether this container can refer to one item more than once, such as a text. With the link key held, a drop on the
+   * container that the item came from then adds a reference; otherwise it is a reorder.
+   */
+  allowRepeats?: boolean;
 
   /**
    * Dragging ended.

@@ -26,6 +26,8 @@ export type UseMoveOptions<TItem> = {
   onMove: (move: Move, source: DndTileData<TItem>) => boolean;
   /** Another container accepted the item. Without it, items cannot leave this container. */
   onRelease?: (id: string) => void;
+  /** An item dragged out with the link key held also stays here (see `DndContainerHandler.allowLink`). */
+  allowLink?: boolean;
 };
 
 /**
@@ -35,13 +37,14 @@ export type UseMoveOptions<TItem> = {
 export const useMove = <TItem>(options: UseMoveOptions<TItem>): DndContainerHandler<TItem> => {
   // Read through a ref so the handler is stable: a new one re-registers the container and its drop targets, mid-drag too.
   const optionsRef = useDynamicRef(options);
-  const { id, listId } = options;
+  const { id, listId, allowLink } = options;
   const canRelease = options.onRelease !== undefined;
 
   return useMemo<DndContainerHandler<TItem>>(
     () => ({
       id,
       listId,
+      allowLink,
       canDrop: ({ source }) => {
         const { canDrop, ids } = optionsRef.current;
         return canDrop ? canDrop({ source }) : ids.includes(source.id);
@@ -62,6 +65,6 @@ export const useMove = <TItem>(options: UseMoveOptions<TItem>): DndContainerHand
         },
       }),
     }),
-    [id, listId, canRelease, optionsRef],
+    [id, listId, allowLink, canRelease, optionsRef],
   );
 };

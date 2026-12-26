@@ -2,7 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
-import React, { type ReactNode, forwardRef, useState } from 'react';
+import React, { type ReactNode, useState } from 'react';
 
 import { Mosaic, type MosaicStackTileComponent, type MosaicTileProps } from '@dxos/react-ui-mosaic';
 import * as Card from '@dxos/react-ui/Card';
@@ -10,6 +10,7 @@ import * as DragHandle from '@dxos/react-ui/DragHandle';
 import * as Focus from '@dxos/react-ui/Focus';
 import * as Layout from '@dxos/react-ui/Layout';
 import * as Tag from '@dxos/react-ui/Tag';
+import * as Util from '@dxos/react-ui/Util';
 
 import { type Company } from './ShowcaseProvider.tsx';
 
@@ -22,9 +23,9 @@ export type CompanyCardProps = {
 };
 
 /** The card every tiled container shows; the slotted props and ref come from the tile around it. */
-export const CompanyCard = forwardRef<HTMLDivElement, CompanyCardProps>(
+export const CompanyCard = Util.composable<HTMLDivElement, CompanyCardProps>(
   ({ company: { name, description, statusTitle, hue, people }, handle, hideStatus, ...props }, forwardedRef) => (
-    <Card.Root {...props} grid classNames='dx-current dx-hover' ref={forwardedRef}>
+    <Card.Root {...Util.composableProps(props, { classNames: 'dx-current dx-hover' })} grid ref={forwardedRef}>
       <Card.Header>
         {handle ?? <Layout.Block />}
         <Card.Title>{name}</Card.Title>

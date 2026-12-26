@@ -245,7 +245,8 @@ export class StubWidget<TProps extends WidgetProps> extends WidgetType {
   override toDOM(view: EditorView) {
     this.#view = view;
     const cached = this.#keepAlive && this.#root != null;
-    if (!this.#root) {
+    // CodeMirror may draw this instance again before it destroys the first drawing, so each gets its own root.
+    if (!cached || !this.#root) {
       this.#root = this.block ? Domino.of('div').classNames('min-h-[24px]').root : Domino.of('span').root;
       this.#root.setAttribute(WIDGET_ROOT_ATTRIBUTE, this.id);
       this.#applyBlockHeight(this.#root);
@@ -299,7 +300,7 @@ export class StubWidget<TProps extends WidgetProps> extends WidgetType {
     return true;
   }
 
-  override destroy(_dom: HTMLElement) {
+  override destroy(dom: HTMLElement) {
     if (this.#keepAlive) {
       // Cull, not removal: keep #root and the portal mounted so the next toDOM re-shows the identical,
       // already-rendered node. `notifier.reconcile` drops it if the tag is genuinely removed.
@@ -308,9 +309,11 @@ export class StubWidget<TProps extends WidgetProps> extends WidgetType {
     }
 
     this.#trace('destroy (cull)', { scrollTop: Math.round(this.#view?.scrollDOM.scrollTop ?? -1) });
-    this.notifier.unmounted(this.id, this.#root ?? _dom);
-    this.#root = null;
-    this.#view = undefined;
+    this.notifier.unmounted(this.id, dom);
+    if (this.#root === dom) {
+      this.#root = null;
+      this.#view = undefined;
+    }
   }
 
   /** Pins, floors, or frees the block per `blockHeight`/`heightMode`; a no-op for inline widgets. */

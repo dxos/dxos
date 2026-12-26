@@ -87,8 +87,36 @@ const RECORDS: CompanyRecord[] = [...COMPANIES, ...MORE_COMPANIES];
 
 export type Period = { start: Date; end: Date };
 
-/** What a container needs beyond the companies' own fields: when, and how much. */
-export type Plan = { meeting: Period; engagement: Period; value: number };
+/** What a container needs beyond the companies' own fields: when, where, and how much. */
+export type Plan = { meeting: Period; engagement: Period; value: number; location: { lat: number; lng: number } };
+
+/** Latitude and longitude of cities on every inhabited continent, one for each company in turn. */
+const CITIES: [number, number][] = [
+  [51.51, -0.13],
+  [40.71, -74.01],
+  [35.68, 139.69],
+  [-33.87, 151.21],
+  [-23.55, -46.63],
+  [-1.29, 36.82],
+  [48.86, 2.35],
+  [37.77, -122.42],
+  [19.08, 72.88],
+  [59.91, 10.75],
+  [30.04, 31.24],
+  [1.35, 103.82],
+  [43.65, -79.38],
+  [-33.92, 18.42],
+  [38.72, -9.14],
+  [37.57, 126.98],
+  [19.43, -99.13],
+  [52.52, 13.41],
+  [6.52, 3.38],
+  [-34.6, -58.38],
+  [25.2, 55.27],
+  [64.15, -21.94],
+  [-36.85, 174.76],
+  [47.61, -122.33],
+];
 
 const DAYS = 5;
 const SLOTS = 5;
@@ -99,10 +127,12 @@ const at = (day: number, hour = 0): Date =>
 const planOf = (index: number): Plan => {
   const hour = 9 + 2 * (Math.floor(index / DAYS) % SLOTS);
   const first = 6 * index;
+  const [lat, lng] = CITIES[index % CITIES.length];
   return {
     meeting: { start: at(index % DAYS, hour), end: at(index % DAYS, hour + 1 + (index % 2)) },
     engagement: { start: at(first), end: at(first + 14 + (index % 4) * 10) },
     value: 10 + ((index * 37) % 90),
+    location: { lat, lng },
   };
 };
 

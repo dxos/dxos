@@ -166,6 +166,21 @@ export class TranscriptModel<T extends Chunk> {
   }
 
   /**
+   * Makes the next {@link sync} write every chunk, for a new and empty document: the changes were tracked for the
+   * last one.
+   */
+  restart(): this {
+    this._chunkLineCounts.clear();
+    this._lineToChunk.clear();
+    this._changes.splice(
+      0,
+      this._changes.length,
+      ...this._chunks.map((chunk, index): ChunkChange<T> => ({ type: 'append', index, chunk })),
+    );
+    return this;
+  }
+
+  /**
    * Syncs the tracked changes with the ChunkDocument.
    */
   sync(document: ChunkDocument): this {
