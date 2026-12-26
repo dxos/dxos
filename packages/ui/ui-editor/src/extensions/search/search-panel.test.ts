@@ -2,9 +2,9 @@
 // Copyright 2026 DXOS.org
 //
 
-import { closeSearchPanel, openSearchPanel } from '@codemirror/search';
+import { closeSearchPanel, openSearchPanel, searchKeymap } from '@codemirror/search';
 import { EditorState } from '@codemirror/state';
-import { EditorView, runScopeHandlers } from '@codemirror/view';
+import { EditorView, keymap, runScopeHandlers } from '@codemirror/view';
 import { describe, onTestFinished, test } from 'vitest';
 
 import { type SearchPanel } from './controller.ts';
@@ -17,7 +17,11 @@ const open = async (doc: string, anchor = 0) => {
   let panel: SearchPanel | undefined;
   const view = new EditorView({
     parent: document.body,
-    state: EditorState.create({ doc, selection: { anchor }, extensions: [searchPanel((next) => (panel = next))] }),
+    state: EditorState.create({
+      doc,
+      selection: { anchor },
+      extensions: [keymap.of(searchKeymap), searchPanel((next) => (panel = next))],
+    }),
   });
   onTestFinished(() => view.destroy());
   openSearchPanel(view);
@@ -50,6 +54,16 @@ describe('searchPanel', () => {
     expect(selection()).toEqual([1, 3]);
     controller.replaceAll();
     expect(text()).toBe('bXb X');
+  });
+
+  test('the keys leave the selection alone when every match is empty', async ({ expect }) => {
+    const { view, controller, selection } = await open('xxxx', 1);
+    controller.setOptions({ search: '\\s*', regexp: true });
+    expect(controller.status.count).toBe(0);
+    for (const shiftKey of [false, true]) {
+      expect(runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'F3', shiftKey }), 'editor')).toBe(true);
+      expect(selection()).toEqual([1, 1]);
+    }
   });
 
   test('opened again, selects the first match of the last search and counts the same', async ({ expect }) => {

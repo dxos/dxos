@@ -55,7 +55,8 @@ const step =
     if (match) {
       view.dispatch({ ...selectRange(match), userEvent: 'select.search' });
     }
-    return !!match;
+    // Handled with no match too, or CodeMirror's binding of the key would select an empty one.
+    return true;
   };
 
 const selectNext = step((matches, { to }) => matchFrom(matches, to));
