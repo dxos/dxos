@@ -2,6 +2,7 @@
 // Copyright 2026 DXOS.org
 //
 
+import { ensureSyntaxTree } from '@codemirror/language';
 import { EditorState, SelectionRange } from '@codemirror/state';
 import { EditorView, type WidgetType } from '@codemirror/view';
 import { describe, expect, test } from 'vitest';
@@ -471,8 +472,13 @@ describe('walkthroughSidebar', () => {
   });
 });
 
-const createState = (doc: string) =>
-  EditorState.create({ doc, extensions: [createMarkdownExtensions(), diffBlocks()] });
+const createState = (doc: string) => {
+  const state = EditorState.create({ doc, extensions: [createMarkdownExtensions(), diffBlocks()] });
+  // CodeMirror stops the first parse after 20ms, which a busy machine can spend on part of the document.
+  ensureSyntaxTree(state, doc.length, Infinity);
+  // A state keeps the tree it was created with; the next one takes the finished parse.
+  return state.update({}).state;
+};
 
 /** Every block-replacing widget decoration the view would render. */
 const blockWidgets = (view: EditorView): { from: number; to: number; widget: WidgetType }[] => {
