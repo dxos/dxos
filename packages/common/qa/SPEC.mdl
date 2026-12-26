@@ -919,7 +919,8 @@ op login
     `pnpm qa login`. Reads the token from 1Password, or from stdin, and stores it with its address in `~/.config/dxos/qa.env`,
     readable by the user only, when the service accepts it. Every command then uses the first token of: `DX_QA_TOKEN` in
     the environment, `.secrets/qa.env` in the checkout, the same in the primary checkout, and the stored one. A token goes
-    to the address in the environment or to the one stored beside it, and else to the default one.
+    to the address in the environment or to the one stored beside it, and else to the default one. The login refuses an
+    address that is not https, unless it is on the same machine, before it reads the token.
   input:
     stdin?: boolean            # read the token from stdin
     url?: string               # the deployed service by default
@@ -1614,4 +1615,13 @@ decision D-71: A token is sent to the address stored beside it, and an address a
   for: user:dmaretskyi
   affects: [op:login]
   why: A checkout could otherwise send the machine's token to an address of its own.
+```
+
+```mdl
+decision D-72: The login sends the token only over https, or to the same machine. Fills in [D-69].
+  date: 2026-12-26
+  by: agent:claude-code
+  for: user:dmaretskyi
+  affects: [op:login]
+  why: Over plain http, anyone on the network can read the token, also when the service then refuses it.
 ```

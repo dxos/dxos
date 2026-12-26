@@ -20,7 +20,7 @@ pnpm qa login
 ```
 
 This reads the token from 1Password, checks it with the service and keeps it in `~/.config/dxos/qa.env`, which every
-checkout and the VS Code extension read. `--stdin` takes the token from stdin instead. `DX_QA_TOKEN` in the environment, or
+checkout and the VS Code extension read. `--stdin` takes the token from stdin instead; a push needs one with the scope `write`. `DX_QA_TOKEN` in the environment, or
 in `.secrets/qa.env` of the checkout, goes before it. To log out, delete the file.
 
 The push command always exits 0: when a push fails, it prints a

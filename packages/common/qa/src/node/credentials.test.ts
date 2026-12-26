@@ -3,7 +3,7 @@
 //
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'vitest';
@@ -38,6 +38,19 @@ describe('credentials', () => {
     storeCredentials({ url: 'https://qa.test', token: 'stored' }, home);
     writeSecrets('DX_QA_URL=https://elsewhere.test\nDX_QA_TOKEN=\n');
     expect(readCredentials({ workspaceRoot, env: {}, home })).toEqual({ url: 'https://qa.test', token: 'stored' });
+  });
+
+  test('a place that cannot be read is no problem when one before it has a token', ({ expect }) => {
+    mkdirSync(userFile(home), { recursive: true });
+    writeSecrets('DX_QA_TOKEN=checkout\n');
+    expect(readCredentials({ workspaceRoot, env: {}, home })?.token).toBe('checkout');
+  });
+
+  test('a new token replaces the last one and leaves no other file', ({ expect }) => {
+    storeCredentials({ url: DEFAULT_URL, token: 'first' }, home);
+    const file = storeCredentials({ url: DEFAULT_URL, token: 'second' }, home);
+    expect(readCredentials({ workspaceRoot, env: {}, home })?.token).toBe('second');
+    expect(readdirSync(path.dirname(file))).toEqual(['qa.env']);
   });
 
   test('the file is for this user only, also when it was open to others before', ({ expect }) => {
