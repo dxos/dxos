@@ -21,25 +21,99 @@ const BULLET = /^(\s*)[*+](?=\s)/;
 const NUMBER = /^(\s*\d+)\)(?=\s)/;
 /** Starts with a property, which a rule at the top of a text does not. */
 const FRONT_MATTER = /^---\r?\n(?=[\w-]+\s*:)[\s\S]*?\n---(?:\r?\n|$)/;
-const COMMENT = { pattern: /<!--[\s\S]*?-->/dg };
 /** An address in angle brackets, or a tag; a comparison such as `<$5M` is neither. */
-const TAG = /<(?:[a-z][a-z0-9+.-]*:[^<>\s]*|\/?[a-z][\w-]*(?:\s[^<>\n]*)?\/?)>/dgi;
+const TAG = /<(?:[a-z][a-z0-9+.-]*:[^<>\s]*|\/?[a-z][\w-]*(?:\s[^<>\n]*)?\/?)>/gi;
 
-/** What is not part of the words of a line, and what is kept of it: a group of the match, or a space. */
-const FORMATTING: readonly { readonly pattern: RegExp; readonly keep?: number | ' ' }[] = [
-  { pattern: /!\[[^\]]*\]\([^)]*\)/dg },
-  { pattern: /\[([^\]]*)\]\([^)]*\)/dg, keep: 1 },
-  { pattern: TAG, keep: ' ' },
-  { pattern: /\b[a-z][a-z0-9+.-]*:\/\/\S+/dgi },
-  { pattern: /(\*\*|~~|`)(?=\S)(.+?)(?<=\S)\1/dg, keep: 2 },
-  { pattern: /(?<![\p{L}\p{N}*])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?![\p{L}\p{N}*])/dgu, keep: 1 },
-  { pattern: /(?<![\p{L}\p{N}_])(__|_)(?=[^\s_])(.+?)(?<=[^\s_])\1(?![\p{L}\p{N}_])/dgu, keep: 2 },
+/** Formatting with nothing to look for further on. */
+type Single = { readonly pattern: RegExp; readonly replacement: string };
+
+/**
+ * Formatting from an opening mark to the next closing one, of which its label, what is between them or nothing is kept.
+ * The two are separate patterns, as one for both would search the rest of the text again for each opening that has no
+ * close.
+ */
+type Pair = {
+  readonly open: RegExp;
+  /** By what the opening's `mark` group is. */
+  readonly close: Readonly<Record<string, RegExp>>;
+  readonly keep: 'label' | 'content' | 'nothing';
+};
+
+const COMMENT: Pair = { open: /(?<mark><!--)/dg, close: { '<!--': /-->/g }, keep: 'nothing' };
+
+/** What is not part of the words of a line. */
+const FORMATTING: readonly (Single | Pair)[] = [
+  { open: /!\[[^[\]]*(?<mark>\]\()/dg, close: { '](': /\)/g }, keep: 'nothing' },
+  { open: /\[(?<label>[^[\]]*)(?<mark>\]\()/dg, close: { '](': /\)/g }, keep: 'label' },
+  { pattern: TAG, replacement: ' ' },
+  // The length of the scheme is limited, as each word of a dotted name could start one.
+  { pattern: /\b[a-z][a-z0-9+.-]{0,31}:\/\/\S+/gi, replacement: '' },
+  {
+    open: /(?<mark>\*\*|~~|`)(?=\S)/dg,
+    close: { '**': /(?<=\S)\*\*/g, '~~': /(?<=\S)~~/g, '`': /(?<=\S)`/g },
+    keep: 'content',
+  },
+  {
+    open: /(?<![\p{L}\p{N}*])(?<mark>\*)(?=[^\s*])/dgu,
+    close: { '*': /(?<=[^\s*])\*(?![\p{L}\p{N}*])/gu },
+    keep: 'content',
+  },
+  {
+    open: /(?<![\p{L}\p{N}_])(?<mark>__|_)(?=[^\s_])/dgu,
+    close: { __: /(?<=[^\s_])__(?![\p{L}\p{N}_])/gu, _: /(?<=[^\s_])_(?![\p{L}\p{N}_])/gu },
+    keep: 'content',
+  },
 ];
 
 /** Text cut from another, with where each of its characters was there. */
 type Mapped = { readonly text: string; readonly at: readonly number[] };
 
-const strip = (source: Mapped, { pattern, keep }: (typeof FORMATTING)[number]): Mapped => {
+type Range = readonly [from: number, to: number];
+
+/** What to cut, and what of it to keep. */
+type Cut = { readonly range: Range; readonly kept?: Range; readonly replacement?: string };
+
+const cutsOfPair = (text: string, { open, close, keep }: Pair): Cut[] => {
+  const cuts: Cut[] = [];
+  const unclosed = new Set<string>();
+  open.lastIndex = 0;
+  for (let match = open.exec(text); match; match = open.exec(text)) {
+    const mark = match.groups?.mark ?? '';
+    if (unclosed.has(mark)) {
+      open.lastIndex = match.index + 1;
+      continue;
+    }
+    const from = match.index + match[0].length;
+    const closing = close[mark];
+    // Emphasis is of something, while an address or a comment can be empty.
+    closing.lastIndex = keep === 'content' ? from + 1 : from;
+    const closed = closing.exec(text);
+    if (!closed) {
+      unclosed.add(mark);
+      open.lastIndex = match.index + 1;
+      continue;
+    }
+    const end = closed.index + closed[0].length;
+    open.lastIndex = end;
+    const kept: Range | undefined = keep === 'content' ? [from, closed.index] : match.indices?.groups?.label;
+    cuts.push({ range: [match.index, end], kept });
+  }
+  return cuts;
+};
+
+const cutsOf = (text: string, formatting: Single | Pair): Cut[] =>
+  'open' in formatting
+    ? cutsOfPair(text, formatting)
+    : Array.from(text.matchAll(formatting.pattern), (match) => ({
+        range: [match.index, match.index + match[0].length],
+        replacement: formatting.replacement,
+      }));
+
+const strip = (source: Mapped, formatting: Single | Pair): Mapped => {
+  const cuts = cutsOf(source.text, formatting);
+  if (cuts.length === 0) {
+    return source;
+  }
   let text = '';
   const at: number[] = [];
   const copy = (from: number, to: number) => {
@@ -49,19 +123,16 @@ const strip = (source: Mapped, { pattern, keep }: (typeof FORMATTING)[number]): 
     }
   };
   let end = 0;
-  for (const match of source.text.matchAll(pattern)) {
-    copy(end, match.index);
-    end = match.index + match[0].length;
-    const group = typeof keep === 'number' ? match.indices?.[keep] : undefined;
-    if (group) {
-      copy(...group);
-    } else if (keep === ' ') {
-      text += ' ';
-      at.push(source.at[match.index]);
+  for (const { range, kept, replacement = '' } of cuts) {
+    copy(end, range[0]);
+    end = range[1];
+    if (kept) {
+      copy(...kept);
     }
-  }
-  if (end === 0) {
-    return source;
+    for (const character of replacement) {
+      text += character;
+      at.push(source.at[range[0]]);
+    }
   }
   copy(end, source.text.length);
   return { text, at };
@@ -83,27 +154,41 @@ const toProse = (line: Mapped): Mapped => {
 const proseLines = (markdown: string): Mapped[] => {
   const start = FRONT_MATTER.exec(markdown)?.[0].length ?? 0;
   const lines = splitLines(
-    [COMMENT, { pattern: /\r(?=\n)/dg }].reduce(strip, {
+    [COMMENT, { pattern: /\r(?=\n)/g, replacement: '' }].reduce(strip, {
       text: markdown.slice(start),
       at: Array.from({ length: markdown.length - start }, (_, index) => start + index),
     }),
   );
+  const fences = lines.map(({ text }) => FENCE.exec(text));
+  const unclosed = new Set<string>();
+  const endOfFence = (start: number, fence: string): number => {
+    // Once for each kind of fence, as every one that is not closed would search the rest of the text again.
+    if (!unclosed.has(fence)) {
+      for (let index = start + 1; index < lines.length; index++) {
+        const match = fences[index];
+        if (match && match[1].startsWith(fence) && match[2].trim() === '') {
+          return index;
+        }
+      }
+      unclosed.add(fence);
+    }
+    let end = start + 1;
+    while (end < lines.length && lines[end].text.trim() !== '') {
+      end++;
+    }
+    return Math.min(end, lines.length - 1);
+  };
   const prose: Mapped[] = [];
   while (prose.length < lines.length) {
-    const start = prose.length;
-    const fence = FENCE.exec(lines[start].text)?.[1];
+    const fence = fences[prose.length]?.[1];
     if (fence === undefined) {
-      prose.push(toProse(lines[start]));
+      prose.push(toProse(lines[prose.length]));
       continue;
     }
-    const isClosing = ({ text }: Mapped) => {
-      const match = FENCE.exec(text);
-      return match !== null && match[1].startsWith(fence) && match[2].trim() === '';
-    };
-    const closing = lines.findIndex((line, index) => index > start && isClosing(line));
-    const blank = lines.findIndex(({ text }, index) => index > start && text.trim() === '');
-    const end = closing >= 0 ? closing : blank >= 0 ? blank : lines.length - 1;
-    prose.push(...lines.slice(start, end + 1).map(() => ({ text: '', at: [] })));
+    const end = endOfFence(prose.length, fence);
+    while (prose.length <= end) {
+      prose.push({ text: '', at: [] });
+    }
   }
   return prose;
 };

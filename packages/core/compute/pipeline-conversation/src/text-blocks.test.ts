@@ -58,6 +58,10 @@ describe('documentBlocks', () => {
     expect(documentBlocks('Lisbon<br>Porto <https://example.com/a>')[0].text).toBe('Lisbon Porto');
   });
 
+  test('a link starts at the last bracket before its label', ({ expect }) => {
+    expect(documentBlocks('[a [plan](https://okapi.test) is ready.')[0].text).toBe('[a plan is ready.');
+  });
+
   test('a rule at the top is not front matter', ({ expect }) => {
     expect(documentBlocks('---\n\nOne.\n\n---\n\nTwo.').map(({ text }) => text)).toEqual(['One.', 'Two.']);
   });
@@ -127,10 +131,23 @@ describe('findQuote', () => {
     expect(found('One.\n\nPriya owns it.', 'Priya')).toBe('Priya owns it');
   });
 
-  test('links that are not finished are searched at once', ({ expect }) => {
-    const text = `${'Priya ]('.repeat(16_000)}\n\nPriya owns it.`;
-    const start = performance.now();
-    expect(found(text, 'Priya owns', 'Priya owns it')).toBe('Priya owns it');
-    expect(performance.now() - start).toBeLessThan(500);
-  });
+  // Searching the rest of the text for each would take seconds.
+  test.for(['[Priya](', '![', '![Priya](', '[', '**Priya ', '~~Priya ', '`Priya ', '*Priya ', '_Priya ', '__Priya '])(
+    'formatting that is not finished is searched at once: %s',
+    (unfinished, { expect }) => {
+      const text = `${unfinished.repeat(32_000)}\n\nPriya owns it.`;
+      const start = performance.now();
+      expect(found(text, 'Priya owns', 'Priya owns it')).toBe('Priya owns it');
+      expect(performance.now() - start).toBeLessThan(1_000);
+    },
+  );
+
+  test.for(['```ts\n\n', '```ts\n', '<!-- ', 'okapi.'])(
+    'a fence, comment or name that is not finished is read at once: %j',
+    (unfinished, { expect }) => {
+      const start = performance.now();
+      documentBlocks(unfinished.repeat(32_000));
+      expect(performance.now() - start).toBeLessThan(1_000);
+    },
+  );
 });
