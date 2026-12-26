@@ -45,7 +45,7 @@ export const Markdown: Story = {
  * The same scene stepped through scene time as fast as it settles, as the frame renderer does: every
  * actor's editor converges on the finished text, and Dev's three threads reach every actor.
  */
-export const TestMarkdown: Story = {
+export const MarkdownTest: Story = {
   decorators: [withActors({ flow: markdownFlow })],
   args: { stepped: true },
   play: async ({ canvasElement }) => {
@@ -105,7 +105,7 @@ export const Echo: Story = {
  * The ECHO scene stepped to its end: every writer's view converges on the finished document, drafts edited away.
  * Out of the CI run (sixteen clients take minutes to step through); `tools/autocue/showcase/probe-scene.mjs` runs it.
  */
-export const TestEcho: Story = {
+export const EchoTest: Story = {
   decorators: [withActors({ flow: echoFlow, bars: false })],
   args: { stepped: true },
   tags: ['!test'],

@@ -18,7 +18,7 @@ into one clip per actor.
 - [x] **Markdown story** — `Collaboration.stories.tsx` (`Markdown`) + `flows/markdown.ts`; play test checks convergence.
 - [x] **ECHO fix** — `RefImpl` equality includes resolver + target, so in-page clients no longer share one `refFamily` atom (every editor was bound to client 0's Text).
 - [x] **Comment replication fixes** — `ui-editor` comments retry an anchor whose cursor cites edits not yet received; `plugin-review` comment sync re-reads anchors when a thread arrives after its anchor.
-- [x] **Stepped play test** — `TestMarkdown` seeks the scene to the end and checks every actor converges with all three comments.
+- [x] **Stepped play test** — `MarkdownTest` seeks the scene to the end and checks every actor converges with all three comments.
 - [x] **Record** — `render.mjs --story stories-stories-agent-collaboration--markdown` (27s, 60 fps, 2x supersample), cropped to four 960x540 clips.
 
 ## Phase 3: ECHO design scene
