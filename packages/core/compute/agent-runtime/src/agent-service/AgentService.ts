@@ -568,12 +568,13 @@ export const layer = (opts?: Options): Layer.Layer<Agent.Service, never, Process
               const endThreads = lockFor(chat.id)
                 .withPermits(1)(
                   Effect.gen(function* () {
-                    const threading = opts?.threading?.();
+                    // Threads may be switched off since this process opened some, so that does not decide whether to end them.
+                    const policy = opts?.threading?.()?.policy;
                     const current = sessionCache.get(chat.id);
-                    if (threading !== undefined && location !== 'edge' && current?.handle === handle) {
+                    if (location !== 'edge' && current?.handle === handle) {
                       yield* TrajectoryStore.endAbandonedThreads(feed, {
                         pending: [],
-                        policy: { ...TrajectoryStore.DEFAULT_THREAD_POLICY, ...threading.policy },
+                        policy: { ...TrajectoryStore.DEFAULT_THREAD_POLICY, ...policy },
                       });
                     }
                   }),

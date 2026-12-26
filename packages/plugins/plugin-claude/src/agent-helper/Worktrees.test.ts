@@ -75,6 +75,12 @@ describe('Worktrees', () => {
     await expect(
       Worktrees.ensure(context, { repository: other, key: 'moved', branch: 'composer/moved' }),
     ).rejects.toThrow(/another repository/);
+
+    const plain = join(dir, 'plain');
+    await mkdir(plain);
+    await expect(
+      Worktrees.ensure(context, { repository: plain, key: 'moved', branch: 'composer/moved' }),
+    ).rejects.toThrow(/another repository/);
   });
 
   test('checks out a branch that already exists rather than failing', async ({ expect }) => {

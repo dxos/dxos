@@ -76,5 +76,9 @@ describe('Workspace', () => {
     expect(Workspace.isIsolated(chat, { started: true })).toBe(false);
     Workspace.recordBranch(chat, 'composer/fix');
     expect(Workspace.isIsolated(chat, { started: true })).toBe(true);
+    Obj.update(chat, (chat) => {
+      chat.tasks = [];
+    });
+    expect(Workspace.isIsolated(chat, { started: true })).toBe(true);
   });
 });

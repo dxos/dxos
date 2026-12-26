@@ -16,9 +16,11 @@ for file in .agents/skills/*/SKILL.md .claude/skills/*/SKILL.md; do
   esac
 done
 [ ${#files[@]} -eq 0 ] && exit 0
-# Bounded, so that one file whose frontmatter never ends does not crowd out the rest.
+# Bounded, so that one file whose frontmatter never ends does not crowd out the rest. A header that is cut is left out
+# whole, as the part missing may be what keeps the skill from the model.
 LC_ALL=C awk '
-  FNR == 1 { printf "\036%s\n", FILENAME; head = /^---[ \t\r]*$/; next }
-  head && (/^---[ \t\r]*$/ || FNR > 200) { head = 0 }
-  head { gsub(/\036/, ""); print substr($0, 1, 4000) }
+  FNR == 1 { text = ""; head = /^---[ \t\r]*$/; next }
+  head && FNR > 200 { head = 0 }
+  head && /^---[ \t\r]*$/ { printf "\036%s\n%s", FILENAME, text; head = 0 }
+  head { gsub(/\036/, ""); text = text substr($0, 1, 4000) "\n" }
 ' "${files[@]}"

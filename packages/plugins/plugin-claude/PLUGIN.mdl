@@ -354,7 +354,8 @@ feat F-9: Claude Code (cloud)
     when: a chat's folder changes between turns
     then: |
       the next turn runs in the new folder; a chat with a worktree is refused
-      when the new folder belongs to another repository
+      when the new folder belongs to another repository or to none, and keeps
+      its worktree when its tasks are deleted
 ```
 
 ## Acceptance

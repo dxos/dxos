@@ -4,7 +4,7 @@
 
 import { describe, it } from '@effect/vitest';
 import * as Effect from 'effect/Effect';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, expect } from 'vitest';
@@ -153,6 +153,12 @@ describe('repository extensions', () => {
         });
         expect(yield* turn(folder)).toHaveLength(1);
         expect(yield* turn(join(folder, 'missing'))).toHaveLength(1);
+        // Root reads any file.
+        if (process.getuid?.() !== 0) {
+          chmodSync(join(folder, 'AGENTS.md'), 0o000);
+          expect(yield* turn(folder)).toHaveLength(1);
+          chmodSync(join(folder, 'AGENTS.md'), 0o644);
+        }
 
         const empty = join(folder, 'empty');
         mkdirSync(empty);
@@ -211,12 +217,13 @@ describe('repository extensions', () => {
         write('AGENTS.md', `${'é'.repeat(200_000)}\n`);
         write('CLAUDE.md', 'Use tabs.\n');
         write('.agents/skills/a-open/SKILL.md', `---\ndescription: Never closed.\n${'x\n'.repeat(200_000)}`);
+        const late = `${'\n'.repeat(300)}disable-model-invocation: true`;
+        write('.agents/skills/late/SKILL.md', `---\ndescription: By hand.\n${late}\n---\n`);
         write('.agents/skills/deploy/SKILL.md', '---\ndescription: Ship it.\n---\n');
         const { instructions, skills } = yield* run(folder, ['Hello.']);
         expect(instructions[0]).toContain('(Cut here; read AGENTS.md for the rest.)');
         expect(instructions[0]).toContain('Use tabs.');
-        expect(skills[0]).toContain('- deploy: Ship it.');
-        expect(skills[0].length).toBeLessThan(1_000);
+        expect(skills[0].split('\n').filter((line) => line.startsWith('- '))).toEqual(['- deploy: Ship it.']);
       },
       Effect.provide(layer()),
       TestHelpers.provideTestContext,

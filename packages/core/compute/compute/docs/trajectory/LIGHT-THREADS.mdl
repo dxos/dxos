@@ -194,7 +194,7 @@ feat F-3: Join
 
   req F-3.9:
     when: a person stops the chat
-    then: every light or delegated thread that was open ends as in [F-3.8], so none reads as running
+    then: every light or delegated thread that was open ends as in [F-3.8], so none reads as running; on EDGE the session's next process ends them
 ```
 
 ```mdl
@@ -1249,7 +1249,7 @@ decision D-69: Stopping the chat ends its open threads at once, as a restart doe
 ```
 
 ```mdl
-decision D-70: The service that stops a session's process ends its threads, once the process is gone. Corrects [D-69].
+decision D-70: The service that stops a session's process ends its threads, once the process is gone. On EDGE that is left to the next process, since the last one's events may not have reached the device that stops it. Corrects [D-69].
   date: 2026-12-26
   by: agent:claude-code
   for: user:dmaretskyi

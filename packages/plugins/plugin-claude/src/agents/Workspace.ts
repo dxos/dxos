@@ -56,10 +56,10 @@ export const sessionFolder = (
 /**
  * Whether `chat` works in a worktree of its folder: one delegated a task does, whichever folder it has, so its changes
  * stay apart from the checkout and from other delegations. Settled by its first turn (`started`), as an agent moved to
- * another directory later loses its conversation.
+ * another directory later loses its conversation: a recorded branch keeps it there though its tasks are deleted.
  */
 export const isIsolated = (chat: Agent.Session, { started }: { started: boolean }): boolean =>
-  chat.tasks.length > 0 && (!started || Obj.getKeys(chat, BRANCH_KEY).length > 0);
+  Obj.getKeys(chat, BRANCH_KEY).length > 0 || (chat.tasks.length > 0 && !started);
 
 /** Names the chat's worktree: its space and id, which is how a sweep finds the chat again. */
 export const worktreeKey = (chat: Agent.Session): string | undefined => {

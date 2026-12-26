@@ -68,20 +68,25 @@ export const ensure = async (
   if (!isAbsolute(repository) || !(await exists(repository))) {
     throw new WorktreeError(400, 'the repository folder does not exist');
   }
+  const path = join(context.root, key);
+  const elsewhere = () =>
+    new WorktreeError(409, `this chat's changes are in ${path}, a worktree of another repository than its folder`);
   const top = await git(['rev-parse', '--show-toplevel'], repository);
   if (!top.ok) {
+    if (await exists(path)) {
+      throw elsewhere();
+    }
     return { key, path: repository, branch: '' };
   }
   const subdir = relative(top.stdout, await realpath(repository));
   const within = (path: string) => (subdir.startsWith('..') ? path : join(path, subdir));
 
-  const path = join(context.root, key);
   if (await exists(path)) {
     // The chat's folder was changed to another repository, which its worktree cannot follow.
     const store = ['rev-parse', '--path-format=absolute', '--git-common-dir'];
     const [current, wanted] = [await git(store, path), await git(store, top.stdout)];
     if (current.ok && wanted.ok && current.stdout !== wanted.stdout) {
-      throw new WorktreeError(409, `this chat's changes are in ${path}, a worktree of another repository`);
+      throw elsewhere();
     }
     const existing = await describe(context, key, path);
     return { ...existing, path: within(path) };

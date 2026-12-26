@@ -458,29 +458,35 @@ describe('light threads (scripted)', () => {
     ),
   );
 
-  it.effect(
-    'stopping the session ends the threads it had open, without another prompt',
-    Effect.fnUntraced(
-      function* (_) {
-        const session = yield* AgentService.createSession();
-        yield* session.submitPrompt('Name a colour.');
-        yield* session.waitForCompletion();
-        const prompt = Message.make({ sender: { role: 'user' }, blocks: [{ _tag: 'text', text: 'Name an animal.' }] });
-        const open = yield* TrajectoryStore.openLightThread(session.feed, { purpose: 'Cut off' });
-        yield* TrajectoryStore.turn(session.feed, { prompt, thread: open }, () => Effect.void);
-        const fork = yield* TrajectoryStore.forkThread(session.feed, {
-          from: (yield* read(session.feed, Reducer.prompt)).entries[0].source[0],
-        });
+  // Off covers a session whose threads were switched off after it opened some.
+  for (const threads of [true, false]) {
+    it.effect(
+      `stopping the session ends the threads it had open, without another prompt (threads ${threads ? 'on' : 'off'})`,
+      Effect.fnUntraced(
+        function* (_) {
+          const session = yield* AgentService.createSession();
+          yield* session.submitPrompt('Name a colour.');
+          yield* session.waitForCompletion();
+          const prompt = Message.make({
+            sender: { role: 'user' },
+            blocks: [{ _tag: 'text', text: 'Name an animal.' }],
+          });
+          const open = yield* TrajectoryStore.openLightThread(session.feed, { purpose: 'Cut off' });
+          yield* TrajectoryStore.turn(session.feed, { prompt, thread: open }, () => Effect.void);
+          const fork = yield* TrajectoryStore.forkThread(session.feed, {
+            from: (yield* read(session.feed, Reducer.prompt)).entries[0].source[0],
+          });
 
-        yield* session.terminate();
+          yield* session.terminate();
 
-        const { lanes } = yield* read(session.feed, Reducer.thread);
-        expect([open, fork].map((id) => lanes.find((lane) => lane.id === id)?.status)).toEqual(['done', 'running']);
-      },
-      Effect.provide(forkLayer(true)),
-      TestHelpers.provideTestContext,
-    ),
-  );
+          const { lanes } = yield* read(session.feed, Reducer.thread);
+          expect([open, fork].map((id) => lanes.find((lane) => lane.id === id)?.status)).toEqual(['done', 'running']);
+        },
+        Effect.provide(forkLayer(threads)),
+        TestHelpers.provideTestContext,
+      ),
+    );
+  }
 
   // The gate runs on real time.
   it.live(

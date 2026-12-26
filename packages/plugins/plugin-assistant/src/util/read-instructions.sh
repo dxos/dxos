@@ -8,6 +8,8 @@ for file in AGENTS.md CLAUDE.md; do
     "${root%/}"/*) ;;
     *) continue ;;
   esac
+  # Not the same as saying nothing, which would withdraw what the file said before.
+  [ -r "$file" ] || { echo "$file is not readable" >&2; exit 1; }
   printf '\036%s\n' "$file"
   LC_ALL=C tr -d '\r\036' < "$file" | head -c 60001
 done
