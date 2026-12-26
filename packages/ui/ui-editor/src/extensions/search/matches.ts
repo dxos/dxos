@@ -25,11 +25,7 @@ export const defaultSearchOptions: SearchOptions = {
   regexp: false,
 };
 
-/** An expression such as `a*` also matches between characters, where there is nothing to select. */
-const hasText = (match: string): boolean => match.length > 0;
-
-export const createSearchQuery = (options: SearchOptions): SearchQuery =>
-  new SearchQuery({ ...options, test: hasText });
+export const createSearchQuery = (options: SearchOptions): SearchQuery => new SearchQuery(options);
 
 export const getSearchOptions = ({
   search,
@@ -87,7 +83,11 @@ export const findMatches = (
     const cursor = query.getCursor(state, range.from, range.to);
     for (let result = cursor.next(); !result.done; result = cursor.next()) {
       const { from, to } = result.value;
-      matches.push({ from, to, replacement: getReplacement(query, result.value) });
+      // An expression such as `a*` also matches between characters, where there is nothing to select. Skipped here, since
+      // CodeMirror's cursor over several lines ends at a match that the query's own `test` rejects.
+      if (from < to) {
+        matches.push({ from, to, replacement: getReplacement(query, result.value) });
+      }
     }
   }
   return matches;

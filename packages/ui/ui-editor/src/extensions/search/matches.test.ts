@@ -39,6 +39,7 @@ describe('findMatches', () => {
 
   test('an expression that matches the empty string finds only text', ({ expect }) => {
     expect(texts('baab', { search: 'a*', regexp: true })).toEqual(['aa']);
+    expect(find('xx aa', { search: '\\s*', regexp: true })).toMatchObject([{ from: 2, to: 3 }]);
   });
 
   test('an empty search matches nothing', ({ expect }) => {

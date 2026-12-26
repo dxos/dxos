@@ -5,17 +5,13 @@
 import {
   type SearchQuery,
   closeSearchPanel,
-  findNext,
-  findPrevious,
   getSearchQuery,
-  replaceAll,
-  replaceNext,
+  openSearchPanel,
   search,
-  selectMatches,
   setSearchQuery,
 } from '@codemirror/search';
-import { type Extension } from '@codemirror/state';
-import { EditorView, type ViewUpdate } from '@codemirror/view';
+import { EditorSelection, type EditorState, type Extension, Prec } from '@codemirror/state';
+import { type Command, EditorView, type ViewUpdate, keymap } from '@codemirror/view';
 
 import {
   SearchController,
@@ -24,11 +20,51 @@ import {
   type SearchStatus,
   createSearchPanelElement,
 } from './controller.ts';
-import { createSearchQuery, findMatches, getSearchOptions, matchFrom, selectedMatch } from './matches.ts';
+import {
+  type SearchMatch,
+  type SearchRange,
+  createSearchQuery,
+  findMatches,
+  getSearchOptions,
+  matchBefore,
+  matchFrom,
+  selectedMatch,
+} from './matches.ts';
 
 const SCROLL_OPTIONS = { y: 'nearest', yMargin: 48 } as const;
 
-/** Drives CodeMirror's own search state, so its key bindings and match highlighting stay in step. */
+/** More selections than this make the editor slow. */
+const MAX_SELECTIONS = 1_000;
+
+const getMatches = (state: EditorState): SearchMatch[] => findMatches(state, getSearchQuery(state));
+
+/** Selects a match and brings it into view. */
+const selectRange = ({ from, to }: SearchRange) => ({
+  selection: { anchor: from, head: to },
+  effects: EditorView.scrollIntoView(from, SCROLL_OPTIONS),
+});
+
+/** Selects a match relative to the selection; opens the search when there is nothing to look for. */
+const step =
+  (getMatch: (matches: SearchMatch[], selection: SearchRange) => SearchMatch | undefined): Command =>
+  (view) => {
+    if (!getSearchQuery(view.state).valid) {
+      return openSearchPanel(view);
+    }
+    const match = getMatch(getMatches(view.state), view.state.selection.main);
+    if (match) {
+      view.dispatch({ ...selectRange(match), userEvent: 'select.search' });
+    }
+    return !!match;
+  };
+
+const selectNext = step((matches, { to }) => matchFrom(matches, to));
+const selectPrevious = step((matches, { from }) => matchBefore(matches, from));
+
+/**
+ * Drives CodeMirror's own search state, so its match highlighting stays in step. The commands are not CodeMirror's, which
+ * also take the empty matches that `findMatches` leaves out.
+ */
 class EditorSearchController extends SearchController {
   readonly #view: EditorView;
   #open = false;
@@ -40,23 +76,16 @@ class EditorSearchController extends SearchController {
 
   mount(): void {
     this.#open = true;
-    this.#adoptQuery();
+    // Later, since an editor cannot be changed while it updates.
+    queueMicrotask(() => {
+      if (this.#open) {
+        this.#setQuery(getSearchQuery(this.#view.state));
+      }
+    });
   }
 
   destroy(): void {
     this.#open = false;
-  }
-
-  /**
-   * Opening the search makes a query of CodeMirror's own: this takes it over, so that its commands and keys find the
-   * matches that are counted, and selects the first. Later, since an editor cannot be changed while it updates.
-   */
-  #adoptQuery(): void {
-    queueMicrotask(() => {
-      if (this.#open) {
-        this.#setQuery(createSearchQuery(getSearchOptions(getSearchQuery(this.#view.state))));
-      }
-    });
   }
 
   update({ state, startState, docChanged, selectionSet }: ViewUpdate): void {
@@ -67,10 +96,6 @@ class EditorSearchController extends SearchController {
       state.readOnly !== startState.readOnly
     ) {
       this.publish(getStatus(this.#view));
-    }
-    const query = getSearchQuery(state);
-    if (query !== getSearchQuery(startState) && !query.eq(createSearchQuery(getSearchOptions(query)))) {
-      this.#adoptQuery();
     }
   }
 
@@ -94,23 +119,53 @@ class EditorSearchController extends SearchController {
   }
 
   next(): void {
-    findNext(this.#view);
+    selectNext(this.#view);
   }
 
   previous(): void {
-    findPrevious(this.#view);
+    selectPrevious(this.#view);
   }
 
   replace(): void {
-    replaceNext(this.#view);
+    const { state } = this.#view;
+    const matches = getMatches(state);
+    const index = selectedMatch(matches, state.selection.main);
+    if (index < 0) {
+      this.next();
+      return;
+    }
+    if (state.readOnly) {
+      return;
+    }
+    const { from, to, replacement } = matches[index];
+    const changes = state.changes({ from, to, insert: replacement });
+    const next = matches.length > 1 ? matches[(index + 1) % matches.length] : undefined;
+    this.#view.dispatch({
+      changes,
+      userEvent: 'input.replace',
+      ...(next && selectRange({ from: changes.mapPos(next.from, 1), to: changes.mapPos(next.to, -1) })),
+    });
   }
 
   replaceAll(): void {
-    replaceAll(this.#view);
+    const { state } = this.#view;
+    const matches = getMatches(state);
+    if (!state.readOnly && matches.length > 0) {
+      this.#view.dispatch({
+        changes: matches.map(({ from, to, replacement }) => ({ from, to, insert: replacement })),
+        userEvent: 'input.replace.all',
+      });
+    }
   }
 
   override selectAll(): void {
-    selectMatches(this.#view);
+    const matches = getMatches(this.#view.state);
+    if (matches.length > 0 && matches.length <= MAX_SELECTIONS) {
+      this.#view.dispatch({
+        selection: EditorSelection.create(matches.map(({ from, to }) => EditorSelection.range(from, to))),
+        userEvent: 'select.search.matches',
+      });
+    }
     this.#view.focus();
   }
 
@@ -121,11 +176,10 @@ class EditorSearchController extends SearchController {
 }
 
 const getStatus = ({ state }: EditorView): SearchStatus => {
-  const options = getSearchOptions(getSearchQuery(state));
-  const query = createSearchQuery(options);
+  const query = getSearchQuery(state);
   const matches = findMatches(state, query);
   return {
-    options,
+    options: getSearchOptions(query),
     valid: !query.search || query.valid,
     count: matches.length,
     current: selectedMatch(matches, state.selection.main) + 1,
@@ -137,9 +191,19 @@ const getStatus = ({ state }: EditorView): SearchStatus => {
  * Hands the editor's search to its host in place of CodeMirror's own panel. It opens as that does: by the toolbar's
  * button (`openSearchPanel`), and by `Mod-f` with `createBasicExtensions({ search: true })`.
  */
-export const searchPanel = (onPanel: SearchPanelHandler): Extension =>
+export const searchPanel = (onPanel: SearchPanelHandler): Extension => [
+  // Before CodeMirror's own bindings of these keys.
+  Prec.high(
+    keymap.of(
+      ['F3', 'Mod-g'].map((key) => ({
+        key,
+        run: selectNext,
+        shift: selectPrevious,
+        preventDefault: true,
+      })),
+    ),
+  ),
   search({
-    scrollToMatch: (range) => EditorView.scrollIntoView(range, SCROLL_OPTIONS),
     createPanel: (view) => {
       const dom = createSearchPanelElement();
       const controller = new EditorSearchController(view);
@@ -156,4 +220,5 @@ export const searchPanel = (onPanel: SearchPanelHandler): Extension =>
         },
       };
     },
-  });
+  }),
+];

@@ -2,9 +2,9 @@
 // Copyright 2026 DXOS.org
 //
 
-import { closeSearchPanel, findNext, openSearchPanel } from '@codemirror/search';
+import { closeSearchPanel, openSearchPanel } from '@codemirror/search';
 import { EditorState } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
+import { EditorView, runScopeHandlers } from '@codemirror/view';
 import { describe, onTestFinished, test } from 'vitest';
 
 import { type SearchPanel } from './controller.ts';
@@ -46,7 +46,7 @@ describe('searchPanel', () => {
     expect(selection()).toEqual([1, 3]);
     controller.next();
     expect(selection()).toEqual([5, 6]);
-    findNext(view);
+    runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'F3' }), 'editor');
     expect(selection()).toEqual([1, 3]);
     controller.replaceAll();
     expect(text()).toBe('bXb X');
@@ -62,6 +62,31 @@ describe('searchPanel', () => {
     expect(selection()).toEqual([5, 6]);
     controller.replaceAll();
     expect(text()).toBe('bXb X');
+  });
+
+  test('matches over several lines, and between characters, are found and replaced', async ({ expect }) => {
+    const { controller, text, selection } = await open('xx aa\nb');
+    controller.setOptions({ search: '\\s*', regexp: true });
+    controller.setOptions({ replace: '-' });
+    expect(controller.status.count).toBe(2);
+    expect(selection()).toEqual([2, 3]);
+    controller.previous();
+    expect(selection()).toEqual([5, 6]);
+    controller.replaceAll();
+    expect(text()).toBe('xx-aa-b');
+  });
+
+  test('replaces the selected match and selects the next, going round', async ({ expect }) => {
+    const { controller, text, selection } = await open('aa b a', 4);
+    controller.setOptions({ search: 'a' });
+    controller.setOptions({ replace: 'xyz' });
+    expect(selection()).toEqual([5, 6]);
+    controller.replace();
+    expect(text()).toBe('aa b xyz');
+    expect(selection()).toEqual([0, 1]);
+    controller.replace();
+    expect(text()).toBe('xyza b xyz');
+    expect(selection()).toEqual([3, 4]);
   });
 
   test('a panel closed at once changes nothing', async ({ expect }) => {
