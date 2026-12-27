@@ -3,6 +3,7 @@
 '@dxos/plugin-assistant': minor
 '@dxos/plugin-github': minor
 '@dxos/react-ui-assistant': patch
+'@dxos/react-ui-board': patch
 '@dxos/react-ui-feed': patch
 ---
 
@@ -21,3 +22,5 @@ A parallel thread whose process died no longer reads as running, and stopping a 
 Pull request walkthroughs are written by Gemini 4 Carbon instead of Claude Sonnet 5.
 
 Opening a long chat blocks the page for less time: token counts of long tool results are estimated from a sample, and only where they are shown, each row is rendered once, and a chat's messages are no longer compared in pairs.
+
+A double-click into a document on a board puts the caret at the pointer on a busy machine too, where it could stay at the top.
