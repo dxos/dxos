@@ -167,20 +167,16 @@ const settled = (page: Page): Promise<void> =>
 const openChat = async (page: Page, path: string, answer: string, timeout: number): Promise<void> => {
   await invokeInPage(page, 'org.dxos.operation.appToolkit.open', { subject: [path] });
   await page.waitForFunction(
-    ({ path, answer }) =>
-      new Promise<boolean>((resolve) =>
-        requestAnimationFrame(() => {
-          const plank = [...document.querySelectorAll('[data-testid="deck.plank"]')].find(
-            (element) => element.getAttribute('data-attendable-id') === path,
-          );
-          resolve(
-            [...(plank?.querySelectorAll('[role="listitem"]') ?? [])].some((row) => {
-              const { top, height } = row.getBoundingClientRect();
-              return height > 0 && top < innerHeight && !!row.textContent?.includes(answer);
-            }),
-          );
-        }),
-      ),
+    // Not a promise: `waitForFunction` takes the promise itself for the answer, and it is always truthy.
+    ({ path, answer }) => {
+      const plank = [...document.querySelectorAll('[data-testid="deck.plank"]')].find(
+        (element) => element.getAttribute('data-attendable-id') === path,
+      );
+      return [...(plank?.querySelectorAll('[role="listitem"]') ?? [])].some((row) => {
+        const { top, height } = row.getBoundingClientRect();
+        return height > 0 && top < innerHeight && !!row.textContent?.includes(answer);
+      });
+    },
     { path, answer },
     { timeout, polling: 'raf' },
   );
