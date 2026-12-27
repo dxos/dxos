@@ -514,7 +514,11 @@ const compileProperty = (
     switch (filter.type) {
       case 'compare': {
         const expression = yield* fieldExpression(mapping, field);
-        if (filter.value === null || filter.value === undefined) {
+        // A null column is an absent field, and ECHO tells an absent field from one that holds null.
+        if (filter.value === null) {
+          return filter.operator === 'neq' ? TRUE : FALSE;
+        }
+        if (filter.value === undefined) {
           switch (filter.operator) {
             case 'eq':
               return append(expression, 'IS NULL');
@@ -647,15 +651,22 @@ const compareLiteral = (
 };
 
 const compileTextSearch = (text: string, mapping: Mount.TypeMapping): Fragment => {
+  // The pattern of a blank text would match every row.
+  if (text.trim() === '') {
+    return FALSE;
+  }
   const pattern = `%${text.replace(/[\\%_]/g, '\\$&')}%`;
   const fragments: Fragment[] = [];
   for (const field of mapping.fields) {
-    if (field.kind === 'column' || field.kind === 'concat') {
-      const expression =
-        field.kind === 'concat'
-          ? concatExpression(mapping, field)
-          : { sql: columnOf(mapping, field.column), params: [] };
-      fragments.push(append(expression, "LIKE ? ESCAPE '\\'", [pattern]));
+    if (field.kind === 'concat') {
+      fragments.push(append(concatExpression(mapping, field), "LIKE ? ESCAPE '\\'", [pattern]));
+    }
+    if (field.kind === 'column' && !isNumeric(field)) {
+      const column = columnOf(mapping, field.column);
+      const like: Fragment = { sql: `${column} LIKE ? ESCAPE '\\'`, params: [pattern] };
+      // LIKE reads a number as text, but only the `string` codec shows it as text.
+      const isText: Fragment = { sql: `typeof(${column}) = 'text'`, params: [] };
+      fragments.push(field.codec === 'string' ? like : combine([isText, like], 'AND'));
     }
   }
   return combine(fragments, 'OR');

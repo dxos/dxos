@@ -293,6 +293,42 @@ describe('compile', () => {
     }),
   );
 
+  it.effect('text search finds a number only where the row shows text', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      yield* crm`UPDATE organizations SET title = 'none', about = 'part 7431', ver = 5829 WHERE org_id = 1`;
+      const search = (text: string, codec?: Mount.Codec) =>
+        runQuery(crm, Query.select(Filter.and(Filter.type(Organization.Organization), Filter.text(text))), {
+          mount: withFields(crmMount, 'organizations', [
+            { kind: 'column', field: 'name', column: 'ver', codec },
+            { kind: 'column', field: 'description', column: 'about' },
+          ]),
+        }).pipe(Effect.map(({ rows }) => column(rows, '__key0')));
+      expect(yield* search('7431')).toEqual(['1']);
+      expect(yield* search('5829', 'string')).toEqual(['1']);
+      expect(yield* search('5829')).toEqual([]);
+      expect(yield* search('5829', 'number')).toEqual([]);
+      expect(yield* search('5829', 'unix-ms')).toEqual([]);
+      expect(yield* search('')).toEqual([]);
+      expect(yield* search('  ')).toEqual([]);
+    }),
+  );
+
+  it.effect('a null column is an absent field and not a null one', ({ expect }) =>
+    Effect.gen(function* () {
+      const { crm } = yield* makeSources(size);
+      yield* crm`UPDATE organizations SET about = NULL WHERE org_id = 1`;
+      const count = (description: Filter.Any) =>
+        runQuery(crm, Query.select(Filter.type(Type.getURI(Organization.Organization), { description }))).pipe(
+          Effect.map(({ rows }) => rows.length),
+        );
+      expect(yield* count(Filter.eq(undefined))).toBe(1);
+      expect(yield* count(Filter.neq(undefined))).toBe(size.organizations - 1);
+      expect(yield* count(Filter.eq(null))).toBe(0);
+      expect(yield* count(Filter.neq(null))).toBe(size.organizations);
+    }),
+  );
+
   it.effect('a concat field compares as the value the row shows', ({ expect }) =>
     Effect.gen(function* () {
       const { crm } = yield* makeSources(size);
