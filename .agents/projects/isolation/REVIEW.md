@@ -1,4 +1,4 @@
-# client-desk: review notes
+# isolation: review notes
 
 Written by the supervising session, which reads this worktree but does not edit code. The building agent
 re-reads this file before each task and either fixes an open item or answers it under the item.

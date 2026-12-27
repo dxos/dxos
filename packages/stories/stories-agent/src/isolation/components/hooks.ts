@@ -1,0 +1,101 @@
+//
+// Copyright 2026 DXOS.org
+//
+
+import * as Effect from 'effect/Effect';
+import { useEffect, useMemo, useState } from 'react';
+
+import { type Space } from '@dxos/client/echo';
+import { Filter, Obj, Order, Query, Scope } from '@dxos/echo';
+import { type Feed } from '@dxos/echo';
+import { type Fact, MemoryQuery } from '@dxos/echo-memory';
+import { useQuery } from '@dxos/echo-react';
+import { log } from '@dxos/log';
+import { Message, Task } from '@dxos/types';
+
+import { CLIENTS } from '../fixtures/index.ts';
+import { useDesk } from './DeskProvider.tsx';
+
+const FACTS_INTERVAL = 500;
+
+/** Every space the operator works in, Desk last: the scope of the master list and the exceptions. */
+export const useSpaces = (): readonly Space[] => {
+  const { desk } = useDesk();
+  return useMemo(() => [...CLIENTS.map(({ key }) => desk.client(key).space), desk.deskSpace], [desk]);
+};
+
+/** The messages of a mailbox feed, newest first. */
+export const useMessages = (space: Space, feed: Feed.Feed): readonly Message.Message[] =>
+  useQuery(
+    space.db,
+    Query.select(Filter.type(Message.Message))
+      .from(Scope.feed(Obj.getURI(feed)))
+      .orderBy(Order.property('created', 'desc')),
+  );
+
+/**
+ * The tasks of several spaces, read by one query of the operator's: nothing is copied out of a client's space. The
+ * query re-runs when tasks come and go, not when one changes, so each task is watched too and `version` counts changes.
+ */
+export const useTasks = (spaces: readonly Space[]): { tasks: readonly Task.Task[]; version: number } => {
+  const { desk } = useDesk();
+  const tasks = useQuery(
+    desk.operator.graph,
+    Query.select(Filter.type(Task.Task)).from(spaces.map(({ id }) => Scope.space({ id }))),
+  );
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    const unsubscribes = tasks.map((task) => Obj.subscribe(task, () => setVersion((version) => version + 1)));
+    // A change between the render and the subscription would otherwise be missed.
+    setVersion((version) => version + 1);
+    return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
+  }, [tasks]);
+  return { tasks, version };
+};
+
+/** A space's facts, as the operator's client reads them. Memory announces no changes, so they are read on a timer. */
+export const useFacts = (space: Space): readonly Fact.Fact[] => {
+  const { desk } = useDesk();
+  const [facts, setFacts] = useState<readonly Fact.Fact[]>([]);
+  useEffect(() => {
+    let last = '';
+    const read = desk.operator
+      .memory(space.id)
+      .query(MemoryQuery.facts())
+      .pipe(
+        Effect.map((facts) => {
+          const key = facts
+            .map(({ id }) => id)
+            .sort()
+            .join();
+          if (key !== last) {
+            last = key;
+            setFacts(facts);
+          }
+        }),
+        Effect.catch((cause) => Effect.sync(() => log.warn('facts could not be read', { cause }))),
+        Effect.andThen(Effect.sleep(FACTS_INTERVAL)),
+      );
+    const controller = new AbortController();
+    Effect.runFork(Effect.forever(read), { signal: controller.signal });
+    return () => controller.abort();
+  }, [desk, space]);
+  return facts;
+};
+
+/** The objects a task made that are messages, in order: the proposal, then the reply. */
+export const useDrafts = (task: Task.Task | undefined, version: number): readonly Message.Message[] => {
+  const [drafts, setDrafts] = useState<readonly Message.Message[]>([]);
+  useEffect(() => {
+    let active = true;
+    void Promise.all((task?.artifacts ?? []).map((ref) => ref.tryLoad())).then((artifacts) => {
+      if (active) {
+        setDrafts(artifacts.filter((artifact) => Obj.instanceOf(Message.Message, artifact)));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [task, version]);
+  return drafts;
+};

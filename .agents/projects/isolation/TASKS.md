@@ -1,11 +1,11 @@
-# client-desk: tasks
+# isolation: tasks
 
 A compliance advisory firm's client desk in Storybook: inbound email, a routing pipeline, one agent per client
 space, a master task list and an exceptions inbox. Design: [DESIGN.md](./DESIGN.md). Review notes:
 [REVIEW.md](./REVIEW.md).
 
-_Resume: Phase 0 done. Decided: facts stay in feeds, synced by an in-memory relay that checks membership and refuses
-readers' writes. Waiting for approval of the plan. No demo code yet._
+_Resume: Phase 1 built in `packages/stories/stories-agent/src/isolation`; its README is the runbook.
+In review with the relay change (dxos/dxos#14944). Next: Phase 2._
 
 ## Phase 0: investigate (no demo code)
 
@@ -109,7 +109,7 @@ The wall between clients is real and works in one page. Two things DESIGN.md ass
 
 #### Add
 
-- Package **`packages/stories/stories-client-desk`**: private, slice `testing`.
+- Its own folder in an existing package: **`packages/stories/stories-agent/src/isolation`**.
 - The fixture file, the five-space setup with its four identities, and reset (discard the relay and
   every client, and rebuild).
 - The router rule.
@@ -130,33 +130,50 @@ The wall between clients is real and works in one page. Two things DESIGN.md ass
    acceptable if the relay turns out not to be enough.
 2. **Read-only Knowledge (F-2): decided by the user.** The relay refuses readers' writes to feeds. Documents stay
    unprotected, and the runbook says so.
+3. **Project registry: decided by the user.** No entry in `.agents/projects/registry.yml`.
+4. **Home and name: decided by the user.** The demo lives in `stories-agent` as `isolation`, after what it shows. It was
+   first built as a package of its own, `stories-client-desk`; this folder was `client-desk`.
 
 ## Phase 1: building blocks
 
 Each block gets its own story and can run before the next exists.
 
-- [ ] **Fixtures and seed:** three clients (a neobank, a payments company, a lender) with contacts, about
+- [x] **Fixtures and seed:** three clients (a neobank, a payments company, a lender) with contacts, about
       eight scripted emails each, two emails from unknown senders, three seed documents per client
       (licence summary, data and systems policy, last regulator letter), about fifteen general facts in
       Knowledge about the invented rules. One fixture file; deterministic; a reset.
-- [ ] **Spaces and identities:** Desk, Knowledge and three client spaces; the operator in all five; one
+- [x] **Spaces and identities:** Desk, Knowledge and three client spaces; the operator in all five; one
       agent identity per client, a member of its own space and a reader of Knowledge only.
-- [ ] **Inbox:** the Desk mailbox and the generator ("Send next message", "Start the generators").
-- [ ] **Router:** sender address to client by rule; deliver to the client space; unknown sender becomes an
+- [x] **Inbox:** the Desk mailbox and the generator ("Send next message", "Start the generators").
+- [x] **Router:** sender address to client by rule; deliver to the client space; unknown sender becomes an
       exception in Desk.
-- [ ] **Client agent, extract:** facts from the message, linked to their source; the fact panel.
-- [ ] **Client agent, plan:** a task per request, with subtasks; each task shows its agent.
-- [ ] **Client agent, answer or escalate:** a draft citing client facts and general facts separately, or an
+- [x] **Client agent, extract:** facts from the message, linked to their source; the fact panel.
+- [x] **Client agent, plan:** a task per request, with subtasks; each task shows its agent.
+- [x] **Client agent, answer or escalate:** a draft citing client facts and general facts separately, or an
       exception with a reason and a proposed answer.
-- [ ] **Master task list:** the task tree across client spaces, by client, agent and status.
-- [ ] **Exceptions inbox:** the operator's queue; resolving one lets the task continue.
-- [ ] **Composed story:** tabs Master, Exceptions, Clients; clients as columns in a scrolling row.
-- [ ] **Tests:** the router rule; that a client agent cannot open another client's space; one end-to-end
+- [x] **Master task list:** the task tree across client spaces, by client, agent and status.
+- [x] **Exceptions inbox:** the operator's queue; resolving one lets the task continue.
+- [x] **Composed story:** tabs Master, Exceptions, Clients; clients as columns in a scrolling row.
+- [x] **Tests:** the router rule; that a client agent cannot open another client's space; one end-to-end
       run that is identical twice.
-- [ ] **Fan-out (if time allows):** publishing the new rule creates an impact-assessment task in each
+- [x] **Fan-out (if time allows):** publishing the new rule creates an impact-assessment task in each
       client space; three parallel task trees in the master list.
-- [ ] **Runbook:** how to start the story, drive it and reset it; what is real and what is scripted. Say that
+- [x] **Runbook:** how to start the story, drive it and reset it; what is real and what is scripted. Say that
       read-only Knowledge covers facts and not documents, and that the relay, not EDGE, enforces it.
+
+### Notes on what was built
+
+- **Scripted, following stories-support:** facts come from a recording for each fixture email, and replies from a
+  template around the passages found. No model runs.
+- **Membership:** no step needed more than an agent's own memberships.
+- **Fan-out:** the operator files the assessment task in each client's space, naming the new facts in Knowledge; each
+  agent assesses its own client.
+- **Master list and exceptions:** one query over the operator's spaces, plus a subscription to each task (question 5).
+- **Facts in the views are read every half second:** the fact store announces only local writes.
+- **`no-evidence`** is a possible exception reason that no fixture email produces.
+- **Tests:** `router.test.ts`; `client-desk.test.ts` (an agent finds no space, document or fact of another client; two
+  full runs give identical content and the expected outcome for each question); the `Test` story and the block stories
+  drive the views.
 
 ## Phase 2: firewall beats (later)
 

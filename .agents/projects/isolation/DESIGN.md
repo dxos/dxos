@@ -1,4 +1,4 @@
-# client-desk: design
+# isolation: design
 
 Ledger: [TASKS.md](./TASKS.md). Review notes from the supervising session: [REVIEW.md](./REVIEW.md).
 
